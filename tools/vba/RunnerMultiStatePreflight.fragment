@@ -1,0 +1,60 @@
+Private Function ReadWorkbookStatePolicy(ByVal book As Workbook) As String
+    Dim inputs As Worksheet, tables As Worksheet, results As Worksheet, market As Worksheet
+    Dim selected As Long, jurisdiction As Variant
+    Set inputs = book.Worksheets("Inputs")
+    Set tables = book.Worksheets("Tax_Tables")
+    Set results = book.Worksheets("Risk_Data")
+    Set market = book.Worksheets("Market_Paths")
+    RequireStateLiteral results.Range("Z2"), STATE_NATIVE_SCHEMA, "Use the workbook and runner from the same release."
+    RequireStateLiteral results.Range("Z4"), EXPECTED_ENGINE, "The workbook's risk engine version does not match the runner."
+    RequireStateLiteral tables.Range(STATE_SCHEMA_CELL), STATE_SCHEMA, "Check the state tax workbook schema on Tax_Tables."
+    RequireStateLiteral tables.Range(STATE_SCHEMA_LABEL_CELL), STATE_SCHEMA_LABEL, "Check the state tax workbook schema label."
+    RequireStateLiteral tables.Range(STATE_VERSION_CELL), STATE_VERSION, "Check the California state tax policy version."
+    RequireStateLiteral tables.Range(STATE_VERSION_LABEL_CELL), STATE_VERSION_LABEL, "Check the California state tax policy label."
+    RequireStateLiteral tables.Range(STATE_FLORIDA_VERSION_CELL), STATE_FLORIDA_VERSION, "Check the Florida state tax policy version."
+    RequireStateLiteral tables.Range(STATE_FLORIDA_VERSION_LABEL_CELL), STATE_FLORIDA_VERSION_LABEL, "Check the Florida state tax policy label."
+    RequireStateLiteral inputs.Cells(STATE_INPUT_ROW, 1), STATE_INPUT_LABEL, "Check the state tax jurisdiction label on Inputs."
+    If inputs.Range("B4").HasFormula Then RaiseRunError "Choose a literal scenario number on Inputs."
+    selected = WholeNumber(inputs.Range("B4").Value2, 1, 3, "Choose scenario 1, 2 or 3 on Inputs.")
+    With inputs.Cells(STATE_INPUT_ROW, selected + 3)
+        If .HasFormula Then RaiseRunError "Choose CA or FL as a literal state on Inputs."
+        jurisdiction = .Value2
+    End With
+    If Not SameStateText(jurisdiction, STATE_JURISDICTION) And Not SameStateText(jurisdiction, STATE_FLORIDA_JURISDICTION) Then _
+        RaiseRunError "Choose CA or FL as a literal state on Inputs."
+    With inputs.Cells(STATE_INPUT_ROW, 2)
+        If Not .HasFormula Then RaiseRunError "The active state tax selector formula is missing."
+        RequireText .Formula, STATE_SELECTOR_FORMULA, "The active state tax selector formula is incompatible."
+    End With
+    If Not inputs.Range("B129").HasFormula Then RaiseRunError "The state validation formula on Inputs is missing."
+    If Not market.Range("AL3").HasFormula Then RaiseRunError "The market validation formula is missing."
+    If Not market.Range("BB3").HasFormula Then RaiseRunError "The policy assumption record formula is missing."
+    ReadWorkbookStatePolicy = CStr(jurisdiction)
+End Function
+
+Private Sub RecalculateStateSelection(ByVal book As Workbook, ByVal jurisdiction As String)
+    With book.Worksheets("Inputs").Cells(STATE_INPUT_ROW, 2)
+        .Calculate
+        RequireText .Value2, jurisdiction, "The recalculated state tax jurisdiction does not match the selected scenario."
+    End With
+End Sub
+
+Private Sub RequireStatePolicyContext(ByVal book As Workbook, ByVal jurisdiction As String, ByVal context As String)
+    Dim suffix As String
+    suffix = "t" & jurisdiction & "|t" & STATE_SCHEMA & "|t" & STATE_VERSION & "|t" & STATE_FLORIDA_VERSION & "|"
+    RequireText Left$(context, Len(STATE_NATIVE_CONTEXT)), STATE_NATIVE_CONTEXT, "The assumption record uses another native risk schema."
+    If Len(context) <= Len(STATE_NATIVE_CONTEXT) + Len(suffix) Then RaiseRunError "The assumption record policy is incomplete."
+    RequireText Right$(context, Len(suffix)), suffix, "The assumption record state policy does not match the workbook."
+    RequireText book.Worksheets("Inputs").Cells(STATE_INPUT_ROW, 2).Value2, jurisdiction, _
+        "The recalculated state tax jurisdiction does not match the selected scenario."
+    RequireText book.Worksheets("Market_Paths").Range("AL3").Value2, "OK", "Review state and market inputs."
+End Sub
+
+Private Sub RequireStateLiteral(ByVal area As Range, ByVal expected As String, ByVal detail As String)
+    If area.HasFormula Then RaiseRunError detail
+    RequireText area.Value2, expected, detail
+End Sub
+
+Private Function SameStateText(ByVal value As Variant, ByVal expected As String) As Boolean
+    If VarType(value) = vbString Then SameStateText = (StrComp(CStr(value), expected, vbBinaryCompare) = 0)
+End Function

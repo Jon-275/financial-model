@@ -621,6 +621,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author the explicit California policy in a disposable test candidate.')
     states.add_argument('--test-florida-policy', action='store_true',
                         help='Author the California and Florida state selection pilot without saved market runs.')
+    states.add_argument('--test-multi-state-runtime', action='store_true',
+                        help='Author a disposable CA and FL draft for desktop risk qualification.')
     household = parser.add_mutually_exclusive_group()
     household.add_argument('--test-single-filing-profile', action='store_true',
                            help='Author a disposable Joint or Single workbook without native market risk.')
@@ -633,9 +635,10 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
     household.add_argument('--test-single-native-candidate', action='store_true',
                            help='Author a disposable California filing candidate for the Mac risk harness.')
     options = parser.parse_args(argv)
-    if options.test_florida_policy and any((options.test_single_filing_profile, options.test_single_native_profile,
-                                            options.test_single_irmaa_history, options.test_single_native_identity,
-                                            options.test_single_native_candidate)):
+    if (options.test_florida_policy or options.test_multi_state_runtime) and any(
+        (options.test_single_filing_profile, options.test_single_native_profile,
+         options.test_single_irmaa_history, options.test_single_native_identity, options.test_single_native_candidate)
+    ):
         parser.error('Use the Florida state pilot separately from the Single filing workbook.')
     return options
 
@@ -648,7 +651,7 @@ def main() -> None:
     m=sys.modules[__name__]
     with_filing_candidate = options.test_single_native_candidate
     with_filing_identity = options.test_single_native_identity or with_filing_candidate
-    with_multi_state_policy = options.test_florida_policy
+    with_multi_state_policy = options.test_florida_policy or options.test_multi_state_runtime
     with_state_policy = options.test_california_policy or with_filing_identity or with_multi_state_policy
     with_history = options.test_single_irmaa_history or with_filing_identity
     trial_diagnostic = options.test_single_native_profile or with_history
@@ -709,7 +712,8 @@ def main() -> None:
     native_risk.configure(m, wb, with_state_policy=with_state_policy,
                           with_single_native_profile=trial_diagnostic, with_irmaa_history=with_history,
                           with_filing_identity=with_filing_identity, with_filing_candidate=with_filing_candidate,
-                          with_multi_state_pilot=with_multi_state_policy)
+                          with_multi_state_pilot=options.test_florida_policy,
+                          with_multi_state_runtime=options.test_multi_state_runtime)
     if options.test_single_filing_profile:
         _diagnostic_single_household(wb)
         put('Trial_Inputs', 'B70', '=0', 'whole')
