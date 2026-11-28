@@ -1,7 +1,10 @@
 """Check the California v2 parity matrix without running a spreadsheet engine."""
 
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+
+from openpyxl import Workbook
 
 from california_policy_parity import HISTORICAL_CASES, plan_cases, select_cases, verify_candidate
 
@@ -43,8 +46,14 @@ class CaliforniaParityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'repeated'):
             select_cases(cases, [case, case])
 
-    def test_released_legacy_workbook_cannot_count_as_v2_parity(self) -> None:
+    def test_legacy_workbook_cannot_count_as_v2_parity(self) -> None:
         """Require explicit authoring before starting expensive workbook fixtures."""
-        published = Path(__file__).resolve().parents[1] / 'workbook/retirement-model.xlsm'
-        with self.assertRaisesRegex(ValueError, 'explicit California v2'):
-            verify_candidate(published)
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / 'legacy.xlsx'
+            workbook = Workbook()
+            results = workbook.create_sheet('Risk_Data')
+            results['Z1'], results['Z2'], results['Z6'] = 'current', 'retirement-risk-native-v1', 'complete'
+            workbook.save(path)
+            workbook.close()
+            with self.assertRaisesRegex(ValueError, 'explicit California v2'):
+                verify_candidate(path)
