@@ -131,6 +131,7 @@ The command reads the source file unchanged and writes JSON to the terminal. The
 Build a protected workbook snapshot to review the calculation.
 
 ```sh
+scratch=$(mktemp -d)
 python3 tools/mfs_workbook.py tests/fixtures/mfs_funding_2026.json "$scratch/separate-returns.xlsx"
 ```
 
