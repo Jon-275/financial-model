@@ -1,0 +1,124 @@
+"""Check the independent 100-pair comparator on a disposable guarded v3 draft."""
+
+import argparse
+from collections.abc import Callable
+from hashlib import sha256
+import json
+from pathlib import Path
+from shutil import which
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+
+from lxml import etree
+
+from irmaa_return_history_acceptance import COMMON, ROOT
+from native_bootstrap import _read_plan, compare_filing_candidate, read_filing_candidate
+from native_capture import FIRST, LAST, SHEET, SIGNATURE
+from native_funding_paths import DATA_SHEET, FIRST_ROW, LAST_ROW
+from workbook_recalc import recalculate
+from xlsx_acceptance import prepare_xlsx
+from xlsx_read import q, sheet_parts
+from xlsx_values import write_values
+
+
+def prepare(draft: Path, path: Path, choices: dict[str, object]) -> None:
+    """Preserve the full annual solver grid for stress ages not active in the base plan."""
+    prepare_xlsx(draft, path, {
+        'Inputs': {'B4': 1, **{f'D{row}': value for row, value in COMMON.items()}, **choices},
+        'Risk_Trials': {'B3': 0},
+        'Risk_Settings': {'B29': 100, 'B31': 0},
+    })
+
+
+def stale_saved_status(source: Path, target: Path) -> None:
+    """Change a selected status cache without changing the matching literal or formula."""
+    with ZipFile(source) as original, ZipFile(target, 'x') as changed:
+        part = sheet_parts(original)['Inputs']
+        for member in original.infolist():
+            payload = original.read(member)
+            if member.filename == part:
+                sheet = etree.fromstring(payload)
+                cell = sheet.find(f".//{q('c')}[@r='B139']")
+                assert cell.find(q('f')) is not None
+                cell.set('t', 'str')
+                cell.find(q('v')).text = 'MFJ'
+                payload = etree.tostring(sheet, encoding='UTF-8', xml_declaration=True)
+            changed.writestr(member, payload)
+
+
+def reject(action: Callable[[], object], message: str) -> None:
+    """Require a failure naming the input or guard that makes comparison unsafe."""
+    try:
+        action()
+    except ValueError as error:
+        assert message in str(error), (message, str(error))
+    else:
+        raise AssertionError(f'Expected rejection containing {message!r}')
+
+
+def verify_report(source: Path, output: Path, original_digest: str) -> None:
+    """Require all expected trial IDs and a hashed context with no capture date."""
+    result = json.loads(output.read_text())
+    assert result['source_sha256'] == sha256(source.read_bytes()).hexdigest() == original_digest
+    assert result['paired_paths'] == 100 and result['trial_count'] == 233
+    assert result['base_end_age'] == 66 and result['stress_end_age'] == 105
+    assert result['base_values_compared'] == 384
+    assert result['stress_values_compared'] == 4_128
+    context = result['context_sha256']
+    assert len(context) == 64 and 'native-risk-v3|' not in output.read_text()
+    trials = result['cells'][SHEET]
+    ids = [*range(1, 101), *range(1001, 1101), *range(2001, 2014), *range(2101, 2114), *range(2201, 2208)]
+    for row, trial in enumerate(ids, FIRST):
+        assert trials[f'A{row}'] == trial
+        assert trials[f'B{row}'] == trials[f'{SIGNATURE}{row}'] == context
+        assert f'AB{row}' not in trials
+    funding = result['cells'][DATA_SHEET]
+    funding_ids = {funding[f'A{row}'] for row in range(FIRST_ROW, LAST_ROW + 1)}
+    assert len(funding_ids) == 3 and funding_ids.issubset(range(1, 101))
+
+
+def verify(draft: Path, root: Path, office: str) -> None:
+    """Reconcile the expected results and exercise freshness and horizon failures."""
+    source, output = root / 'candidate.xlsx', root / 'expected.json'
+    prepare(draft, source, {})
+    digest = sha256(source.read_bytes()).hexdigest()
+    compare_filing_candidate(source, output, office, 600)
+    verify_report(source, output, digest)
+    print('PASS 233 expected trials and three funding paths. Input workbook unchanged.', flush=True)
+
+    calculated = root / 'calculated'
+    calculated.mkdir()
+    saved = recalculate(source, calculated, root / 'saved-profile', office, 600)
+    assert read_filing_candidate(saved).filing_identity == ('Single', 'MFJ', 'Single', 2025, 2026)
+    reject(lambda: _read_plan(saved), 'Build the native template')
+    reject(lambda: read_filing_candidate(ROOT / 'workbook/retirement-model.xlsm'), 'v3 filing candidate')
+    stale = root / 'stale.xlsx'
+    stale_saved_status(saved, stale)
+    reject(lambda: read_filing_candidate(stale), 'saved filing value differs')
+    captured = root / 'captured.xlsx'
+    write_values(saved, captured, {SHEET: {f'{SIGNATURE}{LAST}': 'prior signed result'}})
+    reject(lambda: read_filing_candidate(captured), 'empty market result areas')
+    print('PASS stale identity, old schema, captured row and ordinary bootstrap refusals.', flush=True)
+
+    short = root / 'short.xlsx'
+    prepare(draft, short, {'D53': 63, 'D104': 64, 'D139': None})
+    missing = root / 'absent.json'
+    reject(lambda: compare_filing_candidate(short, missing, office, 600), 'opening-year return')
+    assert not missing.exists()
+    print('PASS missing history needed only by the extended calendar. No receipt written.', flush=True)
+
+
+def main() -> None:
+    """Run the independent comparator checks on an authored, unbootstrapped workbook."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('draft', type=Path, help='Workbook generated with --test-single-native-identity')
+    args = parser.parse_args()
+    office = which('soffice')
+    if office is None:
+        parser.error('LibreOffice Calc is required.')
+    with TemporaryDirectory() as directory:
+        verify(args.draft, Path(directory), office)
+
+
+if __name__ == '__main__':
+    main()
