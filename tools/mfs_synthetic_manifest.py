@@ -11,6 +11,9 @@ import re
 import sys
 from typing import NoReturn, TypeVar
 
+if __name__ == '__main__' and sys.flags.safe_path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from risk_engine.mfs_allocation import (
     BrokeragePool, FilingOwner, JurisdictionAmounts, MfsHousehold, ReturnObligation, UnsupportedMfsCase,
 )

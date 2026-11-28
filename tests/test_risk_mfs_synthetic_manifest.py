@@ -3,6 +3,7 @@
 from decimal import Context, localcontext
 from hashlib import sha256
 import json
+from os import environ
 from pathlib import Path
 from subprocess import run
 from sys import executable
@@ -157,8 +158,10 @@ class SyntheticManifestTest(unittest.TestCase):
             original = encode(fictional_manifest())
             path.write_bytes(original)
             timestamp = path.stat().st_mtime_ns
-            command = [executable, '-S', str(ROOT / 'tools/mfs_synthetic_manifest.py'), str(path)]
-            result = run(command, check=True, capture_output=True, text=True, cwd=root)
+            command = [executable, '-P', '-S', str(ROOT / 'tools/mfs_synthetic_manifest.py'), str(path)]
+            environment = dict(environ)
+            environment.pop('PYTHONPATH', None)
+            result = run(command, check=True, capture_output=True, text=True, cwd=root, env=environment)
             self.assertEqual(json.loads(result.stdout), run_manifest(original))
             self.assertEqual(result.stderr, '')
             self.assertEqual(path.read_bytes(), original)
@@ -167,7 +170,7 @@ class SyntheticManifestTest(unittest.TestCase):
 
             invalid = b'{"unsafe key with personal text": 1}'
             path.write_bytes(invalid)
-            result = run(command, capture_output=True, text=True, cwd=root)
+            result = run(command, capture_output=True, text=True, cwd=root, env=environment)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(result.stdout, '')
             self.assertIn('unknown_field', result.stderr)
@@ -175,7 +178,7 @@ class SyntheticManifestTest(unittest.TestCase):
             self.assertEqual(path.read_bytes(), invalid)
 
             path.write_bytes(b' ' * (MAX_MANIFEST_BYTES + 1))
-            result = run(command, capture_output=True, text=True, cwd=root)
+            result = run(command, capture_output=True, text=True, cwd=root, env=environment)
             self.assertEqual(result.returncode, 2)
             self.assertEqual(result.stdout, '')
             self.assertIn('input_size', result.stderr)
