@@ -3,10 +3,13 @@
 from pathlib import Path
 from shutil import which
 from subprocess import run
-from sys import executable
+from sys import executable, path
 from tempfile import TemporaryDirectory
 
 from openpyxl import load_workbook
+
+ROOT = Path(__file__).resolve().parents[1]
+path.insert(0, str(ROOT / 'tools'))
 
 from filing_profile import MARKET_DISABLED_REASON
 from risk_engine.annual import AnnualModel, reconcile
@@ -16,7 +19,6 @@ from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
 
 
-ROOT = Path(__file__).resolve().parents[1]
 BASE = {
     8: 62, 10: 64, 13: 0, 14: 0, 37: 42_000, 42: 12_000, 43: 8_000, 44: 40_000, 45: 64,
     53: 66, 54: 63, 55: .6, 56: .7, 57: .6, 101: 1, 102: 1, 104: 65, 106: 8_000,
