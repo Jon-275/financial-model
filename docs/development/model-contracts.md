@@ -109,7 +109,51 @@ November 28, 2026. Excel for Mac 16.115.2 on Apple Silicon opened the exact fict
 | Annual Detail, Letter | Today’s dollars | `768562bbafff3c817b8735890d6d387fdd38521ac1f559fd4d4c746d5d0784c1` |
 | Annual Detail, A4 | Today’s dollars | `8829889398073601133d5796aac6b0b870b55012a890476c12322d0a37a9f03a` |
 
-The test fixture used a diagnostic runner. A production candidate still needs the reviewed preflight, exact workbook and tagged report checks, and distribution verification. Excel for Windows remains unverified.
+The test fixture used a diagnostic runner. The production candidate has a separate receipt. Excel for Windows remains unverified. [Production qualification](#california-production-candidate)
+
+#### California production candidate
+
+November 28, 2026. Excel for Mac 16.115.2 on Apple Silicon opened the exact fictional candidate with the production preflight runner. The workbook started in the published-table mode with 1,000 pairs and seed 2026. It completed and saved with current risk results, then reopened with the same policy captions and saved bytes. [Reviewed runner](https://github.com/Jon-275/financial-model/pull/85)
+
+The staged workbook used formula source `2f13379730018240e6b6675721b24e27ee34885f` and macro packaging source `b0c8c716eaa744d6175827a9f472032f7c0446db`. Use separate checkouts of those revisions. Set `formulas` and `runner` to their absolute paths and `out` to a new scratch directory. Use the dependencies in `tools/requirements.txt` and the installed Calc executable. [Formula source](https://github.com/Jon-275/financial-model/commit/2f13379730018240e6b6675721b24e27ee34885f) · [Packaging source](https://github.com/Jon-275/financial-model/commit/b0c8c716eaa744d6175827a9f472032f7c0446db)
+
+```sh
+mkdir -p "$out/draft"
+base="$formulas/workbook/build-template.xlsx"
+python3 "$formulas/tools/model_plan.py" --test-california-policy "$base" "$out/plan.json"
+python3 "$formulas/tools/author_model.py" "$out/plan.json" "$out/authored.xlsx"
+python3 "$formulas/tools/package_model.py" "$base" "$out/plan.json" "$out/authored.xlsx" "$out/draft/retirement-model.xlsx"
+python3 "$formulas/tools/native_bootstrap.py" "$out/draft/retirement-model.xlsx" "$out/retirement-model.xlsx" --soffice "$(command -v soffice)"
+python3 "$runner/tools/package_macro.py" --state-policy-preflight "$out/retirement-model.xlsx" "$out/retirement-model.xlsm"
+```
+
+- The native run matched the independent reference on 2,033 outcomes and 588,054 fields. The comparison covered trial outcomes, annual balances and the three full ranked funding paths.
+- The native runner reported 515 reused flexible paths. The receipt verifies all 515 stayed within the no-cut condition.
+- On the saved candidate, lowercase `ca` made the report invalid before publication. The previous batch remained complete, and all 595,814 stored trial and funding fields matched the prior save.
+- The four native Summary prints kept six pages in today’s and future dollars on Letter and A4. Each matched 336 saved cells and 227 or 228 chart coordinates. The largest chart difference was 0.847 PDF points. Both native Annual Detail prints had two pages, with the full policy caption and all 61 ages from 35 through 95. The print copies preserve the saved data on every worksheet.
+- The tagged Letter PDF made from the same staged workbook matched six pages, 336 Summary cells and 244 chart values. The largest chart difference was 0.033 PDF points.
+- A separate run of `bash tools/build_model.sh --california-candidate workbook/build-template.xlsx "$out/retirement-model.xlsm"` at `e856108c2c14d74b74dc38b2569fd090bb6d7b84` reproduced every saved trial and funding field. Its two differing report cells were the run timestamp and its display label. Use the pinned workbook below for distribution. [Candidate build PR](https://github.com/Jon-275/financial-model/pull/87)
+
+| File | SHA-256 |
+| --- | --- |
+| Audited production workbook | `6585e196fd7fbd007068852e6bfbbe8a7edf8d8d55b4e693abe5fe1490bf59d2` |
+| Embedded VBA project | `a9163c9f66c5771a7067b43887492ea26a37e6655956fbc2fcfa303218ea9d2c` |
+| Saved and reopened native workbook | `2e823780f371283b37b1ea68452d4fbf3918d323cc122b615a9c8d43dfa1843e` |
+| Audited workbook risk snapshot | `2608c01993ece31428b068096143bf954f9bb4923f7d773ab7666d08207d6bec` |
+| Tagged PDF | `44cd9af76434b8f2bb1be91b15ff6c4fa5773cf7d20d1fe9c9ba5a5645f71379` |
+| Reopened and saved in future dollars | `8803e4e2c589e5803fb1498cba10b0d7232431d5dc491b2921737e46b823a849` |
+| Saved after invalid-state rejection | `fd22b3ff36cea8b680c68e39d5ed67ff999a450a519a95a5acee48d8a65bdaae` |
+
+| Native PDF | SHA-256 |
+| --- | --- |
+| Summary, Letter, today’s dollars | `eeea4a7c6ddeef80e6bd80e9906d00037b18935c4f312f38caa95ba31a6bd520` |
+| Summary, A4, today’s dollars | `8cd6d32934920d5d784e5ef94f9c41e6a1ae3411743a5ba90e158fce6918a17f` |
+| Summary, Letter, future dollars | `f841e10603feca0b22d8890b8b752c3c973414617d51ee55ed6e342debe99388` |
+| Summary, A4, future dollars | `7e8fc4f5e4ca9d44e0a7cfc8b8e15e9a319192fd98a683180f982b7486f364fd` |
+| Annual Detail, Letter | `d8ef46aee87ba9be3a9aafbcbeb4fcb8b7f7d9da07578d40c59184ffe66b0544` |
+| Annual Detail, A4 | `dbf402a770bde4b1e7b50e3205f42c6b43a79ad6035587ba3a83c321c988b834` |
+
+The desktop save is qualification evidence. Distribution uses the audited staging workbook and its matching tagged PDF. The public artifact and links still point to the previous release. Excel for Windows remains unverified. [Build and report checks](../../tests/README.md)
 
 #### California tax scenario parity
 
