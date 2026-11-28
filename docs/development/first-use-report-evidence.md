@@ -48,7 +48,7 @@ On November 26, 2026, Excel for Mac 16.115.2 (16.115.26112215) on macOS 26.7.3 (
 
 The independent comparison reconciled all 2,033 outcomes and 588,054 fields, including all three ranked funding ledgers. The completed batch reports 515 verified flexible path reuses. The saved Summary reads **999 of 1,000 paths** and displays current risk, with a November 26 run time of 21:13. The saved file reopened in desktop Excel with the same SHA-256, batch timestamp, complete state, 1,000-pair count and visible result.
 
-A separate 100-pair Mac run reconciled 233 outcomes and 80,454 fields, including the three ranked funding ledgers. The Cancel command timed out while Excel was calculating. On November 27, a run started from the Summary button reached 8 of 236 checks in the Excel status bar. The sheet body was blank at that point, including the Cancel control. The button and keyboard attempts ended with a completed 100-pair batch. The saved button-test result independently reconciled all 233 outcomes and 80,454 fields. The retained-batch and retry checks require an observed cancellation. The v1.0.0 and v1.0.1 workbooks have byte-identical embedded VBA projects. Track the Mac interruption limitation and its native recovery test in D3.
+A separate 100-pair Mac run reconciled 233 outcomes and 80,454 fields, including the three ranked funding ledgers. The Cancel command timed out while Excel was calculating. On November 27, a run started from the Summary button reached 8 of 236 checks in the Excel status bar. The sheet body was blank at that point, including the Cancel control. The button and keyboard attempts ended with a completed 100-pair batch. The saved button-test result independently reconciled all 233 outcomes and 80,454 fields. The v1.0.0 and v1.0.1 workbooks have byte-identical embedded VBA projects.
 
 The exact rebuilt workbook also supplied all six Mac print projections. Each Summary export contained six pages in the expected dollar view and paper size, with 335 matching printed cells. The desktop band, median and dashed base line matched within 0.847 PDF points. Both Annual Detail outputs contained two pages and all ages 35–95.
 
@@ -60,7 +60,7 @@ The rebuilt PDF has one main heading, five section headings, six bookmarks, four
 
 ## Release and follow-up
 
-The v1.0.1 presentation release uses the reconciled Mac run, save and reopen, print matrix, workbook and PDF accessibility checks described above, and an exact-byte publication and rollback check. The release notes and risk guide disclose the Mac cancellation limitation. D3 carries the cancellation fix and recovery proof for the native runner.
+The v1.0.1 presentation release uses the reconciled Mac run, save and reopen, print matrix, workbook and PDF accessibility checks described above, and an exact-byte publication and rollback check. The release notes and risk guide disclose the Mac cancellation limitation.
 
 D2 runs in parallel with the release. Use the frozen v1.0.0 files for the staffed walkthrough and consented baseline sessions. Use the verified v1.0.1 files for the follow-up. Feed the coded observations into U1.
 
