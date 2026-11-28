@@ -108,7 +108,7 @@ Open **Healthcare** and resolve missing coverage or income inputs before running
 
 ## Tax, year and fee inputs
 
-**Rows 126–132.**
+**Rows 126–136.**
 
 | Row | What to enter |
 | --- | --- |
@@ -117,5 +117,6 @@ Open **Healthcare** and resolve missing coverage or income inputs before running
 | B130 | The year your starting ages and balances apply to. The forecast begins the following year. |
 | B131 | Annual investment fee. Use **0** if the returns already include it. The fee is applied after investment growth and affects all scenarios. |
 | B132 | Medical inflation, or blank to use general inflation. |
+| 136 | State tax jurisdiction. Use `CA` for full-year California residency. |
 
 Check the status messages on Inputs before returning to **Summary**.

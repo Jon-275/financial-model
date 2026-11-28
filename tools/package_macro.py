@@ -14,6 +14,7 @@ from pyopenvba.vba import decompress
 
 from filing_native_candidate import verify_filing_candidate
 from filing_policy_runner import filing_policy_runner_source, reject_filing_runner_layout
+from release_workbook import approved_workbook_receipt
 from risk_engine.scenario import workbook_has_explicit_state_policy
 from state_policy_runner import state_policy_runner_source, verify_pairing
 from vba_declarations import audit_vba_declarations
@@ -126,6 +127,12 @@ def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: boo
     reject_filing_runner_layout(workbook)
     if workbook_has_multi_state_policy(workbook) and not multi_state_preflight:
         raise ValueError('A multi-state workbook requires its dedicated preflight and risk context.')
+
+
+def verify_released_project(path: str | Path) -> None:
+    """Verify the source and VBA metadata for the exact approved release workbook."""
+    receipt = approved_workbook_receipt(path)
+    verify_project(path, state_policy_preflight=receipt.state_policy_preflight)
 
 
 def package_macro(

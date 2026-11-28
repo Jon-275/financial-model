@@ -23,7 +23,7 @@ build_dir=$(mktemp -d scratch/build.XXXXXXXX)
 bash tools/build_model.sh workbook/build-template.xlsx "$build_dir/retirement-model.xlsm"
 ```
 
-To build a California v2 candidate for release qualification, run the same command with `--california-candidate` before the workbook paths. This builds and audits a fictional 1,000-pair candidate, then writes it to the requested new path. The normal build and tracked-workbook audit still require the approved legacy example.
+To build a California v2 candidate for release qualification, run the same command with `--california-candidate` before the workbook paths. This builds and audits a fictional 1,000-pair candidate, then writes it to the requested new path. Use this option for the California release format. The tracked-workbook audit accepts exact approved release receipts and checks their saved results and macro source.
 
 ## Check a change
 
@@ -111,13 +111,13 @@ from check_workbook_commit import audit_sample_workbook
 from package_macro import verify_project
 
 book = Path(sys.argv[1])
-verify_project(book)
-print("EXAMPLE_RISK_SHA256", audit_sample_workbook(book))
+verify_project(book, state_policy_preflight=True)
+print("EXAMPLE_RISK_SHA256", audit_sample_workbook(book, california_candidate=True))
 print("RELEASE_SHA256", sha256(book.read_bytes()).hexdigest())
 PY
 ```
 
-Review the results, then update the matching values in the privacy checker. Stage the files and run `python3 -S -B tools/check_workbook_commit.py --tracked` to verify the staged workbook and template. [Workbook privacy check](../tools/check_workbook_commit.py) · [VBA verification](../tools/package_macro.py)
+Review the results, then record the matching values and reviewed runner mode in `tools/release_workbook.py`. Stage the files and run `python3 -S -B tools/check_workbook_commit.py --tracked` to verify the staged workbook and template. [Workbook privacy check](../tools/check_workbook_commit.py) · [VBA verification](../tools/package_macro.py)
 
 Print the sample PDF from the same workbook and compare it with the saved Summary. Include the license with shared workbooks. [Apache License 2.0](../LICENSE)
 

@@ -1,8 +1,10 @@
 """Exercise the candidate VBA preflight without invoking desktop Excel."""
 
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from openpyxl import Workbook
 from openpyxl.workbook.defined_name import DefinedName
@@ -13,7 +15,8 @@ from desktop_policy_preflight import overlay, prepare
 from native_bootstrap import _read_plan
 import native_capture as trial
 import native_funding_paths as funding
-from package_macro import SOURCE, package_macro, verify_project
+from package_macro import SOURCE, package_macro, verify_project, verify_released_project
+from release_workbook import ReleaseWorkbookReceipt
 
 
 LEGACY_SCHEMA = 'retirement-risk-native-v1'
@@ -266,6 +269,17 @@ class PolicyPreflightTests(unittest.TestCase):
             verify_project(published)
             with self.assertRaisesRegex(ValueError, 'state-policy preflight source'):
                 verify_project(published, state_policy_preflight=True)
+
+            for artifact, explicit in ((published, False), (candidate, True)):
+                with self.subTest(explicit=explicit):
+                    digest = sha256(artifact.read_bytes()).hexdigest()
+                    with patch.dict('release_workbook.APPROVED_WORKBOOKS', {
+                        digest: ReleaseWorkbookReceipt('saved-risk-digest', explicit),
+                    }, clear=True):
+                        verify_released_project(artifact)
+                        different_artifact = published if explicit else candidate
+                        with self.assertRaisesRegex(ValueError, 'approved synthetic artifact'):
+                            verify_released_project(different_artifact)
 
     def test_package_refuses_mixed_formats_and_recognizes_legacy(self) -> None:
         """Reject incomplete or incompatible drafts before any package is written."""
