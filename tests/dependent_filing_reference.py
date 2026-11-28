@@ -3,6 +3,7 @@
 from calendar import isleap
 from dataclasses import dataclass
 from decimal import Decimal
+from fractions import Fraction
 
 
 @dataclass(frozen=True)
@@ -50,7 +51,7 @@ def eligibility(facts: HomeFacts) -> frozenset[str]:
             return frozenset({'MFJ'} if facts.could_file_joint_in_death_year else ())
     else:
         raise ValueError('Use a never-married taxpayer or a survivor who remained unmarried.')
-    if facts.taxpayer_cost <= facts.home_cost - facts.taxpayer_cost:
+    if 2 * Fraction(facts.taxpayer_cost) <= Fraction(facts.home_cost):
         return frozenset()
     if (facts.spouse_death_year is not None and facts.year - facts.spouse_death_year <= 2
             and facts.could_file_joint_in_death_year and facts.days_main_home == days):
