@@ -377,8 +377,11 @@ def _bind_annual(m: ModuleType, *, with_single_native_profile: bool = False) -> 
 
 
 def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
-              with_single_native_profile: bool = False, with_irmaa_history: bool = False) -> None:
+              with_single_native_profile: bool = False, with_irmaa_history: bool = False,
+              with_filing_identity: bool = False) -> None:
     """Build the trial ledger while retaining the release guard in verification mode."""
+    if with_filing_identity and not (with_state_policy and with_single_native_profile and with_irmaa_history):
+        raise ValueError('Native filing identity requires the guarded California diagnostic with dated Medicare history.')
     _settings(m)
     _clone_annual(m, baseline, with_state_policy=with_state_policy,
                   with_single_native_profile=with_single_native_profile, with_irmaa_history=with_irmaa_history)
@@ -391,11 +394,11 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
     m.put(TRIAL,'A2','Enter a trial number in B3. Row 7 shows its results. Saved trials start in row 8. Enter 0 to return to the main plan.','report_caption')
     m.put(TRIAL,'A3','Trial to inspect','label');m.put(TRIAL,'B3',0,'input')
     m.put(TRIAL,'A4','Each pair has two saved rows. Random path 1 pairs with 1001 (add 1,000). Early-loss tests 2001–2013 pair with 2101–2113 (add 100). Tests 2201–2207 use fixed spending.','report_caption')
-    native_capture.configure(m,baseline,with_state_policy=with_state_policy)
+    native_capture.configure(m, baseline, with_state_policy=with_state_policy, with_filing_identity=with_filing_identity)
     native_funding_paths.configure(m)
-    native_results.configure(m,with_state_policy=with_state_policy)
+    native_results.configure(m, with_state_policy=with_state_policy, with_filing_identity=with_filing_identity)
     if with_single_native_profile:
-        # The production assumption record does not identify the household yet.
+        # Inspection is available before a filing-aware runner can save a batch.
         m.put(TRIAL, 'A2', 'Select a trial in B3 to inspect the live annual calculation. Saved results are disabled.',
               'report_caption')
         m.put(TRIAL, 'C7', '=0', 'whole')

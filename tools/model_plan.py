@@ -8,6 +8,10 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.utils.cell import get_column_letter as L, coordinate_from_string, column_index_from_string
 import dashboard
 import filing_profile
+from filing_risk_identity import (
+    WORKBOOK_FILING_SCHEMA, WORKBOOK_FILING_SCHEMA_CELL, WORKBOOK_FILING_SCHEMA_LABEL,
+    WORKBOOK_FILING_SCHEMA_LABEL_CELL,
+)
 import plan_report
 import input_record
 import input_validation
@@ -620,6 +624,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                            help='Author disposable annual Joint or Single trials without saving market results.')
     household.add_argument('--test-single-irmaa-history', action='store_true',
                            help='Verify dated Medicare return inputs and inspect annual trials without saved results.')
+    household.add_argument('--test-single-native-identity', action='store_true',
+                           help='Verify the California Single filing and Medicare risk identity without saving results.')
     return parser.parse_args(argv)
 
 
@@ -629,14 +635,19 @@ def main() -> None:
     wb=load_workbook(options.source,data_only=False)
     if any(s in wb.sheetnames for s in MODULES): raise SystemExit('Use the pre-phase-1 horizon workbook as the build baseline.')
     m=sys.modules[__name__]
-    with_history = options.test_single_irmaa_history
+    with_filing_identity = options.test_single_native_identity
+    with_state_policy = options.test_california_policy or with_filing_identity
+    with_history = options.test_single_irmaa_history or with_filing_identity
     trial_diagnostic = options.test_single_native_profile or with_history
     diagnostic = options.test_single_filing_profile or trial_diagnostic
     inputs(wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history)
     cash_ledger(); roth(); funding(wb); projection(wb); reporting(); risk_cleanup.configure(m, wb); reconciliation()
     tax_policy.configure(m,wb, with_single_filing_profile=diagnostic)
-    if options.test_california_policy:
+    if with_state_policy:
         tax_policy.configure_workbook_state_policy(put, with_single_filing_profile=diagnostic)
+    if with_filing_identity:
+        put('Tax_Tables', WORKBOOK_FILING_SCHEMA_LABEL_CELL, WORKBOOK_FILING_SCHEMA_LABEL, 'note')
+        put('Tax_Tables', WORKBOOK_FILING_SCHEMA_CELL, WORKBOOK_FILING_SCHEMA, 'note')
     published_tax.configure(m)
     roth_contributions.configure(m)
     tax_policy.bind_projection(m,lambda r,k:fd(funding_search.columns(tax_policy)[k],group(r)+STEPS-1))
@@ -671,7 +682,7 @@ def main() -> None:
     plan_report.configure(put, with_single_filing_profile=diagnostic)
     risk_presentation.configure(put, plan_report.display_dollars, plan_report.price_index_at,
                                 plan_report.FUTURE_VIEW)
-    if options.test_california_policy:
+    if with_state_policy:
         plan_report.configure_policy_scope(put, with_single_filing_profile=diagnostic)
     def is_tax_formula(address):
         value = cells['Tax_Tables'].get(address, wb['Tax_Tables'][address].value)
@@ -679,8 +690,9 @@ def main() -> None:
     risk_workbook.configure_freshness(put, is_tax_formula=is_tax_formula)
     if trial_diagnostic:
         _diagnostic_single_household(wb, with_irmaa_history=with_history)
-    native_risk.configure(m, wb, with_state_policy=options.test_california_policy,
-                          with_single_native_profile=trial_diagnostic, with_irmaa_history=with_history)
+    native_risk.configure(m, wb, with_state_policy=with_state_policy,
+                          with_single_native_profile=trial_diagnostic, with_irmaa_history=with_history,
+                          with_filing_identity=with_filing_identity)
     if options.test_single_filing_profile:
         _diagnostic_single_household(wb)
         put('Trial_Inputs', 'B70', '=0', 'whole')
