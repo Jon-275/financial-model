@@ -294,8 +294,11 @@ Excel produced 2,033 outcomes, including 33 stresses. The saved run matched
 5,760 annual values, 588,054 capture fields and all three ranked funding
 histories against the independent calculation. Excel verified 512 eligible
 flexible-path reuses. The saved workbook reopened with the same bytes.
-In the open workbook, switching from Florida to California marked the saved
-batch stale and kept its original completion time.
+In Excel, switching from Florida to California marked the prior batch stale,
+kept its completion time and hid results on Summary, Risk Results and
+Funding_Paths. A separate Calc save of the same state-only edit also hid
+those results. Across all 595,814 trial and funding positions, the only
+differences were smaller than one unit at Calc's 15-digit storage precision.
 
 All four native Summary prints, in today's and future dollars on Letter
 and A4, retained six pages. Each matched 336 saved values and 227 chart
@@ -309,6 +312,7 @@ inspected for clipped content. Excel for Windows remains unverified.
 | Saved and reopened in today's dollars | `ecf1d855f13e7b059116a4ed4a0b1d00aa22aa589f686f151749fcedb2bc396d` |
 | Saved in future dollars | `c2b7825b48bf606fc57db4c765b54de91e3581ccf7d5b559db04adc7c670b778` |
 | Native print verification record | `89834969596247f0bd918ff19ada987b6f32c872f2c608647653c05be35168ba` |
+| Calc save after switching to California | `0d1eea9ac842932b300d5ef733df81e15b3ac840a80d8acafd883fbd329931a6` |
 
 ### T3. Expand with repeatable maintenance
 
