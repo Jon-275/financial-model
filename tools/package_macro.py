@@ -21,6 +21,16 @@ SOURCE = Path(__file__).resolve().parent / 'vba' / 'RunMarketRisk.bas'
 MODULE = 'MarketRiskRunner'
 WORKBOOK_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml'
 MACRO_TYPE = 'application/vnd.ms-excel.sheet.macroEnabled.main+xml'
+MFS_DIAGNOSTIC_SHEETS = {'mfs diagnostic', 'mfs inputs', 'mfs returns', 'mfs audit'}
+MFS_DIAGNOSTIC_MARKER = '_mfs_diagnostic_v1'
+
+
+def _reject_mfs_diagnostic(book: etree._Element) -> None:
+    """Keep the separate-return source workbook out of all runner packages."""
+    sheets = {sheet.get('name', '').casefold() for sheet in book.findall('{*}sheets/{*}sheet')}
+    markers = {name.get('name', '').casefold() for name in book.findall('{*}definedNames/{*}definedName')}
+    if MFS_DIAGNOSTIC_SHEETS.intersection(sheets) or MFS_DIAGNOSTIC_MARKER in markers:
+        raise ValueError('The one-year MFS diagnostic cannot use the Retirement Planner runner.')
 
 
 def audit_project_metadata(payload, module_names):
@@ -55,10 +65,11 @@ def verify_project(
 ) -> None:
     """Require the selected runner, empty document modules and approved references."""
     expected_runner = _runner_source(state_policy_preflight, test_runner_source)
-    if state_policy_preflight:
-        verify_pairing(Path(path))
     with ZipFile(path) as archive:
         book = etree.fromstring(archive.read('xl/workbook.xml'))
+        _reject_mfs_diagnostic(book)
+        if state_policy_preflight:
+            verify_pairing(Path(path))
         sheets = book.find('{*}sheets')
         expected = {MODULE, 'ThisWorkbook', *(f'Sheet{i}' for i in range(1, len(sheets) + 1))}
         audit_project_metadata(archive.read('xl/vbaProject.bin'), expected)
@@ -92,6 +103,8 @@ def package_macro(
         raise ValueError('Use an .xlsx calculation workbook and a new .xlsm destination.')
     if destination.exists():
         raise FileExistsError(destination)
+    with ZipFile(source) as original:
+        _reject_mfs_diagnostic(etree.fromstring(original.read('xl/workbook.xml')))
     source_text = _runner_source(state_policy_preflight, test_runner_source)
     if state_policy_preflight:
         verify_pairing(source)
