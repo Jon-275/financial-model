@@ -304,12 +304,13 @@ def _has_irmaa_history(raw_inputs: ReadOnlyWorksheet, profile: str | None) -> bo
 
 
 def _read_irmaa_history(raw_inputs: ReadOnlyWorksheet, cached_inputs: ReadOnlyWorksheet,
-                        inputs: dict[int, Cell], selected_col: str) -> None:
+                        inputs: dict[int, Cell], selected_col: str, *, end_age: int | None = None) -> None:
     """Read the exact returns needed by the two-year lookback and verify their caches."""
+    horizon = int(inputs[53]) if end_age is None else end_age
     for entry in irmaa_history.HISTORY:
         rows = (entry.magi, entry.status, entry.year)
         inputs.update({entry.magi: -1, entry.status: None, entry.year: None})
-        coverage = irmaa_history.covered_beneficiaries(inputs, entry.year_offset + 2, end_age=int(inputs[53]))
+        coverage = irmaa_history.covered_beneficiaries(inputs, entry.year_offset + 2, end_age=horizon)
         if not any(coverage):
             continue
         locations = tuple(f'Inputs!{selected_col}{row}' for row in rows)
@@ -792,7 +793,14 @@ def load_scenario(path: str | Path, *, allow_household_diagnostic: bool = False)
         raise ScenarioError('Could not read the required Phase 2 workbook sheets.') from None
 
 
-def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool = False) -> Scenario:
+def read_filing_candidate_scenario(raw: Workbook, cached: Workbook, workbook_sha256: str, *,
+                                   max_stress_age: int) -> Scenario:
+    """Reconcile the guarded base inputs and independently validate the complete stress horizon."""
+    return _read(raw, cached, workbook_sha256, allow_household_diagnostic=True, max_stress_age=max_stress_age)
+
+
+def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool = False,
+          max_stress_age: int | None = None) -> Scenario:
     # Stable model headers guard fixed-coordinate reads against moved or replaced sheets.
     for sheet, cell, expected in (
         ('Roth_Access', 'AP4', 'Roth net transfer'),
@@ -809,6 +817,23 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
     retained_basis = basis_header == 'Basis added to retained investments'
     selected, inputs, one_offs = _inputs(raw, cached, allow_household_diagnostic=allow_household_diagnostic)
     explicit_policy = _workbook_state_policy(raw, cached, selected=selected)
+    if max_stress_age is not None:
+        if explicit_policy is not CALIFORNIA_POLICY or any(
+            raw['Tax_Tables'][address].value != label for address, label in WORKBOOK_STATE_POLICY_TABLE_LABELS
+        ):
+            _invalid('Tax_Tables', 'the filing candidate needs the complete explicit California policy')
+        if inputs.get(PROFILE_ROW) != 'Single' or irmaa_history.HISTORY[0].status not in inputs:
+            _invalid('Inputs', 'the filing candidate needs Single and the dated Medicare return layout')
+        selected_col = get_column_letter(selected + 3)
+        horizon = max(max_stress_age, int(inputs[53]))
+        if horizon >= max(inputs[10], inputs[8] + 1):
+            location = f'Inputs!{selected_col}37'
+            value = _number(_cell(raw['Inputs'][f'{selected_col}37'], location), location)
+            if value < 0:
+                _invalid(location, 'enter retirement spending for the longer market tests')
+        # The input status on the sheet may cover a shorter selected plan.
+        # Apply the same raw return rules to the largest independent stress horizon.
+        _read_irmaa_history(raw['Inputs'], cached['Inputs'], dict(inputs), selected_col, end_age=horizon)
     wage_label = raw['Inputs']['A13'].value
     if wage_label not in ('Real wage growth', 'Annual wage growth'):
         _invalid('Inputs!A13', 'unknown wage growth convention')
