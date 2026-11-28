@@ -12,6 +12,7 @@ import native_capture
 from native_capture_acceptance import compare_rows, prepare_trial_copy
 from native_model_acceptance import validate_trial
 from native_random import normal_draws
+from state_policy import MULTI_STATE_NATIVE_SCHEMA
 from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
 from xlsx_read import Workbook
@@ -73,7 +74,7 @@ def check_trial(path, saved, code):
     validate_trial(path, saved)
 
 
-def check_funding_change(entered, saved, root, office):
+def check_funding_change(entered, saved, root, office, *, multi_state: bool = False):
     revision = {'Inputs': {'C77': 100000}}
     changed = calculated(saved, root / 'edited-bill', revision, office)
     with Workbook(changed) as book:
@@ -84,7 +85,7 @@ def check_funding_change(entered, saved, root, office):
         close(book['Projection']['AX6'].value, 100600 * 1.025, 'Revised first-year bills')
     revised, refreshed = root / 'revised.xlsx', root / 'refreshed.xlsx'
     write_values(entered, revised, revision)
-    bootstrap(revised, refreshed, office, 600)
+    bootstrap(revised, refreshed, office, 600, multi_state_candidate=multi_state)
     with Workbook(saved) as before, Workbook(refreshed) as after:
         for book, probability in ((before, 1), (after, 0)):
             if book['Risk_Data']['Z1'].value != 'current':
@@ -102,7 +103,9 @@ def verify(source, root, office):
     clean, entered, saved = (root / name for name in ('clean.xlsx', 'entered.xlsx', 'saved.xlsx'))
     prepare_trial_copy(source, clean)
     prepare_xlsx(clean, entered, fixture_settings())
-    bootstrap(entered, saved, office, 600)
+    with Workbook(source) as book:
+        multi_state = book['Risk_Data']['Z2'].value == MULTI_STATE_NATIVE_SCHEMA
+    bootstrap(entered, saved, office, 600, multi_state_candidate=multi_state)
     with Workbook(saved) as book:
         if book['Risk_Data']['Z1'].value != 'current':
             raise AssertionError('The saved run must be current before testing an amount change.')
@@ -110,7 +113,7 @@ def verify(source, root, office):
         trial = calculated(entered, root / str(code),
                            {'Risk_Trials': {'B3': code}, 'Risk_Data': {'Z6': 'running'}}, office)
         check_trial(trial, saved, code)
-    check_funding_change(entered, saved, root, office)
+    check_funding_change(entered, saved, root, office, multi_state=multi_state)
     print('PASS scheduled bills in base, fixed and flexible years; a larger bill changes the report’s funding result.')
 
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import contextlib
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from shutil import copyfile
 import sys
@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
+from openpyxl import Workbook as Spreadsheet
 from pyopenvba import ExcelFile
 
 import desktop_benchmark as benchmark
@@ -27,6 +28,63 @@ class EditedReferenceTests(unittest.TestCase):
                          ('--test-california-policy',))
         with self.assertRaisesRegex(ValueError, 'unsupported native schema'):
             benchmark.reference_authoring_options('retirement-risk-native-v3')
+        self.assertEqual(benchmark.reference_authoring_options('retirement-risk-native-v4'),
+                         ('--test-multi-state-runtime',))
+
+    def test_v4_edited_reference_carries_the_pinned_state_into_bootstrap(self) -> None:
+        """Run both v4 entry points and keep the saved state when editing the horizon."""
+        archive = BytesIO()
+        with ZipFile(archive, 'w'):
+            pass
+        fixture = {'fixture': 'extended-125', 'risk_schema': 'retirement-risk-native-v4',
+                   'state_jurisdiction': 'FL', 'pairs': 100, 'commit': 'a' * 40,
+                   'overrides': benchmark.overrides('extended-125', 100)}
+        with (TemporaryDirectory() as folder,
+              patch.object(benchmark, 'load_fixture', return_value=fixture),
+              patch.object(benchmark, 'git', return_value=archive.getvalue()),
+              patch.object(benchmark, 'write_values') as write,
+              patch.object(benchmark, 'check_workbook'),
+              patch.object(benchmark, 'digest', return_value='b' * 64),
+              patch.object(benchmark.subprocess, 'run') as run):
+            benchmark.make_reference(Path(folder), 'soffice')
+            calls = [call.args[0] for call in run.call_args_list]
+            self.assertIn('--test-multi-state-runtime', calls[0])
+            self.assertIn('--test-multi-state-runtime', calls[-1])
+            self.assertEqual(write.call_args.args[2]['Inputs'], {'D53': 125, 'D136': 'FL'})
+            self.assertEqual(fixture['overrides']['Inputs'], {'D53': 125})
+
+    def test_v4_fixture_state_cannot_differ_from_its_pinned_source(self) -> None:
+        """Verify both the pinned format and the state before replaying a fixture."""
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            source = folder / 'source.xlsm'
+            book = Spreadsheet()
+            book.active.title = 'Inputs'
+            for cell, value in {'B4': 1, 'D8': 35, 'D53': 95, 'B136': 'FL', 'D136': 'FL'}.items():
+                book.active[cell] = value
+            settings, data = (book.create_sheet(name) for name in ('Risk_Settings', 'Risk_Data'))
+            settings['B29'], settings['B30'] = 100, 2026
+            data['Z2'], data['Z4'] = 'retirement-risk-native-v4', 'Excel 1.0'
+            book.save(source)
+            with ZipFile(source, 'a') as package:
+                package.writestr('xl/vbaProject.bin', b'test-only runner pin')
+            def git(*args: str) -> bytes:
+                """Provide the same synthetic Git snapshot for each fixture replay."""
+                return (b'a' * 40 + b'\n') if args[0] == 'rev-parse' else source.read_bytes()
+
+            output = folder / 'fixture'
+            with patch.object(benchmark, 'git', side_effect=git):
+                benchmark.prepare(source, 'HEAD', benchmark.digest(source), output, 'example-95', 100)
+                manifest = output / 'fixture.json'
+                snapshot = benchmark.load_fixture(output)
+                self.assertEqual(snapshot['state_jurisdiction'], 'FL')
+                for changes, error in (({'state_jurisdiction': 'CA'}, 'state differs'),
+                                       ({'risk_schema': 'retirement-risk-native-v1'}, 'risk format differs')):
+                    with self.subTest(changes=changes):
+                        manifest.unlink()
+                        benchmark.write_json(manifest, {**snapshot, **changes})
+                        with self.assertRaisesRegex(ValueError, error):
+                            benchmark.load_fixture(output)
 
 
 class DesktopBenchmarkTests(unittest.TestCase):

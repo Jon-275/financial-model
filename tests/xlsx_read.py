@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 import re
-from typing import Iterator
+from typing import BinaryIO, Iterator
 from xml.etree import ElementTree as ET
 import zipfile
 
@@ -84,7 +84,7 @@ class Sheet:
 
 
 class Workbook:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path | BinaryIO) -> None:
         self._archive = zipfile.ZipFile(path)
         try:
             self.parts = sheet_parts(self._archive)

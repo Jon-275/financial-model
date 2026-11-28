@@ -12,10 +12,10 @@ from zipfile import ZipFile
 
 from lxml import etree
 
-from risk_engine.scenario import ScenarioError, load_scenario
-from state_policy import CALIFORNIA_POLICY
+from risk_engine.scenario import ScenarioError, load_scenario, load_state_runtime_scenario
+from state_policy import CALIFORNIA_POLICY, MULTI_STATE_NATIVE_SCHEMA
 from workbook_recalc import RecalculationError, clear_formula_results
-from xlsx_read import q, sheet_parts
+from xlsx_read import Workbook, q, sheet_parts
 from xlsx_values import X, update_sheet, write_values
 
 
@@ -92,6 +92,10 @@ class ScenarioWorkbookTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.scenario = load_scenario(_WORKBOOK)
+        with Workbook(_WORKBOOK) as saved:
+            cls.multi_state = ('Risk_Data' in saved.parts
+                               and saved['Risk_Data']['Z2'].value == MULTI_STATE_NATIVE_SCHEMA)
+            cls.saved_jurisdiction = saved['Inputs']['B136'].value if cls.multi_state else 'CA'
 
     def test_opening_and_projection_horizon(self):
         s = self.scenario
@@ -101,28 +105,40 @@ class ScenarioWorkbookTests(unittest.TestCase):
         self.assertEqual(s.workbook_sha256, hashlib.sha256(_WORKBOOK.read_bytes()).hexdigest())
         self.assertAlmostEqual(sum(s.allocation.working[0]), 1.0)
 
-    def test_legacy_california_policy_preserves_the_release_digest(self) -> None:
-        """Recognize published legacy California workbooks without changing their identity."""
-        self.assertIs(self.scenario.state_policy, CALIFORNIA_POLICY)
+    def test_released_workbook_preserves_its_state_identity(self) -> None:
+        """Read the released state selection and preserve the known legacy digest."""
+        self.assertEqual(self.scenario.state_policy.jurisdiction, self.saved_jurisdiction)
+        if not self.multi_state:
+            self.assertIs(self.scenario.state_policy, CALIFORNIA_POLICY)
         if self.scenario.workbook_sha256 in _LEGACY_RELEASES:
             self.assertEqual(
                 self.scenario.digest, '5a5388fd511c3da3fa227945e9cfa531ad04e0a310d334c1cc35b13a0d9cee5a'
             )
 
-    def test_workbook_without_california_layout_fails_closed(self) -> None:
-        """Missing legacy policy evidence cannot silently select California."""
+    def test_workbook_without_required_state_evidence_fails_closed(self) -> None:
+        """Missing version markers or legacy headings cannot silently select California."""
         with TemporaryDirectory() as folder:
-            legacy = Path(folder) / 'legacy-california.xlsx'
-            _write_legacy_policy_fixture(_WORKBOOK, legacy)
             changed = Path(folder) / 'unidentified-tax-layout.xlsx'
-            write_values(legacy, changed, {'Projection': {'BY4': None}})
-            with self.assertRaisesRegex(
-                ScenarioError, 'Projection!BY4: cannot identify the legacy California tax layout'
-            ):
+            if self.multi_state:
+                downgraded = Path(folder) / 'downgraded-native-schema.xlsx'
+                write_values(_WORKBOOK, downgraded, {'Risk_Data': {'Z2': 'retirement-risk-native-v1'}})
+                with self.assertRaisesRegex(ScenarioError, 'Tax_Tables!B266: use an explicit multi-state'):
+                    load_scenario(downgraded)
+                write_values(_WORKBOOK, changed, {'Tax_Tables': {'B266': None}})
+                error = 'Tax_Tables!B266: missing or unsupported multi-state policy marker'
+            else:
+                legacy = Path(folder) / 'legacy-california.xlsx'
+                _write_legacy_policy_fixture(_WORKBOOK, legacy)
+                write_values(legacy, changed, {'Projection': {'BY4': None}})
+                error = 'Projection!BY4: cannot identify the legacy California tax layout'
+            with self.assertRaisesRegex(ScenarioError, error):
                 load_scenario(changed)
 
-    def test_explicit_california_policy_versions_the_digest(self) -> None:
-        """A workbook carrying the new state policy schema gets a fresh scenario identity."""
+    def test_explicit_state_policy_preserves_its_versioned_digest(self) -> None:
+        """Keep the distinct v2 digest and use the same v4 digest through both entry points."""
+        if self.multi_state:
+            self.assertEqual(load_state_runtime_scenario(_WORKBOOK).digest, self.scenario.digest)
+            return
         with TemporaryDirectory() as folder:
             legacy_path = Path(folder) / 'legacy-california.xlsx'
             _write_legacy_policy_fixture(_WORKBOOK, legacy_path)

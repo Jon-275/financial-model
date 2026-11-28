@@ -9,19 +9,71 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import NamedTemporaryFile, TemporaryDirectory
+from xml.etree.ElementTree import ParseError
+from zipfile import BadZipFile, ZipFile
+
+from lxml.etree import XMLSyntaxError
+from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
 
 import risk_workbook
+from native_capture import CAPACITY, CONTEXT_PREFIX
+from native_results import ENGINE as NATIVE_ENGINE, SCHEMA as NATIVE_SCHEMA
+from prepare_native_cache import prepare_cache_copy
 from risk_engine.report import MAX_TRIALS, run_analysis
-from risk_engine.scenario import load_scenario
+from risk_engine.scenario import Scenario, load_scenario
+from state_policy import (
+    MULTI_STATE_NATIVE_CONTEXT, MULTI_STATE_NATIVE_SCHEMA,
+    WORKBOOK_STATE_POLICY_NATIVE_CONTEXT, WORKBOOK_STATE_POLICY_NATIVE_SCHEMA,
+)
 from workbook_recalc import clear_formula_results, recalculate
 
 
-def _load(source, cached, office_bin, timeout, work_dir):
+_NATIVE_CONTEXTS = {
+    NATIVE_SCHEMA: CONTEXT_PREFIX,
+    WORKBOOK_STATE_POLICY_NATIVE_SCHEMA: WORKBOOK_STATE_POLICY_NATIVE_CONTEXT,
+    MULTI_STATE_NATIVE_SCHEMA: MULTI_STATE_NATIVE_CONTEXT,
+}
+
+
+def _encode_completed_native_source(source: Path, work_dir: Path) -> Path:
+    """Verify and shorten duplicated saved records only in the temporary Calc input."""
+    try:
+        with ZipFile(source) as archive:
+            if 'xl/sharedStrings.xml' not in archive.namelist():
+                return source
+        book = load_workbook(source, read_only=True, keep_links=False)
+        try:
+            if not {'Risk_Data', 'Funding_Path_Data'}.issubset(book.sheetnames):
+                return source
+            risk = book['Risk_Data']
+            prefix = _NATIVE_CONTEXTS.get(risk['Z2'].value)
+            if prefix is None or risk['Z4'].value != NATIVE_ENGINE or risk['Z6'].value != 'complete':
+                return source
+            count, context = risk['Z10'].value, risk['Z8'].value
+        finally:
+            book.close()
+    except (BadZipFile, InvalidFileException, KeyError, ParseError, XMLSyntaxError) as exc:
+        raise ValueError('Could not prepare an Excel copy for recalculation.') from exc
+    if type(count) not in (int, float) or not 1 <= count <= CAPACITY or int(count) != count:
+        raise ValueError('The completed native batch has an invalid saved path count.')
+    if not isinstance(context, str) or not context.startswith(prefix) or len(context) == len(prefix):
+        raise ValueError('The completed native batch lacks its versioned assumption record.')
+    encoded = work_dir / 'verified-native-records.xlsx'
+    try:
+        prepare_cache_copy(source, encoded, int(count), context)
+    except (BadZipFile, KeyError, XMLSyntaxError) as exc:
+        raise ValueError('The completed native batch could not be verified for recalculation.') from exc
+    return encoded
+
+
+def _load(source: Path, cached: bool, office_bin: str, timeout: int, work_dir: Path) -> tuple[Scenario, Path, str]:
+    """Read validated saved values or recalculate a disposable workbook."""
     if cached:
         return load_scenario(source), source, 'Saved workbook values'
     fresh, output = work_dir / 'recalculate.xlsx', work_dir / 'out'
     output.mkdir()
-    clear_formula_results(source, fresh)
+    clear_formula_results(_encode_completed_native_source(source, work_dir), fresh)
     calculated = recalculate(fresh, output, work_dir / 'office-profile', office_bin, timeout)
     version = subprocess.run([office_bin, '--version'], capture_output=True, text=True,
                              check=False, timeout=15)
@@ -69,7 +121,7 @@ def _updated_workbook(source, calculated, scenario, report, work_dir, office_bin
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('workbook', type=Path, help='Saved retirement workbook (.xlsx)')
+    parser.add_argument('workbook', type=Path, help='Saved retirement workbook (.xlsx or .xlsm)')
     parser.add_argument('--output', required=True, type=Path, help='New .xlsx workbook or .json report path')
     parser.add_argument('--trials', type=int, default=1000, help='Paired paths, default 1000')
     parser.add_argument('--seed', type=int, default=2026, help='Unsigned 64-bit seed, default 2026')

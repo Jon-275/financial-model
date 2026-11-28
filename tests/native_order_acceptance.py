@@ -12,6 +12,7 @@ from lxml import etree
 from openpyxl.formula.tokenizer import Tokenizer
 from openpyxl.formula.translate import Translator
 from openpyxl.utils.cell import column_index_from_string as number, get_column_letter as letter, range_boundaries
+from pyopenvba import ExcelFile
 
 PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / 'tools'))
@@ -20,6 +21,8 @@ from funding_search import ROWS
 import native_capture
 import native_funding_paths
 from native_capture import ANNUAL_CAPACITY
+from state_policy import MULTI_STATE_NATIVE_SCHEMA, WORKBOOK_JURISDICTION_ROW
+from xlsx_read import Workbook
 from xlsx_values import X, sheet_parts
 
 
@@ -282,17 +285,31 @@ def public_input_link(col, row, input_formulas):
                 f'Trial assumption {address} does not read its public input')
 
 
+def verify_state_preparation(regions: list[tuple[str, tuple[int, int, int, int]]]) -> None:
+    """Prepare the cloned v4 state before consuming the trial input horizon."""
+    row = WORKBOOK_JURISDICTION_ROW
+    jurisdiction = Reference('Trial_Inputs', 2, row, 2, row, True)
+    horizon = Reference('Trial_Inputs', 2, 70, 2, 70, True)
+    first_horizon = next((index for index, region in enumerate(regions) if horizon.inside((region,))), None)
+    require(first_horizon is not None and jurisdiction.inside(regions[:first_horizon + 1]),
+            f'Trial_Inputs!B{row} must calculate before the v4 trial inputs are used.')
+
+
 def audit(workbook, vba):
-    source = vba.read_text()
+    source = order_runner(workbook, vba)
     orders, widths, (prefix, next_source, base_row, stride), solver_width = read_stages(source)
     years = {y: {} for y in range(FIRST, LAST+1)}
     source_rows, solver_sources, solver_direct = {}, defaultdict(set), defaultdict(set)
     terminals = {}
     captures = ((native_capture.SHEET, native_capture.FIRST - 1, native_capture.SIGNATURE_COLUMN),
                 (native_funding_paths.DATA_SHEET, native_funding_paths.CURRENT_ROW, native_funding_paths.SIGNATURE_COLUMN))
+    regions = prep_regions(source)
+    with Workbook(workbook) as cached:
+        if cached['Risk_Data']['Z2'].value == MULTI_STATE_NATIVE_SCHEMA:
+            verify_state_preparation(regions)
     with ZipFile(workbook) as archive:
         parts = sheet_parts(archive)
-        prepared, static_market, input_formulas = verify_preparation(archive,parts,prep_regions(source))
+        prepared, static_market, input_formulas = verify_preparation(archive, parts, regions)
         for sheet, trial_row, last_column in captures:
             output = {}
             for col, row, formula, _ in cells(archive, parts[sheet]):
@@ -410,9 +427,22 @@ def audit(workbook, vba):
           f'{sum(map(len, years.values())):,} annual formulas and {LAST-FIRST} funding groups.')
 
 
+def order_runner(workbook: Path, vba: Path | None) -> str:
+    """Read the selected source or the actual runner packaged in a workbook."""
+    if vba is not None:
+        return vba.read_text()
+    if workbook.suffix.lower() != '.xlsm':
+        return (PROJECT / 'tools/vba/RunMarketRisk.bas').read_text()
+    with ExcelFile(workbook) as package:
+        runner = package.vba_modules().get('MarketRiskRunner')
+    if not runner:
+        raise ValueError('The macro-enabled workbook is missing its calculation runner.')
+    return '\n'.join(runner.splitlines()) + '\n'
+
+
 if __name__ == '__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('workbook',type=Path)
-    parser.add_argument('--vba',type=Path,default=PROJECT / 'tools/vba/RunMarketRisk.bas')
+    parser.add_argument('--vba',type=Path,help='Explicit source to audit instead of the packaged runner')
     args=parser.parse_args()
     audit(args.workbook, args.vba)

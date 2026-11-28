@@ -13,6 +13,7 @@ On **Tax_Tables**, use **Find a rate or limit**. Match each value and its tax, p
 | Federal income tax brackets, deductions, capital gains rates and alternative minimum tax | [IRS Internal Revenue Bulletin](https://www.irs.gov/irb) |
 | Social Security wage limit | [Social Security taxable wage limits by year](https://www.ssa.gov/oact/cola/cbb.html) |
 | California brackets, deductions, credits and disability insurance | [Franchise Tax Board](https://www.ftb.ca.gov/file/personal/tax-calculator-tables-rates.asp) · [Employment Development Department](https://edd.ca.gov/en/payroll_taxes/rates_and_withholding) |
+| Florida individual income tax and who pays reemployment tax | [Florida Department of Revenue: individual income tax](https://floridarevenue.com/faq/Pages/FAQDetails.aspx?FAQID=1466) · [Florida reemployment tax](https://floridarevenue.com/taxes/taxesfees/pages/reemployment.aspx) |
 | Florida pilot individual income and employee reemployment tax rules | [Florida individual income tax](https://floridarevenue.com/faq/Pages/FAQDetails.aspx?FAQID=1466) · [Florida reemployment tax](https://floridarevenue.com/taxes/taxesfees/pages/reemployment.aspx) |
 | IRA contribution and income limits, and required withdrawals | [IRS retirement contribution guidance](https://www.irs.gov/retirement-plans/plan-participant-employee/retirement-topics-contributions) · [IRS distribution guidance](https://www.irs.gov/publications/p590b) |
 | Marketplace credit percentages and the poverty guidelines used for the coverage year | [IRS Internal Revenue Bulletin](https://www.irs.gov/irb) · [HHS poverty guidelines](https://aspe.hhs.gov/topics/poverty-economic-mobility/poverty-guidelines) |
@@ -22,7 +23,7 @@ Use the table for the year under review. Label unpublished values as estimates a
 
 ## Update the workbook source
 
-- Update federal, California and payroll source values. Check the formulas if the change affects how or when tax applies. [Published tax data](../tools/published_tax.py) · [Tax formulas](../tools/tax_policy.py)
+- Update federal, state and payroll source values. Check the formulas if the change affects how or when tax applies. [Published tax data](../tools/published_tax.py) · [State rules](../tools/state_policy.py) · [Tax formulas](../tools/tax_policy.py)
 - Update IRA limits in the contribution calculations. Update Marketplace figures and coverage years in the healthcare calculations. [Roth contributions](../tools/roth_contributions.py) · [Healthcare](../tools/healthcare.py)
 - Check the Medicare surcharge and required withdrawal tables in `workbook/build-template.xlsx`. If the template changes, run the content and privacy checks before approving its checksum. [Workbook privacy checks](../tests/README.md#share-an-updated-workbook)
 - Match the effective years in the independent risk calculation. If a value moves on **Tax_Tables**, update the workbook reader and its tests. [Independent tax calculation](../tools/risk_engine/tax.py) · [Workbook reader](../tools/risk_engine/scenario.py)
@@ -30,7 +31,7 @@ Use the table for the year under review. Label unpublished values as estimates a
 ## Verify and record the release
 
 1. Build the updated workbook from the fictional template. [Build instructions](../tests/README.md#build-the-workbook)
-2. In LibreOffice Calc, test cases before and after each change takes effect. Compare them with the published values and independent calculation. Include the base plan and a market trial using the plan's assumed returns. [Financial and market checks](../tests/README.md#check-a-change)
+2. In LibreOffice Calc, test cases before and after each change takes effect. Compare them with the published values and independent calculation. Include the base plan and a market trial using the plan's assumed returns. After a state rule change, repeat the comparison for California and Florida. [Financial and market checks](../tests/README.md#check-a-change)
 3. Verify the updated workbook in desktop Excel for Mac. Submit the source, updated test cases and rebuilt fictional workbook in one pull request. [Excel checks](../tests/README.md#verify-a-changed-workbook-in-excel)
 4. Record the date, effective years, agency links, estimates and test results. Link the merged pull request if the workbook changed.
 

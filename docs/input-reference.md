@@ -113,10 +113,12 @@ Open **Healthcare** and resolve missing coverage or income inputs before running
 | Row | What to enter |
 | --- | --- |
 | 126 | Your share of combined wages, used for payroll taxes by earner. |
-| 127–128 | Unused federal and California capital losses from prior returns, as positive amounts. |
+| 127–128 | Unused federal and California capital losses from prior returns, as positive amounts. The California loss applies only to a `CA` scenario. |
 | B130 | The year your starting ages and balances apply to. The forecast begins the following year. |
 | B131 | Annual investment fee. Use **0** if the returns already include it. The fee is applied after investment growth and affects all scenarios. |
 | B132 | Medical inflation, or blank to use general inflation. |
-| 136 | State tax jurisdiction. Use `CA` for full-year California residency. |
+| 136 | State tax jurisdiction. In the highlighted scenario column, choose `CA` for California or `FL` for Florida. The household must live there all year. Column B shows the active choice. |
+
+**Summary** shows the active jurisdiction and tax rules version. After changing jurisdictions, run market risk again before using market results.
 
 Check the status messages on Inputs before returning to **Summary**.

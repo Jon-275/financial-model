@@ -11,6 +11,12 @@ class ReleaseWorkbookReceipt:
 
     risk_sha256: str
     state_policy_preflight: bool
+    multi_state_preflight: bool = False
+
+    def __post_init__(self) -> None:
+        """Allow only one state-specific runner per exact release."""
+        if self.state_policy_preflight and self.multi_state_preflight:
+            raise ValueError('Select only one workbook runner for this release.')
 
 
 APPROVED_WORKBOOKS = {
@@ -19,6 +25,9 @@ APPROVED_WORKBOOKS = {
     ),
     '6585e196fd7fbd007068852e6bfbbe8a7edf8d8d55b4e693abe5fe1490bf59d2': ReleaseWorkbookReceipt(
         '2608c01993ece31428b068096143bf954f9bb4923f7d773ab7666d08207d6bec', True,
+    ),
+    'ea55c1c59b7e5bfb89510078af0802f29838fb4cabf44a03dacb936cc5c0208d': ReleaseWorkbookReceipt(
+        '5369fd7e38df28d080d044f8be557985d2c1c64ff04beba8a3a36c907e1a1c83', False, multi_state_preflight=True,
     ),
 }
 

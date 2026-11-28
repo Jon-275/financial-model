@@ -1,23 +1,23 @@
 # Try the example
 
-Open the fictional plan and compare retirement at age 60 and 65. Both base plans cover spending and taxes through age 95 under the example assumptions. You can see the comparison before running market risk.
+Open the fictional Florida plan and compare retirement at age 60 and 65. You can see the base results before running market risk.
 
-[Download v1.1.0 for Excel for Mac](https://github.com/Jon-275/financial-model/releases/download/v1.1.0/retirement-model.xlsm) · [View the v1.1.0 example report](https://github.com/Jon-275/financial-model/releases/download/v1.1.0/retirement-plan-example.pdf)
+[Download v1.2.0 for Excel for Mac](https://github.com/Jon-275/financial-model/releases/download/v1.2.0/retirement-model.xlsm) · [View the v1.2.0 example report](https://github.com/Jon-275/financial-model/releases/download/v1.2.0/retirement-plan-example.pdf)
 
 ## Start Here: save a copy
 
-Open the workbook in desktop Excel for Mac and save a private copy in `.xlsm` format. Keep calculation set to **Automatic**. Release v1.1.0 was verified on desktop Excel for Mac 16.115.2. Windows is unverified.
+Open the workbook in desktop Excel for Mac and save a private copy in `.xlsm` format. Keep calculation set to **Automatic**. Windows is unverified.
 
 On **Start Here**, choose **Open Inputs**. You can also select the **Inputs** sheet tab directly.
 
 ## Inputs: choose a scenario
 
-In **Scenario to view or edit (1–3)** at **B4**, select **1** and confirm **Example plan**. The example uses `CA` under **State tax jurisdiction**. Keep the fictional figures and choose **Open Summary** or the **Summary** tab.
+In **Scenario to view or edit (1–3)** at **B4**, select **1** and confirm **Example plan**. At row **136**, confirm the active **State tax jurisdiction** shows `FL`. Keep the fictional figures and choose **Open Summary** or the **Summary** tab.
 
 ## Summary: read and compare
 
 1. On **Summary**, find the retirement age, the end age and the base result under those ages. **Example plan** retires at 60 and covers spending and taxes through 95.
-2. Return to **Inputs**, select **2** in **B4** and confirm **Retire at 65**. Open **Summary** again. This plan retires at 65 and also covers spending and taxes through 95.
+2. Return to **Inputs**, select **2** in **B4** and confirm **Retire at 65**. Choose `FL` in the highlighted scenario cell **E136** to compare retirement age under the same tax rules. Open **Summary** and compare the base results.
 3. Check the risk status. **Choose Run market risk to update the results** means the previous market run is out of date for this scenario. The base result has already updated.
 
 If a plan shows a shortfall, read the first unpaid cost and the age and year it occurs. A positive ending balance can coexist with an earlier unpaid bill. [Read the first-shortfall example](model-guide.md#first-shortfall)
