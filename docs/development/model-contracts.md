@@ -237,6 +237,32 @@ Draft SHA-256
 `f0acd32fd151a4e1859de135875596e862fffc0b9e1e3b44fe924b05b622446d`.
 Native market runs, Excel for Mac, the tagged PDF and distribution remain open.
 
+#### Florida native qualification
+
+The runnable draft uses the same state selection and annual calculations. It
+adds a v4 assumption record with the scenario, active jurisdiction and both
+policy versions. A Florida run uses the effective California loss of zero.
+Editing an inactive scenario or its dormant assumptions leaves the active run
+current. A state change hides prior results. The runner confirms the selected
+state and the full record again before replacing the saved batch.
+
+Build a fresh fictional draft as above with `--test-multi-state-runtime`.
+For each state, set the selected scenario's state and the desired pair count
+before generating the independent reference. Use a new destination for each
+build and preserve the reference before opening the Mac copy.
+
+```sh
+python3 tools/native_bootstrap.py --test-multi-state-runtime draft.xlsx reference.xlsx
+python3 tools/package_macro.py --multi-state-preflight reference.xlsx mac-copy.xlsm
+PYTHONPATH=tools python3 tests/multi_state_native_acceptance.py reference.xlsx mac-copy.xlsm --state FL --pairs 1000
+```
+
+Run and save the Mac copy before comparing it. For the state-switch check,
+save a separate copy after changing to the other state without rerunning risk.
+Pass that copy to the same command with `--stale-pair`. The check compares
+every saved outcome and all three ranked funding paths with Python and verifies
+the old batch remains intact while hidden.
+
 ### T3. Expand with repeatable maintenance
 
 After rehearsing one annual update for Florida and California, prioritize two additional states using documented user demand, measurable policy coverage and named maintenance capacity. Start with a state whose rules exercise missing functionality, such as a flat income tax with a defined retirement exclusion, then a more complex graduated or credit-driven state if demand warrants. Select jurisdictions from official sources and approve a written scope before development. Use one PR per policy, source-effective-year manifests, golden agency examples, explicit excluded income cases, and regression fixtures for every supported state. Partition the candidate search at any new state-policy discontinuities and prove the earliest feasible interval with cases on both sides of each crossing. Preserve prior CA and FL results. Reuse a tax primitive once more than one policy needs it. For every annual refresh check both sides of effective-year boundaries, reconcile all engines, update source links and record who reviewed them. [Tax maintenance procedure](../annual-tax-review.md)

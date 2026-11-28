@@ -35,10 +35,15 @@ from risk_engine.native_annual import NativeAnnualModel, price_path
 from risk_engine.native_paths import NativeReturnModel
 from risk_engine.paths import Guardrail, RiskInputs
 from risk_engine.report import _first_shortfall, _outcome, _representative_trials
-from risk_engine.scenario import Scenario, load_scenario, read_filing_candidate_scenario, validate_native_state_policy_format
+from risk_engine.scenario import (
+    Scenario, load_scenario, load_state_runtime_scenario, read_filing_candidate_scenario, validate_native_state_policy_format,
+    validate_state_runtime_layout,
+)
 from state_policy import (
+    CALIFORNIA_POLICY, FLORIDA_POLICY, MULTI_STATE_NATIVE_CONTEXT, MULTI_STATE_NATIVE_SCHEMA, MULTI_STATE_WORKBOOK_SCHEMA,
     WORKBOOK_STATE_POLICY_NATIVE_CONTEXT, WORKBOOK_STATE_POLICY_NATIVE_SCHEMA, WORKBOOK_STATE_POLICY_NATIVE_SUFFIX,
 )
+from state_policy_runner import verify_pairing
 from workbook_recalc import clear_formula_results, recalculate
 from xlsx_values import write_values
 
@@ -163,11 +168,13 @@ def read_filing_candidate(path: Path) -> FilingCandidate:
         return FilingCandidate(scenario, settings, sha256(record.encode('utf-8')).hexdigest(), identity.values)
 
 
-def _read_plan(calculated):
+def _read_plan(calculated: Path, *, multi_state_candidate: bool = False) -> tuple[RunSettings, str, int, int, datetime]:
+    """Read fresh trial controls and verify the state context before pricing."""
     book = load_workbook(calculated, read_only=True, data_only=True, keep_links=False)
     try:
         schema = book['Risk_Data']['Z2'].value
-        if schema not in (SCHEMA, WORKBOOK_STATE_POLICY_NATIVE_SCHEMA) or book['Risk_Data']['Z4'].value != ENGINE:
+        supported = (MULTI_STATE_NATIVE_SCHEMA,) if multi_state_candidate else (SCHEMA, WORKBOOK_STATE_POLICY_NATIVE_SCHEMA)
+        if schema not in supported or book['Risk_Data']['Z4'].value != ENGINE:
             raise ValueError('Build the native template before preparing its market results.')
         market_check = book['Market_Paths']['AL3'].value
         if market_check != 'OK':
@@ -176,17 +183,28 @@ def _read_plan(calculated):
             raise ValueError('Build from a fresh template with empty market result areas.')
         raw = load_workbook(calculated, read_only=True, keep_links=False)
         try:
-            with_state_policy = validate_native_state_policy_format(raw, legacy_schema=SCHEMA)
+            if multi_state_candidate:
+                policy = validate_state_runtime_layout(raw)
+                prefix = MULTI_STATE_NATIVE_CONTEXT
+                suffix = (f't{policy.jurisdiction}|t{MULTI_STATE_WORKBOOK_SCHEMA}|'
+                          f't{CALIFORNIA_POLICY.version}|t{FLORIDA_POLICY.version}|')
+                if book['Inputs']['B136'].value != policy.jurisdiction:
+                    raise ValueError('Inputs!B136: recalculate the selected state before the market run.')
+                suffix_error = 'The market assumption record does not contain the active state policy.'
+            else:
+                explicit = validate_native_state_policy_format(raw, legacy_schema=SCHEMA)
+                if explicit != (schema == WORKBOOK_STATE_POLICY_NATIVE_SCHEMA):
+                    raise ValueError('The native schema cache does not match the workbook.')
+                prefix = WORKBOOK_STATE_POLICY_NATIVE_CONTEXT if explicit else trial.CONTEXT_PREFIX
+                suffix = WORKBOOK_STATE_POLICY_NATIVE_SUFFIX if explicit else ''
+                suffix_error = 'The market assumption record does not contain the California policy.'
         finally:
             raw.close()
-        if with_state_policy != (schema == WORKBOOK_STATE_POLICY_NATIVE_SCHEMA):
-            raise ValueError('The native schema cache does not match the workbook.')
         context = book['Market_Paths']['BB3'].value
-        prefix = WORKBOOK_STATE_POLICY_NATIVE_CONTEXT if with_state_policy else trial.CONTEXT_PREFIX
         if not isinstance(context, str) or not context.startswith(prefix):
             raise ValueError('The calculated market assumption record is missing.')
-        if with_state_policy and not context.endswith(WORKBOOK_STATE_POLICY_NATIVE_SUFFIX):
-            raise ValueError('The market assumption record does not contain the California policy.')
+        if suffix and not context.endswith(suffix):
+            raise ValueError(suffix_error)
         values = [row[0] for row in book['Risk_Settings'].iter_rows(
             min_col=2, max_col=2, min_row=29, max_row=36, values_only=True)]
         count, seed, volatility, vary, deviation, persistence, lower, upper = values
@@ -360,21 +378,26 @@ def verify_calculated(path, settings, context):
         book.close()
 
 
-def bootstrap(source, destination, executable, timeout):
+def bootstrap(source: Path, destination: Path, executable: str, timeout: int,
+              *, multi_state_candidate: bool = False) -> None:
+    """Build reference results for a release layout or an explicit v4 candidate."""
     source, destination = Path(source), Path(destination)
     if destination.exists() or source.resolve() == destination.resolve():
         raise ValueError('Use a new output path for the release workbook.')
+    if multi_state_candidate:
+        verify_pairing(source, with_multi_state_runtime=True)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=destination.parent) as directory:
         work = Path(directory)
         baseline = _calculate(source, work, 'baseline', executable, timeout)
-        settings, context, selected, end_age, epoch = _read_plan(baseline)
+        settings, context, selected, end_age, epoch = _read_plan(baseline, multi_state_candidate=multi_state_candidate)
         calendar = baseline
         if end_age < 105:
             extended = work / 'extended.xlsx'
             write_values(source, extended, {'Inputs': {f'{get_column_letter(3 + selected)}53': 105}})
             calendar = _calculate(extended, work, 'extended', executable, timeout)
-        model = NativeAnnualModel(load_scenario(calendar))
+        read = load_state_runtime_scenario if multi_state_candidate else load_scenario
+        model = NativeAnnualModel(read(calendar))
         reconciled = reconcile(model, model.run(model.baseline_returns, audit=True))
         print(f'Checked {reconciled["values_compared"]:,} annual amounts against the workbook.', flush=True)
         changes = build_captures(model, settings, end_age, context, to_excel(datetime.now(), epoch))
@@ -459,8 +482,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument('destination', type=Path)
     parser.add_argument('--soffice', default='soffice')
     parser.add_argument('--timeout', type=int, default=600)
-    parser.add_argument('--test-filing-candidate', action='store_true',
-                        help='Write expected values for 100 or 1,000 pairs to a new .json file from a guarded Single v3 draft.')
+    candidate = parser.add_mutually_exclusive_group()
+    candidate.add_argument('--test-filing-candidate', action='store_true',
+                           help='Write expected values for 100 or 1,000 pairs to a new .json file from a guarded Single v3 draft.')
+    candidate.add_argument('--test-multi-state-runtime', action='store_true',
+                           help='Build the independent references for a disposable CA or FL native candidate.')
     args = parser.parse_args(argv)
     if args.test_filing_candidate:
         try:
@@ -468,7 +494,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         except ValueError as error:
             parser.exit(1, f'{error}\n')
     else:
-        bootstrap(args.source, args.destination, args.soffice, args.timeout)
+        bootstrap(args.source, args.destination, args.soffice, args.timeout,
+                  multi_state_candidate=args.test_multi_state_runtime)
 
 
 if __name__ == '__main__':

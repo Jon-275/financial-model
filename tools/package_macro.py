@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from lxml import etree
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 from pyopenvba import ExcelFile
 from pyopenvba.cfb import CFB
 from pyopenvba.vba import decompress
@@ -54,8 +54,12 @@ def audit_project_metadata(payload, module_names):
 
 
 def _runner_source(state_policy_preflight: bool, test_runner_source: str | None, *,
-                   filing_candidate: bool = False) -> str:
+                   filing_candidate: bool = False, multi_state_preflight: bool = False) -> str:
     """Select one audited source without changing the published default."""
+    if multi_state_preflight:
+        if state_policy_preflight or filing_candidate or test_runner_source is not None:
+            raise ValueError('The multi-state candidate must use only its reviewed preflight.')
+        return state_policy_runner_source(SOURCE.read_text(encoding='ascii'), with_multi_state_runtime=True)
     if filing_candidate:
         if state_policy_preflight or test_runner_source is not None:
             raise ValueError('The disposable filing candidate must use only its reviewed preflight.')
@@ -70,10 +74,11 @@ def _runner_source(state_policy_preflight: bool, test_runner_source: str | None,
 
 def verify_project(
     path: str | Path, *, state_policy_preflight: bool = False, test_runner_source: str | None = None,
-    filing_candidate: bool = False,
+    filing_candidate: bool = False, multi_state_preflight: bool = False,
 ) -> None:
     """Require the selected runner, empty document modules and approved references."""
-    expected_runner = _runner_source(state_policy_preflight, test_runner_source, filing_candidate=filing_candidate)
+    expected_runner = _runner_source(state_policy_preflight, test_runner_source, filing_candidate=filing_candidate,
+                                     multi_state_preflight=multi_state_preflight)
     with ZipFile(path) as archive:
         book = etree.fromstring(archive.read('xl/workbook.xml'))
         _reject_mfs_diagnostic(book)
@@ -82,11 +87,11 @@ def verify_project(
         else:
             raw = load_workbook(path, read_only=True, keep_links=False)
             try:
-                reject_filing_runner_layout(raw)
+                _require_compatible_layout(raw, multi_state_preflight=multi_state_preflight)
             finally:
                 raw.close()
-        if state_policy_preflight:
-            verify_pairing(Path(path))
+        if state_policy_preflight or multi_state_preflight:
+            verify_pairing(Path(path), with_multi_state_runtime=multi_state_preflight)
         sheets = book.find('{*}sheets')
         expected = {MODULE, 'ThisWorkbook', *(f'Sheet{i}' for i in range(1, len(sheets) + 1))}
         audit_project_metadata(archive.read('xl/vbaProject.bin'), expected)
@@ -99,6 +104,8 @@ def verify_project(
             source_name = 'state-policy preflight' if state_policy_preflight else 'published'
             if filing_candidate:
                 source_name = 'filing qualification'
+            if multi_state_preflight:
+                source_name = 'multi-state preflight'
             raise ValueError(f'The embedded runner differs from its {source_name} source.')
         audit_vba_declarations(runner)
         for source in modules.values():
@@ -113,6 +120,15 @@ def verify_project(
                 raise ValueError('A VBA reference contains a local profile path.')
 
 
+def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: bool) -> None:
+    """Refuse to attach a legacy or custom runner to any v4 workbook."""
+    from risk_engine.scenario import workbook_has_multi_state_policy
+
+    reject_filing_runner_layout(workbook)
+    if workbook_has_multi_state_policy(workbook) and not multi_state_preflight:
+        raise ValueError('A multi-state workbook requires its dedicated preflight and risk context.')
+
+
 def verify_released_project(path: str | Path) -> None:
     """Verify the source and VBA metadata for the exact approved release workbook."""
     receipt = approved_workbook_receipt(path)
@@ -121,7 +137,7 @@ def verify_released_project(path: str | Path) -> None:
 
 def package_macro(
     source: str | Path, destination: str | Path, *, state_policy_preflight: bool = False, test_runner_source: str | None = None,
-    filing_candidate: bool = False,
+    filing_candidate: bool = False, multi_state_preflight: bool = False,
 ) -> None:
     """Package the default released runner or an explicitly selected candidate."""
     source, destination = Path(source), Path(destination)
@@ -131,19 +147,21 @@ def package_macro(
         raise FileExistsError(destination)
     with ZipFile(source) as original:
         _reject_mfs_diagnostic(etree.fromstring(original.read('xl/workbook.xml')))
-    source_text = _runner_source(state_policy_preflight, test_runner_source, filing_candidate=filing_candidate)
+    source_text = _runner_source(state_policy_preflight, test_runner_source, filing_candidate=filing_candidate,
+                                 multi_state_preflight=multi_state_preflight)
     if filing_candidate:
         verify_filing_candidate(source)
     else:
         draft = load_workbook(source, read_only=True, keep_links=False)
         try:
-            reject_filing_runner_layout(draft)
-            if not state_policy_preflight and test_runner_source is None and workbook_has_explicit_state_policy(draft):
+            _require_compatible_layout(draft, multi_state_preflight=multi_state_preflight)
+            if (not (state_policy_preflight or multi_state_preflight) and test_runner_source is None
+                    and workbook_has_explicit_state_policy(draft)):
                 raise ValueError('An explicit state policy workbook requires the state-policy preflight candidate.')
         finally:
             draft.close()
-    if state_policy_preflight:
-        verify_pairing(source)
+    if state_policy_preflight or multi_state_preflight:
+        verify_pairing(source, with_multi_state_runtime=multi_state_preflight)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=destination.parent) as directory:
         build = Path(directory) / 'retirement-model.xlsm'
@@ -165,7 +183,7 @@ def package_macro(
             workbook.add_vba_project().add_module(MODULE, code)
             workbook.save()
         verify_project(build, state_policy_preflight=state_policy_preflight, test_runner_source=test_runner_source,
-                       filing_candidate=filing_candidate)
+                       filing_candidate=filing_candidate, multi_state_preflight=multi_state_preflight)
         # One filesystem operation publishes the complete file and refuses to overwrite another run.
         link(build, destination)
 
@@ -174,7 +192,11 @@ if __name__ == '__main__':
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)
     parser.add_argument('destination', type=Path)
-    parser.add_argument('--state-policy-preflight', action='store_true',
-                        help='Package the reviewed California preflight for desktop qualification.')
+    preflight = parser.add_mutually_exclusive_group()
+    preflight.add_argument('--state-policy-preflight', action='store_true',
+                           help='Package the reviewed California preflight for desktop qualification.')
+    preflight.add_argument('--multi-state-preflight', action='store_true',
+                           help='Package the CA and FL preflight for desktop qualification.')
     args = parser.parse_args()
-    package_macro(args.source, args.destination, state_policy_preflight=args.state_policy_preflight)
+    package_macro(args.source, args.destination, state_policy_preflight=args.state_policy_preflight,
+                  multi_state_preflight=args.multi_state_preflight)
