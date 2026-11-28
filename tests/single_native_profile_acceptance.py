@@ -7,6 +7,7 @@ from subprocess import run
 from sys import executable
 from tempfile import TemporaryDirectory
 
+from single_profile_acceptance import BASE, ROOT
 from native_model_acceptance import TrialScope
 from filing_profile import MARKET_DISABLED_REASON
 from model_acceptance import validate_model
@@ -14,7 +15,6 @@ from risk_engine.native_annual import NativeAnnualModel, price_path
 from risk_engine.native_paths import NativeReturnModel
 from risk_engine.paths import Guardrail, RiskInputs
 from risk_engine.scenario import load_scenario
-from single_profile_acceptance import BASE, ROOT
 from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
 from xlsx_read import Workbook
