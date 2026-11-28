@@ -49,7 +49,7 @@ jobs:
           env -u PYTHONPATH python tests/test_native_capture_pairs.py
           env -u PYTHONPATH python tests/test_macro_runner_contract.py
       - name: Verify the embedded runner matches its published source
-        run: python -c 'import os; from package_macro import verify_project; verify_project(os.environ["RISK_TEST_WORKBOOK"])'
+        run: python -c 'import os; from package_macro import verify_released_project; verify_released_project(os.environ["RISK_TEST_WORKBOOK"])'
       - name: Verify the calculation order against workbook formulas
         run: python tests/native_order_acceptance.py "$RISK_TEST_WORKBOOK"
       - name: Run financial, report and runner tests

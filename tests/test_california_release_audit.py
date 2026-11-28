@@ -1,6 +1,7 @@
 """Exercise the audit without depending on a distributable v2 workbook."""
 
 from contextlib import redirect_stderr, redirect_stdout
+from hashlib import sha256
 from io import StringIO
 from pathlib import Path
 import os
@@ -10,7 +11,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from check_workbook_commit import audit_candidate_file, audit_sample_workbook
+from check_workbook_commit import audit_candidate_file, audit_sample_workbook, check_sample_workbook
+from release_workbook import ReleaseWorkbookReceipt
 from xlsx_read import Cell, Sheet, address_parts, col_letter
 
 
@@ -90,6 +92,32 @@ def audit(book: dict[str, Sheet], *, candidate: bool = True) -> str:
 
 
 class CaliforniaReleaseAuditTests(unittest.TestCase):
+    def test_tracked_release_selects_the_audit_from_the_approved_bytes(self) -> None:
+        """A declared schema alone cannot select the release audit or admit new bytes."""
+        with TemporaryDirectory() as folder:
+            workbook = Path(folder) / 'release.xlsm'
+            for explicit in (False, True):
+                with self.subTest(explicit=explicit):
+                    content = b'audited California workbook' if explicit else b'audited legacy workbook'
+                    release = sha256(content).hexdigest()
+                    workbook.write_bytes(content)
+                    with (patch.dict('release_workbook.APPROVED_WORKBOOKS', {
+                            release: ReleaseWorkbookReceipt('saved-risk-digest', explicit),
+                    }, clear=True), patch('check_workbook_commit.audit_sample_workbook') as audit_contents):
+                        audit_contents.return_value = 'saved-risk-digest'
+                        check_sample_workbook(workbook)
+                        audit_contents.assert_called_once_with(workbook, california_candidate=explicit)
+
+                        audit_contents.return_value = 'changed-risk-digest'
+                        with self.assertRaisesRegex(ValueError, 'saved trial and funding results'):
+                            check_sample_workbook(workbook)
+
+                        audit_contents.reset_mock()
+                        workbook.write_bytes(content + b' modified')
+                        with self.assertRaisesRegex(ValueError, 'approved synthetic artifact'):
+                            check_sample_workbook(workbook)
+                        audit_contents.assert_not_called()
+
     def test_v2_requires_the_explicit_candidate_audit(self) -> None:
         """Qualify the complete candidate only through the opt-in path."""
         book = fixture()
