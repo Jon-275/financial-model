@@ -4,6 +4,10 @@ The additional filing statuses are proposed capabilities. A filing-status releas
 
 ## Keep household facts and tax elections separate
 
+The [independent separate-return quote](../../tests/mfs_reference_quote.py) covers a bounded 2026 case. Both spouses live together in California all year, take the standard deduction, and have community wages and long-term brokerage gains. Each filer keeps their own payroll and federal and California losses. One household cash ledger sums wages, sale proceeds, spending and both owners' obligations.
+
+The $25,000 draw leaves a $0.718 shortfall. At $25,001, cash covers spending and obligations with $0.0572 left. The [tests](../../tests/test_risk_mfs_reference_quote.py) also check the investment income tax boundary, the Social Security wage cap, different federal and California basis, and excluded facts. The quote is a test reference for the future workbook implementation.
+
 The Single profile uses `Inputs!D137:F137` for the three scenario profiles (`Joint` or `Single`) and `Inputs!B137` for the selected profile. `Projection!CH` represents household structure (`Joint`, `Survivor`, or `Single`), and `Projection!F` represents filing status. `Inputs!B11` counts earners. A married couple can have one earner and two returns under MFS. Death changes household cash flows, benefits, and account ownership on their existing timeline. Eligibility and election determine the filing status independently for each tax year.
 
 Identify each taxpayer, account owner, jurisdiction, and tax year with a stable key. Record each year’s filing election and eligibility facts alongside the policy version and parameter year. Preserve the mapping from prior tax years to each taxpayer for Medicare surcharge lookback. Show the selected filing status, eligible tax year, and household tax total next to the projection inputs and outputs. For MFS, also show each return’s federal and California subtotals and the reconciliation to the household total. Keep the labels and supported boundaries consistent in the workbook, risk data, PDF, and public guide.
