@@ -55,7 +55,7 @@ class RunSettings:
     upper: float
 
 
-FILING_QUALIFICATION_PAIRS = 100
+FILING_QUALIFICATION_PAIRS = (100, trial.CAPACITY)
 # The longest existing longevity stresses (2204 and 2205) run to this age.
 MAX_STRESS_END_AGE = 105
 
@@ -71,7 +71,7 @@ class FilingCandidate:
 
 
 def _filing_run_settings(raw: Workbook, cached: Workbook, inflation: float) -> RunSettings:
-    """Read the literal run controls and check the 100-pair qualification budget."""
+    """Read the literal run controls for diagnostic and release-size qualification."""
     def settings(book: Workbook) -> tuple:
         """Read the consecutive run controls in their workbook order."""
         return tuple(row[0] for row in book['Risk_Settings'].iter_rows(
@@ -83,8 +83,8 @@ def _filing_run_settings(raw: Workbook, cached: Workbook, inflation: float) -> R
             or values != saved):
         raise ValueError('Risk_Settings!B29:B36 need matching literal and saved run controls.')
     count, seed, volatility, vary, deviation, persistence, lower, upper = values
-    if count != FILING_QUALIFICATION_PAIRS:
-        raise ValueError('Set Risk_Settings!B29 to 100 paired paths for filing qualification.')
+    if count not in FILING_QUALIFICATION_PAIRS:
+        raise ValueError('Set Risk_Settings!B29 to 100 or 1,000 paired paths for filing qualification.')
     if not 0 <= seed <= 2**32 - 1 or int(seed) != seed:
         raise ValueError('Enter a whole 32-bit random seed.')
     if volatility < 0 or vary not in (0, 1):
@@ -460,7 +460,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument('--soffice', default='soffice')
     parser.add_argument('--timeout', type=int, default=600)
     parser.add_argument('--test-filing-candidate', action='store_true',
-                        help='Write expected values for 100 pairs to a new .json file from a guarded Single v3 draft.')
+                        help='Write expected values for 100 or 1,000 pairs to a new .json file from a guarded Single v3 draft.')
     args = parser.parse_args(argv)
     if args.test_filing_candidate:
         try:

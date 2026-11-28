@@ -23,6 +23,15 @@ class FilingBootstrapTest(unittest.TestCase):
             for row, value in enumerate((100, 2026, 1, 0, .015, .5, -.02, .10), 29):
                 book.active[f'B{row}'] = value
         self.assertEqual(native_bootstrap._filing_run_settings(raw, cached, .02).count, 100)
+        for book in (raw, cached):
+            book.active['B29'] = 1000
+        self.assertEqual(native_bootstrap._filing_run_settings(raw, cached, .02).count, 1000)
+        for book in (raw, cached):
+            book.active['B29'] = 101
+        with self.assertRaisesRegex(ValueError, '100 or 1,000'):
+            native_bootstrap._filing_run_settings(raw, cached, .02)
+        for book in (raw, cached):
+            book.active['B29'] = 100
         cached.active['B30'] = 2027
         with self.assertRaisesRegex(ValueError, 'matching literal and saved'):
             native_bootstrap._filing_run_settings(raw, cached, .02)
