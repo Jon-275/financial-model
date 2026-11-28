@@ -1,5 +1,6 @@
 """Build a native Excel trial model from the same annual financial compiler."""
 import investment_results
+import irmaa_history
 from copy import deepcopy
 import re
 from types import ModuleType
@@ -73,13 +74,15 @@ def _settings(m):
 
 
 def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
-                  with_single_native_profile: bool = False) -> None:
+                  with_single_native_profile: bool = False, with_irmaa_history: bool = False) -> None:
     """Instantiate the compiled financial formulas; do not maintain a second policy."""
     for source, target in MODEL_SHEETS.items():
         if source == 'Inputs':
             rows = (*range(4, 134), WORKBOOK_JURISDICTION_ROW) if with_state_policy else range(4, 134)
             if with_single_native_profile:
                 rows = (*rows, PROFILE_ROW)
+            if with_irmaa_history:
+                rows = (*rows, *irmaa_history.HISTORY_ENTRY_ROWS)
             for row in rows:
                 if row in investment_results.RETIRED_ROWS:
                     continue
@@ -116,7 +119,7 @@ def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool 
 
 
 def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
-                          with_single_native_profile: bool = False) -> None:
+                          with_single_native_profile: bool = False, with_irmaa_history: bool = False) -> None:
     """Author the selected trial calendar and the applicable input checks."""
     put = lambda a,v,s=None:m.put(MARKET,a,v,s)
     put('A1','Market path and annual prices','detail_title')
@@ -143,7 +146,12 @@ def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
                     f'EXACT({selected},{cloned}))')
         put('AL3', MARKET_DISABLED_REASON, 'report_caption')
         put('AK4', 'Annual trial verification', 'label')
-        put('AL4', f'=IF(IFERROR({matching},FALSE()),{validation[1:]},"Check household identity for the annual trial")',
+        annual_validation = validation[1:]
+        if with_irmaa_history:
+            put('AK5', 'Trial Medicare return history', 'label')
+            put('AL5', irmaa_history.workbook_status_formula(end_age='$F$3', prefix='Inputs!'), 'report_caption')
+            annual_validation = f'IF(AL5="OK",{annual_validation},AL5)'
+        put('AL4', f'=IF(IFERROR({matching},FALSE()),{annual_validation},"Check household identity for the annual trial")',
             'report_caption')
     else:
         put('AL3', validation, 'report_caption')
@@ -369,12 +377,16 @@ def _bind_annual(m: ModuleType, *, with_single_native_profile: bool = False) -> 
 
 
 def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
-              with_single_native_profile: bool = False) -> None:
+              with_single_native_profile: bool = False, with_irmaa_history: bool = False,
+              with_filing_identity: bool = False) -> None:
     """Build the trial ledger while retaining the release guard in verification mode."""
+    if with_filing_identity and not (with_state_policy and with_single_native_profile and with_irmaa_history):
+        raise ValueError('Native filing identity requires the guarded California diagnostic with dated Medicare history.')
     _settings(m)
     _clone_annual(m, baseline, with_state_policy=with_state_policy,
-                  with_single_native_profile=with_single_native_profile)
-    _calendar_and_returns(m, with_state_policy=with_state_policy, with_single_native_profile=with_single_native_profile)
+                  with_single_native_profile=with_single_native_profile, with_irmaa_history=with_irmaa_history)
+    _calendar_and_returns(m, with_state_policy=with_state_policy, with_single_native_profile=with_single_native_profile,
+                          with_irmaa_history=with_irmaa_history)
     _bind_annual(m, with_single_native_profile=with_single_native_profile)
     native_balance_checks.configure(m)
     native_random.configure(m.put)
@@ -382,11 +394,11 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
     m.put(TRIAL,'A2','Enter a trial number in B3. Row 7 shows its results. Saved trials start in row 8. Enter 0 to return to the main plan.','report_caption')
     m.put(TRIAL,'A3','Trial to inspect','label');m.put(TRIAL,'B3',0,'input')
     m.put(TRIAL,'A4','Each pair has two saved rows. Random path 1 pairs with 1001 (add 1,000). Early-loss tests 2001–2013 pair with 2101–2113 (add 100). Tests 2201–2207 use fixed spending.','report_caption')
-    native_capture.configure(m,baseline,with_state_policy=with_state_policy)
+    native_capture.configure(m, baseline, with_state_policy=with_state_policy, with_filing_identity=with_filing_identity)
     native_funding_paths.configure(m)
-    native_results.configure(m,with_state_policy=with_state_policy)
+    native_results.configure(m, with_state_policy=with_state_policy, with_filing_identity=with_filing_identity)
     if with_single_native_profile:
-        # The production assumption record does not identify the household yet.
+        # Inspection is available before a filing-aware runner can save a batch.
         m.put(TRIAL, 'A2', 'Select a trial in B3 to inspect the live annual calculation. Saved results are disabled.',
               'report_caption')
         m.put(TRIAL, 'C7', '=0', 'whole')

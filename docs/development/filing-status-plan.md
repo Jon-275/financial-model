@@ -46,7 +46,11 @@ Run `PYTHONPATH=tools python tests/single_profile_acceptance.py` to rebuild and 
 
 The opt-in live trial diagnostic uses the same annual formulas as the base workbook. Single and survivor cases exercise fixed and flexible spending, early losses, inflation and a medical reserve. Calc and Excel for Mac 16.115.2 each reconciled 2,304 annual values across six valid cases and blocked an invalid profile. Batch runs and publication remain disabled while saved risk identity and prior-year Medicare filing facts are qualified. [Desktop evidence](https://github.com/Jon-275/financial-model/pull/89)
 
+The authoring-only `--test-single-native-identity` diagnostic adds explicit California and dated Medicare return facts to the v3 worksheet record. The live trial uses the validation for its selected end age. Before enabling saved batches, add a separate preflight for the longest batch horizon, which can extend to age 105. Check it before the runner changes the output areas so a missing return needed only by a stress case blocks the run.
+
 ## Primary sources
+
+- Medicare looks at the filed status and income for the applicable past tax year. The dated-history diagnostic verifies those two facts when covered people need them. It also checks an extended market trial, where the additional year can make a past return relevant. [SSA Medicare lookback](https://secure.ssa.gov/poms.nsf/lnx/0601101010) · [SSA filing status and tiers](https://secure.ssa.gov/poms.nsf/lnx/0601101020)
 
 - Federal status eligibility and 2026 amounts. [IRS filing status](https://www.irs.gov/filing/filing-status) · [IRS Revenue Procedure 2025-32](https://www.irs.gov/irb/2025-45_IRB)
 - Separate returns and community income. [IRS Publication 555](https://www.irs.gov/publications/p555) · [California separate-filing guidance](https://www.ftb.ca.gov/file/personal/filing-status/married-rdp-filing-separately.html)

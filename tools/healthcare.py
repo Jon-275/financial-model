@@ -5,7 +5,10 @@ Detailed coverage is an opt-in, annual US-contiguous-states model.
 The funding solver evaluates the same credit formula at each candidate MAGI.
 """
 
+from types import ModuleType
+
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
+import irmaa_history
 
 SHEET = 'Healthcare'
 INPUT_STATUS = 'Inputs!$B$125'
@@ -123,7 +126,7 @@ def _tables(m):
     m.put(s, 'A228', 'https://www.irs.gov/irb/2026-31_irb', 'note')
 
 
-def _inputs(m, *, with_single_filing_profile=False):
+def _inputs(m, *, with_single_filing_profile=False, with_irmaa_history=False):
     s = 'Inputs'
     m.put(s, 'A100', 'HEALTHCARE BY PERSON (OPTIONAL)', 'band')
     for row, (label, default, note, kind) in enumerate(CONTROL_ROWS, 101):
@@ -140,22 +143,27 @@ def _inputs(m, *, with_single_filing_profile=False):
         (102, 0, 4), (103, 0, 4), (104, 0, 126), (105, 0, 126),
         (116, 0, 1), (117, 0, 1), (121, 1, 2),
     ))
+    history_minimum = () if with_irmaa_history else ('MIN(B122:B123)>=-1',)
+    numeric = ('COUNT(INDEX(D101:F121,0,B4),INDEX(D124:F124,1,B4))=22' if with_irmaa_history
+               else 'COUNT(INDEX(D101:F124,0,B4))=24')
     checks = ','.join((
-        'COUNT(INDEX(D101:F124,0,B4))=24',
+        numeric,
         *(f'B{row}=INT(B{row}),B{row}>={low},B{row}<={high}' for row, low, high in ints),
-        'MIN(B106:B115,B118:B120)>=0', 'MIN(B122:B123)>=-1',
+        'MIN(B106:B115,B118:B120)>=0', *history_minimum,
         'B124>=0', 'B124<=1',
         'OR(B116=0,B102=1,B102=4)', 'OR(B117=0,B103=1,B103=4)',
     ))
     ready = f'AND(B101=1,{checks})'
     if with_single_filing_profile:
         primary_rows = (101, 102, 104, 106, 108, 110, 112, 114, 116, 119, 121, 122, 123, 124)
+        if with_irmaa_history:
+            primary_rows = tuple(row for row in primary_rows if row not in (122, 123))
         primary_sources = ','.join(f'INDEX(D{r}:F{r},1,B4)' for r in primary_rows)
         primary_checks = ','.join((
             f'COUNT({primary_sources})={len(primary_rows)}',
             *(f'B{row}=INT(B{row}),B{row}>={low},B{row}<={high}'
               for row, low, high in ints if row in primary_rows),
-            'MIN(B106,B108,B110,B112,B114,B119)>=0', 'MIN(B122:B123)>=-1',
+            'MIN(B106,B108,B110,B112,B114,B119)>=0', *history_minimum,
             'B124>=0', 'B124<=1', 'OR(B116=0,B102=1,B102=4)',
         ))
         solo = f'EXACT(B{WORKBOOK_HOUSEHOLD_PROFILE_ROW},"Single")'
@@ -165,6 +173,33 @@ def _inputs(m, *, with_single_filing_profile=False):
     m.put(s, 'A125', 'Healthcare input check', 'label')
     m.put(s, 'B125', status, 'note')
     m.put(s, 'G125', 'Check Healthcare for missing quotes or Medicare income.', 'note')
+    if with_irmaa_history:
+        _return_history_inputs(m)
+
+
+def _return_history_inputs(m: ModuleType) -> None:
+    """Add the filing status and year beside the two historical Medicare incomes."""
+    sheet = 'Inputs'
+    for entry in irmaa_history.HISTORY:
+        m.put(sheet, f'A{entry.magi}', f'Medicare income from the {entry.name}', 'label')
+        m.put(sheet, f'G{entry.magi}',
+              'For a return Medicare uses, enter adjusted gross income plus tax-exempt interest.', 'note')
+        for row, label, note in (
+            (entry.status, f'Filing status for the {entry.name}',
+             'Use the status on that return. Enter MFJ for married filing jointly or Single.'),
+            (entry.year, f'Tax year of the {entry.name}',
+             'Use the year on the return. If the opening year changes, check which returns the plan needs.'),
+        ):
+            m.put(sheet, f'A{row}', label, 'label')
+            m.put(sheet, f'B{row}', irmaa_history.selector_formula(row), 'input_active')
+            for column in 'DEF':
+                m.put(sheet, f'{column}{row}', '', 'input')
+            m.put(sheet, f'G{row}', note, 'note')
+    where = irmaa_history.HISTORY_CHECK_ROW
+    m.put(sheet, f'A{where}', irmaa_history.HISTORY_LABEL, 'label')
+    m.put(sheet, f'B{where}', irmaa_history.workbook_status_formula(end_age='$B$53'), 'note')
+    m.put(sheet, f'G{where}',
+          'Only detailed Medicare coverage in the first two forecast years needs these returns.', 'note')
 
 
 def _irmaa_per_beneficiary(mag, filing, factor, year):
@@ -195,7 +230,7 @@ def _write_healthcare_row(m, row, values):
         m.put(SHEET, f'{col}{row}', m.active(row, expr), style)
 
 
-def _healthcare_rows(m, *, with_single_filing_profile=False):
+def _healthcare_rows(m, *, with_single_filing_profile=False, with_irmaa_history=False):
     s = SHEET
     m.put(s, 'A1', 'Healthcare by person', 'title')
     m.put(s, 'A2', 'Costs are annual. Detailed mode separates Marketplace credits, Medicare surcharges and HSA reimbursements.', 'note')
@@ -227,7 +262,9 @@ def _healthcare_rows(m, *, with_single_filing_profile=False):
         lookback = 'Inputs!$B$122' if row == 6 else 'Inputs!$B$123' if row == 7 else f'{m.pj("AK",row-2)}+{m.pj("AG",row-2)}'
         prior_filing = (f'IF(Inputs!$B$8-{7-row}>Inputs!$B$54,"Single","MFJ")'
                         if row < 8 else m.pj('F', row-2))
-        if with_single_filing_profile and row < 8:
+        if with_irmaa_history and row < 8:
+            prior_filing = f'Inputs!$B${irmaa_history.HISTORY[row - 6].status}'
+        elif with_single_filing_profile and row < 8:
             # Diagnostic assumes the Single household was also Single in the two lookback years.
             prior_filing = f'IF({solo},"Single",{prior_filing})'
         missing_irmaa = f'AND(W{row}+X{row}>0,Y{row}=-1)' if row < 8 else 'FALSE()'
@@ -323,7 +360,7 @@ def _healthcare_rows(m, *, with_single_filing_profile=False):
         _write_healthcare_row(m, row, vals)
 
 
-def configure(m, wb, *, with_single_filing_profile=False):
+def configure(m, wb, *, with_single_filing_profile=False, with_irmaa_history=False):
     """Append healthcare controls, tax inputs and annual schedules to a plan.
 
     Run after base Projection formulas so healthcare-owned cells are the final
@@ -332,12 +369,12 @@ def configure(m, wb, *, with_single_filing_profile=False):
     if SHEET not in m.MODULES:
         m.MODULES.append(SHEET)
     _tables(m)
-    _inputs(m, with_single_filing_profile=with_single_filing_profile)
+    _inputs(m, with_single_filing_profile=with_single_filing_profile, with_irmaa_history=with_irmaa_history)
     _healthcare_rows(m)
     m.put('Projection', 'BA4', 'Gross healthcare before Marketplace credit')
     m.put('Projection', 'P4', 'HSA reimbursement for eligible healthcare')
 
 
-def configure_single_household(m):
+def configure_single_household(m, *, with_irmaa_history=False):
     """Author the visible household formulas after risk clones ship-schema formulas."""
-    _healthcare_rows(m, with_single_filing_profile=True)
+    _healthcare_rows(m, with_single_filing_profile=True, with_irmaa_history=with_irmaa_history)
