@@ -40,7 +40,7 @@ The Excel Accessibility Checker found three charts without alternative text and 
 
 The rebuilt fictional workbook has SHA-256 `5fd56b2259bac7afe740b1b8cf789aebd919e45d3443f588a1e6261d5db24d45`. Its matching tagged PDF has SHA-256 `e3ab7ae134edae2775dbbfd71b94e9bb41a0de7a50b1519cc3f01e0130edb581`. The PDF matched 335 Summary cells and 244 chart values. The workbook privacy and embedded macro checks passed. The saved trial, funding ledger, chart data, and base projection and cash flow worksheets matched the prior candidate. Native and accessibility checks are tracked by exact workbook hash.
 
-The facilitator materials include the checksum-verified frozen v1.0.0 site, shortfall fixture and coded forms for baseline and candidate sessions. Participant scheduling and coded observations are pending.
+Staff prepared the checksum-verified frozen v1.0.0 site, shortfall fixture and coded forms for the study. These materials are archived. [Archived study protocol](first-use-and-web.md#archived-study-protocol)
 
 ### Saved native risk run
 
@@ -62,6 +62,6 @@ The rebuilt PDF has one main heading, five section headings, six bookmarks, four
 
 The v1.0.1 presentation release uses the reconciled Mac run, save and reopen, print matrix, workbook and PDF accessibility checks described above, and an exact-byte publication and rollback check. The release notes and risk guide disclose the Mac cancellation limitation.
 
-D2 runs in parallel with the release. Use the frozen v1.0.0 files for the staffed walkthrough and consented baseline sessions. Use the verified v1.0.1 files for the follow-up. Feed the coded observations into U1.
+D2 was canceled on November 28, 2026. No participant sessions remain planned. Use maintainer walkthroughs and documented support issues to guide U1.
 
 Windows remains unverified. Windows desktop Excel was unavailable for testing.

@@ -20,6 +20,7 @@ from xlsx_read import Workbook
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+from state_policy import WORKBOOK_STATE_POLICY_NATIVE_SCHEMA
 from xlsx_values import write_values
 
 
@@ -145,6 +146,15 @@ def prepare(source: Path, revision: str, expected: str, directory: Path, case: s
     write_json(directory / 'fixture.json', fixture)
 
 
+def reference_authoring_options(schema: str) -> tuple[str, ...]:
+    """Keep edited benchmarks on the state policy of their pinned release."""
+    if schema == WORKBOOK_STATE_POLICY_NATIVE_SCHEMA:
+        return ('--test-california-policy',)
+    if schema == 'retirement-risk-native-v1':
+        return ()
+    raise ValueError('Cannot author an edited reference for an unsupported native schema.')
+
+
 def make_reference(directory: Path, soffice: str) -> None:
     """Reuse the pinned standard snapshot or run the pinned independent bootstrap."""
     fixture = load_fixture(directory)
@@ -156,6 +166,7 @@ def make_reference(directory: Path, soffice: str) -> None:
     reference = directory.resolve() / 'reference.xlsx'
     if reference.exists() or (directory / 'reference.json').exists():
         raise ValueError('The fixture already has a reference. Use a new fixture directory to rebuild it.')
+    authoring_options = reference_authoring_options(fixture['risk_schema'])
     with TemporaryDirectory(dir=directory) as temporary:
         build = Path(temporary).resolve()
         archive = git('archive', '--format=zip', fixture['commit'], 'tools', 'workbook/build-template.xlsx')
@@ -165,7 +176,7 @@ def make_reference(directory: Path, soffice: str) -> None:
         template = build / 'workbook/build-template.xlsx'
         plan, authored, draft, edited = (build / name for name in ('plan.json', 'author.xlsx', 'draft.xlsx', 'edited.xlsx'))
         for script, arguments in (
-            ('model_plan.py', (template, plan)), ('author_model.py', (plan, authored)),
+            ('model_plan.py', (*authoring_options, template, plan)), ('author_model.py', (plan, authored)),
             ('package_model.py', (template, plan, authored, draft)),
         ):
             subprocess.run([sys.executable, str(tools / script), *map(str, arguments)], check=True)
