@@ -31,6 +31,9 @@ MODEL_SHEETS = {
 }
 BASE_LAYOUT = {trial: base for base,trial in MODEL_SHEETS.items() if base!='Inputs'}
 DIAGNOSTIC_PRECUT_COLUMN = 'CK'
+INSPECTION_HISTORY_ADDRESS = 'AL5'
+BATCH_HISTORY_ADDRESS = 'AL6'
+BATCH_HISTORY_HORIZON = 'MAX(Inputs!$B$53,105)'
 
 
 def _rename(value):
@@ -119,7 +122,8 @@ def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool 
 
 
 def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
-                          with_single_native_profile: bool = False, with_irmaa_history: bool = False) -> None:
+                          with_single_native_profile: bool = False, with_irmaa_history: bool = False,
+                          with_filing_identity: bool = False) -> None:
     """Author the selected trial calendar and the applicable input checks."""
     put = lambda a,v,s=None:m.put(MARKET,a,v,s)
     put('A1','Market path and annual prices','detail_title')
@@ -149,8 +153,14 @@ def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
         annual_validation = validation[1:]
         if with_irmaa_history:
             put('AK5', 'Trial Medicare return history', 'label')
-            put('AL5', irmaa_history.workbook_status_formula(end_age='$F$3', prefix='Inputs!'), 'report_caption')
-            annual_validation = f'IF(AL5="OK",{annual_validation},AL5)'
+            put(INSPECTION_HISTORY_ADDRESS, irmaa_history.workbook_status_formula(end_age='$F$3', prefix='Inputs!'),
+                'report_caption')
+            annual_validation = f'IF({INSPECTION_HISTORY_ADDRESS}="OK",{annual_validation},{INSPECTION_HISTORY_ADDRESS})'
+            if with_filing_identity:
+                put('AK6', 'Full-batch Medicare return history', 'label')
+                put(BATCH_HISTORY_ADDRESS,
+                    irmaa_history.workbook_status_formula(end_age=BATCH_HISTORY_HORIZON, prefix='Inputs!'),
+                    'report_caption')
         put('AL4', f'=IF(IFERROR({matching},FALSE()),{annual_validation},"Check household identity for the annual trial")',
             'report_caption')
     else:
@@ -386,7 +396,7 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
     _clone_annual(m, baseline, with_state_policy=with_state_policy,
                   with_single_native_profile=with_single_native_profile, with_irmaa_history=with_irmaa_history)
     _calendar_and_returns(m, with_state_policy=with_state_policy, with_single_native_profile=with_single_native_profile,
-                          with_irmaa_history=with_irmaa_history)
+                          with_irmaa_history=with_irmaa_history, with_filing_identity=with_filing_identity)
     _bind_annual(m, with_single_native_profile=with_single_native_profile)
     native_balance_checks.configure(m)
     native_random.configure(m.put)

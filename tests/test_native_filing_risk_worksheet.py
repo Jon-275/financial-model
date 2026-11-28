@@ -8,6 +8,8 @@ import unittest
 from openpyxl import Workbook
 
 from filing_risk_identity import FILING_CONTEXT_REFS, FILING_NATIVE_CONTEXT, FILING_NATIVE_SCHEMA
+from filing_profile import MARKET_DISABLED_REASON
+from irmaa_history import workbook_status_formula
 import native_capture
 import native_results
 import native_risk
@@ -109,6 +111,22 @@ class NativeFilingRiskWorksheetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'California'):
             native_results.configure(results, with_filing_identity=True)
         self.assertFalse(results.cells)
+
+    def test_only_v3_authors_the_full_batch_history_formula(self) -> None:
+        """Keep inspection history distinct and leave guarded batches disabled."""
+        for filing_identity in (False, True):
+            with self.subTest(filing_identity=filing_identity):
+                plan = WorksheetPlan()
+                native_risk._calendar_and_returns(plan, with_state_policy=True, with_single_native_profile=True,
+                                                  with_irmaa_history=True, with_filing_identity=filing_identity)
+                market = plan.cells['Market_Paths']
+                self.assertEqual(market['AL3'], MARKET_DISABLED_REASON)
+                self.assertEqual(market['AL5'], workbook_status_formula(end_age='$F$3', prefix='Inputs!'))
+                if filing_identity:
+                    self.assertEqual(market['AL6'],
+                                     workbook_status_formula(end_age='MAX(Inputs!$B$53,105)', prefix='Inputs!'))
+                else:
+                    self.assertNotIn('AL6', market)
 
     def test_native_author_cannot_enable_v3_without_the_verify_only_guard(self) -> None:
         """Require the history and the inspection-only native trial call path."""

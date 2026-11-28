@@ -27,15 +27,18 @@ CASES = {
     'active-edit': {'D139': 'MFJ'},
     'inactive-edit': {'E139': 'MFJ'},
     'blank': {f'D{row}': None for row in (122, 123, 138, 139, 140, 141)} | {'D104': 65},
+    'base-ready-batch-blocked': {'D53': 63, 'D104': 64, 'D141': None},
+    'longevity-blocked': {'D53': 63, 'D104': 64, 'D141': None},
+    'longevity-ready': {'D53': 63, 'D104': 64},
 }
 
 
-def calculate(draft: Path, root: Path, name: str, office: str) -> Path:
+def calculate(draft: Path, root: Path, name: str, office: str, *, trial: int = 2001) -> Path:
     """Create a disposable trial input and recalculate it in an isolated profile."""
     source, output = root / f'{name}.xlsx', root / name
     output.mkdir()
     overrides = {'Inputs': {'B4': 1, **{f'D{row}': value for row, value in COMMON.items()}, **CASES[name]},
-                 'Risk_Trials': {'B3': 2001}, 'Risk_Settings': {'B31': 0}}
+                 'Risk_Trials': {'B3': trial}, 'Risk_Settings': {'B31': 0}}
     prepare_xlsx(draft, source, overrides, compact=True)
     return recalculate(source, output, output / 'profile', office, 600)
 
@@ -49,7 +52,7 @@ def inspect(path: Path) -> tuple[FilingRiskIdentity, str]:
         assert tables['B266'].value == 'workbook-state-policy-v1'
         assert tables['B267'].value == 'ca-individual-v1'
         assert inputs['B136'].value == 'CA'
-        assert inputs['B142'].value == market['AL5'].value == market['J3'].value == 'OK'
+        assert inputs['B142'].value == market['AL5'].value == market['AL6'].value == market['J3'].value == 'OK'
         assert market['AL3'].value == MARKET_DISABLED_REASON
         assert book['Trial_Inputs']['B70'].value > 1
         assert book['Risk_Trials']['C7'].value == 0
@@ -97,9 +100,29 @@ def reject(action: Callable[[], object], expected: str) -> None:
         raise AssertionError(f'Expected refusal containing {expected!r}')
 
 
+def verify_batch_history(draft: Path, root: Path, office: str) -> None:
+    """Calculate the same return inputs against the base and age-105 horizons."""
+    cases = (('base-ready-batch-blocked', 2001, 63, 'OK', False),
+             ('longevity-blocked', 2204, 105, 'opening-year return', False),
+             ('longevity-ready', 2204, 105, 'OK', True))
+    for name, trial, end_age, inspection, ready in cases:
+        calculated = calculate(draft, root, name, office, trial=trial)
+        with Workbook(calculated) as book:
+            market = book['Market_Paths']
+            assert book['Inputs']['B142'].value == 'OK'
+            assert market['F3'].value == end_age
+            assert inspection in market['AL5'].value
+            assert market['AL6'].formula and 'MAX(Inputs!$B$53,105)' in market['AL6'].formula
+            assert ('OK' if ready else 'opening-year return') in market['AL6'].value
+            assert market['AL3'].value == MARKET_DISABLED_REASON
+            assert book['Risk_Trials']['C7'].value == 0
+            assert not book['Risk_Data']['Z6'].value
+    print('PASS full-batch history through age 105, with the guarded batch still disabled.')
+
+
 def verify(draft: Path, root: Path, office: str) -> None:
     """Verify binding, no-op inactive edits, stale caches and the publication refusal."""
-    known, active, inactive, blank = (calculate(draft, root, name, office) for name in CASES)
+    known, active, inactive, blank = (calculate(draft, root, name, office) for name in ('known', 'active-edit', 'inactive-edit', 'blank'))
     identity, record = inspect(known)
     assert identity.values == ('Single', 'MFJ', 'Single', 2025, 2026)
     assert inspect(inactive) == (identity, record)
@@ -117,12 +140,13 @@ def verify(draft: Path, root: Path, office: str) -> None:
     reject(lambda: inspect(corrupt_context), 'does not match the selected filing')
 
     default_macro, state_macro, published = (root / name for name in ('default.xlsm', 'state.xlsm', 'published.xlsx'))
-    reject(lambda: package_macro(draft, default_macro), 'explicit state policy')
-    reject(lambda: prepare_state_macro(draft, state_macro), 'supported native schema')
+    reject(lambda: package_macro(draft, default_macro), 'filing-profile workbook')
+    reject(lambda: prepare_state_macro(draft, state_macro), 'filing-profile workbook')
     # Use the verified Calc output to exercise bootstrap's existing reader and publication order.
     with patch('native_bootstrap._calculate', return_value=known):
         reject(lambda: bootstrap(draft, published, office, 600), 'Build the native template')
     assert not any(path.exists() for path in (default_macro, state_macro, published))
+    verify_batch_history(draft, root, office)
     print('PASS native filing identity, active/inactive edits, blank history, stale caches and publication refusals.')
 
 
