@@ -56,6 +56,16 @@ class MultiStateRunnerTests(unittest.TestCase):
         self.assertEqual(annual.count(ordered), 1)
         self.assertNotIn(ordered, state_policy_runner_source(base))
 
+    def test_refreshes_the_wider_multi_state_funding_source_bank(self) -> None:
+        """Keep both first-year refreshes and each later source block in order."""
+        base = SOURCE.read_text(encoding='ascii')
+        explicit = state_policy_runner_source(base, with_multi_state_runtime=True)
+        self.assertEqual(explicit.count('solver.Range("BE2:BE234").Calculate'), 2)
+        self.assertIn('firstSourceRow = 235 + (yearRow - 7) * 36', explicit)
+        legacy = state_policy_runner_source(base)
+        self.assertEqual(legacy.count('solver.Range("BE2:BE233").Calculate'), 2)
+        self.assertIn('firstSourceRow = 234 + (yearRow - 7) * 36', legacy)
+
     def test_policy_is_validated_before_state_or_publication_writes(self) -> None:
         """Require admission first and reread policy just before capture publication."""
         source = state_policy_runner_source(SOURCE.read_text(encoding='ascii'), with_multi_state_runtime=True)

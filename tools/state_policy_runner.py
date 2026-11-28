@@ -109,7 +109,18 @@ def state_policy_runner_source(source: str, *, with_multi_state_runtime: bool = 
     if with_multi_state_runtime:
         # The trial ledger reads its own state across worksheet boundaries.
         state_input = f'    inputs.Range("B{WORKBOOK_JURISDICTION_ROW}").Calculate\n'
-        changes += ((trial_inputs, state_input + trial_inputs),)
+        # The v4 funding source bank adds one shared state formula to the first block.
+        first_bank_end = 234
+        old_first_year = 'solver.Range("BE2:BE233").Calculate'
+        new_first_year = f'solver.Range("BE2:BE{first_bank_end}").Calculate'
+        if source.count(old_first_year) != 2:
+            raise ValueError('Expected the two ordered first-year funding refreshes.')
+        source = source.replace(old_first_year, new_first_year)
+        changes += (
+            (trial_inputs, state_input + trial_inputs),
+            ('firstSourceRow = 234 + (yearRow - 7) * 36',
+             f'firstSourceRow = {first_bank_end + 1} + (yearRow - 7) * 36'),
+        )
     for before, after in changes:
         if source.count(before) != 1:
             raise ValueError(f'Expected one state preflight anchor for {before.strip().splitlines()[0]!r}.')
