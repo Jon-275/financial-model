@@ -12,7 +12,8 @@ from pyopenvba import ExcelFile
 from pyopenvba.cfb import CFB
 from pyopenvba.vba import decompress
 
-from filing_policy_runner import reject_filing_runner_layout
+from filing_native_candidate import verify_filing_candidate
+from filing_policy_runner import filing_policy_runner_source, reject_filing_runner_layout
 from risk_engine.scenario import workbook_has_explicit_state_policy
 from state_policy_runner import state_policy_runner_source, verify_pairing
 from vba_declarations import audit_vba_declarations
@@ -51,8 +52,13 @@ def audit_project_metadata(payload, module_names):
                     raise ValueError('The VBA project contains a local profile path.')
 
 
-def _runner_source(state_policy_preflight: bool, test_runner_source: str | None) -> str:
+def _runner_source(state_policy_preflight: bool, test_runner_source: str | None, *,
+                   filing_candidate: bool = False) -> str:
     """Select one audited source without changing the published default."""
+    if filing_candidate:
+        if state_policy_preflight or test_runner_source is not None:
+            raise ValueError('The disposable filing candidate must use only its reviewed preflight.')
+        return filing_policy_runner_source(SOURCE.read_text(encoding='ascii'))
     if test_runner_source is not None:
         if state_policy_preflight:
             raise ValueError('Use either the state-policy preflight or a local test source.')
@@ -63,17 +69,21 @@ def _runner_source(state_policy_preflight: bool, test_runner_source: str | None)
 
 def verify_project(
     path: str | Path, *, state_policy_preflight: bool = False, test_runner_source: str | None = None,
+    filing_candidate: bool = False,
 ) -> None:
     """Require the selected runner, empty document modules and approved references."""
-    expected_runner = _runner_source(state_policy_preflight, test_runner_source)
+    expected_runner = _runner_source(state_policy_preflight, test_runner_source, filing_candidate=filing_candidate)
     with ZipFile(path) as archive:
         book = etree.fromstring(archive.read('xl/workbook.xml'))
         _reject_mfs_diagnostic(book)
-        raw = load_workbook(path, read_only=True, keep_links=False)
-        try:
-            reject_filing_runner_layout(raw)
-        finally:
-            raw.close()
+        if filing_candidate:
+            verify_filing_candidate(path)
+        else:
+            raw = load_workbook(path, read_only=True, keep_links=False)
+            try:
+                reject_filing_runner_layout(raw)
+            finally:
+                raw.close()
         if state_policy_preflight:
             verify_pairing(Path(path))
         sheets = book.find('{*}sheets')
@@ -86,6 +96,8 @@ def verify_project(
         runner = modules.pop(MODULE)
         if runner.splitlines() != expected_runner.splitlines():
             source_name = 'state-policy preflight' if state_policy_preflight else 'published'
+            if filing_candidate:
+                source_name = 'filing qualification'
             raise ValueError(f'The embedded runner differs from its {source_name} source.')
         audit_vba_declarations(runner)
         for source in modules.values():
@@ -102,6 +114,7 @@ def verify_project(
 
 def package_macro(
     source: str | Path, destination: str | Path, *, state_policy_preflight: bool = False, test_runner_source: str | None = None,
+    filing_candidate: bool = False,
 ) -> None:
     """Package the default released runner or an explicitly selected candidate."""
     source, destination = Path(source), Path(destination)
@@ -111,14 +124,17 @@ def package_macro(
         raise FileExistsError(destination)
     with ZipFile(source) as original:
         _reject_mfs_diagnostic(etree.fromstring(original.read('xl/workbook.xml')))
-    source_text = _runner_source(state_policy_preflight, test_runner_source)
-    draft = load_workbook(source, read_only=True, keep_links=False)
-    try:
-        reject_filing_runner_layout(draft)
-        if not state_policy_preflight and test_runner_source is None and workbook_has_explicit_state_policy(draft):
-            raise ValueError('An explicit state policy workbook requires the state-policy preflight candidate.')
-    finally:
-        draft.close()
+    source_text = _runner_source(state_policy_preflight, test_runner_source, filing_candidate=filing_candidate)
+    if filing_candidate:
+        verify_filing_candidate(source)
+    else:
+        draft = load_workbook(source, read_only=True, keep_links=False)
+        try:
+            reject_filing_runner_layout(draft)
+            if not state_policy_preflight and test_runner_source is None and workbook_has_explicit_state_policy(draft):
+                raise ValueError('An explicit state policy workbook requires the state-policy preflight candidate.')
+        finally:
+            draft.close()
     if state_policy_preflight:
         verify_pairing(source)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -141,7 +157,8 @@ def package_macro(
             code = source_text.replace('\n', '\r\n')
             workbook.add_vba_project().add_module(MODULE, code)
             workbook.save()
-        verify_project(build, state_policy_preflight=state_policy_preflight, test_runner_source=test_runner_source)
+        verify_project(build, state_policy_preflight=state_policy_preflight, test_runner_source=test_runner_source,
+                       filing_candidate=filing_candidate)
         # One filesystem operation publishes the complete file and refuses to overwrite another run.
         link(build, destination)
 

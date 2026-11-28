@@ -21,12 +21,14 @@ class DiagnosticAdmissionTest(TestCase):
             'returns only': sheet_xml('mfs returns'),
             'audit only': sheet_xml('MFS Audit'),
         }
+        modes = ({}, {'state_policy_preflight': True}, {'test_runner_source': 'local test runner'},
+                 {'filing_candidate': True})
         with TemporaryDirectory() as folder:
             source, output = (Path(folder, f'diagnostic.{extension}') for extension in ('xlsx', 'xlsm'))
             for fixture, content in cases.items():
                 with ZipFile(source, 'w') as archive:
                     archive.writestr('xl/workbook.xml', f'<workbook>{content}</workbook>')
-                for mode in ({}, {'state_policy_preflight': True}, {'test_runner_source': 'local test runner'}):
+                for mode in modes:
                     with self.subTest(fixture=fixture, mode=mode):
                         with self.assertRaisesRegex(ValueError, 'one-year MFS diagnostic'):
                             package_macro(source, output, **mode)

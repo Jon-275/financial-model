@@ -46,7 +46,24 @@ Run `PYTHONPATH=tools python tests/single_profile_acceptance.py` to rebuild and 
 
 The opt-in live trial diagnostic uses the same annual formulas as the base workbook. Single and survivor cases exercise fixed and flexible spending, early losses, inflation and a medical reserve. Calc and Excel for Mac 16.115.2 each reconciled 2,304 annual values across six valid cases and blocked an invalid profile. Batch runs and publication remain disabled while saved risk identity and prior-year Medicare filing facts are qualified. [Desktop evidence](https://github.com/Jon-275/financial-model/pull/89)
 
-The authoring-only `--test-single-native-identity` diagnostic adds explicit California and dated Medicare return facts to the v3 worksheet record. The live trial uses the validation for its selected end age. Before enabling saved batches, add a separate preflight for the longest batch horizon, which can extend to age 105. Check it before the runner changes the output areas so a missing return needed only by a stress case blocks the run.
+The authoring-only `--test-single-native-identity` diagnostic adds explicit California and dated Medicare return facts to the v3 worksheet record. The live trial checks its selected end age. The separate desktop fixture checks the longest batch horizon before the run starts. An opening-year return needed only by a stress can block the batch while a shorter inspection stays ready.
+
+On November 28, 2026, the first disposable Single v3 run in Excel for Mac 16.115.2 matched the independent comparison on 233 outcomes, 10,825 filled fields, and three ranked funding paths. The fresh workbook SHA-256 was `1656c7108f51ae5e4533fbefa860d844176930ebb344fceed6880d99425c9ef3`. The completed native save SHA-256 was `5c07f0f6c43ed65dd358e9f5f3c7eb513b5066d7397703b58b2e05377c63d41d`. The independent reference SHA-256 was `c98dcd7ed5907d038b9fe8c4ed541ef4173e06ab2c94763539ba394d8f43b544`. [Desktop check instructions](../../tests/README.md#verify-the-single-v3-desktop-candidate)
+
+The native save reopened with the same bytes and complete results. Changing the active filing history made the result stale. Entering the wrong opening-year return date made it invalid and the runner gave a corrective message. After each save, all 595,814 prior trial and funding fields matched the completed batch. The stale and invalid save hashes are `ca65eefb606bf3b1f5c4ef9ea2c77bfee4a1ae7748397b8213a91e2ba9687965` and `c646ad365f47bf2ebf0b2d82c774862ad483d79288de7d403f651ec13406fe16`. Excel for Windows remains unverified.
+
+Letter and A4 prints from the same save passed in today’s dollars. Each six-page Summary matched 259 saved cells and 57 chart coordinates, including the visible Single filer label. The largest chart difference was 0.957 PDF points. Both Annual Detail prints showed the five ages, 62 through 66, on one page. The temporary print copies preserved the saved data on every worksheet.
+
+| Native PDF | SHA-256 |
+| --- | --- |
+| Summary, Letter | `63c19c38fc2ef9eb7984d79de8e7adaea21e39c9c6bc881ce4111d1dbb27cf6e` |
+| Summary, A4 | `9e2d29286c9c482a97d6757911fb0d59971cfb243736c7c172e13c4923c79830` |
+| Annual Detail, Letter | `e30104c1e02faf8ca087b0c6ef1c26052d8cf035fd184b32ba278fe2ea308e51` |
+| Annual Detail, A4 | `ec8e50e42c691407bba8453033cd1b3e4f55abaab4a467872abdffbb58d1884b` |
+
+The release-size fixture uses 1,000 pairs with seed 2026, a plan through age 95, and stresses through age 105. The independent calculation, after checking the Calc results, produced 2,033 expected outcomes and 209,271 stored trial and funding values. The desktop fixture SHA-256 is `ebc140af1793f3f7b70114c75999c88ea5ab4f94f0e72876abb6ac22063e85a2`. The independent reference SHA-256 is `a028a1c563da37680e93e15498484869860c140902d3339f053e57684569beba`.
+
+Qualification is still open for the 1,000-pair Excel save and an interactive cancellation and retry. Use separate saves to prove the cancelled run hides its report results, retains the previous batch and restores the inspection. Match the retry to the independent reference and record the restored Excel settings and sheet protection. [Recovery checklist](../../tests/README.md#verify-the-single-v3-desktop-candidate)
 
 ## Primary sources
 

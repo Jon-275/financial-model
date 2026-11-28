@@ -121,9 +121,21 @@ def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool 
     m.put(trial_inputs,'B70',f'=IF(AND({CONTROL}>0,{MARKET}!J3="OK",Inputs!B70>1),{MARKET}!D3,0)','whole')
 
 
+def filing_inspection_formula(*, with_state_policy: bool, with_irmaa_history: bool) -> str:
+    """Build the annual trial gate from the effective household and market inputs."""
+    selected = f'Inputs!$B${PROFILE_ROW}'
+    cloned = f'Trial_Inputs!$B${PROFILE_ROW}'
+    matching = (f'AND(OR(EXACT({selected},"Joint"),EXACT({selected},"Single")),'
+                f'EXACT({selected},{cloned}))')
+    annual_validation = _validation(with_state_policy=with_state_policy)[1:]
+    if with_irmaa_history:
+        annual_validation = f'IF({INSPECTION_HISTORY_ADDRESS}="OK",{annual_validation},{INSPECTION_HISTORY_ADDRESS})'
+    return f'=IF(IFERROR({matching},FALSE()),{annual_validation},"Check household identity for the annual trial")'
+
+
 def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
                           with_single_native_profile: bool = False, with_irmaa_history: bool = False,
-                          with_filing_identity: bool = False) -> None:
+                          with_filing_identity: bool = False, with_filing_candidate: bool = False) -> None:
     """Author the selected trial calendar and the applicable input checks."""
     put = lambda a,v,s=None:m.put(MARKET,a,v,s)
     put('A1','Market path and annual prices','detail_title')
@@ -141,30 +153,24 @@ def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
     ):
         col = ord(address[0])-64
         put(address,label,'label');put(f'{L(col+1)}3',value,'input_active' if address=='A3' else 'whole')
-    validation = _validation(with_state_policy=with_state_policy)
     put('AK3','Risk assumptions','label')
     if with_single_native_profile:
-        selected = f'Inputs!$B${PROFILE_ROW}'
-        cloned = f'Trial_Inputs!$B${PROFILE_ROW}'
-        matching = (f'AND(OR(EXACT({selected},"Joint"),EXACT({selected},"Single")),'
-                    f'EXACT({selected},{cloned}))')
-        put('AL3', MARKET_DISABLED_REASON, 'report_caption')
+        batch_status = '=IF(AL6="OK",AL4,AL6)' if with_filing_candidate else MARKET_DISABLED_REASON
+        put('AL3', batch_status, 'report_caption')
         put('AK4', 'Annual trial verification', 'label')
-        annual_validation = validation[1:]
         if with_irmaa_history:
             put('AK5', 'Trial Medicare return history', 'label')
             put(INSPECTION_HISTORY_ADDRESS, irmaa_history.workbook_status_formula(end_age='$F$3', prefix='Inputs!'),
                 'report_caption')
-            annual_validation = f'IF({INSPECTION_HISTORY_ADDRESS}="OK",{annual_validation},{INSPECTION_HISTORY_ADDRESS})'
             if with_filing_identity:
                 put('AK6', 'Full-batch Medicare return history', 'label')
                 put(BATCH_HISTORY_ADDRESS,
                     irmaa_history.workbook_status_formula(end_age=BATCH_HISTORY_HORIZON, prefix='Inputs!'),
                     'report_caption')
-        put('AL4', f'=IF(IFERROR({matching},FALSE()),{annual_validation},"Check household identity for the annual trial")',
+        put('AL4', filing_inspection_formula(with_state_policy=with_state_policy, with_irmaa_history=with_irmaa_history),
             'report_caption')
     else:
-        put('AL3', validation, 'report_caption')
+        put('AL3', _validation(with_state_policy=with_state_policy), 'report_caption')
     headers = ('Year','Primary age','Spouse age','Stage','Inflation shock','Annual inflation','Price index',
                'Medical growth','Medical price index','Tax index',
                'Independent normal 1','Independent normal 2','Independent normal 3',
@@ -388,15 +394,18 @@ def _bind_annual(m: ModuleType, *, with_single_native_profile: bool = False) -> 
 
 def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
               with_single_native_profile: bool = False, with_irmaa_history: bool = False,
-              with_filing_identity: bool = False) -> None:
+              with_filing_identity: bool = False, with_filing_candidate: bool = False) -> None:
     """Build the trial ledger while retaining the release guard in verification mode."""
     if with_filing_identity and not (with_state_policy and with_single_native_profile and with_irmaa_history):
         raise ValueError('Native filing identity requires the guarded California diagnostic with dated Medicare history.')
+    if with_filing_candidate and not with_filing_identity:
+        raise ValueError('The disposable filing candidate requires the complete filing identity.')
     _settings(m)
     _clone_annual(m, baseline, with_state_policy=with_state_policy,
                   with_single_native_profile=with_single_native_profile, with_irmaa_history=with_irmaa_history)
     _calendar_and_returns(m, with_state_policy=with_state_policy, with_single_native_profile=with_single_native_profile,
-                          with_irmaa_history=with_irmaa_history, with_filing_identity=with_filing_identity)
+                          with_irmaa_history=with_irmaa_history, with_filing_identity=with_filing_identity,
+                          with_filing_candidate=with_filing_candidate)
     _bind_annual(m, with_single_native_profile=with_single_native_profile)
     native_balance_checks.configure(m)
     native_random.configure(m.put)
@@ -407,7 +416,7 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
     native_capture.configure(m, baseline, with_state_policy=with_state_policy, with_filing_identity=with_filing_identity)
     native_funding_paths.configure(m)
     native_results.configure(m, with_state_policy=with_state_policy, with_filing_identity=with_filing_identity)
-    if with_single_native_profile:
+    if with_single_native_profile and not with_filing_candidate:
         # Inspection is available before a filing-aware runner can save a batch.
         m.put(TRIAL, 'A2', 'Select a trial in B3 to inspect the live annual calculation. Saved results are disabled.',
               'report_caption')

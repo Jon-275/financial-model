@@ -3,6 +3,7 @@
 The runner changes only Risk_Trials!B3. The current output row links to the
 second instance of the annual financial compiler. The main plan stays fixed.
 """
+from collections.abc import Callable
 from types import ModuleType
 
 from openpyxl import Workbook
@@ -52,9 +53,9 @@ FIELDS=(
 )
 
 
-def _context(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
-             with_filing_identity: bool = False) -> int:
-    """Compare all financial drivers, including numeric tax data, without a hash."""
+def write_context(put: Callable[[str, str, str], None], tax_value: Callable[[str], object], *,
+                  with_state_policy: bool = False, with_filing_identity: bool = False) -> int:
+    """Write the complete authored formula graph for the market assumption record."""
     if with_filing_identity and not with_state_policy:
         raise ValueError('Native filing identity requires the explicit California policy.')
     refs=[('Active scenario','Inputs!B4')]
@@ -79,7 +80,7 @@ def _context(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fal
     for row in range(1,TAX_TABLE_LAST_ROW+1):
         for col in 'ABCDEFGH':
             address=f'{col}{row}'
-            value=m.cells['Tax_Tables'].get(address,baseline['Tax_Tables'][address].value)
+            value=tax_value(address)
             if type(value) in (int,float) or isinstance(value,str) and value.startswith('='):
                 refs.append((f'Tax data {address}',f'Tax_Tables!{address}'))
     if with_filing_identity:
@@ -91,28 +92,41 @@ def _context(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fal
             ('State tax workbook schema', f'Tax_Tables!{absolute_coordinate(WORKBOOK_STATE_POLICY_SCHEMA_CELL)}'),
             ('State tax policy version', f'Tax_Tables!{absolute_coordinate(WORKBOOK_CA_POLICY_VERSION_CELL)}'),
         ))
-    put=lambda a,v,s='report_caption':m.put(MARKET,a,v,s)
     put('BA1','Assumptions used by the simulation','detail_title')
     put('BA2','Current typed values are compared with the completed run and its captured trials.','report_caption')
     for col,label in zip(('BA','BB','BC','BD'),('Financial driver','Current value','Typed value','Context segment')):
         put(f'{col}4',label,'header')
     for row,(label,ref) in enumerate(refs,5):
-        put(f'BA{row}',label)
-        put(f'BB{row}',f'=IF(ISBLANK({ref}),"",{ref})')
+        put(f'BA{row}',label,'report_caption')
+        put(f'BB{row}',f'=IF(ISBLANK({ref}),"",{ref})','report_caption')
         # Scientific notation keeps units and small rates. Type prefixes distinguish
         # a missing input, a valid zero, and text that happens to look numeric.
-        put(f'BC{row}',f'=IF(ISNUMBER(BB{row}),"n"&TEXT(BB{row},"0.00000000000000E+00"),IF(BB{row}="","b","t"&BB{row}))&"|"')
+        put(f'BC{row}',f'=IF(ISNUMBER(BB{row}),"n"&TEXT(BB{row},"0.00000000000000E+00"),'
+            f'IF(BB{row}="","b","t"&BB{row}))&"|"','report_caption')
     chunks=[]
     for row,start in enumerate(range(5,5+len(refs),16),5):
         stop=min(start+16,5+len(refs))
-        put(f'BD{row}','='+'&'.join(f'BC{i}' for i in range(start,stop)))
+        put(f'BD{row}','='+'&'.join(f'BC{i}' for i in range(start,stop)),'report_caption')
         chunks.append(f'BD{row}')
     put('BA3','Current assumption record','label')
     prefix = WORKBOOK_STATE_POLICY_NATIVE_CONTEXT if with_state_policy else CONTEXT_PREFIX
     if with_filing_identity:
         prefix = FILING_NATIVE_CONTEXT
-    put('BB3', f'="{prefix}"&' + '&'.join(chunks))
+    put('BB3', f'="{prefix}"&' + '&'.join(chunks),'report_caption')
     return len(refs)
+
+
+def _context(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
+             with_filing_identity: bool = False) -> int:
+    """Bind the shared context formulas to the workbook compiler's effective tax cells."""
+    def tax_value(address: str) -> object:
+        """Use an authored override before reading the baseline."""
+        authored = m.cells['Tax_Tables']
+        return authored[address] if address in authored else baseline['Tax_Tables'][address].value
+
+    return write_context(lambda address, value, style: m.put(MARKET, address, value, style),
+                         tax_value,
+                         with_state_policy=with_state_policy, with_filing_identity=with_filing_identity)
 
 
 def _outputs(m):
