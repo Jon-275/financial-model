@@ -14,19 +14,18 @@ from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
-from workbook_privacy import audit_fixture, audit_package
 from native_capture_layout import (
     ANNUAL_CAPACITY, FIRST_CAPTURE_ROW, FUNDING_ANNUAL_FIRST, FUNDING_CLOSING_OFFSET,
     FUNDING_RECORD_COLUMN, FUNDING_YEAR_WIDTH, TRIAL_ANNUAL_FIRST, TRIAL_RECORD_COLUMN,
 )
+from release_workbook import approved_workbook_receipt
+from workbook_privacy import audit_fixture, audit_package
 
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE = 'workbook/retirement-model.xlsm'
-RELEASE_SHA256 = '5fd56b2259bac7afe740b1b8cf789aebd919e45d3443f588a1e6261d5db24d45'
 TEMPLATE = 'workbook/build-template.xlsx'
 TEMPLATE_SHA256 = 'fdf966bd8556733b946ce6c1ee36b812c8a1b1abe901c17fc94bb76b90e45221'
-EXAMPLE_RISK_SHA256 = 'f021badb93e9187aa75c34539e1534e56e6f70869bfa219457f4672def5ed214'
 SPREADSHEET_EXTENSIONS = {'.xlsx', '.xls', '.xlsb', '.xlsm', '.ods'}
 sys.path.insert(0, str(ROOT / 'tests'))
 
@@ -93,7 +92,6 @@ def check_native_package(path):
 
 def _audit_california_candidate(workbook: Workbook) -> None:
     """Require complete, literal policy identity and a matching saved v2 run."""
-    # The default hook retains its original imports and approved release path.
     from state_policy import (
         CALIFORNIA_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_JURISDICTION_LABEL,
         WORKBOOK_JURISDICTION_NOTE, WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_NATIVE_CONTEXT,
@@ -398,11 +396,11 @@ def audit_candidate_file(path: Path, *, florida_candidate: bool = False) -> int:
     return 0
 
 
-def check_sample_workbook(path):
-    if audit_sample_workbook(path) != EXAMPLE_RISK_SHA256:
+def check_sample_workbook(path: Path) -> None:
+    """Check the approved package, privacy and the exact saved risk batch."""
+    receipt = approved_workbook_receipt(path)
+    if audit_sample_workbook(path, california_candidate=receipt.state_policy_preflight) != receipt.risk_sha256:
         raise ValueError('The saved trial and funding results differ from the verified fictional example.')
-    if sha256(path.read_bytes()).hexdigest() != RELEASE_SHA256:
-        raise ValueError('The release workbook differs from the approved synthetic artifact.')
 
 
 def main(*, tracked=False):
