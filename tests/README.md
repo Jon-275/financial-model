@@ -25,6 +25,8 @@ bash tools/build_model.sh workbook/build-template.xlsx "$build_dir/retirement-mo
 
 To build a California v2 candidate for release qualification, run the same command with `--california-candidate` before the workbook paths. This builds and audits a fictional 1,000-pair candidate, then writes it to the requested new path. Use this option for the California release format. The tracked-workbook audit accepts exact approved release receipts and checks their saved results and macro source.
 
+To build a Florida v4 candidate, follow the [state-policy build and comparison](../docs/development/model-contracts.md#florida-native-qualification). Use the full Florida fictional inputs for the release example.
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.
@@ -100,20 +102,15 @@ The comparison checks the cancellation message, suppressed report figures, retai
 
 ## Share an updated workbook
 
-Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the VBA code and calculate both release checksums:
+Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the Florida v4 VBA code and calculate both release checksums.
 
 ```sh
+python3 -S -B tools/check_workbook_commit.py --florida-candidate "$workbook"
 PYTHONPATH=tools python3 - "$workbook" <<'PY'
 import sys
-from hashlib import sha256
-from pathlib import Path
-from check_workbook_commit import audit_sample_workbook
 from package_macro import verify_project
 
-book = Path(sys.argv[1])
-verify_project(book, state_policy_preflight=True)
-print("EXAMPLE_RISK_SHA256", audit_sample_workbook(book, california_candidate=True))
-print("RELEASE_SHA256", sha256(book.read_bytes()).hexdigest())
+verify_project(sys.argv[1], multi_state_preflight=True)
 PY
 ```
 
@@ -144,7 +141,7 @@ python3 tests/prepare_example_pdf.py "$workbook" "$scratch/summary.pdf" "$scratc
 
 Inspect all six pages and the reading order. Use the verified PDF to generate the website previews. Keep the workbook and PDF hashes together in the release record. Verify native Excel display, printing and save and reopen separately. [Report preview commands](../docs/publishing.md#report-previews)
 
-For the California v2 candidate, add `--california-candidate` to both Python print commands. Use `python3 -S -B tools/check_workbook_commit.py --california-candidate "$workbook"` for the separate candidate audit and digests. Candidate checks do not activate a release.
+For the Florida v4 sample, add `--florida-candidate` to both Python print commands. For a California v2 candidate, use `--california-candidate` in the print and workbook audit commands and `state_policy_preflight=True` in the VBA verifier.
 
 ## Verify the one-year separate-return case
 
