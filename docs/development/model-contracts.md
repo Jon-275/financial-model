@@ -83,7 +83,33 @@ The packaged draft, both references and both prepared Calc inputs preserve the S
 
 Desktop Excel for Mac 16.115.26112215 opened the two checksum-verified macro-free copies through the macOS file-open API. Excel recalculated and returned the expected current published and baseline captions, retained published scope and current risk in future dollars, and hid the risk caption in the stale and invalid states. Each live read verified 233 trial IDs and three ranked IDs. The published batch identity stayed constant through the dollar-view, stale and invalid exercises. The display was locked before and after each observation. The live receipt SHA-256 is `da3e5e5f95992cb0255405c541c69dab984a453d1b962c656ba6d620f1de06f8`.
 
-The native save and worksheet PDF requests produced no new file while locked. The separate macro-enabled caption workbook stalled in an Office VBA alert during open. A native rerun on that exact candidate, save and reopen, Letter and A4 layout and PDF, and distribution remain open. Windows remains unverified. [Desktop report checks](../../tests/README.md#verify-the-california-v2-report-candidate)
+The locked review did not produce a save or PDF. The later native run completed on the exact macro-enabled caption fixture. Distribution requires a separately qualified release build. [Mac report evidence](#california-macro-enabled-report-qualification) · [Desktop report checks](../../tests/README.md#verify-the-california-v2-report-candidate)
+
+#### California macro-enabled report qualification
+
+November 28, 2026. Excel for Mac 16.115.2 on Apple Silicon opened the exact fictional macro-enabled report fixture from source `1a6ce61b873bd361ace7fc722a3efc823c90fe23`. The qualification used the existing Excel macro policy. The valid fixture SHA-256 was `8ed876dbe970e78e2c979325934ad000cab20921174710a91a83da45edaa1d9f`. The invalid-jurisdiction fixture SHA-256 was `dfb80398639af35797e2db333e50bd500aa2837104fdedae9ba7e571d8e59e00`.
+
+- The published and baseline table modes each ran 100 pairs with seed 2026. Each saved run reconciled 233 outcomes and 80,454 fields against its independent reference, including the three ranked funding paths. Both captures reopened with complete, current risk results and the corresponding caption on Summary, Annual Detail, and Risk Results.
+- Switching to future dollars kept the published run current. Switching table mode kept the prior batch complete for inspection and made Risk Results stale, so its policy caption disappeared. Rerunning under baseline tables restored the baseline caption. The invalid jurisdiction was rejected before publication. The before and after saves matched on 595,814 prior trial and funding fields.
+- All four native Summary exports covered six portrait pages on Letter and A4 in both dollar views. Each matched 336 saved Summary cells and at least 228 chart coordinates. The maximum chart difference was 0.908 PDF points. Both Annual Detail exports showed the complete caption and all 61 ages from 35 through 95 on two pages.
+
+| Saved workbook | SHA-256 |
+| --- | --- |
+| Published mode, today’s dollars | `257f56523a58f5f08943ccc8f676cc3bb00fb0d53948d9816db7d294b0f6135e` |
+| Published mode, future dollars | `a8d995057f0ad2e4010ce924376ebfbdd6e72225b4215ecea0539fd477acedcc` |
+| Baseline mode before retry | `1eb789ad023da330ee506a57b19bc1e9361396fa5c983a33a4e981b043ee1654` |
+| Baseline mode after retry | `926cc4589865f84bbd592fab1a1e11972d67caf365ace6b7b2d2ba66c5f0711b` |
+
+| Native PDF | Matching published workbook view | SHA-256 |
+| --- | --- | --- |
+| Summary, Letter | Today’s dollars | `77ced7d6485f678e20909683c7315edab71d0811f4ba8ac62d5e773b8f8a8eac` |
+| Summary, A4 | Today’s dollars | `18a724dda03a5f58ebe3e36aa1c0de120e1841786a6c2c388801a79468d9a7e6` |
+| Summary, Letter | Future dollars | `cf2cd46ed532ecc5c9e6cbbaed8f1c676298e96eccc396d70d7a4da9a01aacae` |
+| Summary, A4 | Future dollars | `56f76681927e7f854d38c9b1f2a6de0c412b6c102e23a2addd093b58d76beea4` |
+| Annual Detail, Letter | Today’s dollars | `768562bbafff3c817b8735890d6d387fdd38521ac1f559fd4d4c746d5d0784c1` |
+| Annual Detail, A4 | Today’s dollars | `8829889398073601133d5796aac6b0b870b55012a890476c12322d0a37a9f03a` |
+
+The test fixture used a diagnostic runner. A production candidate still needs the reviewed preflight, exact workbook and tagged report checks, and distribution verification. Excel for Windows remains unverified.
 
 #### California tax scenario parity
 
