@@ -158,7 +158,7 @@ class SyntheticManifestTest(unittest.TestCase):
             original = encode(fictional_manifest())
             path.write_bytes(original)
             timestamp = path.stat().st_mtime_ns
-            command = [executable, '-S', str(ROOT / 'tools/mfs_synthetic_manifest.py'), str(path)]
+            command = [executable, '-P', '-S', str(ROOT / 'tools/mfs_synthetic_manifest.py'), str(path)]
             environment = dict(environ)
             environment.pop('PYTHONPATH', None)
             result = run(command, check=True, capture_output=True, text=True, cwd=root, env=environment)
