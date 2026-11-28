@@ -3,8 +3,12 @@
 The runner changes only Risk_Trials!B3. The current output row links to the
 second instance of the annual financial compiler. The main plan stays fixed.
 """
+from types import ModuleType
+
+from openpyxl import Workbook
 from openpyxl.utils.cell import absolute_coordinate, get_column_letter as L
 
+from filing_risk_identity import FILING_CONTEXT_REFS, FILING_NATIVE_CONTEXT
 import investment_results
 from native_capture_layout import (
     ANNUAL_CAPACITY, FIRST_CAPTURE_ROW as FIRST, TRIAL_ANNUAL_FIRST as ANNUAL_FIRST,
@@ -48,8 +52,11 @@ FIELDS=(
 )
 
 
-def _context(m,baseline, *, with_state_policy: bool = False):
+def _context(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
+             with_filing_identity: bool = False) -> int:
     """Compare all financial drivers, including numeric tax data, without a hash."""
+    if with_filing_identity and not with_state_policy:
+        raise ValueError('Native filing identity requires the explicit California policy.')
     refs=[('Active scenario','Inputs!B4')]
     refs.extend((f'Selected input {row}',f'INDEX(Inputs!D{row}:F{row},1,Inputs!B4)')
                 for row in SCENARIO_INPUT_ROWS if row!=7)
@@ -75,6 +82,8 @@ def _context(m,baseline, *, with_state_policy: bool = False):
             value=m.cells['Tax_Tables'].get(address,baseline['Tax_Tables'][address].value)
             if type(value) in (int,float) or isinstance(value,str) and value.startswith('='):
                 refs.append((f'Tax data {address}',f'Tax_Tables!{address}'))
+    if with_filing_identity:
+        refs.extend(FILING_CONTEXT_REFS)
     if with_state_policy:
         row = WORKBOOK_JURISDICTION_ROW
         refs.extend((
@@ -100,6 +109,8 @@ def _context(m,baseline, *, with_state_policy: bool = False):
         chunks.append(f'BD{row}')
     put('BA3','Current assumption record','label')
     prefix = WORKBOOK_STATE_POLICY_NATIVE_CONTEXT if with_state_policy else CONTEXT_PREFIX
+    if with_filing_identity:
+        prefix = FILING_NATIVE_CONTEXT
     put('BB3', f'="{prefix}"&' + '&'.join(chunks))
     return len(refs)
 
@@ -154,8 +165,10 @@ def _outputs(m):
         m.put('Trial_Projection',f'CJ{row}',f'=IF({row}-4<={n},BR{row}/G{row},"")','money')
 
 
-def configure(m,baseline, *, with_state_policy: bool = False):
-    _context(m,baseline,with_state_policy=with_state_policy)
+def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
+              with_filing_identity: bool = False) -> None:
+    """Author the live capture cells and the selected assumption record format."""
+    _context(m, baseline, with_state_policy=with_state_policy, with_filing_identity=with_filing_identity)
     _outputs(m)
     m.put(SHEET,'A7','=B3','whole')
     # The runner writes a contiguous batch: fixed, flexible, early-loss and
