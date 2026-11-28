@@ -32,6 +32,8 @@ Start with a fictional one-year case for two full-year California residents who 
 | Connect consecutive years | Carry balances, bases and owned losses forward. Model other withdrawals, coverage, and changes in status before using the filing option in targeting or market trials. Recheck the draw search when a new tax or benefit rule adds a discontinuity. |
 | Qualify a release candidate | Bind the current filing facts and policy to the saved risk result. Reconcile base and market results and verify the matching report. The one-year diagnostic is outside the production model and native workbook runner. |
 
+The fictional snapshot reconciled all 14 audit lines after Calc recalculated and saved both cases. Its Letter export had four pages and showed the draw, both owners’ tax obligations, and the smaller draw’s shortfall. The checked workbook SHA-256 is `d7fbb54aa4ae74de4db29b0b417804a51117a1e58a1f040eba250c9cf0cb7a51`. The PDF SHA-256 is `69e2112a740c4f03baa00a0d2dae1716c3be2d4d7d6296e5a23b1d433fb29284`. [Rebuild the fictional example](../../tests/README.md#verify-the-one-year-separate-return-case)
+
 For Head of Household and Qualifying Surviving Spouse, add a household cash ledger after the bounded 2026 tax quote. Qualify coverage, dependent costs and funding before enabling these elections in an annual plan. Test the death-year election, both potential surviving-spouse years, expiration, and any separately eligible Head of Household election. A joint tax rate schedule does not determine household structure.
 
 ## Single base projection diagnostic
