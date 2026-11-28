@@ -1,4 +1,4 @@
-"""Check the independent 100-pair comparator on a disposable guarded v3 draft."""
+"""Check the independent comparator on a disposable guarded v3 draft."""
 
 import argparse
 from collections.abc import Callable
@@ -13,7 +13,7 @@ from lxml import etree
 
 from irmaa_return_history_acceptance import COMMON, ROOT, build
 from native_bootstrap import _read_plan, compare_filing_candidate, read_filing_candidate
-from native_capture import FIRST, LAST, SHEET, SIGNATURE
+from native_capture import CAPACITY, FIRST, LAST, SHEET, SIGNATURE
 from native_funding_paths import DATA_SHEET, FIRST_ROW, LAST_ROW
 from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
@@ -21,12 +21,12 @@ from xlsx_read import q, sheet_parts
 from xlsx_values import write_values
 
 
-def prepare(draft: Path, path: Path, choices: dict[str, object]) -> None:
+def prepare(draft: Path, path: Path, choices: dict[str, object], *, pairs: int = 100) -> None:
     """Preserve the full annual solver grid for stress ages not active in the base plan."""
     prepare_xlsx(draft, path, {
         'Inputs': {'B4': 1, **{f'D{row}': value for row, value in COMMON.items()}, **choices},
         'Risk_Trials': {'B3': 0},
-        'Risk_Settings': {'B29': 100, 'B31': 0},
+        'Risk_Settings': {'B29': pairs, 'B31': int(pairs == CAPACITY)},
     })
 
 
@@ -56,35 +56,37 @@ def reject(action: Callable[[], object], message: str) -> None:
         raise AssertionError(f'Expected rejection containing {message!r}')
 
 
-def verify_report(source: Path, output: Path, original_digest: str) -> None:
+def verify_report(source: Path, output: Path, original_digest: str, *, pairs: int, end_age: int) -> None:
     """Require all expected trial IDs and a hashed context with no capture date."""
     result = json.loads(output.read_text())
     assert result['source_sha256'] == sha256(source.read_bytes()).hexdigest() == original_digest
-    assert result['paired_paths'] == 100 and result['trial_count'] == 233
-    assert result['base_end_age'] == 66 and result['stress_end_age'] == 105
-    assert result['base_values_compared'] == 384
+    assert result['paired_paths'] == pairs and result['trial_count'] == 2 * pairs + 33
+    assert result['base_end_age'] == end_age and result['stress_end_age'] == 105
+    assert result['base_values_compared'] == 96 * (end_age - 62)
     assert result['stress_values_compared'] == 4_128
     context = result['context_sha256']
     assert len(context) == 64 and 'native-risk-v3|' not in output.read_text()
     trials = result['cells'][SHEET]
-    ids = [*range(1, 101), *range(1001, 1101), *range(2001, 2014), *range(2101, 2114), *range(2201, 2208)]
+    ids = [*range(1, pairs + 1), *range(1001, 1001 + pairs),
+           *range(2001, 2014), *range(2101, 2114), *range(2201, 2208)]
     for row, trial in enumerate(ids, FIRST):
         assert trials[f'A{row}'] == trial
         assert trials[f'B{row}'] == trials[f'{SIGNATURE}{row}'] == context
         assert f'AB{row}' not in trials
     funding = result['cells'][DATA_SHEET]
     funding_ids = {funding[f'A{row}'] for row in range(FIRST_ROW, LAST_ROW + 1)}
-    assert len(funding_ids) == 3 and funding_ids.issubset(range(1, 101))
+    assert len(funding_ids) == 3 and funding_ids.issubset(range(1, pairs + 1))
 
 
-def verify(draft: Path, root: Path, office: str) -> None:
+def verify(draft: Path, root: Path, office: str, pairs: int = 100) -> None:
     """Reconcile the expected results and exercise freshness and horizon failures."""
     source, output = root / 'candidate.xlsx', root / 'expected.json'
-    prepare(draft, source, {})
+    end_age = 95 if pairs == CAPACITY else 66
+    prepare(draft, source, {'D53': end_age}, pairs=pairs)
     digest = sha256(source.read_bytes()).hexdigest()
     compare_filing_candidate(source, output, office, 600)
-    verify_report(source, output, digest)
-    print('PASS 233 expected trials and three funding paths. Input workbook unchanged.', flush=True)
+    verify_report(source, output, digest, pairs=pairs, end_age=end_age)
+    print(f'PASS {2 * pairs + 33:,} expected trials and three funding paths. Input workbook unchanged.', flush=True)
 
     calculated = root / 'calculated'
     calculated.mkdir()
@@ -112,13 +114,14 @@ def main() -> None:
     """Run the independent comparator checks on an authored, unbootstrapped workbook."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('draft', nargs='?', type=Path, help='Workbook generated with --test-single-native-identity')
+    parser.add_argument('--pairs', type=int, choices=(100, CAPACITY), default=100)
     args = parser.parse_args()
     office = which('soffice')
     if office is None:
         parser.error('LibreOffice Calc is required.')
     with TemporaryDirectory() as directory:
         root = Path(directory)
-        verify(args.draft or build(root, mode='--test-single-native-identity'), root, office)
+        verify(args.draft or build(root, mode='--test-single-native-identity'), root, office, args.pairs)
 
 
 if __name__ == '__main__':
