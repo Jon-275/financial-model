@@ -1,12 +1,14 @@
 """Price one 2026 California MFS return from the bounded owner allocation."""
 
+from bisect import bisect_left
 from dataclasses import dataclass
 from decimal import Decimal as D
 
 from state_policy import CALIFORNIA_POLICY
 
 from .mfs_allocation import (
-    LOSS_LIMIT, ZERO, JurisdictionAmounts, ReturnAllocation, ReturnObligation, UnsupportedMfsCase, _require_amount,
+    LOSS_LIMIT, ZERO, BrokeragePool, FilingOwner, JurisdictionAmounts, MfsCashTrial, MfsHousehold, ReturnAllocation,
+    ReturnObligation, UnsupportedMfsCase, _require_amount, evaluate_mfs_trial,
 )
 
 
@@ -140,3 +142,27 @@ def price_mfs_2026_return(allocation: ReturnAllocation) -> Mfs2026Return:
         additional_medicare=additional_medicare,
         california_sdi=california_sdi,
     )
+
+
+def fund_mfs_2026(household: MfsHousehold, owners: tuple[FilingOwner, FilingOwner], pool: BrokeragePool,
+                  spending: D, *, max_draw: int) -> MfsCashTrial:
+    """Return the smallest feasible whole-dollar draw or the shortfall at the limit."""
+    _require_amount('Brokerage market value', pool.value)
+    if type(max_draw) is not int or not ZERO <= max_draw <= pool.value:
+        raise UnsupportedMfsCase('draw_limit', 'Enter a whole-dollar limit within the available brokerage balance.')
+
+    def quote(amount: int) -> MfsCashTrial:
+        """Price every trial from the same opening ownership and loss ledgers."""
+        return evaluate_mfs_trial(household, owners, pool, D(amount), spending, price_mfs_2026_return)
+
+    opening = quote(0)
+    if opening.cash_covered or max_draw == 0:
+        return opening
+    limit = quote(max_draw)
+    if not limit.cash_covered:
+        return limit
+    # In this price band, basis release is proportional, payroll is fixed and the
+    # combined marginal income tax on sale proceeds is below one dollar per dollar.
+    choices = range(1, max_draw)
+    first = bisect_left(choices, True, key=lambda amount: quote(amount).cash_covered)
+    return quote(choices[first]) if first < len(choices) else limit

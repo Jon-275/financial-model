@@ -9,7 +9,7 @@ from risk_engine.mfs_allocation import (
     BrokeragePool, FilingOwner, JurisdictionAmounts, MfsHousehold, MfsCashTrial,
     UnsupportedMfsCase, evaluate_mfs_trial,
 )
-from risk_engine.mfs_tax import Mfs2026Return, price_mfs_2026_return
+from risk_engine.mfs_tax import Mfs2026Return, fund_mfs_2026, price_mfs_2026_return
 
 
 class Mfs2026PricingTests(unittest.TestCase):
@@ -78,6 +78,27 @@ class Mfs2026PricingTests(unittest.TestCase):
         for first, second in zip(same_basis.obligations, different_basis.obligations, strict=True):
             self.assertEqual(first.federal_income_tax, second.federal_income_tax)
             self.assertEqual(first.california_income_tax - second.california_income_tax, D('116.25'))
+
+    def test_choose_the_first_fundable_draw_and_preserve_a_shortfall_at_the_limit(self) -> None:
+        """Select the same adjacent dollar as the independent return ledger."""
+        args = self.household, self.owners, self.pool, D('189990')
+        funded = fund_mfs_2026(*args, max_draw=60_000)
+        self.assertEqual(funded, self.price('25001'))
+        limited = fund_mfs_2026(*args, max_draw=25_000)
+        self.assertEqual(limited, self.price('25000'))
+        self.assertFalse(limited.cash_covered)
+        self.assertEqual(fund_mfs_2026(*args, max_draw=0), self.price('0'))
+
+    def test_funding_search_reports_unsupported_limits_and_can_start_at_zero(self) -> None:
+        """Refuse a range outside the pricing policy and avoid selling when wages suffice."""
+        args = self.household, self.owners, self.pool, D('189990')
+        with self.assertRaisesRegex(UnsupportedMfsCase, 'income'):
+            fund_mfs_2026(*args, max_draw=100_000)
+        with self.assertRaisesRegex(UnsupportedMfsCase, 'whole-dollar limit'):
+            fund_mfs_2026(*args, max_draw=100_001)
+        covered = fund_mfs_2026(*args[:3], D('1'), max_draw=60_000)
+        self.assertEqual(covered.brokerage_draw, D(0))
+        self.assertTrue(covered.cash_covered)
 
     def test_niit_bounds_by_owner_and_one_earner_maxes_social_security(self) -> None:
         """Exercise NIIT on either side of the threshold and actual payroll bases."""
