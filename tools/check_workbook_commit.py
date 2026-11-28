@@ -156,9 +156,10 @@ def _audit_california_candidate(workbook: Workbook) -> None:
     if (stamp.formula is not None or type(stamp.value) not in (int, float)
             or not 0 < stamp.value < 2958466):
         raise ValueError('The California candidate needs a saved run date.')
-    opening_age, ending_age, opening_year = (inputs[address].value for address in ('D8', 'D53', 'B130'))
-    if not all(type(value) is int for value in (opening_age, ending_age, opening_year)):
+    calendar = [inputs[address] for address in ('D8', 'D53', 'B130')]
+    if any(cell.formula is not None or cell.data_type != 'n' or type(cell.value) is not int for cell in calendar):
         raise ValueError('The California candidate needs literal whole ages and an opening year.')
+    opening_age, ending_age, opening_year = (cell.value for cell in calendar)
     _audit_saved_batch(workbook, record, opening_age, ending_age, opening_year)
 
 
