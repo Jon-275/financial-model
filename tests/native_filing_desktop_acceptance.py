@@ -125,7 +125,7 @@ def compare_recovery(reference: Path, before: Path, cancelled: Path, retry: Path
                 if sheet[address].value not in (None, ''):
                     raise AssertionError(f'{name}!{address} still displays the previous batch.')
         selector = prior[trials.SHEET]['B3'].value
-        if type(selector) is not int or selector <= 0:
+        if type(selector) not in (int, float) or not float(selector).is_integer() or selector <= 0:
             raise AssertionError('Select a completed trial before testing cancellation.')
         _match('Retry inspection selector', recovered[trials.SHEET]['B3'].value, selector)
         prior_run, retry_run = (book['Risk_Data'] for book in (prior, recovered))

@@ -23,7 +23,7 @@ class RecoveryCheckTest(TestCase):
             for target in (before, cancelled, retry):
                 target.touch()
             prior = {'Risk_Data': cells(Z2='v3', Z4='engine', Z5='current', Z7=10, Z8='record'),
-                     'Risk_Trials': cells(B3=2001)}
+                     'Risk_Trials': cells(B3=2001.0)}
             stopped = {'Risk_Data': cells(Z1='cancelled', Z2='v3', Z4='engine', Z5='current',
                                           Z6='cancelled', Z9='Run cancelled. No new results were published.'),
                        'Risk Results': cells(B3='Run cancelled. Choose Run market risk to try again.',
@@ -39,6 +39,7 @@ class RecoveryCheckTest(TestCase):
                 compare.assert_called_with(reference, retry)
                 restored.assert_called_once_with(before, cancelled)
                 for cell, invalid, message in (
+                    (prior['Risk_Trials']['B3'], 0, 'Select a completed trial'),
                     (stopped['Risk_Data']['Z6'], 'failed', 'Risk_Data!Z6'),
                     (stopped['Risk Results']['B7'], 0, 'still displays'),
                     (stopped['Summary']['K24'], 'Prior result', 'Summary!K24 still displays'),
