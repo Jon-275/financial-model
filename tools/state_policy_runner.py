@@ -92,6 +92,7 @@ def state_policy_runner_source(source: str, *, with_multi_state_runtime: bool = 
     calculation = '    Application.Calculation = xlCalculationManual\n'
     context = '    context = AssumptionRecord(book)\n'
     cleanup = '    selectorRestored = True\n'
+    trial_inputs = '    inputs.Range("B4:C133").Calculate\n'
     changes = (
         ('Option Explicit\n', 'Option Explicit\n\n' + declarations(with_multi_state_runtime=with_multi_state_runtime)),
         ('    Dim seed As Double, context As String, code As Long, index As Long\n',
@@ -105,6 +106,10 @@ def state_policy_runner_source(source: str, *, with_multi_state_runtime: bool = 
          '"The state tax policy changed during the run."\n'
          '    RequireStatePolicyContext book, jurisdiction, AssumptionRecord(book)\n'),
     )
+    if with_multi_state_runtime:
+        # The trial ledger reads its own state across worksheet boundaries.
+        state_input = f'    inputs.Range("B{WORKBOOK_JURISDICTION_ROW}").Calculate\n'
+        changes += ((trial_inputs, state_input + trial_inputs),)
     for before, after in changes:
         if source.count(before) != 1:
             raise ValueError(f'Expected one state preflight anchor for {before.strip().splitlines()[0]!r}.')
