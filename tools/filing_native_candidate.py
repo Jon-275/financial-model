@@ -7,19 +7,20 @@ from zipfile import BadZipFile
 
 from lxml.etree import XMLSyntaxError
 from openpyxl import load_workbook
-from openpyxl.utils.cell import get_column_letter
+from openpyxl.utils.cell import get_column_letter, range_boundaries
 from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 
 from filing_profile import HOUSEHOLD_LABEL, PROFILE_LABEL, PROFILE_ROW
 from filing_risk_identity import (
-    FILING_NATIVE_CONTEXT, FILING_NATIVE_SCHEMA, FILING_SELECTOR_FORMULAS, WORKBOOK_FILING_SCHEMA,
+    FILING_NATIVE_SCHEMA, FILING_SELECTOR_FORMULAS, WORKBOOK_FILING_SCHEMA,
     WORKBOOK_FILING_SCHEMA_CELL, WORKBOOK_FILING_SCHEMA_LABEL, WORKBOOK_FILING_SCHEMA_LABEL_CELL,
 )
 from irmaa_history import FILING_STATUSES, HISTORY, HISTORY_CHECK_ROW, HISTORY_LABEL, selector_formula, workbook_status_formula
 import native_capture
 import native_funding_paths
-from native_results import ENGINE
+from native_results import ENGINE, VALID_CAPTURE_COUNT_FORMULA, _status, write_rank_formulas
+from native_risk import filing_inspection_formula
 from state_policy import (
     CALIFORNIA_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_ROW,
     WORKBOOK_STATE_POLICY_SCHEMA, WORKBOOK_STATE_POLICY_SCHEMA_CELL, WORKBOOK_STATE_POLICY_TABLE_LABELS,
@@ -48,6 +49,34 @@ def _require_formula(sheet: ReadOnlyWorksheet, address: str, expected: str) -> N
     cell = sheet[address]
     if cell.data_type != 'f' or cell.value != expected:
         raise ValueError(f'{sheet.title}!{address} does not match the candidate formula.')
+
+
+def _require_formula_block(sheet: ReadOnlyWorksheet, area: str, expected: dict[str, str]) -> None:
+    """Check a connected formula block with a single pass over the sheet XML."""
+    first_col, first_row, last_col, last_row = range_boundaries(area)
+    cols = tuple(get_column_letter(col) for col in range(first_col, last_col + 1))
+    rows = sheet.iter_rows(min_row=first_row, max_row=last_row, min_col=first_col, max_col=last_col)
+    missing = expected.copy()
+    for row, cells in enumerate(rows, first_row):
+        for col, cell in zip(cols, cells, strict=True):
+            address = f'{col}{row}'
+            formula = missing.pop(address, None)
+            if formula is not None and (cell.data_type != 'f' or cell.value != formula):
+                raise ValueError(f'{sheet.title}!{address} does not match the candidate formula.')
+    if missing:
+        raise ValueError(f'{sheet.title}!{next(iter(missing))} is missing its candidate formula.')
+
+
+def _require_context_graph(market: ReadOnlyWorksheet, tables: ReadOnlyWorksheet) -> None:
+    """Verify every input, typed value, chunk, and the final joined assumption formula."""
+    rows = tables.iter_rows(min_row=1, max_row=native_capture.TAX_TABLE_LAST_ROW, max_col=8, values_only=True)
+    tax = {f'{col}{row}': value for row, values in enumerate(rows, 1)
+           for col, value in zip('ABCDEFGH', values, strict=True)}
+    authored: dict[str, str] = {}
+    count = native_capture.write_context(lambda address, value, _: authored.update({address: value}), tax.get,
+                                         with_state_policy=True, with_filing_identity=True)
+    formulas = {address: value for address, value in authored.items() if value.startswith('=')}
+    _require_formula_block(market, f'BB3:BD{count + 4}', formulas)
 
 
 def _calendar_year(value: object) -> bool:
@@ -131,19 +160,22 @@ def verify_filing_candidate(path: Path | str) -> None:
         _validate_active_inputs(inputs)
 
         _require_formula(market, 'AL3', CANDIDATE_GATE_FORMULA)
-        inspection = market['AL4']
-        if inspection.data_type != 'f' or not isinstance(inspection.value, str):
-            raise ValueError('Market_Paths!AL4 must calculate the live trial readiness.')
+        _require_formula(market, 'AL4', filing_inspection_formula(with_state_policy=True, with_irmaa_history=True))
         _require_formula(market, 'AL5', INSPECTION_HISTORY_FORMULA)
         _require_formula(market, 'AL6', BATCH_HISTORY_FORMULA)
-        record = market['BB3']
-        if (record.data_type != 'f' or not isinstance(record.value, str)
-                or record.value.split('&', maxsplit=2)[:2] != [f'="{FILING_NATIVE_CONTEXT}"', 'BD5']):
-            raise ValueError('Market_Paths!BB3 does not calculate the v3 assumption record.')
+        _require_context_graph(market, tables)
+        _status(lambda address, value, _: _require_formula(results, address, value))
+        _require_formula(results, 'AB3', VALID_CAPTURE_COUNT_FORMULA)
         selector = trials['B3'].value
         if type(selector) not in (int, float) or selector != 0:
             raise ValueError('Risk_Trials!B3 must be a literal zero for the fresh candidate.')
         _require_formula(trials, 'C7', CAPTURE_VALID_FORMULA)
+        ranks: dict[str, str] = {}
+        write_rank_formulas(lambda address, value, _: ranks.update({address: value}))
+        rank_formulas = {address: value for address, value in ranks.items() if value.startswith('=')}
+        first_rank, last_rank = native_capture.FIRST, native_capture.FIRST + native_capture.CAPACITY - 1
+        _require_formula_block(trials, f'{native_capture.RANK}{first_rank}:{native_capture.FAILURE_RANK}{last_rank}',
+                               rank_formulas)
         for address in ('Z6', 'Z7', 'Z8'):
             if results[address].value not in (None, ''):
                 raise ValueError(f'Risk_Data!{address} already contains captured metadata.')

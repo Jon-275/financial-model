@@ -1,4 +1,5 @@
 """Derive risk statistics from captured Excel trials, with no external report."""
+from collections.abc import Callable
 from types import ModuleType
 
 from openpyxl.utils.cell import get_column_letter as L
@@ -12,6 +13,7 @@ SHEET='Risk_Data'
 TRIAL='Risk_Trials'
 SCHEMA='retirement-risk-native-v1'
 ENGINE='Excel 1.0'
+VALID_CAPTURE_COUNT_FORMULA = f'=COUNTIF({TRIAL}!C{FIRST}:C{LAST},1)'
 STRESSES=('Inflation 4%','Inflation 5%','Plan through age 100','Plan through age 105',
           'Inflation 5%, weaker returns, age 105','Medical budget $18,000','Medical budget $25,000')
 
@@ -48,13 +50,14 @@ def _rank_position(percentile):
     return f'MATCH(1+INT({percentile}*(Risk_Settings!B29-1)+0.5),{ranks},0)'
 
 
-def _ranks(m):
+def write_rank_formulas(put: Callable[[str, str, str], None]) -> None:
+    """Write the fixed-trial rank formulas used in final batch validation."""
     end=FIRST+CAPACITY-1
     p=lambda c:f'${c}${FIRST}:INDEX(${c}${FIRST}:${c}${end},Risk_Settings!$B$29)'
-    m.put(TRIAL,f'{RANK}6','Ending-balance rank','header')
-    m.put(TRIAL,f'{FAILURE_RANK}6','Failure age for tied ranks','header')
+    put(f'{RANK}6','Ending-balance rank','header')
+    put(f'{FAILURE_RANK}6','Failure age for tied ranks','header')
     for row in range(FIRST,end+1):
-        m.put(TRIAL,f'{FAILURE_RANK}{row}',f'=IF({row-FIRST+1}<=Risk_Settings!$B$29,IF(ISNUMBER(E{row}),E{row},1000000000),"")','whole')
+        put(f'{FAILURE_RANK}{row}',f'=IF({row-FIRST+1}<=Risk_Settings!$B$29,IF(ISNUMBER(E{row}),E{row},1000000000),"")','whole')
         # Numeric comparisons retain the full stored value. COUNTIFS string
         # criteria can round a balance and count the current trial against itself.
         balance,age,gap,trial_id = (p(col) for col in ('G',FAILURE_RANK,'F','A'))
@@ -62,7 +65,12 @@ def _ranks(m):
         tied_balance=(f'({age}<{FAILURE_RANK}{row})+({age}={FAILURE_RANK}{row})*({later_tiebreak})')
         precedes=f'({balance}<G{row})+({balance}=G{row})*({tied_balance})'
         count=f'SUMPRODUCT(--({p("C")}=1),{precedes})'
-        m.put(TRIAL,f'{RANK}{row}',f'=IF(AND({row-FIRST+1}<=Risk_Settings!$B$29,C{row}=1),1+{count},"")','whole')
+        put(f'{RANK}{row}',f'=IF(AND({row-FIRST+1}<=Risk_Settings!$B$29,C{row}=1),1+{count},"")','whole')
+
+
+def _ranks(m: ModuleType) -> None:
+    """Write the rank helpers to the native trial worksheet."""
+    write_rank_formulas(lambda address, value, style: m.put(TRIAL, address, value, style))
 
 
 def _status(put, *, stored_context=CONTEXT):
@@ -106,7 +114,7 @@ def configure(m: ModuleType, *, with_state_policy: bool = False, with_filing_ide
         ('K1','Early retirement stock tests','detail_title'),('AF1','Three complete market paths','detail_title'),
         ('AA1','Risk refresh checks','detail_title'),('AA2','Assumption check','report_caption'),
         ('AB2','=Market_Paths!AL3','report_caption'),('AA3','Valid captured paths and stresses','report_caption'),
-        ('AB3',f'=COUNTIF({TRIAL}!C{FIRST}:C{LAST},1)','whole'),
+        ('AB3',VALID_CAPTURE_COUNT_FORMULA,'whole'),
         ('AA4','Use Run market risk on Summary to refresh the captured trials.','report_caption'),
         ('BA1','Run field','header'),('BB1','Value','header'),
         ('Z2',schema,'report_caption'),

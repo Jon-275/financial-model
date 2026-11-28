@@ -121,6 +121,18 @@ def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool 
     m.put(trial_inputs,'B70',f'=IF(AND({CONTROL}>0,{MARKET}!J3="OK",Inputs!B70>1),{MARKET}!D3,0)','whole')
 
 
+def filing_inspection_formula(*, with_state_policy: bool, with_irmaa_history: bool) -> str:
+    """Build the annual trial gate from the effective household and market inputs."""
+    selected = f'Inputs!$B${PROFILE_ROW}'
+    cloned = f'Trial_Inputs!$B${PROFILE_ROW}'
+    matching = (f'AND(OR(EXACT({selected},"Joint"),EXACT({selected},"Single")),'
+                f'EXACT({selected},{cloned}))')
+    annual_validation = _validation(with_state_policy=with_state_policy)[1:]
+    if with_irmaa_history:
+        annual_validation = f'IF({INSPECTION_HISTORY_ADDRESS}="OK",{annual_validation},{INSPECTION_HISTORY_ADDRESS})'
+    return f'=IF(IFERROR({matching},FALSE()),{annual_validation},"Check household identity for the annual trial")'
+
+
 def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
                           with_single_native_profile: bool = False, with_irmaa_history: bool = False,
                           with_filing_identity: bool = False, with_filing_candidate: bool = False) -> None:
@@ -141,31 +153,24 @@ def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
     ):
         col = ord(address[0])-64
         put(address,label,'label');put(f'{L(col+1)}3',value,'input_active' if address=='A3' else 'whole')
-    validation = _validation(with_state_policy=with_state_policy)
     put('AK3','Risk assumptions','label')
     if with_single_native_profile:
-        selected = f'Inputs!$B${PROFILE_ROW}'
-        cloned = f'Trial_Inputs!$B${PROFILE_ROW}'
-        matching = (f'AND(OR(EXACT({selected},"Joint"),EXACT({selected},"Single")),'
-                    f'EXACT({selected},{cloned}))')
         batch_status = '=IF(AL6="OK",AL4,AL6)' if with_filing_candidate else MARKET_DISABLED_REASON
         put('AL3', batch_status, 'report_caption')
         put('AK4', 'Annual trial verification', 'label')
-        annual_validation = validation[1:]
         if with_irmaa_history:
             put('AK5', 'Trial Medicare return history', 'label')
             put(INSPECTION_HISTORY_ADDRESS, irmaa_history.workbook_status_formula(end_age='$F$3', prefix='Inputs!'),
                 'report_caption')
-            annual_validation = f'IF({INSPECTION_HISTORY_ADDRESS}="OK",{annual_validation},{INSPECTION_HISTORY_ADDRESS})'
             if with_filing_identity:
                 put('AK6', 'Full-batch Medicare return history', 'label')
                 put(BATCH_HISTORY_ADDRESS,
                     irmaa_history.workbook_status_formula(end_age=BATCH_HISTORY_HORIZON, prefix='Inputs!'),
                     'report_caption')
-        put('AL4', f'=IF(IFERROR({matching},FALSE()),{annual_validation},"Check household identity for the annual trial")',
+        put('AL4', filing_inspection_formula(with_state_policy=with_state_policy, with_irmaa_history=with_irmaa_history),
             'report_caption')
     else:
-        put('AL3', validation, 'report_caption')
+        put('AL3', _validation(with_state_policy=with_state_policy), 'report_caption')
     headers = ('Year','Primary age','Spouse age','Stage','Inflation shock','Annual inflation','Price index',
                'Medical growth','Medical price index','Tax index',
                'Independent normal 1','Independent normal 2','Independent normal 3',

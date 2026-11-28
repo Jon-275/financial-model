@@ -14,6 +14,8 @@ from filing_risk_identity import FILING_SELECTOR_FORMULAS
 from irmaa_history import workbook_status_formula
 import native_capture
 import native_funding_paths
+from native_results import VALID_CAPTURE_COUNT_FORMULA, _status, write_rank_formulas
+from native_risk import filing_inspection_formula
 
 
 def candidate() -> Workbook:
@@ -44,15 +46,19 @@ def candidate() -> Workbook:
     tables['A268'], tables['B268'] = 'Household filing workbook schema', 'workbook-filing-profile-v1'
     risk = book.create_sheet('Risk_Data')
     risk['Z2'], risk['Z4'] = 'retirement-risk-native-v3', 'Excel 1.0'
+    _status(lambda address, value, _: risk.__setitem__(address, value))
+    risk['AB3'] = VALID_CAPTURE_COUNT_FORMULA
     market = book.create_sheet('Market_Paths')
     market['AL3'] = '=IF(AL6="OK",AL4,AL6)'
-    market['AL4'] = '=IF(AL5="OK","OK",AL5)'
+    market['AL4'] = filing_inspection_formula(with_state_policy=True, with_irmaa_history=True)
     market['AL5'] = workbook_status_formula(end_age='$F$3', prefix='Inputs!')
     market['AL6'] = workbook_status_formula(end_age='MAX(Inputs!$B$53,105)', prefix='Inputs!')
-    market['BB3'] = '="native-risk-v3|"&BD5'
+    native_capture.write_context(lambda address, value, _: market.__setitem__(address, value),
+                                 lambda address: tables[address].value,
+                                 with_state_policy=True, with_filing_identity=True)
     trials = book.create_sheet('Risk_Trials')
     trials['B3'], trials['C7'] = 0, CAPTURE_VALID_FORMULA
-    trials[f'{native_capture.RANK}8'] = '=IF(C8=1,1,"")'
+    write_rank_formulas(lambda address, value, _: trials.__setitem__(address, value))
     book.create_sheet('Funding_Path_Data')
     return book
 
@@ -82,7 +88,7 @@ class NativeFilingCandidateTests(unittest.TestCase):
                 verify_filing_candidate(path)
                 self.assertEqual(path.read_bytes(), original)
 
-    def test_blank_history_and_nonfinancial_rank_formulas_are_allowed(self) -> None:
+    def test_blank_history_and_authored_rank_formulas_are_allowed(self) -> None:
         """Defer use of optional history to the verified workbook readiness gate."""
         with TemporaryDirectory() as directory:
             path = Path(directory) / 'blank-history.xlsx'
@@ -163,6 +169,34 @@ class NativeFilingCandidateTests(unittest.TestCase):
         ):
             with self.subTest(sheet=sheet, address=address):
                 self.assert_edit(sheet, address, value, f'{sheet}!{address}')
+
+    def test_reject_shortened_assumptions_and_forced_current_status(self) -> None:
+        """A valid header cannot replace market inputs, readiness, or freshness."""
+        for sheet, address, value in (
+            ('Market_Paths', 'AL4', '="OK"'),
+            ('Market_Paths', 'BB3', '="native-risk-v3|"&BD5&"frozen"'),
+            ('Market_Paths', 'BD5', '=BC5'),
+            ('Market_Paths', 'BC5', '="n2.00000000000000E+00|"'),
+            ('Market_Paths', 'BB5', '=2'),
+            ('Market_Paths', 'BB5', None),
+            ('Risk_Data', 'Z1', '="current"'),
+            ('Risk_Data', 'Z5', '="current"'),
+            ('Risk_Data', 'AB3', '=233'),
+            ('Risk_Trials', f'{native_capture.RANK}8', '=1'),
+            ('Risk_Trials', f'{native_capture.FAILURE_RANK}8', '=1'),
+            ('Risk_Trials', f'{native_capture.FAILURE_RANK}{native_capture.FIRST + native_capture.CAPACITY - 1}', None),
+        ):
+            with self.subTest(sheet=sheet, address=address):
+                self.assert_edit(sheet, address, value, f'{sheet}!{address}')
+
+    def test_reject_record_with_missing_market_settings_chunk(self) -> None:
+        """Keep the initial and final identity intact while removing a middle driver."""
+        book = candidate()
+        self.addCleanup(book.close)
+        record = str(book['Market_Paths']['BB3'].value)
+        trimmed = record.replace('&BD19&', '&')
+        self.assertNotEqual(record, trimmed)
+        self.assert_edit('Market_Paths', 'BB3', trimmed, 'Market_Paths!BB3')
 
     def test_reject_results_in_metadata_or_any_stored_column(self) -> None:
         """Reject populated rows, including a single isolated payload or formula."""
