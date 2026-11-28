@@ -50,9 +50,10 @@ def _context(m):
     }
 
 
-def _trial(m, start, context, requested):
+def _trial(m, start, context, requested, *, with_multi_state_policy=False):
     active = f'AND({context["active"]},ISNUMBER({requested}),{requested}>=0)'
-    final, columns = m.emit_funding_group(CALC, start, {**context, 'active': active}, requested)
+    final, columns = m.emit_funding_group(CALC, start, {**context, 'active': active}, requested,
+                                         with_multi_state_policy=with_multi_state_policy)
 
     def result(key):
         return f'{CALC}!${detail_column(columns[key])}${final}'
@@ -60,7 +61,7 @@ def _trial(m, start, context, requested):
     return result
 
 
-def configure(m, wb):
+def configure(m, wb, *, with_multi_state_policy=False):
     """Replace the frozen sweep, preserving its chart ranges and worksheet."""
     del wb  # All selected-year data is drawn from the compiled workbook.
     m.MODULES.append(DETAIL)
@@ -134,7 +135,7 @@ def configure(m, wb):
         put(f'{col}23',title,'header')
     m.funding_headers(CALC)
     context = _context(m)
-    custom = _trial(m, 2, context, f'{VIEW}!$B$21')
+    custom = _trial(m, 2, context, f'{VIEW}!$B$21', with_multi_state_policy=with_multi_state_policy)
     put('A31', 'Funding result', 'label')
     selected('B31', f'IF({HEALTH_READY},{cash("L")},"Check healthcare")', 'label')
     put('C31', f'=IF($B$6=0,"",IF(NOT({HEALTH_READY}),"Check healthcare",IF(OR(NOT(ISNUMBER($B$21)),$B$21<0),"Enter a nonnegative amount",{_status(custom,"$B$21")})))', 'label')
@@ -201,7 +202,8 @@ def configure(m, wb):
             small = f'{VIEW}!$B$35' if step == 1 else '""'
             detail(f'A{rr}',f'=IF(OR({VIEW}!$B$6=0,NOT(ISNUMBER({VIEW}!$B$35)),{VIEW}!$B$35=0),"",IF({VIEW}!$B$35<0.50,{small},ROUND({step}*{VIEW}!$B$35/{INTERVALS},2)))','money')
         requested = f'{detail_ref}$A${rr}'
-        get = _trial(m,2+(step+1)*m.FUNDING_ROWS,context,requested)
+        get = _trial(m, 2+(step+1)*m.FUNDING_ROWS, context, requested,
+                     with_multi_state_policy=with_multi_state_policy)
         detail(f'C{rr}',f'=IF(ISNUMBER(A{rr}),{_status(get,f"A{rr}")},"")','label')
         social_security = p('N')
         credit = get('PremiumCredit')

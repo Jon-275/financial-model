@@ -4,7 +4,7 @@ from lxml import etree as ET
 
 from filing_profile import PROFILE_ROW as WORKBOOK_HOUSEHOLD_PROFILE_ROW
 from irmaa_history import HISTORY
-from state_policy import CALIFORNIA_POLICY, WORKBOOK_JURISDICTION_ROW
+from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY, WORKBOOK_JURISDICTION_ROW
 
 X = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
 
@@ -107,7 +107,8 @@ RULES = {
 
 
 def apply(name, root, *, with_state_policy: bool = False,
-          with_single_filing_profile: bool = False, with_irmaa_history: bool = False) -> None:
+          with_single_filing_profile: bool = False, with_irmaa_history: bool = False,
+          with_multi_state_policy: bool = False) -> None:
     """Attach the input rules for this worksheet and authored policy schema."""
     rules = RULES.get(name)
     if not rules:
@@ -115,10 +116,15 @@ def apply(name, root, *, with_state_policy: bool = False,
     if name == 'Inputs' and with_state_policy:
         row = WORKBOOK_JURISDICTION_ROW
         selected = f'D{row}'
-        rules = (*rules, _custom(f'{selected}:F{row}',
+        rule = _custom(f'{selected}:F{row}',
                                  f'AND(EXACT({selected},"{CALIFORNIA_POLICY.jurisdiction}"),'
                                  f'NOT(_xlfn.ISFORMULA({selected})))',
-                                 'Enter CA for a full-year California household.'))
+                                 'Enter CA for a full-year California household.')
+        if with_multi_state_policy:
+            options = f'"{CALIFORNIA_POLICY.jurisdiction},{FLORIDA_POLICY.jurisdiction}"'
+            rule = (_rows(row), 'list', None, options, None,
+                    'Choose CA for California or FL for Florida.', False)
+        rules = (*rules, rule)
     if name == 'Inputs' and with_single_filing_profile:
         row = WORKBOOK_HOUSEHOLD_PROFILE_ROW
         selected = f'D{row}'

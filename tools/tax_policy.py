@@ -14,6 +14,8 @@ from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
 import published_tax
 from state_policy import (
     CALIFORNIA_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_JURISDICTION_ERROR,
+    FLORIDA_POLICY, MULTI_STATE_WORKBOOK_SCHEMA, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
+    WORKBOOK_FLORIDA_POLICY_VERSION_LABEL,
     WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_NOTE, WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_SCHEMA,
     WORKBOOK_STATE_POLICY_SCHEMA_CELL, WORKBOOK_STATE_POLICY_SELECTION, WORKBOOK_STATE_POLICY_SELECTOR_FORMULA,
     WORKBOOK_STATE_POLICY_TABLE_LABELS,
@@ -39,13 +41,20 @@ CA_CREDIT_MFJ_THRESHOLD = 'Tax_Tables!$B$192'
 CA_CREDIT_SINGLE_THRESHOLD = 'Tax_Tables!$B$193'
 CA_CREDIT_STEP = 'Tax_Tables!$B$194'
 CA_CREDIT_REDUCTION = 'Tax_Tables!$B$195'
+_STATE = f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
+_CALIFORNIA_ACTIVE = f'EXACT({_STATE},"{CALIFORNIA_POLICY.jurisdiction}")'
 
-def _tax_input_check(*, with_single_filing_profile=False):
+def _tax_input_check(*, with_single_filing_profile=False, with_multi_state_policy=False):
     joint_pay = 'COUNT(INDEX(D126:F128,0,B4))=3,B126>=0,B126<=1'
+    single_pay = 'COUNT(INDEX(D127:F128,0,B4))=2'
+    if with_multi_state_policy:
+        needs_ca_loss = f'IF({_CALIFORNIA_ACTIVE},COUNT(INDEX(D128:F128,1,B4))=1,TRUE())'
+        joint_pay = f'COUNT(INDEX(D126:F127,0,B4))=2,B126>=0,B126<=1,{needs_ca_loss}'
+        single_pay = f'AND(COUNT(INDEX(D127:F127,1,B4))=1,{needs_ca_loss})'
     earner_count = 'OR(B11=1,B11=2)'
     if with_single_filing_profile:
         solo = f'EXACT(B{WORKBOOK_HOUSEHOLD_PROFILE_ROW},"Single")'
-        joint_pay = f'IF({solo},COUNT(INDEX(D127:F128,0,B4))=2,AND({joint_pay}))'
+        joint_pay = f'IF({solo},{single_pay},AND({joint_pay}))'
         earner_count = f'IF({solo},TRUE(),{earner_count})'
     return (f'IFERROR(IF(AND({joint_pay},MIN(B127:B128)>=0,{earner_count},'
             'ISNUMBER(B51),B51>=0,OR(B25>0,B51=0)),'
@@ -111,7 +120,7 @@ def _closing_loss(realized, opening, capital_income, agi, deduction):
     return f'MAX(0,{opening}-{realized}-{used})'
 
 
-def candidate_formulas(ref):
+def candidate_formulas(ref, *, with_multi_state_policy=False):
     """Return formulas without '='. Caller resolves every key to a cell/expression.
 
     Existing Projection codes identify inputs and outputs. The extra keys are
@@ -159,7 +168,7 @@ def candidate_formulas(ref):
     ca_phaseout = f'{CA_CREDIT_REDUCTION}*MAX(0,{agi}-{ca_phaseout_threshold})/{CA_CREDIT_STEP}'
     net_investment = f'MAX(0,SUM({p("AC")},{dividends},{fed_cap}))'
 
-    return {
+    formulas = {
         'AE': f'{p("V")}*(1-{p("AB")})',
         'AH': f'SUM({ordinary_before_ss},{fed_cap},{dividends},{p("AG")},0.5*{social})',
         'AI': f'MIN(Tax_Tables!$B$138*{social},MIN(Tax_Tables!$B$137*MIN(MAX(0,{p("AH")}-{low_ss}),{high_ss}-{low_ss}),Tax_Tables!$B$137*{social})+Tax_Tables!$B$138*MAX(0,{p("AH")}-{high_ss}))',
@@ -183,11 +192,16 @@ def candidate_formulas(ref):
         'CaAgi': f'SUM({ordinary_before_ss},{p("K")},{ca_cap},{dividends})',
         'CaExemptionCredit': f'MAX(0,{ca_personal}+{ca_senior}*{ca_senior_count}-{ca_count}*{ca_phaseout})',
     }
+    if with_multi_state_policy:
+        # These are California-only lines, including tax on every proposed draw.
+        for field in ('AS', 'AT', 'CaCapitalIncome', 'ClosingCaLoss', 'CaAgi', 'CaExemptionCredit'):
+            formulas[field] = f'IF({_CALIFORNIA_ACTIVE},{formulas[field]},0)'
+    return formulas
 
 
 def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
-                                    *, with_single_filing_profile=False) -> None:
-    """Author the candidate California selector and gate before annual calculations run."""
+                                    *, with_single_filing_profile=False, with_multi_state_policy=False) -> None:
+    """Author the state selector and verify the policy before annual calculations run."""
     row = WORKBOOK_JURISDICTION_ROW
     code = CALIFORNIA_POLICY.jurisdiction
     selected = WORKBOOK_STATE_POLICY_SELECTION
@@ -195,27 +209,42 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
     put('Inputs', f'B{row}', '=' + WORKBOOK_STATE_POLICY_SELECTOR_FORMULA, 'input_active')
     for column in 'DEF':
         put('Inputs', f'{column}{row}', code, 'input')
-    put('Inputs', f'G{row}', WORKBOOK_JURISDICTION_NOTE, 'note')
+    note = 'Use CA for California or FL for Florida. The household must live there all year.'
+    put('Inputs', f'G{row}', note if with_multi_state_policy else WORKBOOK_JURISDICTION_NOTE, 'note')
 
     schema_ref = f'Tax_Tables!{absolute_coordinate(WORKBOOK_STATE_POLICY_SCHEMA_CELL)}'
     version_ref = f'Tax_Tables!{absolute_coordinate(WORKBOOK_CA_POLICY_VERSION_CELL)}'
-    put('Tax_Tables', WORKBOOK_STATE_POLICY_SCHEMA_CELL, WORKBOOK_STATE_POLICY_SCHEMA, 'note')
+    schema = MULTI_STATE_WORKBOOK_SCHEMA if with_multi_state_policy else WORKBOOK_STATE_POLICY_SCHEMA
+    put('Tax_Tables', WORKBOOK_STATE_POLICY_SCHEMA_CELL, schema, 'note')
     put('Tax_Tables', WORKBOOK_CA_POLICY_VERSION_CELL, CALIFORNIA_POLICY.version, 'note')
     for cell, label in WORKBOOK_STATE_POLICY_TABLE_LABELS:
         put('Tax_Tables', cell, label, 'label')
 
     scenario_formulas = ','.join(f'_xlfn.ISFORMULA(${column}${row})' for column in 'DEF')
+    admitted = f'EXACT($B${row},"{code}")'
+    expected_selection = f'"{code}"'
+    if with_multi_state_policy:
+        admitted = f'OR({admitted},EXACT($B${row},"{FLORIDA_POLICY.jurisdiction}"))'
+        expected_selection = f'$B${row}'
     checks = (f'EXACT($A${row},"{WORKBOOK_JURISDICTION_LABEL}"),_xlfn.ISFORMULA($B${row}),'
-              f'EXACT($B${row},"{code}"),EXACT({selected},"{code}"),'
+              f'{admitted},EXACT({selected},{expected_selection}),'
               f'NOT(CHOOSE($B$4,{scenario_formulas})),'
-              f'NOT(_xlfn.ISFORMULA({schema_ref})),EXACT({schema_ref},"{WORKBOOK_STATE_POLICY_SCHEMA}"),'
+              f'NOT(_xlfn.ISFORMULA({schema_ref})),EXACT({schema_ref},"{schema}"),'
               f'NOT(_xlfn.ISFORMULA({version_ref})),EXACT({version_ref},"{CALIFORNIA_POLICY.version}")')
+    if with_multi_state_policy:
+        florida_ref = f'Tax_Tables!{absolute_coordinate(WORKBOOK_FLORIDA_POLICY_VERSION_CELL)}'
+        label_cell = f'A{WORKBOOK_FLORIDA_POLICY_VERSION_CELL[1:]}'
+        put('Tax_Tables', label_cell, WORKBOOK_FLORIDA_POLICY_VERSION_LABEL, 'label')
+        put('Tax_Tables', WORKBOOK_FLORIDA_POLICY_VERSION_CELL, FLORIDA_POLICY.version, 'note')
+        checks += (f',NOT(_xlfn.ISFORMULA({florida_ref})),'
+                   f'EXACT({florida_ref},"{FLORIDA_POLICY.version}")')
     error = f'"{WORKBOOK_JURISDICTION_ERROR}"'
-    tax_inputs = _tax_input_check(with_single_filing_profile=with_single_filing_profile)
+    tax_inputs = _tax_input_check(with_single_filing_profile=with_single_filing_profile,
+                                  with_multi_state_policy=with_multi_state_policy)
     put('Inputs', 'B129', f'=IFERROR(IF(AND({checks}),{tax_inputs},{error}),{error})', 'note')
 
 
-def configure(m, wb, *, with_single_filing_profile=False):
+def configure(m, wb, *, with_single_filing_profile=False, with_multi_state_policy=False):
     """Write Phase 2 tax inputs, sources, non-candidate payroll and basis ledger."""
     s = 'Inputs'
     m.put(s,'A125','TAX AND TAXABLE ACCOUNT','band')
@@ -230,8 +259,13 @@ def configure(m, wb, *, with_single_filing_profile=False):
             m.put(s,f'{col}{r}',default,'percent_input' if r==126 else 'input')
         m.put(s,f'G{r}',note,'note')
         m.put(s,f'H{r}',f'=IF(AND(D{r}=E{r},E{r}=F{r}),"","VARIES")','note')
+    if with_multi_state_policy:
+        m.put(s, 'B128', f'=IF({_CALIFORNIA_ACTIVE},INDEX($D128:$F128,1,$B$4),0)', 'input_active')
+        m.put(s, 'G128', 'For California, enter the unused loss from the prior state return. Florida does not use this amount.',
+              'note')
     m.put(s,'A129','Tax inputs','label')
-    m.put(s,'B129','='+_tax_input_check(with_single_filing_profile=with_single_filing_profile),'note')
+    m.put(s,'B129','='+_tax_input_check(with_single_filing_profile=with_single_filing_profile,
+                                       with_multi_state_policy=with_multi_state_policy),'note')
     m.put(s,'G129','A positive opening cost basis requires a positive opening taxable balance.','note')
     m.put(s,'G51','Enter adjusted basis. It may exceed market value. Sales release basis in proportion to the amount sold.','note')
 
@@ -274,6 +308,8 @@ def configure(m, wb, *, with_single_filing_profile=False):
             limit=f'IF(F{r}="Single",{MEDICARE_SINGLE},Tax_Tables!$B$54)'
             raw['AR'] = f'IF(E{r}="Working",Tax_Tables!$B$50*(MIN(BT{r},{wage_cap})+MIN(BU{r},{wage_cap}))+Tax_Tables!$B$52*I{r}+Tax_Tables!$B$53*MAX(0,I{r}-{limit}),0)'
             sdi_rate = f'IF({published_tax.use(year, 2027)},Tax_Tables!$B$251,Tax_Tables!$B$46)'
+            if with_multi_state_policy:
+                sdi_rate = f'IF({_CALIFORNIA_ACTIVE},{sdi_rate},0)'
             raw['AU'] = f'IF(E{r}="Working",I{r}*{sdi_rate},0)'
             std_joint=published_tax.indexed('Tax_Tables!$B$23','Tax_Tables!$B$231',year,idx)
             std_single=published_tax.indexed('Tax_Tables!$B$171','Tax_Tables!$B$232',year,idx)

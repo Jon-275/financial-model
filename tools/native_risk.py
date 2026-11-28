@@ -10,7 +10,10 @@ from openpyxl.formula.tokenizer import Tokenizer
 from openpyxl.utils.cell import get_column_letter as L
 from filing_profile import HOUSEHOLD_COLUMN, MARKET_DISABLED_REASON, PROFILE_ROW
 from risk_engine.scenario import ONE_TIME_EXPENSE_ROWS
-from state_policy import WORKBOOK_JURISDICTION_ERROR, WORKBOOK_JURISDICTION_ROW
+from state_policy import (
+    MULTI_STATE_NATIVE_SCHEMA, MULTI_STATE_PREVIEW_MARKET_DISABLED, WORKBOOK_JURISDICTION_ERROR,
+    WORKBOOK_JURISDICTION_ROW,
+)
 
 import native_balance_checks
 import native_random
@@ -135,7 +138,8 @@ def filing_inspection_formula(*, with_state_policy: bool, with_irmaa_history: bo
 
 def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
                           with_single_native_profile: bool = False, with_irmaa_history: bool = False,
-                          with_filing_identity: bool = False, with_filing_candidate: bool = False) -> None:
+                          with_filing_identity: bool = False, with_filing_candidate: bool = False,
+                          with_multi_state_pilot: bool = False) -> None:
     """Author the selected trial calendar and the applicable input checks."""
     put = lambda a,v,s=None:m.put(MARKET,a,v,s)
     put('A1','Market path and annual prices','detail_title')
@@ -144,7 +148,7 @@ def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
     paired = ('AND(B3>=1,B3<=2000,IF(ISNUMBER(Risk_Settings!B29),'
               'IF(B3>1000,B3-1000,B3)<=Risk_Settings!B29,TRUE()))')
     listed = f'OR(B3=0,B3=-1,{paired},AND(B3>=2001,B3<=2013),AND(B3>=2101,B3<=2113),AND(B3>=2201,B3<=2207))'
-    annual_status = 'AL4' if with_single_native_profile else 'AL3'
+    annual_status = 'AL4' if with_single_native_profile or with_multi_state_pilot else 'AL3'
     for address,label,value in (
         ('A3','Trial',f'={CONTROL}'),('C3','Modeled years',f'=IF(OR({CONTROL}<=0,Inputs!B70=0),0,F3-Inputs!B8+1)'),
         ('E3','End age',f'=MAX(Inputs!B53,IF({CONTROL}=2203,100,IF(OR({CONTROL}=2204,{CONTROL}=2205),105,0)))'),
@@ -169,6 +173,10 @@ def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
                     'report_caption')
         put('AL4', filing_inspection_formula(with_state_policy=with_state_policy, with_irmaa_history=with_irmaa_history),
             'report_caption')
+    elif with_multi_state_pilot:
+        put('AL3', MULTI_STATE_PREVIEW_MARKET_DISABLED, 'report_caption')
+        put('AK4', 'Annual trial verification', 'label')
+        put('AL4', _validation(with_state_policy=True), 'report_caption')
     else:
         put('AL3', _validation(with_state_policy=with_state_policy), 'report_caption')
     headers = ('Year','Primary age','Spouse age','Stage','Inflation shock','Annual inflation','Price index',
@@ -394,7 +402,8 @@ def _bind_annual(m: ModuleType, *, with_single_native_profile: bool = False) -> 
 
 def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
               with_single_native_profile: bool = False, with_irmaa_history: bool = False,
-              with_filing_identity: bool = False, with_filing_candidate: bool = False) -> None:
+              with_filing_identity: bool = False, with_filing_candidate: bool = False,
+              with_multi_state_pilot: bool = False) -> None:
     """Build the trial ledger while retaining the release guard in verification mode."""
     if with_filing_identity and not (with_state_policy and with_single_native_profile and with_irmaa_history):
         raise ValueError('Native filing identity requires the guarded California diagnostic with dated Medicare history.')
@@ -405,7 +414,7 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
                   with_single_native_profile=with_single_native_profile, with_irmaa_history=with_irmaa_history)
     _calendar_and_returns(m, with_state_policy=with_state_policy, with_single_native_profile=with_single_native_profile,
                           with_irmaa_history=with_irmaa_history, with_filing_identity=with_filing_identity,
-                          with_filing_candidate=with_filing_candidate)
+                          with_filing_candidate=with_filing_candidate, with_multi_state_pilot=with_multi_state_pilot)
     _bind_annual(m, with_single_native_profile=with_single_native_profile)
     native_balance_checks.configure(m)
     native_random.configure(m.put)
@@ -416,6 +425,16 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
     native_capture.configure(m, baseline, with_state_policy=with_state_policy, with_filing_identity=with_filing_identity)
     native_funding_paths.configure(m)
     native_results.configure(m, with_state_policy=with_state_policy, with_filing_identity=with_filing_identity)
+    if with_multi_state_pilot:
+        m.put('Risk_Data', 'Z2', MULTI_STATE_NATIVE_SCHEMA, 'note')
+        m.put(MARKET, 'BB3', '', 'note')
+        m.put('Summary', 'F13', 'Saved results unavailable in this pilot', 'report_caption')
+        m.put('Summary', 'B31', MULTI_STATE_PREVIEW_MARKET_DISABLED, 'report_caption')
+        m.put('Risk Results', 'B3', MULTI_STATE_PREVIEW_MARKET_DISABLED, 'report_caption')
+        m.put('Risk Results', 'B4', 'Use Risk_Trials to inspect an individual market path.', 'report_caption')
+        m.put('Risk_Data', 'AA4', MULTI_STATE_PREVIEW_MARKET_DISABLED, 'report_caption')
+        m.put(TRIAL, 'A2', 'Enter a trial number in B3 to inspect it. Enter 0 to return to the main plan.',
+              'report_caption')
     if with_single_native_profile and not with_filing_candidate:
         # Inspection is available before a filing-aware runner can save a batch.
         m.put(TRIAL, 'A2', 'Select a trial in B3 to inspect the live annual calculation. Saved results are disabled.',

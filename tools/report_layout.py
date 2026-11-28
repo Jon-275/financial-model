@@ -285,7 +285,9 @@ def _link(root, destinations):
         E.SubElement(links, X + 'hyperlink', ref=origin, location=target)
 
 
-def _print(root, pages=(), *, appendix=False):
+def _print(root: E._Element, pages: tuple[int, ...] = (), *, appendix: bool = False,
+           with_multi_state_policy: bool = False) -> None:
+    """Keep the print footer valid for every selectable state."""
     _replace(root, 'printOptions', ('pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', *_AFTER_PRINT),
              gridLines='0', headings='0', horizontalCentered='1')
     _replace(root, 'pageMargins', ('pageSetup', 'headerFooter', 'rowBreaks', *_AFTER_PRINT),
@@ -300,7 +302,8 @@ def _print(root, pages=(), *, appendix=False):
     _replace(root, 'pageSetup', ('headerFooter', 'rowBreaks', 'colBreaks', *_AFTER_PRINT),
              paperSize='1', orientation='portrait', **settings)
     footer = _replace(root, 'headerFooter', ('rowBreaks', 'colBreaks', *_AFTER_PRINT))
-    E.SubElement(footer, X + 'oddFooter').text = '&L&"Arial,Regular"&9Planning estimate. US federal and California taxes.&R&"Arial,Regular"&9Page &P of &N'
+    note = 'Planning estimate.' if with_multi_state_policy else 'Planning estimate. US federal and California taxes.'
+    E.SubElement(footer, X + 'oddFooter').text = f'&L&"Arial,Regular"&9{note}&R&"Arial,Regular"&9Page &P of &N'
     if pages:
         breaks = _replace(root, 'rowBreaks', ('colBreaks', *_AFTER_PRINT),
                           count=str(len(pages)), manualBreakCount=str(len(pages)))
@@ -422,7 +425,7 @@ def summary_merges():
 
 
 def apply(name: str, root: E._Element, style_ids: dict, numbers: list[str], active_fill: int,
-          *, with_state_policy: bool = False) -> None:
+          *, with_state_policy: bool = False, with_multi_state_policy: bool = False) -> None:
     """Apply report presentation, including reserved caption cells on explicit candidates."""
     view = root.find(f'{X}sheetViews/{X}sheetView')
     view.set('showGridLines', '0')
@@ -491,7 +494,7 @@ def apply(name: str, root: E._Element, style_ids: dict, numbers: list[str], acti
         E.SubElement(dollar_view, X + 'formula1').text = f'"{TODAY_DOLLARS},{FUTURE_DOLLARS}"'
         validations.set('count', str(len(validations)))
         _select_top(root, 'B3')
-        _print(root, REPORT_PAGE_BREAKS)
+        _print(root, REPORT_PAGE_BREAKS, with_multi_state_policy=with_multi_state_policy)
     elif name == METRICS:
         _columns(root, (49, 23, 75, 4, 24))
         _rows(root, 50, 25, {1: 36, 2: 23, 3: 34, 6: 32, 8: 32, 17: 32, 18: 32,
@@ -508,7 +511,7 @@ def apply(name: str, root: E._Element, style_ids: dict, numbers: list[str], acti
         _merges(root, [f'B{row}:J{row}' for row in (2, 3, 4)])
         _stripe(root, 'B6:J131', '$B6', active_fill + 2)
         _link(root, {'L2': 'Summary!B3'})
-        _print(root, appendix=True)
+        _print(root, appendix=True, with_multi_state_policy=with_multi_state_policy)
     elif name == INDEX:
         _columns(root, (3, 13, 13, 13, 13, 13, 13, 13, 13))
         _rows(root, INDEX_LINK_ROW, 23, {3: 39, 5: 27})

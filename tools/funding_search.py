@@ -49,7 +49,7 @@ def headers(m,sheet,tax):
     m.row(sheet, 1, ['Year', 'Age', 'Calculation step', *BASE_HEADERS, *tax.EXTRA_HEADERS.values(),
                     'Candidate point or lower bound', 'Best funding margin', 'Best available draw'], 'header')
 
-def emit(m,sheet,first,c,request,tax,health):
+def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False):
     col=columns(tax)
     p,prev,cash,h=(c[k] for k in ('p','prev','cash','health'))
     enabled=c['active']; cap=cash('K'); mandatory=p('T'); trad_limit=cash('I'); broker_cap=cash('H')
@@ -202,7 +202,8 @@ def emit(m,sheet,first,c,request,tax,health):
         if k in col: return f'{col[k]}{t}'
         return p(k)
     old_ordinary=f'{p("I")}-{p("J")}-{p("K")}+F{t}+H{t}+{p("O")}+{p("AC")}'
-    formulas={'V':taxable,'W':trad,'Y':roth,'AA':conversion,'AD':old_ordinary,**tax.candidate_formulas(ref)}
+    formulas={'V':taxable,'W':trad,'Y':roth,'AA':conversion,'AD':old_ordinary,
+              **tax.candidate_formulas(ref, with_multi_state_policy=with_multi_state_policy)}
     formulas['AcaMagi']=f'N{t}+{p("N")}-L{t}+{p("AG")}'
     formulas['PremiumCredit']=health.credit_from(f'X{t}',h('M'),h('N'),h('O'),p('B'))
     formulas['FundingMargin']=f'{cash("C")}+SUM(E{t}:G{t})-{cash("D")}+{cash("E")}-{cash("F")}-V{t}+Y{t}'
