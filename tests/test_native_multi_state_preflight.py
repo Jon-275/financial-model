@@ -47,6 +47,15 @@ def _fixture(state: str) -> Workbook:
 
 
 class MultiStateRunnerTests(unittest.TestCase):
+    def test_calculates_trial_state_before_the_other_trial_inputs(self) -> None:
+        """Load the cloned jurisdiction before pricing any state-dependent ledger rows."""
+        base = SOURCE.read_text(encoding='ascii')
+        explicit = state_policy_runner_source(base, with_multi_state_runtime=True)
+        annual = explicit.split('Private Sub RecalculateTrialYears(', 1)[1].split('End Sub', 1)[0]
+        ordered = '    inputs.Range("B136").Calculate\n    inputs.Range("B4:C133").Calculate\n'
+        self.assertEqual(annual.count(ordered), 1)
+        self.assertNotIn(ordered, state_policy_runner_source(base))
+
     def test_policy_is_validated_before_state_or_publication_writes(self) -> None:
         """Require admission first and reread policy just before capture publication."""
         source = state_policy_runner_source(SOURCE.read_text(encoding='ascii'), with_multi_state_runtime=True)
