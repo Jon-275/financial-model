@@ -147,6 +147,15 @@ python3 tools/mfs_synthetic_manifest.py tests/fixtures/mfs_funding_2026.json
 
 The command reads the source file unchanged and writes JSON to the terminal. The example draws $25,001 and leaves $0.0572 after spending and both returns. To test the funding limit, copy the fixture and set `max_draw` to `25000`. It should leave a $0.718 shortfall. Use fictional codes and dollar strings with up to two decimal places. Unsupported cases return an explanation and no result.
 
+Build a protected workbook snapshot to review the calculation.
+
+```sh
+scratch=$(mktemp -d)
+python3 tools/mfs_workbook.py tests/fixtures/mfs_funding_2026.json "$scratch/separate-returns.xlsx"
+```
+
+Open **MFS Diagnostic** for the cash decision, **MFS Returns** for each owner’s obligations, and **MFS Audit** for the funding checks. Compare the formulas with the independent quote after recalculation and reopen. Build a new workbook after changing the input file. The Retirement Planner runner and release checks reject this snapshot.
+
 ## Maintainer references
 
 - [Review annual tax data](../docs/annual-tax-review.md)
