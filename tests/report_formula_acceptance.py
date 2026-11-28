@@ -58,8 +58,9 @@ def add_income_timing_cases(source):
 def add_single_filing_report_cases(source: Path) -> dict[str, dict[str, object]]:
     """Keep old joint wording and suppress spouse fields for an exact Single profile."""
     expected = {}
-    spouse_fields = {
+    joint_fields = {
         'B138': 'Spouse’s current age', 'E138': 64,
+        'B141': 'Number of wage earners', 'E141': 2,
         'F154': 'Spouse’s IRA first tax year', 'I154': 2017,
         'F155': 'Spouse’s workplace Roth first year', 'I155': 2018,
         'F156': 'Spouse’s first workplace withdrawal age', 'I156': 67,
@@ -76,7 +77,7 @@ def add_single_filing_report_cases(source: Path) -> dict[str, dict[str, object]]
         book.active.title = 'Summary'
 
         def put(sheet: str, address: str, value: str, _style: str) -> None:
-            if sheet == 'Summary' and (address in spouse_fields or address in (
+            if sheet == 'Summary' and (address in joint_fields or address in (
                 'B5', 'B58', 'B59', 'B111', 'B132', 'B164', 'I174', 'E177',
             )):
                 book[sheet][address] = value
@@ -94,18 +95,18 @@ def add_single_filing_report_cases(source: Path) -> dict[str, dict[str, object]]
                 plan_report.configure_policy_scope(put)
         inputs = book.create_sheet('Inputs')
         for row, value in {
-            4: 1, 7: 'Example plan', 8: 65, 9: 64, 28: 2, 44: 0, 53: 85, 54: 72, 56: 0.75,
+            4: 1, 7: 'Example plan', 8: 65, 9: 64, 11: 2, 28: 2, 44: 0, 53: 85, 54: 72, 56: 0.75,
             92: 2017, 94: 2018, 96: 67, 97: owner, 101: 1, 104: 65, 105: 66, 130: 2026, 137: profile,
         }.items():
             inputs[f'B{row}'] = value
-        inputs['D9'], inputs['D55'] = 64, 0.67
+        inputs['D9'], inputs['D11'], inputs['D55'] = 64, 2, 0.67
         book.create_sheet('Report_Data')['Q2'] = 21
         name = f'filing-report-{len(expected)}.xlsx'
         book.save(source / name)
         suffix = '   •   Single filer (diagnostic)' if single else ''
         context = 'Scenario: Example plan' if explicit_policy else 'Scenario: Example plan   •   Opening year: 2026'
         expected[name] = {
-            **(dict.fromkeys(spouse_fields) if single else spouse_fields),
+            **(dict.fromkeys(joint_fields) if single else joint_fields),
             'B5': context + suffix,
             'B58': ('No Social Security benefit is entered.' if single else
                     'No Social Security benefit is entered for the couple.'),
@@ -119,6 +120,23 @@ def add_single_filing_report_cases(source: Path) -> dict[str, dict[str, object]]
             'I174': 'You' if owner == 1 else None if single else 'Spouse',
             'E177': 65,
         }
+    for selected in (0, 4, 'unselected'):
+        book = Workbook()
+        book.active.title = 'Summary'
+
+        def add_field(sheet: str, address: str, value: str, _style: str) -> None:
+            """Write the printed joint-only fields to this small formula fixture."""
+            if address in joint_fields:
+                book[sheet][address] = value
+
+        input_record.configure(add_field, with_single_filing_profile=True)
+        inputs = book.create_sheet('Inputs')
+        inputs['B4'] = selected
+        inputs['B137'] = '=INDEX($D$137:$F$137,1,$B$4)'
+        inputs['D137'] = 'Single'
+        name = f'filing-report-{len(expected)}.xlsx'
+        book.save(source / name)
+        expected[name] = {address: label if isinstance(label, str) else None for address, label in joint_fields.items()}
     return expected
 
 
@@ -251,7 +269,7 @@ def verify(executable):
             message = book['Summary']['B87'].value
             book.close()
             assert message.startswith(first) and message.endswith(last), (n, message)
-        print('PASS: 28 report amounts, eight income and survivor timing checks, five filing-profile reports, '
+        print('PASS: 28 report amounts, eight income and survivor timing checks, eight filing-profile reports, '
               'five comparison prompts, and eight printable risk states with a long scenario name.')
 
 

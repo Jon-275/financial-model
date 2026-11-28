@@ -13,7 +13,7 @@ PAGE_BREAKS = (FIRST_ROW - 1, SECOND_ROW - 1)
 FIRST_HEADERS = FIRST_ROW + 7
 SECOND_HEADERS = SECOND_ROW + 7
 SINGLE_FILING = 'EXACT($B$137,"Single")'
-SPOUSE_AND_SURVIVOR_VALUES = {'E138', 'I154', 'I155', 'I156', 'E178', 'I179', 'I180'}
+JOINT_PROFILE_VALUES = {'E138', 'E141', 'I154', 'I155', 'I156', 'E178', 'I179', 'I180'}
 EACH_PAGE = (
     (FIRST_HEADERS, 'Timeline and income', 'Savings and investments', (
         ('Current age', 8, 'row', 'Taxable account balance', 25, 'money'),
@@ -64,11 +64,11 @@ def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_p
     scenario = short_scenario_name('B7')
 
     def display_field(label_col: str, value_col: str, row: int, label: str, source: str, style: str) -> None:
-        """Write a decision record entry and omit fields for an absent spouse."""
+        """Write a decision record entry and omit joint-plan fields for Single."""
         address = f'{value_col}{row}'
         if with_single_filing_profile:
-            if address in SPOUSE_AND_SURVIVOR_VALUES:
-                label = _on_inputs(f'IF({SINGLE_FILING},"","{label}")')
+            if address in JOINT_PROFILE_VALUES:
+                label = _on_inputs(f'IF({valid},IF({SINGLE_FILING},"","{label}"),"{label}")')
                 source = f'IF({SINGLE_FILING},"",{source})'
             elif label == 'Traditional account owner':
                 source = 'IF(B97=1,"You",IF(' + SINGLE_FILING + ',"","Spouse"))'
