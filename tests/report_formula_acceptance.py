@@ -8,6 +8,7 @@ import tempfile
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 from openpyxl import Workbook,load_workbook
+import input_record
 import plan_report
 from risk_presentation import annual_dollars,case_dollars,early_dollars
 
@@ -51,6 +52,73 @@ def add_income_timing_cases(source):
         survivor = f'{note} the plan uses single-filer tax rules and 75% of the couple’s living costs.' if note else None
         book.save(source / name)
         expected[name] = (timing, survivor)
+    return expected
+
+
+def add_single_filing_report_cases(source: Path) -> dict[str, dict[str, object]]:
+    """Keep old joint wording and suppress spouse fields for an exact Single profile."""
+    expected = {}
+    spouse_fields = {
+        'B138': 'Spouse’s current age', 'E138': 64,
+        'F154': 'Spouse’s IRA first tax year', 'I154': 2017,
+        'F155': 'Spouse’s workplace Roth first year', 'I155': 2018,
+        'F156': 'Spouse’s first workplace withdrawal age', 'I156': 67,
+        'B178': 'Spouse’s Medicare start age', 'E178': 66,
+        'F179': 'Survivor’s Social Security share', 'I179': 0.67,
+        'F180': 'Age at first death', 'I180': 72,
+    }
+    for profile, enabled, owner, explicit_policy in (
+        ('Single', False, 2, True), ('Joint', True, 2, True), ('single', True, 2, True),
+        ('Single', True, 2, False), ('Single', True, 1, True),
+    ):
+        single = profile == 'Single' and enabled
+        book = Workbook()
+        book.active.title = 'Summary'
+
+        def put(sheet: str, address: str, value: str, _style: str) -> None:
+            if sheet == 'Summary' and (address in spouse_fields or address in (
+                'B5', 'B58', 'B59', 'B111', 'B132', 'B164', 'I174', 'E177',
+            )):
+                book[sheet][address] = value
+
+        if enabled:
+            plan_report.configure(put, with_single_filing_profile=True)
+            input_record.configure(put, with_single_filing_profile=True)
+        else:
+            plan_report.configure(put)
+            input_record.configure(put)
+        if explicit_policy:
+            if enabled:
+                plan_report.configure_policy_scope(put, with_single_filing_profile=True)
+            else:
+                plan_report.configure_policy_scope(put)
+        inputs = book.create_sheet('Inputs')
+        for row, value in {
+            4: 1, 7: 'Example plan', 8: 65, 9: 64, 28: 2, 44: 0, 53: 85, 54: 72, 56: 0.75,
+            92: 2017, 94: 2018, 96: 67, 97: owner, 101: 1, 104: 65, 105: 66, 130: 2026, 137: profile,
+        }.items():
+            inputs[f'B{row}'] = value
+        inputs['D9'], inputs['D55'] = 64, 0.67
+        book.create_sheet('Report_Data')['Q2'] = 21
+        name = f'filing-report-{len(expected)}.xlsx'
+        book.save(source / name)
+        suffix = '   •   Single filer (diagnostic)' if single else ''
+        context = 'Scenario: Example plan' if explicit_policy else 'Scenario: Example plan   •   Opening year: 2026'
+        expected[name] = {
+            **(dict.fromkeys(spouse_fields) if single else spouse_fields),
+            'B5': context + suffix,
+            'B58': ('No Social Security benefit is entered.' if single else
+                    'No Social Security benefit is entered for the couple.'),
+            'B59': ('This plan uses single-filer tax rules from the first projected year.' if single else
+                    'From age 73, the plan uses single-filer tax rules and 75% of the couple’s living costs.'),
+            'B111': ('Medical budgets are annual amounts for one person in opening-year dollars.' if single else
+                     'Medical budgets are annual amounts for a couple in opening-year dollars. '
+                     'Survivor costs follow your settings.'),
+            'B132': 'Opening year 2026   •   Example plan' + suffix,
+            'B164': 'Opening year 2026   •   Example plan' + suffix,
+            'I174': 'You' if owner == 1 else None if single else 'Spouse',
+            'E177': 65,
+        }
     return expected
 
 
@@ -118,6 +186,7 @@ def verify(executable):
                     [400*1.331,20*1.21,105,230,350,10*1.21,15*1.1025] if native else
                     [400*1.02**3,20*1.02**2,100*1.02**2,200*1.02**2,300*1.02**2,10*1.02**2,15*1.02**2])
         timing_cases = add_income_timing_cases(source)
+        filing_report_cases = add_single_filing_report_cases(source)
         risk_states = add_published_risk_state_cases(source)
         next_steps = {}
         def collect_next_step(sheet, address, value, style=None):
@@ -154,6 +223,15 @@ def verify(executable):
             actual = tuple(book['Summary'][address].value or None for address in ('B58', 'B59'))
             book.close()
             assert actual == pair, (name, actual, pair)
+        for name, values in filing_report_cases.items():
+            book = load_workbook(output / name, read_only=True, data_only=True)
+            summary = book['Summary']
+            for address, expected_value in values.items():
+                actual_value = summary[address].value
+                assert (None if actual_value == '' else actual_value) == expected_value, (
+                    name, address, actual_value, expected_value,
+                )
+            book.close()
         for status, expected in risk_states.items():
             with open(output / f'publication-{status}.xlsx', 'rb') as stream:
                 book = load_workbook(stream, read_only=True, data_only=True)
@@ -173,8 +251,8 @@ def verify(executable):
             message = book['Summary']['B87'].value
             book.close()
             assert message.startswith(first) and message.endswith(last), (n, message)
-        print('PASS: 28 report amounts, eight income and survivor timing checks, five comparison prompts, '
-              'and eight printable risk states with a long scenario name.')
+        print('PASS: 28 report amounts, eight income and survivor timing checks, five filing-profile reports, '
+              'five comparison prompts, and eight printable risk states with a long scenario name.')
 
 
 if __name__=='__main__':

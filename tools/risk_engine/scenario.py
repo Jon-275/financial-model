@@ -15,6 +15,10 @@ from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
 import investment_results
+from filing_profile import (
+    HOUSEHOLD_COLUMN, HOUSEHOLD_LABEL, MARKET_DISABLED_REASON, PROFILE_ACTIVE_FORMULA, PROFILE_LABEL,
+    PROFILE_ROW, SINGLE_DORMANT_INPUTS,
+)
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
@@ -255,14 +259,40 @@ def _one_offs(raw) -> dict[int, float]:
     return entries
 
 
-def _inputs(raw, cached) -> tuple[int, dict[int, Cell], dict[int, float]]:
+def _filing_profile(raw: Workbook, cached: Workbook, selected: int, *, allow_diagnostic: bool) -> str | None:
+    """Validate the authored household profile and its saved active selection."""
+    inputs = raw['Inputs']
+    annual_label = raw['Projection'][f'{HOUSEHOLD_COLUMN}4'].value
+    cells = {column: inputs[f'{column}{PROFILE_ROW}'] for column in 'ABDEF'}
+    present = (annual_label is not None or raw['Projection'][f'{HOUSEHOLD_COLUMN}5'].value is not None
+               or any(cell.value is not None for cell in cells.values()))
+    if not present:
+        return None
+    if not allow_diagnostic:
+        raise ScenarioError(MARKET_DISABLED_REASON)
+    if (cells['A'].value != PROFILE_LABEL or cells['B'].value != PROFILE_ACTIVE_FORMULA
+            or annual_label != HOUSEHOLD_LABEL or raw['Market_Paths']['AL3'].value != MARKET_DISABLED_REASON):
+        _invalid(f'Inputs!A{PROFILE_ROW}:F{PROFILE_ROW}', 'unsupported or incomplete diagnostic household format')
+    position = get_column_letter(selected + 3)
+    profile = _cell(cells[position], f'Inputs!{position}{PROFILE_ROW}')
+    if profile not in ('Joint', 'Single'):
+        _invalid(f'Inputs!{position}{PROFILE_ROW}', 'expected Joint or Single')
+    active = f'B{PROFILE_ROW}'
+    _matches(_cell(cached['Inputs'][active], f'Inputs!{active}'), profile, f'Inputs!{active}')
+    return profile
+
+
+def _inputs(raw, cached, *, allow_household_diagnostic: bool = False) -> tuple[int, dict[int, Cell], dict[int, float]]:
     source = list(raw['Inputs'].iter_rows(min_row=4, max_row=129, max_col=6))
     selected = _integer(_cell(source[0][1], 'Inputs!B4'), 'Inputs!B4', 1, 3)
     data = _grid(cached['Inputs'], 4, 129, 2)
     selected_col = get_column_letter(selected + 3)
+    profile = _filing_profile(raw, cached, selected, allow_diagnostic=allow_household_diagnostic)
     detailed_cell = source[101 - 4][selected + 2]
     detailed = _integer(_cell(detailed_cell, f'Inputs!{selected_col}101'), 'Inputs!B101', 0, 1)
     inputs = {4: selected}
+    if profile is not None:
+        inputs[PROFILE_ROW] = profile
     # The planning-fields validation formula identifies workbooks with the
     # opening-year, fee and healthcare-inflation settings regardless of labels.
     modern = raw['Inputs']['B133'].data_type == 'f'
@@ -275,6 +305,9 @@ def _inputs(raw, cached) -> tuple[int, dict[int, Cell], dict[int, float]]:
     if last_age < max(retirement_age, opening_age + 1):
         unused.add(37)
     for row in SCENARIO_INPUT_ROWS:
+        if profile == 'Single' and row in SINGLE_DORMANT_INPUTS:
+            inputs[row] = SINGLE_DORMANT_INPUTS[row]
+            continue
         location = f'Inputs!{selected_col}{row}'
         value = _cell(source[row - 4][selected + 2], location)
         saved = data[row]['B']
@@ -376,6 +409,10 @@ def _validate_assumptions(inputs: Mapping[int, Cell]) -> None:
         _invalid('Inputs!B27:B30', 'accessible Roth IRA basis exceeds its opening balance')
     if inputs[25] == 0 and inputs[51] > 0:
         _invalid('Inputs!B25/B51', 'taxable basis requires an opening taxable account')
+    if inputs.get(PROFILE_ROW) == 'Single':
+        for row in (97, 121):
+            if inputs[row] != 1:
+                _invalid(f'Inputs!B{row}', 'a Single plan requires the primary account owner')
 
 
 def asset_profile_start(number: int) -> int:
@@ -481,15 +518,19 @@ def is_joint_plan_survivor(step: int, age: int | float, first_death_age: int | f
 def _validate_year(row, p, cash, health, roth, checks, inputs, one_offs, real_wage_growth) -> None:
     step = row - _FIRST_ROW
     year = int(inputs.get(130, _OPENING_YEAR)) + step
-    age, spouse = inputs[8] + step, inputs[9] + step
+    primary_only = inputs.get(PROFILE_ROW) == 'Single'
+    age = inputs[8] + step
+    spouse = 0 if primary_only else inputs[9] + step
     index = (1 + inputs[14]) ** step
     working = age < inputs[10]
-    survivor = is_joint_plan_survivor(step, age, inputs[54])
-    filing = 'Single' if survivor else 'MFJ'
+    survivor = not primary_only and is_joint_plan_survivor(step, age, inputs[54])
+    filing = 'Single' if primary_only or survivor else 'MFJ'
     phase = 'Start' if step == 0 else ('Working' if working else
                                        'Bridge' if age < 60 else
                                        'Pre-Medicare' if age < 65 else 'Medicare')
     projection_expected = dict(A=step, B=year, C=age, D=spouse, E=phase, F=filing, G=index, H=(1 + inputs[14]) ** (year - _OPENING_YEAR))
+    if PROFILE_ROW in inputs:
+        projection_expected[HOUSEHOLD_COLUMN] = 'Single' if primary_only else 'Survivor' if survivor else 'Joint'
     benefit_index = index
     if 'CG' in p:
         # After claiming, deflation holds the nominal benefit at its prior high.
@@ -511,7 +552,7 @@ def _validate_year(row, p, cash, health, roth, checks, inputs, one_offs, real_wa
     else:
         wage_index = index if real_wage_growth else 1
         wages = inputs[12] * wage_index * (1 + inputs[13]) ** step if working else 0
-        primary = wages if survivor or inputs[11] == 1 else wages * inputs[126]
+        primary = wages if primary_only or survivor or inputs[11] == 1 else wages * inputs[126]
         deferral = min(wages, inputs[32] * index) if working else 0
         owner = int(inputs[121]) if inputs[101] == 1 else 1
         owner_age = age if owner == 1 else spouse
@@ -548,9 +589,11 @@ def _validate_year(row, p, cash, health, roth, checks, inputs, one_offs, real_wa
 
 
 def _model_rows(cached, inputs, one_offs, *, real_wage_growth, benefit_floor) -> tuple[YearSnapshot, ...]:
-    ranges = {sheet: _grid(cached[sheet], _FIRST_ROW, _LAST_ROW,
-                           columns + int(sheet == 'Projection' and benefit_floor))
-              for sheet, columns in _MODEL_RANGES.items()}
+    household_profile = PROFILE_ROW in inputs
+    columns_by_sheet = dict(_MODEL_RANGES)
+    columns_by_sheet['Projection'] += int(benefit_floor) + int(household_profile)
+    ranges = {sheet: _grid(cached[sheet], _FIRST_ROW, _LAST_ROW, columns)
+              for sheet, columns in columns_by_sheet.items()}
     active_last = int(inputs[70]) + _FIRST_ROW - 1
     snapshots = []
     for row in range(_FIRST_ROW, _LAST_ROW + 1):
@@ -567,7 +610,7 @@ def _model_rows(cached, inputs, one_offs, *, real_wage_growth, benefit_floor) ->
                     continue
                 if value in (None, ''):
                     _invalid(location, 'missing saved calculation; recalculate the workbook')
-                if col in text_columns:
+                if col in text_columns or (sheet == 'Projection' and col == HOUSEHOLD_COLUMN):
                     if not isinstance(value, str):
                         _invalid(location, 'expected saved text')
                 else:
@@ -635,11 +678,13 @@ def _digest(inputs, one_offs, tax, allocation, sequence, stress_returns, return_
             'schema': WORKBOOK_STATE_POLICY_SCHEMA, 'jurisdiction': explicit_policy.jurisdiction,
             'version': explicit_policy.version,
         }
+    if PROFILE_ROW in inputs:
+        payload['household_profile_diagnostic'] = inputs[PROFILE_ROW]
     canonical = json.dumps(payload, sort_keys=True, separators=(',', ':'), allow_nan=False)
     return hashlib.sha256(canonical.encode('utf-8')).hexdigest()
 
 
-def load_scenario(path: str | Path) -> Scenario:
+def load_scenario(path: str | Path, *, allow_household_diagnostic: bool = False) -> Scenario:
     """Validate active inputs, cached model rows and provenance from one file snapshot."""
     try:
         workbook = Path(path).read_bytes()
@@ -649,7 +694,8 @@ def load_scenario(path: str | Path) -> Scenario:
                 with BytesIO(workbook) as calculated_source:
                     cached = load_workbook(calculated_source, read_only=True, data_only=True, keep_links=False)
                     try:
-                        return _read(raw, cached, hashlib.sha256(workbook).hexdigest())
+                        return _read(raw, cached, hashlib.sha256(workbook).hexdigest(),
+                                     allow_household_diagnostic=allow_household_diagnostic)
                     finally:
                         cached.close()
             finally:
@@ -660,7 +706,7 @@ def load_scenario(path: str | Path) -> Scenario:
         raise ScenarioError('Could not read the required Phase 2 workbook sheets.') from None
 
 
-def _read(raw, cached, workbook_sha256: str) -> Scenario:
+def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool = False) -> Scenario:
     # Stable model headers guard fixed-coordinate reads against moved or replaced sheets.
     for sheet, cell, expected in (
         ('Roth_Access', 'AP4', 'Roth net transfer'),
@@ -675,7 +721,7 @@ def _read(raw, cached, workbook_sha256: str) -> Scenario:
     if basis_header not in ('Taxable basis added', 'Basis added to retained investments'):
         _invalid('Projection!CF4', 'unknown taxable basis treatment')
     retained_basis = basis_header == 'Basis added to retained investments'
-    selected, inputs, one_offs = _inputs(raw, cached)
+    selected, inputs, one_offs = _inputs(raw, cached, allow_household_diagnostic=allow_household_diagnostic)
     explicit_policy = _workbook_state_policy(raw, cached, selected=selected)
     wage_label = raw['Inputs']['A13'].value
     if wage_label not in ('Real wage growth', 'Annual wage growth'):
@@ -689,6 +735,8 @@ def _read(raw, cached, workbook_sha256: str) -> Scenario:
     benefit_header = raw['Projection']['CG4'].value
     if benefit_header not in (None, 'Social Security price index'):
         _invalid('Projection!CG4', 'unknown Social Security benefit index')
+    if PROFILE_ROW in inputs and benefit_header is None:
+        _invalid('Projection!CG4', 'missing Social Security benefit index for the diagnostic household profile')
     benefit_floor = benefit_header is not None
     opening, *years = _model_rows(cached, inputs, one_offs, real_wage_growth=real_wage_growth,
                                   benefit_floor=benefit_floor)

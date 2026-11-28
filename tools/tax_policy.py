@@ -10,6 +10,7 @@ from collections.abc import Callable
 
 from openpyxl.utils.cell import absolute_coordinate
 
+from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
 import published_tax
 from state_policy import (
     CALIFORNIA_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_JURISDICTION_ERROR,
@@ -38,9 +39,16 @@ CA_CREDIT_SINGLE_THRESHOLD = 'Tax_Tables!$B$193'
 CA_CREDIT_STEP = 'Tax_Tables!$B$194'
 CA_CREDIT_REDUCTION = 'Tax_Tables!$B$195'
 
-_TAX_INPUT_CHECK = ('IFERROR(IF(AND(COUNT(INDEX(D126:F128,0,B4))=3,B126>=0,B126<=1,'
-                    'MIN(B127:B128)>=0,OR(B11=1,B11=2),ISNUMBER(B51),B51>=0,OR(B25>0,B51=0)),'
-                    '"OK","Check tax inputs"),"Check tax inputs")')
+def _tax_input_check(*, with_single_filing_profile=False):
+    joint_pay = 'COUNT(INDEX(D126:F128,0,B4))=3,B126>=0,B126<=1'
+    earner_count = 'OR(B11=1,B11=2)'
+    if with_single_filing_profile:
+        solo = f'EXACT(B{WORKBOOK_HOUSEHOLD_PROFILE_ROW},"Single")'
+        joint_pay = f'IF({solo},COUNT(INDEX(D127:F128,0,B4))=2,AND({joint_pay}))'
+        earner_count = f'IF({solo},TRUE(),{earner_count})'
+    return (f'IFERROR(IF(AND({joint_pay},MIN(B127:B128)>=0,{earner_count},'
+            'ISNUMBER(B51),B51>=0,OR(B25>0,B51=0)),'
+            '"OK","Check tax inputs"),"Check tax inputs")')
 
 
 def opening_loss_refs(r):
@@ -176,7 +184,8 @@ def candidate_formulas(ref):
     }
 
 
-def configure_workbook_state_policy(put: Callable[[str, str, str, str], None]) -> None:
+def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
+                                    *, with_single_filing_profile=False) -> None:
     """Author the candidate California selector and gate before annual calculations run."""
     row = WORKBOOK_JURISDICTION_ROW
     code = CALIFORNIA_POLICY.jurisdiction
@@ -201,10 +210,11 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None]) -
               f'NOT(_xlfn.ISFORMULA({schema_ref})),EXACT({schema_ref},"{WORKBOOK_STATE_POLICY_SCHEMA}"),'
               f'NOT(_xlfn.ISFORMULA({version_ref})),EXACT({version_ref},"{CALIFORNIA_POLICY.version}")')
     error = f'"{WORKBOOK_JURISDICTION_ERROR}"'
-    put('Inputs', 'B129', f'=IFERROR(IF(AND({checks}),{_TAX_INPUT_CHECK},{error}),{error})', 'note')
+    tax_inputs = _tax_input_check(with_single_filing_profile=with_single_filing_profile)
+    put('Inputs', 'B129', f'=IFERROR(IF(AND({checks}),{tax_inputs},{error}),{error})', 'note')
 
 
-def configure(m, wb):
+def configure(m, wb, *, with_single_filing_profile=False):
     """Write Phase 2 tax inputs, sources, non-candidate payroll and basis ledger."""
     s = 'Inputs'
     m.put(s,'A125','TAX AND TAXABLE ACCOUNT','band')
@@ -220,7 +230,7 @@ def configure(m, wb):
         m.put(s,f'G{r}',note,'note')
         m.put(s,f'H{r}',f'=IF(AND(D{r}=E{r},E{r}=F{r}),"","VARIES")','note')
     m.put(s,'A129','Tax inputs','label')
-    m.put(s,'B129','='+_TAX_INPUT_CHECK,'note')
+    m.put(s,'B129','='+_tax_input_check(with_single_filing_profile=with_single_filing_profile),'note')
     m.put(s,'G129','A positive opening cost basis requires a positive opening taxable balance.','note')
     m.put(s,'G51','Enter adjusted basis. It may exceed market value. Sales release basis in proportion to the amount sold.','note')
 
