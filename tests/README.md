@@ -23,6 +23,8 @@ build_dir=$(mktemp -d scratch/build.XXXXXXXX)
 bash tools/build_model.sh workbook/build-template.xlsx "$build_dir/retirement-model.xlsm"
 ```
 
+To build a California v2 candidate for release qualification, run the same command with `--california-candidate` before the workbook paths. This builds and audits a fictional 1,000-pair candidate, then writes it to the requested new path. The normal build and tracked-workbook audit still require the approved legacy example.
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.
@@ -113,6 +115,8 @@ python3 tests/prepare_example_pdf.py "$workbook" "$scratch/summary.pdf" "$scratc
 ```
 
 Inspect all six pages and the reading order. Use the verified PDF to generate the website previews. Keep the workbook and PDF hashes together in the release record. Verify native Excel display, printing and save and reopen separately. [Report preview commands](../docs/publishing.md#report-previews)
+
+For the California v2 candidate, add `--california-candidate` to both Python print commands. Use `python3 -S -B tools/check_workbook_commit.py --california-candidate "$workbook"` for the separate candidate audit and digests. Candidate checks do not activate a release.
 
 ## Maintainer references
 

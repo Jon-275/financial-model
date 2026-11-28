@@ -15,7 +15,8 @@ import published_tax
 from state_policy import (
     CALIFORNIA_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_JURISDICTION_ERROR,
     WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_NOTE, WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_SCHEMA,
-    WORKBOOK_STATE_POLICY_SCHEMA_CELL, WORKBOOK_STATE_POLICY_TABLE_LABELS,
+    WORKBOOK_STATE_POLICY_SCHEMA_CELL, WORKBOOK_STATE_POLICY_SELECTION, WORKBOOK_STATE_POLICY_SELECTOR_FORMULA,
+    WORKBOOK_STATE_POLICY_TABLE_LABELS,
 )
 
 EXTRA_HEADERS = {
@@ -189,9 +190,9 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
     """Author the candidate California selector and gate before annual calculations run."""
     row = WORKBOOK_JURISDICTION_ROW
     code = CALIFORNIA_POLICY.jurisdiction
-    selected = f'INDEX($D${row}:$F${row},1,$B$4)'
+    selected = WORKBOOK_STATE_POLICY_SELECTION
     put('Inputs', f'A{row}', WORKBOOK_JURISDICTION_LABEL, 'label')
-    put('Inputs', f'B{row}', f'=IFERROR(IF(ISBLANK({selected}),"",{selected}),"")', 'input_active')
+    put('Inputs', f'B{row}', '=' + WORKBOOK_STATE_POLICY_SELECTOR_FORMULA, 'input_active')
     for column in 'DEF':
         put('Inputs', f'{column}{row}', code, 'input')
     put('Inputs', f'G{row}', WORKBOOK_JURISDICTION_NOTE, 'note')
