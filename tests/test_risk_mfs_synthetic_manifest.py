@@ -9,7 +9,7 @@ from sys import executable
 from tempfile import TemporaryDirectory
 import unittest
 
-from mfs_synthetic_manifest import ManifestError, parse_manifest, run_manifest
+from mfs_synthetic_manifest import MAX_MANIFEST_BYTES, ManifestError, parse_manifest, run_manifest
 from risk_engine.mfs_allocation import UnsupportedMfsCase
 
 
@@ -173,6 +173,12 @@ class SyntheticManifestTest(unittest.TestCase):
             self.assertIn('unknown_field', result.stderr)
             self.assertNotIn('personal text', result.stderr)
             self.assertEqual(path.read_bytes(), invalid)
+
+            path.write_bytes(b' ' * (MAX_MANIFEST_BYTES + 1))
+            result = run(command, capture_output=True, text=True, cwd=root)
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(result.stdout, '')
+            self.assertIn('input_size', result.stderr)
 
 
 if __name__ == '__main__':

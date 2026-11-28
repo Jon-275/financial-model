@@ -19,6 +19,7 @@ from risk_engine.mfs_tax import Mfs2026Return, fund_mfs_2026
 
 MANIFEST_SCHEMA = 'mfs-funding-manifest-v1'
 RESULT_SCHEMA = 'mfs-funding-result-v1'
+MAX_MANIFEST_BYTES = 64 * 1024
 _DECIMAL = re.compile(r'[0-9]{1,10}(?:\.[0-9]{1,2})?')
 _CODE = re.compile(r'[A-Za-z][A-Za-z0-9_-]{0,23}')
 T = TypeVar('T')
@@ -176,6 +177,8 @@ def _brokerage(value: object) -> BrokeragePool:
 
 def parse_manifest(source: bytes) -> MfsFundingManifest:
     """Validate the explicit one-year manifest structure without pricing or writing it."""
+    if len(source) > MAX_MANIFEST_BYTES:
+        raise ManifestError('input_size', 'Use a fictional manifest of 64 KiB or less.')
     try:
         document = json.loads(source.decode('utf-8'), object_pairs_hook=_unique_fields, parse_constant=_invalid_constant)
     except ManifestError:
@@ -195,6 +198,15 @@ def parse_manifest(source: bytes) -> MfsFundingManifest:
         _household(top['household']), (_owner(owners[0], 0), _owner(owners[1], 1)),
         _brokerage(top['brokerage']), _amount(top['spending'], 'spending'), _value(top['max_draw'], int, 'max_draw'),
     )
+
+
+def read_manifest(path: Path) -> bytes:
+    """Read only enough source bytes to accept or reject a manifest."""
+    with path.open('rb') as source:
+        data = source.read(MAX_MANIFEST_BYTES + 1)
+    if len(data) > MAX_MANIFEST_BYTES:
+        raise ManifestError('input_size', 'Use a fictional manifest of 64 KiB or less.')
+    return data
 
 
 def _decimal_text(value: Decimal) -> str:
@@ -274,7 +286,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument('manifest', type=Path, help='UTF-8 JSON with fictional inputs and coded owners')
     options = parser.parse_args(argv)
     try:
-        output = run_manifest(options.manifest.read_bytes())
+        output = run_manifest(read_manifest(options.manifest))
     except OSError:
         print('input_file: Could not read the fictional manifest.', file=sys.stderr)
         return 2
