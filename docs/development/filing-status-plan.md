@@ -27,6 +27,10 @@ For each supported profile, pin the effective year and published inputs. Establi
 
 Run `PYTHONPATH=tools python tests/single_profile_acceptance.py` to rebuild and compare the Single and survivor annual ledgers in Calc and Python. The native workbook and ordinary risk entry point reject the diagnostic until the versioned market context and both engine paths are qualified. The workbook, PDF, and public guides stay on the released scope until then.
 
+## Annual trial verification
+
+The opt-in live trial diagnostic uses the same annual formulas as the base workbook. Single and survivor cases exercise fixed and flexible spending, early losses, inflation and a medical reserve. Calc and Excel for Mac 16.115.2 each reconciled 2,304 annual values across six valid cases and blocked an invalid profile. Batch runs and publication remain disabled while saved risk identity and prior-year Medicare filing facts are qualified. [Desktop evidence](https://github.com/Jon-275/financial-model/pull/89)
+
 ## Primary sources
 
 - Federal status eligibility and 2026 amounts. [IRS filing status](https://www.irs.gov/filing/filing-status) · [IRS Revenue Procedure 2025-32](https://www.irs.gov/irb/2025-45_IRB)

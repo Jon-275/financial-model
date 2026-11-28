@@ -4,7 +4,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from pathlib import Path
 import json, sys
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.utils.cell import get_column_letter as L, coordinate_from_string, column_index_from_string
 import dashboard
 import filing_profile
@@ -389,8 +389,8 @@ def projection(wb):
         for c,x in values.items(): put(s,f'{c}{r}',active(r,x))
 
 
-def _diagnostic_single_household(wb):
-    """Author the visible Single ledger after the existing trial model is cloned."""
+def _diagnostic_single_household(wb: Workbook) -> None:
+    """Author the household-aware annual formulas used by diagnostic workbooks."""
     s = 'Projection'
     profile_row = input_validation.WORKBOOK_HOUSEHOLD_PROFILE_ROW
     solo = f'EXACT(Inputs!$B${profile_row},"Single")'
@@ -413,8 +413,6 @@ def _diagnostic_single_household(wb):
     cash_ledger(with_single_filing_profile=True)
     roth(with_single_filing_profile=True)
     healthcare.configure_single_household(sys.modules[__name__])
-    put('Trial_Inputs', 'B70', '=0', 'whole')
-    put('Market_Paths', 'AL3', filing_profile.MARKET_DISABLED_REASON, 'report_caption')
 
 
 def reporting():
@@ -614,8 +612,11 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument('output', type=Path)
     parser.add_argument('--test-california-policy', action='store_true',
                         help='Author the explicit California policy in a disposable test candidate.')
-    parser.add_argument('--test-single-filing-profile', action='store_true',
-                        help='Author a disposable Joint or Single workbook without native market risk.')
+    household = parser.add_mutually_exclusive_group()
+    household.add_argument('--test-single-filing-profile', action='store_true',
+                           help='Author a disposable Joint or Single workbook without native market risk.')
+    household.add_argument('--test-single-native-profile', action='store_true',
+                           help='Author disposable annual Joint or Single trials without saving market results.')
     return parser.parse_args(argv)
 
 
@@ -625,7 +626,7 @@ def main() -> None:
     wb=load_workbook(options.source,data_only=False)
     if any(s in wb.sheetnames for s in MODULES): raise SystemExit('Use the pre-phase-1 horizon workbook as the build baseline.')
     m=sys.modules[__name__]
-    diagnostic = options.test_single_filing_profile
+    diagnostic = options.test_single_filing_profile or options.test_single_native_profile
     inputs(wb, with_single_filing_profile=diagnostic)
     cash_ledger(); roth(); funding(wb); projection(wb); reporting(); risk_cleanup.configure(m, wb); reconciliation()
     tax_policy.configure(m,wb, with_single_filing_profile=diagnostic)
@@ -671,9 +672,14 @@ def main() -> None:
         value = cells['Tax_Tables'].get(address, wb['Tax_Tables'][address].value)
         return isinstance(value, str) and value.startswith('=')
     risk_workbook.configure_freshness(put, is_tax_formula=is_tax_formula)
-    native_risk.configure(m, wb, with_state_policy=options.test_california_policy)
-    if diagnostic:
+    if options.test_single_native_profile:
         _diagnostic_single_household(wb)
+    native_risk.configure(m, wb, with_state_policy=options.test_california_policy,
+                          with_single_native_profile=options.test_single_native_profile)
+    if options.test_single_filing_profile:
+        _diagnostic_single_household(wb)
+        put('Trial_Inputs', 'B70', '=0', 'whole')
+        put('Market_Paths', 'AL3', filing_profile.MARKET_DISABLED_REASON, 'report_caption')
     plan_report.configure_index(put)
     input_record.configure(put, with_single_filing_profile=diagnostic)
     workbook_guide.configure(put)

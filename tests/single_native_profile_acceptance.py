@@ -1,0 +1,164 @@
+"""Compare disposable Single and survivor annual trials with the Python model."""
+
+import argparse
+from pathlib import Path
+from shutil import which
+from subprocess import run
+from sys import executable
+from tempfile import TemporaryDirectory
+
+from single_profile_acceptance import BASE, ROOT
+from native_model_acceptance import TrialScope
+from filing_profile import MARKET_DISABLED_REASON
+from model_acceptance import validate_model
+from risk_engine.native_annual import NativeAnnualModel, price_path
+from risk_engine.native_paths import NativeReturnModel
+from risk_engine.paths import Guardrail, RiskInputs
+from risk_engine.scenario import load_scenario
+from workbook_recalc import recalculate
+from xlsx_acceptance import prepare_xlsx
+from xlsx_read import Workbook
+
+FIXTURES = {
+    'single-fixed': ('Single', 2001),
+    'single-flexible': ('Single', 2101),
+    'single-medical': ('Single', 2206),
+    'single-inflation': ('Single', 2201),
+    'survivor-flexible': ('Joint', 2101),
+    'survivor-medical': ('Joint', 2206),
+    'invalid-profile': ('single', 2101),
+}
+RISK_SETTINGS = {'B5': 2, 'B6': 1, 'B7': .5, 'B8': .8, 'B14': -.55}
+
+
+def build_draft(root: Path) -> Path:
+    """Compile and package an unbootstrapped test workbook."""
+    template = ROOT / 'workbook/build-template.xlsx'
+    plan, xml, draft = (root / name for name in ('plan.json', 'authored.xlsx', 'draft.xlsx'))
+    steps = (
+        ('model_plan.py', template, plan, '--test-single-native-profile'),
+        ('author_model.py', plan, xml),
+        ('package_model.py', template, plan, xml, draft),
+    )
+    for tool, *args in steps:
+        run([executable, str(ROOT / 'tools' / tool), *map(str, args)], check=True, capture_output=True)
+    return draft
+
+
+def calculate(draft: Path, root: Path, name: str, profile: str, trial: int, office: str) -> Path:
+    """Save each fictional case from a fresh copy and a fresh Calc profile."""
+    inputs = {
+        9: 62, 25: 300_000, 38: 12_000, 39: 2040, 40: 12, 51: 300_000,
+        137: profile,
+    }
+    overrides = {
+        'Inputs': {'B4': 1, **{f'D{row}': value for row, value in (BASE | inputs).items()}},
+        'Risk_Trials': {'B3': trial},
+        'Risk_Settings': RISK_SETTINGS,
+    }
+    source = root / f'{name}.xlsx'
+    output = root / name
+    output.mkdir()
+    prepare_xlsx(draft, source, overrides, compact=True)
+    return recalculate(source, output, output / 'profile', office, 600)
+
+
+def close(expected: float, actual: object, where: tuple[object, ...], tolerance: float = .01) -> None:
+    """Compare worksheet values numerically and name the first disagreement."""
+    assert isinstance(actual, (int, float)), (*where, actual, expected)
+    assert abs(expected - actual) <= tolerance, (*where, actual, expected)
+
+
+def compare_trial(path: Path, profile: str, trial: int) -> None:
+    """Check live trial ledger, spending triggers, reserve, and publication guard."""
+    with Workbook(path) as workbook:
+        market = workbook['Market_Paths']
+        scope = TrialScope(workbook)
+        assert market['AL3'].value == MARKET_DISABLED_REASON
+        assert workbook['Risk_Data']['Z1'].value == 'invalid'
+        assert workbook['Risk_Trials']['C7'].value == 0
+        assert workbook['Funding_Path_Data']['C7'].value == 0
+        if profile not in ('Single', 'Joint'):
+            assert market['AL4'].value == 'Check household identity for the annual trial'
+            assert scope['Inputs']['B70'].value == 0
+            assert scope['Projection']['CH5'].value in (None, '')
+            print(f'PASS {path.stem}: live trial and published results withheld.', flush=True)
+            return
+        assert market['AL4'].value == market['J3'].value == 'OK'
+        assert scope['Inputs']['B137'].value == profile
+        assert scope['Projection']['CH5'].value == profile
+        assert scope['Projection']['F5'].value == ('Single' if profile == 'Single' else 'MFJ')
+        assert scope['Roth_Access']['E5'].value == (0 if profile == 'Single' else 4_000)
+        validate_model(scope, include_reports=False)
+
+        scenario = load_scenario(path, allow_household_diagnostic=True)
+        calendar = NativeAnnualModel(scenario)
+        end_age = int(scope['Inputs']['B53'].value)
+        years = end_age - calendar.opening_age
+        constant_rate = .04 if trial == 2201 else scenario.inputs[14]
+        medical_floor = 18_000 if trial == 2206 else 0
+        annual = price_path(calendar, [constant_rate] * years, end_age=end_age, medical_floor=medical_floor)
+        if trial in (2001, 2101):
+            allocation = scenario.allocation
+            engine = NativeReturnModel(RiskInputs(allocation.means, allocation.volatilities,
+                                                  allocation.correlation, allocation.working, allocation.retirement))
+            returns = engine.sequence_path(annual.ages, max(annual.opening_age + 1, annual.retirement_age),
+                                           int(scenario.sequence[5]), scenario.stress_returns[0],
+                                           annual.baseline_returns)
+        else:
+            returns = annual.baseline_returns
+        options = {}
+        if trial == 2101:
+            baseline = calendar.run(calendar.baseline_returns)
+            options = {
+                'guardrail': Guardrail(*(scenario.sequence[i] for i in (6, 7, 8))),
+                'planned_openings': calendar.planned_openings(baseline),
+            }
+        expected = annual.run(returns, audit=True, **options)
+        cuts = reserves = count = 0
+        for row, (year, period) in enumerate(zip(expected.years, annual.periods, strict=True), 6):
+            identity = 'Single' if profile == 'Single' else 'Survivor' if period.survivor else 'Joint'
+            projection = scope['Projection']
+            assert projection[f'CH{row}'].value == identity
+            assert projection[f'F{row}'].value == period.filing_status
+            assert projection[f'D{row}'].value == market[f'C{row + 1}'].value == period.spouse_age
+            close(period.core_spending, projection[f'CK{row}'].value, ('pre-cut living costs', row))
+            close(year.real_cut * period.cpi, market[f'AE{row + 1}'].value, ('spending cut', row))
+            cuts += year.real_cut > 0
+            reserve = scope['Healthcare'][f'AH{row}'].value
+            reserves += reserve > 0
+            if medical_floor and not period.working:
+                scale = scenario.inputs[57] if period.survivor else 1
+                full_cost = scope['Healthcare'][f'P{row}'].value - scope['Healthcare'][f'K{row}'].value
+                close(medical_floor * scale, full_cost, ('medical cash floor', row))
+            for sheet, values in year.audit.items():
+                for column, value in values.items():
+                    close(value, scope[sheet][f'{column}{row}'].value, (sheet, row, column))
+                    count += 1
+        assert (cuts > 0) == (trial == 2101), (path.stem, cuts)
+        assert (reserves > 0) == bool(medical_floor), (path.stem, reserves)
+        assert count >= 384, (path.stem, count)
+        print(f'PASS {path.stem}: {count} annual values, {cuts} years with cuts, {reserves} with a reserve.', flush=True)
+
+
+def main() -> None:
+    """Run all independent comparisons, or selected cases for focused diagnosis."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--case', action='append', choices=FIXTURES)
+    parser.add_argument('--work-dir', type=Path, help='Optional new directory for retaining disposable files.')
+    args = parser.parse_args()
+    office = which('soffice')
+    if office is None:
+        parser.error('LibreOffice Calc is required.')
+    with TemporaryDirectory() as directory:
+        root = Path(directory) if args.work_dir is None else args.work_dir.resolve()
+        if args.work_dir is not None:
+            root.mkdir()
+        draft = build_draft(root)
+        for name in dict.fromkeys(args.case or FIXTURES):
+            profile, trial = FIXTURES[name]
+            compare_trial(calculate(draft, root, name, profile, trial, office), profile, trial)
+
+
+if __name__ == '__main__':
+    main()
