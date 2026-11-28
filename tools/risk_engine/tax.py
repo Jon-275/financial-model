@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from math import floor, isfinite
 from typing import cast
 
-from state_policy import CALIFORNIA_POLICY, StatePolicy, resolve_state_policy
+from state_policy import CALIFORNIA_POLICY, StatePolicy, resolve_multi_state_policy
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,7 +88,7 @@ class YearTax:
     loss_limit: float
     _ordinary: _Brackets
     _gains: _Brackets
-    _california: _Brackets
+    _california: _Brackets | None
     _ss_low: float
     _ss_high: float
     _ss_low_rate: float
@@ -113,11 +113,11 @@ class YearTax:
     _payroll_medicare_rate: float
     _payroll_add_medicare_rate: float
     _payroll_add_medicare_threshold: float
-    _sdi_rate: float
+    _sdi_rate: float | None
     _aca_bands: tuple[tuple[float, float, float, float], ...]
 
     def payroll_taxes(self, primary_wages: float, spouse_wages: float) -> tuple[float, float]:
-        """Federal payroll tax and California SDI for this year's wages."""
+        """Federal payroll tax and any modeled employee state charge for this year's wages."""
         wages = primary_wages + spouse_wages
         ss_wages = min(primary_wages, self._payroll_wage_cap) + min(spouse_wages, self._payroll_wage_cap)
         payroll = (
@@ -125,7 +125,7 @@ class YearTax:
             + self._payroll_medicare_rate * wages
             + self._payroll_add_medicare_rate * max(0.0, wages - self._payroll_add_medicare_threshold)
         )
-        return payroll, wages * self._sdi_rate
+        return payroll, wages * self._sdi_rate if self._sdi_rate is not None else 0.0
 
     def premium_credit(self, magi: float, actual: float, benchmark: float, fpl: float) -> float:
         """ACA contribution bands, with inclusive 100% and 400% boundaries."""
@@ -169,7 +169,6 @@ class YearTax:
         exempt = inputs.tax_exempt_interest
         ordinary_before_ss = inputs.ordinary_income + traditional_draw + conversion + interest
         fed_cap = max(-self.loss_limit, realized_gain - inputs.opening_federal_loss)
-        ca_cap = max(-self.loss_limit, realized_gain - inputs.opening_ca_loss)
         provisional = ordinary_before_ss + fed_cap + dividends + exempt + 0.5 * social
         taxable_ss = min(
             self._ss_high_rate * social,
@@ -208,29 +207,35 @@ class YearTax:
                 tentative = min(tentative, self._amt_rates(amt_taxable - amt_preferential) + stacked)
         amt = max(0.0, tentative - federal_ordinary - federal_gains)
 
-        ca_agi = ordinary_before_ss + inputs.hsa_contribution + ca_cap + dividends
-        ca_taxable = max(0.0, ca_agi - self.california_deduction)
-        ca_reduction = (
-            self._ca_credit_reduction * max(0.0, agi - self._ca_credit_threshold) / self._ca_credit_step
-        )
-        ca_credit = max(0.0, self._ca_credit - self._ca_credit_count * ca_reduction)
-        ca_tax = max(
-            0.0,
-            self._california.tax(ca_taxable)
-            + max(0.0, ca_taxable - self._ca_surtax_threshold) * self._ca_surtax_rate
-            - ca_credit,
-        ) if ca_taxable else 0.0
+        ca_cap = ca_agi = ca_taxable = ca_credit = ca_tax = 0.0
+        if self._california is not None:
+            ca_cap = max(-self.loss_limit, realized_gain - inputs.opening_ca_loss)
+            ca_agi = ordinary_before_ss + inputs.hsa_contribution + ca_cap + dividends
+            ca_taxable = max(0.0, ca_agi - self.california_deduction)
+            ca_reduction = (
+                self._ca_credit_reduction * max(0.0, agi - self._ca_credit_threshold) / self._ca_credit_step
+            )
+            ca_credit = max(0.0, self._ca_credit - self._ca_credit_count * ca_reduction)
+            ca_tax = max(
+                0.0,
+                self._california.tax(ca_taxable)
+                + max(0.0, ca_taxable - self._ca_surtax_threshold) * self._ca_surtax_rate
+                - ca_credit,
+            ) if ca_taxable else 0.0
 
-        total = federal_ordinary + federal_gains + niit + amt + inputs.payroll_tax + ca_tax + inputs.sdi
+        state_payroll = inputs.sdi if self._sdi_rate is not None else 0.0
+        total = federal_ordinary + federal_gains + niit + amt + inputs.payroll_tax + ca_tax + state_payroll
         aca_magi = agi + social - taxable_ss + exempt
         if not detail:
             return total, aca_magi
+        ca_loss = (_closing_loss(realized_gain, inputs.opening_ca_loss, ca_cap, ca_agi, self.california_deduction)
+                   if self._california is not None else 0.0)
         return TaxResult(
             total_tax=total,
             agi=agi,
             taxable_ss=taxable_ss,
             federal_loss=_closing_loss(realized_gain, inputs.opening_federal_loss, fed_cap, agi, deduction),
-            ca_loss=_closing_loss(realized_gain, inputs.opening_ca_loss, ca_cap, ca_agi, self.california_deduction),
+            ca_loss=ca_loss,
             aca_magi=aca_magi,
             ordinary_before_ss=ordinary_before_ss,
             provisional_income=provisional,
@@ -263,7 +268,7 @@ class TaxTables:
         """Protect the policy version from a conflicting metadata record."""
         if not isinstance(self.state_policy, StatePolicy):
             raise ValueError('State tax policy metadata is invalid.')
-        supported = resolve_state_policy(self.state_policy.jurisdiction, self.state_policy.version)
+        supported = resolve_multi_state_policy(self.state_policy.jurisdiction, self.state_policy.version)
         if self.state_policy != supported:
             raise ValueError('State tax policy metadata does not match its version.')
 
@@ -293,15 +298,18 @@ class TaxTables:
 
         published = b(219) == 1
         fed_published = published and year >= 2027
-        ca_published = published and year >= self.state_policy.published_income_year
-        sdi_published = published and year >= self.state_policy.published_sdi_year and 'B251' in self._cells
+        ca_income_year = self.state_policy.published_income_year
+        sdi_year = self.state_policy.published_sdi_year
+        ca_applies = ca_income_year is not None
+        ca_published = published and ca_income_year is not None and year >= ca_income_year
+        sdi_published = published and sdi_year is not None and year >= sdi_year and 'B251' in self._cells
         fed_factor = tax_index / (1 + inflation) if fed_published else tax_index
 
         def fed(old: int, new: int) -> float:
             return b(new if fed_published else old) * fed_factor
 
         def ca(old: int, new: int) -> float:
-            return b(new if ca_published else old) * tax_index
+            return b(new if ca_published else old) * tax_index if ca_applies else 0.0
 
         def brackets(start: int, length: int, new: bool, factor: float) -> _Brackets:
             col = "E" if new else "C"
@@ -317,7 +325,7 @@ class TaxTables:
         )
         california_deduction = ca(178, 242) if single else ca(42, 241)
         ca_personal_credit = ca(179, 244) if single else ca(43, 243)
-        ca_credit_threshold = b(193 if single else 192)
+        ca_credit_threshold = b(193 if single else 192) if ca_applies else 0.0
         if ca_published:
             ca_credit_threshold = floor(ca_credit_threshold * 1.034 + 0.5)
         ca_credit_threshold *= tax_index
@@ -333,7 +341,7 @@ class TaxTables:
             loss_limit=b(190),
             _ordinary=brackets(144 if single else 6, 7, fed_published, fed_factor),
             _gains=brackets(154 if single else 17, 3, fed_published, fed_factor),
-            _california=brackets(160 if single else 30, 9, ca_published, tax_index),
+            _california=brackets(160 if single else 30, 9, ca_published, tax_index) if ca_applies else None,
             _ss_low=b(176 if single else 135),
             _ss_high=b(177 if single else 136),
             _ss_low_rate=b(137),
@@ -346,18 +354,18 @@ class TaxTables:
             _amt_threshold=fed(85, 239),
             _amt_rate=b(83),
             _amt_upper_rate=b(84),
-            _ca_surtax_threshold=b(45),
-            _ca_surtax_rate=b(44),
+            _ca_surtax_threshold=b(45) if ca_applies else 0.0,
+            _ca_surtax_rate=b(44) if ca_applies else 0.0,
             _ca_credit=ca_personal_credit + ca(179, 244) * seniors,
-            _ca_credit_count=(1 if single else 2) + seniors,
+            _ca_credit_count=(1 if single else 2) + seniors if ca_applies else 0,
             _ca_credit_threshold=ca_credit_threshold,
-            _ca_credit_reduction=b(195),
-            _ca_credit_step=b(194),
+            _ca_credit_reduction=b(195) if ca_applies else 0.0,
+            _ca_credit_step=b(194) if ca_applies else 0.0,
             _payroll_wage_cap=fed(51, 240),
             _payroll_ss_rate=b(50),
             _payroll_medicare_rate=b(52),
             _payroll_add_medicare_rate=b(53),
             _payroll_add_medicare_threshold=b(191 if single else 54),
-            _sdi_rate=b(251 if sdi_published else 46),
+            _sdi_rate=b(251 if sdi_published else 46) if sdi_year is not None else None,
             _aca_bands=aca_bands,
         )

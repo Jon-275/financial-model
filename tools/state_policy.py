@@ -6,8 +6,14 @@ from dataclasses import dataclass
 WORKBOOK_STATE_POLICY_SCHEMA = 'workbook-state-policy-v1'
 WORKBOOK_STATE_POLICY_NATIVE_SCHEMA = 'retirement-risk-native-v2'
 WORKBOOK_STATE_POLICY_NATIVE_CONTEXT = 'native-risk-v2|'
+MULTI_STATE_WORKBOOK_SCHEMA = 'workbook-state-policy-v2'
+MULTI_STATE_NATIVE_SCHEMA = 'retirement-risk-native-v4'
+MULTI_STATE_NATIVE_CONTEXT = 'native-risk-v4|'
+MULTI_STATE_PREVIEW_MARKET_DISABLED = 'Saved market results are disabled in the Florida state pilot.'
 WORKBOOK_STATE_POLICY_SCHEMA_CELL = 'B266'
 WORKBOOK_CA_POLICY_VERSION_CELL = 'B267'
+WORKBOOK_FLORIDA_POLICY_VERSION_CELL = 'B269'
+WORKBOOK_FLORIDA_POLICY_VERSION_LABEL = 'Florida state tax policy version'
 WORKBOOK_STATE_POLICY_TABLE_LABELS = (
     ('A266', 'State tax workbook schema'),
     ('A267', 'California state tax policy version'),
@@ -28,12 +34,12 @@ LEGACY_CA_POLICY_HEADERS = (
 
 @dataclass(frozen=True, slots=True)
 class StatePolicy:
-    """Versioned rules for a jurisdiction, with separate income and payroll sources."""
+    """Versioned state rules. A missing publication year means no corresponding modeled charge."""
 
     jurisdiction: str
     version: str
-    published_income_year: int
-    published_sdi_year: int
+    published_income_year: int | None
+    published_sdi_year: int | None
     income_source: str
     sdi_source: str
 
@@ -47,6 +53,17 @@ CALIFORNIA_POLICY = StatePolicy(
     sdi_source='https://edd.ca.gov/en/Payroll_Taxes/Rates_and_Withholding/',
 )
 
+FLORIDA_POLICY = StatePolicy(
+    jurisdiction='FL',
+    version='fl-individual-v1',
+    published_income_year=None,
+    published_sdi_year=None,
+    income_source='https://floridarevenue.com/forms_library/current/brochure/gt800025.pdf',
+    sdi_source='https://floridarevenue.com/Forms_library/current/guides/rt800002.pdf',
+)
+
+_MULTI_STATE_POLICIES = {policy.jurisdiction: policy for policy in (CALIFORNIA_POLICY, FLORIDA_POLICY)}
+
 WORKBOOK_STATE_POLICY_NATIVE_SUFFIX = (
     f't{CALIFORNIA_POLICY.jurisdiction}|t{WORKBOOK_STATE_POLICY_SCHEMA}|t{CALIFORNIA_POLICY.version}|'
 )
@@ -59,3 +76,13 @@ def resolve_state_policy(jurisdiction: object, version: object) -> StatePolicy:
     if type(version) is not str or version != CALIFORNIA_POLICY.version:
         raise ValueError('Unsupported state tax policy version.')
     return CALIFORNIA_POLICY
+
+
+def resolve_multi_state_policy(jurisdiction: object, version: object) -> StatePolicy:
+    """Resolve the exact jurisdiction and policy pair for the multi-state format."""
+    if type(jurisdiction) is not str or jurisdiction not in _MULTI_STATE_POLICIES:
+        raise ValueError('Unsupported state tax jurisdiction.')
+    policy = _MULTI_STATE_POLICIES[jurisdiction]
+    if type(version) is not str or version != policy.version:
+        raise ValueError('Unsupported state tax policy version.')
+    return policy
