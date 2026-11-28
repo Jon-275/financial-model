@@ -37,6 +37,15 @@ On November 28, 2026, the first disposable Single v3 run in Excel for Mac 16.115
 
 The native save reopened with the same bytes and complete results. Changing the active filing history made the result stale. Entering the wrong opening-year return date made it invalid and the runner gave a corrective message. After each save, all 595,814 prior trial and funding fields matched the completed batch. The stale and invalid save hashes are `ca65eefb606bf3b1f5c4ef9ea2c77bfee4a1ae7748397b8213a91e2ba9687965` and `c646ad365f47bf2ebf0b2d82c774862ad483d79288de7d403f651ec13406fe16`. Excel for Windows remains unverified.
 
+Letter and A4 prints from the same save passed in today’s dollars. Each six-page Summary matched 259 saved cells and 57 chart coordinates, including the visible Single filer label. The largest chart difference was 0.957 PDF points. Both Annual Detail prints showed the five ages, 62 through 66, on one page. The temporary print copies preserved the saved data on every worksheet.
+
+| Native PDF | SHA-256 |
+| --- | --- |
+| Summary, Letter | `63c19c38fc2ef9eb7984d79de8e7adaea21e39c9c6bc881ce4111d1dbb27cf6e` |
+| Summary, A4 | `9e2d29286c9c482a97d6757911fb0d59971cfb243736c7c172e13c4923c79830` |
+| Annual Detail, Letter | `e30104c1e02faf8ca087b0c6ef1c26052d8cf035fd184b32ba278fe2ea308e51` |
+| Annual Detail, A4 | `ec8e50e42c691407bba8453033cd1b3e4f55abaab4a467872abdffbb58d1884b` |
+
 ## Primary sources
 
 - Medicare looks at the filed status and income for the applicable past tax year. The dated-history diagnostic verifies those two facts when covered people need them. It also checks an extended market trial, where the additional year can make a past return relevant. [SSA Medicare lookback](https://secure.ssa.gov/poms.nsf/lnx/0601101010) · [SSA filing status and tiers](https://secure.ssa.gov/poms.nsf/lnx/0601101020)
