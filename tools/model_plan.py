@@ -23,6 +23,7 @@ import workbook_guide
 import native_risk
 from risk_engine.scenario import HSA_RETURN_ROWS
 import healthcare
+import irmaa_history
 import published_tax
 import tax_policy
 import targeting
@@ -87,7 +88,7 @@ def _cash_input_checks(*, primary_only=False):
                      'OR(B28=2,B30<=B27)','B13>=-1','B14>-1','MIN(Asset_Allocation!B99:C102)>-1'))
 
 
-def inputs(wb, *, with_single_filing_profile=False):
+def inputs(wb, *, with_single_filing_profile=False, with_irmaa_history=False):
     rows = [
         ('Cash share of other taxable income',1,'0 to 1. The full amount is taxable during its active years.'),
         ('Other taxable income starts at age',0,'Age of the primary person. 0 includes all years from today.'),
@@ -166,7 +167,7 @@ def inputs(wb, *, with_single_filing_profile=False):
         ('IFERROR(OR(COUNT(Asset_Allocation!B6:E10)<>20,MIN(Asset_Allocation!B6:B10)<=-1,'
          'MIN(Asset_Allocation!C6:E10)<0),TRUE())', 'Check asset returns, volatility and income on Asset_Allocation'),
     ]
-    readiness = '"OK"'
+    readiness = f'B{irmaa_history.HISTORY_CHECK_ROW}' if with_irmaa_history else '"OK"'
     for condition, message in reversed(profile_conditions + age_checks + required +
                                        input_validation.core_input_checks(single_profile=solo)):
         readiness = f'IF({condition},"{message}",{readiness})'
@@ -389,7 +390,7 @@ def projection(wb):
         for c,x in values.items(): put(s,f'{c}{r}',active(r,x))
 
 
-def _diagnostic_single_household(wb: Workbook) -> None:
+def _diagnostic_single_household(wb: Workbook, *, with_irmaa_history: bool = False) -> None:
     """Author the household-aware annual formulas used by diagnostic workbooks."""
     s = 'Projection'
     profile_row = input_validation.WORKBOOK_HOUSEHOLD_PROFILE_ROW
@@ -412,7 +413,7 @@ def _diagnostic_single_household(wb: Workbook) -> None:
                 put(s, address, formula.replace(prior_check, f'CH{r}="Survivor"'))
     cash_ledger(with_single_filing_profile=True)
     roth(with_single_filing_profile=True)
-    healthcare.configure_single_household(sys.modules[__name__])
+    healthcare.configure_single_household(sys.modules[__name__], with_irmaa_history=with_irmaa_history)
 
 
 def reporting():
@@ -617,6 +618,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                            help='Author a disposable Joint or Single workbook without native market risk.')
     household.add_argument('--test-single-native-profile', action='store_true',
                            help='Author disposable annual Joint or Single trials without saving market results.')
+    household.add_argument('--test-single-irmaa-history', action='store_true',
+                           help='Verify dated Medicare return inputs and inspect annual trials without saved results.')
     return parser.parse_args(argv)
 
 
@@ -626,8 +629,10 @@ def main() -> None:
     wb=load_workbook(options.source,data_only=False)
     if any(s in wb.sheetnames for s in MODULES): raise SystemExit('Use the pre-phase-1 horizon workbook as the build baseline.')
     m=sys.modules[__name__]
-    diagnostic = options.test_single_filing_profile or options.test_single_native_profile
-    inputs(wb, with_single_filing_profile=diagnostic)
+    with_history = options.test_single_irmaa_history
+    trial_diagnostic = options.test_single_native_profile or with_history
+    diagnostic = options.test_single_filing_profile or trial_diagnostic
+    inputs(wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history)
     cash_ledger(); roth(); funding(wb); projection(wb); reporting(); risk_cleanup.configure(m, wb); reconciliation()
     tax_policy.configure(m,wb, with_single_filing_profile=diagnostic)
     if options.test_california_policy:
@@ -635,7 +640,7 @@ def main() -> None:
     published_tax.configure(m)
     roth_contributions.configure(m)
     tax_policy.bind_projection(m,lambda r,k:fd(funding_search.columns(tax_policy)[k],group(r)+STEPS-1))
-    healthcare.configure(m,wb, with_single_filing_profile=diagnostic)
+    healthcare.configure(m,wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history)
     targeting.configure(m,wb)
     for address, value in example_asset_cells().items():
         put('Asset_Allocation', address, value)
@@ -672,10 +677,10 @@ def main() -> None:
         value = cells['Tax_Tables'].get(address, wb['Tax_Tables'][address].value)
         return isinstance(value, str) and value.startswith('=')
     risk_workbook.configure_freshness(put, is_tax_formula=is_tax_formula)
-    if options.test_single_native_profile:
-        _diagnostic_single_household(wb)
+    if trial_diagnostic:
+        _diagnostic_single_household(wb, with_irmaa_history=with_history)
     native_risk.configure(m, wb, with_state_policy=options.test_california_policy,
-                          with_single_native_profile=options.test_single_native_profile)
+                          with_single_native_profile=trial_diagnostic, with_irmaa_history=with_history)
     if options.test_single_filing_profile:
         _diagnostic_single_household(wb)
         put('Trial_Inputs', 'B70', '=0', 'whole')

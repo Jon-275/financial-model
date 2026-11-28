@@ -98,6 +98,7 @@ jobs:
         run: |
           python tests/input_validation_acceptance.py
           python tests/phase_readiness_acceptance.py "$RISK_TEST_WORKBOOK"
+          python tests/irmaa_return_history_acceptance.py
       - name: Verify Marketplace credits under variable inflation
         run: python tests/aca_inflation_acceptance.py "$RISK_TEST_WORKBOOK"
 

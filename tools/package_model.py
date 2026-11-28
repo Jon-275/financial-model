@@ -14,6 +14,7 @@ from targeting import FIRST_TRIAL, LAST_TRIAL
 import workbook_layout
 import workbook_metadata
 import input_validation
+from irmaa_history import HISTORY_CHECK_ROW
 from workbook_protection import WorksheetProtection
 import native_risk
 import native_layout
@@ -90,6 +91,7 @@ def main():
         with_state_policy = f'B{WORKBOOK_JURISDICTION_ROW}' in plan['cells'].get('Inputs', {})
         profile_row = input_validation.WORKBOOK_HOUSEHOLD_PROFILE_ROW
         with_single_filing_profile = f'B{profile_row}' in plan['cells'].get('Inputs', {})
+        with_irmaa_history = f'B{HISTORY_CHECK_ROW}' in plan['cells'].get('Inputs', {})
         for n,edits in plan['cells'].items():
             new=n not in sp
             if new:
@@ -192,7 +194,8 @@ def main():
             native_layout.apply(n, root, style_ids, number_formats, active_fill)
             decision_layout.apply(n, root, style_ids, number_formats, baseline_strings)
             input_validation.apply(n, root, with_state_policy=with_state_policy,
-                                   with_single_filing_profile=with_single_filing_profile)
+                                   with_single_filing_profile=with_single_filing_profile,
+                                   with_irmaa_history=with_irmaa_history)
             protection.apply(n, root)
             workbook_metadata.clear_revision_ids(root)
             changes[part]=pack(root); print(n,len(edits),flush=True)
