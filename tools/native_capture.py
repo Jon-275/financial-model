@@ -6,6 +6,10 @@ second instance of the annual financial compiler. The main plan stays fixed.
 from openpyxl.utils.cell import absolute_coordinate, get_column_letter as L
 
 import investment_results
+from native_capture_layout import (
+    ANNUAL_CAPACITY, FIRST_CAPTURE_ROW as FIRST, TRIAL_ANNUAL_FIRST as ANNUAL_FIRST,
+    TRIAL_RECORD_COLUMN as SIGNATURE_COLUMN,
+)
 from risk_engine.scenario import SCENARIO_INPUT_ROWS, ASSET_ROWS, TAX_TABLE_LAST_ROW
 from state_policy import (
     WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_ROW,
@@ -14,12 +18,8 @@ from state_policy import (
 
 SHEET='Risk_Trials'
 MARKET='Market_Paths'
-FIRST=8
 CAPACITY=1000
 LAST=FIRST+2*CAPACITY+33-1
-ANNUAL_FIRST=34
-ANNUAL_CAPACITY=126
-SIGNATURE_COLUMN=ANNUAL_FIRST+2*ANNUAL_CAPACITY
 SIGNATURE=L(SIGNATURE_COLUMN)
 COLUMN_STYLES = {
     1:'whole', 2:'report_caption', 3:'whole', 4:'whole', 5:'whole',

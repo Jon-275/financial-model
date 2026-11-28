@@ -37,13 +37,14 @@ def report_context(source: Path) -> tuple[str, str]:
 
 
 def project(source: Path, output: Path, title: str, paper: str,
-            dollar_view: str | None, fictional_footer: bool, *, calc_export: bool = False) -> None:
+            dollar_view: str | None, fictional_footer: bool, *, calc_export: bool = False,
+            california_candidate: bool = False) -> None:
     """Keep the original data, chart and print ranges in an isolated workbook copy."""
     if calc_export and (title != 'Summary' or dollar_view is not None):
         raise ValueError('Calc export requires Summary and the saved dollar view. Save the desired view before exporting.')
     if source.suffix.lower() != '.xlsm' or output.suffix.lower() != '.xlsx' or output.exists() or output.is_symlink():
         raise ValueError('Use a fictional macro-enabled source and a new .xlsx output path.')
-    audit_sample_workbook(source)
+    audit_sample_workbook(source, california_candidate=california_candidate)
     context = report_context(source) if fictional_footer else None
     reader = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True)
     with TemporaryDirectory(dir=output.parent) as temp:
@@ -197,8 +198,9 @@ if __name__ == '__main__':
                         help='Override the selector for a recalculated native Excel preview')
     parser.add_argument('--fictional-footer', action='store_true', help='Show the saved example preparation date in print')
     parser.add_argument('--calc-export', action='store_true', help='Encode verified repeated records for a Calc print copy')
+    parser.add_argument('--california-candidate', action='store_true', help='Use the audited, fictional v2 candidate')
     args = parser.parse_args()
     project(args.source, args.output, args.sheet, args.paper, args.dollar_view, args.fictional_footer,
-            calc_export=args.calc_export)
+            calc_export=args.calc_export, california_candidate=args.california_candidate)
     with args.output.open('rb') as exported:
         print(f'Fictional print projection SHA-256 {file_digest(exported, "sha256").hexdigest()}')
