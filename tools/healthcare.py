@@ -183,10 +183,10 @@ def _return_history_inputs(m: ModuleType) -> None:
     for entry in irmaa_history.HISTORY:
         m.put(sheet, f'A{entry.magi}', f'Medicare income from the {entry.name}', 'label')
         m.put(sheet, f'G{entry.magi}',
-              'Use adjusted gross income plus tax-exempt interest. Leave blank or enter -1 if unknown.', 'note')
+              'For a return Medicare uses, enter adjusted gross income plus tax-exempt interest.', 'note')
         for row, label, note in (
             (entry.status, f'Filing status for the {entry.name}',
-             'Enter MFJ for married filing jointly or Single. Do not infer this from the current household.'),
+             'Use the status on that return. Enter MFJ for married filing jointly or Single.'),
             (entry.year, f'Tax year of the {entry.name}',
              'Use the year on the return. If the opening year changes, check which returns the plan needs.'),
         ):
