@@ -12,6 +12,7 @@ from pyopenvba import ExcelFile
 from pyopenvba.cfb import CFB
 from pyopenvba.vba import decompress
 
+from filing_policy_runner import reject_filing_runner_layout
 from risk_engine.scenario import workbook_has_explicit_state_policy
 from state_policy_runner import state_policy_runner_source, verify_pairing
 from vba_declarations import audit_vba_declarations
@@ -55,6 +56,11 @@ def verify_project(
 ) -> None:
     """Require the selected runner, empty document modules and approved references."""
     expected_runner = _runner_source(state_policy_preflight, test_runner_source)
+    raw = load_workbook(path, read_only=True, keep_links=False)
+    try:
+        reject_filing_runner_layout(raw)
+    finally:
+        raw.close()
     if state_policy_preflight:
         verify_pairing(Path(path))
     with ZipFile(path) as archive:
@@ -93,15 +99,15 @@ def package_macro(
     if destination.exists():
         raise FileExistsError(destination)
     source_text = _runner_source(state_policy_preflight, test_runner_source)
+    draft = load_workbook(source, read_only=True, keep_links=False)
+    try:
+        reject_filing_runner_layout(draft)
+        if not state_policy_preflight and test_runner_source is None and workbook_has_explicit_state_policy(draft):
+            raise ValueError('An explicit state policy workbook requires the state-policy preflight candidate.')
+    finally:
+        draft.close()
     if state_policy_preflight:
         verify_pairing(source)
-    elif test_runner_source is None:
-        draft = load_workbook(source, read_only=True, keep_links=False)
-        try:
-            if workbook_has_explicit_state_policy(draft):
-                raise ValueError('An explicit state policy workbook requires the state-policy preflight candidate.')
-        finally:
-            draft.close()
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=destination.parent) as directory:
         build = Path(directory) / 'retirement-model.xlsm'
