@@ -47,12 +47,12 @@ INVALID = {
 }
 
 
-def build(root: Path) -> Path:
+def build(root: Path, *, mode: str = '--test-single-irmaa-history') -> Path:
     """Author an opt-in draft without any captured market batch."""
     template = ROOT / 'workbook/build-template.xlsx'
     plan, authored, draft = (root / name for name in ('plan.json', 'authored.xlsx', 'draft.xlsx'))
     for tool, *args in (
-        ('model_plan.py', template, plan, '--test-single-irmaa-history'),
+        ('model_plan.py', template, plan, mode),
         ('author_model.py', plan, authored),
         ('package_model.py', template, plan, authored, draft),
     ):
