@@ -1,5 +1,7 @@
 """Check staged Excel workbooks before a repository commit."""
 
+from __future__ import annotations
+
 import argparse
 from hashlib import sha256
 import json
@@ -12,6 +14,10 @@ from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
 from workbook_privacy import audit_fixture, audit_package
+from native_capture_layout import (
+    ANNUAL_CAPACITY, FIRST_CAPTURE_ROW, FUNDING_ANNUAL_FIRST, FUNDING_CLOSING_OFFSET,
+    FUNDING_RECORD_COLUMN, FUNDING_YEAR_WIDTH, TRIAL_ANNUAL_FIRST, TRIAL_RECORD_COLUMN,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,7 +30,7 @@ SPREADSHEET_EXTENSIONS = {'.xlsx', '.xls', '.xlsb', '.xlsm', '.ods'}
 sys.path.insert(0, str(ROOT / 'tests'))
 
 from model_acceptance import check_release_package
-from xlsx_read import REL, Workbook, q, sheet_parts
+from xlsx_read import REL, Sheet, Workbook, col_letter, q, sheet_parts
 
 
 def git(*args):
@@ -84,7 +90,185 @@ def check_native_package(path):
             raise ValueError('Each market risk button on Summary must call the macro named by its label.')
 
 
-def audit_sample_workbook(path):
+def _audit_california_candidate(workbook: Workbook) -> None:
+    """Require complete, literal policy identity and a matching saved v2 run."""
+    # The default hook retains its original imports and approved release path.
+    from state_policy import (
+        CALIFORNIA_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_JURISDICTION_LABEL,
+        WORKBOOK_JURISDICTION_NOTE, WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_NATIVE_CONTEXT,
+        WORKBOOK_STATE_POLICY_NATIVE_SCHEMA, WORKBOOK_STATE_POLICY_NATIVE_SUFFIX,
+        WORKBOOK_STATE_POLICY_SCHEMA, WORKBOOK_STATE_POLICY_SCHEMA_CELL, WORKBOOK_STATE_POLICY_TABLE_LABELS,
+        WORKBOOK_STATE_POLICY_SELECTION, WORKBOOK_STATE_POLICY_SELECTOR_FORMULA,
+    )
+
+    row, policy = WORKBOOK_JURISDICTION_ROW, CALIFORNIA_POLICY
+    inputs, tables, results = (workbook[name] for name in ('Inputs', 'Tax_Tables', 'Risk_Data'))
+    literals = (
+        (inputs, f'A{row}', WORKBOOK_JURISDICTION_LABEL),
+        (inputs, f'G{row}', WORKBOOK_JURISDICTION_NOTE),
+        *((inputs, f'{col}{row}', policy.jurisdiction) for col in 'DEF'),
+        (tables, 'B219', 1),
+        *((tables, address, label) for address, label in WORKBOOK_STATE_POLICY_TABLE_LABELS),
+        (tables, WORKBOOK_STATE_POLICY_SCHEMA_CELL, WORKBOOK_STATE_POLICY_SCHEMA),
+        (tables, WORKBOOK_CA_POLICY_VERSION_CELL, policy.version),
+        (results, 'Z2', WORKBOOK_STATE_POLICY_NATIVE_SCHEMA),
+    )
+    for sheet, address, expected in literals:
+        cell = sheet[address]
+        if cell.formula is not None or isinstance(cell.value, bool) or cell.value != expected:
+            raise ValueError(f'{sheet.title}!{address} differs from the California candidate policy markers.')
+    policy_rows = ((inputs, row, {f'{column}{row}' for column in 'ABDEFG'}),
+                   *((tables, int(address[1:]), {address, 'B' + address[1:]})
+                     for address, _ in WORKBOOK_STATE_POLICY_TABLE_LABELS))
+    for sheet, number, allowed in policy_rows:
+        if any(cell.coordinate not in allowed for cell in sheet.rows.get(number, {}).values()):
+            raise ValueError(f'{sheet.title} row {number} contains unexpected state policy data.')
+
+    selector, gate = inputs[f'B{row}'], inputs['B129']
+    if (selector.value != policy.jurisdiction or selector.formula != WORKBOOK_STATE_POLICY_SELECTOR_FORMULA
+            or gate.value != 'OK' or not gate.formula
+            or f'EXACT($B${row},"{policy.jurisdiction}")' not in gate.formula
+            or f'EXACT({WORKBOOK_STATE_POLICY_SELECTION},"{policy.jurisdiction}")' not in gate.formula
+            or not inputs['B7'].formula or inputs['B7'].value != inputs['D7'].value):
+        raise ValueError('The California candidate state selection does not match the saved policy.')
+
+    prefix, suffix = WORKBOOK_STATE_POLICY_NATIVE_CONTEXT, WORKBOOK_STATE_POLICY_NATIVE_SUFFIX
+    current = workbook['Market_Paths']['BB3']
+    saved = results['Z8']
+    record = saved.value
+    if (not isinstance(record, str) or not record.startswith(prefix) or not record.endswith(suffix)
+            or not len(prefix) + len(suffix) < len(record) <= 32767 or saved.formula is not None
+            or current.value != record
+            or not current.formula or not current.formula.startswith(f'"{prefix}"&')):
+        raise ValueError('The California candidate has a different saved and live policy assumption record.')
+
+    coverage = (f'Opening year {inputs["B130"].value} • State tax {policy.jurisdiction} • {policy.version}'
+                f' • Published tables ({policy.published_income_year} income / {policy.published_sdi_year} SDI)')
+    for name, address, expected in (
+        ('Summary', 'B7', coverage), ('Annual Detail', 'B3', coverage + f' • Scenario: {inputs["B7"].value}'),
+        ('Risk Results', 'B9', coverage),
+    ):
+        caption = workbook[name][address]
+        if not caption.formula or caption.value != expected:
+            raise ValueError(f'{name}!{address} is missing the California candidate policy caption.')
+
+    stamp = results['Z7']
+    if (stamp.formula is not None or type(stamp.value) not in (int, float)
+            or not 0 < stamp.value < 2958466):
+        raise ValueError('The California candidate needs a saved run date.')
+    calendar = [inputs[address] for address in ('D8', 'D53', 'B130')]
+    if any(cell.formula is not None or cell.data_type != 'n' or type(cell.value) is not int for cell in calendar):
+        raise ValueError('The California candidate needs literal whole ages and an opening year.')
+    opening_age, ending_age, opening_year = (cell.value for cell in calendar)
+    _audit_saved_batch(workbook, record, opening_age, ending_age, opening_year)
+
+
+def _audit_saved_batch(workbook: Workbook, record: str, opening_age: int, ending_age: int, opening_year: int) -> None:
+    """Validate all saved fields, their active horizons, and linked closing balances."""
+    trials = workbook['Risk_Trials']
+    codes = (*range(1, 2001), *range(2001, 2014), *range(2101, 2114), *range(2201, 2208))
+    trial_label = 'native trial'
+    for row, identifier in enumerate(codes, FIRST_CAPTURE_ROW):
+        _audit_capture(trials, row, record, range(identifier, identifier + 1), TRIAL_RECORD_COLUMN, trial_label)
+        # These three stress cases may extend the base horizon; other cases use it.
+        end = max(ending_age, {2203: 100, 2204: 105, 2205: 105}.get(identifier, 0))
+        years = end - opening_age + 1
+        if _capture_number(trials, row, 33, trial_label) != end or not 2 <= years <= ANNUAL_CAPACITY:
+            raise _capture_error(trials, row, 33, trial_label)
+        paid = _capture_number(trials, row, 4, trial_label)
+        if paid not in (0, 1):
+            raise _capture_error(trials, row, 4, trial_label)
+        for column in (6, 7, 8, 9, 10, 28, 29, 30, 31):
+            _capture_number(trials, row, column, trial_label)
+        cells = trials.rows[row]
+        cuts, refresh_date, ending_price = (cells[number].value for number in (9, 28, 31))
+        if not 0 <= cuts < years or cuts != int(cuts):
+            raise _capture_error(trials, row, 9, trial_label)
+        if not 0 < refresh_date < 2958466 or refresh_date != int(refresh_date):
+            raise _capture_error(trials, row, 28, trial_label)
+        if ending_price <= 0:
+            raise _capture_error(trials, row, 31, trial_label)
+        gap_fields = (5, *range(11, 28), 32)
+        if paid:
+            _require_capture_blanks(trials, row, gap_fields, trial_label)
+        else:
+            for column in gap_fields:
+                _capture_number(trials, row, column, trial_label)
+            age = cells[5].value
+            if not opening_age < age <= end or age != int(age):
+                raise _capture_error(trials, row, 5, trial_label)
+            if cells[11].value != opening_year + age - opening_age:
+                raise _capture_error(trials, row, 11, trial_label)
+            if cells[12].value <= 0:
+                raise _capture_error(trials, row, 12, trial_label)
+        for start, closing in ((TRIAL_ANNUAL_FIRST, 7), (TRIAL_ANNUAL_FIRST + ANNUAL_CAPACITY, 8)):
+            for column in range(start, start + years):
+                _capture_number(trials, row, column, trial_label)
+            _require_capture_blanks(trials, row, range(start + years, start + ANNUAL_CAPACITY), trial_label)
+            if cells[closing].value != cells[start + years - 1].value:
+                raise _capture_error(trials, row, closing, trial_label)
+
+    ranked = workbook['Funding_Path_Data']
+    path_label = 'ranked funding path'
+    years = ending_age - opening_age + 1
+    for row in range(FIRST_CAPTURE_ROW, FIRST_CAPTURE_ROW + 3):
+        identifier = _audit_capture(ranked, row, record, range(1, 1001), FUNDING_RECORD_COLUMN, path_label)
+        trial_row = trials.rows[FIRST_CAPTURE_ROW + identifier - 1]
+        for elapsed in range(years):
+            start = FUNDING_ANNUAL_FIRST + elapsed * FUNDING_YEAR_WIDTH
+            for column in range(start, start + FUNDING_YEAR_WIDTH):
+                _capture_number(ranked, row, column, path_label)
+            cells = ranked.rows[row]
+            closing = start + FUNDING_CLOSING_OFFSET
+            nominal = TRIAL_ANNUAL_FIRST + ANNUAL_CAPACITY + elapsed
+            for column, expected in ((start, opening_year + elapsed), (start + 1, opening_age + elapsed),
+                                     (closing, trial_row[nominal].value)):
+                if cells[column].value != expected:
+                    raise _capture_error(ranked, row, column, path_label)
+            if cells[start + 2].value <= 0:
+                raise _capture_error(ranked, row, start + 2, path_label)
+        remaining = FUNDING_ANNUAL_FIRST + years * FUNDING_YEAR_WIDTH
+        _require_capture_blanks(ranked, row, range(remaining, FUNDING_RECORD_COLUMN), path_label)
+
+
+def _capture_error(sheet: Sheet, row: int, column: int, label: str) -> ValueError:
+    """Identify a malformed capture without exposing its value."""
+    return ValueError(f'{sheet.title}!{col_letter(column)}{row} differs from the saved {label}.')
+
+
+def _capture_number(sheet: Sheet, row: int, column: int, label: str) -> int | float:
+    """Read one finite literal number from the stored batch."""
+    cell = sheet.rows.get(row, {}).get(column)
+    if (cell is None or cell.formula is not None or cell.data_type != 'n'
+            or type(cell.value) not in (int, float) or not -sys.float_info.max <= cell.value <= sys.float_info.max):
+        raise _capture_error(sheet, row, column, label)
+    return cell.value
+
+
+def _require_capture_blanks(sheet: Sheet, row: int, columns: tuple[int, ...] | range, label: str) -> None:
+    """Allow unused output cells to be omitted or saved as literal empty text."""
+    cells = sheet.rows[row]
+    for column in columns:
+        cell = cells.get(column)
+        if cell is not None and (cell.formula is not None or cell.value not in (None, '')):
+            raise _capture_error(sheet, row, column, label)
+
+
+def _audit_capture(sheet: Sheet, row: int, record: str, identifiers: range, last: int, label: str) -> int:
+    """Confirm a row identifier, validity flag, and opening and closing assumption records."""
+    code = _capture_number(sheet, row, 1, label)
+    if code not in identifiers:
+        raise _capture_error(sheet, row, 1, label)
+    if _capture_number(sheet, row, 3, label) != 1:
+        raise _capture_error(sheet, row, 3, label)
+    for column in (2, last):
+        cell = sheet.rows[row].get(column)
+        if cell is None or cell.formula is not None or cell.data_type not in ('s', 'inlineStr', 'str') or cell.value != record:
+            raise _capture_error(sheet, row, column, label)
+    return int(code)
+
+
+def audit_sample_workbook(path: Path, *, california_candidate: bool = False) -> str:
     """Check package and example content independently of the approved checksums."""
     check_release_package(path)
     check_native_package(path)
@@ -101,11 +285,28 @@ def audit_sample_workbook(path):
             if cell.formula is not None or type(cell.value) not in (int, float) or cell.value != expected:
                 raise ValueError(f'Risk_Settings!B{row} differs from the fictional run.')
         results = workbook['Risk_Data']
-        expected_run = {'Z1': 'current', 'Z2': 'retirement-risk-native-v1', 'Z4': 'Excel 1.0', 'Z5': 'current',
+        expected_run = {'Z1': 'current', 'Z4': 'Excel 1.0', 'Z5': 'current',
                         'Z6': 'complete', 'Z10': 1000, 'Z11': 2026, 'AB3': 2033}
+        if not california_candidate:
+            expected_run['Z2'] = 'retirement-risk-native-v1'
         if any(results[address].value != value for address, value in expected_run.items()):
             raise ValueError('The fictional example requires a current, complete 1,000-pair run.')
+        if california_candidate:
+            _audit_california_candidate(workbook)
         return risk_snapshot_digest(workbook)
+
+
+def audit_candidate_file(path: Path) -> int:
+    """Print digests for an audited fictional candidate or a redacted error."""
+    try:
+        risk = audit_sample_workbook(path, california_candidate=True)
+        release = sha256(path.read_bytes()).hexdigest()
+    except (AssertionError, BadZipFile, ElementTree.ParseError, IndexError, KeyError, OSError, ValueError):
+        print('The California candidate failed the fictional release audit.', file=sys.stderr)
+        return 1
+    print(f'EXAMPLE_RISK_SHA256 {risk}')
+    print(f'RELEASE_SHA256 {release}')
+    return 0
 
 
 def check_sample_workbook(path):
@@ -157,6 +358,12 @@ def main(*, tracked=False):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--tracked', action='store_true',
-                        help='Audit every workbook in the Git index, including unchanged files.')
-    raise SystemExit(main(tracked=parser.parse_args().tracked))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--tracked', action='store_true',
+                      help='Audit every workbook in the Git index, including unchanged files.')
+    mode.add_argument('--california-candidate', type=Path, metavar='WORKBOOK',
+                      help='Audit a fictional v2 candidate and print its digests.')
+    args = parser.parse_args()
+    if args.california_candidate is not None:
+        raise SystemExit(audit_candidate_file(args.california_candidate))
+    raise SystemExit(main(tracked=args.tracked))

@@ -276,11 +276,11 @@ def verify_age_axis(path: Path, ages: tuple[str, ...]) -> None:
             raise ValueError('The printed portfolio chart contains a wrapped age label.')
 
 
-def prepare(workbook: Path, source: Path, output: Path) -> None:
+def prepare(workbook: Path, source: Path, output: Path, *, california_candidate: bool = False) -> None:
     """Write a verified publication copy and leave both source files untouched."""
     if output.exists() or output.is_symlink():
         raise ValueError('Use a new report output path.')
-    audit_sample_workbook(workbook)
+    audit_sample_workbook(workbook, california_candidate=california_candidate)
     headings, alternative, ages = cached_description(workbook)
     source_pdf = PdfReader(source)
     pdf = PdfWriter(clone_from=source_pdf)
@@ -312,5 +312,6 @@ if __name__ == '__main__':
     parser.add_argument('workbook', type=Path, help='Saved fictional workbook that supplied the report')
     parser.add_argument('source', type=Path, help='Raw tagged six-page Calc export')
     parser.add_argument('output', type=Path, help='New verified PDF path')
+    parser.add_argument('--california-candidate', action='store_true', help='Use the audited, fictional v2 candidate')
     args = parser.parse_args()
-    prepare(args.workbook, args.source, args.output)
+    prepare(args.workbook, args.source, args.output, california_candidate=args.california_candidate)

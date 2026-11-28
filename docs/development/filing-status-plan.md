@@ -29,7 +29,7 @@ Run `PYTHONPATH=tools python tests/single_profile_acceptance.py` to rebuild and 
 
 ## Annual trial verification
 
-The opt-in live trial diagnostic uses the same annual formulas as the base workbook. Single and survivor cases exercise fixed and flexible spending, early losses, inflation and a medical reserve. The Calc comparison reconciled six valid cases and blocked an invalid profile. Batch runs and publication remain disabled while saved risk identity and prior-year Medicare filing facts are qualified.
+The opt-in live trial diagnostic uses the same annual formulas as the base workbook. Single and survivor cases exercise fixed and flexible spending, early losses, inflation and a medical reserve. Calc and Excel for Mac 16.115.2 each reconciled 2,304 annual values across six valid cases and blocked an invalid profile. Batch runs and publication remain disabled while saved risk identity and prior-year Medicare filing facts are qualified. [Desktop evidence](https://github.com/Jon-275/financial-model/pull/89)
 
 The authoring-only `--test-single-native-identity` diagnostic adds explicit California and dated Medicare return facts to the v3 worksheet record. The live trial checks its selected end age. The separate desktop fixture checks the longest batch horizon before the run starts. An opening-year return needed only by a stress can block the batch while a shorter inspection stays ready.
 

@@ -104,6 +104,8 @@ def verify(path: Path, name: str) -> None:
     with Workbook(path) as book:
         inputs, market = book['Inputs'], book['Market_Paths']
         trial, health, base = book['Trial_Inputs'], book['Healthcare'], book['Projection']
+        for address in ('G122', 'G123'):
+            assert inputs[address].value == 'For a return Medicare uses, enter adjusted gross income plus tax-exempt interest.'
         assert market['AL3'].value == MARKET_DISABLED_REASON
         assert book['Risk_Trials']['C7'].value == 0
         if name in INVALID:

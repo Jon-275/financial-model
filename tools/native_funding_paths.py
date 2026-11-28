@@ -1,6 +1,10 @@
 """Capture and present three complete funding paths from the annual engine."""
 from openpyxl.utils.cell import get_column_letter as L
-from native_capture import CONTEXT,ANNUAL_CAPACITY
+from native_capture import CONTEXT
+from native_capture_layout import (
+    ANNUAL_CAPACITY, FIRST_CAPTURE_ROW as FIRST_ROW, FUNDING_ANNUAL_FIRST, FUNDING_CLOSING_OFFSET,
+    FUNDING_RECORD_COLUMN as SIGNATURE_COLUMN, FUNDING_YEAR_WIDTH,
+)
 
 TRIAL='Risk_Trials'
 SHEET='Funding_Paths'
@@ -8,7 +12,6 @@ DATA_SHEET='Funding_Path_Data'
 TITLE_ROW=1
 HEADER_ROW=6
 CURRENT_ROW=7
-FIRST_ROW=8
 LAST_ROW=FIRST_ROW+2
 
 # Unit distinguishes a calculation index from money that follows Summary's
@@ -54,8 +57,8 @@ FIELDS=(
     ('Current-year tax','Trial_Cash_Flow!M{row}','money'),
 )
 FIELD_COUNT=len(FIELDS)
-LAST_COLUMN=3+ANNUAL_CAPACITY*FIELD_COUNT
-SIGNATURE_COLUMN=LAST_COLUMN+1
+assert FIELD_COUNT == FUNDING_YEAR_WIDTH and FIELDS[FUNDING_CLOSING_OFFSET][0] == 'Total closing portfolio'
+LAST_COLUMN=SIGNATURE_COLUMN-1
 SIGNATURE=L(SIGNATURE_COLUMN)
 
 
@@ -71,7 +74,7 @@ def configure(m):
     for elapsed in range(ANNUAL_CAPACITY):
         row=elapsed+5
         for offset,(label,expression,unit) in enumerate(FIELDS):
-            column=L(4+elapsed*FIELD_COUNT+offset)
+            column=L(FUNDING_ANNUAL_FIRST+elapsed*FIELD_COUNT+offset)
             put(f'{column}{HEADER_ROW}',f'Year {elapsed}: {label}','header')
             formula=expression.format(row=row,market_row=row+1)
             put(f'{column}{CURRENT_ROW}',f'=IF({elapsed}<Trial_Inputs!$B$70,{formula},"")',
