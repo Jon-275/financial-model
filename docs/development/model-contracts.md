@@ -100,6 +100,15 @@ November 28, 2026. Excel for Mac 16.115.2 on Apple Silicon opened the exact fict
 | Baseline mode before retry | `1eb789ad023da330ee506a57b19bc1e9361396fa5c983a33a4e981b043ee1654` |
 | Baseline mode after retry | `926cc4589865f84bbd592fab1a1e11972d67caf365ace6b7b2d2ba66c5f0711b` |
 
+| Native PDF | Matching published workbook view | SHA-256 |
+| --- | --- | --- |
+| Summary, Letter | Today’s dollars | `77ced7d6485f678e20909683c7315edab71d0811f4ba8ac62d5e773b8f8a8eac` |
+| Summary, A4 | Today’s dollars | `18a724dda03a5f58ebe3e36aa1c0de120e1841786a6c2c388801a79468d9a7e6` |
+| Summary, Letter | Future dollars | `cf2cd46ed532ecc5c9e6cbbaed8f1c676298e96eccc396d70d7a4da9a01aacae` |
+| Summary, A4 | Future dollars | `56f76681927e7f854d38c9b1f2a6de0c412b6c102e23a2addd093b58d76beea4` |
+| Annual Detail, Letter | Today’s dollars | `768562bbafff3c817b8735890d6d387fdd38521ac1f559fd4d4c746d5d0784c1` |
+| Annual Detail, A4 | Today’s dollars | `8829889398073601133d5796aac6b0b870b55012a890476c12322d0a37a9f03a` |
+
 The test fixture used a diagnostic runner. A production candidate still needs the reviewed preflight, exact workbook and tagged report checks, and distribution verification. Excel for Windows remains unverified.
 
 #### California tax scenario parity
