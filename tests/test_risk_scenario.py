@@ -64,6 +64,30 @@ def _write_explicit_policy_fixture(source: Path, destination: Path) -> None:
             modified.writestr(entry, payload)
 
 
+def _write_legacy_policy_fixture(source: Path, destination: Path) -> None:
+    """Keep saved financial values and omit the explicit policy inputs from a test copy."""
+    with ZipFile(source) as original, ZipFile(destination, 'x') as modified:
+        parts = sheet_parts(original)
+        updates = {
+            parts['Inputs']: {**{f'{col}136': None for col in 'ABDEFG'}, 'B129': 'OK'},
+            parts['Tax_Tables']: dict.fromkeys(('A266', 'B266', 'A267', 'B267')),
+        }
+        if 'Risk_Data' in parts:
+            updates[parts['Risk_Data']] = {'Z2': 'retirement-risk-native-v1'}
+        for entry in original.infolist():
+            payload = original.read(entry)
+            if entry.filename in updates:
+                sheet = etree.fromstring(payload)
+                if entry.filename == parts['Inputs']:
+                    for address in ('B129', 'B136'):
+                        formula = sheet.find(f'.//{X}c[@r="{address}"]/{X}f')
+                        if formula is not None:
+                            formula.getparent().remove(formula)
+                update_sheet(sheet, updates[entry.filename])
+                payload = etree.tostring(sheet, encoding='UTF-8', xml_declaration=True)
+            modified.writestr(entry, payload)
+
+
 class ScenarioWorkbookTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -88,8 +112,10 @@ class ScenarioWorkbookTests(unittest.TestCase):
     def test_workbook_without_california_layout_fails_closed(self) -> None:
         """Missing legacy policy evidence cannot silently select California."""
         with TemporaryDirectory() as folder:
+            legacy = Path(folder) / 'legacy-california.xlsx'
+            _write_legacy_policy_fixture(_WORKBOOK, legacy)
             changed = Path(folder) / 'unidentified-tax-layout.xlsx'
-            write_values(_WORKBOOK, changed, {'Projection': {'BY4': None}})
+            write_values(legacy, changed, {'Projection': {'BY4': None}})
             with self.assertRaisesRegex(
                 ScenarioError, 'Projection!BY4: cannot identify the legacy California tax layout'
             ):
@@ -98,13 +124,17 @@ class ScenarioWorkbookTests(unittest.TestCase):
     def test_explicit_california_policy_versions_the_digest(self) -> None:
         """A workbook carrying the new state policy schema gets a fresh scenario identity."""
         with TemporaryDirectory() as folder:
+            legacy_path = Path(folder) / 'legacy-california.xlsx'
+            _write_legacy_policy_fixture(_WORKBOOK, legacy_path)
             explicit = Path(folder) / 'explicit-california.xlsx'
-            _write_explicit_policy_fixture(_WORKBOOK, explicit)
+            _write_explicit_policy_fixture(legacy_path, explicit)
+            legacy = load_scenario(legacy_path)
             candidate = load_scenario(explicit)
         self.assertIs(candidate.state_policy, CALIFORNIA_POLICY)
-        self.assertNotEqual(candidate.digest, self.scenario.digest)
-        self.assertEqual(candidate.inputs, self.scenario.inputs)
-        self.assertEqual(candidate.years, self.scenario.years)
+        self.assertIs(legacy.state_policy, CALIFORNIA_POLICY)
+        self.assertNotEqual(candidate.digest, legacy.digest)
+        self.assertEqual(candidate.inputs, legacy.inputs)
+        self.assertEqual(candidate.years, legacy.years)
 
     def test_changed_active_scenario_literal_invalidates_its_cache(self):
         s = self.scenario
