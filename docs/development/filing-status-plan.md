@@ -21,6 +21,21 @@ Legacy workbooks keep their joint-to-survivor behavior and historical risk ident
 
 For each supported profile, pin the effective year and published inputs. Establish independent expected cases at bracket and eligibility boundaries, including changes in filing status and stale saved results. Verify the workbook template, native risk capture, Python calculation and printed output before publishing the option. Excel for Windows remains unverified.
 
+### Separate returns workbook path
+
+Start with a fictional one-year case for two full-year California residents who elect married filing separately in both jurisdictions. Require actual covered wages, explicit account ownership, separate tax bases and opening losses, and a draw limit inside the supported tax range. The case requires qualifying coverage all year, no Marketplace credit or advance, and health premiums included in household spending. Each positive federal opening loss must come from an investment subject to net investment income tax.
+
+| Step | Evidence before advancing |
+| --- | --- |
+| Read and validate one year | A versioned input file names the filing facts and California policy. Unknown fields, missing facts and unsupported elections stop with a corrective message. |
+| Reconcile the separate returns | Two owner records show actual payroll wages, allocated income, taxes and closing losses. The household sheet counts spending, gross wages, the brokerage draw and both owners’ obligations once. The $25,001 benchmark shows $0.0572 left. A $25,000 draw leaves $0.718 unpaid. |
+| Connect consecutive years | Carry balances, bases and owned losses forward. Model other withdrawals, coverage, and changes in status before using the filing option in targeting or market trials. Recheck the draw search when a new tax or benefit rule adds a discontinuity. |
+| Qualify a release candidate | Bind the current filing facts and policy to the saved risk result. Reconcile base and market results and verify the matching report. The one-year diagnostic is outside the production model and native workbook runner. |
+
+The fictional snapshot reconciled all 14 audit lines after Calc recalculated and saved both cases. Its Letter export had four pages and showed the draw, both owners’ tax obligations, and the smaller draw’s shortfall. The checked workbook SHA-256 is `d7fbb54aa4ae74de4db29b0b417804a51117a1e58a1f040eba250c9cf0cb7a51`. The PDF SHA-256 is `69e2112a740c4f03baa00a0d2dae1716c3be2d4d7d6296e5a23b1d433fb29284`. [Rebuild the fictional example](../../tests/README.md#verify-the-one-year-separate-return-case)
+
+For Head of Household and Qualifying Surviving Spouse, add a household cash ledger after the bounded 2026 tax quote. Qualify coverage, dependent costs and funding before enabling these elections in an annual plan. Test the death-year election, both potential surviving-spouse years, expiration, and any separately eligible Head of Household election. A joint tax rate schedule does not determine household structure.
+
 ## Single base projection diagnostic
 
 `tools/model_plan.py --test-single-filing-profile` creates a disposable one-person or joint workbook. The normal build keeps the current joint-to-survivor behavior. The diagnostic validates the active profile in `Inputs` row 137 and checks annual household identity separately from the filing code. Single uses the entered amounts for that person and requires primary ownership of the modeled traditional account and HSA. Spouse and survivor assumptions stay in the file for Joint scenarios and have no effect on Single calculations or printed assumptions. The diagnostic assumes Single filing in both Medicare lookback years. The release profile will require the applicable prior return facts.
