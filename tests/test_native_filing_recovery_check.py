@@ -54,6 +54,10 @@ class RecoveryCheckTest(TestCase):
                         with self.assertRaisesRegex(AssertionError, message):
                             acceptance.compare_recovery(reference, before, cancelled, retry)
                         cell.value = original
+                prior['Risk_Trials']['B3'].value = 1
+                recovered['Risk_Trials']['B3'].value = True
+                with self.assertRaisesRegex(AssertionError, 'retry inspection selector'):
+                    acceptance.compare_recovery(reference, before, cancelled, retry)
 
     def test_retry_checks_displayed_trial_and_funding_values(self) -> None:
         """A fixed selector can still show stale trial or funding figures."""

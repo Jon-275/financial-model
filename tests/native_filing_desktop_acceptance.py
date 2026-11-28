@@ -144,7 +144,8 @@ def compare_recovery(reference: Path, before: Path, cancelled: Path, retry: Path
         selector = prior[trials.SHEET]['B3'].value
         if type(selector) not in (int, float) or not float(selector).is_integer() or selector <= 0:
             raise AssertionError('Select a completed trial before testing cancellation.')
-        _match('Retry inspection selector', recovered[trials.SHEET]['B3'].value, selector)
+        if not same_saved_value(recovered[trials.SHEET]['B3'].value, selector):
+            raise AssertionError('The retry inspection selector differs from the prior trial.')
         prior_run, retry_run = (book['Risk_Data'] for book in (prior, recovered))
         _match('Retry assumption record', retry_run['Z8'].value, prior_run['Z8'].value)
         stamp = retry_run['Z7'].value
