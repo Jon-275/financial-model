@@ -15,7 +15,7 @@ from openpyxl.styles import Font, PatternFill
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.worksheet import Worksheet
 
-from mfs_synthetic_manifest import MANIFEST_SCHEMA, ManifestError, MfsFundingManifest, parse_manifest
+from mfs_synthetic_manifest import MANIFEST_SCHEMA, ManifestError, MfsFundingManifest, parse_manifest, read_manifest
 from risk_engine.mfs_allocation import LOSS_LIMIT, MfsCashTrial, UnsupportedMfsCase, evaluate_mfs_trial
 from risk_engine.mfs_tax import Mfs2026Return, fund_mfs_2026, price_mfs_2026_return
 
@@ -197,7 +197,7 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     options = parser.parse_args()
     try:
-        write_mfs_workbook(options.manifest.read_bytes(), options.output)
+        write_mfs_workbook(read_manifest(options.manifest), options.output)
     except OSError:
         sys.exit('Use a readable fictional manifest and a new output path.')
     except (ManifestError, UnsupportedMfsCase) as error:
