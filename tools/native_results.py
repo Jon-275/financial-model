@@ -7,7 +7,7 @@ from openpyxl.utils.cell import get_column_letter as L
 from filing_risk_identity import FILING_NATIVE_SCHEMA
 from native_capture import FIRST,CAPACITY,LAST,ANNUAL_FIRST,ANNUAL_CAPACITY,SIGNATURE,RANK,FAILURE_RANK,CONTEXT
 import native_funding_paths
-from state_policy import WORKBOOK_STATE_POLICY_NATIVE_SCHEMA
+from state_policy import MULTI_STATE_NATIVE_SCHEMA, WORKBOOK_STATE_POLICY_NATIVE_SCHEMA
 
 SHEET='Risk_Data'
 TRIAL='Risk_Trials'
@@ -96,13 +96,18 @@ def _status(put, *, stored_context=CONTEXT):
         f'IFERROR(IF({complete},"current","incomplete"),"incomplete")))))','report_caption')
 
 
-def configure(m: ModuleType, *, with_state_policy: bool = False, with_filing_identity: bool = False) -> None:
+def configure(m: ModuleType, *, with_state_policy: bool = False, with_filing_identity: bool = False,
+              with_multi_state_runtime: bool = False) -> None:
     """Author captured trial statistics and the selected native schema."""
+    if with_multi_state_runtime and (not with_state_policy or with_filing_identity):
+        raise ValueError('The multi-state risk runtime requires the state policy without a filing identity.')
     if with_filing_identity and not with_state_policy:
         raise ValueError('Native filing identity requires the explicit California policy.')
     schema = WORKBOOK_STATE_POLICY_NATIVE_SCHEMA if with_state_policy else SCHEMA
     if with_filing_identity:
         schema = FILING_NATIVE_SCHEMA
+    if with_multi_state_runtime:
+        schema = MULTI_STATE_NATIVE_SCHEMA
     _ranks(m)
     m.cells[SHEET].clear();m.styles[SHEET].clear()
     put=lambda a,v,s='report_money':m.put(SHEET,a,v,s)
