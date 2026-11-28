@@ -64,7 +64,9 @@ jobs:
       - name: Install LibreOffice Calc
         run: bash .github/scripts/install-calc.sh
       - name: Verify survivor income and medical costs
-        run: python tests/survivor_floor_acceptance.py "$RISK_TEST_WORKBOOK"
+        run: |
+          python tests/survivor_floor_acceptance.py "$RISK_TEST_WORKBOOK"
+          python tests/single_profile_acceptance.py
       - name: Verify market results and report formulas
         run: |
           python tests/report_formula_acceptance.py

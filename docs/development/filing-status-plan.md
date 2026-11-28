@@ -21,6 +21,12 @@ Legacy workbooks keep their joint-to-survivor behavior and historical risk ident
 
 For each supported profile, pin the effective year and published inputs. Establish independent expected cases at bracket and eligibility boundaries, including changes in filing status and stale saved results. Verify the workbook template, native risk capture, Python calculation and printed output before publishing the option. Excel for Windows remains unverified.
 
+## Single base projection diagnostic
+
+`tools/model_plan.py --test-single-filing-profile` creates a disposable one-person or joint workbook. The normal build keeps the current joint-to-survivor behavior. The diagnostic validates the active profile in `Inputs` row 137 and checks annual household identity separately from the filing code. Single uses the entered amounts for that person and requires primary ownership of the modeled traditional account and HSA. Spouse and survivor assumptions stay in the file for Joint scenarios and have no effect on Single calculations or printed assumptions. The diagnostic assumes Single filing in both Medicare lookback years. The release profile will require the applicable prior return facts.
+
+Run `PYTHONPATH=tools python tests/single_profile_acceptance.py` to rebuild and compare the Single and survivor annual ledgers in Calc and Python. The native workbook and ordinary risk entry point reject the diagnostic until the versioned market context and both engine paths are qualified. The workbook, PDF, and public guides stay on the released scope until then.
+
 ## Primary sources
 
 - Federal status eligibility and 2026 amounts. [IRS filing status](https://www.irs.gov/filing/filing-status) · [IRS Revenue Procedure 2025-32](https://www.irs.gov/irb/2025-45_IRB)

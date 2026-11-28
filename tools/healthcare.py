@@ -5,6 +5,7 @@ Detailed coverage is an opt-in, annual US-contiguous-states model.
 The funding solver evaluates the same credit formula at each candidate MAGI.
 """
 
+from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
 
 SHEET = 'Healthcare'
 INPUT_STATUS = 'Inputs!$B$125'
@@ -122,7 +123,7 @@ def _tables(m):
     m.put(s, 'A228', 'https://www.irs.gov/irb/2026-31_irb', 'note')
 
 
-def _inputs(m):
+def _inputs(m, *, with_single_filing_profile=False):
     s = 'Inputs'
     m.put(s, 'A100', 'HEALTHCARE BY PERSON (OPTIONAL)', 'band')
     for row, (label, default, note, kind) in enumerate(CONTROL_ROWS, 101):
@@ -146,8 +147,21 @@ def _inputs(m):
         'B124>=0', 'B124<=1',
         'OR(B116=0,B102=1,B102=4)', 'OR(B117=0,B103=1,B103=4)',
     ))
+    ready = f'AND(B101=1,{checks})'
+    if with_single_filing_profile:
+        primary_rows = (101, 102, 104, 106, 108, 110, 112, 114, 116, 119, 121, 122, 123, 124)
+        primary_sources = ','.join(f'INDEX(D{r}:F{r},1,B4)' for r in primary_rows)
+        primary_checks = ','.join((
+            f'COUNT({primary_sources})={len(primary_rows)}',
+            *(f'B{row}=INT(B{row}),B{row}>={low},B{row}<={high}'
+              for row, low, high in ints if row in primary_rows),
+            'MIN(B106,B108,B110,B112,B114,B119)>=0', 'MIN(B122:B123)>=-1',
+            'B124>=0', 'B124<=1', 'OR(B116=0,B102=1,B102=4)',
+        ))
+        solo = f'EXACT(B{WORKBOOK_HOUSEHOLD_PROFILE_ROW},"Single")'
+        ready = f'IF({solo},AND(B101=1,{primary_checks}),{ready})'
     status = (f'=IFERROR(IF(COUNT(INDEX(D101:F101,1,B4))<>1,"Check healthcare inputs",'
-              f'IF(B101=0,"OK",IF(AND(B101=1,{checks}),"OK","Check healthcare inputs"))),"Check healthcare inputs")')
+              f'IF(B101=0,"OK",IF({ready},"OK","Check healthcare inputs"))),"Check healthcare inputs")')
     m.put(s, 'A125', 'Healthcare input check', 'label')
     m.put(s, 'B125', status, 'note')
     m.put(s, 'G125', 'Check Healthcare for missing quotes or Medicare income.', 'note')
@@ -181,7 +195,7 @@ def _write_healthcare_row(m, row, values):
         m.put(SHEET, f'{col}{row}', m.active(row, expr), style)
 
 
-def _healthcare_rows(m):
+def _healthcare_rows(m, *, with_single_filing_profile=False):
     s = SHEET
     m.put(s, 'A1', 'Healthcare by person', 'title')
     m.put(s, 'A2', 'Costs are annual. Detailed mode separates Marketplace credits, Medicare surcharges and HSA reimbursements.', 'note')
@@ -200,8 +214,12 @@ def _healthcare_rows(m):
         detailed = 'Inputs!$B$101=1'
         legacy = 'Inputs!$B$101=0'
         single = f'{filing}="Single"'
+        household = p('CH')
+        solo = f'{household}="Single"'
+        absent = f'{household}<>"Joint"' if with_single_filing_profile else single
+        surviving = f'{household}="Survivor"' if with_single_filing_profile else single
         retired = f'AND({detailed},{phase}<>"Working")'
-        living = f'{filing}<>"Single"'
+        living = f'{household}="Joint"' if with_single_filing_profile else f'{filing}<>"Single"'
         owner_alive = f'OR(Inputs!$B$121=1,{living})'
         hsa_owner_age = f'IF(Inputs!$B$121=1,{age},{spouse})'
         premium_qualified = f'{hsa_owner_age}>=65'
@@ -209,20 +227,26 @@ def _healthcare_rows(m):
         lookback = 'Inputs!$B$122' if row == 6 else 'Inputs!$B$123' if row == 7 else f'{m.pj("AK",row-2)}+{m.pj("AG",row-2)}'
         prior_filing = (f'IF(Inputs!$B$8-{7-row}>Inputs!$B$54,"Single","MFJ")'
                         if row < 8 else m.pj('F', row-2))
+        if with_single_filing_profile and row < 8:
+            # Diagnostic assumes the Single household was also Single in the two lookback years.
+            prior_filing = f'IF({solo},"Single",{prior_filing})'
         missing_irmaa = f'AND(W{row}+X{row}>0,Y{row}=-1)' if row < 8 else 'FALSE()'
         legacy_year = max(5, row - 2)
         legacy_magi = f'({m.pj("AK", legacy_year)}+{m.pj("AG", legacy_year)})/{p("H")}'
         legacy_tier = (f'IF({single},MATCH({legacy_magi},Tax_Tables!$B$182:$B$187,1),'
                        f'MATCH({legacy_magi},Tax_Tables!$B$89:$B$94,1))')
         med_index = f'(1+IF(ISNUMBER(Inputs!$B$132),Inputs!$B$132,Inputs!$B$14))^{p("A")}'
-        legacy_count = f'--({age}>=65)+--AND(NOT({single}),{spouse}>=65)'
+        legacy_spouse = living if with_single_filing_profile else f'NOT({single})'
+        legacy_count = f'--({age}>=65)+--AND({legacy_spouse},{spouse}>=65)'
         # Income below zero cannot enter an income-related surcharge tier.
         # Keep the actual MAGI for tax calculations; do not approximate-match
         # it against a bracket table whose first floor is zero.
         legacy_irmaa = f'IF(OR({phase}="Working",({legacy_magi})<0),0,INDEX(Tax_Tables!$E$89:$E$94,{legacy_tier})*{p("H")}*({legacy_count}))'
         primary_cost = f'IF({age}<65,Inputs!$B$42,Inputs!$B$43)'
         spouse_cost = f'IF({spouse}<65,Inputs!$B$42,Inputs!$B$43)'
-        budget = f'IF({single},{primary_cost}*Inputs!$B$57,({primary_cost}+{spouse_cost})/2)'
+        budget = f'IF({surviving},{primary_cost}*Inputs!$B$57,({primary_cost}+{spouse_cost})/2)'
+        if with_single_filing_profile:
+            budget = f'IF({solo},{primary_cost},{budget})'
         legacy_cost = f'IF({phase}="Working",0,({budget})*({med_index})+L{row})+K{row}'
         # Healthcare and Projection use the same calendar year on each row.
         # For a 2026 opening, row 5 is the 2026 opening balance. Row 6 is
@@ -230,18 +254,25 @@ def _healthcare_rows(m):
         # H6 (the end of 2027). A later opening already indexes H5 from 2026.
         prior_year_prices = m.pj('H', row - 1)
         fpl = (f'IF(AND(M{row}>0,N{row}>0),IF(A{row}<=Tax_Tables!$A$214,'
-               f'IF({single},Tax_Tables!$B$214,Tax_Tables!$C$214),'
-               f'IF({single},Tax_Tables!$B$215,Tax_Tables!$C$215)*{prior_year_prices}),0)')
+               f'IF({absent},Tax_Tables!$B$214,Tax_Tables!$C$214),'
+               f'IF({absent},Tax_Tables!$B$215,Tax_Tables!$C$215)*{prior_year_prices}),0)')
         actual_magi = magi(p('AK'), p('N'), p('AI'), p('AG'))
+        spouse_credit = f'--AND(E{row}="Marketplace",Inputs!$B$117=1,OR({spouse}<65,Inputs!$B$103=4))'
+        spouse_enrolled = f'--AND({retired},{living},Inputs!$B$105<126,{spouse}>=Inputs!$B$105)'
+        spouse_medicare = f'X{row}*Inputs!$B$109'
+        if with_single_filing_profile:
+            spouse_credit = f'IF({living},{spouse_credit},0)'
+            spouse_enrolled = f'IF({living},{spouse_enrolled},0)'
+            spouse_medicare = f'IF({living},{spouse_medicare},0)'
         cols = {
             'A': year, 'B': age, 'C': spouse,
             'D': f'IF({legacy},"Legacy budget",IF({phase}="Working","Working budget",{coverage(f"W{row}","Inputs!$B$102")}))',
-            'E': f'IF({single},"Not covered",IF({legacy},"Legacy budget",IF({phase}="Working","Working budget",{coverage(f"X{row}","Inputs!$B$103")})))',
+            'E': f'IF({absent},"Not covered",IF({legacy},"Legacy budget",IF({phase}="Working","Working budget",{coverage(f"X{row}","Inputs!$B$103")})))',
             'F': f'IF({retired},IF(W{row}=1,SUM(Inputs!$B$108,Inputs!$B$110),IF(Inputs!$B$102=0,0,Inputs!$B$106))*({med_index}),0)',
             'G': f'IF(AND({retired},{living}),IF(X{row}=1,SUM(Inputs!$B$109,Inputs!$B$111),IF(Inputs!$B$103=0,0,Inputs!$B$107))*({med_index}),0)',
             'H': f'IF({retired},Inputs!$B$112*({med_index}),0)',
             'I': f'IF(AND({retired},{living}),Inputs!$B$113*({med_index}),0)',
-            'J': f'IF({retired},(Inputs!$B$114+IF({single},0,Inputs!$B$115))*({med_index}),0)',
+            'J': f'IF({retired},(Inputs!$B$114+IF({absent},0,Inputs!$B$115))*({med_index}),0)',
             'K': p('AY'),
             'L': f'IF({legacy},{legacy_irmaa},IF({retired},AA{row}*(W{row}+X{row}),0))',
             'M': f'IF(U{row}=1,F{row},0)+IF(V{row}=1,G{row},0)',
@@ -258,14 +289,14 @@ def _healthcare_rows(m):
                   f'IF(OR(AND(W{row}=1,F{row}<=0),AND(X{row}=1,G{row}<=0)),"Missing Medicare cost",'
                   f'IF(AND(NOT({owner_alive}),{m.pj("BG",row-1)}>0),"Confirm HSA ownership","OK")))))'),
             'U': f'--AND(D{row}="Marketplace",Inputs!$B$116=1,OR({age}<65,Inputs!$B$102=4))',
-            'V': f'--AND(E{row}="Marketplace",Inputs!$B$117=1,OR({spouse}<65,Inputs!$B$103=4))',
+            'V': spouse_credit,
             'W': f'--AND({retired},Inputs!$B$104<126,{age}>=Inputs!$B$104)',
-            'X': f'--AND({retired},{living},Inputs!$B$105<126,{spouse}>=Inputs!$B$105)',
+            'X': spouse_enrolled,
             'Y': f'IF(W{row}+X{row}=0,0,{lookback})',
             'Z': f'IF(W{row}+X{row}=0,"",{prior_filing})',
             'AA': f'IF(OR(W{row}+X{row}=0,Y{row}<0),0,{_irmaa_per_beneficiary(f"Y{row}",f"Z{row}",p("H"),year)})',
             'AB': (f'IF(AND({retired},{owner_alive}),IF(D{row}="COBRA",F{row},0)+IF(E{row}="COBRA",G{row},0)'
-                   f'+IF({premium_qualified},(W{row}*Inputs!$B$108+X{row}*Inputs!$B$109)*({med_index})+L{row},0),0)'),
+                   f'+IF({premium_qualified},(W{row}*Inputs!$B$108+{spouse_medicare})*({med_index})+L{row},0),0)'),
             'AC': actual_magi,
             'AD': f'IF(O{row}>0,AC{row}/O{row},0)',
             'AE': p('P'),
@@ -284,14 +315,15 @@ def _healthcare_rows(m):
         # enrolled in Medicare or for the deceased spouse.
         owner_age = f'IF(Inputs!$B$121=1,C{row},D{row})'
         start = 'IF(Inputs!$B$121=1,Inputs!$B$104,Inputs!$B$105)'
-        prior_eligible = f'OR(Inputs!$B$121=1,F{row}<>"Single")'
+        living_owner = f'CH{row}="Joint"' if with_single_filing_profile else f'F{row}<>"Single"'
+        prior_eligible = f'OR(Inputs!$B$121=1,{living_owner})'
         eligibility = f'OR({legacy},AND({prior_eligible},OR({start}=126,{owner_age}<{start})))'
         contrib = f'IF(AND(E{row}="Working",{eligibility}),MIN(MAX(0,I{row}-J{row}),Inputs!$B$34*G{row}),0)'
         m.put('Projection', f'K{row}', m.active(row, contrib))
         _write_healthcare_row(m, row, vals)
 
 
-def configure(m, wb):
+def configure(m, wb, *, with_single_filing_profile=False):
     """Append healthcare controls, tax inputs and annual schedules to a plan.
 
     Run after base Projection formulas so healthcare-owned cells are the final
@@ -300,7 +332,12 @@ def configure(m, wb):
     if SHEET not in m.MODULES:
         m.MODULES.append(SHEET)
     _tables(m)
-    _inputs(m)
+    _inputs(m, with_single_filing_profile=with_single_filing_profile)
     _healthcare_rows(m)
     m.put('Projection', 'BA4', 'Gross healthcare before Marketplace credit')
     m.put('Projection', 'P4', 'HSA reimbursement for eligible healthcare')
+
+
+def configure_single_household(m):
+    """Author the visible household formulas after risk clones ship-schema formulas."""
+    _healthcare_rows(m, with_single_filing_profile=True)

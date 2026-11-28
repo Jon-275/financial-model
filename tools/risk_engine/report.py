@@ -5,6 +5,8 @@ from math import sqrt
 import platform
 from statistics import median
 
+from filing_profile import MARKET_DISABLED_REASON, PROFILE_ROW
+
 from . import __version__
 from .annual import AnnualModel, SHORTFALL, reconcile
 from .paths import Guardrail, ReturnModel, RiskInputs, TrialOutcome, percentile, summarize
@@ -104,6 +106,8 @@ def _allocations(scenario, returns, multiplier):
 
 def run_analysis(scenario, *, trials, seed, volatility, source_sha256, workbook_calculation,
                  progress=None):
+    if PROFILE_ROW in scenario.inputs:
+        raise ValueError(MARKET_DISABLED_REASON)
     if not 1 <= trials <= MAX_TRIALS:
         raise ValueError(f'Trial count must be between 1 and {MAX_TRIALS:,}.')
     model = AnnualModel(scenario)

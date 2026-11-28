@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from itertools import accumulate
 from math import floor, isfinite
 
+from filing_profile import PROFILE_ROW
 from .funding import FundingInputs, solve_funding
 from .scenario import Scenario, YearSnapshot, is_joint_plan_survivor
 from roth_contributions import annual_limits, reduced_limit
@@ -49,6 +50,7 @@ class Period:
     working: bool
     filing_status: str
     survivor: bool
+    has_spouse: bool
     cpi: float
     tax_index: float
     baseline: tuple
@@ -150,7 +152,9 @@ class AnnualModel:
         working, filing_status = p['E'] == 'Working', p['F']
         year_tax = self.tables.for_year(row.year, i[14], p['H'], filing_status, age, spouse_age)
         single_filer = filing_status == 'Single'
-        survivor = is_joint_plan_survivor(int(p['A']), age, i[54])
+        primary_only = i.get(PROFILE_ROW) == 'Single'
+        survivor = not primary_only and is_joint_plan_survivor(int(p['A']), age, i[54])
+        has_spouse = not (primary_only or survivor)
         baseline = self.scenario.account_returns(retired=not working)
         fixed = i[38] * (1 if row.year < i[39] else i[40] / 12 if row.year == i[39] else 0)
         fixed *= i[56] if survivor else 1
@@ -162,7 +166,7 @@ class AnnualModel:
             medicare_count = int(h['W'] + h['X'])
             irmaa_single = h['Z'] == 'Single'
             medical = sum(h[c] for c in 'FGHIJK')
-            owner_alive = i[121] == 1 or not survivor
+            owner_alive = i[121] == 1 or has_spouse
             surcharge_qualifies = not working and owner_alive and (age if i[121] == 1 else spouse_age) >= 65
             qualified = 0
             if not working and owner_alive:
@@ -176,9 +180,9 @@ class AnnualModel:
         else:
             medicare_count = 0
             irmaa_single = single_filer
-            legacy_irmaa_count = (1 + int(not survivor and spouse_age >= 65)) if age >= 65 else 0
+            legacy_irmaa_count = (1 + int(has_spouse and spouse_age >= 65)) if age >= 65 else 0
             if 130 in i:
-                legacy_irmaa_count = int(not working) * (int(age >= 65) + int(not survivor and spouse_age >= 65))
+                legacy_irmaa_count = int(not working) * (int(age >= 65) + int(has_spouse and spouse_age >= 65))
             medical = p['AY'] if working else h['P'] - h['L']
             qualified, surcharge_qualifies = (medical, True) if not working else (0, False)
         divisor = (self.rmd_divisors[min(owner_age, 120) - 72]
@@ -193,14 +197,15 @@ class AnnualModel:
             limit, catchup, low, high = limits
             roth_phaseout = (low, high)
         return Period(
-            row, year_tax, age, spouse_age, owner_age, working, filing_status, survivor, p['G'], p['H'], baseline,
+            row, year_tax, age, spouse_age, owner_age, working, filing_status, survivor, has_spouse,
+            p['G'], p['H'], baseline,
             wages, deferral, hsa_contribution, match, ss, other, exempt, payroll, sdi, cash_income,
             p['AW'], max(0, p['AW'] - fixed), p['AX'], medical, qualified, medicare_count,
             surcharge_qualifies, legacy_irmaa_count, irmaa_single, (h['M'], h['N'], h['O']),
             i[35] * p['G'] if working else 0,
             (limit + (catchup if age >= 50 else 0),
-             0 if survivor else limit + (catchup if spouse_age >= 50 else 0)), roth_phaseout,
-            1 if survivor else i[91], divisor, sepp,
+             limit + (catchup if spouse_age >= 50 else 0) if has_spouse else 0), roth_phaseout,
+            i[91] if has_spouse else 1, divisor, sepp,
         )
 
     def _surcharge(self, state, period):

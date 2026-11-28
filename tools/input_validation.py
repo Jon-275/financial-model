@@ -2,6 +2,7 @@
 
 from lxml import etree as ET
 
+from filing_profile import PROFILE_ROW as WORKBOOK_HOUSEHOLD_PROFILE_ROW
 from state_policy import CALIFORNIA_POLICY, WORKBOOK_JURISDICTION_ROW
 
 X = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
@@ -104,7 +105,8 @@ RULES = {
 }
 
 
-def apply(name, root, *, with_state_policy: bool = False) -> None:
+def apply(name, root, *, with_state_policy: bool = False,
+          with_single_filing_profile: bool = False) -> None:
     """Attach the input rules for this worksheet and authored policy schema."""
     rules = RULES.get(name)
     if not rules:
@@ -116,6 +118,13 @@ def apply(name, root, *, with_state_policy: bool = False) -> None:
                                  f'AND(EXACT({selected},"{CALIFORNIA_POLICY.jurisdiction}"),'
                                  f'NOT(_xlfn.ISFORMULA({selected})))',
                                  'Enter CA for a full-year California household.'))
+    if name == 'Inputs' and with_single_filing_profile:
+        row = WORKBOOK_HOUSEHOLD_PROFILE_ROW
+        selected = f'D{row}'
+        rules = (*rules, _custom(f'{selected}:F{row}',
+                                 f'AND(OR(EXACT({selected},"Joint"),EXACT({selected},"Single")),'
+                                 f'NOT(_xlfn.ISFORMULA({selected})))',
+                                 'Enter Joint or Single as text.'))
     validations = root.find(X + 'dataValidations')
     if validations is None:
         validations = ET.Element(X + 'dataValidations')
@@ -138,7 +147,7 @@ def apply(name, root, *, with_state_policy: bool = False) -> None:
     validations.set('count', str(len(validations)))
 
 
-def core_input_checks():
+def core_input_checks(*, single_profile: str | None = None):
     """Mirror entry rules in the plan status because pasting can bypass Excel validation."""
     from openpyxl.utils.cell import range_boundaries
 
@@ -166,6 +175,9 @@ def core_input_checks():
                 # The selected phase requires pay and spending only in years that use them.
                 # Check the input itself: a reference to an empty scenario cell may display as zero.
                 expression = f'OR(ISBLANK(INDEX(D{row}:F{row},1,B4)),{expression})'
+            if single_profile is not None and row in (9, 11, 54, 55, 56, 57):
+                # These inputs belong to the partnered scenario and its survivor branch.
+                expression = f'IF({single_profile},TRUE(),{expression})'
             expressions.append(expression)
         if expressions:
             # Each IFERROR isolates bad pasted text or Excel errors to the relevant inputs.

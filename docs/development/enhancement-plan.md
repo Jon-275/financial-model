@@ -42,7 +42,7 @@ At the end of each PR, update the ledger entry with the PR, exact candidate comm
 
 ## Filing status work
 
-The Python calculation now requires an exact supported filing code and keeps filing status separate from the survivor assumptions. The next stage is a one-person Single plan with the person’s own budget, benefits and accounts. Married filing separately follows with two return ledgers and California income allocation. Head of household and qualifying surviving spouse need their own eligibility and lifecycle rules. The new options remain under development. [Filing status plan](filing-status-plan.md)
+The Python calculation now requires an exact supported filing code and keeps filing status separate from the survivor assumptions. The next stage is a one-person Single plan with the person’s own budget, benefits and accounts. Married filing separately follows with two return ledgers and California income allocation. Head of household and qualifying surviving spouse need their own eligibility and lifecycle rules. The opt-in Single workbook reconciles deterministic results in Calc and Python and has its own print copy. Native market risk, Medicare lookback filing facts, and public qualification remain open. [Filing status plan](filing-status-plan.md#single-base-projection-diagnostic)
 
 ## How the modules fit together
 
