@@ -46,9 +46,9 @@ The Python calculation requires an exact supported filing code and keeps filing 
 
 | Filing option | Progress | Release gate |
 | --- | --- | --- |
-| Single from the opening year | The opt-in base model and live market trial diagnostics reconciled in Calc, including a joint-to-survivor regression. [Base model](https://github.com/Jon-275/financial-model/pull/86) · [Market trials](https://github.com/Jon-275/financial-model/pull/89) | Verify actual Medicare filing history, bind it and the profile to saved risk, then qualify the full native run, recovery, and print. |
+| Single from the opening year | The merged opt-in base model reconciled deterministic results. Live market trial and dated Medicare history diagnostics passed in Calc and Mac Excel. [Base model](https://github.com/Jon-275/financial-model/pull/86) · [Market trials](https://github.com/Jon-275/financial-model/pull/89) · [Medicare history](https://github.com/Jon-275/financial-model/pull/92) | Complete the saved risk identity and qualify the full native batch, recovery, and print before release. |
 | Married filing separately | The reference quote reconciles two 2026 California returns and one household cash decision for a specific community-income case. [Separate-return quote](https://github.com/Jon-275/financial-model/pull/88) | Build the owner and tax-year ledgers, cover supported income and eligibility rules, and reconcile workbook, risk, and print. |
-| Head of household and qualifying surviving spouse | The evidence specifies tests for home costs, eligibility and rate boundaries. [Policy evidence](filing-policy-evidence.md) | Finish the eligibility, dependent, health and tax calculation paths before opening the filing options in the workbook. |
+| Head of household and qualifying surviving spouse | The executable eligibility examples cover home costs, time in the home, the year of death, and the two potential qualifying years. [Eligibility examples](https://github.com/Jon-275/financial-model/pull/91) | Connect eligibility and dependent, health and tax calculations before release. |
 
 ## How the modules fit together
 

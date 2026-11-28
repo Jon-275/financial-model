@@ -70,7 +70,7 @@ def price_path(model,inflation_rates,*,end_age=None,medical_floor=0):
         owner_age=period.age if i[121]==1 else period.spouse_age
         medicare_age=i[104] if i[121]==1 else i[105]
         may_contribute=(not result.detailed_health or
-                        (i[121]==1 or not period.survivor) and
+                        (i[121]==1 or period.has_spouse) and
                         (medicare_age==126 or owner_age<medicare_age))
         hsa=min(max(0,period.wages-deferral),i[34]*cpi) if period.working and may_contribute else 0
         match=i[33]*cpi if period.working else 0
@@ -84,7 +84,7 @@ def price_path(model,inflation_rates,*,end_age=None,medical_floor=0):
         med_ratio=medical_index/(1+i[132])**elapsed
         aca_actual,benchmark,fpl=period.aca
         if fpl and period.sheet.year>result.scenario.tax['A214']:
-            fpl=result.scenario.tax['B215' if period.survivor else 'C215']*previous_tax_index
+            fpl=result.scenario.tax['C215' if period.has_spouse else 'B215']*previous_tax_index
         previous_tax_index=tax_index
         limits=annual_limits(result.scenario.tax,period.sheet.year,tax_index,i[14],period.filing_status=='Single')
         if limits is None:
@@ -100,7 +100,7 @@ def price_path(model,inflation_rates,*,end_age=None,medical_floor=0):
             medical=period.medical*med_ratio,qualified_medical=period.qualified_medical*med_ratio,
             aca=(aca_actual*med_ratio,benchmark*med_ratio,fpl),roth_target=i[35]*cpi if period.working else 0,
             savings_capacity=(limit+(catchup if period.age>=50 else 0),
-                              0 if period.survivor else limit+(catchup if period.spouse_age>=50 else 0)),
+                              limit+(catchup if period.spouse_age>=50 else 0) if period.has_spouse else 0),
             roth_phaseout=phaseout))
     result.periods=tuple(periods)
     result.ages=tuple(p.age for p in periods)

@@ -1,5 +1,7 @@
 """Lay out the printable record of the assumptions used by the active scenario."""
 
+from collections.abc import Callable
+
 from openpyxl.formula.tokenizer import Tokenizer
 
 from risk_presentation import short_scenario_name
@@ -10,6 +12,8 @@ LAST_ROW = 189
 PAGE_BREAKS = (FIRST_ROW - 1, SECOND_ROW - 1)
 FIRST_HEADERS = FIRST_ROW + 7
 SECOND_HEADERS = SECOND_ROW + 7
+SINGLE_FILING = 'EXACT($B$137,"Single")'
+JOINT_PROFILE_VALUES = {'E138', 'E141', 'I154', 'I155', 'I156', 'E178', 'I179', 'I180'}
 EACH_PAGE = (
     (FIRST_HEADERS, 'Timeline and income', 'Savings and investments', (
         ('Current age', 8, 'row', 'Taxable account balance', 25, 'money'),
@@ -50,12 +54,28 @@ def _on_inputs(expression):
     return formula.render()
 
 
-def configure(put):
-    def display(address, value, style='report_body'):
+def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_profile: bool = False) -> None:
+    """Author the two printable input decision pages."""
+    def display(address: str, value: str, style: str = 'report_body') -> None:
+        """Write a cell to the printed summary."""
         put('Summary', address, value, style)
 
     valid = 'IF(ISNUMBER(B4),AND(B4>=1,B4<=3,B4=INT(B4)),FALSE())'
     scenario = short_scenario_name('B7')
+
+    def display_field(label_col: str, value_col: str, row: int, label: str, source: str, style: str) -> None:
+        """Write a decision record entry and omit joint-plan fields for Single."""
+        address = f'{value_col}{row}'
+        if with_single_filing_profile:
+            if address in JOINT_PROFILE_VALUES:
+                label = _on_inputs(f'IF({valid},IF({SINGLE_FILING},"","{label}"),"{label}")')
+                source = f'IF({SINGLE_FILING},"",{source})'
+            elif label == 'Traditional account owner':
+                source = 'IF(B97=1,"You",IF(' + SINGLE_FILING + ',"","Spouse"))'
+        display(f'{label_col}{row}', label, 'report_caption_gutter' if label_col == 'F' else 'report_caption')
+        display(address, _on_inputs(f'IF({valid},{source},"")'), 'report_' + style)
+
+    profile = f'&IF({SINGLE_FILING},"   •   Single filer (diagnostic)","")' if with_single_filing_profile else ''
     for start, kicker, title in (
         (FIRST_ROW, '5 / Input decisions', 'Input decisions'),
         (SECOND_ROW, '6 / Spending decisions', 'Spending and account decisions'),
@@ -63,7 +83,7 @@ def configure(put):
         display(f'B{start}', _on_inputs(f'IF({valid},"{kicker}   •   "&{scenario},"{kicker}")'), 'report_kicker')
         display(f'B{start + 1}', title, 'report_title')
         display(f'B{start + 3}', _on_inputs(
-            f'IF({valid},"Opening year "&B130&"   •   "&{scenario},"Choose a scenario on Inputs.")'
+            f'IF({valid},"Opening year "&B130&"   •   "&{scenario}{profile},"Choose a scenario on Inputs.")'
         ), 'report_caption')
     display(f'B{FIRST_ROW + 5}', 'These are your input amounts. Dollars use the opening year’s prices.', 'report_caption')
     display(f'B{SECOND_ROW + 5}', 'Input amounts use opening-year prices. See Inputs for detailed healthcare settings.', 'report_caption')
@@ -77,8 +97,7 @@ def configure(put):
                 if isinstance(source, int):
                     source = (f'B{source}' if source >= 130 else
                               f'IF(ISBLANK(INDEX(D{source}:F{source},1,B4)),"",B{source})')
-                display(f'{label_col}{index}', label, 'report_caption_gutter' if label_col == 'F' else 'report_caption')
-                display(f'{value_col}{index}', _on_inputs(f'IF({valid},{source},"")'), 'report_' + style)
+                display_field(label_col, value_col, index, label, source, style)
     profiles = [f'SUBSTITUTE(SUBSTITUTE(Asset_Allocation!A{row},"PROFILE ","")," example","")'
                 for row in (24, 33, 42)]
     display(f'B{FIRST_ROW + 21}', '="Investment profiles   "&' + '&"   •   "&'.join(profiles), 'report_caption')
@@ -95,8 +114,7 @@ def configure(put):
     for row,entries in enumerate(access,FIRST_ROW+25):
         for label_column,value_column,label,formula in (
             ('B','E',*entries[:2]),('F','I',*entries[2:])):
-            display(f'{label_column}{row}',label,'report_caption_gutter' if label_column=='F' else 'report_caption')
-            display(f'{value_column}{row}',_on_inputs(f'IF({valid},{formula},"")'),'report_body')
+            display_field(label_column, value_column, row, label, formula, 'body')
     display(f'B{SECOND_ROW + 21}', 'One-time expenses for all scenarios', 'report_section')
     for index, source in enumerate(range(75, 83)):
         row = SECOND_ROW + 23 + index % 4

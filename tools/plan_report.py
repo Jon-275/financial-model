@@ -72,6 +72,8 @@ REPORT_PAGE_BREAKS = (32,64,96,128,160)
 INDEX_LINK_ROW = 8 + sum(len(items)+2 for _,items in DETAIL_GROUPS)
 CASH_HEADERS = ('Year', 'Age', 'Income used', 'Savings used', 'Other spending',
                 'Healthcare', 'Tax due', 'Unpaid')
+SINGLE_FILING = 'EXACT(Inputs!$B$137,"Single")'
+SINGLE_FILING_SUFFIX = f'&IF({SINGLE_FILING},"   •   Single filer (diagnostic)","")'
 
 
 def display_dollars(real_amount, price_index):
@@ -153,7 +155,8 @@ def _annual_amounts(row):
     return (*real_amounts[:2], *(display_dollars(amount, proj('G')) for amount in real_amounts[2:]))
 
 
-def configure(put):
+def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_profile: bool = False) -> None:
+    """Author the printable Summary and Annual Detail for the active plan."""
     def summary(address, value, style='report_body'):
         put(SUMMARY, address, value, style)
 
@@ -170,7 +173,8 @@ def configure(put):
     unpaid_spending = f'INDEX(Cash_Flow!$Q$5:$Q$130,{gap})'
     cpi = price_index_at(gap)
     scenario = risk.short_scenario_name('Inputs!$B$7')
-    context = f'=IFERROR("Scenario: "&{scenario}&"   •   Opening year: "&TEXT(Inputs!$B$130,"0"),"Choose a scenario on Inputs")'
+    profile = SINGLE_FILING_SUFFIX if with_single_filing_profile else ''
+    context = f'=IFERROR("Scenario: "&{scenario}&"   •   Opening year: "&TEXT(Inputs!$B$130,"0"){profile},"Choose a scenario on Inputs")'
     dollars = '"$#,##0"'
     first_gap = display_dollars(f'({unpaid_tax}+{unpaid_spending})/{cpi}', cpi)
     end_cpi = price_index_at('Report_Data!$Q$2')
@@ -223,15 +227,21 @@ def configure(put):
     summary('B55', 'Income used can include pay after pre-tax savings, Social Security, other cash income and Marketplace credits.', 'report_caption')
     summary('B56', 'Savings used includes HSA payments. Spending and tax due include prior unpaid bills.', 'report_caption')
     summary('B57', f'=IF({ok},"Income timing","")', 'report_section')
-    summary('B58', f'=IF({ok},IF(Inputs!$B$44=0,"No Social Security benefit is entered for the couple.",'
+    no_benefit = '"No Social Security benefit is entered for the couple."'
+    if with_single_filing_profile:
+        no_benefit = f'IF({SINGLE_FILING},"No Social Security benefit is entered.",{no_benefit})'
+    summary('B58', f'=IF({ok},IF(Inputs!$B$44=0,{no_benefit},'
             'IF(Inputs!$B$45>Inputs!$B$53,"Social Security starts after the selected end age.",'
             'IF(Report_Data!$Q$4=0,"The plan ends before a full retirement year.",'
             'IF(Inputs!$B$45<=MAX(Inputs!$B$10,Inputs!$B$8+1),"Social Security is included from the first projected retirement year.",'
             '"Cash income and accessible savings must cover retirement costs until Social Security starts at age "&Inputs!$B$45&".")))),"")')
     first_single = 'MAX(Inputs!$B$8+1,Inputs!$B$54+1)'
-    summary('B59', f'=IF(AND({ok},{first_single}<=Inputs!$B$53),"From age "&{first_single}'
-            '&", the plan uses single-filer tax rules and "&TEXT(Inputs!$B$56,"0%")&" of the couple’s living costs.","")',
-            'report_caption')
+    survivor_note = (f'IF(AND({ok},{first_single}<=Inputs!$B$53),"From age "&{first_single}'
+                     '&", the plan uses single-filer tax rules and "&TEXT(Inputs!$B$56,"0%")&" of the couple’s living costs.","")')
+    if with_single_filing_profile:
+        survivor_note = (f'IF({SINGLE_FILING},IF({ok},'
+                         f'"This plan uses single-filer tax rules from the first projected year.",""),{survivor_note})')
+    summary('B59', '=' + survivor_note, 'report_caption')
     bridge = f'AND({ok},ISNUMBER({METRICS_REF}$B$19))'
     summary('B60', f'=IF({bridge},"Early retirement access","")', 'report_section')
     bridge_cpi = price_index_at(retirement)
@@ -331,7 +341,7 @@ def configure(put):
         f'&IF({risk.NATIVE},Risk_Data!$BB$19&".","Expected inflation.")'),'report_caption')
     summary('B94','Markets and prices can behave differently from these assumptions. Review the plan regularly.','report_caption')
 
-    _stress_page(summary, ok, scenario)
+    _stress_page(summary, ok, scenario, with_single_filing_profile=with_single_filing_profile)
 
     summary('K3', 'Plan navigation', 'report_section')
     for address, label in {
@@ -370,7 +380,8 @@ def configure(put):
             appendix(f'{column}{row}', f'=IF({ok},IF(Report_Data!$Q$2>={source - 4},{amount},""),"")', style)
 
 
-def configure_policy_scope(put: Callable[[str, str, str, str], None]) -> None:
+def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
+                           with_single_filing_profile: bool = False) -> None:
     """Show validated California table provenance on the disposable v2 report."""
     jurisdiction = f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
     version = f'Tax_Tables!{absolute_coordinate(WORKBOOK_CA_POLICY_VERSION_CELL)}'
@@ -384,14 +395,18 @@ def configure_policy_scope(put: Callable[[str, str, str, str], None]) -> None:
     inputs_ok = 'AND(Inputs!$B$129="OK",Inputs!$B$133="OK")'
     scope_formula = (f'=IFERROR(IF({inputs_ok},IF({mode_ok},{scope},{mode_error}),'
                      f'"Review tax and opening year on Inputs."),{mode_error})')
-    put(SUMMARY, 'B5', '=IFERROR("Scenario: "&Inputs!$B$7,"Choose a scenario on Inputs")', 'report_caption')
+    scenario = 'Inputs!$B$7'
+    if with_single_filing_profile:
+        scenario = f'IF({SINGLE_FILING},{risk.short_scenario_name(scenario)},{scenario}){SINGLE_FILING_SUFFIX}'
+    put(SUMMARY, 'B5', f'=IFERROR("Scenario: "&{scenario},"Choose a scenario on Inputs")', 'report_caption')
     put(SUMMARY, 'B7', scope_formula, 'report_caption')
     scope_ref = f'{SUMMARY}!$B$7'
     put(APPENDIX, 'B3', f'=IFERROR({scope_ref}&" • Scenario: "&Inputs!$B$7,{scope_ref})', 'report_caption')
     put(risk.SHEET, 'B9', risk.display(scope_ref), 'report_caption')
 
 
-def _stress_page(summary, plan_ok, scenario):
+def _stress_page(summary: Callable[[str, str, str], None], plan_ok: str, scenario: str, *,
+                 with_single_filing_profile: bool) -> None:
     """Keep seven independent stresses together on their own report page."""
     ready=f'AND({risk.CURRENT},{risk.NATIVE})'
     summary('B97', f'="4 / Inflation and longevity   •   "&{scenario}', 'report_kicker')
@@ -401,7 +416,11 @@ def _stress_page(summary, plan_ok, scenario):
             f'IF({risk.NATIVE},{risk.status_message()},"These tests require the macro-enabled workbook release."))','report_caption')
     summary('B102','Inflation and a longer retirement','report_section')
     summary('B110','Higher healthcare costs','report_section')
-    summary('B111','Medical budgets are annual amounts for a couple in opening-year dollars. Survivor costs follow your settings.','report_caption')
+    medical_note = 'Medical budgets are annual amounts for a couple in opening-year dollars. Survivor costs follow your settings.'
+    if with_single_filing_profile:
+        medical_note = (f'=IF({SINGLE_FILING},"Medical budgets are annual amounts for one person in opening-year dollars.",'
+                        f'"{medical_note}")')
+    summary('B111', medical_note, 'report_caption')
     headers=(('B','Test'),('E','End age'),('F','Paid all costs'),('G','First shortfall age'),('H','Unpaid in that year'))
     for row in (103,112):
         for column,label in headers:summary(f'{column}{row}',label,'report_table_head')
