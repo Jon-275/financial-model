@@ -137,6 +137,16 @@ Inspect all six pages and the reading order. Use the verified PDF to generate th
 
 For the California v2 candidate, add `--california-candidate` to both Python print commands. Use `python3 -S -B tools/check_workbook_commit.py --california-candidate "$workbook"` for the separate candidate audit and digests. Candidate checks do not activate a release.
 
+## Verify the one-year separate-return case
+
+Run the fictional 2026 California case from the repository root.
+
+```sh
+python3 tools/mfs_synthetic_manifest.py tests/fixtures/mfs_funding_2026.json
+```
+
+The command reads the source file unchanged and writes JSON to the terminal. The example draws $25,001 and leaves $0.0572 after spending and both returns. To test the funding limit, copy the fixture and set `max_draw` to `25000`. It should leave a $0.718 shortfall. Use fictional codes and dollar strings with up to two decimal places. Unsupported cases return an explanation and no result.
+
 ## Maintainer references
 
 - [Review annual tax data](../docs/annual-tax-review.md)

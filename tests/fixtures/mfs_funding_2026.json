@@ -1,0 +1,60 @@
+{
+  "schema": "mfs-funding-manifest-v1",
+  "fictional": true,
+  "household": {
+    "tax_year": 2026,
+    "jurisdiction": "CA",
+    "state_policy_version": "ca-individual-v1",
+    "full_year_residents_and_ca_domicile": true,
+    "married_and_cohabiting_full_year": true,
+    "full_year_qualifying_health_coverage": true,
+    "marketplace_credit_or_advance": false,
+    "spending_includes_health_premiums": true,
+    "unsupported_items": []
+  },
+  "owners": [
+    {
+      "taxpayer_id": "A",
+      "age": 45,
+      "federal_status": "MFS",
+      "california_status": "MFS",
+      "deductions": "standard",
+      "wages_classification": "community",
+      "actual_covered_wages": "175000",
+      "opening_losses": {
+        "federal": "2000",
+        "california": "5000"
+      },
+      "verified_loss_owner": true,
+      "federal_opening_losses_from_niit_covered_activity": true
+    },
+    {
+      "taxpayer_id": "B",
+      "age": 44,
+      "federal_status": "MFS",
+      "california_status": "MFS",
+      "deductions": "standard",
+      "wages_classification": "community",
+      "actual_covered_wages": "65000",
+      "opening_losses": {
+        "federal": "0",
+        "california": "0"
+      },
+      "verified_loss_owner": true,
+      "federal_opening_losses_from_niit_covered_activity": false
+    }
+  ],
+  "brokerage": {
+    "pool_id": "taxable",
+    "classification": "community",
+    "owner_id": null,
+    "value": "100000",
+    "adjusted_basis": {
+      "federal": "20000",
+      "california": "20000"
+    },
+    "long_term_only": true
+  },
+  "spending": "189990",
+  "max_draw": 60000
+}
