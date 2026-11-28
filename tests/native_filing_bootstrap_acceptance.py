@@ -11,7 +11,7 @@ from zipfile import ZipFile
 
 from lxml import etree
 
-from irmaa_return_history_acceptance import COMMON, build
+from irmaa_return_history_acceptance import COMMON, ROOT, build
 from native_bootstrap import _read_plan, compare_filing_candidate, read_filing_candidate
 from native_capture import FIRST, LAST, SHEET, SIGNATURE
 from native_funding_paths import DATA_SHEET, FIRST_ROW, LAST_ROW
