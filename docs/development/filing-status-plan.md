@@ -63,7 +63,15 @@ Letter and A4 prints from the same save passed in today’s dollars. Each six-pa
 
 The release-size fixture uses 1,000 pairs with seed 2026, a plan through age 95, and stresses through age 105. The independent calculation, after checking the Calc results, produced 2,033 expected outcomes and 209,271 stored trial and funding values. The desktop fixture SHA-256 is `ebc140af1793f3f7b70114c75999c88ea5ab4f94f0e72876abb6ac22063e85a2`. The independent reference SHA-256 is `a028a1c563da37680e93e15498484869860c140902d3339f053e57684569beba`.
 
-Qualification is still open for the 1,000-pair Excel save and an interactive cancellation and retry. Use separate saves to prove the cancelled run hides its report results, retains the previous batch and restores the inspection. Match the retry to the independent reference and record the restored Excel settings and sheet protection. [Recovery checklist](../../tests/README.md#verify-the-single-v3-desktop-candidate)
+### Mac 1,000-pair run
+
+On November 28, 2026, Excel for Mac 16.115.2 ran the exact release-size fixture on Apple Silicon. All 2,033 outcomes, 209,271 trial and funding values, and three ranked funding paths matched the independent calculation. The native command took 89.49 seconds before the file save. This fictional case goes short of cash early. All 1,013 eligible flexible paths and stresses reused their verified fixed results. The timing applies to this case. The full-range timing comparison is tracked separately. [Matched performance benchmark](desktop-verification.md#replicated-1000-pair-mac-funding-proof-comparison)
+
+Excel reopened the saved workbook with current results and identical bytes. Calculation, events, screen updating, status bar, cancellation mode, automation security, and sheet content and shape protection matched their starting values after the run. The saved workbook SHA-256 is `761dc508a40d5d1dca4ec308403c037f07bbc88a8795f28b00ba63a4be6b3a2a`. Excel for Windows remains unverified.
+
+### Mac cancellation and retry
+
+Interactive cancellation and retry remain open. Use separate saves to prove the cancelled run hides its report results, retains the previous batch and restores the inspection. Match the retry to the independent reference and record the restored Excel settings and sheet protection. [Recovery checklist](../../tests/README.md#verify-the-single-v3-desktop-candidate)
 
 ## Primary sources
 
