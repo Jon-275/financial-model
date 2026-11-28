@@ -1,6 +1,8 @@
 # Filing status and household structure
 
-The current planner starts with a married couple filing jointly. The existing Single tax calculation applies after the modeled first death. The number of wage earners controls the wage split. A one-earner couple still files jointly in the current model.
+In the public workbook, **Inputs → Scenario to view or edit** selects an assumption set. Each set starts with a married couple filing jointly and uses Single after the modeled first death. The number of wage earners controls the wage split. State tax uses California.
+
+The guarded test workbook stores the **State tax jurisdiction** and **Household filing profile** with each scenario. California (`CA`) is the supported state. The profile accepts Joint or Single. The dated return rows record prior filings for Medicare and do not choose the opening household. Add a state or filing option only after the applicable policy, household inputs and financial outputs are verified.
 
 ## Decisions that stay separate
 
@@ -14,7 +16,7 @@ Legacy workbooks keep their joint-to-survivor behavior and historical risk ident
 
 ## Sequence and exit evidence
 
-1. **California policy qualification.** Finish the exact macro-enabled diagnostic run, save and reopen, and Letter and A4 print checks. Qualify a separate production candidate with its reviewed runner and report before enabling the new format in public downloads. Keep the California policy identity and verify the legacy migration behavior.
+1. **California policy qualification.** The [production candidate](model-contracts.md#california-production-candidate) passed the Mac run, save and reopen, invalid-input and print checks. Bind that verified workbook and tagged report to the release files and confirm the legacy migration before enabling the format in public downloads.
 2. **Single from the opening year.** Model one full-year California resident with that person’s own wages, spending, benefits and accounts. Use one filing unit and one set of applicable coverage and Medicare lookback facts. Exercise base, targeting, fixed and flexible paths, stresses, and print in the same workbook. Verify that an unchanged joint or survivor scenario produces the prior results. Check shortfall timing, both loss carryforwards and owner-level balances against independent expectations.
 3. **Married filing separately.** Start with two spouses domiciled in California for the full year and eligible for the standard deduction. Use two return ledgers and reconcile them to one household cash ledger. Represent community versus separate income and deductions by owner. Determine how each candidate transaction affects both returns, including savings, payroll, Social Security, losses, Roth eligibility, AMT, investment income tax, Marketplace credits and Medicare surcharges. Require explicit facts for applicable living arrangements. Treat spouse itemizing, special community-property exceptions, and differing state and federal status as unsupported until covered by their own rules and tests.
 4. **Head of household and qualifying surviving spouse.** Verify eligibility from modeled household facts and the applicable tax year. Keep surviving-spouse eligibility separate from the existing survivor cash-flow assumptions. Qualify deductions, credits and health calculations as well as ordinary tax. Handle unsupported facts with a named input review rather than selecting a nearby status.
@@ -34,17 +36,17 @@ Start with a fictional one-year case for two full-year California residents who 
 
 The fictional snapshot reconciled all 14 audit lines after Calc recalculated and saved both cases. Its Letter export had four pages and showed the draw, both owners’ tax obligations, and the smaller draw’s shortfall. The checked workbook SHA-256 is `d7fbb54aa4ae74de4db29b0b417804a51117a1e58a1f040eba250c9cf0cb7a51`. The PDF SHA-256 is `69e2112a740c4f03baa00a0d2dae1716c3be2d4d7d6296e5a23b1d433fb29284`. [Rebuild the fictional example](../../tests/README.md#verify-the-one-year-separate-return-case)
 
-For Head of Household and Qualifying Surviving Spouse, add a household cash ledger after the bounded 2026 tax quote. Qualify coverage, dependent costs and funding before enabling these elections in an annual plan. Test the death-year election, both potential surviving-spouse years, expiration, and any separately eligible Head of Household election. A joint tax rate schedule does not determine household structure.
+The bounded 2026 Head of Household and Qualifying Surviving Spouse cases include a [household cash ledger](filing-policy-evidence.md#cash-from-2026-wages). Qualify annual coverage, dependent costs and funding before enabling these elections in an annual plan. Test the death-year election, both potential surviving-spouse years, expiration, and any separately eligible Head of Household election. A joint tax rate schedule does not determine household structure.
 
 ## Single base projection diagnostic
 
-`tools/model_plan.py --test-single-filing-profile` creates a disposable one-person or joint workbook. The normal build keeps the current joint-to-survivor behavior. The diagnostic validates the active profile in `Inputs` row 137 and checks annual household identity separately from the filing code. Single uses the entered amounts for that person and requires primary ownership of the modeled traditional account and HSA. Spouse and survivor assumptions stay in the file for Joint scenarios and have no effect on Single calculations or printed assumptions. The diagnostic assumes Single filing in both Medicare lookback years. The release profile will require the applicable prior return facts.
+`tools/model_plan.py --test-single-filing-profile` creates a disposable one-person or joint workbook. The normal build keeps the current joint-to-survivor behavior. The diagnostic validates the active profile in `Inputs` row 137 and checks annual household identity separately from the filing code. Single uses the entered amounts for that person and requires primary ownership of the modeled traditional account and HSA. Spouse and survivor assumptions stay in the file for Joint scenarios and have no effect on Single calculations or printed assumptions. The diagnostic assumes Single filing in both Medicare lookback years. The guarded v3 candidate checks the applicable prior return facts.
 
 Run `PYTHONPATH=tools python tests/single_profile_acceptance.py` to rebuild and compare the Single and survivor annual ledgers in Calc and Python. The native workbook and ordinary risk entry point reject the diagnostic until the versioned market context and both engine paths are qualified. The workbook, PDF, and public guides stay on the released scope until then.
 
 ## Annual trial verification
 
-The opt-in live trial diagnostic uses the same annual formulas as the base workbook. Single and survivor cases exercise fixed and flexible spending, early losses, inflation and a medical reserve. Calc and Excel for Mac 16.115.2 each reconciled 2,304 annual values across six valid cases and blocked an invalid profile. Batch runs and publication remain disabled while saved risk identity and prior-year Medicare filing facts are qualified. [Desktop evidence](https://github.com/Jon-275/financial-model/pull/89)
+The opt-in live trial diagnostic uses the same annual formulas as the base workbook. Single and survivor cases exercise fixed and flexible spending, early losses, inflation and a medical reserve. Calc and Excel for Mac 16.115.2 each reconciled 2,304 annual values across six valid cases and blocked an invalid profile. This early diagnostic covered live annual trials. The guarded v3 candidate adds saved risk identity and dated Medicare return facts. [Desktop evidence](https://github.com/Jon-275/financial-model/pull/89)
 
 The authoring-only `--test-single-native-identity` diagnostic adds explicit California and dated Medicare return facts to the v3 worksheet record. The live trial checks its selected end age. The separate desktop fixture checks the longest batch horizon before the run starts. An opening-year return needed only by a stress can block the batch while a shorter inspection stays ready.
 
@@ -68,10 +70,6 @@ The release-size fixture uses 1,000 pairs with seed 2026, a plan through age 95,
 On November 28, 2026, Excel for Mac 16.115.2 ran the exact release-size fixture on Apple Silicon. All 2,033 outcomes, 209,271 trial and funding values, and three ranked funding paths matched the independent calculation. The native command took 89.49 seconds before the file save. This fictional case goes short of cash early. All 1,013 eligible flexible paths and stresses reused their verified fixed results. The timing applies to this case. The full-range timing comparison is tracked separately. [Matched performance benchmark](desktop-verification.md#replicated-1000-pair-mac-funding-proof-comparison)
 
 Excel reopened the saved workbook with current results and identical bytes. Calculation, events, screen updating, status bar, cancellation mode, automation security, and sheet content and shape protection matched their starting values after the run. The saved workbook SHA-256 is `761dc508a40d5d1dca4ec308403c037f07bbc88a8795f28b00ba63a4be6b3a2a`. Excel for Windows remains unverified.
-
-### Mac cancellation and retry
-
-Interactive cancellation and retry remain open. Use separate saves to prove the cancelled run hides its report results, retains the previous batch and restores the inspection. Match the retry to the independent reference and record the restored Excel settings and sheet protection. [Recovery checklist](../../tests/README.md#verify-the-single-v3-desktop-candidate)
 
 ## Primary sources
 
