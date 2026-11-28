@@ -46,6 +46,10 @@ Letter and A4 prints from the same save passed in today’s dollars. Each six-pa
 | Annual Detail, Letter | `e30104c1e02faf8ca087b0c6ef1c26052d8cf035fd184b32ba278fe2ea308e51` |
 | Annual Detail, A4 | `ec8e50e42c691407bba8453033cd1b3e4f55abaab4a467872abdffbb58d1884b` |
 
+The release-size fixture uses 1,000 pairs with seed 2026, a plan through age 95, and stresses through age 105. The independent calculation, after checking the Calc results, produced 2,033 expected outcomes and 209,271 stored trial and funding values. The desktop fixture SHA-256 is `ebc140af1793f3f7b70114c75999c88ea5ab4f94f0e72876abb6ac22063e85a2`. The independent reference SHA-256 is `a028a1c563da37680e93e15498484869860c140902d3339f053e57684569beba`.
+
+Qualification is still open for the 1,000-pair Excel save and an interactive cancellation and retry. Use separate saves to prove the cancelled run hides its report results, retains the previous batch and restores the inspection. Match the retry to the independent reference and record the restored Excel settings and sheet protection. [Recovery checklist](../../tests/README.md#verify-the-single-v3-desktop-candidate)
+
 ## Primary sources
 
 - Medicare looks at the filed status and income for the applicable past tax year. The dated-history diagnostic verifies those two facts when covered people need them. It also checks an extended market trial, where the additional year can make a past return relevant. [SSA Medicare lookback](https://secure.ssa.gov/poms.nsf/lnx/0601101010) · [SSA filing status and tiers](https://secure.ssa.gov/poms.nsf/lnx/0601101020)

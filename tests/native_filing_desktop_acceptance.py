@@ -1,6 +1,7 @@
 """Compare a disposable Single v3 Mac save with its independent result."""
 
 from argparse import ArgumentParser
+from itertools import combinations
 from json import loads
 from pathlib import Path
 from sys import path
@@ -8,7 +9,7 @@ from sys import path
 path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from filing_risk_identity import FILING_NATIVE_SCHEMA, FILING_ROWS
 from filing_risk_identity import read_selected_filing_identity, validate_native_filing_context
-from native_excel_acceptance import funding, same, same_saved_value, trials, value
+from native_excel_acceptance import compare_restoration, funding, same, same_saved_value, trials, value
 from xlsx_read import Workbook
 
 
@@ -28,14 +29,16 @@ def compare(reference: Path, desktop: Path) -> int:
     """Reconcile each capture to an independent result and the native filing record."""
     expected = loads(reference.read_text())
     _match('Comparison schema', expected['schema'], 'filing-candidate-comparison-v1')
-    _match('Pairs', expected['paired_paths'], 100)
-    _match('Outcomes', expected['trial_count'], 233)
+    pairs = expected['paired_paths']
+    if type(pairs) is not int or pairs not in (100, trials.CAPACITY):
+        raise AssertionError('The comparison needs 100 or 1,000 paired paths.')
+    _match('Outcomes', expected['trial_count'], 2 * pairs + 33)
     _match('Seed', expected['seed'], 2026)
     with Workbook(desktop) as book:
         results, market, inputs, tables = (book[name] for name in ('Risk_Data', 'Market_Paths', 'Inputs', 'Tax_Tables'))
         for address, target in {
             'Z1': 'current', 'Z2': FILING_NATIVE_SCHEMA, 'Z5': 'current', 'Z6': 'complete',
-            'Z10': 100, 'Z11': 2026, 'AB3': 233,
+            'Z10': pairs, 'Z11': 2026, 'AB3': 2 * pairs + 33,
         }.items():
             _match(f'Risk_Data!{address}', results[address].value, target)
         stamp = results['Z7'].value
@@ -99,18 +102,54 @@ def compare_retained(reference: Path, desktop: Path) -> int:
     return count
 
 
+def compare_recovery(reference: Path, before: Path, cancelled: Path, retry: Path) -> int:
+    """Check saved cancellation, retained results and a fresh successful retry."""
+    if any(left.samefile(right) for left, right in combinations((before, cancelled, retry), 2)):
+        raise AssertionError('Use three separate desktop saves for the recovery exercise.')
+    compare(reference, before)
+    with Workbook(before) as prior, Workbook(cancelled) as stopped, Workbook(retry) as recovered:
+        result = stopped['Risk_Data']
+        for address in ('Z1', 'Z6'):
+            _match(f'Risk_Data!{address}', result[address].value, 'cancelled')
+        _match('Cancellation explanation', result['Z9'].value, 'Run cancelled. No new results were published.')
+        for address in ('Z2', 'Z4', 'Z5'):
+            _match(f'Risk_Data!{address}', result[address].value, prior['Risk_Data'][address].value)
+        report = stopped['Risk Results']
+        _match('Risk report status', report['B3'].value, 'Run cancelled. Choose Run market risk to try again.')
+        for address in ('B7', 'F7', 'F13'):
+            if report[address].value not in (None, ''):
+                raise AssertionError(f'Risk Results!{address} still displays the previous batch.')
+        selector = prior[trials.SHEET]['B3'].value
+        if type(selector) is not int or selector <= 0:
+            raise AssertionError('Select a completed trial before testing cancellation.')
+        _match('Retry inspection selector', recovered[trials.SHEET]['B3'].value, selector)
+        prior_run, retry_run = (book['Risk_Data'] for book in (prior, recovered))
+        _match('Retry assumption record', retry_run['Z8'].value, prior_run['Z8'].value)
+        stamp = retry_run['Z7'].value
+        if type(stamp) not in (int, float) or stamp <= prior_run['Z7'].value:
+            raise AssertionError('The retry must publish a newer completed run.')
+    compare_restoration(before, cancelled)
+    return compare(reference, retry)
+
+
 def main() -> None:
-    """Reconcile current results or verify preservation after an input edit."""
+    """Reconcile current results or verify preservation after editing or cancellation."""
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('reference', type=Path)
     parser.add_argument('desktop', type=Path)
-    parser.add_argument('--retained', action='store_true',
-                        help='Use a prior workbook as the reference for a stale or invalid save.')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--retained', action='store_true',
+                      help='Use a prior workbook as the reference for a stale or invalid save.')
+    mode.add_argument('--recovery', type=Path, nargs=2, metavar=('BEFORE', 'CANCELLED'),
+                      help='Verify a cancelled save and use the desktop argument as the completed retry.')
     args = parser.parse_args()
     if args.retained:
         print(f'PASS {compare_retained(args.reference, args.desktop):,} prior trial and funding fields preserved.')
+    elif args.recovery:
+        before, cancelled = args.recovery
+        print(f'PASS {compare_recovery(args.reference, before, cancelled, args.desktop):,} reconciled fields after recovery.')
     else:
-        print(f'PASS {compare(args.reference, args.desktop):,} filled fields across 233 trial outcomes and three paths.')
+        print(f'PASS {compare(args.reference, args.desktop):,} filled fields across every trial and three ranked paths.')
 
 
 if __name__ == '__main__':

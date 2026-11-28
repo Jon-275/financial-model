@@ -77,13 +77,24 @@ python3 tests/native_filing_desktop_candidate.py "$scratch"
 python3 tools/native_bootstrap.py --test-filing-candidate "$scratch/comparison.xlsx" "$scratch/expected.json"
 ```
 
+Use `--pairs 1000` on the first command for the release-size case through age 95.
+
 Open only `single-v3-qualification.xlsm` in desktop Excel for Mac. Run market risk, save, and reopen the same workbook. Compare the saved result with the independent reference.
 
 ```sh
 python3 tests/native_filing_desktop_acceptance.py "$scratch/expected.json" "$scratch/single-v3-qualification.xlsm"
 ```
 
-Keep the first save as a reference. In a disposable copy, change the active 2026 filing status to `MFJ` and confirm that the result becomes stale. Change the year on that record to 2025 and try another run. Confirm that the workbook blocks the run and keeps the prior batch. Compare each saved edit with the first save using `--retained`. Excel for Windows remains unverified.
+Keep the first save as a reference. In a disposable copy, change the active 2026 filing status to `MFJ` and confirm that the result becomes stale. Change the year on that record to 2025 and try another run. Confirm that the workbook blocks the run and keeps the prior batch. Compare each saved edit with the first save using `--retained`.
+
+For recovery, select a captured trial before starting. Record calculation, events, screen updating, status bar, cancellation setting and worksheet protection in the isolated Excel session. Start a new run with the same inputs and use **Cancel** while it is running. Verify the settings and protection are restored. Save the cancelled copy, then retry with the same inputs and save again. Keep each state as a separate file.
+
+```sh
+python3 tests/native_filing_desktop_acceptance.py "$scratch/expected.json" "$scratch/retry.xlsm" \
+  --recovery "$scratch/before.xlsm" "$scratch/cancelled.xlsm"
+```
+
+The comparison checks the cancellation message, suppressed report figures, retained batch and inspection, and the newly completed retry. Excel for Windows remains unverified.
 
 ## Share an updated workbook
 
