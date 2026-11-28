@@ -6,6 +6,7 @@ import platform
 from statistics import median
 
 from filing_profile import MARKET_DISABLED_REASON, PROFILE_ROW
+from state_policy import MULTI_STATE_PREVIEW_MARKET_DISABLED
 
 from . import __version__
 from .annual import AnnualModel, SHORTFALL, reconcile
@@ -108,6 +109,8 @@ def run_analysis(scenario, *, trials, seed, volatility, source_sha256, workbook_
                  progress=None):
     if PROFILE_ROW in scenario.inputs:
         raise ValueError(MARKET_DISABLED_REASON)
+    if scenario.state_pilot:
+        raise ValueError(MULTI_STATE_PREVIEW_MARKET_DISABLED)
     if not 1 <= trials <= MAX_TRIALS:
         raise ValueError(f'Trial count must be between 1 and {MAX_TRIALS:,}.')
     model = AnnualModel(scenario)
