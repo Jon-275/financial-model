@@ -1,5 +1,7 @@
 """Check staged Excel workbooks before a repository commit."""
 
+from __future__ import annotations
+
 import argparse
 from hashlib import sha256
 import json
@@ -12,6 +14,10 @@ from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
 from workbook_privacy import audit_fixture, audit_package
+from native_capture_layout import (
+    ANNUAL_CAPACITY, FIRST_CAPTURE_ROW, FUNDING_ANNUAL_FIRST, FUNDING_CLOSING_OFFSET,
+    FUNDING_RECORD_COLUMN, FUNDING_YEAR_WIDTH, TRIAL_ANNUAL_FIRST, TRIAL_RECORD_COLUMN,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,7 +30,7 @@ SPREADSHEET_EXTENSIONS = {'.xlsx', '.xls', '.xlsb', '.xlsm', '.ods'}
 sys.path.insert(0, str(ROOT / 'tests'))
 
 from model_acceptance import check_release_package
-from xlsx_read import REL, Sheet, Workbook, q, sheet_parts
+from xlsx_read import REL, Sheet, Workbook, col_letter, q, sheet_parts
 
 
 def git(*args):
@@ -150,22 +156,115 @@ def _audit_california_candidate(workbook: Workbook) -> None:
     if (stamp.formula is not None or type(stamp.value) not in (int, float)
             or not 0 < stamp.value < 2958466):
         raise ValueError('The California candidate needs a saved run date.')
+    opening_age, ending_age, opening_year = (inputs[address].value for address in ('D8', 'D53', 'B130'))
+    if not all(type(value) is int for value in (opening_age, ending_age, opening_year)):
+        raise ValueError('The California candidate needs literal whole ages and an opening year.')
+    _audit_saved_batch(workbook, record, opening_age, ending_age, opening_year)
+
+
+def _audit_saved_batch(workbook: Workbook, record: str, opening_age: int, ending_age: int, opening_year: int) -> None:
+    """Validate all saved fields, their active horizons, and linked closing balances."""
     trials = workbook['Risk_Trials']
     codes = (*range(1, 2001), *range(2001, 2014), *range(2101, 2114), *range(2201, 2208))
-    for number, identifier in enumerate(codes, 8):
-        _audit_capture(trials, number, record, range(identifier, identifier + 1), 'native trial')
+    trial_label = 'native trial'
+    for row, identifier in enumerate(codes, FIRST_CAPTURE_ROW):
+        _audit_capture(trials, row, record, range(identifier, identifier + 1), TRIAL_RECORD_COLUMN, trial_label)
+        # These three stress cases may extend the base horizon; other cases use it.
+        end = max(ending_age, {2203: 100, 2204: 105, 2205: 105}.get(identifier, 0))
+        years = end - opening_age + 1
+        if _capture_number(trials, row, 33, trial_label) != end or not 2 <= years <= ANNUAL_CAPACITY:
+            raise _capture_error(trials, row, 33, trial_label)
+        paid = _capture_number(trials, row, 4, trial_label)
+        if paid not in (0, 1):
+            raise _capture_error(trials, row, 4, trial_label)
+        for column in (6, 7, 8, 9, 10, 28, 29, 30, 31):
+            _capture_number(trials, row, column, trial_label)
+        cells = trials.rows[row]
+        cuts, refresh_date, ending_price = (cells[number].value for number in (9, 28, 31))
+        if not 0 <= cuts < years or cuts != int(cuts):
+            raise _capture_error(trials, row, 9, trial_label)
+        if not 0 < refresh_date < 2958466 or refresh_date != int(refresh_date):
+            raise _capture_error(trials, row, 28, trial_label)
+        if ending_price <= 0:
+            raise _capture_error(trials, row, 31, trial_label)
+        gap_fields = (5, *range(11, 28), 32)
+        if paid:
+            _require_capture_blanks(trials, row, gap_fields, trial_label)
+        else:
+            for column in gap_fields:
+                _capture_number(trials, row, column, trial_label)
+            age = cells[5].value
+            if not opening_age < age <= end or age != int(age):
+                raise _capture_error(trials, row, 5, trial_label)
+            if cells[11].value != opening_year + age - opening_age:
+                raise _capture_error(trials, row, 11, trial_label)
+            if cells[12].value <= 0:
+                raise _capture_error(trials, row, 12, trial_label)
+        for start, closing in ((TRIAL_ANNUAL_FIRST, 7), (TRIAL_ANNUAL_FIRST + ANNUAL_CAPACITY, 8)):
+            for column in range(start, start + years):
+                _capture_number(trials, row, column, trial_label)
+            _require_capture_blanks(trials, row, range(start + years, start + ANNUAL_CAPACITY), trial_label)
+            if cells[closing].value != cells[start + years - 1].value:
+                raise _capture_error(trials, row, closing, trial_label)
+
     ranked = workbook['Funding_Path_Data']
-    for number in range(8, 11):
-        _audit_capture(ranked, number, record, range(1, 1001), 'ranked funding path')
+    path_label = 'ranked funding path'
+    years = ending_age - opening_age + 1
+    for row in range(FIRST_CAPTURE_ROW, FIRST_CAPTURE_ROW + 3):
+        identifier = _audit_capture(ranked, row, record, range(1, 1001), FUNDING_RECORD_COLUMN, path_label)
+        trial_row = trials.rows[FIRST_CAPTURE_ROW + identifier - 1]
+        for elapsed in range(years):
+            start = FUNDING_ANNUAL_FIRST + elapsed * FUNDING_YEAR_WIDTH
+            for column in range(start, start + FUNDING_YEAR_WIDTH):
+                _capture_number(ranked, row, column, path_label)
+            cells = ranked.rows[row]
+            closing = start + FUNDING_CLOSING_OFFSET
+            nominal = TRIAL_ANNUAL_FIRST + ANNUAL_CAPACITY + elapsed
+            for column, expected in ((start, opening_year + elapsed), (start + 1, opening_age + elapsed),
+                                     (closing, trial_row[nominal].value)):
+                if cells[column].value != expected:
+                    raise _capture_error(ranked, row, column, path_label)
+            if cells[start + 2].value <= 0:
+                raise _capture_error(ranked, row, start + 2, path_label)
+        remaining = FUNDING_ANNUAL_FIRST + years * FUNDING_YEAR_WIDTH
+        _require_capture_blanks(ranked, row, range(remaining, FUNDING_RECORD_COLUMN), path_label)
 
 
-def _audit_capture(sheet: Sheet, row: int, record: str, identifiers: range, label: str) -> None:
-    """Confirm one stored trial or path belongs to the complete release run."""
-    code, context, valid = (sheet[f'{column}{row}'] for column in 'ABC')
-    if (any(cell.formula is not None for cell in (code, context, valid))
-            or type(code.value) not in (int, float) or code.value not in identifiers or context.value != record
-            or type(valid.value) not in (int, float) or valid.value != 1):
-        raise ValueError(f'{sheet.title} row {row} differs from the saved {label}.')
+def _capture_error(sheet: Sheet, row: int, column: int, label: str) -> ValueError:
+    """Identify a malformed capture without exposing its value."""
+    return ValueError(f'{sheet.title}!{col_letter(column)}{row} differs from the saved {label}.')
+
+
+def _capture_number(sheet: Sheet, row: int, column: int, label: str) -> int | float:
+    """Read one finite literal number from the stored batch."""
+    cell = sheet.rows.get(row, {}).get(column)
+    if (cell is None or cell.formula is not None or cell.data_type != 'n'
+            or type(cell.value) not in (int, float) or not -sys.float_info.max <= cell.value <= sys.float_info.max):
+        raise _capture_error(sheet, row, column, label)
+    return cell.value
+
+
+def _require_capture_blanks(sheet: Sheet, row: int, columns: tuple[int, ...] | range, label: str) -> None:
+    """Allow unused output cells to be omitted or saved as literal empty text."""
+    cells = sheet.rows[row]
+    for column in columns:
+        cell = cells.get(column)
+        if cell is not None and (cell.formula is not None or cell.value not in (None, '')):
+            raise _capture_error(sheet, row, column, label)
+
+
+def _audit_capture(sheet: Sheet, row: int, record: str, identifiers: range, last: int, label: str) -> int:
+    """Confirm a row identifier, validity flag, and opening and closing assumption records."""
+    code = _capture_number(sheet, row, 1, label)
+    if code not in identifiers:
+        raise _capture_error(sheet, row, 1, label)
+    if _capture_number(sheet, row, 3, label) != 1:
+        raise _capture_error(sheet, row, 3, label)
+    for column in (2, last):
+        cell = sheet.rows[row].get(column)
+        if cell is None or cell.formula is not None or cell.data_type not in ('s', 'inlineStr', 'str') or cell.value != record:
+            raise _capture_error(sheet, row, column, label)
+    return int(code)
 
 
 def audit_sample_workbook(path: Path, *, california_candidate: bool = False) -> str:

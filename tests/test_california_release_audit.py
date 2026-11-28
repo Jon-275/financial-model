@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from check_workbook_commit import audit_candidate_file, audit_sample_workbook
-from xlsx_read import Cell, Sheet, address_parts
+from xlsx_read import Cell, Sheet, address_parts, col_letter
 
 
 SCOPE = 'Opening year 2026 • State tax CA • ca-individual-v1 • Published tables (2026 income / 2027 SDI)'
@@ -31,7 +31,7 @@ def fixture() -> dict[str, Sheet]:
                                            'Market_Paths', 'Summary', 'Annual Detail', 'Risk Results',
                                            'Risk_Trials', 'Funding_Path_Data')}
     values = {
-        'Inputs': {'B4': 1, 'D7': 'Example plan', 'B130': 2026, 'A136': 'State tax jurisdiction',
+        'Inputs': {'B4': 1, 'D7': 'Example plan', 'D8': 93, 'D53': 95, 'B130': 2026, 'A136': 'State tax jurisdiction',
                    'D136': 'CA', 'E136': 'CA', 'F136': 'CA', 'G136': 'Use CA for a full-year California household.'},
         'Tax_Tables': {'B219': 1, 'A266': 'State tax workbook schema', 'B266': 'workbook-state-policy-v1',
                        'A267': 'California state tax policy version', 'B267': 'ca-individual-v1'},
@@ -56,6 +56,25 @@ def fixture() -> dict[str, Sheet]:
         for row, identifier in enumerate(ids, 8):
             for column, value in zip('ABC', (identifier, RECORD, 1), strict=True):
                 put(book[name], f'{column}{row}', value)
+    trials = book['Risk_Trials']
+    for row, code in enumerate(codes, 8):
+        end_age = {2203: 100, 2204: 105, 2205: 105}.get(code, 95)
+        for column, value in {'D': int(code != 1), 'F': 0, 'G': 10, 'H': 10, 'I': 0, 'J': 0, 'AB': 46354,
+                              'AC': 0, 'AD': 0, 'AE': 1, 'AG': end_age, 'JZ': RECORD}.items():
+            put(trials, f'{column}{row}', value)
+        if code == 1:
+            for column in (5, *range(11, 28), 32):
+                put(trials, f'{col_letter(column)}{row}', {5: 94, 11: 2027}.get(column, 1))
+        for start in (34, 160):
+            for offset in range(end_age - 93 + 1):
+                put(trials, f'{col_letter(start + offset)}{row}', 10)
+    paths = book['Funding_Path_Data']
+    for row in range(8, 11):
+        for period in range(3):
+            for offset in range(38):
+                value = {0: 2026 + period, 1: 93 + period, 2: 1, 27: 10}.get(offset, 0)
+                put(paths, f'{col_letter(4 + 38 * period + offset)}{row}', value)
+        put(paths, f'GBH{row}', RECORD)
     return book
 
 
@@ -114,6 +133,36 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
             self.assertEqual(audit_candidate_file(Path('private sample.xlsm')), 1)
         self.assertEqual(output.getvalue(), '')
         self.assertEqual(errors.getvalue(), 'The California candidate failed the fictional release audit.\n')
+
+    def test_capture_audit_requires_complete_trial_and_funding_rows(self) -> None:
+        """Require active results, intentional blanks, and both closing records."""
+        book = fixture()
+        for sheet, address, value, formula in (
+            ('Risk_Trials', 'JZ2040', None, None),
+            ('Risk_Trials', 'JZ8', 'different closing record', None),
+            ('Risk_Trials', 'G8', None, None),
+            ('Risk_Trials', 'G8', 11, None),
+            ('Risk_Trials', 'K8', None, None),  # First-shortfall results are required for trial 1.
+            ('Risk_Trials', 'K8', 2050, None),
+            ('Risk_Trials', 'E9', 94, None),  # They stay blank for a successful trial.
+            ('Risk_Trials', 'I9', .5, None),
+            ('Risk_Trials', 'AG2038', 95, None),  # Stress 2205 extends the horizon to 105.
+            ('Risk_Trials', 'AL9', 0, None),  # Inactive annual values are genuinely blank.
+            ('Risk_Trials', 'AE9', float('nan'), None),
+            ('Risk_Trials', 'AH9', 10, '10'),
+            ('Funding_Path_Data', 'GBH10', None, None),
+            ('Funding_Path_Data', 'GBH8', 'different closing record', None),
+            ('Funding_Path_Data', 'H10', 'unapproved result text', None),
+            ('Funding_Path_Data', 'AO9', None, None),
+            ('Funding_Path_Data', 'DN9', 0, None),  # First cell beyond the three modeled years.
+            ('Funding_Path_Data', 'BQ8', 0, None),  # An agreed closing balance is required.
+        ):
+            with self.subTest(sheet=sheet, address=address):
+                row, _ = address_parts(address)
+                with patch.dict(book[sheet].rows[row]):
+                    put(book[sheet], address, value, formula)
+                    with self.assertRaisesRegex(ValueError, rf'{sheet}!{address}'):
+                        audit(book)
 
     def test_build_projects_flags_and_does_not_publish_a_failed_audit(self) -> None:
         """Exercise the shell sequence without recalculating a 1,000-pair model."""
