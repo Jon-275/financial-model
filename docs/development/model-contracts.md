@@ -229,7 +229,7 @@ captions and print footers passed the draft checks.
 
 Draft SHA-256
 `f0acd32fd151a4e1859de135875596e862fffc0b9e1e3b44fe924b05b622446d`.
-Native market runs, Excel for Mac, the tagged PDF and distribution remain open.
+See the native and report qualification below for the release workbook.
 
 #### Florida native qualification
 
@@ -277,8 +277,32 @@ retained all 51 workbook parts byte for byte.
 To repeat this check, use `--florida-candidate` on both steps in the
 [tagged PDF preparation](../../tests/README.md#prepare-a-tagged-fictional-example-pdf).
 The option requires the original fictional inputs, a current Florida v4 run
-and matching report captions. Native Excel print qualification and
-distribution remain open.
+and matching report captions.
+
+#### Florida desktop qualification
+
+On November 28, 2026, licensed Excel for Mac 16.115.2
+(`16.115.26112215`) on Apple M5 Pro and macOS 26.7.3 (`25G342`) ran the
+exact Florida workbook listed above with seed 2026 and 1,000 paired paths.
+Excel produced 2,033 outcomes, including 33 stresses. The saved run matched
+5,760 annual values, 588,054 capture fields and all three ranked funding
+histories against the independent calculation. Excel verified 512 eligible
+flexible-path reuses. The saved workbook reopened with the same bytes.
+In the open workbook, switching from Florida to California marked the saved
+batch stale and kept its original completion time.
+
+All four native Summary prints, in today's and future dollars on Letter
+and A4, retained six pages. Each matched 336 saved values and 227 chart
+points. The largest chart difference was 0.721 PDF points. Each Annual
+Detail print retained two pages and matched 549 values across all 61 rows.
+The full Florida scope appeared on every footer. All six layouts were
+inspected for clipped content. Excel for Windows remains unverified.
+
+| Qualification file | SHA-256 |
+| --- | --- |
+| Saved and reopened in today's dollars | `ecf1d855f13e7b059116a4ed4a0b1d00aa22aa589f686f151749fcedb2bc396d` |
+| Saved in future dollars | `c2b7825b48bf606fc57db4c765b54de91e3581ccf7d5b559db04adc7c670b778` |
+| Native print verification record | `89834969596247f0bd918ff19ada987b6f32c872f2c608647653c05be35168ba` |
 
 ### T3. Expand with repeatable maintenance
 
