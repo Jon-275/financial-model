@@ -221,6 +221,12 @@ switch back and applied zero to the modeled state tax and California loss
 ledger. Lowercase `fl` stopped projection and trial inspection. The new state
 captions and print footers passed the draft checks.
 
+The same draft passed 124 independent conversion checks in Florida and after
+returning to California. The cases priced a $0 and a funded $30,000 request,
+including brokerage draws, federal and state tax, and Marketplace credits.
+Disabling Florida policy in targeting caused the expected failure in
+**Conversion Detail**, where the comparison charged $697.60 instead of $0.
+
 Draft SHA-256
 `f0acd32fd151a4e1859de135875596e862fffc0b9e1e3b44fe924b05b622446d`.
 Native market runs, Excel for Mac, the tagged PDF and distribution remain open.
