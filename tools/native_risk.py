@@ -2,8 +2,12 @@
 import investment_results
 from copy import deepcopy
 import re
+from types import ModuleType
+
+from openpyxl import Workbook
 from openpyxl.formula.tokenizer import Tokenizer
 from openpyxl.utils.cell import get_column_letter as L
+from filing_profile import HOUSEHOLD_COLUMN, MARKET_DISABLED_REASON, PROFILE_ROW
 from risk_engine.scenario import ONE_TIME_EXPENSE_ROWS
 from state_policy import WORKBOOK_JURISDICTION_ERROR, WORKBOOK_JURISDICTION_ROW
 
@@ -25,6 +29,7 @@ MODEL_SHEETS = {
     'Checks': 'Trial_Checks',
 }
 BASE_LAYOUT = {trial: base for base,trial in MODEL_SHEETS.items() if base!='Inputs'}
+DIAGNOSTIC_PRECUT_COLUMN = 'CK'
 
 
 def _rename(value):
@@ -67,11 +72,14 @@ def _settings(m):
     m.put('Risk_Settings','A44','=IF(Market_Paths!AL3<>"OK",Market_Paths!AL3,IF(Risk_Data!Z9="","",Risk_Data!Z9))','report_caption')
 
 
-def _clone_annual(m, baseline, *, with_state_policy: bool = False):
+def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
+                  with_single_native_profile: bool = False) -> None:
     """Instantiate the compiled financial formulas; do not maintain a second policy."""
     for source, target in MODEL_SHEETS.items():
         if source == 'Inputs':
             rows = (*range(4, 134), WORKBOOK_JURISDICTION_ROW) if with_state_policy else range(4, 134)
+            if with_single_native_profile:
+                rows = (*rows, PROFILE_ROW)
             for row in rows:
                 if row in investment_results.RETIRED_ROWS:
                     continue
@@ -107,7 +115,9 @@ def _clone_annual(m, baseline, *, with_state_policy: bool = False):
     m.put(trial_inputs,'B70',f'=IF(AND({CONTROL}>0,{MARKET}!J3="OK",Inputs!B70>1),{MARKET}!D3,0)','whole')
 
 
-def _calendar_and_returns(m, *, with_state_policy: bool = False):
+def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
+                          with_single_native_profile: bool = False) -> None:
+    """Author the selected trial calendar and the applicable input checks."""
     put = lambda a,v,s=None:m.put(MARKET,a,v,s)
     put('A1','Market path and annual prices','detail_title')
     put('A2','Inspect the selected trial. Fixed and flexible policies share its returns and inflation.','report_caption')
@@ -115,15 +125,28 @@ def _calendar_and_returns(m, *, with_state_policy: bool = False):
     paired = ('AND(B3>=1,B3<=2000,IF(ISNUMBER(Risk_Settings!B29),'
               'IF(B3>1000,B3-1000,B3)<=Risk_Settings!B29,TRUE()))')
     listed = f'OR(B3=0,B3=-1,{paired},AND(B3>=2001,B3<=2013),AND(B3>=2101,B3<=2113),AND(B3>=2201,B3<=2207))'
+    annual_status = 'AL4' if with_single_native_profile else 'AL3'
     for address,label,value in (
         ('A3','Trial',f'={CONTROL}'),('C3','Modeled years',f'=IF(OR({CONTROL}<=0,Inputs!B70=0),0,F3-Inputs!B8+1)'),
         ('E3','End age',f'=MAX(Inputs!B53,IF({CONTROL}=2203,100,IF(OR({CONTROL}=2204,{CONTROL}=2205),105,0)))'),
         ('G3','Flexible spending',f'=OR(AND({CONTROL}>=1001,{CONTROL}<=2000),AND({CONTROL}>=2101,{CONTROL}<=2113))'),
-        ('I3','Input check',f'=IF(IF(ISNUMBER(B3),AND(B3=INT(B3),{listed}),FALSE()),AL3,"Enter a listed trial number")'),
+        ('I3','Input check',f'=IF(IF(ISNUMBER(B3),AND(B3=INT(B3),{listed}),FALSE()),{annual_status},"Enter a listed trial number")'),
     ):
         col = ord(address[0])-64
         put(address,label,'label');put(f'{L(col+1)}3',value,'input_active' if address=='A3' else 'whole')
-    put('AK3','Risk assumptions','label');put('AL3',_validation(with_state_policy=with_state_policy),'report_caption')
+    validation = _validation(with_state_policy=with_state_policy)
+    put('AK3','Risk assumptions','label')
+    if with_single_native_profile:
+        selected = f'Inputs!$B${PROFILE_ROW}'
+        cloned = f'Trial_Inputs!$B${PROFILE_ROW}'
+        matching = (f'AND(OR(EXACT({selected},"Joint"),EXACT({selected},"Single")),'
+                    f'EXACT({selected},{cloned}))')
+        put('AL3', MARKET_DISABLED_REASON, 'report_caption')
+        put('AK4', 'Annual trial verification', 'label')
+        put('AL4', f'=IF(IFERROR({matching},FALSE()),{validation[1:]},"Check household identity for the annual trial")',
+            'report_caption')
+    else:
+        put('AL3', validation, 'report_caption')
     headers = ('Year','Primary age','Spouse age','Stage','Inflation shock','Annual inflation','Price index',
                'Medical growth','Medical price index','Tax index',
                'Independent normal 1','Independent normal 2','Independent normal 3',
@@ -142,7 +165,10 @@ def _calendar_and_returns(m, *, with_state_policy: bool = False):
             put(f'{column}{row}',f'=IF({on},{expression},"")',style)
         emit('A',f'Inputs!$B$130+{period}','whole')
         emit('B',f'Inputs!$B$8+{period}','whole')
-        emit('C',f'Inputs!$B$9+{period}','whole')
+        spouse_age = f'Inputs!$B$9+{period}'
+        if with_single_native_profile:
+            spouse_age = f'IF(EXACT(Inputs!$B${PROFILE_ROW},"Single"),0,{spouse_age})'
+        emit('C',spouse_age,'whole')
         emit('D',f'IF(B{row}<Inputs!$B$10,"Working","Retirement")','label')
         random = f'AND($B$3>=1,$B$3<=2000)'
         mean = 'Inputs!$B$14'
@@ -264,9 +290,13 @@ def _validation(*, with_state_policy: bool = False) -> str:
     return '=' + validation
 
 
-def _bind_annual(m):
+def _bind_annual(m: ModuleType, *, with_single_native_profile: bool = False) -> None:
+    """Bind the trial price path and apply its policy to the cloned annual costs."""
     projection = MODEL_SHEETS['Projection']
     healthcare = MODEL_SHEETS['Healthcare']
+    precut_column = DIAGNOSTIC_PRECUT_COLUMN if with_single_native_profile else 'CH'
+    if with_single_native_profile and any(f'{precut_column}{r}' in m.cells[projection] for r in range(4, 131)):
+        raise ValueError(f'Trial spending requires an unused column {precut_column}.')
     for row in range(5,131):
         market_row=row+1
         active=f'{row}-4<=Trial_Inputs!$B$70'
@@ -295,18 +325,22 @@ def _bind_annual(m):
                 for before,after in replacements.items():formula=formula.replace(before,after)
                 m.cells[target][address]=formula
         original=m.cells[projection][f'AW{row}']
-        m.put(projection,f'CH{row}',original,'money')
-        m.put(projection,f'AW{row}',f'=IF({active},CH{row}-{MARKET}!AE{market_row},"")','money')
-        fixed=(f'Trial_Inputs!$B$38*IF(B{row}<Trial_Inputs!$B$39,1,'
-               f'IF(B{row}=Trial_Inputs!$B$39,Trial_Inputs!$B$40/12,0))*'
-               f'IF(F{row}="Single",Trial_Inputs!$B$56,1)')
+        precut = f'{precut_column}{row}'
+        m.put(projection,precut,original,'money')
+        m.put(projection,f'AW{row}',f'=IF({active},{precut}-{MARKET}!AE{market_row},"")','money')
+        survivor = (f'{projection}!{HOUSEHOLD_COLUMN}{row}="Survivor"' if with_single_native_profile
+                    else f'{projection}!F{row}="Single"')
+        year = f'{projection}!B{row}'
+        fixed=(f'Trial_Inputs!$B$38*IF({year}<Trial_Inputs!$B$39,1,'
+               f'IF({year}=Trial_Inputs!$B$39,Trial_Inputs!$B$40/12,0))*'
+               f'IF({survivor},Trial_Inputs!$B$56,1)')
         # The applied cut and the fixed-path comparison share one policy formula.
         active_year=f'AND({market_row}-6<$D$3,$J$3="OK")'
         # The first year past the base plan still has its final balance as an opening.
         comparison_year=f'AND({active_year},{market_row}-6<=Inputs!$B$70)'
         threshold=f'IF(D{market_row}="Working",0,Risk_Settings!$B$6*Projection!BH{row-1})'
         cut=(f'IF(AND(D{market_row}<>"Working",{projection}!BH{row-1}<AI{market_row}),'
-             f'MAX(0,{projection}!CH{row}-({fixed.replace("B"+str(row),projection+"!B"+str(row)).replace("F"+str(row),projection+"!F"+str(row))}))'
+             f'MAX(0,{projection}!{precut}-({fixed}))'
              f'*Risk_Settings!$B$7*Risk_Settings!$B$8,0)')
         m.put(MARKET,f'AI{market_row}',f'=IF({comparison_year},{threshold},"")','money')
         m.put(MARKET,f'AH{market_row}',f'=IF({comparison_year},{cut},"")','money')
@@ -315,14 +349,14 @@ def _bind_annual(m):
         m.put(healthcare,f'AG{row}',m.cells[healthcare][f'P{row}'],'money')
         reserve=(f'IF(AND(OR({CONTROL}=2206,{CONTROL}=2207),{projection}!E{row}<>"Working"),'
                  f'MAX(0,IF({CONTROL}=2206,18000,25000)*{MARKET}!I{market_row}*'
-                 f'IF({projection}!F{row}="Single",Trial_Inputs!B57,1)-(AG{row}-K{row})),0)')
+                 f'IF({survivor},Trial_Inputs!B57,1)-(AG{row}-K{row})),0)')
         m.put(healthcare,f'AH{row}',f'=IF({active},{reserve},"")','money')
         m.put(healthcare,f'P{row}',f'=IF({active},AG{row}+AH{row},"")','money')
         tokens=Tokenizer(m.cells[healthcare][f'Q{row}'])
         for token in tokens.items:
             if token.type=='OPERAND' and token.subtype=='RANGE' and token.value==f'P{row}':token.value=f'AG{row}'
         m.cells[healthcare][f'Q{row}']=tokens.render()
-    m.put(projection,'CH4','Living costs before temporary cuts','header')
+    m.put(projection,f'{precut_column}4','Living costs before temporary cuts','header')
     m.put(healthcare,'AG4','Gross cost before stress reserve','header')
     m.put(healthcare,'AH4','Additional medical cash reserve','header')
     for source,target in MODEL_SHEETS.items():
@@ -334,11 +368,14 @@ def _bind_annual(m):
             m.put(target,'A2','Choose a trial on Risk_Trials. Amounts use that trial’s future dollars.','report_caption')
 
 
-def configure(m, baseline, *, with_state_policy: bool = False):
+def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
+              with_single_native_profile: bool = False) -> None:
+    """Build the trial ledger while retaining the release guard in verification mode."""
     _settings(m)
-    _clone_annual(m,baseline,with_state_policy=with_state_policy)
-    _calendar_and_returns(m,with_state_policy=with_state_policy)
-    _bind_annual(m)
+    _clone_annual(m, baseline, with_state_policy=with_state_policy,
+                  with_single_native_profile=with_single_native_profile)
+    _calendar_and_returns(m, with_state_policy=with_state_policy, with_single_native_profile=with_single_native_profile)
+    _bind_annual(m, with_single_native_profile=with_single_native_profile)
     native_balance_checks.configure(m)
     native_random.configure(m.put)
     m.put(TRIAL,'A1','Market trial results','detail_title')
@@ -348,4 +385,10 @@ def configure(m, baseline, *, with_state_policy: bool = False):
     native_capture.configure(m,baseline,with_state_policy=with_state_policy)
     native_funding_paths.configure(m)
     native_results.configure(m,with_state_policy=with_state_policy)
+    if with_single_native_profile:
+        # The production assumption record does not identify the household yet.
+        m.put(TRIAL, 'A2', 'Select a trial in B3 to inspect the live annual calculation. Saved results are disabled.',
+              'report_caption')
+        m.put(TRIAL, 'C7', '=0', 'whole')
+        m.native_names[MARKET] = {'SingleNativePublicationGuard': '$AL$3'}
     m.MODULES.extend((*NATIVE_SHEETS,*MODEL_SHEETS.values()))

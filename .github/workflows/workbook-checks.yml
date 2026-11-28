@@ -67,6 +67,7 @@ jobs:
         run: |
           python tests/survivor_floor_acceptance.py "$RISK_TEST_WORKBOOK"
           python tests/single_profile_acceptance.py
+          python tests/single_native_profile_acceptance.py
       - name: Verify market results and report formulas
         run: |
           python tests/report_formula_acceptance.py
