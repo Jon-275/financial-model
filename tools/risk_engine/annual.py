@@ -6,6 +6,7 @@ from itertools import accumulate
 from math import floor, isfinite
 
 from filing_profile import PROFILE_ROW
+from irmaa_history import HISTORY, projected_return_status
 from .funding import FundingInputs, solve_funding
 from .scenario import Scenario, YearSnapshot, is_joint_plan_survivor
 from roth_contributions import annual_limits, reduced_limit
@@ -164,7 +165,8 @@ class AnnualModel:
         cash_income = wages - deferral - hsa_contribution + ss + other * i[86] + exempt * i[89]
         if self.detailed_health:
             medicare_count = int(h['W'] + h['X'])
-            irmaa_single = h['Z'] == 'Single'
+            return_status = projected_return_status(i, int(p['A'])) if HISTORY[0].status in i else h['Z']
+            irmaa_single = return_status == 'Single'
             medical = sum(h[c] for c in 'FGHIJK')
             owner_alive = i[121] == 1 or has_spouse
             surcharge_qualifies = not working and owner_alive and (age if i[121] == 1 else spouse_age) >= 65

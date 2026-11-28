@@ -3,6 +3,7 @@
 from lxml import etree as ET
 
 from filing_profile import PROFILE_ROW as WORKBOOK_HOUSEHOLD_PROFILE_ROW
+from irmaa_history import HISTORY
 from state_policy import CALIFORNIA_POLICY, WORKBOOK_JURISDICTION_ROW
 
 X = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
@@ -16,8 +17,8 @@ def _minimum(cells, low, message, *, strict=False, optional=False):
     return cells, 'decimal', 'greaterThan' if strict else 'greaterThanOrEqual', low, None, message, optional
 
 
-def _custom(cells, formula, message):
-    return cells, 'custom', None, formula, None, message, False
+def _custom(cells, formula, message, *, optional=False):
+    return cells, 'custom', None, formula, None, message, optional
 
 
 def _ages(cells, high=125):
@@ -106,7 +107,7 @@ RULES = {
 
 
 def apply(name, root, *, with_state_policy: bool = False,
-          with_single_filing_profile: bool = False) -> None:
+          with_single_filing_profile: bool = False, with_irmaa_history: bool = False) -> None:
     """Attach the input rules for this worksheet and authored policy schema."""
     rules = RULES.get(name)
     if not rules:
@@ -125,6 +126,16 @@ def apply(name, root, *, with_state_policy: bool = False,
                                  f'AND(OR(EXACT({selected},"Joint"),EXACT({selected},"Single")),'
                                  f'NOT(_xlfn.ISFORMULA({selected})))',
                                  'Enter Joint or Single as text.'))
+    if name == 'Inputs' and with_irmaa_history:
+        for entry in HISTORY:
+            selected = f'D{entry.status}'
+            rules = (*rules,
+                     _custom(f'{selected}:F{entry.status}',
+                             f'AND(OR(EXACT({selected},"MFJ"),EXACT({selected},"Single")),'
+                             f'NOT(_xlfn.ISFORMULA({selected})))',
+                             'Enter MFJ (married filing jointly) or Single as text.', optional=True),
+                     _between(f'D{entry.year}:F{entry.year}', 2025, 9874, 'Enter the tax year on the return.',
+                              whole=True, optional=True))
     validations = root.find(X + 'dataValidations')
     if validations is None:
         validations = ET.Element(X + 'dataValidations')

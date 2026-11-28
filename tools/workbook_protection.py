@@ -6,6 +6,7 @@ from lxml import etree as ET
 from openpyxl.utils.cell import get_column_letter, range_boundaries
 
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
+from irmaa_history import HISTORY_CHECK_ROW, HISTORY_ENTRY_ROWS
 from plan_report import DOLLAR_VIEW_CELL
 from risk_engine.scenario import (
     ASSET_ROWS, CORRELATION_ROWS, ONE_TIME_EXPENSE_ROWS, RISK_CONTROL_ROWS,
@@ -28,6 +29,8 @@ def _entry_cells(name, root):
         for row in (WORKBOOK_JURISDICTION_ROW, WORKBOOK_HOUSEHOLD_PROFILE_ROW):
             if root.find(f'.//{X}c[@r="B{row}"]/{X}f') is not None:
                 entries.update(_grid('DEF', (row,)))
+        if root.find(f'.//{X}c[@r="B{HISTORY_CHECK_ROW}"]/{X}f') is not None:
+            entries.update(_grid('DEF', HISTORY_ENTRY_ROWS))
         return entries
     if name == 'Summary':
         return {DOLLAR_VIEW_CELL, 'D90'}

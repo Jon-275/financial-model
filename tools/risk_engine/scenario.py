@@ -10,11 +10,12 @@ from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from types import MappingProxyType
-from typing import Mapping, NoReturn
+from typing import Mapping, NoReturn, TYPE_CHECKING
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
 import investment_results
+import irmaa_history
 from filing_profile import (
     HOUSEHOLD_COLUMN, HOUSEHOLD_LABEL, MARKET_DISABLED_REASON, PROFILE_ACTIVE_FORMULA, PROFILE_LABEL,
     PROFILE_ROW, SINGLE_DORMANT_INPUTS,
@@ -29,6 +30,9 @@ from state_policy import (
     WORKBOOK_STATE_POLICY_SCHEMA, WORKBOOK_STATE_POLICY_SCHEMA_CELL, WORKBOOK_STATE_POLICY_TABLE_LABELS,
     StatePolicy, resolve_state_policy,
 )
+
+if TYPE_CHECKING:
+    from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 
 
 Cell = int | float | str | None
@@ -282,12 +286,55 @@ def _filing_profile(raw: Workbook, cached: Workbook, selected: int, *, allow_dia
     return profile
 
 
+def _has_irmaa_history(raw_inputs: ReadOnlyWorksheet, profile: str | None) -> bool:
+    """Require the dated history layout whenever its controls appear."""
+    rows = (*irmaa_history.HISTORY_ENTRY_ROWS, irmaa_history.HISTORY_CHECK_ROW)
+    entries = dict(enumerate(raw_inputs.iter_rows(min_row=rows[0], max_row=rows[-1], max_col=6), rows[0]))
+    check = irmaa_history.HISTORY_CHECK_ROW
+    if not any(cells[index].value is not None for cells in entries.values() for index in (0, 1, 3, 4, 5)):
+        return False
+    if profile is None and (check not in entries or entries[check][0].value != irmaa_history.HISTORY_LABEL):
+        return False
+    if (profile is None or set(rows) != entries.keys()
+            or entries[check][0].value != irmaa_history.HISTORY_LABEL or entries[check][1].data_type != 'f'
+            or any(entries[row][1].value != irmaa_history.selector_formula(row)
+                   for row in irmaa_history.HISTORY_ENTRY_ROWS)):
+        _invalid(f'Inputs!A{check}:B{check}', 'unsupported or incomplete Medicare return history layout')
+    return True
+
+
+def _read_irmaa_history(raw_inputs: ReadOnlyWorksheet, cached_inputs: ReadOnlyWorksheet,
+                        inputs: dict[int, Cell], selected_col: str) -> None:
+    """Read the exact returns needed by the two-year lookback and verify their caches."""
+    for entry in irmaa_history.HISTORY:
+        rows = (entry.magi, entry.status, entry.year)
+        inputs.update({entry.magi: -1, entry.status: None, entry.year: None})
+        coverage = irmaa_history.covered_beneficiaries(inputs, entry.year_offset + 2, end_age=int(inputs[53]))
+        if not any(coverage):
+            continue
+        locations = tuple(f'Inputs!{selected_col}{row}' for row in rows)
+        values = tuple(_cell(raw_inputs[f'{selected_col}{row}'], location)
+                       for row, location in zip(rows, locations, strict=True))
+        reason = irmaa_history.record_error(*values, int(inputs[130]) + entry.year_offset, sum(coverage))
+        if reason:
+            index = ('magi', 'status', 'year').index('status' if reason == 'joint' else reason)
+            _invalid(locations[index], irmaa_history.error_message(entry, reason))
+        for row, value in zip(rows, values, strict=True):
+            location = f'Inputs!B{row}'
+            _matches(_cell(cached_inputs[f'B{row}'], location), value, location)
+            inputs[row] = value
+    check = irmaa_history.HISTORY_CHECK_ROW
+    if _cell(cached_inputs[f'B{check}'], f'Inputs!B{check}') != 'OK':
+        _invalid(f'Inputs!B{check}', 'Medicare return history has not passed validation')
+
+
 def _inputs(raw, cached, *, allow_household_diagnostic: bool = False) -> tuple[int, dict[int, Cell], dict[int, float]]:
     source = list(raw['Inputs'].iter_rows(min_row=4, max_row=129, max_col=6))
     selected = _integer(_cell(source[0][1], 'Inputs!B4'), 'Inputs!B4', 1, 3)
     data = _grid(cached['Inputs'], 4, 129, 2)
     selected_col = get_column_letter(selected + 3)
     profile = _filing_profile(raw, cached, selected, allow_diagnostic=allow_household_diagnostic)
+    dated_history = _has_irmaa_history(raw['Inputs'], profile)
     detailed_cell = source[101 - 4][selected + 2]
     detailed = _integer(_cell(detailed_cell, f'Inputs!{selected_col}101'), 'Inputs!B101', 0, 1)
     inputs = {4: selected}
@@ -296,6 +343,8 @@ def _inputs(raw, cached, *, allow_household_diagnostic: bool = False) -> tuple[i
     # The planning-fields validation formula identifies workbooks with the
     # opening-year, fee and healthcare-inflation settings regardless of labels.
     modern = raw['Inputs']['B133'].data_type == 'f'
+    if dated_history and not modern:
+        _invalid('Inputs!B133', 'dated Medicare returns require an opening year')
     ages = []
     for row in (8, 10, 53):
         location = f'Inputs!{selected_col}{row}'
@@ -305,6 +354,8 @@ def _inputs(raw, cached, *, allow_household_diagnostic: bool = False) -> tuple[i
     if last_age < max(retirement_age, opening_age + 1):
         unused.add(37)
     for row in SCENARIO_INPUT_ROWS:
+        if dated_history and row in (122, 123):
+            continue
         if profile == 'Single' and row in SINGLE_DORMANT_INPUTS:
             inputs[row] = SINGLE_DORMANT_INPUTS[row]
             continue
@@ -344,6 +395,10 @@ def _inputs(raw, cached, *, allow_household_diagnostic: bool = False) -> tuple[i
             continue
         value = data[row]['B']
         if row in (71, 99, 125, 129):
+            if dated_history and row == 71:
+                # Validate the dated raw returns below before reporting a generic status.
+                inputs[row] = value
+                continue
             if value != 'OK':
                 _invalid(f'Inputs!B{row}', 'scenario validation has not passed')
         else:
@@ -360,6 +415,10 @@ def _inputs(raw, cached, *, allow_household_diagnostic: bool = False) -> tuple[i
             _invalid('Inputs!B131:B132', 'fee or healthcare inflation is outside the supported range')
         if _cell(cached['Inputs']['B133'], 'Inputs!B133') != 'OK':
             _invalid('Inputs!B133', 'planning assumptions have not passed validation')
+    if dated_history:
+        _read_irmaa_history(raw['Inputs'], cached['Inputs'], inputs, selected_col)
+        if inputs[71] != 'OK':
+            _invalid('Inputs!B71', 'scenario validation has not passed')
     if not selected_rates and raw['Inputs']['B134'].data_type == 'f':
         for row in HSA_RETURN_ROWS:
             location = f'Inputs!B{row}'
@@ -515,7 +574,29 @@ def is_joint_plan_survivor(step: int, age: int | float, first_death_age: int | f
     return step > 0 and age > first_death_age
 
 
-def _validate_year(row, p, cash, health, roth, checks, inputs, one_offs, real_wage_growth) -> None:
+def _validate_irmaa_year(row: int, health: Cells, inputs: Mapping[int, Cell],
+                        lookback_projection: Cells | None) -> None:
+    """Reconcile each beneficiary and the income and status used by the stored calculation."""
+    step = row - _FIRST_ROW
+    primary, spouse = irmaa_history.covered_beneficiaries(inputs, step, end_age=int(inputs[53]))
+    for column, expected in (('W', primary), ('X', spouse)):
+        _matches(health[column], expected, f'Healthcare!{column}{row}')
+    if not primary and not spouse:
+        if health['Z'] not in (None, ''):
+            _invalid(f'Healthcare!Z{row}', 'saved Medicare filing status is present without Medicare coverage')
+        _matches(health['Y'], 0, f'Healthcare!Y{row}')
+        return
+    filing = irmaa_history.projected_return_status(inputs, step)
+    if lookback_projection is None:
+        magi = inputs[irmaa_history.HISTORY[step - 1].magi]
+    else:
+        magi = lookback_projection['AK'] + lookback_projection['AG']
+    _matches(health['Z'], filing, f'Healthcare!Z{row}')
+    _matches(health['Y'], magi, f'Healthcare!Y{row}')
+
+
+def _validate_year(row, p, cash, health, roth, checks, inputs, one_offs, real_wage_growth, *,
+                   lookback_projection: Cells | None = None) -> None:
     step = row - _FIRST_ROW
     year = int(inputs.get(130, _OPENING_YEAR)) + step
     primary_only = inputs.get(PROFILE_ROW) == 'Single'
@@ -550,6 +631,8 @@ def _validate_year(row, p, cash, health, roth, checks, inputs, one_offs, real_wa
                                   N=inputs[29], O=inputs[92]).items():
             _matches(roth[col], expected, f'Roth_Access!{col}{row}')
     else:
+        if irmaa_history.HISTORY[0].status in inputs:
+            _validate_irmaa_year(row, health, inputs, lookback_projection)
         wage_index = index if real_wage_growth else 1
         wages = inputs[12] * wage_index * (1 + inputs[13]) ** step if working else 0
         primary = wages if primary_only or survivor or inputs[11] == 1 else wages * inputs[126]
@@ -616,7 +699,8 @@ def _model_rows(cached, inputs, one_offs, *, real_wage_growth, benefit_floor) ->
                 else:
                     _number(value, location)
         try:
-            _validate_year(row, p, cash, health, roth, checks, inputs, one_offs, real_wage_growth)
+            _validate_year(row, p, cash, health, roth, checks, inputs, one_offs, real_wage_growth,
+                           lookback_projection=snapshots[-2].projection if row >= 8 else None)
         except OverflowError:
             _invalid(f'Projection!{row}', 'assumptions exceed the supported numeric range')
         snapshots.append(YearSnapshot(row, int(p['B']), *(MappingProxyType(x) for x in (p, cash, health, roth))))
@@ -680,6 +764,8 @@ def _digest(inputs, one_offs, tax, allocation, sequence, stress_returns, return_
         }
     if PROFILE_ROW in inputs:
         payload['household_profile_diagnostic'] = inputs[PROFILE_ROW]
+    if irmaa_history.HISTORY[0].status in inputs:
+        payload['irmaa_return_history_diagnostic'] = {row: inputs[row] for row in irmaa_history.HISTORY_ENTRY_ROWS}
     canonical = json.dumps(payload, sort_keys=True, separators=(',', ':'), allow_nan=False)
     return hashlib.sha256(canonical.encode('utf-8')).hexdigest()
 
