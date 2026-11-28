@@ -2,17 +2,17 @@
 
 Open the fictional plan and compare retirement at age 60 and 65. Both base plans cover spending and taxes through age 95 under the example assumptions. You can see the comparison before running market risk.
 
-[Download v1.0.1 for Excel for Mac](https://github.com/Jon-275/financial-model/releases/download/v1.0.1/retirement-model.xlsm) · [View the v1.0.1 example report](https://github.com/Jon-275/financial-model/releases/download/v1.0.1/retirement-plan-example.pdf)
+[Download v1.1.0 for Excel for Mac](https://github.com/Jon-275/financial-model/releases/download/v1.1.0/retirement-model.xlsm) · [View the v1.1.0 example report](https://github.com/Jon-275/financial-model/releases/download/v1.1.0/retirement-plan-example.pdf)
 
 ## Start Here: save a copy
 
-Open the workbook in desktop Excel for Mac and save a private copy in `.xlsm` format. Keep calculation set to **Automatic**. Release v1.0.1 was verified on desktop Excel for Mac 16.115.2. Windows is unverified.
+Open the workbook in desktop Excel for Mac and save a private copy in `.xlsm` format. Keep calculation set to **Automatic**. Release v1.1.0 was verified on desktop Excel for Mac 16.115.2. Windows is unverified.
 
 On **Start Here**, choose **Open Inputs**. You can also select the **Inputs** sheet tab directly.
 
 ## Inputs: choose a scenario
 
-In **Scenario to edit (1–3)** at **B4**, select **1** and confirm **Example plan**. Keep the fictional figures and choose **Open Summary** or the **Summary** tab.
+In **Scenario to view or edit (1–3)** at **B4**, select **1** and confirm **Example plan**. The example uses `CA` under **State tax jurisdiction**. Keep the fictional figures and choose **Open Summary** or the **Summary** tab.
 
 ## Summary: read and compare
 

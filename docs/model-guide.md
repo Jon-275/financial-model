@@ -10,7 +10,7 @@ Follow the tabs from left to right. Use **Inputs** to enter figures and **Summar
 
 Save a private copy of the workbook in `.xlsm` format. Open it in desktop Excel for Mac and keep calculation set to **Automatic**. Choose **Open Inputs**, or select the **Inputs** tab directly.
 
-Macros are needed for **Run market risk**. Follow your organization's macro policy. Excel for the web can show saved results but cannot run the analysis. Release v1.0.1 was verified on desktop Excel for Mac 16.115.2. Windows is unverified.
+Macros are needed for **Run market risk**. Follow your organization's macro policy. Excel for the web can show saved results but cannot run the analysis. Release v1.1.0 was verified on desktop Excel for Mac 16.115.2. Windows is unverified.
 
 <a id="enter-income-spending-and-savings"></a>
 <a id="enter-retirement-account-details"></a>
@@ -103,7 +103,7 @@ Runtime depends on your Mac and plan. [Measured runtimes](risk-analysis.md#measu
 
 ## Tax_Tables
 
-Review the years and values used for federal, California, payroll, retirement-account and healthcare calculations. Use **On this sheet** to reach a table.
+Review the years and values used for federal, California, payroll, retirement-account and healthcare calculations. On **Inputs**, the active **State tax jurisdiction** is `CA` for a full-year California household. **Summary** and **Annual Detail** record the jurisdiction and state tax rules version. Use **On this sheet** to reach a table.
 
 Future values may be estimates. Check the year and source before changing a value. Maintainers should follow the [annual tax review](annual-tax-review.md).
 

@@ -19,6 +19,16 @@ import desktop_evidence as evidence
 from xlsx_read import Workbook
 
 
+class EditedReferenceTests(unittest.TestCase):
+    def test_authoring_options_follow_the_pinned_release_schema(self) -> None:
+        """Rebuild the edited reference with the same state policy as the desktop input."""
+        self.assertEqual(benchmark.reference_authoring_options('retirement-risk-native-v1'), ())
+        self.assertEqual(benchmark.reference_authoring_options('retirement-risk-native-v2'),
+                         ('--test-california-policy',))
+        with self.assertRaisesRegex(ValueError, 'unsupported native schema'):
+            benchmark.reference_authoring_options('retirement-risk-native-v3')
+
+
 class DesktopBenchmarkTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
