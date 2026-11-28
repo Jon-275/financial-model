@@ -35,7 +35,7 @@ def joint_2027(primary_age=60, spouse_age=60):
     )
     for row, band in enumerate(bands, 221):
         cells.update({f"{column}{row}": value for column, value in zip("ABCD", band)})
-    return TaxTables.from_cells(cells).for_year(2027, 0.0, 1.0, False, primary_age, spouse_age)
+    return TaxTables.from_cells(cells).for_year(2027, 0.0, 1.0, 'MFJ', primary_age, spouse_age)
 
 
 class CandidateTaxTests(unittest.TestCase):

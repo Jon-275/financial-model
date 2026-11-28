@@ -18,7 +18,7 @@ class NativeAnnualModel(AnnualModel):
             medical_price=period.sheet.health['_native_medical_index']
             ltc=period.sheet.health['K']*period.sheet.health['_native_medical_ratio']
             surcharge=self._surcharge(state,period)
-            floor=self.medical_floor*medical_price*(i[57] if period.single else 1)
+            floor=self.medical_floor*medical_price*(i[57] if period.survivor else 1)
             extra=max(0,floor-(period.medical+surcharge-ltc))
             period=replace(period,medical=period.medical+extra)
         return super()._advance(state,period,rates,cut,audit)
@@ -64,18 +64,18 @@ def price_path(model,inflation_rates,*,end_age=None,medical_floor=0):
         tax_index=((1+base_inflation)**(period.sheet.year-2026)
                    if constant and rate==base_inflation
                    else cpi*(1+base_inflation)**(model.opening_year-2026))
-        tax=result.tables.for_year(period.sheet.year,i[14],tax_index,period.single,period.age,period.spouse_age)
+        tax=result.tables.for_year(period.sheet.year,i[14],tax_index,period.filing_status,period.age,period.spouse_age)
         payroll,sdi=tax.payroll_taxes(period.sheet.projection['BT'],period.sheet.projection['BU'])
         deferral=min(max(0,period.wages),i[32]*cpi) if period.working else 0
         owner_age=period.age if i[121]==1 else period.spouse_age
         medicare_age=i[104] if i[121]==1 else i[105]
         may_contribute=(not result.detailed_health or
-                        (i[121]==1 or not period.single) and
+                        (i[121]==1 or not period.survivor) and
                         (medicare_age==126 or owner_age<medicare_age))
         hsa=min(max(0,period.wages-deferral),i[34]*cpi) if period.working and may_contribute else 0
         match=i[33]*cpi if period.working else 0
         if period.age>=i[45]:benefit_peak=max(benefit_peak,cpi)
-        social=((i[55] if period.single else i[44])*benefit_peak if period.age>=i[45] else 0)
+        social=((i[55] if period.survivor else i[44])*benefit_peak if period.age>=i[45] else 0)
         other=period.other_income*cpi/period.cpi
         exempt=period.exempt*cpi/period.cpi
         cash=period.wages-deferral-hsa+social+other*i[86]+exempt*i[89]
@@ -84,9 +84,9 @@ def price_path(model,inflation_rates,*,end_age=None,medical_floor=0):
         med_ratio=medical_index/(1+i[132])**elapsed
         aca_actual,benchmark,fpl=period.aca
         if fpl and period.sheet.year>result.scenario.tax['A214']:
-            fpl=result.scenario.tax['B215' if period.single else 'C215']*previous_tax_index
+            fpl=result.scenario.tax['B215' if period.survivor else 'C215']*previous_tax_index
         previous_tax_index=tax_index
-        limits=annual_limits(result.scenario.tax,period.sheet.year,tax_index,i[14],period.single)
+        limits=annual_limits(result.scenario.tax,period.sheet.year,tax_index,i[14],period.filing_status=='Single')
         if limits is None:
             limit,catchup=(result.scenario.tax[cell]*cpi for cell in ('B61','B62'))
             phaseout=None
@@ -100,7 +100,7 @@ def price_path(model,inflation_rates,*,end_age=None,medical_floor=0):
             medical=period.medical*med_ratio,qualified_medical=period.qualified_medical*med_ratio,
             aca=(aca_actual*med_ratio,benchmark*med_ratio,fpl),roth_target=i[35]*cpi if period.working else 0,
             savings_capacity=(limit+(catchup if period.age>=50 else 0),
-                              0 if period.single else limit+(catchup if period.spouse_age>=50 else 0)),
+                              0 if period.survivor else limit+(catchup if period.spouse_age>=50 else 0)),
             roth_phaseout=phaseout))
     result.periods=tuple(periods)
     result.ages=tuple(p.age for p in periods)

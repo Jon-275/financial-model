@@ -56,7 +56,7 @@ def fixture_tax() -> YearTax:
     for row, band in enumerate(bands, 221):
         cells.update({f'{col}{row}': amount for col, amount in zip('ABCD', band, strict=True)})
     return TaxTables.from_cells(cells).for_year(
-        2147, .025, 19.8421035796222, single=False, primary_age=121, spouse_age=121,
+        2147, .025, 19.8421035796222, filing_status='MFJ', primary_age=121, spouse_age=121,
     )
 
 

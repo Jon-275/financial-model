@@ -473,14 +473,19 @@ def _tax_tables(raw, cached) -> tuple[dict[str, Cell], dict[str, Cell]]:
     return cached_values, literal_numbers
 
 
+def is_joint_plan_survivor(step: int, age: int | float, first_death_age: int | float) -> bool:
+    """Start survivor household assumptions after the modeled first death."""
+    return step > 0 and age > first_death_age
+
+
 def _validate_year(row, p, cash, health, roth, checks, inputs, one_offs, real_wage_growth) -> None:
     step = row - _FIRST_ROW
     year = int(inputs.get(130, _OPENING_YEAR)) + step
     age, spouse = inputs[8] + step, inputs[9] + step
     index = (1 + inputs[14]) ** step
     working = age < inputs[10]
-    single = step > 0 and age > inputs[54]
-    filing = 'Single' if single else 'MFJ'
+    survivor = is_joint_plan_survivor(step, age, inputs[54])
+    filing = 'Single' if survivor else 'MFJ'
     phase = 'Start' if step == 0 else ('Working' if working else
                                        'Bridge' if age < 60 else
                                        'Pre-Medicare' if age < 65 else 'Medicare')
@@ -506,22 +511,22 @@ def _validate_year(row, p, cash, health, roth, checks, inputs, one_offs, real_wa
     else:
         wage_index = index if real_wage_growth else 1
         wages = inputs[12] * wage_index * (1 + inputs[13]) ** step if working else 0
-        primary = wages if single or inputs[11] == 1 else wages * inputs[126]
+        primary = wages if survivor or inputs[11] == 1 else wages * inputs[126]
         deferral = min(wages, inputs[32] * index) if working else 0
         owner = int(inputs[121]) if inputs[101] == 1 else 1
         owner_age = age if owner == 1 else spouse
         medicare_age = inputs[104] if owner == 1 else inputs[105]
-        hsa_eligible = inputs[101] == 0 or ((owner == 1 or not single)
+        hsa_eligible = inputs[101] == 0 or ((owner == 1 or not survivor)
                                             and (medicare_age == 126 or owner_age < medicare_age))
         hsa = min(wages - deferral, inputs[34] * index) if working and hsa_eligible else 0
-        social_security = (inputs[55] if single else inputs[44]) * benefit_index if age >= inputs[45] else 0
+        social_security = (inputs[55] if survivor else inputs[44]) * benefit_index if age >= inputs[45] else 0
         other = inputs[52] * index if inputs[87] <= age <= inputs[88] else 0
         exempt = inputs[46] * index
         fixed = inputs[38] if year < inputs[39] else 0
         if year == inputs[39]:
             fixed = inputs[38] * inputs[40] / 12
         spending = max(0, inputs[36 if working else 37] - inputs[38]) * index + fixed
-        spending *= inputs[56] if single else 1
+        spending *= inputs[56] if survivor else 1
         care = inputs[59] * (1 + inputs.get(132, inputs[14])) ** step if inputs[58] <= age < inputs[58] + inputs[60] else 0
         projection_expected.update(I=wages, J=deferral, K=hsa, L=inputs[33] * index if working else 0,
                                    N=social_security, O=other, AG=exempt, AW=spending,
