@@ -27,6 +27,12 @@ Calculate actual tax and cash results for each candidate, including discontinuit
 
 ### T1. Introduce the contract with California parity
 
+The approved California v2 workbook and matching tagged report are public in
+[v1.1.0](https://github.com/Jon-275/financial-model/releases/tag/v1.1.0). The
+release tag, site downloads and previews match the pinned artifacts from
+[`7ea4028`](https://github.com/Jon-275/financial-model/commit/7ea402802760b1b4f146b47a5f061a225e064a16).
+[Successful Pages deployment](https://github.com/Jon-275/financial-model/actions/runs/46186387802)
+
 The first source-only change records `state_jurisdiction` and `state_policy_version` in Python risk JSON provenance. The rules version identifies the California policy family. The scenario input digest binds the workbook's tax-table values and data-mode settings. The legacy reader verifies both California loss-ledger identifiers before resolving the policy.
 
 The reader reserves `Inputs` row 136 for the selected and per-scenario jurisdiction, and `Tax_Tables!B266:B267` for the workbook state schema and California policy version. Explicit workbooks use `risk-scenario-v2` identity. For local testing, `model_plan.py --test-california-policy` authors these cells and binds the policy to the v2 native schema and assumption record. The normal release build still uses the legacy format. Printed policy scope and signed-off workbook and PDF checks are required before enabling explicit authoring in that build.
