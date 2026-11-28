@@ -34,7 +34,9 @@ jobs:
       - name: Test Gemini review outcomes
         run: node --test tests/gemini_review.test.mjs
       - name: Test workbook content privacy
-        run: python -m unittest discover -s tests -p 'test_workbook_privacy.py'
+        run: |
+          python -m unittest discover -s tests -p 'test_workbook_privacy.py'
+          python -m unittest discover -s tests -p 'test_california_release_audit.py'
       - name: Check tracked workbooks for private data
         run: python tools/check_workbook_commit.py --tracked
       - name: Check the published workbook
