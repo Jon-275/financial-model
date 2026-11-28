@@ -80,6 +80,10 @@ The [Python calculation](../../tools/risk_engine/dependent_filing.py) prices one
 
 At $150,000 wages, both returns receive the $2,200 federal child tax credit and $491 California dependent exemption. HOH receives a $158 California personal exemption and has $18,791 federal and $6,423.942 state income tax. QSS receives a $316 California personal exemption and has $13,140 federal and $4,839.24 state income tax. Values precede return-form rounding. Federal tentative AMT stays below regular tax in the supported range. For California, the 7% tentative calculation stays below tax after credits even using the lower 2025 exemptions as a conservative comparison with the indexed 2026 amounts. [Independent pricing boundaries](../../tests/test_risk_dependent_filing_pricing.py) · [IRS 2026 tax amounts](https://www.irs.gov/irb/2025-45_IRB) · [FTB 2026 rates and indexed credits](https://www.ftb.ca.gov/about-ftb/newsroom/tax-news/2026/10.html) · [FTB Schedule P, 2025](https://www.ftb.ca.gov/forms/2025/2025-540-p.pdf)
 
+### Cash from 2026 wages
+
+The one-year ledger requires verified, matching gross cash, taxable wages and each covered payroll wage base. It counts household costs, dependent costs and health premiums separately. At $150,000 wages, employee Social Security, Medicare and California SDI total $13,425 for either filing status. With $115,000 in spending, the fictional HOH case has a $3,639.942 shortfall and the QSS case has a $3,595.76 surplus. These are different eligible households. The calculator excludes other sources of cash and other paycheck deductions. [Cash checks](../../tests/test_risk_dependent_wage_cash.py) · [SSA 2026 wage cap](https://www.ssa.gov/cola/factsheets/2026.html) · [IRS payroll rates](https://www.irs.gov/taxtopics/tc751) · [IRS Additional Medicare Tax](https://www.irs.gov/instructions/i8959) · [California EDD payroll rates](https://edd.ca.gov/en/Payroll_Taxes/Rates_and_Withholding)
+
 ## Implementation and release gates
 
 1. Qualify California and Single through their existing release gates. Keep the current Joint and survivor scenarios as regression cases, including one-earner Joint and the first full survivor year.
