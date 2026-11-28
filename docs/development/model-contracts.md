@@ -35,9 +35,9 @@ release tag, site downloads and previews match the pinned artifacts from
 
 The first source-only change records `state_jurisdiction` and `state_policy_version` in Python risk JSON provenance. The rules version identifies the California policy family. The scenario input digest binds the workbook's tax-table values and data-mode settings. The legacy reader verifies both California loss-ledger identifiers before resolving the policy.
 
-The reader reserves `Inputs` row 136 for the selected and per-scenario jurisdiction, and `Tax_Tables!B266:B267` for the workbook state schema and California policy version. Explicit workbooks use `risk-scenario-v2` identity. For local testing, `model_plan.py --test-california-policy` authors these cells and binds the policy to the v2 native schema and assumption record. The normal release build still uses the legacy format. Printed policy scope and signed-off workbook and PDF checks are required before enabling explicit authoring in that build.
+The reader reserves `Inputs` row 136 for the selected and per-scenario jurisdiction, and `Tax_Tables!B266:B267` for the workbook state schema and California policy version. Explicit workbooks use `risk-scenario-v2` identity. The `--test-california-policy` option authors these cells and binds the policy to the v2 native schema and assumption record. Use `tools/build_model.sh --california-candidate` to build this format.
 
-Use `python tools/package_macro.py --state-policy-preflight DRAFT.xlsx NEW_TEST.xlsm` to package a fictional candidate after `native_bootstrap.py` prepares its results. Verify it with `verify_project(path, state_policy_preflight=True)`. Bootstrap and candidate packaging require matching raw policy markers and native formats. The normal release build continues to use the legacy runner. The candidate checks the raw schema and selected scenario field, recalculates `Inputs!B136`, and checks the policy in the assumption record before changing the inspection selector or marking a run as running. It checks the policy again after restoring inspection and before replacing results. Confirm the prior batch survives rejected input in desktop Excel, then verify a fresh batch against the independent annual model. [Native preflight tests](../../tests/test_native_policy_preflight.py) · [Restoration acceptance](../../tests/native_excel_acceptance.py)
+Use `python tools/package_macro.py --state-policy-preflight DRAFT.xlsx NEW_TEST.xlsm` to package a fictional candidate after `native_bootstrap.py` prepares its results. Verify it with `verify_project(path, state_policy_preflight=True)`. Bootstrap and candidate packaging require matching raw policy markers and native formats. The runner checks the raw schema and selected scenario field, recalculates `Inputs!B136`, and checks the policy in the assumption record before changing the inspection selector or marking a run as running. It checks the policy again after restoring inspection and before replacing results. Confirm the prior batch survives rejected input in desktop Excel, then verify a fresh batch against the independent annual model. [Native preflight tests](../../tests/test_native_policy_preflight.py) · [Restoration acceptance](../../tests/native_excel_acceptance.py)
 
 #### California desktop preflight on Mac
 
@@ -159,7 +159,7 @@ python3 "$runner/tools/package_macro.py" --state-policy-preflight "$out/retireme
 | Annual Detail, Letter | `d8ef46aee87ba9be3a9aafbcbeb4fcb8b7f7d9da07578d40c59184ffe66b0544` |
 | Annual Detail, A4 | `dbf402a770bde4b1e7b50e3205f42c6b43a79ad6035587ba3a83c321c988b834` |
 
-The desktop save is qualification evidence. Distribution uses the audited staging workbook and its matching tagged PDF. The public artifact and links still point to the previous release. Excel for Windows remains unverified. [Build and report checks](../../tests/README.md)
+The desktop save is qualification evidence. The audited staging workbook and its matching tagged PDF became the public v1.1.0 files. Excel for Windows remains unverified. [Build and report checks](../../tests/README.md)
 
 #### California tax scenario parity
 
