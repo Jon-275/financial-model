@@ -251,6 +251,24 @@ Pass that copy to the same command with `--stale-pair`. The check compares
 every saved outcome and all three ranked funding paths with Python and verifies
 the old batch remains intact while hidden.
 
+#### Florida tagged report
+
+On November 28, 2026, the fictional 1,000-pair v4 reference passed the Florida
+workbook audit. Its tagged Letter PDF matched six pages, 336 saved Summary
+values and 244 chart points. The largest chart difference was 0.040 PDF points.
+All six pages showed the Florida tax scope in the footer.
+
+| Qualification file | SHA-256 |
+| --- | --- |
+| Independently bootstrapped Florida workbook | `aeb1c0dabe27e799e4ec1c2d4f2d210df57dc539fe452e1164e5d4d2a7a244d0` |
+| Matched tagged report | `327558d8f0449bfd4d15f79b719c755f5467b26d5a29d92f7c0fe05c2da2cc95` |
+
+To repeat this check, use `--florida-candidate` on both steps in the
+[tagged PDF preparation](../../tests/README.md#prepare-a-tagged-fictional-example-pdf).
+The option requires the original fictional inputs, a current Florida v4 run
+and matching report captions. Native Excel print qualification and
+distribution remain open.
+
 ### T3. Expand with repeatable maintenance
 
 After rehearsing one annual update for Florida and California, prioritize two additional states using documented user demand, measurable policy coverage and named maintenance capacity. Start with a state whose rules exercise missing functionality, such as a flat income tax with a defined retirement exclusion, then a more complex graduated or credit-driven state if demand warrants. Select jurisdictions from official sources and approve a written scope before development. Use one PR per policy, source-effective-year manifests, golden agency examples, explicit excluded income cases, and regression fixtures for every supported state. Partition the candidate search at any new state-policy discontinuities and prove the earliest feasible interval with cases on both sides of each crossing. Preserve prior CA and FL results. Reuse a tax primitive once more than one policy needs it. For every annual refresh check both sides of effective-year boundaries, reconcile all engines, update source links and record who reviewed them. [Tax maintenance procedure](../annual-tax-review.md)

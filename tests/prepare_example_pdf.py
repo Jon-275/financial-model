@@ -13,10 +13,11 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, DictionaryObject, NameObject, TextStringObject
 
 from example_pdf_acceptance import check, words
-from prepare_report_print import audit_sample_workbook, visible_ages
+from prepare_report_print import FLORIDA_REPORT_TAX_SCOPE, audit_sample_workbook, report_context, visible_ages
 
 
 HEADINGS = ('B3', 'B34', 'B66', 'B98', 'B130', 'B162')
+FLORIDA_SUBJECT = 'Six-page US federal retirement plan example for a Florida resident'
 TABLE_HEADERS = {
     2: (('Year', 'Age', 'Income used', 'Savings used', 'Other spending', 'Healthcare', 'Tax due', 'Unpaid'),),
     3: (('Market outcome', 'Ending portfolio', 'First shortfall age', 'Unpaid that year'),),
@@ -276,11 +277,25 @@ def verify_age_axis(path: Path, ages: tuple[str, ...]) -> None:
             raise ValueError('The printed portfolio chart contains a wrapped age label.')
 
 
-def prepare(workbook: Path, source: Path, output: Path, *, california_candidate: bool = False) -> None:
+def verify_florida_footers(path: Path, date: str) -> None:
+    """Require the saved fictional preparation date and Florida scope on every page."""
+    with pdfplumber.open(path) as doc:
+        for number, page in enumerate(doc.pages, 1):
+            footer = f'Fictional example · {date} · {FLORIDA_REPORT_TAX_SCOPE}. Page {number} of 6'
+            text = (page.extract_text(x_tolerance=1) or '').splitlines()
+            if not text or ' '.join(text[-1].split()) != footer:
+                raise ValueError(f'The Florida policy footer on page {number} differs from the saved workbook.')
+
+
+def prepare(workbook: Path, source: Path, output: Path, *, california_candidate: bool = False,
+            florida_candidate: bool = False) -> None:
     """Write a verified publication copy and leave both source files untouched."""
     if output.exists() or output.is_symlink():
         raise ValueError('Use a new report output path.')
-    audit_sample_workbook(workbook, california_candidate=california_candidate)
+    audit_sample_workbook(workbook, california_candidate=california_candidate, florida_candidate=florida_candidate)
+    if florida_candidate:
+        _, date = report_context(workbook)
+        verify_florida_footers(source, date)
     headings, alternative, ages = cached_description(workbook)
     source_pdf = PdfReader(source)
     pdf = PdfWriter(clone_from=source_pdf)
@@ -290,8 +305,9 @@ def prepare(workbook: Path, source: Path, output: Path, *, california_candidate:
     pdf.root_object.pop('/Metadata', None)
     pdf.root_object.pop('/Outlines', None)
     pdf.metadata = None
+    subject = FLORIDA_SUBJECT if florida_candidate else 'Six-page US federal and California retirement plan example'
     pdf.add_metadata({'/Title': 'Retirement plan | Fictional example',
-                      '/Subject': 'Six-page US federal and California retirement plan example',
+                      '/Subject': subject,
                       '/Producer': 'Financial Model'})
     for number, heading in enumerate(headings):
         pdf.add_outline_item(heading, number)
@@ -301,6 +317,8 @@ def prepare(workbook: Path, source: Path, output: Path, *, california_candidate:
         candidate = PdfReader(staged)
         if [page.get_contents().get_data() for page in candidate.pages] != original_streams:
             raise ValueError('PDF preparation changed the original page contents.')
+        if candidate.metadata is None or candidate.metadata.subject != subject:
+            raise ValueError('PDF preparation did not preserve the report subject.')
         verify_structure(candidate, headings, alternative)
         verify_age_axis(staged, ages)
         check(workbook, staged)
@@ -312,6 +330,9 @@ if __name__ == '__main__':
     parser.add_argument('workbook', type=Path, help='Saved fictional workbook that supplied the report')
     parser.add_argument('source', type=Path, help='Raw tagged six-page Calc export')
     parser.add_argument('output', type=Path, help='New verified PDF path')
-    parser.add_argument('--california-candidate', action='store_true', help='Use the audited, fictional v2 candidate')
+    candidate = parser.add_mutually_exclusive_group()
+    candidate.add_argument('--california-candidate', action='store_true', help='Use the audited, fictional v2 candidate')
+    candidate.add_argument('--florida-candidate', action='store_true', help='Use the audited, fictional Florida v4 candidate')
     args = parser.parse_args()
-    prepare(args.workbook, args.source, args.output, california_candidate=args.california_candidate)
+    prepare(args.workbook, args.source, args.output, california_candidate=args.california_candidate,
+            florida_candidate=args.florida_candidate)
