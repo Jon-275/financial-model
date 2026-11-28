@@ -20,7 +20,7 @@ Private Function ReadWorkbookStatePolicy(ByVal book As Workbook) As String
         Exit Function
     End If
 
-    RequireText schemaCell.Value2, EXPECTED_SCHEMA, "Use a supported native risk schema with this test runner."
+    RequireText schemaCell.Value2, EXPECTED_SCHEMA, "Use a supported native risk schema with the state-policy runner."
     If HasStatePolicyMarkers(inputs, tables) Then RaiseRunError "The legacy native schema cannot use an explicit state policy."
     RequireStateLiteral book.Worksheets(STATE_LEGACY_INPUT_SHEET).Range(STATE_LEGACY_INPUT_CELL), _
         STATE_LEGACY_INPUT_HEADER, "Cannot identify the legacy California tax layout."

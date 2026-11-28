@@ -12,7 +12,9 @@ from pyopenvba import ExcelFile
 from pyopenvba.cfb import CFB
 from pyopenvba.vba import decompress
 
+from filing_policy_runner import reject_filing_runner_layout
 from risk_engine.scenario import workbook_has_explicit_state_policy
+from state_policy_runner import state_policy_runner_source, verify_pairing
 from vba_declarations import audit_vba_declarations
 
 
@@ -39,8 +41,28 @@ def audit_project_metadata(payload, module_names):
                     raise ValueError('The VBA project contains a local profile path.')
 
 
-def verify_project(path: str | Path, *, test_runner_source: str | None = None) -> None:
-    """Require the published runner or an explicit test overlay and empty document modules."""
+def _runner_source(state_policy_preflight: bool, test_runner_source: str | None) -> str:
+    """Select one audited source without changing the published default."""
+    if test_runner_source is not None:
+        if state_policy_preflight:
+            raise ValueError('Use either the state-policy preflight or a local test source.')
+        return test_runner_source
+    source = SOURCE.read_text(encoding='ascii')
+    return state_policy_runner_source(source) if state_policy_preflight else source
+
+
+def verify_project(
+    path: str | Path, *, state_policy_preflight: bool = False, test_runner_source: str | None = None,
+) -> None:
+    """Require the selected runner, empty document modules and approved references."""
+    expected_runner = _runner_source(state_policy_preflight, test_runner_source)
+    raw = load_workbook(path, read_only=True, keep_links=False)
+    try:
+        reject_filing_runner_layout(raw)
+    finally:
+        raw.close()
+    if state_policy_preflight:
+        verify_pairing(Path(path))
     with ZipFile(path) as archive:
         book = etree.fromstring(archive.read('xl/workbook.xml'))
         sheets = book.find('{*}sheets')
@@ -51,9 +73,9 @@ def verify_project(path: str | Path, *, test_runner_source: str | None = None) -
         if set(modules) != expected or workbook.forms():
             raise ValueError('The VBA project contains unexpected modules or forms.')
         runner = modules.pop(MODULE)
-        expected_runner = SOURCE.read_text(encoding='ascii') if test_runner_source is None else test_runner_source
         if runner.splitlines() != expected_runner.splitlines():
-            raise ValueError('The embedded runner differs from its published source.')
+            source_name = 'state-policy preflight' if state_policy_preflight else 'published'
+            raise ValueError(f'The embedded runner differs from its {source_name} source.')
         audit_vba_declarations(runner)
         for source in modules.values():
             if any(line.strip() and not line.startswith('Attribute VB_') for line in source.splitlines()):
@@ -67,20 +89,25 @@ def verify_project(path: str | Path, *, test_runner_source: str | None = None) -
                 raise ValueError('A VBA reference contains a local profile path.')
 
 
-def package_macro(source: str | Path, destination: str | Path, *, test_runner_source: str | None = None) -> None:
-    """Package a workbook with the published runner or explicit local test source."""
+def package_macro(
+    source: str | Path, destination: str | Path, *, state_policy_preflight: bool = False, test_runner_source: str | None = None,
+) -> None:
+    """Package the default released runner or an explicitly selected candidate."""
     source, destination = Path(source), Path(destination)
     if source.suffix.lower() != '.xlsx' or destination.suffix.lower() != '.xlsm':
         raise ValueError('Use an .xlsx calculation workbook and a new .xlsm destination.')
     if destination.exists():
         raise FileExistsError(destination)
-    if test_runner_source is None:
-        draft = load_workbook(source, read_only=True, keep_links=False)
-        try:
-            if workbook_has_explicit_state_policy(draft):
-                raise ValueError('An explicit state policy workbook requires the test overlay.')
-        finally:
-            draft.close()
+    source_text = _runner_source(state_policy_preflight, test_runner_source)
+    draft = load_workbook(source, read_only=True, keep_links=False)
+    try:
+        reject_filing_runner_layout(draft)
+        if not state_policy_preflight and test_runner_source is None and workbook_has_explicit_state_policy(draft):
+            raise ValueError('An explicit state policy workbook requires the state-policy preflight candidate.')
+    finally:
+        draft.close()
+    if state_policy_preflight:
+        verify_pairing(source)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=destination.parent) as directory:
         build = Path(directory) / 'retirement-model.xlsm'
@@ -98,11 +125,10 @@ def package_macro(source: str | Path, destination: str | Path, *, test_runner_so
                     content = etree.tostring(root, encoding='UTF-8', xml_declaration=True, standalone=True)
                 output.writestr(part, content)
         with ExcelFile(build) as workbook:
-            source_text = SOURCE.read_text(encoding='ascii') if test_runner_source is None else test_runner_source
             code = source_text.replace('\n', '\r\n')
             workbook.add_vba_project().add_module(MODULE, code)
             workbook.save()
-        verify_project(build, test_runner_source=test_runner_source)
+        verify_project(build, state_policy_preflight=state_policy_preflight, test_runner_source=test_runner_source)
         # One filesystem operation publishes the complete file and refuses to overwrite another run.
         link(build, destination)
 
@@ -111,5 +137,7 @@ if __name__ == '__main__':
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)
     parser.add_argument('destination', type=Path)
+    parser.add_argument('--state-policy-preflight', action='store_true',
+                        help='Package the reviewed California preflight for desktop qualification.')
     args = parser.parse_args()
-    package_macro(args.source, args.destination)
+    package_macro(args.source, args.destination, state_policy_preflight=args.state_policy_preflight)

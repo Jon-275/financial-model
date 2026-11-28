@@ -1,0 +1,143 @@
+Private Function ReadWorkbookFilingIdentity(ByVal book As Workbook, ByVal effective As Boolean) As String
+    Dim inputs As Worksheet, tables As Worksheet, market As Worksheet, schemaCell As Range
+    Dim selected As Long, row As Variant, raw As Range, identity As String
+    Set inputs = book.Worksheets("Inputs")
+    Set tables = book.Worksheets("Tax_Tables")
+    Set schemaCell = book.Worksheets("Risk_Data").Range("Z2")
+    If schemaCell.HasFormula Then RaiseRunError "The native risk schema must be a literal."
+    If Not SameStateText(schemaCell.Value2, FILING_NATIVE_SCHEMA) Then
+        If HasFilingLayoutMarkers(book, inputs, tables) Then _
+            RaiseRunError "An older native risk schema cannot use the filing profile layout."
+        Exit Function
+    End If
+
+    RequireStateLiteral tables.Range(FILING_SCHEMA_LABEL_ADDRESS), FILING_SCHEMA_LABEL, _
+        "Tax_Tables is missing the literal filing schema label."
+    RequireStateLiteral tables.Range(FILING_SCHEMA_ADDRESS), FILING_WORKBOOK_SCHEMA, _
+        "Tax_Tables is missing the literal filing schema version."
+    If inputs.Range("B4").HasFormula Then RaiseRunError "Choose a literal scenario number on Inputs."
+    selected = WholeNumber(inputs.Range("B4").Value2, 1, 3, "Choose scenario 1, 2 or 3 on Inputs.")
+    identity = FilingNumberPart(selected)
+    For Each row In FilingRows()
+        If Not inputs.Cells(row, 2).HasFormula Then RaiseRunError "A canonical selected filing formula is missing."
+        RequireText inputs.Cells(row, 2).Formula, FilingSelectorFormula(row), _
+            "A canonical selected filing formula has changed."
+        Set raw = inputs.Cells(row, selected + 3)
+        If raw.HasFormula Then RaiseRunError "Use literal values in the selected filing profile and return history."
+        identity = identity & FilingValuePart(row, raw.Value2)
+        If effective Then RequireFilingCache row, raw.Value2, inputs.Cells(row, 2).Value2
+    Next row
+    If effective Then
+        Set market = book.Worksheets("Market_Paths")
+        RequireFilingGate inputs.Range(FILING_HISTORY_GATE_ADDRESS)
+        RequireFilingGate market.Range(FILING_INSPECTION_HISTORY_ADDRESS)
+        RequireFilingBatchGate market.Range(FILING_BATCH_HISTORY_ADDRESS)
+    End If
+    ReadWorkbookFilingIdentity = identity & "t" & FILING_WORKBOOK_SCHEMA & "|" & STATE_CONTEXT_SUFFIX
+End Function
+
+Private Function HasFilingLayoutMarkers(ByVal book As Workbook, ByVal inputs As Worksheet, _
+                                        ByVal tables As Worksheet) As Boolean
+    Dim row As Variant, column As Variant, address As Variant, market As Worksheet
+    HasFilingLayoutMarkers = True
+    If SameStateText(book.Worksheets("Projection").Range(FILING_PROJECTION_ADDRESS).Value2, FILING_PROJECTION_MARKER) Then Exit Function
+    For Each row In FilingRows()
+        For Each column In Array(1, 2, 4, 5, 6)
+            With inputs.Cells(row, CLng(column))
+                If .HasFormula Or Not FilingBlank(.Value2) Then Exit Function
+            End With
+        Next column
+    Next row
+    For Each column In Array(1, 2)
+        With inputs.Cells(FILING_HISTORY_GATE_ROW, CLng(column))
+            If .HasFormula Or Not FilingBlank(.Value2) Then Exit Function
+        End With
+    Next column
+    For Each address In Array(FILING_SCHEMA_LABEL_ADDRESS, FILING_SCHEMA_ADDRESS)
+        With tables.Range(CStr(address))
+            If .HasFormula Or Not FilingBlank(.Value2) Then Exit Function
+        End With
+    Next address
+    Set market = book.Worksheets("Market_Paths")
+    For Each address In Array(FILING_INSPECTION_HISTORY_ADDRESS, FILING_BATCH_HISTORY_ADDRESS)
+        With market.Range(CStr(address))
+            If .HasFormula Or Not FilingBlank(.Value2) Then Exit Function
+        End With
+    Next address
+    HasFilingLayoutMarkers = False
+End Function
+
+Private Sub RequireFilingRiskContext(ByVal book As Workbook, ByVal expected As String, ByVal context As String)
+    Dim current As String, first As Long, start As String, tail As String, formulaStart As String
+    current = ReadWorkbookFilingIdentity(book, True)
+    RequireText current, expected, "The selected filing profile or return history changed during the run."
+    If Len(expected) = 0 Then
+        If InStr(1, context, "t" & FILING_WORKBOOK_SCHEMA & "|", vbBinaryCompare) > 0 Then _
+            RaiseRunError "An older native risk schema cannot contain the filing profile identity."
+        Exit Sub
+    End If
+    formulaStart = "=" & Chr$(34) & FILING_NATIVE_CONTEXT & Chr$(34) & "&"
+    With book.Worksheets("Market_Paths").Range("BB3")
+        If Not .HasFormula Then RaiseRunError "The v3 assumption record formula is missing."
+        RequireText Left$(CStr(.Formula), Len(formulaStart)), formulaStart, "The v3 assumption record formula has changed."
+    End With
+    first = InStr(1, expected, "|", vbBinaryCompare)
+    start = FILING_NATIVE_CONTEXT & Left$(expected, first)
+    tail = Mid$(expected, first + 1)
+    If Len(context) <= Len(start) + Len(tail) Or Len(context) > 32767 Then _
+        RaiseRunError "The v3 assumption record is incomplete or too long."
+    RequireText Left$(context, Len(start)), start, "The assumption record does not match the selected filing and California identity."
+    RequireText Right$(context, Len(tail)), tail, "The assumption record does not match the selected filing and California identity."
+End Sub
+
+Private Sub RequireFilingGate(ByVal gate As Range)
+    If Not gate.HasFormula Then RaiseRunError "The Medicare return history check formula is missing."
+    RequireText gate.Value2, "OK", "Review Medicare return history before running market risk."
+End Sub
+
+Private Sub RequireFilingBatchGate(ByVal gate As Range)
+    ' The current inspection selector may stop before the longest longevity trial.
+    If Not gate.HasFormula Then RaiseRunError "The full-batch Medicare return history check formula is missing."
+    If InStr(1, CStr(gate.Formula), FILING_BATCH_HORIZON, vbTextCompare) = 0 Then _
+        RaiseRunError "The full-batch Medicare return history check must cover the longest trial."
+    RequireText gate.Value2, "OK", "Review the full-batch Medicare return history before running market risk."
+End Sub
+
+Private Sub RequireFilingCache(ByVal row As Long, ByVal raw As Variant, ByVal effective As Variant)
+    RequireText FilingValuePart(row, effective), FilingValuePart(row, raw), _
+        "An effective filing value differs from the selected literal scenario."
+End Sub
+
+Private Function FilingValuePart(ByVal row As Long, ByVal value As Variant) As String
+    If row = FILING_PROFILE_ROW Then
+        If Not (SameStateText(value, "Joint") Or SameStateText(value, "Single")) Then _
+            RaiseRunError "Enter the literal household filing profile Joint or Single."
+        FilingValuePart = "t" & CStr(value) & "|"
+    ElseIf FilingBlank(value) Then
+        FilingValuePart = "b|"
+    ElseIf row = FILING_PRIOR_STATUS_ROW Or row = FILING_OPENING_STATUS_ROW Then
+        If Not (SameStateText(value, FILING_JOINT_STATUS) Or SameStateText(value, FILING_SINGLE_STATUS)) Then _
+            RaiseRunError "Enter the historical filing status MFJ or Single, or leave it blank."
+        FilingValuePart = "t" & CStr(value) & "|"
+    Else
+        FilingValuePart = FilingNumberPart(WholeNumber(value, 1900, 9999, _
+            "Enter a whole historical calendar year or leave it blank."))
+    End If
+End Function
+
+Private Function FilingBlank(ByVal value As Variant) As Boolean
+    If IsEmpty(value) Then
+        FilingBlank = True
+    ElseIf VarType(value) = vbString Then
+        FilingBlank = (Len(value) = 0)
+    End If
+End Function
+
+Private Function FilingNumberPart(ByVal value As Long) As String
+    ' Inputs are always positive one-digit scenario IDs or four-digit years.
+    ' Build Excel TEXT's typed scientific representation without locale separators.
+    Dim digits As String
+    digits = CStr(value)
+    FilingNumberPart = "n" & Left$(digits, 1) & "." & Mid$(digits, 2) & _
+        Left$("00000000000000", 15 - Len(digits)) & "E+0" & CStr(Len(digits) - 1) & "|"
+End Function
