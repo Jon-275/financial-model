@@ -12,6 +12,7 @@ from risk_engine.native_annual import NativeAnnualModel, price_path
 from risk_engine.paths import Guardrail, ReturnModel, RiskInputs, TrialOutcome
 from risk_engine.report import _allocations, _representative_trials, _result, run_analysis
 from risk_engine.scenario import HSA_RETURN_ROWS, load_scenario
+from risk_engine.tax import TaxInputs, TaxTables
 
 
 _PUBLISHED_WORKBOOK = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
@@ -98,6 +99,27 @@ class AnnualRiskTests(unittest.TestCase):
         self.assertIs(path.tables.state_policy, scenario.state_policy)
         result = path.run(path.baseline_returns, audit=True)
         self.assertEqual(reconcile(path, result)['years'], len(scenario.years))
+
+    def test_filing_status_selects_the_published_tax_schedule(self) -> None:
+        """Reconcile ordinary federal and California tax for the same 2026 wages."""
+        tables = TaxTables.from_cells({**self.scenario.tax, 'B219': 1})
+        # IRS Rev. Proc. 2025-32 and FTB Schedules X/Y, after standard deductions and personal credits.
+        for status, federal, california in (('Single', 24734, 9560.859), ('MFJ', 15340, 5330.24)):
+            with self.subTest(status=status):
+                year = tables.for_year(2026, 0, 1, status, 55, 55)
+                taxes = year.evaluate(TaxInputs(150000), 0, 0, 0)
+                self.assertAlmostEqual(taxes.federal_ordinary, federal, places=2)
+                self.assertAlmostEqual(taxes.california_tax, california, places=2)
+                self.assertEqual(year.payroll_taxes(150000, 0), (11475, 1950))
+
+    def test_unsupported_filing_status_cannot_fall_back_to_joint(self) -> None:
+        """A separate return or malformed status has no supported pricing regime."""
+        for status in ('MFS', 'HOH', 'QSS', 'single', '', True, None):
+            with self.subTest(status=status):
+                first, *rest = self.scenario.years
+                scenario = replace(self.scenario, years=(replace(first, projection={**first.projection, 'F': status}), *rest))
+                with self.assertRaisesRegex(ValueError, 'Filing status'):
+                    AnnualModel(scenario)
 
     def test_hsa_export_uses_the_simulated_rate_in_both_stages(self):
         working_rate, retirement_rate = HSA_RETURN_ROWS

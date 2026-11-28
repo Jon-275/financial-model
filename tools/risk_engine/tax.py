@@ -275,8 +275,13 @@ class TaxTables:
         return cls(dict(cells), state_policy)
 
     def for_year(
-        self, year: int, inflation: float, tax_index: float, single: bool, primary_age: int, spouse_age: int
+        self, year: int, inflation: float, tax_index: float, filing_status: object, primary_age: int, spouse_age: int
     ) -> YearTax:
+        """Price a supported return using the workbook's exact filing status code."""
+        if not isinstance(filing_status, str) or filing_status not in ('MFJ', 'Single'):
+            raise ValueError('Filing status must be MFJ or Single for the current tax model.')
+        single = filing_status == 'Single'
+
         def num(cell: str) -> float:
             value = self._cells.get(cell)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):

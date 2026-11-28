@@ -40,6 +40,10 @@ Use an unchanged candidate when comparing platforms. Verify Windows when desktop
 
 At the end of each PR, update the ledger entry with the PR, exact candidate commit, evidence link and residual blocker. Use `ready`, `in progress`, `blocked`, `verified`, or `released` as status. A missing run stays blocked. A postponed web build needs a recorded product decision. Revisit the ledger at each release and transfer ongoing tax and platform ownership to named maintainers.
 
+## Filing status work
+
+The Python calculation now requires an exact supported filing code and keeps filing status separate from the survivor assumptions. The next stage is a one-person Single plan with the person’s own budget, benefits and accounts. Married filing separately follows with two return ledgers and California income allocation. Head of household and qualifying surviving spouse need their own eligibility and lifecycle rules. The new options remain under development. [Filing status plan](filing-status-plan.md)
+
 ## How the modules fit together
 
 | Stage | Existing seam | Contract for the enhancement |
