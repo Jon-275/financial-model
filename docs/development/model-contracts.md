@@ -177,11 +177,65 @@ On November 26, 2026 all 13 cases passed in Calc using the independent v2 refere
 
 ### T2. Pilot full-year Florida
 
-Confirm demand and designate a financial reviewer and maintenance owner before exposing Florida. Use Florida as the provisional first implementation because its individual income tax and employee reemployment tax surface is small. Scope the feature to a full-year resident household with supported individual income and in-scope Florida wages. Exclude part-year moves, mixed residency, other-state sourcing, credits for taxes paid elsewhere, business taxes, and local, property and sales taxes. The workbook continues to consume user-provided healthcare costs and estimates. Changing state alone does not supply new health or Marketplace assumptions. [Florida individual income tax](https://www.floridarevenue.com/faq/Pages/FAQDetails.aspx?FAQID=1466) · [Florida reemployment tax](https://floridarevenue.com/taxes/taxesfees/Pages/reemployment.aspx)
+The pilot covers full-year Florida residents with individual income and Florida
+wages within the workbook's existing scope. It excludes moves, mixed
+residency, income taxed by another state, credits for taxes paid elsewhere,
+business taxes, and local, property and sales taxes. Florida has no individual
+income tax, and employers pay Florida reemployment tax. Federal taxes still
+apply. The model uses the healthcare and Marketplace assumptions on **Inputs**.
+[Florida individual income tax](https://floridarevenue.com/faq/Pages/FAQDetails.aspx?FAQID=1466) ·
+[Florida reemployment tax](https://floridarevenue.com/taxes/taxesfees/pages/reemployment.aspx)
 
-At each annual candidate quote, use zero for Florida individual income tax and employee reemployment charges. Emit zero or a consistently defined inapplicable value for California-only details and preserve the scenario's saved CA-only assumptions for a future switch back. For identical federal inputs, filing status, wages and transaction-level draws, federal income tax, FICA and federal basis/loss calculations must match CA. A different selected draw can legitimately change final federal taxes, healthcare credits or cash results. In the report, distinguish modeled taxes from excluded costs and record policy source and version.
+1. **Annual calculations.** Use the state selected for the active scenario on
+   **Inputs** to price each candidate draw, conversion and carryforward in the
+   base plan, Roth targeting and live trials. Verify wages, retirement income,
+   survivor years and carryforwards. Hold transactions and filing status fixed
+   to compare federal tax, FICA and federal losses for CA and FL. Changing the
+   chosen draw can also change federal taxes, healthcare credits and cash.
+2. **Saved market runs.** Bind the active state, policy versions and assumptions
+   to each saved result. Check again before replacing the saved batch. Show
+   results only when current assumptions match. Verify CA → FL → CA,
+   invalid states and inactive scenario edits with a prior saved batch. Keep
+   California inputs available when switching back and admit the released
+   California workbook under its own format.
+3. **Desktop and release.** Reconcile matched California and Florida base
+   plans, seeded fixed and flexible paths and stresses in Calc and Excel for
+   Mac. In Excel, run the full 1,000-pair Florida case, save and reopen it, and
+   verify the tagged PDF and the Letter and A4 prints against the saved
+   workbook. Publish matching workbook, report, previews and guides after
+   California. [Publishing steps](../publishing.md)
 
-Acceptance includes official-source expectations, identical-candidate federal parity, annual wages and retirement income, survivor years, loss isolation, FL → CA → FL, unknown selection, old CA load, and a new funding result when liability changes the feasible draw. Exercise the default projection, Roth targeting, no-shock trial, seeded fixed/flexible paths and stresses through the existing workbook and Python entry points. Record signed-off evidence for each claimed desktop platform and both paper formats before promotion. Update the eligibility text, examples, public scope and annual maintenance instructions in the same release. [State source review](../annual-tax-review.md)
+The project maintainer owns the annual state policy review. Record the financial
+reviewer, sources, effective years, scope and evidence in each affected release.
+[Annual tax review](../annual-tax-review.md)
+
+To build the disposable annual pilot, follow the California drafting commands
+above with `--test-florida-policy` in place of `--test-california-policy` and stop
+after `package_model.py`. The pilot supports live trial inspection. Saving
+market runs is disabled. To verify the draft, run:
+
+```sh
+PYTHONPATH=tools:tests python3 tests/florida_policy_parity.py PATH_TO_DRAFT.xlsx
+```
+
+On November 28, 2026 LibreOffice Calc 26.8.0.0.alpha0 recalculated a fictional
+CA → FL → CA switch. The base plans and live trials matched 4,032 independent
+annual values across the three states of the workbook, including the 4%
+inflation stress in Florida. The largest absolute difference was below
+$0.00000001. Florida left the $12,000 California loss input available for a
+switch back and applied zero to the modeled state tax and California loss
+ledger. Lowercase `fl` stopped projection and trial inspection. The new state
+captions and print footers passed the draft checks.
+
+The same draft passed 124 independent conversion checks in Florida and after
+returning to California. The cases priced a $0 and a funded $30,000 request,
+including brokerage draws, federal and state tax, and Marketplace credits.
+Disabling Florida policy in targeting caused the expected failure in
+**Conversion Detail**, where the comparison charged $697.60 instead of $0.
+
+Draft SHA-256
+`f0acd32fd151a4e1859de135875596e862fffc0b9e1e3b44fe924b05b622446d`.
+Native market runs, Excel for Mac, the tagged PDF and distribution remain open.
 
 ### T3. Expand with repeatable maintenance
 

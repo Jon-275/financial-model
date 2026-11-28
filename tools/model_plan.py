@@ -336,11 +336,12 @@ def funding_headers(sheet):
     funding_search.headers(sys.modules[__name__],sheet,tax_policy)
 
 
-def emit_funding_group(sheet, first, context, requested_conversion):
-    return funding_search.emit(sys.modules[__name__],sheet,first,context,requested_conversion,tax_policy,healthcare)
+def emit_funding_group(sheet, first, context, requested_conversion, *, with_multi_state_policy=False):
+    return funding_search.emit(sys.modules[__name__],sheet,first,context,requested_conversion,tax_policy,healthcare,
+                               with_multi_state_policy=with_multi_state_policy)
 
 
-def funding(wb):
+def funding(wb, *, with_multi_state_policy=False):
     del wb
     s="Funding_Calc"; funding_headers(s)
     for r in range(6,END+1):
@@ -348,7 +349,7 @@ def funding(wb):
         context={"p":p,"prev":prior,"cash":lambda c:cf("AB" if c=="C" else c,r),
                  "health":lambda c:hc(c,r),"active":f"NOT({outside(r)})",
                  "fed_loss":prior("BW"),"ca_loss":prior("BY")}
-        end,_=emit_funding_group(s,group(r),context,None)
+        end,_=emit_funding_group(s,group(r),context,None,with_multi_state_policy=with_multi_state_policy)
         assert end==group(r)+STEPS-1
 
 
@@ -615,8 +616,11 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--test-california-policy', action='store_true',
+    states = parser.add_mutually_exclusive_group()
+    states.add_argument('--test-california-policy', action='store_true',
                         help='Author the explicit California policy in a disposable test candidate.')
+    states.add_argument('--test-florida-policy', action='store_true',
+                        help='Author the California and Florida state selection pilot without saved market runs.')
     household = parser.add_mutually_exclusive_group()
     household.add_argument('--test-single-filing-profile', action='store_true',
                            help='Author a disposable Joint or Single workbook without native market risk.')
@@ -628,7 +632,12 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                            help='Verify the California Single filing and Medicare risk identity without saving results.')
     household.add_argument('--test-single-native-candidate', action='store_true',
                            help='Author a disposable California filing candidate for the Mac risk harness.')
-    return parser.parse_args(argv)
+    options = parser.parse_args(argv)
+    if options.test_florida_policy and any((options.test_single_filing_profile, options.test_single_native_profile,
+                                            options.test_single_irmaa_history, options.test_single_native_identity,
+                                            options.test_single_native_candidate)):
+        parser.error('Use the Florida state pilot separately from the Single filing workbook.')
+    return options
 
 
 def main() -> None:
@@ -639,15 +648,17 @@ def main() -> None:
     m=sys.modules[__name__]
     with_filing_candidate = options.test_single_native_candidate
     with_filing_identity = options.test_single_native_identity or with_filing_candidate
-    with_state_policy = options.test_california_policy or with_filing_identity
+    with_multi_state_policy = options.test_florida_policy
+    with_state_policy = options.test_california_policy or with_filing_identity or with_multi_state_policy
     with_history = options.test_single_irmaa_history or with_filing_identity
     trial_diagnostic = options.test_single_native_profile or with_history
     diagnostic = options.test_single_filing_profile or trial_diagnostic
     inputs(wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history)
-    cash_ledger(); roth(); funding(wb); projection(wb); reporting(); risk_cleanup.configure(m, wb); reconciliation()
-    tax_policy.configure(m,wb, with_single_filing_profile=diagnostic)
+    cash_ledger(); roth(); funding(wb, with_multi_state_policy=with_multi_state_policy); projection(wb); reporting(); risk_cleanup.configure(m, wb); reconciliation()
+    tax_policy.configure(m,wb, with_single_filing_profile=diagnostic, with_multi_state_policy=with_multi_state_policy)
     if with_state_policy:
-        tax_policy.configure_workbook_state_policy(put, with_single_filing_profile=diagnostic)
+        tax_policy.configure_workbook_state_policy(put, with_single_filing_profile=diagnostic,
+                                                  with_multi_state_policy=with_multi_state_policy)
     if with_filing_identity:
         put('Tax_Tables', WORKBOOK_FILING_SCHEMA_LABEL_CELL, WORKBOOK_FILING_SCHEMA_LABEL, 'note')
         put('Tax_Tables', WORKBOOK_FILING_SCHEMA_CELL, WORKBOOK_FILING_SCHEMA, 'note')
@@ -655,7 +666,7 @@ def main() -> None:
     roth_contributions.configure(m)
     tax_policy.bind_projection(m,lambda r,k:fd(funding_search.columns(tax_policy)[k],group(r)+STEPS-1))
     healthcare.configure(m,wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history)
-    targeting.configure(m,wb)
+    targeting.configure(m,wb, with_multi_state_policy=with_multi_state_policy)
     for address, value in example_asset_cells().items():
         put('Asset_Allocation', address, value)
     put('Asset_Allocation','A22','Market risk uses these correlations. Keep the diagonal at 1.00 and matching values on either side equal.')
@@ -666,7 +677,8 @@ def main() -> None:
     guard=f'AND(Inputs!$B$70>={rr},Inputs!$B$101=1,INDEX(Healthcare!$O$5:$O$130,MIN(126,{rr}))>0)'
     put('Summary','B41',f'=IF({guard},INDEX(Healthcare!$AD$5:$AD$130,{rr}),"")')
     put('Summary','C41','Shown for the first retirement year when an eligible Marketplace quote is modeled.')
-    put('Summary','C38','Federal and California income tax, payroll taxes, and any applicable AMT or investment income tax.')
+    modeled_taxes = 'Federal income tax and any modeled state income tax' if with_multi_state_policy else 'Federal and California income tax'
+    put('Summary','C38',f'{modeled_taxes}, payroll taxes, and any applicable AMT or investment income tax.')
     put('Summary','C40','Tax liability from the first year without modeled wages.')
     put('Summary','A44','HEALTHCARE AT RETIREMENT','band')
     for r, title, col in [(45,'Gross annual healthcare','P'),(46,'Marketplace premium credit','R'),(47,'Net annual healthcare','S')]:
@@ -686,7 +698,8 @@ def main() -> None:
     risk_presentation.configure(put, plan_report.display_dollars, plan_report.price_index_at,
                                 plan_report.FUTURE_VIEW)
     if with_state_policy:
-        plan_report.configure_policy_scope(put, with_single_filing_profile=diagnostic)
+        plan_report.configure_policy_scope(put, with_single_filing_profile=diagnostic,
+                                           with_multi_state_policy=with_multi_state_policy)
     def is_tax_formula(address):
         value = cells['Tax_Tables'].get(address, wb['Tax_Tables'][address].value)
         return isinstance(value, str) and value.startswith('=')
@@ -695,7 +708,8 @@ def main() -> None:
         _diagnostic_single_household(wb, with_irmaa_history=with_history)
     native_risk.configure(m, wb, with_state_policy=with_state_policy,
                           with_single_native_profile=trial_diagnostic, with_irmaa_history=with_history,
-                          with_filing_identity=with_filing_identity, with_filing_candidate=with_filing_candidate)
+                          with_filing_identity=with_filing_identity, with_filing_candidate=with_filing_candidate,
+                          with_multi_state_pilot=with_multi_state_policy)
     if options.test_single_filing_profile:
         _diagnostic_single_household(wb)
         put('Trial_Inputs', 'B70', '=0', 'whole')

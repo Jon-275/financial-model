@@ -5,7 +5,10 @@ from collections.abc import Callable
 from openpyxl.utils.cell import absolute_coordinate
 
 import risk_presentation as risk
-from state_policy import CALIFORNIA_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_JURISDICTION_ROW
+from state_policy import (
+    CALIFORNIA_POLICY, FLORIDA_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
+    WORKBOOK_JURISDICTION_ROW,
+)
 from targeting import DETAIL as CONVERSION_DETAIL
 
 SUMMARY = 'Summary'
@@ -381,15 +384,28 @@ def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_p
 
 
 def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
-                           with_single_filing_profile: bool = False) -> None:
-    """Show validated California table provenance on the disposable v2 report."""
+                           with_single_filing_profile: bool = False,
+                           with_multi_state_policy: bool = False) -> None:
+    """Show the selected state policy and table provenance on the report."""
     jurisdiction = f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
     version = f'Tax_Tables!{absolute_coordinate(WORKBOOK_CA_POLICY_VERSION_CELL)}'
     mode = 'Tax_Tables!$B$219'
     published = (f'Published tables ({CALIFORNIA_POLICY.published_income_year} income / '
                  f'{CALIFORNIA_POLICY.published_sdi_year} SDI)')
+    caption = f'IF({mode}=1,"{published}","Baseline tax tables")'
+    if with_multi_state_policy:
+        florida = f'EXACT({jurisdiction},"{FLORIDA_POLICY.jurisdiction}")'
+        california = f'EXACT({jurisdiction},"{CALIFORNIA_POLICY.jurisdiction}")'
+        florida_version = f'Tax_Tables!{absolute_coordinate(WORKBOOK_FLORIDA_POLICY_VERSION_CELL)}'
+        version = f'IF({florida},{florida_version},{version})'
+        caption = f'IF({florida},"No Florida individual income tax",{caption})'
+        coverage = f'IF({florida},"US federal taxes • Florida resident","US federal and California taxes")'
+        report_ok = f'AND(Report_Data!$Q$2>0,OR({florida},{california}))'
+        put(SUMMARY, 'B6', f'=IF({report_ok},"Retire at age "&Inputs!$B$10&" • Plan through age "'
+            f'&Inputs!$B$53&" • "&{coverage}&" • Prepared "&TEXT(TODAY(),"mmm d, yyyy"),'
+            '"Review the item below, then return to Inputs.")', 'report_caption')
     scope = (f'"Opening year "&TEXT(Inputs!$B$130,"0")&" • State tax "&{jurisdiction}&" • "&{version}'
-             f'&" • "&IF({mode}=1,"{published}","Baseline tax tables")')
+             f'&" • "&{caption}')
     mode_ok = f'AND(ISNUMBER({mode}),OR({mode}=0,{mode}=1))'
     mode_error = '"Review tax table mode on Tax_Tables."'
     inputs_ok = 'AND(Inputs!$B$129="OK",Inputs!$B$133="OK")'
