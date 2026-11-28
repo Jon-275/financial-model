@@ -9,7 +9,8 @@ from sys import path
 path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from filing_risk_identity import FILING_NATIVE_SCHEMA, FILING_ROWS
 from filing_risk_identity import read_selected_filing_identity, validate_native_filing_context
-from native_excel_acceptance import compare_restoration, funding, same, same_saved_value, trials, value
+from native_capture_acceptance import compare_rows
+from native_excel_acceptance import compare_restoration, funding, positions, same, same_saved_value, trials, value
 from xlsx_read import Workbook
 
 
@@ -102,6 +103,22 @@ def compare_retained(reference: Path, desktop: Path) -> int:
     return count
 
 
+def _compare_retry_inspection(recovered: Workbook, selector: int) -> None:
+    """Check the recalculated trial and funding detail against their saved captures."""
+    trial_sheet = recovered[trials.SHEET]
+    trial_row = positions(recovered).get(selector)
+    if trial_row is None:
+        raise AssertionError('The retry is missing the selected trial.')
+    compare_rows(trial_sheet, trial_sheet, trials.FIRST - 1, trial_row, trials.SIGNATURE_COLUMN,
+                 selector, refresh_date=True)
+
+    paths = recovered[funding.DATA_SHEET]
+    ranked = [row for row in range(funding.FIRST_ROW, funding.LAST_ROW + 1) if value(paths, row, 1) == selector]
+    if len(ranked) != 1:
+        raise AssertionError('Select one of the three ranked trials to check its full funding detail.')
+    compare_rows(paths, paths, funding.CURRENT_ROW, ranked[0], funding.SIGNATURE_COLUMN, selector, first=2)
+
+
 def compare_recovery(reference: Path, before: Path, cancelled: Path, retry: Path) -> int:
     """Check saved cancellation, retained results and a fresh successful retry."""
     if any(left.samefile(right) for left, right in combinations((before, cancelled, retry), 2)):
@@ -133,6 +150,7 @@ def compare_recovery(reference: Path, before: Path, cancelled: Path, retry: Path
         stamp = retry_run['Z7'].value
         if type(stamp) not in (int, float) or stamp <= prior_run['Z7'].value:
             raise AssertionError('The retry must publish a newer completed run.')
+        _compare_retry_inspection(recovered, int(selector))
     compare_restoration(before, cancelled)
     return compare(reference, retry)
 
