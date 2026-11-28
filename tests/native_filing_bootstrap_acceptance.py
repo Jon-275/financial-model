@@ -11,7 +11,7 @@ from zipfile import ZipFile
 
 from lxml import etree
 
-from irmaa_return_history_acceptance import COMMON, ROOT
+from irmaa_return_history_acceptance import COMMON, build
 from native_bootstrap import _read_plan, compare_filing_candidate, read_filing_candidate
 from native_capture import FIRST, LAST, SHEET, SIGNATURE
 from native_funding_paths import DATA_SHEET, FIRST_ROW, LAST_ROW
@@ -111,13 +111,14 @@ def verify(draft: Path, root: Path, office: str) -> None:
 def main() -> None:
     """Run the independent comparator checks on an authored, unbootstrapped workbook."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('draft', type=Path, help='Workbook generated with --test-single-native-identity')
+    parser.add_argument('draft', nargs='?', type=Path, help='Workbook generated with --test-single-native-identity')
     args = parser.parse_args()
     office = which('soffice')
     if office is None:
         parser.error('LibreOffice Calc is required.')
     with TemporaryDirectory() as directory:
-        verify(args.draft, Path(directory), office)
+        root = Path(directory)
+        verify(args.draft or build(root, mode='--test-single-native-identity'), root, office)
 
 
 if __name__ == '__main__':
