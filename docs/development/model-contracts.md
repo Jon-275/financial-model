@@ -257,10 +257,13 @@ On November 28, 2026, the fictional 1,000-pair v4 reference passed the Florida
 workbook audit. Its tagged Letter PDF matched six pages, 336 saved Summary
 values and 244 chart points. The largest chart difference was 0.040 PDF points.
 All six pages showed the Florida tax scope in the footer.
+The revised runner now calculates the trial jurisdiction before the other
+trial inputs. Rechecking the report against that workbook reproduced the same
+tagged PDF bytes. The print copy retained all 51 workbook parts byte for byte.
 
 | Qualification file | SHA-256 |
 | --- | --- |
-| Independently bootstrapped Florida workbook | `aeb1c0dabe27e799e4ec1c2d4f2d210df57dc539fe452e1164e5d4d2a7a244d0` |
+| Independently bootstrapped Florida workbook | `9db60de836db0c507c37bfd96358b2917a10b296aced19110f54289805773a16` |
 | Matched tagged report | `327558d8f0449bfd4d15f79b719c755f5467b26d5a29d92f7c0fe05c2da2cc95` |
 
 To repeat this check, use `--florida-candidate` on both steps in the
