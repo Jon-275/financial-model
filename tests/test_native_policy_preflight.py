@@ -1,4 +1,4 @@
-"""Exercise the disposable VBA preflight without invoking desktop Excel."""
+"""Exercise the candidate VBA preflight without invoking desktop Excel."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -208,6 +208,7 @@ class PolicyPreflightTests(unittest.TestCase):
             trials['B8'] = 'prior-trial'
             risk = book['Risk_Data']
             risk['Z9'] = 'prior-completion-note'
+            risk['Z10'], risk['Z11'] = 100, 2026
             book['Market_Paths']['AL3'] = 'OK'
             book['Market_Paths']['BB3'] = f'="{LEGACY_CONTEXT}"'
             settings = book.create_sheet('Risk_Settings')
@@ -238,22 +239,33 @@ class PolicyPreflightTests(unittest.TestCase):
                 ('Risk_Trials', 'B8', 'prior-trial'), (funding.DATA_SHEET, 'B8', 'prior-path'),
                 ('Risk_Data', 'Z6', 'complete'), ('Risk_Data', 'Z7', 46200),
                 ('Risk_Data', 'Z8', 'prior-record'), ('Risk_Data', 'Z9', 'prior-completion-note'),
+                ('Risk_Data', 'Z10', 100), ('Risk_Data', 'Z11', 2026),
             ):
                 self.assertEqual(app.evaluate(f'Worksheets("{sheet}").Range("{address}").Value2'), expected)
 
-    def test_package_is_confirmed_as_scratch_and_refuses_overwrite(self) -> None:
-        """Use the normal package verifier with an explicitly generated overlay source."""
+    def test_candidate_package_requires_a_matching_verification_mode(self) -> None:
+        """Both package modes verify their own source and reject the other's runner."""
         with TemporaryDirectory() as folder:
-            draft, candidate = (Path(folder) / name for name in ('draft.xlsx', 'preflight.xlsm'))
+            draft, candidate, published = (Path(folder) / name for name in ('draft.xlsx', 'preflight.xlsm', 'legacy.xlsm'))
             fixture(explicit=True).save(draft)
-            with self.assertRaisesRegex(ValueError, 'test overlay'):
+            with self.assertRaisesRegex(ValueError, 'state-policy preflight'):
                 package_macro(draft, candidate)
             self.assertFalse(candidate.exists())
-            self.assertEqual(prepare(draft, candidate), candidate)
+            with self.assertRaisesRegex(ValueError, 'either the state-policy preflight or a local test source'):
+                package_macro(draft, candidate, state_policy_preflight=True, test_runner_source='unexpected')
+            self.assertFalse(candidate.exists())
+            package_macro(draft, candidate, state_policy_preflight=True)
+            verify_project(candidate, state_policy_preflight=True)
             with self.assertRaisesRegex(ValueError, 'published source'):
                 verify_project(candidate)
             with self.assertRaises(FileExistsError):
                 prepare(draft, candidate)
+
+            fixture(explicit=False).save(draft)
+            package_macro(draft, published)
+            verify_project(published)
+            with self.assertRaisesRegex(ValueError, 'state-policy preflight source'):
+                verify_project(published, state_policy_preflight=True)
 
     def test_package_refuses_mixed_formats_and_recognizes_legacy(self) -> None:
         """Reject incomplete or incompatible drafts before any package is written."""
@@ -274,8 +286,9 @@ class PolicyPreflightTests(unittest.TestCase):
                         prepare(draft, candidate)
                     self.assertFalse(candidate.exists())
                     if explicit:
-                        with self.assertRaisesRegex(ValueError, 'requires the test overlay'):
+                        with self.assertRaisesRegex(ValueError, 'state-policy preflight'):
                             package_macro(draft, candidate)
                         self.assertFalse(candidate.exists())
             fixture(explicit=False).save(draft)
             self.assertEqual(prepare(draft, candidate), candidate)
+            verify_project(candidate, state_policy_preflight=True)
