@@ -31,7 +31,11 @@ Run `PYTHONPATH=tools python tests/single_profile_acceptance.py` to rebuild and 
 
 The opt-in live trial diagnostic uses the same annual formulas as the base workbook. Single and survivor cases exercise fixed and flexible spending, early losses, inflation and a medical reserve. The Calc comparison reconciled six valid cases and blocked an invalid profile. Batch runs and publication remain disabled while saved risk identity and prior-year Medicare filing facts are qualified.
 
-The authoring-only `--test-single-native-identity` diagnostic adds explicit California and dated Medicare return facts to the v3 worksheet record. The live trial uses the validation for its selected end age. Before enabling saved batches, add a separate preflight for the longest batch horizon, which can extend to age 105. Check it before the runner changes the output areas so a missing return needed only by a stress case blocks the run.
+The authoring-only `--test-single-native-identity` diagnostic adds explicit California and dated Medicare return facts to the v3 worksheet record. The live trial checks its selected end age. The separate desktop fixture checks the longest batch horizon before the run starts. An opening-year return needed only by a stress can block the batch while a shorter inspection stays ready.
+
+On November 28, 2026, the first disposable Single v3 run in Excel for Mac 16.115.2 matched the independent comparison on 233 outcomes, 10,825 filled fields, and three ranked funding paths. The fresh workbook SHA-256 was `1656c7108f51ae5e4533fbefa860d844176930ebb344fceed6880d99425c9ef3`. The completed native save SHA-256 was `5c07f0f6c43ed65dd358e9f5f3c7eb513b5066d7397703b58b2e05377c63d41d`. The independent reference SHA-256 was `c98dcd7ed5907d038b9fe8c4ed541ef4173e06ab2c94763539ba394d8f43b544`. [Desktop check instructions](../../tests/README.md#verify-the-single-v3-desktop-candidate)
+
+The native save reopened with the same bytes and complete results. Changing the active filing history made the result stale. Entering the wrong opening-year return date made it invalid and the runner gave a corrective message. After each save, all 595,814 prior trial and funding fields matched the completed batch. The stale and invalid save hashes are `ca65eefb606bf3b1f5c4ef9ea2c77bfee4a1ae7748397b8213a91e2ba9687965` and `c646ad365f47bf2ebf0b2d82c774862ad483d79288de7d403f651ec13406fe16`. Excel for Windows remains unverified.
 
 ## Primary sources
 

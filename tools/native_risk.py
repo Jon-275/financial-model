@@ -123,7 +123,7 @@ def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool 
 
 def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
                           with_single_native_profile: bool = False, with_irmaa_history: bool = False,
-                          with_filing_identity: bool = False) -> None:
+                          with_filing_identity: bool = False, with_filing_candidate: bool = False) -> None:
     """Author the selected trial calendar and the applicable input checks."""
     put = lambda a,v,s=None:m.put(MARKET,a,v,s)
     put('A1','Market path and annual prices','detail_title')
@@ -148,7 +148,8 @@ def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
         cloned = f'Trial_Inputs!$B${PROFILE_ROW}'
         matching = (f'AND(OR(EXACT({selected},"Joint"),EXACT({selected},"Single")),'
                     f'EXACT({selected},{cloned}))')
-        put('AL3', MARKET_DISABLED_REASON, 'report_caption')
+        batch_status = '=IF(AL6="OK",AL4,AL6)' if with_filing_candidate else MARKET_DISABLED_REASON
+        put('AL3', batch_status, 'report_caption')
         put('AK4', 'Annual trial verification', 'label')
         annual_validation = validation[1:]
         if with_irmaa_history:
@@ -388,15 +389,18 @@ def _bind_annual(m: ModuleType, *, with_single_native_profile: bool = False) -> 
 
 def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
               with_single_native_profile: bool = False, with_irmaa_history: bool = False,
-              with_filing_identity: bool = False) -> None:
+              with_filing_identity: bool = False, with_filing_candidate: bool = False) -> None:
     """Build the trial ledger while retaining the release guard in verification mode."""
     if with_filing_identity and not (with_state_policy and with_single_native_profile and with_irmaa_history):
         raise ValueError('Native filing identity requires the guarded California diagnostic with dated Medicare history.')
+    if with_filing_candidate and not with_filing_identity:
+        raise ValueError('The disposable filing candidate requires the complete filing identity.')
     _settings(m)
     _clone_annual(m, baseline, with_state_policy=with_state_policy,
                   with_single_native_profile=with_single_native_profile, with_irmaa_history=with_irmaa_history)
     _calendar_and_returns(m, with_state_policy=with_state_policy, with_single_native_profile=with_single_native_profile,
-                          with_irmaa_history=with_irmaa_history, with_filing_identity=with_filing_identity)
+                          with_irmaa_history=with_irmaa_history, with_filing_identity=with_filing_identity,
+                          with_filing_candidate=with_filing_candidate)
     _bind_annual(m, with_single_native_profile=with_single_native_profile)
     native_balance_checks.configure(m)
     native_random.configure(m.put)
@@ -407,7 +411,7 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
     native_capture.configure(m, baseline, with_state_policy=with_state_policy, with_filing_identity=with_filing_identity)
     native_funding_paths.configure(m)
     native_results.configure(m, with_state_policy=with_state_policy, with_filing_identity=with_filing_identity)
-    if with_single_native_profile:
+    if with_single_native_profile and not with_filing_candidate:
         # Inspection is available before a filing-aware runner can save a batch.
         m.put(TRIAL, 'A2', 'Select a trial in B3 to inspect the live annual calculation. Saved results are disabled.',
               'report_caption')

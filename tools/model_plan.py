@@ -626,6 +626,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                            help='Verify dated Medicare return inputs and inspect annual trials without saved results.')
     household.add_argument('--test-single-native-identity', action='store_true',
                            help='Verify the California Single filing and Medicare risk identity without saving results.')
+    household.add_argument('--test-single-native-candidate', action='store_true',
+                           help='Author a disposable California filing candidate for the Mac risk harness.')
     return parser.parse_args(argv)
 
 
@@ -635,7 +637,8 @@ def main() -> None:
     wb=load_workbook(options.source,data_only=False)
     if any(s in wb.sheetnames for s in MODULES): raise SystemExit('Use the pre-phase-1 horizon workbook as the build baseline.')
     m=sys.modules[__name__]
-    with_filing_identity = options.test_single_native_identity
+    with_filing_candidate = options.test_single_native_candidate
+    with_filing_identity = options.test_single_native_identity or with_filing_candidate
     with_state_policy = options.test_california_policy or with_filing_identity
     with_history = options.test_single_irmaa_history or with_filing_identity
     trial_diagnostic = options.test_single_native_profile or with_history
@@ -692,7 +695,7 @@ def main() -> None:
         _diagnostic_single_household(wb, with_irmaa_history=with_history)
     native_risk.configure(m, wb, with_state_policy=with_state_policy,
                           with_single_native_profile=trial_diagnostic, with_irmaa_history=with_history,
-                          with_filing_identity=with_filing_identity)
+                          with_filing_identity=with_filing_identity, with_filing_candidate=with_filing_candidate)
     if options.test_single_filing_profile:
         _diagnostic_single_household(wb)
         put('Trial_Inputs', 'B70', '=0', 'whole')
