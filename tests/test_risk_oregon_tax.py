@@ -6,6 +6,7 @@ import unittest
 from risk_engine.oregon_tax import (
     OregonEmployment,
     OregonFederalTaxInputs,
+    OregonIncomeBasis,
     OregonIncomeInputs,
     estimate_oregon_employee_payroll,
     estimate_oregon_income_tax,
@@ -24,6 +25,7 @@ class OregonIncomeTaxTests(unittest.TestCase):
     def test_2026_standard_deduction_and_published_chart(self) -> None:
         """Match the 2026 Oregon estimate chart and personal exemption amounts."""
         single = estimate_oregon_income_tax(2026, 'Single', self.facts)
+        self.assertIs(single.basis, OregonIncomeBasis.OR_ESTIMATE_2026)
         self.assertEqual(single.standard_deduction, 2_900)
         self.assertEqual(single.federal_tax_subtraction, 5_000)
         self.assertEqual(single.taxable_income, 42_100)
@@ -43,6 +45,65 @@ class OregonIncomeTaxTests(unittest.TestCase):
         self.assertAlmostEqual(joint.tax_before_exemption_credit, 5_312)
         self.assertEqual(joint.exemption_credit, 520)
         self.assertAlmostEqual(joint.income_tax, 4_792)
+
+    def test_legislative_revenue_schedule_uses_its_own_deductions_and_credits(self) -> None:
+        """Reconcile the Single and Joint quotes with the February 2026 schedule."""
+        basis = OregonIncomeBasis.LEGISLATIVE_REVENUE_2026
+        single = estimate_oregon_income_tax(2026, 'Single', self.facts, basis=basis)
+        self.assertIs(single.basis, basis)
+        self.assertFalse(single.is_forecast)
+        self.assertEqual(single.standard_deduction, 2_910)
+        self.assertEqual(single.taxable_income, 42_090)
+        self.assertAlmostEqual(single.tax_before_exemption_credit, 679 + (42_090 - 11_400) * .0875)
+        self.assertEqual(single.exemption_credit, 263)
+        self.assertAlmostEqual(single.income_tax, 3_101.375)
+
+        joint_facts = replace(
+            self.facts, federal_agi=82_570, spouse_age=60,
+            federal_tax=replace(self.facts.federal_tax, federal_form_1040_line_22=9_000),
+        )
+        joint = estimate_oregon_income_tax(2026, 'MFJ', joint_facts, basis=basis)
+        self.assertEqual(joint.standard_deduction, 5_820)
+        self.assertEqual(joint.federal_tax_subtraction, 8_750)
+        self.assertEqual(joint.taxable_income, 68_000)
+        self.assertAlmostEqual(joint.tax_before_exemption_credit, 1_357 + (68_000 - 22_800) * .0875)
+        self.assertEqual(joint.exemption_credit, 526)
+        self.assertAlmostEqual(joint.income_tax, 4_786)
+
+    def test_legislative_revenue_single_chart_changes_the_two_upper_bases(self) -> None:
+        """Use the newer published dollar bases on the correct side of each threshold."""
+        no_federal_tax = replace(self.facts.federal_tax, federal_form_1040_line_22=0)
+        for taxable, expected in ((11_400, 678.375), (11_401, 679.0875),
+                                  (125_000, 10_619), (125_001, 10_619.099)):
+            with self.subTest(taxable=taxable):
+                facts = replace(self.facts, federal_agi=2_910 + taxable, federal_tax=no_federal_tax)
+                tax = estimate_oregon_income_tax(2026, 'Single', facts, basis=OregonIncomeBasis.LEGISLATIVE_REVENUE_2026)
+                self.assertAlmostEqual(tax.tax_before_exemption_credit, expected)
+
+    def test_first_funded_workbook_year_uses_a_named_forecast_basis(self) -> None:
+        """Reprice the fictional 2027 Single row using each 2026 source."""
+        # The checked-in plan's first year has no federally taxable Social Security or PTC.
+        # Regular federal tax is $11,436.40 plus $30.9375 of tax on investment gains.
+        facts = replace(
+            self.facts, federal_agi=93_601.25, primary_age=37,
+            federal_tax=replace(self.facts.federal_tax, federal_form_1040_line_22=11_436.40 + 30.9375),
+        )
+        forecast = estimate_oregon_income_tax(2027, 'Single', facts, basis=OregonIncomeBasis.LEGISLATIVE_REVENUE_2026)
+        original = estimate_oregon_income_tax(2027, 'Single', facts, basis=OregonIncomeBasis.OR_ESTIMATE_2026)
+        self.assertEqual((forecast.year, forecast.assumption_year), (2027, 2026))
+        self.assertIs(forecast.basis, OregonIncomeBasis.LEGISLATIVE_REVENUE_2026)
+        self.assertTrue(forecast.is_forecast)
+        self.assertEqual(forecast.federal_tax_subtraction, 8_750)
+        self.assertEqual(forecast.taxable_income, 81_941.25)
+        self.assertAlmostEqual(forecast.income_tax, 6_588.359375)
+        self.assertAlmostEqual(original.income_tax, 6_591.234375)
+
+    def test_missing_forecast_basis_and_unknown_basis_fail(self) -> None:
+        """Require the projection caller to choose an identified income schedule."""
+        with self.assertRaisesRegex(ValueError, 'explicit income basis'):
+            estimate_oregon_income_tax(2027, 'Single', self.facts)
+        with self.assertRaisesRegex(ValueError, 'income basis'):
+            estimate_oregon_income_tax(2026, 'Single', self.facts, basis='unexpected')
 
     def test_rate_chart_boundaries_use_each_published_base_amount(self) -> None:
         """Apply the correct bracket at and above every chart threshold."""
@@ -142,7 +203,7 @@ class OregonIncomeTaxTests(unittest.TestCase):
     def test_2027_income_quote_labels_2026_assumptions_as_a_forecast(self) -> None:
         """Carry the published planning inputs forward with explicit provenance."""
         known = estimate_oregon_income_tax(2026, 'Single', self.facts)
-        forecast = estimate_oregon_income_tax(2027, 'Single', self.facts)
+        forecast = estimate_oregon_income_tax(2027, 'Single', self.facts, basis=OregonIncomeBasis.OR_ESTIMATE_2026)
         self.assertFalse(known.is_forecast)
         self.assertTrue(forecast.is_forecast)
         self.assertEqual((forecast.year, forecast.assumption_year), (2027, 2026))

@@ -1,16 +1,18 @@
 """Independent Oregon planning estimates for full-year resident households.
 
-Income estimates use the 2026 OR-ESTIMATE rate charts and indexed figures and
+Income estimates use either the 2026 OR-ESTIMATE figures or the February 2026
+Legislative Revenue Office liability schedule and indexed figures. Both apply
 OR-17's current-year federal tax worksheet, Social Security subtraction and
 exemption eligibility. Standard deductions apply to Single and Joint returns
 for taxpayers who cannot be claimed as dependents. This quote excludes itemized
 deductions, local taxes, special rate schedules, nonresident tax and other
-credits. The quote uses the published chart base amounts and retains cents.
-The 2027 income estimate carries forward the 2026 amounts in nominal
-dollars. It is a forecast pending the Oregon DOR's 2027 income publication.
+credits. The quote uses the chosen chart's base amounts and retains cents.
+New 2027 forecasts use the Legislative Revenue Office 2026 basis and carry its
+amounts forward in nominal dollars pending publication of the 2027 schedule.
 
 Income sources:
 https://www.oregon.gov/dor/forms/FormsPubs/publication-or-estimate_101-026_2026.pdf
+https://www.oregonlegislature.gov/lro/Documents/Basic%20Facts%202026.pdf (report #1-26, pp. C2 and A12)
 https://www.oregon.gov/dor/forms/FormsPubs/publication-or-17_101-431_2025.pdf
 https://www.oregon.gov/dor/forms/FormsPubs/form-or-W-4-instr_101-402-1_2026.pdf
 
@@ -24,22 +26,51 @@ https://www.oregon.gov/DCBS/reports/cost/Documents/3256-WCD-DO-rate-postcard-not
 
 from bisect import bisect_right
 from dataclasses import dataclass
+from enum import StrEnum
 from math import inf
 from sys import float_info
 
 
 _INCOME_ASSUMPTION_YEAR = 2026
-_EXEMPTION_CREDIT = 260
 _FEDERAL_SUBTRACTION_CAPS = (8_750, 7_000, 5_250, 3_500, 1_750, 0)
-# Each row gives the inclusive upper bound, published base tax, excess threshold and marginal rate.
-_SINGLE_CHART = ((4_550, 0, 0, .0475), (11_400, 216, 4_550, .0675),
-                 (125_000, 678, 11_400, .0875), (inf, 10_618, 125_000, .099))
-_JOINT_CHART = ((9_100, 0, 0, .0475), (22_800, 432, 9_100, .0675),
-                (250_000, 1_357, 22_800, .0875), (inf, 21_237, 250_000, .099))
 # Published annual wage cap per employee and employer, and total hourly WBF/BEF rate.
 _EMPLOYEE_PAYROLL_RULES = {2026: (184_500, .018), 2027: (192_300, .024)}
 _STATEWIDE_TRANSIT_RATE = .001
 _PAID_LEAVE_TOTAL_RATE = .01
+
+
+class OregonIncomeBasis(StrEnum):
+    """Identify the publication behind an Oregon income tax quote."""
+
+    OR_ESTIMATE_2026 = 'or-estimate-2026'
+    LEGISLATIVE_REVENUE_2026 = 'legislative-revenue-2026'
+
+
+@dataclass(frozen=True, slots=True)
+class _IncomeSchedule:
+    """Keep each publication's deduction, exemption and Single chart together."""
+
+    single_deduction: int
+    joint_deduction: int
+    exemption_credit: int
+    single_chart: tuple[tuple[float, int, int, float], ...]
+
+
+# Each chart row gives the inclusive upper bound, base tax, excess threshold and marginal rate.
+_INCOME_SCHEDULES = {
+    OregonIncomeBasis.OR_ESTIMATE_2026: _IncomeSchedule(
+        2_900, 5_800, 260,
+        ((4_550, 0, 0, .0475), (11_400, 216, 4_550, .0675),
+         (125_000, 678, 11_400, .0875), (inf, 10_618, 125_000, .099)),
+    ),
+    OregonIncomeBasis.LEGISLATIVE_REVENUE_2026: _IncomeSchedule(
+        2_910, 5_820, 263,
+        ((4_550, 0, 0, .0475), (11_400, 216, 4_550, .0675),
+         (125_000, 679, 11_400, .0875), (inf, 10_619, 125_000, .099)),
+    ),
+}
+_JOINT_CHART = ((9_100, 0, 0, .0475), (22_800, 432, 9_100, .0675),
+                (250_000, 1_357, 22_800, .0875), (inf, 21_237, 250_000, .099))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -85,6 +116,7 @@ class OregonIncomeTaxQuote:
 
     year: int
     assumption_year: int
+    basis: OregonIncomeBasis
     oregon_adjusted_gross_income: float
     standard_deduction: float
     eligible_federal_income_tax: float
@@ -169,9 +201,23 @@ def _eligible_federal_tax(inputs: OregonFederalTaxInputs) -> float:
     return _amount(eligible, 'eligible federal income tax')
 
 
-def estimate_oregon_income_tax(year: int, filing_status: str, inputs: OregonIncomeInputs) -> OregonIncomeTaxQuote:
-    """Price state income tax using the published chart rather than withholding rates."""
+def estimate_oregon_income_tax(
+    year: int, filing_status: str, inputs: OregonIncomeInputs, *, basis: OregonIncomeBasis | None = None,
+) -> OregonIncomeTaxQuote:
+    """Price state income tax on an identified liability schedule.
+
+    A 2026 quote defaults to OR-ESTIMATE. Choose LEGISLATIVE_REVENUE_2026 for
+    a new 2027 nominal forecast. The explicit OR_ESTIMATE_2026 basis can also
+    reproduce a forecast from the original estimate.
+    """
     _check_year(year)
+    if basis is None:
+        if year != _INCOME_ASSUMPTION_YEAR:
+            raise ValueError('An Oregon forecast requires an explicit income basis.')
+        basis = OregonIncomeBasis.OR_ESTIMATE_2026
+    if not isinstance(basis, OregonIncomeBasis):
+        raise ValueError('Choose a published Oregon income basis.')
+    schedule = _INCOME_SCHEDULES[basis]
     if filing_status not in ('Single', 'MFJ'):
         raise ValueError('Oregon filing status must be Single or MFJ.')
     if not isinstance(inputs, OregonIncomeInputs):
@@ -186,7 +232,8 @@ def estimate_oregon_income_tax(year: int, filing_status: str, inputs: OregonInco
         senior_or_blind_count += int(_age(inputs.spouse_age, 'spouse age') >= 65) + int(inputs.spouse_blind)
     elif inputs.spouse_age is not None or inputs.spouse_blind:
         raise ValueError('Remove spouse age and blindness facts from an Oregon Single quote.')
-    deduction = (5_800 + 1_000 * senior_or_blind_count) if joint else (2_900 + 1_200 * senior_or_blind_count)
+    deduction = (schedule.joint_deduction + 1_000 * senior_or_blind_count if joint
+                 else schedule.single_deduction + 1_200 * senior_or_blind_count)
 
     federal_agi = _amount(inputs.federal_agi, 'federal AGI', allow_negative=True)
     additions = _amount(inputs.oregon_income_additions, 'income additions')
@@ -201,15 +248,15 @@ def estimate_oregon_income_tax(year: int, filing_status: str, inputs: OregonInco
     eligible_federal_tax = _eligible_federal_tax(inputs.federal_tax)
     federal_subtraction = min(eligible_federal_tax, _FEDERAL_SUBTRACTION_CAPS[bisect_right(thresholds, federal_agi)])
     taxable_income = max(0.0, oregon_agi - deduction - federal_subtraction)
-    chart = _JOINT_CHART if joint else _SINGLE_CHART
+    chart = _JOINT_CHART if joint else schedule.single_chart
     _, base, excess, rate = next(bracket for bracket in chart if taxable_income <= bracket[0])
     gross_tax = base + (taxable_income - excess) * rate
 
-    available_credit = (_EXEMPTION_CREDIT * (2 if joint else 1)
+    available_credit = (schedule.exemption_credit * (2 if joint else 1)
                         if federal_agi <= (200_000 if joint else 100_000) else 0)
     credit = min(available_credit, gross_tax)
     return OregonIncomeTaxQuote(
-        year, _INCOME_ASSUMPTION_YEAR, oregon_agi, deduction, eligible_federal_tax,
+        year, _INCOME_ASSUMPTION_YEAR, basis, oregon_agi, deduction, eligible_federal_tax,
         federal_subtraction, taxable_income, gross_tax, credit, gross_tax - credit,
     )
 
