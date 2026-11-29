@@ -426,4 +426,6 @@ A matched Florida Single check ran 100 pairs in the same Excel session on each r
 | Native Summary Letter PDF | `b725282700a9f346bd48e596cf8e79cc817bc959a32d5dad36b3f3aa06546eab` |
 | Native Annual Detail Letter PDF | `b87eeea58e969a6ffdaa5b24729d0f3a9fb3390b737973d2df4a1fa193c62f13` |
 
-Mac qualification covers these fictional development fixtures. A tagged report, website previews, and a matching public release remain open. Windows remains unverified. [Runner PR #127](https://github.com/Jon-275/financial-model/pull/127) · [State expansion ledger](state-expansion-plan.md)
+The tagged Texas Single report uses the same independent workbook package and its matched Mac capture. Calc and the report check verified six pages, 324 Summary cells, and 244 chart values. The largest chart difference was 0.037 PDF points. The report SHA-256 is `aa0a46ae0ffe199190c8dd40c4a856bec4e61900d2629595c1d181a3e2f9a079`. The preview pages came from pages 1, 3, and 5 of that PDF.
+
+These results qualify the fictional Texas development package and reports. Public release and website deployment remain open. Windows remains unverified. [Runner PR #127](https://github.com/Jon-275/financial-model/pull/127) · [State expansion ledger](state-expansion-plan.md)
