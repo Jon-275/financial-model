@@ -26,6 +26,26 @@ DRAWING = '{http://schemas.openxmlformats.org/drawingml/2006/main}'
 PORTFOLIO_CHART = 'xl/charts/chart1.xml'
 CALIFORNIA_REPORT_TAX_SCOPE = 'US federal and California taxes'
 FLORIDA_REPORT_TAX_SCOPE = 'US federal taxes · Florida resident'
+SINGLE_REPORT_WORKBOOK = '761dc508a40d5d1dca4ec308403c037f07bbc88a8795f28b00ba63a4be6b3a2a'
+SINGLE_REPORT_REFERENCE = 'a028a1c563da37680e93e15498484869860c140902d3339f053e57684569beba'
+
+
+def verify_report_source(source: Path, *, california_candidate: bool = False, florida_candidate: bool = False,
+                         single_reference: Path | None = None) -> None:
+    """Keep the qualified fictional Single report separate from release workbook admission."""
+    if single_reference is None:
+        audit_sample_workbook(source, california_candidate=california_candidate, florida_candidate=florida_candidate)
+        return
+    if california_candidate or florida_candidate:
+        raise ValueError('Choose one report candidate.')
+    for path, digest in ((source, SINGLE_REPORT_WORKBOOK), (single_reference, SINGLE_REPORT_REFERENCE)):
+        with path.open('rb') as stream:
+            if file_digest(stream, 'sha256').hexdigest() != digest:
+                raise ValueError('Use the qualified Single Mac save and its matched independent reference.')
+    from native_filing_desktop_acceptance import compare
+
+    if compare(single_reference, source) != 209_271:
+        raise ValueError('The exact Single report needs the reconciled release-size batch.')
 
 
 def report_context(source: Path) -> tuple[str, str]:
@@ -40,13 +60,15 @@ def report_context(source: Path) -> tuple[str, str]:
 
 def project(source: Path, output: Path, title: str, paper: str,
             dollar_view: str | None, fictional_footer: bool, *, calc_export: bool = False,
-            california_candidate: bool = False, florida_candidate: bool = False) -> None:
+            california_candidate: bool = False, florida_candidate: bool = False,
+            single_reference: Path | None = None) -> None:
     """Keep the original data, chart and print ranges in an isolated workbook copy."""
     if calc_export and (title != 'Summary' or dollar_view is not None):
         raise ValueError('Calc export requires Summary and the saved dollar view. Save the desired view before exporting.')
     if source.suffix.lower() != '.xlsm' or output.suffix.lower() != '.xlsx' or output.exists() or output.is_symlink():
         raise ValueError('Use a fictional macro-enabled source and a new .xlsx output path.')
-    audit_sample_workbook(source, california_candidate=california_candidate, florida_candidate=florida_candidate)
+    verify_report_source(source, california_candidate=california_candidate, florida_candidate=florida_candidate,
+                         single_reference=single_reference)
     context = report_context(source) if fictional_footer else None
     tax_scope = FLORIDA_REPORT_TAX_SCOPE if florida_candidate else CALIFORNIA_REPORT_TAX_SCOPE
     reader = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True)
@@ -91,7 +113,7 @@ def project(source: Path, output: Path, title: str, paper: str,
                     replacements[part] = sheet
             if calc_export:
                 chart = etree.fromstring(original.read(PORTFOLIO_CHART), reader)
-                sparse_age_labels(chart)
+                sparse_age_labels(chart, single_native=single_reference is not None)
                 replacements[PORTFOLIO_CHART] = chart
             for part in original.infolist():
                 if part.filename == 'xl/vbaProject.bin':
@@ -102,8 +124,35 @@ def project(source: Path, output: Path, title: str, paper: str,
         output.hardlink_to(staged)
 
 
-def sparse_age_labels(chart: etree._Element) -> None:
+def sparse_age_labels(chart: etree._Element, *, single_native: bool = False) -> None:
     """Use the saved series in the Calc print copy, with sparse category labels."""
+    if single_native:
+        for reference in chart.findall(f'.//{CHART}cat/{CHART}numRef'):
+            formula = reference.find(CHART + 'f')
+            cache = reference.find(CHART + 'numCache')
+            if formula is None or formula.text != 'Report_Data!RMChartPortfolioAge' or cache is None:
+                raise ValueError('The Single chart has an unexpected numeric age source.')
+            formula.text = "'Report_Data'!RMChartPortfolioAge"
+            reference.tag = CHART + 'strRef'
+            cache.tag = CHART + 'strCache'
+            for metadata in cache.findall(CHART + 'formatCode'):
+                cache.remove(metadata)
+        legend = chart.find(f'.//{CHART}legend')
+        band = chart.find(f'.//{CHART}ser/{CHART}idx[@val="0"]')
+        if legend is None or band is None:
+            raise ValueError('The Single chart is missing its portfolio band legend.')
+        entry = next(
+            (item for item in legend.findall(CHART + 'legendEntry')
+             if item.find(f'{CHART}idx[@val="0"]') is not None), None)
+        if entry is None:
+            entry = etree.Element(CHART + 'legendEntry')
+            etree.SubElement(entry, CHART + 'idx', val='0')
+            position = legend.find(CHART + 'legendPos')
+            legend.insert(legend.index(position) + 1 if position is not None else 0, entry)
+        deleted = entry.find(CHART + 'delete')
+        if deleted is None:
+            deleted = etree.SubElement(entry, CHART + 'delete')
+        deleted.set('val', '1')
     references = chart.findall(f'.//{CHART}cat/{CHART}strRef')
     if len(references) != 4 or any(ref.findtext(CHART + 'f') != "'Report_Data'!RMChartPortfolioAge"
                                    for ref in references):
@@ -138,7 +187,11 @@ def sparse_age_labels(chart: etree._Element) -> None:
     axis_text = chart.find(f'.//{CHART}catAx/{CHART}txPr/{DRAWING}bodyPr')
     if axis_text is None:
         raise ValueError('The report chart has no age-axis text settings.')
-    axis_text.attrib.update({'rot': '-2700000', 'wrap': 'none'})
+    if single_native:
+        # Calc skips some category positions when the native saved axis is rotated.
+        axis_text.attrib.update({'rot': '0', 'vert': 'horz', 'wrap': 'none'})
+    else:
+        axis_text.attrib.update({'rot': '-2700000', 'wrap': 'none'})
 
 
 def visible_ages(first: int, last: int) -> tuple[str, ...]:
@@ -205,9 +258,10 @@ if __name__ == '__main__':
     candidate = parser.add_mutually_exclusive_group()
     candidate.add_argument('--california-candidate', action='store_true', help='Use the audited, fictional v2 candidate')
     candidate.add_argument('--florida-candidate', action='store_true', help='Use the audited, fictional Florida v4 candidate')
+    candidate.add_argument('--single-reference', type=Path, help='Verify the exact Single v3 Mac save against this reference')
     args = parser.parse_args()
     project(args.source, args.output, args.sheet, args.paper, args.dollar_view, args.fictional_footer,
             calc_export=args.calc_export, california_candidate=args.california_candidate,
-            florida_candidate=args.florida_candidate)
+            florida_candidate=args.florida_candidate, single_reference=args.single_reference)
     with args.output.open('rb') as exported:
         print(f'Fictional print projection SHA-256 {file_digest(exported, "sha256").hexdigest()}')
