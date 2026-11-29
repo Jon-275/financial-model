@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "version": "v1.3.0",
-  "source_commit": "d5b88027d5fe111c73ec38a541c8015fc714579e",
-  "guides_revision": "d5b88027d5fe111c73ec38a541c8015fc714579e",
+  "source_commit": "5b4e43bd8a3c6b8c83dcaa168dd066475bf2f7ba",
+  "guides_revision": "5b4e43bd8a3c6b8c83dcaa168dd066475bf2f7ba",
   "compatibility": {
     "mac": {
       "status": "supported",
@@ -16,7 +16,7 @@
         "excel_update_channel": "unobserved",
         "reconciled_runs": 1,
         "total_runs": 1,
-        "record": "https://github.com/Jon-275/financial-model/blob/d5b88027d5fe111c73ec38a541c8015fc714579e/docs/development/filing-status-plan.md#combined-workbook-release-evidence"
+        "record": "https://github.com/Jon-275/financial-model/blob/5b4e43bd8a3c6b8c83dcaa168dd066475bf2f7ba/docs/development/filing-status-plan.md#combined-workbook-release-evidence"
       }
     },
     "windows": {
