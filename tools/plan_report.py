@@ -5,6 +5,7 @@ from collections.abc import Callable
 from openpyxl.utils.cell import absolute_coordinate
 
 import risk_presentation as risk
+from filing_profile import PROFILE_ROW
 from state_policy import (
     CALIFORNIA_POLICY, FLORIDA_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
     WORKBOOK_JURISDICTION_ROW,
@@ -77,6 +78,11 @@ CASH_HEADERS = ('Year', 'Age', 'Income used', 'Savings used', 'Other spending',
                 'Healthcare', 'Tax due', 'Unpaid')
 SINGLE_FILING = 'EXACT(Inputs!$B$137,"Single")'
 SINGLE_FILING_SUFFIX = f'&IF({SINGLE_FILING},"   •   Single filer (diagnostic)","")'
+
+
+def opening_filing_label(reference: str) -> str:
+    """Show the opening filing status using the supported federal labels."""
+    return f'IF(EXACT({reference},"Joint"),"Married Filing Jointly",IF(EXACT({reference},"Single"),"Single",""))'
 
 
 def display_dollars(real_amount, price_index):
@@ -158,7 +164,8 @@ def _annual_amounts(row):
     return (*real_amounts[:2], *(display_dollars(amount, proj('G')) for amount in real_amounts[2:]))
 
 
-def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_profile: bool = False) -> None:
+def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_profile: bool = False,
+              with_state_filing: bool = False) -> None:
     """Author the printable Summary and Annual Detail for the active plan."""
     def summary(address, value, style='report_body'):
         put(SUMMARY, address, value, style)
@@ -176,7 +183,7 @@ def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_p
     unpaid_spending = f'INDEX(Cash_Flow!$Q$5:$Q$130,{gap})'
     cpi = price_index_at(gap)
     scenario = risk.short_scenario_name('Inputs!$B$7')
-    profile = SINGLE_FILING_SUFFIX if with_single_filing_profile else ''
+    profile = SINGLE_FILING_SUFFIX if with_single_filing_profile and not with_state_filing else ''
     context = f'=IFERROR("Scenario: "&{scenario}&"   •   Opening year: "&TEXT(Inputs!$B$130,"0"){profile},"Choose a scenario on Inputs")'
     dollars = '"$#,##0"'
     first_gap = display_dollars(f'({unpaid_tax}+{unpaid_spending})/{cpi}', cpi)
@@ -231,7 +238,7 @@ def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_p
     summary('B56', 'Savings used includes HSA payments. Spending and tax due include prior unpaid bills.', 'report_caption')
     summary('B57', f'=IF({ok},"Income timing","")', 'report_section')
     no_benefit = '"No Social Security benefit is entered for the couple."'
-    if with_single_filing_profile:
+    if with_single_filing_profile or with_state_filing:
         no_benefit = f'IF({SINGLE_FILING},"No Social Security benefit is entered.",{no_benefit})'
     summary('B58', f'=IF({ok},IF(Inputs!$B$44=0,{no_benefit},'
             'IF(Inputs!$B$45>Inputs!$B$53,"Social Security starts after the selected end age.",'
@@ -241,7 +248,7 @@ def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_p
     first_single = 'MAX(Inputs!$B$8+1,Inputs!$B$54+1)'
     survivor_note = (f'IF(AND({ok},{first_single}<=Inputs!$B$53),"From age "&{first_single}'
                      '&", the plan uses single-filer tax rules and "&TEXT(Inputs!$B$56,"0%")&" of the couple’s living costs.","")')
-    if with_single_filing_profile:
+    if with_single_filing_profile or with_state_filing:
         survivor_note = (f'IF({SINGLE_FILING},IF({ok},'
                          f'"This plan uses single-filer tax rules from the first projected year.",""),{survivor_note})')
     summary('B59', '=' + survivor_note, 'report_caption')
@@ -344,7 +351,7 @@ def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_p
         f'&IF({risk.NATIVE},Risk_Data!$BB$19&".","Expected inflation.")'),'report_caption')
     summary('B94','Markets and prices can behave differently from these assumptions. Review the plan regularly.','report_caption')
 
-    _stress_page(summary, ok, scenario, with_single_filing_profile=with_single_filing_profile)
+    _stress_page(summary, ok, scenario, with_single_filing_profile=with_single_filing_profile or with_state_filing)
 
     summary('K3', 'Plan navigation', 'report_section')
     for address, label in {
@@ -385,8 +392,10 @@ def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_p
 
 def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
                            with_single_filing_profile: bool = False,
-                           with_multi_state_policy: bool = False) -> None:
+                           with_multi_state_policy: bool = False,
+                           with_state_filing: bool = False) -> None:
     """Show the selected state policy and table provenance on the report."""
+    with_multi_state_policy = with_multi_state_policy or with_state_filing
     jurisdiction = f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
     version = f'Tax_Tables!{absolute_coordinate(WORKBOOK_CA_POLICY_VERSION_CELL)}'
     mode = 'Tax_Tables!$B$219'
@@ -412,6 +421,22 @@ def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
     scope_formula = (f'=IFERROR(IF({inputs_ok},IF({mode_ok},{scope},{mode_error}),'
                      f'"Review tax and opening year on Inputs."),{mode_error})')
     scenario = 'Inputs!$B$7'
+    if with_state_filing:
+        name = risk.short_scenario_name(scenario)
+        filing = opening_filing_label(f'Inputs!$B${PROFILE_ROW}')
+        short_scope = f'{filing}&" • State "&{jurisdiction}&" • "&{version}'
+        ready = f'AND({report_ok},{mode_ok},{filing}<>"")'
+        put(SUMMARY, 'B5', f'=IFERROR("Scenario: "&{name}&IF({ready}," • Opening filing: "&{filing},""),'
+            '"Choose a scenario on Inputs")', 'report_caption')
+        put(SUMMARY, 'B7', scope_formula, 'report_caption')
+        put(APPENDIX, 'B3', f'=IFERROR(IF({ready},"Scenario: "&{name}&" • "&{short_scope},'
+            f'{SUMMARY}!$B$7),"Review tax and filing on Inputs.")', 'report_caption')
+        table = f'IF({florida},"Federal tables",IF({mode}=1,"Published California tables","Baseline tax tables"))'
+        put(APPENDIX, 'B4', f'=IF({FUTURE_VIEW},"Future dollars","Today’s dollars")'
+            f'&IF({ready}," • "&{table},"")&". Opening balances first. Tax due includes carryover."', 'report_caption')
+        risk_scope = f'"Opening year "&TEXT(Inputs!$B$130,"0")&" • "&{short_scope}'
+        put(risk.SHEET, 'B9', risk.display(risk_scope), 'report_caption')
+        return
     if with_single_filing_profile:
         scenario = f'IF({SINGLE_FILING},{risk.short_scenario_name(scenario)},{scenario}){SINGLE_FILING_SUFFIX}'
     put(SUMMARY, 'B5', f'=IFERROR("Scenario: "&{scenario},"Choose a scenario on Inputs")', 'report_caption')

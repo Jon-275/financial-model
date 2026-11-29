@@ -11,7 +11,7 @@ from zipfile import ZipFile
 from native_model_acceptance import validate_trial
 from risk_engine.annual import AnnualModel, SHORTFALL, reconcile
 from risk_engine.funding import FundingInputs, solve_funding
-from risk_engine.scenario import ScenarioError, load_scenario
+from risk_engine.scenario import Scenario, ScenarioError, load_scenario
 from risk_engine.tax import TaxInputs
 from state_policy import (
     CALIFORNIA_POLICY, FLORIDA_POLICY, MULTI_STATE_NATIVE_SCHEMA, MULTI_STATE_PREVIEW_MARKET_DISABLED, StatePolicy,
@@ -34,7 +34,7 @@ CONVERSION_SCENARIO = {
 
 
 def calculate(source: Path, root: Path, name: str, office: str,
-              *, inputs: dict[str, int | str], trial: int, targeting: dict[str, int] | None = None) -> Path:
+              *, inputs: dict[str, int | float | str | None], trial: int, targeting: dict[str, int] | None = None) -> Path:
     """Save a recalculated copy without changing its source."""
     fixture = root / f'{name}.xlsx'
     output = root / name
@@ -100,9 +100,10 @@ def _verify_cells(sheet: Sheet, expected: dict[str, float | str]) -> None:
                 f'{sheet.title}!{address}: expected {value:.8f}, found {actual!r}')
 
 
-def verify_conversions(path: Path, policy: StatePolicy) -> None:
+def verify_conversions(path: Path, policy: StatePolicy, *, scenario: Scenario | None = None) -> None:
     """Independently price the two requested conversions for the first retirement year."""
-    scenario = load_scenario(path, allow_state_pilot=True)
+    if scenario is None:
+        scenario = load_scenario(path, allow_state_pilot=True)
     assert scenario.state_policy is policy
     model = AnnualModel(scenario)
     period, = model.periods

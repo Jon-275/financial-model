@@ -12,6 +12,8 @@ from openpyxl.utils.cell import absolute_coordinate
 
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
 import published_tax
+import state_filing
+from filing_risk_identity import WORKBOOK_FILING_SCHEMA_CELL, WORKBOOK_FILING_SCHEMA_LABEL, WORKBOOK_FILING_SCHEMA_LABEL_CELL
 from state_policy import (
     CALIFORNIA_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_JURISDICTION_ERROR,
     FLORIDA_POLICY, MULTI_STATE_WORKBOOK_SCHEMA, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
@@ -200,8 +202,11 @@ def candidate_formulas(ref, *, with_multi_state_policy=False):
 
 
 def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
-                                    *, with_single_filing_profile=False, with_multi_state_policy=False) -> None:
+                                    *, with_single_filing_profile: bool = False, with_multi_state_policy: bool = False,
+                                    with_state_filing: bool = False) -> None:
     """Author the state selector and verify the policy before annual calculations run."""
+    if with_state_filing and not (with_single_filing_profile and with_multi_state_policy):
+        raise ValueError('The combined tax gate requires both state and household filing inputs.')
     row = WORKBOOK_JURISDICTION_ROW
     code = CALIFORNIA_POLICY.jurisdiction
     selected = WORKBOOK_STATE_POLICY_SELECTION
@@ -241,6 +246,12 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
     error = f'"{WORKBOOK_JURISDICTION_ERROR}"'
     tax_inputs = _tax_input_check(with_single_filing_profile=with_single_filing_profile,
                                   with_multi_state_policy=with_multi_state_policy)
+    if with_state_filing:
+        filing_label = f'Tax_Tables!{absolute_coordinate(WORKBOOK_FILING_SCHEMA_LABEL_CELL)}'
+        filing_version = f'Tax_Tables!{absolute_coordinate(WORKBOOK_FILING_SCHEMA_CELL)}'
+        filing_checks = (f'NOT(_xlfn.ISFORMULA({filing_label})),EXACT({filing_label},"{WORKBOOK_FILING_SCHEMA_LABEL}"),'
+                         f'NOT(_xlfn.ISFORMULA({filing_version})),EXACT({filing_version},"{state_filing.FILING_SCHEMA}")')
+        tax_inputs = f'IF(AND({filing_checks}),{tax_inputs},"Check household filing setup on Inputs")'
     put('Inputs', 'B129', f'=IFERROR(IF(AND({checks}),{tax_inputs},{error}),{error})', 'note')
 
 

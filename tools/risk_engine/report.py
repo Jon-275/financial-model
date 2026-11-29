@@ -5,6 +5,7 @@ from math import sqrt
 import platform
 from statistics import median
 
+import state_filing
 from filing_profile import MARKET_DISABLED_REASON, PROFILE_ROW
 from state_policy import MULTI_STATE_PREVIEW_MARKET_DISABLED
 
@@ -107,10 +108,10 @@ def _allocations(scenario, returns, multiplier):
 
 def run_analysis(scenario, *, trials, seed, volatility, source_sha256, workbook_calculation,
                  progress=None):
-    if PROFILE_ROW in scenario.inputs:
+    if PROFILE_ROW in scenario.inputs and not scenario.state_filing:
         raise ValueError(MARKET_DISABLED_REASON)
     if scenario.state_pilot:
-        raise ValueError(MULTI_STATE_PREVIEW_MARKET_DISABLED)
+        raise ValueError(state_filing.PREVIEW_MARKET_DISABLED if scenario.state_filing else MULTI_STATE_PREVIEW_MARKET_DISABLED)
     if not 1 <= trials <= MAX_TRIALS:
         raise ValueError(f'Trial count must be between 1 and {MAX_TRIALS:,}.')
     model = AnnualModel(scenario)

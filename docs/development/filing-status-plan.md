@@ -109,6 +109,17 @@ survivor projections. The guarded v3 market run covers Single.
 | One-earner Joint | `b2083bdaa1528b54729b80f60bf929294bdeba3633a9cb1271a075f1f5dff7de` |
 | Joint to survivor | `bb47bc838ffdf8bac03618d9c6de0ee71c8cae46eec96144101e1b96edf0ae96` |
 
+## California and Florida integration
+
+The combined workbook uses one state selector and one household filing
+profile per scenario. Joint and Single both use the state selected for that
+scenario. Florida keeps any entered California loss available for a later
+state change. Applicable dated return facts remain part of Medicare lookback.
+
+The guarded preview passed independent annual reconciliation in all four
+state and profile combinations in Calc. The preview can inspect a trial.
+The native and public release checks follow separately.
+
 ## Primary sources
 
 - Medicare looks at the filed status and income for the applicable past tax year. The dated-history diagnostic verifies those two facts when covered people need them. It also checks an extended market trial, where the additional year can make a past return relevant. [SSA Medicare lookback](https://secure.ssa.gov/poms.nsf/lnx/0601101010) · [SSA filing status and tiers](https://secure.ssa.gov/poms.nsf/lnx/0601101020)

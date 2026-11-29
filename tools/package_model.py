@@ -20,6 +20,7 @@ import native_risk
 import native_layout
 import decision_layout
 import native_package
+import state_filing
 from state_policy import MULTI_STATE_WORKBOOK_SCHEMA, WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_SCHEMA_CELL
 from openpyxl.formula.translate import Translator
 from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
@@ -92,6 +93,7 @@ def main():
         with_multi_state_policy = (
             plan['cells'].get('Tax_Tables', {}).get(WORKBOOK_STATE_POLICY_SCHEMA_CELL) == MULTI_STATE_WORKBOOK_SCHEMA
         )
+        with_state_filing = plan['cells'].get('Risk_Data', {}).get('Z2') == state_filing.NATIVE_SCHEMA
         profile_row = input_validation.WORKBOOK_HOUSEHOLD_PROFILE_ROW
         with_single_filing_profile = f'B{profile_row}' in plan['cells'].get('Inputs', {})
         with_irmaa_history = f'B{HISTORY_CHECK_ROW}' in plan['cells'].get('Inputs', {})
@@ -199,7 +201,8 @@ def main():
             input_validation.apply(n, root, with_state_policy=with_state_policy,
                                    with_single_filing_profile=with_single_filing_profile,
                                    with_irmaa_history=with_irmaa_history,
-                                   with_multi_state_policy=with_multi_state_policy)
+                                   with_multi_state_policy=with_multi_state_policy,
+                                   with_state_filing=with_state_filing)
             protection.apply(n, root)
             workbook_metadata.clear_revision_ids(root)
             changes[part]=pack(root); print(n,len(edits),flush=True)

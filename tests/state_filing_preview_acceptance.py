@@ -1,0 +1,155 @@
+"""Recalculate combined California and Florida household previews in Calc."""
+
+from argparse import ArgumentParser
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from filing_profile import PROFILE_ROW
+from florida_policy_parity import CONVERSION_REQUEST, CONVERSION_SCENARIO, calculate, verify_conversions
+from irmaa_return_history_acceptance import COMMON
+from native_model_acceptance import validate_trial
+from risk_engine.annual import AnnualModel, reconcile
+from risk_engine.scenario import Scenario, ScenarioError, load_scenario
+import state_filing
+from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY, StatePolicy, WORKBOOK_JURISDICTION_ERROR
+from xlsx_read import Workbook
+
+
+BASE_INPUTS = {
+    'B4': 1, 'B130': 2026, **{f'D{row}': value for row, value in COMMON.items()},
+    'D10': 64, 'D12': 90_000, 'D36': 48_000, 'D104': 64, 'D128': 12_000,
+}
+
+
+def preview_scenario(path: Path) -> Scenario:
+    """Read the preview only through the explicit independent annual route."""
+    try:
+        load_scenario(path)
+    except ScenarioError as error:
+        assert 'preview' in str(error), error
+    else:
+        raise AssertionError('The guarded preview entered the ordinary analysis route.')
+    return load_scenario(path, allow_state_filing_preview=True)
+
+
+def verify_annual(path: Path, policy: StatePolicy, profile: str) -> None:
+    """Check selected state, household, payroll, Medicare and the stored-results guard."""
+    scenario = preview_scenario(path)
+    assert scenario.state_policy is policy and scenario.inputs[PROFILE_ROW] == profile
+    model = AnnualModel(scenario)
+    receipt = reconcile(model, model.run(model.baseline_returns, audit=True))
+    assert receipt['years'] == 4
+    with Workbook(path) as book:
+        inputs, trial_inputs = book['Inputs'], book['Trial_Inputs']
+        assert inputs['B136'].value == trial_inputs['B136'].value == policy.jurisdiction
+        assert inputs['B137'].value == trial_inputs['B137'].value == profile
+        assert inputs['B141'].value == trial_inputs['B141'].value == 2026
+        expected_loss = 12_000 if policy is CALIFORNIA_POLICY else 0
+        assert inputs['D128'].value == 12_000
+        assert inputs['B128'].value == trial_inputs['B128'].value == expected_loss
+        for name in ('Projection', 'Trial_Projection'):
+            projection = book[name]
+            assert projection['BY5'].value == expected_loss
+            assert projection['CH6'].value == profile
+            assert projection['CH7'].value == ('Survivor' if profile == 'Joint' else 'Single')
+            assert projection['F6'].value == ('MFJ' if profile == 'Joint' else 'Single')
+            assert projection['F7'].value == 'Single'
+            assert projection['AR6'].value > 0
+            assert (projection['AU6'].value > 0 if policy is CALIFORNIA_POLICY else projection['AU6'].value == 0)
+            if policy is FLORIDA_POLICY:
+                assert projection['AT6'].value == projection['AT7'].value == 0
+        for name in ('Healthcare', 'Trial_Healthcare'):
+            assert book[name]['W7'].value == 1
+        market, results = book['Market_Paths'], book['Risk_Data']
+        assert market['J3'].value == market['AL4'].value == market['AL5'].value == market['AL6'].value == 'OK'
+        assert inputs['B142'].value == 'OK'
+        assert market['AL3'].value == state_filing.PREVIEW_MARKET_DISABLED
+        assert market['BB3'].value in (None, '')
+        assert results['Z2'].value == state_filing.NATIVE_SCHEMA and results['Z1'].value == 'invalid'
+        assert all(results[f'Z{row}'].value in (None, '') for row in range(6, 12))
+        assert book['Risk_Trials']['C7'].value == 1 and book['Risk_Trials']['A8'].value in (None, '')
+        opening_filing = 'Married Filing Jointly' if profile == 'Joint' else 'Single'
+        assert opening_filing in book['Summary']['B5'].value
+        assert policy.version in book['Summary']['B7'].value
+        assert opening_filing in book['Annual Detail']['B3'].value
+    print(f'PASS {path.stem}: {receipt["values_compared"]:,} base annual values.', flush=True)
+    validate_trial(path, path, allow_state_filing_preview=True)
+
+
+def verify_invalid(path: Path, prefix: str, location: str) -> None:
+    """Check a malformed active control blocks annual calculations and trial inspection."""
+    with Workbook(path) as book:
+        assert book['Inputs']['B70'].value == book['Trial_Inputs']['B70'].value == 0
+        assert book['Market_Paths']['J3'].value.startswith(prefix)
+        assert book['Risk_Data']['Z1'].value == 'invalid'
+    try:
+        load_scenario(path, allow_state_filing_preview=True)
+    except ScenarioError as error:
+        assert location in str(error), error
+    else:
+        raise AssertionError(f'The preview accepted invalid input at {location}.')
+    print(f'PASS {path.stem}: {location} blocks the base and trial.', flush=True)
+
+
+def verify_longer_history(path: Path) -> None:
+    """Allow a short inspection when only the extended batch needs a past return."""
+    preview_scenario(path)
+    with Workbook(path) as book:
+        market = book['Market_Paths']
+        assert book['Inputs']['B142'].value == market['AL5'].value == market['J3'].value == 'OK'
+        assert market['AL6'].value.startswith('Enter the matching tax year')
+        assert book['Risk_Trials']['C7'].value == 1
+    print('PASS the short inspection stays available when only a longer trial needs the return.', flush=True)
+
+
+def main() -> None:
+    """Verify all four combined choices and applicable state and Medicare guards."""
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument('workbook', type=Path, help='Packaged state and filing preview')
+    parser.add_argument('--soffice', default='soffice')
+    args = parser.parse_args()
+    with TemporaryDirectory(prefix='state-filing-preview-') as directory, ThreadPoolExecutor(max_workers=2) as pool:
+        root = Path(directory)
+
+        def annual(policy: StatePolicy, profile: str, trial: int) -> None:
+            """Calculate and independently price one state and household combination."""
+            name = f'{policy.jurisdiction.lower()}-{profile.lower()}'
+            answers = {**BASE_INPUTS, 'D136': policy.jurisdiction, 'D137': profile,
+                       'D139': 'MFJ' if profile == 'Joint' else 'Single'}
+            path = calculate(args.workbook, root, name, args.soffice, inputs=answers, trial=trial)
+            verify_annual(path, policy, profile)
+
+        def invalid(name: str, address: str, value: str | int, prefix: str) -> None:
+            """Calculate one deliberately invalid active input."""
+            answers = {**BASE_INPUTS, 'D136': 'FL', address: value}
+            path = calculate(args.workbook, root, name, args.soffice, inputs=answers, trial=1)
+            verify_invalid(path, prefix, f'Inputs!{address}')
+
+        futures = [pool.submit(annual, policy, profile, trial) for policy, profile, trial in (
+            (CALIFORNIA_POLICY, 'Joint', 1), (CALIFORNIA_POLICY, 'Single', 2201),
+            (FLORIDA_POLICY, 'Joint', 1001), (FLORIDA_POLICY, 'Single', 1),
+        )]
+        futures.extend(pool.submit(invalid, name, address, value, prefix) for name, address, value, prefix in (
+            ('invalid-state', 'D136', 'fl', WORKBOOK_JURISDICTION_ERROR),
+            ('invalid-profile', 'D137', 'single', 'Check household identity'),
+            ('invalid-history', 'D141', 2025, 'Enter the matching tax year'),
+        ))
+        for future in futures:
+            future.result()
+
+        longer = calculate(args.workbook, root, 'longer-history', args.soffice,
+                           inputs={**BASE_INPUTS, 'D136': 'FL', 'D53': 63, 'D141': None}, trial=1)
+        verify_longer_history(longer)
+        targeting = {'B5': 61, 'B21': CONVERSION_REQUEST, 'B36': CONVERSION_REQUEST}
+        florida = calculate(args.workbook, root, 'single-conversion-fl', args.soffice, trial=0, targeting=targeting,
+                            inputs={**CONVERSION_SCENARIO, 'B130': 2026, 'D52': 36_000, 'D104': 65,
+                                    'D121': 1, 'D137': 'Single'})
+        verify_conversions(florida, FLORIDA_POLICY, scenario=preview_scenario(florida))
+        california = calculate(florida, root, 'single-conversion-ca', args.soffice,
+                               inputs={'D136': 'CA'}, trial=0, targeting=targeting)
+        verify_conversions(california, CALIFORNIA_POLICY, scenario=preview_scenario(california))
+
+
+if __name__ == '__main__':
+    main()

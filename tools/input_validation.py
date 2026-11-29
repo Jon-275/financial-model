@@ -106,9 +106,9 @@ RULES = {
 }
 
 
-def apply(name, root, *, with_state_policy: bool = False,
+def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
           with_single_filing_profile: bool = False, with_irmaa_history: bool = False,
-          with_multi_state_policy: bool = False) -> None:
+          with_multi_state_policy: bool = False, with_state_filing: bool = False) -> None:
     """Attach the input rules for this worksheet and authored policy schema."""
     rules = RULES.get(name)
     if not rules:
@@ -128,10 +128,14 @@ def apply(name, root, *, with_state_policy: bool = False,
     if name == 'Inputs' and with_single_filing_profile:
         row = WORKBOOK_HOUSEHOLD_PROFILE_ROW
         selected = f'D{row}'
-        rules = (*rules, _custom(f'{selected}:F{row}',
+        rule = _custom(f'{selected}:F{row}',
                                  f'AND(OR(EXACT({selected},"Joint"),EXACT({selected},"Single")),'
                                  f'NOT(_xlfn.ISFORMULA({selected})))',
-                                 'Enter Joint or Single as text.'))
+                                 'Enter Joint or Single as text.')
+        if with_state_filing:
+            rule = (_rows(row), 'list', None, '"Joint,Single"', None,
+                    'Choose Joint or Single.', False)
+        rules = (*rules, rule)
     if name == 'Inputs' and with_irmaa_history:
         for entry in HISTORY:
             selected = f'D{entry.status}'
