@@ -4,6 +4,7 @@ Sources:
     2026 estimate and bracket chart: https://dor.mo.gov/forms/MO-1040ES_2026.pdf
     Married combined return: https://revisor.mo.gov/main/OneSection.aspx?section=143.031
     Modified AGI: https://revisor.mo.gov/main/OneSection.aspx?section=143.121
+    Net capital gain examples: https://dor.mo.gov/faq/taxation/individual/capital-gains-subtraction.html
     Federal tax deduction: https://revisor.mo.gov/main/OneSection.aspx?section=143.171
     Pension and Social Security: https://dor.mo.gov/faq/taxation/individual/pension.html
     Form MO-1040 and MO-A allocation: https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf
@@ -11,7 +12,8 @@ Sources:
 
 from bisect import bisect_left
 from dataclasses import dataclass
-from math import floor, isfinite
+from decimal import Decimal, ROUND_HALF_UP
+from math import isfinite
 
 
 _UPPER_TAX_BOUNDS = (1_348, 2_696, 4_044, 5_392, 6_740, 8_088, 9_436)
@@ -23,7 +25,11 @@ _FEDERAL_DEDUCTION_RATES = (.35, .25, .15, .05, 0)
 
 @dataclass(frozen=True, slots=True)
 class MissouriOwner:
-    """Form MO-A facts for one owner, using taxable income already allocated federally."""
+    """Form MO-A facts for one owner, using income already allocated federally.
+
+    Signed owner capital amounts must sum to federal Form 1040 line 7a after
+    netting gains, losses and carryovers.
+    """
 
     age: int
     federal_agi: float
@@ -85,8 +91,9 @@ def _state_taxable_income(agi: tuple[float, ...], taxable_income: float) -> tupl
         return (taxable_income,)
     if taxable_income == 0:
         return (0.0, 0.0)
-    share = max(0.0, min(1.0, agi[0] / sum(agi)))
-    primary_percent = floor(share * 100 + .5)
+    owner_agi, spouse_agi = (Decimal(str(amount)) for amount in agi)
+    percent = 100 * owner_agi / (owner_agi + spouse_agi)
+    primary_percent = min(100, max(0, int(percent.to_integral_value(rounding=ROUND_HALF_UP))))
     primary = taxable_income * primary_percent / 100
     return primary, taxable_income - primary
 
@@ -105,7 +112,8 @@ def estimate_missouri_tax(
 
     Eligible federal tax is the Missouri return calculation after applicable
     adjustments. W-2 withholding and federal payroll taxes are outside that
-    input. The estimate covers the standard deduction and listed modifications.
+    input. The estimate uses unrounded dollar amounts through the deduction
+    and rate thresholds. It covers the standard deduction and listed adjustments.
     """
     if type(year) is not int or year != 2026:
         raise ValueError('The Missouri estimate has a verified annual bracket chart for 2026.')

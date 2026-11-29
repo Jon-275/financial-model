@@ -33,6 +33,13 @@ class MissouriTaxTests(unittest.TestCase):
         self.assertAlmostEqual(quote.owner_tax[0], 298.908)
         self.assertAlmostEqual(quote.owner_tax[1], 280.108)
 
+    def test_owner_percentage_rounds_up_at_a_binary_half_point(self) -> None:
+        """An exact 14.5 percent rounds to 15 on the combined return."""
+        owner, spouse = MissouriOwner(45, 7_250), MissouriOwner(45, 42_750)
+        quote = estimate_missouri_tax(2026, 'MFJ', owner, 0, spouse)
+        self.assertEqual(quote.owner_taxable_income, (2_670, 15_130))
+        self.assertAlmostEqual(quote.total_tax, 557.058)
+
     def test_negative_federal_agi_is_floored_before_state_additions(self) -> None:
         """Preserve the Missouri addition after applying the federal AGI floor."""
         owner = MissouriOwner(45, -20_000, other_state_additions=20_100)
