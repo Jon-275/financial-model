@@ -24,6 +24,8 @@ DOLLAR_VIEWS = {'today': 'Today’s dollars', 'future': 'Future dollars'}
 CHART = '{http://schemas.openxmlformats.org/drawingml/2006/chart}'
 DRAWING = '{http://schemas.openxmlformats.org/drawingml/2006/main}'
 PORTFOLIO_CHART = 'xl/charts/chart1.xml'
+CALIFORNIA_REPORT_TAX_SCOPE = 'US federal and California taxes'
+FLORIDA_REPORT_TAX_SCOPE = 'US federal taxes · Florida resident'
 
 
 def report_context(source: Path) -> tuple[str, str]:
@@ -38,14 +40,15 @@ def report_context(source: Path) -> tuple[str, str]:
 
 def project(source: Path, output: Path, title: str, paper: str,
             dollar_view: str | None, fictional_footer: bool, *, calc_export: bool = False,
-            california_candidate: bool = False) -> None:
+            california_candidate: bool = False, florida_candidate: bool = False) -> None:
     """Keep the original data, chart and print ranges in an isolated workbook copy."""
     if calc_export and (title != 'Summary' or dollar_view is not None):
         raise ValueError('Calc export requires Summary and the saved dollar view. Save the desired view before exporting.')
     if source.suffix.lower() != '.xlsm' or output.suffix.lower() != '.xlsx' or output.exists() or output.is_symlink():
         raise ValueError('Use a fictional macro-enabled source and a new .xlsx output path.')
-    audit_sample_workbook(source, california_candidate=california_candidate)
+    audit_sample_workbook(source, california_candidate=california_candidate, florida_candidate=florida_candidate)
     context = report_context(source) if fictional_footer else None
+    tax_scope = FLORIDA_REPORT_TAX_SCOPE if florida_candidate else CALIFORNIA_REPORT_TAX_SCOPE
     reader = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True)
     with TemporaryDirectory(dir=output.parent) as temp:
         staged = Path(temp) / 'report.xlsx'
@@ -84,7 +87,7 @@ def project(source: Path, output: Path, title: str, paper: str,
                             '[Content_Types].xml': types}
             for name, part in parts.items():
                 sheet = etree.fromstring(original.read(part), reader)
-                if apply_view(sheet, name, title, paper, dollar_view, context):
+                if apply_view(sheet, name, title, paper, dollar_view, context, tax_scope=tax_scope):
                     replacements[part] = sheet
             if calc_export:
                 chart = etree.fromstring(original.read(PORTFOLIO_CHART), reader)
@@ -144,7 +147,8 @@ def visible_ages(first: int, last: int) -> tuple[str, ...]:
 
 
 def apply_view(sheet: etree._Element, name: str, title: str, paper: str,
-               dollar_view: str | None, context: tuple[str, str] | None) -> bool:
+               dollar_view: str | None, context: tuple[str, str] | None, *,
+               tax_scope: str = CALIFORNIA_REPORT_TAX_SCOPE) -> bool:
     """Change only requested tab and print settings on a disposable worksheet."""
     changed = False
     for view in sheet.findall(f'{q("sheetViews")}/{q("sheetView")}'):
@@ -160,7 +164,7 @@ def apply_view(sheet: etree._Element, name: str, title: str, paper: str,
             footer = sheet.find(f'{q("headerFooter")}/{q("oddFooter")}')
             if footer is None:
                 raise ValueError('The selected worksheet has no print footer.')
-            footer.text = (f'&L&"Arial,Regular"&9Fictional example · {context[1]} · US federal and California taxes.'
+            footer.text = (f'&L&"Arial,Regular"&9Fictional example · {context[1]} · {tax_scope}.'
                            '&R&"Arial,Regular"&9Page &P of &N')
             if name == 'Summary':
                 cell = sheet.find(f'.//{q("c")}[@r="B6"]')
@@ -198,9 +202,12 @@ if __name__ == '__main__':
                         help='Override the selector for a recalculated native Excel preview')
     parser.add_argument('--fictional-footer', action='store_true', help='Show the saved example preparation date in print')
     parser.add_argument('--calc-export', action='store_true', help='Encode verified repeated records for a Calc print copy')
-    parser.add_argument('--california-candidate', action='store_true', help='Use the audited, fictional v2 candidate')
+    candidate = parser.add_mutually_exclusive_group()
+    candidate.add_argument('--california-candidate', action='store_true', help='Use the audited, fictional v2 candidate')
+    candidate.add_argument('--florida-candidate', action='store_true', help='Use the audited, fictional Florida v4 candidate')
     args = parser.parse_args()
     project(args.source, args.output, args.sheet, args.paper, args.dollar_view, args.fictional_footer,
-            calc_export=args.calc_export, california_candidate=args.california_candidate)
+            calc_export=args.calc_export, california_candidate=args.california_candidate,
+            florida_candidate=args.florida_candidate)
     with args.output.open('rb') as exported:
         print(f'Fictional print projection SHA-256 {file_digest(exported, "sha256").hexdigest()}')
