@@ -43,6 +43,8 @@ python3 tests/model_acceptance.py --release "$workbook"
 RISK_TEST_WORKBOOK="$workbook" PYTHONPATH=tools python3 -m unittest discover -s tests -p 'test_*.py'
 ```
 
+The v4 compatibility tests load the workbook from the pinned v1.2.0 release commit and check its hash. For a shallow clone, run `git fetch --no-tags --depth=1 origin a09b444cd62cff1906f77b86ec8584b6504ffb18` first.
+
 GitHub recalculates sample plans in LibreOffice and compares them with expected results. A failure lists the command and case. Follow the separate annual review for tax changes. [Workbook checks workflow](../.github/workflows/workbook-checks.yml) · [Annual tax review](../docs/annual-tax-review.md)
 
 Open a pull request into `main`. **Workbook checks**, **Greptile Review** and **Gemini Review** must pass on the latest commit. Address every open review thread before merging. [Branch rules](https://github.com/Jon-275/financial-model/rules/27295551)
