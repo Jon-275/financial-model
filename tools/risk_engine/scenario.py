@@ -376,9 +376,17 @@ def _state_runtime_layout(raw: Workbook, *, with_state_filing: bool = False) -> 
     gate_start = f'=IF(Inputs!B129="{WORKBOOK_JURISDICTION_ERROR}",Inputs!B129,'
     gate_inputs = ('Inputs!B70', 'Risk_Settings!B29', 'Risk_Settings!B30', 'Risk_Settings!B35', '"OK"')
     if with_state_filing:
+        from native_risk import BATCH_HISTORY_HORIZON, filing_inspection_formula
+
         _state_filing_controls(raw, selected)
-        if gate.value != state_filing.BATCH_STATUS_FORMULA:
-            _invalid('Market_Paths!AL3', 'expected the authored combined market validation formula')
+        for address, formula in (
+            ('AL3', state_filing.BATCH_STATUS_FORMULA),
+            ('AL4', filing_inspection_formula(with_state_policy=True, with_irmaa_history=True, with_state_filing=True)),
+            ('AL5', irmaa_history.workbook_status_formula(end_age='$F$3', prefix='Inputs!')),
+            ('AL6', irmaa_history.workbook_status_formula(end_age=BATCH_HISTORY_HORIZON, prefix='Inputs!')),
+        ):
+            if market[address].value != formula:
+                _invalid(f'Market_Paths!{address}', 'expected the authored combined market validation formula')
     elif (gate.data_type != 'f' or not isinstance(gate.value, str) or not gate.value.startswith(gate_start)
           or any(reference not in gate.value for reference in gate_inputs)):
         _invalid('Market_Paths!AL3', 'expected the authored state and market validation formula')
@@ -419,6 +427,10 @@ def _state_runtime_policy(raw: Workbook, cached: Workbook, *, native_market: boo
     # Independent Python analysis uses the base horizon and its own market settings.
     if native_market and _cell(market['AL3'], 'Market_Paths!AL3') != 'OK':
         _invalid('Market_Paths!AL3', 'recalculate and review the market assumptions')
+    if with_state_filing and native_market:
+        for address in ('AL4', 'AL5', 'AL6'):
+            if _cell(market[address], f'Market_Paths!{address}') != 'OK':
+                _invalid(f'Market_Paths!{address}', 'recalculate and review the dated returns before running risk')
     record = _cell(market['BB3'], 'Market_Paths!BB3')
     version = state_filing.NATIVE_CONTEXT if with_state_filing else MULTI_STATE_NATIVE_CONTEXT
     prefix = f'{version}n{selected}.00000000000000E+00|'
@@ -1163,6 +1175,10 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
                 _invalid(location, 'enter retirement spending for the longer market tests')
         # The input status on the sheet may cover a shorter selected plan.
         # Apply the same raw return rules to the largest independent stress horizon.
+        _read_irmaa_history(raw['Inputs'], cached['Inputs'], dict(inputs), selected_col, end_age=horizon)
+    if with_state_filing and native_state_runtime:
+        selected_col = get_column_letter(selected + 3)
+        horizon = max(int(inputs[53]), state_filing.MAX_STRESS_END_AGE)
         _read_irmaa_history(raw['Inputs'], cached['Inputs'], dict(inputs), selected_col, end_age=horizon)
     wage_label = raw['Inputs']['A13'].value
     if wage_label not in ('Real wage growth', 'Annual wage growth'):

@@ -8,6 +8,7 @@ import state_filing
 from filing_profile import HOUSEHOLD_LABEL, PROFILE_ROW
 from filing_risk_identity import FILING_SELECTOR_FORMULAS, WORKBOOK_FILING_SCHEMA_LABEL
 import irmaa_history
+from native_risk import BATCH_HISTORY_HORIZON, filing_inspection_formula
 from risk_engine.scenario import ScenarioError, validate_state_filing_layout, validate_state_runtime_layout
 from state_policy import (
     CALIFORNIA_POLICY, FLORIDA_POLICY, WORKBOOK_FLORIDA_POLICY_VERSION_LABEL, WORKBOOK_JURISDICTION_LABEL,
@@ -43,6 +44,9 @@ def workbook(state: str, profile: str) -> Workbook:
     ):
         tax[address] = value
     market['AL3'] = state_filing.BATCH_STATUS_FORMULA
+    market['AL4'] = filing_inspection_formula(with_state_policy=True, with_irmaa_history=True, with_state_filing=True)
+    market['AL5'] = irmaa_history.workbook_status_formula(end_age='$F$3', prefix='Inputs!')
+    market['AL6'] = irmaa_history.workbook_status_formula(end_age=BATCH_HISTORY_HORIZON, prefix='Inputs!')
     market['BB3'] = f'="{state_filing.NATIVE_CONTEXT}"&BD5&BD6'
     return raw
 
@@ -67,6 +71,7 @@ class StateFilingLayoutTests(unittest.TestCase):
             ('Inputs', 'D137', '="Single"'),
             ('Inputs', 'B139', '="Single"'),
             ('Market_Paths', 'AL3', '="OK"'),
+            ('Market_Paths', 'AL6', '="OK"'),
             ('Market_Paths', 'BB3', '="native-risk-v4|"&BD5&BD6'),
         ):
             with self.subTest(sheet=sheet, cell=address):
