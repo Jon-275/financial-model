@@ -1,6 +1,7 @@
 """Build a native Excel trial model from the same annual financial compiler."""
 import investment_results
 import irmaa_history
+import oregon_workbook
 import state_catalog
 import state_filing
 from copy import deepcopy
@@ -83,7 +84,8 @@ def _settings(m):
 
 
 def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
-                  with_single_native_profile: bool = False, with_irmaa_history: bool = False) -> None:
+                  with_single_native_profile: bool = False, with_irmaa_history: bool = False,
+                  with_oregon_preview: bool = False) -> None:
     """Instantiate the compiled financial formulas; do not maintain a second policy."""
     for source, target in MODEL_SHEETS.items():
         if source == 'Inputs':
@@ -113,6 +115,11 @@ def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool 
             row = int(''.join(c for c in address if c.isdigit()))
             style = m.styles[source].get(address,
                 'header' if row==4 else 'report_caption' if row in (2,3) else 'money')
+            # The preview has no Oregon trial quote. Its audit column must
+            # withhold the base quote even though the solver itself is dormant.
+            if (with_oregon_preview and source == 'Funding_Calc' and isinstance(value, str)
+                    and value.startswith(f"='{oregon_workbook.SHEET}'!")):
+                value = '=""'
             m.put(target,address,_rename(value),style)
         m.shared[target] = deepcopy(m.shared[source])
     trial_inputs = MODEL_SHEETS['Inputs']
@@ -446,7 +453,8 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
         raise ValueError('Oregon requires the annual preview.')
     _settings(m)
     _clone_annual(m, baseline, with_state_policy=with_state_policy,
-                  with_single_native_profile=with_single_native_profile, with_irmaa_history=with_irmaa_history)
+                  with_single_native_profile=with_single_native_profile, with_irmaa_history=with_irmaa_history,
+                  with_oregon_preview=with_oregon_preview)
     _calendar_and_returns(m, with_state_policy=with_state_policy, with_single_native_profile=with_single_native_profile,
                           with_irmaa_history=with_irmaa_history, with_filing_identity=with_filing_identity,
                           with_filing_candidate=with_filing_candidate, with_multi_state_pilot=with_multi_state_pilot,
