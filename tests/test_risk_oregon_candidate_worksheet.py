@@ -6,12 +6,15 @@ from math import isclose
 import os
 from pathlib import Path
 from shutil import which
+from subprocess import run
+from sys import executable
 from tempfile import TemporaryDirectory
 import unittest
 
 from openpyxl.utils import get_column_letter
 
 from author_model import author
+from fixtures import COMMON
 from oregon_candidate_worksheet import SCHEDULE, candidate_formulas, schedule_cells
 from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
 from risk_engine.oregon_tax import (
@@ -20,6 +23,7 @@ from risk_engine.oregon_tax import (
 from risk_engine.tax import TaxInputs, TaxTables
 from state_policy import FLORIDA_POLICY
 from workbook_recalc import recalculate
+from xlsx_acceptance import prepare_xlsx
 from xlsx_read import Workbook
 
 
@@ -39,6 +43,66 @@ DEFAULT = {
 
 
 class OregonCandidateWorksheetTests(unittest.TestCase):
+    @unittest.skipUnless(SOFFICE, 'LibreOffice is required for Oregon worksheet parity')
+    def test_selected_aca_cliff_flows_to_settlement_and_healthcare(self) -> None:
+        """Keep the credit at exactly 400% when the funding quote sells brokerage."""
+        root = Path(__file__).resolve().parents[1]
+        template = root / 'workbook/build-template.xlsx'
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            plan, authored, preview, source = (folder / name for name in (
+                'plan.json', 'authored.xlsx', 'preview.xlsx', 'aca-boundary.xlsx',
+            ))
+            run([executable, str(root / 'tools/model_plan.py'), '--test-oregon-annual-preview',
+                 str(template), str(plan)], check=True, capture_output=True)
+            run([executable, str(root / 'tools/author_model.py'), str(plan), str(authored)],
+                check=True, capture_output=True)
+            run([executable, str(root / 'tools/package_model.py'), str(template), str(plan),
+                 str(authored), str(preview)], check=True, capture_output=True)
+            prepare_xlsx(preview, source, {
+                'Inputs': {**COMMON['Inputs'], 'B130': 2026, 'B131': 0, 'D8': 62, 'D9': 60,
+                           'D10': 63, 'D25': 10_000.07, 'D26': 100_000, 'D37': 61_152.945,
+                           'D51': 10_000.07, 'D53': 63, 'D98': 0, 'D101': 1, 'D102': 1,
+                           'D104': 65, 'D106': 10_000, 'D116': 1, 'D119': 14_000,
+                           'D127': 0, 'D128': 0, 'D132': 0, 'D136': 'OR', 'D137': 'Single',
+                           'D139': 'Single', 'D141': 2026, **{f'D{row}': 0 for row in range(143, 147)}},
+                'Asset_Allocation': COMMON['Asset_Allocation'],
+                'Tax_Tables': {'B219': 1},
+                'Risk_Trials': {'B3': 1},
+            })
+            target = folder / 'saved'
+            target.mkdir()
+            saved = recalculate(source, target, folder / 'profile', str(SOFFICE), 360)
+            # At $63,840 of income the credit is 14,000 - 63,840 * .1022.
+            # The exact draw leaves .002 in cash. The previous cent is unfunded.
+            expected = {
+                'Oregon_Funding': {'B12': 73_840.07, 'B16': 'Funded', 'B17': .002},
+                'Projection': {'V6': 10_000.07, 'W6': 63_840, 'AK6': 63_840, 'AN6': 5_412.8,
+                               'AT6': 4_749.875, 'AV6': 10_162.675},
+                'Healthcare': {'AC6': 63_840, 'AD6': 4, 'R6': 7_475.552, 'S6': 2_524.448},
+                'Cash_Flow': {'AC6': 7_475.552, 'M6': 10_162.675, 'Q6': 0, 'AM6': 'OK'},
+                'Checks': {'K6': 0},
+                'Planning Metrics': {'B25': 'YES'},
+                'Trial_Inputs': {'B70': 0},
+            }
+            with Workbook(saved) as book:
+                for sheet, cells in expected.items():
+                    for address, value in cells.items():
+                        with self.subTest(sheet=sheet, cell=address):
+                            actual = book[sheet][address].value
+                            if isinstance(value, str):
+                                self.assertEqual(actual, value)
+                            else:
+                                self.assertAlmostEqual(actual, value, places=7)
+                for address in ('AC6', 'R6'):
+                    self.assertIn(book['Trial_Healthcare'][address].value, (None, ''))
+                trial_funding = book['Trial_Funding_Calc']
+                quote_sources = [cell.coordinate for row in trial_funding.iter_rows() for cell in row
+                                 if isinstance(cell.value, str) and cell.value.startswith('Oregon_Funding!')]
+                self.assertTrue(quote_sources)
+                for address in quote_sources:
+                    self.assertIn(trial_funding[address.replace('BD', 'BE', 1)].value, (None, ''))
+
     @classmethod
     def setUpClass(cls) -> None:
         """Use the published federal tables already used by the workbook."""

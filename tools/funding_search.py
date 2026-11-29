@@ -5,6 +5,7 @@ then refine to a cent. Every evaluated draw has its own tax and ACA credit.
 """
 import re
 
+import oregon_workbook
 from openpyxl.formula.tokenizer import Tokenizer
 from openpyxl.utils.cell import column_index_from_string, coordinate_from_string, get_column_letter as L
 
@@ -45,14 +46,17 @@ def _detail_formula(formula):
     return tokens.render()
 
 
-def headers(m,sheet,tax):
-    m.row(sheet, 1, ['Year', 'Age', 'Calculation step', *BASE_HEADERS, *tax.EXTRA_HEADERS.values(),
+def headers(m,sheet,tax,*,with_oregon_preview=False):
+    base = [name.replace('California', 'State') for name in BASE_HEADERS] if with_oregon_preview else BASE_HEADERS
+    m.row(sheet, 1, ['Year', 'Age', 'Calculation step', *base, *tax.EXTRA_HEADERS.values(),
                     'Candidate point or lower bound', 'Best funding margin', 'Best available draw'], 'header')
 
-def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False):
+def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, with_oregon_preview=False):
     col=columns(tax)
     p,prev,cash,h=(c[k] for k in ('p','prev','cash','health'))
-    enabled=c['active']; cap=cash('K'); mandatory=p('T'); trad_limit=cash('I'); broker_cap=cash('H')
+    base_enabled=c['active']; cap=cash('K'); mandatory=p('T'); trad_limit=cash('I'); broker_cap=cash('H')
+    oregon = oregon_workbook.ACTIVE if with_oregon_preview else None
+    enabled = f'AND({base_enabled},NOT({oregon}))' if oregon else base_enabled
     room=f'MAX(0,{trad_limit}-{mandatory})'
     pref=f'IF(Inputs!$B$48=2,MIN({room},{p("U")}),0)'
     # Use the exact traditional balance when the preferred draw exhausts it.
@@ -84,7 +88,7 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False):
             m.shared[sheet][f'{column}{lo}'] = f'{column}{lo}:{column}{hi}'
 
     for column, value in zip('AB', (p('B'), p('C'))):
-        m.put(sheet, f'{column}{first}', _detail_formula(on(enabled, value)), 'whole')
+        m.put(sheet, f'{column}{first}', _detail_formula(on(base_enabled, value)), 'whole')
         following = f'{column}{first + 1}'
         m.put(sheet, following, f'=IF(ISNUMBER($A${first}),${column}${first},"")', 'whole')
         m.shared[sheet][following] = f'{following}:{column}{final}'
@@ -131,7 +135,8 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False):
             # A request is tested as a policy, not silently replaced with zero.
             guard='FALSE()'
         # Stable sort nodes; default legacy coverage evaluates just zero and capacity.
-        for j,node in enumerate(base_points): put(f'{scratch}{g+j}',on(guard,node))
+        for j,node in enumerate(base_points):
+            put(f'{scratch}{g+j}',on(guard,node))
         for j in range(POINTS):
             run=guard if j in (0,POINTS-1) else f'AND({guard},{aca})'
             put(f'A{g+j}',on(run,f'SMALL({scratch_cell(g)}:{scratch_cell(g+POINTS-1)},{j+1})'))
@@ -180,10 +185,17 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False):
     shared('C',t,final-1,on(search_needed,f'IF(W{t-1}>=0,A{t-1},C{t-1})'))
     shared('A',search,final-1,on(search_needed,f'(B{search}+C{search})/2'))
     shared('D',search,final-1,on(f'ISNUMBER(A{search})',at('D',control)))
-    put(f'B{final}',on(enabled,f'IF({search_needed},IF(W{final-1}<0,A{final-1},B{final-1}),0)'))
-    put(f'C{final}',on(enabled,f'IF({search_needed},IF(W{final-1}>=0,A{final-1},C{final-1}),IF({feasible},{hi0},{at(short_draw,control)}))'))
-    put(f'A{final}',on(enabled,f'C{final}'))
-    put(f'D{final}',on(enabled,at('D',control)))
+    final_lo = f'IF({search_needed},IF(W{final-1}<0,A{final-1},B{final-1}),0)'
+    final_hi = f'IF({search_needed},IF(W{final-1}>=0,A{final-1},C{final-1}),IF({feasible},{hi0},{at(short_draw,control)}))'
+    final_mode = at('D',control)
+    if oregon:
+        final_lo = f'IF({oregon},{oregon_workbook.DRAW},{final_lo})'
+        final_hi = f'IF({oregon},{oregon_workbook.DRAW},{final_hi})'
+        final_mode = f'IF({oregon},0,{final_mode})'
+    put(f'B{final}',on(base_enabled,final_lo))
+    put(f'C{final}',on(base_enabled,final_hi))
+    put(f'A{final}',on(base_enabled,f'C{final}'))
+    put(f'D{final}',on(base_enabled,final_mode))
 
     # One shared candidate block. The control row has a numeric A, so exclude
     # it explicitly to prevent its result cells from entering either grid.
@@ -208,8 +220,14 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False):
     formulas['PremiumCredit']=health.credit_from(f'X{t}',h('M'),h('N'),h('O'),p('B'))
     formulas['FundingMargin']=f'{cash("C")}+SUM(E{t}:G{t})-{cash("D")}+{cash("E")}-{cash("F")}-V{t}+Y{t}'
     probe=f'AND(ISNUMBER(A{t}),ROW()<>{control})'
+    if oregon:
+        for key, source in oregon_workbook.SELECTED_QUOTE.items():
+            formulas[key] = f'IF({oregon},{source},{formulas[key]})'
     for key,formula in formulas.items():
         assert key in col,(key,formula)
         shared(col[key],first,final,on(probe,formula.lstrip('=')))
-    put(f'Z{final}',on(enabled,f'IF(AND({feasible},OR(C{final}-B{final}>0.005,W{final}<-0.005),{search_needed}),"Check funding convergence",IF(W{final}<-0.009999,"Unfunded","Funded"))'))
+    status = f'IF(AND({feasible},OR(C{final}-B{final}>0.005,W{final}<-0.005),{search_needed}),"Check funding convergence",IF(W{final}<-0.009999,"Unfunded","Funded"))'
+    if oregon:
+        status = f'IF({oregon},{oregon_workbook.STATUS},{status})'
+    put(f'Z{final}',on(base_enabled,status))
     return final,col

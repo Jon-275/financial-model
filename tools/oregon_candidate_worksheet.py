@@ -79,11 +79,12 @@ def schedule_cells(*, basis: OregonIncomeBasis | None = None,
     return cells
 
 
-def candidate_formulas(ref: Callable[[str], str]) -> dict[str, str]:
+def candidate_formulas(ref: Callable[[str], str], *, validate: bool = True) -> dict[str, str]:
     """Quote one modeled draw with federal regular tax, gains tax and AMT.
 
     The candidate's federal inputs cover the planner's regular return and ACA
     credit. Federal payroll tax and NIIT enter the cash liability separately.
+    A workbook with its own readiness guard may supply validated candidate facts.
     """
     def value(key: str) -> str:
         """Group expressions when the caller's reference is more than one cell."""
@@ -165,5 +166,7 @@ def candidate_formulas(ref: Callable[[str], str]) -> dict[str, str]:
         'oregon_tax': f'{value("gross_oregon_tax")}-{value("exemption_credit")}',
         'tax_due': f'SUM({federal_tax},{value("niit")},{value("federal_payroll_tax")},{value("oregon_tax")})',
     }
+    if not validate:
+        return formulas
     status = f'IF(IFERROR({guard},FALSE()),"OK","{_WRONG_INPUT}")'
     return {'status': status, **{key: f'IF({value("status")}="OK",{formula},"")' for key, formula in formulas.items()}}

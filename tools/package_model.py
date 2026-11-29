@@ -93,7 +93,8 @@ def main():
                     overlay[n]={c.get('r'):c for c in read(revised,p).iter(x('c'))}
         with_state_policy = f'B{WORKBOOK_JURISDICTION_ROW}' in plan['cells'].get('Inputs', {})
         state_schema = plan['cells'].get('Tax_Tables', {}).get(WORKBOOK_STATE_POLICY_SCHEMA_CELL)
-        with_state_catalog = state_schema == state_catalog.WORKBOOK_SCHEMA
+        with_oregon_preview = state_schema == state_catalog.OREGON_WORKBOOK_SCHEMA
+        with_state_catalog = state_schema == state_catalog.WORKBOOK_SCHEMA or with_oregon_preview
         with_multi_state_policy = state_schema == MULTI_STATE_WORKBOOK_SCHEMA or with_state_catalog
         with_state_filing = (plan['cells'].get('Tax_Tables', {}).get(WORKBOOK_FILING_SCHEMA_CELL)
                              == state_filing.FILING_SCHEMA)
@@ -199,14 +200,15 @@ def main():
             workbook_layout.apply_sheet_layout(layout_name, root)
             report_layout.apply(layout_name, root, style_ids, number_formats, active_fill,
                                 with_state_policy=with_state_policy, with_multi_state_policy=with_multi_state_policy,
-                                with_state_filing=with_state_filing)
+                                with_state_filing=with_state_filing, with_oregon_preview=with_oregon_preview)
             native_layout.apply(n, root, style_ids, number_formats, active_fill)
             decision_layout.apply(n, root, style_ids, number_formats, baseline_strings)
             input_validation.apply(n, root, with_state_policy=with_state_policy,
                                    with_single_filing_profile=with_single_filing_profile,
                                    with_irmaa_history=with_irmaa_history,
                                    with_multi_state_policy=with_multi_state_policy,
-                                   with_state_filing=with_state_filing, with_state_catalog=with_state_catalog)
+                                   with_state_filing=with_state_filing, with_state_catalog=with_state_catalog,
+                                   with_oregon_preview=with_oregon_preview)
             protection.apply(n, root)
             workbook_metadata.clear_revision_ids(root)
             changes[part]=pack(root); print(n,len(edits),flush=True)
