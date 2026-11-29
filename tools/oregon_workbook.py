@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 
-from healthcare import credit_from
+from healthcare import credit_from, payroll_hsa_eligibility
 from oregon_candidate_worksheet import candidate_formulas, schedule_cells, SCHEDULE
 from risk_engine.oregon_tax import (
     OregonIncomeBasis, _EMPLOYEE_PAYROLL_RULES, _PAID_LEAVE_TOTAL_RATE, _STATEWIDE_TRANSIT_RATE,
@@ -29,9 +29,12 @@ def scope_formula() -> str:
     """Check all scope and wage assumptions before enabling the 2027 cash row."""
     primary_wages = 'IF(OR(B137="Single",B11=1),B12,B12*B126)'
     working = 'B8+1<B10'
-    after_deductions = 'MAX(0,B12-B32-B34)'
-    paid_leave_primary = f'({primary_wages})-IF(B121=1,MIN(B34,MAX(0,B12-B32)),0)'
-    paid_leave_spouse = f'B12-({primary_wages})-IF(B121=2,MIN(B34,MAX(0,B12-B32)),0)'
+    eligibility = payroll_hsa_eligibility(legacy='B101=0', living_spouse='B137="Joint"',
+                                          primary_age='B8+1', spouse_age='B9+1', prefix='')
+    eligible_hsa = f'IF({eligibility},MIN(B34,MAX(0,B12-B32)),0)'
+    after_deductions = f'MAX(0,B12-B32-({eligible_hsa}))'
+    paid_leave_primary = f'({primary_wages})-IF(B121=1,{eligible_hsa},0)'
+    paid_leave_spouse = f'B12-({primary_wages})-IF(B121=2,{eligible_hsa},0)'
     primary_valid = f'AND(ISNUMBER(INDEX(D143:F143,1,B4)),ISNUMBER(INDEX(D144:F144,1,B4)),B143<={paid_leave_primary})'
     spouse_valid = f'AND(ISNUMBER(INDEX(D145:F145,1,B4)),ISNUMBER(INDEX(D146:F146,1,B4)),B145<={paid_leave_spouse})'
     spouse_required = f'AND({working},B137="Joint",B11=2)'
