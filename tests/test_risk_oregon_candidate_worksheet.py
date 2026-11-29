@@ -68,7 +68,7 @@ class OregonCandidateWorksheetTests(unittest.TestCase):
                            'D139': 'Single', 'D141': 2026, **{f'D{row}': 0 for row in range(143, 147)}},
                 'Asset_Allocation': COMMON['Asset_Allocation'],
                 'Tax_Tables': {'B219': 1},
-                'Risk_Trials': {'B3': 0},
+                'Risk_Trials': {'B3': 1},
             })
             target = folder / 'saved'
             target.mkdir()
@@ -83,6 +83,7 @@ class OregonCandidateWorksheetTests(unittest.TestCase):
                 'Cash_Flow': {'AC6': 7_475.552, 'M6': 10_162.675, 'Q6': 0, 'AM6': 'OK'},
                 'Checks': {'K6': 0},
                 'Planning Metrics': {'B25': 'YES'},
+                'Trial_Inputs': {'B70': 0},
             }
             with Workbook(saved) as book:
                 for sheet, cells in expected.items():
@@ -93,6 +94,14 @@ class OregonCandidateWorksheetTests(unittest.TestCase):
                                 self.assertEqual(actual, value)
                             else:
                                 self.assertAlmostEqual(actual, value, places=7)
+                for address in ('AC6', 'R6'):
+                    self.assertIn(book['Trial_Healthcare'][address].value, (None, ''))
+                trial_funding = book['Trial_Funding_Calc']
+                quote_sources = [cell.coordinate for row in trial_funding.iter_rows() for cell in row
+                                 if isinstance(cell.value, str) and cell.value.startswith('Oregon_Funding!')]
+                self.assertTrue(quote_sources)
+                for address in quote_sources:
+                    self.assertIn(trial_funding[address.replace('BD', 'BE', 1)].value, (None, ''))
 
     @classmethod
     def setUpClass(cls) -> None:
