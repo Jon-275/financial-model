@@ -1,8 +1,8 @@
 """Independent Oregon funding verification for a restricted 2027 cent domain.
 
 The workbook and annual engine retain their real-valued balances and searches.
-Qualifying that domain, conversions, investment income, and candidate ACA is
-required before this verification approach can be used in the production model.
+Qualifying that domain, conversions and investment income is required before
+this verification approach can be used in the production model.
 """
 
 from collections.abc import Callable
@@ -14,7 +14,7 @@ from math import inf
 
 from state_policy import FLORIDA_POLICY
 from .funding import FundingInputs, _FundingSearch
-from .oregon_funding import OregonFundingTax, quote_oregon_candidate
+from .oregon_funding import OregonCandidatePricer, OregonFundingTax
 from .oregon_tax import OregonIncomeBasis, _age, _amount, _federal_agi_boundaries, _income_chart
 from .tax import TaxInputs, TaxTables, YearTax
 
@@ -22,6 +22,7 @@ from .tax import TaxInputs, TaxTables, YearTax
 # Bound the verification domain so binary64 quote noise is much smaller than
 # the minimum change between adjacent cents in a strictly increasing interval.
 _MAX_DOLLARS = 10_000_000
+_ACA_BREAKS = (1, 1.33, 1.50, 2, 2.50, 3, 4)
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +64,7 @@ def _cents(value: object, label: str) -> int:
     return cents
 
 
-def _validate_facts(income: TaxInputs, cash: FundingInputs) -> tuple[int, int]:
+def _validate_facts(income: TaxInputs, cash: FundingInputs, aca_eligible: bool) -> tuple[int, int]:
     """Check the admitted facts and return ordinary income and draw capacity."""
     if not isinstance(income, TaxInputs) or not isinstance(cash, FundingInputs):
         raise ValueError('Oregon verification requires ordinary income and funding inputs.')
@@ -73,7 +74,6 @@ def _validate_facts(income: TaxInputs, cash: FundingInputs) -> tuple[int, int]:
         ('Social Security', (income.social_security,)),
         ('loss carryovers', (income.opening_federal_loss, income.opening_ca_loss)),
         ('California payroll', (income.sdi,)),
-        ('ACA assumptions', (cash.aca_actual, cash.aca_benchmark, cash.aca_fpl)),
         ('conversion requests', (cash.requested_conversion,)),
     ):
         if any(type(value) not in (int, float) or value != 0 for value in values):
@@ -82,6 +82,13 @@ def _validate_facts(income: TaxInputs, cash: FundingInputs) -> tuple[int, int]:
         raise ValueError('Oregon verification requires conversion to be disabled.')
     if type(cash.order) is not int or cash.order not in (1, 2):
         raise ValueError('Oregon verification requires withdrawal order 1 or 2.')
+    premiums = (_bounded(cash.aca_actual, 'ACA eligible premium'),
+                _bounded(cash.aca_benchmark, 'ACA benchmark premium'),
+                _bounded(cash.aca_fpl, 'ACA poverty guideline'))
+    if type(aca_eligible) is not bool or (not aca_eligible and any(premiums)):
+        raise ValueError('Oregon verification requires explicit ACA eligibility for coverage.')
+    if aca_eligible and not all(premiums):
+        raise ValueError('Oregon ACA verification requires positive premiums and poverty guideline.')
 
     taxable = _cents(cash.taxable_available, 'brokerage capacity')
     traditional = _cents(cash.traditional_available, 'traditional capacity')
@@ -105,7 +112,29 @@ def _validate_facts(income: TaxInputs, cash: FundingInputs) -> tuple[int, int]:
     return ordinary, taxable + traditional + roth
 
 
-def _federal_year(tables: TaxTables, filing_status: str, primary_age: int, spouse_age: int | None) -> YearTax:
+def _aca_max_slope(year: YearTax) -> float:
+    """Bound the credit's decrease per dollar of MAGI inside an eligible band."""
+    bands = year._aca_bands
+    if tuple((start, end) for start, end, _, _ in bands) != tuple(pairwise(_ACA_BREAKS)):
+        raise ValueError('Oregon verification requires the reviewed ACA income band limits.')
+    slopes = []
+    for index, (start, end, low, high) in enumerate(bands):
+        _bounded(low, 'ACA contribution rate')
+        _bounded(high, 'ACA contribution rate')
+        flat = index in (0, len(bands) - 1)
+        if high < low or (flat and low != high):
+            raise ValueError('Oregon verification requires nondecreasing rates within each ACA band.')
+        # The contribution is MAGI times its rate. Its derivative is the rate
+        # plus the MAGI/FPL ratio times the rate slope. The maximum is at the
+        # band's upper edge. Limiting the credit to 0 through actual premiums
+        # can only reduce its slope magnitude.
+        slopes.append(high + end * (high - low) / (end - start))
+    return max(slopes)
+
+
+def _federal_year(
+    tables: TaxTables, filing_status: str, primary_age: int, spouse_age: int | None, aca_eligible: bool,
+) -> YearTax:
     """Obtain the federal-only 2027 schedule and verify the slope proof applies."""
     if filing_status not in ('Single', 'MFJ'):
         raise ValueError('Oregon verification requires Single or MFJ filing status.')
@@ -120,6 +149,8 @@ def _federal_year(tables: TaxTables, filing_status: str, primary_age: int, spous
             or type(tables._cells.get('B219')) not in (int, float) or tables._cells['B219'] != 1):
         raise ValueError('Oregon verification requires published federal-only tax tables.')
     year = tables.for_year(2027, 0, 1, filing_status, primary_age, spouse)
+    # A negative limit would create capital income even on a zero-gain sale.
+    _amount(year.loss_limit, 'federal capital loss limit')
 
     # With ordinary income, federal income tax is max(regular tax, tentative
     # AMT). Each component is nondecreasing. Their slope bound stays valid
@@ -131,8 +162,11 @@ def _federal_year(tables: TaxTables, filing_status: str, primary_age: int, spous
                    year._amt_phaseout, year._amt_threshold):
         _bounded(amount, 'federal threshold')
     max_amt_slope = max(year._amt_rate, year._amt_upper_rate) * (1 + year._amt_phaseout_rate)
-    if max(*year._ordinary.rates, max_amt_slope) > .75:
+    max_federal_slope = max(*year._ordinary.rates, max_amt_slope)
+    if max_federal_slope > .75:
         raise ValueError('Oregon verification requires bounded federal marginal rates.')
+    if aca_eligible and max_federal_slope + _aca_max_slope(year) > .75:
+        raise ValueError('Oregon verification requires bounded combined federal and ACA marginal rates.')
     return year
 
 
@@ -152,44 +186,65 @@ def _first_true(lo: int, hi: int, predicate: Callable[[int], bool]) -> int | Non
 
 
 def _search_points(
-    draw: _FundingSearch, capacity: int, quote: Callable[[int], _Candidate], joint: bool,
+    draw: _FundingSearch, capacity: int, quote: Callable[[int], _Candidate], joint: bool, aca_eligible: bool,
 ) -> list[int]:
     """Partition both sides of every reachable state tax discontinuity."""
     # These scratch nodes were derived from validated cent-denominated inputs.
     points = {round(value * 100) for value in draw._structural_nodes()}
     points.update((0, capacity, round(draw.cash.mandatory * 100)))
 
-    def add(predicate: Callable[[int], bool]) -> None:
+    def add(lo: int, hi: int, predicate: Callable[[int], bool]) -> None:
         """Keep the first cent on the new side and its immediate predecessor."""
-        cut = _first_true(0, capacity, predicate)
-        if cut:
+        cut = _first_true(lo, hi, predicate)
+        if cut is not None and cut > lo:
             points.update((cut - 1, cut))
 
+    if aca_eligible:
+        fpl = draw.cash.aca_fpl
+        add(0, capacity, lambda d: quote(d).tax.federal.aca_magi >= fpl)
+        add(0, capacity, lambda d: quote(d).tax.federal.aca_magi > 4 * fpl)
+        for edge in _ACA_BREAKS[1:-1]:
+            # Match the federal quote's ratio test, even near binary64 equality.
+            add(0, capacity, lambda d, edge=edge: quote(d).tax.federal.aca_magi / fpl >= edge)
+
     exemption, subtraction = _federal_agi_boundaries(joint)
-    add(lambda d: quote(d).tax.federal.agi > exemption)
+    add(0, capacity, lambda d: quote(d).tax.federal.agi > exemption)
     for limit in subtraction:
-        add(lambda d, limit=limit: quote(d).tax.federal.agi >= limit)
-    # Oregon taxable income is globally nondecreasing: the eligible federal
-    # deduction grows by at most .75 per dollar of AGI within each cap and
-    # can only fall at an AGI cap step. The chart uses its own taxable base.
-    for upper, _, _, _ in _income_chart(joint, OregonIncomeBasis.LEGISLATIVE_REVENUE_2026):
-        if upper != inf:
-            add(lambda d, upper=upper: quote(d).tax.oregon.taxable_income > upper)
+        add(0, capacity, lambda d, limit=limit: quote(d).tax.federal.agi >= limit)
+
+    # Within a cap and ACA band, the eligible federal subtraction increases
+    # by at most .75 per dollar of AGI. Oregon taxable income then increases
+    # by at most one dollar and cannot decrease. A loss of ACA credit can
+    # lower Oregon taxable income at a band boundary, so find chart crossings
+    # within each interval. Adjacent cents already probe a discontinuity.
+    chart_limits = [upper for upper, _, _, _ in _income_chart(joint, OregonIncomeBasis.LEGISLATIVE_REVENUE_2026)
+                    if upper != inf]
+    for lo, hi in pairwise(sorted(points)):
+        if hi - lo <= 1:
+            continue
+        low_taxable = quote(lo).tax.oregon.taxable_income
+        high_taxable = quote(hi).tax.oregon.taxable_income
+        for upper in chart_limits:
+            if low_taxable <= upper < high_taxable:
+                add(lo, hi, lambda d, upper=upper: quote(d).tax.oregon.taxable_income > upper)
     return sorted(points)
 
 
 def solve_oregon_funding_2027(
     tables: TaxTables, income: TaxInputs, cash: FundingInputs, *,
     filing_status: str, primary_age: int, spouse_age: int | None = None,
+    aca_eligible: bool = False,
 ) -> OregonGuardedFundingResult:
     """Find the earliest feasible cent, or the earliest cent with the best cash margin.
 
     Use the verified federal cells with the no-state-tax Florida policy, then
     apply the Oregon forecast separately. Ages are the model ages used for the
     tax-year deduction. Cash income may already reflect Oregon payroll costs.
+    Confirm the household meets ACA eligibility requirements apart from the
+    modeled income limits before setting aca_eligible and supplying premiums.
     """
-    ordinary, capacity = _validate_facts(income, cash)
-    year = _federal_year(tables, filing_status, primary_age, spouse_age)
+    ordinary, capacity = _validate_facts(income, cash, aca_eligible)
+    year = _federal_year(tables, filing_status, primary_age, spouse_age, aca_eligible)
     draw = _FundingSearch(year, income, cash)
     mandatory = round(cash.mandatory * 100)
     fixed_cash = (Fraction(str(cash.cash_income)) - Fraction(str(cash.required_spending))
@@ -205,21 +260,23 @@ def solve_oregon_funding_2027(
         # Canonical dollar AGI prevents cent representations from choosing the
         # wrong side of the federal AGI exemption and subtraction thresholds.
         candidate_income = replace(income, ordinary_income=(ordinary + withdrawals[1]) / 100)
-        federal = year.evaluate(candidate_income, 0, 0, 0)
-        tax = quote_oregon_candidate(2027, filing_status, federal, allowable_aca_credit=0,
-                                     primary_age=primary_age, spouse_age=spouse_age,
-                                     federal_payroll_tax=income.payroll_tax)
+        tax = OregonCandidatePricer(
+            year=2027, filing_status=filing_status, federal_tax=year, income=candidate_income,
+            primary_age=primary_age, spouse_age=spouse_age, aca_actual=cash.aca_actual,
+            aca_benchmark=cash.aca_benchmark, aca_fpl=cash.aca_fpl,
+        ).price(traditional_draw=0, conversion=0, realized_gain=0)
         # Use the existing funding cash identity and the actual candidate's
         # quote. Combine cash without rounding to cents or dropping tiny deficits.
-        margin = fixed_cash + Fraction(sum(withdrawals), 100) - Fraction(str(tax.tax_due))
+        margin = (fixed_cash + Fraction(sum(withdrawals), 100) - Fraction(str(tax.tax_due))
+                  + Fraction(str(tax.premium_credit)))
         return _Candidate(withdrawals, tax, margin)
 
-    points = _search_points(draw, capacity, quote, filing_status == 'MFJ')
+    points = _search_points(draw, capacity, quote, filing_status == 'MFJ', aca_eligible)
     chosen = max(points, key=lambda d: (quote(d).margin, -d))
     if quote(chosen).margin >= 0:
-        # Within each partition, state rates add at most .099 to the federal
-        # bound. Cash margin strictly rises after the mandatory plateau. A
-        # bracket or credit jump is bounded by consecutive cents.
+        # Within a partition, state rates add at most .099 to the combined
+        # federal and ACA bound. Cash margin rises by at least .151 per dollar
+        # after the mandatory plateau. Consecutive cents probe each jump.
         first_funded_probe = next(d for d in points if quote(d).margin >= 0)
         index = points.index(first_funded_probe)
         prior = points[max(0, index - 1)]
