@@ -161,7 +161,7 @@ class OregonEmployment:
 class OregonPayrollForecast:
     """Dated Oregon payroll assumptions for a year after the published rates.
 
-    Supply the same year's YearTax object used for federal payroll. Its
+    Supply the dated YearTax object used for the same year's federal payroll. Its
     projected OASDI wage cap is also the Paid Leave cap, with no separate
     state indexing or rounding. Supply the total rates before employee shares.
     The statewide transit rate continues under current law.
@@ -179,6 +179,8 @@ class OregonPayrollForecast:
             raise ValueError('Oregon employee payroll forecasts require tax year 2028 or later.')
         if not isinstance(federal_tax, YearTax):
             raise ValueError('Oregon payroll requires the forecast year’s federal tax calculation.')
+        if type(federal_tax.tax_year) is not int or federal_tax.tax_year != self.year:
+            raise ValueError('Oregon payroll requires a federal tax calculation for the same tax year.')
         wage_cap = _amount(federal_tax._payroll_wage_cap, 'federal OASDI wage cap')
         if wage_cap <= 0:
             raise ValueError('Oregon payroll requires a positive federal OASDI wage cap.')

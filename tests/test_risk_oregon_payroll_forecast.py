@@ -6,7 +6,7 @@ import unittest
 
 from risk_engine.oregon_funding import OregonWageInputs, quote_oregon_wage_cash
 from risk_engine.oregon_tax import OregonEmployment, OregonPayrollForecast, estimate_oregon_employee_payroll
-from risk_engine.tax import TaxTables
+from risk_engine.tax import TaxInputs, TaxTables
 from state_policy import FLORIDA_POLICY
 from xlsx_read import Workbook
 
@@ -19,8 +19,8 @@ class OregonPayrollForecastTests(unittest.TestCase):
         with Workbook(path) as book:
             cells = {cell.coordinate: cell.value for row in book['Tax_Tables'].iter_rows()
                      for cell in row if type(cell.value) in (int, float)}
-        tables = TaxTables.from_cells(cells, state_policy=FLORIDA_POLICY)
-        cls.federal = tables.for_year(2030, 0, 1.25, 'MFJ', 62, 61)
+        cls.tables = TaxTables.from_cells(cells, state_policy=FLORIDA_POLICY)
+        cls.federal = cls.tables.for_year(2030, 0, 1.25, 'MFJ', 62, 61)
 
     def setUp(self) -> None:
         """Use a varied rate and a cap above the published 2027 amount."""
@@ -56,6 +56,30 @@ class OregonPayrollForecastTests(unittest.TestCase):
                 quote = estimate_oregon_employee_payroll(2030, (job,), forecast=self.forecast)
                 self.assertAlmostEqual(quote.paid_leave_contribution, leave)
                 self.assertAlmostEqual(quote.statewide_transit_tax, annual_wages * .001)
+
+    def test_forecast_rejects_a_federal_snapshot_priced_for_another_year(self) -> None:
+        """Check provenance even when the other year's projected cap happens to match."""
+        wrong_year = self.tables.for_year(2031, 0, 1.25, 'MFJ', 62, 61)
+        self.assertEqual(wrong_year._payroll_wage_cap, self.federal._payroll_wage_cap)
+        with self.assertRaisesRegex(ValueError, 'same tax year'):
+            OregonPayrollForecast(
+                year=2030, federal_tax=wrong_year, paid_leave_total_rate=.008, statewide_hours_rate=.030,
+            )
+        self.assertEqual(self.federal.tax_year, 2030)
+
+    def test_undated_federal_snapshot_can_price_tax_but_cannot_supply_the_oregon_cap(self) -> None:
+        """Keep legacy tax behavior while requiring dated evidence for Oregon forecasts."""
+        undated = replace(self.federal, tax_year=None)
+        self.assertEqual(undated, self.federal)
+        self.assertEqual(
+            undated.evaluate(TaxInputs(250_000), 0, 0, 0),
+            self.federal.evaluate(TaxInputs(250_000), 0, 0, 0),
+        )
+        self.assertEqual(undated.payroll_taxes(300_000, 90_000), self.federal.payroll_taxes(300_000, 90_000))
+        with self.assertRaisesRegex(ValueError, 'same tax year'):
+            OregonPayrollForecast(
+                year=2030, federal_tax=undated, paid_leave_total_rate=.008, statewide_hours_rate=.030,
+            )
 
     def test_wage_cash_keeps_income_payroll_and_oregon_charges_separate(self) -> None:
         """Retain each wage base and deduct the annual Oregon charges once."""
