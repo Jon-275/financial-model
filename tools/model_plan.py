@@ -7,7 +7,6 @@ import json, sys
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils.cell import get_column_letter as L, coordinate_from_string, column_index_from_string
 import dashboard
-import oregon_workbook
 import filing_profile
 import state_filing
 from filing_risk_identity import (
@@ -230,7 +229,8 @@ def cash_ledger(*, with_single_filing_profile=False, with_oregon_preview=False):
     put(s,'AN2','These amounts total cash income before any Marketplace credit.','report_caption')
     put(s,'AN3','Back to cash flow','report_link')
     row(s,4,CASH_HEADERS,'header')
-    for col, label in zip(('AN','AO','AP','AQ'), ('Pay after pre-tax savings','Social Security',
+    wage_label = 'Pay after savings and Oregon payroll' if with_oregon_preview else 'Pay after pre-tax savings'
+    for col, label in zip(('AN','AO','AP','AQ'), (wage_label,'Social Security',
                                                 'Other spendable income','Outside cash interest')):
         put(s,f'{col}4',label,'report_table_head')
     put(s, 'AR1', 'Unpaid required spending', 'detail_title')
@@ -406,7 +406,8 @@ def projection(wb):
         for c,x in values.items(): put(s,f'{c}{r}',active(r,x))
 
 
-def _diagnostic_single_household(wb: Workbook, *, with_irmaa_history: bool = False) -> None:
+def _diagnostic_single_household(wb: Workbook, *, with_irmaa_history: bool = False,
+                                 with_oregon_preview: bool = False) -> None:
     """Author the household-aware annual formulas used by diagnostic workbooks."""
     s = 'Projection'
     profile_row = input_validation.WORKBOOK_HOUSEHOLD_PROFILE_ROW
@@ -427,7 +428,7 @@ def _diagnostic_single_household(wb: Workbook, *, with_irmaa_history: bool = Fal
                 if prior_check not in formula:
                     raise ValueError(f'Expected legacy survivor condition in {s}!{address}')
                 put(s, address, formula.replace(prior_check, f'CH{r}="Survivor"'))
-    cash_ledger(with_single_filing_profile=True)
+    cash_ledger(with_single_filing_profile=True, with_oregon_preview=with_oregon_preview)
     roth(with_single_filing_profile=True)
     healthcare.configure_single_household(sys.modules[__name__], with_irmaa_history=with_irmaa_history)
 
@@ -715,7 +716,6 @@ def main() -> None:
     if with_oregon_preview:
         put('Projection', 'AS4', 'State taxable income', 'header')
         put('Projection', 'AT4', 'State income tax', 'header')
-        put('Cash_Flow', 'AN4', 'Pay after savings and Oregon payroll', 'report_table_head')
     healthcare.configure(m,wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history)
     targeting.configure(m,wb, with_multi_state_policy=with_multi_state_policy, with_oregon_preview=with_oregon_preview)
     for address, value in example_asset_cells().items():
@@ -758,7 +758,7 @@ def main() -> None:
         return isinstance(value, str) and value.startswith('=')
     risk_workbook.configure_freshness(put, is_tax_formula=is_tax_formula)
     if trial_diagnostic:
-        _diagnostic_single_household(wb, with_irmaa_history=with_history)
+        _diagnostic_single_household(wb, with_irmaa_history=with_history, with_oregon_preview=with_oregon_preview)
     native_risk.configure(m, wb, with_state_policy=with_state_policy,
                           with_single_native_profile=trial_diagnostic, with_irmaa_history=with_history,
                           with_filing_identity=with_filing_identity, with_filing_candidate=with_filing_candidate,

@@ -1,6 +1,11 @@
 """Exercise the state selector and market guard before running a desktop fixture."""
 
 from unittest import TestCase
+from json import loads
+from pathlib import Path
+from subprocess import run
+from sys import executable
+from tempfile import TemporaryDirectory
 
 from lxml import etree as ET
 from openpyxl import Workbook
@@ -83,3 +88,17 @@ class OregonWorkbookAdmissionTests(TestCase):
         editable = _entry_cells('Inputs', root)
         self.assertLessEqual(payroll, editable)
         self.assertNotIn(status, editable)
+
+    def test_final_household_compilation_keeps_oregon_payroll_in_cash(self) -> None:
+        """The final household pass must preserve the wage debit and settlement links."""
+        root = Path(__file__).resolve().parents[1]
+        with TemporaryDirectory() as directory:
+            output = Path(directory) / 'oregon.json'
+            run([executable, str(root / 'tools/model_plan.py'), '--test-oregon-annual-preview',
+                 str(root / 'workbook/build-template.xlsx'), str(output)], check=True, capture_output=True)
+            cells = loads(output.read_text())['cells']
+        wage_cash = cells['Cash_Flow']['AN6']
+        self.assertEqual(wage_cash.count('Oregon_Funding!$B$15'), 1)
+        self.assertIn('AN6', cells['Cash_Flow']['AB6'])
+        self.assertIn('Projection!$AV$6', cells['Cash_Flow']['M6'])
+        self.assertIn('M6', cells['Cash_Flow']['N6'])
