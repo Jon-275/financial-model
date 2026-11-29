@@ -410,3 +410,20 @@ Use new output directories for both arms and the same machine and Excel channel 
 Take one optimization per PR. If recalculation dominates, evaluate scoped calculation using the proven dependency order. Keep primary full calculation for the baseline and retain it as a recovery path only after proving the scoped path, with the existing ordered retry available. If marshaling dominates, batch reads and writes at the same verified boundary. If ranking dominates, preserve exact tie breakers and revalidate the three complete funding ledgers. Compare the baseline and candidate in the same Excel for Mac environment. A recurring fallback has an investigated cause and a regression case. Narrowed calculation may become the default only after the regular and fallback paths independently reconcile, including recovery from a publication error. Retain the baseline runner strategy for rollback while the candidate is under evaluation.
 
 Set release latency budgets after collecting raw timings. Initial comparison targets are a reduction of at least 25% in the warm median for full-range 1,000 pairs and no more than a 10% regression in any other fixture. Track median 100-pair time as the exploration outcome and require an explicit budget on each supported device before claiming the new fast path. Record the prior 8- and 33-minute figures as historical context. Investigate and correct the cause of every new reconciliation or recovery failure. State the Excel for Mac builds verified in the release decision.
+
+## Texas state catalog qualification
+
+On November 29, 2026, Excel for Mac 16.115.2 (build 16.115.26112215) on macOS 26.7.3 (25G342) saved 25 Texas pairs and all 33 stresses for each of Joint and Single. Each run matched 5,760 annual fields, 23,406 trial fields, and three ranked funding paths. The Single run reopened with the same run stamp. Switching a separate copy from Texas to Florida hid the results and retained all 595,814 trial and funding cells.
+
+The 1,000-pair Texas Single case used seed 2026. It finished 33 stresses and 519 verified flexible reuses in 874.921 seconds before saving. The saved file reopened with the same run stamp and matched 5,760 annual fields, 573,306 trial fields, 378 funding balance fields, three ranked path IDs and 14,367 funding ledger fields. The native Summary Letter PDF matched 324 saved cells and 228 chart values across six pages. Annual Detail matched all 549 fields across two pages. The print copies came from the audited workbook package and use the Texas Single caption.
+
+A matched Florida Single check ran 100 pairs in the same Excel session on each runner format. The earlier format took 118.096 seconds and the state catalog format took 124.661 seconds, about 5.6% longer in this pair. Both completed all 33 stresses with 46 verified flexible reuses. The two saves matched 31,310 populated trial fields and 6,960 populated funding fields with distinct format identities. A matched full-size timing remains open.
+
+| Qualification file | SHA-256 |
+| --- | --- |
+| Full Texas Single Mac save | `ea60aeb6f5410da8565898d5f85538faeae9d911505fc77cdfe9a4b5d86f60a0` |
+| Full Texas Single independent workbook package | `8607700f2d45a42551abcd093f69008b7b659dcb5ce807dd8a3ba83ca292740b` |
+| Native Summary Letter PDF | `b725282700a9f346bd48e596cf8e79cc817bc959a32d5dad36b3f3aa06546eab` |
+| Native Annual Detail Letter PDF | `b87eeea58e969a6ffdaa5b24729d0f3a9fb3390b737973d2df4a1fa193c62f13` |
+
+Mac qualification covers these fictional development fixtures. A tagged report, website previews, and a matching public release remain open. Windows remains unverified. [Runner PR #127](https://github.com/Jon-275/financial-model/pull/127) · [State expansion ledger](state-expansion-plan.md)
