@@ -26,11 +26,13 @@ Workplace Roth requires verified plan access and a qualified withdrawal. Use a s
 
 The workbook uses other adjusted gross income, tax-exempt interest and half of Social Security benefits to estimate how much of the benefit is taxable. Up to 85% of the benefit can count as taxable income. Tax-exempt municipal interest also counts in the income tests for Marketplace credits and Medicare surcharges.
 
-After the first death, the workbook uses single-filer rules from the following year. The survivor’s Social Security amount comes from the share of combined benefits entered in row 55. Spending and healthcare use the shares in rows 56–57.
+In a `Joint` scenario, the workbook uses single-filer rules starting the year after the first death. The survivor’s Social Security amount comes from the share of combined benefits entered in row 55. Spending and healthcare use the shares in rows 56–57. A `Single` scenario starts with one person and uses that person’s amounts from the opening year.
 
 ## Tax rates and healthcare credits
 
 **Tax_Tables** lists published rates and the years they apply. The model estimates later amounts where applicable. The calculation includes federal income tax, payroll tax, the alternative minimum tax and the net investment income tax. The active state selection determines the state tax estimate. The federal estimate includes the additional standard deduction at age 65. See the [annual tax review](annual-tax-review.md) for sources and updates. For higher-income Medicare enrollees, the workbook calculates the income surcharge using income from two years earlier. A Roth conversion can raise future Medicare costs.
+
+The household filing profile sets the opening federal filing logic. `Joint` starts with Married Filing Jointly. `Single` starts with one person’s tax, income and account rules. For a detailed Medicare estimate, enter the applicable past return income, tax year and filed status. The opening profile and those past returns are stored separately. [Medicare return inputs](input-reference.md#tax-filing-and-shared-settings)
 
 The Marketplace estimate uses published 2026 and 2027 contribution percentages and keeps the 2027 percentages for later years. Income for the credit includes items such as traditional withdrawals, Roth conversions, investment gains and tax-exempt interest. A gain can raise that income even when its federal tax rate is zero.
 

@@ -1,8 +1,8 @@
 # Try the example
 
-Open the fictional Florida plan and compare retirement at age 60 and 65. You can see the base results before running market risk.
+Open the fictional plan for one person in Florida. Save the first result, then see how a later retirement age changes the plan. You can compare the base results before running market risk.
 
-[Download v1.2.0 for Excel for Mac](https://github.com/Jon-275/financial-model/releases/download/v1.2.0/retirement-model.xlsm) · [View the v1.2.0 example report](https://github.com/Jon-275/financial-model/releases/download/v1.2.0/retirement-plan-example.pdf)
+[Download v1.3.0 for Excel for Mac](https://github.com/Jon-275/financial-model/releases/download/v1.3.0/retirement-model.xlsm) · [View the v1.3.0 example report](https://github.com/Jon-275/financial-model/releases/download/v1.3.0/retirement-plan-example.pdf)
 
 ## Start Here: save a copy
 
@@ -12,13 +12,15 @@ On **Start Here**, choose **Open Inputs**. You can also select the **Inputs** sh
 
 ## Inputs: choose a scenario
 
-In **Scenario to view or edit (1–3)** at **B4**, select **1** and confirm **Example plan**. At row **136**, confirm the active **State tax jurisdiction** shows `FL`. Keep the fictional figures and choose **Open Summary** or the **Summary** tab.
+In **Scenario to view or edit (1–3)** at **B4**, select **1** and confirm **Example plan**. Under **Jump to**, choose **Tax and shared settings**. In column B, confirm **State tax jurisdiction** shows `FL` in row **136** and **Household filing profile** shows `Single` in row **137**. The shaded scenario cells **D136** and **D137** contain the choices. Keep the fictional figures and open **Summary**.
 
 ## Summary: read and compare
 
-1. On **Summary**, find the retirement age, the end age and the base result under those ages. **Example plan** retires at 60 and covers spending and taxes through 95.
-2. Return to **Inputs**, select **2** in **B4** and confirm **Retire at 65**. Choose `FL` in the highlighted scenario cell **E136** to compare retirement age under the same tax rules. Open **Summary** and compare the base results.
-3. Check the risk status. **Choose Run market risk to update the results** means the previous market run is out of date for this scenario. The base result has already updated.
+1. On **Summary**, find the opening filing status, state, retirement age, end age and base result. Save the first report using the print steps below.
+2. Return to **Inputs** and keep **Example plan** selected. Change **D10**, the retirement age, from **60** to **65**. Open **Summary** and compare the base results.
+3. Check the risk status. **Choose Run market risk to update the results** means the previous market run is out of date. The base result has already updated.
+
+Scenarios **2** and **3** use a California couple filing jointly and have their own assumptions. You can explore those scenarios after trying the one-input comparison.
 
 If a plan shows a shortfall, read the first unpaid cost and the age and year it occurs. A positive ending balance can coexist with an earlier unpaid bill. [Read the first-shortfall example](model-guide.md#first-shortfall)
 

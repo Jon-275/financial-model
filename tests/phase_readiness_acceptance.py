@@ -15,6 +15,7 @@ from fixtures import COMMON
 from native_bootstrap import _read_plan
 from native_capture_acceptance import prepare_trial_copy
 from risk_engine.scenario import ScenarioError, load_scenario
+from state_filing import NATIVE_SCHEMA as STATE_FILING_NATIVE_SCHEMA
 from state_policy import MULTI_STATE_NATIVE_SCHEMA
 from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
@@ -77,7 +78,7 @@ def replace_input(source, destination, address, value, *, cache=False):
 
 def check_case(source, folder, case, office):
     label, retirement, blanks, base, market = case
-    inputs = {**COMMON['Inputs'], 'D10': retirement, 'D12': 62000, 'D36': 37000, 'D37': 0 if label == 'explicit zero retirement budget' else 40000,
+    inputs = {**COMMON['Inputs'], 'D137': 'Joint', 'D10': retirement, 'D12': 62000, 'D36': 37000, 'D37': 0 if label == 'explicit zero retirement budget' else 40000,
               'D53': 57, **{f'D{row}': None for row in blanks}}
     in_file = folder / ('scenario' + source.suffix)
     # Clear the previous run's metadata as well as its saved trial rows before testing bootstrap.
@@ -94,8 +95,10 @@ def check_case(source, folder, case, office):
         status = book['Risk_Settings']['A44'].value
         if market != 'OK':
             equal('User-facing market message', status, market)
-        multi_state = book['Risk_Data']['Z2'].value == MULTI_STATE_NATIVE_SCHEMA
-    read_plan = partial(_read_plan, multi_state_candidate=multi_state)
+        schema = book['Risk_Data']['Z2'].value
+    mode = dict(multi_state_candidate=schema == MULTI_STATE_NATIVE_SCHEMA,
+                state_filing_candidate=schema == STATE_FILING_NATIVE_SCHEMA)
+    read_plan = partial(_read_plan, **mode)
     if market == 'OK':
         read_plan(result)
     else:
@@ -169,7 +172,7 @@ def check_trial_numbers(workbook, office, root):
         for codes, result in ((allowed, status), (rejected, invalid_id)):
             for code in codes:
                 market = book.create_sheet()
-                market['B3'], market['AL3'] = code, status
+                market['B3'], market['AL3'], market['AL4'] = code, status, status
                 market['J3'] = '=' + selection.replace('Risk_Settings!', settings.title + '!')
                 expected[market.title] = (count, code, result)
     fixture = root / 'trial-numbers.xlsx'

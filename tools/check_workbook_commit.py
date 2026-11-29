@@ -162,8 +162,9 @@ def _audit_california_candidate(workbook: Workbook) -> None:
     _audit_saved_batch(workbook, record, opening_age, ending_age, opening_year)
 
 
-def _audit_florida_candidate(workbook: Workbook) -> None:
-    """Require the exact fictional Florida selection and a completed v4 batch."""
+def _audit_florida_candidate(workbook: Workbook, *, state_filing_candidate: bool = False) -> None:
+    """Require the exact fictional Florida selection and completed batch."""
+    import state_filing
     from state_policy import (
         CALIFORNIA_POLICY, FLORIDA_POLICY, MULTI_STATE_NATIVE_CONTEXT, MULTI_STATE_NATIVE_SCHEMA,
         MULTI_STATE_WORKBOOK_SCHEMA, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
@@ -184,14 +185,21 @@ def _audit_florida_candidate(workbook: Workbook) -> None:
         (tables, WORKBOOK_CA_POLICY_VERSION_CELL, CALIFORNIA_POLICY.version),
         (tables, f'A{florida_row}', WORKBOOK_FLORIDA_POLICY_VERSION_LABEL),
         (tables, WORKBOOK_FLORIDA_POLICY_VERSION_CELL, FLORIDA_POLICY.version),
-        (results, 'Z2', MULTI_STATE_NATIVE_SCHEMA),
+        (results, 'Z2', state_filing.NATIVE_SCHEMA if state_filing_candidate else MULTI_STATE_NATIVE_SCHEMA),
     )
+    if state_filing_candidate:
+        literals += (
+            (inputs, 'A137', state_filing.PROFILE_LABEL),
+            *((inputs, f'{column}137', profile) for column, profile in zip('DEF', ('Single', 'Joint', 'Joint'), strict=True)),
+            (tables, 'A268', 'Household filing workbook schema'),
+            (tables, 'B268', state_filing.FILING_SCHEMA),
+        )
     for sheet, address, expected in literals:
         cell = sheet[address]
         if cell.formula is not None or isinstance(cell.value, bool) or cell.value != expected:
             raise ValueError(f'{sheet.title}!{address} differs from the Florida candidate policy markers.')
     policy_rows = ((inputs, row, 'ABDEFG'), (tables, 266, 'AB'), (tables, 267, 'AB'),
-                   (tables, 268, ''), (tables, florida_row, 'AB'))
+                   (tables, 268, 'AB' if state_filing_candidate else ''), (tables, florida_row, 'AB'))
     for sheet, number, columns in policy_rows:
         allowed = {f'{column}{number}' for column in columns}
         if any(cell.coordinate not in allowed for cell in sheet.rows.get(number, {}).values()):
@@ -206,22 +214,42 @@ def _audit_florida_candidate(workbook: Workbook) -> None:
             or not inputs['B7'].formula or inputs['B7'].value != inputs['D7'].value):
         raise ValueError('The Florida candidate state selection does not match the saved policy.')
 
-    prefix = f'{MULTI_STATE_NATIVE_CONTEXT}n1.00000000000000E+00|'
+    native_context = state_filing.NATIVE_CONTEXT if state_filing_candidate else MULTI_STATE_NATIVE_CONTEXT
+    prefix = f'{native_context}n1.00000000000000E+00|'
     suffix = f'|tFL|t{MULTI_STATE_WORKBOOK_SCHEMA}|t{CALIFORNIA_POLICY.version}|t{FLORIDA_POLICY.version}|'
+    if state_filing_candidate:
+        if (inputs['B137'].value != 'Single' or inputs['B137'].formula != 'INDEX($D$137:$F$137,1,$B$4)'
+                or inputs['B142'].value != 'OK' or workbook['Projection']['CH5'].value != 'Single'
+                or any(inputs[f'{column}{number}'].value not in (None, '')
+                       for column in 'DEF' for number in (138, 139, 140, 141))):
+            raise ValueError('The combined fixture needs a Single opening household and blank dormant return history.')
+        suffix = f'|tSingle|b|b|b|b|t{state_filing.FILING_SCHEMA}' + suffix
     market, saved = workbook['Market_Paths'], results['Z8']
     record, current = saved.value, market['BB3']
     if (not isinstance(record, str) or not record.startswith(prefix) or not record.endswith(suffix)
             or not len(prefix) + len(suffix) < len(record) <= 32767 or saved.formula is not None
             or current.value != record or not current.formula
-            or not current.formula.startswith(f'"{MULTI_STATE_NATIVE_CONTEXT}"&')
+            or not current.formula.startswith(f'"{native_context}"&')
             or market['AL3'].value != 'OK' or not market['AL3'].formula):
         raise ValueError('The Florida candidate has a different saved and live policy assumption record.')
 
     coverage = f'Opening year {inputs["B130"].value} • State tax FL • {FLORIDA_POLICY.version} • No Florida individual income tax'
-    for name, address, expected in (
+    captions = (
         ('Summary', 'B7', coverage), ('Annual Detail', 'B3', coverage + f' • Scenario: {inputs["B7"].value}'),
         ('Risk Results', 'B9', coverage),
-    ):
+    )
+    if state_filing_candidate:
+        profile = f'Single • State FL • {FLORIDA_POLICY.version}'
+        scenario_name = inputs['B7'].value
+        captions = (
+            ('Summary', 'B7', coverage),
+            ('Summary', 'B5', f'Scenario: {scenario_name} • Opening filing: Single'),
+            ('Annual Detail', 'B3', f'Scenario: {scenario_name} • {profile}'),
+            ('Risk Results', 'B9', f'Opening year {inputs["B130"].value} • {profile}'),
+        )
+        if market['AL3'].formula != state_filing.BATCH_STATUS_FORMULA[1:]:
+            raise ValueError('The combined fixture is missing its market and return-history gate.')
+    for name, address, expected in captions:
         caption = workbook[name][address]
         if not caption.formula or caption.value != expected:
             raise ValueError(f'{name}!{address} is missing the Florida candidate policy caption.')
@@ -350,15 +378,19 @@ def _audit_capture(sheet: Sheet, row: int, record: str, identifiers: range, last
     return int(code)
 
 
-def audit_sample_workbook(path: Path, *, california_candidate: bool = False, florida_candidate: bool = False) -> str:
+def audit_sample_workbook(path: Path, *, california_candidate: bool = False, florida_candidate: bool = False,
+                          state_filing_candidate: bool = False) -> str:
     """Check package and example content independently of the approved checksums."""
-    if california_candidate and florida_candidate:
+    if sum((california_candidate, florida_candidate, state_filing_candidate)) > 1:
         raise ValueError('Select only one state candidate audit.')
     check_release_package(path)
     check_native_package(path)
     audit_package(path)
     with Workbook(path) as workbook:
-        audit_fixture(workbook)
+        if state_filing_candidate:
+            audit_fixture(workbook, state_filing_candidate=True)
+        else:
+            audit_fixture(workbook)
         for address, expected in {'B5': 0, 'B21': 0, 'B36': 250000}.items():
             cell = workbook['Income_Targeting'][address]
             if cell.formula is not None or type(cell.value) is bool or cell.value != expected:
@@ -371,7 +403,7 @@ def audit_sample_workbook(path: Path, *, california_candidate: bool = False, flo
         results = workbook['Risk_Data']
         expected_run = {'Z1': 'current', 'Z4': 'Excel 1.0', 'Z5': 'current',
                         'Z6': 'complete', 'Z10': 1000, 'Z11': 2026, 'AB3': 2033}
-        if not california_candidate and not florida_candidate:
+        if not (california_candidate or florida_candidate or state_filing_candidate):
             expected_run['Z2'] = 'retirement-risk-native-v1'
         if any(results[address].value != value for address, value in expected_run.items()):
             raise ValueError('The fictional example requires a current, complete 1,000-pair run.')
@@ -379,16 +411,21 @@ def audit_sample_workbook(path: Path, *, california_candidate: bool = False, flo
             _audit_california_candidate(workbook)
         if florida_candidate:
             _audit_florida_candidate(workbook)
+        if state_filing_candidate:
+            _audit_florida_candidate(workbook, state_filing_candidate=True)
         return risk_snapshot_digest(workbook)
 
 
-def audit_candidate_file(path: Path, *, florida_candidate: bool = False) -> int:
+def audit_candidate_file(path: Path, *, florida_candidate: bool = False, state_filing_candidate: bool = False) -> int:
     """Print digests for an audited fictional candidate or a redacted error."""
     try:
-        risk = audit_sample_workbook(path, california_candidate=not florida_candidate, florida_candidate=florida_candidate)
+        risk = audit_sample_workbook(
+            path, california_candidate=not (florida_candidate or state_filing_candidate),
+            florida_candidate=florida_candidate, state_filing_candidate=state_filing_candidate,
+        )
         release = sha256(path.read_bytes()).hexdigest()
     except (AssertionError, BadZipFile, ElementTree.ParseError, IndexError, KeyError, OSError, ValueError):
-        state = 'Florida' if florida_candidate else 'California'
+        state = 'Combined filing and state' if state_filing_candidate else 'Florida' if florida_candidate else 'California'
         print(f'The {state} candidate failed the fictional release audit.', file=sys.stderr)
         return 1
     print(f'EXAMPLE_RISK_SHA256 {risk}')
@@ -400,7 +437,8 @@ def check_sample_workbook(path: Path) -> None:
     """Check the approved package, privacy and the exact saved risk batch."""
     receipt = approved_workbook_receipt(path)
     risk = audit_sample_workbook(path, california_candidate=receipt.state_policy_preflight,
-                                 florida_candidate=receipt.multi_state_preflight)
+                                 florida_candidate=receipt.multi_state_preflight,
+                                 state_filing_candidate=receipt.state_filing_preflight)
     if risk != receipt.risk_sha256:
         raise ValueError('The saved trial and funding results differ from the verified fictional example.')
 
@@ -454,9 +492,13 @@ if __name__ == '__main__':
                       help='Audit a fictional v2 candidate and print its digests.')
     mode.add_argument('--florida-candidate', type=Path, metavar='WORKBOOK',
                       help='Audit a fictional Florida v4 candidate and print its digests.')
+    mode.add_argument('--state-filing-candidate', type=Path, metavar='WORKBOOK',
+                      help='Audit a fictional Single Florida v5 candidate and print its digests.')
     args = parser.parse_args()
     if args.california_candidate is not None:
         raise SystemExit(audit_candidate_file(args.california_candidate))
     if args.florida_candidate is not None:
         raise SystemExit(audit_candidate_file(args.florida_candidate, florida_candidate=True))
+    if args.state_filing_candidate is not None:
+        raise SystemExit(audit_candidate_file(args.state_filing_candidate, state_filing_candidate=True))
     raise SystemExit(main(tracked=args.tracked))

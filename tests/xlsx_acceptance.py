@@ -20,6 +20,7 @@ from xlsx_read import Workbook, address_parts, q, scan_errors, sheet_parts
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from prepare_native_cache import prepare_cache_copy
+from state_filing import NATIVE_SCHEMA as STATE_FILING_NATIVE_SCHEMA
 from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY, MULTI_STATE_NATIVE_SCHEMA, WORKBOOK_JURISDICTION_ROW
 from workbook_recalc import recalculate
 
@@ -210,8 +211,8 @@ def select_fixture_state(workbook: Path, overrides: dict, jurisdiction: str) -> 
     if jurisdiction not in (CALIFORNIA_POLICY.jurisdiction, FLORIDA_POLICY.jurisdiction):
         raise ValueError('Choose a supported fixture state.')
     with Workbook(workbook) as book:
-        runtime = 'Risk_Data' in book.parts and book['Risk_Data']['Z2'].value == MULTI_STATE_NATIVE_SCHEMA
-        if runtime:
+        schema = book['Risk_Data']['Z2'].value if 'Risk_Data' in book.parts else None
+        if schema in (MULTI_STATE_NATIVE_SCHEMA, STATE_FILING_NATIVE_SCHEMA):
             inputs = overrides.setdefault('Inputs', {})
             selected = inputs.get('B4', book['Inputs']['B4'].value)
             if type(selected) is not int or not 1 <= selected <= 3:
@@ -228,12 +229,18 @@ def run_case(args: argparse.Namespace, case: dict, shared: dict, row_rules: dict
     name = case["name"]
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
         raise ValueError(f"Unsafe fixture name {name!r}")
+    with Workbook(args.workbook) as book:
+        combined = 'Risk_Data' in book.parts and book['Risk_Data']['Z2'].value == STATE_FILING_NATIVE_SCHEMA
     with tempfile.TemporaryDirectory(dir=args.scratch, prefix=f"{name}-") as scratch:
         run_dir = Path(scratch).resolve()
         source = run_dir / args.workbook.name
         target = run_dir / "recalculated"
         target.mkdir()
         overrides = {sheet: {**shared.get(sheet, {}), **case.get("overrides", {}).get(sheet, {})} for sheet in shared.keys() | case.get("overrides", {}).keys()}
+        if combined:
+            inputs = overrides.setdefault('Inputs', {})
+            for column in 'DEF':
+                inputs.setdefault(f'{column}137', 'Joint')
         if 'state_jurisdiction' in case:
             select_fixture_state(args.workbook, overrides, case['state_jurisdiction'])
         prepare_xlsx(args.workbook, source, overrides,args.compact)

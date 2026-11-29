@@ -9,6 +9,7 @@ import sys
 from openpyxl import Workbook as NewWorkbook
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from state_filing import NATIVE_SCHEMA
 from workbook_recalc import recalculate
 from xlsx_read import Workbook
 
@@ -59,17 +60,24 @@ def check(path, office):
     first_extra = 6 + base_positions
     with Workbook(path) as release:
         source = release['Market_Paths']
+        state_filing = release['Risk_Data']['Z2'].value == NATIVE_SCHEMA
+
+        def projected_row(row, year, filing, living):
+            trial[f'B{row}'], trial[f'F{row}'] = year, filing
+            trial[f'CH{row}'] = ('Survivor' if filing == 'Single' else 'Joint') if state_filing else living
+            if state_filing:
+                trial[f'CK{row}'] = living
         for index, values in enumerate(CASES, 7):
             stage, opening, planned, year, filing, living, _, _ = values
             trial[f'BH{index-2}'], base[f'BH{index-2}'] = opening, planned
-            trial[f'B{index-1}'], trial[f'F{index-1}'], trial[f'CH{index-1}'] = year, filing, living
+            projected_row(index - 1, year, filing, living)
             for policy in (fixed, flexible):
                 policy[f'D{index}'] = stage
         for index in range(first_extra, first_extra + 3):
             longevity[f'D{index}'] = 'Retirement'
             base[f'BH{index-2}'] = 100 if index == first_extra else '=""'
             trial[f'BH{index-2}'] = 50
-            trial[f'B{index-1}'], trial[f'F{index-1}'], trial[f'CH{index-1}'] = 2031, 'MFJ', 2000
+            projected_row(index - 1, 2031, 'MFJ', 2000)
         for index in range(6, first_extra + 4):
             for col in ('AE', 'AH', 'AI'):
                 address = f'{col}{index}'

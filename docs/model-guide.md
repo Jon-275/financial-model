@@ -26,7 +26,11 @@ The [input reference](input-reference.md) follows the rows on this sheet. It exp
 
 Blue cells are editable. The highlighted scenario column supplies the active values used by the plan.
 
-In **State tax jurisdiction** at row **136**, choose `CA` or `FL` in the highlighted column for a full-year resident of California or Florida. Use the same state for both scenarios to compare only a change such as retirement age. Market results need a new run after a state change.
+Open **Jump to → Tax and shared settings**. Select the shaded **State tax jurisdiction** cell in row **136** to reveal its dropdown. Choose `CA` or `FL`. In row **137**, use the same scenario column to choose the **Household filing profile**. Use `Joint` for a couple filing jointly or `Single` for one person. Check the active values in column B.
+
+Enter figures for the selected household. For `Single`, use your own income, spending, benefits and accounts. For `Joint`, include both people and review the survivor settings. As needed for detailed Medicare, enter the status, year and income of each past return separately. [Input reference](input-reference.md#tax-filing-and-shared-settings)
+
+Save the first **Summary** and change one input in the same scenario to compare retirement age or spending. Run market risk again if you change the filing profile or state.
 
 Resolve input-check messages before reading the final results or running market risk. **View input decisions** opens the report's record of account-access assumptions.
 
@@ -105,7 +109,7 @@ Runtime depends on your Mac and plan. [Measured runtimes](risk-analysis.md#measu
 
 ## Tax_Tables
 
-Review the years and values used for federal, state, payroll, retirement-account and healthcare calculations. **Summary** and **Annual Detail** record the active jurisdiction and state tax rules version. The Florida scenario has zero state individual income tax and zero employee state payroll tax in the estimate. Federal taxes still apply. Use **On this sheet** to reach a table.
+Review the years and values used for federal, state, payroll, retirement-account and healthcare calculations. **Summary** and **Annual Detail** record the opening filing status, state and state tax rules version. In a Florida scenario, federal taxes apply and the estimate has zero state individual income tax and employee state payroll tax. Use **Find a rate or limit** to reach a table.
 
 Future values may be estimates. Check the year and source before changing a value. Maintainers should follow the [annual tax review](annual-tax-review.md).
 
@@ -131,6 +135,7 @@ See [how the model calculates the plan](model-methods.md) for withdrawal order, 
 The workbook leaves the following items for you to estimate separately.
 
 - **Survivor planning.** Life insurance, pension survivor choices, the joint tax return for the year of death, changes to cost basis at death and the transfer of a health savings account after its owner dies.
+- **Other filing statuses.** Married Filing Separately, Head of Household and Qualifying Surviving Spouse require calculations outside this workbook.
 - **Federal taxes.** Qualified charitable distributions, medical-expense deductions and the temporary enhanced senior deduction.
 - **State taxes.** Other states, moves between states, part-year residency, local and property taxes, sales taxes, changes in state law, California tax on HSA earnings and California’s treatment of certain municipal interest.
 

@@ -4,6 +4,8 @@ from argparse import ArgumentParser
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 from filing_profile import PROFILE_ROW
 from florida_policy_parity import CONVERSION_REQUEST, CONVERSION_SCENARIO, calculate, verify_conversions
@@ -13,7 +15,7 @@ from risk_engine.annual import AnnualModel, reconcile
 from risk_engine.scenario import Scenario, ScenarioError, load_scenario
 import state_filing
 from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY, StatePolicy, WORKBOOK_JURISDICTION_ERROR
-from xlsx_read import Workbook
+from xlsx_read import Workbook, q, sheet_parts
 
 
 BASE_INPUTS = {
@@ -33,9 +35,9 @@ def preview_scenario(path: Path) -> Scenario:
     return load_scenario(path, allow_state_filing_preview=True)
 
 
-def verify_annual(path: Path, policy: StatePolicy, profile: str) -> None:
+def verify_annual(path: Path, policy: StatePolicy, profile: str, *, preview: bool) -> None:
     """Check selected state, household, payroll, Medicare and the stored-results guard."""
-    scenario = preview_scenario(path)
+    scenario = preview_scenario(path) if preview else load_scenario(path)
     assert scenario.state_policy is policy and scenario.inputs[PROFILE_ROW] == profile
     model = AnnualModel(scenario)
     receipt = reconcile(model, model.run(model.baseline_returns, audit=True))
@@ -64,17 +66,22 @@ def verify_annual(path: Path, policy: StatePolicy, profile: str) -> None:
         market, results = book['Market_Paths'], book['Risk_Data']
         assert market['J3'].value == market['AL4'].value == market['AL5'].value == market['AL6'].value == 'OK'
         assert inputs['B142'].value == 'OK'
-        assert market['AL3'].value == state_filing.PREVIEW_MARKET_DISABLED
-        assert market['BB3'].value in (None, '')
-        assert results['Z2'].value == state_filing.NATIVE_SCHEMA and results['Z1'].value == 'invalid'
-        assert all(results[f'Z{row}'].value in (None, '') for row in range(6, 12))
+        assert results['Z2'].value == state_filing.NATIVE_SCHEMA
+        if preview:
+            assert market['AL3'].value == state_filing.PREVIEW_MARKET_DISABLED
+            assert market['BB3'].value in (None, '') and results['Z1'].value == 'invalid'
+            assert all(results[f'Z{row}'].value in (None, '') for row in range(6, 12))
+        else:
+            assert market['AL3'].value == 'OK'
+            assert market['BB3'].value.startswith(state_filing.NATIVE_CONTEXT)
+            assert results['Z1'].value != 'current'
         assert book['Risk_Trials']['C7'].value == 1 and book['Risk_Trials']['A8'].value in (None, '')
         opening_filing = 'Married Filing Jointly' if profile == 'Joint' else 'Single'
         assert opening_filing in book['Summary']['B5'].value
         assert policy.version in book['Summary']['B7'].value
         assert opening_filing in book['Annual Detail']['B3'].value
     print(f'PASS {path.stem}: {receipt["values_compared"]:,} base annual values.', flush=True)
-    validate_trial(path, path, allow_state_filing_preview=True)
+    validate_trial(path, path, allow_state_filing_preview=preview)
 
 
 def verify_invalid(path: Path, prefix: str, location: str) -> None:
@@ -106,9 +113,15 @@ def verify_longer_history(path: Path) -> None:
 def main() -> None:
     """Verify all four combined choices and applicable state and Medicare guards."""
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument('workbook', type=Path, help='Packaged state and filing preview')
+    parser.add_argument('workbook', type=Path, help='Packaged combined workbook')
+    parser.add_argument('--runtime', action='store_true', help='Check the runnable release layout')
     parser.add_argument('--soffice', default='soffice')
     args = parser.parse_args()
+    with ZipFile(args.workbook) as archive:
+        sheet = ElementTree.fromstring(archive.read(sheet_parts(archive)['Inputs']))
+        rules = sheet.find(q('dataValidations'))
+        filing_rule, = (rule for rule in rules if rule.get('sqref') == 'D137:F137')
+        assert filing_rule.get('type') == 'list' and filing_rule.findtext(q('formula1')) == '"Joint,Single"'
     with TemporaryDirectory(prefix='state-filing-preview-') as directory, ThreadPoolExecutor(max_workers=2) as pool:
         root = Path(directory)
 
@@ -118,7 +131,7 @@ def main() -> None:
             answers = {**BASE_INPUTS, 'D136': policy.jurisdiction, 'D137': profile,
                        'D139': 'MFJ' if profile == 'Joint' else 'Single'}
             path = calculate(args.workbook, root, name, args.soffice, inputs=answers, trial=trial)
-            verify_annual(path, policy, profile)
+            verify_annual(path, policy, profile, preview=not args.runtime)
 
         def invalid(name: str, address: str, value: str | int, prefix: str) -> None:
             """Calculate one deliberately invalid active input."""
@@ -130,6 +143,10 @@ def main() -> None:
             (CALIFORNIA_POLICY, 'Joint', 1), (CALIFORNIA_POLICY, 'Single', 2201),
             (FLORIDA_POLICY, 'Joint', 1001), (FLORIDA_POLICY, 'Single', 1),
         )]
+        if args.runtime:
+            for future in futures:
+                future.result()
+            return
         futures.extend(pool.submit(invalid, name, address, value, prefix) for name, address, value, prefix in (
             ('invalid-state', 'D136', 'fl', WORKBOOK_JURISDICTION_ERROR),
             ('invalid-profile', 'D137', 'single', 'Check household identity'),

@@ -108,6 +108,7 @@ class ReportStructureTests(unittest.TestCase):
         summary = self.cells['Summary']
         self.assertIn('Opening filing:', summary['B5'])
         self.assertIn('Married Filing Jointly', summary['B5'])
+        self.assertIn('LEFT(Inputs!$B$7,22)', summary['B5'])
         self.assertIn('Report_Data!$Q$2>0', summary['B5'])
         self.assertIn('Florida resident', summary['B6'])
         self.assertIn('State tax', summary['B7'])
@@ -117,6 +118,7 @@ class ReportStructureTests(unittest.TestCase):
                 self.assertIn(label, summary[address])
         self.assertIn('EXACT(Inputs!$B$137,"Single")', summary['E138'])
         self.assertIn('Married Filing Jointly', self.cells['Annual Detail']['B3'])
+        self.assertIn('LEFT(Inputs!$B$7,22)', self.cells['Annual Detail']['B3'])
         self.assertIn('Published California tables', self.cells['Annual Detail']['B4'])
         self.assertIn(risk_presentation.CURRENT, self.cells['Risk Results']['B9'])
         self.assertNotIn('Single filer (diagnostic)', ' '.join(summary.values()))
@@ -129,9 +131,25 @@ class ReportStructureTests(unittest.TestCase):
         workbook_guide.configure(put)
         self.assertNotIn('B11', self.cells['README'])
         workbook_guide.configure(put, with_state_filing=True)
-        self.assertIn('Match the state and filing profile', self.cells['README']['B11'])
+        self.assertIn('Keep Example plan selected', self.cells['README']['B11'])
+        self.assertIn('65 in D10', self.cells['README']['B11'])
         self.assertIn('136–137', self.cells['Inputs']['A2'])
+        self.assertIn('B71<>"OK",B71', self.cells['Inputs']['A3'])
+        self.assertIn('change only D10', self.cells['Inputs']['A3'])
         self.assertEqual(self.cells['Inputs']['J13'], 'Tax and shared settings')
+
+    def test_combined_input_rows_leave_room_for_wrapped_notes(self) -> None:
+        """Increase height for combined choices and dated-return guidance only."""
+        for combined in (False, True):
+            with self.subTest(combined=combined):
+                root = etree.Element(X + 'worksheet')
+                etree.SubElement(etree.SubElement(root, X + 'sheetViews'), X + 'sheetView')
+                data = etree.SubElement(root, X + 'sheetData')
+                for row in range(135, 144):
+                    etree.SubElement(data, X + 'row', r=str(row))
+                report_layout.apply('Inputs', root, {}, [], 0, with_state_filing=combined)
+                self.assertEqual([row.get('ht') for row in data],
+                                 ['0', *(['34' if combined else None] * 7), None])
 
     def test_chart_retains_distinct_series_and_quieter_age_labels(self) -> None:
         """Keep the chart data contract while making the visible key easier to read."""

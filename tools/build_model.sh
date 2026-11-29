@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-california_candidate=false
-if [[ ${1:-} == --california-candidate ]]; then
-  california_candidate=true
-  shift
-fi
+candidate_mode=
+case ${1:-} in
+  --california-candidate|--state-filing-candidate) candidate_mode=$1; shift ;;
+esac
 
 if [[ $# -ne 2 ]]; then
-  printf 'Usage: %s [--california-candidate] BASELINE.xlsx OUTPUT.xlsm\n' "$0" >&2
+  printf 'Usage: %s [--california-candidate|--state-filing-candidate] BASELINE.xlsx OUTPUT.xlsm\n' "$0" >&2
   exit 2
 fi
 
@@ -20,11 +19,15 @@ output=$2
 [[ -f "$input" && ! -e "$output" ]] || { printf 'Use an existing baseline and a new output path.\n' >&2; exit 2; }
 python_bin=${PYTHON_BIN:-python3}
 office_bin=${SOFFICE_BIN:-soffice}
-if "$california_candidate"; then
+if [[ -n "$candidate_mode" ]]; then
   output_dir=$(dirname -- "$output")
   mkdir -p -- "$output_dir"
-  temp_dir=$(mktemp -d "$output_dir/.california-candidate.XXXXXXXX")
-  set -- --test-california-policy
+  temp_dir=$(mktemp -d "$output_dir/.workbook-candidate.XXXXXXXX")
+  if [[ "$candidate_mode" == --state-filing-candidate ]]; then
+    set -- --test-state-filing-runtime
+  else
+    set -- --test-california-policy
+  fi
 else
   temp_dir=$(mktemp -d "${TMPDIR:-/tmp}/retirement-model.XXXXXXXX")
   set --
@@ -35,13 +38,29 @@ mkdir -- "$temp_dir/draft"
 "$python_bin" "$tool_dir/model_plan.py" "$@" "$input" "$temp_dir/plan.json"
 "$python_bin" "$tool_dir/author_model.py" "$temp_dir/plan.json" "$temp_dir/authored.xlsx"
 "$python_bin" "$tool_dir/package_model.py" "$input" "$temp_dir/plan.json" "$temp_dir/authored.xlsx" "$temp_dir/draft/retirement-model.xlsx"
-"$python_bin" "$tool_dir/native_bootstrap.py" "$temp_dir/draft/retirement-model.xlsx" \
-  "$temp_dir/example/retirement-model.xlsx" --soffice "$office_bin"
+draft="$temp_dir/draft/retirement-model.xlsx"
+set --
+if [[ "$candidate_mode" == --state-filing-candidate ]]; then
+  PYTHONPATH="$tool_dir" "$python_bin" - "$draft" "$temp_dir/draft/release-example.xlsx" <<'PYTHON'
+from sys import argv
+from xlsx_values import write_values
+
+write_values(argv[1], argv[2], {'Inputs': {'D136': 'FL', 'D137': 'Single'}})
+PYTHON
+  draft="$temp_dir/draft/release-example.xlsx"
+  set -- --test-state-filing-runtime
+fi
+"$python_bin" "$tool_dir/native_bootstrap.py" "$draft" \
+  "$temp_dir/example/retirement-model.xlsx" --soffice "$office_bin" "$@"
 "$python_bin" "$tool_dir/../tests/model_acceptance.py" --release "$temp_dir/example/retirement-model.xlsx"
-if "$california_candidate"; then
+if [[ -n "$candidate_mode" ]]; then
   candidate="$temp_dir/retirement-model.xlsm"
-  "$python_bin" "$tool_dir/package_macro.py" --state-policy-preflight "$temp_dir/example/retirement-model.xlsx" "$candidate"
-  "$python_bin" -S -B "$tool_dir/check_workbook_commit.py" --california-candidate "$candidate"
+  runner=--state-policy-preflight
+  if [[ "$candidate_mode" == --state-filing-candidate ]]; then
+    runner=--state-filing-preflight
+  fi
+  "$python_bin" "$tool_dir/package_macro.py" "$runner" "$temp_dir/example/retirement-model.xlsx" "$candidate"
+  "$python_bin" -S -B "$tool_dir/check_workbook_commit.py" "$candidate_mode" "$candidate"
   "$python_bin" -c 'from os import link; import sys; link(*sys.argv[1:])' "$candidate" "$output"
 else
   mkdir -p -- "$(dirname -- "$output")"

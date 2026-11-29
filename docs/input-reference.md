@@ -8,7 +8,7 @@ This guide follows the rows on **Inputs**. Choose a scenario in **B4**, then edi
 
 **Rows 7–16.**
 
-Name the scenario, enter both ages and choose your retirement age. Enter wages before taxes and deductions. Annual wage growth includes inflation: 5% takes $80,000 to $84,000 in the next projected year.
+Name the scenario, enter your age and choose your retirement age. For `Joint`, also enter your spouse’s age. Enter wages before taxes and deductions. Annual wage growth includes inflation: 5% takes $80,000 to $84,000 in the next projected year.
 
 Choose investment profiles for working years and retirement in rows 15–16. Review each profile on **Asset_Allocation**.
 
@@ -20,7 +20,7 @@ Enter opening account balances and annual savings. Include each owner's first Ro
 
 Choose one type for the opening Roth balance: **1 = Roth IRA**, **2 = workplace Roth**. Use a separate estimate for a mix of both types or inherited accounts. Rows 90–98 set ownership and access details.
 
-The annual Roth IRA savings target is for both people. It rises with inflation, but available cash, wages, contribution limits and income rules can reduce the amount saved. The model assumes these are the only IRA contributions. Estimate backdoor Roth contributions and tax separately.
+Enter the annual Roth IRA savings target for the people in the plan. It rises with inflation, but available cash, wages, contribution limits and income rules can reduce the amount saved. The model assumes these are the only IRA contributions. Estimate backdoor Roth contributions and tax separately.
 
 ## Spending and healthcare budgets
 
@@ -32,7 +32,7 @@ The annual Roth IRA savings target is for both people. It rises with inflation, 
 | Retirement spending | Living costs. Enter retirement healthcare separately. |
 | Mortgage principal and interest | Include it in spending and enter the same payment in row 38. Enter its final year and months paid in rows 39–40. This keeps that payment fixed until it ends. Keep property tax and insurance in ongoing spending. |
 | Withdrawal rate | Used for the spending benchmark on Planning Metrics. It does not establish whether each year's bills are covered. |
-| Healthcare before and after Medicare | Household annual budgets, used when detailed healthcare is off. The model splits the budget evenly and switches each person's share at 65. |
+| Healthcare before and after Medicare | Annual budgets used when detailed healthcare is off. For `Joint`, the model splits each budget evenly and switches each person's share at 65. For `Single`, enter the full budget for one person. |
 
 Leave pay and current spending blank if the plan starts in retirement. Leave retirement spending blank if the plan ends before retirement. Enter **0** for an included period with no spending. Tests through age 100 or 105 still need retirement spending if they reach retirement.
 
@@ -40,7 +40,7 @@ Leave pay and current spending blank if the plan starts in retirement. Leave ret
 
 **Rows 44–53.**
 
-Enter combined Social Security, claim age, outside tax-exempt interest, planned Roth conversions, withdrawal order and the taxable income ceiling. Enter the brokerage cost basis from your records and any other taxable income. Choose an end age up to **125**.
+Enter Social Security for the people in the plan, claim age, outside tax-exempt interest, planned Roth conversions, withdrawal order and the taxable income ceiling. Enter the brokerage cost basis from your records and any other taxable income. Choose an end age up to **125**.
 
 Rows 86–89 set how much outside income is available as cash and when other taxable income starts and stops. Count tax-exempt interest once across investment returns and outside income.
 
@@ -50,7 +50,7 @@ Rows 86–89 set how much outside income is available as cash and when other tax
 
 **Rows 54–69.**
 
-- **Survivor:** enter your age at the first death in row 54, or **999** to keep a two-person plan. Survivor assumptions start the following year. Set shares of combined Social Security, spending and healthcare in rows 55–57. Column B shows the resulting annual Social Security amount.
+- **Survivor (Joint only).** Enter your age at the first death in row 54, or **999** to keep a two-person plan. Survivor assumptions start the following year. Set shares of combined Social Security, spending and healthcare in rows 55–57. Column B shows the resulting annual Social Security amount.
 - **Long-term care:** enter start age, annual cost and duration in rows 58–60. Use **999** as the start age to leave it out. The model adds one period of care and adjusts its cost for inflation.
 - **Traditional account tax estimate:** row 61 sets the rate used for after-tax net worth.
 - **Required withdrawals:** row 67 sets the start age.
@@ -104,21 +104,27 @@ Keep row 101 at **0** to use household budgets in rows 42–43. Set it to **1** 
 | 3 | COBRA |
 | 4 | Marketplace with confirmed Medicare ineligibility after 65 |
 
-Open **Healthcare** and resolve missing coverage or income inputs before running market risk.
+For `Single`, use only your coverage and costs. Assign the HSA to yourself in row **121**. Open **Healthcare** and resolve missing coverage or income inputs before running market risk.
 
-## Tax, year and fee inputs
+## Tax, filing and shared settings
 
-**Rows 126–136.**
+**Rows 126–142.**
 
 | Row | What to enter |
 | --- | --- |
-| 126 | Your share of combined wages, used for payroll taxes by earner. |
+| 126 | Your share of combined wages for `Joint`, used for payroll taxes by earner. |
 | 127–128 | Unused federal and California capital losses from prior returns, as positive amounts. The California loss applies only to a `CA` scenario. |
 | B130 | The year your starting ages and balances apply to. The forecast begins the following year. |
 | B131 | Annual investment fee. Use **0** if the returns already include it. The fee is applied after investment growth and affects all scenarios. |
 | B132 | Medical inflation, or blank to use general inflation. |
 | 136 | State tax jurisdiction. In the highlighted scenario column, choose `CA` for California or `FL` for Florida. The household must live there all year. Column B shows the active choice. |
+| 137 | Household filing profile. In the same shaded column, choose `Joint` for Married Filing Jointly or `Single` for one person. Column B shows the active choice. |
+| 138–139 | Filing statuses used on the two past returns for detailed Medicare. Choose `MFJ` or `Single` as actually filed. |
+| 140–141 | Tax years of those returns, in the same order as rows 138–139 and the income amounts in rows 122–123. |
+| B142 | Medicare return history check. Follow the message if a past return needed by the plan is missing or invalid. |
 
-**Summary** shows the active jurisdiction and tax rules version. After changing jurisdictions, run market risk again before using market results.
+For `Single`, enter one person’s wages, benefits, spending and account balances. Set wage earners to **1** in row **11**. Choose yourself as the traditional account owner in row **97** and HSA owner in row **121**. Spouse and survivor assumptions apply to `Joint` plans.
+
+**Summary** shows the opening filing status, state and tax rules version. Run market risk again after changing the filing profile or state. Past-return entries apply only to the detailed Medicare estimate.
 
 Check the status messages on Inputs before returning to **Summary**.

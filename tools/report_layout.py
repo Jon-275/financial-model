@@ -336,7 +336,7 @@ def _collapse_empty_return_rows(root):
             row.set('customHeight', '1')
 
 
-def _style_inputs(root, styles, number_formats, active_fill):
+def _style_inputs(root, styles, number_formats, active_fill, *, with_state_filing: bool = False):
     view = root.find(f'{X}sheetViews/{X}sheetView')
     view.set('showGridLines', '0')
     _columns(root, (39, 16, 11, 15, 15, 17, 43, 10, 3, 29))
@@ -351,6 +351,9 @@ def _style_inputs(root, styles, number_formats, active_fill):
         row_index = int(row.get('r'))
         if row_index <= 135:
             row.set('ht', str({1: 38, 2: 28, 4: 25, 6: 30}.get(row_index, 30 if row_index in sections else 27)))
+            row.set('customHeight', '1')
+        elif with_state_filing and 136 <= row_index <= 142:
+            row.set('ht', '34')
             row.set('customHeight', '1')
         for cell in row:
             coordinate = cell.get('r')
@@ -425,7 +428,8 @@ def summary_merges():
 
 
 def apply(name: str, root: E._Element, style_ids: dict, numbers: list[str], active_fill: int,
-          *, with_state_policy: bool = False, with_multi_state_policy: bool = False) -> None:
+          *, with_state_policy: bool = False, with_multi_state_policy: bool = False,
+          with_state_filing: bool = False) -> None:
     """Apply report presentation, including reserved caption cells on explicit candidates."""
     view = root.find(f'{X}sheetViews/{X}sheetView')
     view.set('showGridLines', '0')
@@ -448,7 +452,7 @@ def apply(name: str, root: E._Element, style_ids: dict, numbers: list[str], acti
         _link(root, LINKS)
         root.find(X + 'dimension').set('ref', 'A1:I20')
     elif name == 'Inputs':
-        _style_inputs(root, style_ids, numbers, active_fill)
+        _style_inputs(root, style_ids, numbers, active_fill, with_state_filing=with_state_filing)
     elif name == 'Summary':
         _columns(root, (3, 8, 7, 12.5, 12.5, 12.5, 12.5, 12.5, 12.5, 3, 28))
         _rows(root, input_record.LAST_ROW, 18, {3: 37, 8: 30, 9: 28, 12: 32, 34: 37, 40: 31, 55: 27,
