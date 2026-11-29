@@ -37,6 +37,8 @@ from .tax import YearTax
 
 _INCOME_ASSUMPTION_YEAR = 2026
 _FEDERAL_SUBTRACTION_CAPS = (8_750, 7_000, 5_250, 3_500, 1_750, 0)
+SINGLE_AGE_OR_BLIND_INCREASE = 1_200
+JOINT_AGE_OR_BLIND_INCREASE = 1_000
 # Published annual wage cap per employee and employer, and total hourly WBF/BEF rate.
 _EMPLOYEE_PAYROLL_RULES = {2026: (184_500, .018), 2027: (192_300, .024)}
 _STATEWIDE_TRANSIT_RATE = .001
@@ -308,8 +310,8 @@ def estimate_oregon_income_tax(
         senior_or_blind_count += int(_age(inputs.spouse_age, 'spouse age') >= 65) + int(inputs.spouse_blind)
     elif inputs.spouse_age is not None or inputs.spouse_blind:
         raise ValueError('Remove spouse age and blindness facts from an Oregon Single quote.')
-    deduction = (schedule.joint_deduction + 1_000 * senior_or_blind_count if joint
-                 else schedule.single_deduction + 1_200 * senior_or_blind_count)
+    deduction = (schedule.joint_deduction + JOINT_AGE_OR_BLIND_INCREASE * senior_or_blind_count if joint
+                 else schedule.single_deduction + SINGLE_AGE_OR_BLIND_INCREASE * senior_or_blind_count)
 
     federal_agi = _amount(inputs.federal_agi, 'federal AGI', allow_negative=True)
     additions = _amount(inputs.oregon_income_additions, 'income additions')
