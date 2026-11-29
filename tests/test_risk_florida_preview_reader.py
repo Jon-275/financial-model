@@ -1,6 +1,10 @@
 """Exercise the independent CA/FL preview admission and saved state assumptions."""
 
+from functools import cache
+from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
+from subprocess import check_output
 from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
@@ -18,7 +22,9 @@ from xlsx_read import sheet_parts
 from xlsx_values import X, update_sheet
 
 
-_WORKBOOK = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
+_ROOT = Path(__file__).resolve().parents[1]
+_V4_RELEASE_COMMIT = 'a09b444cd62cff1906f77b86ec8584b6504ffb18'
+_V4_WORKBOOK_SHA256 = 'ea55c1c59b7e5bfb89510078af0802f29838fb4cabf44a03dacb936cc5c0208d'
 _STATE_SELECTOR = '=IFERROR(IF(ISBLANK(INDEX($D$136:$F$136,1,$B$4)),"",INDEX($D$136:$F$136,1,$B$4)),"")'
 _LOSS_SELECTOR = '=IF(EXACT(Inputs!$B$136,"CA"),INDEX($D128:$F128,1,$B$4),0)'
 _PREVIEW_STATUS = 'Saved market results are disabled in the Florida state pilot.'
@@ -46,9 +52,18 @@ def _write_cached_formula(sheet: E._Element, address: str, formula: str, cache: 
     E.SubElement(cell, X + 'v').text = str(cache)
 
 
+@cache
+def _florida_release_workbook() -> bytes:
+    """Keep v4 compatibility tests tied to the workbook shipped with that schema."""
+    workbook = check_output(['git', 'show', f'{_V4_RELEASE_COMMIT}:workbook/retirement-model.xlsm'], cwd=_ROOT)
+    if sha256(workbook).hexdigest() != _V4_WORKBOOK_SHA256:
+        raise AssertionError('The archived Florida workbook does not match its release checksum.')
+    return workbook
+
+
 def _write_preview(path: Path, *, state: str = 'FL', florida_opening_loss: float = 0.0) -> None:
     """Create a reader fixture with edited caches and the tracked workbook's horizon."""
-    with ZipFile(_WORKBOOK) as original, ZipFile(path, 'x') as output:
+    with ZipFile(BytesIO(_florida_release_workbook())) as original, ZipFile(path, 'x') as output:
         parts = sheet_parts(original)
         edits = {parts[name]: name for name in ('Inputs', 'Tax_Tables', 'Risk_Data', 'Market_Paths', 'Projection')}
         for entry in original.infolist():

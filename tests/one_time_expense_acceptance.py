@@ -12,9 +12,10 @@ import native_capture
 from native_capture_acceptance import compare_rows, prepare_trial_copy
 from native_model_acceptance import validate_trial
 from native_random import normal_draws
+from state_filing import NATIVE_SCHEMA as STATE_FILING_NATIVE_SCHEMA
 from state_policy import MULTI_STATE_NATIVE_SCHEMA
 from workbook_recalc import recalculate
-from xlsx_acceptance import prepare_xlsx
+from xlsx_acceptance import joint_fixture_selection, prepare_xlsx
 from xlsx_read import Workbook
 from xlsx_values import write_values
 
@@ -33,10 +34,10 @@ def calculated(source, folder, changes, office):
     return recalculate(fixture, output, folder / 'profile', office, 600)
 
 
-def fixture_settings():
+def fixture_settings(source):
     # Two bills share the first year, an explicit zero follows, the last entry
     # falls in a survivor year, and the age-58 base plan ends before the 2033 bill.
-    inputs = {**COMMON['Inputs'], 'D53': 58, 'D54': 55, 'D14': .025, 'D15': 1, 'D16': 1,
+    inputs = {**COMMON['Inputs'], **joint_fixture_selection(source), 'D53': 58, 'D54': 55, 'D14': .025, 'D15': 1, 'D16': 1,
               'D25': 90000, 'D51': 90000, 'D37': 7500, 'D56': .8, 'D101': 0,
               'B75': 2027, 'C75': 600, 'B77': 2027, 'C77': 1400, 'B79': 2029, 'C79': 0,
               'B81': 2033, 'C81': 8700, 'B82': 2028, 'C82': 3000}
@@ -74,7 +75,7 @@ def check_trial(path, saved, code):
     validate_trial(path, saved)
 
 
-def check_funding_change(entered, saved, root, office, *, multi_state: bool = False):
+def check_funding_change(entered, saved, root, office, mode):
     revision = {'Inputs': {'C77': 100000}}
     changed = calculated(saved, root / 'edited-bill', revision, office)
     with Workbook(changed) as book:
@@ -85,7 +86,7 @@ def check_funding_change(entered, saved, root, office, *, multi_state: bool = Fa
         close(book['Projection']['AX6'].value, 100600 * 1.025, 'Revised first-year bills')
     revised, refreshed = root / 'revised.xlsx', root / 'refreshed.xlsx'
     write_values(entered, revised, revision)
-    bootstrap(revised, refreshed, office, 600, multi_state_candidate=multi_state)
+    bootstrap(revised, refreshed, office, 600, **mode)
     with Workbook(saved) as before, Workbook(refreshed) as after:
         for book, probability in ((before, 1), (after, 0)):
             if book['Risk_Data']['Z1'].value != 'current':
@@ -102,10 +103,12 @@ def check_funding_change(entered, saved, root, office, *, multi_state: bool = Fa
 def verify(source, root, office):
     clean, entered, saved = (root / name for name in ('clean.xlsx', 'entered.xlsx', 'saved.xlsx'))
     prepare_trial_copy(source, clean)
-    prepare_xlsx(clean, entered, fixture_settings())
+    prepare_xlsx(clean, entered, fixture_settings(source))
     with Workbook(source) as book:
-        multi_state = book['Risk_Data']['Z2'].value == MULTI_STATE_NATIVE_SCHEMA
-    bootstrap(entered, saved, office, 600, multi_state_candidate=multi_state)
+        schema = book['Risk_Data']['Z2'].value
+    mode = dict(multi_state_candidate=schema == MULTI_STATE_NATIVE_SCHEMA,
+                state_filing_candidate=schema == STATE_FILING_NATIVE_SCHEMA)
+    bootstrap(entered, saved, office, 600, **mode)
     with Workbook(saved) as book:
         if book['Risk_Data']['Z1'].value != 'current':
             raise AssertionError('The saved run must be current before testing an amount change.')
@@ -113,7 +116,7 @@ def verify(source, root, office):
         trial = calculated(entered, root / str(code),
                            {'Risk_Trials': {'B3': code}, 'Risk_Data': {'Z6': 'running'}}, office)
         check_trial(trial, saved, code)
-    check_funding_change(entered, saved, root, office, multi_state=multi_state)
+    check_funding_change(entered, saved, root, office, mode)
     print('PASS scheduled bills in base, fixed and flexible years; a larger bill changes the report’s funding result.')
 
 

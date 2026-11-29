@@ -30,28 +30,35 @@ class EditedReferenceTests(unittest.TestCase):
             benchmark.reference_authoring_options('retirement-risk-native-v3')
         self.assertEqual(benchmark.reference_authoring_options('retirement-risk-native-v4'),
                          ('--test-multi-state-runtime',))
+        self.assertEqual(benchmark.reference_authoring_options('retirement-risk-native-v5'),
+                         ('--test-state-filing-runtime',))
 
-    def test_v4_edited_reference_carries_the_pinned_state_into_bootstrap(self) -> None:
-        """Run both v4 entry points and keep the saved state when editing the horizon."""
+    def test_edited_reference_keeps_the_pinned_state_and_profile(self) -> None:
+        """Keep the saved state and applicable profile when editing the horizon."""
         archive = BytesIO()
         with ZipFile(archive, 'w'):
             pass
-        fixture = {'fixture': 'extended-125', 'risk_schema': 'retirement-risk-native-v4',
-                   'state_jurisdiction': 'FL', 'pairs': 100, 'commit': 'a' * 40,
-                   'overrides': benchmark.overrides('extended-125', 100)}
-        with (TemporaryDirectory() as folder,
-              patch.object(benchmark, 'load_fixture', return_value=fixture),
-              patch.object(benchmark, 'git', return_value=archive.getvalue()),
-              patch.object(benchmark, 'write_values') as write,
-              patch.object(benchmark, 'check_workbook'),
-              patch.object(benchmark, 'digest', return_value='b' * 64),
-              patch.object(benchmark.subprocess, 'run') as run):
-            benchmark.make_reference(Path(folder), 'soffice')
-            calls = [call.args[0] for call in run.call_args_list]
-            self.assertIn('--test-multi-state-runtime', calls[0])
-            self.assertIn('--test-multi-state-runtime', calls[-1])
-            self.assertEqual(write.call_args.args[2]['Inputs'], {'D53': 125, 'D136': 'FL'})
-            self.assertEqual(fixture['overrides']['Inputs'], {'D53': 125})
+        for version, mode, profile in (('v4', '--test-multi-state-runtime', {}),
+                                       ('v5', '--test-state-filing-runtime', {'household_filing_profile': 'Single'})):
+            fixture = {'fixture': 'extended-125', 'risk_schema': f'retirement-risk-native-{version}',
+                       'state_jurisdiction': 'FL', 'pairs': 100, 'commit': 'a' * 40,
+                       'overrides': benchmark.overrides('extended-125', 100), **profile}
+            with (self.subTest(version=version), TemporaryDirectory() as folder,
+                  patch.object(benchmark, 'load_fixture', return_value=fixture),
+                  patch.object(benchmark, 'git', return_value=archive.getvalue()),
+                  patch.object(benchmark, 'write_values') as write,
+                  patch.object(benchmark, 'check_workbook'),
+                  patch.object(benchmark, 'digest', return_value='b' * 64),
+                  patch.object(benchmark.subprocess, 'run') as run):
+                benchmark.make_reference(Path(folder), 'soffice')
+                calls = [call.args[0] for call in run.call_args_list]
+                self.assertIn(mode, calls[0])
+                self.assertIn(mode, calls[-1])
+                inputs = {'D53': 125, 'D136': 'FL'}
+                if profile:
+                    inputs['D137'] = 'Single'
+                self.assertEqual(write.call_args.args[2]['Inputs'], inputs)
+                self.assertEqual(fixture['overrides']['Inputs'], {'D53': 125})
 
     def test_v4_fixture_state_cannot_differ_from_its_pinned_source(self) -> None:
         """Verify both the pinned format and the state before replaying a fixture."""

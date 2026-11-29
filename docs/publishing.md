@@ -50,6 +50,8 @@ Inspect each image. Use fictional figures and label report pages clearly; they a
 5. Publish the reviewed release and verify that its tag resolves to the manifest's source commit. Download the files from the versioned release and verify their checksums and the checksum file against the reviewed site build. Activate the version on Pages through the reviewed PR after this check passes.
 6. After Pages deploys, download the public files from both channels into separate directories and verify each with its checksum file. Compare both checksum files to the reviewed build. Compare the Pages previews with the manifest and smoke-test the download and guide links from the live site.
 
+For a release that changes filing or state support, base the README, guide, site and release note claims on the combinations checked against the independent calculation. Confirm that the workbook and tagged PDF show the same opening filing status and state as the public example. Use the relevant Mac print outputs to check captions, page breaks and values. Keep the example figures and previews tied to the exact release workbook and PDF.
+
 Run the publication smoke check from the same worktree as the reviewed site build. It uses `curl` to compare the versioned release downloads with the staged files. Add `--pages` after deployment to compare the published HTML, styles, release metadata, downloads and previews. Open the live guide links separately to confirm the pinned pages and headings.
 
 ```sh

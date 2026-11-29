@@ -10,7 +10,7 @@ from native_capture_acceptance import prepare_trial_copy
 from risk_engine.native_annual import NativeAnnualModel, price_path
 from risk_engine.scenario import load_scenario
 from workbook_recalc import recalculate
-from xlsx_acceptance import prepare_xlsx
+from xlsx_acceptance import joint_fixture_selection, prepare_xlsx
 from xlsx_read import Workbook
 
 
@@ -30,7 +30,7 @@ def verify(source, office):
             output.mkdir(parents=True)
             ssa = .60 * combined
             gross = 18000 * medical_share
-            inputs = {**COMMON['Inputs'], 'D8': 66, 'D9': 66, 'D10': 67, 'D53': 68, 'D54': 66,
+            inputs = {**COMMON['Inputs'], **joint_fixture_selection(source), 'D8': 66, 'D9': 66, 'D10': 67, 'D53': 68, 'D54': 66,
                       'D43': 4000, 'D44': combined, 'D45': 67, 'D55': .60, 'D57': medical_share,
                       'D101': 0, 'B132': 0}
             changes = {'Inputs': inputs, 'Risk_Trials': {'B3': 2206}, 'Risk_Settings': {'B29': 1},

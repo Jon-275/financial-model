@@ -422,7 +422,7 @@ def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
                      f'"Review tax and opening year on Inputs."),{mode_error})')
     scenario = 'Inputs!$B$7'
     if with_state_filing:
-        name = risk.short_scenario_name(scenario)
+        name = risk.short_scenario_name(scenario, maximum=23)
         filing = opening_filing_label(f'Inputs!$B${PROFILE_ROW}')
         short_scope = f'{filing}&" • State "&{jurisdiction}&" • "&{version}'
         ready = f'AND({report_ok},{mode_ok},{filing}<>"")'

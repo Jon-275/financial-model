@@ -1,12 +1,12 @@
 # Retirement Planner enhancement plan
 
-Status on November 28, 2026. The delivery ledger tracks implementation and release evidence against these contracts.
+Status on November 29, 2026. The delivery ledger tracks implementation and release evidence against these contracts.
 
 ## Baseline and intended outcome
 
 Use the published `v1.0.0` workbook and source commit `6573e1e` as the comparison point. The release records Excel for Mac 16.115 and a reconciled 1,000-pair run with 33 stresses. It already includes a native runner, guidance for 100 and 1,000 pairs, a fictional walkthrough, a six-page report, and federal and California calculations. The reconciled Mac timing matrix is the basis for the public runtime guidance. D1 established the 100-pair Mac baseline. [Measured runtimes](../risk-analysis.md#measured-runtime) · [Baseline release](https://github.com/Jon-275/financial-model/releases/tag/v1.0.0) · [D1 baseline](desktop-verification.md#november-24-2026-baseline)
 
-The target is a faster, easier-to-use local planner with reproducible financial results. Desktop verification covers licensed Excel for Mac. Excel for Windows remains unverified. Keep the ledgers open to inspection, use fictional release fixtures, and keep household data offline. Verify each tax jurisdiction before adding it to release claims. The current public release is [v1.2.0](https://github.com/Jon-275/financial-model/releases/tag/v1.2.0).
+The target is a faster, easier-to-use local planner with reproducible financial results. Desktop verification covers licensed Excel for Mac. Excel for Windows remains unverified. Keep the ledgers open to inspection, use fictional release fixtures, and keep household data offline. Verify each tax jurisdiction before adding it to release claims. The current public release is [v1.3.0](https://github.com/Jon-275/financial-model/releases/tag/v1.3.0).
 
 ## Delivery ledger
 
@@ -35,7 +35,7 @@ Each open row is a branch or a short stack. The owner column names an accountabl
 ## Next work
 
 1. Rehearse the California and Florida annual tax review before adding more states. Record effective years, agency sources, the checks that changed, and the maintainer who reviewed them. [Annual tax review](../annual-tax-review.md)
-2. Integrate Single with the current state-policy workbook and qualify the public workbook, PDF and guides together. Continue separate returns in a separate change by carrying owner data across years and integrating coverage, funding and risk. Extend the bounded dependent-household scenarios through filing transitions, coverage and asset funding.
+2. Continue separate returns in a separate change by carrying owner data across years and integrating coverage, funding and risk. Extend the bounded dependent-household scenarios through filing transitions, coverage and asset funding.
 3. Keep R2 separate from tax releases. Verify the production stale-funding repair and selected draw against independent cases for tax and benefit boundaries, conversion policies and unfunded years. Then run matched 1,000-pair warm full-range benchmarks on Mac. Target at least a 25% reduction in warm median runtime, with no more than 10% regression on any other required fixture.
 4. Prioritize U1 changes from maintainer walkthroughs and documented support issues. Verify the workbook flow, accessibility and matching report.
 
@@ -45,11 +45,11 @@ At the end of each PR, update the ledger entry with the PR, exact candidate comm
 
 ## Filing status work
 
-The Python calculation requires an exact supported filing code and keeps filing status separate from the survivor’s spending, benefits, accounts and coverage. The released workbook still starts with a joint plan. [Filing status plan](filing-status-plan.md) · [Reference cases](filing-policy-evidence.md)
+The Python calculation requires an exact supported filing code and keeps filing status separate from the survivor’s spending, benefits, accounts and coverage. Each released scenario can start with Joint or Single in California or Florida. [Filing status plan](filing-status-plan.md) · [Reference cases](filing-policy-evidence.md)
 
 | Filing option | Progress | Release gate |
 | --- | --- | --- |
-| Single from the opening year | The 1,000-pair Mac run saved and reopened with all 2,033 outcomes and 209,271 values reconciled. Its live Summary and Annual Detail and matching six-page tagged PDF passed. A one-earner Joint plan and a Joint-to-Single survivor plan matched the archived California workbook and the independent calculation in Excel for Mac. [Desktop evidence](filing-status-plan.md#single-report-and-joint-regressions-on-mac) | Integrate Single with the current state-policy workbook. Qualify and update the public workbook, report, guides and release manifest together. |
+| Single from the opening year | **Complete in v1.3.0**. Calc reconciled all four combinations. The Florida Single Mac run reconciled 1,000 pairs and 33 stresses, saved and reopened. Letter and A4 exports passed. [Release evidence](filing-status-plan.md#combined-workbook-release-evidence) | The workbook, tagged PDF, guides and previews ship together. [Release PR](https://github.com/Jon-275/financial-model/pull/118) |
 | Married filing separately | A fictional one-year workbook reconciles two 2026 California returns to one household cash decision. The covered draw and capped shortfall passed save and reopen in Calc and Excel for Mac. [Desktop evidence](filing-status-plan.md#one-year-separate-returns-on-mac) · [Workbook](https://github.com/Jon-275/financial-model/pull/101) | Add multi-year owner balances, coverage, funding and risk integration before adding a public filing option. |
 | Head of household and qualifying surviving spouse | A one-year California wage case verifies eligibility, income tax, employee payroll and cash after dependent and health costs. [Eligibility examples](https://github.com/Jon-275/financial-model/pull/91) · [Income tax quote](https://github.com/Jon-275/financial-model/pull/99) · [Cash evidence](filing-policy-evidence.md#cash-from-2026-wages) | Qualify transitions between years, additional sources of income, coverage, asset funding and workbook outputs before adding the public elections. |
 

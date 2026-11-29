@@ -129,19 +129,23 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
         """A declared schema alone cannot select the release audit or admit new bytes."""
         with TemporaryDirectory() as folder:
             workbook = Path(folder) / 'release.xlsm'
-            for label, california, florida in (('legacy', False, False), ('California', True, False),
-                                                ('Florida', False, True)):
+            for label, california, florida, combined in (
+                    ('legacy', False, False, False), ('California', True, False, False),
+                    ('Florida', False, True, False), ('combined', False, False, True)):
                 with self.subTest(profile=label):
                     content = f'audited {label} workbook'.encode()
                     release = sha256(content).hexdigest()
                     workbook.write_bytes(content)
                     with (patch.dict('release_workbook.APPROVED_WORKBOOKS', {
-                            release: ReleaseWorkbookReceipt('saved-risk-digest', california, multi_state_preflight=florida),
+                            release: ReleaseWorkbookReceipt(
+                                'saved-risk-digest', california, multi_state_preflight=florida,
+                                state_filing_preflight=combined,
+                            ),
                     }, clear=True), patch('check_workbook_commit.audit_sample_workbook') as audit_contents):
                         audit_contents.return_value = 'saved-risk-digest'
                         check_sample_workbook(workbook)
                         audit_contents.assert_called_once_with(workbook, california_candidate=california,
-                                                               florida_candidate=florida)
+                                                               florida_candidate=florida, state_filing_candidate=combined)
 
                         audit_contents.return_value = 'changed-risk-digest'
                         with self.assertRaisesRegex(ValueError, 'saved trial and funding results'):

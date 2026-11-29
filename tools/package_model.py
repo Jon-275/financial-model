@@ -197,7 +197,8 @@ def main():
             layout_name = native_risk.BASE_LAYOUT.get(n, n)
             workbook_layout.apply_sheet_layout(layout_name, root)
             report_layout.apply(layout_name, root, style_ids, number_formats, active_fill,
-                                with_state_policy=with_state_policy, with_multi_state_policy=with_multi_state_policy)
+                                with_state_policy=with_state_policy, with_multi_state_policy=with_multi_state_policy,
+                                with_state_filing=with_state_filing)
             native_layout.apply(n, root, style_ids, number_formats, active_fill)
             decision_layout.apply(n, root, style_ids, number_formats, baseline_strings)
             input_validation.apply(n, root, with_state_policy=with_state_policy,

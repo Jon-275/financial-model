@@ -87,6 +87,8 @@ def configure(put: Callable[[str, str, str, str], None], *, with_state_filing: b
         tax_note = 'Federal tables apply to both states. California has separate rates. The Florida estimate has zero state income tax.'
         put('README', 'B11', STATE_FILING_COMPARISON, 'report_body')
         put('Inputs', 'A2', 'Choose a scenario in B4. Use the shaded cells in its column. State and filing are in rows 136–137.', 'report_body')
+        put('Inputs', 'A3', '=IF(B71<>"OK",B71,IF(B70=0,\'Planning Metrics\'!$B$25,'
+            '"Save the first Summary. To compare retirement ages, change only D10 in Example plan."))', 'report_caption')
         put('Inputs', 'J13', 'Tax and shared settings', 'report_link')
         for address, note in {
             'G9': 'Joint only. Enter your spouse’s age at the start of the opening year.',

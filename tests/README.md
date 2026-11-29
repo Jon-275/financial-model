@@ -20,10 +20,16 @@ Rebuild after changing the source or template. The builder uses the fictional `w
 ```sh
 mkdir -p scratch
 build_dir=$(mktemp -d scratch/build.XXXXXXXX)
-bash tools/build_model.sh workbook/build-template.xlsx "$build_dir/retirement-model.xlsm"
+bash tools/build_model.sh --state-filing-candidate workbook/build-template.xlsx "$build_dir/retirement-model.xlsm"
 ```
 
-To build a California v2 candidate for release qualification, run the same command with `--california-candidate` before the workbook paths. This builds and audits a fictional 1,000-pair candidate, then writes it to the requested new path. Use this option for the California release format. The tracked-workbook audit accepts exact approved release receipts and checks their saved results and macro source.
+The current build produces an audited Florida Single example with 1,000 paired paths. The second and third examples are California Joint. Use the runnable release candidate to compare all four choices in Calc.
+
+```sh
+PYTHONPATH=tools python3 tests/state_filing_preview_acceptance.py "$build_dir/retirement-model.xlsm" --runtime
+```
+
+For the archived California v2 format, use `--california-candidate`. The tracked-workbook audit uses the approved package and saved risk checksums.
 
 To build a Florida v4 candidate, follow the [state-policy build and comparison](../docs/development/model-contracts.md#florida-native-qualification). Use the full Florida fictional inputs for the release example.
 
@@ -36,6 +42,8 @@ workbook=workbook/retirement-model.xlsm
 python3 tests/model_acceptance.py --release "$workbook"
 RISK_TEST_WORKBOOK="$workbook" PYTHONPATH=tools python3 -m unittest discover -s tests -p 'test_*.py'
 ```
+
+The v4 compatibility tests load the workbook from the pinned v1.2.0 release commit and check its hash. For a shallow clone, run `git fetch --no-tags --depth=1 origin a09b444cd62cff1906f77b86ec8584b6504ffb18` first.
 
 GitHub recalculates sample plans in LibreOffice and compares them with expected results. A failure lists the command and case. Follow the separate annual review for tax changes. [Workbook checks workflow](../.github/workflows/workbook-checks.yml) · [Annual tax review](../docs/annual-tax-review.md)
 
@@ -102,15 +110,15 @@ The comparison checks the cancellation message, suppressed report figures, retai
 
 ## Share an updated workbook
 
-Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the Florida v4 VBA code and calculate both release checksums.
+Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the combined state and filing runner and calculate both release checksums.
 
 ```sh
-python3 -S -B tools/check_workbook_commit.py --florida-candidate "$workbook"
+python3 -S -B tools/check_workbook_commit.py --state-filing-candidate "$workbook"
 PYTHONPATH=tools python3 - "$workbook" <<'PY'
 import sys
 from package_macro import verify_project
 
-verify_project(sys.argv[1], multi_state_preflight=True)
+verify_project(sys.argv[1], state_filing_preflight=True)
 PY
 ```
 
@@ -141,7 +149,7 @@ python3 tests/prepare_example_pdf.py "$workbook" "$scratch/summary.pdf" "$scratc
 
 Inspect all six pages and the reading order. Use the verified PDF to generate the website previews. Keep the workbook and PDF hashes together in the release record. Verify native Excel display, printing and save and reopen separately. [Report preview commands](../docs/publishing.md#report-previews)
 
-For the Florida v4 sample, add `--florida-candidate` to both Python print commands. For a California v2 candidate, use `--california-candidate` in the print and workbook audit commands and `state_policy_preflight=True` in the VBA verifier.
+For the current release, add `--state-filing-candidate` to both Python print commands. For the Florida v4 sample, add `--florida-candidate`. For a California v2 candidate, use `--california-candidate` in the print and workbook audit commands and `state_policy_preflight=True` in the VBA verifier.
 
 For the guarded Single report, set `workbook` to the [verified Single Mac save](../docs/development/filing-status-plan.md#mac-1000-pair-run). Add `--single-reference "$expected"` to both Python print commands, where `expected` is the matched independent JSON. The commands check both file hashes and the completed batch before using the saved report values.
 

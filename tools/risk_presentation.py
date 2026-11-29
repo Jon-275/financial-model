@@ -104,9 +104,9 @@ def success_fraction(rate: str) -> str:
     return f'TEXT({success_count(rate)},"#,##0")&" of "&TEXT({result("AF5")},"#,##0")'
 
 
-def short_scenario_name(reference: str) -> str:
+def short_scenario_name(reference: str, *, maximum: int = 32) -> str:
     """Fit the scenario label to the report without changing the input name."""
-    return f'IF(LEN({reference})>32,LEFT({reference},31)&"…",{reference})'
+    return f'IF(LEN({reference})>{maximum},LEFT({reference},{maximum - 1})&"…",{reference})'
 
 
 def volatility_notice():

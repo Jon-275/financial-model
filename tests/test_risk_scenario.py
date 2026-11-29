@@ -13,6 +13,7 @@ from zipfile import ZipFile
 from lxml import etree
 
 from risk_engine.scenario import ScenarioError, load_scenario, load_state_runtime_scenario
+from state_filing import NATIVE_SCHEMA as STATE_FILING_NATIVE_SCHEMA
 from state_policy import CALIFORNIA_POLICY, MULTI_STATE_NATIVE_SCHEMA
 from workbook_recalc import RecalculationError, clear_formula_results
 from xlsx_read import Workbook, q, sheet_parts
@@ -93,8 +94,9 @@ class ScenarioWorkbookTests(unittest.TestCase):
     def setUpClass(cls):
         cls.scenario = load_scenario(_WORKBOOK)
         with Workbook(_WORKBOOK) as saved:
-            cls.multi_state = ('Risk_Data' in saved.parts
-                               and saved['Risk_Data']['Z2'].value == MULTI_STATE_NATIVE_SCHEMA)
+            schema = saved['Risk_Data']['Z2'].value if 'Risk_Data' in saved.parts else None
+            cls.state_filing = schema == STATE_FILING_NATIVE_SCHEMA
+            cls.multi_state = schema in (MULTI_STATE_NATIVE_SCHEMA, STATE_FILING_NATIVE_SCHEMA)
             cls.saved_jurisdiction = saved['Inputs']['B136'].value if cls.multi_state else 'CA'
 
     def test_opening_and_projection_horizon(self):
@@ -122,7 +124,9 @@ class ScenarioWorkbookTests(unittest.TestCase):
             if self.multi_state:
                 downgraded = Path(folder) / 'downgraded-native-schema.xlsx'
                 write_values(_WORKBOOK, downgraded, {'Risk_Data': {'Z2': 'retirement-risk-native-v1'}})
-                with self.assertRaisesRegex(ScenarioError, 'Tax_Tables!B266: use an explicit multi-state'):
+                schema_error = ('Risk_Data!Z2: the combined preview cannot produce a market run' if self.state_filing
+                                else 'Tax_Tables!B266: use an explicit multi-state')
+                with self.assertRaisesRegex(ScenarioError, schema_error):
                     load_scenario(downgraded)
                 write_values(_WORKBOOK, changed, {'Tax_Tables': {'B266': None}})
                 error = 'Tax_Tables!B266: missing or unsupported multi-state policy marker'
@@ -135,7 +139,7 @@ class ScenarioWorkbookTests(unittest.TestCase):
                 load_scenario(changed)
 
     def test_explicit_state_policy_preserves_its_versioned_digest(self) -> None:
-        """Keep the distinct v2 digest and use the same v4 digest through both entry points."""
+        """Keep the distinct v2 digest and use the same native digest through both entry points."""
         if self.multi_state:
             self.assertEqual(load_state_runtime_scenario(_WORKBOOK).digest, self.scenario.digest)
             return

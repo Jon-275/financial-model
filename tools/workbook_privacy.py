@@ -4,7 +4,7 @@ import re
 from xml.etree import ElementTree as E
 from zipfile import ZipFile
 
-from start_here import CONTENT as START_HERE_CONTENT
+from start_here import CONTENT as START_HERE_CONTENT, STATE_FILING_COMPARISON
 from example_inputs import example_asset_cells, example_cells, example_risk_cells
 
 
@@ -91,7 +91,7 @@ def audit_start_here(sheet, expected=_CURRENT_START_HERE):
             raise ValueError(f'Start Here!{address} differs from the approved introduction.')
 
 
-def audit_fixture(workbook):
+def audit_fixture(workbook, *, state_filing_candidate=False):
     """Require synthetic inputs and allocations in every published source."""
     fixtures = [
         ('Inputs', example_cells()), ('Asset_Allocation', example_asset_cells()),
@@ -100,6 +100,8 @@ def audit_fixture(workbook):
         expected = _CURRENT_START_HERE
         if workbook.package_sha256() == _V1_0_0_WORKBOOK_SHA256:
             expected = _V1_0_0_START_HERE
+        if state_filing_candidate:
+            expected = {**_CURRENT_START_HERE, 'B11': STATE_FILING_COMPARISON}
         audit_start_here(workbook['Start Here'], expected)
     if 'Risk_Settings' in workbook.parts:
         fixtures.append(('Risk_Settings', example_risk_cells()))

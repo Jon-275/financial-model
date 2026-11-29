@@ -13,7 +13,9 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, DictionaryObject, NameObject, TextStringObject
 
 from example_pdf_acceptance import check, words
-from prepare_report_print import FLORIDA_REPORT_TAX_SCOPE, report_context, verify_report_source, visible_ages
+from prepare_report_print import (
+    FLORIDA_REPORT_TAX_SCOPE, STATE_FILING_REPORT_TAX_SCOPE, report_context, verify_report_source, visible_ages,
+)
 
 
 HEADINGS = ('B3', 'B34', 'B66', 'B98', 'B130', 'B162')
@@ -277,26 +279,28 @@ def verify_age_axis(path: Path, ages: tuple[str, ...]) -> None:
             raise ValueError('The printed portfolio chart contains a wrapped age label.')
 
 
-def verify_florida_footers(path: Path, date: str) -> None:
+def verify_florida_footers(path: Path, date: str, tax_scope: str = FLORIDA_REPORT_TAX_SCOPE) -> None:
     """Require the saved fictional preparation date and Florida scope on every page."""
     with pdfplumber.open(path) as doc:
         for number, page in enumerate(doc.pages, 1):
-            footer = f'Fictional example · {date} · {FLORIDA_REPORT_TAX_SCOPE}. Page {number} of 6'
+            footer = f'Fictional example · {date} · {tax_scope}. Page {number} of 6'
             text = (page.extract_text(x_tolerance=1) or '').splitlines()
             if not text or ' '.join(text[-1].split()) != footer:
                 raise ValueError(f'The Florida policy footer on page {number} differs from the saved workbook.')
 
 
 def prepare(workbook: Path, source: Path, output: Path, *, california_candidate: bool = False,
-            florida_candidate: bool = False, single_reference: Path | None = None) -> None:
+            florida_candidate: bool = False, single_reference: Path | None = None,
+            state_filing_candidate: bool = False) -> None:
     """Write a verified publication copy and leave both source files untouched."""
     if output.exists() or output.is_symlink():
         raise ValueError('Use a new report output path.')
     verify_report_source(workbook, california_candidate=california_candidate, florida_candidate=florida_candidate,
-                         single_reference=single_reference)
-    if florida_candidate:
+                         single_reference=single_reference, state_filing_candidate=state_filing_candidate)
+    if florida_candidate or state_filing_candidate:
         _, date = report_context(workbook)
-        verify_florida_footers(source, date)
+        tax_scope = STATE_FILING_REPORT_TAX_SCOPE if state_filing_candidate else FLORIDA_REPORT_TAX_SCOPE
+        verify_florida_footers(source, date, tax_scope)
     headings, alternative, ages = cached_description(workbook)
     source_pdf = PdfReader(source)
     pdf = PdfWriter(clone_from=source_pdf)
@@ -309,6 +313,8 @@ def prepare(workbook: Path, source: Path, output: Path, *, california_candidate:
     subject = FLORIDA_SUBJECT if florida_candidate else 'Six-page US federal and California retirement plan example'
     if single_reference is not None:
         subject = 'Six-page US federal and California retirement plan example for a Single filer'
+    if state_filing_candidate:
+        subject = 'Six-page US federal retirement plan example for a Single Florida resident'
     pdf.add_metadata({'/Title': 'Retirement plan | Fictional example',
                       '/Subject': subject,
                       '/Producer': 'Financial Model'})
@@ -337,6 +343,9 @@ if __name__ == '__main__':
     candidate.add_argument('--california-candidate', action='store_true', help='Use the audited, fictional v2 candidate')
     candidate.add_argument('--florida-candidate', action='store_true', help='Use the audited, fictional Florida v4 candidate')
     candidate.add_argument('--single-reference', type=Path, help='Verify the exact Single v3 Mac save against this reference')
+    candidate.add_argument('--state-filing-candidate', action='store_true',
+                           help='Use the audited fictional Single Florida v5 report')
     args = parser.parse_args()
     prepare(args.workbook, args.source, args.output, california_candidate=args.california_candidate,
-            florida_candidate=args.florida_candidate, single_reference=args.single_reference)
+            florida_candidate=args.florida_candidate, single_reference=args.single_reference,
+            state_filing_candidate=args.state_filing_candidate)
