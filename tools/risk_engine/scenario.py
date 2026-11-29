@@ -16,9 +16,14 @@ from zipfile import BadZipFile
 
 import investment_results
 import irmaa_history
+import state_filing
 from filing_profile import (
     HOUSEHOLD_COLUMN, HOUSEHOLD_LABEL, MARKET_DISABLED_REASON, PROFILE_ACTIVE_FORMULA, PROFILE_LABEL,
     PROFILE_ROW, SINGLE_DORMANT_INPUTS,
+)
+from filing_risk_identity import (
+    FILING_ROWS, FILING_SELECTOR_FORMULAS, WORKBOOK_FILING_SCHEMA_CELL,
+    WORKBOOK_FILING_SCHEMA_LABEL, WORKBOOK_FILING_SCHEMA_LABEL_CELL, read_selected_filing_identity,
 )
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils import get_column_letter
@@ -120,6 +125,7 @@ class Scenario:
     retained_investment_basis: bool = False
     state_policy: StatePolicy = CALIFORNIA_POLICY
     state_pilot: bool = False
+    state_filing: bool = False
 
     @property
     def tax_tables(self) -> Cells:
@@ -171,16 +177,38 @@ def _cell(cell, location: str) -> Cell:
     return value
 
 
-def workbook_has_multi_state_policy(raw: Workbook) -> bool:
-    """Detect authoring or runtime v4 markers even if some markers were removed."""
+def workbook_has_state_filing(raw: Workbook) -> bool:
+    """Detect the combined layout before a legacy runner can be attached."""
     sheets = raw.sheetnames
-    if 'Risk_Data' in sheets and raw['Risk_Data']['Z2'].value == MULTI_STATE_NATIVE_SCHEMA:
+    if 'Risk_Data' in sheets and raw['Risk_Data']['Z2'].value == state_filing.NATIVE_SCHEMA:
+        return True
+    if 'Tax_Tables' in sheets and raw['Tax_Tables'][WORKBOOK_FILING_SCHEMA_CELL].value == state_filing.FILING_SCHEMA:
+        return True
+    if 'Inputs' in sheets and raw['Inputs'][f'A{PROFILE_ROW}'].value == state_filing.PROFILE_LABEL:
+        return True
+    if 'Market_Paths' in sheets:
+        market = raw['Market_Paths']
+        context = market['BB3'].value
+        return (market['AL3'].value == state_filing.PREVIEW_MARKET_DISABLED
+                or isinstance(context, str) and context.startswith((
+                    state_filing.NATIVE_CONTEXT, f'="{state_filing.NATIVE_CONTEXT}"',
+                )))
+    return False
+
+
+def workbook_has_multi_state_policy(raw: Workbook) -> bool:
+    """Detect surviving state registry or native markers before legacy admission."""
+    sheets = raw.sheetnames
+    if 'Risk_Data' in sheets and raw['Risk_Data']['Z2'].value in (MULTI_STATE_NATIVE_SCHEMA, state_filing.NATIVE_SCHEMA):
         return True
     if 'Inputs' in sheets and raw['Inputs']['B128'].value == _MULTI_STATE_CA_LOSS_FORMULA:
         return True
     if 'Market_Paths' in sheets:
         context = raw['Market_Paths']['BB3'].value
-        if isinstance(context, str) and context.startswith((MULTI_STATE_NATIVE_CONTEXT, f'="{MULTI_STATE_NATIVE_CONTEXT}"')):
+        if isinstance(context, str) and context.startswith((
+            MULTI_STATE_NATIVE_CONTEXT, f'="{MULTI_STATE_NATIVE_CONTEXT}"',
+            state_filing.NATIVE_CONTEXT, f'="{state_filing.NATIVE_CONTEXT}"',
+        )):
             return True
     if 'Tax_Tables' not in sheets:
         return False
@@ -248,16 +276,21 @@ def _require_multi_state_sheets(book: Workbook) -> None:
             _invalid(sheet, 'the multi-state workbook requires this worksheet')
 
 
-def _multi_state_layout(raw: Workbook, *, selected: int) -> StatePolicy:
+def _multi_state_layout(raw: Workbook, *, selected: int, with_state_filing: bool = False) -> StatePolicy:
     """Resolve the authored state schema, selectors, and literal jurisdiction."""
     tables = raw['Tax_Tables']
     for address, expected in _MULTI_STATE_MARKERS:
         if _cell(tables[address], f'Tax_Tables!{address}') != expected:
             _invalid(f'Tax_Tables!{address}', 'missing or unsupported multi-state policy marker')
-    for address in ('A268', 'B268'):
-        if tables[address].value not in (None, ''):
-            _invalid(f'Tax_Tables!{address}', 'incompatible v3 filing profile marker in a multi-state workbook')
-    if _cell(raw['Risk_Data']['Z2'], 'Risk_Data!Z2') != MULTI_STATE_NATIVE_SCHEMA:
+    for address, value in ((WORKBOOK_FILING_SCHEMA_LABEL_CELL, WORKBOOK_FILING_SCHEMA_LABEL),
+                           (WORKBOOK_FILING_SCHEMA_CELL, state_filing.FILING_SCHEMA)):
+        actual = _cell(tables[address], f'Tax_Tables!{address}')
+        if with_state_filing and actual != value:
+            _invalid(f'Tax_Tables!{address}', 'expected the combined filing profile marker')
+        if not with_state_filing and actual not in (None, ''):
+            _invalid(f'Tax_Tables!{address}', 'incompatible filing profile marker in a state-only workbook')
+    schema = state_filing.NATIVE_SCHEMA if with_state_filing else MULTI_STATE_NATIVE_SCHEMA
+    if _cell(raw['Risk_Data']['Z2'], 'Risk_Data!Z2') != schema:
         _invalid('Risk_Data!Z2', 'expected the multi-state native schema')
     inputs = raw['Inputs']
     row = WORKBOOK_JURISDICTION_ROW
@@ -276,6 +309,23 @@ def _multi_state_layout(raw: Workbook, *, selected: int) -> StatePolicy:
     return resolve_multi_state_policy(jurisdiction, versions[jurisdiction])
 
 
+def _state_filing_controls(raw: Workbook, selected: int) -> None:
+    """Require canonical selectors and literal supported household inputs."""
+    inputs = raw['Inputs']
+    location = f'Inputs!A{PROFILE_ROW}'
+    if (_cell(inputs[f'A{PROFILE_ROW}'], location) != state_filing.PROFILE_LABEL
+            or raw['Projection'][f'{HOUSEHOLD_COLUMN}4'].value != HOUSEHOLD_LABEL):
+        _invalid(location, 'expected the combined household filing profile')
+    for row, formula in FILING_SELECTOR_FORMULAS:
+        if inputs[f'B{row}'].value != formula:
+            _invalid(f'Inputs!B{row}', 'expected the authored filing selection formula')
+    column = get_column_letter(selected + 3)
+    address = f'{column}{PROFILE_ROW}'
+    if _cell(inputs[address], f'Inputs!{address}') not in ('Joint', 'Single'):
+        _invalid(f'Inputs!{address}', 'expected Joint or Single')
+    _has_irmaa_history(inputs, inputs[address].value)
+
+
 def _validate_saved_multi_state_selection(cached: Workbook, *, selected: int, policy: StatePolicy) -> None:
     """Verify the saved selection and the effective California loss for Florida."""
     saved_inputs = cached['Inputs']
@@ -286,11 +336,13 @@ def _validate_saved_multi_state_selection(cached: Workbook, *, selected: int, po
         _invalid('Inputs!B128', 'Florida requires zero effective California loss')
 
 
-def _state_pilot_policy(raw: Workbook, cached: Workbook, *, selected: int) -> StatePolicy:
+def _state_pilot_policy(raw: Workbook, cached: Workbook, *, selected: int, with_state_filing: bool = False) -> StatePolicy:
     """Check the independent-calculation-only preview and its saved state selection."""
     for book in (raw, cached):
         _require_multi_state_sheets(book)
-    policy = _multi_state_layout(raw, selected=selected)
+    policy = _multi_state_layout(raw, selected=selected, with_state_filing=with_state_filing)
+    if with_state_filing:
+        _state_filing_controls(raw, selected)
     risk, saved_risk = raw['Risk_Data'], cached['Risk_Data']
     if risk['Z1'].data_type != 'f' or _cell(saved_risk['Z1'], 'Risk_Data!Z1') != 'invalid':
         _invalid('Risk_Data!Z1', 'the preview requires a calculated invalid market status')
@@ -300,10 +352,10 @@ def _state_pilot_policy(raw: Workbook, cached: Workbook, *, selected: int) -> St
             if _cell(cell, location) not in (None, ''):
                 _invalid(location, 'the preview must not carry saved run metadata')
     market, saved_market = raw['Market_Paths'], cached['Market_Paths']
-    if _cell(market['AL3'], 'Market_Paths!AL3') != MULTI_STATE_PREVIEW_MARKET_DISABLED:
+    disabled = state_filing.PREVIEW_MARKET_DISABLED if with_state_filing else MULTI_STATE_PREVIEW_MARKET_DISABLED
+    if _cell(market['AL3'], 'Market_Paths!AL3') != disabled:
         _invalid('Market_Paths!AL3', 'the preview must block saved market runs')
-    _matches(_cell(saved_market['AL3'], 'Market_Paths!AL3'),
-             MULTI_STATE_PREVIEW_MARKET_DISABLED, 'Market_Paths!AL3')
+    _matches(_cell(saved_market['AL3'], 'Market_Paths!AL3'), disabled, 'Market_Paths!AL3')
     if market['AL4'].data_type != 'f':
         _invalid('Market_Paths!AL4', 'expected the preview annual inspection check formula')
     for view in (market, saved_market):
@@ -314,23 +366,28 @@ def _state_pilot_policy(raw: Workbook, cached: Workbook, *, selected: int) -> St
     return policy
 
 
-def _state_runtime_layout(raw: Workbook) -> tuple[int, StatePolicy]:
+def _state_runtime_layout(raw: Workbook, *, with_state_filing: bool = False) -> tuple[int, StatePolicy]:
     """Read the authored registry and screen the connected market formulas."""
     _require_multi_state_sheets(raw)
     selected = _integer(_cell(raw['Inputs']['B4'], 'Inputs!B4'), 'Inputs!B4', 1, 3)
-    policy = _multi_state_layout(raw, selected=selected)
+    policy = _multi_state_layout(raw, selected=selected, with_state_filing=with_state_filing)
     market = raw['Market_Paths']
     gate = market['AL3']
     gate_start = f'=IF(Inputs!B129="{WORKBOOK_JURISDICTION_ERROR}",Inputs!B129,'
     gate_inputs = ('Inputs!B70', 'Risk_Settings!B29', 'Risk_Settings!B30', 'Risk_Settings!B35', '"OK"')
-    if (gate.data_type != 'f' or not isinstance(gate.value, str) or not gate.value.startswith(gate_start)
-            or any(reference not in gate.value for reference in gate_inputs)):
+    if with_state_filing:
+        _state_filing_controls(raw, selected)
+        if gate.value != state_filing.BATCH_STATUS_FORMULA:
+            _invalid('Market_Paths!AL3', 'expected the authored combined market validation formula')
+    elif (gate.data_type != 'f' or not isinstance(gate.value, str) or not gate.value.startswith(gate_start)
+          or any(reference not in gate.value for reference in gate_inputs)):
         _invalid('Market_Paths!AL3', 'expected the authored state and market validation formula')
     context = market['BB3']
     chunks = context.value.split('&') if context.data_type == 'f' and isinstance(context.value, str) else []
-    if (len(chunks) < 2 or chunks[0] != f'="{MULTI_STATE_NATIVE_CONTEXT}"'
+    prefix = state_filing.NATIVE_CONTEXT if with_state_filing else MULTI_STATE_NATIVE_CONTEXT
+    if (len(chunks) < 2 or chunks[0] != f'="{prefix}"'
             or any(chunk != f'BD{row}' for row, chunk in enumerate(chunks[1:], 5))):
-        _invalid('Market_Paths!BB3', 'expected the authored v4 assumption record formula')
+        _invalid('Market_Paths!BB3', 'expected the authored assumption record formula')
     return selected, policy
 
 
@@ -340,12 +397,20 @@ def validate_state_runtime_layout(raw: Workbook) -> StatePolicy:
     return policy
 
 
-def _state_runtime_policy(raw: Workbook, cached: Workbook, *, native_market: bool) -> StatePolicy:
+def validate_state_filing_layout(raw: Workbook) -> StatePolicy:
+    """Screen a combined workbook before any native market settings change."""
+    _, policy = _state_runtime_layout(raw, with_state_filing=True)
+    return policy
+
+
+def _state_runtime_policy(raw: Workbook, cached: Workbook, *, native_market: bool,
+                          with_state_filing: bool = False) -> StatePolicy:
     """Bind a runnable v4 assumption record to its recalculated state and selection."""
-    selected, policy = _state_runtime_layout(raw)
+    selected, policy = _state_runtime_layout(raw, with_state_filing=with_state_filing)
     _require_multi_state_sheets(cached)
     _validate_saved_multi_state_selection(cached, selected=selected, policy=policy)
-    _matches(_cell(cached['Risk_Data']['Z2'], 'Risk_Data!Z2'), MULTI_STATE_NATIVE_SCHEMA, 'Risk_Data!Z2')
+    schema = state_filing.NATIVE_SCHEMA if with_state_filing else MULTI_STATE_NATIVE_SCHEMA
+    _matches(_cell(cached['Risk_Data']['Z2'], 'Risk_Data!Z2'), schema, 'Risk_Data!Z2')
     saved_tables = cached['Tax_Tables']
     for address, expected in _MULTI_STATE_MARKERS:
         location = f'Tax_Tables!{address}'
@@ -353,14 +418,28 @@ def _state_runtime_policy(raw: Workbook, cached: Workbook, *, native_market: boo
     market = cached['Market_Paths']
     # Independent Python analysis uses the base horizon and its own market settings.
     if native_market and _cell(market['AL3'], 'Market_Paths!AL3') != 'OK':
-        _invalid('Market_Paths!AL3', 'recalculate and review the v4 market assumptions')
+        _invalid('Market_Paths!AL3', 'recalculate and review the market assumptions')
     record = _cell(market['BB3'], 'Market_Paths!BB3')
-    prefix = f'{MULTI_STATE_NATIVE_CONTEXT}n{selected}.00000000000000E+00|'
+    version = state_filing.NATIVE_CONTEXT if with_state_filing else MULTI_STATE_NATIVE_CONTEXT
+    prefix = f'{version}n{selected}.00000000000000E+00|'
     suffix = (f't{policy.jurisdiction}|t{MULTI_STATE_WORKBOOK_SCHEMA}|'
               f't{CALIFORNIA_POLICY.version}|t{FLORIDA_POLICY.version}|')
+    if with_state_filing:
+        for address, value in ((WORKBOOK_FILING_SCHEMA_LABEL_CELL, WORKBOOK_FILING_SCHEMA_LABEL),
+                               (WORKBOOK_FILING_SCHEMA_CELL, state_filing.FILING_SCHEMA)):
+            location = f'Tax_Tables!{address}'
+            _matches(_cell(saved_tables[address], location), value, location)
+        fields = ('B4', *(f'{column}{row}' for row in FILING_ROWS for column in 'BDEF'))
+        raw_values = {field: raw['Inputs'][field].value for field in fields}
+        cached_values = {field: cached['Inputs'][field].value for field in fields if field.startswith('B')}
+        try:
+            identity = read_selected_filing_identity(raw_values, cached_values)
+        except ValueError as error:
+            raise ScenarioError(str(error)) from None
+        suffix = identity.state_filing_context_suffix(policy.jurisdiction)
     if (not isinstance(record, str) or not len(prefix) + len(suffix) < len(record) <= _EXCEL_CELL_TEXT_LIMIT
             or not record.startswith(prefix) or not record.endswith('|' + suffix)):
-        _invalid('Market_Paths!BB3', 'the v4 record does not match the selected scenario and state policy versions')
+        _invalid('Market_Paths!BB3', 'the record does not match the selected scenario and policy versions')
     return policy
 
 
@@ -431,7 +510,8 @@ def _one_offs(raw) -> dict[int, float]:
     return entries
 
 
-def _filing_profile(raw: Workbook, cached: Workbook, selected: int, *, allow_diagnostic: bool) -> str | None:
+def _filing_profile(raw: Workbook, cached: Workbook, selected: int, *, allow_diagnostic: bool,
+                    with_state_filing: bool = False) -> str | None:
     """Validate the authored household profile and its saved active selection."""
     inputs = raw['Inputs']
     annual_label = raw['Projection'][f'{HOUSEHOLD_COLUMN}4'].value
@@ -440,10 +520,12 @@ def _filing_profile(raw: Workbook, cached: Workbook, selected: int, *, allow_dia
                or any(cell.value is not None for cell in cells.values()))
     if not present:
         return None
-    if not allow_diagnostic:
+    if with_state_filing:
+        _state_filing_controls(raw, selected)
+    elif not allow_diagnostic:
         raise ScenarioError(MARKET_DISABLED_REASON)
-    if (cells['A'].value != PROFILE_LABEL or cells['B'].value != PROFILE_ACTIVE_FORMULA
-            or annual_label != HOUSEHOLD_LABEL or raw['Market_Paths']['AL3'].value != MARKET_DISABLED_REASON):
+    elif (cells['A'].value != PROFILE_LABEL or cells['B'].value != PROFILE_ACTIVE_FORMULA
+          or annual_label != HOUSEHOLD_LABEL or raw['Market_Paths']['AL3'].value != MARKET_DISABLED_REASON):
         _invalid(f'Inputs!A{PROFILE_ROW}:F{PROFILE_ROW}', 'unsupported or incomplete diagnostic household format')
     position = get_column_letter(selected + 3)
     profile = _cell(cells[position], f'Inputs!{position}{PROFILE_ROW}')
@@ -497,13 +579,14 @@ def _read_irmaa_history(raw_inputs: ReadOnlyWorksheet, cached_inputs: ReadOnlyWo
         _invalid(f'Inputs!B{check}', 'Medicare return history has not passed validation')
 
 
-def _inputs(raw, cached, *, allow_household_diagnostic: bool = False,
+def _inputs(raw, cached, *, allow_household_diagnostic: bool = False, with_state_filing: bool = False,
             california_loss_applies: bool = True) -> tuple[int, dict[int, Cell], dict[int, float]]:
     source = list(raw['Inputs'].iter_rows(min_row=4, max_row=129, max_col=6))
     selected = _integer(_cell(source[0][1], 'Inputs!B4'), 'Inputs!B4', 1, 3)
     data = _grid(cached['Inputs'], 4, 129, 2)
     selected_col = get_column_letter(selected + 3)
-    profile = _filing_profile(raw, cached, selected, allow_diagnostic=allow_household_diagnostic)
+    profile = _filing_profile(raw, cached, selected, allow_diagnostic=allow_household_diagnostic,
+                              with_state_filing=with_state_filing)
     dated_history = _has_irmaa_history(raw['Inputs'], profile)
     detailed_cell = source[101 - 4][selected + 2]
     detailed = _integer(_cell(detailed_cell, f'Inputs!{selected_col}101'), 'Inputs!B101', 0, 1)
@@ -916,7 +999,7 @@ def _risk_inputs(raw) -> tuple[dict[int, float], tuple[float, ...], int]:
 
 def _digest(inputs, one_offs, tax, allocation, sequence, stress_returns, return_basis, *,
             real_wage_growth, benefit_floor, retained_basis, explicit_policy: StatePolicy | None = None,
-            state_pilot: bool = False, state_runtime: bool = False) -> str:
+            state_pilot: bool = False, state_runtime: bool = False, with_state_filing: bool = False) -> str:
     # Numeric cells are canonicalized across engines that distinguish 1 and 1.0.
     payload = {
         'schema': 'risk-scenario-v1',
@@ -948,19 +1031,24 @@ def _digest(inputs, one_offs, tax, allocation, sequence, stress_returns, return_
             payload['schema'] = 'risk-scenario-v4'
             payload['state_policy']['schema'] = MULTI_STATE_WORKBOOK_SCHEMA
             payload['state_policy']['registry'] = [CALIFORNIA_POLICY.version, FLORIDA_POLICY.version]
+    if with_state_filing:
+        payload['schema'] = 'risk-scenario-v5-preview' if state_pilot else 'risk-scenario-v5'
+        payload['filing_schema'] = state_filing.FILING_SCHEMA
     if PROFILE_ROW in inputs:
-        payload['household_profile_diagnostic'] = inputs[PROFILE_ROW]
+        key = 'household_profile' if with_state_filing else 'household_profile_diagnostic'
+        payload[key] = inputs[PROFILE_ROW]
     if irmaa_history.HISTORY[0].status in inputs:
-        payload['irmaa_return_history_diagnostic'] = {row: inputs[row] for row in irmaa_history.HISTORY_ENTRY_ROWS}
+        key = 'irmaa_return_history' if with_state_filing else 'irmaa_return_history_diagnostic'
+        payload[key] = {row: inputs[row] for row in irmaa_history.HISTORY_ENTRY_ROWS}
     canonical = json.dumps(payload, sort_keys=True, separators=(',', ':'), allow_nan=False)
     return hashlib.sha256(canonical.encode('utf-8')).hexdigest()
 
 
 def load_scenario(path: str | Path, *, allow_household_diagnostic: bool = False,
-                  allow_state_pilot: bool = False) -> Scenario:
+                  allow_state_pilot: bool = False, allow_state_filing_preview: bool = False) -> Scenario:
     """Validate a saved scenario, including runnable v4, for independent analysis."""
     return _load_scenario(path, allow_household_diagnostic=allow_household_diagnostic,
-                          allow_state_pilot=allow_state_pilot)
+                          allow_state_pilot=allow_state_pilot, allow_state_filing_preview=allow_state_filing_preview)
 
 
 def load_state_runtime_scenario(path: str | Path) -> Scenario:
@@ -970,14 +1058,17 @@ def load_state_runtime_scenario(path: str | Path) -> Scenario:
 
 def _has_state_runtime_schema(raw: Workbook) -> bool:
     """Route v4 to strict runtime validation unless it uses the disabled preview gate."""
-    if 'Risk_Data' not in raw.sheetnames or raw['Risk_Data']['Z2'].value != MULTI_STATE_NATIVE_SCHEMA:
+    if ('Risk_Data' not in raw.sheetnames
+            or raw['Risk_Data']['Z2'].value not in (MULTI_STATE_NATIVE_SCHEMA, state_filing.NATIVE_SCHEMA)):
         return False
     return ('Market_Paths' not in raw.sheetnames
-            or raw['Market_Paths']['AL3'].value != MULTI_STATE_PREVIEW_MARKET_DISABLED)
+            or raw['Market_Paths']['AL3'].value not in (
+                MULTI_STATE_PREVIEW_MARKET_DISABLED, state_filing.PREVIEW_MARKET_DISABLED))
 
 
 def _load_scenario(path: str | Path, *, allow_household_diagnostic: bool = False,
-                   allow_state_pilot: bool = False, native_state_runtime: bool = False) -> Scenario:
+                   allow_state_pilot: bool = False, native_state_runtime: bool = False,
+                   allow_state_filing_preview: bool = False) -> Scenario:
     """Open the formula and cached views of the same immutable file bytes."""
     try:
         workbook = Path(path).read_bytes()
@@ -989,7 +1080,8 @@ def _load_scenario(path: str | Path, *, allow_household_diagnostic: bool = False
                     try:
                         return _read(raw, cached, hashlib.sha256(workbook).hexdigest(),
                                      allow_household_diagnostic=allow_household_diagnostic,
-                                     allow_state_pilot=allow_state_pilot, native_state_runtime=native_state_runtime)
+                                     allow_state_pilot=allow_state_pilot, native_state_runtime=native_state_runtime,
+                                     allow_state_filing_preview=allow_state_filing_preview)
                     finally:
                         cached.close()
             finally:
@@ -1013,7 +1105,7 @@ def read_state_runtime_scenario(raw: Workbook, cached: Workbook, workbook_sha256
 
 def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool = False,
           max_stress_age: int | None = None, allow_state_pilot: bool = False,
-          native_state_runtime: bool = False) -> Scenario:
+          native_state_runtime: bool = False, allow_state_filing_preview: bool = False) -> Scenario:
     # Stable model headers guard fixed-coordinate reads against moved or replaced sheets.
     for sheet, cell, expected in (
         ('Roth_Access', 'AP4', 'Roth net transfer'),
@@ -1028,20 +1120,32 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
     if basis_header not in ('Taxable basis added', 'Basis added to retained investments'):
         _invalid('Projection!CF4', 'unknown taxable basis treatment')
     retained_basis = basis_header == 'Basis added to retained investments'
+    with_state_filing = workbook_has_state_filing(raw)
+    if with_state_filing and (allow_state_pilot or allow_household_diagnostic):
+        _invalid('Risk_Data!Z2', 'use the combined workbook reader for the state and filing profile')
+    if allow_state_filing_preview and not with_state_filing:
+        _invalid('Risk_Data!Z2', 'expected a combined workbook preview')
     state_runtime = native_state_runtime or (
-        not (allow_state_pilot or allow_household_diagnostic) and _has_state_runtime_schema(raw))
-    state_pilot = not state_runtime and workbook_has_multi_state_policy(raw)
+        not (allow_state_pilot or allow_household_diagnostic or allow_state_filing_preview)
+        and _has_state_runtime_schema(raw))
+    state_pilot = not state_runtime and (with_state_filing or workbook_has_multi_state_policy(raw))
     multi_state = state_pilot or state_runtime
     explicit_policy = None
     if state_runtime:
-        explicit_policy = _state_runtime_policy(raw, cached, native_market=native_state_runtime)
+        explicit_policy = _state_runtime_policy(raw, cached, native_market=native_state_runtime,
+                                                with_state_filing=with_state_filing)
     elif state_pilot:
         selected = _integer(_cell(raw['Inputs']['B4'], 'Inputs!B4'), 'Inputs!B4', 1, 3)
-        explicit_policy = _workbook_state_policy(raw, cached, selected=selected, allow_state_pilot=allow_state_pilot)
+        if with_state_filing:
+            if not allow_state_filing_preview:
+                _invalid('Risk_Data!Z2', 'the combined preview cannot produce a market run')
+            explicit_policy = _state_pilot_policy(raw, cached, selected=selected, with_state_filing=True)
+        else:
+            explicit_policy = _workbook_state_policy(raw, cached, selected=selected, allow_state_pilot=allow_state_pilot)
     florida = explicit_policy is FLORIDA_POLICY
     selected, inputs, one_offs = _inputs(
         raw, cached, allow_household_diagnostic=allow_household_diagnostic and not multi_state,
-        california_loss_applies=not florida,
+        california_loss_applies=not florida, with_state_filing=with_state_filing,
     )
     if not multi_state:
         explicit_policy = _workbook_state_policy(raw, cached, selected=selected)
@@ -1084,6 +1188,7 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
                     opening.projection, opening.cash, opening.health, opening.roth, tuple(years),
                     _digest(inputs, one_offs, tax_source, allocation, sequence, stress_returns, return_basis,
                             real_wage_growth=real_wage_growth, benefit_floor=benefit_floor, retained_basis=retained_basis,
-                            explicit_policy=explicit_policy, state_pilot=state_pilot, state_runtime=state_runtime),
+                            explicit_policy=explicit_policy, state_pilot=state_pilot, state_runtime=state_runtime,
+                            with_state_filing=with_state_filing),
                     workbook_sha256, retained_basis, state_policy=explicit_policy or CALIFORNIA_POLICY,
-                    state_pilot=state_pilot)
+                    state_pilot=state_pilot, state_filing=with_state_filing)

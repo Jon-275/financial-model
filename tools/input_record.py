@@ -4,7 +4,10 @@ from collections.abc import Callable
 
 from openpyxl.formula.tokenizer import Tokenizer
 
+from filing_profile import PROFILE_ROW
+from plan_report import opening_filing_label
 from risk_presentation import short_scenario_name
+from state_policy import WORKBOOK_JURISDICTION_ROW
 
 FIRST_ROW = 129
 SECOND_ROW = 161
@@ -54,7 +57,8 @@ def _on_inputs(expression):
     return formula.render()
 
 
-def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_profile: bool = False) -> None:
+def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_profile: bool = False,
+              with_state_filing: bool = False) -> None:
     """Author the two printable input decision pages."""
     def display(address: str, value: str, style: str = 'report_body') -> None:
         """Write a cell to the printed summary."""
@@ -66,7 +70,7 @@ def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_p
     def display_field(label_col: str, value_col: str, row: int, label: str, source: str, style: str) -> None:
         """Write a decision record entry and omit joint-plan fields for Single."""
         address = f'{value_col}{row}'
-        if with_single_filing_profile:
+        if with_single_filing_profile or with_state_filing:
             if address in JOINT_PROFILE_VALUES:
                 label = _on_inputs(f'IF({valid},IF({SINGLE_FILING},"","{label}"),"{label}")')
                 source = f'IF({SINGLE_FILING},"",{source})'
@@ -75,16 +79,23 @@ def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_p
         display(f'{label_col}{row}', label, 'report_caption_gutter' if label_col == 'F' else 'report_caption')
         display(address, _on_inputs(f'IF({valid},{source},"")'), 'report_' + style)
 
-    profile = f'&IF({SINGLE_FILING},"   •   Single filer (diagnostic)","")' if with_single_filing_profile else ''
+    if with_state_filing:
+        filing = opening_filing_label(f'B{PROFILE_ROW}')
+        jurisdiction = f'B{WORKBOOK_JURISDICTION_ROW}'
+        state = f'IF(EXACT({jurisdiction},"CA"),"California",IF(EXACT({jurisdiction},"FL"),"Florida",""))'
+        context = (f'IF(AND({valid},{filing}<>"",{state}<>""),'
+                   f'"Opening year "&B130&" • "&{filing}&" • "&{state},'
+                   '"Review filing and state on Inputs.")')
+    else:
+        profile = f'&IF({SINGLE_FILING},"   •   Single filer (diagnostic)","")' if with_single_filing_profile else ''
+        context = f'IF({valid},"Opening year "&B130&"   •   "&{scenario}{profile},"Choose a scenario on Inputs.")'
     for start, kicker, title in (
         (FIRST_ROW, '5 / Input decisions', 'Input decisions'),
         (SECOND_ROW, '6 / Spending decisions', 'Spending and account decisions'),
     ):
         display(f'B{start}', _on_inputs(f'IF({valid},"{kicker}   •   "&{scenario},"{kicker}")'), 'report_kicker')
         display(f'B{start + 1}', title, 'report_title')
-        display(f'B{start + 3}', _on_inputs(
-            f'IF({valid},"Opening year "&B130&"   •   "&{scenario}{profile},"Choose a scenario on Inputs.")'
-        ), 'report_caption')
+        display(f'B{start + 3}', _on_inputs(context), 'report_caption')
     display(f'B{FIRST_ROW + 5}', 'These are your input amounts. Dollars use the opening year’s prices.', 'report_caption')
     display(f'B{SECOND_ROW + 5}', 'Input amounts use opening-year prices. See Inputs for detailed healthcare settings.', 'report_caption')
     for row, left, right, entries in EACH_PAGE:

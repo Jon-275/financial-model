@@ -6,7 +6,9 @@ from decimal import Decimal
 
 from filing_profile import HOUSEHOLD_LABEL, PROFILE_ACTIVE_FORMULA, PROFILE_ROW
 from irmaa_history import HISTORY, HISTORY_CHECK_ROW, selector_formula
+from state_filing import FILING_SCHEMA as STATE_FILING_SCHEMA
 from state_policy import (
+    CALIFORNIA_POLICY, FLORIDA_POLICY, MULTI_STATE_WORKBOOK_SCHEMA,
     WORKBOOK_STATE_POLICY_NATIVE_CONTEXT, WORKBOOK_STATE_POLICY_NATIVE_SCHEMA,
     WORKBOOK_STATE_POLICY_NATIVE_SUFFIX,
 )
@@ -77,6 +79,13 @@ class FilingRiskIdentity:
     def context_suffix(self) -> str:
         """Return the exact ordered filing and unchanged California identity tail."""
         return ''.join(_typed(value) for value in self.values) + _FILING_AND_STATE_MARKERS
+
+    def state_filing_context_suffix(self, jurisdiction: str) -> str:
+        """Bind the same filed facts and both versioned state policies to a v5 record."""
+        if jurisdiction not in (CALIFORNIA_POLICY.jurisdiction, FLORIDA_POLICY.jurisdiction):
+            raise ValueError('Choose the literal state tax jurisdiction CA or FL.')
+        state = (jurisdiction, MULTI_STATE_WORKBOOK_SCHEMA, CALIFORNIA_POLICY.version, FLORIDA_POLICY.version)
+        return ''.join(_typed(value) for value in (*self.values, STATE_FILING_SCHEMA, *state))
 
 
 def _scenario(value: object) -> int:

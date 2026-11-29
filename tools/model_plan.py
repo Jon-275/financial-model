@@ -8,6 +8,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.utils.cell import get_column_letter as L, coordinate_from_string, column_index_from_string
 import dashboard
 import filing_profile
+import state_filing
 from filing_risk_identity import (
     WORKBOOK_FILING_SCHEMA, WORKBOOK_FILING_SCHEMA_CELL, WORKBOOK_FILING_SCHEMA_LABEL,
     WORKBOOK_FILING_SCHEMA_LABEL_CELL,
@@ -92,7 +93,8 @@ def _cash_input_checks(*, primary_only=False):
                      'OR(B28=2,B30<=B27)','B13>=-1','B14>-1','MIN(Asset_Allocation!B99:C102)>-1'))
 
 
-def inputs(wb, *, with_single_filing_profile=False, with_irmaa_history=False):
+def inputs(wb: Workbook, *, with_single_filing_profile: bool = False, with_irmaa_history: bool = False,
+           with_state_filing: bool = False) -> None:
     rows = [
         ('Cash share of other taxable income',1,'0 to 1. The full amount is taxable during its active years.'),
         ('Other taxable income starts at age',0,'Age of the primary person. 0 includes all years from today.'),
@@ -125,12 +127,14 @@ def inputs(wb, *, with_single_filing_profile=False, with_irmaa_history=False):
     if with_single_filing_profile:
         profile_row = input_validation.WORKBOOK_HOUSEHOLD_PROFILE_ROW
         solo = f'EXACT(B{profile_row},"Single")'
-        put('Inputs', f'A{profile_row}', filing_profile.PROFILE_LABEL, 'label')
+        label = state_filing.PROFILE_LABEL if with_state_filing else filing_profile.PROFILE_LABEL
+        put('Inputs', f'A{profile_row}', label, 'label')
         put('Inputs', f'B{profile_row}', filing_profile.PROFILE_ACTIVE_FORMULA, 'input_active')
         for col in 'DEF':
             put('Inputs', f'{col}{profile_row}', 'Joint', 'input')
-        put('Inputs', f'G{profile_row}',
-            'Joint uses the survivor assumptions. Single models one person. Market risk is disabled.', 'note')
+        profile_note = ('Joint uses married filing jointly. Single models one person.' if with_state_filing else
+                        'Joint uses the survivor assumptions. Single models one person. Market risk is disabled.')
+        put('Inputs', f'G{profile_row}', profile_note, 'note')
         put('Inputs', f'H{profile_row}',
             f'=IF(AND(D{profile_row}=E{profile_row},E{profile_row}=F{profile_row}),"","VARIES")', 'note')
         entered_formulas = ','.join(f'_xlfn.ISFORMULA({col}{profile_row})' for col in 'DEF')
@@ -623,6 +627,10 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author the California and Florida state selection pilot without saved market runs.')
     states.add_argument('--test-multi-state-runtime', action='store_true',
                         help='Author a disposable CA and FL draft for desktop risk qualification.')
+    states.add_argument('--test-state-filing-preview', action='store_true',
+                        help='Author the combined state and household preview without saved results.')
+    states.add_argument('--test-state-filing-runtime', action='store_true',
+                        help='Author the combined state and household candidate for native qualification.')
     household = parser.add_mutually_exclusive_group()
     household.add_argument('--test-single-filing-profile', action='store_true',
                            help='Author a disposable Joint or Single workbook without native market risk.')
@@ -635,11 +643,13 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
     household.add_argument('--test-single-native-candidate', action='store_true',
                            help='Author a disposable California filing candidate for the Mac risk harness.')
     options = parser.parse_args(argv)
-    if (options.test_florida_policy or options.test_multi_state_runtime) and any(
-        (options.test_single_filing_profile, options.test_single_native_profile,
-         options.test_single_irmaa_history, options.test_single_native_identity, options.test_single_native_candidate)
-    ):
+    old_filing_mode = any((options.test_single_filing_profile, options.test_single_native_profile,
+                           options.test_single_irmaa_history, options.test_single_native_identity,
+                           options.test_single_native_candidate))
+    if (options.test_florida_policy or options.test_multi_state_runtime) and old_filing_mode:
         parser.error('Use the Florida state pilot separately from the Single filing workbook.')
+    if (options.test_state_filing_preview or options.test_state_filing_runtime) and old_filing_mode:
+        parser.error('Select the combined state and filing mode on its own.')
     return options
 
 
@@ -651,20 +661,24 @@ def main() -> None:
     m=sys.modules[__name__]
     with_filing_candidate = options.test_single_native_candidate
     with_filing_identity = options.test_single_native_identity or with_filing_candidate
-    with_multi_state_policy = options.test_florida_policy or options.test_multi_state_runtime
+    with_state_filing = options.test_state_filing_preview or options.test_state_filing_runtime
+    with_multi_state_policy = options.test_florida_policy or options.test_multi_state_runtime or with_state_filing
     with_state_policy = options.test_california_policy or with_filing_identity or with_multi_state_policy
-    with_history = options.test_single_irmaa_history or with_filing_identity
+    with_history = options.test_single_irmaa_history or with_filing_identity or with_state_filing
     trial_diagnostic = options.test_single_native_profile or with_history
     diagnostic = options.test_single_filing_profile or trial_diagnostic
-    inputs(wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history)
+    inputs(wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history,
+           with_state_filing=with_state_filing)
     cash_ledger(); roth(); funding(wb, with_multi_state_policy=with_multi_state_policy); projection(wb); reporting(); risk_cleanup.configure(m, wb); reconciliation()
     tax_policy.configure(m,wb, with_single_filing_profile=diagnostic, with_multi_state_policy=with_multi_state_policy)
     if with_state_policy:
         tax_policy.configure_workbook_state_policy(put, with_single_filing_profile=diagnostic,
-                                                  with_multi_state_policy=with_multi_state_policy)
-    if with_filing_identity:
+                                                  with_multi_state_policy=with_multi_state_policy,
+                                                  with_state_filing=with_state_filing)
+    if with_filing_identity or with_state_filing:
         put('Tax_Tables', WORKBOOK_FILING_SCHEMA_LABEL_CELL, WORKBOOK_FILING_SCHEMA_LABEL, 'note')
-        put('Tax_Tables', WORKBOOK_FILING_SCHEMA_CELL, WORKBOOK_FILING_SCHEMA, 'note')
+        filing_schema = state_filing.FILING_SCHEMA if with_state_filing else WORKBOOK_FILING_SCHEMA
+        put('Tax_Tables', WORKBOOK_FILING_SCHEMA_CELL, filing_schema, 'note')
     published_tax.configure(m)
     roth_contributions.configure(m)
     tax_policy.bind_projection(m,lambda r,k:fd(funding_search.columns(tax_policy)[k],group(r)+STEPS-1))
@@ -697,12 +711,13 @@ def main() -> None:
                 put('Inputs', cell.coordinate, '')
     dashboard.configure(put)
     plan_report.move_metrics(wb['Summary'], cells['Summary'], styles['Summary'], put)
-    plan_report.configure(put, with_single_filing_profile=diagnostic)
+    plan_report.configure(put, with_single_filing_profile=diagnostic, with_state_filing=with_state_filing)
     risk_presentation.configure(put, plan_report.display_dollars, plan_report.price_index_at,
                                 plan_report.FUTURE_VIEW)
     if with_state_policy:
         plan_report.configure_policy_scope(put, with_single_filing_profile=diagnostic,
-                                           with_multi_state_policy=with_multi_state_policy)
+                                           with_multi_state_policy=with_multi_state_policy,
+                                           with_state_filing=with_state_filing)
     def is_tax_formula(address):
         value = cells['Tax_Tables'].get(address, wb['Tax_Tables'][address].value)
         return isinstance(value, str) and value.startswith('=')
@@ -713,14 +728,16 @@ def main() -> None:
                           with_single_native_profile=trial_diagnostic, with_irmaa_history=with_history,
                           with_filing_identity=with_filing_identity, with_filing_candidate=with_filing_candidate,
                           with_multi_state_pilot=options.test_florida_policy,
-                          with_multi_state_runtime=options.test_multi_state_runtime)
+                          with_multi_state_runtime=options.test_multi_state_runtime,
+                          with_state_filing_preview=options.test_state_filing_preview,
+                          with_state_filing_runtime=options.test_state_filing_runtime)
     if options.test_single_filing_profile:
         _diagnostic_single_household(wb)
         put('Trial_Inputs', 'B70', '=0', 'whole')
         put('Market_Paths', 'AL3', filing_profile.MARKET_DISABLED_REASON, 'report_caption')
     plan_report.configure_index(put)
-    input_record.configure(put, with_single_filing_profile=diagnostic)
-    workbook_guide.configure(put)
+    input_record.configure(put, with_single_filing_profile=diagnostic, with_state_filing=with_state_filing)
+    workbook_guide.configure(put, with_state_filing=with_state_filing)
     workbook_layout.write_scenarios(put)
     order = workbook_layout.sheet_order([s for s in wb.sheetnames if s not in risk_cleanup.LEGACY_SHEETS] + MODULES)
     options.output.write_text(json.dumps({'order':order,'cells':cells,'styles':styles,'shared':shared,

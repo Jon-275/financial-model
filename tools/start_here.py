@@ -17,3 +17,6 @@ CONTENT = {
 }
 
 LINKS = {'B12': 'Inputs!A1', 'B16': 'Summary!B3', 'B20': 'Appendix!B3'}
+STATE_FILING_COMPARISON = (
+    'On Inputs, choose 2 (Retire at 65). Match the state and filing profile to the example before comparing Summary.'
+)

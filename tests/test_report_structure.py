@@ -26,6 +26,7 @@ import plan_report
 import report_layout
 import risk_presentation
 import start_here
+import workbook_guide
 from xlsx_values import X, sheet_parts
 
 
@@ -95,6 +96,42 @@ class ReportStructureTests(unittest.TestCase):
         self.assertIn('LEFT(Inputs!$B$7,31)', summary['B5'])
         for address in ('B33', 'B65', 'B97', 'B129', 'B161'):
             self.assertIn('LEFT(Inputs!', summary[address])
+
+    def test_combined_report_names_opening_filing_and_selected_state(self) -> None:
+        """Keep filing and state visible on the first page and printed decisions."""
+        def put(sheet, address, value, style=None):
+            self.cells[sheet][address] = value
+
+        plan_report.configure(put, with_single_filing_profile=True, with_state_filing=True)
+        plan_report.configure_policy_scope(put, with_single_filing_profile=True, with_state_filing=True)
+        input_record.configure(put, with_single_filing_profile=True, with_state_filing=True)
+        summary = self.cells['Summary']
+        self.assertIn('Opening filing:', summary['B5'])
+        self.assertIn('Married Filing Jointly', summary['B5'])
+        self.assertIn('Report_Data!$Q$2>0', summary['B5'])
+        self.assertIn('Florida resident', summary['B6'])
+        self.assertIn('State tax', summary['B7'])
+        self.assertIn('single-filer tax rules from the first projected year', summary['B59'])
+        for address in ('B132', 'B164'):
+            for label in ('Inputs!B136', 'Inputs!B137', 'California', 'Florida', 'Married Filing Jointly'):
+                self.assertIn(label, summary[address])
+        self.assertIn('EXACT(Inputs!$B$137,"Single")', summary['E138'])
+        self.assertIn('Married Filing Jointly', self.cells['Annual Detail']['B3'])
+        self.assertIn('Published California tables', self.cells['Annual Detail']['B4'])
+        self.assertIn(risk_presentation.CURRENT, self.cells['Risk Results']['B9'])
+        self.assertNotIn('Single filer (diagnostic)', ' '.join(summary.values()))
+
+    def test_combined_guide_points_to_both_selectors(self) -> None:
+        """Show how to hold tax and household assumptions constant in a comparison."""
+        def put(sheet, address, value, style=None):
+            self.cells[sheet][address] = value
+
+        workbook_guide.configure(put)
+        self.assertNotIn('B11', self.cells['README'])
+        workbook_guide.configure(put, with_state_filing=True)
+        self.assertIn('Match the state and filing profile', self.cells['README']['B11'])
+        self.assertIn('136–137', self.cells['Inputs']['A2'])
+        self.assertEqual(self.cells['Inputs']['J13'], 'Tax and shared settings')
 
     def test_chart_retains_distinct_series_and_quieter_age_labels(self) -> None:
         """Keep the chart data contract while making the visible key easier to read."""

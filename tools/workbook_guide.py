@@ -1,6 +1,9 @@
 """Add guidance to the decision tools and the schedules they use."""
 
+from collections.abc import Callable
+
 from risk_engine.scenario import ASSET_ROWS, asset_profile_start
+from start_here import STATE_FILING_COMPARISON
 
 
 TABLE_GUIDES = {
@@ -35,7 +38,8 @@ TAX_LINKS = {
 }
 
 
-def configure(put):
+def configure(put: Callable[[str, str, str, str], None], *, with_state_filing: bool = False) -> None:
+    """Write guidance for the workbook's decision and calculation sheets."""
     for sheet, (column, title, notes, _) in TABLE_GUIDES.items():
         put(sheet, f'{column}1', title, 'detail_title')
         for row, note in enumerate(notes, 2):
@@ -78,7 +82,22 @@ def configure(put):
     put('Income_Targeting', 'A33', 'Conversion range', 'detail_band')
 
     put('Tax_Tables', 'A1', 'Tax rates and limits', 'detail_title')
-    put('Tax_Tables', 'A2', 'Federal and California tables use separate schedules. Follow the links to review their source years.', 'report_caption')
+    tax_note = 'Federal and California tables use separate schedules. Follow the links to review their source years.'
+    if with_state_filing:
+        tax_note = 'Federal tables apply to both states. California has separate rates. The Florida estimate has zero state income tax.'
+        put('README', 'B11', STATE_FILING_COMPARISON, 'report_body')
+        put('Inputs', 'A2', 'Choose a scenario in B4. Use the shaded cells in its column. State and filing are in rows 136–137.', 'report_body')
+        put('Inputs', 'J13', 'Tax and shared settings', 'report_link')
+        for address, note in {
+            'G9': 'Joint only. Enter your spouse’s age at the start of the opening year.',
+            'G11': 'Use 1 for Single. For Joint, enter how many people earn wages.',
+            'G32': 'Enter total annual pre-tax 401(k) contributions for the plan.',
+            'G35': 'Enter the annual Roth IRA savings goal for the plan.',
+            'G44': 'Enter total yearly benefits for the claim age in row 45.',
+            'G54': 'Joint only. Enter your age at first death, or 999 to keep both people.',
+        }.items():
+            put('Inputs', address, note, 'note')
+    put('Tax_Tables', 'A2', tax_note, 'report_caption')
     put('Tax_Tables', 'J1', 'Find a rate or limit', 'report_section')
     for address, (label, _) in TAX_LINKS.items():
         put('Tax_Tables', address, label, 'report_link')

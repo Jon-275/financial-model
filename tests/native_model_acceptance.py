@@ -21,9 +21,10 @@ class TrialScope:
     def __getitem__(self,name):return self.book[MODEL_SHEETS.get(name,name)]
 
 
-def validate_trial(path, reference, *, allow_state_pilot: bool = False) -> None:
+def validate_trial(path, reference, *, allow_state_pilot: bool = False, allow_state_filing_preview: bool = False) -> None:
     """Compare a live trial's annual ledger against the independent model."""
-    scenario=load_scenario(reference, allow_state_pilot=allow_state_pilot)
+    scenario=load_scenario(reference, allow_state_pilot=allow_state_pilot,
+                           allow_state_filing_preview=allow_state_filing_preview)
     calendar=NativeAnnualModel(scenario)
     allocation=scenario.allocation
     returns=NativeReturnModel(RiskInputs(allocation.means,allocation.volatilities,allocation.correlation,
