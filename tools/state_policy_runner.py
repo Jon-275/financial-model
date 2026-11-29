@@ -9,6 +9,9 @@ from native_capture import CONTEXT_PREFIX, write_context
 from native_results import ENGINE, SCHEMA
 from native_risk import _validation
 from risk_engine.scenario import validate_native_state_policy_format
+from state_filing import BATCH_STATUS_FORMULA, FILING_SCHEMA as STATE_FILING_SCHEMA
+from state_filing import NATIVE_CONTEXT as STATE_FILING_CONTEXT, NATIVE_SCHEMA as STATE_FILING_SCHEMA_ID
+from state_filing import PROFILE_LABEL as STATE_FILING_PROFILE_LABEL
 from state_policy import (
     CALIFORNIA_POLICY, FLORIDA_POLICY, LEGACY_CA_POLICY_HEADERS, MULTI_STATE_NATIVE_CONTEXT, MULTI_STATE_NATIVE_SCHEMA,
     MULTI_STATE_WORKBOOK_SCHEMA, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
@@ -36,7 +39,7 @@ PROTECT_OUTPUTS = (
 RESET_SELECTOR = '    selectorTouched = True\n    selector.Value2 = 0\n'
 
 
-def declarations(*, with_multi_state_runtime: bool = False) -> str:
+def declarations(*, with_multi_state_runtime: bool = False, with_state_filing_runtime: bool = False) -> str:
     """Generate the VBA literals from the same contract as the workbook author."""
     (schema_cell, schema_label), (version_cell, version_label) = WORKBOOK_STATE_POLICY_TABLE_LABELS
     (input_sheet, input_cell, input_label), (ledger_sheet, ledger_cell, ledger_label) = LEGACY_CA_POLICY_HEADERS
@@ -63,10 +66,10 @@ def declarations(*, with_multi_state_runtime: bool = False) -> str:
         'LEGACY_LEDGER_CELL': ledger_cell,
         'LEGACY_LEDGER_HEADER': ledger_label,
     }
-    if with_multi_state_runtime:
+    if with_multi_state_runtime or with_state_filing_runtime:
         constants.update({
-            'NATIVE_SCHEMA': MULTI_STATE_NATIVE_SCHEMA,
-            'NATIVE_CONTEXT': MULTI_STATE_NATIVE_CONTEXT,
+            'NATIVE_SCHEMA': STATE_FILING_SCHEMA_ID if with_state_filing_runtime else MULTI_STATE_NATIVE_SCHEMA,
+            'NATIVE_CONTEXT': STATE_FILING_CONTEXT if with_state_filing_runtime else MULTI_STATE_NATIVE_CONTEXT,
             'SCHEMA': MULTI_STATE_WORKBOOK_SCHEMA,
             'FLORIDA_JURISDICTION': FLORIDA_POLICY.jurisdiction,
             'FLORIDA_VERSION': FLORIDA_POLICY.version,
@@ -82,9 +85,13 @@ def declarations(*, with_multi_state_runtime: bool = False) -> str:
     return '\n'.join(lines) + '\n'
 
 
-def state_policy_runner_source(source: str, *, with_multi_state_runtime: bool = False) -> str:
+def state_policy_runner_source(source: str, *, with_multi_state_runtime: bool = False,
+                               with_state_filing_runtime: bool = False) -> str:
     """Add state-policy validation ahead of the released runner's mutations."""
     source = source.replace('\r\n', '\n').rstrip() + '\n'
+    if with_multi_state_runtime and with_state_filing_runtime:
+        raise ValueError('Select one native state runner.')
+    multi_state = with_multi_state_runtime or with_state_filing_runtime
     engine = ('    RequireText results.Range("Z4").Value2, EXPECTED_ENGINE, '
               '"The workbook\'s risk engine version does not match the runner."\n')
     schema = ('    RequireText results.Range("Z2").Value2, EXPECTED_SCHEMA, '
@@ -94,7 +101,8 @@ def state_policy_runner_source(source: str, *, with_multi_state_runtime: bool = 
     cleanup = '    selectorRestored = True\n'
     trial_inputs = '    inputs.Range("B4:C133").Calculate\n'
     changes = (
-        ('Option Explicit\n', 'Option Explicit\n\n' + declarations(with_multi_state_runtime=with_multi_state_runtime)),
+        ('Option Explicit\n', 'Option Explicit\n\n' + declarations(
+            with_multi_state_runtime=with_multi_state_runtime, with_state_filing_runtime=with_state_filing_runtime)),
         ('    Dim seed As Double, context As String, code As Long, index As Long\n',
          '    Dim seed As Double, context As String, code As Long, index As Long, jurisdiction As String\n'),
         (schema + engine, engine + '    jurisdiction = ReadWorkbookStatePolicy(book)\n'),
@@ -106,7 +114,7 @@ def state_policy_runner_source(source: str, *, with_multi_state_runtime: bool = 
          '"The state tax policy changed during the run."\n'
          '    RequireStatePolicyContext book, jurisdiction, AssumptionRecord(book)\n'),
     )
-    if with_multi_state_runtime:
+    if multi_state:
         # The trial ledger reads its own state across worksheet boundaries.
         state_input = f'    inputs.Range("B{WORKBOOK_JURISDICTION_ROW}").Calculate\n'
         # The v4 funding source bank adds one shared state formula to the first block.
@@ -125,19 +133,105 @@ def state_policy_runner_source(source: str, *, with_multi_state_runtime: bool = 
         if source.count(before) != 1:
             raise ValueError(f'Expected one state preflight anchor for {before.strip().splitlines()[0]!r}.')
         source = source.replace(before, after, 1)
-    fragment = MULTI_STATE_FRAGMENT if with_multi_state_runtime else FRAGMENT
+    fragment = MULTI_STATE_FRAGMENT if multi_state else FRAGMENT
     result = source + '\n' + fragment.read_text(encoding='ascii')
+    if with_state_filing_runtime:
+        result = _with_state_filing_preflight(result)
     audit_vba_declarations(result)
     return result
 
 
-def _verify_multi_state_formulas(workbook: Workbook) -> None:
-    """Check that every compiled v4 record field uses its intended formula."""
-    from risk_engine.scenario import validate_state_runtime_layout
+def _with_state_filing_preflight(source: str) -> str:
+    """Combine the CA/FL guard with dated household identity and trial preparation."""
+    from filing_policy_runner import FRAGMENT as filing_fragment, _declarations, _selectors
+    from filing_risk_identity import FILING_NATIVE_CONTEXT, FILING_NATIVE_SCHEMA, WORKBOOK_FILING_SCHEMA
+    from risk_engine.scenario import _MULTI_STATE_CA_LOSS_FORMULA
 
-    validate_state_runtime_layout(workbook)
-    if workbook['Market_Paths']['AL3'].value != _validation(with_state_policy=True):
-        raise ValueError('Market_Paths!AL3 does not match the multi-state runner preflight.')
+    filing_declarations = _declarations()
+    for previous, current in ((FILING_NATIVE_SCHEMA, STATE_FILING_SCHEMA_ID), (FILING_NATIVE_CONTEXT, STATE_FILING_CONTEXT),
+                              (WORKBOOK_FILING_SCHEMA, STATE_FILING_SCHEMA)):
+        filing_declarations = filing_declarations.replace(f'"{previous}"', f'"{current}"')
+    for name, value in (('PROFILE_LABEL', STATE_FILING_PROFILE_LABEL), ('BATCH_GATE', BATCH_STATUS_FORMULA),
+                        ('CA_LOSS', _MULTI_STATE_CA_LOSS_FORMULA)):
+        escaped = value.replace('"', '""')
+        filing_declarations += f'Private Const STATE_FILING_{name} As String = "{escaped}"\n'
+    filing = filing_fragment.read_text(encoding='ascii')
+    state_suffix = ('"t" & jurisdiction & "|t" & STATE_SCHEMA & "|t" & STATE_VERSION & "|t" & '
+                    'STATE_FLORIDA_VERSION & "|"')
+    result = source + '\n' + filing + '\n' + _selectors()
+    changes = (
+        ('Option Explicit\n', 'Option Explicit\n\n' + filing_declarations),
+        ('    Dim seed As Double, context As String, code As Long, index As Long, jurisdiction As String\n',
+         '    Dim seed As Double, context As String, code As Long, index As Long, jurisdiction As String\n'
+         '    Dim filingIdentity As String\n'),
+        ('    jurisdiction = ReadWorkbookStatePolicy(book)\n',
+         '    jurisdiction = ReadWorkbookStatePolicy(book)\n'
+         '    filingIdentity = ReadWorkbookFilingIdentity(book, False)\n'),
+        ('    RequireStatePolicyContext book, jurisdiction, context\n',
+         '    RequireStatePolicyContext book, jurisdiction, context\n'
+         '    RequireFilingRiskContext book, filingIdentity, jurisdiction, context\n'),
+        ('    RequireStatePolicyContext book, jurisdiction, AssumptionRecord(book)\n',
+         '    RequireStatePolicyContext book, jurisdiction, AssumptionRecord(book)\n'
+         '    RequireFilingRiskContext book, filingIdentity, jurisdiction, AssumptionRecord(book)\n'),
+        ('    market.Range("A3:AL3").Calculate\n',
+         '    market.Range("F3").Calculate\n'
+         '    inputs.Range("B136:B141").Calculate\n'
+         '    market.Range("AL5:AL6").Calculate\n'
+         '    market.Range("AL4").Calculate\n'
+         '    market.Range("A3:AL3").Calculate\n'),
+        ('    inputs.Range("B136").Calculate\n', ''),
+        ('":CJ" & yearRow)', '":CK" & yearRow)'),
+        ('":CJ130").Calculate', '":CK130").Calculate'),
+        ('    ReadWorkbookStatePolicy = CStr(jurisdiction)\n',
+         '    RequireText market.Range("AL3").Formula, STATE_FILING_BATCH_GATE, _\n'
+         '        "The combined market validation formula has changed."\n'
+         '    If Not inputs.Range("B128").HasFormula Then RaiseRunError "The active California loss formula is missing."\n'
+         '    RequireText inputs.Range("B128").Formula, STATE_FILING_CA_LOSS, _\n'
+         '        "The active California loss formula has changed."\n'
+         '    ReadWorkbookStatePolicy = CStr(jurisdiction)\n'),
+        ('    RequireText book.Worksheets("Market_Paths").Range("AL3").Value2, "OK", "Review state and market inputs."\n',
+         '    RequireText book.Worksheets("Market_Paths").Range("AL3").Value2, "OK", "Review state and market inputs."\n'
+         '    If SameStateText(jurisdiction, STATE_FLORIDA_JURISDICTION) Then\n'
+         '        With book.Worksheets("Inputs").Range("B128")\n'
+         '            If Not IsNumericInput(.Value2) Then RaiseRunError "The Florida California loss amount must be zero."\n'
+         '            If .Value2 <> 0# Then RaiseRunError "The Florida California loss amount must be zero."\n'
+         '        End With\n'
+         '    End If\n'),
+        ('    RequireStateLiteral tables.Range(FILING_SCHEMA_LABEL_ADDRESS), FILING_SCHEMA_LABEL, _\n',
+         '    RequireStateLiteral inputs.Cells(FILING_PROFILE_ROW, 1), STATE_FILING_PROFILE_LABEL, _\n'
+         '        "Check the household filing profile label on Inputs."\n'
+         '    RequireStateLiteral book.Worksheets("Projection").Range(FILING_PROJECTION_ADDRESS), FILING_PROJECTION_MARKER, _\n'
+         '        "The annual projection filing profile marker is missing."\n'
+         '    RequireStateLiteral tables.Range(FILING_SCHEMA_LABEL_ADDRESS), FILING_SCHEMA_LABEL, _\n'),
+        ('identity & "t" & FILING_WORKBOOK_SCHEMA & "|" & STATE_CONTEXT_SUFFIX',
+         'identity & "t" & FILING_WORKBOOK_SCHEMA & "|"'),
+        ('ByVal expected As String, ByVal context As String)', 'ByVal expected As String, ByVal jurisdiction As String, ByVal context As String)'),
+        ('    tail = Mid$(expected, first + 1)\n', f'    tail = Mid$(expected, first + 1) & {state_suffix}\n'),
+        ('Right$(context, Len(tail)), tail,', 'Right$(context, Len(tail) + 1), "|" & tail,'),
+    )
+    for before, after in changes:
+        if result.count(before) != 1:
+            raise ValueError(f'Expected one filing and state runner anchor for {before.strip().splitlines()[0]!r}.')
+        result = result.replace(before, after, 1)
+    return result.replace('The v3 assumption record', 'The combined filing and state assumption record').replace(
+        'selected filing and California identity', 'selected filing and state identity')
+
+
+def _verify_multi_state_formulas(workbook: Workbook, *, with_state_filing_runtime: bool = False) -> None:
+    """Check that every compiled state-policy record field uses its intended formula."""
+    if with_state_filing_runtime:
+        from risk_engine.scenario import validate_state_filing_layout
+
+        validate_state_filing_layout(workbook)
+        _verify_state_filing_save_formulas(workbook)
+        gate = BATCH_STATUS_FORMULA
+    else:
+        from risk_engine.scenario import validate_state_runtime_layout
+
+        validate_state_runtime_layout(workbook)
+        gate = _validation(with_state_policy=True)
+    if workbook['Market_Paths']['AL3'].value != gate:
+        raise ValueError('Market_Paths!AL3 does not match the state-policy runner preflight.')
 
     tax = {f'{get_column_letter(column)}{row}': value
            for row, values in enumerate(workbook['Tax_Tables'].iter_rows(
@@ -150,7 +244,8 @@ def _verify_multi_state_formulas(workbook: Workbook) -> None:
         if value.startswith('='):
             formulas[address] = value
 
-    write_context(collect, tax.get, with_state_policy=True, with_multi_state_runtime=True)
+    write_context(collect, tax.get, with_state_policy=True, with_multi_state_runtime=not with_state_filing_runtime,
+                  with_state_filing_runtime=with_state_filing_runtime)
     for row in workbook['Market_Paths'].iter_rows(min_row=3, min_col=54, max_col=56):
         for cell in row:
             if cell.value is None:
@@ -162,15 +257,49 @@ def _verify_multi_state_formulas(workbook: Workbook) -> None:
         raise ValueError(f'Market_Paths!{next(iter(formulas))} is missing from the multi-state assumption record.')
 
 
-def verify_pairing(draft: Path, *, with_multi_state_runtime: bool = False) -> None:
+def _verify_state_filing_save_formulas(workbook: Workbook) -> None:
+    """Require live capture and saved-batch validation before pairing the writer."""
+    from filing_native_candidate import CAPTURE_VALID_FORMULA
+    from native_capture import CONTEXT, SIGNATURE
+    from native_funding_paths import DATA_SHEET, SIGNATURE as PATH_SIGNATURE
+    from native_results import VALID_CAPTURE_COUNT_FORMULA, _status
+
+    def check(sheet: str, address: str, expected: str) -> None:
+        """Reject a substituted capture or saved-result expression."""
+        cell = workbook[sheet][address]
+        if cell.data_type != 'f' or cell.value != expected:
+            raise ValueError(f'{sheet}!{address} does not match the combined saved-run contract.')
+
+    _status(lambda address, value, _: check('Risk_Data', address, value))
+    check('Risk_Data', 'AB3', VALID_CAPTURE_COUNT_FORMULA)
+    check('Risk_Trials', 'C7', CAPTURE_VALID_FORMULA)
+    check(DATA_SHEET, 'C7', '=Risk_Trials!$C$7')
+    for sheet, trail in (('Risk_Trials', SIGNATURE), (DATA_SHEET, PATH_SIGNATURE)):
+        for address in ('B7', f'{trail}7'):
+            check(sheet, address, f'={CONTEXT}')
+
+
+def verify_pairing(draft: Path, *, with_multi_state_runtime: bool = False,
+                   with_state_filing_runtime: bool = False) -> None:
     """Check that the workbook layout and assumption formula match the candidate."""
+    from risk_engine.scenario import workbook_has_state_filing
+
+    if with_multi_state_runtime and with_state_filing_runtime:
+        raise ValueError('Select one native state runner.')
     workbook = load_workbook(draft, read_only=True, keep_links=False)
     try:
         required = {'Inputs', 'Tax_Tables', 'Projection', 'Risk_Data', 'Market_Paths'}
+        if with_state_filing_runtime:
+            from native_funding_paths import DATA_SHEET
+            from native_risk import MODEL_SHEETS, NATIVE_SHEETS
+
+            required.update((*MODEL_SHEETS.values(), *NATIVE_SHEETS, 'Risk_Settings', DATA_SHEET))
         if not required.issubset(workbook.sheetnames) or workbook['Risk_Data']['Z4'].value != ENGINE:
             raise ValueError('Use a native workbook that matches the state-policy runner engine.')
-        if with_multi_state_runtime:
-            _verify_multi_state_formulas(workbook)
+        if workbook_has_state_filing(workbook) and not with_state_filing_runtime:
+            raise ValueError('The combined filing and state workbook requires its dedicated runner.')
+        if with_multi_state_runtime or with_state_filing_runtime:
+            _verify_multi_state_formulas(workbook, with_state_filing_runtime=with_state_filing_runtime)
             return
         explicit = validate_native_state_policy_format(workbook, legacy_schema=SCHEMA)
         prefix = WORKBOOK_STATE_POLICY_NATIVE_CONTEXT if explicit else CONTEXT_PREFIX

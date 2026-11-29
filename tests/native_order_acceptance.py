@@ -21,6 +21,7 @@ from funding_search import ROWS
 import native_capture
 import native_funding_paths
 from native_capture import ANNUAL_CAPACITY
+from state_filing import NATIVE_SCHEMA as STATE_FILING_NATIVE_SCHEMA
 from state_policy import MULTI_STATE_NATIVE_SCHEMA, WORKBOOK_JURISDICTION_ROW
 from xlsx_read import Workbook
 from xlsx_values import X, sheet_parts
@@ -286,13 +287,13 @@ def public_input_link(col, row, input_formulas):
 
 
 def verify_state_preparation(regions: list[tuple[str, tuple[int, int, int, int]]]) -> None:
-    """Prepare the cloned v4 state before consuming the trial input horizon."""
+    """Prepare the cloned state before consuming the trial input horizon."""
     row = WORKBOOK_JURISDICTION_ROW
     jurisdiction = Reference('Trial_Inputs', 2, row, 2, row, True)
     horizon = Reference('Trial_Inputs', 2, 70, 2, 70, True)
     first_horizon = next((index for index, region in enumerate(regions) if horizon.inside((region,))), None)
     require(first_horizon is not None and jurisdiction.inside(regions[:first_horizon + 1]),
-            f'Trial_Inputs!B{row} must calculate before the v4 trial inputs are used.')
+            f'Trial_Inputs!B{row} must calculate before the trial inputs are used.')
 
 
 def audit(workbook, vba):
@@ -305,7 +306,7 @@ def audit(workbook, vba):
                 (native_funding_paths.DATA_SHEET, native_funding_paths.CURRENT_ROW, native_funding_paths.SIGNATURE_COLUMN))
     regions = prep_regions(source)
     with Workbook(workbook) as cached:
-        if cached['Risk_Data']['Z2'].value == MULTI_STATE_NATIVE_SCHEMA:
+        if cached['Risk_Data']['Z2'].value in (MULTI_STATE_NATIVE_SCHEMA, STATE_FILING_NATIVE_SCHEMA):
             verify_state_preparation(regions)
     with ZipFile(workbook) as archive:
         parts = sheet_parts(archive)

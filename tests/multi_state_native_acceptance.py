@@ -1,4 +1,4 @@
-"""Reconcile a saved v4 Mac run and optionally verify a subsequent state switch."""
+"""Reconcile a saved state-policy Mac run and verify an optional selection change."""
 
 from argparse import ArgumentParser
 from dataclasses import dataclass
@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from filing_profile import PROFILE_ROW, SINGLE_DORMANT_INPUTS
 from native_capture_acceptance import check_refresh_date
 from native_excel_acceptance import assumptions, compare, funding, positions, same_saved_value, trials
 from native_filing_desktop_acceptance import compare_retained
@@ -14,6 +15,7 @@ from native_results import ENGINE
 from risk_engine.annual import reconcile
 from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.scenario import load_state_runtime_scenario
+import state_filing
 from state_policy import MULTI_STATE_NATIVE_SCHEMA, WORKBOOK_JURISDICTION_LABEL
 from state_policy_runner import verify_pairing
 from xlsx_read import Workbook, col_letter
@@ -21,7 +23,7 @@ from xlsx_read import Workbook, col_letter
 
 @dataclass(frozen=True, slots=True)
 class Batch:
-    """Exact controls and local identity of a completed v4 batch."""
+    """Exact controls and local identity of a completed batch."""
 
     count: int
     seed: int
@@ -51,18 +53,18 @@ def _capture_records(book: Workbook, rows: dict[int, int], context: str) -> None
                 for column in ('B', signature_column):
                     cell = sheet[f'{column}{row}']
                     if cell.value != context:
-                        raise AssertionError(f'{name}!{cell.coordinate} differs from the complete v4 record.')
+                        raise AssertionError(f'{name}!{cell.coordinate} differs from the complete record.')
     for code, row in rows.items():
         check_refresh_date(book[trials.SHEET], book[trials.SHEET][f'AB{row}'], code)
 
 
-def _completed_batch(path: Path) -> Batch:
+def _completed_batch(path: Path, schema: str = MULTI_STATE_NATIVE_SCHEMA) -> Batch:
     """Read a completed workbook with exact live and stored record agreement."""
     with Workbook(path) as book:
         results = book['Risk_Data']
-        for address, expected in {'Z2': MULTI_STATE_NATIVE_SCHEMA, 'Z4': ENGINE, 'Z5': 'current'}.items():
+        for address, expected in {'Z2': schema, 'Z4': ENGINE, 'Z5': 'current'}.items():
             if results[address].value != expected:
-                raise AssertionError(f'Risk_Data!{address} differs from the expected v4 status.')
+                raise AssertionError(f'Risk_Data!{address} differs from the expected native status.')
         count = book['Risk_Settings']['B29'].value
         seed = book['Risk_Settings']['B30'].value
         if type(count) is not int or not 1 <= count <= trials.CAPACITY:
@@ -75,24 +77,27 @@ def _completed_batch(path: Path) -> Batch:
         record = results['Z8']
         if (record.formula is not None or not isinstance(record.value, str) or not record.value
                 or record.value != book['Market_Paths']['BB3'].value):
-            raise AssertionError('Risk_Data!Z8 must contain the complete live v4 assumption record.')
+            raise AssertionError('Risk_Data!Z8 must contain the complete live assumption record.')
         _capture_records(book, positions(book), record.value)
         return Batch(count, seed, record.value)
 
 
 def compare_current(reference: Path, desktop: Path, *, state: str, pairs: int | None = None,
-                    expected_reused: int | None = None) -> Batch:
+                    expected_reused: int | None = None, profile: str | None = None) -> Batch:
     """Require a matched independent reference and reconcile the saved Mac batch."""
     if reference.samefile(desktop):
         raise AssertionError('Use separate independent reference and desktop workbooks.')
+    schema = state_filing.NATIVE_SCHEMA if profile is not None else MULTI_STATE_NATIVE_SCHEMA
     for path in (reference, desktop):
-        verify_pairing(path, with_multi_state_runtime=True)
+        verify_pairing(path, with_multi_state_runtime=profile is None, with_state_filing_runtime=profile is not None)
     expected, actual = (load_state_runtime_scenario(path) for path in (reference, desktop))
     if expected.state_policy.jurisdiction != state or actual.state_policy.jurisdiction != state:
         raise AssertionError('The reference and Mac capture must use the requested state.')
     if expected.selected != actual.selected:
         raise AssertionError('The reference and Mac capture select different scenario slots.')
-    expected_batch, actual_batch = (_completed_batch(path) for path in (reference, desktop))
+    if profile is not None and any(scenario.inputs.get(PROFILE_ROW) != profile for scenario in (expected, actual)):
+        raise AssertionError('The reference and Mac capture must use the requested household profile.')
+    expected_batch, actual_batch = (_completed_batch(path, schema) for path in (reference, desktop))
     if (expected_batch.count, expected_batch.seed) != (actual_batch.count, actual_batch.seed):
         raise AssertionError('Use an independent reference with the same pair count and seed as the Mac capture.')
     if pairs is not None and actual_batch.count != pairs:
@@ -105,21 +110,25 @@ def compare_current(reference: Path, desktop: Path, *, state: str, pairs: int | 
     return actual_batch
 
 
-def compare_stale_pair(desktop: Path, switched: Path, batch: Batch) -> int:
+def compare_stale_pair(desktop: Path, switched: Path, batch: Batch, *, filing_switch: bool = False) -> int:
     """Check a state-only edit hides the complete prior batch and preserves its cells."""
     if desktop.samefile(switched):
         raise AssertionError('Save the switched state in a separate workbook.')
     previous, active = (load_state_runtime_scenario(path) for path in (desktop, switched))
-    if previous.selected != active.selected or previous.state_policy == active.state_policy:
-        raise AssertionError('Switch between California and Florida in the same scenario slot.')
+    same_state = previous.state_policy == active.state_policy
+    same_profile = previous.inputs.get(PROFILE_ROW) == active.inputs.get(PROFILE_ROW)
+    if (previous.selected != active.selected or same_state != filing_switch or same_profile == filing_switch):
+        raise AssertionError('Change only the chosen state or household profile in the same scenario slot.')
     with Workbook(desktop) as before, Workbook(switched) as after:
         results, market = after['Risk_Data'], after['Market_Paths']
         if results['Z1'].value != 'stale' or results['Z8'].value != batch.context or market['BB3'].value == batch.context:
-            raise AssertionError('The state switch did not mark the retained batch stale.')
+            raise AssertionError('The selection change did not mark the retained batch stale.')
         if (after['Risk_Settings']['B29'].value, after['Risk_Settings']['B30'].value) != (batch.count, batch.seed):
             raise AssertionError('The state switch changed market run settings.')
         prior, current = assumptions(before), assumptions(after)
         exclusions = {WORKBOOK_JURISDICTION_LABEL, 'Selected input 128'}
+        if filing_switch:
+            exclusions = {state_filing.PROFILE_LABEL, *(f'Selected input {row}' for row in SINGLE_DORMANT_INPUTS)}
         if prior.keys() != current.keys() or any(
             not same_saved_value(prior[label], current[label]) for label in prior.keys() - exclusions
         ):
@@ -144,16 +153,21 @@ def main() -> None:
     parser.add_argument('reference', type=Path, help='Independently bootstrapped v4 workbook')
     parser.add_argument('desktop', type=Path, help='Workbook saved after the Mac run')
     parser.add_argument('--state', choices=('CA', 'FL'), required=True)
+    parser.add_argument('--profile', choices=('Joint', 'Single'), help='Require the combined workbook and selected profile')
     parser.add_argument('--pairs', type=int, help='Expected number of paired paths')
     parser.add_argument('--expect-reused', type=int, help='Expected number of verified flexible paths reused')
     parser.add_argument('--stale-pair', type=Path, help='Separate Mac save after switching the active state')
+    parser.add_argument('--stale-profile-pair', type=Path, help='Separate Mac save after switching the active profile')
     args = parser.parse_args()
     batch = compare_current(args.reference, args.desktop, state=args.state, pairs=args.pairs,
-                            expected_reused=args.expect_reused)
+                            expected_reused=args.expect_reused, profile=args.profile)
     print(f'PASS {batch.count:,} {args.state} pairs, 33 stresses and three ranked funding histories.')
     if args.stale_pair is not None:
         retained = compare_stale_pair(args.desktop, args.stale_pair, batch)
         print(f'PASS the state switch hid the prior batch and preserved {retained:,} trial and funding cells.')
+    if args.stale_profile_pair is not None:
+        retained = compare_stale_pair(args.desktop, args.stale_profile_pair, batch, filing_switch=True)
+        print(f'PASS the filing switch hid the prior batch and preserved {retained:,} trial and funding cells.')
 
 
 if __name__ == '__main__':

@@ -17,6 +17,7 @@ from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
 import risk_workbook
+import state_filing
 from native_capture import CAPACITY, CONTEXT_PREFIX
 from native_results import ENGINE as NATIVE_ENGINE, SCHEMA as NATIVE_SCHEMA
 from prepare_native_cache import prepare_cache_copy
@@ -33,6 +34,7 @@ _NATIVE_CONTEXTS = {
     NATIVE_SCHEMA: CONTEXT_PREFIX,
     WORKBOOK_STATE_POLICY_NATIVE_SCHEMA: WORKBOOK_STATE_POLICY_NATIVE_CONTEXT,
     MULTI_STATE_NATIVE_SCHEMA: MULTI_STATE_NATIVE_CONTEXT,
+    state_filing.NATIVE_SCHEMA: state_filing.NATIVE_CONTEXT,
 }
 
 
