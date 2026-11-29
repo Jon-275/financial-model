@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from math import floor, isfinite
 from typing import cast
 
-from state_policy import CALIFORNIA_POLICY, StatePolicy, resolve_multi_state_policy
+from state_policy import CALIFORNIA_POLICY, StatePolicy, resolve_engine_state_policy
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,7 +268,7 @@ class TaxTables:
         """Protect the policy version from a conflicting metadata record."""
         if not isinstance(self.state_policy, StatePolicy):
             raise ValueError('State tax policy metadata is invalid.')
-        supported = resolve_multi_state_policy(self.state_policy.jurisdiction, self.state_policy.version)
+        supported = resolve_engine_state_policy(self.state_policy.jurisdiction, self.state_policy.version)
         if self.state_policy != supported:
             raise ValueError('State tax policy metadata does not match its version.')
 
@@ -300,7 +300,7 @@ class TaxTables:
         fed_published = published and year >= 2027
         ca_income_year = self.state_policy.published_income_year
         sdi_year = self.state_policy.published_sdi_year
-        ca_applies = ca_income_year is not None
+        ca_applies = self.state_policy == CALIFORNIA_POLICY
         ca_published = published and ca_income_year is not None and year >= ca_income_year
         sdi_published = published and sdi_year is not None and year >= sdi_year and 'B251' in self._cells
         fed_factor = tax_index / (1 + inflation) if fed_published else tax_index
