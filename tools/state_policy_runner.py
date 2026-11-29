@@ -9,12 +9,13 @@ from native_capture import CONTEXT_PREFIX, write_context
 from native_results import ENGINE, SCHEMA
 from native_risk import _validation
 from risk_engine.scenario import validate_native_state_policy_format
+import state_catalog
 from state_filing import BATCH_STATUS_FORMULA, FILING_SCHEMA as STATE_FILING_SCHEMA
 from state_filing import NATIVE_CONTEXT as STATE_FILING_CONTEXT, NATIVE_SCHEMA as STATE_FILING_SCHEMA_ID
 from state_filing import PROFILE_LABEL as STATE_FILING_PROFILE_LABEL
 from state_policy import (
     CALIFORNIA_POLICY, FLORIDA_POLICY, LEGACY_CA_POLICY_HEADERS, MULTI_STATE_NATIVE_CONTEXT, MULTI_STATE_NATIVE_SCHEMA,
-    MULTI_STATE_WORKBOOK_SCHEMA, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
+    MULTI_STATE_WORKBOOK_SCHEMA, TEXAS_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
     WORKBOOK_FLORIDA_POLICY_VERSION_LABEL, WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_NOTE,
     WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_NATIVE_CONTEXT, WORKBOOK_STATE_POLICY_NATIVE_SCHEMA,
     WORKBOOK_STATE_POLICY_NATIVE_SUFFIX, WORKBOOK_STATE_POLICY_SCHEMA, WORKBOOK_STATE_POLICY_SCHEMA_CELL,
@@ -86,11 +87,15 @@ def declarations(*, with_multi_state_runtime: bool = False, with_state_filing_ru
 
 
 def state_policy_runner_source(source: str, *, with_multi_state_runtime: bool = False,
-                               with_state_filing_runtime: bool = False) -> str:
+                               with_state_filing_runtime: bool = False, with_state_catalog: bool = False) -> str:
     """Add state-policy validation ahead of the released runner's mutations."""
     source = source.replace('\r\n', '\n').rstrip() + '\n'
     if with_multi_state_runtime and with_state_filing_runtime:
         raise ValueError('Select one native state runner.')
+    if with_state_catalog:
+        if with_multi_state_runtime or with_state_filing_runtime:
+            raise ValueError('Select the native state catalog on its own.')
+        with_state_filing_runtime = True
     multi_state = with_multi_state_runtime or with_state_filing_runtime
     engine = ('    RequireText results.Range("Z4").Value2, EXPECTED_ENGINE, '
               '"The workbook\'s risk engine version does not match the runner."\n')
@@ -137,6 +142,8 @@ def state_policy_runner_source(source: str, *, with_multi_state_runtime: bool = 
     result = source + '\n' + fragment.read_text(encoding='ascii')
     if with_state_filing_runtime:
         result = _with_state_filing_preflight(result)
+    if with_state_catalog:
+        result = _with_state_catalog_preflight(result)
     audit_vba_declarations(result)
     return result
 
@@ -215,6 +222,61 @@ def _with_state_filing_preflight(source: str) -> str:
         result = result.replace(before, after, 1)
     return result.replace('The v3 assumption record', 'The combined filing and state assumption record').replace(
         'selected filing and California identity', 'selected filing and state identity')
+
+
+def _with_state_catalog_preflight(source: str) -> str:
+    """Enforce the v6 state catalog before starting or publishing a run."""
+    from filing_risk_identity import _typed
+
+    catalog_suffix = ''.join(_typed(value) for value in state_catalog.CONTEXT_VALUES)
+    constants = (
+        f'Private Const STATE_TEXAS_JURISDICTION As String = "{TEXAS_POLICY.jurisdiction}"\n'
+        f'Private Const STATE_CATALOG_COUNT As Long = {len(state_catalog.POLICIES)}\n'
+        f'Private Const STATE_CATALOG_SUFFIX As String = "{catalog_suffix}"\n'
+        'Private Const STATE_CATALOG_ERROR As String = "Check the state tax policy catalog on Tax_Tables."\n'
+    )
+    literal_checks = '\n'.join(
+        f'    RequireStateLiteral tables.Range("{address}"), "{value}", STATE_CATALOG_ERROR'
+        for address, value in state_catalog.MARKERS if isinstance(value, str)
+    )
+    catalog_checks = f'''
+Private Sub RequireStateCatalog(ByVal tables As Worksheet)
+{literal_checks}
+    With tables.Range("B271")
+        If .HasFormula Or Not IsNumericInput(.Value2) Then RaiseRunError STATE_CATALOG_ERROR
+        If CDbl(.Value2) <> STATE_CATALOG_COUNT Then RaiseRunError STATE_CATALOG_ERROR
+    End With
+End Sub
+
+Private Function StateCatalogSuffix(ByVal jurisdiction As String) As String
+    StateCatalogSuffix = "t" & jurisdiction & "|t" & STATE_SCHEMA & "|" & STATE_CATALOG_SUFFIX
+End Function
+'''
+    prior_suffix = ('"t" & jurisdiction & "|t" & STATE_SCHEMA & "|t" & STATE_VERSION & "|t" & '
+                    'STATE_FLORIDA_VERSION & "|"')
+    edits = (
+        ('Option Explicit\n', 'Option Explicit\n\n' + constants, 1),
+        (f'"{STATE_FILING_SCHEMA_ID}"', f'"{state_catalog.NATIVE_SCHEMA}"', 2),
+        (f'"{STATE_FILING_CONTEXT}"', f'"{state_catalog.NATIVE_CONTEXT}"', 2),
+        (f'"{MULTI_STATE_WORKBOOK_SCHEMA}"', f'"{state_catalog.WORKBOOK_SCHEMA}"', 1),
+        ('    RequireStateLiteral inputs.Cells(STATE_INPUT_ROW, 1)',
+         '    RequireStateCatalog tables\n    RequireStateLiteral inputs.Cells(STATE_INPUT_ROW, 1)', 1),
+        ('"Choose CA or FL as a literal state on Inputs."', '"Choose CA, FL or TX as a literal state on Inputs."', 2),
+        ('    If Not SameStateText(jurisdiction, STATE_JURISDICTION) And Not SameStateText(jurisdiction, STATE_FLORIDA_JURISDICTION) Then _',
+         '    If Not SameStateText(jurisdiction, STATE_JURISDICTION) _\n'
+         '        And Not SameStateText(jurisdiction, STATE_FLORIDA_JURISDICTION) _\n'
+         '        And Not SameStateText(jurisdiction, STATE_TEXAS_JURISDICTION) Then _', 1),
+        (prior_suffix, 'StateCatalogSuffix(jurisdiction)', 2),
+        ('    If SameStateText(jurisdiction, STATE_FLORIDA_JURISDICTION) Then\n',
+         '    If Not SameStateText(jurisdiction, STATE_JURISDICTION) Then\n', 1),
+        ('"The Florida California loss amount must be zero."',
+         '"The effective California loss must be zero outside California."', 2),
+    )
+    for before, after, count in edits:
+        if source.count(before) != count:
+            raise ValueError(f'Unexpected state catalog runner anchor for {before.strip()!r}.')
+        source = source.replace(before, after)
+    return source + catalog_checks
 
 
 def _verify_multi_state_formulas(workbook: Workbook, *, with_state_filing_runtime: bool = False,
