@@ -1,10 +1,23 @@
 """The dependency check must reject a missing stage and unsafe dynamic addresses."""
 import unittest
 from pathlib import Path
-from native_order_acceptance import annual_reference, public_input_link, read_stages, references, solver_references, verify_funding_cleanup, walk_order
+from native_order_acceptance import (
+    annual_reference, public_input_link, read_stages, references, solver_references, verify_funding_cleanup,
+    verify_state_preparation, walk_order,
+)
 
 
 class OrderedCalculationTests(unittest.TestCase):
+    def test_v4_must_prepare_state_before_using_trial_inputs(self) -> None:
+        """An omitted or late cloned jurisdiction leaves the v4 input stage unprepared."""
+        state = ('Trial_Inputs', (2, 136, 2, 136))
+        controls = ('Trial_Inputs', (2, 4, 3, 133))
+        verify_state_preparation([state, controls])
+        verify_state_preparation([('Trial_Inputs', (2, 4, 3, 136))])
+        for regions in ([controls], [controls, state]):
+            with self.subTest(regions=regions), self.assertRaisesRegex(ValueError, 'B136 must calculate before'):
+                verify_state_preparation(regions)
+
     def test_a_range_resolves_its_internal_dependencies(self):
         graph={('market',1):set(),('market',2):{('market',1)},('projection',1):{('market',2)}}
         walk_order(graph,('market','projection'))

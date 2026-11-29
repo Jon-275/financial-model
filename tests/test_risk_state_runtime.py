@@ -1,4 +1,4 @@
-"""Reject draft, preview, and stale state identity in the explicit v4 reader."""
+"""Admit runnable v4 and reject previews and stale state identity."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -50,9 +50,10 @@ class StateRuntimeScenarioTests(unittest.TestCase):
         preview._write_preview(cls.preview)
         _duplicate_with_runtime_gate(cls.preview, cls.runtime)
 
-    def test_explicit_runtime_admission_preserves_preview_boundary(self) -> None:
-        """Require the trusted entry point and remove the preview-only report block."""
+    def test_public_runtime_admission_preserves_preview_boundary(self) -> None:
+        """Use the same runtime validation for public analysis and explicit qualification."""
         scenario = load_state_runtime_scenario(self.runtime)
+        self.assertEqual(load_scenario(self.runtime), scenario)
         pilot = load_scenario(self.preview, allow_state_pilot=True)
         self.assertIs(scenario.state_policy, FLORIDA_POLICY)
         self.assertEqual((scenario.inputs[128], scenario.opening_projection['BY']), (0, 0))
@@ -60,9 +61,11 @@ class StateRuntimeScenarioTests(unittest.TestCase):
         self.assertTrue(pilot.state_pilot)
         self.assertNotEqual(scenario.digest, pilot.digest)
         with self.assertRaisesRegex(ScenarioError, 'preview'):
-            load_scenario(self.runtime)
+            load_scenario(self.preview)
         with self.assertRaisesRegex(ScenarioError, 'Risk_Data!Z1|Market_Paths!AL3'):
             load_scenario(self.runtime, allow_state_pilot=True)
+        with self.assertRaisesRegex(ScenarioError, 'preview'):
+            load_scenario(self.runtime, allow_household_diagnostic=True)
         with self.assertRaisesRegex(ScenarioError, 'Market_Paths!AL3'):
             load_state_runtime_scenario(self.preview)
         with self.assertRaisesRegex(ValueError, 'Trial count'):
@@ -70,22 +73,31 @@ class StateRuntimeScenarioTests(unittest.TestCase):
                          workbook_calculation='fixture')
 
     def test_reject_uncalculated_or_mismatched_runtime_context(self) -> None:
-        """Check the saved gate, runtime version, scenario number and all policy tokens."""
-        for index, (status, context, location) in enumerate((
-            ('Review risk assumptions', _CONTEXT, 'AL3'),
-            ('OK', _CONTEXT.replace('native-risk-v4', 'native-risk-v2'), 'BB3'),
-            ('OK', _CONTEXT.replace('n1.0', 'n2.0'), 'BB3'),
-            ('OK', _CONTEXT.replace('tFL|', 'tCA|'), 'BB3'),
-            ('OK', _CONTEXT.replace('tworkbook-state-policy-v2|', 'tworkbook-state-policy-v1|'), 'BB3'),
-            ('OK', _CONTEXT.replace('tca-individual-v1|', 'tca-individual-v2|'), 'BB3'),
-            ('OK', _CONTEXT.replace('b|tFL|', 'btFL|'), 'BB3'),
-            ('OK', _CONTEXT.rstrip('|'), 'BB3'),
+        """Check the saved runtime version, scenario number and all policy tokens."""
+        for index, context in enumerate((
+            _CONTEXT.replace('native-risk-v4', 'native-risk-v2'),
+            _CONTEXT.replace('n1.0', 'n2.0'),
+            _CONTEXT.replace('tFL|', 'tCA|'),
+            _CONTEXT.replace('tworkbook-state-policy-v2|', 'tworkbook-state-policy-v1|'),
+            _CONTEXT.replace('tca-individual-v1|', 'tca-individual-v2|'),
+            _CONTEXT.replace('b|tFL|', 'btFL|'),
+            _CONTEXT.rstrip('|'),
         )):
             target = self.root / f'wrong-{index}.xlsx'
-            _duplicate_with_runtime_gate(self.preview, target, status=status, context=context)
-            with self.subTest(location=location, index=index):
-                with self.assertRaisesRegex(ScenarioError, rf'Market_Paths!{location}'):
-                    load_state_runtime_scenario(target)
+            _duplicate_with_runtime_gate(self.preview, target, context=context)
+            for reader in (load_state_runtime_scenario, load_scenario):
+                with self.subTest(reader=reader.__name__, index=index):
+                    with self.assertRaisesRegex(ScenarioError, 'Market_Paths!BB3'):
+                        reader(target)
+
+    def test_public_projection_does_not_require_longer_native_horizon(self) -> None:
+        """Keep the native gate on dedicated native runs and read the valid base independently."""
+        target = self.root / 'native-stress-needs-later-budget.xlsx'
+        _duplicate_with_runtime_gate(
+            self.preview, target, status='Enter retirement spending on Inputs for the longer market tests.')
+        self.assertEqual(load_scenario(target).digest, load_scenario(self.runtime).digest)
+        with self.assertRaisesRegex(ScenarioError, 'Market_Paths!AL3'):
+            load_state_runtime_scenario(target)
 
     def test_bootstrap_reader_accepts_matching_views(self) -> None:
         """Admit the raw and cached views of the same workbook through the bootstrap API."""

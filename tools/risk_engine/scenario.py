@@ -340,7 +340,7 @@ def validate_state_runtime_layout(raw: Workbook) -> StatePolicy:
     return policy
 
 
-def _state_runtime_policy(raw: Workbook, cached: Workbook) -> StatePolicy:
+def _state_runtime_policy(raw: Workbook, cached: Workbook, *, native_market: bool) -> StatePolicy:
     """Bind a runnable v4 assumption record to its recalculated state and selection."""
     selected, policy = _state_runtime_layout(raw)
     _require_multi_state_sheets(cached)
@@ -351,7 +351,8 @@ def _state_runtime_policy(raw: Workbook, cached: Workbook) -> StatePolicy:
         location = f'Tax_Tables!{address}'
         _matches(_cell(saved_tables[address], location), expected, location)
     market = cached['Market_Paths']
-    if _cell(market['AL3'], 'Market_Paths!AL3') != 'OK':
+    # Independent Python analysis uses the base horizon and its own market settings.
+    if native_market and _cell(market['AL3'], 'Market_Paths!AL3') != 'OK':
         _invalid('Market_Paths!AL3', 'recalculate and review the v4 market assumptions')
     record = _cell(market['BB3'], 'Market_Paths!BB3')
     prefix = f'{MULTI_STATE_NATIVE_CONTEXT}n{selected}.00000000000000E+00|'
@@ -957,18 +958,26 @@ def _digest(inputs, one_offs, tax, allocation, sequence, stress_returns, return_
 
 def load_scenario(path: str | Path, *, allow_household_diagnostic: bool = False,
                   allow_state_pilot: bool = False) -> Scenario:
-    """Validate a saved scenario. Opt in to the state pilot only for annual inspection."""
+    """Validate a saved scenario, including runnable v4, for independent analysis."""
     return _load_scenario(path, allow_household_diagnostic=allow_household_diagnostic,
                           allow_state_pilot=allow_state_pilot)
 
 
 def load_state_runtime_scenario(path: str | Path) -> Scenario:
     """Read a recalculated v4 runtime explicitly from an admitted workbook file."""
-    return _load_scenario(path, state_runtime=True)
+    return _load_scenario(path, native_state_runtime=True)
+
+
+def _has_state_runtime_schema(raw: Workbook) -> bool:
+    """Route v4 to strict runtime validation unless it uses the disabled preview gate."""
+    if 'Risk_Data' not in raw.sheetnames or raw['Risk_Data']['Z2'].value != MULTI_STATE_NATIVE_SCHEMA:
+        return False
+    return ('Market_Paths' not in raw.sheetnames
+            or raw['Market_Paths']['AL3'].value != MULTI_STATE_PREVIEW_MARKET_DISABLED)
 
 
 def _load_scenario(path: str | Path, *, allow_household_diagnostic: bool = False,
-                   allow_state_pilot: bool = False, state_runtime: bool = False) -> Scenario:
+                   allow_state_pilot: bool = False, native_state_runtime: bool = False) -> Scenario:
     """Open the formula and cached views of the same immutable file bytes."""
     try:
         workbook = Path(path).read_bytes()
@@ -980,7 +989,7 @@ def _load_scenario(path: str | Path, *, allow_household_diagnostic: bool = False
                     try:
                         return _read(raw, cached, hashlib.sha256(workbook).hexdigest(),
                                      allow_household_diagnostic=allow_household_diagnostic,
-                                     allow_state_pilot=allow_state_pilot, state_runtime=state_runtime)
+                                     allow_state_pilot=allow_state_pilot, native_state_runtime=native_state_runtime)
                     finally:
                         cached.close()
             finally:
@@ -999,12 +1008,12 @@ def read_filing_candidate_scenario(raw: Workbook, cached: Workbook, workbook_sha
 
 def read_state_runtime_scenario(raw: Workbook, cached: Workbook, workbook_sha256: str) -> Scenario:
     """Read a recalculated v4 runtime from same-file formula and cached workbook views."""
-    return _read(raw, cached, workbook_sha256, state_runtime=True)
+    return _read(raw, cached, workbook_sha256, native_state_runtime=True)
 
 
 def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool = False,
           max_stress_age: int | None = None, allow_state_pilot: bool = False,
-          state_runtime: bool = False) -> Scenario:
+          native_state_runtime: bool = False) -> Scenario:
     # Stable model headers guard fixed-coordinate reads against moved or replaced sheets.
     for sheet, cell, expected in (
         ('Roth_Access', 'AP4', 'Roth net transfer'),
@@ -1019,11 +1028,13 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
     if basis_header not in ('Taxable basis added', 'Basis added to retained investments'):
         _invalid('Projection!CF4', 'unknown taxable basis treatment')
     retained_basis = basis_header == 'Basis added to retained investments'
+    state_runtime = native_state_runtime or (
+        not (allow_state_pilot or allow_household_diagnostic) and _has_state_runtime_schema(raw))
     state_pilot = not state_runtime and workbook_has_multi_state_policy(raw)
     multi_state = state_pilot or state_runtime
     explicit_policy = None
     if state_runtime:
-        explicit_policy = _state_runtime_policy(raw, cached)
+        explicit_policy = _state_runtime_policy(raw, cached, native_market=native_state_runtime)
     elif state_pilot:
         selected = _integer(_cell(raw['Inputs']['B4'], 'Inputs!B4'), 'Inputs!B4', 1, 3)
         explicit_policy = _workbook_state_policy(raw, cached, selected=selected, allow_state_pilot=allow_state_pilot)

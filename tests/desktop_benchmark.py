@@ -20,7 +20,8 @@ from xlsx_read import Workbook
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
-from state_policy import WORKBOOK_STATE_POLICY_NATIVE_SCHEMA
+from state_policy import (CALIFORNIA_POLICY, FLORIDA_POLICY, MULTI_STATE_NATIVE_SCHEMA, WORKBOOK_JURISDICTION_ROW,
+                          WORKBOOK_STATE_POLICY_NATIVE_SCHEMA)
 from xlsx_values import write_values
 
 
@@ -35,6 +36,7 @@ STRESS_COUNT = 33
 FIXTURE_SCHEMA = 'DesktopFixture/v1'
 SOURCE = 'workbook/retirement-model.xlsm'
 INPUT = 'desktop-input.xlsm'
+STATE_INPUT = f'D{WORKBOOK_JURISDICTION_ROW}'
 
 
 def digest(path: Path) -> str:
@@ -79,6 +81,15 @@ def check_source(commit: str, expected: str) -> bytes:
     return source
 
 
+def state_jurisdiction(book: Workbook) -> str:
+    """Read the literal selected by the catalog's first scenario."""
+    cell = book['Inputs'][STATE_INPUT]
+    if (cell.formula is not None or not isinstance(cell.value, str)
+            or cell.value not in (CALIFORNIA_POLICY.jurisdiction, FLORIDA_POLICY.jurisdiction)):
+        raise ValueError(f'Inputs!{STATE_INPUT} must contain a supported literal state.')
+    return cell.value
+
+
 def check_workbook(path: Path, fixture: dict[str, Any], *, pairs: int) -> None:
     """Require the exact benchmark settings and the workbook risk version."""
     opening, horizon, values = FIXTURES[fixture['fixture']]
@@ -92,6 +103,11 @@ def check_workbook(path: Path, fixture: dict[str, Any], *, pairs: int) -> None:
             for address, expected in fields.items():
                 if book[sheet][address].value != expected:
                     raise ValueError(f'{path.name} does not match the fixture at {sheet}!{address}.')
+        if fixture['risk_schema'] == MULTI_STATE_NATIVE_SCHEMA:
+            state = fixture.get('state_jurisdiction')
+            active = f'B{WORKBOOK_JURISDICTION_ROW}'
+            if state_jurisdiction(book) != state or book['Inputs'][active].value != state:
+                raise ValueError(f'{path.name} does not match the fixture state at Inputs!{STATE_INPUT}.')
 
 
 def load_fixture(directory: Path) -> dict[str, Any]:
@@ -108,6 +124,13 @@ def load_fixture(directory: Path) -> dict[str, Any]:
                                      'risk_schema', 'risk_engine'))):
         raise ValueError('The fixture manifest does not match the desktop catalog.')
     source = check_source(fixture['commit'], fixture['source_sha256'])
+    with Workbook(BytesIO(source)) as pinned_workbook:
+        metadata = pinned_workbook['Risk_Data']
+        if (metadata['Z2'].value, metadata['Z4'].value) != (fixture['risk_schema'], fixture['risk_engine']):
+            raise ValueError('The fixture risk format differs from the pinned source workbook.')
+        if fixture['risk_schema'] == MULTI_STATE_NATIVE_SCHEMA:
+            if fixture.get('state_jurisdiction') != state_jurisdiction(pinned_workbook):
+                raise ValueError('The fixture state differs from the pinned source workbook.')
     # The recorded revision label can move after preparation. Replay uses the pinned commit.
     input_path = directory / INPUT
     if digest(input_path) != fixture['input_sha256']:
@@ -128,6 +151,7 @@ def prepare(source: Path, revision: str, expected: str, directory: Path, case: s
         raise ValueError('The supplied .xlsm does not match the approved checksum.')
     with Workbook(source) as book:
         schema, engine = (book['Risk_Data'][cell].value for cell in ('Z2', 'Z4'))
+        state = state_jurisdiction(book) if schema == MULTI_STATE_NATIVE_SCHEMA else None
         changes = {sheet: {address: value for address, value in cells.items()
                            if book[sheet][address].value != value} for sheet, cells in edits.items()}
     changes = {sheet: cells for sheet, cells in changes.items() if cells}
@@ -142,12 +166,16 @@ def prepare(source: Path, revision: str, expected: str, directory: Path, case: s
         'fixture': case, 'pairs': pairs, 'seed': SEED, 'outcomes': 2 * pairs + STRESS_COUNT,
         'overrides': edits, 'input_sha256': digest(destination), 'risk_schema': schema, 'risk_engine': engine,
     }
+    if state is not None:
+        fixture['state_jurisdiction'] = state
     check_workbook(destination, fixture, pairs=pairs)
     write_json(directory / 'fixture.json', fixture)
 
 
 def reference_authoring_options(schema: str) -> tuple[str, ...]:
     """Keep edited benchmarks on the state policy of their pinned release."""
+    if schema == MULTI_STATE_NATIVE_SCHEMA:
+        return ('--test-multi-state-runtime',)
     if schema == WORKBOOK_STATE_POLICY_NATIVE_SCHEMA:
         return ('--test-california-policy',)
     if schema == 'retirement-risk-native-v1':
@@ -166,7 +194,13 @@ def make_reference(directory: Path, soffice: str) -> None:
     reference = directory.resolve() / 'reference.xlsx'
     if reference.exists() or (directory / 'reference.json').exists():
         raise ValueError('The fixture already has a reference. Use a new fixture directory to rebuild it.')
-    authoring_options = reference_authoring_options(fixture['risk_schema'])
+    schema = fixture['risk_schema']
+    authoring_options = reference_authoring_options(schema)
+    bootstrap_options = ()
+    edits = fixture['overrides']
+    if schema == MULTI_STATE_NATIVE_SCHEMA:
+        bootstrap_options = authoring_options
+        edits = {**edits, 'Inputs': {**edits['Inputs'], STATE_INPUT: fixture['state_jurisdiction']}}
     with TemporaryDirectory(dir=directory) as temporary:
         build = Path(temporary).resolve()
         archive = git('archive', '--format=zip', fixture['commit'], 'tools', 'workbook/build-template.xlsx')
@@ -180,9 +214,9 @@ def make_reference(directory: Path, soffice: str) -> None:
             ('package_model.py', (template, plan, authored, draft)),
         ):
             subprocess.run([sys.executable, str(tools / script), *map(str, arguments)], check=True)
-        write_values(draft, edited, fixture['overrides'])
+        write_values(draft, edited, edits)
         subprocess.run([sys.executable, str(tools / 'native_bootstrap.py'), str(edited),
-                        str(reference), '--soffice', soffice], check=True)
+                        str(reference), '--soffice', soffice, *bootstrap_options], check=True)
     check_workbook(reference, fixture, pairs=fixture['pairs'])
     write_json(directory / 'reference.json', {'fixture_sha256': digest(directory / 'fixture.json'),
                                               'reference_sha256': digest(reference)})

@@ -1,5 +1,6 @@
 """Check which spending and pay inputs the base plan and extended market tests require."""
 import argparse
+from functools import partial
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -14,6 +15,7 @@ from fixtures import COMMON
 from native_bootstrap import _read_plan
 from native_capture_acceptance import prepare_trial_copy
 from risk_engine.scenario import ScenarioError, load_scenario
+from state_policy import MULTI_STATE_NATIVE_SCHEMA
 from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
 from xlsx_read import Workbook, q, sheet_parts
@@ -92,10 +94,12 @@ def check_case(source, folder, case, office):
         status = book['Risk_Settings']['A44'].value
         if market != 'OK':
             equal('User-facing market message', status, market)
+        multi_state = book['Risk_Data']['Z2'].value == MULTI_STATE_NATIVE_SCHEMA
+    read_plan = partial(_read_plan, multi_state_candidate=multi_state)
     if market == 'OK':
-        _read_plan(result)
+        read_plan(result)
     else:
-        rejected(_read_plan, result, ValueError, market)
+        rejected(read_plan, result, ValueError, market)
     if base == 'OK':
         scenario = load_scenario(result)
         for row in (12, 36, 37):

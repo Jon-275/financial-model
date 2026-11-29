@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "version": "v1.1.0",
-  "source_commit": "7ea402802760b1b4f146b47a5f061a225e064a16",
-  "guides_revision": "7ea402802760b1b4f146b47a5f061a225e064a16",
+  "version": "v1.2.0",
+  "source_commit": "a09b444cd62cff1906f77b86ec8584b6504ffb18",
+  "guides_revision": "161642c8c04c72d4fe2935c6119e918d36c0b207",
   "compatibility": {
     "mac": {
       "status": "supported",
@@ -16,7 +16,7 @@
         "excel_update_channel": "unobserved",
         "reconciled_runs": 1,
         "total_runs": 1,
-        "record": "https://github.com/Jon-275/financial-model/blob/7ea402802760b1b4f146b47a5f061a225e064a16/docs/development/model-contracts.md#california-production-candidate"
+        "record": "https://github.com/Jon-275/financial-model/blob/dcff2c43880a7e991729d963acf0da64efbc37f8/docs/development/model-contracts.md#florida-desktop-qualification"
       }
     },
     "windows": {
@@ -26,13 +26,13 @@
   },
   "downloads": {
     "LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    "retirement-model.xlsm": "6585e196fd7fbd007068852e6bfbbe8a7edf8d8d55b4e693abe5fe1490bf59d2",
-    "retirement-plan-example.pdf": "44cd9af76434b8f2bb1be91b15ff6c4fa5773cf7d20d1fe9c9ba5a5645f71379"
+    "retirement-model.xlsm": "ea55c1c59b7e5bfb89510078af0802f29838fb4cabf44a03dacb936cc5c0208d",
+    "retirement-plan-example.pdf": "327558d8f0449bfd4d15f79b719c755f5467b26d5a29d92f7c0fe05c2da2cc95"
   },
   "previews": {
-    "input-decisions.png": "fb6510ccac48dd4f7b1e03069719313c1595a13af8cefea85be5c668ed62be08",
-    "market-risk.png": "f343fc83d9ee647e9a94debf7873d2eaf6d8d272422fbf13ffb0ff0255e38453",
+    "input-decisions.png": "3cf12c45495a1ca327bf79422fb72eaa746114264e627cd455a76e4c9ae15d30",
+    "market-risk.png": "3eb4f178b12376eb8d0f4fa8ca8f8165a7452cfe43e56f299dea6d8230963ad2",
     "social-preview.png": "eb631834ebff465e24da5e4b5363e8ed6ad5e12214b9fc9748a181b19db126fd",
-    "summary.png": "e319b5a49cf2cc687ffa4770367ab8bc59f86600f3cdd362a340ebe5f7544b8e"
+    "summary.png": "1e7ddc9396c96a4f3dc369b4cfc387af6f1aab5ccb3ad3b8c4814efa6d087567"
   }
 }

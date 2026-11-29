@@ -17,14 +17,14 @@ from risk_engine.scenario import SCENARIO_INPUT_ROWS
 import tax_policy
 
 
-def add_state_policy_cases(book: Workbook, horizon: str) -> dict[str, tuple[str, str]]:
+def add_state_policy_cases(book: Workbook, horizon: str, *, multi_state: bool = False) -> dict[str, tuple[str, str]]:
     """Use production formulas to exercise pasted values and active scenario changes."""
     edits = defaultdict(dict)
 
     def put(sheet: str, cell: str, value: str, style: str) -> None:
         edits[sheet][cell] = value
 
-    tax_policy.configure_workbook_state_policy(put)
+    tax_policy.configure_workbook_state_policy(put, with_multi_state_policy=multi_state)
     invalid = 'Check state tax jurisdiction'
     cases = (
         ('California', {}, {}, 'OK'),
@@ -41,18 +41,37 @@ def add_state_policy_cases(book: Workbook, horizon: str) -> dict[str, tuple[str,
         ('Pasted policy version formula', {}, {'B267': '="ca-individual-v1"'}, invalid),
         ('Invalid opening basis', {'B51': -1}, {}, 'Check tax inputs'),
     )
+    if multi_state:
+        cases = (
+            ('California in v4', {}, {}, 'OK'),
+            ('Florida in v4', {'D136': 'FL'}, {}, 'OK'),
+            ('Blank jurisdiction', {'D136': None}, {}, invalid),
+            ('Lowercase Florida', {'D136': 'fl'}, {}, invalid),
+            ('Pasted Florida formula', {'D136': '="FL"'}, {}, invalid),
+            ('Florida stays active with an unsupported inactive state', {'D136': 'FL', 'E136': 'TX'}, {}, 'OK'),
+            ('Select an unsupported state', {'B4': 2, 'E136': 'TX'}, {}, invalid),
+            ('Select California after Florida', {'B4': 3, 'D136': 'FL'}, {}, 'OK'),
+            ('Replaced Florida selector formula', {'D136': 'FL', 'B136': 'FL'}, {}, invalid),
+            ('Missing Florida version with California active', {}, {'B269': None}, invalid),
+            ('Wrong California version with Florida active', {'D136': 'FL'}, {'B267': 'wrong'}, invalid),
+            ('Pasted Florida version formula', {'D136': 'FL'}, {'B269': '="fl-individual-v1"'}, invalid),
+            ('Florida ignores a dormant California loss', {'D136': 'FL', 'D128': None}, {}, 'OK'),
+            ('California requires its opening loss', {'D128': None}, {}, 'Check tax inputs'),
+        )
     valid_inputs = {'B4': 1, 'B8': 65, 'B11': 1, 'B25': 100, 'B51': 0, 'B53': 67, 'B70': horizon,
                     **{f'B{row}': 'OK' for row in (71, 84, 99, 125, 133)},
                     **{f'{column}{row}': value for column in 'BDEF'
                        for row, value in ((126, .5), (127, 0), (128, 0))}}
     checks = {}
+    suffix = 'V4' if multi_state else ''
     for index, (name, inputs, metadata, status) in enumerate(cases):
-        sheet = book.create_sheet(f'State{index}')
-        tax = book.create_sheet(f'Tax{index}')
+        sheet = book.create_sheet(f'State{suffix}{index}')
+        tax = book.create_sheet(f'Tax{suffix}{index}')
         for cell, value in (edits['Tax_Tables'] | metadata).items():
             tax[cell] = value
         for cell, value in (valid_inputs | edits['Inputs'] | inputs).items():
-            sheet[cell] = value.replace('Tax_Tables!', f'{tax.title}!') if isinstance(value, str) else value
+            sheet[cell] = (value.replace('Tax_Tables!', f'{tax.title}!').replace('Inputs!', f'{sheet.title}!')
+                           if isinstance(value, str) else value)
         checks[sheet.title] = (name, status)
     return checks
 
@@ -114,7 +133,7 @@ def check(soffice):
         sheet['B71'] = edits['B71'].replace('Asset_Allocation!', asset_sheet.title + '!')
         sheet['B84'] = edits['B84']
     template.close()
-    state_cases = add_state_policy_cases(book, edits['B70'])
+    state_cases = add_state_policy_cases(book, edits['B70']) | add_state_policy_cases(book, edits['B70'], multi_state=True)
 
     # Use a dedicated profile so an unrelated office session cannot intercept the run.
     with tempfile.TemporaryDirectory() as directory:

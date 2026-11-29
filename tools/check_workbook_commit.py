@@ -399,7 +399,9 @@ def audit_candidate_file(path: Path, *, florida_candidate: bool = False) -> int:
 def check_sample_workbook(path: Path) -> None:
     """Check the approved package, privacy and the exact saved risk batch."""
     receipt = approved_workbook_receipt(path)
-    if audit_sample_workbook(path, california_candidate=receipt.state_policy_preflight) != receipt.risk_sha256:
+    risk = audit_sample_workbook(path, california_candidate=receipt.state_policy_preflight,
+                                 florida_candidate=receipt.multi_state_preflight)
+    if risk != receipt.risk_sha256:
         raise ValueError('The saved trial and funding results differ from the verified fictional example.')
 
 

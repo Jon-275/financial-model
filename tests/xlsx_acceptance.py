@@ -20,6 +20,7 @@ from xlsx_read import Workbook, address_parts, q, scan_errors, sheet_parts
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from prepare_native_cache import prepare_cache_copy
+from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY, MULTI_STATE_NATIVE_SCHEMA, WORKBOOK_JURISDICTION_ROW
 from workbook_recalc import recalculate
 
 
@@ -204,6 +205,23 @@ def check_rows(wb, rules: dict, tolerance: float) -> None:
                 raise AssertionError(f"{sheet.title} row {row}, age {age}: {rule['name']} has residual {value:.6f}")
 
 
+def select_fixture_state(workbook: Path, overrides: dict, jurisdiction: str) -> None:
+    """Keep state-specific golden amounts on the intended jurisdiction."""
+    if jurisdiction not in (CALIFORNIA_POLICY.jurisdiction, FLORIDA_POLICY.jurisdiction):
+        raise ValueError('Choose a supported fixture state.')
+    with Workbook(workbook) as book:
+        runtime = 'Risk_Data' in book.parts and book['Risk_Data']['Z2'].value == MULTI_STATE_NATIVE_SCHEMA
+        if runtime:
+            inputs = overrides.setdefault('Inputs', {})
+            selected = inputs.get('B4', book['Inputs']['B4'].value)
+            if type(selected) is not int or not 1 <= selected <= 3:
+                raise ValueError('Choose a valid scenario for the fixture state.')
+            inputs[f'{"DEF"[selected - 1]}{WORKBOOK_JURISDICTION_ROW}'] = jurisdiction
+            return
+    if jurisdiction != CALIFORNIA_POLICY.jurisdiction:
+        raise ValueError('This workbook does not support the fixture state.')
+
+
 def run_case(args: argparse.Namespace, case: dict, shared: dict, row_rules: dict,
              *, verify_result: Callable[[Path], None] | None = None) -> str:
     """Recalculate one temporary fixture and verify its saved results before cleanup."""
@@ -216,6 +234,8 @@ def run_case(args: argparse.Namespace, case: dict, shared: dict, row_rules: dict
         target = run_dir / "recalculated"
         target.mkdir()
         overrides = {sheet: {**shared.get(sheet, {}), **case.get("overrides", {}).get(sheet, {})} for sheet in shared.keys() | case.get("overrides", {}).keys()}
+        if 'state_jurisdiction' in case:
+            select_fixture_state(args.workbook, overrides, case['state_jurisdiction'])
         prepare_xlsx(args.workbook, source, overrides,args.compact)
         result = recalculate(source, target, run_dir / "profile", args.soffice, args.timeout)
         with Workbook(result) as wb:

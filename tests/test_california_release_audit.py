@@ -1,4 +1,4 @@
-"""Exercise the audit without depending on a distributable v2 workbook."""
+"""Exercise release admission and the fictional state-policy audits off desktop."""
 
 from contextlib import redirect_stderr, redirect_stdout
 from hashlib import sha256
@@ -80,7 +80,40 @@ def fixture() -> dict[str, Sheet]:
     return book
 
 
-def audit(book: dict[str, Sheet], *, candidate: bool = True) -> str:
+def florida_fixture() -> dict[str, Sheet]:
+    """Apply the exact Florida policy and v4 record to the common saved batch."""
+    book = fixture()
+    record = ('native-risk-v4|n1.00000000000000E+00|n0.00000000000000E+00|tFL|'
+              'tworkbook-state-policy-v2|tca-individual-v1|tfl-individual-v1|')
+    inputs = book['Inputs']
+    put(inputs, 'D10', 94)
+    put(inputs, 'D136', 'FL')
+    put(inputs, 'G136', 'Use CA for California or FL for Florida. The household must live there all year.')
+    put(inputs, 'B136', 'FL', inputs['B136'].formula)
+    put(inputs, 'B129', 'OK', 'IF(EXACT($B$136,"FL"),"OK","Check state tax jurisdiction")')
+    put(inputs, 'B128', 0, 'IF(EXACT(Inputs!$B$136,"CA"),INDEX($D128:$F128,1,$B$4),0)')
+    put(book['Tax_Tables'], 'B266', 'workbook-state-policy-v2')
+    put(book['Tax_Tables'], 'A269', 'Florida state tax policy version')
+    put(book['Tax_Tables'], 'B269', 'fl-individual-v1')
+    put(book['Risk_Data'], 'Z2', 'retirement-risk-native-v4')
+    put(book['Risk_Data'], 'Z8', record)
+    put(book['Market_Paths'], 'BB3', record, '"native-risk-v4|"&BD5')
+    put(book['Market_Paths'], 'AL3', 'OK', 'Inputs!B129')
+    put(book['Summary'], 'B6', 'Retire at age 94 • Plan through age 95 • US federal taxes • Florida resident'
+        ' • Prepared Nov 28, 2026', 'StateScope')
+    scope = 'Opening year 2026 • State tax FL • fl-individual-v1 • No Florida individual income tax'
+    put(book['Summary'], 'B7', scope, 'PolicyCaption')
+    put(book['Annual Detail'], 'B3', scope + ' • Scenario: Example plan', 'PolicyCaption')
+    put(book['Risk Results'], 'B9', scope, 'PolicyCaption')
+    for name in ('Risk_Trials', 'Funding_Path_Data'):
+        for row in book[name].rows.values():
+            for cell in row.values():
+                if cell.value == RECORD:
+                    put(book[name], cell.coordinate, record)
+    return book
+
+
+def audit(book: dict[str, Sheet], *, candidate: bool = True, florida: bool = False) -> str:
     """Run the public audit with the archive and unchanged privacy checks isolated."""
     with (patch('check_workbook_commit.Workbook') as workbook,
           patch('check_workbook_commit.check_release_package'),
@@ -88,7 +121,7 @@ def audit(book: dict[str, Sheet], *, candidate: bool = True) -> str:
           patch('check_workbook_commit.audit_package'),
           patch('check_workbook_commit.audit_fixture')):
         workbook.return_value.__enter__.return_value = book
-        return audit_sample_workbook(Path('candidate.xlsm'), california_candidate=candidate)
+        return audit_sample_workbook(Path('candidate.xlsm'), california_candidate=candidate, florida_candidate=florida)
 
 
 class CaliforniaReleaseAuditTests(unittest.TestCase):
@@ -96,17 +129,19 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
         """A declared schema alone cannot select the release audit or admit new bytes."""
         with TemporaryDirectory() as folder:
             workbook = Path(folder) / 'release.xlsm'
-            for explicit in (False, True):
-                with self.subTest(explicit=explicit):
-                    content = b'audited California workbook' if explicit else b'audited legacy workbook'
+            for label, california, florida in (('legacy', False, False), ('California', True, False),
+                                                ('Florida', False, True)):
+                with self.subTest(profile=label):
+                    content = f'audited {label} workbook'.encode()
                     release = sha256(content).hexdigest()
                     workbook.write_bytes(content)
                     with (patch.dict('release_workbook.APPROVED_WORKBOOKS', {
-                            release: ReleaseWorkbookReceipt('saved-risk-digest', explicit),
+                            release: ReleaseWorkbookReceipt('saved-risk-digest', california, multi_state_preflight=florida),
                     }, clear=True), patch('check_workbook_commit.audit_sample_workbook') as audit_contents):
                         audit_contents.return_value = 'saved-risk-digest'
                         check_sample_workbook(workbook)
-                        audit_contents.assert_called_once_with(workbook, california_candidate=explicit)
+                        audit_contents.assert_called_once_with(workbook, california_candidate=california,
+                                                               florida_candidate=florida)
 
                         audit_contents.return_value = 'changed-risk-digest'
                         with self.assertRaisesRegex(ValueError, 'saved trial and funding results'):
@@ -117,6 +152,28 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, 'approved synthetic artifact'):
                             check_sample_workbook(workbook)
                         audit_contents.assert_not_called()
+
+    def test_receipt_cannot_mix_california_and_v4_runners(self) -> None:
+        """Reject a configuration that asks for two incompatible runners."""
+        with self.assertRaisesRegex(ValueError, 'one workbook runner'):
+            ReleaseWorkbookReceipt('saved-risk-digest', True, multi_state_preflight=True)
+
+    def test_florida_audit_requires_both_versions_and_a_matching_saved_batch(self) -> None:
+        """Reject cross-state signatures, damaged registry markers and false report scope."""
+        book = florida_fixture()
+        self.assertRegex(audit(book, candidate=False, florida=True), '^[0-9a-f]{64}$')
+        for name, address, value, error in (
+            ('Tax_Tables', 'B267', 'ca-individual-v2', 'policy markers'),
+            ('Tax_Tables', 'B269', 'fl-individual-v2', 'policy markers'),
+            ('Market_Paths', 'AL3', 'Disabled preview', 'assumption record'),
+            ('Funding_Path_Data', 'B8', RECORD, 'saved ranked funding path'),
+            ('Summary', 'B7', SCOPE, 'policy caption'),
+        ):
+            row, _ = address_parts(address)
+            with self.subTest(address=address), patch.dict(book[name].rows[row]):
+                put(book[name], address, value, book[name][address].formula)
+                with self.assertRaisesRegex(ValueError, error):
+                    audit(book, candidate=False, florida=True)
 
     def test_v2_requires_the_explicit_candidate_audit(self) -> None:
         """Qualify the complete candidate only through the opt-in path."""

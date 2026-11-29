@@ -10,7 +10,7 @@ Follow the tabs from left to right. Use **Inputs** to enter figures and **Summar
 
 Save a private copy of the workbook in `.xlsm` format. Open it in desktop Excel for Mac and keep calculation set to **Automatic**. Choose **Open Inputs**, or select the **Inputs** tab directly.
 
-Macros are needed for **Run market risk**. Follow your organization's macro policy. Excel for the web can show saved results but cannot run the analysis. Release v1.1.0 was verified on desktop Excel for Mac 16.115.2. Windows is unverified.
+Macros are needed for **Run market risk**. Follow your organization's macro policy. Excel for the web can show saved results but cannot run the analysis. Windows is unverified.
 
 <a id="enter-income-spending-and-savings"></a>
 <a id="enter-retirement-account-details"></a>
@@ -25,6 +25,8 @@ Use **Jump to** to move through the input groups. Enter ages, income, savings an
 The [input reference](input-reference.md) follows the rows on this sheet. It explains which amounts to include, blank versus zero, and special values such as **999 = off**.
 
 Blue cells are editable. The highlighted scenario column supplies the active values used by the plan.
+
+In **State tax jurisdiction** at row **136**, choose `CA` or `FL` in the highlighted column for a full-year resident of California or Florida. Use the same state for both scenarios to compare only a change such as retirement age. Market results need a new run after a state change.
 
 Resolve input-check messages before reading the final results or running market risk. **View input decisions** opens the report's record of account-access assumptions.
 
@@ -103,7 +105,7 @@ Runtime depends on your Mac and plan. [Measured runtimes](risk-analysis.md#measu
 
 ## Tax_Tables
 
-Review the years and values used for federal, California, payroll, retirement-account and healthcare calculations. On **Inputs**, the active **State tax jurisdiction** is `CA` for a full-year California household. **Summary** and **Annual Detail** record the jurisdiction and state tax rules version. Use **On this sheet** to reach a table.
+Review the years and values used for federal, state, payroll, retirement-account and healthcare calculations. **Summary** and **Annual Detail** record the active jurisdiction and state tax rules version. The Florida scenario has zero state individual income tax and zero employee state payroll tax in the estimate. Federal taxes still apply. Use **On this sheet** to reach a table.
 
 Future values may be estimates. Check the year and source before changing a value. Maintainers should follow the [annual tax review](annual-tax-review.md).
 
@@ -130,7 +132,7 @@ The workbook leaves the following items for you to estimate separately.
 
 - **Survivor planning.** Life insurance, pension survivor choices, the joint tax return for the year of death, changes to cost basis at death and the transfer of a health savings account after its owner dies.
 - **Federal taxes.** Qualified charitable distributions, medical-expense deductions and the temporary enhanced senior deduction.
-- **State taxes.** Changes in state law, California tax on HSA earnings and California’s treatment of certain municipal interest.
+- **State taxes.** Other states, moves between states, part-year residency, local and property taxes, sales taxes, changes in state law, California tax on HSA earnings and California’s treatment of certain municipal interest.
 
 Also make separate estimates for mixed opening Roth IRA and workplace Roth balances, inherited accounts, backdoor Roth contributions, rollovers, the age-55 separation exception and early nonqualified workplace Roth withdrawals. [Account details](input-reference.md#cash-and-account-access)
 

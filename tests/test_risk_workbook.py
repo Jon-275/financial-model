@@ -12,7 +12,8 @@ from openpyxl import Workbook, load_workbook
 import risk_workbook
 from risk_engine.report import run_analysis
 from risk_engine.scenario import load_scenario
-from run_risk import _check_closed, _publish
+from run_risk import _check_closed, _encode_completed_native_source, _publish
+from xlsx_values import write_values
 
 
 class RiskWorkbookTests(unittest.TestCase):
@@ -127,3 +128,49 @@ class RiskWorkbookTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'Save and close'):
                         _check_closed(source)
                     lock.unlink()
+
+
+class NativeRiskRecalculationTests(unittest.TestCase):
+    def test_untagged_workbook_keeps_the_original_calculation_input(self) -> None:
+        """The native optimization does not change a workbook without native captures."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'legacy.xlsx'
+            book = Workbook()
+            book.save(source)
+            book.close()
+            self.assertEqual(_encode_completed_native_source(source, root), source)
+
+    def test_native_cache_encoding_preserves_the_prior_run_and_rejects_corruption(self) -> None:
+        """Use the completed run count after user edits and verify every stored record."""
+        default = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
+        source = Path(os.environ.get('RISK_TEST_WORKBOOK', default))
+        saved = load_workbook(source, read_only=True, data_only=True)
+        try:
+            if ('Risk_Data' not in saved.sheetnames or 'Funding_Path_Data' not in saved.sheetnames
+                    or saved['Risk_Data']['Z6'].value != 'complete'):
+                self.skipTest('A completed native workbook is required for the capture encoding check.')
+            prior = saved['Risk_Data']['Z8'].value
+            count = saved['Risk_Data']['Z10'].value
+        finally:
+            saved.close()
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            edited = root / 'new-path-count.xlsx'
+            write_values(source, edited, {'Risk_Settings': {'B29': 2 if count == 1 else 1}})
+            encoded = _encode_completed_native_source(edited, root)
+            self.assertNotEqual(encoded, edited)
+            staged = load_workbook(encoded, read_only=True)
+            try:
+                self.assertEqual(staged['Risk_Data']['Z8'].value, prior)
+                self.assertEqual(staged['Risk_Data']['Z10'].value, count)
+                self.assertEqual(staged['Risk_Trials']['B8'].value, 'verified-completed-assumptions')
+            finally:
+                staged.close()
+
+            tampered = root / 'different-record.xlsx'
+            write_values(edited, tampered, {'Risk_Trials': {'B8': 'different captured assumptions'}})
+            encoded.unlink()
+            with self.assertRaisesRegex(ValueError, 'Risk_Trials!B8 has a different captured assumption record'):
+                _encode_completed_native_source(tampered, root)
+            self.assertFalse(encoded.exists())

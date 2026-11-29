@@ -45,8 +45,8 @@ class AnnualRiskTests(unittest.TestCase):
         first, second = run(), run()
         self.assertEqual(first, second)
         self.assertEqual(first['provenance']['seed'], str(2**64 - 1))
-        self.assertEqual(first['provenance']['state_jurisdiction'], 'CA')
-        self.assertEqual(first['provenance']['state_policy_version'], 'ca-individual-v1')
+        self.assertEqual(first['provenance']['state_jurisdiction'], self.scenario.state_policy.jurisdiction)
+        self.assertEqual(first['provenance']['state_policy_version'], self.scenario.state_policy.version)
         self.assertEqual(first['provenance']['inputs_sha256'], self.scenario.digest)
         self.assertEqual(first['annual'][-1]['age'], self.scenario.inputs[53])
         self.assertAlmostEqual(first['baseline']['opening_balance_real'],
@@ -90,7 +90,7 @@ class AnnualRiskTests(unittest.TestCase):
             self.assertEqual(row['fixed'], result['baseline'])
             self.assertEqual(row['flexible'], result['baseline'])
 
-    def test_native_no_shock_retains_california_policy_and_reconciles(self) -> None:
+    def test_native_no_shock_retains_state_policy_and_reconciles(self) -> None:
         """Repricing a native path must preserve the effective state policy."""
         # Native repricing requires the published planning-input layout.
         scenario = load_scenario(_PUBLISHED_WORKBOOK)

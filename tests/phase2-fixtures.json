@@ -2931,6 +2931,7 @@
     },
     {
       "name": "capital_loss_released_proportionally_and_used_across_years",
+      "state_jurisdiction": "CA",
       "overrides": {
         "Inputs": {
           "D25": 25000,
@@ -3061,6 +3062,7 @@
     },
     {
       "name": "capital_loss_below_standard_deduction_carries_in_full",
+      "state_jurisdiction": "CA",
       "overrides": {
         "Inputs": {
           "D25": 25000,
@@ -3126,6 +3128,7 @@
     },
     {
       "name": "federal_and_california_opening_carryforwards_stay_separate",
+      "state_jurisdiction": "CA",
       "overrides": {
         "Inputs": {
           "D25": 20000,
@@ -3461,6 +3464,7 @@
     },
     {
       "name": "published_2027_federal_and_2026_california_floors",
+      "state_jurisdiction": "CA",
       "overrides": {
         "Inputs": {
           "D52": 133200
@@ -3519,6 +3523,7 @@
     },
     {
       "name": "published_2027_payroll_cap_by_earner",
+      "state_jurisdiction": "CA",
       "overrides": {
         "Inputs": {
           "D10": 56,
@@ -3937,6 +3942,7 @@
     },
     {
       "name": "wage_growth_includes_inflation_and_stops_at_retirement",
+      "state_jurisdiction": "CA",
       "overrides": {
         "Inputs": {
           "D10": 57,
