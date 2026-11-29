@@ -4,6 +4,7 @@ Probe both conversion policies, choose the earliest feasible cash interval,
 then refine to a cent. Every evaluated draw has its own tax and ACA credit.
 """
 import re
+from types import ModuleType
 
 from openpyxl.formula.tokenizer import Tokenizer
 from openpyxl.utils.cell import column_index_from_string, coordinate_from_string, get_column_letter as L
@@ -23,8 +24,14 @@ BASE_HEADERS = ['Requested draw','Lower draw','Upper draw','Allow conversion','T
                 'Federal gains','Investment income tax','AMT','California taxable','California tax','Current tax',
                 'Funding margin','ACA MAGI','Premium credit','Funding status']
 
-def columns(tax):
-    return {**BASE_COLUMNS,**{key:L(i) for i,key in enumerate(tax.EXTRA_HEADERS,27)}}
+def _extra_headers(tax: ModuleType, kansas_2027: bool) -> dict[str, str]:
+    """Choose the extra result columns for the requested compiler mode."""
+    return {**tax.EXTRA_HEADERS, **tax.KANSAS_CANDIDATE_HEADERS} if kansas_2027 else tax.EXTRA_HEADERS
+
+
+def columns(tax: ModuleType, *, kansas_2027: bool = False) -> dict[str, str]:
+    """Keep legacy result addresses and append any opted-in state details."""
+    return {**BASE_COLUMNS,**{key:L(i) for i,key in enumerate(_extra_headers(tax, kansas_2027),27)}}
 
 
 def detail_column(column):
@@ -45,14 +52,27 @@ def _detail_formula(formula):
     return tokens.render()
 
 
-def headers(m,sheet,tax):
-    m.row(sheet, 1, ['Year', 'Age', 'Calculation step', *BASE_HEADERS, *tax.EXTRA_HEADERS.values(),
+def headers(m, sheet: str, tax: ModuleType, *, kansas_2027: bool = False) -> None:
+    """Label the result columns for a funding worksheet."""
+    m.row(sheet, 1, ['Year', 'Age', 'Calculation step', *BASE_HEADERS, *_extra_headers(tax, kansas_2027).values(),
                     'Candidate point or lower bound', 'Best funding margin', 'Best available draw'], 'header')
 
-def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False):
-    col=columns(tax)
+def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False,kansas_2027=None):
+    if kansas_2027 is not None:
+        if with_multi_state_policy:
+            raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
+        if first != 2:
+            raise ValueError('The Kansas worksheet candidate supports one funding year.')
+    col=columns(tax, kansas_2027=kansas_2027 is not None)
+    extra_count = len(col) - len(BASE_COLUMNS)
     p,prev,cash,h=(c[k] for k in ('p','prev','cash','health'))
     enabled=c['active']; cap=cash('K'); mandatory=p('T'); trad_limit=cash('I'); broker_cap=cash('H')
+    if kansas_2027 is not None:
+        scope = tax.kansas_candidate_scope(p, c['fed_loss'], c['ca_loss'], kansas_2027)
+        qualifier = detail_address(tax.KANSAS_CHECK_CELL.replace('$', ''))
+        m.put(sheet, qualifier,
+              f'=IF({scope},"{tax.KANSAS_READY}","{tax.KANSAS_NEEDS_FACTS}")', 'note')
+        enabled = f'AND({enabled},EXACT({tax.KANSAS_CHECK_CELL},"{tax.KANSAS_READY}"))'
     room=f'MAX(0,{trad_limit}-{mandatory})'
     pref=f'IF(Inputs!$B$48=2,MIN({room},{p("U")}),0)'
     # Use the exact traditional balance when the preferred draw exhausts it.
@@ -65,8 +85,8 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False):
            f'AND({p("E")}<>"Working",{p("R")}=0,IF(Inputs!$B$97=1,{p("C")},{p("D")})<=Inputs!$B$50)')
     control=first+2*GRID
     search=control+1; final=first+ROWS-1
-    scratch=L(27+len(tax.EXTRA_HEADERS))
-    best=L(28+len(tax.EXTRA_HEADERS))
+    scratch=L(27+extra_count)
+    best=L(28+extra_count)
     scratch_cell=lambda t:f'${scratch}${t}'
     # The first grid always has these source values, including during a
     # no-conversion retry. Both policies use the same withdrawal boundaries.
@@ -103,11 +123,12 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False):
             m.shared[sheet][row] = f'{row}:C{stop}'
 
     if request is not None:
-        m.put(sheet, 'AP1', 'Conversion request', 'header')
-        m.put(sheet, f'AP{first}', f'=IF(ISNUMBER($A{first}),{request},"")', 'cents')
-        following = f'AP{first + 1}'
-        m.put(sheet, following, f'=IF(ISNUMBER($A${first}),$AP${first},"")', 'cents')
-        m.shared[sheet][following] = f'{following}:AP{final}'
+        request_column = detail_column(L(30 + extra_count))
+        m.put(sheet, f'{request_column}1', 'Conversion request', 'header')
+        m.put(sheet, f'{request_column}{first}', f'=IF(ISNUMBER($A{first}),{request},"")', 'cents')
+        following = f'{request_column}{first + 1}'
+        m.put(sheet, following, f'=IF(ISNUMBER($A${first}),${request_column}${first},"")', 'cents')
+        m.shared[sheet][following] = f'{following}:{request_column}{final}'
 
     # Structural nodes partition gross draw into traditional, brokerage and
     # Roth sections, and partition the capped conversion and loss formulas.
@@ -170,7 +191,7 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False):
                  f'MAX(W{first+GRID}:W{control-1}))')
     put(f'{best}{control}',on(f'AND({enabled},NOT({feasible}))',best_margin))
     best_draw=','.join(f'IF(AND(ISNUMBER(W{t}),D{t}={at("D",control)},W{t}>={at(best,control)}-0.0000001),A{t},{cap}+1)' for t in range(first,control))
-    short_draw=L(29+len(tax.EXTRA_HEADERS))
+    short_draw=L(29+extra_count)
     put(f'{short_draw}{control}',on(f'AND({enabled},NOT({feasible}))',f'MIN({best_draw})'))
     lo0=scratch_cell(control); hi0=at('C',control)
     search_needed=f'AND({enabled},{feasible},{hi0}>{lo0})'
@@ -203,7 +224,8 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False):
         return p(k)
     old_ordinary=f'{p("I")}-{p("J")}-{p("K")}+F{t}+H{t}+{p("O")}+{p("AC")}'
     formulas={'V':taxable,'W':trad,'Y':roth,'AA':conversion,'AD':old_ordinary,
-              **tax.candidate_formulas(ref, with_multi_state_policy=with_multi_state_policy)}
+              **tax.candidate_formulas(ref, with_multi_state_policy=with_multi_state_policy,
+                                       kansas_2027=kansas_2027)}
     formulas['AcaMagi']=f'N{t}+{p("N")}-L{t}+{p("AG")}'
     formulas['PremiumCredit']=health.credit_from(f'X{t}',h('M'),h('N'),h('O'),p('B'))
     formulas['FundingMargin']=f'{cash("C")}+SUM(E{t}:G{t})-{cash("D")}+{cash("E")}-{cash("F")}-V{t}+Y{t}'

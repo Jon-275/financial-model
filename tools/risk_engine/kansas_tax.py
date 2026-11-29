@@ -18,6 +18,22 @@ from dataclasses import dataclass
 from math import isfinite
 
 
+@dataclass(frozen=True, slots=True)
+class KansasFilingAmounts:
+    """Share the published resident schedule with the worksheet compiler."""
+
+    standard_deduction: int
+    age_addition: int
+    personal_exemption: int
+    lower_band_limit: int
+
+
+KANSAS_SINGLE_AMOUNTS = KansasFilingAmounts(3605, 850, 9160, 23000)
+KANSAS_JOINT_AMOUNTS = KansasFilingAmounts(8240, 700, 18320, 46000)
+KANSAS_LOWER_RATE = .052
+KANSAS_UPPER_RATE = .0558
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class KansasAgiInputs:
     """Supply federal AGI and the classified amounts needed to adjust it for Kansas.
@@ -78,15 +94,12 @@ def quote_kansas_resident(
         if type(spouse_age) is not int or spouse_age < 0:
             raise ValueError('Kansas Joint requires a non-negative whole-number spouse age.')
         aged_filers = int(primary_age >= 65) + int(spouse_age >= 65)
-        standard_deduction = 8240 + 700 * aged_filers
-        personal_exemption = 18320
-        lower_band_limit = 46000
+        amounts = KANSAS_JOINT_AMOUNTS
     elif filing_status == 'Single':
         if spouse_age is not None:
             raise ValueError('Kansas Single requires an empty spouse age.')
-        standard_deduction = 3605 + 850 * int(primary_age >= 65)
-        personal_exemption = 9160
-        lower_band_limit = 23000
+        aged_filers = int(primary_age >= 65)
+        amounts = KANSAS_SINGLE_AMOUNTS
     else:
         raise ValueError('Kansas filing status must be Single or MFJ.')
 
@@ -112,14 +125,15 @@ def quote_kansas_resident(
     )
     if not isfinite(kansas_agi):
         raise ValueError('Kansas adjusted gross income must be finite.')
-    taxable_income = max(0.0, kansas_agi - standard_deduction - personal_exemption)
-    lower_band_income = min(taxable_income, lower_band_limit)
-    income_tax = lower_band_income * .052 + (taxable_income - lower_band_income) * .0558
+    standard_deduction = amounts.standard_deduction + amounts.age_addition * aged_filers
+    taxable_income = max(0.0, kansas_agi - standard_deduction - amounts.personal_exemption)
+    lower_band_income = min(taxable_income, amounts.lower_band_limit)
+    income_tax = lower_band_income * KANSAS_LOWER_RATE + (taxable_income - lower_band_income) * KANSAS_UPPER_RATE
     return KansasTaxQuote(
         tax_year=tax_year,
         kansas_agi=kansas_agi,
         standard_deduction=standard_deduction,
-        personal_exemption=personal_exemption,
+        personal_exemption=amounts.personal_exemption,
         taxable_income=taxable_income,
         income_tax=income_tax,
     )
