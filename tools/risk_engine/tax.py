@@ -3,10 +3,12 @@
 from bisect import bisect_right
 from collections.abc import Mapping
 from dataclasses import dataclass
-from math import floor, isfinite
+from math import floor, isclose, isfinite
 from typing import cast
 
-from state_policy import CALIFORNIA_POLICY, StatePolicy, resolve_multi_state_policy
+from state_policy import CALIFORNIA_POLICY, KANSAS_CANDIDATE_POLICY, StatePolicy, resolve_multi_state_policy
+
+from .kansas_tax import KansasAgiInputs, KansasTaxQuote, quote_kansas_resident
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +25,66 @@ class TaxInputs:
     sdi: float = 0.0
     opening_federal_loss: float = 0.0
     opening_ca_loss: float = 0.0
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class KansasTaxInputs(TaxInputs):
+    """Supply the classifications required to price a full-year Kansas candidate.
+
+    Ordinary income includes W-2 taxable wages before tax withholding and
+    taxable retirement income.
+    Qualifying Kansas-exempt retirement is the amount already included there.
+    Eligible U.S. obligation interest is part of investment interest. Non-Kansas
+    municipal interest is part of federal tax-exempt interest. KPERS contributions
+    are the employee amounts already excluded from federal ordinary income.
+    This case covers standard deductions with no dependents or other tax
+    adjustments, credits, local taxes or other-state income.
+    """
+
+    full_year_kansas_resident: bool
+    standard_deduction: bool
+    matches_federal_capital_basis: bool
+    unsupported_items: tuple[str, ...]
+    federal_taxable_kansas_exempt_retirement: float
+    federal_taxable_us_obligation_interest: float
+    federal_exempt_non_kansas_municipal_interest: float
+    federal_excluded_kpers_contributions: float
+
+    def __post_init__(self) -> None:
+        """Reject unsupported cases and mismatched amounts before quoting draws."""
+        if self.full_year_kansas_resident is not True:
+            raise ValueError('The Kansas candidate requires full-year Kansas residency for all filers.')
+        if self.standard_deduction is not True:
+            raise ValueError('The Kansas candidate requires the standard deduction.')
+        if self.matches_federal_capital_basis is not True:
+            raise ValueError('The Kansas candidate requires matching federal and state capital basis and loss history.')
+        if self.unsupported_items != ():
+            raise ValueError('The Kansas candidate contains unsupported tax items.')
+        for label, amount in (
+            ('ordinary income', self.ordinary_income),
+            ('qualified dividends', self.qualified_dividends),
+            ('investment interest', self.investment_interest),
+            ('tax-exempt interest', self.tax_exempt_interest),
+            ('Social Security', self.social_security),
+            ('HSA contribution', self.hsa_contribution),
+            ('federal payroll', self.payroll_tax),
+            ('federal opening loss', self.opening_federal_loss),
+            ('Kansas-exempt retirement', self.federal_taxable_kansas_exempt_retirement),
+            ('U.S. obligation interest', self.federal_taxable_us_obligation_interest),
+            ('non-Kansas municipal interest', self.federal_exempt_non_kansas_municipal_interest),
+            ('KPERS contributions', self.federal_excluded_kpers_contributions),
+        ):
+            if type(amount) not in (int, float) or not isfinite(amount) or amount < 0:
+                raise ValueError(f'Kansas {label} must be a finite non-negative number.')
+        if any(type(value) not in (int, float) or value != 0 for value in (self.sdi, self.opening_ca_loss)):
+            raise ValueError('The Kansas candidate cannot include California charges or losses.')
+        for label, subset, total in (
+            ('Kansas-exempt retirement', self.federal_taxable_kansas_exempt_retirement, self.ordinary_income),
+            ('U.S. obligation interest', self.federal_taxable_us_obligation_interest, self.investment_interest),
+            ('non-Kansas municipal interest', self.federal_exempt_non_kansas_municipal_interest, self.tax_exempt_interest),
+        ):
+            if subset > total:
+                raise ValueError(f'Kansas {label} cannot exceed its federal income category.')
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +112,8 @@ class TaxResult:
     amt_tentative: float
     california_agi: float
     california_exemption_credit: float
+    state_income_tax: float = 0.0
+    kansas: KansasTaxQuote | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +179,7 @@ class YearTax:
     _payroll_add_medicare_threshold: float
     _sdi_rate: float | None
     _aca_bands: tuple[tuple[float, float, float, float], ...]
+    _kansas_filers: tuple[str, int, int | None] | None = None
 
     def payroll_taxes(self, primary_wages: float, spouse_wages: float) -> tuple[float, float]:
         """Federal payroll tax and any modeled employee state charge for this year's wages."""
@@ -163,6 +228,18 @@ class YearTax:
     def _candidate(
         self, inputs: TaxInputs, traditional_draw: float, conversion: float, realized_gain: float, detail: bool
     ) -> TaxResult | tuple[float, float]:
+        kansas_filers = self._kansas_filers
+        kansas_inputs = inputs if isinstance(inputs, KansasTaxInputs) else None
+        if kansas_filers is not None:
+            if kansas_inputs is None:
+                raise ValueError('The Kansas policy requires explicit Kansas income facts.')
+            if (any(type(value) not in (int, float) or not isfinite(value)
+                    for value in (traditional_draw, conversion, realized_gain))
+                    or min(traditional_draw, conversion) < 0):
+                raise ValueError('The Kansas funding candidate requires finite gains and non-negative distributions.')
+        elif kansas_inputs is not None:
+            raise ValueError('Kansas income facts require the Kansas policy.')
+
         dividends = inputs.qualified_dividends
         social = inputs.social_security
         interest = inputs.investment_interest
@@ -224,7 +301,20 @@ class YearTax:
             ) if ca_taxable else 0.0
 
         state_payroll = inputs.sdi if self._sdi_rate is not None else 0.0
-        total = federal_ordinary + federal_gains + niit + amt + inputs.payroll_tax + ca_tax + state_payroll
+        kansas = None
+        state_income_tax = ca_tax
+        if kansas_filers is not None and kansas_inputs is not None:
+            filing_status, primary_age, spouse_age = kansas_filers
+            kansas = quote_kansas_resident(2027, filing_status, primary_age, spouse_age, KansasAgiInputs(
+                federal_agi=agi,
+                federal_taxable_social_security=taxable_ss,
+                federal_taxable_kansas_exempt_retirement=kansas_inputs.federal_taxable_kansas_exempt_retirement,
+                federal_taxable_us_obligation_interest=kansas_inputs.federal_taxable_us_obligation_interest,
+                federal_exempt_non_kansas_municipal_interest=kansas_inputs.federal_exempt_non_kansas_municipal_interest,
+                federal_excluded_kpers_contributions=kansas_inputs.federal_excluded_kpers_contributions,
+            ))
+            state_income_tax = kansas.income_tax
+        total = federal_ordinary + federal_gains + niit + amt + inputs.payroll_tax + state_income_tax + state_payroll
         aca_magi = agi + social - taxable_ss + exempt
         if not detail:
             return total, aca_magi
@@ -254,6 +344,8 @@ class YearTax:
             amt_tentative=tentative,
             california_agi=ca_agi,
             california_exemption_credit=ca_credit,
+            state_income_tax=state_income_tax,
+            kansas=kansas,
         )
 
 
@@ -268,7 +360,10 @@ class TaxTables:
         """Protect the policy version from a conflicting metadata record."""
         if not isinstance(self.state_policy, StatePolicy):
             raise ValueError('State tax policy metadata is invalid.')
-        supported = resolve_multi_state_policy(self.state_policy.jurisdiction, self.state_policy.version)
+        if self.state_policy.jurisdiction == KANSAS_CANDIDATE_POLICY.jurisdiction:
+            supported = KANSAS_CANDIDATE_POLICY
+        else:
+            supported = resolve_multi_state_policy(self.state_policy.jurisdiction, self.state_policy.version)
         if self.state_policy != supported:
             raise ValueError('State tax policy metadata does not match its version.')
 
@@ -297,13 +392,30 @@ class TaxTables:
             return num(f"B{row}")
 
         published = b(219) == 1
+        kansas_filers = None
+        if self.state_policy == KANSAS_CANDIDATE_POLICY:
+            if type(year) is not int or year != 2027:
+                raise ValueError('The Kansas candidate supports only tax year 2027.')
+            if not published:
+                raise ValueError('The Kansas candidate requires the published federal tables.')
+            if (type(inflation) not in (int, float) or not isfinite(inflation) or inflation <= -1
+                    or type(tax_index) not in (int, float) or not isfinite(tax_index)
+                    or not isclose(tax_index, 1 + inflation, rel_tol=1e-12)):
+                raise ValueError('The Kansas candidate requires the first projection year of the federal tables.')
+            if type(primary_age) is not int or primary_age < 0:
+                raise ValueError('The Kansas candidate requires a primary age in whole years.')
+            if type(spouse_age) is not int or spouse_age < 0 or (single and spouse_age != 0):
+                raise ValueError('The Kansas candidate requires a whole spouse age for Joint or zero for Single.')
+            kansas_filers = (filing_status, primary_age, None if single else spouse_age)
         fed_published = published and year >= 2027
-        ca_income_year = self.state_policy.published_income_year
+        ca_income_year = self.state_policy.published_income_year if self.state_policy == CALIFORNIA_POLICY else None
         sdi_year = self.state_policy.published_sdi_year
         ca_applies = ca_income_year is not None
         ca_published = published and ca_income_year is not None and year >= ca_income_year
         sdi_published = published and sdi_year is not None and year >= sdi_year and 'B251' in self._cells
         fed_factor = tax_index / (1 + inflation) if fed_published else tax_index
+        if kansas_filers is not None:
+            fed_factor = 1.0
 
         def fed(old: int, new: int) -> float:
             return b(new if fed_published else old) * fed_factor
@@ -368,4 +480,5 @@ class TaxTables:
             _payroll_add_medicare_threshold=b(191 if single else 54),
             _sdi_rate=b(251 if sdi_published else 46) if sdi_year is not None else None,
             _aca_bands=aca_bands,
+            _kansas_filers=kansas_filers,
         )
