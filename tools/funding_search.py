@@ -136,10 +136,7 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
             guard='FALSE()'
         # Stable sort nodes; default legacy coverage evaluates just zero and capacity.
         for j,node in enumerate(base_points):
-            # The isolated Oregon search still applies the normal account-order
-            # bounds to the winning draw in the shared final candidate.
-            node_guard = base_enabled if oregon and mode == 1 and 1 <= j <= 3 else guard
-            put(f'{scratch}{g+j}',on(node_guard,node))
+            put(f'{scratch}{g+j}',on(guard,node))
         for j in range(POINTS):
             run=guard if j in (0,POINTS-1) else f'AND({guard},{aca})'
             put(f'A{g+j}',on(run,f'SMALL({scratch_cell(g)}:{scratch_cell(g+POINTS-1)},{j+1})'))
@@ -224,7 +221,7 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
     formulas['FundingMargin']=f'{cash("C")}+SUM(E{t}:G{t})-{cash("D")}+{cash("E")}-{cash("F")}-V{t}+Y{t}'
     probe=f'AND(ISNUMBER(A{t}),ROW()<>{control})'
     if oregon:
-        for key, source in (('AS', oregon_workbook.TAXABLE), ('AT', oregon_workbook.STATE_TAX)):
+        for key, source in oregon_workbook.SELECTED_QUOTE.items():
             formulas[key] = f'IF({oregon},{source},{formulas[key]})'
     for key,formula in formulas.items():
         assert key in col,(key,formula)
