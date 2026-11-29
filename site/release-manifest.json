@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "version": "v1.2.0",
-  "source_commit": "a09b444cd62cff1906f77b86ec8584b6504ffb18",
-  "guides_revision": "161642c8c04c72d4fe2935c6119e918d36c0b207",
+  "version": "v1.3.0",
+  "source_commit": "d5b88027d5fe111c73ec38a541c8015fc714579e",
+  "guides_revision": "d5b88027d5fe111c73ec38a541c8015fc714579e",
   "compatibility": {
     "mac": {
       "status": "supported",
       "label": "Desktop Excel for Mac",
       "evidence": {
-        "date": "2026-11-28",
+        "date": "2026-11-29",
         "architecture": "Apple Silicon",
         "chip": "Apple M5 Pro",
         "macos": "26.7.3 (25G342)",
@@ -16,7 +16,7 @@
         "excel_update_channel": "unobserved",
         "reconciled_runs": 1,
         "total_runs": 1,
-        "record": "https://github.com/Jon-275/financial-model/blob/dcff2c43880a7e991729d963acf0da64efbc37f8/docs/development/model-contracts.md#florida-desktop-qualification"
+        "record": "https://github.com/Jon-275/financial-model/blob/d5b88027d5fe111c73ec38a541c8015fc714579e/docs/development/filing-status-plan.md#combined-workbook-release-evidence"
       }
     },
     "windows": {
@@ -26,13 +26,13 @@
   },
   "downloads": {
     "LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    "retirement-model.xlsm": "ea55c1c59b7e5bfb89510078af0802f29838fb4cabf44a03dacb936cc5c0208d",
-    "retirement-plan-example.pdf": "327558d8f0449bfd4d15f79b719c755f5467b26d5a29d92f7c0fe05c2da2cc95"
+    "retirement-model.xlsm": "f6d4d57d35a1a5c2ce8c4f125b589b11720194d96b962dea3ae947e3da016664",
+    "retirement-plan-example.pdf": "ba869609e68df361d327a88b7d448956fca44abd2667af73a08960be897002cc"
   },
   "previews": {
-    "input-decisions.png": "3cf12c45495a1ca327bf79422fb72eaa746114264e627cd455a76e4c9ae15d30",
-    "market-risk.png": "3eb4f178b12376eb8d0f4fa8ca8f8165a7452cfe43e56f299dea6d8230963ad2",
+    "input-decisions.png": "5bc7ec660788795df01d4ac147bf12baf9cd1f0bfe7eeaca74469e5a61b6b889",
+    "market-risk.png": "4f5827a05a489646935c5a0eb6ecfb5b84711093a6c430f83e09bbf237026b9a",
     "social-preview.png": "eb631834ebff465e24da5e4b5363e8ed6ad5e12214b9fc9748a181b19db126fd",
-    "summary.png": "1e7ddc9396c96a4f3dc369b4cfc387af6f1aab5ccb3ad3b8c4814efa6d087567"
+    "summary.png": "ffee1694bfe71a71379a93970324c156ce3cbf0e3d44bac2ca0eda7954dbb91a"
   }
 }
