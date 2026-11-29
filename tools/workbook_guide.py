@@ -38,7 +38,8 @@ TAX_LINKS = {
 }
 
 
-def configure(put: Callable[[str, str, str, str], None], *, with_state_filing: bool = False) -> None:
+def configure(put: Callable[[str, str, str, str], None], *, with_state_filing: bool = False,
+              with_state_catalog: bool = False) -> None:
     """Write guidance for the workbook's decision and calculation sheets."""
     for sheet, (column, title, notes, _) in TABLE_GUIDES.items():
         put(sheet, f'{column}1', title, 'detail_title')
@@ -85,6 +86,8 @@ def configure(put: Callable[[str, str, str, str], None], *, with_state_filing: b
     tax_note = 'Federal and California tables use separate schedules. Follow the links to review their source years.'
     if with_state_filing:
         tax_note = 'Federal tables apply to both states. California has separate rates. The Florida estimate has zero state income tax.'
+        if with_state_catalog:
+            tax_note = 'Federal tables apply in all three states. California has separate rates. Florida and Texas have no individual income tax.'
         put('README', 'B11', STATE_FILING_COMPARISON, 'report_body')
         put('Inputs', 'A2', 'Choose a scenario in B4. Use the shaded cells in its column. State and filing are in rows 136–137.', 'report_body')
         put('Inputs', 'A3', '=IF(B71<>"OK",B71,IF(B70=0,\'Planning Metrics\'!$B$25,'

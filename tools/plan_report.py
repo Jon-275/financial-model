@@ -5,6 +5,7 @@ from collections.abc import Callable
 from openpyxl.utils.cell import absolute_coordinate
 
 import risk_presentation as risk
+import state_catalog
 from filing_profile import PROFILE_ROW
 from state_policy import (
     CALIFORNIA_POLICY, FLORIDA_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
@@ -393,7 +394,7 @@ def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_p
 def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
                            with_single_filing_profile: bool = False,
                            with_multi_state_policy: bool = False,
-                           with_state_filing: bool = False) -> None:
+                           with_state_filing: bool = False, with_state_catalog: bool = False) -> None:
     """Show the selected state policy and table provenance on the report."""
     with_multi_state_policy = with_multi_state_policy or with_state_filing
     jurisdiction = f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
@@ -410,6 +411,15 @@ def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
         caption = f'IF({florida},"No Florida individual income tax",{caption})'
         coverage = f'IF({florida},"US federal taxes • Florida resident","US federal and California taxes")'
         report_ok = f'AND(Report_Data!$Q$2>0,OR({florida},{california}))'
+        federal_only = florida
+        if with_state_catalog:
+            texas = f'EXACT({jurisdiction},"TX")'
+            texas_version = f'Tax_Tables!{absolute_coordinate(state_catalog.TEXAS_VERSION_CELL)}'
+            version = f'IF({texas},{texas_version},{version})'
+            caption = f'IF({texas},"No Texas individual income tax",{caption})'
+            coverage = f'IF({texas},"US federal taxes • Texas resident",{coverage})'
+            report_ok = f'AND(Report_Data!$Q$2>0,OR({florida},{california},{texas}))'
+            federal_only = f'OR({florida},{texas})'
         put(SUMMARY, 'B6', f'=IF({report_ok},"Retire at age "&Inputs!$B$10&" • Plan through age "'
             f'&Inputs!$B$53&" • "&{coverage}&" • Prepared "&TEXT(TODAY(),"mmm d, yyyy"),'
             '"Review the item below, then return to Inputs.")', 'report_caption')
@@ -431,7 +441,7 @@ def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
         put(SUMMARY, 'B7', scope_formula, 'report_caption')
         put(APPENDIX, 'B3', f'=IFERROR(IF({ready},"Scenario: "&{name}&" • "&{short_scope},'
             f'{SUMMARY}!$B$7),"Review tax and filing on Inputs.")', 'report_caption')
-        table = f'IF({florida},"Federal tables",IF({mode}=1,"Published California tables","Baseline tax tables"))'
+        table = f'IF({federal_only},"Federal tables",IF({mode}=1,"Published California tables","Baseline tax tables"))'
         put(APPENDIX, 'B4', f'=IF({FUTURE_VIEW},"Future dollars","Today’s dollars")'
             f'&IF({ready}," • "&{table},"")&". Opening balances first. Tax due includes carryover."', 'report_caption')
         risk_scope = f'"Opening year "&TEXT(Inputs!$B$130,"0")&" • "&{short_scope}'

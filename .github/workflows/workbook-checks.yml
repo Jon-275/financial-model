@@ -73,6 +73,17 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_mfs_workbook.py'
       - name: Reconcile state and household choices in the release workbook
         run: python tests/state_filing_preview_acceptance.py "$RISK_TEST_WORKBOOK" --runtime
+      - name: Reconcile Texas annual workbooks in Calc
+        run: |
+          build_dir=$(mktemp -d "$RUNNER_TEMP/texas-preview.XXXXXXXX")
+          for mode in state-filing-preview texas-annual-preview; do
+            python tools/model_plan.py "--test-$mode" workbook/build-template.xlsx "$build_dir/$mode.json"
+            python tools/author_model.py "$build_dir/$mode.json" "$build_dir/$mode-authored.xlsx"
+            python tools/package_model.py workbook/build-template.xlsx "$build_dir/$mode.json" \
+              "$build_dir/$mode-authored.xlsx" "$build_dir/$mode.xlsx"
+          done
+          python tests/texas_annual_preview_acceptance.py \
+            "$build_dir/texas-annual-preview.xlsx" "$build_dir/state-filing-preview.xlsx"
       - name: Verify survivor income and medical costs
         run: |
           python tests/survivor_floor_acceptance.py "$RISK_TEST_WORKBOOK"

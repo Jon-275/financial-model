@@ -631,6 +631,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author the combined state and household preview without saved results.')
     states.add_argument('--test-state-filing-runtime', action='store_true',
                         help='Author the combined state and household candidate for native qualification.')
+    states.add_argument('--test-texas-annual-preview', action='store_true',
+                        help='Author an annual CA, FL and TX preview with no saved market runs.')
     household = parser.add_mutually_exclusive_group()
     household.add_argument('--test-single-filing-profile', action='store_true',
                            help='Author a disposable Joint or Single workbook without native market risk.')
@@ -648,7 +650,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                            options.test_single_native_candidate))
     if (options.test_florida_policy or options.test_multi_state_runtime) and old_filing_mode:
         parser.error('Use the Florida state pilot separately from the Single filing workbook.')
-    if (options.test_state_filing_preview or options.test_state_filing_runtime) and old_filing_mode:
+    if (options.test_state_filing_preview or options.test_state_filing_runtime
+            or options.test_texas_annual_preview) and old_filing_mode:
         parser.error('Select the combined state and filing mode on its own.')
     return options
 
@@ -661,7 +664,9 @@ def main() -> None:
     m=sys.modules[__name__]
     with_filing_candidate = options.test_single_native_candidate
     with_filing_identity = options.test_single_native_identity or with_filing_candidate
-    with_state_filing = options.test_state_filing_preview or options.test_state_filing_runtime
+    with_state_catalog = options.test_texas_annual_preview
+    with_state_preview = options.test_state_filing_preview or with_state_catalog
+    with_state_filing = with_state_preview or options.test_state_filing_runtime
     with_multi_state_policy = options.test_florida_policy or options.test_multi_state_runtime or with_state_filing
     with_state_policy = options.test_california_policy or with_filing_identity or with_multi_state_policy
     with_history = options.test_single_irmaa_history or with_filing_identity or with_state_filing
@@ -674,7 +679,8 @@ def main() -> None:
     if with_state_policy:
         tax_policy.configure_workbook_state_policy(put, with_single_filing_profile=diagnostic,
                                                   with_multi_state_policy=with_multi_state_policy,
-                                                  with_state_filing=with_state_filing)
+                                                  with_state_filing=with_state_filing,
+                                                  with_state_catalog=with_state_catalog)
     if with_filing_identity or with_state_filing:
         put('Tax_Tables', WORKBOOK_FILING_SCHEMA_LABEL_CELL, WORKBOOK_FILING_SCHEMA_LABEL, 'note')
         filing_schema = state_filing.FILING_SCHEMA if with_state_filing else WORKBOOK_FILING_SCHEMA
@@ -717,7 +723,7 @@ def main() -> None:
     if with_state_policy:
         plan_report.configure_policy_scope(put, with_single_filing_profile=diagnostic,
                                            with_multi_state_policy=with_multi_state_policy,
-                                           with_state_filing=with_state_filing)
+                                           with_state_filing=with_state_filing, with_state_catalog=with_state_catalog)
     def is_tax_formula(address):
         value = cells['Tax_Tables'].get(address, wb['Tax_Tables'][address].value)
         return isinstance(value, str) and value.startswith('=')
@@ -729,15 +735,17 @@ def main() -> None:
                           with_filing_identity=with_filing_identity, with_filing_candidate=with_filing_candidate,
                           with_multi_state_pilot=options.test_florida_policy,
                           with_multi_state_runtime=options.test_multi_state_runtime,
-                          with_state_filing_preview=options.test_state_filing_preview,
-                          with_state_filing_runtime=options.test_state_filing_runtime)
+                          with_state_filing_preview=with_state_preview,
+                          with_state_filing_runtime=options.test_state_filing_runtime,
+                          with_state_catalog=with_state_catalog)
     if options.test_single_filing_profile:
         _diagnostic_single_household(wb)
         put('Trial_Inputs', 'B70', '=0', 'whole')
         put('Market_Paths', 'AL3', filing_profile.MARKET_DISABLED_REASON, 'report_caption')
     plan_report.configure_index(put)
-    input_record.configure(put, with_single_filing_profile=diagnostic, with_state_filing=with_state_filing)
-    workbook_guide.configure(put, with_state_filing=with_state_filing)
+    input_record.configure(put, with_single_filing_profile=diagnostic, with_state_filing=with_state_filing,
+                           with_state_catalog=with_state_catalog)
+    workbook_guide.configure(put, with_state_filing=with_state_filing, with_state_catalog=with_state_catalog)
     workbook_layout.write_scenarios(put)
     order = workbook_layout.sheet_order([s for s in wb.sheetnames if s not in risk_cleanup.LEGACY_SHEETS] + MODULES)
     options.output.write_text(json.dumps({'order':order,'cells':cells,'styles':styles,'shared':shared,

@@ -4,6 +4,7 @@ from lxml import etree as ET
 
 from filing_profile import PROFILE_ROW as WORKBOOK_HOUSEHOLD_PROFILE_ROW
 from irmaa_history import HISTORY
+import state_catalog
 from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY, WORKBOOK_JURISDICTION_ROW
 
 X = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
@@ -108,7 +109,8 @@ RULES = {
 
 def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
           with_single_filing_profile: bool = False, with_irmaa_history: bool = False,
-          with_multi_state_policy: bool = False, with_state_filing: bool = False) -> None:
+          with_multi_state_policy: bool = False, with_state_filing: bool = False,
+          with_state_catalog: bool = False) -> None:
     """Attach the input rules for this worksheet and authored policy schema."""
     rules = RULES.get(name)
     if not rules:
@@ -121,9 +123,11 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
                                  f'NOT(_xlfn.ISFORMULA({selected})))',
                                  'Enter CA for a full-year California household.')
         if with_multi_state_policy:
-            options = f'"{CALIFORNIA_POLICY.jurisdiction},{FLORIDA_POLICY.jurisdiction}"'
-            rule = (_rows(row), 'list', None, options, None,
-                    'Choose CA for California or FL for Florida.', False)
+            policies = state_catalog.POLICIES if with_state_catalog else (CALIFORNIA_POLICY, FLORIDA_POLICY)
+            options = '"' + ','.join(policy.jurisdiction for policy in policies) + '"'
+            message = ('Choose CA for California, FL for Florida or TX for Texas.' if with_state_catalog
+                       else 'Choose CA for California or FL for Florida.')
+            rule = (_rows(row), 'list', None, options, None, message, False)
         rules = (*rules, rule)
     if name == 'Inputs' and with_single_filing_profile:
         row = WORKBOOK_HOUSEHOLD_PROFILE_ROW
