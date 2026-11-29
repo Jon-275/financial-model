@@ -27,7 +27,7 @@ _ACA_BREAKS = (1, 1.33, 1.50, 2, 2.50, 3, 4)
 
 @dataclass(frozen=True, slots=True)
 class OregonGuardedFundingResult:
-    """Report the selected cent and the liability used to price it."""
+    """Report the selected draw and the liability used to price it."""
 
     requested_draw: float
     taxable_draw: float
@@ -64,11 +64,10 @@ def _cents(value: object, label: str) -> int:
     return cents
 
 
-def _validate_facts(income: TaxInputs, cash: FundingInputs, aca_eligible: bool) -> tuple[int, int]:
-    """Check the admitted facts and return ordinary income and draw capacity."""
+def _validate_ordinary_inputs(income: TaxInputs, cash: FundingInputs, aca_eligible: bool) -> None:
+    """Check the economic assumptions shared by both verification domains."""
     if not isinstance(income, TaxInputs) or not isinstance(cash, FundingInputs):
         raise ValueError('Oregon verification requires ordinary income and funding inputs.')
-    ordinary = _cents(income.ordinary_income, 'ordinary income')
     for label, values in (
         ('investment income', (income.qualified_dividends, income.investment_interest, income.tax_exempt_interest)),
         ('Social Security', (income.social_security,)),
@@ -89,7 +88,18 @@ def _validate_facts(income: TaxInputs, cash: FundingInputs, aca_eligible: bool) 
         raise ValueError('Oregon verification requires explicit ACA eligibility for coverage.')
     if aca_eligible and not all(premiums):
         raise ValueError('Oregon ACA verification requires positive premiums and poverty guideline.')
+    for label, amount in (
+        ('cash income', cash.cash_income), ('required spending', cash.required_spending),
+        ('HSA payment', cash.hsa_paid), ('opening unpaid tax', cash.opening_tax_payable),
+        ('HSA contribution', income.hsa_contribution), ('federal payroll tax', income.payroll_tax),
+    ):
+        _bounded(amount, label)
 
+
+def _validate_facts(income: TaxInputs, cash: FundingInputs, aca_eligible: bool) -> tuple[int, int]:
+    """Check the cent inputs and return ordinary income and draw capacity."""
+    _validate_ordinary_inputs(income, cash, aca_eligible)
+    ordinary = _cents(income.ordinary_income, 'ordinary income')
     taxable = _cents(cash.taxable_available, 'brokerage capacity')
     traditional = _cents(cash.traditional_available, 'traditional capacity')
     roth = _cents(cash.roth_available, 'Roth capacity')
@@ -103,12 +113,6 @@ def _validate_facts(income: TaxInputs, cash: FundingInputs, aca_eligible: bool) 
         raise ValueError('Oregon verification requires at-par brokerage.')
     if taxable + traditional + roth + ordinary > _MAX_DOLLARS * 100:
         raise ValueError('Oregon verification combined income and draw capacity exceed the supported amount.')
-    for label, amount in (
-        ('cash income', cash.cash_income), ('required spending', cash.required_spending),
-        ('HSA payment', cash.hsa_paid), ('opening unpaid tax', cash.opening_tax_payable),
-        ('HSA contribution', income.hsa_contribution), ('federal payroll tax', income.payroll_tax),
-    ):
-        _bounded(amount, label)
     return ordinary, taxable + traditional + roth
 
 
@@ -149,6 +153,12 @@ def _federal_year(
             or type(tables._cells.get('B219')) not in (int, float) or tables._cells['B219'] != 1):
         raise ValueError('Oregon verification requires published federal-only tax tables.')
     year = tables.for_year(2027, 0, 1, filing_status, primary_age, spouse)
+    _validate_marginal_rates(year, aca_eligible)
+    return year
+
+
+def _validate_marginal_rates(year: YearTax, aca_eligible: bool) -> None:
+    """Verify the smooth-segment slope bound on this federal schedule."""
     # A negative limit would create capital income even on a zero-gain sale.
     _amount(year.loss_limit, 'federal capital loss limit')
 
@@ -167,11 +177,10 @@ def _federal_year(
         raise ValueError('Oregon verification requires bounded federal marginal rates.')
     if aca_eligible and max_federal_slope + _aca_max_slope(year) > .75:
         raise ValueError('Oregon verification requires bounded combined federal and ACA marginal rates.')
-    return year
 
 
 def _first_true(lo: int, hi: int, predicate: Callable[[int], bool]) -> int | None:
-    """Find the exact first true cent in a false-then-true integer interval."""
+    """Find the first true rank in a false-then-true ordered interval."""
     if predicate(lo):
         return lo
     if not predicate(hi):
@@ -188,45 +197,53 @@ def _first_true(lo: int, hi: int, predicate: Callable[[int], bool]) -> int | Non
 def _search_points(
     draw: _FundingSearch, capacity: int, quote: Callable[[int], _Candidate], joint: bool, aca_eligible: bool,
 ) -> list[int]:
-    """Partition both sides of every reachable state tax discontinuity."""
+    """Partition both sides of every reachable state tax discontinuity by cents."""
     # These scratch nodes were derived from validated cent-denominated inputs.
     points = {round(value * 100) for value in draw._structural_nodes()}
     points.update((0, capacity, round(draw.cash.mandatory * 100)))
+    chart = _income_chart(joint, OregonIncomeBasis.LEGISLATIVE_REVENUE_2026)
+    return _partition_candidate_intervals(
+        points, capacity, lambda d: quote(d).tax, joint, draw.cash.aca_fpl if aca_eligible else 0,
+        tuple(upper for upper, _, _, _ in chart if upper != inf),
+    )
 
+
+def _partition_candidate_intervals(
+    points: set[int], capacity: int, tax: Callable[[int], OregonFundingTax],
+    joint: bool, fpl: float, chart_limits: tuple[float, ...],
+) -> list[int]:
+    """Split an ordered draw domain into ACA, federal AGI and state chart regimes."""
     def add(lo: int, hi: int, predicate: Callable[[int], bool]) -> None:
-        """Keep the first cent on the new side and its immediate predecessor."""
+        """Keep the first rank on the new side and its immediate predecessor."""
         cut = _first_true(lo, hi, predicate)
         if cut is not None and cut > lo:
             points.update((cut - 1, cut))
 
-    if aca_eligible:
-        fpl = draw.cash.aca_fpl
-        add(0, capacity, lambda d: quote(d).tax.federal.aca_magi >= fpl)
-        add(0, capacity, lambda d: quote(d).tax.federal.aca_magi > 4 * fpl)
+    if fpl > 0:
+        add(0, capacity, lambda d: tax(d).federal.aca_magi >= fpl)
+        add(0, capacity, lambda d: tax(d).federal.aca_magi > 4 * fpl)
         for edge in _ACA_BREAKS[1:-1]:
             # Match the federal quote's ratio test, even near binary64 equality.
-            add(0, capacity, lambda d, edge=edge: quote(d).tax.federal.aca_magi / fpl >= edge)
+            add(0, capacity, lambda d, edge=edge: tax(d).federal.aca_magi / fpl >= edge)
 
     exemption, subtraction = _federal_agi_boundaries(joint)
-    add(0, capacity, lambda d: quote(d).tax.federal.agi > exemption)
+    add(0, capacity, lambda d: tax(d).federal.agi > exemption)
     for limit in subtraction:
-        add(0, capacity, lambda d, limit=limit: quote(d).tax.federal.agi >= limit)
+        add(0, capacity, lambda d, limit=limit: tax(d).federal.agi >= limit)
 
     # Within a cap and ACA band, the eligible federal subtraction increases
     # by at most .75 per dollar of AGI. Oregon taxable income then increases
     # by at most one dollar and cannot decrease. A loss of ACA credit can
     # lower Oregon taxable income at a band boundary, so find chart crossings
-    # within each interval. Adjacent cents already probe a discontinuity.
-    chart_limits = [upper for upper, _, _, _ in _income_chart(joint, OregonIncomeBasis.LEGISLATIVE_REVENUE_2026)
-                    if upper != inf]
+    # within each interval. Adjacent ranks already probe a discontinuity.
     for lo, hi in pairwise(sorted(points)):
         if hi - lo <= 1:
             continue
-        low_taxable = quote(lo).tax.oregon.taxable_income
-        high_taxable = quote(hi).tax.oregon.taxable_income
+        low_taxable = tax(lo).oregon.taxable_income
+        high_taxable = tax(hi).oregon.taxable_income
         for upper in chart_limits:
             if low_taxable <= upper < high_taxable:
-                add(lo, hi, lambda d, upper=upper: quote(d).tax.oregon.taxable_income > upper)
+                add(lo, hi, lambda d, upper=upper: tax(d).oregon.taxable_income > upper)
     return sorted(points)
 
 
