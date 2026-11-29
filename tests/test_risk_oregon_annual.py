@@ -27,7 +27,7 @@ class OregonAnnualTests(unittest.TestCase):
             'G': 1, 'H': 1, 'I': 80_000 if wages else 0, 'J': 4000 if wages else 0,
             'K': 2000 if wages else 0, 'L': 0, 'N': 0, 'O': 0 if wages else 95_000,
             'AG': 0, 'AW': 42_000 if wages else 79_957.25, 'AX': 0,
-            'BT': 78_000 if wages else 0, 'BU': 0,
+            'BT': 80_000 if wages else 0, 'BU': 0,
         }
         health = {**row.health, **dict.fromkeys('FGHIJKLMNOWX', 0), 'Z': 'Single'}
         initial = {**self.base.opening_projection, 'BC': 0, 'BD': 0, 'BE': 12_000.0073, 'BG': 0,

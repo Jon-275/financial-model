@@ -47,11 +47,19 @@ class OregonAnnualModel(AnnualModel):
         period = super()._period(row)
         jobs = self.oregon_assumptions.jobs
         wages = quote_oregon_wage_cash(row.year, period.filing_status, jobs)
+        # The projection stores gross wages per earner before payroll HSA.
+        primary_gross, spouse_gross = row.projection['BT'], row.projection['BU']
+        gross_wages = [job.gross_wages for job in jobs] + [0.0, 0.0]
+        hsa_owner = self.inputs[121]
+        expected_payroll_wages = (
+            primary_gross - (period.hsa_contribution if hsa_owner == 1 else 0),
+            spouse_gross - (period.hsa_contribution if hsa_owner == 2 else 0),
+        )
         expected = (period.wages, period.deferral, period.hsa_contribution,
-                    row.projection['BT'], row.projection['BU'])
+                    primary_gross, spouse_gross, *expected_payroll_wages)
         supplied = (
             sum(job.gross_wages for job in jobs), sum(job.elective_retirement_deferral for job in jobs),
-            sum(job.payroll_hsa_contribution for job in jobs), *wages.federal_payroll_wages,
+            sum(job.payroll_hsa_contribution for job in jobs), *gross_wages[:2], *wages.federal_payroll_wages,
         )
         if not all(isclose(actual, expected, abs_tol=1e-7, rel_tol=0)
                    for actual, expected in zip(supplied, expected, strict=True)):
@@ -65,7 +73,9 @@ class OregonAnnualModel(AnnualModel):
         else:
             # A poverty guideline can be present in years without Marketplace coverage.
             benchmark = fpl = 0.0
-        return replace(period, cash_income=period.cash_income - wages.payroll.total, aca=(actual, benchmark, fpl))
+        payroll, _ = period.year_tax.payroll_taxes(*wages.federal_payroll_wages)
+        return replace(period, payroll=payroll, cash_income=period.cash_income - wages.payroll.total,
+                       aca=(actual, benchmark, fpl))
 
     def _fund(self, period: Period, income: TaxInputs, cash: FundingInputs) -> _CashSettlement:
         """Use the Oregon and federal liabilities from the same unrounded draw."""
