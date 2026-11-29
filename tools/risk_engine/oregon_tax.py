@@ -20,17 +20,19 @@ Payroll sources:
 https://www.oregon.gov/dor/programs/businesses/pages/statewide-transit-tax.aspx
 https://www.oregon.gov/employ/Businesses/Pages/Current-Tax-Rate.aspx
 https://paidleave.oregon.gov/employees/overview.html/
+https://www.oregonlegislature.gov/bills_laws/ors/ors657b.html (ORS 657B.150)
 https://www.oregon.gov/DCBS/reports/cost/Documents/3256-WCD-DO-rate-postcard-notice-2026.pdf
 https://www.oregon.gov/DCBS/reports/cost/Documents/3256-WCD-DO-rate-postcard-notice-2027.pdf
 """
 
 from bisect import bisect_right
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass, field
 from enum import StrEnum
 from math import inf
 from sys import float_info
 
 from .oregon_indexed_forecast import OregonIndexedIncomeForecast
+from .tax import YearTax
 
 
 _INCOME_ASSUMPTION_YEAR = 2026
@@ -41,6 +43,7 @@ JOINT_AGE_OR_BLIND_INCREASE = 1_000
 _EMPLOYEE_PAYROLL_RULES = {2026: (184_500, .018), 2027: (192_300, .024)}
 _STATEWIDE_TRANSIT_RATE = .001
 _PAID_LEAVE_TOTAL_RATE = .01
+_PAID_LEAVE_MAX_RATE = .01
 
 
 class OregonIncomeBasis(StrEnum):
@@ -156,14 +159,56 @@ class OregonEmployment:
     employee_workers_benefit_share: float
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OregonPayrollForecast:
+    """Dated Oregon payroll assumptions for a year after the published rates.
+
+    Supply the dated YearTax object used for the same year's federal payroll. Its
+    projected OASDI wage cap is also the Paid Leave cap, with no separate
+    state indexing or rounding. Supply the total rates before employee shares.
+    The statewide transit rate continues under current law.
+    """
+
+    year: int
+    federal_tax: InitVar[YearTax]
+    paid_leave_total_rate: float
+    statewide_hours_rate: float
+    oasdi_wage_cap: float = field(init=False)
+
+    def __post_init__(self, federal_tax: YearTax) -> None:
+        """Validate the dated forecast and copy the cap from its federal source."""
+        if type(self.year) is not int or self.year <= max(_EMPLOYEE_PAYROLL_RULES):
+            raise ValueError('Oregon employee payroll forecasts require tax year 2028 or later.')
+        if not isinstance(federal_tax, YearTax):
+            raise ValueError('Oregon payroll requires the forecast year’s federal tax calculation.')
+        if type(federal_tax.tax_year) is not int or federal_tax.tax_year != self.year:
+            raise ValueError('Oregon payroll requires a federal tax calculation for the same tax year.')
+        wage_cap = _amount(federal_tax._payroll_wage_cap, 'federal OASDI wage cap')
+        if wage_cap <= 0:
+            raise ValueError('Oregon payroll requires a positive federal OASDI wage cap.')
+        paid_leave = _amount(self.paid_leave_total_rate, 'Paid Leave total rate')
+        if paid_leave > _PAID_LEAVE_MAX_RATE:
+            raise ValueError('Oregon Paid Leave total rate must be at most 1% of subject wages.')
+        hours = _amount(self.statewide_hours_rate, 'statewide hours assessment rate')
+        object.__setattr__(self, 'oasdi_wage_cap', wage_cap)
+        object.__setattr__(self, 'paid_leave_total_rate', paid_leave)
+        object.__setattr__(self, 'statewide_hours_rate', hours)
+
+
 @dataclass(frozen=True, slots=True)
 class OregonEmployeePayrollQuote:
-    """Employee withholding and contributions, apart from income tax liability."""
+    """Annual employee payroll estimates, apart from income tax liability."""
 
     year: int
     statewide_transit_tax: float
     paid_leave_contribution: float
     workers_benefit_assessment: float
+    forecast: OregonPayrollForecast | None = None
+
+    @property
+    def is_forecast(self) -> bool:
+        """Distinguish an assumed future estimate from published rates."""
+        return self.forecast is not None
 
     @property
     def total(self) -> float:
@@ -295,13 +340,31 @@ def estimate_oregon_income_tax(
 
 
 def estimate_oregon_employee_payroll(
-    year: int, employments: tuple[OregonEmployment, ...],
+    year: int, employments: tuple[OregonEmployment, ...], *, forecast: OregonPayrollForecast | None = None,
 ) -> OregonEmployeePayrollQuote:
-    """Price the published statewide employee charges without folding them into income tax."""
-    _check_year(year)
+    """Estimate annual employee charges using published rates or a dated forecast.
+
+    Use totals per employee and employer. Keep planning precision in the
+    annual estimate. Pay-period withholding and report rounding are outside
+    these calculations.
+    """
+    if forecast is None:
+        if type(year) is not int or year not in _EMPLOYEE_PAYROLL_RULES:
+            raise ValueError('Oregon payroll requires tax year 2026 or 2027 or an explicit forecast.')
+        wage_cap, assessment_rate = _EMPLOYEE_PAYROLL_RULES[year]
+        paid_leave_rate = _PAID_LEAVE_TOTAL_RATE
+    else:
+        if type(year) is not int or not isinstance(forecast, OregonPayrollForecast):
+            raise ValueError('Oregon payroll requires a valid tax year and forecast.')
+        if year in _EMPLOYEE_PAYROLL_RULES:
+            raise ValueError('Oregon payroll uses the published rates for this tax year.')
+        if year != forecast.year:
+            raise ValueError('The Oregon payroll forecast must match the quote tax year.')
+        wage_cap = forecast.oasdi_wage_cap
+        assessment_rate = forecast.statewide_hours_rate
+        paid_leave_rate = forecast.paid_leave_total_rate
     if not isinstance(employments, tuple):
         raise ValueError('Oregon payroll needs annual employment totals or an explicit empty tuple.')
-    wage_cap, assessment_rate = _EMPLOYEE_PAYROLL_RULES[year]
     transit_tax, paid_leave, workers_benefit = 0.0, 0.0, 0.0
     seen: set[tuple[int, int]] = set()
     for job in employments:
@@ -324,6 +387,8 @@ def estimate_oregon_employee_payroll(
         if workers_share > .5:
             raise ValueError('Oregon Workers’ Benefit Fund employee share must be at most half of the assessment.')
         transit_tax += _STATEWIDE_TRANSIT_RATE * transit_wages
-        paid_leave += _PAID_LEAVE_TOTAL_RATE * leave_share * min(wage_cap, leave_wages)
+        paid_leave += paid_leave_rate * leave_share * min(wage_cap, leave_wages)
         workers_benefit += assessment_rate * workers_share * hours
-    return OregonEmployeePayrollQuote(year, transit_tax, paid_leave, workers_benefit)
+    if forecast is not None:
+        _amount(transit_tax + paid_leave + workers_benefit, 'total employee payroll estimate')
+    return OregonEmployeePayrollQuote(year, transit_tax, paid_leave, workers_benefit, forecast)

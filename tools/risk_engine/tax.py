@@ -2,7 +2,7 @@
 
 from bisect import bisect_right
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import floor, isfinite
 from typing import cast
 
@@ -115,6 +115,8 @@ class YearTax:
     _payroll_add_medicare_threshold: float
     _sdi_rate: float | None
     _aca_bands: tuple[tuple[float, float, float, float], ...]
+    # Provenance does not change tax arithmetic, equality or hashing.
+    tax_year: int | None = field(default=None, kw_only=True, compare=False, repr=False)
 
     def payroll_taxes(self, primary_wages: float, spouse_wages: float) -> tuple[float, float]:
         """Federal payroll tax and any modeled employee state charge for this year's wages."""
@@ -368,4 +370,5 @@ class TaxTables:
             _payroll_add_medicare_threshold=b(191 if single else 54),
             _sdi_rate=b(251 if sdi_published else 46) if sdi_year is not None else None,
             _aca_bands=aca_bands,
+            tax_year=year if type(year) is int else None,
         )
