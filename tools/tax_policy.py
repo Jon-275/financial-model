@@ -307,6 +307,8 @@ def configure(m, wb, *, with_single_filing_profile=False, with_multi_state_polic
         m.put(s, 'B128', f'=IF({_CALIFORNIA_ACTIVE},INDEX($D128:$F128,1,$B$4),0)', 'input_active')
         m.put(s, 'G128', 'For California, enter the unused loss from the prior state return. Florida does not use this amount.',
               'note')
+    if with_oregon_preview:
+        m.put(s, 'G128', 'For California only. Enter the unused loss from the prior California return.', 'note')
     m.put(s,'A129','Tax inputs','label')
     m.put(s,'B129','='+_tax_input_check(with_single_filing_profile=with_single_filing_profile,
                                        with_multi_state_policy=with_multi_state_policy),'note')

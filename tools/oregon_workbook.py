@@ -44,7 +44,7 @@ def scope_formula() -> str:
         ('AND(B8<71,OR(B137="Single",AND(B9<71,B54>=B53)),B68=0)',
          'Oregon preview excludes RMDs, SEPP and survivor years'),
         ('AND(B13=0,B14=0,B44=0,B46=0,B47=0,B52=0,B127=0,B27=0)',
-         'Oregon preview uses ordinary wages and no Roth or loss carryforward'),
+         'Use ordinary wages with no conversions, opening Roth or capital loss carryforward'),
         ('OR(B25=0,AND(B51=B25,IF(B8+1<B10,MAX(Asset_Allocation!B104:B105),MAX(Asset_Allocation!C104:C105))=0))',
          'Use at-par brokerage with zero investment income'),
         ('AND(' + ','.join(f'ABS({cell}-ROUND({cell},2))<0.000000001' for cell in cent_inputs)
@@ -75,7 +75,7 @@ def _configure_inputs(put: Callable) -> None:
     for row, name, note in (
         (143, 'Primary Oregon transit wages', 'Enter taxable wages for the statewide transit tax.'),
         (144, 'Primary Oregon assessable hours', 'Enter Workers’ Benefit Fund hours. Use 0 when none apply.'),
-        (145, 'Spouse Oregon transit wages', 'For a working spouse with a separate Oregon employer.'),
+        (145, 'Spouse Oregon transit wages', 'Enter taxable transit wages for your spouse’s job.'),
         (146, 'Spouse Oregon assessable hours', 'Enter Workers’ Benefit Fund hours. Use 0 when none apply.'),
     ):
         put('Inputs', f'A{row}', name, 'label')
