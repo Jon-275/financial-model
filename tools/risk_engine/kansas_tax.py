@@ -12,6 +12,11 @@ Sources for the two supported tax years:
   https://www.kslegislature.gov/b2025_26/laws/079_000_0000_chapter/079_032_0000_article/079_032_0117_section/079_032_0117_k/
 - Kansas DOR Schedule S instructions and age worksheet:
   https://www.ksrevenue.gov/incomebook25.html
+
+The optional forecast holds the 2027 amounts in nominal dollars. Kansas
+reviews revenue and reserves annually before certifying later rate reductions.
+The forecast assumes no rate reductions after the Kansas source year.
+https://www.kslegislature.gov/laws/079_000_0000_chapter/079_032_0000_article/079_032_0110c_section/079_032_0110c_k/
 """
 
 from dataclasses import dataclass
@@ -32,6 +37,29 @@ KANSAS_SINGLE_AMOUNTS = KansasFilingAmounts(3605, 850, 9160, 23000)
 KANSAS_JOINT_AMOUNTS = KansasFilingAmounts(8240, 700, 18320, 46000)
 KANSAS_LOWER_RATE = .052
 KANSAS_UPPER_RATE = .0558
+_CONFIRMED_YEARS = (2026, 2027)
+
+
+@dataclass(frozen=True, slots=True)
+class KansasTaxYear:
+    """Identify the tax year and the year supplying its Kansas policy values."""
+
+    tax_year: int
+    source_year: int
+    projected: bool
+
+
+def resolve_kansas_year(tax_year: int, *, project_nominal: bool = False) -> KansasTaxYear:
+    """Resolve a confirmed year or opt in to carrying forward the 2027 amounts."""
+    if type(project_nominal) is not bool:
+        raise ValueError('The Kansas nominal projection choice must be true or false.')
+    if type(tax_year) is not int or not _CONFIRMED_YEARS[0] <= tax_year <= 9999:
+        raise ValueError('Kansas tax year must be a whole year from 2026 through 9999.')
+    if tax_year in _CONFIRMED_YEARS:
+        return KansasTaxYear(tax_year, tax_year, False)
+    if not project_nominal:
+        raise ValueError('Kansas tax year must be 2026 or 2027 unless the nominal projection is enabled.')
+    return KansasTaxYear(tax_year, _CONFIRMED_YEARS[-1], True)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -61,6 +89,8 @@ class KansasTaxQuote:
     """Expose the annual income tax estimate and the amounts behind it."""
 
     tax_year: int
+    source_year: int
+    projected: bool
     kansas_agi: float
     standard_deduction: float
     personal_exemption: float
@@ -74,6 +104,8 @@ def quote_kansas_resident(
     primary_age: int,
     spouse_age: int | None,
     income: KansasAgiInputs,
+    *,
+    project_nominal: bool = False,
 ) -> KansasTaxQuote:
     """Price a Kansas Single or Married Filing Jointly standard-deduction return.
 
@@ -84,9 +116,17 @@ def quote_kansas_resident(
     deductions, matching federal and Kansas investment basis and loss history,
     and only the listed modifications. Credits, payments, local taxes,
     payroll and itemized deductions are outside this quote.
+
+    Later planning years carry the 2027 dollar amounts and rates only when
+    project_nominal is selected. The returned year and source remain distinct.
     """
-    if type(tax_year) is not int or tax_year not in (2026, 2027):
-        raise ValueError('Kansas tax year must be 2026 or 2027.')
+    year = resolve_kansas_year(tax_year, project_nominal=project_nominal)
+    return _price_kansas_year(year, filing_status, primary_age, spouse_age, income)
+
+
+def _price_kansas_year(year: KansasTaxYear, filing_status: str, primary_age: int, spouse_age: int | None,
+                      income: KansasAgiInputs) -> KansasTaxQuote:
+    """Apply the resident schedule to a resolved Kansas year and the federal base."""
     if type(primary_age) is not int or primary_age < 0:
         raise ValueError('Kansas primary age must be a non-negative whole number.')
 
@@ -130,7 +170,9 @@ def quote_kansas_resident(
     lower_band_income = min(taxable_income, amounts.lower_band_limit)
     income_tax = lower_band_income * KANSAS_LOWER_RATE + (taxable_income - lower_band_income) * KANSAS_UPPER_RATE
     return KansasTaxQuote(
-        tax_year=tax_year,
+        tax_year=year.tax_year,
+        source_year=year.source_year,
+        projected=year.projected,
         kansas_agi=kansas_agi,
         standard_deduction=standard_deduction,
         personal_exemption=amounts.personal_exemption,

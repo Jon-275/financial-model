@@ -6,9 +6,11 @@ from dataclasses import dataclass
 from math import floor, isclose, isfinite
 from typing import cast
 
-from state_policy import CALIFORNIA_POLICY, KANSAS_CANDIDATE_POLICY, StatePolicy, resolve_multi_state_policy
+from state_policy import (
+    CALIFORNIA_POLICY, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY, StatePolicy, resolve_multi_state_policy,
+)
 
-from .kansas_tax import KansasAgiInputs, KansasTaxQuote, quote_kansas_resident
+from .kansas_tax import KansasAgiInputs, KansasTaxQuote, KansasTaxYear, _price_kansas_year, resolve_kansas_year
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,7 +181,7 @@ class YearTax:
     _payroll_add_medicare_threshold: float
     _sdi_rate: float | None
     _aca_bands: tuple[tuple[float, float, float, float], ...]
-    _kansas_filers: tuple[str, int, int | None] | None = None
+    _kansas_filers: tuple[KansasTaxYear, str, int, int | None] | None = None
 
     def payroll_taxes(self, primary_wages: float, spouse_wages: float) -> tuple[float, float]:
         """Federal payroll tax and any modeled employee state charge for this year's wages."""
@@ -304,8 +306,8 @@ class YearTax:
         kansas = None
         state_income_tax = ca_tax
         if kansas_filers is not None and kansas_inputs is not None:
-            filing_status, primary_age, spouse_age = kansas_filers
-            kansas = quote_kansas_resident(2027, filing_status, primary_age, spouse_age, KansasAgiInputs(
+            kansas_year, filing_status, primary_age, spouse_age = kansas_filers
+            kansas = _price_kansas_year(kansas_year, filing_status, primary_age, spouse_age, KansasAgiInputs(
                 federal_agi=agi,
                 federal_taxable_social_security=taxable_ss,
                 federal_taxable_kansas_exempt_retirement=kansas_inputs.federal_taxable_kansas_exempt_retirement,
@@ -361,7 +363,8 @@ class TaxTables:
         if not isinstance(self.state_policy, StatePolicy):
             raise ValueError('State tax policy metadata is invalid.')
         if self.state_policy.jurisdiction == KANSAS_CANDIDATE_POLICY.jurisdiction:
-            supported = KANSAS_CANDIDATE_POLICY
+            supported = (KANSAS_PLANNING_POLICY if self.state_policy.version == KANSAS_PLANNING_POLICY.version
+                         else KANSAS_CANDIDATE_POLICY)
         else:
             supported = resolve_multi_state_policy(self.state_policy.jurisdiction, self.state_policy.version)
         if self.state_policy != supported:
@@ -393,20 +396,26 @@ class TaxTables:
 
         published = b(219) == 1
         kansas_filers = None
-        if self.state_policy == KANSAS_CANDIDATE_POLICY:
-            if type(year) is not int or year != 2027:
+        project_kansas = self.state_policy == KANSAS_PLANNING_POLICY
+        if project_kansas or self.state_policy == KANSAS_CANDIDATE_POLICY:
+            if not project_kansas and (type(year) is not int or year != 2027):
                 raise ValueError('The Kansas candidate supports only tax year 2027.')
+            kansas_year = resolve_kansas_year(year, project_nominal=project_kansas)
             if not published:
                 raise ValueError('The Kansas candidate requires the published federal tables.')
             if (type(inflation) not in (int, float) or not isfinite(inflation) or inflation <= -1
                     or type(tax_index) not in (int, float) or not isfinite(tax_index)
-                    or not isclose(tax_index, 1 + inflation, rel_tol=1e-12)):
-                raise ValueError('The Kansas candidate requires the first projection year of the federal tables.')
+                    or tax_index <= 0):
+                raise ValueError('Kansas requires finite inflation and a positive federal tax index.')
+            if not kansas_year.projected:
+                confirmed_index = 1 if year == 2026 else 1 + inflation
+                if not isclose(tax_index, confirmed_index, rel_tol=1e-12):
+                    raise ValueError('The Kansas candidate requires the first projection year of the federal tables.')
             if type(primary_age) is not int or primary_age < 0:
                 raise ValueError('The Kansas candidate requires a primary age in whole years.')
             if type(spouse_age) is not int or spouse_age < 0 or (single and spouse_age != 0):
                 raise ValueError('The Kansas candidate requires a whole spouse age for Joint or zero for Single.')
-            kansas_filers = (filing_status, primary_age, None if single else spouse_age)
+            kansas_filers = (kansas_year, filing_status, primary_age, None if single else spouse_age)
         fed_published = published and year >= 2027
         ca_income_year = self.state_policy.published_income_year if self.state_policy == CALIFORNIA_POLICY else None
         sdi_year = self.state_policy.published_sdi_year
@@ -414,7 +423,7 @@ class TaxTables:
         ca_published = published and ca_income_year is not None and year >= ca_income_year
         sdi_published = published and sdi_year is not None and year >= sdi_year and 'B251' in self._cells
         fed_factor = tax_index / (1 + inflation) if fed_published else tax_index
-        if kansas_filers is not None:
+        if kansas_filers is not None and not kansas_filers[0].projected:
             fed_factor = 1.0
 
         def fed(old: int, new: int) -> float:
