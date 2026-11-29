@@ -117,6 +117,8 @@ class YearTax:
     _aca_bands: tuple[tuple[float, float, float, float], ...]
     # Provenance does not change tax arithmetic, equality or hashing.
     tax_year: int | None = field(default=None, kw_only=True, compare=False, repr=False)
+    filing_status: str | None = field(default=None, kw_only=True, compare=False, repr=False)
+    senior_deduction_count: int | None = field(default=None, kw_only=True, compare=False, repr=False)
 
     def payroll_taxes(self, primary_wages: float, spouse_wages: float) -> tuple[float, float]:
         """Federal payroll tax and any modeled employee state charge for this year's wages."""
@@ -371,4 +373,6 @@ class TaxTables:
             _sdi_rate=b(251 if sdi_published else 46) if sdi_year is not None else None,
             _aca_bands=aca_bands,
             tax_year=year if type(year) is int else None,
+            filing_status=filing_status,
+            senior_deduction_count=seniors,
         )
