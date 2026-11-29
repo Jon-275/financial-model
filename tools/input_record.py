@@ -58,7 +58,8 @@ def _on_inputs(expression):
 
 
 def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_profile: bool = False,
-              with_state_filing: bool = False, with_state_catalog: bool = False) -> None:
+              with_state_filing: bool = False, with_state_catalog: bool = False,
+              with_oregon_preview: bool = False) -> None:
     """Author the two printable input decision pages."""
     def display(address: str, value: str, style: str = 'report_body') -> None:
         """Write a cell to the printed summary."""
@@ -85,6 +86,8 @@ def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_p
         state = f'IF(EXACT({jurisdiction},"CA"),"California",IF(EXACT({jurisdiction},"FL"),"Florida",""))'
         if with_state_catalog:
             state = f'IF(EXACT({jurisdiction},"TX"),"Texas",{state})'
+        if with_oregon_preview:
+            state = f'IF(EXACT({jurisdiction},"OR"),"Oregon",{state})'
         context = (f'IF(AND({valid},{filing}<>"",{state}<>""),'
                    f'"Opening year "&B130&" • "&{filing}&" • "&{state},'
                    '"Review filing and state on Inputs.")')
