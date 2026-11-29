@@ -123,6 +123,16 @@ python3 tests/native_filing_desktop_acceptance.py "$scratch/expected.json" "$scr
 
 The comparison checks the cancellation message, suppressed report figures, retained batch and inspection, and the newly completed retry. It compares the retry’s displayed trial and funding figures with the same independently verified captures. Excel for Windows remains unverified.
 
+## Verify the Oregon candidate worksheet
+
+For the Oregon 2027 candidate worksheet, run the fictional tax and ACA comparison with Calc.
+The check covers the nominal legislative basis and a named CPI-U forecast. The worksheet calculates
+tax due for supplied candidate inputs. Withdrawal selection and release qualification are separate.
+
+```sh
+PYTHONPATH=tools python3 -m unittest discover -s tests -p 'test_risk_oregon_candidate_worksheet.py'
+```
+
 ## Share an updated workbook
 
 Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the combined state and filing runner and calculate both release checksums.
