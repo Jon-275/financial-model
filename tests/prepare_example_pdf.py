@@ -13,7 +13,7 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, DictionaryObject, NameObject, TextStringObject
 
 from example_pdf_acceptance import check, words
-from prepare_report_print import FLORIDA_REPORT_TAX_SCOPE, audit_sample_workbook, report_context, visible_ages
+from prepare_report_print import FLORIDA_REPORT_TAX_SCOPE, report_context, verify_report_source, visible_ages
 
 
 HEADINGS = ('B3', 'B34', 'B66', 'B98', 'B130', 'B162')
@@ -288,11 +288,12 @@ def verify_florida_footers(path: Path, date: str) -> None:
 
 
 def prepare(workbook: Path, source: Path, output: Path, *, california_candidate: bool = False,
-            florida_candidate: bool = False) -> None:
+            florida_candidate: bool = False, single_reference: Path | None = None) -> None:
     """Write a verified publication copy and leave both source files untouched."""
     if output.exists() or output.is_symlink():
         raise ValueError('Use a new report output path.')
-    audit_sample_workbook(workbook, california_candidate=california_candidate, florida_candidate=florida_candidate)
+    verify_report_source(workbook, california_candidate=california_candidate, florida_candidate=florida_candidate,
+                         single_reference=single_reference)
     if florida_candidate:
         _, date = report_context(workbook)
         verify_florida_footers(source, date)
@@ -306,6 +307,8 @@ def prepare(workbook: Path, source: Path, output: Path, *, california_candidate:
     pdf.root_object.pop('/Outlines', None)
     pdf.metadata = None
     subject = FLORIDA_SUBJECT if florida_candidate else 'Six-page US federal and California retirement plan example'
+    if single_reference is not None:
+        subject = 'Six-page US federal and California retirement plan example for a Single filer'
     pdf.add_metadata({'/Title': 'Retirement plan | Fictional example',
                       '/Subject': subject,
                       '/Producer': 'Financial Model'})
@@ -333,6 +336,7 @@ if __name__ == '__main__':
     candidate = parser.add_mutually_exclusive_group()
     candidate.add_argument('--california-candidate', action='store_true', help='Use the audited, fictional v2 candidate')
     candidate.add_argument('--florida-candidate', action='store_true', help='Use the audited, fictional Florida v4 candidate')
+    candidate.add_argument('--single-reference', type=Path, help='Verify the exact Single v3 Mac save against this reference')
     args = parser.parse_args()
     prepare(args.workbook, args.source, args.output, california_candidate=args.california_candidate,
-            florida_candidate=args.florida_candidate)
+            florida_candidate=args.florida_candidate, single_reference=args.single_reference)

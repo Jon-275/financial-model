@@ -143,6 +143,8 @@ Inspect all six pages and the reading order. Use the verified PDF to generate th
 
 For the Florida v4 sample, add `--florida-candidate` to both Python print commands. For a California v2 candidate, use `--california-candidate` in the print and workbook audit commands and `state_policy_preflight=True` in the VBA verifier.
 
+For the guarded Single report, set `workbook` to the [verified Single Mac save](../docs/development/filing-status-plan.md#mac-1000-pair-run). Add `--single-reference "$expected"` to both Python print commands, where `expected` is the matched independent JSON. The commands check both file hashes and the completed batch before using the saved report values.
+
 ## Verify the one-year separate-return case
 
 Run the fictional 2026 California case from the repository root.

@@ -2,13 +2,16 @@
 
 from contextlib import nullcontext
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from lxml import etree
 from pypdf import PdfWriter
 
 from prepare_example_pdf import attach, data_table, element, kids, verify_age_axis
+from prepare_report_print import CHART, DRAWING, sparse_age_labels, verify_report_source
 
 
 AGES = ('35', '50', '65', '80', '95')
@@ -40,6 +43,44 @@ class ExamplePdfTests(unittest.TestCase):
         """Reject whole label text when its digits are stacked vertically."""
         with self.assertRaisesRegex(ValueError, 'wrapped age label'):
             self.check_axis(AGES, wrapped=True)
+
+    def test_single_mac_chart_keeps_readable_ages_and_saved_series(self) -> None:
+        """Convert Excel's numeric age cache without changing cached dollar values."""
+        chart = etree.Element(CHART + 'plotArea')
+        axis = etree.SubElement(chart, CHART + 'catAx')
+        body = etree.SubElement(etree.SubElement(axis, CHART + 'txPr'), DRAWING + 'bodyPr', rot='-2700000')
+        legend = etree.SubElement(chart, CHART + 'legend')
+        for index in range(4):
+            series = etree.SubElement(chart, CHART + 'ser')
+            etree.SubElement(series, CHART + 'idx', val=str(index))
+            for field, start in (('cat', 62), ('val', 500)):
+                reference = etree.SubElement(etree.SubElement(series, CHART + field), CHART + 'numRef')
+                etree.SubElement(reference, CHART + 'f').text = 'Report_Data!RMChartPortfolioAge'
+                cache = etree.SubElement(reference, CHART + 'numCache')
+                etree.SubElement(cache, CHART + 'formatCode').text = 'General'
+                for index in range(34):
+                    point = etree.SubElement(cache, CHART + 'pt', idx=str(index))
+                    etree.SubElement(point, CHART + 'v').text = str(start + index)
+
+        sparse_age_labels(chart, single_native=True)
+        self.assertEqual((body.get('rot'), body.get('vert')), ('0', 'horz'))
+        self.assertEqual(legend.find(f'{CHART}legendEntry/{CHART}delete').get('val'), '1')
+        for series in chart.findall(CHART + 'ser'):
+            labels = series.findall(f'.//{CHART}strLit/{CHART}pt/{CHART}v')
+            self.assertEqual([label.text for label in labels if label.text.strip()], ['62', '77', '92', '95'])
+            values = series.findall(f'.//{CHART}numLit/{CHART}pt/{CHART}v')
+            self.assertEqual([int(value.text) for value in values], list(range(500, 534)))
+
+    def test_single_report_rejects_unqualified_bytes(self) -> None:
+        """Keep the Single option bound to the audited workbook and reference."""
+        with TemporaryDirectory() as folder:
+            workbook, reference = (Path(folder, filename) for filename in ('other.xlsm', 'other.json'))
+            workbook.write_bytes(b'other workbook')
+            reference.write_bytes(b'other reference')
+            with self.assertRaisesRegex(ValueError, 'qualified Single Mac save'):
+                verify_report_source(workbook, single_reference=reference)
+            with self.assertRaisesRegex(ValueError, 'Choose one'):
+                verify_report_source(workbook, single_reference=reference, florida_candidate=True)
 
     def test_missing_trailing_risk_table_cell(self) -> None:
         """Restore an empty unpaid amount without shifting existing cells."""
