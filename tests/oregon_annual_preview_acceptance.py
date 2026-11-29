@@ -1,15 +1,18 @@
 """Prepare and verify independent one-year Oregon desktop fixtures."""
 
 from argparse import ArgumentParser
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from math import isclose
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
 from fixtures import COMMON
 from risk_engine.scenario import ScenarioError, load_state_runtime_scenario
 from state_catalog import OREGON_MARKET_DISABLED, OREGON_PREVIEW_SCHEMA, OREGON_TRIAL_DISABLED
+from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
 from xlsx_read import Workbook, q, sheet_parts
 
@@ -139,6 +142,25 @@ def verify(path: Path, name: str) -> None:
           f'payroll charges ${case.wages-case.net_wages:,.2f}, traditional draw ${case.traditional_draw:,.2f}.')
 
 
+def verify_calc(source: Path, soffice: str) -> None:
+    """Recalculate and check the same full synthetic workbooks in independent Calc sessions."""
+    with TemporaryDirectory(prefix='oregon-annual-preview-') as temporary:
+        directory = Path(temporary).resolve()
+        prepare(source, directory, 'OR')
+
+        def compare(name: str) -> None:
+            """Keep each formula engine process and its cache isolated."""
+            target = directory / name
+            target.mkdir()
+            workbook = recalculate(directory / f'mac-oregon-{name}.xlsx', target,
+                                   target / 'profile', soffice, 360)
+            verify(workbook, name)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for job in [pool.submit(compare, name) for name in CASES]:
+                job.result()
+
+
 def main() -> None:
     """Prepare fictional copies or check a saved desktop result."""
     parser = ArgumentParser(description=__doc__)
@@ -150,11 +172,16 @@ def main() -> None:
     check = tasks.add_parser('verify')
     check.add_argument('workbook', type=Path)
     check.add_argument('case', choices=CASES)
+    calc = tasks.add_parser('verify-calc')
+    calc.add_argument('source', type=Path)
+    calc.add_argument('--soffice', default='soffice')
     args = parser.parse_args()
     if args.task == 'prepare':
         prepare(args.source, args.directory, args.state)
-    else:
+    elif args.task == 'verify':
         verify(args.workbook, args.case)
+    else:
+        verify_calc(args.source, args.soffice)
 
 
 if __name__ == '__main__':

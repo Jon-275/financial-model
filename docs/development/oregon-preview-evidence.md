@@ -47,4 +47,5 @@ for case in single joint single-wages joint-wages joint-aca single-medicare-wage
   PYTHONPATH=tools python3 tests/oregon_annual_preview_acceptance.py verify "$preview/mac-oregon-$case.xlsx" "$case"
 done
 PYTHONPATH=tools python3 -m unittest discover -s tests -p 'test_risk_oregon_workbook_funding.py'
+PYTHONPATH=tools python3 tests/oregon_annual_preview_acceptance.py verify-calc "$preview/oregon-preview.xlsx"
 ```
