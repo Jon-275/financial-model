@@ -12,10 +12,11 @@ class ReleaseWorkbookReceipt:
     risk_sha256: str
     state_policy_preflight: bool
     multi_state_preflight: bool = False
+    state_filing_preflight: bool = False
 
     def __post_init__(self) -> None:
         """Allow only one state-specific runner per exact release."""
-        if self.state_policy_preflight and self.multi_state_preflight:
+        if sum((self.state_policy_preflight, self.multi_state_preflight, self.state_filing_preflight)) > 1:
             raise ValueError('Select only one workbook runner for this release.')
 
 
