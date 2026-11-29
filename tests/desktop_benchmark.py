@@ -20,6 +20,8 @@ from xlsx_read import Workbook
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+from filing_profile import PROFILE_ROW
+from state_filing import NATIVE_SCHEMA as STATE_FILING_NATIVE_SCHEMA
 from state_policy import (CALIFORNIA_POLICY, FLORIDA_POLICY, MULTI_STATE_NATIVE_SCHEMA, WORKBOOK_JURISDICTION_ROW,
                           WORKBOOK_STATE_POLICY_NATIVE_SCHEMA)
 from xlsx_values import write_values
@@ -37,6 +39,8 @@ FIXTURE_SCHEMA = 'DesktopFixture/v1'
 SOURCE = 'workbook/retirement-model.xlsm'
 INPUT = 'desktop-input.xlsm'
 STATE_INPUT = f'D{WORKBOOK_JURISDICTION_ROW}'
+PROFILE_INPUT = f'D{PROFILE_ROW}'
+STATE_SCHEMAS = (MULTI_STATE_NATIVE_SCHEMA, STATE_FILING_NATIVE_SCHEMA)
 
 
 def digest(path: Path) -> str:
@@ -90,6 +94,14 @@ def state_jurisdiction(book: Workbook) -> str:
     return cell.value
 
 
+def household_profile(book: Workbook) -> str:
+    """Read the literal profile of the catalog's first scenario."""
+    cell = book['Inputs'][PROFILE_INPUT]
+    if cell.formula is not None or cell.value not in ('Joint', 'Single'):
+        raise ValueError(f'Inputs!{PROFILE_INPUT} must contain a supported literal household profile.')
+    return cell.value
+
+
 def check_workbook(path: Path, fixture: dict[str, Any], *, pairs: int) -> None:
     """Require the exact benchmark settings and the workbook risk version."""
     opening, horizon, values = FIXTURES[fixture['fixture']]
@@ -103,11 +115,15 @@ def check_workbook(path: Path, fixture: dict[str, Any], *, pairs: int) -> None:
             for address, expected in fields.items():
                 if book[sheet][address].value != expected:
                     raise ValueError(f'{path.name} does not match the fixture at {sheet}!{address}.')
-        if fixture['risk_schema'] == MULTI_STATE_NATIVE_SCHEMA:
+        if fixture['risk_schema'] in STATE_SCHEMAS:
             state = fixture.get('state_jurisdiction')
             active = f'B{WORKBOOK_JURISDICTION_ROW}'
             if state_jurisdiction(book) != state or book['Inputs'][active].value != state:
                 raise ValueError(f'{path.name} does not match the fixture state at Inputs!{STATE_INPUT}.')
+        if fixture['risk_schema'] == STATE_FILING_NATIVE_SCHEMA:
+            profile = fixture.get('household_filing_profile')
+            if household_profile(book) != profile or book['Inputs'][f'B{PROFILE_ROW}'].value != profile:
+                raise ValueError(f'{path.name} does not match the fixture profile at Inputs!{PROFILE_INPUT}.')
 
 
 def load_fixture(directory: Path) -> dict[str, Any]:
@@ -128,9 +144,12 @@ def load_fixture(directory: Path) -> dict[str, Any]:
         metadata = pinned_workbook['Risk_Data']
         if (metadata['Z2'].value, metadata['Z4'].value) != (fixture['risk_schema'], fixture['risk_engine']):
             raise ValueError('The fixture risk format differs from the pinned source workbook.')
-        if fixture['risk_schema'] == MULTI_STATE_NATIVE_SCHEMA:
+        if fixture['risk_schema'] in STATE_SCHEMAS:
             if fixture.get('state_jurisdiction') != state_jurisdiction(pinned_workbook):
                 raise ValueError('The fixture state differs from the pinned source workbook.')
+        if (fixture['risk_schema'] == STATE_FILING_NATIVE_SCHEMA
+                and fixture.get('household_filing_profile') != household_profile(pinned_workbook)):
+            raise ValueError('The fixture profile differs from the pinned source workbook.')
     # The recorded revision label can move after preparation. Replay uses the pinned commit.
     input_path = directory / INPUT
     if digest(input_path) != fixture['input_sha256']:
@@ -151,7 +170,8 @@ def prepare(source: Path, revision: str, expected: str, directory: Path, case: s
         raise ValueError('The supplied .xlsm does not match the approved checksum.')
     with Workbook(source) as book:
         schema, engine = (book['Risk_Data'][cell].value for cell in ('Z2', 'Z4'))
-        state = state_jurisdiction(book) if schema == MULTI_STATE_NATIVE_SCHEMA else None
+        state = state_jurisdiction(book) if schema in STATE_SCHEMAS else None
+        profile = household_profile(book) if schema == STATE_FILING_NATIVE_SCHEMA else None
         changes = {sheet: {address: value for address, value in cells.items()
                            if book[sheet][address].value != value} for sheet, cells in edits.items()}
     changes = {sheet: cells for sheet, cells in changes.items() if cells}
@@ -168,12 +188,16 @@ def prepare(source: Path, revision: str, expected: str, directory: Path, case: s
     }
     if state is not None:
         fixture['state_jurisdiction'] = state
+    if profile is not None:
+        fixture['household_filing_profile'] = profile
     check_workbook(destination, fixture, pairs=pairs)
     write_json(directory / 'fixture.json', fixture)
 
 
 def reference_authoring_options(schema: str) -> tuple[str, ...]:
     """Keep edited benchmarks on the state policy of their pinned release."""
+    if schema == STATE_FILING_NATIVE_SCHEMA:
+        return ('--test-state-filing-runtime',)
     if schema == MULTI_STATE_NATIVE_SCHEMA:
         return ('--test-multi-state-runtime',)
     if schema == WORKBOOK_STATE_POLICY_NATIVE_SCHEMA:
@@ -198,9 +222,12 @@ def make_reference(directory: Path, soffice: str) -> None:
     authoring_options = reference_authoring_options(schema)
     bootstrap_options = ()
     edits = fixture['overrides']
-    if schema == MULTI_STATE_NATIVE_SCHEMA:
+    if schema in STATE_SCHEMAS:
         bootstrap_options = authoring_options
-        edits = {**edits, 'Inputs': {**edits['Inputs'], STATE_INPUT: fixture['state_jurisdiction']}}
+        inputs = {**edits['Inputs'], STATE_INPUT: fixture['state_jurisdiction']}
+        if schema == STATE_FILING_NATIVE_SCHEMA:
+            inputs[PROFILE_INPUT] = fixture['household_filing_profile']
+        edits = {**edits, 'Inputs': inputs}
     with TemporaryDirectory(dir=directory) as temporary:
         build = Path(temporary).resolve()
         archive = git('archive', '--format=zip', fixture['commit'], 'tools', 'workbook/build-template.xlsx')

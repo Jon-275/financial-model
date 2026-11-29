@@ -133,9 +133,14 @@ It reconciled 5,760 base values, 2,033 trial outcomes, 573,306 trial fields,
 fields. All 519 reused flexible paths stayed within the verified no-cut
 condition. The saved workbook reopened with the same run stamp, 1,000 pairs,
 Single and Florida selected, and 996 of 1,000 fixed-spending paths paying modeled
-costs on time. A separate California Joint Mac check reconciled 25 pairs and
-33 stresses, including 83 outcomes, 23,406 trial fields and all three ranked
-funding histories. Changing only the state or only the household profile in
+costs on time.
+
+Three smaller Mac cases completed the state and profile matrix. California
+Single reconciled 100 pairs, 33 stresses and 65,706 trial fields. California
+Joint and Florida Joint each reconciled 25 pairs, 33 stresses and 23,406
+trial fields. Each case reconciled all three ranked funding histories.
+
+Changing only the state or only the household profile in
 separate Mac copies marked the previous run stale, cleared its report values
 and preserved all 595,814 checked trial and funding cells in each copy.
 

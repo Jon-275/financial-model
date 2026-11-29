@@ -13,7 +13,7 @@ from native_capture_acceptance import prepare_trial_copy
 from risk_engine.native_annual import NativeAnnualModel, price_path
 from risk_engine.scenario import load_scenario
 from workbook_recalc import recalculate
-from xlsx_acceptance import prepare_xlsx
+from xlsx_acceptance import joint_fixture_selection, prepare_xlsx
 from xlsx_read import Workbook, q, sheet_parts
 
 RATES = (0.10, -0.05, 0.08)
@@ -63,7 +63,7 @@ def set_test_inflation(source, destination):
 
 def check_case(source, folder, case, office):
     opening, death, filing, guidelines, base_guidelines = case
-    inputs = {**COMMON['Inputs'], 'D137': 'Joint', 'B130': opening, 'B132': .025, 'D14': .025, 'D37': 100000,
+    inputs = {**COMMON['Inputs'], **joint_fixture_selection(source), 'B130': opening, 'B132': .025, 'D14': .025, 'D37': 100000,
               'D52': 85000, 'D53': 57, 'D54': death, 'D101': 1, 'D102': 1, 'D103': 0,
               'D106': 25000, 'D116': 1, 'D117': 0, 'D119': 24000}
     changes = {'Inputs': inputs, 'Risk_Settings': {'B29': 1, 'B32': 1},

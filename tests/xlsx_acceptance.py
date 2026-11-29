@@ -206,6 +206,14 @@ def check_rows(wb, rules: dict, tolerance: float) -> None:
                 raise AssertionError(f"{sheet.title} row {row}, age {age}: {rule['name']} has residual {value:.6f}")
 
 
+def joint_fixture_selection(workbook: Path) -> dict[str, str]:
+    """Keep a Joint fixture on the same opening profile across workbook versions."""
+    with Workbook(workbook) as book:
+        if 'Risk_Data' in book.parts and book['Risk_Data']['Z2'].value == STATE_FILING_NATIVE_SCHEMA:
+            return {'D137': 'Joint'}
+    return {}
+
+
 def select_fixture_state(workbook: Path, overrides: dict, jurisdiction: str) -> None:
     """Keep state-specific golden amounts on the intended jurisdiction."""
     if jurisdiction not in (CALIFORNIA_POLICY.jurisdiction, FLORIDA_POLICY.jurisdiction):
