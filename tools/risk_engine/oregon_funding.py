@@ -17,7 +17,7 @@ from math import isclose
 
 from .oregon_tax import (
     OregonEmployeePayrollQuote, OregonEmployment, OregonFederalTaxInputs, OregonIncomeBasis,
-    OregonIncomeInputs, OregonIncomeTaxQuote, _amount, estimate_oregon_employee_payroll,
+    OregonIncomeInputs, OregonIncomeTaxQuote, OregonPayrollForecast, _amount, estimate_oregon_employee_payroll,
     estimate_oregon_income_tax,
 )
 from .tax import TaxResult
@@ -67,12 +67,14 @@ class OregonFundingTax:
 
 
 def quote_oregon_wage_cash(
-    year: int, filing_status: str, jobs: tuple[OregonWageInputs, ...],
+    year: int, filing_status: str, jobs: tuple[OregonWageInputs, ...], *,
+    forecast: OregonPayrollForecast | None = None,
 ) -> OregonWageCash:
     """Calculate spendable pay with separate transit and Paid Leave wage bases.
 
     Supply the primary worker first and the spouse second. Use an explicit
     zero-pay primary record for a Joint scenario with only spouse wages.
+    Later years also need a dated Oregon payroll forecast.
     """
     if filing_status not in ('Single', 'MFJ'):
         raise ValueError('Oregon wage cash requires Single or MFJ filing status.')
@@ -96,10 +98,13 @@ def quote_oregon_wage_cash(
             employee_paid_leave_share=job.employee_paid_leave_share,
             employee_workers_benefit_share=job.employee_hours_assessment_share,
         ))
-    payroll = estimate_oregon_employee_payroll(year, tuple(employments))
+    payroll = estimate_oregon_employee_payroll(year, tuple(employments), forecast=forecast)
     payroll_wages = [job.paid_leave_subject_wages for job in employments] + [0.0, 0.0]
-    return OregonWageCash(sum(job.transit_taxable_wages for job in employments),
-                          (payroll_wages[0], payroll_wages[1]), payroll)
+    income_wages = sum(job.transit_taxable_wages for job in employments)
+    if forecast is not None:
+        _amount(income_wages, 'combined federal income wages')
+        _amount(sum(payroll_wages), 'combined federal payroll wages')
+    return OregonWageCash(income_wages, (payroll_wages[0], payroll_wages[1]), payroll)
 
 
 def quote_oregon_candidate(
