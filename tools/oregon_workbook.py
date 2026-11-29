@@ -14,10 +14,29 @@ SHEET = 'Oregon_Funding'
 SCOPE_CELL = state_catalog.OREGON_STATUS
 ACTIVE = 'EXACT(Inputs!$B$136,"OR")'
 DRAW = f'{SHEET}!$B$12'
-TAXABLE = f'{SHEET}!$B$13'
-STATE_TAX = f'{SHEET}!$B$14'
 PAYROLL = f'{SHEET}!$B$15'
 STATUS = f'{SHEET}!$B$16'
+
+# The shared funding ledger reads the selected quote through stable cells.
+_SELECTED_OUTPUTS = {
+    'V': ('D3', 'Brokerage draw', 'B', True),
+    'W': ('D4', 'Traditional draw', 'C', True),
+    'Y': ('D5', 'Roth draw', 'D', True),
+    'AK': ('D6', 'Federal adjusted gross income', 'E', False),
+    'AN': ('D7', 'Federal ordinary income tax', 'F', False),
+    'AmtTaxable': ('D8', 'Federal AMT taxable income', 'G', False),
+    'AQ': ('D9', 'Federal alternative minimum tax', 'H', False),
+    'PremiumCredit': ('D10', 'Marketplace credit', 'I', False),
+    'AV': ('D11', 'Current tax due', 'R', False),
+    'AS': ('B13', 'Oregon taxable income', 'N', False),
+    'AT': ('B14', 'Oregon income tax', 'Q', False),
+    'FundingMargin': ('B17', 'Selected cash margin', 'S', False),
+}
+SELECTED_QUOTE = {key: f'{SHEET}!${cell[0]}${cell[1:]}' for key, (cell, *_) in _SELECTED_OUTPUTS.items()}
+# Guarded Oregon income consists of wages and traditional withdrawals. The
+# same exact cent-based income is also ordinary income and Marketplace MAGI.
+for _key in ('AD', 'AJ', 'AcaMagi'):
+    SELECTED_QUOTE[_key] = SELECTED_QUOTE['AK']
 
 _ACA_BOUNDARIES = ('1', '1.33', '1.5', '2', '2.5', '3', '4')
 # The supported capacity is at most $10m. Thirty binary steps cover every cent.
@@ -237,12 +256,12 @@ def configure(model: object) -> None:
     _value(put, 'F18', f'MAX(S{_FIRST}:S{last})')
     end = _search(put, selected + 800, 'MIN($D$18,$B$9)', 'MIN($B$18,$B$9)', 'S{}>=0')
     _candidate(put, selected, f'IF($B$18>$B$9,MIN(Z{_FIRST}:Z{last}),U{end})')
+    for cell, label, column, in_cents in _SELECTED_OUTPUTS.values():
+        put(SHEET, ('A' if cell.startswith('B') else 'C') + cell[1:], label, 'label')
+        _value(put, cell, f'{column}{selected}' + ('/100' if in_cents else ''))
     for row, label, expression in (
         (12, 'Selected draw in dollars', f'A{selected}/100'),
-        (13, 'Oregon taxable income', f'N{selected}'),
-        (14, 'Oregon income tax', f'Q{selected}'),
         (16, 'Funding status', 'IF(B17<0,"Unfunded","Funded")'),
-        (17, 'Selected cash margin', f'S{selected}'),
     ):
         put(SHEET, f'A{row}', label, 'label')
         _value(put, f'B{row}', expression)

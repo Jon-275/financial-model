@@ -431,6 +431,11 @@ def _diagnostic_single_household(wb: Workbook, *, with_irmaa_history: bool = Fal
     cash_ledger(with_single_filing_profile=True, with_oregon_preview=with_oregon_preview)
     roth(with_single_filing_profile=True)
     healthcare.configure_single_household(sys.modules[__name__], with_irmaa_history=with_irmaa_history)
+    if with_oregon_preview:
+        for address, key in (('AC6', 'AcaMagi'), ('R6', 'PremiumCredit')):
+            inherited = cells['Healthcare'][address].removeprefix('=')
+            quote = oregon_workbook.SELECTED_QUOTE[key]
+            put('Healthcare', address, f'=IF({oregon_workbook.ACTIVE},{quote},{inherited})')
 
 
 def reporting():
