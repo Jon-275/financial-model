@@ -11,6 +11,7 @@ from filing_profile import PROFILE_ROW
 from florida_policy_parity import CONVERSION_REQUEST, CONVERSION_SCENARIO, calculate, verify_conversions
 from irmaa_return_history_acceptance import COMMON
 from native_model_acceptance import validate_trial
+from prepare_native_cache import prepare_cache_copy
 from risk_engine.annual import AnnualModel, reconcile
 from risk_engine.scenario import Scenario, ScenarioError, load_scenario
 import state_filing
@@ -75,7 +76,9 @@ def verify_annual(path: Path, policy: StatePolicy, profile: str, *, preview: boo
             assert market['AL3'].value == 'OK'
             assert market['BB3'].value.startswith(state_filing.NATIVE_CONTEXT)
             assert results['Z1'].value != 'current'
-        assert book['Risk_Trials']['C7'].value == 1 and book['Risk_Trials']['A8'].value in (None, '')
+        assert book['Risk_Trials']['C7'].value == 1
+        first_stored_path = book['Risk_Trials']['A8'].value
+        assert first_stored_path in (None, '') if preview else first_stored_path == 1
         opening_filing = 'Married Filing Jointly' if profile == 'Joint' else 'Single'
         assert opening_filing in book['Summary']['B5'].value
         assert policy.version in book['Summary']['B7'].value
@@ -124,13 +127,21 @@ def main() -> None:
         assert filing_rule.get('type') == 'list' and filing_rule.findtext(q('formula1')) == '"Joint,Single"'
     with TemporaryDirectory(prefix='state-filing-preview-') as directory, ThreadPoolExecutor(max_workers=2) as pool:
         root = Path(directory)
+        source = args.workbook
+        if args.runtime:
+            with Workbook(source) as book:
+                count, record = (book['Risk_Data'][key].value for key in ('Z10', 'Z8'))
+            cached = root / 'release-cache.xlsm'
+            checked = prepare_cache_copy(source, cached, count, record)
+            print(f'Checked {checked:,} saved assumption records before the state and filing matrix.', flush=True)
+            source = cached
 
         def annual(policy: StatePolicy, profile: str, trial: int) -> None:
             """Calculate and independently price one state and household combination."""
             name = f'{policy.jurisdiction.lower()}-{profile.lower()}'
             answers = {**BASE_INPUTS, 'D136': policy.jurisdiction, 'D137': profile,
                        'D139': 'MFJ' if profile == 'Joint' else 'Single'}
-            path = calculate(args.workbook, root, name, args.soffice, inputs=answers, trial=trial)
+            path = calculate(source, root, name, args.soffice, inputs=answers, trial=trial)
             verify_annual(path, policy, profile, preview=not args.runtime)
 
         def invalid(name: str, address: str, value: str | int, prefix: str) -> None:

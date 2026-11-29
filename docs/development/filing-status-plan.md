@@ -1,8 +1,8 @@
 # Filing status and household structure
 
-In the public workbook, **Inputs → Scenario to view or edit** selects an assumption set. Each set starts with a married couple filing jointly and uses Single after the modeled first death. The number of wage earners controls the wage split. The state's tax policy follows the California or Florida choice for that scenario.
+In the public workbook, **Inputs → Scenario to view or edit** selects an assumption set. Use the active scenario column in **Tax and shared settings**. Row 136 chooses California or Florida. Row 137 chooses **Joint** or **Single**. Column B confirms the choices in use. Joint starts with married filing jointly and uses single-filer rules after the modeled first death. Single models one person's income, spending, accounts and coverage from the start.
 
-The guarded test workbook stores the **State tax jurisdiction** and **Household filing profile** with each scenario. California (`CA`) is the supported state. The profile accepts Joint or Single. The dated return rows record prior filings for Medicare and do not choose the opening household. Add a state or filing option only after the applicable policy, household inputs and financial outputs are verified.
+The dated return rows record the prior filings and Medicare income used for the applicable lookback. Add another filing option only after its tax, household, funding and risk results have been verified. [Input reference](../input-reference.md)
 
 ## Decisions that stay separate
 
@@ -116,9 +116,58 @@ profile per scenario. Joint and Single both use the state selected for that
 scenario. Florida keeps any entered California loss available for a later
 state change. Applicable dated return facts remain part of Medicare lookback.
 
-The guarded preview passed independent annual reconciliation in all four
-state and profile combinations in Calc. The preview can inspect a trial.
-The native and public release checks follow separately.
+Calc and the independent calculation reconciled the base plan and a live trial
+for both profiles in both states. The guarded preview also rejects invalid
+selections and unmatched Medicare tax years. The runnable workbook binds the
+selected state, filing profile and dated return facts to the saved batch.
+[Annual rules and controls](https://github.com/Jon-275/financial-model/pull/116) ·
+[Market runner and saved results](https://github.com/Jon-275/financial-model/pull/117)
+
+### Combined workbook release evidence
+
+On November 29, 2026, Excel for Mac 16.115.2 (16.115.26112215) on an Apple M5 Pro
+running macOS 26.7.3 (25G342) ran the fictional Florida Single workbook with
+1,000 paired paths, seed 2026 and 33 stresses in 9 minutes 55 seconds.
+It reconciled 5,760 base values, 2,033 trial outcomes, 573,306 trial fields,
+378 funding balance fields, three ranked path IDs and 14,367 funding ledger
+fields. All 519 reused flexible paths stayed within the verified no-cut
+condition. The saved workbook reopened with the same run stamp, 1,000 pairs,
+Single and Florida selected, and 996 of 1,000 fixed-spending paths paying modeled
+costs on time. A separate California Joint Mac check reconciled 25 pairs and
+33 stresses, including 83 outcomes, 23,406 trial fields and all three ranked
+funding histories. Changing only the state or only the household profile in
+separate Mac copies marked the previous run stale, cleared its report values
+and preserved all 595,814 checked trial and funding cells in each copy.
+
+Excel exported six native PDFs from copies that preserved the saved sheet data.
+Each Summary print matched 324 cells and 227 or 228 chart points. The largest
+chart difference was 0.830 PDF points. Both Annual Detail prints showed all 61
+ages, 35 through 95, and matched 549 cells. The printed scope included Single
+and Florida. The separate tagged release PDF matched six pages, 324 Summary
+cells and 244 chart values. Its largest chart difference was 0.037 PDF points.
+The three website report previews come from that tagged PDF. Excel for Windows
+remains unverified.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Release workbook and Mac run input | `f6d4d57d35a1a5c2ce8c4f125b589b11720194d96b962dea3ae947e3da016664` |
+| Independent reference | `ebc95a7cc9778975b64667ecec7ffec5707cdc9dc25159b813f52980ad257ae7` |
+| Mac save in today’s dollars, reopened | `65d436a5cfe181f0a8ffc6aca64aeb4cc37ddd01869c9877789c684bcea26ce0` |
+| Mac save in future dollars | `c8f2ecd604d05c9ea73eac699781858994805e9bfabcf20c18521b4cf168bcb8` |
+| Tagged release PDF | `ba869609e68df361d327a88b7d448956fca44abd2667af73a08960be897002cc` |
+
+| Native Excel PDF | Pages | SHA-256 |
+| --- | --- | --- |
+| Summary in today’s dollars, Letter | 6 | `05c4a2a715a5daebc82f549063e6c9e5ba29ffa5604863ddf1d5c0e85023ab6f` |
+| Summary in today’s dollars, A4 | 6 | `eb1b541731e8b02900e4bbb3cf60415bdd726309e105e1fefdc6899555c3a669` |
+| Summary in future dollars, Letter | 6 | `266e61d5d220244bcf7315f7800a65f7a395389cf143483e4b796b98e1369530` |
+| Summary in future dollars, A4 | 6 | `e3baebba5bd2717d47f82b2da28b7f8b67435fbf03f5c972a12a71f72e078d22` |
+| Annual Detail, Letter | 2 | `9253338c468f072d9a5679513fcbd2ed8b20400b9c23b352e5ce508a4edcd6c3` |
+| Annual Detail, A4 | 2 | `525196500d32855e20bf8504be3698d9af9bbb7e3b5ec6ae6c536fdb2c8f2fc3` |
+
+[Build and verification instructions](../../tests/README.md) ·
+[Release PR](https://github.com/Jon-275/financial-model/pull/118) ·
+[Release downloads](https://github.com/Jon-275/financial-model/releases/tag/v1.3.0)
 
 ## Primary sources
 
