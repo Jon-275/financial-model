@@ -23,7 +23,7 @@ class Case:
 
     profile: str
     wages: int
-    spending: int
+    spending: float
     net_wages: float
     federal_payroll: float
     federal_income: float
@@ -32,6 +32,7 @@ class Case:
     surplus: float
     opening_traditional: float = 0
     marketplace_credit: float = 0
+    opening_brokerage: float = 0
 
 
 # Fixed 2027 federal tables and the nominal Oregon legislative forecast.
@@ -50,6 +51,9 @@ CASES = {
                       86_551.32, .0002351, opening_traditional=90_000, marketplace_credit=5_154.455096),
     'single-medicare-wages': Case('Single', 60_000, 40_000, 59_556, 4_590, 4_700, 3_897.625,
                                   0, 6_368.375),
+    'single-aca-cutoff': Case('Single', 0, 61_152.945, 0, 0, 5_412.8, 4_749.875,
+                              63_840, .002, opening_traditional=100_000,
+                              marketplace_credit=7_475.552, opening_brokerage=10_000.07),
 }
 
 
@@ -65,7 +69,8 @@ def prepare(source: Path, directory: Path, state: str) -> None:
                 **COMMON['Inputs'], 'B130': 2026, 'B131': 0,
                 'D7': f'Oregon {case.profile} test', 'D8': 62, 'D9': 60,
                 'D10': 64 if case.wages else 63, 'D11': earners, 'D12': case.wages,
-                'D26': case.opening_traditional,
+                'D25': case.opening_brokerage, 'D26': case.opening_traditional,
+                'D51': case.opening_brokerage,
                 'D36': case.spending if case.wages else 0,
                 'D37': case.spending if not case.wages else 0,
                 'D53': 63, 'D98': 0, 'D101': 0, 'D126': .5, 'D127': 0, 'D128': 0,
@@ -87,6 +92,9 @@ def prepare(source: Path, directory: Path, state: str) -> None:
             overrides['Inputs'].update({
                 'D8': 64, 'D10': 66, 'D34': 1_000, 'D53': 65, 'D101': 1, 'D104': 65, 'D121': 1,
             })
+        if name == 'single-aca-cutoff':
+            overrides['Inputs'].update({'D106': 10_000, 'D119': 14_000, 'D132': 0})
+            overrides['Risk_Trials']['B3'] = 1
         prepare_xlsx(source, directory / f'mac-oregon-{name}.xlsx', overrides)
 
 
@@ -110,16 +118,22 @@ def verify(path: Path, name: str) -> None:
         expected = {
             'Inputs': {'B70': 2, 'B129': 'OK', 'B136': 'OR', 'B137': case.profile, 'B142': 'OK', 'B147': 'OK'},
             'Projection': {'B6': 2027, 'F6': 'MFJ' if case.profile == 'Joint' else 'Single',
-                           'I6': case.wages, 'K6': 0, 'V6': 0, 'W6': case.traditional_draw, 'Z6': 0,
+                           'I6': case.wages, 'K6': 0, 'V6': case.opening_brokerage,
+                           'W6': case.traditional_draw, 'Z6': 0,
                            'AN6': case.federal_income, 'AR6': case.federal_payroll, 'AT6': case.state_income,
                            'AV6': tax, 'BB6': case.surplus, 'BE6': case.opening_traditional-case.traditional_draw},
             'Cash_Flow': {'AC6': case.marketplace_credit, 'AN6': case.net_wages,
                           'M6': tax, 'N6': tax, 'O6': 0, 'Q6': 0, 'AM6': 'OK'},
+            'Healthcare': {'R6': case.marketplace_credit},
             'Market_Paths': {'AL3': OREGON_MARKET_DISABLED, 'AL4': OREGON_TRIAL_DISABLED},
             'Risk_Data': {'Z2': OREGON_PREVIEW_SCHEMA},
-            'Oregon_Funding': {'B12': case.traditional_draw, 'B14': case.state_income,
+            'Oregon_Funding': {'B12': case.opening_brokerage + case.traditional_draw, 'B14': case.state_income,
                                'B15': case.wages-case.net_wages, 'B17': case.surplus},
         }
+        if name == 'single-aca-cutoff':
+            expected['Healthcare'].update({'AC6': 63_840, 'AD6': 4, 'S6': 2_524.448})
+            expected['Planning Metrics'] = {'B25': 'YES'}
+            expected['Trial_Inputs'] = {'B70': 0}
         for sheet, figures in expected.items():
             for cell, value in figures.items():
                 actual = book[sheet][cell].value
@@ -132,6 +146,8 @@ def verify(path: Path, name: str) -> None:
         assert 'State OR' in book['Annual Detail']['B3'].value
         assert book['Projection']['B7'].value in (None, '')
         assert book['Risk_Data']['Z1'].value == 'invalid'
+        if name == 'single-aca-cutoff':
+            assert all(book['Trial_Healthcare'][cell].value in (None, '') for cell in ('AC6', 'R6'))
     try:
         load_state_runtime_scenario(path)
     except ScenarioError as error:

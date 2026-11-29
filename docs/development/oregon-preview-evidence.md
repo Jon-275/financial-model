@@ -1,6 +1,6 @@
 # Oregon annual preview verification
 
-Excel for Mac 16.115.2 (16.115.26112215) on macOS 26.7.3 verified the fictional workbook on November 29, 2026. The source commit is [`b1f0c49`](https://github.com/Jon-275/financial-model/commit/b1f0c49e65a0ad262239c7cc714a362cde68caa6). The macro-free preview before adding fixture inputs had SHA-256 `9dfc6785973cb831e3edb2136d679457cebae5c377157865d0ea8bd767991c4a`. [Workbook PR #140](https://github.com/Jon-275/financial-model/pull/140)
+Excel for Mac 16.115.2 (16.115.26112215) on macOS 26.7.3 verified the fictional workbook on November 29, 2026. The macro-free preview before adding fixture inputs had SHA-256 `d9d32392e14d80e09214c5e8a7686002ba23eef1e25272c7b8617f5329ae4c91`. [Source commit `1254143`](https://github.com/Jon-275/financial-model/commit/12541438b9454c0e4599ca7e93ca62297f5d6e33) · [Workbook PR #140](https://github.com/Jon-275/financial-model/pull/140)
 
 ## What the preview covers
 
@@ -20,12 +20,15 @@ Each case started in Florida. Selecting Oregon changed the effective state, and 
 | Joint, two workers | $4,880.15 | $608 | $0 | $0 |
 | Joint, Marketplace | $5,835.6164609 | $0 | $86,551.32 | $5,154.455096 |
 | Single, working at Medicare start | $3,897.625 | $444 | $0 | $0 |
+| Single, Marketplace at 400% of the poverty guideline | $4,749.875 | $0 | $63,840 | $7,475.552 |
 
 The working cases reduced spendable wages by the Oregon payroll charge once. The Medicare case kept the full transit wage base when the requested payroll HSA contribution was ineligible. The Joint Marketplace case retained the allowable credit just below its eligibility limit. That same credit reduced the federal tax subtraction used to determine Oregon income tax. [Oregon federal tax subtraction instructions](https://www.oregon.gov/dor/forms/FormsPubs/publication-or-17_101-431_2025.pdf#page=71)
 
-Both retired workbooks reopened with the same selected state, filing profile, draw and tax payment. An unsupported two-year Oregon scenario showed the one-year requirement and withheld the projection and report values. The preview withheld saved market results in all cases.
+The cutoff case sold another $10,000.07 from brokerage at its cost basis. The $73,840.07 combined draw left income at exactly $63,840 and retained the credit through the Oregon quote, healthcare, cash ledger and report. One cent less would leave spending unpaid. The saved workbook reopened with the same income, credit and funding decision. Selecting trial 1 left the trial horizon at zero and withheld its healthcare results and all 14 base quote links from the trial funding sheet. The saved cutoff fixture had SHA-256 `867e7987db10f5a9c41369230cd3b946f5a865d47f73d7f74e571d8c55472821`.
 
-Calc 26.8.0.0.alpha0 matched all six full-workbook fixtures and nine isolated funding cases. The isolated cases include the exemption, chart and federal subtraction boundaries, ACA credit changes and the best draw when the available accounts cannot cover the bill. The author plans for the earlier CA/FL runtime, Texas preview and Texas runtime were byte-for-byte identical to their pre-Oregon plans. The independent unrounded annual comparison is in [PR #141](https://github.com/Jon-275/financial-model/pull/141).
+Both retired workbooks reopened with the same selected state, filing profile, draw and tax payment. In the first preview build, an unsupported two-year Oregon scenario showed the one-year requirement and withheld the projection and report values. The preview withheld saved market results in all cases. [First preview commit `b1f0c49`](https://github.com/Jon-275/financial-model/commit/b1f0c49e65a0ad262239c7cc714a362cde68caa6)
+
+Calc 26.8.0.0.alpha0 matched all seven full-workbook fixtures and nine isolated funding cases. The isolated cases include the exemption, chart and federal subtraction boundaries, ACA credit changes and the best draw when the available accounts cannot cover the bill. The author plans for the earlier CA/FL runtime, Texas preview and Texas runtime were byte-for-byte identical to their pre-Oregon plans. The independent unrounded annual comparison is in [PR #141](https://github.com/Jon-275/financial-model/pull/141).
 
 ## Repeat the checks
 
@@ -40,10 +43,10 @@ python3 tools/package_model.py workbook/build-template.xlsx "$preview/plan.json"
 PYTHONPATH=tools python3 tests/oregon_annual_preview_acceptance.py prepare "$preview/oregon-preview.xlsx" "$preview"
 ```
 
-Open each copy in Excel, select **OR** in **Inputs** D136, and save. Run the checker on each matching case. Reopen the retired Single and Joint workbooks and confirm the same figures.
+Open each copy in Excel, select **OR** in **Inputs** D136, and save. Run the checker on each matching case. Reopen the retired Single and Joint workbooks and the Single Marketplace cutoff workbook to confirm the same figures.
 
 ```sh
-for case in single joint single-wages joint-wages joint-aca single-medicare-wages; do
+for case in single joint single-wages joint-wages joint-aca single-medicare-wages single-aca-cutoff; do
   PYTHONPATH=tools python3 tests/oregon_annual_preview_acceptance.py verify "$preview/mac-oregon-$case.xlsx" "$case"
 done
 PYTHONPATH=tools python3 -m unittest discover -s tests -p 'test_risk_oregon_workbook_funding.py'
