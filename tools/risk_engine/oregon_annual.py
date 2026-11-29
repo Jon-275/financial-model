@@ -1,8 +1,13 @@
-"""Independent settlement for the one-year Oregon workbook preview."""
+"""Independent settlement for the one-year Oregon workbook preview.
+
+Synthetic checks may use sub-cent amounts and other ordinary income. The
+workbook retains its narrower wages-only and whole-cent entry requirements.
+"""
 
 from dataclasses import dataclass, replace
 from math import isclose
 
+from filing_profile import PROFILE_ROW
 from state_catalog import OREGON_POLICY
 from state_policy import FLORIDA_POLICY
 from .annual import AnnualModel, Period, _CashSettlement
@@ -42,11 +47,36 @@ class OregonAnnualModel(AnnualModel):
         """Use the federal-only schedule before adding Oregon tax to each quote."""
         return TaxTables.from_cells(scenario.tax, state_policy=FLORIDA_POLICY)
 
+    def _require_preview_household(self, row: YearSnapshot) -> None:
+        """Require the preview's participating adults, ages, and filing controls."""
+        profile = self.inputs.get(PROFILE_ROW)
+        if profile not in ('Joint', 'Single'):
+            raise ValueError('Oregon annual verification requires a Joint or Single household.')
+        joint = profile == 'Joint'
+        ages = ((8, 'C'), (9, 'D')) if joint else ((8, 'C'),)
+        for opening_row, column in ages:
+            opening = _amount(self.inputs.get(opening_row), 'opening age')
+            if not opening.is_integer() or opening >= 71:
+                raise ValueError('Oregon annual verification requires each participating adult\'s opening age below 71.')
+            if _amount(row.projection.get(column), 'projection age') != opening + 1:
+                raise ValueError('Oregon annual verification requires projection ages one year after opening.')
+        if self.inputs.get(68) != 0:
+            raise ValueError('Oregon annual verification excludes SEPP.')
+        if joint and _amount(self.inputs.get(54), 'first death age') < row.projection['C']:
+            raise ValueError('Oregon annual verification excludes survivor years.')
+        if row.projection.get('F') != ('MFJ' if joint else 'Single'):
+            raise ValueError('Oregon annual verification requires filing status to match the household profile.')
+
     def _period(self, row: YearSnapshot) -> Period:
         """Reconcile the federal wage bases and subtract Oregon employee charges."""
+        self._require_preview_household(row)
         period = super()._period(row)
         jobs = self.oregon_assumptions.jobs
         wages = quote_oregon_wage_cash(row.year, period.filing_status, jobs)
+        if any(job.assessable_hours > 8784 for job in jobs):
+            raise ValueError('Oregon annual verification allows up to 8,784 assessable hours per worker.')
+        if not period.working and any(job.gross_wages or job.assessable_hours for job in jobs):
+            raise ValueError('Oregon annual verification excludes employee payroll in a retired year.')
         # The projection stores gross wages per earner before payroll HSA.
         primary_gross, spouse_gross = row.projection['BT'], row.projection['BU']
         gross_wages = [job.gross_wages for job in jobs] + [0.0, 0.0]

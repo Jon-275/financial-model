@@ -7,8 +7,9 @@ import unittest
 from filing_profile import PROFILE_ROW
 from risk_engine.annual import AnnualModel
 from risk_engine.oregon_annual import OregonAnnualModel, OregonAnnualYear
-from risk_engine.oregon_funding import OregonWageInputs
+from risk_engine.oregon_funding import OregonWageInputs, quote_oregon_candidate
 from risk_engine.scenario import Scenario, load_scenario
+from risk_engine.tax import TaxInputs
 from state_catalog import OREGON_POLICY
 
 
@@ -70,6 +71,89 @@ class OregonAnnualTests(unittest.TestCase):
         self.assertEqual(projection['W'], 0)
         self.assertAlmostEqual(flow['N'], flow['M'])
         self.assertAlmostEqual(flow['Y'] - flow['N'] - flow['P'], flow['T'])
+
+    def test_joint_payroll_caps_use_spouse_hsa_and_settle_state_employee_cost_once(self) -> None:
+        """Use the federal and Oregon wage caps once per worker around the threshold."""
+        primary = OregonWageInputs(
+            gross_wages=200_000, elective_retirement_deferral=10_000, payroll_hsa_contribution=0,
+            assessable_hours=2000, employee_paid_leave_share=.6, employee_hours_assessment_share=.5,
+        )
+        scenario = self.fixture(wages=True)
+        for spouse_gross in (196_000, 200_000):
+            with self.subTest(spouse_gross=spouse_gross):
+                spouse = replace(
+                    primary, gross_wages=spouse_gross, elective_retirement_deferral=0,
+                    payroll_hsa_contribution=4000, assessable_hours=1700,
+                )
+                gross = primary.gross_wages + spouse_gross
+                snapshot = scenario.years[0]
+                row = replace(snapshot, projection={
+                    **snapshot.projection, 'D': 60, 'F': 'MFJ', 'I': gross, 'J': 10_000, 'K': 4000,
+                    'BT': primary.gross_wages, 'BU': spouse_gross,
+                })
+                joint = replace(scenario, years=(row,), inputs={
+                    **scenario.inputs, PROFILE_ROW: 'Joint', 9: 59, 11: 2, 54: 999, 121: 2,
+                })
+                model = OregonAnnualModel(joint, OregonAnnualYear(jobs=(primary, spouse), aca_eligible=False))
+                audit = model.run(((0, 0, 0, 0),), audit=True).years[0].audit
+                flow, projection = audit['Cash_Flow'], audit['Projection']
+
+                income_wages = gross - 14_000
+                payroll_wages = gross - 4000
+                capped = 192_300 + min(192_300, spouse_gross - 4000)
+                federal_payroll = .062 * capped + .0145 * payroll_wages + .009 * (payroll_wages - 250_000)
+                oregon_payroll = .001 * income_wages + .006 * capped + .012 * 3700
+                federal = model.periods[0].year_tax.evaluate(
+                    TaxInputs(income_wages, hsa_contribution=4000, payroll_tax=federal_payroll), 0, 0, 0,
+                )
+                current_tax = quote_oregon_candidate(
+                    2027, 'MFJ', federal, allowable_aca_credit=0, primary_age=62,
+                    spouse_age=60, federal_payroll_tax=federal_payroll,
+                ).tax_due
+                self.assertAlmostEqual(projection['AR'], federal_payroll, places=8)
+                self.assertAlmostEqual(flow['AB'], income_wages - oregon_payroll, places=8)
+                self.assertAlmostEqual(flow['M'], current_tax, places=8)
+                self.assertAlmostEqual(flow['N'], current_tax, places=8)
+                self.assertAlmostEqual(flow['T'], income_wages - oregon_payroll - current_tax - flow['P'], places=8)
+
+    def test_admission_rejects_oversized_hours_and_payroll_in_retirement(self) -> None:
+        """Keep Oregon employee facts within the workbook's per-worker and work-phase limits."""
+        working = self.fixture(wages=True)
+        job = OregonWageInputs(
+            gross_wages=80_000, elective_retirement_deferral=4000, payroll_hsa_contribution=2000,
+            assessable_hours=8784, employee_paid_leave_share=.6, employee_hours_assessment_share=.5,
+        )
+        OregonAnnualModel(working, OregonAnnualYear(jobs=(job,), aca_eligible=False))
+        with self.assertRaisesRegex(ValueError, '8,784'):
+            OregonAnnualModel(working, OregonAnnualYear(jobs=(replace(job, assessable_hours=8785),), aca_eligible=False))
+        retired_job = replace(job, gross_wages=0, elective_retirement_deferral=0, payroll_hsa_contribution=0)
+        zeros = replace(retired_job, assessable_hours=0)
+        OregonAnnualModel(self.fixture(), OregonAnnualYear(jobs=(zeros,), aca_eligible=False))
+        with self.assertRaisesRegex(ValueError, 'retired'):
+            OregonAnnualModel(self.fixture(), OregonAnnualYear(jobs=(retired_job,), aca_eligible=False))
+
+    def test_admission_rejects_household_outside_preview_scope(self) -> None:
+        """Match the preview's opening ages, SEPP switch, and survivor control."""
+        scenario = self.fixture()
+        row = scenario.years[0]
+        facts = OregonAnnualYear(jobs=(), aca_eligible=False)
+        OregonAnnualModel(replace(
+            scenario, inputs={**scenario.inputs, PROFILE_ROW: 'Joint', 8: 70, 9: 70, 54: 71},
+            years=(replace(row, projection={**row.projection, 'C': 71, 'D': 71, 'F': 'MFJ'}),),
+        ), facts)
+        for inputs, projection, message in (
+            ({8: 71}, {'C': 72}, 'opening age'),
+            ({PROFILE_ROW: 'Joint', 9: 71, 54: 999}, {'D': 72, 'F': 'MFJ'}, 'opening age'),
+            ({}, {'C': 63}, 'projection ages'),
+            ({68: 1}, {}, 'SEPP'),
+            ({PROFILE_ROW: 'Joint', 9: 59, 54: 61}, {'D': 60}, 'survivor'),
+            ({PROFILE_ROW: 'Joint', 9: 59, 54: 999}, {'D': 60}, 'filing status'),
+        ):
+            with self.subTest(inputs=inputs), self.assertRaisesRegex(ValueError, message):
+                OregonAnnualModel(replace(
+                    scenario, inputs={**scenario.inputs, **inputs},
+                    years=(replace(row, projection={**row.projection, **projection}),),
+                ), facts)
 
     def test_aca_cliff_settles_the_same_credit_and_oregon_liability_once(self) -> None:
         """A best but unfunded draw keeps the credit and records the actual shortfall."""
