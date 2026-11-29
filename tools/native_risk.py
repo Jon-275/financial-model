@@ -440,8 +440,8 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
                 or with_filing_identity or with_multi_state_pilot or with_multi_state_runtime
                 or (with_state_filing_preview and with_state_filing_runtime)):
             raise ValueError('Use one combined mode with state, household and dated Medicare inputs.')
-    if with_state_catalog and not with_state_filing_preview:
-        raise ValueError('The state catalog is available only in the annual preview.')
+    if with_state_catalog and not (with_state_filing_preview or with_state_filing_runtime):
+        raise ValueError('The state catalog requires the combined workbook.')
     _settings(m)
     _clone_annual(m, baseline, with_state_policy=with_state_policy,
                   with_single_native_profile=with_single_native_profile, with_irmaa_history=with_irmaa_history)
@@ -457,7 +457,11 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
     m.put(TRIAL,'A2','Enter a trial number in B3. Row 7 shows its results. Saved trials start in row 8. Enter 0 to return to the main plan.','report_caption')
     m.put(TRIAL,'A3','Trial to inspect','label');m.put(TRIAL,'B3',0,'input')
     m.put(TRIAL,'A4','Each pair has two saved rows. Random path 1 pairs with 1001 (add 1,000). Early-loss tests 2001–2013 pair with 2101–2113 (add 100). Tests 2201–2207 use fixed spending.','report_caption')
-    combined_runtime = {'with_state_filing_runtime': True} if with_state_filing_runtime else {}
+    combined_runtime = {}
+    if with_state_filing_runtime:
+        combined_runtime = {'with_state_filing_runtime': True}
+        if with_state_catalog:
+            combined_runtime['with_state_catalog'] = True
     native_capture.configure(m, baseline, with_state_policy=with_state_policy, with_filing_identity=with_filing_identity,
                              with_multi_state_runtime=with_multi_state_runtime, **combined_runtime)
     native_funding_paths.configure(m)

@@ -1,6 +1,9 @@
-"""Define the state catalog used by the guarded Texas workbook preview."""
+"""Define the guarded workbook state catalog and versioned risk contracts."""
 
-from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY
+from state_policy import (
+    CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY,
+    WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
+)
 
 
 POLICIES = (CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY)
@@ -8,7 +11,14 @@ WORKBOOK_SCHEMA = 'workbook-state-policy-v3'
 CATALOG = 'state-policy-catalog-v1'
 PREVIEW_SCHEMA = 'retirement-risk-state-catalog-preview-v1'
 PREVIEW_MARKET_DISABLED = 'This state preview can inspect trials. It cannot save market results.'
+NATIVE_SCHEMA = 'retirement-risk-native-v6'
+NATIVE_CONTEXT = 'native-risk-v6|'
 TEXAS_VERSION_CELL = 'B272'
+POLICY_VERSION_CELLS = (
+    WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL, TEXAS_VERSION_CELL,
+)
+CONTEXT_VALUES = (CATALOG, len(POLICIES), *(value for policy in POLICIES
+                                         for value in (policy.jurisdiction, policy.version)))
 MARKERS = (
     ('A270', 'State tax policy catalog'), ('B270', CATALOG),
     ('A271', 'State tax policy count'), ('B271', len(POLICIES)),
