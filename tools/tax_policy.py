@@ -12,6 +12,7 @@ from openpyxl.utils.cell import absolute_coordinate
 
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
 import published_tax
+import state_catalog
 import state_filing
 from filing_risk_identity import WORKBOOK_FILING_SCHEMA_CELL, WORKBOOK_FILING_SCHEMA_LABEL, WORKBOOK_FILING_SCHEMA_LABEL_CELL
 from state_policy import (
@@ -203,10 +204,12 @@ def candidate_formulas(ref, *, with_multi_state_policy=False):
 
 def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
                                     *, with_single_filing_profile: bool = False, with_multi_state_policy: bool = False,
-                                    with_state_filing: bool = False) -> None:
+                                    with_state_filing: bool = False, with_state_catalog: bool = False) -> None:
     """Author the state selector and verify the policy before annual calculations run."""
     if with_state_filing and not (with_single_filing_profile and with_multi_state_policy):
         raise ValueError('The combined tax gate requires both state and household filing inputs.')
+    if with_state_catalog and not with_state_filing:
+        raise ValueError('The state catalog requires the combined filing controls.')
     row = WORKBOOK_JURISDICTION_ROW
     code = CALIFORNIA_POLICY.jurisdiction
     selected = WORKBOOK_STATE_POLICY_SELECTION
@@ -215,11 +218,15 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
     for column in 'DEF':
         put('Inputs', f'{column}{row}', code, 'input')
     note = 'Use CA for California or FL for Florida. The household must live there all year.'
+    if with_state_catalog:
+        note = 'Choose California, Florida or Texas for a full-year resident.'
     put('Inputs', f'G{row}', note if with_multi_state_policy else WORKBOOK_JURISDICTION_NOTE, 'note')
 
     schema_ref = f'Tax_Tables!{absolute_coordinate(WORKBOOK_STATE_POLICY_SCHEMA_CELL)}'
     version_ref = f'Tax_Tables!{absolute_coordinate(WORKBOOK_CA_POLICY_VERSION_CELL)}'
     schema = MULTI_STATE_WORKBOOK_SCHEMA if with_multi_state_policy else WORKBOOK_STATE_POLICY_SCHEMA
+    if with_state_catalog:
+        schema = state_catalog.WORKBOOK_SCHEMA
     put('Tax_Tables', WORKBOOK_STATE_POLICY_SCHEMA_CELL, schema, 'note')
     put('Tax_Tables', WORKBOOK_CA_POLICY_VERSION_CELL, CALIFORNIA_POLICY.version, 'note')
     for cell, label in WORKBOOK_STATE_POLICY_TABLE_LABELS:
@@ -229,7 +236,8 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
     admitted = f'EXACT($B${row},"{code}")'
     expected_selection = f'"{code}"'
     if with_multi_state_policy:
-        admitted = f'OR({admitted},EXACT($B${row},"{FLORIDA_POLICY.jurisdiction}"))'
+        policies = state_catalog.POLICIES if with_state_catalog else (CALIFORNIA_POLICY, FLORIDA_POLICY)
+        admitted = 'OR(' + ','.join(f'EXACT($B${row},"{policy.jurisdiction}")' for policy in policies) + ')'
         expected_selection = f'$B${row}'
     checks = (f'EXACT($A${row},"{WORKBOOK_JURISDICTION_LABEL}"),_xlfn.ISFORMULA($B${row}),'
               f'{admitted},EXACT({selected},{expected_selection}),'
@@ -243,6 +251,13 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
         put('Tax_Tables', WORKBOOK_FLORIDA_POLICY_VERSION_CELL, FLORIDA_POLICY.version, 'note')
         checks += (f',NOT(_xlfn.ISFORMULA({florida_ref})),'
                    f'EXACT({florida_ref},"{FLORIDA_POLICY.version}")')
+    if with_state_catalog:
+        for cell, value in state_catalog.MARKERS:
+            put('Tax_Tables', cell, value, 'label' if cell.startswith('A') else 'note')
+            reference = f'Tax_Tables!{absolute_coordinate(cell)}'
+            match = (f'EXACT({reference},"{value}")' if isinstance(value, str)
+                     else f'AND(ISNUMBER({reference}),{reference}={value})')
+            checks += f',NOT(_xlfn.ISFORMULA({reference})),{match}'
     error = f'"{WORKBOOK_JURISDICTION_ERROR}"'
     tax_inputs = _tax_input_check(with_single_filing_profile=with_single_filing_profile,
                                   with_multi_state_policy=with_multi_state_policy)

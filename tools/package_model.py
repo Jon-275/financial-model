@@ -20,6 +20,7 @@ import native_risk
 import native_layout
 import decision_layout
 import native_package
+import state_catalog
 import state_filing
 from filing_risk_identity import WORKBOOK_FILING_SCHEMA_CELL
 from state_policy import MULTI_STATE_WORKBOOK_SCHEMA, WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_SCHEMA_CELL
@@ -91,9 +92,9 @@ def main():
                 for n,p in paths(revised).items():
                     overlay[n]={c.get('r'):c for c in read(revised,p).iter(x('c'))}
         with_state_policy = f'B{WORKBOOK_JURISDICTION_ROW}' in plan['cells'].get('Inputs', {})
-        with_multi_state_policy = (
-            plan['cells'].get('Tax_Tables', {}).get(WORKBOOK_STATE_POLICY_SCHEMA_CELL) == MULTI_STATE_WORKBOOK_SCHEMA
-        )
+        state_schema = plan['cells'].get('Tax_Tables', {}).get(WORKBOOK_STATE_POLICY_SCHEMA_CELL)
+        with_state_catalog = state_schema == state_catalog.WORKBOOK_SCHEMA
+        with_multi_state_policy = state_schema == MULTI_STATE_WORKBOOK_SCHEMA or with_state_catalog
         with_state_filing = (plan['cells'].get('Tax_Tables', {}).get(WORKBOOK_FILING_SCHEMA_CELL)
                              == state_filing.FILING_SCHEMA)
         profile_row = input_validation.WORKBOOK_HOUSEHOLD_PROFILE_ROW
@@ -205,7 +206,7 @@ def main():
                                    with_single_filing_profile=with_single_filing_profile,
                                    with_irmaa_history=with_irmaa_history,
                                    with_multi_state_policy=with_multi_state_policy,
-                                   with_state_filing=with_state_filing)
+                                   with_state_filing=with_state_filing, with_state_catalog=with_state_catalog)
             protection.apply(n, root)
             workbook_metadata.clear_revision_ids(root)
             changes[part]=pack(root); print(n,len(edits),flush=True)

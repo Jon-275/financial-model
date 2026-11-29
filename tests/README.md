@@ -29,6 +29,21 @@ The current build produces an audited Florida Single example with 1,000 paired p
 PYTHONPATH=tools python3 tests/state_filing_preview_acceptance.py "$build_dir/retirement-model.xlsm" --runtime
 ```
 
+The Texas annual preview is a calculation workbook without a macro. Use it to compare Joint and Single
+plans in California, Florida and Texas and to inspect individual trials. Saved market results require
+separate qualification. Build it and a matching CA/FL preview from the same fictional template.
+
+```sh
+for mode in state-filing-preview texas-annual-preview; do
+  python3 tools/model_plan.py "--test-$mode" workbook/build-template.xlsx "$build_dir/$mode.json"
+  python3 tools/author_model.py "$build_dir/$mode.json" "$build_dir/$mode-authored.xlsx"
+  python3 tools/package_model.py workbook/build-template.xlsx "$build_dir/$mode.json" \
+    "$build_dir/$mode-authored.xlsx" "$build_dir/$mode.xlsx"
+done
+PYTHONPATH=tools python3 tests/texas_annual_preview_acceptance.py \
+  "$build_dir/texas-annual-preview.xlsx" "$build_dir/state-filing-preview.xlsx"
+```
+
 For the archived California v2 format, use `--california-candidate`. The tracked-workbook audit uses the approved package and saved risk checksums.
 
 To build a Florida v4 candidate, follow the [state-policy build and comparison](../docs/development/model-contracts.md#florida-native-qualification). Use the full Florida fictional inputs for the release example.

@@ -1,6 +1,7 @@
 """Build a native Excel trial model from the same annual financial compiler."""
 import investment_results
 import irmaa_history
+import state_catalog
 import state_filing
 from copy import deepcopy
 import re
@@ -127,7 +128,7 @@ def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool 
 
 
 def filing_inspection_formula(*, with_state_policy: bool, with_irmaa_history: bool,
-                              with_state_filing: bool = False) -> str:
+                              with_state_filing: bool = False, with_state_catalog: bool = False) -> str:
     """Build the annual trial gate from the effective household and market inputs."""
     selected = f'Inputs!$B${PROFILE_ROW}'
     cloned = f'Trial_Inputs!$B${PROFILE_ROW}'
@@ -140,8 +141,8 @@ def filing_inspection_formula(*, with_state_policy: bool, with_irmaa_history: bo
     if with_state_filing:
         state = f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
         trial_state = f'Trial_Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
-        known_states = ','.join(f'EXACT({state},"{policy.jurisdiction}")'
-                                for policy in (CALIFORNIA_POLICY, FLORIDA_POLICY))
+        policies = state_catalog.POLICIES if with_state_catalog else (CALIFORNIA_POLICY, FLORIDA_POLICY)
+        known_states = ','.join(f'EXACT({state},"{policy.jurisdiction}")' for policy in policies)
         state_matches = f'IFERROR(AND(OR({known_states}),EXACT({state},{trial_state})),FALSE())'
         return (f'=IF(Inputs!B129<>"OK",Inputs!B129,IF({state_matches},{household},'
                 '"Check state identity for the annual trial"))')
@@ -152,7 +153,7 @@ def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
                           with_single_native_profile: bool = False, with_irmaa_history: bool = False,
                           with_filing_identity: bool = False, with_filing_candidate: bool = False,
                           with_multi_state_pilot: bool = False, with_state_filing_preview: bool = False,
-                          with_state_filing_runtime: bool = False) -> None:
+                          with_state_filing_runtime: bool = False, with_state_catalog: bool = False) -> None:
     """Author the selected trial calendar and the applicable input checks."""
     put = lambda a,v,s=None:m.put(MARKET,a,v,s)
     put('A1','Market path and annual prices','detail_title')
@@ -175,7 +176,8 @@ def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
         with_state_filing = with_state_filing_preview or with_state_filing_runtime
         batch_status = '=IF(AL6="OK",AL4,AL6)' if with_filing_candidate else MARKET_DISABLED_REASON
         if with_state_filing_preview:
-            batch_status = state_filing.PREVIEW_MARKET_DISABLED
+            batch_status = (state_catalog.PREVIEW_MARKET_DISABLED if with_state_catalog
+                            else state_filing.PREVIEW_MARKET_DISABLED)
         elif with_state_filing_runtime:
             batch_status = state_filing.BATCH_STATUS_FORMULA
         put('AL3', batch_status, 'report_caption')
@@ -190,7 +192,7 @@ def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
                     irmaa_history.workbook_status_formula(end_age=BATCH_HISTORY_HORIZON, prefix='Inputs!'),
                     'report_caption')
         put('AL4', filing_inspection_formula(with_state_policy=with_state_policy, with_irmaa_history=with_irmaa_history,
-                                            with_state_filing=with_state_filing),
+                                            with_state_filing=with_state_filing, with_state_catalog=with_state_catalog),
             'report_caption')
     elif with_multi_state_pilot:
         put('AL3', MULTI_STATE_PREVIEW_MARKET_DISABLED, 'report_caption')
@@ -423,7 +425,8 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
               with_single_native_profile: bool = False, with_irmaa_history: bool = False,
               with_filing_identity: bool = False, with_filing_candidate: bool = False,
               with_multi_state_pilot: bool = False, with_multi_state_runtime: bool = False,
-              with_state_filing_preview: bool = False, with_state_filing_runtime: bool = False) -> None:
+              with_state_filing_preview: bool = False, with_state_filing_runtime: bool = False,
+              with_state_catalog: bool = False) -> None:
     """Build the trial ledger while retaining the release guard in verification mode."""
     if with_filing_identity and not (with_state_policy and with_single_native_profile and with_irmaa_history):
         raise ValueError('Native filing identity requires the guarded California diagnostic with dated Medicare history.')
@@ -437,6 +440,8 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
                 or with_filing_identity or with_multi_state_pilot or with_multi_state_runtime
                 or (with_state_filing_preview and with_state_filing_runtime)):
             raise ValueError('Use one combined mode with state, household and dated Medicare inputs.')
+    if with_state_catalog and not with_state_filing_preview:
+        raise ValueError('The state catalog is available only in the annual preview.')
     _settings(m)
     _clone_annual(m, baseline, with_state_policy=with_state_policy,
                   with_single_native_profile=with_single_native_profile, with_irmaa_history=with_irmaa_history)
@@ -444,7 +449,7 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
                           with_irmaa_history=with_irmaa_history, with_filing_identity=with_filing_identity,
                           with_filing_candidate=with_filing_candidate, with_multi_state_pilot=with_multi_state_pilot,
                           with_state_filing_preview=with_state_filing_preview,
-                          with_state_filing_runtime=with_state_filing_runtime)
+                          with_state_filing_runtime=with_state_filing_runtime, with_state_catalog=with_state_catalog)
     _bind_annual(m, with_single_native_profile=with_single_native_profile)
     native_balance_checks.configure(m)
     native_random.configure(m.put)
@@ -460,7 +465,8 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
                              with_multi_state_runtime=with_multi_state_runtime, **combined_runtime)
     if with_multi_state_pilot or with_state_filing_preview:
         if with_state_filing_preview:
-            schema, message = state_filing.NATIVE_SCHEMA, state_filing.PREVIEW_MARKET_DISABLED
+            schema, message = ((state_catalog.PREVIEW_SCHEMA, state_catalog.PREVIEW_MARKET_DISABLED)
+                               if with_state_catalog else (state_filing.NATIVE_SCHEMA, state_filing.PREVIEW_MARKET_DISABLED))
             short_status = 'Saved results unavailable in this preview'
         else:
             schema, message = MULTI_STATE_NATIVE_SCHEMA, MULTI_STATE_PREVIEW_MARKET_DISABLED

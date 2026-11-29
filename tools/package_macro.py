@@ -133,8 +133,10 @@ def verify_project(
 def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: bool,
                                state_filing_preflight: bool = False) -> None:
     """Keep completed and partial schema markers with their own runner."""
-    from risk_engine.scenario import workbook_has_multi_state_policy, workbook_has_state_filing
+    from risk_engine.scenario import workbook_has_multi_state_policy, workbook_has_state_catalog, workbook_has_state_filing
 
+    if workbook_has_state_catalog(workbook):
+        raise ValueError('The state catalog preview cannot be packaged with a market runner.')
     if state_filing_preflight:
         return  # The dedicated pairing check verifies the complete formula graph.
     if workbook_has_state_filing(workbook):
