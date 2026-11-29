@@ -201,6 +201,17 @@ def _eligible_federal_tax(inputs: OregonFederalTaxInputs) -> float:
     return _amount(eligible, 'eligible federal income tax')
 
 
+def _federal_agi_boundaries(joint: bool) -> tuple[int, tuple[int, ...]]:
+    """Return the exemption limit and federal subtraction cap steps."""
+    scale = 2 if joint else 1
+    return 100_000 * scale, tuple(step * scale for step in (125_000, 130_000, 135_000, 140_000, 145_000))
+
+
+def _income_chart(joint: bool, basis: OregonIncomeBasis) -> tuple[tuple[float, int, int, float], ...]:
+    """Return the Oregon taxable-income chart for the chosen quote."""
+    return _JOINT_CHART if joint else _INCOME_SCHEDULES[basis].single_chart
+
+
 def estimate_oregon_income_tax(
     year: int, filing_status: str, inputs: OregonIncomeInputs, *, basis: OregonIncomeBasis | None = None,
 ) -> OregonIncomeTaxQuote:
@@ -242,18 +253,15 @@ def estimate_oregon_income_tax(
     oregon_agi = federal_agi + additions - social_security - other_subtractions
     oregon_agi = _amount(oregon_agi, 'adjusted gross income', allow_negative=True)
 
-    thresholds = (250_000, 260_000, 270_000, 280_000, 290_000) if joint else (
-        125_000, 130_000, 135_000, 140_000, 145_000,
-    )
+    exemption_limit, thresholds = _federal_agi_boundaries(joint)
     eligible_federal_tax = _eligible_federal_tax(inputs.federal_tax)
     federal_subtraction = min(eligible_federal_tax, _FEDERAL_SUBTRACTION_CAPS[bisect_right(thresholds, federal_agi)])
     taxable_income = max(0.0, oregon_agi - deduction - federal_subtraction)
-    chart = _JOINT_CHART if joint else schedule.single_chart
+    chart = _income_chart(joint, basis)
     _, base, excess, rate = next(bracket for bracket in chart if taxable_income <= bracket[0])
     gross_tax = base + (taxable_income - excess) * rate
 
-    available_credit = (schedule.exemption_credit * (2 if joint else 1)
-                        if federal_agi <= (200_000 if joint else 100_000) else 0)
+    available_credit = schedule.exemption_credit * (2 if joint else 1) if federal_agi <= exemption_limit else 0
     credit = min(available_credit, gross_tax)
     return OregonIncomeTaxQuote(
         year, _INCOME_ASSUMPTION_YEAR, basis, oregon_agi, deduction, eligible_federal_tax,
