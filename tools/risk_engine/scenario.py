@@ -1128,7 +1128,7 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
     state_runtime = native_state_runtime or (
         not (allow_state_pilot or allow_household_diagnostic or allow_state_filing_preview)
         and _has_state_runtime_schema(raw))
-    state_pilot = not state_runtime and workbook_has_multi_state_policy(raw)
+    state_pilot = not state_runtime and (with_state_filing or workbook_has_multi_state_policy(raw))
     multi_state = state_pilot or state_runtime
     explicit_policy = None
     if state_runtime:
@@ -1136,7 +1136,9 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
                                                 with_state_filing=with_state_filing)
     elif state_pilot:
         selected = _integer(_cell(raw['Inputs']['B4'], 'Inputs!B4'), 'Inputs!B4', 1, 3)
-        if with_state_filing and allow_state_filing_preview:
+        if with_state_filing:
+            if not allow_state_filing_preview:
+                _invalid('Risk_Data!Z2', 'the combined preview cannot produce a market run')
             explicit_policy = _state_pilot_policy(raw, cached, selected=selected, with_state_filing=True)
         else:
             explicit_policy = _workbook_state_policy(raw, cached, selected=selected, allow_state_pilot=allow_state_pilot)
