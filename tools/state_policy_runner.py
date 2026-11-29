@@ -217,12 +217,14 @@ def _with_state_filing_preflight(source: str) -> str:
         'selected filing and California identity', 'selected filing and state identity')
 
 
-def _verify_multi_state_formulas(workbook: Workbook, *, with_state_filing_runtime: bool = False) -> None:
+def _verify_multi_state_formulas(workbook: Workbook, *, with_state_filing_runtime: bool = False,
+                                 with_state_catalog: bool = False) -> None:
     """Check that every compiled state-policy record field uses its intended formula."""
     if with_state_filing_runtime:
-        from risk_engine.scenario import validate_state_filing_layout
+        from risk_engine.scenario import validate_state_catalog_layout, validate_state_filing_layout
 
-        validate_state_filing_layout(workbook)
+        validate = validate_state_catalog_layout if with_state_catalog else validate_state_filing_layout
+        validate(workbook)
         _verify_state_filing_save_formulas(workbook)
         gate = BATCH_STATUS_FORMULA
     else:
@@ -245,7 +247,7 @@ def _verify_multi_state_formulas(workbook: Workbook, *, with_state_filing_runtim
             formulas[address] = value
 
     write_context(collect, tax.get, with_state_policy=True, with_multi_state_runtime=not with_state_filing_runtime,
-                  with_state_filing_runtime=with_state_filing_runtime)
+                  with_state_filing_runtime=with_state_filing_runtime, with_state_catalog=with_state_catalog)
     for row in workbook['Market_Paths'].iter_rows(min_row=3, min_col=54, max_col=56):
         for cell in row:
             if cell.value is None:
@@ -280,12 +282,16 @@ def _verify_state_filing_save_formulas(workbook: Workbook) -> None:
 
 
 def verify_pairing(draft: Path, *, with_multi_state_runtime: bool = False,
-                   with_state_filing_runtime: bool = False) -> None:
+                   with_state_filing_runtime: bool = False, with_state_catalog: bool = False) -> None:
     """Check that the workbook layout and assumption formula match the candidate."""
-    from risk_engine.scenario import workbook_has_state_filing
+    from risk_engine.scenario import workbook_has_state_catalog, workbook_has_state_filing
 
     if with_multi_state_runtime and with_state_filing_runtime:
         raise ValueError('Select one native state runner.')
+    if with_state_catalog:
+        if with_multi_state_runtime or with_state_filing_runtime:
+            raise ValueError('Select the native state catalog on its own.')
+        with_state_filing_runtime = True
     workbook = load_workbook(draft, read_only=True, keep_links=False)
     try:
         required = {'Inputs', 'Tax_Tables', 'Projection', 'Risk_Data', 'Market_Paths'}
@@ -296,10 +302,13 @@ def verify_pairing(draft: Path, *, with_multi_state_runtime: bool = False,
             required.update((*MODEL_SHEETS.values(), *NATIVE_SHEETS, 'Risk_Settings', DATA_SHEET))
         if not required.issubset(workbook.sheetnames) or workbook['Risk_Data']['Z4'].value != ENGINE:
             raise ValueError('Use a native workbook that matches the state-policy runner engine.')
+        if workbook_has_state_catalog(workbook) and not with_state_catalog:
+            raise ValueError('The state catalog requires a matching native layout.')
         if workbook_has_state_filing(workbook) and not with_state_filing_runtime:
             raise ValueError('The combined filing and state workbook requires its dedicated runner.')
         if with_multi_state_runtime or with_state_filing_runtime:
-            _verify_multi_state_formulas(workbook, with_state_filing_runtime=with_state_filing_runtime)
+            _verify_multi_state_formulas(workbook, with_state_filing_runtime=with_state_filing_runtime,
+                                         with_state_catalog=with_state_catalog)
             return
         explicit = validate_native_state_policy_format(workbook, legacy_schema=SCHEMA)
         prefix = WORKBOOK_STATE_POLICY_NATIVE_CONTEXT if explicit else CONTEXT_PREFIX

@@ -633,6 +633,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author the combined state and household candidate for native qualification.')
     states.add_argument('--test-texas-annual-preview', action='store_true',
                         help='Author an annual CA, FL and TX preview with no saved market runs.')
+    states.add_argument('--test-state-catalog-runtime', action='store_true',
+                        help='Author a disposable CA, FL and TX native runtime draft.')
     household = parser.add_mutually_exclusive_group()
     household.add_argument('--test-single-filing-profile', action='store_true',
                            help='Author a disposable Joint or Single workbook without native market risk.')
@@ -651,7 +653,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
     if (options.test_florida_policy or options.test_multi_state_runtime) and old_filing_mode:
         parser.error('Use the Florida state pilot separately from the Single filing workbook.')
     if (options.test_state_filing_preview or options.test_state_filing_runtime
-            or options.test_texas_annual_preview) and old_filing_mode:
+            or options.test_texas_annual_preview or options.test_state_catalog_runtime) and old_filing_mode:
         parser.error('Select the combined state and filing mode on its own.')
     return options
 
@@ -664,9 +666,10 @@ def main() -> None:
     m=sys.modules[__name__]
     with_filing_candidate = options.test_single_native_candidate
     with_filing_identity = options.test_single_native_identity or with_filing_candidate
-    with_state_catalog = options.test_texas_annual_preview
-    with_state_preview = options.test_state_filing_preview or with_state_catalog
-    with_state_filing = with_state_preview or options.test_state_filing_runtime
+    with_state_catalog = options.test_texas_annual_preview or options.test_state_catalog_runtime
+    with_state_preview = options.test_state_filing_preview or options.test_texas_annual_preview
+    with_state_runtime = options.test_state_filing_runtime or options.test_state_catalog_runtime
+    with_state_filing = with_state_preview or with_state_runtime
     with_multi_state_policy = options.test_florida_policy or options.test_multi_state_runtime or with_state_filing
     with_state_policy = options.test_california_policy or with_filing_identity or with_multi_state_policy
     with_history = options.test_single_irmaa_history or with_filing_identity or with_state_filing
@@ -736,7 +739,7 @@ def main() -> None:
                           with_multi_state_pilot=options.test_florida_policy,
                           with_multi_state_runtime=options.test_multi_state_runtime,
                           with_state_filing_preview=with_state_preview,
-                          with_state_filing_runtime=options.test_state_filing_runtime,
+                          with_state_filing_runtime=with_state_runtime,
                           with_state_catalog=with_state_catalog)
     if options.test_single_filing_profile:
         _diagnostic_single_household(wb)
