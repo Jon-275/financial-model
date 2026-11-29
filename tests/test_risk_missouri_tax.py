@@ -25,6 +25,21 @@ class MissouriTaxTests(unittest.TestCase):
         self.assertAlmostEqual(concentrated.total_tax, 759.508)
         self.assertEqual(negative.total_tax, concentrated.total_tax)
 
+    def test_combined_owner_share_rounds_and_pays_each_bracket(self) -> None:
+        """Use whole percentages that add to exactly 100 at the half-point."""
+        owner, spouse = MissouriOwner(45, 26_361), MissouriOwner(45, 25_839)
+        quote = estimate_missouri_tax(2026, 'MFJ', owner, 0, spouse)
+        self.assertEqual(quote.owner_taxable_income, (10_200, 9_800))
+        self.assertAlmostEqual(quote.owner_tax[0], 298.908)
+        self.assertAlmostEqual(quote.owner_tax[1], 280.108)
+
+    def test_negative_federal_agi_is_floored_before_state_additions(self) -> None:
+        """Preserve the Missouri addition after applying the federal AGI floor."""
+        owner = MissouriOwner(45, -20_000, other_state_additions=20_100)
+        result = estimate_missouri_tax(2026, 'Single', owner, 0)
+        self.assertEqual(result.owner_adjusted_gross_income, (20_100,))
+        self.assertAlmostEqual(result.total_tax, 59.60)
+
     def test_federal_deduction_uses_missouri_agi_tiers(self) -> None:
         """Check the federal deduction just before and after a percentage boundary."""
         for agi, expected in ((25_000, 3_500), (25_001, 2_500), (125_000, 500), (125_001, 0)):
