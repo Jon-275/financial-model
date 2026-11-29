@@ -30,6 +30,8 @@ from enum import StrEnum
 from math import inf
 from sys import float_info
 
+from .oregon_indexed_forecast import OregonIndexedIncomeForecast
+
 
 _INCOME_ASSUMPTION_YEAR = 2026
 _FEDERAL_SUBTRACTION_CAPS = (8_750, 7_000, 5_250, 3_500, 1_750, 0)
@@ -44,6 +46,7 @@ class OregonIncomeBasis(StrEnum):
 
     OR_ESTIMATE_2026 = 'or-estimate-2026'
     LEGISLATIVE_REVENUE_2026 = 'legislative-revenue-2026'
+    STATUTORY_INDEX_FORECAST = 'statutory-index-forecast'
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +128,7 @@ class OregonIncomeTaxQuote:
     tax_before_exemption_credit: float
     exemption_credit: float
     income_tax: float
+    forecast: OregonIndexedIncomeForecast | None = None
 
     @property
     def is_forecast(self) -> bool:
@@ -213,22 +217,38 @@ def _income_chart(joint: bool, basis: OregonIncomeBasis) -> tuple[tuple[float, i
 
 
 def estimate_oregon_income_tax(
-    year: int, filing_status: str, inputs: OregonIncomeInputs, *, basis: OregonIncomeBasis | None = None,
+    year: int, filing_status: str, inputs: OregonIncomeInputs, *,
+    basis: OregonIncomeBasis | None = None, forecast: OregonIndexedIncomeForecast | None = None,
 ) -> OregonIncomeTaxQuote:
     """Price state income tax on an identified liability schedule.
 
     A 2026 quote defaults to OR-ESTIMATE. Choose LEGISLATIVE_REVENUE_2026 for
     a new 2027 nominal forecast. The explicit OR_ESTIMATE_2026 basis can also
-    reproduce a forecast from the original estimate.
+    reproduce a forecast from the original estimate. For a CPI-indexed quote,
+    supply an explicit forecast for the tax year.
     """
-    _check_year(year)
-    if basis is None:
-        if year != _INCOME_ASSUMPTION_YEAR:
-            raise ValueError('An Oregon forecast requires an explicit income basis.')
-        basis = OregonIncomeBasis.OR_ESTIMATE_2026
-    if not isinstance(basis, OregonIncomeBasis):
-        raise ValueError('Choose a published Oregon income basis.')
-    schedule = _INCOME_SCHEDULES[basis]
+    if forecast is None:
+        _check_year(year)
+        if basis is None:
+            if year != _INCOME_ASSUMPTION_YEAR:
+                raise ValueError('An Oregon forecast requires an explicit income basis.')
+            basis = OregonIncomeBasis.OR_ESTIMATE_2026
+        if basis is OregonIncomeBasis.STATUTORY_INDEX_FORECAST:
+            raise ValueError('The indexed Oregon income basis requires an explicit CPI-U forecast.')
+        if not isinstance(basis, OregonIncomeBasis):
+            raise ValueError('Choose a published Oregon income basis.')
+        schedule = _INCOME_SCHEDULES[basis]
+        assumption_year = _INCOME_ASSUMPTION_YEAR
+        caps = _FEDERAL_SUBTRACTION_CAPS
+    else:
+        if basis is not None:
+            raise ValueError('Choose one Oregon income basis for the quote.')
+        if not isinstance(forecast, OregonIndexedIncomeForecast) or type(year) is not int or forecast.year != year:
+            raise ValueError('The Oregon forecast must match the quote tax year.')
+        basis = OregonIncomeBasis.STATUTORY_INDEX_FORECAST
+        schedule = forecast
+        assumption_year = forecast.observed_through_year
+        caps = forecast.federal_subtraction_caps
     if filing_status not in ('Single', 'MFJ'):
         raise ValueError('Oregon filing status must be Single or MFJ.')
     if not isinstance(inputs, OregonIncomeInputs):
@@ -255,17 +275,20 @@ def estimate_oregon_income_tax(
 
     exemption_limit, thresholds = _federal_agi_boundaries(joint)
     eligible_federal_tax = _eligible_federal_tax(inputs.federal_tax)
-    federal_subtraction = min(eligible_federal_tax, _FEDERAL_SUBTRACTION_CAPS[bisect_right(thresholds, federal_agi)])
+    federal_subtraction = min(eligible_federal_tax, caps[bisect_right(thresholds, federal_agi)])
     taxable_income = max(0.0, oregon_agi - deduction - federal_subtraction)
-    chart = _income_chart(joint, basis)
+    if forecast is not None:
+        chart = forecast.joint_chart if joint else forecast.single_chart
+    else:
+        chart = _income_chart(joint, basis)
     _, base, excess, rate = next(bracket for bracket in chart if taxable_income <= bracket[0])
     gross_tax = base + (taxable_income - excess) * rate
 
     available_credit = schedule.exemption_credit * (2 if joint else 1) if federal_agi <= exemption_limit else 0
     credit = min(available_credit, gross_tax)
     return OregonIncomeTaxQuote(
-        year, _INCOME_ASSUMPTION_YEAR, basis, oregon_agi, deduction, eligible_federal_tax,
-        federal_subtraction, taxable_income, gross_tax, credit, gross_tax - credit,
+        year, assumption_year, basis, oregon_agi, deduction, eligible_federal_tax,
+        federal_subtraction, taxable_income, gross_tax, credit, gross_tax - credit, forecast,
     )
 
 
