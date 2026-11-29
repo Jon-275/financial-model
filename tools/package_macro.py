@@ -16,6 +16,7 @@ from filing_native_candidate import verify_filing_candidate
 from filing_policy_runner import filing_policy_runner_source, reject_filing_runner_layout
 from release_workbook import approved_workbook_receipt
 from risk_engine.scenario import workbook_has_explicit_state_policy
+import state_catalog
 from state_policy_runner import state_policy_runner_source, verify_pairing
 from vba_declarations import audit_vba_declarations
 
@@ -55,8 +56,13 @@ def audit_project_metadata(payload, module_names):
 
 def _runner_source(state_policy_preflight: bool, test_runner_source: str | None, *,
                    filing_candidate: bool = False, multi_state_preflight: bool = False,
-                   state_filing_preflight: bool = False) -> str:
+                   state_filing_preflight: bool = False, state_catalog_preflight: bool = False) -> str:
     """Select one audited source without changing the published default."""
+    if state_catalog_preflight:
+        if (state_policy_preflight or multi_state_preflight or state_filing_preflight or filing_candidate
+                or test_runner_source is not None):
+            raise ValueError('The state catalog must use only its reviewed preflight.')
+        return state_policy_runner_source(SOURCE.read_text(encoding='ascii'), with_state_catalog=True)
     if state_filing_preflight:
         if state_policy_preflight or multi_state_preflight or filing_candidate or test_runner_source is not None:
             raise ValueError('The combined filing and state candidate must use only its reviewed preflight.')
@@ -80,11 +86,13 @@ def _runner_source(state_policy_preflight: bool, test_runner_source: str | None,
 def verify_project(
     path: str | Path, *, state_policy_preflight: bool = False, test_runner_source: str | None = None,
     filing_candidate: bool = False, multi_state_preflight: bool = False, state_filing_preflight: bool = False,
+    state_catalog_preflight: bool = False,
 ) -> None:
     """Require the selected runner, empty document modules and approved references."""
     expected_runner = _runner_source(state_policy_preflight, test_runner_source, filing_candidate=filing_candidate,
                                      multi_state_preflight=multi_state_preflight,
-                                     state_filing_preflight=state_filing_preflight)
+                                     state_filing_preflight=state_filing_preflight,
+                                     state_catalog_preflight=state_catalog_preflight)
     with ZipFile(path) as archive:
         book = etree.fromstring(archive.read('xl/workbook.xml'))
         _reject_mfs_diagnostic(book)
@@ -94,10 +102,13 @@ def verify_project(
             raw = load_workbook(path, read_only=True, keep_links=False)
             try:
                 _require_compatible_layout(raw, multi_state_preflight=multi_state_preflight,
-                                           state_filing_preflight=state_filing_preflight)
+                                           state_filing_preflight=state_filing_preflight,
+                                           state_catalog_preflight=state_catalog_preflight)
             finally:
                 raw.close()
-        if state_policy_preflight or multi_state_preflight or state_filing_preflight:
+        if state_catalog_preflight:
+            verify_pairing(Path(path), with_state_catalog=True)
+        elif state_policy_preflight or multi_state_preflight or state_filing_preflight:
             verify_pairing(Path(path), with_multi_state_runtime=multi_state_preflight,
                            with_state_filing_runtime=state_filing_preflight)
         sheets = book.find('{*}sheets')
@@ -116,6 +127,8 @@ def verify_project(
                 source_name = 'multi-state preflight'
             if state_filing_preflight:
                 source_name = 'combined filing and state preflight'
+            if state_catalog_preflight:
+                source_name = 'state catalog preflight'
             raise ValueError(f'The embedded runner differs from its {source_name} source.')
         audit_vba_declarations(runner)
         for source in modules.values():
@@ -131,12 +144,16 @@ def verify_project(
 
 
 def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: bool,
-                               state_filing_preflight: bool = False) -> None:
+                               state_filing_preflight: bool = False, state_catalog_preflight: bool = False) -> None:
     """Keep completed and partial schema markers with their own runner."""
     from risk_engine.scenario import workbook_has_multi_state_policy, workbook_has_state_catalog, workbook_has_state_filing
 
+    if state_catalog_preflight:
+        if 'Risk_Data' not in workbook.sheetnames or workbook['Risk_Data']['Z2'].value != state_catalog.NATIVE_SCHEMA:
+            raise ValueError('The state catalog preflight requires the native v6 workbook.')
+        return  # The dedicated pairing check verifies the complete formula graph.
     if workbook_has_state_catalog(workbook):
-        raise ValueError('The state catalog preview cannot be packaged with a market runner.')
+        raise ValueError('The state catalog preview or runtime cannot use a legacy market runner.')
     if state_filing_preflight:
         return  # The dedicated pairing check verifies the complete formula graph.
     if workbook_has_state_filing(workbook):
@@ -156,6 +173,7 @@ def verify_released_project(path: str | Path) -> None:
 def package_macro(
     source: str | Path, destination: str | Path, *, state_policy_preflight: bool = False, test_runner_source: str | None = None,
     filing_candidate: bool = False, multi_state_preflight: bool = False, state_filing_preflight: bool = False,
+    state_catalog_preflight: bool = False,
 ) -> None:
     """Package the default released runner or an explicitly selected candidate."""
     source, destination = Path(source), Path(destination)
@@ -166,20 +184,25 @@ def package_macro(
     with ZipFile(source) as original:
         _reject_mfs_diagnostic(etree.fromstring(original.read('xl/workbook.xml')))
     source_text = _runner_source(state_policy_preflight, test_runner_source, filing_candidate=filing_candidate,
-                                 multi_state_preflight=multi_state_preflight, state_filing_preflight=state_filing_preflight)
+                                 multi_state_preflight=multi_state_preflight, state_filing_preflight=state_filing_preflight,
+                                 state_catalog_preflight=state_catalog_preflight)
     if filing_candidate:
         verify_filing_candidate(source)
     else:
         draft = load_workbook(source, read_only=True, keep_links=False)
         try:
             _require_compatible_layout(draft, multi_state_preflight=multi_state_preflight,
-                                       state_filing_preflight=state_filing_preflight)
-            if (not (state_policy_preflight or multi_state_preflight or state_filing_preflight) and test_runner_source is None
+                                       state_filing_preflight=state_filing_preflight,
+                                       state_catalog_preflight=state_catalog_preflight)
+            if (not (state_policy_preflight or multi_state_preflight or state_filing_preflight or state_catalog_preflight)
+                    and test_runner_source is None
                     and workbook_has_explicit_state_policy(draft)):
                 raise ValueError('An explicit state policy workbook requires the state-policy preflight candidate.')
         finally:
             draft.close()
-    if state_policy_preflight or multi_state_preflight or state_filing_preflight:
+    if state_catalog_preflight:
+        verify_pairing(source, with_state_catalog=True)
+    elif state_policy_preflight or multi_state_preflight or state_filing_preflight:
         verify_pairing(source, with_multi_state_runtime=multi_state_preflight,
                        with_state_filing_runtime=state_filing_preflight)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -204,7 +227,7 @@ def package_macro(
             workbook.save()
         verify_project(build, state_policy_preflight=state_policy_preflight, test_runner_source=test_runner_source,
                        filing_candidate=filing_candidate, multi_state_preflight=multi_state_preflight,
-                       state_filing_preflight=state_filing_preflight)
+                       state_filing_preflight=state_filing_preflight, state_catalog_preflight=state_catalog_preflight)
         # One filesystem operation publishes the complete file and refuses to overwrite another run.
         link(build, destination)
 
@@ -220,6 +243,9 @@ if __name__ == '__main__':
                            help='Package the CA and FL preflight for desktop qualification.')
     preflight.add_argument('--state-filing-preflight', action='store_true',
                            help='Package the combined Joint, Single, CA and FL preflight for desktop qualification.')
+    preflight.add_argument('--state-catalog-preflight', action='store_true',
+                           help='Package the CA, FL and TX state catalog preflight for desktop qualification.')
     args = parser.parse_args()
     package_macro(args.source, args.destination, state_policy_preflight=args.state_policy_preflight,
-                  multi_state_preflight=args.multi_state_preflight, state_filing_preflight=args.state_filing_preflight)
+                  multi_state_preflight=args.multi_state_preflight, state_filing_preflight=args.state_filing_preflight,
+                  state_catalog_preflight=args.state_catalog_preflight)
