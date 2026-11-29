@@ -79,10 +79,10 @@ class OregonIndexedIncomeForecast:
             raise ValueError('The Oregon CPI observation year must precede the forecast tax year.')
         if not isinstance(self.cpi_u_average, Decimal) or not self.cpi_u_average.is_finite() or self.cpi_u_average <= 0:
             raise ValueError('An Oregon forecast needs a positive finite Decimal CPI-U average.')
-        if self.cpi_u_average >= _SINGLE_TOP * _BRACKET_BASE_CPI / _SINGLE_MIDDLE:
+        annual_cpi = Fraction(self.cpi_u_average)
+        if annual_cpi >= _SINGLE_TOP * _BRACKET_BASE_CPI / _SINGLE_MIDDLE:
             raise ValueError('The indexed Oregon middle bracket reaches the fixed top bracket.')
 
-        annual_cpi = Fraction(self.cpi_u_average)
         bracket_index = max(1, annual_cpi / _BRACKET_BASE_CPI)
         lower = _floor_multiple(_SINGLE_LOWER * bracket_index, 50)
         middle = _floor_multiple(_SINGLE_MIDDLE * bracket_index, 50)
