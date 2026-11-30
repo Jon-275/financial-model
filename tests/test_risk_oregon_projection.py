@@ -179,6 +179,7 @@ class OregonProjectionTests(TestCase):
         annual = OregonProjectionModel(
             scenario, calendar, (*facts, replace(facts[-1], year=2029)), stress_through_age=65,
         )
+        self.assertEqual(tuple(year.age for year in annual.run(annual.baseline_returns).years), (63, 64))
         self.assertEqual(price_path(annual, (0., 0.)).ages, (63, 64))
         self.assertEqual(price_path(annual, (0., 0., 0.), end_age=65).ages, (63, 64, 65))
 
@@ -202,3 +203,15 @@ class OregonProjectionTests(TestCase):
         wrong_owner = (replace(facts[0], primary_deferral_share=0.), facts[1])
         with self.assertRaisesRegex(ValueError, 'modeled account owner'):
             OregonProjectionModel(scenario, self.calendar, wrong_owner)
+        with self.assertRaisesRegex(ValueError, 'HSA account owner'):
+            OregonProjectionModel(replace(scenario, inputs={**scenario.inputs, 121: 3}), self.calendar, facts)
+
+    def test_employer_contributions_belong_to_a_paid_worker(self) -> None:
+        """An inactive spouse's retirement account cannot receive the primary worker's match."""
+        scenario, facts = self.fixture(joint=True)
+        first, second = scenario.years
+        first = replace(first, projection={**first.projection, 'BT': 300_000, 'BU': 0, 'L': 1_000})
+        scenario = replace(scenario, years=(first, second), inputs={**scenario.inputs, 11: 1, 97: 2})
+        facts = (replace(facts[0], spouse_hours=0), facts[1])
+        with self.assertRaisesRegex(ValueError, 'employer contributions require wages'):
+            OregonProjectionModel(scenario, self.calendar, facts)

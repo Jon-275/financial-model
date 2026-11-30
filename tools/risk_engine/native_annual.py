@@ -13,9 +13,9 @@ class NativeAnnualModel(AnnualModel):
     medical_floor=0
 
     @property
-    def market_end_age(self) -> int:
-        """Select the default run horizon when a caller supplies no stress age."""
-        return self.ages[-1]
+    def _market_periods(self) -> tuple[Period, ...]:
+        """Return the calendar available for repricing and required stresses."""
+        return self.periods
 
     def _bind_market_period(self, period: Period) -> Period:
         """Bind policy-specific cash after market prices reprice the year."""
@@ -43,9 +43,10 @@ def price_path(model,inflation_rates,*,end_age=None,medical_floor=0):
     that this annual approximation omits.
     """
     if end_age is None:
-        end_age = model.market_end_age if isinstance(model, NativeAnnualModel) else model.ages[-1]
+        end_age = model.ages[-1]
+    coverage = model._market_periods if isinstance(model, NativeAnnualModel) else model.periods
     length=end_age-model.opening_age
-    if length<1 or length>len(model.periods) or len(inflation_rates)!=length:
+    if length<1 or length>len(coverage) or len(inflation_rates)!=length:
         raise ValueError('The independent calendar must cover the selected end age.')
     rates=tuple(inflation_rates)
     if any(not isfinite(r) or r<=-1 for r in rates):
@@ -66,7 +67,7 @@ def price_path(model,inflation_rates,*,end_age=None,medical_floor=0):
     benefit_peak=1 if model.opening_age>=i[45] else 0
     constant=len(set(rates))==1
     periods=[]
-    for elapsed,(period,rate) in enumerate(zip(model.periods[:length],rates,strict=True),1):
+    for elapsed,(period,rate) in enumerate(zip(coverage[:length],rates,strict=True),1):
         cpi=(1+rate)**elapsed if constant else cpi*(1+rate)
         med_rate=(i[132] if rate==base_inflation
                   else (1+i[132])*(1+rate)/(1+base_inflation)-1)

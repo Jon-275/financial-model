@@ -58,13 +58,17 @@ class OregonProjectionModel(NativeAnnualModel):
         profile = inputs.get(PROFILE_ROW)
         if profile not in ('Single', 'Joint'):
             raise ValueError('Oregon projections require a Single or Joint household.')
-        traditional_owner = inputs.get(97)
-        if type(traditional_owner) not in (int, float) or traditional_owner not in ((1, 2) if profile == 'Joint' else (1,)):
-            raise ValueError('Choose the traditional account owner for the Oregon household.')
+        owners = (1, 2) if profile == 'Joint' else (1,)
+        for field, account in ((97, 'traditional'), (121, 'HSA')):
+            owner = inputs.get(field)
+            if type(owner) not in (int, float) or owner not in owners:
+                raise ValueError(f'Choose the {account} account owner for the Oregon household.')
         if profile == 'Joint' and (type(inputs.get(11)) not in (int, float) or inputs[11] not in (1, 2)):
             raise ValueError('Oregon Joint projections require one or two employee slots.')
         if inputs.get(47) != 0 or inputs.get(68) != 0:
             raise ValueError('Oregon projections currently exclude Roth conversions and SEPP.')
+        if any(inputs.get(field) != 0 for field in (63, 64, 65, 66)):
+            raise ValueError('Oregon projections currently require zero brokerage interest and dividends.')
         calendar_fields = (scenario.opening_projection.get('B'), inputs.get(8), inputs.get(53), inputs.get(10))
         if profile == 'Joint':
             calendar_fields += (inputs.get(9),)
@@ -96,15 +100,20 @@ class OregonProjectionModel(NativeAnnualModel):
         self._first_oregon_year = first_year
         self._oregon_years = annual_facts
         super().__init__(scenario)
+        self._oregon_stress_periods = self.periods
+        selected = end_age - opening_age
+        self.periods = self.periods[:selected]
+        self.ages = self.ages[:selected]
+        self.baseline_returns = self.baseline_returns[:selected]
 
     def _tax_tables(self, scenario: Scenario) -> TaxTables:
         """Use federal rules before adding the state income tax and payroll."""
         return TaxTables.from_cells(scenario.tax, state_policy=FLORIDA_POLICY)
 
     @property
-    def market_end_age(self) -> int:
-        """Default to the selected horizon, keeping stress years separately available."""
-        return int(self.inputs[53])
+    def _market_periods(self) -> tuple[Period, ...]:
+        """Keep approved stress periods available without extending the base plan."""
+        return self._oregon_stress_periods
 
     def _period(self, row: YearSnapshot) -> Period:
         """Build the base year with the same binding as a repriced risk year."""
@@ -127,6 +136,8 @@ class OregonProjectionModel(NativeAnnualModel):
         joint = self.inputs[PROFILE_ROW] == 'Joint'
         if period.survivor or period.filing_status != ('MFJ' if joint else 'Single'):
             raise ValueError(f'Oregon projection requires the household filing profile for {year}.')
+        if period.social_security or period.exempt:
+            raise ValueError(f'Oregon projections currently exclude Social Security and tax-exempt interest for {year}.')
         facts = self._oregon_years[year - self._first_oregon_year]
         schedule = self.oregon_calendar.for_year(year, federal_tax=period.year_tax)
         primary = _amount(period.sheet.projection['BT'], 'Oregon primary gross wages')
@@ -148,6 +159,8 @@ class OregonProjectionModel(NativeAnnualModel):
         deferrals = (primary_deferral, period.deferral - primary_deferral)
         if deferrals[1 - self.owner] > 0:
             raise ValueError(f'Oregon traditional deferrals must belong to the modeled account owner for {year}.')
+        if period.match and not (primary, spouse)[self.owner]:
+            raise ValueError(f'Oregon employer contributions require wages for the traditional account owner in {year}.')
         jobs = tuple(OregonWageInputs(
             gross_wages=wage, elective_retirement_deferral=deferrals[worker],
             payroll_hsa_contribution=period.hsa_contribution if self.inputs[121] == worker + 1 else 0,
