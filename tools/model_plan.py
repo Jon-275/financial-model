@@ -374,12 +374,12 @@ def emit_funding_group(sheet: str, first: int, context: dict[str, Callable[[str]
 
 def funding(wb: Workbook, *, with_multi_state_policy: bool = False, with_oregon_preview: bool = False,
             oregon_years: dict[int, oregon_dated_settlement.Year] | None = None,
-            kansas_2027: tax_policy.KansasWorksheetInputs | None = None) -> None:
+            kansas_years: dict[int, tax_policy.KansasWorksheetInputs] | None = None) -> None:
     """Author the baseline's search blocks and any admitted state-specific year."""
     del wb
     s="Funding_Calc"
     funding_headers(s, with_oregon_preview=with_oregon_preview or bool(oregon_years),
-                    kansas_2027=kansas_2027 is not None)
+                    kansas_2027=bool(kansas_years))
     if oregon_years:
         labels = ('Oregon deduction', 'Eligible federal tax', 'Federal tax subtraction',
                   'Oregon tax before credit', 'Oregon exemption credit')
@@ -399,7 +399,7 @@ def funding(wb: Workbook, *, with_multi_state_policy: bool = False, with_oregon_
         end,_=emit_funding_group(s,group(r),context,None,with_multi_state_policy=with_multi_state_policy,
                                  with_oregon_preview=with_oregon_preview and r == 6,
                                  oregon_year=oregon_years.get(2027 + r - 6) if oregon_years else None,
-                                 kansas_2027=kansas_2027 if r == 6 else None)
+                                 kansas_2027=kansas_years.get(r) if kansas_years else None)
         assert end==group(r)+STEPS-1
 
 
@@ -693,6 +693,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author an annual CA, FL and TX preview with no saved market runs.')
     states.add_argument('--test-kansas-annual-preview', action='store_true',
                         help='Author a macro-free Kansas annual preview for Single and Joint in 2027.')
+    states.add_argument('--test-kansas-dated-settlement', action='store_true',
+                        help='Author guarded Kansas cash years using published 2027 and forecast 2028 rates.')
     states.add_argument('--test-oregon-annual-preview', action='store_true',
                         help='Author an Oregon annual preview with no saved market runs.')
     states.add_argument('--test-oregon-dated-context', action='store_true',
@@ -728,7 +730,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error('Use the Florida state pilot separately from the Single filing workbook.')
     if (options.test_ordered_inputs or options.test_ordered_inputs_runtime or options.test_state_filing_preview or options.test_state_filing_runtime
             or options.test_texas_annual_preview or options.test_state_catalog_runtime
-            or options.test_kansas_annual_preview
+            or options.test_kansas_annual_preview or options.test_kansas_dated_settlement
             or options.test_oregon_annual_preview or options.test_oregon_dated_context
             or options.test_oregon_dated_settlement or options.test_oregon_dated_marketplace
             or options.test_oregon_market_receipt
@@ -761,7 +763,8 @@ def main() -> None:
     with_state_policy = options.test_california_policy or with_filing_identity or with_multi_state_policy
     with_history = options.test_single_irmaa_history or with_filing_identity or with_state_filing
     trial_diagnostic = options.test_single_native_profile or with_history
-    with_kansas_preview = options.test_kansas_annual_preview
+    with_kansas_dated = options.test_kansas_dated_settlement
+    with_kansas_preview = options.test_kansas_annual_preview or with_kansas_dated
     diagnostic = options.test_single_filing_profile or trial_diagnostic or with_kansas_preview
     ordered_inputs = options.test_ordered_inputs or options.test_ordered_inputs_runtime
     inputs(wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history,
@@ -773,8 +776,10 @@ def main() -> None:
         oregon_workbook.configure(m)
     cash_ledger(with_oregon_preview=legacy_oregon, oregon_years=oregon_years)
     roth()
+    kansas_years = (kansas_annual_preview.planning_facts() if with_kansas_dated
+                    else {6: kansas_annual_preview.facts()} if with_kansas_preview else None)
     funding(wb, with_multi_state_policy=with_multi_state_policy, with_oregon_preview=legacy_oregon,
-            oregon_years=oregon_years, kansas_2027=kansas_annual_preview.facts() if with_kansas_preview else None)
+            oregon_years=oregon_years, kansas_years=kansas_years)
     projection(wb)
     reporting()
     risk_cleanup.configure(m, wb)
@@ -883,7 +888,7 @@ def main() -> None:
                              with_oregon_full_horizon=with_oregon_full_horizon)
     workbook_layout.write_scenarios(put)
     if with_kansas_preview:
-        kansas_annual_preview.configure(m)
+        kansas_annual_preview.configure(m, dated=with_kansas_dated)
     extra_sheets = []
     if ordered_inputs:
         put('Inputs', 'D136', 'FL')
