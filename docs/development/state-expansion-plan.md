@@ -4,14 +4,14 @@ Add four full-year resident state options alongside California and Florida. Keep
 
 ## Published workbook and pilot
 
-The [v1.3.0 workbook and PDF](https://github.com/Jon-275/financial-model/releases/tag/v1.3.0) are the current public downloads. The workbook offers California and Florida for Single and Joint households. The North America pilot is testing four more U.S. states for a future release. Windows remains unverified.
+The [v1.3.0 workbook and PDF](https://github.com/Jon-275/financial-model/releases/tag/v1.3.0) are the current public downloads. The workbook offers California and Florida for Single and Joint households. Four more states are in development. Windows remains unverified.
 
 | State in the pilot | What has been tested | What is still needed |
 | --- | --- | --- |
-| Texas | Mac Excel reconciled 25-pair Single and Joint runs and a 1,000-pair Single run with all 33 stresses. | Complete release checks for the workbook, report and site. |
+| Texas | Mac Excel reconciled 25-pair Single and Joint runs and a 1,000-pair Single run with all 33 stresses. The tagged PDF and previews matched the candidate. [Desktop evidence](desktop-verification.md#texas-state-catalog-qualification) | Verify the versioned release package and activate it on the site. [Release workflow](../publishing.md#workbook-releases) |
 | Oregon | Mac Excel reconciled 1,000 pairs and all 33 stresses for both Single and Joint, including longevity through age 105. The fixtures used ordinary income and brokerage cash at cost. Marketplace credits, conversions and survivor years remain in qualification. | Verify broader tax coverage and qualify the public workbook, report and guides. [Mac evidence](oregon-native-market-evidence.md) |
-| Kansas | Independent 2026 and 2027 tax estimates and Calc comparisons for the guarded 2027 funding calculation. Later-year estimates carry forward the 2027 state amounts. | Reconcile the full workbook and market runs. [2027 funding comparison](https://github.com/Jon-275/financial-model/pull/130) · [Planning years](https://github.com/Jon-275/financial-model/pull/133) |
-| Missouri | Independent 2026 resident estimates and owner income checks. The 2027 bracket forecast uses the 2026 rates and an explicit assumption for the missing CPI month. | Verify the full 2027 rules and carry each owner's income and accounts through funding and trials. [Owner income](https://github.com/Jon-275/financial-model/pull/132) · [Bracket forecast](https://github.com/Jon-275/financial-model/pull/137) |
+| Kansas | The independent 2026 and 2027 estimates are merged. Calc comparisons for the guarded 2027 funding calculation and the later-year forecast are in follow-up PRs. | Reconcile the full workbook and market runs. [2027 funding comparison](https://github.com/Jon-275/financial-model/pull/130) · [Planning years](https://github.com/Jon-275/financial-model/pull/133) |
+| Missouri | The independent 2026 resident estimate is merged. Owner income checks and a bracket-only 2027 forecast are in follow-up PRs. | Verify the full 2027 rules and carry each owner's income and accounts through funding and trials. [Owner income](https://github.com/Jon-275/financial-model/pull/132) · [Bracket forecast](https://github.com/Jon-275/financial-model/pull/137) |
 
 ## State rules and source checks
 
