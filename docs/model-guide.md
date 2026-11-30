@@ -1,6 +1,6 @@
 # Workbook guide
 
-Follow the tabs from left to right. Use **Inputs** to enter figures and **Summary** to read the plan. The tabs between **Summary** and **Appendix** let you review assumptions and compare choices. **Appendix** links to the calculation sheets.
+Follow the tabs from left to right. Enter your figures on the input sheet and read the plan on **Summary**. The tabs between **Summary** and **Appendix** let you review assumptions and compare choices. **Appendix** links to the calculation sheets.
 
 [Try the example first](getting-started.md) · [Detailed input reference](input-reference.md) · [All documentation](README.md)
 
@@ -8,7 +8,7 @@ Follow the tabs from left to right. Use **Inputs** to enter figures and **Summar
 
 ## Start Here
 
-Save a private copy of the workbook in `.xlsm` format. Open it in desktop Excel for Mac and keep calculation set to **Automatic**. Choose **Open Inputs**, or select the **Inputs** tab directly.
+Save a private copy in the workbook's original Excel format. Open it in desktop Excel for Mac and keep calculation set to **Automatic**. Choose **Open Inputs** in the published workbook or **Open Plan Inputs** in the candidate.
 
 Macros are needed for **Run market risk**. Follow your organization's macro policy. Excel for the web can show saved results but cannot run the analysis. Windows is unverified.
 
@@ -18,21 +18,26 @@ Macros are needed for **Run market risk**. Follow your organization's macro poli
 
 ## Inputs
 
-Choose a scenario in **B4** and edit its shaded cells. Column D holds the example, E compares later retirement and F compares spending 10% less in retirement. Column B shows the active values; some are calculated.
+### Plan Inputs candidate
 
-Use **Jump to** to move through the input groups. Enter ages, income, savings and spending first, then review account access, healthcare and tax inputs. Use today's dollars unless the cell says otherwise. The opening year is in **B130**; the forecast starts the following year.
+Select the scenario you want to edit on **Plan Inputs**. Enter values in its editable cells and check the active scenario before comparing results. Fields marked **Shared** apply to every scenario. Use **Section index** to find any group. This candidate uses the base projection.
 
-The [input reference](input-reference.md) follows the rows on this sheet. It explains which amounts to include, blank versus zero, and special values such as **999 = off**.
+1. In **Household and plan dates**, set the opening year, state tax jurisdiction, household filing profile and ages. The opening year is the year of your starting ages and balances. The forecast starts the following year. Use the state where the household lives for the full year and choose an available filing profile.
+2. Work through **Pay and retirement income**, **Savings and contributions**, and **Spending and healthcare**. Use annual amounts at opening-year prices unless the field says otherwise.
+3. At **Review your plan**, resolve any input message and open **Summary**. Confirm the state, opening filing status, and ages shown in the results.
+4. Review advanced assumptions when they apply to your plan. Enter any **One-time expenses** in the final section.
 
-Blue cells are editable. The highlighted scenario column supplies the active values used by the plan.
+For `Single`, enter one person's income, costs, benefits and accounts. For `Joint`, include both people and review the survivor settings. [Plan Inputs reference](input-reference.md#plan-inputs-candidate)
 
-Open **Jump to → Tax and shared settings**. Select the shaded **State tax jurisdiction** cell in row **136** to reveal its dropdown. Choose `CA` or `FL`. In row **137**, use the same scenario column to choose the **Household filing profile**. Use `Joint` for a couple filing jointly or `Single` for one person. Check the active values in column B.
+### Published v1.3.0
 
-Enter figures for the selected household. For `Single`, use your own income, spending, benefits and accounts. For `Joint`, include both people and review the survivor settings. As needed for detailed Medicare, enter the status, year and income of each past return separately. [Input reference](input-reference.md#tax-filing-and-shared-settings)
+On **Inputs**, choose a scenario in **B4** and edit its blue cells. Column D holds the example, E shows later retirement and F shows 10% less retirement spending. Column B shows the active values. The opening year is in **B130**.
 
-Save the first **Summary** and change one input in the same scenario to compare retirement age or spending. Run market risk again if you change the filing profile or state.
+Choose **Jump to → Tax and shared settings**. In your scenario column, select `CA` or `FL` under **State tax jurisdiction** in row **136**. Choose `Joint` for a couple filing jointly or `Single` for one person under **Household filing profile** in row **137**. Check the active values in column B. [v1.3.0 input reference](input-reference.md#published-v130)
 
-Resolve input-check messages before reading the final results or running market risk. **View input decisions** opens the report's record of account-access assumptions.
+### Compare one choice
+
+Save the first **Summary** and change one input in the same scenario. Compare retirement age, spending or savings. For market comparisons, run market risk for each set of inputs when your workbook supports it. **View input decisions** opens the account and spending assumptions used in the report.
 
 <a id="read-the-results"></a>
 
@@ -74,11 +79,11 @@ To compare plans, save a report before changing an input. Run market risk for ea
 
 Use this sheet for more detail on the result: savings benchmarks, balances available at retirement, funding, taxes, healthcare and scenario comparisons.
 
-**Spending benchmark before income** divides living and healthcare costs by the withdrawal rate entered on Inputs. Use the funding result to check whether the plan can pay each year's bills; it includes income timing, taxes and account access.
+**Spending benchmark before income** divides living and healthcare costs by the withdrawal rate. Use the funding result to check whether the plan can pay each year's bills. It includes income timing, taxes and account access.
 
 ## Asset_Allocation
 
-Review the investment profiles chosen in **Inputs rows 15–16**. Edit the blue cells for each account's mix of stocks, bonds, cash and real assets. Each account column must total **100%**.
+Review the investment profiles from **Investment and cost assumptions** on **Plan Inputs** or **Inputs** rows **15–16** in v1.3.0. On **Asset_Allocation**, edit the blue cells for each account's mix of stocks, bonds, cash and real assets. Each account column must total **100%**.
 
 Use **On this sheet** to jump between returns, account mixes, profile checks and the returns used by the plan. The same index on the other working tabs links to their main sections and back to Summary.
 
@@ -93,7 +98,7 @@ Use this sheet to compare a Roth conversion in one retirement year.
 1. Choose the retirement age to compare. Enter **0** for the first retirement year.
 2. Compare a zero conversion with the **Conversion to test**, entered in that year's dollars.
 3. Review funded costs, withdrawals, taxes and healthcare together. Choose **Open conversion detail** to see the range of tested amounts.
-4. Enter a planned conversion on **Inputs** to see its effect over the full plan, including later Medicare costs.
+4. Enter a planned conversion on the input sheet to see its effect over the full plan, including later Medicare costs.
 
 The display limit controls the range shown in Conversion Detail and the charts below the comparison. Choose **View conversion charts** to see them.
 

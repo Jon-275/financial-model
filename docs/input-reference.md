@@ -1,10 +1,40 @@
 # Inputs reference
 
-This guide follows the rows on **Inputs**. Choose a scenario in **B4**, then edit its shaded cells. Column B shows the active values. Use today's dollars unless a cell says otherwise.
+Find your input by the section title in [Plan Inputs](#plan-inputs-candidate) or by the [v1.3.0 row numbers](#published-v130). Use opening-year prices unless a cell says otherwise.
 
 [Workbook guide](model-guide.md#inputs) · [Calculation rules](model-methods.md)
 
-## Ages, pay and assumptions
+## Plan Inputs candidate
+
+Choose the scenario before entering figures. Check the active values as you work. Fields marked **Shared** apply to every scenario.
+
+| Section | What to enter or review |
+| --- | --- |
+| Household and plan dates | Set the opening year, state tax jurisdiction, household filing profile, current age, retirement age and **Plan through age**. Enter a spouse's age for `Joint`. Starting ages and balances refer to the opening year. The forecast starts the following year. |
+| Pay and retirement income | Enter wages before taxes and deductions. Confirm the number of earners and estimated Social Security benefits at the selected claim age. For a plan that starts in retirement, leave pay blank. |
+| Savings and contributions | Enter account balances at the start of the plan. Enter annual contributions and any employer match separately. |
+| Spending and healthcare | Include healthcare in working-year spending. Enter retirement living costs and retirement healthcare budgets separately. Use **0** for a period you model with no spending. |
+| Review your plan | Resolve any input messages and open **Summary** for the base result. |
+| Investment and cost assumptions | Review working-year and retirement investment profiles, growth, inflation, fees and the withdrawal rate used for the spending benchmark. |
+| Other income and housing details | Enter other taxable income, tax-exempt interest and the portion paid in cash. For mortgage principal and interest already included in spending, enter the payment, final calendar year and months paid in that year. |
+| Account access, withdrawals and taxes | Enter ownership, Roth access, brokerage cost basis, planned Roth conversions, withdrawal order, and relevant loss carryforwards. |
+| Detailed healthcare | Enter coverage, Medicare dates, premiums, out-of-pocket costs, applicable Marketplace details and past-return information used for Medicare. |
+| Survivor and long-term care | Review survivor assumptions for `Joint` and enter any care costs. Use the notes beside each field for how to leave these assumptions out. |
+| One-time expenses | Enter a description, calendar year and cost for each expense in the final section. These expenses apply to all scenarios. |
+
+### One-time expense example
+
+| Expense | Year | Cost in opening-year dollars |
+| --- | ---: | ---: |
+| Roof replacement | 2032 | $12,000 |
+
+Enter each expense once. The planner adds costs in the same year and adjusts them for inflation. Use the annual budget for ongoing home expenses.
+
+## Published v1.3.0
+
+On **Inputs**, choose a scenario in **B4**, then edit its shaded cells. Column B shows the active values. The sections below follow the rows in the published workbook.
+
+### Ages, pay and assumptions
 
 **Rows 7–16.**
 
@@ -12,7 +42,7 @@ Name the scenario, enter your age and choose your retirement age. For `Joint`, a
 
 Choose investment profiles for working years and retirement in rows 15–16. Review each profile on **Asset_Allocation**.
 
-## Accounts and savings
+### Accounts and savings
 
 **Rows 25–35.**
 
@@ -22,7 +52,7 @@ Choose one type for the opening Roth balance: **1 = Roth IRA**, **2 = workplace 
 
 Enter the annual Roth IRA savings target for the people in the plan. It rises with inflation, but available cash, wages, contribution limits and income rules can reduce the amount saved. The model assumes these are the only IRA contributions. Estimate backdoor Roth contributions and tax separately.
 
-## Spending and healthcare budgets
+### Spending and healthcare budgets
 
 **Rows 36–43.**
 
@@ -36,7 +66,7 @@ Enter the annual Roth IRA savings target for the people in the plan. It rises wi
 
 Leave pay and current spending blank if the plan starts in retirement. Leave retirement spending blank if the plan ends before retirement. Enter **0** for an included period with no spending. Tests through age 100 or 105 still need retirement spending if they reach retirement.
 
-## Benefits, conversions and end age
+### Benefits, conversions and end age
 
 **Rows 44–53.**
 
@@ -46,7 +76,7 @@ Rows 86–89 set how much outside income is available as cash and when other tax
 
 **Income_Targeting** compares a conversion in one year. Enter a planned conversion here to see its effect over the full plan. [Withdrawal and conversion rules](model-methods.md#withdrawals-and-taxes)
 
-## Survivor, care and withdrawal settings
+### Survivor, care and withdrawal settings
 
 **Rows 54–69.**
 
@@ -56,13 +86,13 @@ Rows 86–89 set how much outside income is available as cash and when other tax
 - **Required withdrawals:** row 67 sets the start age.
 - **Fixed early withdrawals:** rows 68–69 set the 72(t)/SEPP option and rate. Review the [model's withdrawal rules](model-methods.md#withdrawals-and-taxes) before using it.
 
-## One-time expenses
+### One-time expenses
 
 **Rows 75–82.**
 
 Enter a description, calendar year and cost in today's dollars. These entries apply to all scenarios. Bills in the same year are added together and adjusted for inflation until due. Flexible spending cuts do not reduce them.
 
-## Cash and account access
+### Cash and account access
 
 **Rows 86–98.**
 
@@ -77,7 +107,7 @@ Enter a description, calendar year and cost in today's dollars. These entries ap
 
 The opening Roth balance and its currently available amount use the same owner shares. The model projects whole years and uses age **60** for the age-59½ rule. [Account-access rules and limits](model-methods.md#when-roth-savings-become-available)
 
-## Healthcare by person
+### Healthcare by person
 
 **Rows 101–124.**
 
@@ -106,7 +136,7 @@ Keep row 101 at **0** to use household budgets in rows 42–43. Set it to **1** 
 
 For `Single`, use only your coverage and costs. Assign the HSA to yourself in row **121**. Open **Healthcare** and resolve missing coverage or income inputs before running market risk.
 
-## Tax, filing and shared settings
+### Tax, filing and shared settings
 
 **Rows 126–142.**
 

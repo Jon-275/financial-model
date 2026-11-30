@@ -48,6 +48,26 @@ For the archived California v2 format, use `--california-candidate`. The tracked
 
 To build a Florida v4 candidate, follow the [state-policy build and comparison](../docs/development/model-contracts.md#florida-native-qualification). Use the full Florida fictional inputs for the release example.
 
+## Verify ordered inputs
+
+Build the base-plan preview from the fictional template. The published
+workbook and native runner keep their current layout until release
+qualification.
+
+```sh
+mkdir -p scratch
+build_dir=$(mktemp -d scratch/ordered-inputs.XXXXXXXX)
+python3 tools/model_plan.py --test-ordered-inputs workbook/build-template.xlsx "$build_dir/plan.json"
+python3 tools/author_model.py "$build_dir/plan.json" "$build_dir/authored.xlsx"
+python3 tools/package_model.py workbook/build-template.xlsx "$build_dir/plan.json" "$build_dir/authored.xlsx" "$build_dir/ordered.xlsx"
+PYTHONPATH=tools python3 tests/ordered_inputs_acceptance.py "$build_dir/ordered.xlsx"
+```
+
+In Mac Excel, use **Start Here** to open **Plan Inputs**. Confirm the shared
+opening year, state and filing dropdowns and ages. Add the worked expense,
+switch scenarios, save a disposable copy, and inspect the result in Summary
+and the 2032 projection row.
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.

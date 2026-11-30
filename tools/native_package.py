@@ -67,9 +67,13 @@ def install_buttons(drawing):
             132, 65, 'E3ECEC', '173B4B')
 
 
-def install(workbook,changes,ranges):
-    if not ranges:return
+def install(workbook: E._Element, changes: dict[str, bytes], ranges: dict, *, with_buttons: bool = True) -> None:
+    """Install native names and include runner controls when the workbook supports them."""
+    if not ranges:
+        return
     install_names(workbook,ranges)
+    if not with_buttons:
+        return
     part='xl/drawings/drawing1.xml'
     drawing=E.fromstring(changes[part])
     install_buttons(drawing)

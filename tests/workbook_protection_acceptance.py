@@ -9,6 +9,7 @@ from lxml import etree as ET
 from openpyxl.utils.cell import get_column_letter, range_boundaries
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+import input_order
 import investment_results
 from start_here import LINKS as START_HERE_LINKS
 from workbook_protection import X, _entry_cells
@@ -34,7 +35,8 @@ def check(archive):
             if options.get('locked') in ('0','false'):
                 unlocked.add(str(i))
     formula_count = edit_count = 0
-    for name, path in sheet_parts(archive).items():
+    parts = sheet_parts(archive)
+    for name, path in parts.items():
         root = ET.fromstring(archive.read(path))
         flags = root.find(X + 'sheetProtection')
         if flags is None or flags.get('sheet') not in ('1','true'):
@@ -51,7 +53,10 @@ def check(archive):
                 raise AssertionError('Selected account returns and taxable yields must be formulas on Asset_Allocation.')
         if name == 'Start Here':
             links = {link.get('ref'): link.get('location') for link in root.iter(X + 'hyperlink')}
-            if links != START_HERE_LINKS or next(root.iter(X + 'dataValidation'), None) is not None:
+            expected_links = dict(START_HERE_LINKS)
+            if input_order.SHEET in parts:
+                expected_links['B12'] = f"'{input_order.SHEET}'!A{input_order.SECTION_START}"
+            if links != expected_links or next(root.iter(X + 'dataValidation'), None) is not None:
                 raise AssertionError('Start Here must link directly to Inputs, Summary and Appendix without entry fields.')
         expected = _entry_cells(name, root)
         for merge in root.iter(X + 'mergeCell'):

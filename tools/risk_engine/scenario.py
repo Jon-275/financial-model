@@ -15,6 +15,8 @@ from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
 import investment_results
+import input_order
+from ordered_input_reader import OrderedInputWorkbook
 import irmaa_history
 import state_catalog
 import state_filing
@@ -1209,6 +1211,13 @@ def read_state_runtime_scenario(raw: Workbook, cached: Workbook, workbook_sha256
 def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool = False,
           max_stress_age: int | None = None, allow_state_pilot: bool = False,
           native_state_runtime: bool = False, allow_state_filing_preview: bool = False) -> Scenario:
+    if input_order.SHEET in raw.sheetnames:
+        if not allow_state_filing_preview or native_state_runtime:
+            _invalid(input_order.SHEET, 'the ordered Inputs preview cannot produce a market run')
+        try:
+            raw = OrderedInputWorkbook(raw)
+        except ValueError as error:
+            _invalid(input_order.SHEET, str(error))
     if ('Tax_Tables' in raw.sheetnames
             and raw['Tax_Tables'][WORKBOOK_STATE_POLICY_SCHEMA_CELL].value == KANSAS_PREVIEW_SCHEMA):
         _invalid('Risk_Data!Z2', 'the Kansas annual preview cannot produce a market run')
