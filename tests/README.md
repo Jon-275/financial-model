@@ -144,6 +144,17 @@ disabled. Run the isolated base and trial comparison with Calc.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_year_context
 ```
 
+For the guarded 2027–2028 settlement preview, author the plan with
+`--test-oregon-dated-settlement`. Trial 1 uses zero market variation for
+base-plan parity, and trial 2201 keeps its existing 4% inflation test.
+The preview uses ordinary wages, at-par cash brokerage, taxable-first draws,
+and no Marketplace credit, payroll HSA, Roth balances or conversions. Use the
+checks on Inputs to review eligibility. Saved market results remain disabled.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_dated_settlement
+```
+
 ## Share an updated workbook
 
 Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the combined state and filing runner and calculate both release checksums.
