@@ -41,7 +41,7 @@ class MissouriPrivateWithdrawalQuote:
 def price_missouri_private_withdrawal(
     year: int, filing: str, tables: TaxTables, income: TaxInputs,
     owners: tuple[MissouriIncomeByOwner, ...], *,
-    account_owner: int, traditional_available: float, traditional_draw: float,
+    account_owner: int, traditional_available: float, traditional_draw: float, realized_gain: float = 0,
 ) -> MissouriPrivateWithdrawalQuote:
     """Price one 2026 draw from an accessible, fully taxable private account.
 
@@ -49,6 +49,9 @@ def price_missouri_private_withdrawal(
     filer and owner 2 is the spouse on a combined return. The caller supplies
     the accessible balance under its account-access rules, and supplies a
     draw that is free of an early-distribution penalty.
+    Supply the signed realized amount for the same federal candidate if there
+    is other capital income. The owner amounts must reconcile after federal
+    loss rules.
     """
     if (not isinstance(owners, tuple) or type(account_owner) is not int
             or not 1 <= account_owner <= len(owners)
@@ -61,13 +64,16 @@ def price_missouri_private_withdrawal(
 
     index = account_owner - 1
     owner = owners[index]
+    opening_pension = owner.qualified_private_pension
+    if type(opening_pension) not in (int, float) or not 0 <= opening_pension <= float_info.max:
+        raise ValueError('Missouri requires a finite nonnegative opening private pension.')
     income_with_draw = replace(
         owner, federal_ordinary_before_social_security=owner.federal_ordinary_before_social_security + traditional_draw,
-        qualified_private_pension=owner.qualified_private_pension + traditional_draw,
+        qualified_private_pension=opening_pension + traditional_draw,
     )
     candidate_owners = (*owners[:index], income_with_draw, *owners[index + 1:])
     federal, allocated = price_missouri_owner_income(
-        year, filing, tables, income, candidate_owners, traditional_draw=traditional_draw,
+        year, filing, tables, income, candidate_owners, traditional_draw=traditional_draw, realized_gain=realized_gain,
     )
     eligible = federal.federal_ordinary + federal.federal_gains + federal.amt
     missouri = estimate_missouri_tax(
