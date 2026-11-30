@@ -12,10 +12,8 @@ import native_capture
 from native_capture_acceptance import compare_rows, prepare_trial_copy
 from native_model_acceptance import validate_trial
 from native_random import normal_draws
-from state_filing import NATIVE_SCHEMA as STATE_FILING_NATIVE_SCHEMA
-from state_policy import MULTI_STATE_NATIVE_SCHEMA
 from workbook_recalc import recalculate
-from xlsx_acceptance import joint_fixture_selection, prepare_xlsx
+from xlsx_acceptance import fixture_bootstrap_mode, joint_fixture_selection, prepare_xlsx
 from xlsx_read import Workbook
 from xlsx_values import write_values
 
@@ -106,8 +104,7 @@ def verify(source, root, office):
     prepare_xlsx(clean, entered, fixture_settings(source))
     with Workbook(source) as book:
         schema = book['Risk_Data']['Z2'].value
-    mode = dict(multi_state_candidate=schema == MULTI_STATE_NATIVE_SCHEMA,
-                state_filing_candidate=schema == STATE_FILING_NATIVE_SCHEMA)
+    mode = fixture_bootstrap_mode(schema)
     bootstrap(entered, saved, office, 600, **mode)
     with Workbook(saved) as book:
         if book['Risk_Data']['Z1'].value != 'current':

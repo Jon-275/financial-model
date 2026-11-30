@@ -9,8 +9,10 @@ import unittest
 from zipfile import ZipFile
 
 from lxml import etree as E
+from openpyxl import Workbook as NewWorkbook
 
-from xlsx_acceptance import patch_xml, prepare_xlsx
+from state_catalog import NATIVE_SCHEMA as CATALOG_SCHEMA
+from xlsx_acceptance import joint_fixture_selection, patch_xml, prepare_xlsx, select_fixture_state
 from xlsx_read import Workbook, q, sheet_parts
 from xlsx_values import update_sheet, write_values
 
@@ -41,6 +43,21 @@ def shared_string_fixture(source):
 
 
 class FixturePackageTests(unittest.TestCase):
+    def test_release_fixtures_select_joint_and_state_on_texas_catalog(self) -> None:
+        """Keep legacy CA and FL golden cases on their own profile and state."""
+        with TemporaryDirectory() as directory:
+            artifact = Path(directory) / 'catalog.xlsx'
+            book = NewWorkbook()
+            book.active.title = 'Inputs'
+            book.active['B4'] = 1
+            book.create_sheet('Risk_Data')['Z2'] = CATALOG_SCHEMA
+            book.save(artifact)
+            book.close()
+            self.assertEqual(joint_fixture_selection(artifact), {'D137': 'Joint'})
+            overrides = {'Inputs': {'B4': 2}}
+            select_fixture_state(artifact, overrides, 'FL')
+            self.assertEqual(overrides['Inputs'], {'B4': 2, 'E136': 'FL'})
+
     def test_writing_an_empty_sheet_with_and_without_dimensions(self):
         for has_dimension in (False, True):
             with self.subTest(has_dimension=has_dimension):

@@ -15,10 +15,8 @@ from fixtures import COMMON
 from native_bootstrap import _read_plan
 from native_capture_acceptance import prepare_trial_copy
 from risk_engine.scenario import ScenarioError, load_scenario
-from state_filing import NATIVE_SCHEMA as STATE_FILING_NATIVE_SCHEMA
-from state_policy import MULTI_STATE_NATIVE_SCHEMA
 from workbook_recalc import recalculate
-from xlsx_acceptance import joint_fixture_selection, prepare_xlsx
+from xlsx_acceptance import fixture_bootstrap_mode, joint_fixture_selection, prepare_xlsx
 from xlsx_read import Workbook, q, sheet_parts
 
 
@@ -96,9 +94,7 @@ def check_case(source, folder, case, office):
         if market != 'OK':
             equal('User-facing market message', status, market)
         schema = book['Risk_Data']['Z2'].value
-    mode = dict(multi_state_candidate=schema == MULTI_STATE_NATIVE_SCHEMA,
-                state_filing_candidate=schema == STATE_FILING_NATIVE_SCHEMA)
-    read_plan = partial(_read_plan, **mode)
+    read_plan = partial(_read_plan, **fixture_bootstrap_mode(schema))
     if market == 'OK':
         read_plan(result)
     else:
