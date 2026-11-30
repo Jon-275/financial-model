@@ -67,6 +67,8 @@ jobs:
           python tests/workbook_protection_acceptance.py "$RISK_TEST_WORKBOOK"
       - name: Install LibreOffice Calc
         run: bash .github/scripts/install-calc.sh
+      - name: Reconcile Oregon income and ACA candidate quotes in Calc
+        run: python -m unittest discover -s tests -p 'test_risk_oregon_candidate_worksheet.py'
       - name: Reconcile the one-year separate-return workbook in Calc
         run: |
           command -v soffice
@@ -75,6 +77,17 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_risk_kansas_worksheet.py'
       - name: Reconcile state and household choices in the release workbook
         run: python tests/state_filing_preview_acceptance.py "$RISK_TEST_WORKBOOK" --runtime
+      - name: Reconcile Texas annual workbooks in Calc
+        run: |
+          build_dir=$(mktemp -d "$RUNNER_TEMP/texas-preview.XXXXXXXX")
+          for mode in state-filing-preview texas-annual-preview; do
+            python tools/model_plan.py "--test-$mode" workbook/build-template.xlsx "$build_dir/$mode.json"
+            python tools/author_model.py "$build_dir/$mode.json" "$build_dir/$mode-authored.xlsx"
+            python tools/package_model.py workbook/build-template.xlsx "$build_dir/$mode.json" \
+              "$build_dir/$mode-authored.xlsx" "$build_dir/$mode.xlsx"
+          done
+          python tests/texas_annual_preview_acceptance.py \
+            "$build_dir/texas-annual-preview.xlsx" "$build_dir/state-filing-preview.xlsx"
       - name: Verify survivor income and medical costs
         run: |
           python tests/survivor_floor_acceptance.py "$RISK_TEST_WORKBOOK"
@@ -88,6 +101,15 @@ jobs:
           python tests/native_flexible_policy_acceptance.py "$RISK_TEST_WORKBOOK"
           python tests/native_capture_acceptance.py "$RISK_TEST_WORKBOOK" --codes pairs
           python tests/native_capture_acceptance.py "$RISK_TEST_WORKBOOK" --codes 1,1001,2205
+      - name: Reconcile the Oregon annual workbook and withdrawal boundaries in Calc
+        run: |
+          build_dir=$(mktemp -d "$RUNNER_TEMP/oregon-preview.XXXXXXXX")
+          python tools/model_plan.py --test-oregon-annual-preview workbook/build-template.xlsx "$build_dir/plan.json"
+          python tools/author_model.py "$build_dir/plan.json" "$build_dir/authored.xlsx"
+          python tools/package_model.py workbook/build-template.xlsx "$build_dir/plan.json" \
+            "$build_dir/authored.xlsx" "$build_dir/oregon-preview.xlsx"
+          python tests/oregon_annual_preview_acceptance.py verify-calc "$build_dir/oregon-preview.xlsx"
+          python -m unittest discover -s tests -p 'test_risk_oregon_workbook_funding.py'
 
   inputs_and_healthcare:
     name: Workbook inputs and healthcare

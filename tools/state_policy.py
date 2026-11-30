@@ -1,5 +1,6 @@
 """Identify supported state tax rules and their published data vintages."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 
@@ -62,6 +63,15 @@ FLORIDA_POLICY = StatePolicy(
     sdi_source='https://floridarevenue.com/Forms_library/current/guides/rt800002.pdf',
 )
 
+TEXAS_POLICY = StatePolicy(
+    jurisdiction='TX',
+    version='tx-individual-v1',
+    published_income_year=None,
+    published_sdi_year=None,
+    income_source='https://comptroller.texas.gov/transparency/revenue/docs/96-1774.pdf',
+    sdi_source='https://apps.twc.texas.gov/UBS/afbfaq.do',
+)
+
 # The independent annual candidate has its own identity outside the workbook catalog.
 KANSAS_CANDIDATE_POLICY = StatePolicy(
     jurisdiction='KS',
@@ -75,6 +85,7 @@ KANSAS_CANDIDATE_POLICY = StatePolicy(
 KANSAS_PLANNING_POLICY = replace(KANSAS_CANDIDATE_POLICY, version='ks-individual-2027-nominal-v1')
 
 _MULTI_STATE_POLICIES = {policy.jurisdiction: policy for policy in (CALIFORNIA_POLICY, FLORIDA_POLICY)}
+_ENGINE_POLICIES = {**_MULTI_STATE_POLICIES, TEXAS_POLICY.jurisdiction: TEXAS_POLICY}
 
 WORKBOOK_STATE_POLICY_NATIVE_SUFFIX = (
     f't{CALIFORNIA_POLICY.jurisdiction}|t{WORKBOOK_STATE_POLICY_SCHEMA}|t{CALIFORNIA_POLICY.version}|'
@@ -90,11 +101,23 @@ def resolve_state_policy(jurisdiction: object, version: object) -> StatePolicy:
     return CALIFORNIA_POLICY
 
 
-def resolve_multi_state_policy(jurisdiction: object, version: object) -> StatePolicy:
-    """Resolve the exact jurisdiction and policy pair for the multi-state format."""
-    if type(jurisdiction) is not str or jurisdiction not in _MULTI_STATE_POLICIES:
+def _resolve_policy(
+    jurisdiction: object, version: object, policies: Mapping[str, StatePolicy],
+) -> StatePolicy:
+    """Require an exact code and policy version from the intended catalog."""
+    if type(jurisdiction) is not str or jurisdiction not in policies:
         raise ValueError('Unsupported state tax jurisdiction.')
-    policy = _MULTI_STATE_POLICIES[jurisdiction]
+    policy = policies[jurisdiction]
     if type(version) is not str or version != policy.version:
         raise ValueError('Unsupported state tax policy version.')
     return policy
+
+
+def resolve_multi_state_policy(jurisdiction: object, version: object) -> StatePolicy:
+    """Resolve a state admitted by the California and Florida workbook formats."""
+    return _resolve_policy(jurisdiction, version, _MULTI_STATE_POLICIES)
+
+
+def resolve_engine_state_policy(jurisdiction: object, version: object) -> StatePolicy:
+    """Resolve the exact policy for an independent tax quote."""
+    return _resolve_policy(jurisdiction, version, _ENGINE_POLICIES)

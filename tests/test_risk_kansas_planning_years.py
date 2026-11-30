@@ -8,7 +8,8 @@ from risk_engine.funding import FundingInputs, solve_funding
 from risk_engine.kansas_tax import KansasAgiInputs, quote_kansas_resident, resolve_kansas_year
 from risk_engine.tax import TaxInputs, TaxTables
 from state_policy import (
-    FLORIDA_POLICY, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY, resolve_multi_state_policy,
+    FLORIDA_POLICY, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY,
+    resolve_engine_state_policy, resolve_multi_state_policy,
 )
 from test_risk_kansas_candidate import WAGES
 from xlsx_read import Workbook
@@ -132,8 +133,9 @@ class KansasPlanningYearsTests(unittest.TestCase):
         candidate = TaxTables.from_cells(self.cells, state_policy=KANSAS_CANDIDATE_POLICY)
         with self.assertRaisesRegex(ValueError, 'only tax year 2027'):
             candidate.for_year(2028, .02, 1.02**2, 'Single', 45, 0)
-        with self.assertRaisesRegex(ValueError, 'Unsupported state tax jurisdiction'):
-            resolve_multi_state_policy('KS', KANSAS_PLANNING_POLICY.version)
+        for resolver in (resolve_multi_state_policy, resolve_engine_state_policy):
+            with self.subTest(resolver=resolver), self.assertRaisesRegex(ValueError, 'Unsupported state tax jurisdiction'):
+                resolver('KS', KANSAS_PLANNING_POLICY.version)
         with self.assertRaisesRegex(ValueError, 'metadata'):
             TaxTables.from_cells(self.cells, state_policy=replace(KANSAS_PLANNING_POLICY, published_income_year=2028))
         with self.assertRaisesRegex(ValueError, 'published federal tables'):

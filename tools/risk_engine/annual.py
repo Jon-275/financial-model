@@ -11,7 +11,7 @@ from .funding import FundingInputs, solve_funding
 from .scenario import Scenario, YearSnapshot, is_joint_plan_survivor
 from roth_contributions import annual_limits, reduced_limit
 
-from .tax import TaxInputs, TaxTables, YearTax
+from .tax import TaxInputs, TaxResult, TaxTables, YearTax
 
 SHORTFALL = 0.01
 
@@ -113,6 +113,20 @@ class PathResult:
         return max((row.real_shortfall for row in self.years), default=0.0)
 
 
+@dataclass(frozen=True, slots=True)
+class _CashSettlement:
+    """Separate the draw's tax facts from all current tax due."""
+
+    draws: tuple[float, float, float]
+    tax: TaxResult
+    current_tax: float
+    premium_credit: float
+    conversion: float
+    realized_gain: float
+    brokerage_basis_removed: float | None = None
+    state_income: tuple[float, float] | None = None
+
+
 class AnnualModel:
     """Cache scenario inputs that are independent of returns, once per run."""
 
@@ -120,7 +134,7 @@ class AnnualModel:
         self.scenario = scenario
         inputs, tax = scenario.inputs, scenario.tax
         self.inputs = inputs
-        self.tables = TaxTables.from_cells(tax, state_policy=scenario.state_policy)
+        self.tables = self._tax_tables(scenario)
         self.owner = int(inputs[97]) - 1
         self.detailed_health = inputs[101] == 1
         self.retirement_age = int(inputs[10])
@@ -136,6 +150,20 @@ class AnnualModel:
         self.periods = tuple(self._period(row) for row in scenario.years)
         self.ages = tuple(period.age for period in self.periods)
         self.baseline_returns = tuple(period.baseline for period in self.periods)
+
+    def _tax_tables(self, scenario: Scenario) -> TaxTables:
+        """Use the workbook's registered tax policy in the usual annual path."""
+        return TaxTables.from_cells(scenario.tax, state_policy=scenario.state_policy)
+
+    def _fund(self, period: Period, income: TaxInputs, cash: FundingInputs) -> _CashSettlement:
+        """Run the released withdrawal search and retain its current tax liability."""
+        funding = solve_funding(period.year_tax, income, cash)
+        if funding.status == 'Check funding convergence':
+            raise ValueError(f'Funding search did not converge for {period.sheet.year}.')
+        return _CashSettlement(
+            (funding.taxable_draw, funding.traditional_draw, funding.roth_draw),
+            funding.tax, funding.tax.total_tax, funding.premium_credit, funding.conversion, funding.realized_gain,
+        )
 
     def _opening_state(self):
         p, r = self.scenario.opening_projection, self.scenario.opening_roth
@@ -303,7 +331,7 @@ class AnnualModel:
         )
         opening_payable = state.payable
         opening_taxable = state.taxable
-        funding = solve_funding(p.year_tax, taxes, FundingInputs(
+        funding = self._fund(p, taxes, FundingInputs(
             cash_income=p.cash_income, required_spending=required, hsa_paid=hsa_paid,
             opening_tax_payable=opening_payable, taxable_available=state.taxable,
             traditional_available=traditional_limit, roth_available=roth_limit,
@@ -311,14 +339,13 @@ class AnnualModel:
             basis_ratio=basis_ratio, requested_conversion=i[47] * p.cpi, order=int(i[48]),
             conversion_allowed=not p.working and sepp == 0 and p.owner_age <= i[50],
             aca_actual=p.aca[0], aca_benchmark=p.aca[1], aca_fpl=p.aca[2],
+            opening_brokerage_basis=state.basis,
         ))
-        if funding.status == 'Check funding convergence':
-            raise ValueError(f'Funding search did not converge for {year}.')
         tax = funding.tax
-        draws = (funding.taxable_draw, funding.traditional_draw, funding.roth_draw)
+        draws = funding.draws
         cash_income = p.cash_income + funding.premium_credit
         cash_available = cash_income + sum(draws)
-        tax_due = opening_payable + tax.total_tax
+        tax_due = opening_payable + funding.current_tax
         paid_tax = min(tax_due, cash_available)
         state.payable = max(0, tax_due - paid_tax)
         due_spending = required - hsa_paid
@@ -344,7 +371,8 @@ class AnnualModel:
         deposit = max(0, residual - roth_savings)
 
         retained = max(0.0, opening_taxable - draws[0])
-        removal = min(state.basis, draws[0] * basis_ratio)
+        removal = (min(state.basis, draws[0] * basis_ratio)
+                   if funding.brokerage_basis_removed is None else funding.brokerage_basis_removed)
         reinvested_income = dividends + interest
         if self.scenario.retained_investment_basis:
             if not retained:
@@ -377,7 +405,7 @@ class AnnualModel:
         state.irmaa_magi = state.irmaa_magi[1], tax.agi + p.exempt
         state.federal_loss, state.ca_loss = tax.federal_loss, tax.ca_loss
         balance = state.balance
-        if not all(isfinite(value) for value in (balance, state.basis, tax.total_tax, shortfall)):
+        if not all(isfinite(value) for value in (balance, state.basis, funding.current_tax, shortfall)):
             raise ValueError(f'Nonfinite account or cash calculation for {year}.')
         checks = None
         if audit:
@@ -387,7 +415,7 @@ class AnnualModel:
                     'V': draws[0], 'W': draws[1], 'X': sum(access), 'Y': draws[2], 'Z': shortfall,
                     'AA': funding.conversion, 'AC': interest, 'AE': funding.realized_gain,
                     'AF': dividends, 'AI': tax.taxable_ss, 'AK': tax.agi, 'AL': p.year_tax.federal_deduction,
-                    'AR': p.payroll, 'AU': p.sdi, 'AV': tax.total_tax, 'AZ': surcharge, 'BA': healthcare,
+                    'AR': p.payroll, 'AU': p.sdi, 'AV': funding.current_tax, 'AZ': surcharge, 'BA': healthcare,
                     'BB': deposit, 'BC': state.taxable, 'BD': state.basis, 'BE': state.traditional,
                     'BF': sum(state.roth), 'BG': state.hsa, 'BH': balance,
                     'BJ': balance - state.traditional * i[61] - state.payable - state.spending_payable,
@@ -397,7 +425,7 @@ class AnnualModel:
                 'Cash_Flow': {
                     'C': cash_income, 'D': required, 'E': hsa_paid, 'F': opening_payable,
                     'G': p.roth_target, 'H': opening_taxable,
-                    'I': traditional_limit, 'J': roth_limit, 'M': tax.total_tax,
+                    'I': traditional_limit, 'J': roth_limit, 'M': funding.current_tax,
                     'N': paid_tax, 'O': state.payable, 'P': paid_spending, 'Q': unpaid_spending,
                     'R': roth_savings, 'S': p.roth_target - roth_savings, 'T': deposit,
                     'V': shortfall, 'X': savings_limit, 'Y': cash_available, 'AB': p.cash_income,
@@ -418,6 +446,8 @@ class AnnualModel:
                     + state.conversions + state.seasoned + state.roth + capacity,
                 )),
             }
+            if funding.state_income is not None:
+                checks['Projection']['AS'], checks['Projection']['AT'] = funding.state_income
         return YearResult(year, p.age, balance / p.cpi, balance, shortfall / p.cpi, shortfall, cut / p.cpi, checks)
 
 

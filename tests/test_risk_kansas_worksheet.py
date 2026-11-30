@@ -15,6 +15,7 @@ from author_model import author
 from formula_sources import LocalSources
 import funding_search
 import healthcare
+from oregon_dated_settlement import Year as OregonYear
 from risk_engine.funding import FundingInputs, FundingResult, solve_funding
 from risk_engine.tax import KansasTaxInputs, TaxTables
 from state_policy import KANSAS_CANDIDATE_POLICY
@@ -146,9 +147,11 @@ class KansasWorksheetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'one funding year'):
             funding_search.emit(None, 'Funding_Calc', 2 + funding_search.ROWS, {}, None, tax_policy, healthcare,
                                 kansas_2027=MODE)
-        with self.assertRaisesRegex(ValueError, 'separate worksheet mode'):
-            funding_search.emit(None, 'Funding_Calc', 2, {}, None, tax_policy, healthcare,
-                                with_multi_state_policy=True, kansas_2027=MODE)
+        for other_mode in ({'with_multi_state_policy': True}, {'with_oregon_preview': True},
+                           {'oregon_year': OregonYear(2027, {})}):
+            with self.subTest(other_mode=other_mode), self.assertRaisesRegex(ValueError, 'separate worksheet mode'):
+                funding_search.emit(None, 'Funding_Calc', 2, {}, None, tax_policy, healthcare,
+                                    kansas_2027=MODE, **other_mode)
 
     @unittest.skipUnless(SOFFICE, 'LibreOffice Calc is unavailable')
     def test_calc_blocks_unsupported_state_year_and_missing_facts(self) -> None:

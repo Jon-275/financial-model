@@ -2,12 +2,12 @@
 
 from bisect import bisect_right
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import floor, isclose, isfinite
 from typing import cast
 
 from state_policy import (
-    CALIFORNIA_POLICY, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY, StatePolicy, resolve_multi_state_policy,
+    CALIFORNIA_POLICY, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY, StatePolicy, resolve_engine_state_policy,
 )
 
 from .kansas_tax import KansasAgiInputs, KansasTaxQuote, KansasTaxYear, _price_kansas_year, resolve_kansas_year
@@ -182,6 +182,10 @@ class YearTax:
     _sdi_rate: float | None
     _aca_bands: tuple[tuple[float, float, float, float], ...]
     _kansas_filers: tuple[KansasTaxYear, str, int, int | None] | None = None
+    # Provenance does not change tax arithmetic, equality or hashing.
+    tax_year: int | None = field(default=None, kw_only=True, compare=False, repr=False)
+    filing_status: str | None = field(default=None, kw_only=True, compare=False, repr=False)
+    senior_deduction_count: int | None = field(default=None, kw_only=True, compare=False, repr=False)
 
     def payroll_taxes(self, primary_wages: float, spouse_wages: float) -> tuple[float, float]:
         """Federal payroll tax and any modeled employee state charge for this year's wages."""
@@ -366,7 +370,7 @@ class TaxTables:
             supported = (KANSAS_PLANNING_POLICY if self.state_policy.version == KANSAS_PLANNING_POLICY.version
                          else KANSAS_CANDIDATE_POLICY)
         else:
-            supported = resolve_multi_state_policy(self.state_policy.jurisdiction, self.state_policy.version)
+            supported = resolve_engine_state_policy(self.state_policy.jurisdiction, self.state_policy.version)
         if self.state_policy != supported:
             raise ValueError('State tax policy metadata does not match its version.')
 
@@ -419,7 +423,7 @@ class TaxTables:
         fed_published = published and year >= 2027
         ca_income_year = self.state_policy.published_income_year if self.state_policy == CALIFORNIA_POLICY else None
         sdi_year = self.state_policy.published_sdi_year
-        ca_applies = ca_income_year is not None
+        ca_applies = self.state_policy == CALIFORNIA_POLICY
         ca_published = published and ca_income_year is not None and year >= ca_income_year
         sdi_published = published and sdi_year is not None and year >= sdi_year and 'B251' in self._cells
         fed_factor = tax_index / (1 + inflation) if fed_published else tax_index
@@ -490,4 +494,7 @@ class TaxTables:
             _sdi_rate=b(251 if sdi_published else 46) if sdi_year is not None else None,
             _aca_bands=aca_bands,
             _kansas_filers=kansas_filers,
+            tax_year=year if type(year) is int else None,
+            filing_status=filing_status,
+            senior_deduction_count=seniors,
         )

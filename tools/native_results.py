@@ -4,6 +4,7 @@ from types import ModuleType
 
 from openpyxl.utils.cell import get_column_letter as L
 
+import state_catalog
 from filing_risk_identity import FILING_NATIVE_SCHEMA
 from native_capture import FIRST,CAPACITY,LAST,ANNUAL_FIRST,ANNUAL_CAPACITY,SIGNATURE,RANK,FAILURE_RANK,CONTEXT
 import native_funding_paths
@@ -98,7 +99,8 @@ def _status(put, *, stored_context=CONTEXT):
 
 
 def configure(m: ModuleType, *, with_state_policy: bool = False, with_filing_identity: bool = False,
-              with_multi_state_runtime: bool = False, with_state_filing_runtime: bool = False) -> None:
+              with_multi_state_runtime: bool = False, with_state_filing_runtime: bool = False,
+              with_state_catalog: bool = False) -> None:
     """Author captured trial statistics and the selected native schema."""
     if with_multi_state_runtime and (not with_state_policy or with_filing_identity):
         raise ValueError('The multi-state risk runtime requires the state policy without a filing identity.')
@@ -106,13 +108,15 @@ def configure(m: ModuleType, *, with_state_policy: bool = False, with_filing_ide
         raise ValueError('Native filing identity requires the explicit California policy.')
     if with_state_filing_runtime and (not with_state_policy or with_filing_identity or with_multi_state_runtime):
         raise ValueError('Use the dedicated combined filing and state risk schema.')
+    if with_state_catalog and not with_state_filing_runtime:
+        raise ValueError('The native state catalog requires the combined filing and state risk schema.')
     schema = WORKBOOK_STATE_POLICY_NATIVE_SCHEMA if with_state_policy else SCHEMA
     if with_filing_identity:
         schema = FILING_NATIVE_SCHEMA
     if with_multi_state_runtime:
         schema = MULTI_STATE_NATIVE_SCHEMA
     if with_state_filing_runtime:
-        schema = STATE_FILING_NATIVE_SCHEMA
+        schema = state_catalog.NATIVE_SCHEMA if with_state_catalog else STATE_FILING_NATIVE_SCHEMA
     _ranks(m)
     m.cells[SHEET].clear();m.styles[SHEET].clear()
     put=lambda a,v,s='report_money':m.put(SHEET,a,v,s)
