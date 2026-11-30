@@ -110,7 +110,8 @@ RULES = {
 def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
           with_single_filing_profile: bool = False, with_irmaa_history: bool = False,
           with_multi_state_policy: bool = False, with_state_filing: bool = False,
-          with_state_catalog: bool = False, with_oregon_preview: bool = False) -> None:
+          with_state_catalog: bool = False, with_oregon_preview: bool = False,
+          with_oregon_marketplace: bool = False) -> None:
     """Attach the input rules for this worksheet and authored policy schema."""
     rules = RULES.get(name)
     if not rules:
@@ -141,6 +142,10 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
             _between(_rows(primary_hours, spouse_hours), 0, 8784, 'Enter assessable hours from 0 to 8,784.',
                      optional=True),
         )
+    if name == 'Inputs' and with_oregon_marketplace:
+        rules = (*rules, _between(_rows(*state_catalog.OREGON_MARKETPLACE_ROWS.values()), 0, 1,
+                                 'Enter 0 for no credit or 1 for confirmed Marketplace eligibility.',
+                                 whole=True, optional=True))
     if name == 'Inputs' and with_single_filing_profile:
         row = WORKBOOK_HOUSEHOLD_PROFILE_ROW
         selected = f'D{row}'

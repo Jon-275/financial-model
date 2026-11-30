@@ -338,7 +338,7 @@ def _collapse_empty_return_rows(root):
 
 
 def _style_inputs(root, styles, number_formats, active_fill, *, with_state_filing: bool = False,
-                  with_oregon_preview: bool = False):
+                  with_oregon_preview: bool = False, with_oregon_marketplace: bool = False):
     """Lay out editable scenario cells and their validation messages."""
     view = root.find(f'{X}sheetViews/{X}sheetView')
     view.set('showGridLines', '0')
@@ -350,6 +350,8 @@ def _style_inputs(root, styles, number_formats, active_fill, *, with_state_filin
     headers = {6, 74}
     sections = {7, 15, 25, 32, 36, 42, 44, 46, 53, 58, 70, 73, 85, 100, 130}
     oregon_rows = state_catalog.OREGON_PAYROLL_ROWS if with_oregon_preview else ()
+    if with_oregon_marketplace:
+        oregon_rows = (*oregon_rows, *state_catalog.OREGON_MARKETPLACE_ROWS.values())
     oregon_status_row = int(state_catalog.OREGON_STATUS[1:])
     editable = []
     for row in root.find(X + 'sheetData'):
@@ -439,7 +441,8 @@ def summary_merges():
 
 def apply(name: str, root: E._Element, style_ids: dict, numbers: list[str], active_fill: int,
           *, with_state_policy: bool = False, with_multi_state_policy: bool = False,
-          with_state_filing: bool = False, with_oregon_preview: bool = False) -> None:
+          with_state_filing: bool = False, with_oregon_preview: bool = False,
+          with_oregon_marketplace: bool = False) -> None:
     """Apply report presentation, including reserved caption cells on explicit candidates."""
     view = root.find(f'{X}sheetViews/{X}sheetView')
     view.set('showGridLines', '0')
@@ -463,7 +466,7 @@ def apply(name: str, root: E._Element, style_ids: dict, numbers: list[str], acti
         root.find(X + 'dimension').set('ref', 'A1:I20')
     elif name == 'Inputs':
         _style_inputs(root, style_ids, numbers, active_fill, with_state_filing=with_state_filing,
-                      with_oregon_preview=with_oregon_preview)
+                      with_oregon_preview=with_oregon_preview, with_oregon_marketplace=with_oregon_marketplace)
     elif name == 'Summary':
         _columns(root, (3, 8, 7, 12.5, 12.5, 12.5, 12.5, 12.5, 12.5, 3, 28))
         _rows(root, input_record.LAST_ROW, 18, {3: 37, 8: 30, 9: 28, 12: 32, 34: 37, 40: 31, 55: 27,

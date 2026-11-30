@@ -11,6 +11,7 @@ from oregon_candidate_worksheet import candidate_formulas
 from oregon_chart_cutoffs import chart_cutoff_formulas
 from oregon_workbook import ACTIVE, SCOPE_CELL
 from oregon_year_context import DATED_SCHEDULE, _dated_schedule
+import oregon_marketplace_worksheet as marketplace
 from published_tax import indexed
 from risk_engine.oregon_calendar import OregonCalendarYear, OregonPolicyCalendar
 from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
@@ -50,6 +51,7 @@ class Year:
     year: int
     columns: dict[str, str]
     full_horizon: bool = False
+    marketplace: bool = False
 
     def schedule(self, field: str) -> str:
         """Map legacy cell-address keys to fields in the designated dated row."""
@@ -88,8 +90,10 @@ def full_horizon_calendar() -> OregonPolicyCalendar:
     return calendar
 
 
-def configure(model: ModuleType, *, full_horizon: bool = False) -> dict[int, Year]:
+def configure(model: ModuleType, *, full_horizon: bool = False, with_marketplace: bool = False) -> dict[int, Year]:
     """Write fixed dated assumptions and authorize only the verified fact pattern."""
+    if full_horizon and with_marketplace:
+        raise ValueError('Select the two-year Oregon Marketplace settlement.')
     calendar = full_horizon_calendar() if full_horizon else None
     forecasts = (FORECAST,) if calendar is None else tuple(
         year.income_forecast for year in calendar.years if year.income_forecast is not None
@@ -129,7 +133,8 @@ def configure(model: ModuleType, *, full_horizon: bool = False) -> dict[int, Yea
                 checks.append(f'NOT(_xlfn.ISFORMULA({address}))')
         model.put(DATED_SCHEDULE, f'{verified}{row}', f'=IFERROR(AND({",".join(checks)}),FALSE())')
     columns['verified'] = verified
-    years = {year: Year(year, columns, full_horizon) for year in range(FIRST_YEAR, FIRST_YEAR + end - 1)}
+    years = {year: Year(year, columns, full_horizon, with_marketplace)
+             for year in range(FIRST_YEAR, FIRST_YEAR + end - 1)}
     if calendar is not None:
         model.put(DATED_SCHEDULE, f'A{CALENDAR_ID_ROW}', 'Forecast assumption identity', 'header')
         model.put(DATED_SCHEDULE, CALENDAR_ID_ADDRESS, calendar.identity)
@@ -141,6 +146,8 @@ def configure(model: ModuleType, *, full_horizon: bool = False) -> dict[int, Yea
                 model.put('Inputs', f'{column}{row}', '', 'input')
             model.put('Inputs', f'G{row}', 'Enter Workers’ Benefit Fund hours for each job with wages.', 'note')
     model.put('Inputs', 'A147', 'Oregon plan scope', 'label')
+    if with_marketplace:
+        marketplace.configure_inputs(model)
     model.put('Inputs', SCOPE_CELL, scope_formula(years, full_horizon=full_horizon), 'note')
     return years
 
@@ -163,12 +170,13 @@ def scope_formula(years: dict[int, Year], *, full_horizon: bool = False) -> str:
     single_rates = federal + '$D$144:$D$150'
     joint_rates = federal + '$D$6:$D$12'
     amt_rates = federal + '$B$82:$B$84'
+    max_federal_slope = marketplace.MAX_FEDERAL_SLOPE if years[FIRST_YEAR].marketplace else '0.75'
     checks = [
         ('AND(B130=2026,B53>B8,B53<=B8+2,Tax_Tables!$B$219=1)', 'Use opening year 2026 and end in 2027 or 2028'),
         (f'AND({years[FIRST_YEAR].schedule("verified")},OR(B53=B8+1,{years[LAST_YEAR].schedule("verified")}))',
          'Restore the Oregon income and payroll schedule'),
         (f'AND(COUNT({single_rates},{joint_rates},{amt_rates})=17,MIN({single_rates},{joint_rates},{amt_rates})>=0,'
-         f'MAX(SUM({single_rates}),SUM({joint_rates}),(1+{federal}$B$82)*MAX({federal}$B$83:$B$84))<=0.75,'
+         f'MAX(SUM({single_rates}),SUM({joint_rates}),(1+{federal}$B$82)*MAX({federal}$B$83:$B$84))<={max_federal_slope},'
          f'{federal}$B$190>=0)', 'Review the federal rates for the Oregon preview'),
         ('AND(B53<=71,OR(B137="Single",AND(B9+B53-B8<=71,B54>=B53)),B68=0)',
          'Use ages before required distributions and without early periodic payments or a survivor year'),
@@ -178,6 +186,8 @@ def scope_formula(years: dict[int, Year], *, full_horizon: bool = False) -> str:
         ('AND(B51=B25,Asset_Allocation!B99=0,Asset_Allocation!C99=0,'
          'MAX(Asset_Allocation!B104:C105)=0)', 'Use brokerage at cost with zero returns and investment income'),
     ]
+    if years[FIRST_YEAR].marketplace:
+        checks[5:6] = marketplace.scope_checks()
     if full_horizon:
         first, last = years[FIRST_YEAR].schedule('verified'), years[LAST_STRESS_YEAR].schedule('verified')
         dates = first + ':' + last.split('!', 1)[1]
@@ -206,7 +216,7 @@ def scope_formula(years: dict[int, Year], *, full_horizon: bool = False) -> str:
     return f'=IFERROR(IF(EXACT(B136,"OR"),{result},""),"Check Oregon plan inputs")'
 
 
-def trial_gate(annual_validation: str, *, full_horizon: bool = False) -> str:
+def trial_gate(annual_validation: str, *, full_horizon: bool = False, with_marketplace: bool = False) -> str:
     """Allow only expected-return inspection and preserve Medicare history."""
     if full_horizon:
         return (f'IF(Inputs!$B$129<>"OK",Inputs!$B$129,IF(AL5<>"OK",AL5,'
@@ -214,12 +224,14 @@ def trial_gate(annual_validation: str, *, full_horizon: bool = False) -> str:
                 'EXACT(Inputs!$B$137,Trial_Inputs!$B$137))),"Check trial inputs",'
                 'IF(AND(Inputs!$B$137="Joint",OR(Inputs!$B$54<$F$3,Inputs!$B$9+$F$3-Inputs!$B$8>120)),'
                 f'"Check survivor and spouse ages for this Oregon trial",{annual_validation}))))')
+    coverage_matches = (''.join(f',Inputs!$B${row}=Trial_Inputs!$B${row}' for row in marketplace.CONFIRMATION_ROWS.values())
+                        if with_marketplace else '')
     return (
         'IF(AND(Risk_Settings!$B$32=0,OR(Risk_Trials!$B$3=2201,'
         'AND(Risk_Trials!$B$3=1,Risk_Settings!$B$31=0))),'
         'IF(Inputs!$B$129<>"OK",Inputs!$B$129,'
         'IF(AL5<>"OK",AL5,IF(AND(EXACT(Inputs!$B$136,Trial_Inputs!$B$136),'
-        f'EXACT(Inputs!$B$137,Trial_Inputs!$B$137)),{annual_validation},"Check trial inputs"))),'
+        f'EXACT(Inputs!$B$137,Trial_Inputs!$B$137){coverage_matches}),{annual_validation},"Check trial inputs"))),'
         f'"{TRIAL_ERROR}")'
     )
 
@@ -235,6 +247,8 @@ def quote_fields(policy: Year, ref: Callable[[str], str]) -> dict[str, str]:
         'federal_subtraction': ref('OregonSubtraction'), 'gross_oregon_tax': ref('OregonGross'),
         'exemption_credit': ref('OregonExemption'),
     }
+    if policy.marketplace:
+        inputs['allowable_aca'] = ref('PremiumCredit')
     quote = candidate_formulas(lambda key: inputs.get(key, '0'), validate=False, schedule_ref=policy.schedule)
     keys = ('standard_deduction', 'eligible_federal_tax', 'federal_subtraction', 'gross_oregon_tax', 'exemption_credit')
     return {
@@ -264,7 +278,8 @@ def _full_chart_probes(
 
 def search_fields(
     policy: Year, first: int, grid: int, control: int, final: int, *,
-    p: Callable[[str], str], cash: Callable[[str], str], active: str, lower: str, best: str, short: str,
+    p: Callable[[str], str], cash: Callable[[str], str], health: Callable[[str], str],
+    prior_tax_index: str, active: str, lower: str, best: str, short: str,
 ) -> tuple[dict[str, str], dict[str, str]]:
     """Choose the earliest funded cent or exact account endpoint in the existing grid."""
     ordinary = f'({p("I")}-{p("J")})'
@@ -286,8 +301,9 @@ def search_fields(
         bounds.extend(f'({deduction}+{edge})' for edge in chart)
     required = (f'ISNUMBER({mandatory}),{mandatory}>=0,{mandatory}<={traditional}'
                 if policy.full_horizon else f'{p("T")}=0')
+    healthcare = f'{marketplace.annual_guard(policy.year, p, health, prior_tax_index)},' if policy.marketplace else ''
     guard = (f'IFERROR(AND({active},{p("B")}={policy.year},{policy.schedule("verified")},'
-             f'{early_chart}OR({brokerage}=0,{p("AB")}=1),'
+             f'{healthcare}{early_chart}OR({brokerage}=0,{p("AB")}=1),'
              f'{required},{cash("J")}=0,{ordinary}>=0,{cap}>=0,{ordinary}+{cap}<=10000000),FALSE())')
 
     def on(condition: str, expression: str) -> str:
@@ -317,7 +333,8 @@ def search_fields(
     # plateau is probed at its exact endpoint too.
     broker_end = f'({mandatory}+{brokerage})' if policy.full_horizon else brokerage
     points = ['0', mandatory, broker_end, cap] if policy.full_horizon else ['0', brokerage, cap]
-    for threshold in bounds:
+    aca_bounds = [f'{health("O")}*{ratio}' for ratio in marketplace.CASH_BREAKS] if policy.marketplace else []
+    for index, threshold in enumerate([*bounds, *aca_bounds]):
         crossing = f'({brokerage}+MAX(0,{threshold}-{ordinary}))'
         cents = f'INT(100*{crossing})'
         for offset in range(-2, 3):
@@ -325,6 +342,8 @@ def search_fields(
             if policy.full_horizon:
                 reachable = f'AND({threshold}>={ordinary}+{mandatory}-0.02,{threshold}<={ordinary}+{traditional}+0.02)'
                 amount = on(reachable, amount)
+            if index >= len(bounds):
+                amount = on(f'{health("O")}>0', amount)
             points.append(amount)
     if len(points) > 2 * grid:
         raise ValueError('Oregon funding thresholds exceed the authored probe grid.')

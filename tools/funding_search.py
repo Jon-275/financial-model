@@ -95,7 +95,8 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
     scores = {}
     if oregon_year is not None:
         overrides, scores = oregon_dated_settlement.search_fields(
-            oregon_year, first, GRID, control, final, p=p, cash=cash, active=base_enabled,
+            oregon_year, first, GRID, control, final, p=p, cash=cash, health=h, prior_tax_index=prev('H'),
+            active=base_enabled,
             lower=scratch, best=best, short=short_draw,
         )
     def put(addr,value):
