@@ -2,6 +2,7 @@
 
 from openpyxl.utils.cell import get_column_letter as col_letter
 from funding_search import detail_column
+from oregon_workbook import ACTIVE as OREGON_ACTIVE
 
 VIEW = 'Income_Targeting'
 CALC = 'Targeting_Calc'
@@ -61,7 +62,7 @@ def _trial(m, start, context, requested, *, with_multi_state_policy=False):
     return result
 
 
-def configure(m, wb, *, with_multi_state_policy=False):
+def configure(m, wb, *, with_multi_state_policy=False, with_oregon_preview=False):
     """Replace the frozen sweep, preserving its chart ranges and worksheet."""
     del wb  # All selected-year data is drawn from the compiled workbook.
     m.MODULES.append(DETAIL)
@@ -83,16 +84,24 @@ def configure(m, wb, *, with_multi_state_policy=False):
     health = lambda c: _index('Healthcare', c)
 
     put('A1', 'Roth conversion comparison')
-    put('A2', 'Compares one retirement year. Each trial recalculates draws, tax and ACA credit.')
+    description = 'Compares one retirement year. Each trial recalculates draws, tax and ACA credit.'
+    if with_oregon_preview:
+        description = f'=IF({OREGON_ACTIVE},"Roth conversion comparisons are unavailable in the Oregon preview.","{description}")'
+    put('A2', description)
     put('A4', 'Comparison settings')
     label(5, 'Retirement age to compare', 'Enter a retirement age in the plan. Enter 0 for the first retirement year.')
     put('B5', 0)  # The legacy age 54 was outside the current retirement window.
     label(6, 'Selected row in Projection')
     start = 'MAX(Inputs!$B$8+1,Inputs!$B$10)'
     age = f'IF($B$5=0,{start},$B$5)'
-    put('B6', f'=IFERROR(IF(AND(Inputs!$B$70>0,ISNUMBER($B$5),$B$5=INT($B$5),{age}>={start},{age}<=Inputs!$B$53),{age}-Inputs!$B$8+1,0),0)')
+    selection = f'IFERROR(IF(AND(Inputs!$B$70>0,ISNUMBER($B$5),$B$5=INT($B$5),{age}>={start},{age}<=Inputs!$B$53),{age}-Inputs!$B$8+1,0),0)'
+    filing = f'IF(Inputs!$B$70=0,"Check Inputs",IF($B$6=0,"Check retirement age",{p("F")}))'
+    if with_oregon_preview:
+        selection = f'IF({OREGON_ACTIVE},0,{selection})'
+        filing = f'IF({OREGON_ACTIVE},"Unavailable for Oregon",{filing})'
+    put('B6', '=' + selection)
     label(7, 'Filing status', 'Uses the active scenario’s filing status for this year.')
-    put('B7', f'=IF(Inputs!$B$70=0,"Check Inputs",IF($B$6=0,"Check retirement age",{p("F")}))')
+    put('B7', '=' + filing)
     put('E5', 'Healthcare checks', 'label')
     selected('F5', f'IF(Inputs!$B$125<>"OK","Check healthcare inputs",{health("T")})', 'label')
     rows = {

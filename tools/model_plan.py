@@ -1,5 +1,6 @@
 """Compile the annual funding and Roth worksheet formulas from the horizon baseline."""
 import argparse
+from decimal import Decimal
 from collections import defaultdict
 from collections.abc import Sequence
 from pathlib import Path
@@ -26,6 +27,12 @@ import roth_contributions
 import workbook_layout
 import workbook_guide
 import native_risk
+import oregon_dated_settlement
+import oregon_workbook
+import oregon_market_receipt
+import oregon_market_workbook
+import oregon_year_context
+from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
 from risk_engine.scenario import HSA_RETURN_ROWS
 import healthcare
 import irmaa_history
@@ -219,7 +226,7 @@ FUND_HEADERS = ['Requested draw','Lower draw','Upper draw','Allow conversion','T
                 'Taxable Social Security','Ordinary income','Adjusted gross income','Ordinary taxable','Federal ordinary',
                 'Federal gains','Investment income tax','AMT','California taxable','California tax','Current tax','Funding margin']
 
-def cash_ledger(*, with_single_filing_profile=False):
+def cash_ledger(*, with_single_filing_profile=False, with_oregon_preview=False, oregon_years=None):
     s='Cash_Flow'
     put(s,'A1','Annual cash flow','title')
     put(s,'A2','Future dollars. Income and draws pay taxes, prior unpaid bills and current costs in that order. Income sources start in AN; unpaid bills start in AR.','report_caption')
@@ -228,7 +235,8 @@ def cash_ledger(*, with_single_filing_profile=False):
     put(s,'AN2','These amounts total cash income before any Marketplace credit.','report_caption')
     put(s,'AN3','Back to cash flow','report_link')
     row(s,4,CASH_HEADERS,'header')
-    for col, label in zip(('AN','AO','AP','AQ'), ('Pay after pre-tax savings','Social Security',
+    wage_label = 'Pay after savings and Oregon payroll' if with_oregon_preview or oregon_years else 'Pay after pre-tax savings'
+    for col, label in zip(('AN','AO','AP','AQ'), (wage_label,'Social Security',
                                                 'Other spendable income','Outside cash interest')):
         put(s,f'{col}4',label,'report_table_head')
     put(s, 'AR1', 'Unpaid required spending', 'detail_title')
@@ -250,7 +258,13 @@ def cash_ledger(*, with_single_filing_profile=False):
         }
         for column, expression in obligations.items():
             put(s, f'{column}{r}', active(r, expression), 'cents')
-        income_sources = (f'{p("I")}-{p("J")}-{p("K")}', p('N'),
+        wage_cash = f'{p("I")}-{p("J")}-{p("K")}'
+        if with_oregon_preview and r == 6:
+            wage_cash += f'-IF({oregon_workbook.ACTIVE},{oregon_workbook.PAYROLL},0)'
+        if (oregon_years and 2027 + r - 6 in oregon_dated_settlement.HOURS_ROWS
+                and (year_policy := oregon_years.get(2027 + r - 6))):
+            wage_cash += f'-IF({oregon_workbook.ACTIVE},{year_policy.employee_payroll(r)},0)'
+        income_sources = (wage_cash, p('N'),
                           f'{p("O")}*Inputs!$B$86', f'{p("AG")}*Inputs!$B$89')
         for col, amount in zip(('AN','AO','AP','AQ'), income_sources if r != 5 else ('0',) * 4):
             put(s,f'{col}{r}',active(r,amount),'money')
@@ -336,24 +350,39 @@ def roth(*, with_single_filing_profile=False):
 TAX_MAP={'AE':'I','AD':'J','AH':'K','AI':'L','AJ':'M','AK':'N','AM':'O','AN':'P','AO':'Q','AP':'R','AQ':'S','AS':'T','AT':'U','AV':'V'}
 CANDIDATE={**TAX_MAP,'V':'E','W':'F','Y':'G','AA':'H'}
 
-def funding_headers(sheet):
-    funding_search.headers(sys.modules[__name__],sheet,tax_policy)
+def funding_headers(sheet, *, with_oregon_preview=False):
+    funding_search.headers(sys.modules[__name__],sheet,tax_policy,with_oregon_preview=with_oregon_preview)
 
 
-def emit_funding_group(sheet, first, context, requested_conversion, *, with_multi_state_policy=False):
+def emit_funding_group(sheet, first, context, requested_conversion, *,
+                       with_multi_state_policy=False, with_oregon_preview=False, oregon_year=None):
     return funding_search.emit(sys.modules[__name__],sheet,first,context,requested_conversion,tax_policy,healthcare,
-                               with_multi_state_policy=with_multi_state_policy)
+                               with_multi_state_policy=with_multi_state_policy, with_oregon_preview=with_oregon_preview,
+                               oregon_year=oregon_year)
 
 
-def funding(wb, *, with_multi_state_policy=False):
+def funding(wb, *, with_multi_state_policy=False, with_oregon_preview=False, oregon_years=None):
     del wb
-    s="Funding_Calc"; funding_headers(s)
+    s="Funding_Calc"; funding_headers(s, with_oregon_preview=with_oregon_preview or bool(oregon_years))
+    if oregon_years:
+        labels = ('Oregon deduction', 'Eligible federal tax', 'Federal tax subtraction',
+                  'Oregon tax before credit', 'Oregon exemption credit')
+        for column, label in zip(oregon_dated_settlement.QUOTE_COLUMNS.values(), labels, strict=True):
+            put(s, f'{funding_search.detail_column(column)}1', label, 'header')
+        for label, column in oregon_dated_settlement.SCORE_COLUMNS.items():
+            put(s, f'{funding_search.detail_column(column)}1', label, 'header')
+        if oregon_years[2027].full_horizon:
+            put(s, f'{funding_search.detail_column(oregon_dated_settlement.GUARD_COLUMN)}1', 'Oregon scope ready', 'header')
+            for label, column in oregon_dated_settlement.CHART_COLUMNS.items():
+                put(s, f'{funding_search.detail_column(column)}1', label.replace('_', ' ').capitalize(), 'header')
     for r in range(6,END+1):
         p=lambda c:pj(c,r); prior=lambda c:pj(c,r-1)
         context={"p":p,"prev":prior,"cash":lambda c:cf("AB" if c=="C" else c,r),
                  "health":lambda c:hc(c,r),"active":f"NOT({outside(r)})",
                  "fed_loss":prior("BW"),"ca_loss":prior("BY")}
-        end,_=emit_funding_group(s,group(r),context,None,with_multi_state_policy=with_multi_state_policy)
+        end,_=emit_funding_group(s,group(r),context,None,with_multi_state_policy=with_multi_state_policy,
+                                 with_oregon_preview=with_oregon_preview and r == 6,
+                                 oregon_year=oregon_years.get(2027 + r - 6) if oregon_years else None)
         assert end==group(r)+STEPS-1
 
 
@@ -399,7 +428,9 @@ def projection(wb):
         for c,x in values.items(): put(s,f'{c}{r}',active(r,x))
 
 
-def _diagnostic_single_household(wb: Workbook, *, with_irmaa_history: bool = False) -> None:
+def _diagnostic_single_household(wb: Workbook, *, with_irmaa_history: bool = False,
+                                 with_oregon_preview: bool = False,
+                                 oregon_years: dict[int, oregon_dated_settlement.Year] | None = None) -> None:
     """Author the household-aware annual formulas used by diagnostic workbooks."""
     s = 'Projection'
     profile_row = input_validation.WORKBOOK_HOUSEHOLD_PROFILE_ROW
@@ -420,9 +451,14 @@ def _diagnostic_single_household(wb: Workbook, *, with_irmaa_history: bool = Fal
                 if prior_check not in formula:
                     raise ValueError(f'Expected legacy survivor condition in {s}!{address}')
                 put(s, address, formula.replace(prior_check, f'CH{r}="Survivor"'))
-    cash_ledger(with_single_filing_profile=True)
+    cash_ledger(with_single_filing_profile=True, with_oregon_preview=with_oregon_preview, oregon_years=oregon_years)
     roth(with_single_filing_profile=True)
     healthcare.configure_single_household(sys.modules[__name__], with_irmaa_history=with_irmaa_history)
+    if with_oregon_preview:
+        for address, key in (('AC6', 'AcaMagi'), ('R6', 'PremiumCredit')):
+            inherited = cells['Healthcare'][address].removeprefix('=')
+            quote = oregon_workbook.SELECTED_QUOTE[key]
+            put('Healthcare', address, active(6, f'IF({oregon_workbook.ACTIVE},{quote},{inherited})'))
 
 
 def reporting():
@@ -443,7 +479,7 @@ def reporting():
         'C34':'An unfunded savings target is separate from a spending or tax shortfall.'}.items(): put(s,a,x)
 
 
-def reconciliation():
+def reconciliation(*, with_oregon_settlement: bool = False) -> None:
     """Calculate annual reconciliation in the ledger and show its details on Checks."""
     sheet = 'Checks'
     put(sheet, 'A1', 'Model checks', 'title')
@@ -482,7 +518,8 @@ def reconciliation():
             put('Cash_Flow', f'{ledger_col}{r}', active(r, formula), 'cents')
             put(sheet, f'{col}{r}', active(r, cash(ledger_col)), 'cents')
         error_range = f'AD{r}:AL{r}'
-        status = f'IF(OR(MAX({error_range})>0.01,MIN({error_range})<-0.01,ABS(AW{r})>0.01,L{r}="Check funding convergence"),"Review","OK")'
+        extra = f',L{r}="{oregon_dated_settlement.CASH_SCOPE_ERROR}"' if with_oregon_settlement else ''
+        status = f'IF(OR(MAX({error_range})>0.01,MIN({error_range})<-0.01,ABS(AW{r})>0.01,L{r}="Check funding convergence"{extra}),"Review","OK")'
         put('Cash_Flow', f'AM{r}', active(r, status))
         for col, formula in {'A': p('B'), 'B': p('C'), 'I': cash('L'), 'J': cash('AM')}.items():
             put(sheet, f'{col}{r}', active(r, formula), 'money')
@@ -631,6 +668,22 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author the combined state and household preview without saved results.')
     states.add_argument('--test-state-filing-runtime', action='store_true',
                         help='Author the combined state and household candidate for native qualification.')
+    states.add_argument('--test-texas-annual-preview', action='store_true',
+                        help='Author an annual CA, FL and TX preview with no saved market runs.')
+    states.add_argument('--test-oregon-annual-preview', action='store_true',
+                        help='Author an Oregon annual preview with no saved market runs.')
+    states.add_argument('--test-oregon-dated-context', action='store_true',
+                        help='Add dated tax quote diagnostics to the guarded Oregon annual preview.')
+    states.add_argument('--test-oregon-dated-settlement', action='store_true',
+                        help='Author a guarded 2027–2028 Oregon workbook and expected-return trial.')
+    states.add_argument('--test-oregon-market-receipt', action='store_true',
+                        help='Inspect Oregon market receipt freshness without enabling saved results.')
+    states.add_argument('--test-oregon-full-horizon', action='store_true',
+                        help='Author guarded dated Oregon projections and live trials through age 105.')
+    states.add_argument('--test-oregon-native-market', action='store_true',
+                        help='Author an Oregon workbook for native desktop market qualification.')
+    states.add_argument('--test-state-catalog-runtime', action='store_true',
+                        help='Author a disposable CA, FL and TX native runtime draft.')
     household = parser.add_mutually_exclusive_group()
     household.add_argument('--test-single-filing-profile', action='store_true',
                            help='Author a disposable Joint or Single workbook without native market risk.')
@@ -648,7 +701,11 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                            options.test_single_native_candidate))
     if (options.test_florida_policy or options.test_multi_state_runtime) and old_filing_mode:
         parser.error('Use the Florida state pilot separately from the Single filing workbook.')
-    if (options.test_state_filing_preview or options.test_state_filing_runtime) and old_filing_mode:
+    if (options.test_state_filing_preview or options.test_state_filing_runtime
+            or options.test_texas_annual_preview or options.test_state_catalog_runtime
+            or options.test_oregon_annual_preview or options.test_oregon_dated_context
+            or options.test_oregon_dated_settlement or options.test_oregon_market_receipt
+            or options.test_oregon_full_horizon or options.test_oregon_native_market) and old_filing_mode:
         parser.error('Select the combined state and filing mode on its own.')
     return options
 
@@ -661,7 +718,15 @@ def main() -> None:
     m=sys.modules[__name__]
     with_filing_candidate = options.test_single_native_candidate
     with_filing_identity = options.test_single_native_identity or with_filing_candidate
-    with_state_filing = options.test_state_filing_preview or options.test_state_filing_runtime
+    legacy_oregon = (options.test_oregon_annual_preview or options.test_oregon_dated_context
+                     or options.test_oregon_market_receipt)
+    with_oregon_full_horizon = options.test_oregon_full_horizon or options.test_oregon_native_market
+    with_oregon_settlement = options.test_oregon_dated_settlement or with_oregon_full_horizon
+    with_oregon_preview = legacy_oregon or with_oregon_settlement
+    with_state_catalog = options.test_texas_annual_preview or options.test_state_catalog_runtime or with_oregon_preview
+    with_state_preview = options.test_state_filing_preview or options.test_texas_annual_preview or with_oregon_preview
+    with_state_runtime = options.test_state_filing_runtime or options.test_state_catalog_runtime
+    with_state_filing = with_state_preview or with_state_runtime
     with_multi_state_policy = options.test_florida_policy or options.test_multi_state_runtime or with_state_filing
     with_state_policy = options.test_california_policy or with_filing_identity or with_multi_state_policy
     with_history = options.test_single_irmaa_history or with_filing_identity or with_state_filing
@@ -669,12 +734,28 @@ def main() -> None:
     diagnostic = options.test_single_filing_profile or trial_diagnostic
     inputs(wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history,
            with_state_filing=with_state_filing)
-    cash_ledger(); roth(); funding(wb, with_multi_state_policy=with_multi_state_policy); projection(wb); reporting(); risk_cleanup.configure(m, wb); reconciliation()
-    tax_policy.configure(m,wb, with_single_filing_profile=diagnostic, with_multi_state_policy=with_multi_state_policy)
+    oregon_years = (oregon_dated_settlement.configure(m, full_horizon=with_oregon_full_horizon)
+                    if with_oregon_settlement else None)
+    if legacy_oregon:
+        oregon_workbook.configure(m)
+    cash_ledger(with_oregon_preview=legacy_oregon, oregon_years=oregon_years)
+    roth()
+    funding(wb, with_multi_state_policy=with_multi_state_policy, with_oregon_preview=legacy_oregon,
+            oregon_years=oregon_years)
+    projection(wb)
+    reporting()
+    risk_cleanup.configure(m, wb)
+    reconciliation(with_oregon_settlement=with_oregon_settlement)
+    tax_policy.configure(m,wb, with_single_filing_profile=diagnostic, with_multi_state_policy=with_multi_state_policy,
+                         with_oregon_preview=legacy_oregon)
+    if with_oregon_full_horizon:
+        oregon_dated_settlement.bind_cash_basis(m)
     if with_state_policy:
         tax_policy.configure_workbook_state_policy(put, with_single_filing_profile=diagnostic,
                                                   with_multi_state_policy=with_multi_state_policy,
-                                                  with_state_filing=with_state_filing)
+                                                  with_state_filing=with_state_filing,
+                                                  with_state_catalog=with_state_catalog,
+                                                  with_oregon_preview=with_oregon_preview)
     if with_filing_identity or with_state_filing:
         put('Tax_Tables', WORKBOOK_FILING_SCHEMA_LABEL_CELL, WORKBOOK_FILING_SCHEMA_LABEL, 'note')
         filing_schema = state_filing.FILING_SCHEMA if with_state_filing else WORKBOOK_FILING_SCHEMA
@@ -682,8 +763,11 @@ def main() -> None:
     published_tax.configure(m)
     roth_contributions.configure(m)
     tax_policy.bind_projection(m,lambda r,k:fd(funding_search.columns(tax_policy)[k],group(r)+STEPS-1))
+    if with_oregon_preview:
+        put('Projection', 'AS4', 'State taxable income', 'header')
+        put('Projection', 'AT4', 'State income tax', 'header')
     healthcare.configure(m,wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history)
-    targeting.configure(m,wb, with_multi_state_policy=with_multi_state_policy)
+    targeting.configure(m,wb, with_multi_state_policy=with_multi_state_policy, with_oregon_preview=with_oregon_preview)
     for address, value in example_asset_cells().items():
         put('Asset_Allocation', address, value)
     put('Asset_Allocation','A22','Market risk uses these correlations. Keep the diagonal at 1.00 and matching values on either side equal.')
@@ -717,27 +801,48 @@ def main() -> None:
     if with_state_policy:
         plan_report.configure_policy_scope(put, with_single_filing_profile=diagnostic,
                                            with_multi_state_policy=with_multi_state_policy,
-                                           with_state_filing=with_state_filing)
+                                           with_state_filing=with_state_filing, with_state_catalog=with_state_catalog,
+                                           with_oregon_preview=with_oregon_preview,
+                                           with_oregon_settlement=with_oregon_settlement,
+                                           with_oregon_full_horizon=with_oregon_full_horizon)
     def is_tax_formula(address):
         value = cells['Tax_Tables'].get(address, wb['Tax_Tables'][address].value)
         return isinstance(value, str) and value.startswith('=')
     risk_workbook.configure_freshness(put, is_tax_formula=is_tax_formula)
     if trial_diagnostic:
-        _diagnostic_single_household(wb, with_irmaa_history=with_history)
+        _diagnostic_single_household(wb, with_irmaa_history=with_history, with_oregon_preview=legacy_oregon,
+                                     oregon_years=oregon_years)
+    market_display = ({(sheet, address): cells[sheet][address]
+                       for sheet, address in oregon_market_workbook.DISPLAY_FIELDS}
+                      if options.test_oregon_native_market else {})
     native_risk.configure(m, wb, with_state_policy=with_state_policy,
                           with_single_native_profile=trial_diagnostic, with_irmaa_history=with_history,
                           with_filing_identity=with_filing_identity, with_filing_candidate=with_filing_candidate,
                           with_multi_state_pilot=options.test_florida_policy,
                           with_multi_state_runtime=options.test_multi_state_runtime,
-                          with_state_filing_preview=options.test_state_filing_preview,
-                          with_state_filing_runtime=options.test_state_filing_runtime)
+                          with_state_filing_preview=with_state_preview,
+                          with_state_filing_runtime=with_state_runtime,
+                          with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview,
+                          with_oregon_settlement=with_oregon_settlement,
+                          with_oregon_full_horizon=with_oregon_full_horizon)
+    if options.test_oregon_native_market:
+        oregon_market_workbook.configure(m, wb, oregon_years, END, market_display)
+    if options.test_oregon_dated_context:
+        forecast = OregonIndexedIncomeForecast(year=2028, observed_through_year=2026,
+                                              cpi_u_average=Decimal('330'))
+        oregon_year_context.configure(m, (forecast,), end=END)
+    if options.test_oregon_market_receipt:
+        oregon_market_receipt.configure_diagnostic(m, annual_end=END)
     if options.test_single_filing_profile:
         _diagnostic_single_household(wb)
         put('Trial_Inputs', 'B70', '=0', 'whole')
         put('Market_Paths', 'AL3', filing_profile.MARKET_DISABLED_REASON, 'report_caption')
     plan_report.configure_index(put)
-    input_record.configure(put, with_single_filing_profile=diagnostic, with_state_filing=with_state_filing)
-    workbook_guide.configure(put, with_state_filing=with_state_filing)
+    input_record.configure(put, with_single_filing_profile=diagnostic, with_state_filing=with_state_filing,
+                           with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview)
+    workbook_guide.configure(put, with_state_filing=with_state_filing, with_state_catalog=with_state_catalog,
+                             with_oregon_preview=with_oregon_preview, with_oregon_settlement=with_oregon_settlement,
+                             with_oregon_full_horizon=with_oregon_full_horizon)
     workbook_layout.write_scenarios(put)
     order = workbook_layout.sheet_order([s for s in wb.sheetnames if s not in risk_cleanup.LEGACY_SHEETS] + MODULES)
     options.output.write_text(json.dumps({'order':order,'cells':cells,'styles':styles,'shared':shared,

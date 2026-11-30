@@ -1,0 +1,53 @@
+"""Define the guarded workbook state catalog and versioned risk contracts."""
+
+from state_policy import (
+    CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY, StatePolicy,
+    WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
+)
+
+
+POLICIES = (CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY)
+WORKBOOK_SCHEMA = 'workbook-state-policy-v3'
+CATALOG = 'state-policy-catalog-v1'
+PREVIEW_SCHEMA = 'retirement-risk-state-catalog-preview-v1'
+PREVIEW_MARKET_DISABLED = 'This state preview can inspect trials. It cannot save market results.'
+NATIVE_SCHEMA = 'retirement-risk-native-v6'
+NATIVE_CONTEXT = 'native-risk-v6|'
+TEXAS_VERSION_CELL = 'B272'
+TEXAS_MARKERS = (
+    ('A272', 'Texas state tax policy version'), (TEXAS_VERSION_CELL, TEXAS_POLICY.version),
+)
+POLICY_VERSION_CELLS = (
+    WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL, TEXAS_VERSION_CELL,
+)
+CONTEXT_VALUES = (CATALOG, len(POLICIES), *(value for policy in POLICIES
+                                         for value in (policy.jurisdiction, policy.version)))
+MARKERS = (
+    ('A270', 'State tax policy catalog'), ('B270', CATALOG),
+    ('A271', 'State tax policy count'), ('B271', len(POLICIES)),
+    *TEXAS_MARKERS,
+)
+
+OREGON_POLICY = StatePolicy(
+    jurisdiction='OR',
+    version='or-annual-preview-v1',
+    published_income_year=2026,
+    published_sdi_year=None,
+    income_source='https://www.oregonlegislature.gov/lro/Documents/Basic%20Facts%202026.pdf',
+    sdi_source='',
+)
+OREGON_POLICIES = (*POLICIES, OREGON_POLICY)
+OREGON_WORKBOOK_SCHEMA = 'workbook-state-policy-v4'
+OREGON_CATALOG = 'state-policy-catalog-v2'
+OREGON_PREVIEW_SCHEMA = 'retirement-risk-oregon-annual-preview-v1'
+OREGON_MARKET_DISABLED = 'Saved market results are unavailable in the Oregon annual preview.'
+OREGON_TRIAL_DISABLED = 'Oregon annual preview. Return to the base plan to see Oregon results.'
+OREGON_VERSION_CELL = 'B273'
+OREGON_PAYROLL_ROWS = (143, 144, 145, 146)
+OREGON_STATUS = 'B147'
+OREGON_MARKERS = (
+    ('A270', 'State tax policy catalog'), ('B270', OREGON_CATALOG),
+    ('A271', 'State tax policy count'), ('B271', len(OREGON_POLICIES)),
+    *TEXAS_MARKERS,
+    ('A273', 'Oregon state tax policy version'), (OREGON_VERSION_CELL, OREGON_POLICY.version),
+)

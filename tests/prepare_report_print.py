@@ -27,17 +27,53 @@ PORTFOLIO_CHART = 'xl/charts/chart1.xml'
 CALIFORNIA_REPORT_TAX_SCOPE = 'US federal and California taxes'
 FLORIDA_REPORT_TAX_SCOPE = 'US federal taxes · Florida resident'
 STATE_FILING_REPORT_TAX_SCOPE = 'Single filer · US federal taxes · Florida resident'
+TEXAS_REPORT_TAX_SCOPE = 'Single filer · US federal taxes · Texas resident'
 SINGLE_REPORT_WORKBOOK = '761dc508a40d5d1dca4ec308403c037f07bbc88a8795f28b00ba63a4be6b3a2a'
 SINGLE_REPORT_REFERENCE = 'a028a1c563da37680e93e15498484869860c140902d3339f053e57684569beba'
 
 
+def verify_catalog_report(source: Path, desktop: Path) -> str:
+    """Admit the fictional Texas report and its matched full-size Mac capture."""
+    from check_workbook_commit import check_native_package
+    from desktop_evidence import vba_identity
+    from model_acceptance import check_release_package
+    from multi_state_native_acceptance import compare_current
+    from package_macro import verify_project
+    from workbook_privacy import audit_fixture, audit_package
+
+    check_release_package(source)
+    check_native_package(source)
+    audit_package(source)
+    verify_project(source, state_catalog_preflight=True)
+    if vba_identity(source) != vba_identity(desktop):
+        raise ValueError('The Mac capture must use the same Texas runner source and libraries.')
+    with Workbook(source) as book:
+        audit_fixture(book, state_filing_candidate=True)
+        inputs = book['Inputs']
+        for address, expected in {'B4': 1, 'B136': 'TX', 'B137': 'Single', 'D136': 'TX', 'D137': 'Single'}.items():
+            cell = inputs[address]
+            if cell.value != expected or (address in ('B4', 'D136', 'D137') and cell.formula is not None):
+                raise ValueError(f'Inputs!{address} must match the fictional Texas Single example.')
+        if any(inputs[f'{column}{row}'].value not in (None, '') for column in 'DEF' for row in range(138, 142)):
+            raise ValueError('The fictional Texas example uses blank dated return history.')
+    batch = compare_current(source, desktop, state='TX', profile='Single', pairs=1000, catalog=True)
+    if batch.seed != 2026:
+        raise ValueError('Use the matched fictional Texas market seed.')
+    return TEXAS_REPORT_TAX_SCOPE
+
+
 def verify_report_source(source: Path, *, california_candidate: bool = False, florida_candidate: bool = False,
-                         single_reference: Path | None = None, state_filing_candidate: bool = False) -> None:
+                         single_reference: Path | None = None, state_filing_candidate: bool = False,
+                         state_catalog_desktop: Path | None = None) -> str | None:
     """Keep the qualified fictional Single report separate from release workbook admission."""
+    if state_catalog_desktop is not None:
+        if california_candidate or florida_candidate or single_reference is not None or state_filing_candidate:
+            raise ValueError('Choose one report candidate.')
+        return verify_catalog_report(source, state_catalog_desktop)
     if single_reference is None:
         audit_sample_workbook(source, california_candidate=california_candidate, florida_candidate=florida_candidate,
                               state_filing_candidate=state_filing_candidate)
-        return
+        return None
     if california_candidate or florida_candidate or state_filing_candidate:
         raise ValueError('Choose one report candidate.')
     for path, digest in ((source, SINGLE_REPORT_WORKBOOK), (single_reference, SINGLE_REPORT_REFERENCE)):
@@ -48,6 +84,7 @@ def verify_report_source(source: Path, *, california_candidate: bool = False, fl
 
     if compare(single_reference, source) != 209_271:
         raise ValueError('The exact Single report needs the reconciled release-size batch.')
+    return None
 
 
 def report_context(source: Path) -> tuple[str, str]:
@@ -63,18 +100,23 @@ def report_context(source: Path) -> tuple[str, str]:
 def project(source: Path, output: Path, title: str, paper: str,
             dollar_view: str | None, fictional_footer: bool, *, calc_export: bool = False,
             california_candidate: bool = False, florida_candidate: bool = False,
-            single_reference: Path | None = None, state_filing_candidate: bool = False) -> None:
+            single_reference: Path | None = None, state_filing_candidate: bool = False,
+            state_catalog_desktop: Path | None = None) -> None:
     """Keep the original data, chart and print ranges in an isolated workbook copy."""
     if calc_export and (title != 'Summary' or dollar_view is not None):
         raise ValueError('Calc export requires Summary and the saved dollar view. Save the desired view before exporting.')
     if source.suffix.lower() != '.xlsm' or output.suffix.lower() != '.xlsx' or output.exists() or output.is_symlink():
         raise ValueError('Use a fictional macro-enabled source and a new .xlsx output path.')
-    verify_report_source(source, california_candidate=california_candidate, florida_candidate=florida_candidate,
-                         single_reference=single_reference, state_filing_candidate=state_filing_candidate)
+    catalog_scope = verify_report_source(source, california_candidate=california_candidate,
+                                         florida_candidate=florida_candidate, single_reference=single_reference,
+                                         state_filing_candidate=state_filing_candidate,
+                                         state_catalog_desktop=state_catalog_desktop)
     context = report_context(source) if fictional_footer else None
     tax_scope = FLORIDA_REPORT_TAX_SCOPE if florida_candidate else CALIFORNIA_REPORT_TAX_SCOPE
     if state_filing_candidate:
         tax_scope = STATE_FILING_REPORT_TAX_SCOPE
+    if catalog_scope is not None:
+        tax_scope = catalog_scope
     reader = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True)
     with TemporaryDirectory(dir=output.parent) as temp:
         staged = Path(temp) / 'report.xlsx'
@@ -265,10 +307,12 @@ if __name__ == '__main__':
     candidate.add_argument('--single-reference', type=Path, help='Verify the exact Single v3 Mac save against this reference')
     candidate.add_argument('--state-filing-candidate', action='store_true',
                            help='Use the audited fictional Single Florida v5 report')
+    candidate.add_argument('--state-catalog-desktop', type=Path,
+                           help='Use the fictional Texas candidate and its matched saved Mac workbook')
     args = parser.parse_args()
     project(args.source, args.output, args.sheet, args.paper, args.dollar_view, args.fictional_footer,
             calc_export=args.calc_export, california_candidate=args.california_candidate,
             florida_candidate=args.florida_candidate, single_reference=args.single_reference,
-            state_filing_candidate=args.state_filing_candidate)
+            state_filing_candidate=args.state_filing_candidate, state_catalog_desktop=args.state_catalog_desktop)
     with args.output.open('rb') as exported:
         print(f'Fictional print projection SHA-256 {file_digest(exported, "sha256").hexdigest()}')

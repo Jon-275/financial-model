@@ -29,6 +29,21 @@ The current build produces an audited Florida Single example with 1,000 paired p
 PYTHONPATH=tools python3 tests/state_filing_preview_acceptance.py "$build_dir/retirement-model.xlsm" --runtime
 ```
 
+The Texas annual preview is a calculation workbook without a macro. Use it to compare Joint and Single
+plans in California, Florida and Texas and to inspect individual trials. Saved market results require
+separate qualification. Build it and a matching CA/FL preview from the same fictional template.
+
+```sh
+for mode in state-filing-preview texas-annual-preview; do
+  python3 tools/model_plan.py "--test-$mode" workbook/build-template.xlsx "$build_dir/$mode.json"
+  python3 tools/author_model.py "$build_dir/$mode.json" "$build_dir/$mode-authored.xlsx"
+  python3 tools/package_model.py workbook/build-template.xlsx "$build_dir/$mode.json" \
+    "$build_dir/$mode-authored.xlsx" "$build_dir/$mode.xlsx"
+done
+PYTHONPATH=tools python3 tests/texas_annual_preview_acceptance.py \
+  "$build_dir/texas-annual-preview.xlsx" "$build_dir/state-filing-preview.xlsx"
+```
+
 For the archived California v2 format, use `--california-candidate`. The tracked-workbook audit uses the approved package and saved risk checksums.
 
 To build a Florida v4 candidate, follow the [state-policy build and comparison](../docs/development/model-contracts.md#florida-native-qualification). Use the full Florida fictional inputs for the release example.
@@ -107,6 +122,120 @@ python3 tests/native_filing_desktop_acceptance.py "$scratch/expected.json" "$scr
 ```
 
 The comparison checks the cancellation message, suppressed report figures, retained batch and inspection, and the newly completed retry. It compares the retry’s displayed trial and funding figures with the same independently verified captures. Excel for Windows remains unverified.
+
+## Verify the Oregon candidate worksheet
+
+For the Oregon 2027 candidate worksheet, run the fictional tax and ACA comparison with Calc.
+The check covers the nominal legislative basis and a named CPI-U forecast. The worksheet calculates
+tax due for supplied candidate inputs. Withdrawal selection and release qualification are separate.
+
+```sh
+PYTHONPATH=tools python3 -m unittest discover -s tests -p 'test_risk_oregon_candidate_worksheet.py'
+```
+
+For dated Oregon quotes, replace the annual preview option with
+`--test-oregon-dated-context` when authoring the plan. Package it as an
+`.xlsx` with the same tools. The quote sheets use the qualified 2027
+schedule and a fictional 2028 CPI-U assumption of 330. The annual preview
+still owns the base plan. Oregon trial and saved market results remain
+disabled. Run the isolated base and trial comparison with Calc.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_year_context
+```
+
+For the guarded 2027–2028 settlement preview, author the plan with
+`--test-oregon-dated-settlement`. Trial 1 uses zero market variation for
+base-plan parity, and trial 2201 keeps its existing 4% inflation test.
+The preview uses ordinary wages, at-par cash brokerage, taxable-first draws,
+and no Marketplace credit, payroll HSA, Roth balances or conversions. Use the
+checks on Inputs to review eligibility. Saved market results remain disabled.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_dated_settlement
+```
+
+To replay the Mac check from the repository root, build a disposable package and
+generate the two fictional fixtures.
+
+```sh
+scratch=$(mktemp -d)
+python3 tools/model_plan.py --test-oregon-dated-settlement workbook/build-template.xlsx "$scratch/plan.json"
+python3 tools/author_model.py "$scratch/plan.json" "$scratch/authored.xlsx"
+python3 tools/package_model.py workbook/build-template.xlsx "$scratch/plan.json" "$scratch/authored.xlsx" "$scratch/preview.xlsx"
+PYTHONPATH=tools:tests python3 - "$scratch" <<'PY'
+from pathlib import Path
+from sys import argv
+from test_risk_oregon_dated_settlement import prepare_example
+
+scratch = Path(argv[1])
+for case in ('single', 'joint'):
+    prepare_example(scratch / 'preview.xlsx', scratch / f'{case}.xlsx', case)
+PY
+```
+
+Open one fixture at a time in Mac Excel, recalculate, save and reopen it. Excel
+16.115.2 (16.115.26112215) on macOS 26.7.3 matched the live and reopened values
+for source `afd819bca9f099de117497d22e30a0de52c2df06`.
+
+- Single trial 1 carried $66.575 of unpaid 2027 spending into 2028. Both ledgers
+  chose a $58,718.36 traditional draw and the base ledger showed $3,853.57622 in
+  2028 Oregon income tax.
+- Joint trial 2201 applied 4% inflation. The base ledger showed $25,569.515 in
+  2028 Oregon income tax. The 2028 wages after Oregon payroll charges were
+  $297,879.924 in the base ledger and $297,856.848 in the trial ledger.
+
+Both fixtures showed `OK` for the selected trial at `Market_Paths!AL4`. The
+saved batch remained unavailable at `Market_Paths!AL3` and invalid at
+`Risk_Data!Z1`. These checks cover individual trial inspection. Full market
+batches remain disabled for this preview.
+
+The saved Mac fixture SHA-256 values were
+`41d4e3aeca9debe24d32ece98689b561bdc05699bd75e257fd57f99125c62514` (Single)
+and `672b7d588857517f80dfe3288be91cadf742009b76bdc4ace8eaabb12c090bef` (Joint).
+
+Use `--test-oregon-full-horizon` for the separate workbook preview through
+age 105. It supports the listed market trials and required minimum distributions.
+All paths hold taxable brokerage cash at cost, while traditional balances and
+inflation follow each market path. Enter assessable work hours for 2027 and
+2028 where needed. Work must finish by the 2029 cash year. The workbook shows
+each year's income forecast and payroll basis on Oregon_Dated_Schedule. The
+full-horizon preview keeps saved market batches disabled.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_full_horizon
+```
+
+## Verify the Oregon native market candidate
+
+Build the dedicated Oregon preflight into a scratch directory. The fixtures
+use seed 2026, variable returns and inflation, and a base projection from age
+62 through 70. The companion workbook extends only the end age to 105 so the
+independent comparison can cover the longest stress.
+
+```sh
+scratch=$(mktemp -d)
+python3 tools/model_plan.py --test-oregon-native-market workbook/build-template.xlsx "$scratch/plan.json"
+python3 tools/author_model.py "$scratch/plan.json" "$scratch/authored.xlsx"
+python3 tools/package_model.py workbook/build-template.xlsx "$scratch/plan.json" "$scratch/authored.xlsx" "$scratch/draft.xlsx"
+for filing in single joint; do
+  for pairs in 5 1000; do
+    PYTHONPATH=tools:tests python3 tests/oregon_native_market_fixtures.py "$scratch/draft.xlsx" "$scratch" "$filing" "$pairs"
+  done
+done
+```
+
+Run **Run market risk** on Summary in each `.xlsm` file on desktop Excel.
+Check that `Risk_Data!Z1` reads `current`, the result count in `Risk_Data!AB3`
+equals twice the pair count plus 33, and `Oregon_Market_Receipt!B3` reads
+`matching`. Save and reopen the file. Check the same status, count, seed,
+timestamp, three ranked histories and receipt. The qualification uses a
+fictional Oregon household with brokerage cash held at cost, no Marketplace
+credit or conversions, and no survivor year. Windows remains unverified.
+
+Run the [independent acceptance checker](../docs/development/oregon-native-market-evidence.md#reopen-and-reconcile)
+against each saved workbook and its matching age-105 source before recording
+results in the delivery ledger.
 
 ## Share an updated workbook
 

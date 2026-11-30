@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import investment_results
+import state_catalog
 
 from lxml import etree as E
 from openpyxl.utils.cell import coordinate_from_string, column_index_from_string, get_column_letter
@@ -336,7 +337,9 @@ def _collapse_empty_return_rows(root):
             row.set('customHeight', '1')
 
 
-def _style_inputs(root, styles, number_formats, active_fill, *, with_state_filing: bool = False):
+def _style_inputs(root, styles, number_formats, active_fill, *, with_state_filing: bool = False,
+                  with_oregon_preview: bool = False):
+    """Lay out editable scenario cells and their validation messages."""
     view = root.find(f'{X}sheetViews/{X}sheetView')
     view.set('showGridLines', '0')
     _columns(root, (39, 16, 11, 15, 15, 17, 43, 10, 3, 29))
@@ -346,13 +349,16 @@ def _style_inputs(root, styles, number_formats, active_fill, *, with_state_filin
     }
     headers = {6, 74}
     sections = {7, 15, 25, 32, 36, 42, 44, 46, 53, 58, 70, 73, 85, 100, 130}
+    oregon_rows = state_catalog.OREGON_PAYROLL_ROWS if with_oregon_preview else ()
+    oregon_status_row = int(state_catalog.OREGON_STATUS[1:])
     editable = []
     for row in root.find(X + 'sheetData'):
         row_index = int(row.get('r'))
         if row_index <= 135:
             row.set('ht', str({1: 38, 2: 28, 4: 25, 6: 30}.get(row_index, 30 if row_index in sections else 27)))
             row.set('customHeight', '1')
-        elif with_state_filing and 136 <= row_index <= 142:
+        elif (with_state_filing and 136 <= row_index <= 142
+              or with_oregon_preview and (row_index in oregon_rows or row_index == oregon_status_row)):
             row.set('ht', '34')
             row.set('customHeight', '1')
         for cell in row:
@@ -365,7 +371,8 @@ def _style_inputs(root, styles, number_formats, active_fill, *, with_state_filin
                 content = cell.find(X + 'v') is not None or cell.find(X + 'is') is not None
                 if row_index in headers:
                     style = 'report_table_head'
-                elif column in 'DEF' and not formula and (content or row_index in (8, 10, 12, 36, 37, 53)):
+                elif (column in 'DEF' and not formula
+                      and (content or row_index in (8, 10, 12, 36, 37, 53, *oregon_rows))):
                     style = ('input_value', code)
                     editable.append(coordinate)
                 elif not formula and ((column in 'ABC' and 75 <= row_index <= 82)
@@ -380,7 +387,10 @@ def _style_inputs(root, styles, number_formats, active_fill, *, with_state_filin
             if style:
                 cell.set('s', styles[style])
     _collapse_empty_return_rows(root)
-    _merges(root, ['A2:G2', 'A3:G3', 'C4:F4'])
+    merges = ['A2:G2', 'A3:G3', 'C4:F4']
+    if with_oregon_preview:
+        merges.append(f'{state_catalog.OREGON_STATUS}:F{oregon_status_row}')
+    _merges(root, merges)
     _link(root, {
         'G4': "'Summary'!B3", 'J5': 'Inputs!A8', 'J6': 'Inputs!A25',
         'J7': 'Inputs!A36', 'J8': 'Inputs!A44', 'J9': 'Inputs!A53',
@@ -429,7 +439,7 @@ def summary_merges():
 
 def apply(name: str, root: E._Element, style_ids: dict, numbers: list[str], active_fill: int,
           *, with_state_policy: bool = False, with_multi_state_policy: bool = False,
-          with_state_filing: bool = False) -> None:
+          with_state_filing: bool = False, with_oregon_preview: bool = False) -> None:
     """Apply report presentation, including reserved caption cells on explicit candidates."""
     view = root.find(f'{X}sheetViews/{X}sheetView')
     view.set('showGridLines', '0')
@@ -452,7 +462,8 @@ def apply(name: str, root: E._Element, style_ids: dict, numbers: list[str], acti
         _link(root, LINKS)
         root.find(X + 'dimension').set('ref', 'A1:I20')
     elif name == 'Inputs':
-        _style_inputs(root, style_ids, numbers, active_fill, with_state_filing=with_state_filing)
+        _style_inputs(root, style_ids, numbers, active_fill, with_state_filing=with_state_filing,
+                      with_oregon_preview=with_oregon_preview)
     elif name == 'Summary':
         _columns(root, (3, 8, 7, 12.5, 12.5, 12.5, 12.5, 12.5, 12.5, 3, 28))
         _rows(root, input_record.LAST_ROW, 18, {3: 37, 8: 30, 9: 28, 12: 32, 34: 37, 40: 31, 55: 27,
