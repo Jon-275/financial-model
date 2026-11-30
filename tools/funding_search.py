@@ -4,7 +4,9 @@ Probe both conversion policies, choose the earliest feasible cash interval,
 then refine to a cent. Every evaluated draw has its own tax and ACA credit.
 """
 import re
+from types import ModuleType
 
+import oregon_dated_settlement
 import oregon_workbook
 from openpyxl.formula.tokenizer import Tokenizer
 from openpyxl.utils.cell import column_index_from_string, coordinate_from_string, get_column_letter as L
@@ -26,6 +28,15 @@ BASE_HEADERS = ['Requested draw','Lower draw','Upper draw','Allow conversion','T
 
 def columns(tax):
     return {**BASE_COLUMNS,**{key:L(i) for i,key in enumerate(tax.EXTRA_HEADERS,27)}}
+
+
+def oregon_columns(tax: ModuleType) -> dict[str, str]:
+    """Add separate probe columns for the Oregon quote's intermediate amounts."""
+    base = columns(tax)
+    extra = oregon_dated_settlement.QUOTE_COLUMNS
+    if base.keys() & extra.keys() or set(base.values()) & set(extra.values()):
+        raise ValueError('Oregon quote intermediates must use distinct probe columns.')
+    return base | extra
 
 
 def detail_column(column):
@@ -51,12 +62,14 @@ def headers(m,sheet,tax,*,with_oregon_preview=False):
     m.row(sheet, 1, ['Year', 'Age', 'Calculation step', *base, *tax.EXTRA_HEADERS.values(),
                     'Candidate point or lower bound', 'Best funding margin', 'Best available draw'], 'header')
 
-def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, with_oregon_preview=False):
-    col=columns(tax)
+def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, with_oregon_preview=False,
+         oregon_year: oregon_dated_settlement.Year | None = None):
+    col=oregon_columns(tax) if oregon_year is not None else columns(tax)
     p,prev,cash,h=(c[k] for k in ('p','prev','cash','health'))
     base_enabled=c['active']; cap=cash('K'); mandatory=p('T'); trad_limit=cash('I'); broker_cap=cash('H')
     oregon = oregon_workbook.ACTIVE if with_oregon_preview else None
-    enabled = f'AND({base_enabled},NOT({oregon}))' if oregon else base_enabled
+    state = oregon_workbook.ACTIVE if oregon_year is not None else oregon
+    enabled = f'AND({base_enabled},NOT({state}))' if state else base_enabled
     room=f'MAX(0,{trad_limit}-{mandatory})'
     pref=f'IF(Inputs!$B$48=2,MIN({room},{p("U")}),0)'
     # Use the exact traditional balance when the preferred draw exhausts it.
@@ -77,7 +90,17 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
     broker_lo = scratch_cell(first+1)
     broker_hi = scratch_cell(first+2)
     trad_hi = scratch_cell(first+3)
+    short_draw=L(29+len(tax.EXTRA_HEADERS))
+    overrides = {}
+    scores = {}
+    if oregon_year is not None:
+        overrides, scores = oregon_dated_settlement.search_fields(
+            oregon_year, first, GRID, control, final, p=p, cash=cash, active=base_enabled,
+            lower=scratch, best=best, short=short_draw,
+        )
     def put(addr,value):
+        if addr in overrides:
+            value = f'IF({state},{overrides[addr]},{value})'
         m.put(sheet, detail_address(addr), m.source_cache.localize(sheet, _detail_formula(value)))
     def on(guard,formula): return f'IF({guard},{formula},"")'
     def at(letter,t): return f'${letter}${t}'
@@ -102,7 +125,10 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
         (final, final, 'Selected draw'),
     ):
         row = f'C{start}'
-        m.put(sheet, row, f'=IF(ISNUMBER($A{start}),IF(ISNUMBER($D{start}),"{label}","Skipped"),"")', 'label')
+        label_text = f'"{label}"'
+        if oregon_year is not None and start in (first, first+GRID):
+            label_text = f'IF({state},"Oregon withdrawal probe",{label_text})'
+        m.put(sheet, row, f'=IF(ISNUMBER($A{start}),IF(ISNUMBER($D{start}),{label_text},"Skipped"),"")', 'label')
         if stop > start:
             m.shared[sheet][row] = f'{row}:C{stop}'
 
@@ -175,7 +201,6 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
                  f'MAX(W{first+GRID}:W{control-1}))')
     put(f'{best}{control}',on(f'AND({enabled},NOT({feasible}))',best_margin))
     best_draw=','.join(f'IF(AND(ISNUMBER(W{t}),D{t}={at("D",control)},W{t}>={at(best,control)}-0.0000001),A{t},{cap}+1)' for t in range(first,control))
-    short_draw=L(29+len(tax.EXTRA_HEADERS))
     put(f'{short_draw}{control}',on(f'AND({enabled},NOT({feasible}))',f'MIN({best_draw})'))
     lo0=scratch_cell(control); hi0=at('C',control)
     search_needed=f'AND({enabled},{feasible},{hi0}>{lo0})'
@@ -220,12 +245,18 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
     formulas['PremiumCredit']=health.credit_from(f'X{t}',h('M'),h('N'),h('O'),p('B'))
     formulas['FundingMargin']=f'{cash("C")}+SUM(E{t}:G{t})-{cash("D")}+{cash("E")}-{cash("F")}-V{t}+Y{t}'
     probe=f'AND(ISNUMBER(A{t}),ROW()<>{control})'
+    if oregon_year is not None:
+        for key, formula in oregon_dated_settlement.quote_fields(oregon_year, ref).items():
+            existing = formulas.get(key, '""')
+            formulas[key] = f'IF({state},{formula},{existing})'
     if oregon:
         for key, source in oregon_workbook.SELECTED_QUOTE.items():
             formulas[key] = f'IF({oregon},{source},{formulas[key]})'
     for key,formula in formulas.items():
         assert key in col,(key,formula)
         shared(col[key],first,final,on(probe,formula.lstrip('=')))
+    for address, formula in scores.items():
+        put(address, on(state, formula))
     status = f'IF(AND({feasible},OR(C{final}-B{final}>0.005,W{final}<-0.005),{search_needed}),"Check funding convergence",IF(W{final}<-0.009999,"Unfunded","Funded"))'
     if oregon:
         status = f'IF({oregon},{oregon_workbook.STATUS},{status})'

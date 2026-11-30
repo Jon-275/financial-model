@@ -1,6 +1,7 @@
 """Build a native Excel trial model from the same annual financial compiler."""
 import investment_results
 import irmaa_history
+import oregon_dated_settlement
 import oregon_workbook
 import state_catalog
 import state_filing
@@ -85,7 +86,7 @@ def _settings(m):
 
 def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
                   with_single_native_profile: bool = False, with_irmaa_history: bool = False,
-                  with_oregon_preview: bool = False) -> None:
+                  with_oregon_preview: bool = False, with_oregon_settlement: bool = False) -> None:
     """Instantiate the compiled financial formulas; do not maintain a second policy."""
     for source, target in MODEL_SHEETS.items():
         if source == 'Inputs':
@@ -94,6 +95,8 @@ def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool 
                 rows = (*rows, PROFILE_ROW)
             if with_irmaa_history:
                 rows = (*rows, *irmaa_history.HISTORY_ENTRY_ROWS)
+            if with_oregon_settlement:
+                rows = (*rows, *state_catalog.OREGON_PAYROLL_ROWS)
             for row in rows:
                 if row in investment_results.RETIRED_ROWS:
                     continue
@@ -433,7 +436,8 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
               with_filing_identity: bool = False, with_filing_candidate: bool = False,
               with_multi_state_pilot: bool = False, with_multi_state_runtime: bool = False,
               with_state_filing_preview: bool = False, with_state_filing_runtime: bool = False,
-              with_state_catalog: bool = False, with_oregon_preview: bool = False) -> None:
+              with_state_catalog: bool = False, with_oregon_preview: bool = False,
+              with_oregon_settlement: bool = False) -> None:
     """Build the trial ledger while retaining the release guard in verification mode."""
     if with_filing_identity and not (with_state_policy and with_single_native_profile and with_irmaa_history):
         raise ValueError('Native filing identity requires the guarded California diagnostic with dated Medicare history.')
@@ -451,10 +455,12 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
         raise ValueError('The state catalog requires the combined workbook.')
     if with_oregon_preview and not (with_state_catalog and with_state_filing_preview):
         raise ValueError('Oregon requires the annual preview.')
+    if with_oregon_settlement and not with_oregon_preview:
+        raise ValueError('Oregon settlement requires the guarded Oregon preview.')
     _settings(m)
     _clone_annual(m, baseline, with_state_policy=with_state_policy,
                   with_single_native_profile=with_single_native_profile, with_irmaa_history=with_irmaa_history,
-                  with_oregon_preview=with_oregon_preview)
+                  with_oregon_preview=with_oregon_preview, with_oregon_settlement=with_oregon_settlement)
     _calendar_and_returns(m, with_state_policy=with_state_policy, with_single_native_profile=with_single_native_profile,
                           with_irmaa_history=with_irmaa_history, with_filing_identity=with_filing_identity,
                           with_filing_candidate=with_filing_candidate, with_multi_state_pilot=with_multi_state_pilot,
@@ -466,8 +472,10 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
                                              with_irmaa_history=with_irmaa_history,
                                              with_state_filing=True, with_state_catalog=True)
         state = f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
-        m.put(MARKET, 'AL4', f'=IF(EXACT({state},"OR"),"{state_catalog.OREGON_TRIAL_DISABLED}",{original[1:]})',
-              'report_caption')
+        oregon_trial = (oregon_dated_settlement.trial_gate(_validation(with_state_policy=True)[1:])
+                        if with_oregon_settlement
+                        else f'"{state_catalog.OREGON_TRIAL_DISABLED}"')
+        m.put(MARKET, 'AL4', f'=IF(EXACT({state},"OR"),{oregon_trial},{original[1:]})', 'report_caption')
     _bind_annual(m, with_single_native_profile=with_single_native_profile)
     native_balance_checks.configure(m)
     native_random.configure(m.put)
@@ -505,7 +513,9 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
         m.put(TRIAL, 'A2', 'Enter a trial number in B3 to inspect it. Enter 0 to return to the main plan.',
               'report_caption')
         if with_oregon_preview:
-            m.put('Risk Results', 'B4', 'The Oregon preview covers the base plan only.', 'report_caption')
+            detail = ('Use trial 1 with zero market variation or trial 2201 for the inflation test.' if with_oregon_settlement
+                      else 'The Oregon preview covers the base plan only.')
+            m.put('Risk Results', 'B4', detail, 'report_caption')
     if with_single_native_profile and not (with_filing_candidate or with_state_filing_preview or with_state_filing_runtime):
         # Inspection is available before a filing-aware runner can save a batch.
         m.put(TRIAL, 'A2', 'Select a trial in B3 to inspect the live annual calculation. Saved results are disabled.',
