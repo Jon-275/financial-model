@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "version": "v1.4.0",
-  "source_commit": "b9dc623836a984e1d300a99ee08b915729c5eb8c",
-  "guides_revision": "b9dc623836a984e1d300a99ee08b915729c5eb8c",
+  "source_commit": "d8a8140285eae681b727882501667b647279d947",
+  "guides_revision": "d8a8140285eae681b727882501667b647279d947",
   "compatibility": {
     "mac": {
       "status": "supported",
@@ -16,7 +16,7 @@
         "excel_update_channel": "unobserved",
         "reconciled_runs": 4,
         "total_runs": 4,
-        "record": "https://github.com/Jon-275/financial-model/blob/b9dc623836a984e1d300a99ee08b915729c5eb8c/docs/development/enhancement-plan.md#ordered-inputs-native-qualification"
+        "record": "https://github.com/Jon-275/financial-model/blob/d8a8140285eae681b727882501667b647279d947/docs/development/enhancement-plan.md#ordered-inputs-native-qualification"
       }
     },
     "windows": {
