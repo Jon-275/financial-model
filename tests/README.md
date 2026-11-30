@@ -155,6 +155,45 @@ checks on Inputs to review eligibility. Saved market results remain disabled.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_dated_settlement
 ```
 
+To replay the Mac check from the repository root, build a disposable package and
+generate the two fictional fixtures.
+
+```sh
+scratch=$(mktemp -d)
+python3 tools/model_plan.py --test-oregon-dated-settlement workbook/build-template.xlsx "$scratch/plan.json"
+python3 tools/author_model.py "$scratch/plan.json" "$scratch/authored.xlsx"
+python3 tools/package_model.py workbook/build-template.xlsx "$scratch/plan.json" "$scratch/authored.xlsx" "$scratch/preview.xlsx"
+PYTHONPATH=tools:tests python3 - "$scratch" <<'PY'
+from pathlib import Path
+from sys import argv
+from test_risk_oregon_dated_settlement import prepare_example
+
+scratch = Path(argv[1])
+for case in ('single', 'joint'):
+    prepare_example(scratch / 'preview.xlsx', scratch / f'{case}.xlsx', case)
+PY
+```
+
+Open one fixture at a time in Mac Excel, recalculate, save and reopen it. Excel
+16.115.2 (16.115.26112215) on macOS 26.7.3 matched the live and reopened values
+for source `afd819bca9f099de117497d22e30a0de52c2df06`.
+
+- Single trial 1 carried $66.575 of unpaid 2027 spending into 2028. Both ledgers
+  chose a $58,718.36 traditional draw and the base ledger showed $3,853.57622 in
+  2028 Oregon income tax.
+- Joint trial 2201 applied 4% inflation. The base ledger showed $25,569.515 in
+  2028 Oregon income tax. The 2028 wages after Oregon payroll charges were
+  $297,879.924 in the base ledger and $297,856.848 in the trial ledger.
+
+Both fixtures showed `OK` for the selected trial at `Market_Paths!AL4`. The
+saved batch remained unavailable at `Market_Paths!AL3` and invalid at
+`Risk_Data!Z1`. These checks cover individual trial inspection. Full market
+batches remain disabled for this preview.
+
+The saved Mac fixture SHA-256 values were
+`41d4e3aeca9debe24d32ece98689b561bdc05699bd75e257fd57f99125c62514` (Single)
+and `672b7d588857517f80dfe3288be91cadf742009b76bdc4ace8eaabb12c090bef` (Joint).
+
 ## Share an updated workbook
 
 Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the combined state and filing runner and calculate both release checksums.
