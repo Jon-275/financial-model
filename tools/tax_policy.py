@@ -69,6 +69,7 @@ class KansasWorksheetInputs:
     non_kansas_municipal_interest: str
     kpers_contributions: str
     planning_year: int | None = None
+    with_state_columns: bool = False
 
 
 def kansas_candidate_scope(p: Callable[[str], str], federal_loss: str, california_loss: str,
@@ -116,19 +117,23 @@ def _kansas_candidate_formulas(p: Callable[[str], str], single: str,
     """Use the signed federal AGI and the shared Kansas 2027 schedule."""
     solo, joint = KANSAS_SINGLE_AMOUNTS, KANSAS_JOINT_AMOUNTS
     aged = f'--({p("C")}>=65)'
-    taxable = p('KansasTaxable')
+    taxable = p('AS' if facts.with_state_columns else 'KansasTaxable')
     threshold = f'IF({single},{solo.lower_band_limit},{joint.lower_band_limit})'
     agi = (f'{p("AK")}-{p("AI")}-{facts.exempt_retirement}-{facts.us_obligation_interest}'
            f'+{facts.non_kansas_municipal_interest}+{facts.kpers_contributions}')
+    deduction = (f'IF({single},{solo.standard_deduction}+{solo.age_addition}*{aged},'
+                 f'{joint.standard_deduction}+{joint.age_addition}*({aged}+--({p("D")}>=65)))')
+    exemption = f'IF({single},{solo.personal_exemption},{joint.personal_exemption})'
+    tax = (f'{KANSAS_LOWER_RATE}*MIN({taxable},{threshold})'
+           f'+{KANSAS_UPPER_RATE}*MAX(0,{taxable}-{threshold})')
+    if facts.with_state_columns:
+        return {'AS': f'MAX(0,{agi}-{deduction}-{exemption})', 'AT': tax}
     return {
         'KansasAgi': agi,
-        'KansasStandardDeduction':
-            f'IF({single},{solo.standard_deduction}+{solo.age_addition}*{aged},'
-            f'{joint.standard_deduction}+{joint.age_addition}*({aged}+--({p("D")}>=65)))',
-        'KansasPersonalExemption': f'IF({single},{solo.personal_exemption},{joint.personal_exemption})',
+        'KansasStandardDeduction': deduction,
+        'KansasPersonalExemption': exemption,
         'KansasTaxable': f'MAX(0,{p("KansasAgi")}-{p("KansasStandardDeduction")}-{p("KansasPersonalExemption")})',
-        'KansasIncomeTax': (f'{KANSAS_LOWER_RATE}*MIN({taxable},{threshold})'
-                            f'+{KANSAS_UPPER_RATE}*MAX(0,{taxable}-{threshold})'),
+        'KansasIncomeTax': tax,
     }
 
 LOSS_LIMIT = 'Tax_Tables!$B$190'
@@ -296,7 +301,8 @@ def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bo
         for field in ('AS', 'AT', 'CaCapitalIncome', 'ClosingCaLoss', 'CaAgi', 'CaExemptionCredit'):
             formulas[field] = '0'
         formulas.update(_kansas_candidate_formulas(p, single, kansas_2027))
-        formulas['AV'] = f'SUM({ordinary_tax},{p("AO")},{p("AP")},{p("AQ")},{p("AR")},{p("KansasIncomeTax")})'
+        state_tax = p('AT' if kansas_2027.with_state_columns else 'KansasIncomeTax')
+        formulas['AV'] = f'SUM({ordinary_tax},{p("AO")},{p("AP")},{p("AQ")},{p("AR")},{state_tax})'
     elif with_multi_state_policy:
         # These are California-only lines, including tax on every proposed draw.
         for field in ('AS', 'AT', 'CaCapitalIncome', 'ClosingCaLoss', 'CaAgi', 'CaExemptionCredit'):

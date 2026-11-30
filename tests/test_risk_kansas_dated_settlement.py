@@ -123,13 +123,16 @@ class KansasDatedSettlementTests(unittest.TestCase):
                         else:
                             self.check_settlement(book, taxes, inputs)
 
-    def check_settlement(self, book: Workbook, taxes: TaxTables, inputs: dict[str, object]) -> None:
+    def check_settlement(self, book: Workbook, taxes: TaxTables, inputs: dict[str, object], *,
+                         divisors: dict[int, float] | None = None) -> None:
         """Price each year without using the workbook’s draws, balances or tax outputs."""
-        self.assertEqual(book['Inputs']['B70'].value, 3)
+        cash_years = inputs['D53'] - inputs['D8']
+        self.assertEqual(book['Inputs']['B70'].value, cash_years + 1)
         projection, cash = (book[sheet] for sheet in ('Projection', 'Cash_Flow'))
         broker, traditional, unpaid = inputs['D25'], inputs['D26'], 0.0
         filing = 'MFJ' if inputs['D137'] == 'Joint' else 'Single'
-        for row, year in enumerate((2027, 2028), 6):
+        distributions = []
+        for row, year in enumerate(range(2027, 2027 + cash_years), 6):
             step = year - 2026
             age = inputs['D8'] + step
             spouse = inputs['D9'] + step if filing == 'MFJ' else 0
@@ -150,12 +153,17 @@ class KansasDatedSettlementTests(unittest.TestCase):
                                      federal_taxable_us_obligation_interest=0,
                                      federal_exempt_non_kansas_municipal_interest=0,
                                      federal_excluded_kpers_contributions=0)
-            facts = FundingInputs(wages + pension, spending, 0, 0, broker, 0 if working else traditional,
-                                  0, 0, 0, traditional, 1, 0, 1, False)
+            owner_age = spouse if inputs['D97'] == 2 else age
+            rmd = traditional / divisors[owner_age] if divisors and owner_age >= max(72, inputs['D67']) else 0
+            if rmd > 0:
+                distributions.append(owner_age)
+            available = rmd if working or owner_age < 60 else traditional
+            facts = FundingInputs(wages + pension, spending, 0, 0, broker, available,
+                                  0, rmd, 0, traditional, 1, 0, 1, False)
             settled = solve_funding(annual, income, facts)
             quote = settled.tax.kansas
             assert quote is not None
-            self.assertEqual((quote.tax_year, quote.source_year, quote.projected), (year, 2027, year == 2028))
+            self.assertEqual((quote.tax_year, quote.source_year, quote.projected), (year, 2027, year > 2027))
             self.assertEqual(projection[f'B{row}'].value, year)
             self.assertEqual(projection[f'CJ{row}'].value, 2027)
             self.assertEqual(projection[f'CI{row}'].value, 'Published' if year == 2027 else 'Nominal forecast')
@@ -165,7 +173,7 @@ class KansasDatedSettlementTests(unittest.TestCase):
             traditional -= settled.traditional_draw
             for sheet, checks in (
                 (projection, {'AS': quote.taxable_income, 'AT': quote.income_tax, 'AL': annual.federal_deduction,
-                              'AR': payroll, 'AV': settled.tax.total_tax, 'V': settled.taxable_draw,
+                              'AR': payroll, 'AV': settled.tax.total_tax, 'S': rmd, 'V': settled.taxable_draw,
                               'W': settled.traditional_draw, 'BC': broker, 'BE': traditional}),
                 (cash, {'F': 0, 'M': settled.tax.total_tax, 'N': settled.tax.total_tax, 'O': 0,
                         'Q': next_unpaid, 'AR': unpaid}),
@@ -174,9 +182,13 @@ class KansasDatedSettlementTests(unittest.TestCase):
                     with self.subTest(year=year, sheet=sheet.title, column=column):
                         self.assertAlmostEqual(sheet[f'{column}{row}'].value, expected, delta=.011)
             unpaid = next_unpaid
-        self.assertIn(projection['AT8'].value, (None, ''))
-        self.assertIn(cash['N8'].value, (None, ''))
-        if filing == 'Single':
+        inactive = 6 + cash_years
+        self.assertIn(projection[f'AT{inactive}'].value, (None, ''))
+        self.assertIn(cash[f'N{inactive}'].value, (None, ''))
+        if divisors:
+            self.assertEqual(distributions[0], inputs['D67'])
+            self.assertEqual(projection[f'C{inactive - 1}'].value, 105)
+        elif filing == 'Single':
             self.assertGreater(cash['Q6'].value, 10_000)
             self.assertEqual(cash['Q7'].value, 0)
         else:
