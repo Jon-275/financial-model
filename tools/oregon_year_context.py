@@ -153,8 +153,11 @@ def _quote(
         f'ISNUMBER({observed}),{observed}=INT({observed}),{observed}>0,{observed}<{year}))'
     )
     federal_ready = f'AND(COUNT({filing_number_cells})=3,MIN({filing_number_cells})>=0)'
+    health_status = h('T')
+    health_ready = f'OR(EXACT({health_status},"OK"),EXACT({health_status},"Legacy budget"))'
     check = (
-        f'IF(IFERROR({basis_valid},FALSE()),IF(IFERROR({federal_ready},FALSE()),{formulas["status"]},'
+        f'IF(IFERROR({basis_valid},FALSE()),IF(IFERROR({federal_ready},FALSE()),'
+        f'IF(IFERROR({health_ready},FALSE()),{formulas["status"]},"Check Oregon healthcare inputs"),'
         '"Check Oregon federal tax inputs"),"Check Oregon tax schedule basis")'
     )
     put('C', f'IF({context.active},IF($B{row}=0,"No unique Oregon tax schedule for this year",{check}),"")')

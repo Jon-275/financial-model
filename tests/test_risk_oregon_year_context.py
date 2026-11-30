@@ -110,7 +110,7 @@ class OregonYearContextTests(unittest.TestCase):
             for col, value in {'B': year, 'C': 60, 'D': 61, 'F': filing, 'N': 0, 'AG': 0, 'AI': 0,
                                'AK': agi, 'AN': federal, 'AO': 0, 'AP': 0, 'AQ': 0, 'AR': 0}.items():
                 model.cells[prefix + 'Projection'][f'{col}{row}'] = value
-            for col, value in {'M': 10_000, 'N': 14_000, 'O': fpl}.items():
+            for col, value in {'M': 10_000, 'N': 14_000, 'O': fpl, 'T': 'OK'}.items():
                 model.cells[prefix + 'Healthcare'][f'{col}{row}'] = value
         model.cells['Projection'].update({'B8': 2028, 'AN8': -1, 'AO8': 0, 'AQ8': 8000})
 
@@ -161,3 +161,15 @@ class OregonYearContextTests(unittest.TestCase):
                 self.assertEqual(book[QUOTES]['C6'].value, 'No unique Oregon tax schedule for this year')
                 self.assertIn(book[QUOTES]['O6'].value, (None, ''))
                 self.assertIn(book[TRIAL_QUOTES]['C6'].value, (None, ''))
+
+            model.cells[DATED_SCHEDULE]['A3'] = 2028
+            model.cells['Trial_Inputs']['B136'] = 'OR'
+            model.cells['Healthcare'].update({'N6': 0, 'T6': 'Missing ACA quote'})
+            wrong_health = folder / 'missing-marketplace-benchmark.xlsx'
+            author({'order': list(model.cells), 'cells': model.cells}, wrong_health)
+            replay = recalculate(wrong_health, target, folder / 'third-profile', str(SOFFICE), 45)
+            with Workbook(replay) as book:
+                self.assertEqual(book[QUOTES]['C6'].value, 'Check Oregon healthcare inputs')
+                for address in ('G6', 'O6', 'P6'):
+                    self.assertIn(book[QUOTES][address].value, (None, ''))
+                self.assertEqual(book[TRIAL_QUOTES]['C6'].value, 'OK')
