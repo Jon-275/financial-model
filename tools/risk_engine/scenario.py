@@ -451,7 +451,7 @@ def _state_runtime_layout(raw: Workbook, *, with_state_filing: bool = False,
             ('AL6', irmaa_history.workbook_status_formula(end_age=BATCH_HISTORY_HORIZON, prefix='Inputs!')),
         ):
             if isinstance(raw, OrderedInputWorkbook):
-                formula = input_order.entry_checks(formula)
+                formula = input_order.editor_instructions(input_order.entry_checks(formula))
             if market[address].value != formula:
                 _invalid(f'Market_Paths!{address}', 'expected the authored combined market validation formula')
     elif (gate.data_type != 'f' or not isinstance(gate.value, str) or not gate.value.startswith(gate_start)
