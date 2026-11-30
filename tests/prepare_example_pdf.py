@@ -291,16 +291,18 @@ def verify_florida_footers(path: Path, date: str, tax_scope: str = FLORIDA_REPOR
 
 def prepare(workbook: Path, source: Path, output: Path, *, california_candidate: bool = False,
             florida_candidate: bool = False, single_reference: Path | None = None,
-            state_filing_candidate: bool = False) -> None:
+            state_filing_candidate: bool = False, state_catalog_desktop: Path | None = None) -> None:
     """Write a verified publication copy and leave both source files untouched."""
     if output.exists() or output.is_symlink():
         raise ValueError('Use a new report output path.')
-    verify_report_source(workbook, california_candidate=california_candidate, florida_candidate=florida_candidate,
-                         single_reference=single_reference, state_filing_candidate=state_filing_candidate)
-    if florida_candidate or state_filing_candidate:
+    catalog_scope = verify_report_source(workbook, california_candidate=california_candidate,
+                                         florida_candidate=florida_candidate, single_reference=single_reference,
+                                         state_filing_candidate=state_filing_candidate,
+                                         state_catalog_desktop=state_catalog_desktop)
+    if florida_candidate or state_filing_candidate or catalog_scope is not None:
         _, date = report_context(workbook)
         tax_scope = STATE_FILING_REPORT_TAX_SCOPE if state_filing_candidate else FLORIDA_REPORT_TAX_SCOPE
-        verify_florida_footers(source, date, tax_scope)
+        verify_florida_footers(source, date, catalog_scope or tax_scope)
     headings, alternative, ages = cached_description(workbook)
     source_pdf = PdfReader(source)
     pdf = PdfWriter(clone_from=source_pdf)
@@ -315,6 +317,8 @@ def prepare(workbook: Path, source: Path, output: Path, *, california_candidate:
         subject = 'Six-page US federal and California retirement plan example for a Single filer'
     if state_filing_candidate:
         subject = 'Six-page US federal retirement plan example for a Single Florida resident'
+    if catalog_scope is not None:
+        subject = 'Six-page US federal retirement plan example for a Single Texas resident'
     pdf.add_metadata({'/Title': 'Retirement plan | Fictional example',
                       '/Subject': subject,
                       '/Producer': 'Financial Model'})
@@ -345,7 +349,9 @@ if __name__ == '__main__':
     candidate.add_argument('--single-reference', type=Path, help='Verify the exact Single v3 Mac save against this reference')
     candidate.add_argument('--state-filing-candidate', action='store_true',
                            help='Use the audited fictional Single Florida v5 report')
+    candidate.add_argument('--state-catalog-desktop', type=Path,
+                           help='Use the fictional Texas candidate and its matched saved Mac workbook')
     args = parser.parse_args()
     prepare(args.workbook, args.source, args.output, california_candidate=args.california_candidate,
             florida_candidate=args.florida_candidate, single_reference=args.single_reference,
-            state_filing_candidate=args.state_filing_candidate)
+            state_filing_candidate=args.state_filing_candidate, state_catalog_desktop=args.state_catalog_desktop)

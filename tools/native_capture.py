@@ -12,6 +12,7 @@ from openpyxl.utils.cell import absolute_coordinate, get_column_letter as L
 from filing_risk_identity import FILING_CONTEXT_REFS, FILING_NATIVE_CONTEXT
 from filing_profile import PROFILE_ROW, SINGLE_DORMANT_INPUTS
 import investment_results
+import state_catalog
 from native_capture_layout import (
     ANNUAL_CAPACITY, FIRST_CAPTURE_ROW as FIRST, TRIAL_ANNUAL_FIRST as ANNUAL_FIRST,
     TRIAL_RECORD_COLUMN as SIGNATURE_COLUMN,
@@ -58,7 +59,8 @@ FIELDS=(
 
 def write_context(put: Callable[[str, str, str], None], tax_value: Callable[[str], object], *,
                   with_state_policy: bool = False, with_filing_identity: bool = False,
-                  with_multi_state_runtime: bool = False, with_state_filing_runtime: bool = False) -> int:
+                  with_multi_state_runtime: bool = False, with_state_filing_runtime: bool = False,
+                  with_state_catalog: bool = False) -> int:
     """Write the complete authored formula graph for the market assumption record."""
     if with_multi_state_runtime and (not with_state_policy or with_filing_identity):
         raise ValueError('The multi-state risk runtime requires the state policy without a filing identity.')
@@ -66,6 +68,8 @@ def write_context(put: Callable[[str, str, str], None], tax_value: Callable[[str
         raise ValueError('Native filing identity requires the explicit California policy.')
     if with_state_filing_runtime and (not with_state_policy or with_filing_identity or with_multi_state_runtime):
         raise ValueError('Use the dedicated combined filing and state risk context.')
+    if with_state_catalog and not with_state_filing_runtime:
+        raise ValueError('The native state catalog requires the combined filing and state risk context.')
     refs=[('Active scenario','Inputs!B4')]
     for row in SCENARIO_INPUT_ROWS:
         if row == 7:
@@ -106,9 +110,19 @@ def write_context(put: Callable[[str, str, str], None], tax_value: Callable[[str
         refs.extend((
             (WORKBOOK_JURISDICTION_LABEL, f'Inputs!$B${row}'),
             ('State tax workbook schema', f'Tax_Tables!{absolute_coordinate(WORKBOOK_STATE_POLICY_SCHEMA_CELL)}'),
-            ('State tax policy version', f'Tax_Tables!{absolute_coordinate(WORKBOOK_CA_POLICY_VERSION_CELL)}'),
         ))
-    if with_multi_state_runtime or with_state_filing_runtime:
+        if not with_state_catalog:
+            refs.append(('State tax policy version', f'Tax_Tables!{absolute_coordinate(WORKBOOK_CA_POLICY_VERSION_CELL)}'))
+    if with_state_catalog:
+        refs.extend((
+            ('State policy catalog', 'Tax_Tables!$B$270'),
+            ('State policy count', 'Tax_Tables!$B$271'),
+        ))
+        for policy, address in zip(state_catalog.POLICIES, state_catalog.POLICY_VERSION_CELLS, strict=True):
+            code = policy.jurisdiction
+            refs.extend(((f'State code {code}', f'"{code}"'),
+                         (f'State policy {code}', f'Tax_Tables!{absolute_coordinate(address)}')))
+    elif with_multi_state_runtime or with_state_filing_runtime:
         refs.append((WORKBOOK_FLORIDA_POLICY_VERSION_LABEL,
                      f'Tax_Tables!{absolute_coordinate(WORKBOOK_FLORIDA_POLICY_VERSION_CELL)}'))
     put('BA1','Assumptions used by the simulation','detail_title')
@@ -134,14 +148,14 @@ def write_context(put: Callable[[str, str, str], None], tax_value: Callable[[str
     if with_multi_state_runtime:
         prefix = MULTI_STATE_NATIVE_CONTEXT
     if with_state_filing_runtime:
-        prefix = STATE_FILING_NATIVE_CONTEXT
+        prefix = state_catalog.NATIVE_CONTEXT if with_state_catalog else STATE_FILING_NATIVE_CONTEXT
     put('BB3', f'="{prefix}"&' + '&'.join(chunks),'report_caption')
     return len(refs)
 
 
 def _context(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
              with_filing_identity: bool = False, with_multi_state_runtime: bool = False,
-             with_state_filing_runtime: bool = False) -> int:
+             with_state_filing_runtime: bool = False, with_state_catalog: bool = False) -> int:
     """Bind the shared context formulas to the workbook compiler's effective tax cells."""
     def tax_value(address: str) -> object:
         """Use an authored override before reading the baseline."""
@@ -152,7 +166,7 @@ def _context(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fal
                          tax_value,
                          with_state_policy=with_state_policy, with_filing_identity=with_filing_identity,
                          with_multi_state_runtime=with_multi_state_runtime,
-                         with_state_filing_runtime=with_state_filing_runtime)
+                         with_state_filing_runtime=with_state_filing_runtime, with_state_catalog=with_state_catalog)
 
 
 def _outputs(m):
@@ -207,10 +221,11 @@ def _outputs(m):
 
 def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
               with_filing_identity: bool = False, with_multi_state_runtime: bool = False,
-              with_state_filing_runtime: bool = False) -> None:
+              with_state_filing_runtime: bool = False, with_state_catalog: bool = False) -> None:
     """Author the live capture cells and the selected assumption record format."""
     _context(m, baseline, with_state_policy=with_state_policy, with_filing_identity=with_filing_identity,
-             with_multi_state_runtime=with_multi_state_runtime, with_state_filing_runtime=with_state_filing_runtime)
+             with_multi_state_runtime=with_multi_state_runtime, with_state_filing_runtime=with_state_filing_runtime,
+             with_state_catalog=with_state_catalog)
     _outputs(m)
     m.put(SHEET,'A7','=B3','whole')
     # The runner writes a contiguous batch: fixed, flexible, early-loss and
