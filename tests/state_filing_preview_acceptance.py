@@ -37,7 +37,10 @@ def preview_scenario(path: Path) -> Scenario:
     return load_scenario(path, allow_state_filing_preview=True)
 
 
-def verify_annual(path: Path, policy: StatePolicy, profile: str, *, preview: bool, schema: str) -> None:
+def verify_annual(
+    path: Path, policy: StatePolicy, profile: str, *, preview: bool,
+    schema: str = state_filing.NATIVE_SCHEMA,
+) -> None:
     """Check selected state, household, payroll, Medicare and the stored-results guard."""
     scenario = preview_scenario(path) if preview else load_scenario(path)
     assert scenario.state_policy is policy and scenario.inputs[PROFILE_ROW] == profile
