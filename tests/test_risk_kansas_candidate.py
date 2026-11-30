@@ -6,7 +6,7 @@ import unittest
 
 from risk_engine.funding import FundingInputs, solve_funding
 from risk_engine.tax import KansasTaxInputs, TaxInputs, TaxTables
-from state_policy import FLORIDA_POLICY, KANSAS_CANDIDATE_POLICY, resolve_multi_state_policy
+from state_policy import FLORIDA_POLICY, KANSAS_CANDIDATE_POLICY, resolve_engine_state_policy, resolve_multi_state_policy
 from xlsx_read import Workbook
 
 
@@ -111,8 +111,9 @@ class KansasCandidateTests(unittest.TestCase):
             tables.for_year(2027, 0, 1, 'Single', 45, 0)
         with self.assertRaisesRegex(ValueError, 'first projection year'):
             self.kansas.for_year(2027, .025, 1.05, 'Single', 45, 0)
-        with self.assertRaisesRegex(ValueError, 'Unsupported state tax jurisdiction'):
-            resolve_multi_state_policy('KS', KANSAS_CANDIDATE_POLICY.version)
+        for resolver in (resolve_multi_state_policy, resolve_engine_state_policy):
+            with self.subTest(resolver=resolver), self.assertRaisesRegex(ValueError, 'Unsupported state tax jurisdiction'):
+                resolver('KS', KANSAS_CANDIDATE_POLICY.version)
         with self.assertRaisesRegex(ValueError, 'metadata'):
             TaxTables.from_cells(self.cells, state_policy=replace(KANSAS_CANDIDATE_POLICY, published_income_year=2028))
         with self.assertRaisesRegex(ValueError, 'Filing status'):

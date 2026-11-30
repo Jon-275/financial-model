@@ -38,7 +38,9 @@ TAX_LINKS = {
 }
 
 
-def configure(put: Callable[[str, str, str, str], None], *, with_state_filing: bool = False) -> None:
+def configure(put: Callable[[str, str, str, str], None], *, with_state_filing: bool = False,
+              with_state_catalog: bool = False, with_oregon_preview: bool = False,
+              with_oregon_settlement: bool = False, with_oregon_full_horizon: bool = False) -> None:
     """Write guidance for the workbook's decision and calculation sheets."""
     for sheet, (column, title, notes, _) in TABLE_GUIDES.items():
         put(sheet, f'{column}1', title, 'detail_title')
@@ -85,11 +87,34 @@ def configure(put: Callable[[str, str, str, str], None], *, with_state_filing: b
     tax_note = 'Federal and California tables use separate schedules. Follow the links to review their source years.'
     if with_state_filing:
         tax_note = 'Federal tables apply to both states. California has separate rates. The Florida estimate has zero state income tax.'
+        if with_state_catalog:
+            tax_note = 'Federal tables apply in all three states. California has separate rates. Florida and Texas have no individual income tax.'
+        if with_oregon_preview:
+            tax_note = 'California and Oregon use separate state schedules. The Oregon preview uses a 2027 income forecast.'
+        if with_oregon_settlement:
+            tax_note = 'Oregon uses dated income and payroll assumptions for 2027 and 2028. See Oregon_Dated_Schedule.'
+        if with_oregon_full_horizon:
+            tax_note = 'Oregon uses dated income forecasts and payroll assumptions. See Oregon_Dated_Schedule.'
         put('README', 'B11', STATE_FILING_COMPARISON, 'report_body')
         put('Inputs', 'A2', 'Choose a scenario in B4. Use the shaded cells in its column. State and filing are in rows 136–137.', 'report_body')
         put('Inputs', 'A3', '=IF(B71<>"OK",B71,IF(B70=0,\'Planning Metrics\'!$B$25,'
             '"Save the first Summary. To compare retirement ages, change only D10 in Example plan."))', 'report_caption')
         put('Inputs', 'J13', 'Tax and shared settings', 'report_link')
+        if with_oregon_full_horizon:
+            put('README', 'B11', 'Oregon covers ordinary income through age 105. Brokerage cash stays at cost on each path.',
+                'report_body')
+        elif with_oregon_settlement:
+            put('README', 'B11', 'Choose a state and filing profile on Inputs. Oregon covers 2027 and 2028.', 'report_body')
+        elif with_oregon_preview:
+            put('README', 'B11', 'Choose a state and household filing profile on Inputs. Oregon covers one 2027 cash year.',
+                'report_body')
+            put('Inputs', 'A3', '=IF(B71<>"OK",B71,IF(B70=0,\'Planning Metrics\'!$B$25,'
+                'IF(EXACT(B136,"OR"),"Oregon preview: see the 2027 cash year on Annual Detail.",'
+                '"Save the first Summary. To compare retirement ages, change only D10 in Example plan.")))',
+                'report_caption')
+            put('Oregon_Schedule', 'A33', '2027 employee payroll rates', 'label')
+            put('Oregon_Schedule', 'B33', 'https://www.oregon.gov/employ/Businesses/Pages/Current-Tax-Rate.aspx',
+                'note')
         for address, note in {
             'G9': 'Joint only. Enter your spouse’s age at the start of the opening year.',
             'G11': 'Use 1 for Single. For Joint, enter how many people earn wages.',

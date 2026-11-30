@@ -3,7 +3,7 @@ from copy import copy
 from dataclasses import replace
 from math import isfinite
 
-from .annual import AnnualModel
+from .annual import AnnualModel, Period
 from roth_contributions import annual_limits
 
 
@@ -11,6 +11,15 @@ class NativeAnnualModel(AnnualModel):
     """Keep the annual funding policy and add an explicit medical cash reserve."""
 
     medical_floor=0
+
+    @property
+    def _market_periods(self) -> tuple[Period, ...]:
+        """Return the calendar available for repricing and required stresses."""
+        return self.periods
+
+    def _bind_market_period(self, period: Period) -> Period:
+        """Bind policy-specific cash after market prices reprice the year."""
+        return period
 
     def _advance(self,state,period,rates,cut,audit):
         if self.medical_floor and not period.working:
@@ -33,9 +42,11 @@ def price_path(model,inflation_rates,*,end_age=None,medical_floor=0):
     prior high after benefits begin. The workbook documents the CPI-W lag
     that this annual approximation omits.
     """
-    if end_age is None:end_age=model.ages[-1]
+    if end_age is None:
+        end_age = model.ages[-1]
+    coverage = model._market_periods if isinstance(model, NativeAnnualModel) else model.periods
     length=end_age-model.opening_age
-    if length<1 or length>len(model.periods) or len(inflation_rates)!=length:
+    if length<1 or length>len(coverage) or len(inflation_rates)!=length:
         raise ValueError('The independent calendar must cover the selected end age.')
     rates=tuple(inflation_rates)
     if any(not isfinite(r) or r<=-1 for r in rates):
@@ -56,7 +67,7 @@ def price_path(model,inflation_rates,*,end_age=None,medical_floor=0):
     benefit_peak=1 if model.opening_age>=i[45] else 0
     constant=len(set(rates))==1
     periods=[]
-    for elapsed,(period,rate) in enumerate(zip(model.periods[:length],rates,strict=True),1):
+    for elapsed,(period,rate) in enumerate(zip(coverage[:length],rates,strict=True),1):
         cpi=(1+rate)**elapsed if constant else cpi*(1+rate)
         med_rate=(i[132] if rate==base_inflation
                   else (1+i[132])*(1+rate)/(1+base_inflation)-1)
@@ -92,7 +103,7 @@ def price_path(model,inflation_rates,*,end_age=None,medical_floor=0):
             phaseout=None
         else:limit,catchup,low,high=limits;phaseout=(low,high)
         health={**period.sheet.health,'_native_medical_index':medical_index,'_native_medical_ratio':med_ratio}
-        periods.append(replace(period,sheet=replace(period.sheet,health=health),year_tax=tax,
+        repriced = replace(period,sheet=replace(period.sheet,health=health),year_tax=tax,
             cpi=cpi,tax_index=tax_index,deferral=deferral,hsa_contribution=hsa,match=match,
             social_security=social,other_income=other,exempt=exempt,cash_income=cash,
             payroll=payroll,sdi=sdi,
@@ -101,7 +112,8 @@ def price_path(model,inflation_rates,*,end_age=None,medical_floor=0):
             aca=(aca_actual*med_ratio,benchmark*med_ratio,fpl),roth_target=i[35]*cpi if period.working else 0,
             savings_capacity=(limit+(catchup if period.age>=50 else 0),
                               limit+(catchup if period.spouse_age>=50 else 0) if period.has_spouse else 0),
-            roth_phaseout=phaseout))
+            roth_phaseout=phaseout)
+        periods.append(result._bind_market_period(repriced) if isinstance(result, NativeAnnualModel) else repriced)
     result.periods=tuple(periods)
     result.ages=tuple(p.age for p in periods)
     result.baseline_returns=tuple(p.baseline for p in periods)

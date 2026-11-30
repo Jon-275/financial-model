@@ -21,6 +21,7 @@ from funding_search import ROWS
 import native_capture
 import native_funding_paths
 from native_capture import ANNUAL_CAPACITY
+from state_catalog import NATIVE_SCHEMA as STATE_CATALOG_NATIVE_SCHEMA
 from state_filing import NATIVE_SCHEMA as STATE_FILING_NATIVE_SCHEMA
 from state_policy import MULTI_STATE_NATIVE_SCHEMA, WORKBOOK_JURISDICTION_ROW
 from xlsx_read import Workbook
@@ -306,7 +307,9 @@ def audit(workbook, vba):
                 (native_funding_paths.DATA_SHEET, native_funding_paths.CURRENT_ROW, native_funding_paths.SIGNATURE_COLUMN))
     regions = prep_regions(source)
     with Workbook(workbook) as cached:
-        if cached['Risk_Data']['Z2'].value in (MULTI_STATE_NATIVE_SCHEMA, STATE_FILING_NATIVE_SCHEMA):
+        if cached['Risk_Data']['Z2'].value in (
+            MULTI_STATE_NATIVE_SCHEMA, STATE_FILING_NATIVE_SCHEMA, STATE_CATALOG_NATIVE_SCHEMA,
+        ):
             verify_state_preparation(regions)
     with ZipFile(workbook) as archive:
         parts = sheet_parts(archive)
