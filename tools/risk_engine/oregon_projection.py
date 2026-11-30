@@ -11,6 +11,7 @@ from .funding import FundingInputs
 from .native_annual import NativeAnnualModel
 from .oregon_calendar import OregonPolicyCalendar
 from .oregon_funding import OregonCandidatePricer, OregonWageInputs, quote_oregon_wage_cash
+from .oregon_marketplace import OregonMarketplaceCoverage
 from .oregon_signed_funding import solve_oregon_signed_funding
 from .oregon_tax import _amount
 from .scenario import Scenario, YearSnapshot, _projection_phase
@@ -26,6 +27,7 @@ class OregonProjectionYear:
     spouse_hours: float
     aca_eligible: bool
     primary_deferral_share: float = 1.0
+    marketplace_coverage: OregonMarketplaceCoverage | None = None
 
     def __post_init__(self) -> None:
         """Require finite employee inputs and an explicit eligibility decision."""
@@ -36,6 +38,12 @@ class OregonProjectionYear:
                 raise ValueError('Oregon allows up to 8,784 assessable hours per employee.')
         if _amount(self.primary_deferral_share, 'primary deferral share') > 1:
             raise ValueError('The primary deferral share must be between 0 and 1.')
+        coverage = self.marketplace_coverage
+        if self.aca_eligible and coverage is None:
+            raise ValueError('Oregon Marketplace pricing requires confirmed coverage for the projection year.')
+        if coverage is not None and (not isinstance(coverage, OregonMarketplaceCoverage)
+                                     or coverage.year != self.year or not self.aca_eligible):
+            raise ValueError('Confirmed Oregon Marketplace coverage must match the eligible projection year.')
 
 
 class OregonProjectionModel(NativeAnnualModel):
@@ -103,6 +111,8 @@ class OregonProjectionModel(NativeAnnualModel):
                 or not all(isinstance(facts, OregonProjectionYear) for facts in annual_facts)
                 or tuple(facts.year for facts in annual_facts) != years):
             raise ValueError('Oregon requires employee and ACA facts for each active and stress year.')
+        if opening_year != 2026 and any(facts.marketplace_coverage is not None for facts in annual_facts):
+            raise ValueError('Use opening year 2026 for the first dated Oregon Marketplace mode.')
 
         self.oregon_calendar = calendar
         self.cash_brokerage = cash_brokerage
@@ -137,7 +147,43 @@ class OregonProjectionModel(NativeAnnualModel):
         phase = _projection_phase(elapsed, age, self.retirement_age)
         if row.projection.get('E') != phase:
             raise ValueError(f'Oregon projection work phase does not match retirement age for {row.year}.')
+        self._check_saved_marketplace(row, self._oregon_years[elapsed - 1].marketplace_coverage)
         return self._bind_market_period(super()._period(row))
+
+    def _check_saved_marketplace(self, row: YearSnapshot, coverage: OregonMarketplaceCoverage | None) -> None:
+        """Reconcile the enrollment premium with the gross healthcare cash rows."""
+        healthcare = row.health
+        members = (coverage.primary_full_year, coverage.spouse_full_year) if coverage else (False, False)
+        cached = tuple(_amount(healthcare.get(cell), 'Marketplace enrollee flag') for cell in ('U', 'V'))
+        if cached != members:
+            raise ValueError(f'Oregon Marketplace coverage does not match the eligible adults for {row.year}.')
+        if coverage is None:
+            return
+
+        if not self.detailed_health or row.projection['E'] == 'Working':
+            raise ValueError(f'Oregon Marketplace coverage needs a detailed enrollment premium for {row.year}.')
+        medical_index = (1 + self.inputs[132]) ** (row.year - self.opening_year)
+        enrollment = 0.
+        for index, (covered, kind, premium, medicare) in enumerate(zip(members, 'DE', 'FG', 'WX', strict=True)):
+            if not covered:
+                continue
+            amount = _amount(healthcare.get(premium), 'Marketplace enrollment premium')
+            entered = _amount(self.inputs.get(106 + index), 'entered Marketplace enrollment premium')
+            plan = _amount(self.inputs.get(102 + index), 'Marketplace coverage type')
+            medicare_flag = _amount(healthcare.get(medicare), 'Medicare enrollee flag')
+            if (plan not in (1, 4) or healthcare.get(kind) != 'Marketplace' or medicare_flag or amount <= 0
+                    or not isclose(amount, entered * medical_index, rel_tol=1e-12)):
+                raise ValueError(f'Oregon Marketplace enrollment premium does not match the entered coverage for {row.year}.')
+            enrollment += amount
+        actual = _amount(healthcare.get('M'), 'Marketplace enrollment premium')
+        if not isclose(actual, enrollment, rel_tol=1e-12):
+            raise ValueError(f'Oregon Marketplace enrollment premium does not match gross healthcare for {row.year}.')
+
+        quote_row = 118 if all(members) else 119 if members[0] else 120
+        quote = _amount(self.inputs.get(quote_row), 'Marketplace benchmark quote')
+        benchmark = _amount(healthcare.get('N'), 'Marketplace benchmark premium')
+        if quote <= 0 or not isclose(benchmark, quote * medical_index, rel_tol=1e-12):
+            raise ValueError(f'Oregon Marketplace benchmark premium does not match the eligible adults for {row.year}.')
 
     def _bind_market_period(self, period: Period) -> Period:
         """Apply fiscal policy to the current year's wages and deductions."""
@@ -181,10 +227,16 @@ class OregonProjectionModel(NativeAnnualModel):
         wages = quote_oregon_wage_cash(year, period.filing_status, jobs, forecast=schedule.payroll_forecast)
         payroll, _ = period.year_tax.payroll_taxes(*wages.federal_payroll_wages)
         actual, benchmark, fpl = (_amount(value, 'ACA assumption') for value in period.aca)
+        coverage = facts.marketplace_coverage
+        if coverage is not None:
+            fpl = coverage.bind_guideline(
+                period.year_tax, primary_age=period.age, spouse_age=period.spouse_age if joint else None,
+                cached_guideline=fpl, first_year_inflation=self.inputs[14],
+            )
         if facts.aca_eligible and min(actual, benchmark, fpl) <= 0:
             raise ValueError(f'Oregon Marketplace eligibility requires premiums and a poverty guideline for {year}.')
-        if not facts.aca_eligible and actual > 0:
-            raise ValueError(f'Oregon Marketplace premiums require explicit eligibility for {year}.')
+        if not facts.aca_eligible and any((actual, benchmark, fpl)):
+            raise ValueError(f'Oregon Marketplace pricing inputs require explicit eligibility for {year}.')
         aca = (actual, benchmark, fpl) if facts.aca_eligible else (0.0, 0.0, 0.0)
         return replace(period, payroll=payroll, cash_income=period.cash_income - wages.payroll.total, aca=aca)
 

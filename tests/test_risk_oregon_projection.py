@@ -8,6 +8,7 @@ from unittest import TestCase
 from filing_profile import PROFILE_ROW
 from risk_engine.native_annual import price_path
 from risk_engine.oregon_calendar import OregonCalendarYear, OregonPolicyCalendar
+from risk_engine.oregon_marketplace import OregonMarketplaceCoverage
 from risk_engine.oregon_projection import OregonProjectionModel, OregonProjectionYear
 from risk_engine.oregon_tax import OregonFederalTaxInputs, OregonIncomeInputs, estimate_oregon_income_tax
 from risk_engine.scenario import Scenario, load_scenario
@@ -99,6 +100,42 @@ class OregonProjectionTests(TestCase):
         self.assertAlmostEqual(changed.periods[1].cash_income, 300_000 - 2_124.876)
         self.assertEqual(changed.periods[1].year_tax._payroll_wage_cap, 196_146)
 
+    def test_joint_marketplace_guideline_counts_the_uncovered_spouse(self) -> None:
+        """Use the tax household size when only one adult has Marketplace coverage."""
+        tables = TaxTables.from_cells(self.base.tax, state_policy=FLORIDA_POLICY)
+        federal = tables.for_year(2027, .02, 1.02, 'MFJ', 63, 66)
+        coverage = OregonMarketplaceCoverage(year=2027, primary_full_year=True, spouse_full_year=False)
+        facts = dict(primary_age=63, spouse_age=66, cached_guideline=21_640, first_year_inflation=.02)
+        self.assertEqual(coverage.bind_guideline(federal, **facts), 21_640)
+        with self.assertRaisesRegex(ValueError, 'poverty guideline'):
+            coverage.bind_guideline(federal, **{**facts, 'cached_guideline': 15_960})
+        with self.assertRaisesRegex(ValueError, 'under age 65'):
+            replace(coverage, spouse_full_year=True).bind_guideline(federal, **facts)
+
+    def test_marketplace_requires_year_profile_and_published_rates(self) -> None:
+        """Reject stale pricing inputs and spouse eligibility on a Single return."""
+        tables = TaxTables.from_cells(self.base.tax, state_policy=FLORIDA_POLICY)
+        federal = tables.for_year(2027, 0., 1., 'Single', 63, 0)
+        coverage = OregonMarketplaceCoverage(year=2027, primary_full_year=True, spouse_full_year=False)
+        facts = dict(primary_age=63, spouse_age=None, cached_guideline=15_960, first_year_inflation=0.)
+        for tax, message in (
+            (replace(federal, tax_year=2028), 'year and household'),
+            (replace(federal, _aca_bands=()), 'contribution table'),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                coverage.bind_guideline(tax, **facts)
+        with self.assertRaisesRegex(ValueError, 'household members'):
+            replace(coverage, spouse_full_year=True).bind_guideline(federal, **facts)
+        with self.assertRaisesRegex(ValueError, 'at least one adult'):
+            replace(coverage, primary_full_year=False)
+        _, annual_facts = self.fixture()
+        with self.assertRaisesRegex(ValueError, 'requires confirmed'):
+            replace(annual_facts[0], aca_eligible=True)
+        with self.assertRaisesRegex(ValueError, 'eligible projection year'):
+            replace(annual_facts[0], marketplace_coverage=coverage)
+        with self.assertRaisesRegex(ValueError, 'eligible projection year'):
+            replace(annual_facts[1], marketplace_coverage=coverage, aca_eligible=True)
+
     def test_market_aca_uses_repriced_premiums_and_prior_year_poverty_index(self) -> None:
         """Retain the inclusive 400% cutoff, then settle the stressed draw above it."""
         scenario, facts = self.fixture()
@@ -107,11 +144,34 @@ class OregonProjectionTests(TestCase):
         poverty, paid_premium, benchmark = 15_960, 10_000, 12_000
         core_spending, opening_traditional = 49_181.185, 78_000
         second = replace(second, projection={**second.projection, 'AW': core_spending},
-                         health={**second.health, 'F': paid_premium, 'M': paid_premium, 'N': benchmark, 'O': poverty})
-        scenario = replace(scenario, years=(first, second), inputs={**scenario.inputs, 10: 63, 44: 0},
+                         health={**second.health, 'D': 'Marketplace', 'F': paid_premium, 'M': paid_premium,
+                                 'N': benchmark, 'O': poverty, 'U': 1, 'V': 0})
+        scenario = replace(scenario, years=(first, second),
+                           inputs={**scenario.inputs, 10: 63, 44: 0, 102: 1, 106: paid_premium, 119: benchmark},
                            opening_projection={**scenario.opening_projection, 'BE': opening_traditional})
-        facts = replace(facts[0], primary_hours=0), replace(facts[1], aca_eligible=True)
+        coverage = OregonMarketplaceCoverage(year=2028, primary_full_year=True, spouse_full_year=False)
+        facts = replace(facts[0], primary_hours=0), replace(facts[1], aca_eligible=True, marketplace_coverage=coverage)
         model = OregonProjectionModel(scenario, self.calendar, facts)
+        with self.assertRaisesRegex(ValueError, 'poverty guideline'):
+            stale = replace(second, health={**second.health, 'O': 15_650})
+            OregonProjectionModel(replace(scenario, years=(first, stale)), self.calendar, facts)
+        with self.assertRaisesRegex(ValueError, 'eligible adults'):
+            stale = replace(second, health={**second.health, 'U': 0, 'V': 1})
+            OregonProjectionModel(replace(scenario, years=(first, stale)), self.calendar, facts)
+        missing = replace(second, health={**second.health, 'M': 0})
+        with self.assertRaisesRegex(ValueError, 'eligible adults'):
+            OregonProjectionModel(replace(scenario, years=(first, missing)), self.calendar,
+                                  (facts[0], replace(facts[1], aca_eligible=False, marketplace_coverage=None)))
+        for health in ({'D': 'Legacy budget'}, {'F': 0}, {'M': paid_premium + 1}, {'W': 1},
+                       {'F': paid_premium + 1, 'M': paid_premium + 1}):
+            with self.subTest(health=health), self.assertRaisesRegex(ValueError, 'enrollment premium'):
+                stale = replace(second, health={**second.health, **health})
+                OregonProjectionModel(replace(scenario, years=(first, stale)), self.calendar, facts)
+        with self.assertRaisesRegex(ValueError, 'enrollment premium'):
+            OregonProjectionModel(replace(scenario, inputs={**scenario.inputs, 102: 2}), self.calendar, facts)
+        with self.assertRaisesRegex(ValueError, 'benchmark premium'):
+            stale = replace(second, health={**second.health, 'N': benchmark + 1})
+            OregonProjectionModel(replace(scenario, years=(first, stale)), self.calendar, facts)
         federal_tables = TaxTables.from_cells(scenario.tax, state_policy=FLORIDA_POLICY)
         forecast = self.calendar.years[-1].income_forecast
 
