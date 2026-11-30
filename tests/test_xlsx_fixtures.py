@@ -11,6 +11,7 @@ from zipfile import ZipFile
 from lxml import etree as E
 from openpyxl import Workbook as NewWorkbook
 
+import input_order
 from state_catalog import NATIVE_SCHEMA as CATALOG_SCHEMA
 from xlsx_acceptance import joint_fixture_selection, patch_xml, prepare_xlsx, select_fixture_state
 from xlsx_read import Workbook, q, sheet_parts
@@ -196,8 +197,9 @@ class FixturePackageTests(unittest.TestCase):
                         )
                         if part in parts.values():
                             self.assertFalse(changed.findall(f'.//{q("c")}[{q("f")}]/'+q('v')))
-                inputs = E.fromstring(after.read(parts['Inputs']))
-                self.assertEqual(inputs.findtext(f'.//{q("c")}[@r="D53"]/{q("v")}'), '100')
+                sheet, address = input_order.literal_location('D53', ordered=input_order.SHEET in parts)
+                inputs = E.fromstring(after.read(parts[sheet]))
+                self.assertEqual(inputs.findtext(f'.//{q("c")}[@r="{address}"]/{q("v")}'), '100')
             self.assertEqual(sha256(source.read_bytes()).digest(), original_hash)
 
     def test_macro_enabled_input_uses_the_xlsx_exported_by_calc(self):
