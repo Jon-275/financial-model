@@ -1,4 +1,4 @@
-"""Recalculate combined California and Florida household previews in Calc."""
+"""Recalculate state and household choices in a preview or a release in Calc."""
 
 from argparse import ArgumentParser
 from concurrent.futures import ThreadPoolExecutor
@@ -15,7 +15,8 @@ from prepare_native_cache import prepare_cache_copy
 from risk_engine.annual import AnnualModel, reconcile
 from risk_engine.scenario import Scenario, ScenarioError, load_scenario
 import state_filing
-from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY, StatePolicy, WORKBOOK_JURISDICTION_ERROR
+import state_catalog
+from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY, StatePolicy, WORKBOOK_JURISDICTION_ERROR
 from xlsx_read import Workbook, q, sheet_parts
 
 
@@ -36,7 +37,7 @@ def preview_scenario(path: Path) -> Scenario:
     return load_scenario(path, allow_state_filing_preview=True)
 
 
-def verify_annual(path: Path, policy: StatePolicy, profile: str, *, preview: bool) -> None:
+def verify_annual(path: Path, policy: StatePolicy, profile: str, *, preview: bool, schema: str) -> None:
     """Check selected state, household, payroll, Medicare and the stored-results guard."""
     scenario = preview_scenario(path) if preview else load_scenario(path)
     assert scenario.state_policy is policy and scenario.inputs[PROFILE_ROW] == profile
@@ -60,21 +61,22 @@ def verify_annual(path: Path, policy: StatePolicy, profile: str, *, preview: boo
             assert projection['F7'].value == 'Single'
             assert projection['AR6'].value > 0
             assert (projection['AU6'].value > 0 if policy is CALIFORNIA_POLICY else projection['AU6'].value == 0)
-            if policy is FLORIDA_POLICY:
+            if policy in (FLORIDA_POLICY, TEXAS_POLICY):
                 assert projection['AT6'].value == projection['AT7'].value == 0
         for name in ('Healthcare', 'Trial_Healthcare'):
             assert book[name]['W7'].value == 1
         market, results = book['Market_Paths'], book['Risk_Data']
         assert market['J3'].value == market['AL4'].value == market['AL5'].value == market['AL6'].value == 'OK'
         assert inputs['B142'].value == 'OK'
-        assert results['Z2'].value == state_filing.NATIVE_SCHEMA
+        assert results['Z2'].value == schema
         if preview:
             assert market['AL3'].value == state_filing.PREVIEW_MARKET_DISABLED
             assert market['BB3'].value in (None, '') and results['Z1'].value == 'invalid'
             assert all(results[f'Z{row}'].value in (None, '') for row in range(6, 12))
         else:
             assert market['AL3'].value == 'OK'
-            assert market['BB3'].value.startswith(state_filing.NATIVE_CONTEXT)
+            prefix = state_catalog.NATIVE_CONTEXT if schema == state_catalog.NATIVE_SCHEMA else state_filing.NATIVE_CONTEXT
+            assert market['BB3'].value.startswith(prefix)
             assert results['Z1'].value != 'current'
         assert book['Risk_Trials']['C7'].value == 1
         first_stored_path = book['Risk_Trials']['A8'].value
@@ -114,7 +116,7 @@ def verify_longer_history(path: Path) -> None:
 
 
 def main() -> None:
-    """Verify all four combined choices and applicable state and Medicare guards."""
+    """Verify applicable state and household combinations and tax guards."""
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('workbook', type=Path, help='Packaged combined workbook')
     parser.add_argument('--runtime', action='store_true', help='Check the runnable release layout')
@@ -128,9 +130,12 @@ def main() -> None:
     with TemporaryDirectory(prefix='state-filing-preview-') as directory, ThreadPoolExecutor(max_workers=2) as pool:
         root = Path(directory)
         source = args.workbook
+        runtime_schema = state_filing.NATIVE_SCHEMA
         if args.runtime:
             with Workbook(source) as book:
                 count, record = (book['Risk_Data'][key].value for key in ('Z10', 'Z8'))
+                runtime_schema = book['Risk_Data']['Z2'].value
+                assert runtime_schema in (state_filing.NATIVE_SCHEMA, state_catalog.NATIVE_SCHEMA)
             cached = root / 'release-cache.xlsm'
             checked = prepare_cache_copy(source, cached, count, record)
             print(f'Checked {checked:,} saved assumption records before the state and filing matrix.', flush=True)
@@ -142,7 +147,7 @@ def main() -> None:
             answers = {**BASE_INPUTS, 'D136': policy.jurisdiction, 'D137': profile,
                        'D139': 'MFJ' if profile == 'Joint' else 'Single'}
             path = calculate(source, root, name, args.soffice, inputs=answers, trial=trial)
-            verify_annual(path, policy, profile, preview=not args.runtime)
+            verify_annual(path, policy, profile, preview=not args.runtime, schema=runtime_schema)
 
         def invalid(name: str, address: str, value: str | int, prefix: str) -> None:
             """Calculate one deliberately invalid active input."""
@@ -150,10 +155,13 @@ def main() -> None:
             path = calculate(args.workbook, root, name, args.soffice, inputs=answers, trial=1)
             verify_invalid(path, prefix, f'Inputs!{address}')
 
-        futures = [pool.submit(annual, policy, profile, trial) for policy, profile, trial in (
+        cases = (
             (CALIFORNIA_POLICY, 'Joint', 1), (CALIFORNIA_POLICY, 'Single', 2201),
             (FLORIDA_POLICY, 'Joint', 1001), (FLORIDA_POLICY, 'Single', 1),
-        )]
+        )
+        if runtime_schema == state_catalog.NATIVE_SCHEMA:
+            cases += ((TEXAS_POLICY, 'Joint', 1001), (TEXAS_POLICY, 'Single', 1))
+        futures = [pool.submit(annual, policy, profile, trial) for policy, profile, trial in cases]
         if args.runtime:
             for future in futures:
                 future.result()

@@ -20,6 +20,7 @@ from xlsx_read import Workbook, address_parts, q, scan_errors, sheet_parts
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from prepare_native_cache import prepare_cache_copy
+from state_catalog import NATIVE_SCHEMA as STATE_CATALOG_NATIVE_SCHEMA
 from state_filing import NATIVE_SCHEMA as STATE_FILING_NATIVE_SCHEMA
 from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY, MULTI_STATE_NATIVE_SCHEMA, WORKBOOK_JURISDICTION_ROW
 from workbook_recalc import recalculate
@@ -206,12 +207,24 @@ def check_rows(wb, rules: dict, tolerance: float) -> None:
                 raise AssertionError(f"{sheet.title} row {row}, age {age}: {rule['name']} has residual {value:.6f}")
 
 
+_FIXTURE_PROFILE_SCHEMAS = (STATE_FILING_NATIVE_SCHEMA, STATE_CATALOG_NATIVE_SCHEMA)
+
+
 def joint_fixture_selection(workbook: Path) -> dict[str, str]:
     """Keep a Joint fixture on the same opening profile across workbook versions."""
     with Workbook(workbook) as book:
-        if 'Risk_Data' in book.parts and book['Risk_Data']['Z2'].value == STATE_FILING_NATIVE_SCHEMA:
+        if 'Risk_Data' in book.parts and book['Risk_Data']['Z2'].value in _FIXTURE_PROFILE_SCHEMAS:
             return {'D137': 'Joint'}
     return {}
+
+
+def fixture_bootstrap_mode(schema: str) -> dict[str, bool]:
+    """Route a disposable calculation through its exact released runner schema."""
+    return {
+        'multi_state_candidate': schema == MULTI_STATE_NATIVE_SCHEMA,
+        'state_filing_candidate': schema == STATE_FILING_NATIVE_SCHEMA,
+        'state_catalog_candidate': schema == STATE_CATALOG_NATIVE_SCHEMA,
+    }
 
 
 def select_fixture_state(workbook: Path, overrides: dict, jurisdiction: str) -> None:
@@ -220,7 +233,7 @@ def select_fixture_state(workbook: Path, overrides: dict, jurisdiction: str) -> 
         raise ValueError('Choose a supported fixture state.')
     with Workbook(workbook) as book:
         schema = book['Risk_Data']['Z2'].value if 'Risk_Data' in book.parts else None
-        if schema in (MULTI_STATE_NATIVE_SCHEMA, STATE_FILING_NATIVE_SCHEMA):
+        if schema == MULTI_STATE_NATIVE_SCHEMA or schema in _FIXTURE_PROFILE_SCHEMAS:
             inputs = overrides.setdefault('Inputs', {})
             selected = inputs.get('B4', book['Inputs']['B4'].value)
             if type(selected) is not int or not 1 <= selected <= 3:
@@ -238,7 +251,7 @@ def run_case(args: argparse.Namespace, case: dict, shared: dict, row_rules: dict
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
         raise ValueError(f"Unsafe fixture name {name!r}")
     with Workbook(args.workbook) as book:
-        combined = 'Risk_Data' in book.parts and book['Risk_Data']['Z2'].value == STATE_FILING_NATIVE_SCHEMA
+        combined = 'Risk_Data' in book.parts and book['Risk_Data']['Z2'].value in _FIXTURE_PROFILE_SCHEMAS
     with tempfile.TemporaryDirectory(dir=args.scratch, prefix=f"{name}-") as scratch:
         run_dir = Path(scratch).resolve()
         source = run_dir / args.workbook.name
