@@ -206,6 +206,33 @@ full-horizon preview keeps saved market batches disabled.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_full_horizon
 ```
 
+## Verify the Oregon native market candidate
+
+Build the dedicated Oregon preflight into a scratch directory. The fixtures
+use seed 2026, variable returns and inflation, and a base projection from age
+62 through 70. The companion workbook extends only the end age to 105 so the
+independent comparison can cover the longest stress.
+
+```sh
+scratch=$(mktemp -d)
+python3 tools/model_plan.py --test-oregon-native-market workbook/build-template.xlsx "$scratch/plan.json"
+python3 tools/author_model.py "$scratch/plan.json" "$scratch/authored.xlsx"
+python3 tools/package_model.py workbook/build-template.xlsx "$scratch/plan.json" "$scratch/authored.xlsx" "$scratch/draft.xlsx"
+for filing in single joint; do
+  for pairs in 5 1000; do
+    PYTHONPATH=tools:tests python3 tests/oregon_native_market_fixtures.py "$scratch/draft.xlsx" "$scratch" "$filing" "$pairs"
+  done
+done
+```
+
+Run **Run market risk** on Summary in each `.xlsm` file on desktop Excel.
+Check that `Risk_Data!Z1` reads `current`, the result count in `Risk_Data!AB3`
+equals twice the pair count plus 33, and `Oregon_Market_Receipt!B3` reads
+`matching`. Save and reopen the file. Check the same status, count, seed,
+timestamp, three ranked histories and receipt. The qualification uses a
+fictional Oregon household with brokerage cash held at cost, no Marketplace
+credit or conversions, and no survivor year. Windows remains unverified.
+
 ## Share an updated workbook
 
 Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the combined state and filing runner and calculate both release checksums.

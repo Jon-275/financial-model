@@ -14,6 +14,7 @@ from pyopenvba.vba import decompress
 
 from filing_native_candidate import verify_filing_candidate
 from filing_policy_runner import filing_policy_runner_source, reject_filing_runner_layout
+from oregon_market_runner import SCHEMA as OREGON_NATIVE_SCHEMA, oregon_market_runner_source, require_oregon_market_layout
 from release_workbook import approved_workbook_receipt
 from risk_engine.scenario import workbook_has_explicit_state_policy
 import state_catalog
@@ -56,8 +57,14 @@ def audit_project_metadata(payload, module_names):
 
 def _runner_source(state_policy_preflight: bool, test_runner_source: str | None, *,
                    filing_candidate: bool = False, multi_state_preflight: bool = False,
-                   state_filing_preflight: bool = False, state_catalog_preflight: bool = False) -> str:
+                   state_filing_preflight: bool = False, state_catalog_preflight: bool = False,
+                   oregon_market_preflight: bool = False) -> str:
     """Select one audited source without changing the published default."""
+    if oregon_market_preflight:
+        if (state_policy_preflight or multi_state_preflight or state_filing_preflight or state_catalog_preflight
+                or filing_candidate or test_runner_source is not None):
+            raise ValueError('Select the Oregon market preflight on its own.')
+        return oregon_market_runner_source(SOURCE.read_text(encoding='ascii'))
     if state_catalog_preflight:
         if (state_policy_preflight or multi_state_preflight or state_filing_preflight or filing_candidate
                 or test_runner_source is not None):
@@ -86,13 +93,14 @@ def _runner_source(state_policy_preflight: bool, test_runner_source: str | None,
 def verify_project(
     path: str | Path, *, state_policy_preflight: bool = False, test_runner_source: str | None = None,
     filing_candidate: bool = False, multi_state_preflight: bool = False, state_filing_preflight: bool = False,
-    state_catalog_preflight: bool = False,
+    state_catalog_preflight: bool = False, oregon_market_preflight: bool = False,
 ) -> None:
     """Require the selected runner, empty document modules and approved references."""
     expected_runner = _runner_source(state_policy_preflight, test_runner_source, filing_candidate=filing_candidate,
                                      multi_state_preflight=multi_state_preflight,
                                      state_filing_preflight=state_filing_preflight,
-                                     state_catalog_preflight=state_catalog_preflight)
+                                     state_catalog_preflight=state_catalog_preflight,
+                                     oregon_market_preflight=oregon_market_preflight)
     with ZipFile(path) as archive:
         book = etree.fromstring(archive.read('xl/workbook.xml'))
         _reject_mfs_diagnostic(book)
@@ -101,9 +109,12 @@ def verify_project(
         else:
             raw = load_workbook(path, read_only=True, keep_links=False)
             try:
-                _require_compatible_layout(raw, multi_state_preflight=multi_state_preflight,
-                                           state_filing_preflight=state_filing_preflight,
-                                           state_catalog_preflight=state_catalog_preflight)
+                if oregon_market_preflight:
+                    require_oregon_market_layout(raw, book)
+                else:
+                    _require_compatible_layout(raw, multi_state_preflight=multi_state_preflight,
+                                               state_filing_preflight=state_filing_preflight,
+                                               state_catalog_preflight=state_catalog_preflight)
             finally:
                 raw.close()
         if state_catalog_preflight:
@@ -129,6 +140,8 @@ def verify_project(
                 source_name = 'combined filing and state preflight'
             if state_catalog_preflight:
                 source_name = 'state catalog preflight'
+            if oregon_market_preflight:
+                source_name = 'Oregon market preflight'
             raise ValueError(f'The embedded runner differs from its {source_name} source.')
         audit_vba_declarations(runner)
         for source in modules.values():
@@ -148,6 +161,8 @@ def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: boo
     """Keep completed and partial schema markers with their own runner."""
     from risk_engine.scenario import workbook_has_multi_state_policy, workbook_has_state_catalog, workbook_has_state_filing
 
+    if 'Risk_Data' in workbook.sheetnames and workbook['Risk_Data']['Z2'].value == OREGON_NATIVE_SCHEMA:
+        raise ValueError('The native Oregon workbook requires its dedicated preflight.')
     if state_catalog_preflight:
         if 'Risk_Data' not in workbook.sheetnames or workbook['Risk_Data']['Z2'].value != state_catalog.NATIVE_SCHEMA:
             raise ValueError('The state catalog preflight requires the native v6 workbook.')
@@ -173,7 +188,7 @@ def verify_released_project(path: str | Path) -> None:
 def package_macro(
     source: str | Path, destination: str | Path, *, state_policy_preflight: bool = False, test_runner_source: str | None = None,
     filing_candidate: bool = False, multi_state_preflight: bool = False, state_filing_preflight: bool = False,
-    state_catalog_preflight: bool = False,
+    state_catalog_preflight: bool = False, oregon_market_preflight: bool = False,
 ) -> None:
     """Package the default released runner or an explicitly selected candidate."""
     source, destination = Path(source), Path(destination)
@@ -182,22 +197,27 @@ def package_macro(
     if destination.exists():
         raise FileExistsError(destination)
     with ZipFile(source) as original:
-        _reject_mfs_diagnostic(etree.fromstring(original.read('xl/workbook.xml')))
+        book = etree.fromstring(original.read('xl/workbook.xml'))
+        _reject_mfs_diagnostic(book)
     source_text = _runner_source(state_policy_preflight, test_runner_source, filing_candidate=filing_candidate,
                                  multi_state_preflight=multi_state_preflight, state_filing_preflight=state_filing_preflight,
-                                 state_catalog_preflight=state_catalog_preflight)
+                                 state_catalog_preflight=state_catalog_preflight,
+                                 oregon_market_preflight=oregon_market_preflight)
     if filing_candidate:
         verify_filing_candidate(source)
     else:
         draft = load_workbook(source, read_only=True, keep_links=False)
         try:
-            _require_compatible_layout(draft, multi_state_preflight=multi_state_preflight,
-                                       state_filing_preflight=state_filing_preflight,
-                                       state_catalog_preflight=state_catalog_preflight)
-            if (not (state_policy_preflight or multi_state_preflight or state_filing_preflight or state_catalog_preflight)
-                    and test_runner_source is None
-                    and workbook_has_explicit_state_policy(draft)):
-                raise ValueError('An explicit state policy workbook requires the state-policy preflight candidate.')
+            if oregon_market_preflight:
+                require_oregon_market_layout(draft, book)
+            else:
+                _require_compatible_layout(draft, multi_state_preflight=multi_state_preflight,
+                                           state_filing_preflight=state_filing_preflight,
+                                           state_catalog_preflight=state_catalog_preflight)
+                if (not (state_policy_preflight or multi_state_preflight or state_filing_preflight or state_catalog_preflight)
+                        and test_runner_source is None
+                        and workbook_has_explicit_state_policy(draft)):
+                    raise ValueError('An explicit state policy workbook requires the state-policy preflight candidate.')
         finally:
             draft.close()
     if state_catalog_preflight:
@@ -227,7 +247,8 @@ def package_macro(
             workbook.save()
         verify_project(build, state_policy_preflight=state_policy_preflight, test_runner_source=test_runner_source,
                        filing_candidate=filing_candidate, multi_state_preflight=multi_state_preflight,
-                       state_filing_preflight=state_filing_preflight, state_catalog_preflight=state_catalog_preflight)
+                       state_filing_preflight=state_filing_preflight, state_catalog_preflight=state_catalog_preflight,
+                       oregon_market_preflight=oregon_market_preflight)
         # One filesystem operation publishes the complete file and refuses to overwrite another run.
         link(build, destination)
 
@@ -245,7 +266,10 @@ if __name__ == '__main__':
                            help='Package the combined Joint, Single, CA and FL preflight for desktop qualification.')
     preflight.add_argument('--state-catalog-preflight', action='store_true',
                            help='Package the CA, FL and TX state catalog preflight for desktop qualification.')
+    preflight.add_argument('--oregon-market-preflight', action='store_true',
+                           help='Package the Oregon native market runner for desktop qualification.')
     args = parser.parse_args()
     package_macro(args.source, args.destination, state_policy_preflight=args.state_policy_preflight,
                   multi_state_preflight=args.multi_state_preflight, state_filing_preflight=args.state_filing_preflight,
-                  state_catalog_preflight=args.state_catalog_preflight)
+                  state_catalog_preflight=args.state_catalog_preflight,
+                  oregon_market_preflight=args.oregon_market_preflight)

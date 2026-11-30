@@ -188,6 +188,23 @@ class OregonProjectionTests(TestCase):
                 state_taxes.append(sale['AT'])
         self.assertGreater(state_taxes[0], state_taxes[1])
 
+    def test_cash_brokerage_uses_the_explicit_zero_return_policy(self) -> None:
+        """Keep the declared cash sleeve at par while traditional accounts vary."""
+        scenario, facts = self.fixture()
+        scenario = replace(scenario, opening_projection={
+            **scenario.opening_projection, 'BC': 10_000, 'BD': 10_000,
+        })
+        model = OregonProjectionModel(scenario, self.calendar, facts, cash_brokerage=True)
+        result = model.run(((.4, .1, 0., 0.), (-.5, -.1, 0., 0.)), audit=True)
+        first, second = (year.audit['Projection'] for year in result.years)
+        self.assertEqual(first['BC'], first['BD'])
+        self.assertEqual(second['BC'], second['BD'])
+        self.assertEqual(second['AE'], 0.)
+        self.assertGreater(first['BE'], 60_000.)
+        wrong = replace(scenario, opening_projection={**scenario.opening_projection, 'BD': 9_000})
+        with self.assertRaisesRegex(ValueError, 'balance must match its basis'):
+            OregonProjectionModel(wrong, self.calendar, facts, cash_brokerage=True)
+
     def test_retirement_years_keep_exact_required_distributions(self) -> None:
         """Take the exact mandatory amount before looking for discretionary funds."""
         scenario, facts = self.fixture()

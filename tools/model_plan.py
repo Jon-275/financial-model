@@ -30,6 +30,7 @@ import native_risk
 import oregon_dated_settlement
 import oregon_workbook
 import oregon_market_receipt
+import oregon_market_workbook
 import oregon_year_context
 from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
 from risk_engine.scenario import HSA_RETURN_ROWS
@@ -675,10 +676,12 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Add dated tax quote diagnostics to the guarded Oregon annual preview.')
     states.add_argument('--test-oregon-dated-settlement', action='store_true',
                         help='Author a guarded 2027–2028 Oregon workbook and expected-return trial.')
-    states.add_argument('--test-oregon-full-horizon', action='store_true',
-                        help='Author guarded dated Oregon projections and live trials through age 105.')
     states.add_argument('--test-oregon-market-receipt', action='store_true',
                         help='Inspect Oregon market receipt freshness without enabling saved results.')
+    states.add_argument('--test-oregon-full-horizon', action='store_true',
+                        help='Author guarded dated Oregon projections and live trials through age 105.')
+    states.add_argument('--test-oregon-native-market', action='store_true',
+                        help='Author an Oregon workbook for native desktop market qualification.')
     states.add_argument('--test-state-catalog-runtime', action='store_true',
                         help='Author a disposable CA, FL and TX native runtime draft.')
     household = parser.add_mutually_exclusive_group()
@@ -701,8 +704,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
     if (options.test_state_filing_preview or options.test_state_filing_runtime
             or options.test_texas_annual_preview or options.test_state_catalog_runtime
             or options.test_oregon_annual_preview or options.test_oregon_dated_context
-            or options.test_oregon_dated_settlement or options.test_oregon_full_horizon
-            or options.test_oregon_market_receipt) and old_filing_mode:
+            or options.test_oregon_dated_settlement or options.test_oregon_market_receipt
+            or options.test_oregon_full_horizon or options.test_oregon_native_market) and old_filing_mode:
         parser.error('Select the combined state and filing mode on its own.')
     return options
 
@@ -717,7 +720,7 @@ def main() -> None:
     with_filing_identity = options.test_single_native_identity or with_filing_candidate
     legacy_oregon = (options.test_oregon_annual_preview or options.test_oregon_dated_context
                      or options.test_oregon_market_receipt)
-    with_oregon_full_horizon = options.test_oregon_full_horizon
+    with_oregon_full_horizon = options.test_oregon_full_horizon or options.test_oregon_native_market
     with_oregon_settlement = options.test_oregon_dated_settlement or with_oregon_full_horizon
     with_oregon_preview = legacy_oregon or with_oregon_settlement
     with_state_catalog = options.test_texas_annual_preview or options.test_state_catalog_runtime or with_oregon_preview
@@ -809,6 +812,9 @@ def main() -> None:
     if trial_diagnostic:
         _diagnostic_single_household(wb, with_irmaa_history=with_history, with_oregon_preview=legacy_oregon,
                                      oregon_years=oregon_years)
+    market_display = ({(sheet, address): cells[sheet][address]
+                       for sheet, address in oregon_market_workbook.DISPLAY_FIELDS}
+                      if options.test_oregon_native_market else {})
     native_risk.configure(m, wb, with_state_policy=with_state_policy,
                           with_single_native_profile=trial_diagnostic, with_irmaa_history=with_history,
                           with_filing_identity=with_filing_identity, with_filing_candidate=with_filing_candidate,
@@ -819,6 +825,8 @@ def main() -> None:
                           with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview,
                           with_oregon_settlement=with_oregon_settlement,
                           with_oregon_full_horizon=with_oregon_full_horizon)
+    if options.test_oregon_native_market:
+        oregon_market_workbook.configure(m, wb, oregon_years, END, market_display)
     if options.test_oregon_dated_context:
         forecast = OregonIndexedIncomeForecast(year=2028, observed_through_year=2026,
                                               cpi_u_average=Decimal('330'))
