@@ -194,6 +194,18 @@ The saved Mac fixture SHA-256 values were
 `41d4e3aeca9debe24d32ece98689b561bdc05699bd75e257fd57f99125c62514` (Single)
 and `672b7d588857517f80dfe3288be91cadf742009b76bdc4ace8eaabb12c090bef` (Joint).
 
+Use `--test-oregon-full-horizon` for the separate workbook preview through
+age 105. It supports the listed market trials and required minimum distributions.
+All paths hold taxable brokerage cash at cost, while traditional balances and
+inflation follow each market path. Enter assessable work hours for 2027 and
+2028 where needed. Work must finish by the 2029 cash year. The workbook shows
+each year's income forecast and payroll basis on Oregon_Dated_Schedule. The
+full-horizon preview keeps saved market batches disabled.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_full_horizon
+```
+
 ## Share an updated workbook
 
 Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the combined state and filing runner and calculate both release checksums.

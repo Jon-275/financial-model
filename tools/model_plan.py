@@ -260,7 +260,8 @@ def cash_ledger(*, with_single_filing_profile=False, with_oregon_preview=False, 
         wage_cash = f'{p("I")}-{p("J")}-{p("K")}'
         if with_oregon_preview and r == 6:
             wage_cash += f'-IF({oregon_workbook.ACTIVE},{oregon_workbook.PAYROLL},0)'
-        if oregon_years and (year_policy := oregon_years.get(2027 + r - 6)):
+        if (oregon_years and 2027 + r - 6 in oregon_dated_settlement.HOURS_ROWS
+                and (year_policy := oregon_years.get(2027 + r - 6))):
             wage_cash += f'-IF({oregon_workbook.ACTIVE},{year_policy.employee_payroll(r)},0)'
         income_sources = (wage_cash, p('N'),
                           f'{p("O")}*Inputs!$B$86', f'{p("AG")}*Inputs!$B$89')
@@ -369,6 +370,10 @@ def funding(wb, *, with_multi_state_policy=False, with_oregon_preview=False, ore
             put(s, f'{funding_search.detail_column(column)}1', label, 'header')
         for label, column in oregon_dated_settlement.SCORE_COLUMNS.items():
             put(s, f'{funding_search.detail_column(column)}1', label, 'header')
+        if oregon_years[2027].full_horizon:
+            put(s, f'{funding_search.detail_column(oregon_dated_settlement.GUARD_COLUMN)}1', 'Oregon scope ready', 'header')
+            for label, column in oregon_dated_settlement.CHART_COLUMNS.items():
+                put(s, f'{funding_search.detail_column(column)}1', label.replace('_', ' ').capitalize(), 'header')
     for r in range(6,END+1):
         p=lambda c:pj(c,r); prior=lambda c:pj(c,r-1)
         context={"p":p,"prev":prior,"cash":lambda c:cf("AB" if c=="C" else c,r),
@@ -672,6 +677,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author a guarded 2027–2028 Oregon workbook and expected-return trial.')
     states.add_argument('--test-oregon-market-receipt', action='store_true',
                         help='Inspect Oregon market receipt freshness without enabling saved results.')
+    states.add_argument('--test-oregon-full-horizon', action='store_true',
+                        help='Author guarded dated Oregon projections and live trials through age 105.')
     states.add_argument('--test-state-catalog-runtime', action='store_true',
                         help='Author a disposable CA, FL and TX native runtime draft.')
     household = parser.add_mutually_exclusive_group()
@@ -694,7 +701,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
     if (options.test_state_filing_preview or options.test_state_filing_runtime
             or options.test_texas_annual_preview or options.test_state_catalog_runtime
             or options.test_oregon_annual_preview or options.test_oregon_dated_context
-            or options.test_oregon_dated_settlement or options.test_oregon_market_receipt) and old_filing_mode:
+            or options.test_oregon_dated_settlement or options.test_oregon_market_receipt
+            or options.test_oregon_full_horizon) and old_filing_mode:
         parser.error('Select the combined state and filing mode on its own.')
     return options
 
@@ -709,7 +717,8 @@ def main() -> None:
     with_filing_identity = options.test_single_native_identity or with_filing_candidate
     legacy_oregon = (options.test_oregon_annual_preview or options.test_oregon_dated_context
                      or options.test_oregon_market_receipt)
-    with_oregon_settlement = options.test_oregon_dated_settlement
+    with_oregon_full_horizon = options.test_oregon_full_horizon
+    with_oregon_settlement = options.test_oregon_dated_settlement or with_oregon_full_horizon
     with_oregon_preview = legacy_oregon or with_oregon_settlement
     with_state_catalog = options.test_texas_annual_preview or options.test_state_catalog_runtime or with_oregon_preview
     with_state_preview = options.test_state_filing_preview or options.test_texas_annual_preview or with_oregon_preview
@@ -722,7 +731,8 @@ def main() -> None:
     diagnostic = options.test_single_filing_profile or trial_diagnostic
     inputs(wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history,
            with_state_filing=with_state_filing)
-    oregon_years = oregon_dated_settlement.configure(m) if with_oregon_settlement else None
+    oregon_years = (oregon_dated_settlement.configure(m, full_horizon=with_oregon_full_horizon)
+                    if with_oregon_settlement else None)
     if legacy_oregon:
         oregon_workbook.configure(m)
     cash_ledger(with_oregon_preview=legacy_oregon, oregon_years=oregon_years)
@@ -735,6 +745,8 @@ def main() -> None:
     reconciliation(with_oregon_settlement=with_oregon_settlement)
     tax_policy.configure(m,wb, with_single_filing_profile=diagnostic, with_multi_state_policy=with_multi_state_policy,
                          with_oregon_preview=legacy_oregon)
+    if with_oregon_full_horizon:
+        oregon_dated_settlement.bind_cash_basis(m)
     if with_state_policy:
         tax_policy.configure_workbook_state_policy(put, with_single_filing_profile=diagnostic,
                                                   with_multi_state_policy=with_multi_state_policy,
@@ -788,7 +800,8 @@ def main() -> None:
                                            with_multi_state_policy=with_multi_state_policy,
                                            with_state_filing=with_state_filing, with_state_catalog=with_state_catalog,
                                            with_oregon_preview=with_oregon_preview,
-                                           with_oregon_settlement=with_oregon_settlement)
+                                           with_oregon_settlement=with_oregon_settlement,
+                                           with_oregon_full_horizon=with_oregon_full_horizon)
     def is_tax_formula(address):
         value = cells['Tax_Tables'].get(address, wb['Tax_Tables'][address].value)
         return isinstance(value, str) and value.startswith('=')
@@ -804,7 +817,8 @@ def main() -> None:
                           with_state_filing_preview=with_state_preview,
                           with_state_filing_runtime=with_state_runtime,
                           with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview,
-                          with_oregon_settlement=with_oregon_settlement)
+                          with_oregon_settlement=with_oregon_settlement,
+                          with_oregon_full_horizon=with_oregon_full_horizon)
     if options.test_oregon_dated_context:
         forecast = OregonIndexedIncomeForecast(year=2028, observed_through_year=2026,
                                               cpi_u_average=Decimal('330'))
@@ -819,7 +833,8 @@ def main() -> None:
     input_record.configure(put, with_single_filing_profile=diagnostic, with_state_filing=with_state_filing,
                            with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview)
     workbook_guide.configure(put, with_state_filing=with_state_filing, with_state_catalog=with_state_catalog,
-                             with_oregon_preview=with_oregon_preview, with_oregon_settlement=with_oregon_settlement)
+                             with_oregon_preview=with_oregon_preview, with_oregon_settlement=with_oregon_settlement,
+                             with_oregon_full_horizon=with_oregon_full_horizon)
     workbook_layout.write_scenarios(put)
     order = workbook_layout.sheet_order([s for s in wb.sheetnames if s not in risk_cleanup.LEGACY_SHEETS] + MODULES)
     options.output.write_text(json.dumps({'order':order,'cells':cells,'styles':styles,'shared':shared,

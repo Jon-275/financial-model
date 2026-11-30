@@ -395,7 +395,8 @@ def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
                            with_single_filing_profile: bool = False,
                            with_multi_state_policy: bool = False,
                            with_state_filing: bool = False, with_state_catalog: bool = False,
-                           with_oregon_preview: bool = False, with_oregon_settlement: bool = False) -> None:
+                           with_oregon_preview: bool = False, with_oregon_settlement: bool = False,
+                           with_oregon_full_horizon: bool = False) -> None:
     """Show the selected state policy and table provenance on the report."""
     with_multi_state_policy = with_multi_state_policy or with_state_filing
     jurisdiction = f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
@@ -426,6 +427,8 @@ def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
             oregon_version = f'Tax_Tables!{absolute_coordinate(state_catalog.OREGON_VERSION_CELL)}'
             version = f'IF({oregon},{oregon_version},{version})'
             oregon_caption = 'Oregon forecasts for 2027 and 2028' if with_oregon_settlement else '2027 Oregon income forecast'
+            if with_oregon_full_horizon:
+                oregon_caption = 'Dated Oregon income forecasts'
             caption = f'IF({oregon},"{oregon_caption}",{caption})'
             coverage = f'IF({oregon},"US federal and Oregon taxes",{coverage})'
             states.append(oregon)

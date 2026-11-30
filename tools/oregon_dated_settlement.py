@@ -8,14 +8,21 @@ from types import ModuleType
 from openpyxl.utils.cell import absolute_coordinate, get_column_letter
 
 from oregon_candidate_worksheet import candidate_formulas
+from oregon_chart_cutoffs import chart_cutoff_formulas
 from oregon_workbook import ACTIVE, SCOPE_CELL
 from oregon_year_context import DATED_SCHEDULE, _dated_schedule
 from published_tax import indexed
+from risk_engine.oregon_calendar import OregonCalendarYear, OregonPolicyCalendar
 from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
 
 
 FIRST_YEAR = 2027
 LAST_YEAR = 2028
+MIN_OPENING_AGE = 18
+MAX_END_AGE = 105
+LAST_STRESS_YEAR = 2026 + MAX_END_AGE - MIN_OPENING_AGE
+CALENDAR_ID_ROW = LAST_STRESS_YEAR - FIRST_YEAR + 5
+CALENDAR_ID_ADDRESS = f'B{CALENDAR_ID_ROW}'
 HOURS_ROWS = {2027: (143, 144), 2028: (145, 146)}
 CASH_SCOPE_ERROR = 'Check Oregon year and funding amounts'
 TRIAL_ERROR = 'Choose trial 1 with zero market variation or trial 2201 with fixed inflation settings'
@@ -27,6 +34,13 @@ QUOTE_COLUMNS = {
     'OregonGross': 'AS', 'OregonExemption': 'AT',
 }
 SCORE_COLUMNS = {'Funded probe': 'AU', 'Prior probe': 'AV', 'Best shortfall probe': 'AW'}
+GUARD_COLUMN = 'AX'
+CHART_COLUMNS = {
+    # The shared Funding_Calc source cache occupies physical BD and BE onward.
+    # Put the chart helpers beyond that bank in both ledgers.
+    'target': 'BS', 'federal_factor': 'BT', 'ordinary_cutoff': 'BU',
+    'amt_cutoff': 'BV', 'cap_cutoff': 'BW', 'agi_cutoff': 'BX',
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +49,7 @@ class Year:
 
     year: int
     columns: dict[str, str]
+    full_horizon: bool = False
 
     def schedule(self, field: str) -> str:
         """Return a value from the designated dated row."""
@@ -54,29 +69,54 @@ class Year:
         covered = f'MIN({cap},{projection("BT")})+MIN({cap},{projection("BU")})'
         hours = [f'IF({projection(wages)}>0,Inputs!{absolute_coordinate(f"B{source}")},0)'
                  for wages, source in (('BT', primary), ('BU', spouse))]
-        return (f'IF({wage}>0,0.001*({wage}-{projection("J")})'
+        transit = self.schedule('transit') if self.full_horizon else '0.001'
+        return (f'IF({wage}>0,{transit}*({wage}-{projection("J")})'
                 f'+({covered})*{self.schedule("leave")}*0.6+SUM({",".join(hours)})*{self.schedule("hours")}*0.5,0)')
 
 
-def configure(model: ModuleType) -> dict[int, Year]:
+def full_horizon_calendar() -> OregonPolicyCalendar:
+    """Record the fixed, fictional CPI and payroll assumptions behind the preview."""
+    years = (OregonCalendarYear(year=FIRST_YEAR), *(
+        OregonCalendarYear(year=year, cpi_u_average=Decimal('330') * Decimal('1.02') ** (year - LAST_YEAR),
+                           cpi_observed_through_year=2026, cpi_source='Fictional 2% annual forecast from 2028',
+                           paid_leave_total_rate=.01, statewide_hours_rate=.024, payroll_source_year=2027,
+                           payroll_source='Forecast holds the 2027 published rates constant')
+        for year in range(LAST_YEAR, LAST_STRESS_YEAR + 1)
+    ))
+    calendar = OregonPolicyCalendar(years=years)
+    calendar.require_coverage(FIRST_YEAR, LAST_YEAR, stress_through_year=LAST_STRESS_YEAR)
+    return calendar
+
+
+def configure(model: ModuleType, *, full_horizon: bool = False) -> dict[int, Year]:
     """Write fixed dated assumptions and authorize only the verified fact pattern."""
-    columns, _ = _dated_schedule(model, (FORECAST,))
+    calendar = full_horizon_calendar() if full_horizon else None
+    forecasts = (FORECAST,) if calendar is None else tuple(
+        year.income_forecast for year in calendar.years if year.income_forecast is not None
+    )
+    columns, end = _dated_schedule(model, forecasts)
     model.MODULES.append(DATED_SCHEDULE)
     start = len(columns) + 1
-    for index, (key, label, rate) in enumerate((
-        ('leave', 'Paid Leave total rate', .01), ('hours', 'Worker assessment per hour', .024),
-    ), start):
+    payroll_rates = [('leave', 'Paid Leave total rate', .01, 'paid_leave_total_rate'),
+                     ('hours', 'Worker assessment per hour', .024, 'statewide_hours_rate')]
+    if full_horizon:
+        payroll_rates.append(('transit', 'Statewide transit rate', .001, 'statewide_transit_rate'))
+    for index, (key, label, rate, receipt_key) in enumerate(payroll_rates, start):
         column = columns[key] = get_column_letter(index)
         model.put(DATED_SCHEDULE, f'{column}1', label, 'header')
-        for row in (2, 3):
-            model.put(DATED_SCHEDULE, f'{column}{row}', rate)
-    basis = get_column_letter(start + 2)
+        for row in range(2, end + 1):
+            value = rate if calendar is None else calendar.years[row - 2].receipt()['payroll'][receipt_key]
+            model.put(DATED_SCHEDULE, f'{column}{row}', value)
+    basis = get_column_letter(start + len(payroll_rates))
     model.put(DATED_SCHEDULE, f'{basis}1', 'Payroll basis', 'header')
     model.put(DATED_SCHEDULE, f'{basis}2', 'Published 2027 rates')
     model.put(DATED_SCHEDULE, f'{basis}3', '2028 forecast assumes unchanged state rates')
-    verified = get_column_letter(start + 3)
+    if calendar is not None:
+        for row, record in enumerate(calendar.years[1:], 3):
+            model.put(DATED_SCHEDULE, f'{basis}{row}', f'{record.year} forecast assumes unchanged state rates')
+    verified = get_column_letter(start + len(payroll_rates) + 1)
     model.put(DATED_SCHEDULE, f'{verified}1', 'Schedule verified', 'header')
-    for row in (2, 3):
+    for row in range(2, end + 1):
         checks = []
         for column in (*columns.values(), basis):
             address = column + str(row)
@@ -85,9 +125,14 @@ def configure(model: ModuleType) -> dict[int, Year]:
                 checks.append(f'EXACT({address},"{value}")')
             elif value is not None:
                 checks.append(f'AND(ISNUMBER({address}),{address}={value})')
+            if full_horizon and value is not None:
+                checks.append(f'NOT(_xlfn.ISFORMULA({address}))')
         model.put(DATED_SCHEDULE, f'{verified}{row}', f'=IFERROR(AND({",".join(checks)}),FALSE())')
     columns['verified'] = verified
-    years = {year: Year(year, columns) for year in HOURS_ROWS}
+    years = {year: Year(year, columns, full_horizon) for year in range(FIRST_YEAR, FIRST_YEAR + end - 1)}
+    if calendar is not None:
+        model.put(DATED_SCHEDULE, f'A{CALENDAR_ID_ROW}', 'Forecast assumption identity', 'header')
+        model.put(DATED_SCHEDULE, CALENDAR_ID_ADDRESS, calendar.identity)
     for year, rows in HOURS_ROWS.items():
         for owner, row in zip(('Primary', 'Spouse'), rows, strict=True):
             model.put('Inputs', f'A{row}', f'{owner} Oregon assessable hours in {year}', 'label')
@@ -96,11 +141,23 @@ def configure(model: ModuleType) -> dict[int, Year]:
                 model.put('Inputs', f'{column}{row}', '', 'input')
             model.put('Inputs', f'G{row}', 'Enter Workers’ Benefit Fund hours for each job with wages.', 'note')
     model.put('Inputs', 'A147', 'Oregon plan scope', 'label')
-    model.put('Inputs', SCOPE_CELL, scope_formula(years), 'note')
+    model.put('Inputs', SCOPE_CELL, scope_formula(years, full_horizon=full_horizon), 'note')
     return years
 
 
-def scope_formula(years: dict[int, Year]) -> str:
+def bind_cash_basis(model: ModuleType) -> None:
+    """Keep the Oregon cash sleeve at cost after deposits and actual withdrawals."""
+    sheet = 'Projection'
+    for row in range(5, model.END + 1):
+        for column, at_par in (('AB', 'IF(Inputs!$B$25>0,1,0)' if row == 5 else f'IF(BC{row-1}>0,1,0)'),
+                               ('BD', f'BC{row}')):
+            address = f'{column}{row}'
+            original = model.cells[sheet].get(address)
+            if original is not None:
+                model.put(sheet, address, model.active(row, f'IF({ACTIVE},{at_par},{original[1:]})'))
+
+
+def scope_formula(years: dict[int, Year], *, full_horizon: bool = False) -> str:
     """Report a scope error before an unsupported base year can start evaluating."""
     federal = 'Tax_Tables!'
     single_rates = federal + '$D$144:$D$150'
@@ -121,6 +178,18 @@ def scope_formula(years: dict[int, Year]) -> str:
         ('AND(B51=B25,Asset_Allocation!B99=0,Asset_Allocation!C99=0,'
          'MAX(Asset_Allocation!B104:C105)=0)', 'Use brokerage at cost with zero returns and investment income'),
     ]
+    if full_horizon:
+        first, last = years[FIRST_YEAR].schedule('verified'), years[LAST_STRESS_YEAR].schedule('verified')
+        dates = first + ':' + last.split('!', 1)[1]
+        checks[0:2] = (
+            (f'AND(B130=2026,B8>={MIN_OPENING_AGE},B53>B8,B53<={MAX_END_AGE},Tax_Tables!$B$219=1)',
+             'Use opening year 2026, opening age 18 or older and an end age through 105'),
+            (f'COUNTIF({dates},TRUE())={len(years)}', 'Restore the dated Oregon income and payroll schedule'),
+        )
+        checks[3] = ('AND(OR(B137="Single",AND(B54>=B53,B9+B53-B8<=120)),B68=0)',
+                     'Use a plan without a survivor year or early periodic payments')
+        checks.append(('Tax_Tables!$B$84>=Tax_Tables!$B$83', 'Review the federal alternative minimum tax rates'))
+        checks.append(('B10<=B8+3', 'Finish working by the 2029 cash year'))
     for offset, (primary, spouse) in enumerate(HOURS_ROWS.values(), 1):
         working = f'AND(B53>=B8+{offset},B8+{offset}<B10,B12*(1+B13)^{offset}>0)'
         joint = 'AND(B137="Joint",B11=2)'
@@ -137,8 +206,14 @@ def scope_formula(years: dict[int, Year]) -> str:
     return f'=IFERROR(IF(EXACT(B136,"OR"),{result},""),"Check Oregon plan inputs")'
 
 
-def trial_gate(annual_validation: str) -> str:
+def trial_gate(annual_validation: str, *, full_horizon: bool = False) -> str:
     """Allow only expected-return inspection and preserve Medicare history."""
+    if full_horizon:
+        return (f'IF(Inputs!$B$129<>"OK",Inputs!$B$129,IF(AL5<>"OK",AL5,'
+                'IF(NOT(AND(EXACT(Inputs!$B$136,Trial_Inputs!$B$136),'
+                'EXACT(Inputs!$B$137,Trial_Inputs!$B$137))),"Check trial inputs",'
+                'IF(AND(Inputs!$B$137="Joint",OR(Inputs!$B$54<$F$3,Inputs!$B$9+$F$3-Inputs!$B$8>120)),'
+                f'"Check survivor and spouse ages for this Oregon trial",{annual_validation}))))')
     return (
         'IF(AND(Risk_Settings!$B$32=0,OR(Risk_Trials!$B$3=2201,'
         'AND(Risk_Trials!$B$3=1,Risk_Settings!$B$31=0))),'
@@ -168,6 +243,25 @@ def quote_fields(policy: Year, ref: Callable[[str], str]) -> dict[str, str]:
     }
 
 
+def _full_chart_probes(
+    policy: Year, first: int, p: Callable[[str], str], joint: str, deduction: str, *, enabled: str,
+) -> tuple[list[str], dict[str, str]]:
+    """Invert each state chart edge once, and only when the first quote is short."""
+    columns = CHART_COLUMNS
+    hits, formulas = [], {}
+    for row, source in enumerate((21, 22, 23), first):
+        edge = f'IF({joint},{policy.schedule(f"A{source+6}")},{policy.schedule(f"A{source}")})'
+        local = {key: absolute_coordinate(column + str(row)) for key, column in columns.items()}
+        facts = {**local, 'year': p('B'), 'filing': p('F'), 'federal_deduction': p('AL'),
+                 'federal_index': p('H'), 'federal_inflation': 'Inputs!$B$14'}
+        roots = chart_cutoff_formulas(facts.__getitem__, policy.schedule)
+        for key, column in columns.items():
+            formula = f'{deduction}+{edge}' if key == 'target' else roots[key]
+            formulas[f'{column}{row}'] = f'IF({enabled},{formula},"")'
+        hits.append(local['agi_cutoff'])
+    return hits, formulas
+
+
 def search_fields(
     policy: Year, first: int, grid: int, control: int, final: int, *,
     p: Callable[[str], str], cash: Callable[[str], str], active: str, lower: str, best: str, short: str,
@@ -175,6 +269,7 @@ def search_fields(
     """Choose the earliest funded cent or exact account endpoint in the existing grid."""
     ordinary = f'({p("I")}-{p("J")})'
     brokerage, traditional, cap = cash('H'), cash('I'), cash('K')
+    mandatory = p('T') if policy.full_horizon else '0'
     joint = f'{p("F")}="MFJ"'
     deduction = (f'IF({joint},{policy.schedule("B9")}+{policy.schedule("C9")}*'
                  f'(--({p("C")}>=65)+--({p("D")}>=65)),'
@@ -182,13 +277,18 @@ def search_fields(
     bounds = [f'IF({joint},{policy.schedule(f"C{r}")},{policy.schedule(f"B{r}")})' for r in range(13, 18)]
     bounds.append(f'IF({joint},{policy.schedule("D9")},{policy.schedule("D8")})')
     chart = [f'IF({joint},{policy.schedule(f"A{r+6}")},{policy.schedule(f"A{r}")})' for r in (21, 22)]
-    bounds.extend(f'({deduction}+{edge})' for edge in chart)
-    # The reviewed 2027/28 charts have a continuous top tier. The lower
-    # crossings occur before federal tax can reduce Oregon taxable income.
-    amt_exemption = indexed('0', f'IF({joint},Tax_Tables!$B$235,Tax_Tables!$B$236)', p('B'), p('H'))
+    # The frozen 2027/28 chart used a smaller proof. The dated mode admits
+    # all three chart crossings, even when federal tax reduces taxable income.
+    early_chart = ''
+    if not policy.full_horizon:
+        amt_exemption = indexed('0', f'IF({joint},Tax_Tables!$B$235,Tax_Tables!$B$236)', p('B'), p('H'))
+        early_chart = f'{deduction}+{chart[-1]}<=MIN({p("AL")},{amt_exemption}),'
+        bounds.extend(f'({deduction}+{edge})' for edge in chart)
+    required = (f'ISNUMBER({mandatory}),{mandatory}>=0,{mandatory}<={traditional}'
+                if policy.full_horizon else f'{p("T")}=0')
     guard = (f'IFERROR(AND({active},{p("B")}={policy.year},{policy.schedule("verified")},'
-             f'{deduction}+{chart[-1]}<=MIN({p("AL")},{amt_exemption}),OR({brokerage}=0,{p("AB")}=1),'
-             f'{p("T")}=0,{cash("J")}=0,{ordinary}>=0,{cap}>=0,{ordinary}+{cap}<=10000000),FALSE())')
+             f'{early_chart}OR({brokerage}=0,{p("AB")}=1),'
+             f'{required},{cash("J")}=0,{ordinary}>=0,{cap}>=0,{ordinary}+{cap}<=10000000),FALSE())')
 
     def on(condition: str, expression: str) -> str:
         """Withhold numeric cells when their guarded stage does not run."""
@@ -202,24 +302,39 @@ def search_fields(
         """Compare the actual signed quote, without Excel's approximate equality."""
         return f'IF(ISNUMBER({expression}),GESTEP({expression},0)=1,FALSE())'
 
+    scores = {}
+    if policy.full_horizon:
+        scores[f'{GUARD_COLUMN}{first}'] = guard
+        guard = at(GUARD_COLUMN, first)
+    check_points = f'AND({guard},ISNUMBER(W{first}),NOT({nonnegative(f"W{first}")}),{cap}>0)'
+    if policy.full_horizon:
+        chart_bounds, chart_scores = _full_chart_probes(policy, first, p, joint, deduction, enabled=check_points)
+        bounds.extend(chart_bounds)
+        scores.update(chart_scores)
+
     # Around each legal threshold examine the neighboring cents in request
     # space. At-par cash cannot change AGI and the existing draw-order
     # plateau is probed at its exact endpoint too.
-    points = ['0', brokerage, cap]
+    broker_end = f'({mandatory}+{brokerage})' if policy.full_horizon else brokerage
+    points = ['0', mandatory, broker_end, cap] if policy.full_horizon else ['0', brokerage, cap]
     for threshold in bounds:
         crossing = f'({brokerage}+MAX(0,{threshold}-{ordinary}))'
         cents = f'INT(100*{crossing})'
-        points.extend(f'MAX(0,MIN({cap},({cents}+({offset}))/100))' for offset in range(-2, 3))
+        for offset in range(-2, 3):
+            amount = f'MAX(0,MIN({cap},({cents}+({offset}))/100))'
+            if policy.full_horizon:
+                reachable = f'AND({threshold}>={ordinary}+{mandatory}-0.02,{threshold}<={ordinary}+{traditional}+0.02)'
+                amount = on(reachable, amount)
+            points.append(amount)
     if len(points) > 2 * grid:
         raise ValueError('Oregon funding thresholds exceed the authored probe grid.')
 
     search = control + 1
     output = {
-        f'{lower}{first+1}': on(guard, '0'),
-        f'{lower}{first+2}': on(guard, brokerage),
+        f'{lower}{first+1}': on(guard, mandatory),
+        f'{lower}{first+2}': on(guard, broker_end),
         f'{lower}{first+3}': on(guard, f'{brokerage}+{traditional}'),
     }
-    check_points = f'AND({guard},ISNUMBER(W{first}),NOT({nonnegative(f"W{first}")}),{cap}>0)'
     for slot in range(first, control):
         index = slot - first
         output[f'A{slot}'] = (
@@ -234,7 +349,6 @@ def search_fields(
     best_at = at(best, control)
     fallback = at(short, control)
     funded_col, prior_col, short_col = SCORE_COLUMNS.values()
-    scores = {}
     for row in range(first, last + 1):
         amount, margin = f'A{row}', f'W{row}'
         numeric = f'AND(ISNUMBER({amount}),ISNUMBER({margin}))'
