@@ -62,13 +62,22 @@ class KansasAnnualPreviewTests(unittest.TestCase):
                                 check=False, capture_output=True, text=True)
                 self.assertEqual(completed.returncode, 0, completed.stderr)
 
-            solver = loads(plan.read_text())['cells']['Funding_Calc']
+            authored_cells = loads(plan.read_text())['cells']
+            print_record = authored_cells['Summary']['B166']
+            for address in ('Inputs!$B$148', 'Inputs!$B$149'):
+                self.assertIn(address, print_record)
+            solver = authored_cells['Funding_Calc']
             self.assertIn('withdrawal amounts', solver['AR2'])
             self.assertIn('SMALL($AS$2:$AS$10', solver['D2'])
             self.assertTrue(solver['AS2'].startswith('=IF('))
             with ZipFile(preview) as package:
                 self.assertNotIn('xl/vbaProject.bin', package.namelist())
-                inputs = read(package, paths(package)['Inputs'])
+                parts = paths(package)
+                inputs = read(package, parts['Inputs'])
+                summary = read(package, parts['Summary'])
+                self.assertIn('B166:I166', {merge.get('ref') for merge in summary.iter(x('mergeCell'))})
+                footer = summary.find(x('headerFooter')).findtext(x('oddFooter'))
+                self.assertIn('Planning estimate. US federal and Kansas taxes.', footer)
                 options = {element.get('sqref'): element.findtext(x('formula1'))
                            for element in inputs.iter(x('dataValidation')) if element.get('type') == 'list'}
                 self.assertEqual(options['D136:F136'], '"KS"')
@@ -125,6 +134,7 @@ class KansasAnnualPreviewTests(unittest.TestCase):
                             self.assertIn('residence', book['Inputs']['B129'].value)
                             self.assertIn(book['Projection']['AT6'].value, (None, ''))
                             self.assertIn(book['Cash_Flow']['N6'].value, (None, ''))
+                            self.assertEqual(book['Summary']['B166'].value, 'Review the Kansas tax inputs.')
                             continue
                         self.assertEqual(book['Inputs']['B70'].value, 2)
                         self.assertEqual(book['Inputs']['B129'].value, 'OK')
@@ -142,3 +152,8 @@ class KansasAnnualPreviewTests(unittest.TestCase):
                                     self.assertAlmostEqual(book[sheet][address].value, expected, places=5)
                         self.assertIn(book['Projection']['AT7'].value, (None, ''))
                         self.assertIn('Kansas • 2027', book['Summary']['B6'].value)
+                        expected_exemption = '$5,000.00' if case == 'joint' else '$0.00'
+                        self.assertEqual(
+                            book['Summary']['B166'].value,
+                            f'Full-year Kansas residence • Yes   |   Kansas-exempt retirement • {expected_exemption}',
+                        )
