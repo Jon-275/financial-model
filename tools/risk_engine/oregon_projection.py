@@ -162,21 +162,25 @@ class OregonProjectionModel(NativeAnnualModel):
 
         if not self.detailed_health or row.projection['E'] == 'Working':
             raise ValueError(f'Oregon Marketplace coverage needs a detailed enrollment premium for {row.year}.')
+        medical_index = (1 + self.inputs[132]) ** (row.year - self.opening_year)
         enrollment = 0.
-        for covered, kind, premium, medicare in zip(members, ('D', 'E'), ('F', 'G'), ('W', 'X'), strict=True):
-            if covered:
-                amount = _amount(healthcare.get(premium), 'Marketplace enrollment premium')
-                medicare_flag = _amount(healthcare.get(medicare), 'Medicare enrollee flag')
-                if healthcare.get(kind) != 'Marketplace' or amount <= 0 or medicare_flag:
-                    raise ValueError(f'Oregon Marketplace coverage needs a detailed enrollment premium for {row.year}.')
-                enrollment += amount
+        for index, (covered, kind, premium, medicare) in enumerate(zip(members, 'DE', 'FG', 'WX', strict=True)):
+            if not covered:
+                continue
+            amount = _amount(healthcare.get(premium), 'Marketplace enrollment premium')
+            entered = _amount(self.inputs.get(106 + index), 'entered Marketplace enrollment premium')
+            plan = _amount(self.inputs.get(102 + index), 'Marketplace coverage type')
+            medicare_flag = _amount(healthcare.get(medicare), 'Medicare enrollee flag')
+            if (plan not in (1, 4) or healthcare.get(kind) != 'Marketplace' or medicare_flag or amount <= 0
+                    or not isclose(amount, entered * medical_index, rel_tol=1e-12)):
+                raise ValueError(f'Oregon Marketplace enrollment premium does not match the entered coverage for {row.year}.')
+            enrollment += amount
         actual = _amount(healthcare.get('M'), 'Marketplace enrollment premium')
         if not isclose(actual, enrollment, rel_tol=1e-12):
             raise ValueError(f'Oregon Marketplace enrollment premium does not match gross healthcare for {row.year}.')
 
         quote_row = 118 if all(members) else 119 if members[0] else 120
         quote = _amount(self.inputs.get(quote_row), 'Marketplace benchmark quote')
-        medical_index = (1 + self.inputs[132]) ** (row.year - self.opening_year)
         benchmark = _amount(healthcare.get('N'), 'Marketplace benchmark premium')
         if quote <= 0 or not isclose(benchmark, quote * medical_index, rel_tol=1e-12):
             raise ValueError(f'Oregon Marketplace benchmark premium does not match the eligible adults for {row.year}.')
