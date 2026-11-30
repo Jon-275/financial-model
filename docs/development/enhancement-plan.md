@@ -64,10 +64,10 @@ the native run before save and apply to these cases.
 
 | State | Household filing profile | Pairs | Outcomes | Annual fields checked | Native time |
 | --- | --- | ---: | ---: | ---: | ---: |
-| FL | Single | 1,000 | 2,033 | 5,760 | 968.03 s |
-| CA | Single | 25 | 83 | 5,760 | 55.27 s |
-| CA | Joint | 25 | 83 | 5,760 | 49.23 s |
-| FL | Joint | 25 | 83 | 5,760 | 45.46 s |
+| FL | Single | 1,000 | 2,033 | 5,760 | 955.73 s |
+| CA | Single | 25 | 83 | 5,760 | 56.52 s |
+| CA | Joint | 25 | 83 | 5,760 | 54.37 s |
+| FL | Joint | 25 | 83 | 5,760 | 46.18 s |
 
 The previous release recorded 595 seconds for its 1,000-pair example in a
 separate session. In a same-session 25-pair comparison, the earlier layout
@@ -81,7 +81,9 @@ with the same current result, completion record, and file hash. Changing the
 state or filing profile on **Plan Inputs** marked prior results stale and
 hid them from the reports. Each edit preserved 595,814 stored trial and
 funding fields. The Calc checks also covered all four state and filing
-combinations, the roof expense, and blank and invalid inputs.
+combinations, the roof expense, and blank and invalid inputs. Mac Excel
+blocked the projection and market run when the Joint spouse age was blank.
+Single accepted a blank spouse age, and Joint accepted an explicit zero.
 
 Four Mac Summary PDFs passed in Letter and A4, each in today's and
 future dollars. Both Annual Detail exports showed the opening year and 60
@@ -92,19 +94,19 @@ from pages 1, 3 and 5 of that PDF. Excel for Windows remains unverified.
 
 | Native Mac export | Paper | View | Pages | Cells checked | SHA-256 |
 | --- | --- | --- | ---: | ---: | --- |
-| Summary | Letter | Today's dollars | 6 | 324 | `2149b9eecf958f429b5db1638c75e53c883a7a90807713de3c1d61ca33314423` |
-| Summary | A4 | Today's dollars | 6 | 324 | `89116c3e74fb20c6ae9cc9531790ddc487065fda8189c337bf970eff68c214fe` |
-| Summary | Letter | Future dollars | 6 | 324 | `4c3158036e6f42e55726db712670421d6152ee20dd3203ccf3724bd44b1426d8` |
-| Summary | A4 | Future dollars | 6 | 324 | `806389769447e6838f22d05fc72c7a01300a81954cd88a80e422d13eaf13fdf2` |
-| Annual Detail | Letter | Today's dollars | 2 | 549 | `bc37b89e0960acb766dd91468daa7bb45c6b591b00dc627e0797f0a9287c6158` |
-| Annual Detail | A4 | Today's dollars | 2 | 549 | `2984b4cba852196705b50f6525f25deb0a7676df796df9a3f8de627f33ca5395` |
+| Summary | Letter | Today's dollars | 6 | 324 | `9505eaead77ec3beb9bcdba830144b020f1a2e1b67b1de8a0e1dd89fc6b40fe3` |
+| Summary | A4 | Today's dollars | 6 | 324 | `a6ba35482862befbff3bc1aca5d5f9d2911e5f2bf6edceae184aadd87c0ede47` |
+| Summary | Letter | Future dollars | 6 | 324 | `3c1fa05139cfcf7b03dff2b1a0c06e056a8c77d9b16a9036e23ad7ab83adfdf5` |
+| Summary | A4 | Future dollars | 6 | 324 | `ab90ba3aa93a9d894baa5ce37a403df95cc5067fb44a4017537061674f7b631a` |
+| Annual Detail | Letter | Today's dollars | 2 | 549 | `0b7a8f4de80e74f9b9c012979ba0c32f814f0e291dd9ebc55c28fbcd6bfb130f` |
+| Annual Detail | A4 | Today's dollars | 2 | 549 | `fe2693b4ee2fe41c1b1959c47367a6e265b022d932e482693e0e4ddf88d8c93a` |
 
 | Artifact | SHA-256 |
 | --- | --- |
-| Released workbook | `103fcde680da574b70d8b854d0905bd01a7f4f228740aa3804a6dfff92d58f00` |
-| Reopened Mac save | `a319a36f52ccb77e1148c03a4ef24472fb5639010be888f5bceffe54dc31501c` |
-| Independent 1,000-pair reference | `36f009e41c51e855764baf91c83a81d2945637f50a7ed0c9961af0c4cae25a73` |
-| Tagged example PDF | `f2399309e3edffc74dc4760cb11dbf05ae490c3634d62bced95ac78352f2c479` |
+| Released workbook | `159db39f454cdb269dc6a4d5a8c2c717d4acfe720efe21ff956b957acef6bd0d` |
+| Reopened Mac save | `5b1cc0db3b1510ab4877484955f60d8666b916e27b3b48d77407f6004eacde64` |
+| Independent 1,000-pair reference | `e8e10b868a9bb1eeb73332ac04d0714fa004899a3bb4bf9f45963c6ae0aee786` |
+| Tagged example PDF | `0853a1981624919181f55a6b282ef25440d67fd2bdda09938ce339f4e2be41dc` |
 
 ## Next work
 

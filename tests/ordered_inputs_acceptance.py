@@ -119,12 +119,14 @@ def main() -> None:
 
         cases = {
             (scenario, roof): pool.submit(run, f'{scenario}-{int(roof)}',
-                                          {'B4': scenario, **(ROOF if roof else {})})
+                                          {'B4': scenario, **({'D9': None} if scenario == 1 else {}),
+                                           **(ROOF if roof else {})})
             for scenario in (1, 2) for roof in (False, True)
         }
         invalid = [(pool.submit(run, 'state', {'D136': 'XX'}), 'state tax jurisdiction'),
                    (pool.submit(run, 'expense', {'B75': 2032, 'C75': -1}), 'One-time expenses'),
-                   (pool.submit(run, 'age', {'D10': None}), 'Enter your retirement age')]
+                   (pool.submit(run, 'age', {'D10': None}), 'Enter your retirement age'),
+                   (pool.submit(run, 'spouse-age', {'B4': 2, 'E9': None}), 'Enter your spouse’s age')]
         phase = pool.submit(run, 'unused-retirement', {'D53': 37, 'D37': None})
         for scenario, benchmark in ((1, 1957047.44343761), (2, 3733243.35615218)):
             clear = verify_result(cases[scenario, False].result(), scenario, False)

@@ -104,7 +104,7 @@ def _cash_input_checks(*, primary_only=False):
 
 
 def inputs(wb: Workbook, *, with_single_filing_profile: bool = False, with_irmaa_history: bool = False,
-           with_state_filing: bool = False) -> None:
+           with_state_filing: bool = False, with_ordered_inputs: bool = False) -> None:
     rows = [
         ('Cash share of other taxable income',1,'0 to 1. The full amount is taxable during its active years.'),
         ('Other taxable income starts at age',0,'Age of the primary person. 0 includes all years from today.'),
@@ -174,6 +174,9 @@ def inputs(wb: Workbook, *, with_single_filing_profile: bool = False, with_irmaa
         age_checks.append((f'COUNT({source})<>1', f'Enter {label} on Inputs'))
         age_checks.append((f'OR(B{number}<>INT(B{number}),B{number}<0,B{number}>125)',
                            f'Enter {label} as a whole number from 0 to 125'))
+    if with_ordered_inputs:
+        age_checks.append((f'AND(EXACT(B{input_validation.WORKBOOK_HOUSEHOLD_PROFILE_ROW},"Joint"),'
+                           'COUNT(INDEX(D9:F9,1,B4))<>1)', 'Enter your spouse’s age on Inputs'))
     working = 'AND(B53>B8,B10>B8+1)'
     retired = 'B53>=MAX(B10,B8+1)'
     required = [
@@ -760,8 +763,9 @@ def main() -> None:
     trial_diagnostic = options.test_single_native_profile or with_history
     with_kansas_preview = options.test_kansas_annual_preview
     diagnostic = options.test_single_filing_profile or trial_diagnostic or with_kansas_preview
+    ordered_inputs = options.test_ordered_inputs or options.test_ordered_inputs_runtime
     inputs(wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history,
-           with_state_filing=with_state_filing or with_kansas_preview)
+           with_state_filing=with_state_filing or with_kansas_preview, with_ordered_inputs=ordered_inputs)
     oregon_years = (oregon_dated_settlement.configure(m, full_horizon=with_oregon_full_horizon,
                                                     with_marketplace=with_marketplace)
                     if with_oregon_settlement else None)
@@ -871,7 +875,6 @@ def main() -> None:
         put('Trial_Inputs', 'B70', '=0', 'whole')
         put('Market_Paths', 'AL3', filing_profile.MARKET_DISABLED_REASON, 'report_caption')
     plan_report.configure_index(put)
-    ordered_inputs = options.test_ordered_inputs or options.test_ordered_inputs_runtime
     input_record.configure(put, with_single_filing_profile=diagnostic, with_state_filing=with_state_filing,
                            with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview,
                            with_ordered_inputs=ordered_inputs)
