@@ -70,6 +70,16 @@ PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansa
 
 Calc matched each of 43 Single and 37 Joint cash years to the independent calculation. The Joint fixture places the traditional account under the spouse. In that plan, required distributions start when the spouse reaches 73. The worksheets withheld results for a plan ending at 106. Mac Excel and Windows are unverified for the full-horizon preview.
 
+## Verify Kansas live trials
+
+Build the macro-free preview with `--test-kansas-live-trial`. Set market variation to `0` and turn off variable inflation on `Risk_Settings`. Enter `1` for expected returns, `2201` for 4% annual inflation, or `2204` for a horizon through age 105 in `Risk_Trials!B3`. Inspect `Trial_Projection` for the tax and source year and `Trial_Cash_Flow` for the settlement.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_live_trial.py'
+```
+
+The check compares the base and selected trial to the independent calculation. It also makes sure the preview withholds trials when the selection, settings, or brokerage facts fall outside its scope. Saved market runs stay unavailable. Mac Excel and Windows are unverified for live inspection.
+
 ## Verify ordered inputs
 
 Build the base-plan preview from the fictional template. The published

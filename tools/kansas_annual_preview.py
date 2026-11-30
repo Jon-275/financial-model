@@ -11,7 +11,7 @@ from example_inputs import BASE_SCENARIO
 from input_record import SECOND_ROW
 from state_policy import (
     KANSAS_CANDIDATE_POLICY, KANSAS_DATED_PREVIEW_SCHEMA, KANSAS_HORIZON_PREVIEW_SCHEMA, KANSAS_PLANNING_POLICY,
-    KANSAS_PREVIEW_INPUT_ROWS, KANSAS_PREVIEW_SCHEMA,
+    KANSAS_PREVIEW_INPUT_ROWS, KANSAS_PREVIEW_SCHEMA, KANSAS_TRIAL_PREVIEW_SCHEMA,
     WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_ROW,
     WORKBOOK_STATE_POLICY_SCHEMA_CELL, WORKBOOK_STATE_POLICY_SELECTOR_FORMULA,
 )
@@ -19,11 +19,13 @@ from state_policy import (
 RESIDENCE, EXEMPT_RETIREMENT = KANSAS_PREVIEW_INPUT_ROWS
 VERSION = 'B275'
 UNAVAILABLE = 'Market risk and trials are unavailable in the Kansas annual preview.'
+SAVED_UNAVAILABLE = 'Saved market results are unavailable in the Kansas trial preview.'
 STATE = f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
 BASIS = 'Inputs!$B$51=Inputs!$B$25'
 PLANNING_YEARS = {6: 2027, 7: 2028}
 FIRST_CASH_ROW = 6
 MAX_AGE = 105
+TRIAL_BASIS_COLUMNS = {'CI': 'CL', 'CJ': 'CM'}
 
 
 def facts() -> tax_policy.KansasWorksheetInputs:
@@ -50,6 +52,14 @@ def planning_facts(*, annual_end: int | None = None) -> dict[int, tax_policy.Kan
     }
 
 
+def _brokerage_ok(end_age: str, *, prefix: str = '') -> str:
+    """Require a cost-matched cash sleeve for every active employment phase."""
+    working, retirement = (','.join(f'{investment_results.reference(row)}=0' for row in rows)
+                           for rows in ((17, 63, 65), (18, 64, 66)))
+    return (f'AND({prefix}B25={prefix}B51,OR({prefix}B8+1>={prefix}B10,AND({working})),'
+            f'OR({end_age}<{prefix}B10,AND({retirement})))')
+
+
 def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False) -> str:
     """Withhold the annual workbook row until its declared cash facts qualify."""
     selected = f'INDEX(D{EXEMPT_RETIREMENT}:F{EXEMPT_RETIREMENT},1,B4)'
@@ -67,9 +77,7 @@ def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False) -> st
     spouse_end = 'B9+2' if dated else 'B9+1'
     brokerage = 'AND(B25=B51,OR(B25=0,IF(B53<B10,AND(B63=0,B65=0),AND(B64=0,B66=0))))'
     if dated:
-        working, retirement = (','.join(f'{investment_results.reference(row)}=0' for row in rows)
-                               for rows in ((17, 63, 65), (18, 64, 66)))
-        brokerage = f'AND(B25=B51,OR(B8+1>=B10,AND({working})),OR(B53<B10,AND({retirement})))'
+        brokerage = _brokerage_ok('B53')
         active_year_income = 'IF(AND(B53>=B87,B8+1<=B88),B52,0)'
     owner_ages = f'AND(B53<B67,B53<=71,OR(B137="Single",AND({spouse_end}<=71,{spouse_end}<B67,B54>=B53)),B68=0)'
     owner_rule = 'Kansas preview excludes required distributions, SEPP and survivor years'
@@ -130,7 +138,15 @@ def _examples(put: Callable[..., None], *, dated: bool = False, full_horizon: bo
                 put('Asset_Allocation', f'{column}{row}', 0)
 
 
-def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False) -> None:
+def _summary_assumptions(put: Callable[..., None]) -> None:
+    """Keep the residence and pension classification visible on the report."""
+    put('Summary', f'B{SECOND_ROW + 5}', '=IF(Inputs!$B$70=0,"Review the Kansas tax inputs.",'
+        f'"Full-year Kansas residence • "&Inputs!$B${RESIDENCE}&"   |   Kansas-exempt retirement • "&'
+        f'TEXT(Inputs!$B${EXEMPT_RETIREMENT},"$#,##0.00"))', 'report_caption')
+
+
+def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False,
+              with_live_trial: bool = False) -> None:
     """Bind the diagnostic input and report scope to the selected Kansas quote."""
     put = m.put
     schema = KANSAS_DATED_PREVIEW_SCHEMA if dated else KANSAS_PREVIEW_SCHEMA
@@ -138,6 +154,8 @@ def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False)
     years = '2027 and 2028' if dated else '2027'
     if full_horizon:
         schema, years = KANSAS_HORIZON_PREVIEW_SCHEMA, '2027 and the forecast years'
+    if with_live_trial:
+        schema = KANSAS_TRIAL_PREVIEW_SCHEMA
     for row, label, default, note in (
         (WORKBOOK_JURISDICTION_ROW, WORKBOOK_JURISDICTION_LABEL, 'KS',
          ('Kansas only in this projection.' if full_horizon else
@@ -204,9 +222,7 @@ def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False)
         scope = '2027 published • Later years use the Kansas nominal forecast'
     put('Summary', 'B6', f'=IF(Inputs!$B$70=0,"Kansas annual preview • {scope}",'
         f'"Kansas • {scope} • "&IF(Inputs!$B$137="Single","Single","Married filing jointly"))', 'report_caption')
-    put('Summary', f'B{SECOND_ROW + 5}', '=IF(Inputs!$B$70=0,"Review the Kansas tax inputs.",'
-        f'"Full-year Kansas residence • "&Inputs!$B${RESIDENCE}&"   |   Kansas-exempt retirement • "&'
-        f'TEXT(Inputs!$B${EXEMPT_RETIREMENT},"$#,##0.00"))', 'report_caption')
+    _summary_assumptions(put)
     for cell, value in {
         'B3': 'Kansas annual preview',
         'B5': ('Review published 2027 figures and later forecasts through the plan’s final year.' if full_horizon else
@@ -226,8 +242,40 @@ def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False)
     put('Income_Targeting', 'A3', '')
     put('Income_Targeting', 'B6', '=0')
     put('Income_Targeting', 'B7', 'Unavailable in Kansas preview')
-    put('Trial_Inputs', 'B70', '=0', 'whole')
-    put('Market_Paths', 'AL3', UNAVAILABLE, 'report_caption')
-    put('Market_Paths', 'AL4', UNAVAILABLE, 'report_caption')
+    if not with_live_trial:
+        put('Trial_Inputs', 'B70', '=0', 'whole')
+        put('Market_Paths', 'AL3', UNAVAILABLE, 'report_caption')
+        put('Market_Paths', 'AL4', UNAVAILABLE, 'report_caption')
+        put('Risk_Data', 'Z1', 'invalid')
+        put('Risk_Data', 'Z2', schema)
+
+
+def configure_live_trial(m: ModuleType, inspection: str) -> None:
+    """Guard the narrow inspected paths and keep their results out of the saved batch."""
+    put = m.put
+    end = '$F$3'
+    checks = (
+        ('OR(B3=0,B3=1,B3=2201,B3=2204)', 'Choose trial 1, 2201 or 2204 to inspect'),
+        ('AND(COUNT(Risk_Settings!$B$31:$B$32)=2,Risk_Settings!$B$31=0,Risk_Settings!$B$32=0)',
+         'Use zero market variation and turn off variable inflation'),
+        (f'AND(EXACT(Trial_Inputs!$B$136,"KS"),EXACT(Trial_Inputs!$B${RESIDENCE},"Yes"),'
+         f'ISNUMBER(Trial_Inputs!$B${EXEMPT_RETIREMENT}),'
+         f'Trial_Inputs!$B${EXEMPT_RETIREMENT}=Inputs!$B${EXEMPT_RETIREMENT})', 'Check Kansas facts for this trial'),
+        (f'AND({end}>Inputs!B8,{end}<={MAX_AGE},OR(Inputs!B137="Single",'
+         f'AND(Inputs!B54>={end},Inputs!B9+{end}-Inputs!B8<={MAX_AGE})))',
+         'Check ages and survivor settings for this Kansas trial'),
+        (_brokerage_ok(end, prefix='Inputs!'), 'Use brokerage at cost basis with zero investment income'),
+    )
+    gate = inspection.removeprefix('=')
+    for condition, reason in reversed(checks):
+        gate = f'IF({condition},{gate},"{reason}")'
+    put('Market_Paths', 'AL4', f'=IFERROR(IF(Inputs!B129="OK",{gate},Inputs!B129),"Check Kansas trial inputs")',
+        'report_caption')
+    put('Market_Paths', 'AL3', SAVED_UNAVAILABLE, 'report_caption')
+    put('Market_Paths', 'BB3', '', 'note')
+    put('Risk_Settings', 'B31', 0)
     put('Risk_Data', 'Z1', 'invalid')
-    put('Risk_Data', 'Z2', schema)
+    put('Risk_Data', 'Z2', KANSAS_TRIAL_PREVIEW_SCHEMA)
+    put('Risk_Trials', 'A2', 'Use 1 for expected returns, 2201 for 4% inflation, or 2204 to age 105.', 'report_caption')
+    put('Risk Results', 'B3', SAVED_UNAVAILABLE, 'report_caption')
+    _summary_assumptions(put)
