@@ -150,7 +150,7 @@ def trial_gate(annual_validation: str) -> str:
 
 
 def quote_fields(policy: Year, ref: Callable[[str], str]) -> dict[str, str]:
-    """Price state tax on the candidate's ordinary AGI and federal tax."""
+    """Price state tax using field keys resolved by the funding probe map."""
     inputs = {
         'federal_agi': ref('AK'), 'federal_income_tax': ref('AN') + '+' + ref('AQ'),
         'filing': ref('F'), 'primary_age': ref('C'), 'spouse_age': ref('D'),

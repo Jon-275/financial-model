@@ -10,8 +10,10 @@ from subprocess import run
 from sys import executable
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from fixtures import COMMON
+from funding_search import detail_column, oregon_columns
 from model_plan import _arguments
 from oregon_dated_settlement import FORECAST
 from risk_engine.funding import FundingInputs
@@ -22,6 +24,7 @@ from state_policy import FLORIDA_POLICY
 from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
 from xlsx_read import Workbook
+import tax_policy
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,6 +79,16 @@ def prepare_example(preview: Path, destination: Path, case: str) -> None:
 
 class OregonDatedSettlementTests(unittest.TestCase):
     """Use one opt-in source path without admitting saved market batches."""
+
+    def test_oregon_quote_uses_separate_physical_probe_columns(self) -> None:
+        """Guard both the authored mapping and an accidental scratch-column collision."""
+        columns = oregon_columns(tax_policy)
+        fields = ('AQ', 'AS', 'AT', 'OregonFederal', 'OregonGross', 'OregonExemption')
+        self.assertEqual(tuple(detail_column(columns[field]) for field in fields),
+                         ('V', 'W', 'X', 'AT', 'AV', 'AW'))
+        with patch.dict('oregon_dated_settlement.QUOTE_COLUMNS', {'OregonFederal': columns['AQ']}):
+            with self.assertRaisesRegex(ValueError, 'distinct probe columns'):
+                oregon_columns(tax_policy)
 
     def test_dated_settlement_is_a_separate_mode(self) -> None:
         """The frozen 2027 preview and dated comparison keep their own modes."""
