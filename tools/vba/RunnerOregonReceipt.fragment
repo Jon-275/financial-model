@@ -1,0 +1,86 @@
+Private Sub RequireOregonIdentity(ByVal book As Workbook)
+    Dim inputs As Worksheet, profile As Variant
+    Set inputs = book.Worksheets("Inputs")
+    RequireText inputs.Range("B136").Value2, "OR", "Select Oregon for this native market workbook."
+    profile = inputs.Range("B137").Value2
+    If VarType(profile) <> vbString Then RaiseRunError "Choose the Oregon household filing profile."
+    If StrComp(CStr(profile), "Single", vbBinaryCompare) <> 0 And _
+        StrComp(CStr(profile), "Joint", vbBinaryCompare) <> 0 Then _
+        RaiseRunError "Choose Single or Joint for the Oregon household."
+End Sub
+
+Private Sub RequireOregonBoolean(ByVal value As Variant, ByVal message As String)
+    If VarType(value) <> vbBoolean Then RaiseRunError message
+    If Not value Then RaiseRunError message
+End Sub
+
+Private Sub BeginOregonReceipt(ByVal book As Workbook, ByVal saved As Range, ByVal context As String)
+    Dim live As Range, receiptSheet As Worksheet, row As Long, column As Long
+    RequireOregonIdentity book
+    If Left$(context, Len(OREGON_CONTEXT_PREFIX)) <> OREGON_CONTEXT_PREFIX Then _
+        RaiseRunError "The Oregon market assumption record belongs to a different runner."
+    Set receiptSheet = book.Worksheets("Oregon_Market_Receipt")
+    RequireOregonBoolean LocalRange(receiptSheet, "OregonReceiptCoverage").Value2, _
+        "Review the Oregon policy calendar through the last required stress year."
+    Set live = LocalRange(receiptSheet, "OregonLiveReceipt")
+    If Not live.Parent Is receiptSheet Or Not saved.Parent Is receiptSheet Then _
+        RaiseRunError "The Oregon policy receipt must use its own worksheet."
+    If live.Areas.Count <> 1 Or saved.Areas.Count <> 1 Then RaiseRunError "Check the Oregon policy receipt ranges."
+    If live.Rows.Count <> saved.Rows.Count Or live.Columns.Count <> saved.Columns.Count Then _
+        RaiseRunError "The Oregon policy receipt ranges have different dimensions."
+    If live.Rows.Count < 2 Or live.Rows.Count > ANNUAL_CAPACITY Or live.Columns.Count < 2 Or live.Columns.Count > 128 Then _
+        RaiseRunError "The Oregon policy receipt has an unsupported size."
+    If Not Application.Intersect(live, saved) Is Nothing Then RaiseRunError "The two Oregon policy receipt ranges overlap."
+    mOregonReceipt = live.Value2
+    For row = 1 To UBound(mOregonReceipt, 1)
+        For column = 1 To UBound(mOregonReceipt, 2)
+            If IsError(mOregonReceipt(row, column)) Then RaiseRunError "An Oregon policy receipt value is invalid."
+        Next column
+    Next row
+End Sub
+
+Private Sub RequireOregonReceipt(ByVal book As Workbook)
+    Dim receiptSheet As Worksheet, live As Variant, row As Long, column As Long
+    RequireOregonIdentity book
+    If Not IsArray(mOregonReceipt) Then RaiseRunError "The Oregon run has no policy snapshot."
+    Set receiptSheet = book.Worksheets("Oregon_Market_Receipt")
+    RequireOregonBoolean LocalRange(receiptSheet, "OregonReceiptCoverage").Value2, _
+        "The Oregon policy calendar changed or became invalid during the run."
+    live = LocalRange(receiptSheet, "OregonLiveReceipt").Value2
+    If Not IsArray(live) Then RaiseRunError "The Oregon policy receipt changed during the run."
+    If UBound(live, 1) <> UBound(mOregonReceipt, 1) Or UBound(live, 2) <> UBound(mOregonReceipt, 2) Then _
+        RaiseRunError "The Oregon policy receipt size changed during the run."
+    For row = 1 To UBound(live, 1)
+        For column = 1 To UBound(live, 2)
+            If Not SameOregonReceiptField(live(row, column), mOregonReceipt(row, column)) Then _
+                RaiseRunError "The Oregon policy receipt changed during the run."
+        Next column
+    Next row
+End Sub
+
+Private Function SameOregonReceiptField(ByVal actual As Variant, ByVal expected As Variant) As Boolean
+    If VarType(actual) <> VarType(expected) Then Exit Function
+    Select Case VarType(actual)
+        Case vbString
+            SameOregonReceiptField = StrComp(CStr(actual), CStr(expected), vbBinaryCompare) = 0
+        Case vbDouble, vbBoolean
+            SameOregonReceiptField = actual = expected
+        Case vbEmpty
+            SameOregonReceiptField = True
+    End Select
+End Function
+
+Private Sub RequireOregonTrialYears(ByVal book As Workbook)
+    Dim receiptSheet As Worksheet
+    Set receiptSheet = book.Worksheets("Oregon_Market_Receipt")
+    RequireOregonBoolean LocalRange(receiptSheet, "OregonTrialPolicyYears").Value2, _
+        "The trial's tax years do not match the Oregon policy calendar."
+End Sub
+
+Private Function RestoreOregonReceipt(ByVal saved As Range, ByRef previous As Variant) As String
+    On Error GoTo Failed
+    saved.Value2 = previous
+    Exit Function
+Failed:
+    RestoreOregonReceipt = "The prior Oregon policy receipt could not be restored."
+End Function

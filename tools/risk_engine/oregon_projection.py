@@ -6,7 +6,7 @@ from math import isclose
 from filing_profile import PROFILE_ROW
 from state_catalog import OREGON_POLICY
 from state_policy import FLORIDA_POLICY
-from .annual import Period, _CashSettlement
+from .annual import Period, State, YearResult, _CashSettlement
 from .funding import FundingInputs
 from .native_annual import NativeAnnualModel
 from .oregon_calendar import OregonPolicyCalendar
@@ -44,6 +44,7 @@ class OregonProjectionModel(NativeAnnualModel):
     def __init__(
         self, scenario: Scenario, calendar: OregonPolicyCalendar,
         annual_facts: tuple[OregonProjectionYear, ...], *, stress_through_age: int | None = None,
+        cash_brokerage: bool = False,
     ) -> None:
         """Check every projection year and required stress year before pricing."""
         if not isinstance(scenario, Scenario) or scenario.state_policy != OREGON_POLICY:
@@ -52,6 +53,13 @@ class OregonProjectionModel(NativeAnnualModel):
             raise ValueError('Oregon projections require an explicit policy calendar.')
         if not scenario.retained_investment_basis:
             raise ValueError('Oregon projections require basis for retained brokerage investments.')
+        if type(cash_brokerage) is not bool:
+            raise ValueError('Choose the Oregon brokerage policy explicitly.')
+        if cash_brokerage:
+            opening = scenario.opening_projection
+            if _amount(opening.get('BC'), 'opening brokerage balance') != _amount(
+                    opening.get('BD'), 'opening brokerage basis'):
+                raise ValueError('The Oregon cash brokerage balance must match its basis.')
         if type(scenario.tax.get('B219')) not in (int, float) or scenario.tax['B219'] != 1:
             raise ValueError('Oregon projections require the published federal tax tables.')
         inputs = scenario.inputs
@@ -97,6 +105,7 @@ class OregonProjectionModel(NativeAnnualModel):
             raise ValueError('Oregon requires employee and ACA facts for each active and stress year.')
 
         self.oregon_calendar = calendar
+        self.cash_brokerage = cash_brokerage
         self._first_oregon_year = first_year
         self._oregon_years = annual_facts
         super().__init__(scenario)
@@ -201,3 +210,13 @@ class OregonProjectionModel(NativeAnnualModel):
             brokerage_basis_removed=candidate.basis_removed,
             state_income=(quote.oregon.taxable_income, quote.oregon.income_tax),
         )
+
+    def _advance(
+        self, state: State, period: Period, rates: tuple[float, float, float, float], cut: float, audit: bool,
+    ) -> YearResult:
+        """Use zero cash-brokerage returns when the workbook declares that policy."""
+        if self.cash_brokerage:
+            if state.basis != state.taxable:
+                raise ValueError(f'Oregon cash brokerage basis drifted in tax year {period.sheet.year}.')
+            rates = (0., rates[1], rates[2], rates[3])
+        return super()._advance(state, period, rates, cut, audit)

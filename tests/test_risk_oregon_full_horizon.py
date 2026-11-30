@@ -9,8 +9,10 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from fixtures import COMMON
+from funding_search import ROWS
 from model_plan import _arguments
 from oregon_dated_settlement import CALENDAR_ID_ADDRESS, DATED_SCHEDULE, full_horizon_calendar
+from openpyxl.utils.cell import column_index_from_string
 from risk_engine.funding import FundingInputs
 from risk_engine.oregon_funding import OregonCandidatePricer
 from risk_engine.oregon_real_funding import solve_oregon_funding_real
@@ -39,6 +41,16 @@ def example() -> dict[str, dict[str, int | float | str]]:
 
 class OregonFullHorizonTests(unittest.TestCase):
     """Verify date constraints and preserve the earlier two-year preview."""
+
+    def assert_inactive_funding_is_blank(self, book: Workbook, years: int) -> None:
+        """Match the Excel runner's guard for idle or shortened withdrawals."""
+        width = column_index_from_string('AO')
+        first_inactive = 2 + max(0, years - 1) * ROWS
+        for row, cells in book.iter_sheet_rows('Trial_Funding_Calc'):
+            if row >= first_inactive:
+                for column, cell in cells.items():
+                    if column <= width:
+                        self.assertIn(cell.value, (None, ''), cell.coordinate)
 
     def test_full_horizon_mode_is_opt_in(self) -> None:
         """Keep full-horizon and two-year flags mutually exclusive."""
@@ -76,6 +88,7 @@ class OregonFullHorizonTests(unittest.TestCase):
             with Workbook(saved) as book:
                 self.assertEqual(book['Inputs']['B147'].value, 'OK')
                 self.assertEqual(book['Trial_Inputs']['B70'].value, 32)
+                self.assert_inactive_funding_is_blank(book, years=32)
                 self.assertIn('unavailable', book['Market_Paths']['AL3'].value)
                 self.assertEqual(book['Market_Paths']['AL4'].value, 'OK')
                 self.assertEqual(book['Risk_Data']['Z1'].value, 'invalid')
@@ -120,6 +133,13 @@ class OregonFullHorizonTests(unittest.TestCase):
                     self.assertGreater(gross, cash.mandatory + 5_000)
                     self.assertAlmostEqual(sheet['V6'].value, 5_000, places=6)
                     self.assertAlmostEqual(sheet['W6'].value, gross - 5_000, places=6)
+
+            idle = out / 'idle.xlsx'
+            prepare_xlsx(preview, idle, {**fixtures, 'Risk_Trials': {'B3': 0}})
+            idle_saved = recalculate(idle, target, out / 'idle-profile', str(SOFFICE), 540)
+            with Workbook(idle_saved) as book:
+                self.assertEqual(book['Trial_Inputs']['B70'].value, 0)
+                self.assert_inactive_funding_is_blank(book, years=0)
 
             wrong = out / 'wrong-year.xlsx'
             prepare_xlsx(preview, wrong, {**fixtures, DATED_SCHEDULE: {'A31': 2057}})

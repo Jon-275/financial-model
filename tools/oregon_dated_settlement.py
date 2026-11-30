@@ -367,7 +367,12 @@ def search_fields(
         right = f'ROUNDUP(100*{winner},0)' if slot == search else f'IF(AND(ISNUMBER(A{prev}),{nonnegative(f"W{prev}")}),ROUND(A{prev}*100,0),C{prev})'
         output[f'B{slot}'] = on(search_active, left)
         output[f'C{slot}'] = on(search_active, right)
-        output[f'A{slot}'] = on(f'AND({search_active},C{slot}-B{slot}>1)', f'INT((B{slot}+C{slot})/2)/100')
+        midpoint = f'INT((B{slot}+C{slot})/2)/100'
+        if policy.full_horizon:
+            # AND also evaluates its second argument when the endpoints are blank.
+            output[f'A{slot}'] = on(search_active, on(f'C{slot}-B{slot}>1', midpoint))
+        else:
+            output[f'A{slot}'] = on(f'AND({search_active},C{slot}-B{slot}>1)', midpoint)
     output[f'D{search}'] = on(f'ISNUMBER(A{search})', '0')
 
     previous = final - 1
