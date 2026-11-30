@@ -15,6 +15,7 @@ from native_results import ENGINE
 from risk_engine.annual import reconcile
 from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.scenario import load_state_runtime_scenario
+import state_catalog
 import state_filing
 from state_policy import MULTI_STATE_NATIVE_SCHEMA, WORKBOOK_JURISDICTION_LABEL
 from state_policy_runner import verify_pairing
@@ -83,13 +84,18 @@ def _completed_batch(path: Path, schema: str = MULTI_STATE_NATIVE_SCHEMA) -> Bat
 
 
 def compare_current(reference: Path, desktop: Path, *, state: str, pairs: int | None = None,
-                    expected_reused: int | None = None, profile: str | None = None) -> Batch:
+                    expected_reused: int | None = None, profile: str | None = None,
+                    catalog: bool = False) -> Batch:
     """Require a matched independent reference and reconcile the saved Mac batch."""
     if reference.samefile(desktop):
         raise AssertionError('Use separate independent reference and desktop workbooks.')
-    schema = state_filing.NATIVE_SCHEMA if profile is not None else MULTI_STATE_NATIVE_SCHEMA
+    if catalog and profile is None:
+        raise ValueError('The state catalog comparison requires the selected household profile.')
+    schema = state_catalog.NATIVE_SCHEMA if catalog else (
+        state_filing.NATIVE_SCHEMA if profile is not None else MULTI_STATE_NATIVE_SCHEMA)
     for path in (reference, desktop):
-        verify_pairing(path, with_multi_state_runtime=profile is None, with_state_filing_runtime=profile is not None)
+        verify_pairing(path, with_multi_state_runtime=profile is None,
+                       with_state_filing_runtime=profile is not None and not catalog, with_state_catalog=catalog)
     expected, actual = (load_state_runtime_scenario(path) for path in (reference, desktop))
     if expected.state_policy.jurisdiction != state or actual.state_policy.jurisdiction != state:
         raise AssertionError('The reference and Mac capture must use the requested state.')
@@ -108,6 +114,18 @@ def compare_current(reference: Path, desktop: Path, *, state: str, pairs: int | 
     if not compare(reference, desktop, expected_reused):
         raise AssertionError('The Mac trials or ranked funding histories differ from the independent reference.')
     return actual_batch
+
+
+def check_hidden_risk_results(before: Workbook, after: Workbook) -> None:
+    """Confirm the report and funding views hide the previously visible figures."""
+    for name, addresses in (
+        ('Summary', ('F12', 'K24')),
+        ('Risk Results', ('B7', 'F7')),
+        (funding.SHEET, ('A6', 'B6')),
+    ):
+        for address in addresses:
+            if before[name][address].value in (None, '') or after[name][address].value not in (None, ''):
+                raise AssertionError(f'{name}!{address} did not hide the prior captured result.')
 
 
 def compare_stale_pair(desktop: Path, switched: Path, batch: Batch, *, filing_switch: bool = False) -> int:
@@ -136,31 +154,29 @@ def compare_stale_pair(desktop: Path, switched: Path, batch: Batch, *, filing_sw
         loss = f'{col_letter(active.selected + 3)}128'
         if not same_saved_value(before['Inputs'][loss].value, after['Inputs'][loss].value):
             raise AssertionError(f'Inputs!{loss} changed the entered California loss.')
-        for name, addresses in (
-            ('Summary', ('F12', 'K24')),
-            ('Risk Results', ('B7', 'F7')),
-            (funding.SHEET, ('A6', 'B6')),
-        ):
-            for address in addresses:
-                if before[name][address].value in (None, '') or after[name][address].value not in (None, ''):
-                    raise AssertionError(f'{name}!{address} did not hide the prior captured result.')
+        check_hidden_risk_results(before, after)
     return compare_retained(desktop, switched)
 
 
 def main() -> None:
     """Run the matched comparison and, if supplied, the state-switch proof."""
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument('reference', type=Path, help='Independently bootstrapped v4 workbook')
+    parser.add_argument('reference', type=Path, help='Independently bootstrapped workbook for the same format')
     parser.add_argument('desktop', type=Path, help='Workbook saved after the Mac run')
-    parser.add_argument('--state', choices=('CA', 'FL'), required=True)
+    parser.add_argument('--state', choices=tuple(policy.jurisdiction for policy in state_catalog.POLICIES), required=True)
     parser.add_argument('--profile', choices=('Joint', 'Single'), help='Require the combined workbook and selected profile')
+    parser.add_argument('--catalog', action='store_true', help='Require the native state catalog format')
     parser.add_argument('--pairs', type=int, help='Expected number of paired paths')
     parser.add_argument('--expect-reused', type=int, help='Expected number of verified flexible paths reused')
     parser.add_argument('--stale-pair', type=Path, help='Separate Mac save after switching the active state')
     parser.add_argument('--stale-profile-pair', type=Path, help='Separate Mac save after switching the active profile')
     args = parser.parse_args()
+    if args.catalog and args.profile is None:
+        parser.error('--catalog requires --profile')
+    if args.state == 'TX' and not args.catalog:
+        parser.error('Texas requires --catalog')
     batch = compare_current(args.reference, args.desktop, state=args.state, pairs=args.pairs,
-                            expected_reused=args.expect_reused, profile=args.profile)
+                            expected_reused=args.expect_reused, profile=args.profile, catalog=args.catalog)
     print(f'PASS {batch.count:,} {args.state} pairs, 33 stresses and three ranked funding histories.')
     if args.stale_pair is not None:
         retained = compare_stale_pair(args.desktop, args.stale_pair, batch)
