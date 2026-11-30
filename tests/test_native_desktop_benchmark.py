@@ -32,16 +32,22 @@ class EditedReferenceTests(unittest.TestCase):
                          ('--test-multi-state-runtime',))
         self.assertEqual(benchmark.reference_authoring_options('retirement-risk-native-v5'),
                          ('--test-state-filing-runtime',))
+        self.assertEqual(benchmark.reference_authoring_options('retirement-risk-native-v6'),
+                         ('--test-state-catalog-runtime',))
+        with self.assertRaisesRegex(ValueError, 'unsupported native schema'):
+            benchmark.reference_authoring_options('retirement-risk-native-v7')
 
     def test_edited_reference_keeps_the_pinned_state_and_profile(self) -> None:
         """Keep the saved state and applicable profile when editing the horizon."""
         archive = BytesIO()
         with ZipFile(archive, 'w'):
             pass
-        for version, mode, profile in (('v4', '--test-multi-state-runtime', {}),
-                                       ('v5', '--test-state-filing-runtime', {'household_filing_profile': 'Single'})):
+        single = {'household_filing_profile': 'Single'}
+        for version, mode, state, profile in (('v4', '--test-multi-state-runtime', 'FL', {}),
+                                              ('v5', '--test-state-filing-runtime', 'FL', single),
+                                              ('v6', '--test-state-catalog-runtime', 'TX', single)):
             fixture = {'fixture': 'extended-125', 'risk_schema': f'retirement-risk-native-{version}',
-                       'state_jurisdiction': 'FL', 'pairs': 100, 'commit': 'a' * 40,
+                       'state_jurisdiction': state, 'pairs': 100, 'commit': 'a' * 40,
                        'overrides': benchmark.overrides('extended-125', 100), **profile}
             with (self.subTest(version=version), TemporaryDirectory() as folder,
                   patch.object(benchmark, 'load_fixture', return_value=fixture),
@@ -54,44 +60,63 @@ class EditedReferenceTests(unittest.TestCase):
                 calls = [call.args[0] for call in run.call_args_list]
                 self.assertIn(mode, calls[0])
                 self.assertIn(mode, calls[-1])
-                inputs = {'D53': 125, 'D136': 'FL'}
+                inputs = {'D53': 125, 'D136': state}
                 if profile:
                     inputs['D137'] = 'Single'
                 self.assertEqual(write.call_args.args[2]['Inputs'], inputs)
                 self.assertEqual(fixture['overrides']['Inputs'], {'D53': 125})
 
-    def test_v4_fixture_state_cannot_differ_from_its_pinned_source(self) -> None:
-        """Verify both the pinned format and the state before replaying a fixture."""
-        with TemporaryDirectory() as directory:
-            folder = Path(directory)
-            source = folder / 'source.xlsm'
-            book = Spreadsheet()
-            book.active.title = 'Inputs'
-            for cell, value in {'B4': 1, 'D8': 35, 'D53': 95, 'B136': 'FL', 'D136': 'FL'}.items():
-                book.active[cell] = value
-            settings, data = (book.create_sheet(name) for name in ('Risk_Settings', 'Risk_Data'))
-            settings['B29'], settings['B30'] = 100, 2026
-            data['Z2'], data['Z4'] = 'retirement-risk-native-v4', 'Excel 1.0'
-            book.save(source)
-            with ZipFile(source, 'a') as package:
-                package.writestr('xl/vbaProject.bin', b'test-only runner pin')
-            def git(*args: str) -> bytes:
-                """Provide the same synthetic Git snapshot for each fixture replay."""
-                return (b'a' * 40 + b'\n') if args[0] == 'rev-parse' else source.read_bytes()
+    def test_fixture_cannot_differ_from_its_pinned_scope(self) -> None:
+        """Verify the pinned format, state and applicable profile before replay."""
+        for schema, state in (('v4', 'FL'), ('v6', 'TX')):
+            with self.subTest(schema=schema), TemporaryDirectory() as directory:
+                self.check_fixture_scope(directory, schema, state)
 
-            output = folder / 'fixture'
-            with patch.object(benchmark, 'git', side_effect=git):
-                benchmark.prepare(source, 'HEAD', benchmark.digest(source), output, 'example-95', 100)
-                manifest = output / 'fixture.json'
-                snapshot = benchmark.load_fixture(output)
-                self.assertEqual(snapshot['state_jurisdiction'], 'FL')
-                for changes, error in (({'state_jurisdiction': 'CA'}, 'state differs'),
-                                       ({'risk_schema': 'retirement-risk-native-v1'}, 'risk format differs')):
-                    with self.subTest(changes=changes):
-                        manifest.unlink()
-                        benchmark.write_json(manifest, {**snapshot, **changes})
-                        with self.assertRaisesRegex(ValueError, error):
-                            benchmark.load_fixture(output)
+    def check_fixture_scope(self, directory: str, schema: str, state: str) -> None:
+        """Exercise a synthetic source and edited manifest for one native schema."""
+        folder = Path(directory)
+        source = folder / 'source.xlsm'
+        book = Spreadsheet()
+        book.active.title = 'Inputs'
+        for cell, value in {'B4': 1, 'D8': 35, 'D53': 95, 'B136': state, 'D136': state,
+                            'B137': 'Single', 'D137': 'Single'}.items():
+            book.active[cell] = value
+        settings, data = (book.create_sheet(name) for name in ('Risk_Settings', 'Risk_Data'))
+        settings['B29'], settings['B30'] = 100, 2026
+        data['Z2'], data['Z4'] = f'retirement-risk-native-{schema}', 'Excel 1.0'
+        book.save(source)
+        with ZipFile(source, 'a') as package:
+            package.writestr('xl/vbaProject.bin', b'test-only runner pin')
+        def git(*args: str) -> bytes:
+            """Provide the same synthetic Git snapshot for each fixture replay."""
+            return (b'a' * 40 + b'\n') if args[0] == 'rev-parse' else source.read_bytes()
+
+        output = folder / 'fixture'
+        with patch.object(benchmark, 'git', side_effect=git):
+            benchmark.prepare(source, 'HEAD', benchmark.digest(source), output, 'example-95', 100)
+            manifest = output / 'fixture.json'
+            snapshot = benchmark.load_fixture(output)
+            self.assertEqual(snapshot['state_jurisdiction'], state)
+            rejected = [({'state_jurisdiction': 'CA'}, 'state differs'),
+                        ({'state_jurisdiction': 'OR'}, 'state differs'),
+                        ({'risk_schema': 'retirement-risk-native-v1'}, 'risk format differs')]
+            if schema == 'v6':
+                self.assertEqual(snapshot['household_filing_profile'], 'Single')
+                rejected.append(({'household_filing_profile': 'Joint'}, 'profile differs'))
+            for changes, error in rejected:
+                with self.subTest(changes=changes):
+                    manifest.unlink()
+                    benchmark.write_json(manifest, {**snapshot, **changes})
+                    with self.assertRaisesRegex(ValueError, error):
+                        benchmark.load_fixture(output)
+        rejected_source = folder / 'unsupported.xlsm'
+        unsupported_state = 'OR' if schema == 'v6' else 'TX'
+        benchmark.write_values(source, rejected_source, {'Inputs': {'D136': unsupported_state}})
+        with (patch.object(benchmark, 'check_source', return_value=rejected_source.read_bytes()),
+              self.assertRaisesRegex(ValueError, 'must contain a supported literal state')):
+            benchmark.prepare(rejected_source, 'HEAD', benchmark.digest(rejected_source), folder / 'rejected',
+                              'example-95', 100)
+        self.assertFalse((folder / 'rejected').exists())
 
 
 class DesktopBenchmarkTests(unittest.TestCase):

@@ -20,6 +20,7 @@ from xlsx_read import Workbook
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+import state_catalog
 from filing_profile import PROFILE_ROW
 from state_filing import NATIVE_SCHEMA as STATE_FILING_NATIVE_SCHEMA
 from state_policy import (CALIFORNIA_POLICY, FLORIDA_POLICY, MULTI_STATE_NATIVE_SCHEMA, WORKBOOK_JURISDICTION_ROW,
@@ -40,7 +41,8 @@ SOURCE = 'workbook/retirement-model.xlsm'
 INPUT = 'desktop-input.xlsm'
 STATE_INPUT = f'D{WORKBOOK_JURISDICTION_ROW}'
 PROFILE_INPUT = f'D{PROFILE_ROW}'
-STATE_SCHEMAS = (MULTI_STATE_NATIVE_SCHEMA, STATE_FILING_NATIVE_SCHEMA)
+PROFILE_SCHEMAS = (STATE_FILING_NATIVE_SCHEMA, state_catalog.NATIVE_SCHEMA)
+STATE_SCHEMAS = (MULTI_STATE_NATIVE_SCHEMA, *PROFILE_SCHEMAS)
 
 
 def digest(path: Path) -> str:
@@ -88,8 +90,10 @@ def check_source(commit: str, expected: str) -> bytes:
 def state_jurisdiction(book: Workbook) -> str:
     """Read the literal selected by the catalog's first scenario."""
     cell = book['Inputs'][STATE_INPUT]
+    policies = (state_catalog.POLICIES if book['Risk_Data']['Z2'].value == state_catalog.NATIVE_SCHEMA
+                else (CALIFORNIA_POLICY, FLORIDA_POLICY))
     if (cell.formula is not None or not isinstance(cell.value, str)
-            or cell.value not in (CALIFORNIA_POLICY.jurisdiction, FLORIDA_POLICY.jurisdiction)):
+            or cell.value not in tuple(policy.jurisdiction for policy in policies)):
         raise ValueError(f'Inputs!{STATE_INPUT} must contain a supported literal state.')
     return cell.value
 
@@ -120,7 +124,7 @@ def check_workbook(path: Path, fixture: dict[str, Any], *, pairs: int) -> None:
             active = f'B{WORKBOOK_JURISDICTION_ROW}'
             if state_jurisdiction(book) != state or book['Inputs'][active].value != state:
                 raise ValueError(f'{path.name} does not match the fixture state at Inputs!{STATE_INPUT}.')
-        if fixture['risk_schema'] == STATE_FILING_NATIVE_SCHEMA:
+        if fixture['risk_schema'] in PROFILE_SCHEMAS:
             profile = fixture.get('household_filing_profile')
             if household_profile(book) != profile or book['Inputs'][f'B{PROFILE_ROW}'].value != profile:
                 raise ValueError(f'{path.name} does not match the fixture profile at Inputs!{PROFILE_INPUT}.')
@@ -144,10 +148,11 @@ def load_fixture(directory: Path) -> dict[str, Any]:
         metadata = pinned_workbook['Risk_Data']
         if (metadata['Z2'].value, metadata['Z4'].value) != (fixture['risk_schema'], fixture['risk_engine']):
             raise ValueError('The fixture risk format differs from the pinned source workbook.')
+        reference_authoring_options(fixture['risk_schema'])
         if fixture['risk_schema'] in STATE_SCHEMAS:
             if fixture.get('state_jurisdiction') != state_jurisdiction(pinned_workbook):
                 raise ValueError('The fixture state differs from the pinned source workbook.')
-        if (fixture['risk_schema'] == STATE_FILING_NATIVE_SCHEMA
+        if (fixture['risk_schema'] in PROFILE_SCHEMAS
                 and fixture.get('household_filing_profile') != household_profile(pinned_workbook)):
             raise ValueError('The fixture profile differs from the pinned source workbook.')
     # The recorded revision label can move after preparation. Replay uses the pinned commit.
@@ -170,8 +175,9 @@ def prepare(source: Path, revision: str, expected: str, directory: Path, case: s
         raise ValueError('The supplied .xlsm does not match the approved checksum.')
     with Workbook(source) as book:
         schema, engine = (book['Risk_Data'][cell].value for cell in ('Z2', 'Z4'))
+        reference_authoring_options(schema)
         state = state_jurisdiction(book) if schema in STATE_SCHEMAS else None
-        profile = household_profile(book) if schema == STATE_FILING_NATIVE_SCHEMA else None
+        profile = household_profile(book) if schema in PROFILE_SCHEMAS else None
         changes = {sheet: {address: value for address, value in cells.items()
                            if book[sheet][address].value != value} for sheet, cells in edits.items()}
     changes = {sheet: cells for sheet, cells in changes.items() if cells}
@@ -196,6 +202,8 @@ def prepare(source: Path, revision: str, expected: str, directory: Path, case: s
 
 def reference_authoring_options(schema: str) -> tuple[str, ...]:
     """Keep edited benchmarks on the state policy of their pinned release."""
+    if schema == state_catalog.NATIVE_SCHEMA:
+        return ('--test-state-catalog-runtime',)
     if schema == STATE_FILING_NATIVE_SCHEMA:
         return ('--test-state-filing-runtime',)
     if schema == MULTI_STATE_NATIVE_SCHEMA:
@@ -225,7 +233,7 @@ def make_reference(directory: Path, soffice: str) -> None:
     if schema in STATE_SCHEMAS:
         bootstrap_options = authoring_options
         inputs = {**edits['Inputs'], STATE_INPUT: fixture['state_jurisdiction']}
-        if schema == STATE_FILING_NATIVE_SCHEMA:
+        if schema in PROFILE_SCHEMAS:
             inputs[PROFILE_INPUT] = fixture['household_filing_profile']
         edits = {**edits, 'Inputs': inputs}
     with TemporaryDirectory(dir=directory) as temporary:

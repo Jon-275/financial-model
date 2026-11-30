@@ -12,6 +12,7 @@ from zipfile import ZipFile
 
 from lxml import etree
 
+import state_catalog
 from risk_engine.scenario import ScenarioError, load_scenario, load_state_runtime_scenario
 from state_filing import NATIVE_SCHEMA as STATE_FILING_NATIVE_SCHEMA
 from state_policy import CALIFORNIA_POLICY, MULTI_STATE_NATIVE_SCHEMA
@@ -95,8 +96,9 @@ class ScenarioWorkbookTests(unittest.TestCase):
         cls.scenario = load_scenario(_WORKBOOK)
         with Workbook(_WORKBOOK) as saved:
             schema = saved['Risk_Data']['Z2'].value if 'Risk_Data' in saved.parts else None
+            cls.state_catalog = schema == state_catalog.NATIVE_SCHEMA
             cls.state_filing = schema == STATE_FILING_NATIVE_SCHEMA
-            cls.multi_state = schema in (MULTI_STATE_NATIVE_SCHEMA, STATE_FILING_NATIVE_SCHEMA)
+            cls.multi_state = cls.state_catalog or schema in (MULTI_STATE_NATIVE_SCHEMA, STATE_FILING_NATIVE_SCHEMA)
             cls.saved_jurisdiction = saved['Inputs']['B136'].value if cls.multi_state else 'CA'
 
     def test_opening_and_projection_horizon(self):
@@ -124,8 +126,12 @@ class ScenarioWorkbookTests(unittest.TestCase):
             if self.multi_state:
                 downgraded = Path(folder) / 'downgraded-native-schema.xlsx'
                 write_values(_WORKBOOK, downgraded, {'Risk_Data': {'Z2': 'retirement-risk-native-v1'}})
-                schema_error = ('Risk_Data!Z2: the combined preview cannot produce a market run' if self.state_filing
-                                else 'Tax_Tables!B266: use an explicit multi-state')
+                if self.state_catalog:
+                    schema_error = 'Risk_Data!Z2: the state catalog preview cannot produce a market run'
+                elif self.state_filing:
+                    schema_error = 'Risk_Data!Z2: the combined preview cannot produce a market run'
+                else:
+                    schema_error = 'Tax_Tables!B266: use an explicit multi-state'
                 with self.assertRaisesRegex(ScenarioError, schema_error):
                     load_scenario(downgraded)
                 write_values(_WORKBOOK, changed, {'Tax_Tables': {'B266': None}})
@@ -137,6 +143,11 @@ class ScenarioWorkbookTests(unittest.TestCase):
                 error = 'Projection!BY4: cannot identify the legacy California tax layout'
             with self.assertRaisesRegex(ScenarioError, error):
                 load_scenario(changed)
+            if self.state_catalog:
+                missing_version = Path(folder) / 'missing-catalog-version.xlsx'
+                write_values(_WORKBOOK, missing_version, {'Tax_Tables': {state_catalog.TEXAS_VERSION_CELL: None}})
+                with self.assertRaisesRegex(ScenarioError, 'Tax_Tables!B272: missing or unsupported multi-state'):
+                    load_scenario(missing_version)
 
     def test_explicit_state_policy_preserves_its_versioned_digest(self) -> None:
         """Keep the distinct v2 digest and use the same native digest through both entry points."""
