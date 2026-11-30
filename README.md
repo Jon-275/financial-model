@@ -6,7 +6,7 @@ The model estimates taxes for a single person or a couple filing jointly who liv
 
 **[Download the workbook](https://github.com/Jon-275/financial-model/releases/download/v1.3.0/retirement-model.xlsm)** · **[View the website](https://jon-275.github.io/financial-model/)** · **[Preview the report](https://github.com/Jon-275/financial-model/releases/download/v1.3.0/retirement-plan-example.pdf)**
 
-<a href="docs/examples/retirement-plan-example.pdf"><img src="docs/images/summary.png" alt="Fictional retirement report showing the outlook and simulated portfolio balances" width="680"></a>
+<a href="https://github.com/Jon-275/financial-model/releases/download/v1.3.0/retirement-plan-example.pdf"><img src="docs/images/summary.png" alt="Fictional retirement report showing the outlook and simulated portfolio balances" width="680"></a>
 
 *Page 1 of the six-page report for a fictional single filer in Florida.*
 
@@ -47,6 +47,6 @@ Follow the tabs from left to right:
 
 ## Development
 
-For development, see the [build and test guide](tests/README.md). [Tax data review](docs/annual-tax-review.md) · [Website and release maintenance](docs/publishing.md) · [Releases](https://github.com/Jon-275/financial-model/releases)
+For development, see the [build and test guide](tests/README.md) and the [state expansion pilot](docs/development/state-expansion-plan.md#published-workbook-and-pilot). [Tax data review](docs/annual-tax-review.md) · [Website and release maintenance](docs/publishing.md) · [Releases](https://github.com/Jon-275/financial-model/releases)
 
 The original workbook, source code and documentation use the [Apache 2.0 license](LICENSE).
