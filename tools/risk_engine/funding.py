@@ -26,6 +26,7 @@ class FundingInputs:
     aca_actual: float = 0.0
     aca_benchmark: float = 0.0
     aca_fpl: float = 0.0
+    opening_brokerage_basis: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

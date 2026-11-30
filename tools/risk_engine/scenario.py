@@ -942,6 +942,17 @@ def _validate_irmaa_year(row: int, health: Cells, inputs: Mapping[int, Cell],
     _matches(health['Y'], magi, f'Healthcare!Y{row}')
 
 
+def _projection_phase(step: int, age: int | float, retirement_age: int | float) -> str:
+    """Name the workbook phase for the elapsed projection year."""
+    if step == 0:
+        return 'Start'
+    if age < retirement_age:
+        return 'Working'
+    if age < 60:
+        return 'Bridge'
+    return 'Pre-Medicare' if age < 65 else 'Medicare'
+
+
 def _validate_year(row, p, cash, health, roth, checks, inputs, one_offs, real_wage_growth, *,
                    lookback_projection: Cells | None = None) -> None:
     step = row - _FIRST_ROW
@@ -953,9 +964,7 @@ def _validate_year(row, p, cash, health, roth, checks, inputs, one_offs, real_wa
     working = age < inputs[10]
     survivor = not primary_only and is_joint_plan_survivor(step, age, inputs[54])
     filing = 'Single' if primary_only or survivor else 'MFJ'
-    phase = 'Start' if step == 0 else ('Working' if working else
-                                       'Bridge' if age < 60 else
-                                       'Pre-Medicare' if age < 65 else 'Medicare')
+    phase = _projection_phase(step, age, inputs[10])
     projection_expected = dict(A=step, B=year, C=age, D=spouse, E=phase, F=filing, G=index, H=(1 + inputs[14]) ** (year - _OPENING_YEAR))
     if PROFILE_ROW in inputs:
         projection_expected[HOUSEHOLD_COLUMN] = 'Single' if primary_only else 'Survivor' if survivor else 'Joint'
