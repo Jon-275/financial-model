@@ -1,7 +1,7 @@
 """Identify supported state tax rules and their published data vintages."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 WORKBOOK_STATE_POLICY_SCHEMA = 'workbook-state-policy-v1'
@@ -81,6 +81,8 @@ KANSAS_CANDIDATE_POLICY = StatePolicy(
     income_source='https://www.ksrevenue.gov/taxnotices/notice26-11.pdf',
     sdi_source='https://www.kslegislature.gov/b2023_24/laws/044_000_0000_chapter/044_007_0000_article/044_007_0018_section/044_007_0018_k/',
 )
+
+KANSAS_PLANNING_POLICY = replace(KANSAS_CANDIDATE_POLICY, version='ks-individual-2027-nominal-v1')
 
 _MULTI_STATE_POLICIES = {policy.jurisdiction: policy for policy in (CALIFORNIA_POLICY, FLORIDA_POLICY)}
 _ENGINE_POLICIES = {**_MULTI_STATE_POLICIES, TEXAS_POLICY.jurisdiction: TEXAS_POLICY}
