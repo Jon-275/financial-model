@@ -13,7 +13,7 @@ _TAB_ORDER = (
     'Start Here', 'Inputs', 'Summary', *DECISION_TABS, INDEX,
     *(name for _, schedules in DETAIL_GROUPS for name, _, _ in schedules),
 )
-_INPUT_GROUPS = ((55, 57), (59, 60), (102, 124))
+_INPUT_GROUPS = ((13, 14), (28, 30), (38, 41), (55, 57), (59, 60), (86, 98), (102, 124))
 
 
 def _tab_name(name):

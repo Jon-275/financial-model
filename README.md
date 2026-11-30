@@ -19,6 +19,10 @@ The model estimates taxes for a single person or a couple filing jointly who liv
 
 You do not need Python or a copy of the source code. Save a private copy before entering personal figures.
 
+## Learn with the fictional workbook
+
+Start by reading the included plan, then try a one-input comparison. The lessons cover investing early, entering your own figures, and reading and saving the report. [Workbook lessons](docs/README.md#learn-by-doing)
+
 ## Test different scenarios
 
 Start with the [fictional Single plan](docs/getting-started.md). On **Inputs**, choose the **State tax jurisdiction** in row **136** and **Household filing profile** in row **137** for each scenario. To compare just retirement age or spending, save the first **Summary**, then change that one input in the same scenario. Run market risk again before comparing market results.

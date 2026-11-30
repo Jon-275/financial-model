@@ -17,6 +17,7 @@ from openpyxl.formula.tokenizer import Tokenizer
 from openpyxl.utils.cell import get_column_letter, range_boundaries
 from openpyxl.utils.datetime import CALENDAR_MAC_1904, CALENDAR_WINDOWS_1900
 
+import input_navigation
 import input_record
 import model_plan
 import native_package
@@ -133,10 +134,13 @@ class ReportStructureTests(unittest.TestCase):
         workbook_guide.configure(put, with_state_filing=True)
         self.assertIn('Keep Example plan selected', self.cells['README']['B11'])
         self.assertIn('65 in D10', self.cells['README']['B11'])
-        self.assertIn('136–137', self.cells['Inputs']['A2'])
+        self.assertIn('links in row 5', self.cells['Inputs']['A2'])
         self.assertIn('B71<>"OK",B71', self.cells['Inputs']['A3'])
         self.assertIn('change only D10', self.cells['Inputs']['A3'])
-        self.assertEqual(self.cells['Inputs']['J13'], 'Tax and shared settings')
+        input_navigation.configure(put, with_state=True, with_profile=True)
+        self.assertEqual(self.cells['Inputs']['A5'], 'State and filing')
+        self.assertIn('LEFT(B7,31)&" · "&B136&" · "&B137', self.cells['Inputs']['C4'])
+        self.assertEqual(self.cells['Inputs']['J12'], 'Shared year and cost settings')
 
     def test_combined_input_rows_leave_room_for_wrapped_notes(self) -> None:
         """Increase height for combined choices and dated-return guidance only."""
@@ -150,6 +154,31 @@ class ReportStructureTests(unittest.TestCase):
                 report_layout.apply('Inputs', root, {}, [], 0, with_state_filing=combined)
                 self.assertEqual([row.get('ht') for row in data],
                                  ['0', *(['34' if combined else None] * 7), None])
+
+    def test_input_shortcuts_are_visible_and_point_to_existing_groups(self) -> None:
+        """Expose the first four tasks in the frozen header without moving inputs."""
+        for with_state, with_profile, target in (
+            (False, False, 130), (False, True, 137), (True, False, 136), (True, True, 137),
+        ):
+            with self.subTest(with_state=with_state, with_profile=with_profile):
+                root = etree.Element(X + 'worksheet')
+                etree.SubElement(etree.SubElement(root, X + 'sheetViews'), X + 'sheetView')
+                etree.SubElement(root, X + 'sheetData')
+                report_layout.apply('Inputs', root, {}, [], 0, with_state_policy=with_state,
+                                    with_single_filing_profile=with_profile)
+                links = {link.get('ref'): link.get('location') for link in root.find(X + 'hyperlinks')}
+                self.assertEqual(
+                    {cell: links[cell] for cell in ('A5', 'C5', 'E5', 'G5')},
+                    {'A5': f'Inputs!A{target}', 'C5': 'Inputs!A8',
+                     'E5': 'Inputs!A25', 'G5': 'Inputs!A36'},
+                )
+                self.assertEqual(links['B5'], 'Inputs!J7')
+                self.assertEqual(links['J7'], 'Inputs!A44')
+                self.assertEqual(links['J12'], 'Inputs!A130')
+                view = root.find(f'{X}sheetViews/{X}sheetView')
+                self.assertEqual(view.get('zoomScale'), '90')
+                merges = {cell.get('ref') for cell in root.find(X + 'mergeCells')}
+                self.assertTrue({'C5:D5', 'E5:F5'}.issubset(merges))
 
     def test_chart_retains_distinct_series_and_quieter_age_labels(self) -> None:
         """Keep the chart data contract while making the visible key easier to read."""

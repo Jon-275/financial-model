@@ -7,6 +7,7 @@ import state_catalog
 from lxml import etree as E
 from openpyxl.utils.cell import coordinate_from_string, column_index_from_string, get_column_letter
 
+import input_navigation
 import input_record
 from workbook_guide import TABLE_GUIDES, TAX_LINKS
 from plan_report import APPENDIX, CONVERSION_DETAIL, DECISION_TABS, DETAIL_GROUPS, DOLLAR_VIEW_CELL, FUTURE_DOLLARS, INDEX, INDEX_LINK_ROW, METRICS, METRICS_REF, METRIC_SECTIONS, REPORT_PAGE_BREAKS, TODAY_DOLLARS, index_rows
@@ -341,18 +342,21 @@ def _collapse_empty_return_rows(root):
             row.set('customHeight', '1')
 
 
-def _style_inputs(root, styles, number_formats, active_fill, *, with_state_filing: bool = False,
-                  with_oregon_preview: bool = False, with_oregon_marketplace: bool = False):
+def _style_inputs(root: E._Element, styles: dict, number_formats: list[str], active_fill: int, *,
+                  with_state_policy: bool = False,
+                  with_state_filing: bool = False, with_single_filing_profile: bool = False,
+                  with_oregon_preview: bool = False, with_oregon_marketplace: bool = False) -> None:
     """Lay out editable scenario cells and their validation messages."""
     view = root.find(f'{X}sheetViews/{X}sheetView')
-    view.set('showGridLines', '0')
-    _columns(root, (39, 16, 11, 15, 15, 17, 43, 10, 3, 29))
+    view.set('zoomScale', '90')
+    view.set('zoomScaleNormal', '90')
+    _columns(root, (39, 16, 11, 15, 15, 17, 43, 10, 3, 32))
     all_entries = {
         'A1': 'report_title', 'A2': 'report_body', 'A3': 'report_caption', 'A4': 'report_section',
         'B4': 'report_active', 'C4': 'report_caption', 'G4': 'report_link',
     }
     headers = {6, 74}
-    sections = {7, 15, 25, 32, 36, 42, 44, 46, 53, 58, 70, 73, 85, 100, 130}
+    sections = {7, 8, 15, 25, 32, 36, 42, 44, 46, 53, 58, 70, 73, 85, 100, 101, 130, 136, 137}
     oregon_rows = state_catalog.OREGON_PAYROLL_ROWS if with_oregon_preview else ()
     if with_oregon_marketplace:
         oregon_rows = (*oregon_rows, *state_catalog.OREGON_MARKETPLACE_ROWS.values())
@@ -361,7 +365,7 @@ def _style_inputs(root, styles, number_formats, active_fill, *, with_state_filin
     for row in root.find(X + 'sheetData'):
         row_index = int(row.get('r'))
         if row_index <= 135:
-            row.set('ht', str({1: 38, 2: 28, 4: 25, 6: 30}.get(row_index, 30 if row_index in sections else 27)))
+            row.set('ht', str({1: 38, 2: 28, 4: 25, 5: 23, 6: 30}.get(row_index, 30 if row_index in sections else 27)))
             row.set('customHeight', '1')
         elif (with_state_filing and 136 <= row_index <= 142
               or with_oregon_preview and (row_index in oregon_rows or row_index == oregon_status_row)):
@@ -393,15 +397,14 @@ def _style_inputs(root, styles, number_formats, active_fill, *, with_state_filin
             if style:
                 cell.set('s', styles[style])
     _collapse_empty_return_rows(root)
-    merges = ['A2:G2', 'A3:G3', 'C4:F4']
+    merges = ['A2:G2', 'A3:G3', 'C4:F4', *input_navigation.HEADER_MERGES]
     if with_oregon_preview:
         merges.append(f'{state_catalog.OREGON_STATUS}:F{oregon_status_row}')
     _merges(root, merges)
+    links = input_navigation.links(with_state=with_state_policy, with_profile=with_single_filing_profile)
     _link(root, {
-        'G4': "'Summary'!B3", 'J5': 'Inputs!A8', 'J6': 'Inputs!A25',
-        'J7': 'Inputs!A36', 'J8': 'Inputs!A44', 'J9': 'Inputs!A53',
-        'J10': 'Inputs!A73', 'J11': 'Inputs!A85', 'J12': 'Inputs!A101',
-        'J13': 'Inputs!A130', 'J15': "'Summary'!B3",
+        'G4': 'Summary!B3',
+        **{cell: target for cell, (_, target) in links.items()},
         'J16': f'Summary!B{input_record.FIRST_ROW + 1}',
     })
     existing = root.findall(X + 'conditionalFormatting')
@@ -446,7 +449,8 @@ def summary_merges():
 def apply(name: str, root: E._Element, style_ids: dict, numbers: list[str], active_fill: int,
           *, print_tax_scope: str | None = None,
           with_state_policy: bool = False, with_multi_state_policy: bool = False,
-          with_state_filing: bool = False, with_oregon_preview: bool = False,
+          with_state_filing: bool = False, with_single_filing_profile: bool = False,
+          with_oregon_preview: bool = False,
           with_oregon_marketplace: bool = False) -> None:
     """Apply report presentation, including reserved caption cells on explicit candidates."""
     view = root.find(f'{X}sheetViews/{X}sheetView')
@@ -470,7 +474,8 @@ def apply(name: str, root: E._Element, style_ids: dict, numbers: list[str], acti
         _link(root, LINKS)
         root.find(X + 'dimension').set('ref', 'A1:I20')
     elif name == 'Inputs':
-        _style_inputs(root, style_ids, numbers, active_fill, with_state_filing=with_state_filing,
+        _style_inputs(root, style_ids, numbers, active_fill, with_state_policy=with_state_policy,
+                      with_state_filing=with_state_filing, with_single_filing_profile=with_single_filing_profile,
                       with_oregon_preview=with_oregon_preview, with_oregon_marketplace=with_oregon_marketplace)
     elif name == 'Summary':
         _columns(root, (3, 8, 7, 12.5, 12.5, 12.5, 12.5, 12.5, 12.5, 3, 28))

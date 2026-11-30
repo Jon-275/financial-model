@@ -24,6 +24,8 @@ Scenarios **2** and **3** use a California couple filing jointly and have their 
 
 If a plan shows a shortfall, read the first unpaid cost and the age and year it occurs. A positive ending balance can coexist with an earlier unpaid bill. [Read the first-shortfall example](model-guide.md#first-shortfall)
 
+For another one-input comparison, see how a change in annual savings affects the plan. [Investing early lesson](investing-early.md)
+
 ## Asset_Allocation and Risk_Settings: review and run
 
 When you want to test market outcomes, review the investment mix on **Asset_Allocation**. On **Risk_Settings**, enter **100** in **Paired market paths** (**B29**) for exploration. For comparisons, keep the seed, pair count, return convention and inflation settings consistent across plans.

@@ -96,10 +96,9 @@ def configure(put: Callable[[str, str, str, str], None], *, with_state_filing: b
         if with_oregon_full_horizon:
             tax_note = 'Oregon uses dated income forecasts and payroll assumptions. See Oregon_Dated_Schedule.'
         put('README', 'B11', STATE_FILING_COMPARISON, 'report_body')
-        put('Inputs', 'A2', 'Choose a scenario in B4. Use the shaded cells in its column. State and filing are in rows 136–137.', 'report_body')
+        put('Inputs', 'A2', 'Choose a scenario in B4. Use the links in row 5 and edit the shaded cells in your scenario column.', 'report_body')
         put('Inputs', 'A3', '=IF(B71<>"OK",B71,IF(B70=0,\'Planning Metrics\'!$B$25,'
             '"Save the first Summary. To compare retirement ages, change only D10 in Example plan."))', 'report_caption')
-        put('Inputs', 'J13', 'Tax and shared settings', 'report_link')
         if with_oregon_full_horizon:
             put('README', 'B11', 'Oregon covers ordinary income through age 105. Brokerage cash stays at cost on each path.',
                 'report_body')

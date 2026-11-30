@@ -207,7 +207,9 @@ def main():
             report_layout.apply(layout_name, root, style_ids, number_formats, active_fill,
                                 print_tax_scope='US federal and Kansas taxes.' if with_kansas_preview else None,
                                 with_state_policy=with_state_policy, with_multi_state_policy=with_multi_state_policy,
-                                with_state_filing=with_state_filing, with_oregon_preview=with_oregon_preview,
+                                with_state_filing=with_state_filing,
+                                with_single_filing_profile=with_single_filing_profile,
+                                with_oregon_preview=with_oregon_preview,
                                 with_oregon_marketplace=with_oregon_marketplace)
             native_layout.apply(n, root, style_ids, number_formats, active_fill)
             decision_layout.apply(n, root, style_ids, number_formats, baseline_strings)

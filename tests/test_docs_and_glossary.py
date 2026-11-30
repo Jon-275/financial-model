@@ -11,6 +11,7 @@ USER_DOCS = (
     'docs/README.md',
     'docs/glossary.md',
     'docs/getting-started.md',
+    'docs/investing-early.md',
     'docs/model-guide.md',
     'docs/model-methods.md',
     'docs/risk-analysis.md',

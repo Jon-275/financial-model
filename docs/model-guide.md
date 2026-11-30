@@ -20,13 +20,15 @@ Macros are needed for **Run market risk**. Follow your organization's macro poli
 
 Choose a scenario in **B4** and edit its shaded cells. Column D holds the example, E compares later retirement and F compares spending 10% less in retirement. Column B shows the active values; some are calculated.
 
-Use **Jump to** to move through the input groups. Enter ages, income, savings and spending first, then review account access, healthcare and tax inputs. Use today's dollars unless the cell says otherwise. The opening year is in **B130**; the forecast starts the following year.
+Set up the household first, then enter ages and pay, savings and contributions, and spending and healthcare. Review benefits, later-life costs and account access when they apply. Use today's dollars unless the cell says otherwise. The opening year is in **B130**. The forecast starts the following year.
+
+In **v1.3.0**, use **Jump to** to find each group. In builds with the updated Inputs layout, the links in row **5** take you directly to the four common groups. The selected scenario, state and filing profile appear beside the selector. Choose **More inputs** to find benefits, one-time expenses and other details.
 
 The [input reference](input-reference.md) follows the rows on this sheet. It explains which amounts to include, blank versus zero, and special values such as **999 = off**.
 
 Blue cells are editable. The highlighted scenario column supplies the active values used by the plan.
 
-Open **Jump to → Tax and shared settings**. Select the shaded **State tax jurisdiction** cell in row **136** to reveal its dropdown. Choose `CA` or `FL`. In row **137**, use the same scenario column to choose the **Household filing profile**. Use `Joint` for a couple filing jointly or `Single` for one person. Check the active values in column B.
+Open **Jump to → Tax and shared settings** in v1.3.0, or choose **State and filing** in row **5** in builds with the updated Inputs layout. Select the shaded **State tax jurisdiction** cell in row **136** to reveal its dropdown. Choose `CA` or `FL`. In row **137**, use the same scenario column to choose the **Household filing profile**. Use `Joint` for a couple filing jointly or `Single` for one person. Check the active values in column B.
 
 Enter figures for the selected household. For `Single`, use your own income, spending, benefits and accounts. For `Joint`, include both people and review the survivor settings. As needed for detailed Medicare, enter the status, year and income of each past return separately. [Input reference](input-reference.md#tax-filing-and-shared-settings)
 
