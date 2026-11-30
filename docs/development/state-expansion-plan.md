@@ -4,7 +4,7 @@ Add four full-year resident state options alongside California and Florida. Keep
 
 ## Published workbook and pilot
 
-The [v1.3.0 workbook and PDF](https://github.com/Jon-275/financial-model/releases/tag/v1.3.0) are the current public downloads. The workbook offers California and Florida for Single and Joint households. Four more states are in development. Windows remains unverified.
+The public workbook offers California and Florida for Single and Joint households. Choose the state in **Household and plan dates** on **Plan Inputs**. Four more states are in development. Windows remains unverified. [Current release](https://github.com/Jon-275/financial-model/releases/tag/v1.4.0)
 
 | State in the pilot | What has been tested | What is still needed |
 | --- | --- | --- |

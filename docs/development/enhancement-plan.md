@@ -6,7 +6,7 @@ Status on November 30, 2026. The delivery ledger tracks implementation and relea
 
 Use the published `v1.0.0` workbook and source commit `6573e1e` as the comparison point. The release records Excel for Mac 16.115 and a reconciled 1,000-pair run with 33 stresses. It already includes a native runner, guidance for 100 and 1,000 pairs, a fictional walkthrough, a six-page report, and federal and California calculations. The reconciled Mac timing matrix is the basis for the public runtime guidance. D1 established the 100-pair Mac baseline. [Measured runtimes](../risk-analysis.md#measured-runtime) · [Baseline release](https://github.com/Jon-275/financial-model/releases/tag/v1.0.0) · [D1 baseline](desktop-verification.md#november-24-2026-baseline)
 
-The target is a faster, easier-to-use local planner with reproducible financial results. Desktop verification covers licensed Excel for Mac. Excel for Windows remains unverified. Keep the ledgers open to inspection, use fictional release fixtures, and keep household data offline. Verify each tax jurisdiction before adding it to release claims. The current public release is [v1.3.0](https://github.com/Jon-275/financial-model/releases/tag/v1.3.0).
+The target is a faster, easier-to-use local planner with reproducible financial results. Desktop verification covers licensed Excel for Mac. Excel for Windows remains unverified. Keep the ledgers open to inspection, use fictional release fixtures, and keep household data offline. Verify each tax jurisdiction before adding it to release claims. The current public release is [v1.4.0](https://github.com/Jon-275/financial-model/releases/tag/v1.4.0).
 
 ## Delivery ledger
 
@@ -22,7 +22,7 @@ Each open row is a branch or a short stack. The owner column names an accountabl
 | D4 | Required drift check and workflow-event rehearsal | Repository maintainer | A drifted head blocks merging, labels cannot bypass it, existing gates still required | **Complete**. The reusable workflow reports **drift / Repository drift check**. GitHub Actions [detected a deliberate change](https://github.com/Jon-275/financial-model/actions/runs/46058858980), kept the failure through both label events, and [passed after restoration](https://github.com/Jon-275/financial-model/actions/runs/46059154247). See [rollout evidence](https://github.com/Jon-275/financial-model/pull/80) and [active branch rules](https://github.com/Jon-275/financial-model/rules). |
 | R1 | Time and count native runner stages, after D1. 2–4 days | VBA engineer | Instrumentation parity and a cold/warm Mac baseline | **Complete**. [24/24 Mac release timings verified](desktop-verification.md#november-25-2026-mac-matrix). [Four standard Mac stage profiles verified](desktop-verification.md#november-25-2026-mac-stage-profiles) on diagnostic source `042d6a7`. [PR #37](https://github.com/Jon-275/financial-model/pull/37). |
 | R2 | Fix measured performance bottlenecks, one cause per PR, after the R1 Mac baseline. 4–10 days for first candidate | VBA engineer and quant reviewer | Matched Mac timing and independent reconciliation of financial results | **Open**. [Matched 1,000-pair Mac proof comparison](desktop-verification.md#replicated-1000-pair-mac-funding-proof-comparison) reconciled all eight captures. The proof warm median was 22.97% lower and missed the 25% target. Production qualification remains open for stale funding, tax and benefit boundaries, conversion policies and unfunded years. |
-| U1 | Improve the first-use flow, Explore/Final controls and reporting. 3–6 days | UX designer and Excel engineer | Maintainer walkthrough and accessibility checks pass. Report and native run remain equivalent. | **Open**. v1.0.1 brought the workbook, tagged PDF, matching previews and guides together. The ordered Inputs preview and course are ready for source review. Native market and release qualification are pending. [Documentation rollout evidence](first-use-report-evidence.md) · [Ordered Inputs evidence](#ordered-inputs-preview). |
+| U1 | Improve the first-use flow, Explore/Final controls and reporting. 3–6 days | UX designer and Excel engineer | Maintainer walkthrough and accessibility checks pass. Report and native run remain equivalent. | **Complete in v1.4.0**. The ordered form, workbook lessons, native market runs and matching reports passed release qualification. [Input redesign PR #162](https://github.com/Jon-275/financial-model/pull/162) · [Mac and release evidence](#ordered-inputs-native-qualification) · [Release](https://github.com/Jon-275/financial-model/releases/tag/v1.4.0) |
 | T1 | Introduce a versioned state policy contract with California as the only exposed state, after P0. 3–5 days | Financial engineer | Exact legacy behavior, validated state identity through every consumer, and published matching workbook and report | **Complete**. [v1.1.0](https://github.com/Jon-275/financial-model/releases/tag/v1.1.0) published after Mac and Calc qualification. The workbook, tagged PDF, website previews and download checksums match. [Production evidence](model-contracts.md#california-production-candidate) · [Release PR](https://github.com/Jon-275/financial-model/pull/107) |
 | T2 | Add Florida as the pilot and release it with independently verified documentation, after T1. 3–6 days | Tax owner and financial engineer | Official sources, state/federal golden fixtures, annual refresh owner, full workbook and report evidence | **Complete in v1.2.0**. Calc reconciled 4,032 annual and trial values and 124 conversion checks. Excel for Mac reconciled 1,000 pairs, 33 stresses and three ranked funding histories. Save, reopen, six native prints and the matching tagged PDF passed. [Tax engine](https://github.com/Jon-275/financial-model/pull/108) · [Workbook and Calc](https://github.com/Jon-275/financial-model/pull/109) · [Desktop and report evidence](model-contracts.md#florida-desktop-qualification) · [Release](https://github.com/Jon-275/financial-model/releases/tag/v1.2.0) |
 | T3 | Add Texas, Kansas, Missouri and Oregon in separate policy PRs | Tax owner and state policy reviewers | Annual source records, independent state and profile checks, and matched public workbook, report and guides | **Open**. Texas has an audited workbook and matching report. Oregon has Mac evidence for the guarded native workbook and Calc evidence for the separate Single Marketplace preview. Kansas has a guarded 2027 Calc preview. Missouri has 2026 owner income checks and a bracket-only 2027 forecast. [State qualification and release work](state-expansion-plan.md#published-workbook-and-pilot) |
@@ -51,16 +51,60 @@ Florida Single and California Joint, each with and without the roof expense.
 Both blank-expense cases reproduced the baseline. Invalid pasted state and
 expense values blocked the projection. Windows remains unverified.
 
-The release workbook still uses the existing published layout. The ordered
-candidate supports base projections, with the native market and release
-checks still to complete. [Build and verify the candidate](../../tests/README.md#verify-ordered-inputs)
+The production workbook uses this layout. [Build and verify the workbook](../../tests/README.md#verify-ordered-inputs)
+
+### Ordered Inputs native qualification
+
+On November 30, 2026, desktop Excel for Mac 16.115.26112215 on Apple M5 Pro
+and macOS 26.7.3 (25G342) recalculated the four fictional state and household
+cases. Each matched the independent calculation for the base plan, fixed and
+flexible paths, all 33 stresses, and three ranked funding histories. The
+1,000-pair case started from the exact packaged workbook. Timings cover
+the native run before save and apply to these cases.
+
+| State | Household filing profile | Pairs | Outcomes | Annual fields checked | Native time |
+| --- | --- | ---: | ---: | ---: | ---: |
+| FL | Single | 1,000 | 2,033 | 5,760 | 968.03 s |
+| CA | Single | 25 | 83 | 5,760 | 55.27 s |
+| CA | Joint | 25 | 83 | 5,760 | 49.23 s |
+| FL | Joint | 25 | 83 | 5,760 | 45.46 s |
+
+The full run reconciled 573,306 trial fields, 378 funding balance fields,
+three ranked path IDs and 14,367 funding ledger fields. The save reopened
+with the same current result, completion record, and file hash. Changing the
+state or filing profile on **Plan Inputs** marked prior results stale and
+hid them from the reports. Each edit preserved 595,814 stored trial and
+funding fields. The Calc checks also covered all four state and filing
+combinations, the roof expense, and blank and invalid inputs.
+
+Four Mac Summary PDFs passed in Letter and A4, each in today's and
+future dollars. Both Annual Detail exports showed the opening year and 60
+projection years and matched 549 saved cells each. The largest native chart
+difference was 0.829 PDF points. The six-page tagged example matched 324 Summary cells and
+244 chart values and includes six bookmarks. The website previews came
+from pages 1, 3 and 5 of that PDF. Excel for Windows remains unverified.
+
+| Native Mac export | Paper | View | Pages | Cells checked | SHA-256 |
+| --- | --- | --- | ---: | ---: | --- |
+| Summary | Letter | Today's dollars | 6 | 324 | `2149b9eecf958f429b5db1638c75e53c883a7a90807713de3c1d61ca33314423` |
+| Summary | A4 | Today's dollars | 6 | 324 | `89116c3e74fb20c6ae9cc9531790ddc487065fda8189c337bf970eff68c214fe` |
+| Summary | Letter | Future dollars | 6 | 324 | `4c3158036e6f42e55726db712670421d6152ee20dd3203ccf3724bd44b1426d8` |
+| Summary | A4 | Future dollars | 6 | 324 | `806389769447e6838f22d05fc72c7a01300a81954cd88a80e422d13eaf13fdf2` |
+| Annual Detail | Letter | Today's dollars | 2 | 549 | `bc37b89e0960acb766dd91468daa7bb45c6b591b00dc627e0797f0a9287c6158` |
+| Annual Detail | A4 | Today's dollars | 2 | 549 | `2984b4cba852196705b50f6525f25deb0a7676df796df9a3f8de627f33ca5395` |
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Released workbook | `103fcde680da574b70d8b854d0905bd01a7f4f228740aa3804a6dfff92d58f00` |
+| Reopened Mac save | `a319a36f52ccb77e1148c03a4ef24472fb5639010be888f5bceffe54dc31501c` |
+| Independent 1,000-pair reference | `36f009e41c51e855764baf91c83a81d2945637f50a7ed0c9961af0c4cae25a73` |
+| Tagged example PDF | `f2399309e3edffc74dc4760cb11dbf05ae490c3634d62bced95ac78352f2c479` |
 
 ## Next work
 
 1. Rehearse the California and Florida annual tax review before adding more states. Record effective years, agency sources, the checks that changed, and the maintainer who reviewed them. [Annual tax review](../annual-tax-review.md)
 2. Continue separate returns in a separate change by carrying owner data across years and integrating coverage, funding and risk. Extend the bounded dependent-household scenarios through filing transitions, coverage and asset funding.
 3. Keep R2 separate from tax releases. Verify the production stale-funding repair and selected draw against independent cases for tax and benefit boundaries, conversion policies and unfunded years. Then run matched 1,000-pair warm full-range benchmarks on Mac. Target at least a 25% reduction in warm median runtime, with no more than 10% regression on any other required fixture.
-4. Prioritize U1 changes from maintainer walkthroughs and documented support issues. Verify the workbook flow, accessibility and matching report.
 
 Use the California and Florida maintenance cycle when qualifying Texas, Kansas, Missouri and Oregon. Keep tax, native-runner and first-use changes in separate worktrees until release integration.
 
