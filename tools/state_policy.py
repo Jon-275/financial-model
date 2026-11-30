@@ -72,6 +72,16 @@ TEXAS_POLICY = StatePolicy(
     sdi_source='https://apps.twc.texas.gov/UBS/afbfaq.do',
 )
 
+# The independent annual candidate has its own identity outside the workbook catalog.
+KANSAS_CANDIDATE_POLICY = StatePolicy(
+    jurisdiction='KS',
+    version='ks-individual-2027-candidate-v1',
+    published_income_year=2027,
+    published_sdi_year=None,
+    income_source='https://www.ksrevenue.gov/taxnotices/notice26-11.pdf',
+    sdi_source='https://www.kslegislature.gov/b2023_24/laws/044_000_0000_chapter/044_007_0000_article/044_007_0018_section/044_007_0018_k/',
+)
+
 _MULTI_STATE_POLICIES = {policy.jurisdiction: policy for policy in (CALIFORNIA_POLICY, FLORIDA_POLICY)}
 _ENGINE_POLICIES = {**_MULTI_STATE_POLICIES, TEXAS_POLICY.jurisdiction: TEXAS_POLICY}
 
