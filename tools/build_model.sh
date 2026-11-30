@@ -3,11 +3,11 @@ set -euo pipefail
 
 candidate_mode=
 case ${1:-} in
-  --california-candidate|--state-filing-candidate) candidate_mode=$1; shift ;;
+  --california-candidate|--state-filing-candidate|--ordered-inputs-candidate) candidate_mode=$1; shift ;;
 esac
 
 if [[ $# -ne 2 ]]; then
-  printf 'Usage: %s [--california-candidate|--state-filing-candidate] BASELINE.xlsx OUTPUT.xlsm\n' "$0" >&2
+  printf 'Usage: %s [--california-candidate|--state-filing-candidate|--ordered-inputs-candidate] BASELINE.xlsx OUTPUT.xlsm\n' "$0" >&2
   exit 2
 fi
 
@@ -49,6 +49,8 @@ write_values(argv[1], argv[2], {'Inputs': {'D136': 'FL', 'D137': 'Single'}})
 PYTHON
   draft="$temp_dir/draft/release-example.xlsx"
   set -- --test-state-filing-runtime
+elif [[ "$candidate_mode" == --ordered-inputs-candidate ]]; then
+  set -- --test-state-filing-runtime
 fi
 "$python_bin" "$tool_dir/native_bootstrap.py" "$draft" \
   "$temp_dir/example/retirement-model.xlsx" --soffice "$office_bin" "$@"
@@ -56,11 +58,13 @@ fi
 if [[ -n "$candidate_mode" ]]; then
   candidate="$temp_dir/retirement-model.xlsm"
   runner=--state-policy-preflight
-  if [[ "$candidate_mode" == --state-filing-candidate ]]; then
+  audit_mode=$candidate_mode
+  if [[ "$candidate_mode" == --state-filing-candidate || "$candidate_mode" == --ordered-inputs-candidate ]]; then
     runner=--state-filing-preflight
+    audit_mode=--state-filing-candidate
   fi
   "$python_bin" "$tool_dir/package_macro.py" "$runner" "$temp_dir/example/retirement-model.xlsx" "$candidate"
-  "$python_bin" -S -B "$tool_dir/check_workbook_commit.py" "$candidate_mode" "$candidate"
+  "$python_bin" -S -B "$tool_dir/check_workbook_commit.py" "$audit_mode" "$candidate"
   "$python_bin" -c 'from os import link; import sys; link(*sys.argv[1:])' "$candidate" "$output"
 else
   mkdir -p -- "$(dirname -- "$output")"

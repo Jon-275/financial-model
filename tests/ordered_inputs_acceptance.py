@@ -84,11 +84,21 @@ def verify_result(path: Path, scenario_id: int, roof: bool) -> float:
     return end
 
 
+def verify_unused_phase(path: Path) -> None:
+    """A plan ending before retirement can leave retirement spending blank."""
+    scenario = load_scenario(path, allow_state_filing_preview=True)
+    assert scenario.inputs[37] == 0
+    model = AnnualModel(scenario)
+    assert reconcile(model, model.run(model.baseline_returns, audit=True))['years'] == 2
+    print('PASS the unused retirement budget stays blank and calculates as zero.', flush=True)
+
+
 def verify_invalid(path: Path, text: str) -> None:
     """Reject edits that bypass Excel's entry rules."""
     with Workbook(path) as book:
         assert book['Inputs']['B70'].value == 0
         assert text in book[input_order.SHEET]['A3'].value
+        assert not any(cell.data_type == 'e' for row in book['Planning Metrics'].iter_rows() for cell in row)
     print(f'PASS pasted invalid input: {text}', flush=True)
 
 
@@ -111,13 +121,16 @@ def main() -> None:
             for scenario in (1, 2) for roof in (False, True)
         }
         invalid = [(pool.submit(run, 'state', {'D136': 'XX'}), 'state tax jurisdiction'),
-                   (pool.submit(run, 'expense', {'B75': 2032, 'C75': -1}), 'One-time expenses')]
+                   (pool.submit(run, 'expense', {'B75': 2032, 'C75': -1}), 'One-time expenses'),
+                   (pool.submit(run, 'age', {'D10': None}), 'Enter your retirement age')]
+        phase = pool.submit(run, 'unused-retirement', {'D53': 37, 'D37': None})
         for scenario, benchmark in ((1, 1957047.44343761), (2, 3733243.35615218)):
             clear = verify_result(cases[scenario, False].result(), scenario, False)
             with_roof = verify_result(cases[scenario, True].result(), scenario, True)
             assert isclose(clear, benchmark, rel_tol=0, abs_tol=.01) and with_roof < clear
         for future, text in invalid:
             verify_invalid(future.result(), text)
+        verify_unused_phase(phase.result())
 
 
 if __name__ == '__main__':

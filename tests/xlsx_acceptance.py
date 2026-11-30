@@ -23,6 +23,7 @@ from prepare_native_cache import prepare_cache_copy
 from state_catalog import NATIVE_SCHEMA as STATE_CATALOG_NATIVE_SCHEMA
 from state_filing import NATIVE_SCHEMA as STATE_FILING_NATIVE_SCHEMA
 from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY, MULTI_STATE_NATIVE_SCHEMA, WORKBOOK_JURISDICTION_ROW
+import input_order
 from workbook_recalc import recalculate
 
 
@@ -121,7 +122,8 @@ def prepare_xlsx(source: Path, destination: Path, overrides: dict, compact=False
             if 'Income_Targeting' not in overrides:
                 overrides={**overrides,'Income_Targeting':{'B5':126}}
                 keep_rows[parts['Targeting_Calc']]=1
-        sheet_overrides = {parts[name]: changes for name, changes in overrides.items()}
+        routed = input_order.route_entries(overrides, ordered=input_order.SHEET in parts)
+        sheet_overrides = {parts[name]: changes for name, changes in routed.items()}
         worksheet_parts = set(parts.values())
         for item in original.infolist():
             payload = original.read(item.filename)
@@ -159,6 +161,8 @@ def check_condition(wb, expected: dict, dollars_tolerance: float) -> None:
     actual = cell_value(wb, expected["cell"]) if "cell" in expected else row_value(wb, expected)
     if "equals" in expected:
         target = expected["equals"]
+        if isinstance(target, str) and input_order.SHEET in wb.parts:
+            target = target.replace('on Inputs', f'on {input_order.SHEET}')
         if isinstance(target, (int, float)) and not isinstance(target, bool):
             ok = isinstance(actual, (int, float)) and not isinstance(actual, bool) and abs(actual - target) <= expected.get("tolerance", dollars_tolerance)
         else:

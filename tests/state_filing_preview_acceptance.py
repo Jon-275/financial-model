@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
+import input_order
 from filing_profile import PROFILE_ROW
 from florida_policy_parity import CONVERSION_REQUEST, CONVERSION_SCENARIO, calculate, verify_conversions
 from irmaa_return_history_acceptance import COMMON
@@ -126,9 +127,13 @@ def main() -> None:
     parser.add_argument('--soffice', default='soffice')
     args = parser.parse_args()
     with ZipFile(args.workbook) as archive:
-        sheet = ElementTree.fromstring(archive.read(sheet_parts(archive)['Inputs']))
+        parts = sheet_parts(archive)
+        ordered = input_order.SHEET in parts
+        sheet_name, address = input_order.literal_location('D137', ordered=ordered)
+        sheet = ElementTree.fromstring(archive.read(parts[sheet_name]))
         rules = sheet.find(q('dataValidations'))
-        filing_rule, = (rule for rule in rules if rule.get('sqref') == 'D137:F137')
+        expected = address if ordered else 'D137:F137'
+        filing_rule, = (rule for rule in rules if rule.get('sqref') == expected)
         assert filing_rule.get('type') == 'list' and filing_rule.findtext(q('formula1')) == '"Joint,Single"'
     with TemporaryDirectory(prefix='state-filing-preview-') as directory, ThreadPoolExecutor(max_workers=2) as pool:
         root = Path(directory)

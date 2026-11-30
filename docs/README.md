@@ -1,6 +1,6 @@
 # Documentation
 
-The [v1.3.0 workbook](https://github.com/Jon-275/financial-model/releases/tag/v1.3.0) covers Single and Joint households living all year in California or Florida. Use desktop Excel for Mac and keep a private `.xlsm` copy. Windows remains unverified. Use fictional figures when asking for help.
+The [v1.4.0 workbook](https://github.com/Jon-275/financial-model/releases/tag/v1.4.0) covers Single and Joint households living all year in California or Florida. Use desktop Excel for Mac and keep a private `.xlsm` copy. Windows remains unverified. Use fictional figures when asking for help.
 
 ## Learn by doing
 
@@ -18,7 +18,7 @@ The [v1.3.0 workbook](https://github.com/Jon-275/financial-model/releases/tag/v1
 | Workbook tab | Guide |
 | --- | --- |
 | Start Here | [Try the example](getting-started.md) |
-| Inputs | [Set up a plan](model-guide.md#inputs) · [Input reference in row order](input-reference.md) |
+| Plan Inputs | [Set up a plan](model-guide.md#inputs) · [Input reference in row order](input-reference.md) |
 | Summary | [Read the six-page report](model-guide.md#summary) · [Print it](model-guide.md#print-your-plan) |
 | Planning Metrics | [Review the supporting figures](model-guide.md#planning-metrics) |
 | Asset_Allocation | [Review investment assumptions](model-guide.md#asset_allocation) |

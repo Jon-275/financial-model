@@ -3,11 +3,15 @@
 from collections.abc import Callable, Mapping
 import re
 
-from openpyxl.utils.cell import absolute_coordinate
-
 SHEET = 'Plan Inputs'
 MARKER = 'J1'
 VERSION = 'ordered-inputs-preview-v1'
+NATIVE_VERSION = 'ordered-inputs-native-v1'
+START_HERE = {
+    'B8': 'Open Plan Inputs and confirm Example plan. Use Summary to read the base result.',
+    'B11': 'Save the first Summary. On Plan Inputs, change only Retirement age in Example plan.',
+    'B12': 'Open Plan Inputs',
+}
 SECTION_START = 7
 SHARED = frozenset((130, 131, 132))
 SECTIONS = (
@@ -75,6 +79,14 @@ ENTRIES = {
 }
 
 
+def absolute_coordinate(address: str) -> str:
+    """Anchor the column and row of an address from the field map."""
+    found = re.fullmatch(r'([A-Z]+)([0-9]+)', address)
+    if found is None:
+        raise ValueError(f'Invalid input address {address!r}.')
+    return f'${found[1]}${found[2]}'
+
+
 def relay(address: str) -> str:
     """Forward a literal to the calculation grid while retaining an empty entry."""
     source = f"'{SHEET}'!{absolute_coordinate(ENTRIES[address])}"
@@ -107,7 +119,7 @@ def visible_issue(match: re.Match[str]) -> str:
 
 
 def configure(put: Callable[[str, str, object, str | None], None], values: Mapping[str, object],
-              template: Callable[[str], object]) -> None:
+              template: Callable[[str], object], *, native: bool = False) -> None:
     """Author the visible form and move its individual entry values out of the model grid."""
     def front(address: str, value: object, style: str) -> None:
         """Write a cell to the visible input sheet."""
@@ -154,6 +166,11 @@ def configure(put: Callable[[str, str, object, str | None], None], values: Mappi
         entry = value(source)
         front(target, '' if entry is None else entry, 'input')
         put('Inputs', source, relay(source), None)
+    # Excel INDEX returns zero for an empty literal cell. Keep that numeric
+    # result for the model while the relay preserves blank-versus-zero validation.
+    for row in (8, 9, 10, 12, 36, 37, 53):
+        selected = f'INDEX($D{row}:$F{row},1,$B$4)'
+        put('Inputs', f'B{row}', f'=IF({selected}="",0,{selected})', None)
     for address in ('B71', 'B84', 'B129', 'B142'):
         checks = values[address]
         if not isinstance(checks, str) or not checks.startswith('='):
@@ -162,9 +179,30 @@ def configure(put: Callable[[str, str, object, str | None], None], values: Mappi
         visible_checks = visible_checks.replace('on Inputs', f'on {SHEET}')
         visible_checks = visible_checks.replace('on One-time expenses', 'in One-time expenses')
         put('Inputs', address, visible_checks, None)
-    put('Inputs', MARKER, VERSION, 'note')
+    put('Inputs', MARKER, NATIVE_VERSION if native else VERSION, 'note')
+
+
+def literal_location(address: str, *, ordered: bool) -> tuple[str, str]:
+    """Find an editable field, retaining legacy and non-entry locations."""
+    if ordered and address in ENTRIES:
+        return SHEET, ENTRIES[address]
+    return 'Inputs', address
 
 
 def fixture_entries(values: Mapping[str, object]) -> dict[str, object]:
     """Translate canonical edit locations for disposable QA fixtures."""
     return {ENTRIES[address]: value for address, value in values.items()}
+
+
+def route_entries(overrides: dict, *, ordered: bool) -> dict:
+    """Translate logical fixture edits for a workbook with the ordered editor."""
+    if not ordered or 'Inputs' not in overrides:
+        return overrides
+    result = {sheet: dict(cells) for sheet, cells in overrides.items() if sheet != 'Inputs'}
+    for address, value in overrides['Inputs'].items():
+        sheet, cell = literal_location(address, ordered=ordered)
+        target = result.setdefault(sheet, {})
+        if cell in target:
+            raise ValueError(f'Duplicate edit for {sheet}!{cell}.')
+        target[cell] = value
+    return result

@@ -8,7 +8,7 @@ Follow the tabs from left to right. Enter your figures on the input sheet and re
 
 ## Start Here
 
-Save a private copy in the workbook's original Excel format. Open it in desktop Excel for Mac and keep calculation set to **Automatic**. Choose **Open Inputs** in the published workbook or **Open Plan Inputs** in the candidate.
+Save a private copy in the workbook's original Excel format. Open it in desktop Excel for Mac and keep calculation set to **Automatic**. Choose **Open Plan Inputs**.
 
 Macros are needed for **Run market risk**. Follow your organization's macro policy. Excel for the web can show saved results but cannot run the analysis. Windows is unverified.
 
@@ -18,22 +18,22 @@ Macros are needed for **Run market risk**. Follow your organization's macro poli
 
 ## Inputs
 
-### Plan Inputs candidate
+### Plan Inputs in v1.4.0
 
-Select the scenario you want to edit on **Plan Inputs**. Enter values in its editable cells and check the active scenario before comparing results. Fields marked **Shared** apply to every scenario. Use **Section index** to find any group. This candidate uses the base projection.
+Select the scenario you want to edit on **Plan Inputs**. Enter values in its editable cells and check the active scenario before comparing results. Fields marked **Shared** apply to every scenario. Use **Section index** to find any group.
 
 1. In **Household and plan dates**, set the opening year, state tax jurisdiction, household filing profile and ages. The opening year is the year of your starting ages and balances. The forecast starts the following year. Use the state where the household lives for the full year and choose an available filing profile.
 2. Work through **Pay and retirement income**, **Savings and contributions**, and **Spending and healthcare**. Use annual amounts at opening-year prices unless the field says otherwise.
 3. At **Review your plan**, resolve any input message and open **Summary**. Confirm the state, opening filing status, and ages shown in the results.
 4. Review advanced assumptions when they apply to your plan. Enter any **One-time expenses** in the final section.
 
-For `Single`, enter one person's income, costs, benefits and accounts. For `Joint`, include both people and review the survivor settings. [Plan Inputs reference](input-reference.md#plan-inputs-candidate)
+For `Single`, enter one person's income, costs, benefits and accounts. For `Joint`, include both people and review the survivor settings. [Plan Inputs reference](input-reference.md#plan-inputs-in-v140)
 
-### Published v1.3.0
+### Earlier v1.3.0 workbook
 
 On **Inputs**, choose a scenario in **B4** and edit its blue cells. Column D holds the example, E shows later retirement and F shows 10% less retirement spending. Column B shows the active values. The opening year is in **B130**.
 
-Choose **Jump to → Tax and shared settings**. In your scenario column, select `CA` or `FL` under **State tax jurisdiction** in row **136**. Choose `Joint` for a couple filing jointly or `Single` for one person under **Household filing profile** in row **137**. Check the active values in column B. [v1.3.0 input reference](input-reference.md#published-v130)
+Choose **Jump to → Tax and shared settings**. In your scenario column, select `CA` or `FL` under **State tax jurisdiction** in row **136**. Choose `Joint` for a couple filing jointly or `Single` for one person under **Household filing profile** in row **137**. Check the active values in column B. [v1.3.0 input reference](input-reference.md#earlier-v130-workbook)
 
 ### Compare one choice
 
