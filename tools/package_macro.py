@@ -182,7 +182,8 @@ def verify_released_project(path: str | Path) -> None:
     """Verify the source and VBA metadata for the exact approved release workbook."""
     receipt = approved_workbook_receipt(path)
     verify_project(path, state_policy_preflight=receipt.state_policy_preflight,
-                   multi_state_preflight=receipt.multi_state_preflight, state_filing_preflight=receipt.state_filing_preflight)
+                   multi_state_preflight=receipt.multi_state_preflight, state_filing_preflight=receipt.state_filing_preflight,
+                   state_catalog_preflight=receipt.state_catalog_preflight)
 
 
 def package_macro(

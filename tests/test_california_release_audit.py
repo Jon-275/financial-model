@@ -12,7 +12,8 @@ import unittest
 from unittest.mock import patch
 
 from check_workbook_commit import audit_candidate_file, audit_sample_workbook, check_sample_workbook
-from release_workbook import ReleaseWorkbookReceipt
+from release_workbook import APPROVED_WORKBOOKS, ReleaseWorkbookReceipt
+from state_filing import BATCH_STATUS_FORMULA
 from xlsx_read import Cell, Sheet, address_parts, col_letter
 
 
@@ -113,7 +114,50 @@ def florida_fixture() -> dict[str, Sheet]:
     return book
 
 
-def audit(book: dict[str, Sheet], *, candidate: bool = True, florida: bool = False) -> str:
+def texas_fixture() -> dict[str, Sheet]:
+    """Apply the Texas Single selection and complete v6 receipt to the saved batch."""
+    book = florida_fixture()
+    old_record = book['Risk_Data']['Z8'].value
+    record = ('native-risk-v6|n1.00000000000000E+00|n0.00000000000000E+00|'
+              'tSingle|b|b|b|b|tworkbook-filing-profile-v2|tTX|tworkbook-state-policy-v3|'
+              'tstate-policy-catalog-v1|n3.00000000000000E+00|tCA|tca-individual-v1|'
+              'tFL|tfl-individual-v1|tTX|ttx-individual-v1|')
+    inputs = book['Inputs']
+    put(inputs, 'D136', 'TX')
+    put(inputs, 'G136', 'Choose California, Florida or Texas for a full-year resident.')
+    put(inputs, 'B136', 'TX', inputs['B136'].formula)
+    put(inputs, 'B129', 'OK', 'IF(EXACT($B$136,"TX"),"OK","Check state tax jurisdiction")')
+    for address, value in {'A137': 'Household filing profile', 'D137': 'Single', 'E137': 'Joint', 'F137': 'Joint'}.items():
+        put(inputs, address, value)
+    put(inputs, 'B137', 'Single', 'INDEX($D$137:$F$137,1,$B$4)')
+    put(inputs, 'B142', 'OK', 'ReturnHistory')
+    book['Projection'] = Sheet('Projection')
+    put(book['Projection'], 'CH5', 'Single', 'Household')
+    for address, value in {'B266': 'workbook-state-policy-v3', 'A268': 'Household filing workbook schema',
+                           'B268': 'workbook-filing-profile-v2', 'A270': 'State tax policy catalog',
+                           'B270': 'state-policy-catalog-v1', 'A271': 'State tax policy count', 'B271': 3,
+                           'A272': 'Texas state tax policy version', 'B272': 'tx-individual-v1'}.items():
+        put(book['Tax_Tables'], address, value)
+    put(book['Risk_Data'], 'Z2', 'retirement-risk-native-v6')
+    put(book['Risk_Data'], 'Z8', record)
+    put(book['Market_Paths'], 'BB3', record, '"native-risk-v6|"&BD5')
+    put(book['Market_Paths'], 'AL3', 'OK', BATCH_STATUS_FORMULA[1:])
+    put(book['Summary'], 'B5', 'Scenario: Example plan • Opening filing: Single', 'FilingCaption')
+    put(book['Summary'], 'B6', book['Summary']['B6'].value.replace('Florida', 'Texas'), 'StateScope')
+    put(book['Summary'], 'B7', 'Opening year 2026 • State tax TX • tx-individual-v1 • No Texas individual income tax',
+        'PolicyCaption')
+    profile = 'Single • State TX • tx-individual-v1'
+    put(book['Annual Detail'], 'B3', f'Scenario: Example plan • {profile}', 'PolicyCaption')
+    put(book['Risk Results'], 'B9', f'Opening year 2026 • {profile}', 'PolicyCaption')
+    for name in ('Risk_Trials', 'Funding_Path_Data'):
+        for row in book[name].rows.values():
+            for cell in row.values():
+                if cell.value == old_record:
+                    put(book[name], cell.coordinate, record)
+    return book
+
+
+def audit(book: dict[str, Sheet], *, candidate: bool = True, florida: bool = False, catalog: bool = False) -> str:
     """Run the public audit with the archive and unchanged privacy checks isolated."""
     with (patch('check_workbook_commit.Workbook') as workbook,
           patch('check_workbook_commit.check_release_package'),
@@ -121,7 +165,8 @@ def audit(book: dict[str, Sheet], *, candidate: bool = True, florida: bool = Fal
           patch('check_workbook_commit.audit_package'),
           patch('check_workbook_commit.audit_fixture')):
         workbook.return_value.__enter__.return_value = book
-        return audit_sample_workbook(Path('candidate.xlsm'), california_candidate=candidate, florida_candidate=florida)
+        return audit_sample_workbook(Path('candidate.xlsm'), california_candidate=candidate, florida_candidate=florida,
+                                     state_catalog_candidate=catalog)
 
 
 class CaliforniaReleaseAuditTests(unittest.TestCase):
@@ -129,9 +174,10 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
         """A declared schema alone cannot select the release audit or admit new bytes."""
         with TemporaryDirectory() as folder:
             workbook = Path(folder) / 'release.xlsm'
-            for label, california, florida, combined in (
-                    ('legacy', False, False, False), ('California', True, False, False),
-                    ('Florida', False, True, False), ('combined', False, False, True)):
+            for label, california, florida, combined, catalog in (
+                    ('legacy', False, False, False, False), ('California', True, False, False, False),
+                    ('Florida', False, True, False, False), ('combined', False, False, True, False),
+                    ('Texas', False, False, False, True)):
                 with self.subTest(profile=label):
                     content = f'audited {label} workbook'.encode()
                     release = sha256(content).hexdigest()
@@ -139,13 +185,14 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
                     with (patch.dict('release_workbook.APPROVED_WORKBOOKS', {
                             release: ReleaseWorkbookReceipt(
                                 'saved-risk-digest', california, multi_state_preflight=florida,
-                                state_filing_preflight=combined,
+                                state_filing_preflight=combined, state_catalog_preflight=catalog,
                             ),
                     }, clear=True), patch('check_workbook_commit.audit_sample_workbook') as audit_contents):
                         audit_contents.return_value = 'saved-risk-digest'
                         check_sample_workbook(workbook)
                         audit_contents.assert_called_once_with(workbook, california_candidate=california,
-                                                               florida_candidate=florida, state_filing_candidate=combined)
+                                                               florida_candidate=florida, state_filing_candidate=combined,
+                                                               state_catalog_candidate=catalog)
 
                         audit_contents.return_value = 'changed-risk-digest'
                         with self.assertRaisesRegex(ValueError, 'saved trial and funding results'):
@@ -161,6 +208,39 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
         """Reject a configuration that asks for two incompatible runners."""
         with self.assertRaisesRegex(ValueError, 'one workbook runner'):
             ReleaseWorkbookReceipt('saved-risk-digest', True, multi_state_preflight=True)
+
+    def test_exact_texas_release_receipt(self) -> None:
+        """Pin the separately verified Texas workbook and saved market digest."""
+        receipt = APPROVED_WORKBOOKS['8607700f2d45a42551abcd093f69008b7b659dcb5ce807dd8a3ba83ca292740b']
+        self.assertEqual(receipt.risk_sha256, '2a0a824a4d11dee893ac537de026717ab0002d0e292b75392a6ed3408ae6cdf4')
+        self.assertTrue(receipt.state_catalog_preflight)
+        with self.assertRaisesRegex(ValueError, 'one workbook runner'):
+            ReleaseWorkbookReceipt('saved-risk-digest', False, state_filing_preflight=True, state_catalog_preflight=True)
+
+    def test_texas_catalog_rejects_nonrelease_scope_and_stale_results(self) -> None:
+        """Keep the exact three-state registry and the current saved result binding."""
+        book = texas_fixture()
+        self.assertRegex(audit(book, candidate=False, catalog=True), '^[0-9a-f]{64}$')
+        for sheet, address, value, error in (
+            ('Risk_Data', 'Z2', 'retirement-risk-native-v7', 'policy markers'),
+            ('Inputs', 'E136', 'OR', 'policy markers'),
+            ('Tax_Tables', 'B271', 4, 'policy markers'),
+            ('Tax_Tables', 'B272', 'tx-individual-v2', 'policy markers'),
+            ('Tax_Tables', 'B273', 'or-annual-preview-v1', 'unexpected state policy data'),
+            ('Market_Paths', 'AL3', 'Disabled preview', 'assumption record'),
+            ('Risk_Data', 'Z8', book['Risk_Data']['Z8'].value.replace('tTX|ttx-', 'tOR|ttx-'), 'assumption record'),
+            ('Summary', 'B7', SCOPE, 'policy caption'),
+        ):
+            row, _ = address_parts(address)
+            with self.subTest(address=address), patch.dict(book[sheet].rows):
+                previous = book[sheet][address]
+                book[sheet].rows[row] = dict(book[sheet].rows.get(row, {}))
+                put(book[sheet], address, value, previous.formula)
+                with self.assertRaisesRegex(ValueError, error):
+                    audit(book, candidate=False, catalog=True)
+        put(book['Market_Paths'], 'AL3', 'OK', '"OK"')
+        with self.assertRaisesRegex(ValueError, 'assumption record'):
+            audit(book, candidate=False, catalog=True)
 
     def test_florida_audit_requires_both_versions_and_a_matching_saved_batch(self) -> None:
         """Reject cross-state signatures, damaged registry markers and false report scope."""

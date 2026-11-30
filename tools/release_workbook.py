@@ -13,10 +13,12 @@ class ReleaseWorkbookReceipt:
     state_policy_preflight: bool
     multi_state_preflight: bool = False
     state_filing_preflight: bool = False
+    state_catalog_preflight: bool = False
 
     def __post_init__(self) -> None:
         """Allow only one state-specific runner per exact release."""
-        if sum((self.state_policy_preflight, self.multi_state_preflight, self.state_filing_preflight)) > 1:
+        if sum((self.state_policy_preflight, self.multi_state_preflight, self.state_filing_preflight,
+                self.state_catalog_preflight)) > 1:
             raise ValueError('Select only one workbook runner for this release.')
 
 
@@ -32,6 +34,9 @@ APPROVED_WORKBOOKS = {
     ),
     'f6d4d57d35a1a5c2ce8c4f125b589b11720194d96b962dea3ae947e3da016664': ReleaseWorkbookReceipt(
         '52d54e8387e9763458162863c92d9593668a197633df36f4d9ef841c0748074d', False, state_filing_preflight=True,
+    ),
+    '8607700f2d45a42551abcd093f69008b7b659dcb5ce807dd8a3ba83ca292740b': ReleaseWorkbookReceipt(
+        '2a0a824a4d11dee893ac537de026717ab0002d0e292b75392a6ed3408ae6cdf4', False, state_catalog_preflight=True,
     ),
 }
 
