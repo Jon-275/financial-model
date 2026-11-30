@@ -68,8 +68,9 @@ def headers(m, sheet: str, tax: ModuleType, *, with_oregon_preview: bool = False
     if with_oregon_preview and kansas_2027:
         raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
     base = [name.replace('California', 'State') for name in BASE_HEADERS] if with_oregon_preview else BASE_HEADERS
+    guide_space = [''] if kansas_2027 else []
     m.row(sheet, 1, ['Year', 'Age', 'Calculation step', *base, *_extra_headers(tax, kansas_2027).values(),
-                    'Candidate point or lower bound', 'Best funding margin', 'Best available draw'], 'header')
+                    *guide_space, 'Candidate point or lower bound', 'Best funding margin', 'Best available draw'], 'header')
 
 def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, with_oregon_preview=False,
          oregon_year: oregon_dated_settlement.Year | None = None, kansas_2027=None):
@@ -104,15 +105,17 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
            f'AND({p("E")}<>"Working",{p("R")}=0,IF(Inputs!$B$97=1,{p("C")},{p("D")})<=Inputs!$B$50)')
     control=first+2*GRID
     search=control+1; final=first+ROWS-1
-    scratch=L(27+extra_count)
-    best=L(28+extra_count)
+    # Kansas quotes end in physical AQ. Physical AR is reserved for the workbook guide.
+    scratch_start=27+extra_count+int(kansas)
+    scratch=L(scratch_start)
+    best=L(scratch_start+1)
     scratch_cell=lambda t:f'${scratch}${t}'
     # The first grid always has these source values, including during a
     # no-conversion retry. Both policies use the same withdrawal boundaries.
     broker_lo = scratch_cell(first+1)
     broker_hi = scratch_cell(first+2)
     trad_hi = scratch_cell(first+3)
-    short_draw=L(29+extra_count)
+    short_draw=L(scratch_start+2)
     overrides = {}
     scores = {}
     if oregon_year is not None:
@@ -155,7 +158,7 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
             m.shared[sheet][row] = f'{row}:C{stop}'
 
     if request is not None:
-        request_column = detail_column(L(30 + extra_count))
+        request_column = detail_column(L(scratch_start+3))
         m.put(sheet, f'{request_column}1', 'Conversion request', 'header')
         m.put(sheet, f'{request_column}{first}', f'=IF(ISNUMBER($A{first}),{request},"")', 'cents')
         following = f'{request_column}{first + 1}'

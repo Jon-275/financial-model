@@ -1,0 +1,1 @@
+Add a macro-free Kansas workbook preview for one cash year in 2027. The workbook uses the Kansas standard deduction and tax rates for Single or Married Filing Jointly and includes a field for eligible Kansas-exempt retirement income. Market runs and Roth conversion comparisons are unavailable in this preview.

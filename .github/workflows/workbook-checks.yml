@@ -73,8 +73,10 @@ jobs:
         run: |
           command -v soffice
           python -m unittest discover -s tests -p 'test_risk_mfs_workbook.py'
-      - name: Reconcile the one-year Kansas funding worksheet in Calc
-        run: python -m unittest discover -s tests -p 'test_risk_kansas_worksheet.py'
+      - name: Reconcile the one-year Kansas funding worksheet and workbook in Calc
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_kansas_worksheet.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_annual_preview.py'
       - name: Reconcile state and household choices in the release workbook
         run: python tests/state_filing_preview_acceptance.py "$RISK_TEST_WORKBOOK" --runtime
       - name: Reconcile Texas annual workbooks in Calc
