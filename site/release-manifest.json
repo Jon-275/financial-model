@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "version": "v1.4.0",
-  "source_commit": "b3a40e3f103871c05a64ab0192d3759d86242322",
-  "guides_revision": "b3a40e3f103871c05a64ab0192d3759d86242322",
+  "source_commit": "cb10f2159342c1d0318def86d323bb26af70b3d6",
+  "guides_revision": "cb10f2159342c1d0318def86d323bb26af70b3d6",
   "compatibility": {
     "mac": {
       "status": "supported",
@@ -16,7 +16,7 @@
         "excel_update_channel": "unobserved",
         "reconciled_runs": 4,
         "total_runs": 4,
-        "record": "https://github.com/Jon-275/financial-model/blob/b3a40e3f103871c05a64ab0192d3759d86242322/docs/development/enhancement-plan.md#ordered-inputs-native-qualification"
+        "record": "https://github.com/Jon-275/financial-model/blob/cb10f2159342c1d0318def86d323bb26af70b3d6/docs/development/enhancement-plan.md#ordered-inputs-native-qualification"
       }
     },
     "windows": {
@@ -26,13 +26,13 @@
   },
   "downloads": {
     "LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    "retirement-model.xlsm": "103fcde680da574b70d8b854d0905bd01a7f4f228740aa3804a6dfff92d58f00",
-    "retirement-plan-example.pdf": "f2399309e3edffc74dc4760cb11dbf05ae490c3634d62bced95ac78352f2c479"
+    "retirement-model.xlsm": "159db39f454cdb269dc6a4d5a8c2c717d4acfe720efe21ff956b957acef6bd0d",
+    "retirement-plan-example.pdf": "0853a1981624919181f55a6b282ef25440d67fd2bdda09938ce339f4e2be41dc"
   },
   "previews": {
     "input-decisions.png": "f8d5577e367dcb4b12064347d95637adde25f276287d3e4dfac3a6cc2be0ab41",
     "market-risk.png": "f35876dfafb30fe4ebae370baeef38a31fa08323087131c84cea708e42f6b079",
     "social-preview.png": "eb631834ebff465e24da5e4b5363e8ed6ad5e12214b9fc9748a181b19db126fd",
-    "summary.png": "61d5ba1a1de709af5e5d7d81d9439c1cd08b6b96a15934ad3f33cf29b2bb239d"
+    "summary.png": "49fd80a527bd1247a75f40312bbd14cd612c5535e1558ac1a8644388f5ec7751"
   }
 }
