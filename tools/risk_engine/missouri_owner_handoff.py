@@ -9,7 +9,7 @@ https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf (MO-1040 line 1 workshe
 https://revisor.mo.gov/main/OneSection.aspx?section=143.031
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import fsum, isclose, isfinite
 
 from state_policy import FLORIDA_POLICY
@@ -71,7 +71,22 @@ def price_missouri_owner_income(
             for amount in (traditional_draw, conversion, realized_gain))
             or min(traditional_draw, conversion) < 0):
         raise ValueError('Missouri owner pricing requires valid withdrawals, conversions and signed gains.')
-    federal_year = tables.for_year(year, 0, 1, filing, owners[0].age, owners[1].age if count == 2 else 0)
+    if any(type(owner.blind) is not bool for owner in owners):
+        raise ValueError('Missouri blindness eligibility must be true or false.')
+    primary_age, spouse_age = owners[0].age, owners[1].age if count == 2 else 0
+    federal_year = tables.for_year(year, 0, 1, filing, primary_age, spouse_age)
+    blind_count = sum(owner.blind for owner in owners)
+    if blind_count:
+        # Federal age and blindness each use the same dated increment. Compare
+        # with one age qualification toggled while holding filing and year fixed.
+        has_senior_allowance = primary_age >= 65
+        comparison = tables.for_year(year, 0, 1, filing, 64 if has_senior_allowance else 65, spouse_age)
+        difference = comparison.federal_deduction - federal_year.federal_deduction
+        increment = -difference if has_senior_allowance else difference
+        deduction = federal_year.federal_deduction + blind_count * increment
+        if increment < 0 or not isfinite(deduction):
+            raise ValueError('Missouri requires a finite nonnegative federal blindness deduction increment.')
+        federal_year = replace(federal_year, federal_deduction=deduction)
     federal = federal_year.evaluate(income, traditional_draw, conversion, realized_gain)
 
     for label, amounts, expected in (
