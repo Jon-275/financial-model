@@ -18,16 +18,18 @@ Macros are needed for **Run market risk**. Follow your organization's macro poli
 
 ## Inputs
 
-### Plan Inputs in v1.4.0
+<a id="plan-inputs-in-v140"></a>
+
+### Plan Inputs
 
 Select the scenario you want to edit on **Plan Inputs**. Enter values in its editable cells and check the active scenario before comparing results. Fields marked **Shared** apply to every scenario. Use **Section index** to find any group.
 
-1. In **Household and plan dates**, set the opening year, state tax jurisdiction, household filing profile and ages. The opening year is the year of your starting ages and balances. The forecast starts the following year. Use the state where the household lives for the full year and choose an available filing profile.
+1. In **Household and plan dates**, set the opening year, state tax jurisdiction, household filing profile and ages. The forecast starts the year after the opening balances. Choose `CA` for California, `FL` for Florida or `TX` for Texas. Use the state where everyone in the household lives for the full year.
 2. Work through **Pay and retirement income**, **Savings and contributions**, and **Spending and healthcare**. Use annual amounts at opening-year prices unless the field says otherwise.
 3. At **Review your plan**, resolve any input message and open **Summary**. Confirm the state, opening filing status, and ages shown in the results.
 4. Review advanced assumptions when they apply to your plan. Enter any **One-time expenses** in the final section.
 
-For `Single`, enter one person's income, costs, benefits and accounts. For `Joint`, include both people and review the survivor settings. [Plan Inputs reference](input-reference.md#plan-inputs-in-v140)
+For `Single`, enter one person's income, costs, benefits and accounts. For `Joint`, include both people and review the survivor settings. [Plan Inputs reference](input-reference.md#plan-inputs)
 
 ### Earlier v1.3.0 workbook
 
@@ -114,7 +116,7 @@ Runtime depends on your Mac and plan. [Measured runtimes](risk-analysis.md#measu
 
 ## Tax_Tables
 
-Review the years and values used for federal, state, payroll, retirement-account and healthcare calculations. **Summary** and **Annual Detail** record the opening filing status, state and state tax rules version. In a Florida scenario, federal taxes apply and the estimate has zero state individual income tax and employee state payroll tax. Use **Find a rate or limit** to reach a table.
+Review the years and values used for federal, state, payroll, retirement-account and healthcare calculations. **Summary** and **Annual Detail** record the opening filing status, state and state tax rules version. In Florida and Texas scenarios, federal taxes apply and the estimate has zero state individual income tax and employee state payroll tax. Use **Find a rate or limit** to reach a table.
 
 Future values may be estimates. Check the year and source before changing a value. Maintainers should follow the [annual tax review](annual-tax-review.md).
 

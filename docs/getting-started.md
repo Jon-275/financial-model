@@ -1,8 +1,8 @@
 # Try the example
 
-Open the fictional plan for one person in Florida. Save the first result, then see how a later retirement age changes the plan. You can compare the base results before running market risk.
+Open the fictional plan for one person in Texas. Save the first result, then see how a later retirement age changes the plan. You can compare the base results before running market risk.
 
-[Download v1.4.0 for Excel for Mac](https://github.com/Jon-275/financial-model/releases/download/v1.4.0/retirement-model.xlsm) · [View the v1.4.0 example report](https://github.com/Jon-275/financial-model/releases/download/v1.4.0/retirement-plan-example.pdf)
+[Download v1.5.0 for Excel for Mac](https://github.com/Jon-275/financial-model/releases/download/v1.5.0/retirement-model.xlsm) · [View the v1.5.0 example report](https://github.com/Jon-275/financial-model/releases/download/v1.5.0/retirement-plan-example.pdf)
 
 ## Start Here: save a copy
 
@@ -12,7 +12,7 @@ On **Start Here**, choose **Open Plan Inputs**.
 
 ## Plan Inputs and Summary
 
-1. Enter **1** in **Scenario to view or edit (1–3)** and confirm **Example plan**. In **Household and plan dates**, confirm Florida (`FL`), `Single`, the opening year, and the ages.
+1. Enter **1** in **Scenario to view or edit (1–3)** and confirm **Example plan**. In **Household and plan dates**, confirm Texas (`TX`), `Single`, the opening year and the ages.
 2. Read **Pay and retirement income**, **Savings and contributions**, and **Spending and healthcare**. Keep the fictional figures. At **Review your plan**, choose **Open Summary** and save the first result.
 3. Return to **Household and plan dates**. Change only **Retirement age** from **60** to **65** in **Example plan**. Compare the base results on **Summary**. If you want to compare market results, run market risk again after the edit.
 4. Restore the retirement age or close your practice copy. For a second one-input comparison, change one savings contribution. [Investing early lesson](investing-early.md)
