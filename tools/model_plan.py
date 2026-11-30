@@ -891,6 +891,10 @@ def main() -> None:
         for address, value in cells['Market_Paths'].items():
             if isinstance(value, str) and 'ISFORMULA(Inputs!' in value:
                 put('Market_Paths', address, input_order.entry_checks(value))
+        for sheet in ('Market_Paths', 'Summary', 'Asset_Allocation', 'Risk_Settings'):
+            for address, value in cells[sheet].items():
+                if isinstance(value, str) and (visible := input_order.editor_instructions(value)) != value:
+                    put(sheet, address, visible)
         for address, text in input_order.START_HERE.items():
             put('README', address, text)
         if not options.test_ordered_inputs_runtime:

@@ -81,7 +81,8 @@ def check_case(source, folder, case, office):
     label, retirement, blanks, base, market = case
     with Workbook(source) as package:
         if input_order.SHEET in package.parts:
-            base = base.replace('on Inputs', f'on {input_order.SHEET}')
+            base = input_order.editor_instructions(base)
+            market = input_order.editor_instructions(market)
     inputs = {**COMMON['Inputs'], **joint_fixture_selection(source), 'D10': retirement, 'D12': 62000, 'D36': 37000, 'D37': 0 if label == 'explicit zero retirement budget' else 40000,
               'D53': 57, **{f'D{row}': None for row in blanks}}
     in_file = folder / ('scenario' + source.suffix)

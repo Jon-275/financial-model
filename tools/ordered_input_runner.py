@@ -44,5 +44,6 @@ Private Function OrderedEntry(ByVal inputs As Worksheet, ByVal canonical As Rang
     If OrderedEntry.HasFormula Then RaiseRunError "Enter a literal value on Plan Inputs."
 End Function
 '''
+    source = input_order.editor_instructions(source)
     audit_vba_declarations(source)
     return source

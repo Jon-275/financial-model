@@ -49,6 +49,7 @@ NOTES = {
     96: 'Joint only. Enter the confirmed withdrawal age, or 126 when access is unconfirmed.',
 }
 VISIBLE_AREAS = re.compile(r'Inputs rows? (\d+)(?:[–-](\d+))?')
+EDITOR_INSTRUCTIONS = re.compile(r'\b(on|in|return to) Inputs\b')
 
 
 def _positions() -> tuple[dict[str, int], dict[int, int]]:
@@ -119,6 +120,11 @@ def visible_issue(match: re.Match[str]) -> str:
     return f'{SHEET} row {ROWS[first]}'
 
 
+def editor_instructions(text: str) -> str:
+    """Point user-facing instructions at the editable sheet."""
+    return EDITOR_INSTRUCTIONS.sub(lambda match: f'{match[1]} {SHEET}', text)
+
+
 def configure(put: Callable[[str, str, object, str | None], None], values: Mapping[str, object],
               template: Callable[[str], object], *, native: bool = False) -> None:
     """Author the visible form and move its individual entry values out of the model grid."""
@@ -180,7 +186,7 @@ def configure(put: Callable[[str, str, object, str | None], None], values: Mappi
         if not isinstance(checks, str) or not checks.startswith('='):
             raise ValueError(f'Missing input check {address}')
         visible_checks = VISIBLE_AREAS.sub(visible_issue, entry_checks(checks))
-        visible_checks = visible_checks.replace('on Inputs', f'on {SHEET}')
+        visible_checks = editor_instructions(visible_checks)
         visible_checks = visible_checks.replace('on One-time expenses', 'in One-time expenses')
         put('Inputs', address, visible_checks, None)
     put('Inputs', MARKER, NATIVE_VERSION if native else VERSION, 'note')
