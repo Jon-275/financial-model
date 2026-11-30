@@ -22,7 +22,15 @@ Choose the scenario before entering figures. Check the active values as you work
 | Account access, withdrawals and taxes | Enter ownership, Roth access, brokerage cost basis, planned Roth conversions, withdrawal order, and relevant loss carryforwards. |
 | Detailed healthcare | Enter coverage, Medicare dates, premiums, out-of-pocket costs, applicable Marketplace details and past-return information used for Medicare. |
 | Survivor and long-term care | Review survivor assumptions for `Joint` and enter any care costs. Use the notes beside each field for how to leave these assumptions out. |
-| One-time expenses | Enter a description, calendar year and cost for each expense in the final section. These expenses apply to all scenarios. |
+| One-time expenses | Enter an expense, calendar year and cost in the final section. A cost applies to every scenario that includes that year. |
+
+### Account access, withdrawals and taxes
+
+Choose the opening Roth account type and identify who owns the balances. Enter the first contribution tax year and any amounts already available for withdrawal. For a workplace plan, enter its confirmed withdrawal age. Use **126** for unconfirmed access. For `Single`, assign the traditional account and health savings account to yourself.
+
+### Detailed healthcare and Medicare returns
+
+Use **Detailed healthcare** for coverage and costs by person. For the Medicare income surcharge, enter the applicable filing status, tax year and income for each of the two past returns used by the plan. Use the status on each return. The household filing profile applies to the opening year of the plan.
 
 ### One-time expense example
 
@@ -34,7 +42,7 @@ Enter each expense once. The planner adds costs in the same year and adjusts the
 
 ## Earlier v1.3.0 workbook
 
-On **Inputs**, choose a scenario in **B4**, then edit its shaded cells. Column B shows the active values. The sections below follow the rows in the published workbook.
+On **Inputs**, choose a scenario in **B4**, then edit its shaded cells. Column B shows the active values. The sections below follow the rows in v1.3.0.
 
 ### Ages, pay and assumptions
 
