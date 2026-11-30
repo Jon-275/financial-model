@@ -14,6 +14,7 @@ from fractions import Fraction
 from functools import cache
 from itertools import chain, pairwise
 from math import ceil, floor, inf
+from sys import float_info
 
 from .funding import FundingInputs
 from .oregon_funding import OregonCandidatePricer, OregonFundingTax
@@ -131,9 +132,13 @@ def _draw_plan(
     ordinary = _amount(income.ordinary_income, 'ordinary income', allow_negative=True)
     if abs(ordinary) + brokerage + traditional + roth > _MAX_DOLLARS or basis > _MAX_DOLLARS:
         raise ValueError('Oregon signed funding exceeds the supported income, capacity or basis.')
-    fixed_cash = (_dollars(cash.cash_income, 'cash income') + _dollars(cash.hsa_paid, 'HSA payment')
-                  - _dollars(cash.required_spending, 'required spending')
-                  - _dollars(cash.opening_tax_payable, 'opening unpaid tax'))
+    # Fixed costs move each margin by the same amount. They can accumulate
+    # over long stress horizons without affecting the tax quote's precision.
+    obligations = (Fraction(str(_amount(cash.required_spending, 'required spending')))
+                   + Fraction(str(_amount(cash.opening_tax_payable, 'opening unpaid tax'))))
+    if obligations > Fraction.from_float(float_info.max):
+        raise ValueError('Oregon signed funding combined nominal obligations exceed the finite settlement range.')
+    fixed_cash = _dollars(cash.cash_income, 'cash income') + _dollars(cash.hsa_paid, 'HSA payment') - obligations
     return _DrawPlan(brokerage, traditional, roth, mandatory, min(traditional - mandatory, headroom)
                      if cash.order == 2 else Fraction(0), gain_share, fixed_cash)
 
@@ -254,7 +259,9 @@ def solve_oregon_signed_funding(
     The annual pricer supplies federal and Oregon rules for the same year.
     Supply explicit opening basis when available. Otherwise use the supplied
     proportional basis ratio. Balances up to $10 million retain fractional
-    dollars. Brokerage with less than $0.001 of gain or loss per sale dollar
+    dollars. Fixed spending and prior unpaid tax can grow independently of
+    the quote limits, up to a combined finite settlement amount. Brokerage
+    with less than $0.001 of gain or loss per sale dollar
     uses direct pricing when it can reach an Oregon chart edge. Such edge
     intervals have a limit of 10,000 ranks to guard eligibility decisions
     against binary64 noise.

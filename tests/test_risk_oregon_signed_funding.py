@@ -5,6 +5,7 @@ from dataclasses import replace
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
+from sys import float_info
 import unittest
 
 from risk_engine.funding import FundingInputs
@@ -199,6 +200,39 @@ class OregonSignedFundingTests(unittest.TestCase):
         self.assertEqual((result.requested_draw, result.taxable_draw, result.roth_draw), (.007, .007, 0))
         self.assertAlmostEqual(result.margin, .001)
         self.assertTrue(result.funded)
+
+    def test_large_nominal_spending_and_prior_tax_do_not_change_the_best_draw(self) -> None:
+        """Preserve the best shortfall after a large fixed expense or tax carry."""
+        cash = replace(self.cash, taxable_available=1.15, basis_ratio=2,
+                       aca_actual=10_000, aca_benchmark=11_000, aca_fpl=17_433)
+        pricer = self.pricer(TaxInputs(17_434), cash)
+        edge = pricer.price(traditional_draw=0, conversion=0, realized_gain=-1)
+        for spending, opening_tax in ((20_000_000.37, 53.50), (53.50, 20_000_000.37), (20_000_000.37, 20_000_000.21)):
+            with self.subTest(spending=spending, opening_tax=opening_tax):
+                annual = replace(cash, required_spending=spending, opening_tax_payable=opening_tax)
+                self.assert_sweep(pricer, annual, (Fraction(i, 100) for i in range(116)),
+                                  lambda draw: (draw, Fraction(0), Fraction(0), -draw), aca=True)
+                result = solve_oregon_signed_funding(pricer, annual, aca_eligible=True)
+                expected = Fraction(1) + Fraction(str(edge.premium_credit)) - Fraction(str(edge.tax_due))
+                expected -= Fraction(str(spending)) + Fraction(str(opening_tax))
+                self.assertEqual((result.requested_draw, result.margin), (1, float(expected)))
+                self.assertFalse(result.funded)
+
+    def test_nominal_obligations_must_be_finite_nonnegative_and_reportable(self) -> None:
+        """Admit a large finite obligation and reject invalid or overflowing totals."""
+        pricer = self.pricer(TaxInputs(0), self.cash)
+        result = solve_oregon_signed_funding(pricer, replace(self.cash, required_spending=float_info.max))
+        self.assertEqual(result.margin, -float_info.max)
+        for spending, opening_tax, message in (
+            (float('inf'), 0, 'required spending must be a finite number'),
+            (0, float('nan'), 'opening unpaid tax must be a finite number'),
+            (-1, 0, 'required spending must be nonnegative'),
+            (0, -1, 'opening unpaid tax must be nonnegative'),
+            (float_info.max, float_info.max, 'combined nominal obligations'),
+        ):
+            with self.subTest(spending=spending, tax=opening_tax), self.assertRaisesRegex(ValueError, message):
+                solve_oregon_signed_funding(pricer, replace(self.cash, required_spending=spending,
+                                                           opening_tax_payable=opening_tax))
 
     def test_reject_unsupported_preview_facts(self) -> None:
         """Fail before pricing incompatible annual inputs or rules."""
