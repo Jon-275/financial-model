@@ -29,6 +29,7 @@ import workbook_layout
 import workbook_guide
 import native_risk
 import oregon_dated_settlement
+import oregon_marketplace_worksheet
 import oregon_workbook
 import oregon_market_receipt
 import oregon_market_workbook
@@ -690,6 +691,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Add dated tax quote diagnostics to the guarded Oregon annual preview.')
     states.add_argument('--test-oregon-dated-settlement', action='store_true',
                         help='Author a guarded 2027–2028 Oregon workbook and expected-return trial.')
+    states.add_argument('--test-oregon-dated-marketplace', action='store_true',
+                        help='Author a disposable Single Oregon Marketplace worksheet for 2027 and 2028.')
     states.add_argument('--test-oregon-market-receipt', action='store_true',
                         help='Inspect Oregon market receipt freshness without enabling saved results.')
     states.add_argument('--test-oregon-full-horizon', action='store_true',
@@ -719,7 +722,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_texas_annual_preview or options.test_state_catalog_runtime
             or options.test_kansas_annual_preview
             or options.test_oregon_annual_preview or options.test_oregon_dated_context
-            or options.test_oregon_dated_settlement or options.test_oregon_market_receipt
+            or options.test_oregon_dated_settlement or options.test_oregon_dated_marketplace
+            or options.test_oregon_market_receipt
             or options.test_oregon_full_horizon or options.test_oregon_native_market) and old_filing_mode:
         parser.error('Select the combined state and filing mode on its own.')
     return options
@@ -736,7 +740,8 @@ def main() -> None:
     legacy_oregon = (options.test_oregon_annual_preview or options.test_oregon_dated_context
                      or options.test_oregon_market_receipt)
     with_oregon_full_horizon = options.test_oregon_full_horizon or options.test_oregon_native_market
-    with_oregon_settlement = options.test_oregon_dated_settlement or with_oregon_full_horizon
+    with_marketplace = options.test_oregon_dated_marketplace
+    with_oregon_settlement = options.test_oregon_dated_settlement or with_oregon_full_horizon or with_marketplace
     with_oregon_preview = legacy_oregon or with_oregon_settlement
     with_state_catalog = options.test_texas_annual_preview or options.test_state_catalog_runtime or with_oregon_preview
     with_state_preview = options.test_state_filing_preview or options.test_texas_annual_preview or with_oregon_preview
@@ -750,7 +755,8 @@ def main() -> None:
     diagnostic = options.test_single_filing_profile or trial_diagnostic or with_kansas_preview
     inputs(wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history,
            with_state_filing=with_state_filing or with_kansas_preview)
-    oregon_years = (oregon_dated_settlement.configure(m, full_horizon=with_oregon_full_horizon)
+    oregon_years = (oregon_dated_settlement.configure(m, full_horizon=with_oregon_full_horizon,
+                                                    with_marketplace=with_marketplace)
                     if with_oregon_settlement else None)
     if legacy_oregon:
         oregon_workbook.configure(m)
@@ -828,6 +834,8 @@ def main() -> None:
     if trial_diagnostic:
         _diagnostic_single_household(wb, with_irmaa_history=with_history, with_oregon_preview=legacy_oregon,
                                      oregon_years=oregon_years)
+    if with_marketplace:
+        oregon_marketplace_worksheet.bind_healthcare(m)
     market_display = ({(sheet, address): cells[sheet][address]
                        for sheet, address in oregon_market_workbook.DISPLAY_FIELDS}
                       if options.test_oregon_native_market else {})
@@ -840,6 +848,7 @@ def main() -> None:
                           with_state_filing_runtime=with_state_runtime,
                           with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview,
                           with_oregon_settlement=with_oregon_settlement,
+                          with_oregon_marketplace=with_marketplace,
                           with_oregon_full_horizon=with_oregon_full_horizon)
     if options.test_oregon_native_market:
         oregon_market_workbook.configure(m, wb, oregon_years, END, market_display)
