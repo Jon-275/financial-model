@@ -99,6 +99,15 @@ jobs:
           python tests/native_flexible_policy_acceptance.py "$RISK_TEST_WORKBOOK"
           python tests/native_capture_acceptance.py "$RISK_TEST_WORKBOOK" --codes pairs
           python tests/native_capture_acceptance.py "$RISK_TEST_WORKBOOK" --codes 1,1001,2205
+      - name: Reconcile the Oregon annual workbook and withdrawal boundaries in Calc
+        run: |
+          build_dir=$(mktemp -d "$RUNNER_TEMP/oregon-preview.XXXXXXXX")
+          python tools/model_plan.py --test-oregon-annual-preview workbook/build-template.xlsx "$build_dir/plan.json"
+          python tools/author_model.py "$build_dir/plan.json" "$build_dir/authored.xlsx"
+          python tools/package_model.py workbook/build-template.xlsx "$build_dir/plan.json" \
+            "$build_dir/authored.xlsx" "$build_dir/oregon-preview.xlsx"
+          python tests/oregon_annual_preview_acceptance.py verify-calc "$build_dir/oregon-preview.xlsx"
+          python -m unittest discover -s tests -p 'test_risk_oregon_workbook_funding.py'
 
   inputs_and_healthcare:
     name: Workbook inputs and healthcare
