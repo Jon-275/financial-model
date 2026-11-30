@@ -103,6 +103,7 @@ class ScenarioWorkbookTests(unittest.TestCase):
             cls.state_catalog = schema == state_catalog.NATIVE_SCHEMA
             cls.state_filing = schema == STATE_FILING_NATIVE_SCHEMA
             cls.multi_state = cls.state_catalog or schema in (MULTI_STATE_NATIVE_SCHEMA, STATE_FILING_NATIVE_SCHEMA)
+            cls.ordered = input_order.SHEET in saved.parts
             cls.saved_jurisdiction = saved['Inputs']['B136'].value if cls.multi_state else 'CA'
 
     def test_opening_and_projection_horizon(self):
@@ -130,7 +131,9 @@ class ScenarioWorkbookTests(unittest.TestCase):
             if self.multi_state:
                 downgraded = Path(folder) / 'downgraded-native-schema.xlsx'
                 write_values(_WORKBOOK, downgraded, {'Risk_Data': {'Z2': 'retirement-risk-native-v1'}})
-                if self.state_catalog:
+                if self.ordered:
+                    schema_error = 'Plan Inputs: use the native market route for this ordered workbook'
+                elif self.state_catalog:
                     schema_error = 'Risk_Data!Z2: the state catalog preview cannot produce a market run'
                 elif self.state_filing:
                     schema_error = 'Risk_Data!Z2: the combined preview cannot produce a market run'

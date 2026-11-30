@@ -88,6 +88,8 @@ def verify_unused_phase(path: Path) -> None:
     """A plan ending before retirement can leave retirement spending blank."""
     scenario = load_scenario(path, allow_state_filing_preview=True)
     assert scenario.inputs[37] == 0
+    with Workbook(path) as book:
+        assert book[input_order.SHEET][f'B{input_order.ROWS[37]}'].value in (None, '')
     model = AnnualModel(scenario)
     assert reconcile(model, model.run(model.baseline_returns, audit=True))['years'] == 2
     print('PASS the unused retirement budget stays blank and calculates as zero.', flush=True)

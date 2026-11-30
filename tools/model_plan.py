@@ -871,8 +871,10 @@ def main() -> None:
         put('Trial_Inputs', 'B70', '=0', 'whole')
         put('Market_Paths', 'AL3', filing_profile.MARKET_DISABLED_REASON, 'report_caption')
     plan_report.configure_index(put)
+    ordered_inputs = options.test_ordered_inputs or options.test_ordered_inputs_runtime
     input_record.configure(put, with_single_filing_profile=diagnostic, with_state_filing=with_state_filing,
-                           with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview)
+                           with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview,
+                           with_ordered_inputs=ordered_inputs)
     workbook_guide.configure(put, with_state_filing=with_state_filing, with_state_catalog=with_state_catalog,
                              with_oregon_preview=with_oregon_preview, with_oregon_settlement=with_oregon_settlement,
                              with_oregon_full_horizon=with_oregon_full_horizon)
@@ -880,7 +882,7 @@ def main() -> None:
     if with_kansas_preview:
         kansas_annual_preview.configure(m)
     extra_sheets = []
-    if options.test_ordered_inputs or options.test_ordered_inputs_runtime:
+    if ordered_inputs:
         put('Inputs', 'D136', 'FL')
         put('Inputs', 'D137', 'Single')
         put('Inputs', 'D11', 1)

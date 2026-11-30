@@ -33,7 +33,7 @@ Follow the tabs from left to right:
 
 | Tab | What to do |
 | --- | --- |
-| Start Here | Save a copy and open Inputs. |
+| Start Here | Save a copy and open Plan Inputs. |
 | Plan Inputs | Select a scenario, choose its state and filing profile, and enter your figures. |
 | Summary | Read the six-page report and save it as a PDF. |
 | Planning Metrics | Review the supporting figures. |

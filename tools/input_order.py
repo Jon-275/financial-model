@@ -14,6 +14,7 @@ START_HERE = {
 }
 SECTION_START = 7
 SHARED = frozenset((130, 131, 132))
+NUMERIC_PHASE_INPUTS = (8, 9, 10, 12, 36, 37, 53)
 SECTIONS = (
     ('Household and plan dates', (130, 136, 137, 7, 8, 9, 10, 53)),
     ('Pay and retirement income', (11, 12, 44, 45)),
@@ -157,7 +158,10 @@ def configure(put: Callable[[str, str, object, str | None], None], values: Mappi
         front(f'C{target}', 'Shared' if source in SHARED else value(f'C{source}') or '', 'report_caption')
         front(f'G{target}', NOTES.get(source, value(f'G{source}') or ''), 'report_caption')
         if source not in SHARED:
-            front(f'B{target}', f'=Inputs!B{source}', 'input_active')
+            active = f'Inputs!B{source}'
+            if source in NUMERIC_PHASE_INPUTS:
+                active = f'IFERROR(IF(ISBLANK(INDEX(D{target}:F{target},1,$B$4)),"",{active}),"")'
+            front(f'B{target}', f'={active}', 'input_active')
     for column, label in zip('ABC', ('Expense', 'Year', 'Cost in opening-year dollars'), strict=True):
         front(f'{column}{EXPENSE_HEADING + 1}', label, 'report_table_head')
     front(f'G{EXPENSE_HEADING + 1}', 'Shared across all scenarios', 'report_section')
@@ -168,7 +172,7 @@ def configure(put: Callable[[str, str, object, str | None], None], values: Mappi
         put('Inputs', source, relay(source), None)
     # Excel INDEX returns zero for an empty literal cell. Keep that numeric
     # result for the model while the relay preserves blank-versus-zero validation.
-    for row in (8, 9, 10, 12, 36, 37, 53):
+    for row in NUMERIC_PHASE_INPUTS:
         selected = f'INDEX($D{row}:$F{row},1,$B$4)'
         put('Inputs', f'B{row}', f'=IF({selected}="",0,{selected})', None)
     for address in ('B71', 'B84', 'B129', 'B142'):
