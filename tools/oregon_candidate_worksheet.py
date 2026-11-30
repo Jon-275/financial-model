@@ -22,12 +22,15 @@ _WRONG_INPUT = 'Check Oregon candidate inputs'
 
 
 def schedule_cells(*, basis: OregonIncomeBasis | None = None,
-                   forecast: OregonIndexedIncomeForecast | None = None) -> dict[str, str | int | float]:
-    """Export one explicit 2027 basis from the same schedule used by Python."""
+                   forecast: OregonIndexedIncomeForecast | None = None,
+                   tax_year: int = YEAR) -> dict[str, str | int | float]:
+    """Export the named schedule for one explicit tax year."""
+    if type(tax_year) is not int or tax_year < YEAR:
+        raise ValueError('An Oregon schedule needs a tax year of 2027 or later.')
     if (basis is None) == (forecast is None):
         raise ValueError('Choose one explicit Oregon income basis.')
     if forecast is None:
-        if basis is not OregonIncomeBasis.LEGISLATIVE_REVENUE_2026:
+        if tax_year != YEAR or basis is not OregonIncomeBasis.LEGISLATIVE_REVENUE_2026:
             raise ValueError('Use the legislative schedule for the nominal Oregon candidate.')
         schedule = _INCOME_SCHEDULES[basis]
         charts = (_income_chart(False, basis), _income_chart(True, basis))
@@ -35,8 +38,8 @@ def schedule_cells(*, basis: OregonIncomeBasis | None = None,
         observed = 2026
         detail = 'Nominal forecast using the February 2026 Legislative Revenue Office schedule'
     else:
-        if not isinstance(forecast, OregonIndexedIncomeForecast) or forecast.year != YEAR:
-            raise ValueError('Use a 2027 Oregon CPI-U forecast for this worksheet.')
+        if not isinstance(forecast, OregonIndexedIncomeForecast) or forecast.year != tax_year:
+            raise ValueError(f'Use an Oregon CPI-U forecast for {tax_year}.')
         basis = OregonIncomeBasis.STATUTORY_INDEX_FORECAST
         schedule = forecast
         charts = (forecast.single_chart, forecast.joint_chart)
@@ -47,7 +50,7 @@ def schedule_cells(*, basis: OregonIncomeBasis | None = None,
     single_exemption, single_caps = _federal_agi_boundaries(False)
     joint_exemption, joint_caps = _federal_agi_boundaries(True)
     cells = {
-        'A1': 'Tax year', 'B1': YEAR,
+        'A1': 'Tax year', 'B1': tax_year,
         'A2': 'Named income basis', 'B2': basis.value,
         'A3': 'Income assumption year', 'B3': observed,
         'A4': 'Schedule detail', 'B4': detail,
@@ -79,12 +82,14 @@ def schedule_cells(*, basis: OregonIncomeBasis | None = None,
     return cells
 
 
-def candidate_formulas(ref: Callable[[str], str], *, validate: bool = True) -> dict[str, str]:
+def candidate_formulas(ref: Callable[[str], str], *, validate: bool = True,
+                       schedule_ref: Callable[[str], str] | None = None) -> dict[str, str]:
     """Quote one modeled draw with federal regular tax, gains tax and AMT.
 
     The candidate's federal inputs cover the planner's regular return and ACA
     credit. Federal payroll tax and NIIT enter the cash liability separately.
     A workbook with its own readiness guard may supply validated candidate facts.
+    Pass a dated schedule when authoring a quote outside the one-year preview.
     """
     def value(key: str) -> str:
         """Group expressions when the caller's reference is more than one cell."""
@@ -92,6 +97,8 @@ def candidate_formulas(ref: Callable[[str], str], *, validate: bool = True) -> d
 
     def schedule(address: str) -> str:
         """Keep all schedule references constant when copying a candidate row."""
+        if schedule_ref is not None:
+            return schedule_ref(address)
         return f'{SCHEDULE}!${address[0]}${address[1:]}'
 
     def age(key: str) -> str:
@@ -104,7 +111,10 @@ def candidate_formulas(ref: Callable[[str], str], *, validate: bool = True) -> d
     single = f'EXACT({filing},"Single")'
     primary_flags = f'ISLOGICAL({value("primary_blind")})'
     spouse = value('spouse_blind')
-    spouse_flags = f'IF({joint},{age("spouse_age")},AND(ISBLANK({value("spouse_age")}),NOT({spouse})))'
+    single_spouse = f'ISBLANK({value("spouse_age")})'
+    if schedule_ref is not None:
+        single_spouse = f'OR({single_spouse},{value("spouse_age")}="")'
+    spouse_flags = f'IF({joint},{age("spouse_age")},AND({single_spouse},NOT({spouse})))'
     numeric = ','.join(
         f'ISNUMBER({value(key)}),{value(key)}>=0' for key in (
             'federal_income_tax', 'niit', 'federal_payroll_tax', 'gross_social_security', 'taxable_social_security',
@@ -120,8 +130,9 @@ def candidate_formulas(ref: Callable[[str], str], *, validate: bool = True) -> d
     known_bases = ','.join(f'EXACT({basis},"{name.value}")' for name in (
         OregonIncomeBasis.LEGISLATIVE_REVENUE_2026, OregonIncomeBasis.STATUTORY_INDEX_FORECAST,
     ))
+    legacy_year = f'{year}={YEAR},' if schedule_ref is None else ''
     guard = (
-        f'AND(ISNUMBER({year}),{year}={YEAR},{year}={schedule("B1")},OR({known_bases}),EXACT({basis},{schedule("B2")}),'
+        f'AND(ISNUMBER({year}),{legacy_year}{year}={schedule("B1")},OR({known_bases}),EXACT({basis},{schedule("B2")}),'
         f'EXACT({value("state")},"OR"),OR({single},{joint}),'
         f'ISLOGICAL({resident}),{resident},ISLOGICAL({standard}),{standard},'
         f'{age("primary_age")},{primary_flags},ISLOGICAL({spouse}),{spouse_flags},'
@@ -131,6 +142,9 @@ def candidate_formulas(ref: Callable[[str], str], *, validate: bool = True) -> d
     tier = '1+' + '+'.join(f'GESTEP({agi},IF({joint},{schedule(f"C{r}")},{schedule(f"B{r}")}))'
                            for r in range(CAP_ROW, CAP_ROW + 5))
     cap = f'INDEX({SCHEDULE}!$D${CAP_ROW}:$D${CAP_ROW + 5},{tier})'
+    if schedule_ref is not None:
+        caps = ','.join(schedule(f'D{row}') for row in range(CAP_ROW, CAP_ROW + 6))
+        cap = f'CHOOSE({tier},{caps})'
     deduction_additions = (f'(--({value("primary_age")}>=65)+--{value("primary_blind")}'
                            f'+IF({joint},--({value("spouse_age")}>=65)+--{spouse},0))')
 
