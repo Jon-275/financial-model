@@ -39,6 +39,8 @@ class OregonProjectionYear:
         if _amount(self.primary_deferral_share, 'primary deferral share') > 1:
             raise ValueError('The primary deferral share must be between 0 and 1.')
         coverage = self.marketplace_coverage
+        if self.aca_eligible and coverage is None:
+            raise ValueError('Oregon Marketplace pricing requires confirmed coverage for the projection year.')
         if coverage is not None and (not isinstance(coverage, OregonMarketplaceCoverage)
                                      or coverage.year != self.year or not self.aca_eligible):
             raise ValueError('Confirmed Oregon Marketplace coverage must match the eligible projection year.')

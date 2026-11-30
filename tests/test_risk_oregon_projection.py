@@ -129,6 +129,8 @@ class OregonProjectionTests(TestCase):
         with self.assertRaisesRegex(ValueError, 'at least one adult'):
             replace(coverage, primary_full_year=False)
         _, annual_facts = self.fixture()
+        with self.assertRaisesRegex(ValueError, 'requires confirmed'):
+            replace(annual_facts[0], aca_eligible=True)
         with self.assertRaisesRegex(ValueError, 'eligible projection year'):
             replace(annual_facts[0], marketplace_coverage=coverage)
         with self.assertRaisesRegex(ValueError, 'eligible projection year'):
