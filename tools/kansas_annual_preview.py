@@ -6,6 +6,7 @@ from types import ModuleType
 import funding_search
 import tax_policy
 from example_inputs import BASE_SCENARIO
+from input_record import SECOND_ROW
 from state_policy import (
     KANSAS_CANDIDATE_POLICY, KANSAS_PREVIEW_INPUT_ROWS, KANSAS_PREVIEW_SCHEMA,
     WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_ROW,
@@ -121,6 +122,9 @@ def configure(m: ModuleType) -> None:
         put('Projection', f'{col}6', m.active(6, m.fd(cols[key], m.group(6)+m.STEPS-1)))
     put('Summary', 'B6', '=IF(Inputs!$B$70=0,"Kansas annual preview • 2027",'
         '"Kansas • 2027 • "&IF(Inputs!$B$137="Single","Single","Married filing jointly"))', 'report_caption')
+    put('Summary', f'B{SECOND_ROW + 5}', '=IF(Inputs!$B$70=0,"Review the Kansas tax inputs.",'
+        f'"Full-year Kansas residence • "&Inputs!$B${RESIDENCE}&"   |   Kansas-exempt retirement • "&'
+        f'TEXT(Inputs!$B${EXEMPT_RETIREMENT},"$#,##0.00"))', 'report_caption')
     for cell, value in {
         'B3': 'Kansas annual preview',
         'B5': 'Review one 2027 cash year for a fictional Kansas household.',
