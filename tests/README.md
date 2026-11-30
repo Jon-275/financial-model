@@ -233,6 +233,10 @@ timestamp, three ranked histories and receipt. The qualification uses a
 fictional Oregon household with brokerage cash held at cost, no Marketplace
 credit or conversions, and no survivor year. Windows remains unverified.
 
+Run the [independent acceptance checker](../docs/development/oregon-native-market-evidence.md#reopen-and-reconcile)
+against each saved workbook and its matching age-105 source before recording
+results in the delivery ledger.
+
 ## Share an updated workbook
 
 Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the combined state and filing runner and calculate both release checksums.
