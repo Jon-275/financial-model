@@ -116,6 +116,18 @@ def compare_current(reference: Path, desktop: Path, *, state: str, pairs: int | 
     return actual_batch
 
 
+def check_hidden_risk_results(before: Workbook, after: Workbook) -> None:
+    """Confirm the report and funding views hide the previously visible figures."""
+    for name, addresses in (
+        ('Summary', ('F12', 'K24')),
+        ('Risk Results', ('B7', 'F7')),
+        (funding.SHEET, ('A6', 'B6')),
+    ):
+        for address in addresses:
+            if before[name][address].value in (None, '') or after[name][address].value not in (None, ''):
+                raise AssertionError(f'{name}!{address} did not hide the prior captured result.')
+
+
 def compare_stale_pair(desktop: Path, switched: Path, batch: Batch, *, filing_switch: bool = False) -> int:
     """Check a state-only edit hides the complete prior batch and preserves its cells."""
     if desktop.samefile(switched):
@@ -142,14 +154,7 @@ def compare_stale_pair(desktop: Path, switched: Path, batch: Batch, *, filing_sw
         loss = f'{col_letter(active.selected + 3)}128'
         if not same_saved_value(before['Inputs'][loss].value, after['Inputs'][loss].value):
             raise AssertionError(f'Inputs!{loss} changed the entered California loss.')
-        for name, addresses in (
-            ('Summary', ('F12', 'K24')),
-            ('Risk Results', ('B7', 'F7')),
-            (funding.SHEET, ('A6', 'B6')),
-        ):
-            for address in addresses:
-                if before[name][address].value in (None, '') or after[name][address].value not in (None, ''):
-                    raise AssertionError(f'{name}!{address} did not hide the prior captured result.')
+        check_hidden_risk_results(before, after)
     return compare_retained(desktop, switched)
 
 
