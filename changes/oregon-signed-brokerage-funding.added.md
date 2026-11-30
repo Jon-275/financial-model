@@ -1,0 +1,1 @@
+Add an independent Oregon draw search for signed brokerage sale gains and federal capital-loss carryforward. It compares both sides of tax and Marketplace credit thresholds and preserves fractional account liquidation and the selected annual cash shortfall.
