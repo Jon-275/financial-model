@@ -38,6 +38,8 @@ If a run fails, read **Risk_Settings A44**, correct the issue and rerun. Editing
 
 ## Measured runtime
 
+The v1.5.0 Texas Single example took 17 min 30 sec for its 1,000-pair qualification run in Excel for Mac. This measurement ends before saving. [Current Mac verification](development/desktop-verification.md#texas-ordered-inputs-qualification)
+
 These are the median times from three warm repeats on the released v1.0.0 workbook. The November 25, 2026 tests used a MacBook Pro with an M5 Pro chip, 24 GB RAM, macOS 26.7.3 and desktop Excel for Mac 16.115.2. Runtime depends on your Mac, plan and number of pairs. [Desktop timing evidence](development/desktop-verification.md#november-25-2026-mac-matrix)
 
 | Fictional test plan | Pairs | Median time |

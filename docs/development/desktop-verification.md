@@ -436,9 +436,33 @@ On November 30, 2026, Excel for Mac 16.115.26112215 on Apple M5 Pro and macOS 26
 
 The independent calculation matched 2,033 outcomes, 5,760 annual fields, 573,306 trial fields, 378 funding balance fields, three ranked path IDs and 14,367 funding ledger fields. The Texas Joint case matched the 25-pair reference, all 33 stresses and its three ranked paths. Calc verified the dropdowns and independently reconciled all six state and filing combinations.
 
+Each 25-pair run reconciled 83 outcomes, including all 33 stresses, three ranked paths and 5,760 annual fields.
+
+| State | Household filing profile | Pairs | Time before saving |
+| --- | --- | ---: | ---: |
+| Texas | Single | 1,000 | 1,050.28 s |
+| Texas | Joint | 25 | 54.34 s |
+| California | Single | 25 | 61.97 s |
+| California | Joint | 25 | 56.58 s |
+| Florida | Single | 25 | 57.11 s |
+| Florida | Joint | 25 | 50.62 s |
+
 The tagged six-page Texas Single report matched 324 Summary cells and 244 chart values. The largest chart discrepancy was 0.037 PDF points. Website previews use pages 1, 3 and 5 of that report. Excel for Windows remains unverified.
 
 | Artifact | SHA-256 |
 | --- | --- |
 | Workbook | `c0100be51634584e5a0709da123d432b65784a54c40a528eae096840af0eded2` |
 | Tagged PDF | `c9cb8059c9eb70779aef14158d43cfb11a58c6c013c1205405ca03f9eee5e0c3` |
+
+Changing the state or filing profile hid the prior results and preserved 595,814 stored trial and funding cells for each edit. The four native Summary prints used Letter and A4 in both dollar views. All four matched 324 saved values. The largest native chart difference was 0.829 PDF points. Both Annual Detail prints matched 549 saved values through age 95.
+
+The reopened desktop capture SHA-256 is `274d0f15eeb1c61fabbd0197b3633560fca0f78924fcc3c74cf22a66fa03a490`.
+
+| Native print | SHA-256 |
+| --- | --- |
+| summary-letter-today | `e78b5d0ef4f21a8f383e1ae4cef3dd5605ea53f267a3b5b470dc645b1739769b` |
+| summary-a4-today | `9e2345ff31cc493293c1c7ec833a8fe7e1f59e7c21c99f4ee7631af540edb27e` |
+| summary-letter-future | `1d5f7bcc3e8c3dbd43256476fe25337b12ae81be3a48e573f3a296ec6e29acb4` |
+| summary-a4-future | `b828fbf3f2abce5716a6690ceded90f6f42efe358d228f39063d6af6da5bc4a5` |
+| annual-letter-today | `221350e0aef707537458e89d6de9d1f68ab72ac9767255d5cdaf314de34791b3` |
+| annual-a4-today | `ea50fda0a0488232603e313ca98b2e05af06bb6bb299e69bd126775f2398bf85` |
