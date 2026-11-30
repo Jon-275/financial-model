@@ -1,5 +1,6 @@
 """Compile the annual funding and Roth worksheet formulas from the horizon baseline."""
 import argparse
+from decimal import Decimal
 from collections import defaultdict
 from collections.abc import Sequence
 from pathlib import Path
@@ -27,6 +28,8 @@ import workbook_layout
 import workbook_guide
 import native_risk
 import oregon_workbook
+import oregon_year_context
+from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
 from risk_engine.scenario import HSA_RETURN_ROWS
 import healthcare
 import irmaa_history
@@ -648,6 +651,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author an annual CA, FL and TX preview with no saved market runs.')
     states.add_argument('--test-oregon-annual-preview', action='store_true',
                         help='Author an Oregon annual preview with no saved market runs.')
+    states.add_argument('--test-oregon-dated-context', action='store_true',
+                        help='Add dated tax quote diagnostics to the guarded Oregon annual preview.')
     states.add_argument('--test-state-catalog-runtime', action='store_true',
                         help='Author a disposable CA, FL and TX native runtime draft.')
     household = parser.add_mutually_exclusive_group()
@@ -669,7 +674,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error('Use the Florida state pilot separately from the Single filing workbook.')
     if (options.test_state_filing_preview or options.test_state_filing_runtime
             or options.test_texas_annual_preview or options.test_state_catalog_runtime
-            or options.test_oregon_annual_preview) and old_filing_mode:
+            or options.test_oregon_annual_preview or options.test_oregon_dated_context) and old_filing_mode:
         parser.error('Select the combined state and filing mode on its own.')
     return options
 
@@ -682,7 +687,7 @@ def main() -> None:
     m=sys.modules[__name__]
     with_filing_candidate = options.test_single_native_candidate
     with_filing_identity = options.test_single_native_identity or with_filing_candidate
-    with_oregon_preview = options.test_oregon_annual_preview
+    with_oregon_preview = options.test_oregon_annual_preview or options.test_oregon_dated_context
     with_state_catalog = options.test_texas_annual_preview or options.test_state_catalog_runtime or with_oregon_preview
     with_state_preview = options.test_state_filing_preview or options.test_texas_annual_preview or with_oregon_preview
     with_state_runtime = options.test_state_filing_runtime or options.test_state_catalog_runtime
@@ -772,6 +777,10 @@ def main() -> None:
                           with_state_filing_preview=with_state_preview,
                           with_state_filing_runtime=with_state_runtime,
                           with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview)
+    if options.test_oregon_dated_context:
+        forecast = OregonIndexedIncomeForecast(year=2028, observed_through_year=2026,
+                                              cpi_u_average=Decimal('330'))
+        oregon_year_context.configure(m, (forecast,), end=END)
     if options.test_single_filing_profile:
         _diagnostic_single_household(wb)
         put('Trial_Inputs', 'B70', '=0', 'whole')
