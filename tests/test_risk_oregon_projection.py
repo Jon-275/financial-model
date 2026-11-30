@@ -144,9 +144,9 @@ class OregonProjectionTests(TestCase):
         poverty, paid_premium, benchmark = 15_960, 10_000, 12_000
         core_spending, opening_traditional = 49_181.185, 78_000
         second = replace(second, projection={**second.projection, 'AW': core_spending},
-                         health={**second.health, 'F': paid_premium, 'M': paid_premium,
+                         health={**second.health, 'D': 'Marketplace', 'F': paid_premium, 'M': paid_premium,
                                  'N': benchmark, 'O': poverty, 'U': 1, 'V': 0})
-        scenario = replace(scenario, years=(first, second), inputs={**scenario.inputs, 10: 63, 44: 0},
+        scenario = replace(scenario, years=(first, second), inputs={**scenario.inputs, 10: 63, 44: 0, 119: benchmark},
                            opening_projection={**scenario.opening_projection, 'BE': opening_traditional})
         coverage = OregonMarketplaceCoverage(year=2028, primary_full_year=True, spouse_full_year=False)
         facts = replace(facts[0], primary_hours=0), replace(facts[1], aca_eligible=True, marketplace_coverage=coverage)
@@ -156,6 +156,17 @@ class OregonProjectionTests(TestCase):
             OregonProjectionModel(replace(scenario, years=(first, stale)), self.calendar, facts)
         with self.assertRaisesRegex(ValueError, 'eligible adults'):
             stale = replace(second, health={**second.health, 'U': 0, 'V': 1})
+            OregonProjectionModel(replace(scenario, years=(first, stale)), self.calendar, facts)
+        missing = replace(second, health={**second.health, 'M': 0})
+        with self.assertRaisesRegex(ValueError, 'eligible adults'):
+            OregonProjectionModel(replace(scenario, years=(first, missing)), self.calendar,
+                                  (facts[0], replace(facts[1], aca_eligible=False, marketplace_coverage=None)))
+        for health in ({'D': 'Legacy budget'}, {'F': 0}, {'M': paid_premium + 1}, {'W': 1}):
+            with self.subTest(health=health), self.assertRaisesRegex(ValueError, 'enrollment premium'):
+                stale = replace(second, health={**second.health, **health})
+                OregonProjectionModel(replace(scenario, years=(first, stale)), self.calendar, facts)
+        with self.assertRaisesRegex(ValueError, 'benchmark premium'):
+            stale = replace(second, health={**second.health, 'N': benchmark + 1})
             OregonProjectionModel(replace(scenario, years=(first, stale)), self.calendar, facts)
         federal_tables = TaxTables.from_cells(scenario.tax, state_policy=FLORIDA_POLICY)
         forecast = self.calendar.years[-1].income_forecast
