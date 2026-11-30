@@ -27,6 +27,7 @@ from openpyxl.utils.datetime import to_excel
 
 import native_capture as trial
 import native_funding_paths as funding_paths
+import state_catalog
 import state_filing
 from filing_profile import MARKET_DISABLED_REASON
 from native_results import ENGINE, SCHEMA
@@ -38,7 +39,7 @@ from risk_engine.paths import Guardrail, RiskInputs
 from risk_engine.report import _first_shortfall, _outcome, _representative_trials
 from risk_engine.scenario import (
     Scenario, load_scenario, load_state_runtime_scenario, read_filing_candidate_scenario, validate_native_state_policy_format,
-    validate_state_filing_layout, validate_state_runtime_layout,
+    validate_state_catalog_layout, validate_state_filing_layout, validate_state_runtime_layout,
 )
 from state_policy import (
     CALIFORNIA_POLICY, FLORIDA_POLICY, MULTI_STATE_NATIVE_CONTEXT, MULTI_STATE_NATIVE_SCHEMA, MULTI_STATE_WORKBOOK_SCHEMA,
@@ -170,7 +171,8 @@ def read_filing_candidate(path: Path) -> FilingCandidate:
 
 
 def _read_plan(calculated: Path, *, multi_state_candidate: bool = False,
-               state_filing_candidate: bool = False) -> tuple[RunSettings, str, int, int, datetime]:
+               state_filing_candidate: bool = False,
+               state_catalog_candidate: bool = False) -> tuple[RunSettings, str, int, int, datetime]:
     """Read fresh trial controls and verify the state context before pricing."""
     book = load_workbook(calculated, read_only=True, data_only=True, keep_links=False)
     try:
@@ -178,6 +180,8 @@ def _read_plan(calculated: Path, *, multi_state_candidate: bool = False,
         supported = (MULTI_STATE_NATIVE_SCHEMA,) if multi_state_candidate else (SCHEMA, WORKBOOK_STATE_POLICY_NATIVE_SCHEMA)
         if state_filing_candidate:
             supported = (state_filing.NATIVE_SCHEMA,)
+        if state_catalog_candidate:
+            supported = (state_catalog.NATIVE_SCHEMA,)
         if schema not in supported or book['Risk_Data']['Z4'].value != ENGINE:
             raise ValueError('Build the native template before preparing its market results.')
         market_check = book['Market_Paths']['AL3'].value
@@ -187,12 +191,19 @@ def _read_plan(calculated: Path, *, multi_state_candidate: bool = False,
             raise ValueError('Build from a fresh template with empty market result areas.')
         raw = load_workbook(calculated, read_only=True, keep_links=False)
         try:
-            if multi_state_candidate or state_filing_candidate:
-                validate = validate_state_filing_layout if state_filing_candidate else validate_state_runtime_layout
+            if multi_state_candidate or state_filing_candidate or state_catalog_candidate:
+                validate = validate_state_runtime_layout
+                prefix = MULTI_STATE_NATIVE_CONTEXT
+                if state_filing_candidate:
+                    validate, prefix = validate_state_filing_layout, state_filing.NATIVE_CONTEXT
+                if state_catalog_candidate:
+                    validate, prefix = validate_state_catalog_layout, state_catalog.NATIVE_CONTEXT
                 policy = validate(raw)
-                prefix = state_filing.NATIVE_CONTEXT if state_filing_candidate else MULTI_STATE_NATIVE_CONTEXT
-                suffix = (f't{policy.jurisdiction}|t{MULTI_STATE_WORKBOOK_SCHEMA}|'
-                          f't{CALIFORNIA_POLICY.version}|t{FLORIDA_POLICY.version}|')
+                # The v6 suffix includes typed filing history. The validated
+                # scenario reader checks the complete suffix before pricing.
+                suffix = '' if state_catalog_candidate else (
+                    f't{policy.jurisdiction}|t{MULTI_STATE_WORKBOOK_SCHEMA}|'
+                    f't{CALIFORNIA_POLICY.version}|t{FLORIDA_POLICY.version}|')
                 if book['Inputs']['B136'].value != policy.jurisdiction:
                     raise ValueError('Inputs!B136: recalculate the selected state before the market run.')
                 suffix_error = 'The market assumption record does not contain the active state policy.'
@@ -384,14 +395,17 @@ def verify_calculated(path, settings, context):
 
 
 def bootstrap(source: Path, destination: Path, executable: str, timeout: int,
-              *, multi_state_candidate: bool = False, state_filing_candidate: bool = False) -> None:
+              *, multi_state_candidate: bool = False, state_filing_candidate: bool = False,
+              state_catalog_candidate: bool = False) -> None:
     """Build independent results for one guarded workbook layout."""
     source, destination = Path(source), Path(destination)
     if destination.exists() or source.resolve() == destination.resolve():
         raise ValueError('Use a new output path for the release workbook.')
-    if multi_state_candidate and state_filing_candidate:
+    if sum((multi_state_candidate, state_filing_candidate, state_catalog_candidate)) > 1:
         raise ValueError('Choose one workbook layout for the independent reference.')
-    if state_filing_candidate:
+    if state_catalog_candidate:
+        verify_pairing(source, with_state_catalog=True)
+    elif state_filing_candidate:
         verify_pairing(source, with_state_filing_runtime=True)
     elif multi_state_candidate:
         verify_pairing(source, with_multi_state_runtime=True)
@@ -401,15 +415,17 @@ def bootstrap(source: Path, destination: Path, executable: str, timeout: int,
         baseline = _calculate(source, work, 'baseline', executable, timeout)
         settings, context, selected, end_age, epoch = _read_plan(
             baseline, multi_state_candidate=multi_state_candidate, state_filing_candidate=state_filing_candidate,
+            state_catalog_candidate=state_catalog_candidate,
         )
-        if state_filing_candidate:
+        if state_filing_candidate or state_catalog_candidate:
             load_state_runtime_scenario(baseline)
         calendar = baseline
         if end_age < 105:
             extended = work / 'extended.xlsx'
             write_values(source, extended, {'Inputs': {f'{get_column_letter(3 + selected)}53': 105}})
             calendar = _calculate(extended, work, 'extended', executable, timeout)
-        read = load_state_runtime_scenario if multi_state_candidate or state_filing_candidate else load_scenario
+        guarded = multi_state_candidate or state_filing_candidate or state_catalog_candidate
+        read = load_state_runtime_scenario if guarded else load_scenario
         model = NativeAnnualModel(read(calendar))
         reconciled = reconcile(model, model.run(model.baseline_returns, audit=True))
         print(f'Checked {reconciled["values_compared"]:,} annual amounts against the workbook.', flush=True)
@@ -502,6 +518,8 @@ def main(argv: Sequence[str] | None = None) -> None:
                            help='Build the independent references for a disposable CA or FL native candidate.')
     candidate.add_argument('--test-state-filing-runtime', action='store_true',
                            help='Build the independent reference for the combined state and filing workbook.')
+    candidate.add_argument('--test-state-catalog-runtime', action='store_true',
+                           help='Build the independent reference for the native state catalog workbook.')
     args = parser.parse_args(argv)
     if args.test_filing_candidate:
         try:
@@ -511,7 +529,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     else:
         bootstrap(args.source, args.destination, args.soffice, args.timeout,
                   multi_state_candidate=args.test_multi_state_runtime,
-                  state_filing_candidate=args.test_state_filing_runtime)
+                  state_filing_candidate=args.test_state_filing_runtime,
+                  state_catalog_candidate=args.test_state_catalog_runtime)
 
 
 if __name__ == '__main__':

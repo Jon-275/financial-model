@@ -1,0 +1,1 @@
+Add a guarded Oregon workbook diagnostic for market assumption receipts. It checks the exact calendar through the longest stress, separates trial year checks from saved-data freshness, and keeps saved market runs disabled.
