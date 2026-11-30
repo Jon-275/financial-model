@@ -1,0 +1,190 @@
+"""Bind Oregon's dated policy and employee facts to annual and trial settlement."""
+
+from dataclasses import dataclass, replace
+from math import isclose
+
+from filing_profile import PROFILE_ROW
+from state_catalog import OREGON_POLICY
+from state_policy import FLORIDA_POLICY
+from .annual import Period, _CashSettlement
+from .funding import FundingInputs
+from .native_annual import NativeAnnualModel
+from .oregon_calendar import OregonPolicyCalendar
+from .oregon_funding import OregonCandidatePricer, OregonWageInputs, quote_oregon_wage_cash
+from .oregon_signed_funding import solve_oregon_signed_funding
+from .oregon_tax import _amount
+from .scenario import Scenario, YearSnapshot, _projection_phase
+from .tax import TaxInputs, TaxTables
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OregonProjectionYear:
+    """Supply the covered hours, deferral allocation and Marketplace facts."""
+
+    year: int
+    primary_hours: float
+    spouse_hours: float
+    aca_eligible: bool
+    primary_deferral_share: float = 1.0
+
+    def __post_init__(self) -> None:
+        """Require finite employee inputs and an explicit eligibility decision."""
+        if type(self.year) is not int or type(self.aca_eligible) is not bool:
+            raise ValueError('Oregon employment facts require a calendar year and explicit ACA eligibility.')
+        for hours in (self.primary_hours, self.spouse_hours):
+            if _amount(hours, 'Oregon assessable hours') > 8784:
+                raise ValueError('Oregon allows up to 8,784 assessable hours per employee.')
+        if _amount(self.primary_deferral_share, 'primary deferral share') > 1:
+            raise ValueError('The primary deferral share must be between 0 and 1.')
+
+
+class OregonProjectionModel(NativeAnnualModel):
+    """Settle dated full-year Oregon Single and Joint projections."""
+
+    def __init__(
+        self, scenario: Scenario, calendar: OregonPolicyCalendar,
+        annual_facts: tuple[OregonProjectionYear, ...], *, stress_through_age: int | None = None,
+    ) -> None:
+        """Check every projection year and required stress year before pricing."""
+        if not isinstance(scenario, Scenario) or scenario.state_policy != OREGON_POLICY:
+            raise ValueError('The annual projection requires the Oregon planning policy.')
+        if not isinstance(calendar, OregonPolicyCalendar):
+            raise ValueError('Oregon projections require an explicit policy calendar.')
+        if not scenario.retained_investment_basis:
+            raise ValueError('Oregon projections require basis for retained brokerage investments.')
+        if type(scenario.tax.get('B219')) not in (int, float) or scenario.tax['B219'] != 1:
+            raise ValueError('Oregon projections require the published federal tax tables.')
+        inputs = scenario.inputs
+        profile = inputs.get(PROFILE_ROW)
+        if profile not in ('Single', 'Joint'):
+            raise ValueError('Oregon projections require a Single or Joint household.')
+        traditional_owner = inputs.get(97)
+        if type(traditional_owner) not in (int, float) or traditional_owner not in ((1, 2) if profile == 'Joint' else (1,)):
+            raise ValueError('Choose the traditional account owner for the Oregon household.')
+        if profile == 'Joint' and (type(inputs.get(11)) not in (int, float) or inputs[11] not in (1, 2)):
+            raise ValueError('Oregon Joint projections require one or two employee slots.')
+        if inputs.get(47) != 0 or inputs.get(68) != 0:
+            raise ValueError('Oregon projections currently exclude Roth conversions and SEPP.')
+        calendar_fields = (scenario.opening_projection.get('B'), inputs.get(8), inputs.get(53), inputs.get(10))
+        if profile == 'Joint':
+            calendar_fields += (inputs.get(9),)
+        if not all(type(value) in (int, float) and float(value).is_integer() for value in calendar_fields):
+            raise ValueError('Oregon projections require a whole opening year and whole ages.')
+        opening_year, opening_age, end_age = map(int, calendar_fields[:3])
+        if inputs.get(130, opening_year) != opening_year:
+            raise ValueError('Oregon opening year must match the active scenario.')
+        first_year = opening_year + 1
+        years = tuple(row.year for row in scenario.years)
+        if (not years or any(type(year) is not int for year in years)
+                or years != tuple(range(first_year, first_year + len(years)))):
+            raise ValueError('Oregon projection rows must cover consecutive years after the opening balance.')
+        last_year = opening_year + end_age - opening_age
+        stress_year = None
+        if stress_through_age is not None:
+            if type(stress_through_age) is not int or stress_through_age <= opening_age:
+                raise ValueError('Oregon requires a valid stress end age.')
+            stress_year = opening_year + stress_through_age - opening_age
+        if not first_year <= last_year <= years[-1] or (stress_year is not None and stress_year > years[-1]):
+            raise ValueError('Oregon projection rows must cover the selected horizon and required stress years.')
+        calendar.require_coverage(first_year, years[-1])
+        if (not isinstance(annual_facts, tuple)
+                or not all(isinstance(facts, OregonProjectionYear) for facts in annual_facts)
+                or tuple(facts.year for facts in annual_facts) != years):
+            raise ValueError('Oregon requires employee and ACA facts for each active and stress year.')
+
+        self.oregon_calendar = calendar
+        self._first_oregon_year = first_year
+        self._oregon_years = annual_facts
+        super().__init__(scenario)
+
+    def _tax_tables(self, scenario: Scenario) -> TaxTables:
+        """Use federal rules before adding the state income tax and payroll."""
+        return TaxTables.from_cells(scenario.tax, state_policy=FLORIDA_POLICY)
+
+    @property
+    def market_end_age(self) -> int:
+        """Default to the selected horizon, keeping stress years separately available."""
+        return int(self.inputs[53])
+
+    def _period(self, row: YearSnapshot) -> Period:
+        """Build the base year with the same binding as a repriced risk year."""
+        elapsed = row.year - self.opening_year
+        age = self.opening_age + elapsed
+        joint = self.inputs[PROFILE_ROW] == 'Joint'
+        spouse = self.inputs[9] + elapsed if joint else 0
+        numeric_fields = tuple(row.projection.get(key) for key in ('A', 'B', 'C', 'D'))
+        if (any(type(value) not in (int, float) for value in numeric_fields)
+                or numeric_fields != (elapsed, row.year, age, spouse)):
+            raise ValueError(f'Oregon projection dates and ages do not match calendar year {row.year}.')
+        phase = _projection_phase(elapsed, age, self.retirement_age)
+        if row.projection.get('E') != phase:
+            raise ValueError(f'Oregon projection work phase does not match retirement age for {row.year}.')
+        return self._bind_market_period(super()._period(row))
+
+    def _bind_market_period(self, period: Period) -> Period:
+        """Apply fiscal policy to the current year's wages and deductions."""
+        year = period.sheet.year
+        joint = self.inputs[PROFILE_ROW] == 'Joint'
+        if period.survivor or period.filing_status != ('MFJ' if joint else 'Single'):
+            raise ValueError(f'Oregon projection requires the household filing profile for {year}.')
+        facts = self._oregon_years[year - self._first_oregon_year]
+        schedule = self.oregon_calendar.for_year(year, federal_tax=period.year_tax)
+        primary = _amount(period.sheet.projection['BT'], 'Oregon primary gross wages')
+        spouse = _amount(period.sheet.projection['BU'], 'Oregon spouse gross wages')
+        if not joint and (spouse or facts.spouse_hours
+                          or period.hsa_contribution and self.inputs[121] == 2
+                          or period.deferral and facts.primary_deferral_share != 1):
+            raise ValueError(f'Oregon Single projection contains spouse employment facts for {year}.')
+        if not isclose(primary + spouse, period.wages, rel_tol=0, abs_tol=1e-7):
+            raise ValueError(f'Oregon worker wages do not reconcile to gross pay for {year}.')
+        if not period.working and any((primary, spouse, facts.primary_hours, facts.spouse_hours)):
+            raise ValueError(f'Oregon projections exclude employee payroll in retired year {year}.')
+        if facts.primary_hours and not primary or facts.spouse_hours and not spouse:
+            raise ValueError(f'Oregon assessable hours require covered employee wages for {year}.')
+        if joint and self.inputs[11] == 1 and spouse:
+            raise ValueError(f'Oregon one-earner joint plans require the primary wage record for {year}.')
+
+        primary_deferral = period.deferral * facts.primary_deferral_share
+        deferrals = (primary_deferral, period.deferral - primary_deferral)
+        if deferrals[1 - self.owner] > 0:
+            raise ValueError(f'Oregon traditional deferrals must belong to the modeled account owner for {year}.')
+        jobs = tuple(OregonWageInputs(
+            gross_wages=wage, elective_retirement_deferral=deferrals[worker],
+            payroll_hsa_contribution=period.hsa_contribution if self.inputs[121] == worker + 1 else 0,
+            assessable_hours=hours, employee_paid_leave_share=.6, employee_hours_assessment_share=.5,
+        ) for worker, (wage, hours) in enumerate(
+            ((primary, facts.primary_hours), (spouse, facts.spouse_hours)) if joint
+            else ((primary, facts.primary_hours),)
+        ))
+        wages = quote_oregon_wage_cash(year, period.filing_status, jobs, forecast=schedule.payroll_forecast)
+        payroll, _ = period.year_tax.payroll_taxes(*wages.federal_payroll_wages)
+        actual, benchmark, fpl = (_amount(value, 'ACA assumption') for value in period.aca)
+        if facts.aca_eligible and min(actual, benchmark, fpl) <= 0:
+            raise ValueError(f'Oregon Marketplace eligibility requires premiums and a poverty guideline for {year}.')
+        if not facts.aca_eligible and actual > 0:
+            raise ValueError(f'Oregon Marketplace premiums require explicit eligibility for {year}.')
+        aca = (actual, benchmark, fpl) if facts.aca_eligible else (0.0, 0.0, 0.0)
+        return replace(period, payroll=payroll, cash_income=period.cash_income - wages.payroll.total, aca=aca)
+
+    def _fund(self, period: Period, income: TaxInputs, cash: FundingInputs) -> _CashSettlement:
+        """Use the selected year's single candidate for funding and settlement."""
+        year = period.sheet.year
+        facts = self._oregon_years[year - self._first_oregon_year]
+        schedule = self.oregon_calendar.for_year(year, federal_tax=period.year_tax)
+        pricer = OregonCandidatePricer(
+            year=year, filing_status=period.filing_status, federal_tax=period.year_tax, income=income,
+            primary_age=period.age, spouse_age=period.spouse_age if period.has_spouse else None,
+            income_forecast=schedule.income_forecast,
+            aca_actual=cash.aca_actual, aca_benchmark=cash.aca_benchmark, aca_fpl=cash.aca_fpl,
+        )
+        candidate = solve_oregon_signed_funding(
+            pricer, replace(cash, conversion_allowed=False), aca_eligible=facts.aca_eligible,
+            opening_brokerage_basis=cash.opening_brokerage_basis,
+        )
+        quote = candidate.tax
+        return _CashSettlement(
+            (candidate.taxable_draw, candidate.traditional_draw, candidate.roth_draw),
+            quote.federal, quote.tax_due, quote.premium_credit, 0.0, candidate.realized_gain,
+            brokerage_basis_removed=candidate.basis_removed,
+            state_income=(quote.oregon.taxable_income, quote.oregon.income_tax),
+        )
