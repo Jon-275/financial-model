@@ -18,15 +18,17 @@ are for the exercise. Actual returns vary.
 
 ## Test one savings decision in the planner
 
-1. Open a fresh private copy of the fictional workbook. On **Inputs**, choose
-   **1** in **B4** and confirm **Example plan**. Open **Summary** and record the base result.
-2. Return to **Inputs**. Find the pre-tax 401(k) line in row **32**. In
-   the **Example plan** column, change **D32** from **$5,000** to **$6,000**.
-   Keep retirement age, spending, state and filing profile fixed.
+1. Open a fresh private copy of the fictional workbook. In the candidate, enter **1** in
+   **Scenario to view or edit (1–3)** on **Plan Inputs** and confirm **Example plan**. In the published v1.3.0 workbook, select
+   **1** in **B4** on **Inputs**. Open **Summary** and record the base result.
+2. Find **Annual pre-tax 401(k) contributions** under **Savings and contributions** in
+   the candidate or in **D32** in v1.3.0. Change the contribution from
+   **$5,000** to **$6,000** in **Example plan**. Keep retirement age, spending,
+   state and filing profile fixed.
 3. On **Summary**, compare the base result and the estimated portfolio at the
    end age. On **Annual Detail**, compare **Tax due** for the first full
    working year. Write down one change you can explain.
-4. Restore **D32** or close the practice copy without saving.
+4. Restore the contribution or close the practice copy without saving.
 
 The deposit exercise changes how long the same dollars grow. The planner
 exercise raises annual payroll savings during the working years. See how that

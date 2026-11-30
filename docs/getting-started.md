@@ -4,6 +4,8 @@ Open the fictional plan for one person in Florida. Save the first result, then s
 
 [Download v1.3.0 for Excel for Mac](https://github.com/Jon-275/financial-model/releases/download/v1.3.0/retirement-model.xlsm) · [View the v1.3.0 example report](https://github.com/Jon-275/financial-model/releases/download/v1.3.0/retirement-plan-example.pdf)
 
+The steps below use the published workbook. If your workbook has a **Plan Inputs** tab, use its base projection and follow the [candidate walkthrough](#try-the-plan-inputs-candidate).
+
 ## Start Here: save a copy
 
 Open the workbook in desktop Excel for Mac and save a private copy in `.xlsm` format. Keep calculation set to **Automatic**. Windows is unverified.
@@ -40,13 +42,23 @@ On **Summary**, choose **Dollar view**. **Today's dollars** use opening-year pri
 
 Select only the **Summary** sheet. Choose **File → Print → Active Sheets** and check that the preview has six pages before printing or saving a PDF.
 
-For your own plan, save another private copy and follow the [workbook guide](model-guide.md). Review all inputs before relying on the results. Save a report before changing a plan; a new market run replaces the old results.
+For your own plan, save another private copy and review all inputs before relying on the results. Save a report before changing a plan. A new market run replaces the old results. [Workbook guide](model-guide.md)
+
+## Try the Plan Inputs candidate
+
+1. Open the fictional workbook in desktop Excel for Mac. Save a private copy in its original Excel format and keep calculation set to **Automatic**.
+2. Choose **Open Plan Inputs**, enter **1** in **Scenario to view or edit (1–3)** and confirm **Example plan**. In **Household and plan dates**, confirm the opening year, `FL`, `Single`, and the ages. The opening year applies to all scenarios.
+3. Read **Pay and retirement income**, **Savings and contributions**, and **Spending and healthcare**. Keep the fictional values for this first read.
+4. At **Review your plan**, resolve any input message. Open **Summary** and note the opening filing status, state, and base result.
+5. Return to **Household and plan dates** and change only **Retirement age** from **60** to **65** in the same scenario. Compare the base result on **Summary**, then restore the original age or close your practice copy.
+
+Continue with a second one-input comparison. [Investing early lesson](investing-early.md)
 
 ## If something does not work
 
 ### Inputs need attention
 
-Follow the message below the Summary result and check the selected scenario on **Inputs**. If results are slow to update, confirm calculation is set to **Automatic**.
+Follow the message below the Summary result and check the scenario on your input sheet. If results are slow to update, confirm calculation is set to **Automatic**.
 
 ### Risk is out of date
 
@@ -58,6 +70,6 @@ If you see more or fewer than six pages, select only **Summary** and check **Act
 
 ### Macros are blocked
 
-Keep your existing macro policy. Use **Inputs** and **Summary** directly for the base projection. Excel for the web can show saved results. Running market risk requires desktop Excel with macros permitted.
+Keep your existing macro policy. Use the input sheet and **Summary** for the base projection. Excel for the web can show saved results. Running market risk requires desktop Excel with macros permitted.
 
 [Ask for help](https://github.com/Jon-275/financial-model/issues/new/choose) with the planner version or download date, Excel and macOS versions, steps and exact message. Use fictional figures. Do not attach a personal workbook or report.

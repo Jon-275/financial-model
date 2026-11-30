@@ -10,13 +10,12 @@ from openpyxl.utils.cell import get_column_letter as L, coordinate_from_string, 
 import dashboard
 import filing_profile
 import state_filing
-from state_policy import WORKBOOK_JURISDICTION_ROW
 from filing_risk_identity import (
     WORKBOOK_FILING_SCHEMA, WORKBOOK_FILING_SCHEMA_CELL, WORKBOOK_FILING_SCHEMA_LABEL,
     WORKBOOK_FILING_SCHEMA_LABEL_CELL,
 )
 import plan_report
-import input_navigation
+import input_order
 import input_record
 import input_validation
 import investment_results
@@ -556,6 +555,7 @@ def guidance(start_sheet):
             'A3': ('=IF(B71<>"OK",B71,IF(B70=0,\'Planning Metrics\'!$B$25,'
                    '"For the example, choose 2 in B4 to compare retirement at 65. Edit shaded inputs for your own plan."))'),
             'A4': 'Scenario to view or edit (1–3)',
+            'C4': '=IFERROR(B7,"Choose a scenario")',
             'G4': 'Open Summary',
             'G7': 'Rename the scenario if you change its purpose.',
             'G8': 'Enter your age at the start of the opening year.',
@@ -646,7 +646,21 @@ def guidance(start_sheet):
             'A2': 'Enter an age and a conversion amount to compare costs for one retirement year.',
         },
     }
-    put('Inputs', 'J16', 'View input decisions', 'report_link')
+    for address, value in {
+        'J4': 'Jump to',
+        'J5': 'Ages and pay',
+        'J6': 'Savings and contributions',
+        'J7': 'Spending and healthcare',
+        'J8': 'Social Security and income',
+        'J9': 'End age and later-life costs',
+        'J10': 'One-time expenses · all scenarios',
+        'J11': 'Account access and taxes',
+        'J12': 'Healthcare details',
+        'J13': 'Settings for all scenarios',
+        'J15': 'Review your result',
+        'J16': 'View input decisions',
+    }.items():
+        put('Inputs', address, value, 'report_section' if address == 'J4' else 'report_link')
     for sheet, cells_by_address in notes.items():
         for address, text in cells_by_address.items():
             put(sheet, address, text)
@@ -666,6 +680,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author a disposable CA and FL draft for desktop risk qualification.')
     states.add_argument('--test-state-filing-preview', action='store_true',
                         help='Author the combined state and household preview without saved results.')
+    states.add_argument('--test-ordered-inputs', action='store_true',
+                        help='Build the ordered Inputs preview with California and Florida base projections.')
     states.add_argument('--test-state-filing-runtime', action='store_true',
                         help='Author the combined state and household candidate for native qualification.')
     states.add_argument('--test-texas-annual-preview', action='store_true',
@@ -705,7 +721,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                            options.test_single_native_candidate))
     if (options.test_florida_policy or options.test_multi_state_runtime) and old_filing_mode:
         parser.error('Use the Florida state pilot separately from the Single filing workbook.')
-    if (options.test_state_filing_preview or options.test_state_filing_runtime
+    if (options.test_ordered_inputs or options.test_state_filing_preview or options.test_state_filing_runtime
             or options.test_texas_annual_preview or options.test_state_catalog_runtime
             or options.test_kansas_annual_preview
             or options.test_oregon_annual_preview or options.test_oregon_dated_context
@@ -731,7 +747,8 @@ def main() -> None:
     with_oregon_settlement = options.test_oregon_dated_settlement or with_oregon_full_horizon or with_marketplace
     with_oregon_preview = legacy_oregon or with_oregon_settlement
     with_state_catalog = options.test_texas_annual_preview or options.test_state_catalog_runtime or with_oregon_preview
-    with_state_preview = options.test_state_filing_preview or options.test_texas_annual_preview or with_oregon_preview
+    with_state_preview = (options.test_ordered_inputs or options.test_state_filing_preview
+                          or options.test_texas_annual_preview or with_oregon_preview)
     with_state_runtime = options.test_state_filing_runtime or options.test_state_catalog_runtime
     with_state_filing = with_state_preview or with_state_runtime
     with_multi_state_policy = options.test_florida_policy or options.test_multi_state_runtime or with_state_filing
@@ -859,11 +876,26 @@ def main() -> None:
     workbook_layout.write_scenarios(put)
     if with_kansas_preview:
         kansas_annual_preview.configure(m)
-    input_navigation.configure(
-        put, with_state=f'B{WORKBOOK_JURISDICTION_ROW}' in cells['Inputs'],
-        with_profile=f'B{input_validation.WORKBOOK_HOUSEHOLD_PROFILE_ROW}' in cells['Inputs'],
+    extra_sheets = []
+    if options.test_ordered_inputs:
+        put('Inputs', 'D136', 'FL')
+        put('Inputs', 'D137', 'Single')
+        put('Inputs', 'D11', 1)
+        input_order.configure(put, cells['Inputs'], lambda address: wb['Inputs'][address].value)
+        for address, value in cells['Market_Paths'].items():
+            if isinstance(value, str) and 'ISFORMULA(Inputs!' in value:
+                put('Market_Paths', address, input_order.entry_checks(value))
+        put('README', 'B8', 'Open Plan Inputs and confirm Example plan. Use Summary to read the base result.')
+        put('README', 'B11', 'Save the first Summary. On Plan Inputs, change only Retirement age in Example plan.')
+        put('README', 'B12', 'Open Plan Inputs')
+        put('README', 'B14', 'Review and save the base plan')
+        put('README', 'B15', 'This preview shows the base projection. Save a PDF from Summary to keep a result.')
+        put('Asset_Allocation', 'A2', 'Review the assumptions and choose both investment profiles on Plan Inputs.')
+        put('Summary', 'K22', 'Market risk is unavailable in this preview.')
+        extra_sheets.append(input_order.SHEET)
+    order = workbook_layout.sheet_order(
+        [s for s in wb.sheetnames if s not in risk_cleanup.LEGACY_SHEETS] + MODULES + extra_sheets,
     )
-    order = workbook_layout.sheet_order([s for s in wb.sheetnames if s not in risk_cleanup.LEGACY_SHEETS] + MODULES)
     options.output.write_text(json.dumps({'order':order,'cells':cells,'styles':styles,'shared':shared,
                                          'native_names':getattr(m,'native_names',{})},separators=(',',':')))
     print('Authored cells by module:',{s:len(c) for s,c in cells.items()})

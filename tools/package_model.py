@@ -13,7 +13,9 @@ from plan_report import APPENDIX, CONVERSION_DETAIL, INDEX
 from targeting import FIRST_TRIAL, LAST_TRIAL
 import workbook_layout
 import workbook_metadata
+import input_order
 import input_validation
+import ordered_input_layout
 from irmaa_history import HISTORY_CHECK_ROW
 from workbook_protection import WorksheetProtection
 import native_risk
@@ -207,9 +209,7 @@ def main():
             report_layout.apply(layout_name, root, style_ids, number_formats, active_fill,
                                 print_tax_scope='US federal and Kansas taxes.' if with_kansas_preview else None,
                                 with_state_policy=with_state_policy, with_multi_state_policy=with_multi_state_policy,
-                                with_state_filing=with_state_filing,
-                                with_single_filing_profile=with_single_filing_profile,
-                                with_oregon_preview=with_oregon_preview,
+                                with_state_filing=with_state_filing, with_oregon_preview=with_oregon_preview,
                                 with_oregon_marketplace=with_oregon_marketplace)
             native_layout.apply(n, root, style_ids, number_formats, active_fill)
             decision_layout.apply(n, root, style_ids, number_formats, baseline_strings)
@@ -221,6 +221,11 @@ def main():
                                    with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview,
                                    with_oregon_marketplace=with_oregon_marketplace,
                                    with_kansas_preview=with_kansas_preview)
+            if n == input_order.SHEET:
+                model_inputs = E.fromstring(changes[sp['Inputs']])
+                ordered_input_layout.apply(root, model_inputs, style_ids, number_formats, active_fill)
+            if input_order.SHEET in plan['cells']:
+                ordered_input_layout.retarget_links(root)
             protection.apply(n, root)
             workbook_metadata.clear_revision_ids(root)
             changes[part]=pack(root); print(n,len(edits),flush=True)
@@ -229,7 +234,8 @@ def main():
         workbook_layout.apply_tab_order(wb, app)
         report_layout.install_print_names(wb)
         install_dashboard(src, authored, wb, changes, sp['Summary'], ap['Summary'])
-        native_package.install(wb,changes,plan.get('native_names',{}))
+        native_package.install(wb, changes, plan.get('native_names', {}),
+                               with_buttons=input_order.SHEET not in plan['cells'])
         # Keep the native conversion charts below the comparison controls.
         part = 'xl/drawings/drawing2.xml'
         drawing = read(src, part)

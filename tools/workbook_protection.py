@@ -5,6 +5,7 @@ from copy import deepcopy
 from lxml import etree as ET
 from openpyxl.utils.cell import get_column_letter, range_boundaries
 
+import input_order
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
 from irmaa_history import HISTORY_CHECK_ROW, HISTORY_ENTRY_ROWS
 from plan_report import DOLLAR_VIEW_CELL
@@ -24,7 +25,12 @@ def _grid(columns, rows):
 
 
 def _entry_cells(name, root):
+    if name == input_order.SHEET:
+        return set(input_order.ENTRIES.values())
     if name == 'Inputs':
+        selector = root.findtext(f'.//{X}c[@r="B4"]/{X}f')
+        if selector == input_order.relay('B4')[1:]:
+            return set()
         entries = ({'B4', 'B130', 'B131', 'B132'} | _grid('DEF', SCENARIO_INPUT_ROWS)
                    | _grid('ABC', ONE_TIME_EXPENSE_ROWS))
         for row in (WORKBOOK_JURISDICTION_ROW, WORKBOOK_HOUSEHOLD_PROFILE_ROW):
