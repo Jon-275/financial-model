@@ -1,5 +1,6 @@
 """Check the guarded Oregon settlement workbook against independent quotes."""
 
+from dataclasses import dataclass, replace
 from math import ceil
 import json
 import os
@@ -9,8 +10,10 @@ from subprocess import run
 from sys import executable
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from fixtures import COMMON
+from funding_search import detail_column, oregon_columns
 from model_plan import _arguments
 from oregon_dated_settlement import FORECAST
 from risk_engine.funding import FundingInputs
@@ -21,10 +24,29 @@ from state_policy import FLORIDA_POLICY
 from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
 from xlsx_read import Workbook
+import tax_policy
 
 
 ROOT = Path(__file__).resolve().parents[1]
 SOFFICE = os.environ.get('SOFFICE_BIN') or which('soffice')
+
+
+@dataclass(frozen=True, slots=True)
+class BoundaryCase:
+    """Retirement inputs and expected draw and unpaid spending for 2028."""
+
+    brokerage: float
+    traditional: float
+    spending: float
+    traditional_draw: float
+    unpaid: float
+
+
+BOUNDARY_CASES = {
+    'fractional-endpoint': BoundaryCase(10_000.125, 1_000.0625, 11_000.1875, 1_000.0625, 0),
+    'exhausted-accounts': BoundaryCase(2_000.0625, 15_000.125, 17_000.50, 15_000.125, 448.3859375),
+    'tax-jump': BoundaryCase(0, 14_805.02, 14_374.75, 14_805, 0),
+}
 
 
 def prepare_example(preview: Path, destination: Path, case: str) -> None:
@@ -43,8 +65,12 @@ def prepare_example(preview: Path, destination: Path, case: str) -> None:
         trial = 2201
     elif case == 'unsupported':
         trial = 2204
+    elif case in BOUNDARY_CASES:
+        boundary = BOUNDARY_CASES[case]
+        inputs.update({'D12': 0, 'D25': boundary.brokerage, 'D26': boundary.traditional,
+                       'D36': 0, 'D37': boundary.spending, 'D51': boundary.brokerage, 'D143': 0})
     elif case != 'single':
-        raise ValueError('Choose single, joint or unsupported for the fictional Oregon fixture.')
+        raise ValueError(f'Unknown fictional Oregon fixture: {case}.')
     prepare_xlsx(preview, destination, {
         'Inputs': inputs, 'Asset_Allocation': COMMON['Asset_Allocation'],
         'Tax_Tables': {'B219': 1}, 'Risk_Settings': {'B31': 0, 'B32': 0}, 'Risk_Trials': {'B3': trial},
@@ -53,6 +79,16 @@ def prepare_example(preview: Path, destination: Path, case: str) -> None:
 
 class OregonDatedSettlementTests(unittest.TestCase):
     """Use one opt-in source path without admitting saved market batches."""
+
+    def test_oregon_quote_uses_separate_physical_probe_columns(self) -> None:
+        """Guard both the authored mapping and an accidental scratch-column collision."""
+        columns = oregon_columns(tax_policy)
+        fields = ('AQ', 'AS', 'AT', 'OregonFederal', 'OregonGross', 'OregonExemption')
+        self.assertEqual(tuple(detail_column(columns[field]) for field in fields),
+                         ('V', 'W', 'X', 'AT', 'AV', 'AW'))
+        with patch.dict('oregon_dated_settlement.QUOTE_COLUMNS', {'OregonFederal': columns['AQ']}):
+            with self.assertRaisesRegex(ValueError, 'distinct probe columns'):
+                oregon_columns(tax_policy)
 
     def test_dated_settlement_is_a_separate_mode(self) -> None:
         """The frozen 2027 preview and dated comparison keep their own modes."""
@@ -146,3 +182,49 @@ class OregonDatedSettlementTests(unittest.TestCase):
                 self.assertEqual(book['Trial_Inputs']['B70'].value, 0)
                 self.assertIn(book['Trial_Projection']['AT6'].value, (None, ''))
                 self.assertEqual(book['Projection']['W7'].value, draw)
+
+            self.check_boundary_cases(preview, out, target, pricer, reference_cash)
+
+    def check_boundary_cases(self, preview: Path, out: Path, target: Path,
+                             pricer: OregonCandidatePricer, cash: FundingInputs) -> None:
+        """Compare exact account bounds and a state tax jump in both ledgers."""
+        for name, case in BOUNDARY_CASES.items():
+            with self.subTest(case=name):
+                reference = solve_oregon_funding_real(pricer, replace(
+                    cash, required_spending=case.spending, taxable_available=case.brokerage,
+                    traditional_available=case.traditional, opening_traditional=case.traditional,
+                ))
+                quote = pricer.price(traditional_draw=case.traditional_draw, conversion=0, realized_gain=0)
+                paid = case.brokerage + case.traditional_draw - quote.tax_due
+                self.assertAlmostEqual(reference.taxable_draw, case.brokerage, places=7)
+                self.assertAlmostEqual(reference.traditional_draw, case.traditional_draw, places=7)
+                self.assertAlmostEqual(case.spending - paid, case.unpaid, places=7)
+
+                if name == 'fractional-endpoint':
+                    self.assertLess(11_000.18 - quote.tax_due, case.spending)
+                elif name == 'tax-jump':
+                    self.assertEqual(quote.oregon.taxable_income, 11_800)
+                    self.assertEqual(quote.oregon.income_tax, 430.25)
+                    for neighbor in (14_804.99, 14_805.01):
+                        adjacent = pricer.price(traditional_draw=neighbor, conversion=0, realized_gain=0)
+                        self.assertLess(neighbor - adjacent.tax_due, case.spending)
+
+                source = out / f'{name}.xlsx'
+                prepare_example(preview, source, name)
+                saved = recalculate(source, target, out / f'{name}-profile', str(SOFFICE), 360)
+                with Workbook(saved) as book:
+                    self.assertEqual(book['Inputs']['B147'].value, 'OK')
+                    self.assertEqual(book['Market_Paths']['AL4'].value, 'OK')
+                    for prefix in ('', 'Trial_'):
+                        flow = book[prefix + 'Cash_Flow']
+                        self.assertEqual(flow['L7'].value, 'Unfunded' if case.unpaid else 'Funded')
+                        for sheet, expected in (
+                            ('Projection', {'B7': 2028, 'V7': case.brokerage, 'W7': case.traditional_draw,
+                                            'AS7': quote.oregon.taxable_income, 'AT7': quote.oregon.income_tax,
+                                            'Z7': case.unpaid, 'BC7': 0, 'BD7': 0,
+                                            'BE7': case.traditional - case.traditional_draw}),
+                            ('Cash_Flow', {'N7': quote.tax_due, 'O7': 0, 'P7': paid, 'Q7': case.unpaid}),
+                        ):
+                            for address, value in expected.items():
+                                with self.subTest(sheet=prefix + sheet, address=address):
+                                    self.assertAlmostEqual(book[prefix + sheet][address].value, value, places=7)

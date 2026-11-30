@@ -52,7 +52,7 @@ class Year:
     full_horizon: bool = False
 
     def schedule(self, field: str) -> str:
-        """Return a value from the designated dated row."""
+        """Map legacy cell-address keys to fields in the designated dated row."""
         cell = self.columns[field] + str(2 + self.year - FIRST_YEAR)
         return f'{DATED_SCHEDULE}!{absolute_coordinate(cell)}'
 
@@ -225,7 +225,7 @@ def trial_gate(annual_validation: str, *, full_horizon: bool = False) -> str:
 
 
 def quote_fields(policy: Year, ref: Callable[[str], str]) -> dict[str, str]:
-    """Price state tax on the candidate's ordinary AGI and federal tax."""
+    """Price state tax using field keys resolved by the funding probe map."""
     inputs = {
         'federal_agi': ref('AK'), 'federal_income_tax': ref('AN') + '+' + ref('AQ'),
         'filing': ref('F'), 'primary_age': ref('C'), 'spouse_age': ref('D'),

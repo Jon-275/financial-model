@@ -4,6 +4,7 @@ Probe both conversion policies, choose the earliest feasible cash interval,
 then refine to a cent. Every evaluated draw has its own tax and ACA credit.
 """
 import re
+from types import ModuleType
 
 import oregon_dated_settlement
 import oregon_workbook
@@ -27,6 +28,15 @@ BASE_HEADERS = ['Requested draw','Lower draw','Upper draw','Allow conversion','T
 
 def columns(tax):
     return {**BASE_COLUMNS,**{key:L(i) for i,key in enumerate(tax.EXTRA_HEADERS,27)}}
+
+
+def oregon_columns(tax: ModuleType) -> dict[str, str]:
+    """Add separate probe columns for the Oregon quote's intermediate amounts."""
+    base = columns(tax)
+    extra = oregon_dated_settlement.QUOTE_COLUMNS
+    if base.keys() & extra.keys() or set(base.values()) & set(extra.values()):
+        raise ValueError('Oregon quote intermediates must use distinct probe columns.')
+    return base | extra
 
 
 def detail_column(column):
@@ -54,14 +64,12 @@ def headers(m,sheet,tax,*,with_oregon_preview=False):
 
 def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, with_oregon_preview=False,
          oregon_year: oregon_dated_settlement.Year | None = None):
-    col=columns(tax)
+    col=oregon_columns(tax) if oregon_year is not None else columns(tax)
     p,prev,cash,h=(c[k] for k in ('p','prev','cash','health'))
     base_enabled=c['active']; cap=cash('K'); mandatory=p('T'); trad_limit=cash('I'); broker_cap=cash('H')
     oregon = oregon_workbook.ACTIVE if with_oregon_preview else None
     state = oregon_workbook.ACTIVE if oregon_year is not None else oregon
     enabled = f'AND({base_enabled},NOT({state}))' if state else base_enabled
-    if oregon_year is not None:
-        col.update(oregon_dated_settlement.QUOTE_COLUMNS)
     room=f'MAX(0,{trad_limit}-{mandatory})'
     pref=f'IF(Inputs!$B$48=2,MIN({room},{p("U")}),0)'
     # Use the exact traditional balance when the preferred draw exhausts it.
