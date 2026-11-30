@@ -1,10 +1,10 @@
 # Inputs reference
 
-Find your input by the section title in [Plan Inputs](#plan-inputs-candidate) or by the [v1.3.0 row numbers](#published-v130). Use opening-year prices unless a cell says otherwise.
+Find your input by the section title in [Plan Inputs](#plan-inputs-in-v140) or by the [v1.3.0 row numbers](#earlier-v130-workbook). Use opening-year prices unless a cell says otherwise.
 
 [Workbook guide](model-guide.md#inputs) · [Calculation rules](model-methods.md)
 
-## Plan Inputs candidate
+## Plan Inputs in v1.4.0
 
 Choose the scenario before entering figures. Check the active values as you work. Fields marked **Shared** apply to every scenario.
 
@@ -30,7 +30,7 @@ Choose the scenario before entering figures. Check the active values as you work
 
 Enter each expense once. The planner adds costs in the same year and adjusts them for inflation. Use the annual budget for ongoing home expenses.
 
-## Published v1.3.0
+## Earlier v1.3.0 workbook
 
 On **Inputs**, choose a scenario in **B4**, then edit its shaded cells. Column B shows the active values. The sections below follow the rows in the published workbook.
 

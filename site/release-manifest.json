@@ -1,22 +1,22 @@
 {
   "schema_version": 1,
-  "version": "v1.3.0",
-  "source_commit": "5b4e43bd8a3c6b8c83dcaa168dd066475bf2f7ba",
-  "guides_revision": "5b4e43bd8a3c6b8c83dcaa168dd066475bf2f7ba",
+  "version": "v1.4.0",
+  "source_commit": "d16f679813a59e6f42c0bcc169c8f531524948b0",
+  "guides_revision": "d16f679813a59e6f42c0bcc169c8f531524948b0",
   "compatibility": {
     "mac": {
       "status": "supported",
       "label": "Desktop Excel for Mac",
       "evidence": {
-        "date": "2026-11-29",
+        "date": "2026-11-30",
         "architecture": "Apple Silicon",
         "chip": "Apple M5 Pro",
         "macos": "26.7.3 (25G342)",
         "excel_build": "16.115.26112215",
         "excel_update_channel": "unobserved",
-        "reconciled_runs": 1,
-        "total_runs": 1,
-        "record": "https://github.com/Jon-275/financial-model/blob/5b4e43bd8a3c6b8c83dcaa168dd066475bf2f7ba/docs/development/filing-status-plan.md#combined-workbook-release-evidence"
+        "reconciled_runs": 4,
+        "total_runs": 4,
+        "record": "https://github.com/Jon-275/financial-model/blob/d16f679813a59e6f42c0bcc169c8f531524948b0/docs/development/enhancement-plan.md#ordered-inputs-native-qualification"
       }
     },
     "windows": {
@@ -26,13 +26,13 @@
   },
   "downloads": {
     "LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    "retirement-model.xlsm": "f6d4d57d35a1a5c2ce8c4f125b589b11720194d96b962dea3ae947e3da016664",
-    "retirement-plan-example.pdf": "ba869609e68df361d327a88b7d448956fca44abd2667af73a08960be897002cc"
+    "retirement-model.xlsm": "83652a129df9b12712c59ad5e855ab6b73fbd7711c0bbe52d46fee3aa54dd5ea",
+    "retirement-plan-example.pdf": "3da6babfb617533b2163330edc775fec48f6e252e15abe4a678f68857750bd6c"
   },
   "previews": {
-    "input-decisions.png": "5bc7ec660788795df01d4ac147bf12baf9cd1f0bfe7eeaca74469e5a61b6b889",
-    "market-risk.png": "4f5827a05a489646935c5a0eb6ecfb5b84711093a6c430f83e09bbf237026b9a",
+    "input-decisions.png": "f8d5577e367dcb4b12064347d95637adde25f276287d3e4dfac3a6cc2be0ab41",
+    "market-risk.png": "f35876dfafb30fe4ebae370baeef38a31fa08323087131c84cea708e42f6b079",
     "social-preview.png": "eb631834ebff465e24da5e4b5363e8ed6ad5e12214b9fc9748a181b19db126fd",
-    "summary.png": "ffee1694bfe71a71379a93970324c156ce3cbf0e3d44bac2ca0eda7954dbb91a"
+    "summary.png": "0f6bb2f858c68a2ebbb707d58080cf118dce257db28dabdf7282f769a08a59c2"
   }
 }

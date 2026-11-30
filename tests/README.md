@@ -20,10 +20,10 @@ Rebuild after changing the source or template. The builder uses the fictional `w
 ```sh
 mkdir -p scratch
 build_dir=$(mktemp -d scratch/build.XXXXXXXX)
-bash tools/build_model.sh --state-filing-candidate workbook/build-template.xlsx "$build_dir/retirement-model.xlsm"
+bash tools/build_model.sh --ordered-inputs-candidate workbook/build-template.xlsx "$build_dir/retirement-model.xlsm"
 ```
 
-The current build produces an audited Florida Single example with 1,000 paired paths. The second and third examples are California Joint. Use the runnable release candidate to compare all four choices in Calc.
+The ordered build produces an audited Florida Single example with 1,000 paired paths. Use `--state-filing-candidate` to reproduce the v1.3.0 layout. The second and third examples are California Joint. Use the runnable release candidate to compare all four choices in Calc.
 
 ```sh
 PYTHONPATH=tools python3 tests/state_filing_preview_acceptance.py "$build_dir/retirement-model.xlsm" --runtime

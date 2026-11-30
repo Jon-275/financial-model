@@ -104,7 +104,7 @@ def _cash_input_checks(*, primary_only=False):
 
 
 def inputs(wb: Workbook, *, with_single_filing_profile: bool = False, with_irmaa_history: bool = False,
-           with_state_filing: bool = False) -> None:
+           with_state_filing: bool = False, with_ordered_inputs: bool = False) -> None:
     rows = [
         ('Cash share of other taxable income',1,'0 to 1. The full amount is taxable during its active years.'),
         ('Other taxable income starts at age',0,'Age of the primary person. 0 includes all years from today.'),
@@ -174,6 +174,9 @@ def inputs(wb: Workbook, *, with_single_filing_profile: bool = False, with_irmaa
         age_checks.append((f'COUNT({source})<>1', f'Enter {label} on Inputs'))
         age_checks.append((f'OR(B{number}<>INT(B{number}),B{number}<0,B{number}>125)',
                            f'Enter {label} as a whole number from 0 to 125'))
+    if with_ordered_inputs:
+        age_checks.append((f'AND(EXACT(B{input_validation.WORKBOOK_HOUSEHOLD_PROFILE_ROW},"Joint"),'
+                           'COUNT(INDEX(D9:F9,1,B4))<>1)', 'Enter your spouse’s age on Inputs'))
     working = 'AND(B53>B8,B10>B8+1)'
     retired = 'B53>=MAX(B10,B8+1)'
     required = [
@@ -682,6 +685,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author the combined state and household preview without saved results.')
     states.add_argument('--test-ordered-inputs', action='store_true',
                         help='Build the ordered Inputs preview with California and Florida base projections.')
+    states.add_argument('--test-ordered-inputs-runtime', action='store_true',
+                        help='Build the ordered workbook for Mac native qualification.')
     states.add_argument('--test-state-filing-runtime', action='store_true',
                         help='Author the combined state and household candidate for native qualification.')
     states.add_argument('--test-texas-annual-preview', action='store_true',
@@ -721,7 +726,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                            options.test_single_native_candidate))
     if (options.test_florida_policy or options.test_multi_state_runtime) and old_filing_mode:
         parser.error('Use the Florida state pilot separately from the Single filing workbook.')
-    if (options.test_ordered_inputs or options.test_state_filing_preview or options.test_state_filing_runtime
+    if (options.test_ordered_inputs or options.test_ordered_inputs_runtime or options.test_state_filing_preview or options.test_state_filing_runtime
             or options.test_texas_annual_preview or options.test_state_catalog_runtime
             or options.test_kansas_annual_preview
             or options.test_oregon_annual_preview or options.test_oregon_dated_context
@@ -749,7 +754,8 @@ def main() -> None:
     with_state_catalog = options.test_texas_annual_preview or options.test_state_catalog_runtime or with_oregon_preview
     with_state_preview = (options.test_ordered_inputs or options.test_state_filing_preview
                           or options.test_texas_annual_preview or with_oregon_preview)
-    with_state_runtime = options.test_state_filing_runtime or options.test_state_catalog_runtime
+    with_state_runtime = (options.test_ordered_inputs_runtime or options.test_state_filing_runtime
+                          or options.test_state_catalog_runtime)
     with_state_filing = with_state_preview or with_state_runtime
     with_multi_state_policy = options.test_florida_policy or options.test_multi_state_runtime or with_state_filing
     with_state_policy = options.test_california_policy or with_filing_identity or with_multi_state_policy
@@ -757,8 +763,9 @@ def main() -> None:
     trial_diagnostic = options.test_single_native_profile or with_history
     with_kansas_preview = options.test_kansas_annual_preview
     diagnostic = options.test_single_filing_profile or trial_diagnostic or with_kansas_preview
+    ordered_inputs = options.test_ordered_inputs or options.test_ordered_inputs_runtime
     inputs(wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history,
-           with_state_filing=with_state_filing or with_kansas_preview)
+           with_state_filing=with_state_filing or with_kansas_preview, with_ordered_inputs=ordered_inputs)
     oregon_years = (oregon_dated_settlement.configure(m, full_horizon=with_oregon_full_horizon,
                                                     with_marketplace=with_marketplace)
                     if with_oregon_settlement else None)
@@ -869,7 +876,8 @@ def main() -> None:
         put('Market_Paths', 'AL3', filing_profile.MARKET_DISABLED_REASON, 'report_caption')
     plan_report.configure_index(put)
     input_record.configure(put, with_single_filing_profile=diagnostic, with_state_filing=with_state_filing,
-                           with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview)
+                           with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview,
+                           with_ordered_inputs=ordered_inputs)
     workbook_guide.configure(put, with_state_filing=with_state_filing, with_state_catalog=with_state_catalog,
                              with_oregon_preview=with_oregon_preview, with_oregon_settlement=with_oregon_settlement,
                              with_oregon_full_horizon=with_oregon_full_horizon)
@@ -877,21 +885,28 @@ def main() -> None:
     if with_kansas_preview:
         kansas_annual_preview.configure(m)
     extra_sheets = []
-    if options.test_ordered_inputs:
+    if ordered_inputs:
         put('Inputs', 'D136', 'FL')
         put('Inputs', 'D137', 'Single')
         put('Inputs', 'D11', 1)
-        input_order.configure(put, cells['Inputs'], lambda address: wb['Inputs'][address].value)
+        input_order.configure(put, cells['Inputs'], lambda address: wb['Inputs'][address].value,
+                              native=options.test_ordered_inputs_runtime)
         for address, value in cells['Market_Paths'].items():
             if isinstance(value, str) and 'ISFORMULA(Inputs!' in value:
                 put('Market_Paths', address, input_order.entry_checks(value))
-        put('README', 'B8', 'Open Plan Inputs and confirm Example plan. Use Summary to read the base result.')
-        put('README', 'B11', 'Save the first Summary. On Plan Inputs, change only Retirement age in Example plan.')
-        put('README', 'B12', 'Open Plan Inputs')
-        put('README', 'B14', 'Review and save the base plan')
-        put('README', 'B15', 'This preview shows the base projection. Save a PDF from Summary to keep a result.')
+        for sheet in ('Market_Paths', 'Summary', 'Asset_Allocation', 'Risk_Settings'):
+            for address, value in cells[sheet].items():
+                if isinstance(value, str) and (visible := input_order.editor_instructions(value)) != value:
+                    put(sheet, address, visible)
+        for address, text in input_order.START_HERE.items():
+            put('README', address, text)
+        if not options.test_ordered_inputs_runtime:
+            put('README', 'B14', 'Review and save the base plan')
+            put('README', 'B15', 'This preview shows the base projection. Save a PDF from Summary to keep a result.')
+            put('Summary', 'K22', 'Market risk is unavailable in this preview.')
+        put('Summary', f'B{input_record.SECOND_ROW + 5}',
+            'Input amounts use opening-year prices. See Plan Inputs for detailed healthcare settings.')
         put('Asset_Allocation', 'A2', 'Review the assumptions and choose both investment profiles on Plan Inputs.')
-        put('Summary', 'K22', 'Market risk is unavailable in this preview.')
         extra_sheets.append(input_order.SHEET)
     order = workbook_layout.sheet_order(
         [s for s in wb.sheetnames if s not in risk_cleanup.LEGACY_SHEETS] + MODULES + extra_sheets,

@@ -61,7 +61,8 @@ class OrderedInputWorkbook:
         self.workbook = workbook
         self.sheetnames = workbook.sheetnames
         model = workbook['Inputs']
-        if model[input_order.MARKER].value != input_order.VERSION:
+        self.version = model[input_order.MARKER].value
+        if self.version not in (input_order.VERSION, input_order.NATIVE_VERSION):
             raise ValueError('Missing the ordered input layout version.')
         self.inputs = OrderedInputs(model, workbook[input_order.SHEET])
 

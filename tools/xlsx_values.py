@@ -1,4 +1,6 @@
 """Write selected literals without resaving workbook objects."""
+import input_order
+
 from math import isfinite
 from pathlib import Path
 from zipfile import ZipFile,ZIP_DEFLATED
@@ -91,6 +93,7 @@ def write_values(source,destination,values,*,shared_strings=()):
         raise ValueError('Use a new destination for the workbook copy.')
     with ZipFile(source) as original:
         parts=sheet_parts(original)
+        values=input_order.route_entries(values, ordered=input_order.SHEET in parts)
         if values.keys()-parts.keys():raise ValueError('A requested worksheet is missing.')
         updates={}
         shared_part='xl/sharedStrings.xml'

@@ -17,6 +17,7 @@ from native_capture_acceptance import prepare_trial_copy
 from risk_engine.scenario import ScenarioError, load_scenario
 from workbook_recalc import recalculate
 from xlsx_acceptance import fixture_bootstrap_mode, joint_fixture_selection, prepare_xlsx
+import input_order
 from xlsx_read import Workbook, q, sheet_parts
 
 
@@ -53,7 +54,9 @@ def rejected(action, path, error_type, expected):
 def replace_input(source, destination, address, value, *, cache=False):
     """Edit one source literal or its selected-value cache while preserving all other saved results."""
     with ZipFile(source) as original, ZipFile(destination, 'x', ZIP_DEFLATED) as output:
-        inputs = sheet_parts(original)['Inputs']
+        parts = sheet_parts(original)
+        sheet, address = input_order.literal_location(address, ordered=not cache and input_order.SHEET in parts)
+        inputs = parts[sheet]
         for entry in original.infolist():
             data = original.read(entry)
             if entry.filename == inputs:
@@ -76,6 +79,10 @@ def replace_input(source, destination, address, value, *, cache=False):
 
 def check_case(source, folder, case, office):
     label, retirement, blanks, base, market = case
+    with Workbook(source) as package:
+        if input_order.SHEET in package.parts:
+            base = input_order.editor_instructions(base)
+            market = input_order.editor_instructions(market)
     inputs = {**COMMON['Inputs'], **joint_fixture_selection(source), 'D10': retirement, 'D12': 62000, 'D36': 37000, 'D37': 0 if label == 'explicit zero retirement budget' else 40000,
               'D53': 57, **{f'D{row}': None for row in blanks}}
     in_file = folder / ('scenario' + source.suffix)
@@ -132,7 +139,13 @@ def check_entry_rules(workbook):
                 for col in 'DEF' for row in (12, 25, 35, 36, 37, 38)}
     observed = {}
     with ZipFile(workbook) as archive:
-        inputs = etree.fromstring(archive.read(sheet_parts(archive)['Inputs']))
+        parts = sheet_parts(archive)
+        if input_order.SHEET in parts:
+            name = input_order.SHEET
+            expected = input_order.fixture_entries(expected)
+        else:
+            name = 'Inputs'
+        inputs = etree.fromstring(archive.read(parts[name]))
     for rule in inputs.iter(q('dataValidation')):
         areas = MultiCellRange(rule.get('sqref'))
         for address in expected:

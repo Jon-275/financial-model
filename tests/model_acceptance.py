@@ -88,8 +88,12 @@ def check_release_package(workbook: Path) -> None:
         book = ET.fromstring(archive.read("xl/workbook.xml"))
         sheets = book.findall(f"{q('sheets')}/{q('sheet')}")
         hidden = [sheet.get("name") for sheet in sheets if sheet.get("state", "visible") != "visible"]
-        if not sheets or hidden:
-            raise AssertionError(f"Release workbook must expose all worksheets. Hidden tabs: {hidden}")
+        ordered = any(sheet.get("name") == "Plan Inputs" for sheet in sheets)
+        if ordered:
+            with Workbook(workbook) as model:
+                assert hidden == ["Inputs"] and model["Inputs"]["J1"].value == "ordered-inputs-native-v1"
+        elif not sheets or hidden:
+            raise AssertionError(f"Unexpected hidden release tabs: {hidden}")
         for view in book.findall(f"{q('bookViews')}/{q('workbookView')}"):
             if view.get("showSheetTabs", "1") in ("0", "false"):
                 raise AssertionError("Release workbook must display its sheet tabs.")
@@ -114,11 +118,17 @@ def check_plan_print_layout(workbook: Path) -> None:
             return
         book = ET.fromstring(archive.read('xl/workbook.xml'))
         tabs = [sheet.get('name') for sheet in book.find(q('sheets'))]
+        if 'Plan Inputs' in parts:
+            model_inputs = book.find(f"{q('sheets')}/{q('sheet')}[@name='Inputs']")
+            assert model_inputs.get('state') == 'hidden'
+            assert tabs[:3] == ['Start Here', 'Plan Inputs', 'Inputs']
         names = {(tabs[int(name.get('localSheetId'))], name.get('name')): name.text
                  for name in book.find(q('definedNames')) if name.get('localSheetId') is not None}
         consolidated = 'Risk_Data' in parts
         if 'Risk_Trials' in parts:
-            assert tabs[:11] == ['Start Here', 'Inputs', 'Summary', 'Planning Metrics', 'Asset_Allocation',
+            visible_tabs = [name for name in tabs if name != 'Inputs'] if 'Plan Inputs' in parts else tabs
+            expected_input = 'Plan Inputs' if 'Plan Inputs' in parts else 'Inputs'
+            assert visible_tabs[:11] == ['Start Here', expected_input, 'Summary', 'Planning Metrics', 'Asset_Allocation',
                                  'Income_Targeting', 'Risk_Settings', 'Tax_Tables', 'Appendix',
                                  'Annual Detail', 'Risk Results']
             technical = ('Cash_Flow', 'Projection', 'Roth_Access', 'Healthcare', 'Checks', 'Conversion Detail',
@@ -140,7 +150,8 @@ def check_plan_print_layout(workbook: Path) -> None:
             assert tabs[:5] == ['Start Here', 'Inputs', 'Summary', 'Annual Detail', 'Appendix']
         for sheet, part in parts.items():
             view = ET.fromstring(archive.read(part)).find(f'{q("sheetViews")}/{q("sheetView")}')
-            assert view.get('zoomScale') == '100' and view.get('showGridLines') == '0', sheet
+            zoom = '90' if sheet == 'Plan Inputs' else '100'
+            assert view.get('zoomScale') == zoom and view.get('showGridLines') == '0', sheet
         printed = {'Summary', 'Annual Detail'} if consolidated else {'Inputs', 'Summary', 'Annual Detail'}
         assert {sheet for sheet, name in names if name == '_xlnm.Print_Area'} == printed
         if not consolidated:

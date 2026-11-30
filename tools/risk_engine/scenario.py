@@ -450,6 +450,8 @@ def _state_runtime_layout(raw: Workbook, *, with_state_filing: bool = False,
             ('AL5', irmaa_history.workbook_status_formula(end_age='$F$3', prefix='Inputs!')),
             ('AL6', irmaa_history.workbook_status_formula(end_age=BATCH_HISTORY_HORIZON, prefix='Inputs!')),
         ):
+            if isinstance(raw, OrderedInputWorkbook):
+                formula = input_order.editor_instructions(input_order.entry_checks(formula))
             if market[address].value != formula:
                 _invalid(f'Market_Paths!{address}', 'expected the authored combined market validation formula')
     elif (gate.data_type != 'f' or not isinstance(gate.value, str) or not gate.value.startswith(gate_start)
@@ -472,8 +474,20 @@ def validate_state_runtime_layout(raw: Workbook) -> StatePolicy:
     return policy
 
 
+def _ordered_workbook(raw: Workbook) -> OrderedInputWorkbook:
+    """Report a damaged ordered layout through the scenario validation contract."""
+    try:
+        return OrderedInputWorkbook(raw)
+    except ValueError as error:
+        _invalid(input_order.SHEET, str(error))
+
+
 def validate_state_filing_layout(raw: Workbook) -> StatePolicy:
     """Screen a combined workbook before any native market settings change."""
+    if input_order.SHEET in raw.sheetnames:
+        raw = _ordered_workbook(raw)
+        if raw.version != input_order.NATIVE_VERSION:
+            _invalid(input_order.SHEET, 'build the ordered native layout to run market risk')
     _, policy = _state_runtime_layout(raw, with_state_filing=True)
     return policy
 
@@ -1212,12 +1226,11 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
           max_stress_age: int | None = None, allow_state_pilot: bool = False,
           native_state_runtime: bool = False, allow_state_filing_preview: bool = False) -> Scenario:
     if input_order.SHEET in raw.sheetnames:
-        if not allow_state_filing_preview or native_state_runtime:
+        raw = _ordered_workbook(raw)
+        if raw.version == input_order.VERSION and (not allow_state_filing_preview or native_state_runtime):
             _invalid(input_order.SHEET, 'the ordered Inputs preview cannot produce a market run')
-        try:
-            raw = OrderedInputWorkbook(raw)
-        except ValueError as error:
-            _invalid(input_order.SHEET, str(error))
+        if raw.version == input_order.NATIVE_VERSION and (allow_state_filing_preview or not _has_state_runtime_schema(raw)):
+            _invalid(input_order.SHEET, 'use the native market route for this ordered workbook')
     if ('Tax_Tables' in raw.sheetnames
             and raw['Tax_Tables'][WORKBOOK_STATE_POLICY_SCHEMA_CELL].value == KANSAS_PREVIEW_SCHEMA):
         _invalid('Risk_Data!Z2', 'the Kansas annual preview cannot produce a market run')

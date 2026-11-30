@@ -18,6 +18,7 @@ from native_capture_layout import (
     ANNUAL_CAPACITY, FIRST_CAPTURE_ROW, FUNDING_ANNUAL_FIRST, FUNDING_CLOSING_OFFSET,
     FUNDING_RECORD_COLUMN, FUNDING_YEAR_WIDTH, TRIAL_ANNUAL_FIRST, TRIAL_RECORD_COLUMN,
 )
+import input_order
 from release_workbook import approved_workbook_receipt
 from workbook_privacy import audit_fixture, audit_package
 
@@ -175,6 +176,13 @@ def _audit_multi_state_candidate(workbook: Workbook, *, state_filing_candidate: 
     )
 
     inputs, tables, results = (workbook[name] for name in ('Inputs', 'Tax_Tables', 'Risk_Data'))
+    ordered = input_order.SHEET in workbook.parts
+
+    def entry(address: str):
+        """Read a raw assumption at its approved location."""
+        sheet, address = input_order.literal_location(address, ordered=ordered)
+        return workbook[sheet][address]
+
     row = WORKBOOK_JURISDICTION_ROW
     florida_row = int(WORKBOOK_FLORIDA_POLICY_VERSION_CELL[1:])
     with_filing = state_filing_candidate or state_catalog_candidate
@@ -212,7 +220,7 @@ def _audit_multi_state_candidate(workbook: Workbook, *, state_filing_candidate: 
     if state_catalog_candidate:
         literals += tuple((tables, address, value) for address, value in state_catalog.MARKERS)
     for sheet, address, expected in literals:
-        cell = sheet[address]
+        cell = entry(address) if sheet is inputs else sheet[address]
         if cell.formula is not None or isinstance(cell.value, bool) or cell.value != expected:
             raise ValueError(f'{sheet.title}!{address} differs from the {state_name} candidate policy markers.')
     policy_rows = ((inputs, row, 'ABDEFG'), (tables, 266, 'AB'), (tables, 267, 'AB'),
@@ -291,7 +299,7 @@ def _audit_multi_state_candidate(workbook: Workbook, *, state_filing_candidate: 
     if (stamp.formula is not None or type(stamp.value) not in (int, float) or not 0 < stamp.value < 2958466
             or any(results[address].formula is not None for address in ('Z6', 'Z10', 'Z11'))):
         raise ValueError(f'The {state_name} candidate needs a saved run date.')
-    calendar = [inputs[address] for address in ('D8', 'D53', 'B130')]
+    calendar = [entry(address) for address in ('D8', 'D53', 'B130')]
     if any(cell.formula is not None or cell.data_type != 'n' or type(cell.value) is not int for cell in calendar):
         raise ValueError(f'The {state_name} candidate needs literal whole ages and an opening year.')
     _audit_saved_batch(workbook, record, *(cell.value for cell in calendar))

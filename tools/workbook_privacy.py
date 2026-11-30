@@ -5,6 +5,7 @@ from xml.etree import ElementTree as E
 from zipfile import ZipFile
 
 from start_here import CONTENT as START_HERE_CONTENT, STATE_FILING_COMPARISON
+import input_order
 from example_inputs import example_asset_cells, example_cells, example_risk_cells
 
 
@@ -93,15 +94,25 @@ def audit_start_here(sheet, expected=_CURRENT_START_HERE):
 
 def audit_fixture(workbook, *, state_filing_candidate=False):
     """Require synthetic inputs and allocations in every published source."""
-    fixtures = [
-        ('Inputs', example_cells()), ('Asset_Allocation', example_asset_cells()),
-    ]
+    expected_inputs = example_cells()
+    ordered = input_order.SHEET in workbook.parts
+    if ordered:
+        if (not state_filing_candidate or workbook['Inputs'][input_order.MARKER].value != input_order.NATIVE_VERSION):
+            raise ValueError('The ordered workbook needs the approved native layout.')
+        expected_inputs['D11'] = 1
+    groups = {}
+    for address, value in expected_inputs.items():
+        sheet, cell = input_order.literal_location(address, ordered=ordered)
+        groups.setdefault(sheet, {})[cell] = value
+    fixtures = [*groups.items(), ('Asset_Allocation', example_asset_cells())]
     if 'Start Here' in workbook.parts:
         expected = _CURRENT_START_HERE
         if workbook.package_sha256() == _V1_0_0_WORKBOOK_SHA256:
             expected = _V1_0_0_START_HERE
         if state_filing_candidate:
             expected = {**_CURRENT_START_HERE, 'B11': STATE_FILING_COMPARISON}
+        if ordered:
+            expected = {**expected, **input_order.START_HERE}
         audit_start_here(workbook['Start Here'], expected)
     if 'Risk_Settings' in workbook.parts:
         fixtures.append(('Risk_Settings', example_risk_cells()))

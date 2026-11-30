@@ -17,6 +17,7 @@ from risk_engine.scenario import ScenarioError, load_scenario, load_state_runtim
 from state_filing import NATIVE_SCHEMA as STATE_FILING_NATIVE_SCHEMA
 from state_policy import CALIFORNIA_POLICY, MULTI_STATE_NATIVE_SCHEMA
 from workbook_recalc import RecalculationError, clear_formula_results
+import input_order
 from xlsx_read import Workbook, q, sheet_parts
 from xlsx_values import X, update_sheet, write_values
 
@@ -31,7 +32,10 @@ _LEGACY_RELEASES = {
 
 def _replace_saved_number(source: Path, destination: Path, sheet: str, coordinate: str, value: float) -> None:
     with ZipFile(source) as original, ZipFile(destination, 'x') as modified:
-        part = sheet_parts(original)[sheet]
+        parts = sheet_parts(original)
+        if sheet == 'Inputs' and not coordinate.startswith('B'):
+            sheet, coordinate = input_order.literal_location(coordinate, ordered=input_order.SHEET in parts)
+        part = parts[sheet]
         for entry in original.infolist():
             payload = original.read(entry)
             if entry.filename == part:
@@ -99,6 +103,7 @@ class ScenarioWorkbookTests(unittest.TestCase):
             cls.state_catalog = schema == state_catalog.NATIVE_SCHEMA
             cls.state_filing = schema == STATE_FILING_NATIVE_SCHEMA
             cls.multi_state = cls.state_catalog or schema in (MULTI_STATE_NATIVE_SCHEMA, STATE_FILING_NATIVE_SCHEMA)
+            cls.ordered = input_order.SHEET in saved.parts
             cls.saved_jurisdiction = saved['Inputs']['B136'].value if cls.multi_state else 'CA'
 
     def test_opening_and_projection_horizon(self):
@@ -126,7 +131,9 @@ class ScenarioWorkbookTests(unittest.TestCase):
             if self.multi_state:
                 downgraded = Path(folder) / 'downgraded-native-schema.xlsx'
                 write_values(_WORKBOOK, downgraded, {'Risk_Data': {'Z2': 'retirement-risk-native-v1'}})
-                if self.state_catalog:
+                if self.ordered:
+                    schema_error = 'Plan Inputs: use the native market route for this ordered workbook'
+                elif self.state_catalog:
                     schema_error = 'Risk_Data!Z2: the state catalog preview cannot produce a market run'
                 elif self.state_filing:
                     schema_error = 'Risk_Data!Z2: the combined preview cannot produce a market run'

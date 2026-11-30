@@ -18,6 +18,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / 'tools'))
 
 from funding_search import ROWS
+import input_order
 import native_capture
 import native_funding_paths
 from native_capture import ANNUAL_CAPACITY
@@ -209,7 +210,14 @@ def verify_preparation(archive, parts, regions):
 
     # Market correlation helpers sit outside the annual grid. Trace their formulas to static inputs.
     cached = {}
+    editor_entries = {range_boundaries(cell)[:2] for cell in input_order.ENTRIES.values()}
+    if input_order.SHEET in parts:
+        formula_cells = {(col, row) for col, row, _, _ in cells(archive, parts[input_order.SHEET])}
+        require(not editor_entries & formula_cells, 'The ordered editor must supply literal inputs.')
     def stable(ref, seen):
+        if ref.sheet == input_order.SHEET:
+            return (ref.sheet in parts and ref.left == ref.right and ref.top == ref.bottom
+                    and (ref.left, ref.top) in editor_entries)
         if ref.sheet in STABLE or ref.is_cell('Risk_Trials', 2, 3):
             return True
         if ref.sheet != MARKET or ref.left <= number('AI') or ref.top < 4:

@@ -27,7 +27,8 @@ import native_balance_checks
 import native_capture
 import native_funding_paths
 import native_results
-from package_macro import audit_project_metadata, package_macro
+import input_order
+from package_macro import _runner_source, audit_project_metadata, package_macro
 from vba_declarations import audit_vba_declarations
 
 SOURCE = (ROOT / 'tools/vba/RunMarketRisk.bas').read_text()
@@ -97,6 +98,22 @@ class MacroPublicationTests(unittest.TestCase):
                 self.assertNotIn('/users/'.encode(encoding), payload.lower())
                 with self.assertRaisesRegex(ValueError, 'local profile path'):
                     audit_project_metadata(payload, self.module_names)
+
+
+class OrderedInputRunnerTests(unittest.TestCase):
+    def test_ordered_guard_reads_the_live_editor_and_binds_the_relay(self) -> None:
+        """Keep the moved state and filing controls tied to the released field map."""
+        code = _runner_source(False, None, state_filing_preflight=True, ordered=True)
+        for field in ('B4', 'D136', 'E137', 'F141'):
+            target = input_order.absolute_coordinate(input_order.ENTRIES[field])
+            self.assertIn(f'Case "{field}": address = "{target}"', code)
+        self.assertIn('RequireText canonical.Formula, expected', code)
+        self.assertIn('If OrderedEntry.HasFormula Then RaiseRunError', code)
+        self.assertIn('book.Worksheets("Inputs").Calculate', code)
+        legacy = _runner_source(False, None, state_filing_preflight=True)
+        self.assertNotIn('OrderedEntry', legacy)
+        with self.assertRaisesRegex(ValueError, 'combined filing preflight'):
+            _runner_source(False, None, ordered=True)
 
 
 class MacroDeclarationTests(unittest.TestCase):

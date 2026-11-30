@@ -1,6 +1,6 @@
 # Filing status and household structure
 
-In the public workbook, **Inputs → Scenario to view or edit** selects an assumption set. Use the active scenario column in **Tax and shared settings**. Row 136 chooses California or Florida. Row 137 chooses **Joint** or **Single**. Column B confirms the choices in use. Joint starts with married filing jointly and uses single-filer rules after the modeled first death. Single models one person's income, spending, accounts and coverage from the start.
+In **Plan Inputs**, choose a scenario and find **State tax jurisdiction** and **Household filing profile** under **Household and plan dates**. Use the same scenario column for both. The active values show the choices in use. Joint starts with married filing jointly and uses single-filer rules after the modeled first death. Single models one person's income, spending, accounts and coverage from the start.
 
 The dated return rows record the prior filings and Medicare income used for the applicable lookback. Add another filing option only after its tax, household, funding and risk results have been verified. [Input reference](../input-reference.md)
 

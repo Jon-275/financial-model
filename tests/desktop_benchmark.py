@@ -20,6 +20,7 @@ from xlsx_read import Workbook
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+import input_order
 import state_catalog
 from filing_profile import PROFILE_ROW
 from state_filing import NATIVE_SCHEMA as STATE_FILING_NATIVE_SCHEMA
@@ -89,20 +90,22 @@ def check_source(commit: str, expected: str) -> bytes:
 
 def state_jurisdiction(book: Workbook) -> str:
     """Read the literal selected by the catalog's first scenario."""
-    cell = book['Inputs'][STATE_INPUT]
+    sheet, address = input_order.literal_location(STATE_INPUT, ordered=input_order.SHEET in book.parts)
+    cell = book[sheet][address]
     policies = (state_catalog.POLICIES if book['Risk_Data']['Z2'].value == state_catalog.NATIVE_SCHEMA
                 else (CALIFORNIA_POLICY, FLORIDA_POLICY))
     if (cell.formula is not None or not isinstance(cell.value, str)
             or cell.value not in tuple(policy.jurisdiction for policy in policies)):
-        raise ValueError(f'Inputs!{STATE_INPUT} must contain a supported literal state.')
+        raise ValueError(f'{sheet}!{address} must contain a supported literal state.')
     return cell.value
 
 
 def household_profile(book: Workbook) -> str:
     """Read the literal profile of the catalog's first scenario."""
-    cell = book['Inputs'][PROFILE_INPUT]
+    sheet, address = input_order.literal_location(PROFILE_INPUT, ordered=input_order.SHEET in book.parts)
+    cell = book[sheet][address]
     if cell.formula is not None or cell.value not in ('Joint', 'Single'):
-        raise ValueError(f'Inputs!{PROFILE_INPUT} must contain a supported literal household profile.')
+        raise ValueError(f'{sheet}!{address} must contain a supported literal household profile.')
     return cell.value
 
 
@@ -115,7 +118,8 @@ def check_workbook(path: Path, fixture: dict[str, Any], *, pairs: int) -> None:
         'Risk_Data': {'Z2': fixture['risk_schema'], 'Z4': fixture['risk_engine']},
     }
     with Workbook(path) as book:
-        for sheet, fields in required.items():
+        ordered = input_order.SHEET in book.parts
+        for sheet, fields in input_order.route_entries(required, ordered=ordered).items():
             for address, expected in fields.items():
                 if book[sheet][address].value != expected:
                     raise ValueError(f'{path.name} does not match the fixture at {sheet}!{address}.')
@@ -123,11 +127,13 @@ def check_workbook(path: Path, fixture: dict[str, Any], *, pairs: int) -> None:
             state = fixture.get('state_jurisdiction')
             active = f'B{WORKBOOK_JURISDICTION_ROW}'
             if state_jurisdiction(book) != state or book['Inputs'][active].value != state:
-                raise ValueError(f'{path.name} does not match the fixture state at Inputs!{STATE_INPUT}.')
+                sheet, address = input_order.literal_location(STATE_INPUT, ordered=ordered)
+                raise ValueError(f'{path.name} does not match the fixture state at {sheet}!{address}.')
         if fixture['risk_schema'] in PROFILE_SCHEMAS:
             profile = fixture.get('household_filing_profile')
             if household_profile(book) != profile or book['Inputs'][f'B{PROFILE_ROW}'].value != profile:
-                raise ValueError(f'{path.name} does not match the fixture profile at Inputs!{PROFILE_INPUT}.')
+                sheet, address = input_order.literal_location(PROFILE_INPUT, ordered=ordered)
+                raise ValueError(f'{path.name} does not match the fixture profile at {sheet}!{address}.')
 
 
 def load_fixture(directory: Path) -> dict[str, Any]:
@@ -178,8 +184,9 @@ def prepare(source: Path, revision: str, expected: str, directory: Path, case: s
         reference_authoring_options(schema)
         state = state_jurisdiction(book) if schema in STATE_SCHEMAS else None
         profile = household_profile(book) if schema in PROFILE_SCHEMAS else None
+        routed = input_order.route_entries(edits, ordered=input_order.SHEET in book.parts)
         changes = {sheet: {address: value for address, value in cells.items()
-                           if book[sheet][address].value != value} for sheet, cells in edits.items()}
+                           if book[sheet][address].value != value} for sheet, cells in routed.items()}
     changes = {sheet: cells for sheet, cells in changes.items() if cells}
     directory.mkdir(parents=True)
     destination = directory / INPUT

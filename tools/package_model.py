@@ -235,7 +235,7 @@ def main():
         report_layout.install_print_names(wb)
         install_dashboard(src, authored, wb, changes, sp['Summary'], ap['Summary'])
         native_package.install(wb, changes, plan.get('native_names', {}),
-                               with_buttons=input_order.SHEET not in plan['cells'])
+                               with_buttons=plan['cells']['Inputs'].get(input_order.MARKER) != input_order.VERSION)
         # Keep the native conversion charts below the comparison controls.
         part = 'xl/drawings/drawing2.xml'
         drawing = read(src, part)

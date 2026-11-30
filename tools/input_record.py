@@ -59,7 +59,7 @@ def _on_inputs(expression):
 
 def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_profile: bool = False,
               with_state_filing: bool = False, with_state_catalog: bool = False,
-              with_oregon_preview: bool = False) -> None:
+              with_oregon_preview: bool = False, with_ordered_inputs: bool = False) -> None:
     """Author the two printable input decision pages."""
     def display(address: str, value: str, style: str = 'report_body') -> None:
         """Write a cell to the printed summary."""
@@ -111,8 +111,12 @@ def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_p
                 ('B', 'E', pair[:3]), ('F', 'I', pair[3:]),
             ):
                 if isinstance(source, int):
-                    source = (f'B{source}' if source >= 130 else
-                              f'IF(ISBLANK(INDEX(D{source}:F{source},1,B4)),"",B{source})')
+                    if source >= 130:
+                        source = f'B{source}'
+                    else:
+                        selected = f'INDEX(D{source}:F{source},1,B4)'
+                        missing = f'{selected}=""' if with_ordered_inputs else f'ISBLANK({selected})'
+                        source = f'IF({missing},"",B{source})'
                 display_field(label_col, value_col, index, label, source, style)
     profiles = [f'SUBSTITUTE(SUBSTITUTE(Asset_Allocation!A{row},"PROFILE ","")," example","")'
                 for row in (24, 33, 42)]

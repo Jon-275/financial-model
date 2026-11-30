@@ -12,6 +12,8 @@ from pyopenvba import ExcelFile
 from pyopenvba.cfb import CFB
 from pyopenvba.vba import decompress
 
+import input_order
+from ordered_input_runner import runner_source as ordered_runner_source
 from filing_native_candidate import verify_filing_candidate
 from filing_policy_runner import filing_policy_runner_source, reject_filing_runner_layout
 from oregon_market_runner import SCHEMA as OREGON_NATIVE_SCHEMA, oregon_market_runner_source, require_oregon_market_layout
@@ -59,8 +61,10 @@ def audit_project_metadata(payload, module_names):
 def _runner_source(state_policy_preflight: bool, test_runner_source: str | None, *,
                    filing_candidate: bool = False, multi_state_preflight: bool = False,
                    state_filing_preflight: bool = False, state_catalog_preflight: bool = False,
-                   oregon_market_preflight: bool = False) -> str:
+                   oregon_market_preflight: bool = False, ordered: bool = False) -> str:
     """Select one audited source without changing the published default."""
+    if ordered and not state_filing_preflight:
+        raise ValueError('The ordered input layout requires the combined filing preflight.')
     if oregon_market_preflight:
         if (state_policy_preflight or multi_state_preflight or state_filing_preflight or state_catalog_preflight
                 or filing_candidate or test_runner_source is not None):
@@ -74,7 +78,8 @@ def _runner_source(state_policy_preflight: bool, test_runner_source: str | None,
     if state_filing_preflight:
         if state_policy_preflight or multi_state_preflight or filing_candidate or test_runner_source is not None:
             raise ValueError('The combined filing and state candidate must use only its reviewed preflight.')
-        return state_policy_runner_source(SOURCE.read_text(encoding='ascii'), with_state_filing_runtime=True)
+        source = state_policy_runner_source(SOURCE.read_text(encoding='ascii'), with_state_filing_runtime=True)
+        return ordered_runner_source(source) if ordered else source
     if multi_state_preflight:
         if state_policy_preflight or filing_candidate or test_runner_source is not None:
             raise ValueError('The multi-state candidate must use only its reviewed preflight.')
@@ -97,14 +102,15 @@ def verify_project(
     state_catalog_preflight: bool = False, oregon_market_preflight: bool = False,
 ) -> None:
     """Require the selected runner, empty document modules and approved references."""
-    expected_runner = _runner_source(state_policy_preflight, test_runner_source, filing_candidate=filing_candidate,
-                                     multi_state_preflight=multi_state_preflight,
-                                     state_filing_preflight=state_filing_preflight,
-                                     state_catalog_preflight=state_catalog_preflight,
-                                     oregon_market_preflight=oregon_market_preflight)
     with ZipFile(path) as archive:
         book = etree.fromstring(archive.read('xl/workbook.xml'))
         _reject_mfs_diagnostic(book)
+        expected_runner = _runner_source(
+            state_policy_preflight, test_runner_source, filing_candidate=filing_candidate,
+            multi_state_preflight=multi_state_preflight, state_filing_preflight=state_filing_preflight,
+            state_catalog_preflight=state_catalog_preflight, oregon_market_preflight=oregon_market_preflight,
+            ordered=book.find(f"{{*}}sheets/{{*}}sheet[@name='{input_order.SHEET}']") is not None,
+        )
         if filing_candidate:
             verify_filing_candidate(path)
         else:
@@ -207,7 +213,8 @@ def package_macro(
     source_text = _runner_source(state_policy_preflight, test_runner_source, filing_candidate=filing_candidate,
                                  multi_state_preflight=multi_state_preflight, state_filing_preflight=state_filing_preflight,
                                  state_catalog_preflight=state_catalog_preflight,
-                                 oregon_market_preflight=oregon_market_preflight)
+                                 oregon_market_preflight=oregon_market_preflight,
+                                 ordered=book.find(f"{{*}}sheets/{{*}}sheet[@name='{input_order.SHEET}']") is not None)
     if filing_candidate:
         verify_filing_candidate(source)
     else:
