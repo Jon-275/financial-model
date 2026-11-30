@@ -428,4 +428,17 @@ A matched Florida Single check ran 100 pairs in the same Excel session on each r
 
 The tagged Texas Single report uses the same independent workbook package and its matched Mac capture. Calc and the report check verified six pages, 324 Summary cells, and 244 chart values. The largest chart difference was 0.037 PDF points. The report SHA-256 is `aa0a46ae0ffe199190c8dd40c4a856bec4e61900d2629595c1d181a3e2f9a079`. The preview pages came from pages 1, 3, and 5 of that PDF.
 
-These results qualify the fictional Texas development package and reports. Public release and website deployment remain open. Windows remains unverified. [Runner PR #127](https://github.com/Jon-275/financial-model/pull/127) · [State expansion ledger](state-expansion-plan.md)
+These results qualify the earlier Texas development package. The public workbook uses the ordered editor and has separate qualification below. [Runner PR #127](https://github.com/Jon-275/financial-model/pull/127) · [State expansion ledger](state-expansion-plan.md)
+
+## Texas ordered Inputs qualification
+
+On November 30, 2026, Excel for Mac 16.115.26112215 on Apple M5 Pro and macOS 26.7.3 (25G342) ran the ordered Texas workbook. The Texas Single run used 1,000 pairs, seed 2026 and all 33 stresses. It took 1,050.28 seconds before save. The completed state and file checksum matched after reopening.
+
+The independent calculation matched 2,033 outcomes, 5,760 annual fields, 573,306 trial fields, 378 funding balance fields, three ranked path IDs and 14,367 funding ledger fields. The Texas Joint case matched the 25-pair reference, all 33 stresses and its three ranked paths. Calc verified the dropdowns and independently reconciled all six state and filing combinations.
+
+The tagged six-page Texas Single report matched 324 Summary cells and 244 chart values. The largest chart discrepancy was 0.037 PDF points. Website previews use pages 1, 3 and 5 of that report. Excel for Windows remains unverified.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Workbook | `c0100be51634584e5a0709da123d432b65784a54c40a528eae096840af0eded2` |
+| Tagged PDF | `c9cb8059c9eb70779aef14158d43cfb11a58c6c013c1205405ca03f9eee5e0c3` |
