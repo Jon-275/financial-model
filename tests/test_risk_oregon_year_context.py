@@ -75,6 +75,12 @@ class OregonYearContextTests(unittest.TestCase):
             with self.subTest(forecasts=forecasts), self.assertRaises(ValueError):
                 configure(Author(), forecasts, end=7)
 
+    def test_dated_schedule_rejects_forecasts_before_2027(self) -> None:
+        """Reject years before the reviewed schedule at the diagnostic boundary."""
+        before = OregonIndexedIncomeForecast(year=2026, observed_through_year=2025, cpi_u_average=Decimal('325'))
+        with self.assertRaisesRegex(ValueError, 'unique year after 2027'):
+            configure(Author(), (before,), end=7)
+
     @unittest.skipUnless(SOFFICE, 'LibreOffice is required for dated workbook parity')
     def test_calc_uses_distinct_dated_records_and_withholds_missing_or_inactive_quotes(self) -> None:
         """Read future rows from the named date and settle no ledger in diagnostic mode."""

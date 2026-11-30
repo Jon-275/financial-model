@@ -80,7 +80,8 @@ def _dated_schedule(
     """Lay out exact schedules as one row per year with stable column identities."""
     source = {YEAR: schedule_cells(basis=_NOMINAL)}
     for forecast in forecasts:
-        if not isinstance(forecast, OregonIndexedIncomeForecast) or forecast.year in source:
+        if (not isinstance(forecast, OregonIndexedIncomeForecast)
+                or forecast.year <= YEAR or forecast.year in source):
             raise ValueError('Each Oregon forecast must supply a unique year after 2027.')
         source[forecast.year] = schedule_cells(forecast=forecast, tax_year=forecast.year)
 
@@ -170,7 +171,8 @@ def configure(model: ModuleType, forecasts: tuple[OregonIndexedIncomeForecast, .
     for trial, sheet in ((False, QUOTES), (True, TRIAL_QUOTES)):
         title = 'Oregon trial tax comparison' if trial else 'Oregon base plan tax comparison'
         model.put(sheet, 'A1', title, 'title')
-        model.put(sheet, 'A2', 'Full-year resident, standard deduction. These quotes do not set withdrawals or tax due.',
+        model.put(sheet, 'A2', 'Tax comparison for a full-year resident using the standard deduction. '
+                  'The cash ledger shows the selected withdrawal and tax due.',
                   'report_caption')
         for column, label in (('A', 'Tax year'), ('B', 'Schedule record'), ('C', 'Quote status'), *_OUTPUTS.values()):
             model.put(sheet, f'{column}4', label, 'header')
