@@ -1,6 +1,6 @@
 # Documentation
 
-Use desktop Excel for Mac. Keep a private `.xlsm` copy and use fictional figures when asking for help.
+The [v1.3.0 workbook](https://github.com/Jon-275/financial-model/releases/tag/v1.3.0) covers Single and Joint households living all year in California or Florida. Use desktop Excel for Mac and keep a private `.xlsm` copy. Windows remains unverified. Use fictional figures when asking for help.
 
 ## What do you want to do?
 
