@@ -93,7 +93,14 @@ def make_fixture(path: Path, tables: dict[str, float], *, filing: str, age: int,
     })
     inputs.update(edits or {})
     deferral = max(0, wages - income.ordinary_income - income.hsa_contribution)
-    model.cells['Projection'].update({
+    projection = model.cells['Projection']
+    # The tax compiler authors federal payroll and state employee tax above.
+    # Keep those formulas in the fixture while supplying the wage inputs.
+    for address in ('AR6', 'AU6'):
+        formula = projection.get(address)
+        if not isinstance(formula, str) or not formula.startswith('='):
+            raise AssertionError(f'Expected compiled payroll formula at Projection!{address}.')
+    projection.update({
         'B6': year, 'C6': age, 'D6': spouse, 'E6': 'Working' if wages else 'Retired',
         'F6': filing, 'G6': 1, 'H6': 1.02, 'I6': wages, 'J6': deferral, 'K6': income.hsa_contribution,
         'N6': income.social_security, 'O6': income.ordinary_income - wages + deferral + income.hsa_contribution,
@@ -231,6 +238,9 @@ class KansasWorksheetTests(unittest.TestCase):
                     self.assertAlmostEqual(expected.tax.state_income_tax, expected_tax)
                     self.assertAlmostEqual(expected.requested_draw, expected_draw)
                     with Workbook(saved) as workbook:
+                        projection = workbook['Projection']
+                        self.assertAlmostEqual(projection['AR6'].value, income.payroll_tax, places=6)
+                        self.assertEqual(projection['AU6'].value, 0)
                         self.check_funding(workbook, references, expected)
 
     def check_funding(self, workbook: Workbook, references: dict[str, str], expected: FundingResult) -> None:
