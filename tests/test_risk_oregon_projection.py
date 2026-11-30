@@ -9,7 +9,10 @@ from filing_profile import PROFILE_ROW
 from risk_engine.native_annual import price_path
 from risk_engine.oregon_calendar import OregonCalendarYear, OregonPolicyCalendar
 from risk_engine.oregon_projection import OregonProjectionModel, OregonProjectionYear
+from risk_engine.oregon_tax import OregonFederalTaxInputs, OregonIncomeInputs, estimate_oregon_income_tax
 from risk_engine.scenario import Scenario, load_scenario
+from risk_engine.tax import TaxInputs, TaxTables
+from state_policy import FLORIDA_POLICY
 from state_catalog import OREGON_POLICY
 
 
@@ -95,6 +98,73 @@ class OregonProjectionTests(TestCase):
         self.assertAlmostEqual(model.periods[1].cash_income, 300_000 - 2_101.8)
         self.assertAlmostEqual(changed.periods[1].cash_income, 300_000 - 2_124.876)
         self.assertEqual(changed.periods[1].year_tax._payroll_wage_cap, 196_146)
+
+    def test_market_aca_uses_repriced_premiums_and_prior_year_poverty_index(self) -> None:
+        """Retain the inclusive 400% cutoff, then settle the stressed draw above it."""
+        scenario, facts = self.fixture()
+        first, second = scenario.years
+        first = replace(first, projection={**first.projection, 'E': 'Pre-Medicare', 'I': 0, 'BT': 0, 'AW': 0})
+        poverty, paid_premium, benchmark = 15_960, 10_000, 12_000
+        core_spending, opening_traditional = 49_181.185, 78_000
+        second = replace(second, projection={**second.projection, 'AW': core_spending},
+                         health={**second.health, 'F': paid_premium, 'M': paid_premium, 'N': benchmark, 'O': poverty})
+        scenario = replace(scenario, years=(first, second), inputs={**scenario.inputs, 10: 63, 44: 0},
+                           opening_projection={**scenario.opening_projection, 'BE': opening_traditional})
+        facts = replace(facts[0], primary_hours=0), replace(facts[1], aca_eligible=True)
+        model = OregonProjectionModel(scenario, self.calendar, facts)
+        federal_tables = TaxTables.from_cells(scenario.tax, state_policy=FLORIDA_POLICY)
+        forecast = self.calendar.years[-1].income_forecast
+
+        for rates, prior_index, current_index, expected_draw in (
+            ((0., 0.), 1., 1., 63_840.),
+            ((.02, .20), 1.02, 1.224, 78_000.),
+        ):
+            with self.subTest(rates=rates):
+                path = price_path(model, rates)
+                first_year, selected = path.run(((0., 0., 0., 0.),) * 2, audit=True).years
+                expected_premiums = paid_premium * current_index, benchmark * current_index
+                fpl = poverty * prior_index
+                for actual, expected in zip(path.periods[-1].aca, (*expected_premiums, fpl), strict=True):
+                    self.assertAlmostEqual(actual, expected)
+                self.assertAlmostEqual(first_year.audit['Projection']['BE'], opening_traditional)
+                self.assertEqual(first_year.nominal_shortfall, 0)
+
+                federal = federal_tables.for_year(2028, rates[0], current_index, 'Single', 64, 0)
+                cutoff = 4 * fpl
+
+                def quote(draw: float) -> tuple[float, float, float]:
+                    """Price the witnessed upper-band draws without invoking the funding search."""
+                    self.assertGreaterEqual(draw, 3 * fpl)
+                    federal_quote = federal.evaluate(TaxInputs(0), draw, 0, 0)
+                    actual, benchmark_premium = expected_premiums
+                    credit = min(actual, max(0, benchmark_premium - .1022 * draw)) if draw <= cutoff else 0
+                    state = estimate_oregon_income_tax(2028, 'Single', OregonIncomeInputs(
+                        federal_agi=federal_quote.agi, federally_taxable_social_security=0,
+                        federal_tax=OregonFederalTaxInputs(
+                            federal_form_1040_line_22=federal_quote.total_tax, allowable_aca_premium_credit=credit),
+                        primary_age=64,
+                    ), forecast=forecast)
+                    return credit, state.income_tax, draw + credit - federal_quote.total_tax - state.income_tax
+
+                required = (core_spending + paid_premium) * current_index
+                before, at, after = (quote(draw) for draw in (cutoff - .01, cutoff, cutoff + .01))
+                self.assertGreater(at[0], 0.)
+                self.assertEqual(after[0], 0.)
+                self.assertGreater(at[2], after[2])
+                credit, state_tax, spendable = quote(expected_draw)
+                if expected_draw == cutoff:
+                    self.assertLess(before[2], required)
+                    self.assertGreaterEqual(at[2], required)
+                else:
+                    self.assertGreater(expected_draw, cutoff)
+                    self.assertLess(at[2], spendable)
+                    self.assertLess(spendable, required)
+
+                self.assertAlmostEqual(selected.audit['Projection']['W'], expected_draw)
+                self.assertAlmostEqual(selected.audit['Projection']['AT'], state_tax)
+                self.assertAlmostEqual(selected.audit['Healthcare']['R'], credit)
+                self.assertAlmostEqual(selected.audit['Cash_Flow']['AC'], credit)
+                self.assertAlmostEqual(selected.audit['Cash_Flow']['Q'], max(0., required - spendable))
 
     def test_market_created_brokerage_keeps_its_basis_through_gain_and_loss(self) -> None:
         """Reprice a new deposit and use the selected sale's basis in cash and tax."""
