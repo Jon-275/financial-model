@@ -19,7 +19,7 @@ from lxml import etree
 
 from filing_profile import PROFILE_ROW
 from funding_search import ROWS as FUNDING_ROWS_PER_YEAR
-from multi_state_native_acceptance import _completed_batch
+from multi_state_native_acceptance import _completed_batch, check_hidden_risk_results
 from native_bootstrap import RunSettings, build_captures
 from native_capture_acceptance import same
 from native_excel_acceptance import check_reuse_note, positions, same_saved_value
@@ -405,7 +405,8 @@ def retained_after_edit(before: Workbook, after: Workbook, binary: bytes) -> tup
     if previous['Z1'].value != 'current' or status not in ('stale', 'invalid'):
         raise ValueError('The assumption edit must suppress a previously current batch.')
     if after['Summary']['F13'].value == before['Summary']['F13'].value:
-        raise ValueError('The Summary still displays the previous risk result.')
+        raise ValueError('The Summary still displays the previous risk status message.')
+    check_hidden_risk_results(before, after)
     for address in ('Z2', 'Z4', 'Z6', 'Z7', 'Z8', 'Z9', 'Z10', 'Z11', 'AB3'):
         if not same_saved_value(edited[address].value, previous[address].value):
             raise ValueError(f'The edit changed the saved metadata at Risk_Data!{address}.')
