@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from filing_profile import HOUSEHOLD_LABEL, PROFILE_ACTIVE_FORMULA, PROFILE_ROW
 from irmaa_history import HISTORY, HISTORY_CHECK_ROW, selector_formula
+import state_catalog
 from state_filing import FILING_SCHEMA as STATE_FILING_SCHEMA
 from state_policy import (
     CALIFORNIA_POLICY, FLORIDA_POLICY, MULTI_STATE_WORKBOOK_SCHEMA,
@@ -85,6 +86,14 @@ class FilingRiskIdentity:
         if jurisdiction not in (CALIFORNIA_POLICY.jurisdiction, FLORIDA_POLICY.jurisdiction):
             raise ValueError('Choose the literal state tax jurisdiction CA or FL.')
         state = (jurisdiction, MULTI_STATE_WORKBOOK_SCHEMA, CALIFORNIA_POLICY.version, FLORIDA_POLICY.version)
+        return ''.join(_typed(value) for value in (*self.values, STATE_FILING_SCHEMA, *state))
+
+
+    def state_catalog_context_suffix(self, jurisdiction: str) -> str:
+        """Bind the selected jurisdiction and every approved policy to a v6 record."""
+        if jurisdiction not in {policy.jurisdiction for policy in state_catalog.POLICIES}:
+            raise ValueError('Choose a literal state tax jurisdiction in the workbook catalog.')
+        state = (jurisdiction, state_catalog.WORKBOOK_SCHEMA, *state_catalog.CONTEXT_VALUES)
         return ''.join(_typed(value) for value in (*self.values, STATE_FILING_SCHEMA, *state))
 
 

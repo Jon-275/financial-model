@@ -1,0 +1,1 @@
+Add independent one-year Oregon settlement checks for unrounded withdrawals, employee payroll costs, and eligible Marketplace premium credits. The reference enforces the preview's household and payroll limits while retaining synthetic tests for other ordinary income.

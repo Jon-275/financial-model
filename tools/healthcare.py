@@ -230,6 +230,18 @@ def _write_healthcare_row(m, row, values):
         m.put(SHEET, f'{col}{row}', m.active(row, expr), style)
 
 
+def payroll_hsa_eligibility(*, legacy: str, living_spouse: str, primary_age: str,
+                           spouse_age: str, prefix: str = 'Inputs!$') -> str:
+    """Use the same HSA owner and Medicare age rule at admission and settlement."""
+    owner = f'{prefix}B$121' if prefix else 'B121'
+    primary_start = f'{prefix}B$104' if prefix else 'B104'
+    spouse_start = f'{prefix}B$105' if prefix else 'B105'
+    owner_age = f'IF({owner}=1,{primary_age},{spouse_age})'
+    start = f'IF({owner}=1,{primary_start},{spouse_start})'
+    present = f'OR({owner}=1,{living_spouse})'
+    return f'OR({legacy},AND({present},OR({start}=126,{owner_age}<{start})))'
+
+
 def _healthcare_rows(m, *, with_single_filing_profile=False, with_irmaa_history=False):
     s = SHEET
     m.put(s, 'A1', 'Healthcare by person', 'title')
@@ -350,11 +362,9 @@ def _healthcare_rows(m, *, with_single_filing_profile=False, with_irmaa_history=
         # Employee HSA payroll contribution is separate from reimbursement.
         # In detailed mode, no contribution is made for an owner already
         # enrolled in Medicare or for the deceased spouse.
-        owner_age = f'IF(Inputs!$B$121=1,C{row},D{row})'
-        start = 'IF(Inputs!$B$121=1,Inputs!$B$104,Inputs!$B$105)'
         living_owner = f'CH{row}="Joint"' if with_single_filing_profile else f'F{row}<>"Single"'
-        prior_eligible = f'OR(Inputs!$B$121=1,{living_owner})'
-        eligibility = f'OR({legacy},AND({prior_eligible},OR({start}=126,{owner_age}<{start})))'
+        eligibility = payroll_hsa_eligibility(legacy=legacy, living_spouse=living_owner,
+                                              primary_age=f'C{row}', spouse_age=f'D{row}')
         contrib = f'IF(AND(E{row}="Working",{eligibility}),MIN(MAX(0,I{row}-J{row}),Inputs!$B$34*G{row}),0)'
         m.put('Projection', f'K{row}', m.active(row, contrib))
         _write_healthcare_row(m, row, vals)
