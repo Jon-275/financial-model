@@ -37,7 +37,7 @@ class Year:
     columns: dict[str, str]
 
     def schedule(self, field: str) -> str:
-        """Return a value from the designated dated row."""
+        """Map legacy cell-address keys to fields in the designated dated row."""
         cell = self.columns[field] + str(2 + self.year - FIRST_YEAR)
         return f'{DATED_SCHEDULE}!{absolute_coordinate(cell)}'
 
