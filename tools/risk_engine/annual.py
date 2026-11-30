@@ -123,6 +123,8 @@ class _CashSettlement:
     premium_credit: float
     conversion: float
     realized_gain: float
+    brokerage_basis_removed: float | None = None
+    state_income: tuple[float, float] | None = None
 
 
 class AnnualModel:
@@ -337,6 +339,7 @@ class AnnualModel:
             basis_ratio=basis_ratio, requested_conversion=i[47] * p.cpi, order=int(i[48]),
             conversion_allowed=not p.working and sepp == 0 and p.owner_age <= i[50],
             aca_actual=p.aca[0], aca_benchmark=p.aca[1], aca_fpl=p.aca[2],
+            opening_brokerage_basis=state.basis,
         ))
         tax = funding.tax
         draws = funding.draws
@@ -368,7 +371,8 @@ class AnnualModel:
         deposit = max(0, residual - roth_savings)
 
         retained = max(0.0, opening_taxable - draws[0])
-        removal = min(state.basis, draws[0] * basis_ratio)
+        removal = (min(state.basis, draws[0] * basis_ratio)
+                   if funding.brokerage_basis_removed is None else funding.brokerage_basis_removed)
         reinvested_income = dividends + interest
         if self.scenario.retained_investment_basis:
             if not retained:
@@ -442,6 +446,8 @@ class AnnualModel:
                     + state.conversions + state.seasoned + state.roth + capacity,
                 )),
             }
+            if funding.state_income is not None:
+                checks['Projection']['AS'], checks['Projection']['AT'] = funding.state_income
         return YearResult(year, p.age, balance / p.cpi, balance, shortfall / p.cpi, shortfall, cut / p.cpi, checks)
 
 
