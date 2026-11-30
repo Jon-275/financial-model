@@ -13,7 +13,7 @@ from risk_engine.scenario import (
     RISK_RETURN_BASIS_ROW, RISK_STRESS_ROWS, SCENARIO_INPUT_ROWS, TAX_TABLE_LAST_ROW,
     asset_profile_start,
 )
-from state_policy import WORKBOOK_JURISDICTION_ROW
+from state_policy import KANSAS_PREVIEW_INPUT_ROWS, WORKBOOK_JURISDICTION_ROW
 from state_catalog import OREGON_MARKETPLACE_ROWS, OREGON_PAYROLL_ROWS, OREGON_STATUS
 
 X = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
@@ -37,6 +37,8 @@ def _entry_cells(name, root):
             for row in OREGON_MARKETPLACE_ROWS.values():
                 if root.find(f'.//{X}c[@r="B{row}"]/{X}f') is not None:
                     entries.update(_grid('DEF', (row,)))
+        if root.find(f'.//{X}c[@r="B{KANSAS_PREVIEW_INPUT_ROWS[0]}"]/{X}f') is not None:
+            entries.update(_grid('DEF', KANSAS_PREVIEW_INPUT_ROWS))
         return entries
     if name == 'Summary':
         return {DOLLAR_VIEW_CELL, 'D90'}

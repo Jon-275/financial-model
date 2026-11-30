@@ -12,6 +12,8 @@ MULTI_STATE_NATIVE_SCHEMA = 'retirement-risk-native-v4'
 MULTI_STATE_NATIVE_CONTEXT = 'native-risk-v4|'
 MULTI_STATE_PREVIEW_MARKET_DISABLED = 'Saved market results are disabled in the Florida state pilot.'
 WORKBOOK_STATE_POLICY_SCHEMA_CELL = 'B266'
+KANSAS_PREVIEW_SCHEMA = 'workbook-kansas-annual-preview-v1'
+KANSAS_PREVIEW_INPUT_ROWS = (148, 149)
 WORKBOOK_CA_POLICY_VERSION_CELL = 'B267'
 WORKBOOK_FLORIDA_POLICY_VERSION_CELL = 'B269'
 WORKBOOK_FLORIDA_POLICY_VERSION_LABEL = 'Florida state tax policy version'
@@ -70,6 +72,16 @@ TEXAS_POLICY = StatePolicy(
     published_sdi_year=None,
     income_source='https://comptroller.texas.gov/transparency/revenue/docs/96-1774.pdf',
     sdi_source='https://apps.twc.texas.gov/UBS/afbfaq.do',
+)
+
+# The independent annual candidate has its own identity outside the workbook catalog.
+KANSAS_CANDIDATE_POLICY = StatePolicy(
+    jurisdiction='KS',
+    version='ks-individual-2027-candidate-v1',
+    published_income_year=2027,
+    published_sdi_year=None,
+    income_source='https://www.ksrevenue.gov/taxnotices/notice26-11.pdf',
+    sdi_source='https://www.kslegislature.gov/b2023_24/laws/044_000_0000_chapter/044_007_0000_article/044_007_0018_section/044_007_0018_k/',
 )
 
 _MULTI_STATE_POLICIES = {policy.jurisdiction: policy for policy in (CALIFORNIA_POLICY, FLORIDA_POLICY)}

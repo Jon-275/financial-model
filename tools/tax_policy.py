@@ -7,6 +7,7 @@ implicitly added to a scenario. See the accompanying tax policy notes.
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from openpyxl.utils.cell import absolute_coordinate
 
@@ -15,8 +16,11 @@ import published_tax
 import state_catalog
 import state_filing
 from filing_risk_identity import WORKBOOK_FILING_SCHEMA_CELL, WORKBOOK_FILING_SCHEMA_LABEL, WORKBOOK_FILING_SCHEMA_LABEL_CELL
+from risk_engine.kansas_tax import (
+    KANSAS_JOINT_AMOUNTS, KANSAS_LOWER_RATE, KANSAS_SINGLE_AMOUNTS, KANSAS_UPPER_RATE,
+)
 from state_policy import (
-    CALIFORNIA_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_JURISDICTION_ERROR,
+    CALIFORNIA_POLICY, KANSAS_CANDIDATE_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_JURISDICTION_ERROR,
     FLORIDA_POLICY, MULTI_STATE_WORKBOOK_SCHEMA, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
     WORKBOOK_FLORIDA_POLICY_VERSION_LABEL,
     WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_NOTE, WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_SCHEMA,
@@ -37,6 +41,87 @@ EXTRA_HEADERS = {
 }
 
 PROJECTION_EXTRA = dict(zip(EXTRA_HEADERS, ('BV','BW','BX','BY','BZ','CA','CB','CC','CD')))
+KANSAS_CANDIDATE_HEADERS = {
+    'KansasAgi': 'Kansas adjusted gross income',
+    'KansasStandardDeduction': 'Kansas standard deduction',
+    'KansasPersonalExemption': 'Kansas personal exemption',
+    'KansasTaxable': 'Kansas taxable income',
+    'KansasIncomeTax': 'Kansas income tax',
+}
+KANSAS_CHECK_CELL = '$AX$1'
+KANSAS_READY = 'Kansas case ready'
+KANSAS_NEEDS_FACTS = 'Check Kansas year, policy and income facts'
+
+
+@dataclass(frozen=True, slots=True)
+class KansasWorksheetInputs:
+    """Resolve the required Kansas evidence inputs to worksheet addresses."""
+
+    jurisdiction: str
+    policy_version: str
+    full_year_residence: str
+    standard_deduction: str
+    matching_capital_basis: str
+    supported_items: str
+    exempt_retirement: str
+    us_obligation_interest: str
+    non_kansas_municipal_interest: str
+    kpers_contributions: str
+
+
+def kansas_candidate_scope(p: Callable[[str], str], federal_loss: str, california_loss: str,
+                           facts: KansasWorksheetInputs) -> str:
+    """Check tax year, filing and classified facts before any Kansas funding quote."""
+    filing, age, spouse, year, index = (p(field) for field in ('F', 'C', 'D', 'B', 'H'))
+    policy = KANSAS_CANDIDATE_POLICY
+    inflation, published = 'Inputs!$B$14', 'Tax_Tables!$B$219'
+    ordinary = f'({p("I")}-{p("J")}-{p("K")}+{p("O")})'
+    positive_or_zero = (
+        facts.exempt_retirement, facts.us_obligation_interest, facts.non_kansas_municipal_interest,
+        facts.kpers_contributions, p('I'), p('J'), p('K'), p('O'), p('AC'), p('AF'), p('AG'), p('N'),
+        p('AR'), federal_loss, age, spouse,
+    )
+    checked = (*positive_or_zero, california_loss, p('AU'), year, index, inflation, published)
+    attestations = (facts.full_year_residence, facts.standard_deduction, facts.matching_capital_basis,
+                    facts.supported_items)
+    checks = (
+        f'EXACT({facts.jurisdiction},"{policy.jurisdiction}")',
+        f'EXACT({facts.policy_version},"{policy.version}")',
+        f'{year}={policy.published_income_year}', f'{published}=1', f'{inflation}>-1', f'{index}>0',
+        f'ABS({index}-(1+{inflation}))<=0.000000000001*MAX({index},1+{inflation})',
+        f'OR(AND(EXACT({filing},"Single"),{spouse}=0),EXACT({filing},"MFJ"))',
+        f'{age}=INT({age})', f'{spouse}=INT({spouse})', f'{california_loss}=0', f'{p("AU")}=0',
+        *(f'ISLOGICAL({value})' for value in attestations),
+        *(f'{value}=TRUE()' for value in attestations),
+        *(f'ISNUMBER({value})' for value in checked),
+        *(f'{value}>=0' for value in positive_or_zero),
+        f'{p("J")}+{p("K")}<={p("I")}',
+        f'{facts.exempt_retirement}<={ordinary}',
+        f'{facts.us_obligation_interest}<={p("AC")}',
+        f'{facts.non_kansas_municipal_interest}<={p("AG")}',
+    )
+    return f'IFERROR(AND({",".join(checks)}),FALSE())'
+
+
+def _kansas_candidate_formulas(p: Callable[[str], str], single: str,
+                               facts: KansasWorksheetInputs) -> dict[str, str]:
+    """Use the signed federal AGI and the shared Kansas 2027 schedule."""
+    solo, joint = KANSAS_SINGLE_AMOUNTS, KANSAS_JOINT_AMOUNTS
+    aged = f'--({p("C")}>=65)'
+    taxable = p('KansasTaxable')
+    threshold = f'IF({single},{solo.lower_band_limit},{joint.lower_band_limit})'
+    agi = (f'{p("AK")}-{p("AI")}-{facts.exempt_retirement}-{facts.us_obligation_interest}'
+           f'+{facts.non_kansas_municipal_interest}+{facts.kpers_contributions}')
+    return {
+        'KansasAgi': agi,
+        'KansasStandardDeduction':
+            f'IF({single},{solo.standard_deduction}+{solo.age_addition}*{aged},'
+            f'{joint.standard_deduction}+{joint.age_addition}*({aged}+--({p("D")}>=65)))',
+        'KansasPersonalExemption': f'IF({single},{solo.personal_exemption},{joint.personal_exemption})',
+        'KansasTaxable': f'MAX(0,{p("KansasAgi")}-{p("KansasStandardDeduction")}-{p("KansasPersonalExemption")})',
+        'KansasIncomeTax': (f'{KANSAS_LOWER_RATE}*MIN({taxable},{threshold})'
+                            f'+{KANSAS_UPPER_RATE}*MAX(0,{taxable}-{threshold})'),
+    }
 
 LOSS_LIMIT = 'Tax_Tables!$B$190'
 MEDICARE_SINGLE = 'Tax_Tables!$B$191'
@@ -123,12 +208,14 @@ def _closing_loss(realized, opening, capital_income, agi, deduction):
     return f'MAX(0,{opening}-{realized}-{used})'
 
 
-def candidate_formulas(ref, *, with_multi_state_policy=False):
+def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bool = False,
+                       kansas_2027: KansasWorksheetInputs | None = None) -> dict[str, str]:
     """Return formulas without '='. Caller resolves every key to a cell/expression.
 
     Existing Projection codes identify inputs and outputs. The extra keys are
     listed in EXTRA_HEADERS; OpeningFedLoss and OpeningCaLoss are input refs.
     AD is ordinary income before Social Security and before any capital loss.
+    The disposable Kansas mode requires a checked annual funding block.
     """
     def p(key):
         return f'({ref(key)})'
@@ -195,7 +282,14 @@ def candidate_formulas(ref, *, with_multi_state_policy=False):
         'CaAgi': f'SUM({ordinary_before_ss},{p("K")},{ca_cap},{dividends})',
         'CaExemptionCredit': f'MAX(0,{ca_personal}+{ca_senior}*{ca_senior_count}-{ca_count}*{ca_phaseout})',
     }
-    if with_multi_state_policy:
+    if kansas_2027 is not None:
+        if with_multi_state_policy:
+            raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
+        for field in ('AS', 'AT', 'CaCapitalIncome', 'ClosingCaLoss', 'CaAgi', 'CaExemptionCredit'):
+            formulas[field] = '0'
+        formulas.update(_kansas_candidate_formulas(p, single, kansas_2027))
+        formulas['AV'] = f'SUM({ordinary_tax},{p("AO")},{p("AP")},{p("AQ")},{p("AR")},{p("KansasIncomeTax")})'
+    elif with_multi_state_policy:
         # These are California-only lines, including tax on every proposed draw.
         for field in ('AS', 'AT', 'CaCapitalIncome', 'ClosingCaLoss', 'CaAgi', 'CaExemptionCredit'):
             formulas[field] = f'IF({_CALIFORNIA_ACTIVE},{formulas[field]},0)'
