@@ -76,6 +76,42 @@ class MissouriOwnerHandoffTests(unittest.TestCase):
         self.assertEqual(owner.federal_agi, 37_000)
         self.assertEqual(estimate_missouri_tax(2026, 'Single', owner, federal.federal_ordinary).capital_gain_subtraction, 0)
 
+    def test_blindness_uses_dated_federal_and_missouri_deductions(self) -> None:
+        """Apply blindness for each filer as well as the Joint senior increase."""
+        blind_primary = MissouriIncomeByOwner(
+            age=55, federal_ordinary_before_social_security=50_000,
+            federal_qualified_dividends=0, federal_net_capital_gain=0, gross_social_security=0, blind=True,
+        )
+        cases = (
+            ('Single', (blind_primary,), 50_000, 18_150, 3_574, 893.50, 1_274.4635),
+            ('MFJ', (replace(blind_primary, age=67, federal_ordinary_before_social_security=55_000),
+                     replace(blind_primary, age=61, federal_ordinary_before_social_security=35_000)),
+             90_000, 37_150, 5_846, 876.90, 2_081.7517),
+        )
+        for filing, facts, ordinary, deduction, federal_tax, state_deduction, state_tax in cases:
+            with self.subTest(filing=filing):
+                federal, owners = price_missouri_owner_income(2026, filing, self.tables, TaxInputs(ordinary), facts)
+                self.assertEqual(federal.ordinary_taxable, ordinary - deduction)
+                self.assertAlmostEqual(federal.total_tax, federal_tax)
+                primary, *other = owners
+                quote = estimate_missouri_tax(2026, filing, primary, federal.total_tax, *other)
+                self.assertEqual(quote.standard_deduction, deduction)
+                self.assertAlmostEqual(quote.federal_tax_deduction, state_deduction)
+                self.assertAlmostEqual(quote.total_tax, state_tax)
+
+    def test_federal_blind_increment_comes_from_the_candidate_tables(self) -> None:
+        """Use the selected federal input while preserving the independent Missouri allowance."""
+        tables = TaxTables.from_cells({**self.tables._cells, 'B172': 2_200}, state_policy=FLORIDA_POLICY)
+        facts = MissouriIncomeByOwner(
+            age=55, federal_ordinary_before_social_security=50_000,
+            federal_qualified_dividends=0, federal_net_capital_gain=0, gross_social_security=0, blind=True,
+        )
+        federal, (owner,) = price_missouri_owner_income(2026, 'Single', tables, TaxInputs(50_000), (facts,))
+        self.assertEqual(federal.ordinary_taxable, 31_700)
+        quote = estimate_missouri_tax(2026, 'Single', owner, federal.total_tax)
+        self.assertEqual(quote.standard_deduction, 18_150)
+        self.assertEqual(quote.federal_tax_deduction, 889.)
+
     def test_partial_or_stale_owner_facts_are_rejected(self) -> None:
         """Reject any classifications that no longer represent the quoted draw."""
         for label, changed in (
