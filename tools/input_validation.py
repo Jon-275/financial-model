@@ -5,7 +5,7 @@ from lxml import etree as ET
 from filing_profile import PROFILE_ROW as WORKBOOK_HOUSEHOLD_PROFILE_ROW
 from irmaa_history import HISTORY
 import state_catalog
-from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY, WORKBOOK_JURISDICTION_ROW
+from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_PREVIEW_INPUT_ROWS, WORKBOOK_JURISDICTION_ROW
 
 X = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
 
@@ -110,7 +110,8 @@ RULES = {
 def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
           with_single_filing_profile: bool = False, with_irmaa_history: bool = False,
           with_multi_state_policy: bool = False, with_state_filing: bool = False,
-          with_state_catalog: bool = False, with_oregon_preview: bool = False) -> None:
+          with_state_catalog: bool = False, with_oregon_preview: bool = False,
+          with_kansas_preview: bool = False) -> None:
     """Attach the input rules for this worksheet and authored policy schema."""
     rules = RULES.get(name)
     if not rules:
@@ -122,6 +123,8 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
                                  f'AND(EXACT({selected},"{CALIFORNIA_POLICY.jurisdiction}"),'
                                  f'NOT(_xlfn.ISFORMULA({selected})))',
                                  'Enter CA for a full-year California household.')
+        if with_kansas_preview:
+            rule = (_rows(row), 'list', None, '"KS"', None, 'Choose KS for the Kansas preview.', False)
         if with_multi_state_policy:
             policies = state_catalog.POLICIES if with_state_catalog else (CALIFORNIA_POLICY, FLORIDA_POLICY)
             message = ('Choose CA for California, FL for Florida or TX for Texas.' if with_state_catalog
@@ -132,6 +135,13 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
             options = '"' + ','.join(policy.jurisdiction for policy in policies) + '"'
             rule = (_rows(row), 'list', None, options, None, message, False)
         rules = (*rules, rule)
+    if name == 'Inputs' and with_kansas_preview:
+        residence, exempt_retirement = KANSAS_PREVIEW_INPUT_ROWS
+        rules = (
+            *rules,
+            (_rows(residence), 'list', None, '"Yes,No"', None, 'Choose Yes or No.', False),
+            _minimum(_rows(exempt_retirement), 0, 'Enter Kansas-exempt retirement income of 0 or more.'),
+        )
     if name == 'Inputs' and with_oregon_preview:
         primary_wages, primary_hours, spouse_wages, spouse_hours = state_catalog.OREGON_PAYROLL_ROWS
         rules = (

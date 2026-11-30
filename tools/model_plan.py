@@ -2,7 +2,7 @@
 import argparse
 from decimal import Decimal
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 import json, sys
 from openpyxl import Workbook, load_workbook
@@ -20,6 +20,7 @@ import input_validation
 import investment_results
 import start_here
 import funding_search
+import kansas_annual_preview
 import risk_cleanup
 import risk_presentation
 import risk_workbook
@@ -350,20 +351,30 @@ def roth(*, with_single_filing_profile=False):
 TAX_MAP={'AE':'I','AD':'J','AH':'K','AI':'L','AJ':'M','AK':'N','AM':'O','AN':'P','AO':'Q','AP':'R','AQ':'S','AS':'T','AT':'U','AV':'V'}
 CANDIDATE={**TAX_MAP,'V':'E','W':'F','Y':'G','AA':'H'}
 
-def funding_headers(sheet, *, with_oregon_preview=False):
-    funding_search.headers(sys.modules[__name__],sheet,tax_policy,with_oregon_preview=with_oregon_preview)
+def funding_headers(sheet: str, *, with_oregon_preview: bool = False, kansas_2027: bool = False) -> None:
+    """Write headings for the selected annual funding mode."""
+    funding_search.headers(sys.modules[__name__],sheet,tax_policy,
+                           with_oregon_preview=with_oregon_preview, kansas_2027=kansas_2027)
 
 
-def emit_funding_group(sheet, first, context, requested_conversion, *,
-                       with_multi_state_policy=False, with_oregon_preview=False, oregon_year=None):
+def emit_funding_group(sheet: str, first: int, context: dict[str, Callable[[str], str] | str],
+                       requested_conversion: str | None, *, with_multi_state_policy: bool = False,
+                       with_oregon_preview: bool = False, oregon_year: oregon_dated_settlement.Year | None = None,
+                       kansas_2027: tax_policy.KansasWorksheetInputs | None = None) -> tuple[int, dict[str, str]]:
+    """Write the candidate search for one annual settlement or conversion request."""
     return funding_search.emit(sys.modules[__name__],sheet,first,context,requested_conversion,tax_policy,healthcare,
                                with_multi_state_policy=with_multi_state_policy, with_oregon_preview=with_oregon_preview,
-                               oregon_year=oregon_year)
+                               oregon_year=oregon_year, kansas_2027=kansas_2027)
 
 
-def funding(wb, *, with_multi_state_policy=False, with_oregon_preview=False, oregon_years=None):
+def funding(wb: Workbook, *, with_multi_state_policy: bool = False, with_oregon_preview: bool = False,
+            oregon_years: dict[int, oregon_dated_settlement.Year] | None = None,
+            kansas_2027: tax_policy.KansasWorksheetInputs | None = None) -> None:
+    """Author the baseline's search blocks and any admitted state-specific year."""
     del wb
-    s="Funding_Calc"; funding_headers(s, with_oregon_preview=with_oregon_preview or bool(oregon_years))
+    s="Funding_Calc"
+    funding_headers(s, with_oregon_preview=with_oregon_preview or bool(oregon_years),
+                    kansas_2027=kansas_2027 is not None)
     if oregon_years:
         labels = ('Oregon deduction', 'Eligible federal tax', 'Federal tax subtraction',
                   'Oregon tax before credit', 'Oregon exemption credit')
@@ -382,7 +393,8 @@ def funding(wb, *, with_multi_state_policy=False, with_oregon_preview=False, ore
                  "fed_loss":prior("BW"),"ca_loss":prior("BY")}
         end,_=emit_funding_group(s,group(r),context,None,with_multi_state_policy=with_multi_state_policy,
                                  with_oregon_preview=with_oregon_preview and r == 6,
-                                 oregon_year=oregon_years.get(2027 + r - 6) if oregon_years else None)
+                                 oregon_year=oregon_years.get(2027 + r - 6) if oregon_years else None,
+                                 kansas_2027=kansas_2027 if r == 6 else None)
         assert end==group(r)+STEPS-1
 
 
@@ -670,6 +682,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author the combined state and household candidate for native qualification.')
     states.add_argument('--test-texas-annual-preview', action='store_true',
                         help='Author an annual CA, FL and TX preview with no saved market runs.')
+    states.add_argument('--test-kansas-annual-preview', action='store_true',
+                        help='Author a macro-free Kansas annual preview for Single and Joint in 2027.')
     states.add_argument('--test-oregon-annual-preview', action='store_true',
                         help='Author an Oregon annual preview with no saved market runs.')
     states.add_argument('--test-oregon-dated-context', action='store_true',
@@ -703,6 +717,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error('Use the Florida state pilot separately from the Single filing workbook.')
     if (options.test_state_filing_preview or options.test_state_filing_runtime
             or options.test_texas_annual_preview or options.test_state_catalog_runtime
+            or options.test_kansas_annual_preview
             or options.test_oregon_annual_preview or options.test_oregon_dated_context
             or options.test_oregon_dated_settlement or options.test_oregon_market_receipt
             or options.test_oregon_full_horizon or options.test_oregon_native_market) and old_filing_mode:
@@ -731,9 +746,10 @@ def main() -> None:
     with_state_policy = options.test_california_policy or with_filing_identity or with_multi_state_policy
     with_history = options.test_single_irmaa_history or with_filing_identity or with_state_filing
     trial_diagnostic = options.test_single_native_profile or with_history
-    diagnostic = options.test_single_filing_profile or trial_diagnostic
+    with_kansas_preview = options.test_kansas_annual_preview
+    diagnostic = options.test_single_filing_profile or trial_diagnostic or with_kansas_preview
     inputs(wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history,
-           with_state_filing=with_state_filing)
+           with_state_filing=with_state_filing or with_kansas_preview)
     oregon_years = (oregon_dated_settlement.configure(m, full_horizon=with_oregon_full_horizon)
                     if with_oregon_settlement else None)
     if legacy_oregon:
@@ -741,7 +757,7 @@ def main() -> None:
     cash_ledger(with_oregon_preview=legacy_oregon, oregon_years=oregon_years)
     roth()
     funding(wb, with_multi_state_policy=with_multi_state_policy, with_oregon_preview=legacy_oregon,
-            oregon_years=oregon_years)
+            oregon_years=oregon_years, kansas_2027=kansas_annual_preview.facts() if with_kansas_preview else None)
     projection(wb)
     reporting()
     risk_cleanup.configure(m, wb)
@@ -833,8 +849,9 @@ def main() -> None:
         oregon_year_context.configure(m, (forecast,), end=END)
     if options.test_oregon_market_receipt:
         oregon_market_receipt.configure_diagnostic(m, annual_end=END)
-    if options.test_single_filing_profile:
+    if options.test_single_filing_profile or with_kansas_preview:
         _diagnostic_single_household(wb)
+    if options.test_single_filing_profile:
         put('Trial_Inputs', 'B70', '=0', 'whole')
         put('Market_Paths', 'AL3', filing_profile.MARKET_DISABLED_REASON, 'report_caption')
     plan_report.configure_index(put)
@@ -844,6 +861,8 @@ def main() -> None:
                              with_oregon_preview=with_oregon_preview, with_oregon_settlement=with_oregon_settlement,
                              with_oregon_full_horizon=with_oregon_full_horizon)
     workbook_layout.write_scenarios(put)
+    if with_kansas_preview:
+        kansas_annual_preview.configure(m)
     order = workbook_layout.sheet_order([s for s in wb.sheetnames if s not in risk_cleanup.LEGACY_SHEETS] + MODULES)
     options.output.write_text(json.dumps({'order':order,'cells':cells,'styles':styles,'shared':shared,
                                          'native_names':getattr(m,'native_names',{})},separators=(',',':')))
