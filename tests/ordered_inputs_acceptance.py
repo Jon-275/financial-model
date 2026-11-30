@@ -89,7 +89,8 @@ def verify_unused_phase(path: Path) -> None:
     scenario = load_scenario(path, allow_state_filing_preview=True)
     assert scenario.inputs[37] == 0
     with Workbook(path) as book:
-        assert book[input_order.SHEET][f'B{input_order.ROWS[37]}'].value in (None, '')
+        editor = book[input_order.SHEET]
+        assert all(editor[f'B{input_order.ROWS[row]}'].value in (None, '') for row in (9, 37))
     model = AnnualModel(scenario)
     assert reconcile(model, model.run(model.baseline_returns, audit=True))['years'] == 2
     print('PASS the unused retirement budget stays blank and calculates as zero.', flush=True)
@@ -127,7 +128,8 @@ def main() -> None:
                    (pool.submit(run, 'expense', {'B75': 2032, 'C75': -1}), 'One-time expenses'),
                    (pool.submit(run, 'age', {'D10': None}), 'Enter your retirement age'),
                    (pool.submit(run, 'spouse-age', {'B4': 2, 'E9': None}), 'Enter your spouse’s age')]
-        phase = pool.submit(run, 'unused-retirement', {'D53': 37, 'D37': None})
+        phase = pool.submit(run, 'unused-retirement', {'D53': 37, 'D37': None, 'D9': ''})
+        zero = pool.submit(run, 'explicit-zero', {'D9': 0})
         for scenario, benchmark in ((1, 1957047.44343761), (2, 3733243.35615218)):
             clear = verify_result(cases[scenario, False].result(), scenario, False)
             with_roof = verify_result(cases[scenario, True].result(), scenario, True)
@@ -135,6 +137,8 @@ def main() -> None:
         for future, text in invalid:
             verify_invalid(future.result(), text)
         verify_unused_phase(phase.result())
+        with Workbook(zero.result()) as book:
+            assert book[input_order.SHEET][f'B{input_order.ROWS[9]}'].value == 0
 
 
 if __name__ == '__main__':

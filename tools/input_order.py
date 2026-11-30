@@ -166,7 +166,8 @@ def configure(put: Callable[[str, str, object, str | None], None], values: Mappi
         if source not in SHARED:
             active = f'Inputs!B{source}'
             if source in NUMERIC_PHASE_INPUTS:
-                active = f'IFERROR(IF(ISBLANK(INDEX(D{target}:F{target},1,$B$4)),"",{active}),"")'
+                entry = f'INDEX(D{target}:F{target},1,$B$4)'
+                active = f'IFERROR(IF(OR(ISBLANK({entry}),{entry}=""),"",{active}),"")'
             front(f'B{target}', f'={active}', 'input_active')
     for column, label in zip('ABC', ('Expense', 'Year', 'Cost in opening-year dollars'), strict=True):
         front(f'{column}{EXPENSE_HEADING + 1}', label, 'report_table_head')

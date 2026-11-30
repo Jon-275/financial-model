@@ -59,7 +59,7 @@ On November 30, 2026, desktop Excel for Mac 16.115.26112215 on Apple M5 Pro
 and macOS 26.7.3 (25G342) recalculated the four fictional state and household
 cases. Each matched the independent calculation for the base plan, fixed and
 flexible paths, all 33 stresses, and three ranked funding histories. The
-1,000-pair case started from the exact packaged workbook. Timings cover
+1,000-pair case started from the packaged benchmark workbook. Timings cover
 the native run before save and apply to these cases.
 
 | State | Household filing profile | Pairs | Outcomes | Annual fields checked | Native time |
@@ -85,6 +85,12 @@ combinations, the roof expense, and blank and invalid inputs. Mac Excel
 blocked the projection and market run when the Joint spouse age was blank.
 Single accepted a blank spouse age, and Joint accepted an explicit zero.
 
+After the native runs, seven active-value display formulas were refined.
+Mac Excel verified that blank cells and empty text display as blank
+and that an explicit zero stays visible. The release workbook uses the
+same financial formulas and VBA as the benchmark workbook. Its
+1,000-pair reference matched the saved native benchmark results.
+
 Four Mac Summary PDFs passed in Letter and A4, each in today's and
 future dollars. Both Annual Detail exports showed the opening year and 60
 projection years and matched 549 saved cells each. The largest native chart
@@ -103,10 +109,12 @@ from pages 1, 3 and 5 of that PDF. Excel for Windows remains unverified.
 
 | Artifact | SHA-256 |
 | --- | --- |
-| Released workbook | `159db39f454cdb269dc6a4d5a8c2c717d4acfe720efe21ff956b957acef6bd0d` |
+| Released workbook | `83652a129df9b12712c59ad5e855ab6b73fbd7711c0bbe52d46fee3aa54dd5ea` |
+| Release 1,000-pair reference | `e2f09490c17de01bf5ce4a596eec4c586ff48aa71c60fdf7a9d4546bf7f65f0e` |
+| Native benchmark workbook | `159db39f454cdb269dc6a4d5a8c2c717d4acfe720efe21ff956b957acef6bd0d` |
 | Reopened Mac save | `5b1cc0db3b1510ab4877484955f60d8666b916e27b3b48d77407f6004eacde64` |
-| Independent 1,000-pair reference | `e8e10b868a9bb1eeb73332ac04d0714fa004899a3bb4bf9f45963c6ae0aee786` |
-| Tagged example PDF | `0853a1981624919181f55a6b282ef25440d67fd2bdda09938ce339f4e2be41dc` |
+| Independent benchmark reference | `e8e10b868a9bb1eeb73332ac04d0714fa004899a3bb4bf9f45963c6ae0aee786` |
+| Tagged example PDF | `3da6babfb617533b2163330edc775fec48f6e252e15abe4a678f68857750bd6c` |
 
 ## Next work
 
