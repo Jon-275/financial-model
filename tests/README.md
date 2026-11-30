@@ -133,6 +133,17 @@ tax due for supplied candidate inputs. Withdrawal selection and release qualific
 PYTHONPATH=tools python3 -m unittest discover -s tests -p 'test_risk_oregon_candidate_worksheet.py'
 ```
 
+For dated Oregon quotes, replace the annual preview option with
+`--test-oregon-dated-context` when authoring the plan. Package it as an
+`.xlsx` with the same tools. The quote sheets use the qualified 2027
+schedule and a fictional 2028 CPI-U assumption of 330. The annual preview
+still owns the base plan. Oregon trial and saved market results remain
+disabled. Run the isolated base and trial comparison with Calc.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_year_context
+```
+
 ## Share an updated workbook
 
 Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the combined state and filing runner and calculate both release checksums.
