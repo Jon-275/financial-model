@@ -2,6 +2,17 @@
 
 Add four full-year resident state options alongside California and Florida. Keep the opening household choices **Joint** and **Single** and the existing survivor calculation. A scenario uses one state for everyone in the household. State rules affect the displayed estimate and the cash available to fund the plan.
 
+## Published workbook and pilot
+
+The [v1.3.0 workbook and PDF](https://github.com/Jon-275/financial-model/releases/tag/v1.3.0) are the current public downloads. The workbook offers California and Florida for Single and Joint households. The North America pilot is testing four more U.S. states for a future release. Windows remains unverified.
+
+| State in the pilot | What has been tested | What is still needed |
+| --- | --- | --- |
+| Texas | Mac Excel reconciled 25-pair Single and Joint runs and a 1,000-pair Single run with all 33 stresses. | Complete release checks for the workbook, report and site. |
+| Oregon | Mac Excel reconciled 1,000 pairs and all 33 stresses for both Single and Joint, including longevity through age 105. The fixtures used ordinary income and brokerage cash at cost. Marketplace credits, conversions and survivor years remain in qualification. | Verify broader tax coverage and qualify the public workbook, report and guides. [Mac evidence](oregon-native-market-evidence.md) |
+| Kansas | Independent 2026 and 2027 tax estimates and Calc comparisons for the guarded 2027 funding calculation. Later-year estimates carry forward the 2027 state amounts. | Reconcile the full workbook and market runs. [2027 funding comparison](https://github.com/Jon-275/financial-model/pull/130) · [Planning years](https://github.com/Jon-275/financial-model/pull/133) |
+| Missouri | Independent 2026 resident estimates and owner income checks. The 2027 bracket forecast uses the 2026 rates and an explicit assumption for the missing CPI month. | Verify the full 2027 rules and carry each owner's income and accounts through funding and trials. [Owner income](https://github.com/Jon-275/financial-model/pull/132) · [Bracket forecast](https://github.com/Jon-275/financial-model/pull/137) |
+
 ## State rules and source checks
 
 | State | Model work | Primary sources |
@@ -15,7 +26,7 @@ Treat annual liability and employee payroll charges separately. Record the sourc
 
 ## T3 delivery landmarks
 
-The v1.3.0 workbook offers California and Florida with Joint and Single profiles. Its example starts with 2026 opening balances and first models cash flows in 2027. State quotes must cover that first cash year and the projection years before those states can be offered in the public workbook. [Published v1.3.0 workbook and PDF](https://github.com/Jon-275/financial-model/releases/tag/v1.3.0)
+The fictional release starts with 2026 opening balances and first models cash flows in 2027. Each additional state needs rules for that first cash year and the later projection years.
 
 | Landmark | Evidence | Remaining release work |
 | --- | --- | --- |
