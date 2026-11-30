@@ -139,10 +139,21 @@ class WorkbookPrivacyTests(unittest.TestCase):
         return {part: E.tostring(sheet)}
 
     def test_historical_introduction_requires_its_exact_package_bytes(self):
-        release = ROOT / 'workbook/retirement-model.xlsm'
-        changes = self.introduction_with(release, workbook_privacy._V1_0_0_START_HERE)
+        with ZipFile(TEMPLATE) as source:
+            book = E.fromstring(source.read('xl/workbook.xml'))
+            legacy = book.find(f'.//{X}sheet[@name="README"]')
+            legacy.set('name', 'Start Here')
+            introduction = E.Element(X + 'worksheet')
+            data = E.SubElement(introduction, X + 'sheetData')
+            for address, text in workbook_privacy._V1_0_0_START_HERE.items():
+                number, _ = address_parts(address)
+                row = E.SubElement(data, X + 'row', r=str(number))
+                cell = E.SubElement(row, X + 'c', r=address, t='inlineStr')
+                E.SubElement(E.SubElement(cell, X + 'is'), X + 't').text = text
+            changes = {'xl/workbook.xml': E.tostring(book),
+                       sheet_parts(source)['README']: E.tostring(introduction)}
         with TemporaryDirectory() as directory:
-            path = self.copy_with(directory, changes, release)
+            path = self.copy_with(directory, changes)
             digest = sha256(path.read_bytes()).hexdigest()
             with patch('workbook_privacy._V1_0_0_WORKBOOK_SHA256', digest):
                 with Workbook(path) as workbook:

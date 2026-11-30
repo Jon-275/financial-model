@@ -23,11 +23,11 @@ if [[ -n "$candidate_mode" ]]; then
   output_dir=$(dirname -- "$output")
   mkdir -p -- "$output_dir"
   temp_dir=$(mktemp -d "$output_dir/.workbook-candidate.XXXXXXXX")
-  if [[ "$candidate_mode" == --state-filing-candidate ]]; then
-    set -- --test-state-filing-runtime
-  else
-    set -- --test-california-policy
-  fi
+  case "$candidate_mode" in
+    --ordered-inputs-candidate) set -- --test-ordered-inputs-runtime ;;
+    --state-filing-candidate) set -- --test-state-filing-runtime ;;
+    --california-candidate) set -- --test-california-policy ;;
+  esac
 else
   temp_dir=$(mktemp -d "${TMPDIR:-/tmp}/retirement-model.XXXXXXXX")
   set --
@@ -50,6 +50,7 @@ PYTHON
   draft="$temp_dir/draft/release-example.xlsx"
   set -- --test-state-filing-runtime
 elif [[ "$candidate_mode" == --ordered-inputs-candidate ]]; then
+  # The draft already has the ordered editor and uses the combined market schema.
   set -- --test-state-filing-runtime
 fi
 "$python_bin" "$tool_dir/native_bootstrap.py" "$draft" \

@@ -69,6 +69,12 @@ the native run before save and apply to these cases.
 | CA | Joint | 25 | 83 | 5,760 | 49.23 s |
 | FL | Joint | 25 | 83 | 5,760 | 45.46 s |
 
+The previous release recorded 595 seconds for its 1,000-pair example in a
+separate session. In a same-session 25-pair comparison, the earlier layout
+took 55.58 and 65.24 seconds. The ordered layout took 48.55 and 51.58
+seconds. A matched full-size comparison remains part of R2.
+[Earlier release timing](filing-status-plan.md#combined-workbook-release-evidence)
+
 The full run reconciled 573,306 trial fields, 378 funding balance fields,
 three ranked path IDs and 14,367 funding ledger fields. The save reopened
 with the same current result, completion record, and file hash. Changing the

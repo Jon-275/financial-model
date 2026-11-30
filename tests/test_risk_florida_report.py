@@ -22,15 +22,9 @@ FLORIDA_SCOPE = 'Opening year 2026 • State tax FL • fl-individual-v1 • No 
 CONTEXT = 'Retire at age 94 • Plan through age 95 • US federal taxes • Florida resident • Prepared Nov 28, 2026'
 
 
-class FloridaAuditWorkbook(dict[str, Sheet]):
-    @property
-    def parts(self):
-        return self.keys()
-
-
 def florida_fixture() -> dict[str, Sheet]:
     """Build a compact fictional v4 batch for the audit unit tests."""
-    book = FloridaAuditWorkbook(fixture())
+    book = fixture()
     for name in ('Risk_Data', 'Risk_Trials', 'Funding_Path_Data'):
         for cells in book[name].rows.values():
             for column, cell in cells.items():

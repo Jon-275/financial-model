@@ -28,11 +28,18 @@ def put(sheet: Sheet, coordinate: str, value: str | int | float | None, formula:
     sheet.rows.setdefault(row, {})[column] = Cell(coordinate, value, 's' if isinstance(value, str) else 'n', formula)
 
 
-def fixture() -> dict[str, Sheet]:
+class AuditWorkbook(dict[str, Sheet]):
+    @property
+    def parts(self):
+        return self.keys()
+
+
+def fixture() -> AuditWorkbook:
     """Make the expected release fields and a complete saved batch."""
-    book = {name: Sheet(name) for name in ('Inputs', 'Tax_Tables', 'Income_Targeting', 'Risk_Settings', 'Risk_Data',
-                                           'Market_Paths', 'Summary', 'Annual Detail', 'Risk Results',
-                                           'Risk_Trials', 'Funding_Path_Data')}
+    book = AuditWorkbook((name, Sheet(name)) for name in (
+        'Inputs', 'Tax_Tables', 'Income_Targeting', 'Risk_Settings', 'Risk_Data',
+        'Market_Paths', 'Summary', 'Annual Detail', 'Risk Results', 'Risk_Trials', 'Funding_Path_Data',
+    ))
     values = {
         'Inputs': {'B4': 1, 'D7': 'Example plan', 'D8': 93, 'D53': 95, 'B130': 2026, 'A136': 'State tax jurisdiction',
                    'D136': 'CA', 'E136': 'CA', 'F136': 'CA', 'G136': 'Use CA for a full-year California household.'},
