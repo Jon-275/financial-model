@@ -188,3 +188,22 @@ first funded cent, the best shortfall and the inclusive ACA cutoff against
 uncertainty in that fractional balance. A known exact-account endpoint is
 still quoted independently. Invalid years and unproved comparisons withhold
 the affected settlement and its carry.
+
+## Admit a shared ordered workbook
+
+The combined intake reads the selected physical **Plan Inputs** and **State
+Details** cells from its versioned macro-free workbook. It verifies the
+field links and dates, the federal and Oregon schedules, owner and ages,
+and the selected investment assumptions. Its two years cover already-retired
+households before Medicare. The tax confirmation covers full-year Oregon
+residency and standard deductions in both years. The path excludes payroll, Social Security, loss carryover,
+conversions, HSA or Roth. Both years need a confirmed Marketplace adult.
+Gross healthcare includes enrolled premiums and out-of-pocket amounts.
+Only confirmed members contribute to the credit and determine the benchmark.
+
+Recurring ordinary cash and retirement spending follow general inflation.
+Healthcare follows its separate inflation field or uses general inflation
+when that field is blank. Dated one-time expenses enter their own year in
+nominal dollars. The adapter requires exact amounts in the destination's
+four-decimal input domain. The 2028 opening facts come from the prior year's
+settlement. The adapter keeps those formulas in place.

@@ -32,6 +32,7 @@ import workbook_guide
 import native_risk
 import oregon_combined_credit_quote
 import oregon_combined_credit_path
+import oregon_combined_ordered_intake
 import oregon_combined_credit_search
 import oregon_combined_credit_settlement
 import oregon_dated_settlement
@@ -731,6 +732,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Inspect dated Oregon Marketplace paths in the shared macro-free workbook.')
     states.add_argument('--test-ordered-state-catalog-ira-credit-preview', action='store_true',
                         help='Inspect Oregon taxable IRA withdrawals with the retirement-income credit.')
+    states.add_argument('--test-ordered-state-catalog-combined-credit-intake', action='store_true',
+                        help='Check ordered Oregon facts for the private two-year credit path.')
     states.add_argument('--test-ordered-state-catalog-retirement-credit-guard', action='store_true',
                         help='Withhold potentially eligible Oregon retirement-income credit scenarios.')
     states.add_argument('--test-ordered-state-catalog-marketplace-native', action='store_true',
@@ -777,6 +780,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_ordered_state_catalog_preflight
             or options.test_ordered_state_catalog_native
             or options.test_ordered_state_catalog_ira_credit_preview
+            or options.test_ordered_state_catalog_combined_credit_intake
             or options.test_ordered_state_catalog_retirement_credit_guard
             or options.test_ordered_state_catalog_marketplace_preflight
             or options.test_ordered_state_catalog_marketplace_native
@@ -801,8 +805,10 @@ def main() -> None:
     shared_native = options.test_ordered_state_catalog_native or marketplace_native
     ordered_native = options.test_oregon_ordered_native_market or shared_native
     ira_credit_preview = options.test_ordered_state_catalog_ira_credit_preview
+    combined_credit_intake = options.test_ordered_state_catalog_combined_credit_intake
     retirement_credit_guard = options.test_ordered_state_catalog_retirement_credit_guard
-    marketplace_preflight = options.test_ordered_state_catalog_marketplace_preflight or retirement_credit_guard
+    marketplace_preflight = (options.test_ordered_state_catalog_marketplace_preflight or retirement_credit_guard
+                             or combined_credit_intake)
     shared_preflight = options.test_ordered_state_catalog_preflight or marketplace_preflight or ira_credit_preview
     native_oregon = options.test_oregon_native_market or ordered_native
     with_oregon_full_horizon = options.test_oregon_full_horizon or native_oregon or preflight or shared_preflight
@@ -810,6 +816,7 @@ def main() -> None:
     payroll_editor = (state_catalog.ORDERED_MARKETPLACE_NATIVE_EDITOR if marketplace_native else
                       state_catalog.ORDERED_NATIVE_EDITOR if shared_native else
                       oregon_state_details.NATIVE_VERSION if ordered_native else
+                      state_catalog.ORDERED_COMBINED_CREDIT_EDITOR if combined_credit_intake else
                       state_catalog.ORDERED_IRA_CREDIT_PREVIEW_EDITOR if ira_credit_preview else
                       state_catalog.ORDERED_RETIREMENT_GUARD_EDITOR if retirement_credit_guard else
                       state_catalog.ORDERED_MARKETPLACE_PREVIEW_EDITOR if marketplace_preflight else
@@ -942,6 +949,8 @@ def main() -> None:
         oregon_market_workbook.configure_preflight(m, oregon_years, END, shared=shared_preflight,
                                                    marketplace=marketplace_preflight, credit_guard=retirement_credit_guard,
                                                    ira_credit=ira_credit_preview)
+    if combined_credit_intake:
+        oregon_combined_ordered_intake.configure(m)
     if options.test_oregon_dated_context:
         forecast = OregonIndexedIncomeForecast(year=2028, observed_through_year=2026,
                                               cpi_u_average=Decimal('330'))
@@ -1005,6 +1014,8 @@ def main() -> None:
                 instructions = 'Enter Oregon worker hours on State Details before reviewing the plan and running market risk.'
             elif ira_credit_preview:
                 instructions = 'For Oregon, confirm IRA treatment and year-end ages on State Details.'
+            elif combined_credit_intake:
+                instructions = 'Enter Oregon facts on Plan Inputs and State Details for the independent two-year intake.'
             elif marketplace_preflight:
                 instructions = 'For Oregon, enter dated coverage and worker hours on State Details before inspecting a path.'
             elif preflight or shared_preflight:

@@ -477,6 +477,23 @@ market runner are outside this path.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_path
 ```
 
+### Verify Oregon’s ordered intake for the two-year credit path
+
+Build with `--test-ordered-state-catalog-combined-credit-intake`. Use **Plan
+Inputs** for the selected scenario, opening balances and recurring costs.
+Use **State Details** for the two Marketplace years, qualifying IRA, and
+owner ages. `oregon_combined_ordered_intake.read_intake` validates these
+physical inputs. Its `path_overrides()` maps the accepted facts to the
+private two-year workbook and leaves the 2028 opening links in place.
+
+The intake covers 2027 and projected 2028 under the retired, ordinary-income,
+at-cost brokerage and qualifying IRA assumptions in the financial contract.
+The disposable source workbook keeps the ordinary Oregon projection withheld.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_ordered_intake
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use

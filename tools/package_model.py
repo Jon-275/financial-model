@@ -134,7 +134,7 @@ def main():
         editor = plan['cells']['Inputs'].get(input_order.MARKER)
         ordered_oregon = editor in oregon_state_details.VERSIONS
         oregon_hours_only = editor in oregon_state_details.PAYROLL_VERSIONS
-        with_oregon_ira_credit = editor == state_catalog.ORDERED_IRA_CREDIT_PREVIEW_EDITOR
+        with_oregon_ira_credit = editor in oregon_state_details.IRA_EDITOR_VERSIONS
         with_oregon_marketplace = with_oregon_preview and all(
             f'B{row}' in plan['cells']['Inputs'] for row in state_catalog.OREGON_MARKETPLACE_INPUT_ROWS
         )
