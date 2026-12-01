@@ -41,6 +41,7 @@ The fictional release starts with 2026 opening balances and first models cash fl
 | Kansas planning years | Independent pricing distinguishes published 2026 and 2027 figures from the nominal 2027 state amounts used in later projections. Federal indexing continues independently. [PR #133](https://github.com/Jon-275/financial-model/pull/133) | Carry the state source year into the annual worksheet, trial context and report. |
 | Kansas dated settlement | Each cash year uses the tax quote for that year and carries balances into the next. Calc checked a working-to-retired Single plan with unpaid spending and a Joint pension with spouse age 65. It withheld settlement for unsupported residency, opening year, policy or brokerage assumptions. [Dated settlement checks](../../tests/README.md#verify-dated-kansas-annual-settlement) | Use the same scope and source-year checks in the first live trials. |
 | Kansas full-horizon settlement | The macro-free preview covered 43 Single and 37 Joint cash years. Calc matched the state and federal taxes, closing balances and distributions through age 105. Required distributions followed the account owner's age in both plans. An out-of-range age withheld settlement. [Full-horizon checks](../../tests/README.md#verify-the-kansas-full-horizon) | Extend the scope to signed investment income, Social Security, conversions and survivor filing before native market qualification. |
+| Kansas live trials | Calc matched the base and trial formulas for expected returns, 4% inflation, and an extension to age 105. A trial also checks the retirement brokerage assumptions when the base plan ends before retirement. The preview withholds saved market results. [Live trial checks](../../tests/README.md#verify-kansas-live-trials) | Qualify all standard stresses and the saved state policy receipt before enabling native market runs. |
 | Oregon wage cash and funding candidate | The 2027 candidate separates transit, Paid Leave and federal payroll wages. Python prices the proposed draw’s federal tax, calculates its allowable ACA credit and uses that credit for Oregon income tax. [PR #128](https://github.com/Jon-275/financial-model/pull/128) · [PR #136](https://github.com/Jon-275/financial-model/pull/136) | Check the earliest feasible draw around Oregon and ACA thresholds, then match the worksheet and desktop paths. |
 | Oregon funding thresholds | The independent whole-cent tests recover the first funded draw when an Oregon tax cliff makes a larger draw fail. The tests also cover ACA boundaries, including cases where a credit change makes taxable income cross the same Oregon bracket twice. [PR #129](https://github.com/Jon-275/financial-model/pull/129) · [PR #139](https://github.com/Jon-275/financial-model/pull/139) | Extend the search proof to full-precision balances, investment income and conversions. Transfer the same cases to the worksheet. |
 | Oregon income forecast | The independent calculator derives a labeled forecast from an explicit CPI-U assumption, preserves fixed thresholds and reproduces the published 2026 legislative schedule. BLS did not publish October 2025 CPI-U, so two 2027 test assumptions are kept distinct. [PR #131](https://github.com/Jon-275/financial-model/pull/131) · [BLS source note](https://www.bls.gov/cpi/additional-resources/2025-federal-government-shutdown-impact-cpi-faq.htm) | Use a dated forecast or a published table for each year and link that basis to the saved results. |
@@ -83,6 +84,17 @@ Excel for Mac 16.115.26112215 recalculated, saved and reopened both the 2027–2
 | Age-105 Joint | `1dea7e18ff3bf3de8ee7cf7f59f042f99d22721a43327ef31ed042c624e67d77` |
 
 The Kansas amounts use published 2027 figures and hold those figures in nominal dollars for later years. The preview withholds saved market results. Windows remains unverified.
+
+### Kansas live trial verification
+
+Calc and Excel for Mac 16.115.26112215 reconciled the guarded expected-return, fixed 4% inflation, and age-105 longevity trials. Mac Excel saved and reopened all four fixtures on November 30, 2026. The independent comparison matched each admitted trial's tax, draw, source year and closing balances. Selector 2 withheld its trial values. Saved market batches remain disabled. Windows remains unverified.
+
+| Mac case | Saved SHA-256 |
+| --- | --- |
+| Expected returns, trial 1 | `50480e758a79910e7cdbc60a4bdcba43ba826a989ef6de3aa5649eb40c1991ba` |
+| Fixed 4% inflation, trial 2201 | `9efebfbb674dedff31d0b19e03759923593b28a4832bb43040b0306e3bb27643` |
+| Longevity through age 105, trial 2204 | `a1ff4ecb41e909208f7109c88cac6248c5728bb23d4ce7ac25051ab0527b78b3` |
+| Unsupported trial 2 | `7b8df671fd38eb9b901f8f59a7dda9b53e2ce76e978f8b04eacb4f180e5da228` |
 
 ## Results that must hold
 
