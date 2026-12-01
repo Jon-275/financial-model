@@ -80,13 +80,13 @@ Calc and Mac Excel matched the base plan and the three admitted trials to the in
 
 ## Verify the Kansas policy receipt
 
-Use `--test-kansas-market-receipt` for the macro-free diagnostic. `Kansas_Market_Receipt` lists the protected published amounts and rates used by the funding calculation, the selected residency and pension facts, and the forecast basis for each year. It checks the base year and inspected trial against the fiscal calendar through the longest eligible stress.
+Use `--test-kansas-market-receipt` for the macro-free diagnostic. `Kansas_Market_Receipt` records the protected Kansas tax figures, selected residence, total and exempt pension amounts, and pension start and end ages. It records the spouse’s age for Joint plans. It also checks base and inspected trial years against the fiscal calendar through the longest eligible stress.
 
 ```sh
 PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_market_receipt.py'
 ```
 
-The test copies the current receipt into a disposable workbook. It checks that an inactive scenario edit leaves the selected plan’s receipt current. Changing active facts makes the receipt stale. Altering a protected tax figure invalidates it and withholds annual and trial results. The workbook cannot save a market batch.
+The Calc test copies the current receipt into a disposable workbook. Edits to an inactive scenario or the unused spouse age on a Single plan leave the receipt current. Joint spouse age and each pension fact make it stale when changed. A copy missing the new household row is stale. Altering a protected tax figure invalidates the receipt and withholds annual and trial results. Saved market batches remain unavailable.
 
 On November 30, 2026, Excel for Mac 16.115.26112215 saved and reopened three fictional copies from source `97daec109f7e5c52a0d8a5262fc62165190187f6`. The independent comparison checked annual and trial tax, required distributions and policy years through 2030. A separate Calc save matched each result. Windows remains unverified.
 
