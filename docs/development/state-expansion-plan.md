@@ -13,6 +13,25 @@ The public workbook offers California, Florida and Texas for Single and Joint ho
 | Kansas | The independent 2026 and 2027 estimates are merged. The guarded 2027 worksheet reconciled Single and Joint in Calc. [2027 worksheet](https://github.com/Jon-275/financial-model/pull/159) · [Planning years](https://github.com/Jon-275/financial-model/pull/133) | Carry the forecast into the full workbook and check Mac Excel, market runs and reports. |
 | Missouri | The 2026 resident estimate uses classified owner income. The guarded 2027 diagnostic uses an explicit state forecast, owner draws and annual cash settlement for ordinary income. It records both owners' balances and unpaid amounts in a dated 2028 opening. [2027 diagnostic](model-contracts.md#missouri-2027-resident-diagnostic) · [Annual settlement](model-contracts.md#missouri-annual-settlement-and-dated-opening) | Confirm the 2027 state schedule and extend the proof to additional income. Qualify a dated policy for the next cash year, integrate both owners into the workbook, and verify market trials and reports. |
 
+### November 30 development evidence
+
+The release workbook still offers California, Florida and Texas. The evidence below is for fictional development workbooks.
+
+- **Oregon.** The ordered fiscal preflight and native runner merged. The Mac Single regression with the unused worker count blank saved 43 outcomes with a matching receipt after reopening. Mac Excel and Calc reconciled the separate 2027-to-2028 carry and confirmed that an uncertain opening withheld the 2028 settlement. For mapped Plan Inputs scenarios, both profiles matched positive Oregon IRA and Marketplace credits. [Ordered native runner](https://github.com/Jon-275/financial-model/pull/177) · [Two-year carry](https://github.com/Jon-275/financial-model/pull/217) · [Ordered intake](https://github.com/Jon-275/financial-model/pull/222)
+- **Kansas.** The age-105 annual baseline merged. The invested stress preview matched all 33 stresses for both profiles in Calc. Mac Excel matched five stress workbooks covering 60 cash years. The separate invested native workbook saved and reopened matching results for 1,000 pairs and all 33 stresses for both profiles. Mac Excel and Calc also matched federal Social Security inclusion and the Kansas subtraction when a household sold taxable brokerage assets. [Annual baseline](https://github.com/Jon-275/financial-model/pull/169) · [Invested native candidate](https://github.com/Jon-275/financial-model/pull/216) · [Social Security preview](https://github.com/Jon-275/financial-model/pull/220)
+- **Missouri.** The owner-level annual cash settlement merged. Calc and Mac Excel reconciled 20 cash years across four private Single and Joint workbooks through 2031. Calc also checked a live budget change and withheld a year when the spending link changed. Missouri's 2027 and later amounts remain projections. The Missouri Department of Revenue's MO-1040ES listing shows 2026 as its latest year. [Annual settlement](https://github.com/Jon-275/financial-model/pull/184) · [Private 2031 workbook](https://github.com/Jon-275/financial-model/pull/221) · [Missouri forms listing](https://dor.mo.gov/forms/index.php?formName=MO1040ES)
+
+The private shared Kansas and Oregon workbook ran 1,000 pairs and all 33 stresses per profile in Mac Excel 16.115.26112215. Each workbook saved and reopened with the selected state’s fiscal receipt matching. The Kansas runs used brokerage at cost. The Oregon runs used dated Marketplace eligibility. Each Oregon profile also matched 14,376 ranked funding fields and 16,380 receipt fields.
+
+| Profile | Excel run | Independently checked capture fields | Reopened SHA-256 |
+| --- | ---: | ---: | --- |
+| Kansas Single | 240.057 s | 53,002 | `c98dcfdeb80f147b74662f7f193c8b48d052e9a90cdca741a4315d656d6cde86` |
+| Kansas Joint | 234.306 s | 53,002 | `f4b457d374fc0812c9ae11afee396e828cc34b6de15fbfdb2a0b7ae19595a4b6` |
+| Oregon Single | 123.537 s | 579,405 | `ca282730d8ef79b53159b63b4e67a119be6fdedf3e70f2fca2bac17b66c12efe` |
+| Oregon Joint | 128.037 s | 579,405 | `34bd4cb43dd262e115617a9e4bbe701e235b4272930accac18b20219591342ed` |
+
+The tagged Calc report and native Mac PDF for the private Kansas Single case retained the same saved balances and risk totals. The native report displays all four ages on the short timeline after applying automatic label spacing. The public release gate still requires an integrated workbook, protected PR checks, and matching tagged report, website and guides. Windows remains unverified.
+
 ## State rules and source checks
 
 | State | Model work | Primary sources |
