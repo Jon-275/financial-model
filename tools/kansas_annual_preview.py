@@ -6,12 +6,13 @@ from types import ModuleType
 
 import funding_search
 import investment_results
+import kansas_market_receipt
 import tax_policy
 from example_inputs import BASE_SCENARIO
 from input_record import SECOND_ROW
 from state_policy import (
     KANSAS_CANDIDATE_POLICY, KANSAS_DATED_PREVIEW_SCHEMA, KANSAS_HORIZON_PREVIEW_SCHEMA, KANSAS_PLANNING_POLICY,
-    KANSAS_PREVIEW_INPUT_ROWS, KANSAS_PREVIEW_SCHEMA, KANSAS_TRIAL_PREVIEW_SCHEMA,
+    KANSAS_PREVIEW_INPUT_ROWS, KANSAS_PREVIEW_SCHEMA, KANSAS_RECEIPT_PREVIEW_SCHEMA, KANSAS_TRIAL_PREVIEW_SCHEMA,
     WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_ROW,
     WORKBOOK_STATE_POLICY_SCHEMA_CELL, WORKBOOK_STATE_POLICY_SELECTOR_FORMULA,
 )
@@ -24,7 +25,7 @@ STATE = f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
 BASIS = 'Inputs!$B$51=Inputs!$B$25'
 PLANNING_YEARS = {6: 2027, 7: 2028}
 FIRST_CASH_ROW = 6
-MAX_AGE = 105
+MAX_AGE = kansas_market_receipt.MAX_AGE
 TRIAL_BASIS_COLUMNS = {'CI': 'CL', 'CJ': 'CM'}
 
 
@@ -39,13 +40,15 @@ def facts() -> tax_policy.KansasWorksheetInputs:
     )
 
 
-def planning_facts(*, annual_end: int | None = None) -> dict[int, tax_policy.KansasWorksheetInputs]:
+def planning_facts(*, annual_end: int | None = None,
+                   with_market_receipt: bool = False) -> dict[int, tax_policy.KansasWorksheetInputs]:
     """Bind the exemption to the same year and income window as the taxable pension."""
     base = facts()
     dates = ({row: 2027 + row - FIRST_CASH_ROW for row in range(FIRST_CASH_ROW, annual_end + 1)}
              if annual_end is not None else PLANNING_YEARS)
     return {
         row: replace(base, planning_year=year, with_state_columns=annual_end is not None,
+                     policy_ref=kansas_market_receipt.policy_ref if with_market_receipt else None,
                      exempt_retirement=f'IF(AND(Projection!$C${row}>=Inputs!$B$87,'
                      f'Projection!$C${row}<=Inputs!$B$88),Inputs!$B${EXEMPT_RETIREMENT}*Projection!$G${row},0)')
         for row, year in dates.items()
@@ -146,7 +149,7 @@ def _summary_assumptions(put: Callable[..., None]) -> None:
 
 
 def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False,
-              with_live_trial: bool = False) -> None:
+              with_live_trial: bool = False, with_market_receipt: bool = False) -> None:
     """Bind the diagnostic input and report scope to the selected Kansas quote."""
     put = m.put
     schema = KANSAS_DATED_PREVIEW_SCHEMA if dated else KANSAS_PREVIEW_SCHEMA
@@ -156,6 +159,8 @@ def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False,
         schema, years = KANSAS_HORIZON_PREVIEW_SCHEMA, '2027 and the forecast years'
     if with_live_trial:
         schema = KANSAS_TRIAL_PREVIEW_SCHEMA
+    if with_market_receipt:
+        schema = KANSAS_RECEIPT_PREVIEW_SCHEMA
     for row, label, default, note in (
         (WORKBOOK_JURISDICTION_ROW, WORKBOOK_JURISDICTION_LABEL, 'KS',
          ('Kansas only in this projection.' if full_horizon else
@@ -176,8 +181,10 @@ def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False,
             put('Inputs', f'{column}{row}', default, 'input' if row != EXEMPT_RETIREMENT else 'decimal_input')
         put('Inputs', f'G{row}', note, 'note')
     _examples(put, dated=dated, full_horizon=full_horizon)
-    put('Inputs', 'B129', _scope(m.cells['Inputs']['B129'].removeprefix('='), dated=dated,
-                                  full_horizon=full_horizon), 'note')
+    prior = m.cells['Inputs']['B129'].removeprefix('=')
+    if with_market_receipt:
+        prior = f'IF({kansas_market_receipt.SHEET}!$B$3,{prior},"Restore the Kansas policy figures")'
+    put('Inputs', 'B129', _scope(prior, dated=dated, full_horizon=full_horizon), 'note')
     put('Inputs', 'G129', 'This preview uses the standard deduction and assumes no dependents or credits.', 'note')
     put('Inputs', 'G52', 'Enter the full taxable cash retirement income, including any Kansas-exempt portion.', 'note')
     put('Inputs', 'A2', 'Choose a scenario in B4. Review Kansas and the household filing profile in rows 136–137.', 'report_body')
@@ -250,7 +257,7 @@ def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False,
         put('Risk_Data', 'Z2', schema)
 
 
-def configure_live_trial(m: ModuleType, inspection: str) -> None:
+def configure_live_trial(m: ModuleType, inspection: str, *, with_market_receipt: bool = False) -> None:
     """Guard the narrow inspected paths and keep their results out of the saved batch."""
     put = m.put
     end = '$F$3'
@@ -275,7 +282,8 @@ def configure_live_trial(m: ModuleType, inspection: str) -> None:
     put('Market_Paths', 'BB3', '', 'note')
     put('Risk_Settings', 'B31', 0)
     put('Risk_Data', 'Z1', 'invalid')
-    put('Risk_Data', 'Z2', KANSAS_TRIAL_PREVIEW_SCHEMA)
+    schema = KANSAS_RECEIPT_PREVIEW_SCHEMA if with_market_receipt else KANSAS_TRIAL_PREVIEW_SCHEMA
+    put('Risk_Data', 'Z2', schema)
     put('Risk_Trials', 'A2', 'Use 1 for expected returns, 2201 for 4% inflation, or 2204 to age 105.', 'report_caption')
     put('Risk Results', 'B3', SAVED_UNAVAILABLE, 'report_caption')
     _summary_assumptions(put)
