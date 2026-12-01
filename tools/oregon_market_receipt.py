@@ -67,6 +67,7 @@ def configure(
     model: ModuleType, *, schedule_end: int, annual_end: int, schedule_columns: dict[str, str],
     extra_text_fields: frozenset[str] = frozenset(), same_year_fields: frozenset[str] = frozenset(),
     extra_header_refs: tuple[str, ...] = (),
+    state_scoped: bool = False,
 ) -> None:
     """Author the named receipt and separate coverage, freshness and trial guards.
 
@@ -75,6 +76,7 @@ def configure(
     Name any additional text fields and same-year source keys explicitly.
     The active base ledger and a live trial are checked against independently
     generated calendar keys. Optional plan facts reuse the typed header row.
+    A shared workbook leaves the live block dormant outside Oregon.
     """
     if (type(annual_end) is not int or not _FIRST_ANNUAL <= annual_end <= _LAST_ANNUAL
             or type(schedule_end) is not int or not 2 <= schedule_end <= 1_048_576):
@@ -104,6 +106,7 @@ def configure(
     age_limit = annual_end - _FIRST_ANNUAL + 1
     base_last = f'{opened}+{end_age}-{age}'
     stress_last = f'{opened}+MAX({end_age},{_STRESS_AGE})-{age}'
+    oregon = 'EXACT(Inputs!$B$136,"OR")'
     code, trial_count = 'Risk_Trials!$B$3', 'Trial_Inputs!$B$70'
     trial_age = f'MAX({end_age},IF({code}=2203,100,IF(OR({code}=2204,{code}=2205),{_STRESS_AGE},0)))'
     listed_trial = (f'OR({code}<=2000,AND({code}>=2001,{code}<=2013),'
@@ -124,14 +127,22 @@ def configure(
     put('D5', 'Receipt row matches', 'header')
     put(live[0] + '5', 'Current receipt', 'header')
     put(saved[0] + '5', 'Saved receipt', 'header')
-    put(first_live.replace('$', ''), f't{SCHEMA}')
+    def put_header(column: str, expression: str) -> None:
+        """Withhold the live header when the shared workbook selects another state."""
+        value = f'IF({oregon},{expression},"")' if state_scoped else expression
+        put(f'{column}{_HEADER}', '=' + value)
+
+    if state_scoped:
+        put_header(live[0], f'"t{SCHEMA}"')
+    else:
+        put(first_live.replace('$', ''), f't{SCHEMA}')
     for col, ref in zip(live[1:], ('Inputs!$B$4', 'Inputs!$B$137', 'Inputs!$B$136',
                                    opened, age, end_age), strict=False):
-        put(col + str(_HEADER), '=' + _typed(ref))
-    put(live[7] + str(_HEADER), f'={base_last}')
-    put(live[8] + str(_HEADER), f'={stress_last}')
+        put_header(col, _typed(ref))
+    put_header(live[7], base_last)
+    put_header(live[8], stress_last)
     for col, ref in zip(live[9:], extra_header_refs):
-        put(col + str(_HEADER), '=' + _typed(ref))
+        put_header(col, _typed(ref))
 
     for row in range(_HEADER, final + 1):
         for offset, column in enumerate(checks):
@@ -147,7 +158,10 @@ def configure(
         step, projection = row - _HEADER, row - 1
         year, base_year = f'$A{row}', f'Projection!$B${projection}'
         trial_year, market_year = f'Trial_Projection!$B${projection}', f'Market_Paths!$A${row}'
-        put(f'A{row}', f'=IFERROR(IF({opened}+{step}<={stress_last},{opened}+{step},""),"")')
+        active_year = f'{opened}+{step}<={stress_last}'
+        if state_scoped:
+            active_year = f'AND({oregon},{active_year})'
+        put(f'A{row}', f'=IFERROR(IF({active_year},{opened}+{step},""),"")')
         key = f'{year}-{YEAR}+1'
         put(live[0] + str(row), f'=IF(ISNUMBER({year}),{year},"")')
         source = {field: f'INDEX({DATED_SCHEDULE}!${column}$2:${column}${schedule_end},{key})'
@@ -161,13 +175,14 @@ def configure(
         put(f'C{row}', f'=IFERROR(IF({step}>={trial_count},TRUE(),AND(ISNUMBER({year}),'
             f'ISNUMBER({trial_year}),{trial_year}={year},ISNUMBER({market_year}),{market_year}={year})),FALSE())')
 
-    covered = (f'AND(EXACT(Inputs!$B$136,"OR"),OR(EXACT(Inputs!$B$137,"Single"),EXACT(Inputs!$B$137,"Joint")),'
+    covered = (f'AND({oregon},OR(EXACT(Inputs!$B$137,"Single"),EXACT(Inputs!$B$137,"Joint")),'
                f'{_integer("Inputs!$B$4",1,3)},{_integer(opened,YEAR-1,9998)},'
                f'{_integer(age,0,125)},{_integer(end_age,f"{age}+1",125)},'
                f'{stress_last}<={opened}+{age_limit},AND(B7:B{final}))')
     put(COVERAGE, f'=IFERROR({covered},FALSE())')
-    put(STATUS, f'=IF(NOT({COVERAGE}),"invalid",IF(COUNTA({saved_range})=0,"missing",'
-                f'IF(AND(D{_HEADER}:D{final}),"matching","stale")))')
+    status = (f'IF(NOT({COVERAGE}),"invalid",IF(COUNTA({saved_range})=0,"missing",'
+              f'IF(AND(D{_HEADER}:D{final}),"matching","stale")))')
+    put(STATUS, f'=IF({oregon},{status},"inactive")' if state_scoped else '=' + status)
     put(MATCHES, f'=EXACT({STATUS},"matching")')
     put(TRIAL_YEARS, f'=IFERROR(AND({COVERAGE},{_integer(code,0,2207)},{listed_trial},'
         f'IF({code}=0,TRUE(),AND({_integer(trial_count,2,age_limit+1)},'

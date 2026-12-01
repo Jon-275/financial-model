@@ -326,6 +326,19 @@ fiscal year.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_ordered_preflight
 ```
 
+Use `--test-ordered-state-catalog-preflight` for the macro-free workbook that
+combines CA, FL, TX and OR on Plan Inputs. Check the selected state and filing,
+then inspect the base plan and an individual trial. In Oregon, use State Details
+for the worker hours and restrict the plan to the ordinary-income scope above.
+The Oregon fiscal receipt follows the selected Oregon scenario and stays inactive
+in the other states. Saved market results are unavailable.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_ordered_state_catalog_preflight
+```
+
+See the [four-state preview evidence](../docs/development/state-expansion-plan.md#shared-four-state-workbook-preview) for the matched Calc matrix and pinned Mac saves. The shared preview still needs native runner qualification.
+
 ## Verify the Oregon native market candidate
 
 Build the dedicated Oregon preflight into a scratch directory. The fixtures

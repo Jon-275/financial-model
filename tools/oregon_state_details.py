@@ -5,14 +5,16 @@ from dataclasses import dataclass
 
 from openpyxl.utils.cell import absolute_coordinate
 
+from state_catalog import ORDERED_PREVIEW_EDITOR
+
 SHEET = 'State Details'
 VERSION = 'ordered-oregon-marketplace-v1'
 MARKET_PREFLIGHT_VERSION = 'ordered-oregon-market-preflight-v1'
 PREFLIGHT_SCHEMA = 'retirement-risk-oregon-ordered-preflight-v1'
 NATIVE_VERSION = 'ordered-oregon-native-market-v1'
-DIAGNOSTIC_VERSIONS = (VERSION, MARKET_PREFLIGHT_VERSION)
+DIAGNOSTIC_VERSIONS = (VERSION, MARKET_PREFLIGHT_VERSION, ORDERED_PREVIEW_EDITOR)
 VERSIONS = (*DIAGNOSTIC_VERSIONS, NATIVE_VERSION)
-PAYROLL_VERSIONS = (MARKET_PREFLIGHT_VERSION, NATIVE_VERSION)
+PAYROLL_VERSIONS = (MARKET_PREFLIGHT_VERSION, NATIVE_VERSION, ORDERED_PREVIEW_EDITOR)
 HOURS = {2027: (143, 144), 2028: (145, 146)}
 COVERAGE = {2027: (160, 161), 2028: (162, 163)}
 POLICY_CHECK = 'H2'
@@ -65,10 +67,12 @@ def literal(row: int) -> str:
 
 
 def configure(put: Callable[[str, str, object, str | None], None], *, hours_only: bool = False,
-              native: bool = False) -> None:
+              version: str | None = None) -> None:
     """Author the editor and its immutable field identities."""
     entries = WORKER_ENTRIES if hours_only else ENTRIES
-    version = NATIVE_VERSION if native else MARKET_PREFLIGHT_VERSION if hours_only else VERSION
+    version = version or (MARKET_PREFLIGHT_VERSION if hours_only else VERSION)
+    if (hours_only and version not in PAYROLL_VERSIONS) or (not hours_only and version != VERSION):
+        raise ValueError('Use State Details with the matching ordered editor.')
     put(SHEET, 'A1', 'Oregon state details', 'report_title')
     put(SHEET, 'A2', 'Enter Oregon facts in the same scenario column you use on Plan Inputs.', 'report_body')
     put(SHEET, 'A3', 'Back to Plan Inputs', 'report_link')
@@ -95,7 +99,7 @@ def configure(put: Callable[[str, str, object, str | None], None], *, hours_only
         put(SHEET, 'A6', 'Use ordinary income and brokerage cash at cost. Marketplace credits are disabled.', 'report_caption')
         put(SHEET, 'A7', 'Enter hours for either working year, even if a stress path uses it after the base plan ends.',
             'report_caption')
-        note = ('Run market risk on Summary after checking the selected Oregon assumptions.' if native else
+        note = ('Run market risk on Summary after checking the selected Oregon assumptions.' if version == NATIVE_VERSION else
                 'This preflight checks Oregon assumptions. Saved market batches are unavailable.')
         put(SHEET, 'A10', note, 'report_caption')
     else:
