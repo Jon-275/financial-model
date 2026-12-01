@@ -145,3 +145,29 @@ upper-chart comparison within $0.00001 of its boundary is withheld unless
 the applicable integer comparison settles it. The worksheet also withholds
 distinct draws whose best shortfall cannot be ordered within the quote
 precision. The Oregon full plan, trial and native runner remain separate.
+
+## Settle a certified Oregon year
+
+The annual settlement pays combined current and carried tax first, followed
+by older unpaid expenses and current expenses. Eligible premium payments
+belong in current expenses. The Marketplace credit enters cash once and the
+Oregon retirement-income credit reduces state tax once. Residual cash is
+deposited into the at-cost brokerage account. Closing basis equals the
+remaining opening basis plus that deposit, and closing IRA includes any
+balance that was unavailable to withdraw. The worksheet reconciles unpaid
+amounts and residual cash with the certified funding margin.
+
+The 2027 view uses the published federal figures and Marketplace rules and
+the Oregon nominal estimate based on the February 2026 Legislative Revenue
+Office schedule. The 2028 view projects federal thresholds using the entered
+inflation, carries forward the 2027 contribution rates and uses the indexed
+Oregon schedule with a CPI-U assumption of 330.
+[IRS federal amounts](https://www.irs.gov/pub/irs-drop/rp-26-35.pdf)
+· [IRS contribution rates](https://www.irs.gov/pub/irs-drop/rp-26-26.pdf)
+· [HHS guideline](https://www.federalregister.gov/d/2026-00755)
+· [Oregon Legislative Revenue Office](https://www.oregonlegislature.gov/lro/Documents/Basic%20Facts%202026.pdf#page=21)
+
+Closing amounts retain the calculation's precision. The next year's
+input form still requires literal amounts with up to four decimal places.
+The witness carries values representable in that input domain. The preview
+does not automate transfers between years.

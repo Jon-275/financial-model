@@ -32,6 +32,7 @@ import workbook_guide
 import native_risk
 import oregon_combined_credit_quote
 import oregon_combined_credit_search
+import oregon_combined_credit_settlement
 import oregon_dated_settlement
 import oregon_marketplace_worksheet
 import oregon_ira_credit_worksheet
@@ -713,6 +714,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Price both Oregon credits at a supplied IRA withdrawal, without funding results.')
     states.add_argument('--test-oregon-combined-credit-funding', action='store_true',
                         help='Verify automatic annual funding with both Oregon credits.')
+    states.add_argument('--test-oregon-combined-credit-settlement', action='store_true',
+                        help='Settle both Oregon credits and carry closing balances for one dated year.')
     states.add_argument('--test-oregon-ordered-marketplace', action='store_true',
                         help='Use Plan Inputs and State Details for dated Oregon Marketplace estimates.')
     states.add_argument('--test-oregon-ordered-market-preflight', action='store_true',
@@ -763,6 +766,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_oregon_dated_settlement or options.test_oregon_dated_marketplace
             or options.test_oregon_combined_credit_quote
             or options.test_oregon_combined_credit_funding
+            or options.test_oregon_combined_credit_settlement
             or options.test_oregon_ordered_marketplace
             or options.test_oregon_ordered_market_preflight
             or options.test_oregon_ordered_native_market
@@ -808,7 +812,8 @@ def main() -> None:
                       state_catalog.ORDERED_PREVIEW_EDITOR if shared_preflight else None)
     with_marketplace = (options.test_oregon_dated_marketplace or options.test_oregon_ordered_marketplace
                         or marketplace_preflight or marketplace_native)
-    combined_credit_funding = options.test_oregon_combined_credit_funding
+    combined_credit_settlement = options.test_oregon_combined_credit_settlement
+    combined_credit_funding = options.test_oregon_combined_credit_funding or combined_credit_settlement
     combined_credit_quote = options.test_oregon_combined_credit_quote or combined_credit_funding
     with_oregon_settlement = (options.test_oregon_dated_settlement or with_oregon_full_horizon or with_marketplace
                               or combined_credit_quote)
@@ -955,7 +960,9 @@ def main() -> None:
         funding_sheet = oregon_combined_credit_search.SHEET if combined_credit_funding else None
         oregon_combined_credit_quote.configure(m, oregon_years, funding_sheet=funding_sheet)
     if combined_credit_funding:
-        oregon_combined_credit_search.configure(m, oregon_years)
+        oregon_combined_credit_search.configure(m, oregon_years, settlement=combined_credit_settlement)
+    if combined_credit_settlement:
+        oregon_combined_credit_settlement.configure(m)
     if with_kansas_preview:
         kansas_annual_preview.configure(m)
     extra_sheets = []
