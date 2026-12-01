@@ -31,10 +31,16 @@ _DEFAULT_INPUTS = {
     'B13': 0, 'C13': 0, 'B14': 0, 'C14': 0,
     'B16': .10, 'B17': .004, 'B18': .001, 'B19': .003, 'B20': 16_601.70,
 }
+_LINKED_OPENING = {
+    'B4': 'B37', 'B10': 'B38', 'C10': 'C38', 'B12': 'B39/100', 'C12': 'C39/100',
+    'B17': f'B34/{_FINE}', 'B18': f'B35/{_FINE}', 'B19': f'C35/{_FINE}',
+}
+_INDEXED_FEDERAL = ('B42', 'C42', 'B43', 'C43', *(f'{col}{row}' for row in range(47, 54) for col in 'AB'))
 
 
 def _case_cells(
     brackets: MissouriBracketForecast, inputs: Mapping[str, object], *, automatic: bool = False,
+    calculation_sheet: str = CALC,
 ) -> dict[str, object]:
     """Prepare the entry and closing view. A failed guard withholds every numeric result."""
     cells: dict[str, object] = {
@@ -55,7 +61,7 @@ def _case_cells(
         'D16': 'Enter payroll separately. Opening cash, prior obligations and payroll allow three decimals.',
         'D20': 'Use whole cents elsewhere. Available cash, combined tax and combined bills each cap at $75,000.',
         'A22': 'Input check',
-        'B22': f'=IF(\'{CALC}\'!B2<>"Ready",\'{CALC}\'!B2,IF(\'{CALC}\'!B28>{_LIMIT * _FINE},'
+        'B22': f'=IF(\'{calculation_sheet}\'!B2<>"Ready",\'{calculation_sheet}\'!B2,IF(\'{calculation_sheet}\'!B28>{_LIMIT * _FINE},'
                '"Use no more than $75,000 in combined taxes due","Ready"))',
     }
     cells.update(inputs)
@@ -76,7 +82,7 @@ def _case_cells(
         })
     outputs = {
         23: ('Cash direction', 'B36'), 24: ('Federal income tax', 'B13/10000'),
-        25: ('Missouri income tax', f'SUM(\'{CALC}\'!B25:C25)/{_FINE}'),
+        25: ('Missouri income tax', f'SUM(\'{calculation_sheet}\'!B25:C25)/{_FINE}'),
         26: ('Current tax including payroll', 'B26/' + str(_FINE)),
         27: ('Prior tax paid', 'B30/' + str(_FINE)), 28: ('Current tax paid', 'B31/' + str(_FINE)),
         29: ('Prior bills paid', 'B32/' + str(_FINE)), 30: ('Current bills paid', 'B33/' + str(_FINE)),
@@ -88,19 +94,28 @@ def _case_cells(
     }
     for index, (label, expression) in outputs.items():
         cells[f'A{index}'] = label
-        formula = expression if index == 25 else f"'{CALC}'!{expression}"
+        formula = expression if index == 25 else f"'{calculation_sheet}'!{expression}"
         cells[f'B{index}'] = f'=IF(B22="Ready",{formula},"")'
     for index, expression in {32: 'C38', 33: 'C39/100', 37: 'C22/100000000', 38: f'C25/{_FINE}'}.items():
-        cells[f'C{index}'] = f'=IF(AND(B22="Ready",B5="Joint"),\'{CALC}\'!{expression},"")'
+        cells[f'C{index}'] = f'=IF(AND(B22="Ready",B5="Joint"),\'{calculation_sheet}\'!{expression},"")'
     cells['D31'] = 'The next opening carries balances and liabilities. It has no tax calculation.'
     return cells
 
 
-def _input_check(*, automatic: bool = False) -> str:
-    """Check literal entries, owner order and conservative integer limits before calculating."""
-    ref = {address: f"'{CASE}'!{address}" for address in _DEFAULT_INPUTS if not automatic or address not in ('B14', 'C14')}
+def _input_check(
+    *, automatic: bool = False, case_sheet: str = CASE, opening_sheet: str | None = None,
+) -> str:
+    """Check entries, dated carry links and conservative integer limits before pricing."""
+    case = f"'{case_sheet}'!"
+    ref = {address: f'{case}{address}' for address in _DEFAULT_INPUTS if not automatic or address not in ('B14', 'C14')}
     checks = [f'ISNUMBER({value})' for key, value in ref.items() if key != 'B5']
-    checks += [f'NOT(_xlfn.ISFORMULA({value}))' for value in ref.values()]
+    linked = set(_LINKED_OPENING) | {'B5'} if opening_sheet else set()
+    checks += [f'NOT(_xlfn.ISFORMULA({value}))' for cell, value in ref.items() if cell not in linked]
+    year = 2028 if opening_sheet else 2027
+    if opening_sheet:
+        checks += [f'_xlfn.ISFORMULA({ref[cell]})' for cell in sorted(linked)]
+        checks += [f'AND(ISNUMBER({case}B15),NOT(_xlfn.ISFORMULA({case}B15)),{case}B15>=1,{case}B15<=1.1,'
+                   f'{case}B15=ROUND({case}B15,3))']
     literals = ','.join(checks)
     absent_spouse = ','.join(f'{ref[f"C{row}"]}=0' for row in range(10, 14 if automatic else 15))
     household = (
@@ -114,7 +129,8 @@ def _input_check(*, automatic: bool = False) -> str:
         places = 3 if cell in ('B16', 'B17', 'B18', 'B19') else 2
         limit = 1_000_000 if cell in ('B12', 'C12') else 200_000
         value = ref[cell]
-        amount_check.append(f'AND({value}>=0,{value}<={limit},{value}=ROUND({value},{places}))')
+        rounding = f',{value}=ROUND({value},{places})' if not (opening_sheet and cell in ('B17', 'B18', 'B19')) else ''
+        amount_check.append(f'AND({value}>=0,{value}<={limit}{rounding})')
     access = [f'{ref[f"{col}13"]}<={ref[f"{col}12"]}' for col in 'BC']
     if not automatic:
         access += [
@@ -123,18 +139,22 @@ def _input_check(*, automatic: bool = False) -> str:
             f'OR({ref["B14"]}=0,{ref["C14"]}={ref["C13"]}))',
         ]
     draw_row = 13 if automatic else 14
-    money = (
-        f'ROUND(SUM(\'{CASE}\'!B11:C11,\'{CASE}\'!B13:C13)*100,0)<=20000000,'
-        f'{ref["B16"]}<=SUM(\'{CASE}\'!B11:C11),'
-        f'ROUND(SUM(\'{CASE}\'!B17,\'{CASE}\'!B11:C11,\'{CASE}\'!B{draw_row}:C{draw_row})*1000,0)<={_LIMIT * 1000},'
-        f'ROUND(SUM(\'{CASE}\'!B18:B20)*1000,0)<={_LIMIT * 1000}'
-    )
+    money = [f'ROUND(SUM({case}B11:C11,{case}B13:C13)*100,0)<=20000000', f'{ref["B16"]}<=SUM({case}B11:C11)']
+    if opening_sheet:
+        opening = f"'{opening_sheet}'!"
+        money += [
+            f'{opening}B34+ROUND(SUM({case}B11:C11,{case}B14:C14)*100,0)*{_PER_CENT}<={_LIMIT * _FINE}',
+            f'{opening}B35+{opening}C35+ROUND({case}B20*100,0)*{_PER_CENT}<={_LIMIT * _FINE}',
+        ]
+    else:
+        money += [f'ROUND(SUM({case}B17,{case}B11:C11,{case}B{draw_row}:C{draw_row})*1000,0)<={_LIMIT * 1000}',
+                  f'ROUND(SUM({case}B18:B20)*1000,0)<={_LIMIT * 1000}']
     return (
         f'=IFERROR(IF(NOT(AND({literals})),"Enter literal data in every input",'
-        f'IF(NOT(AND({ref["B4"]}=2027,{ref["B6"]}=1,{household},{ref["B10"]}>=59,{ref["B10"]}<=63,'
+        f'IF(NOT(AND({ref["B4"]}={year},{ref["B6"]}=1,{household},{ref["B10"]}>=59,{ref["B10"]}<=63,'
         f'{ref["B10"]}=INT({ref["B10"]}))),"Check year, confirmed scope and owner ages",'
         f'IF(NOT(AND({",".join(amount_check + access)})),"Check amounts, access and draw order",'
-        f'IF(AND({money}),"Ready","Amounts exceed this worksheet scope")))),'
+        f'IF(AND({",".join(money)}),"Ready","Amounts exceed this worksheet scope")))),'
         '"Check the required inputs")'
     )
 
@@ -166,14 +186,17 @@ def _state_tax(taxable: str, bracket: str, basis: str = '') -> str:
             f'*INDEX({basis}$G$47:$G$54,{bracket})')
 
 
-def _calculation_cells(brackets: MissouriBracketForecast, *, automatic: bool = False) -> dict[str, object]:
+def _calculation_cells(
+    brackets: MissouriBracketForecast, *, automatic: bool = False,
+    case_sheet: str = CASE, opening_sheet: str | None = None,
+) -> dict[str, object]:
     """Build integer tax and payment formulas under sourced input bounds."""
-    case = f"'{CASE}'!"
+    case = f"'{case_sheet}'!"
     active = f"'{SEARCH}'!B3" if automatic else 'B2'
     filing = f'{case}B5="Joint"'
     cells: dict[str, object] = {
         'A1': '2027 tax and cash calculation',
-        'A2': 'Entry guard', 'B2': _input_check(automatic=automatic),
+        'A2': 'Entry guard', 'B2': _input_check(automatic=automatic, case_sheet=case_sheet, opening_sheet=opening_sheet),
         'A3': 'Money labels show the precision used internally. Final cash uses units of $0.00000000001.',
         'A5': 'Ordinary income and draw (cents)',
         'A6': 'Opening private balance (cents)', 'A7': 'Proposed owner draw (cents)',
@@ -262,6 +285,20 @@ def _calculation_cells(brackets: MissouriBracketForecast, *, automatic: bool = F
         cells[f'A{row}'] = limit * 100
     for row, rate in enumerate(_FEDERAL_DEDUCTION_RATES, 57):
         cells[f'B{row}'] = round(rate * 100)
+    if opening_sheet:
+        opening = f"'{opening_sheet}'!"
+        cells.update({
+            'A1': '2028 tax and cash forecast', 'A42': '2028 indexed standard deduction', 'A43': '2028 indexed AMT exemption',
+            'B27': f'=IF(B2="Ready",B8*{_PER_CENT}+{opening}B34,0)',
+            'B28': '=B26+B29',
+            'A29': 'Prior tax due (fine units)', 'B29': f'=IF(B2="Ready",{opening}B35,0)',
+            'B30': f'=IF(B28<={_LIMIT * _FINE},MIN(B27,B29),0)',
+            'C32': f'=IF(B2="Ready",{opening}C35,0)',
+            'A64': '2027 federal source',
+            'A70': 'Missouri standard deduction', 'B70': 'https://revisor.mo.gov/main/OneSection.aspx?section=143.131',
+        })
+        for address in _INDEXED_FEDERAL:
+            cells[address] = f'=IF(B2="Ready",ROUND({opening}{address}*{case}B15,0),0)'
     return cells
 
 

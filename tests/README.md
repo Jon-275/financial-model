@@ -109,6 +109,41 @@ PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_misso
 
 Read **Prepared owner draw**, **Cash direction** and the 2028 opening on **Missouri 2027**. **MO Interval Receipt** records the input snapshot, the margins of the visited intervals, and the preceding cent where applicable. Rebuild from the case JSON after an edit. The Calc check reprices the prepared draw and withholds results if the facts or owner or tax closing do not reconcile. [Limits and evidence](../docs/development/model-contracts.md#missouri-prepared-interval-workbook)
 
+### Verify the two-year Missouri workbook
+
+Save this fictional case as `scratch/missouri-two-year-case.json`. The first
+year supplies the opening facts. The second supplies current wages, bills,
+scope confirmation, each owning account's accessible balance, payroll tax, and
+first draw owner.
+
+```json
+{
+  "2027": {
+    "B4": 2027, "B5": "Joint", "B6": 1, "B7": 1, "B10": 61, "C10": 61,
+    "B11": 10000, "C11": 5000, "B12": 1000, "C12": 2000,
+    "B13": 100, "C13": 50, "B16": 500, "B17": 0, "B18": 0, "B19": 0, "B20": 20000
+  },
+  "2028": {
+    "B6": 1, "B7": 1, "B11": 22000, "C11": 12000,
+    "B13": 900, "C13": 1950, "B16": 700, "B20": 30000
+  }
+}
+```
+
+```sh
+mkdir -p scratch
+python3 tools/missouri_two_year_worksheet.py scratch/missouri-two-year.xlsx \
+  --case-json scratch/missouri-two-year-case.json --federal-workbook workbook/retirement-model.xlsm \
+  --october-2025-cpi 324.800 --2028-federal-index 1.024
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_two_year_worksheet
+```
+
+Check **Input check** on each year and open **Prepared Evidence**. The Joint
+case carries $5,350 of bills from 2027. In 2028, it draws $900 and $1,378.37
+from the two accounts, pays the old bills, and records $571.63 in the second
+account at the 2029 opening. Rebuild from the source JSON to edit the case.
+The 2028 closing is the last calculated year. [Scope and verification](../docs/development/model-contracts.md#missouri-two-year-prepared-workbook)
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.
