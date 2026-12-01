@@ -272,6 +272,20 @@ closing and compare the selected draw, tax and 2032 opening with the fixture.
 index. Setting **State tax jurisdiction** to FL withholds the results.
 [Private scope and evidence](../docs/development/model-contracts.md#missouri-private-live-forecast-workbook)
 
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional
+workbooks on November 30, 2026. The independent comparison matched all
+20 cash years, including the dated tax index, exact owner draws and
+balances, and carried cash and unpaid bills. The no-access case withheld
+the 2030 withdrawal and carried the outstanding bills into 2031. Windows
+remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single | `b7c8481d948fe99d3ee34b094c0c4eeff74a4df2ee964600d09edbad2e2485aa` | `ae2393860a57c54b609872b55bd341391b2a4e9f91c96126e6ebc5f766a4d599` |
+| Joint | `40d4fd65366d234abd69f8568fe95b7c982d34865b019b278d38d8b0d8b91649` | `ddfba7ef767947b8f00a43033be5b78a6e7368e532fee2c77d688a9dbdb90e9c` |
+| Single with no 2030 IRA access | `4549f915dd16ef067df787ef8530e7fc5f40e2cddd3601544b2b18e7cb2a8f93` | `5ff2c1092073e9c711711a92b657e0797be18731cff072d9d8a346ea79cea979` |
+| Joint working through 2031 | `1732bebcff3ea50d88061576d88564a4622bc281cf0ec62ccfcc66f61f1e1608` | `9d8ce04b074ecc1b3c01b1974d1f0811fa87dd6bc9f43eb7168e015628259327` |
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.
