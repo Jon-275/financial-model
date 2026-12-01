@@ -39,11 +39,11 @@ CASES.update({
 })
 
 
-def build(folder: Path) -> Path:
-    """Build the disposable worksheet package from the original workbook template."""
+def build(folder: Path, *, flag: str = FLAG) -> Path:
+    """Build a disposable Kansas worksheet package from the original template."""
     plan, author, workbook = (folder / name for name in ('plan.json', 'author.xlsx', 'combined.xlsx'))
     template = ROOT / 'workbook/build-template.xlsx'
-    for tool, args in (('model_plan', (FLAG, template, plan)), ('author_model', (plan, author)),
+    for tool, args in (('model_plan', (flag, template, plan)), ('author_model', (plan, author)),
                        ('package_model', (template, plan, author, workbook))):
         run((executable, str(ROOT / 'tools' / f'{tool}.py'), *map(str, args)), check=True)
     return workbook

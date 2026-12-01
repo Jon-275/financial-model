@@ -266,6 +266,20 @@ Mac Excel 16.115.26112215 recalculated, saved and reopened the two profiles and 
 | joint | `c55032404019022226f208a6b2a7af0520ce64c37e03a552594542c446c3cd2d` | `f96fe3429e89403132d2d998dd0ebe54f08f84ac928f93e37ecaebbe42738c7a` |
 | before-retirement | `db18b76fc87ec5d713dcafe8cdb2b6d2ce586f8190bff3a814103e1cf13011e5` | `54af7c4cc71431cb0290f60d81dfb2a3e9a93f00aa396c8a0f2d246aec83921c` |
 
+## Verify Kansas invested benefit trials
+
+Build with `--test-kansas-invested-benefit-trials`. Confirm the brokerage tax facts, benefit amount and first full benefit age for the active household. On **Risk_Trials**, enter a seeded fixed or flexible pair, 2001 or 2101 for the first early-loss pair, or 2201 for the 4% inflation stress. Row 7 shows the settlement status. **Trial_Projection** shows the selected brokerage sale, loss carry, federal benefit inclusion and Kansas state tax.
+
+The selected path uses its own price index to start the benefit and retains the highest benefit price index reached since the claim. The worksheet checks that each trial keeps the admitted benefit and claim age and uses the preceding year's settled loss. An incorrect price, benefit or carry withholds that year and later results. This private workbook inspects one live path at a time.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_invested_benefit_trials.py'
+PYTHONPATH=tools:tests python3 tests/test_risk_kansas_invested_benefit_trials.py joint-seeded /path/to/joint.xlsx --stage /path/to/authored.xlsx
+PYTHONPATH=tools:tests python3 tests/test_risk_kansas_invested_benefit_trials.py joint-seeded /path/to/joint-save.xlsx
+```
+
+Calc matched the selected path and its base plan for seven fictional cases. In the seeded Single case a $19,623.61 gain used $2,425.08 of carried loss, and $11,180.21 of the benefit entered federal income. In the seeded Joint case the corresponding amounts were $8,079.99, $679.10 and $11,890.64. Kansas subtracted the federal benefit inclusion in both cases. In the deflation case the gross benefit stayed at $13,833.38 after the price index fell. An unsupported selector, invalid claim, or a changed benefit link, index or loss carry withheld the affected settlement.
+
 ## Qualify the private Kansas invested native workbook
 
 Build with `--test-kansas-invested-native` and use `--kansas-invested-preflight` with `package_macro.py`. The revised receipt records the selected literal brokerage classification, opening market value, adjusted basis and federal carryover. Each capture must match its fiscal years, closing brokerage balance, released and reinvested basis, realized gain or loss and selected federal carryover.
