@@ -173,6 +173,18 @@ PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansa
 
 Calc matched 12 cash years. The Single case realized a $4,421.58 loss in 2027 and carried $2,671.58 into 2028. The Joint case used $818 of its 2027 loss for federal carryover purposes. Its 2029 gain used the remaining $1,957.98 carry. In a separate case, the 2027 balance fell below basis without a sale and created no tax loss. A broken carryover stopped the later settlements and made the report ask for a funding check.
 
+## Verify Kansas invested brokerage trial inspection
+
+Build the macro-free workbook with `--test-kansas-invested-live-trial`. Confirm the brokerage tax facts in **Inputs**. On **Risk_Trials**, choose a seeded fixed-spending trial from 1 to the paired path count. Add 1,000 to inspect its flexible-spending pair. The pair shares market returns and uses the inflation setting on **Risk_Settings**. Check row 7 for the settlement and open **Trial_Projection** to see the signed gain or loss and remaining federal carry.
+
+The trial matches opening values and each year’s loss carry to the funding settlement. Returns and fiscal dates must qualify for every active year. A failed year stops that settlement and later ones. The trial summary withholds its results until the entire selected path passes. This standalone preview covers seeded pairs with fixed or variable inflation. Standard stresses and saved batches use separate qualification.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_invested_live_trial.py'
+```
+
+Calc matched nine trial years and the companion base plans. The seeded brokerage fell 10.57% in 2027 and recovered 42.80% in 2028. The Single trial realized a $5,082.18 gain in 2029 and used losses from earlier years. A mismatched opening basis, wrong market date, invalid return, altered price index or stale carry withheld the affected trial results.
+
 ## Qualify Kansas native market batches
 
 Build the separate development workbook with `model_plan.py --test-kansas-native-market` and the normal author and package tools. Install the source runner with `package_macro.py --kansas-market-preflight`. The workbook checks the complete age-105 stress scope before running a batch. Each capture checks the dated Kansas policy and the financial assumptions. The report requires a complete matching batch. Brokerage stays at cost and paired paths use fixed inflation.
