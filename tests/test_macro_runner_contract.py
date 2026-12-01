@@ -112,7 +112,7 @@ class OrderedInputRunnerTests(unittest.TestCase):
         self.assertIn('book.Worksheets("Inputs").Calculate', code)
         legacy = _runner_source(False, None, state_filing_preflight=True)
         self.assertNotIn('OrderedEntry', legacy)
-        with self.assertRaisesRegex(ValueError, 'combined filing preflight'):
+        with self.assertRaisesRegex(ValueError, 'combined filing or state catalog preflight'):
             _runner_source(False, None, ordered=True)
 
 

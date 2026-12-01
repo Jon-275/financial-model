@@ -32,6 +32,24 @@ def overrides(filing: str, pairs: int) -> dict[str, dict]:
     }
 
 
+def ordered_overrides(filing: str, pairs: int) -> dict[str, dict]:
+    """Move the same fictional facts into the ordered plan and payroll editor."""
+    values = overrides(filing, pairs)
+    inputs = values['Inputs']
+    hours = {f'D{visible}': inputs.pop(f'D{canonical}') for visible, canonical in zip(range(12, 16), range(143, 147))}
+    if filing == 'single':
+        for spouse in ('D13', 'D15'):
+            hours.pop(spouse)
+        inputs = {'E' + key[1:] if key.startswith('D') else key: value for key, value in inputs.items()}
+        hours = {'E' + key[1:]: value for key, value in hours.items()}
+        inputs['B4'] = 2
+    else:
+        inputs['D53'] = 63
+    values['Inputs'] = inputs
+    values['State Details'] = hours
+    return values
+
+
 def main() -> None:
     """Package one exact trial workbook and its companion age-105 plan."""
     parser = ArgumentParser(description=__doc__)
@@ -39,19 +57,22 @@ def main() -> None:
     parser.add_argument('output', type=Path)
     parser.add_argument('filing', choices=('single', 'joint'))
     parser.add_argument('pairs', type=int, choices=(5, 1000))
+    parser.add_argument('--ordered', action='store_true')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    stem = f'mac-oregon-native-{args.filing}-{args.pairs}'
+    layout = 'ordered-native' if args.ordered else 'native'
+    stem = f'mac-oregon-{layout}-{args.filing}-{args.pairs}'
     draft = args.output / f'{stem}-source.xlsx'
     desktop = args.output / f'{stem}.xlsm'
     extended = args.output / f'{stem}-long.xlsx'
     for path in (draft, desktop, extended):
         if path.exists():
             raise FileExistsError(path)
-    values = overrides(args.filing, args.pairs)
+    values = ordered_overrides(args.filing, args.pairs) if args.ordered else overrides(args.filing, args.pairs)
     prepare_xlsx(args.source, draft, values)
     package_macro(draft, desktop, oregon_market_preflight=True)
-    prepare_xlsx(args.source, extended, {**values, 'Inputs': {**values['Inputs'], 'D53': 105}})
+    last_age = 'E53' if args.ordered and args.filing == 'single' else 'D53'
+    prepare_xlsx(args.source, extended, {**values, 'Inputs': {**values['Inputs'], last_age: 105}})
     print(desktop)
     print(extended)
 

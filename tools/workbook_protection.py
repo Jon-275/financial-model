@@ -6,6 +6,7 @@ from lxml import etree as ET
 from openpyxl.utils.cell import get_column_letter, range_boundaries
 
 import input_order
+import oregon_state_details
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
 from irmaa_history import HISTORY_CHECK_ROW, HISTORY_ENTRY_ROWS
 from plan_report import DOLLAR_VIEW_CELL
@@ -24,9 +25,13 @@ def _grid(columns, rows):
     return {f'{column}{row}' for row in rows for column in columns}
 
 
-def _entry_cells(name, root):
+def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = False) -> set[str]:
+    """Return the editable coordinates for a worksheet in this package mode."""
     if name == input_order.SHEET:
         return set(input_order.ENTRIES.values())
+    if name == oregon_state_details.SHEET:
+        fields = oregon_state_details.WORKER_ENTRIES if oregon_hours_only else oregon_state_details.ENTRIES
+        return _grid('DEF', (entry.visible for entry in fields))
     if name == 'Inputs':
         selector = root.findtext(f'.//{X}c[@r="B4"]/{X}f')
         if selector == input_order.relay('B4')[1:]:
@@ -101,9 +106,10 @@ class WorksheetProtection:
             self.xfs.set('count', str(len(self.xfs)))
         return self.variants[source]
 
-    def apply(self, name, root):
+    def apply(self, name: str, root: ET._Element, *, oregon_hours_only: bool = False) -> None:
+        """Unlock only approved literal fields and enable sheet protection."""
         data = root.find(X + 'sheetData')
-        entries = _entry_cells(name, root)
+        entries = _entry_cells(name, root, oregon_hours_only=oregon_hours_only)
         if entries:
             # Excel treats a merged entry as one field. Unlock every component, including blank cells.
             for merge in root.iter(X + 'mergeCell'):

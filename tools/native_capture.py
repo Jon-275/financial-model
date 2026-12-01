@@ -60,7 +60,7 @@ FIELDS=(
 def write_context(put: Callable[[str, str, str], None], tax_value: Callable[[str], object], *,
                   with_state_policy: bool = False, with_filing_identity: bool = False,
                   with_multi_state_runtime: bool = False, with_state_filing_runtime: bool = False,
-                  with_state_catalog: bool = False) -> int:
+                  with_state_catalog: bool = False, shared_catalog: bool = False, marketplace: bool = False) -> int:
     """Write the complete authored formula graph for the market assumption record."""
     if with_multi_state_runtime and (not with_state_policy or with_filing_identity):
         raise ValueError('The multi-state risk runtime requires the state policy without a filing identity.')
@@ -70,6 +70,10 @@ def write_context(put: Callable[[str, str, str], None], tax_value: Callable[[str
         raise ValueError('Use the dedicated combined filing and state risk context.')
     if with_state_catalog and not with_state_filing_runtime:
         raise ValueError('The native state catalog requires the combined filing and state risk context.')
+    if shared_catalog and not with_state_catalog:
+        raise ValueError('The shared risk context requires the native state catalog.')
+    if marketplace and not shared_catalog:
+        raise ValueError('The dated Marketplace context requires the shared native state catalog.')
     refs=[('Active scenario','Inputs!B4')]
     for row in SCENARIO_INPUT_ROWS:
         if row == 7:
@@ -103,6 +107,17 @@ def write_context(put: Callable[[str, str, str], None], tax_value: Callable[[str
             value=tax_value(address)
             if type(value) in (int,float) or isinstance(value,str) and value.startswith('='):
                 refs.append((f'Tax data {address}',f'Tax_Tables!{address}'))
+    if shared_catalog:
+        from oregon_dated_settlement import CALENDAR_ID_ADDRESS, DATED_SCHEDULE, MARKETPLACE_BASIS_ADDRESS
+        from oregon_market_runner import POLICY_VERSION_CELL
+
+        oregon = 'EXACT(Inputs!$B$136,"OR")'
+        refs.extend((
+            ('Oregon market policy', f'IF({oregon},Tax_Tables!{absolute_coordinate(POLICY_VERSION_CELL)},"")'),
+            ('Oregon dated calendar', f'IF({oregon},{DATED_SCHEDULE}!{CALENDAR_ID_ADDRESS},"")'),
+        ))
+        if marketplace:
+            refs.append(('Oregon Marketplace basis', f'IF({oregon},{DATED_SCHEDULE}!{MARKETPLACE_BASIS_ADDRESS},"")'))
     if with_filing_identity or with_state_filing_runtime:
         refs.extend(FILING_CONTEXT_REFS)
     if with_state_policy:
@@ -118,7 +133,10 @@ def write_context(put: Callable[[str, str, str], None], tax_value: Callable[[str
             ('State policy catalog', 'Tax_Tables!$B$270'),
             ('State policy count', 'Tax_Tables!$B$271'),
         ))
-        for policy, address in zip(state_catalog.POLICIES, state_catalog.POLICY_VERSION_CELLS, strict=True):
+        policies = state_catalog.OREGON_POLICIES if shared_catalog else state_catalog.POLICIES
+        addresses = (*state_catalog.POLICY_VERSION_CELLS, state_catalog.OREGON_VERSION_CELL) if shared_catalog else (
+            state_catalog.POLICY_VERSION_CELLS)
+        for policy, address in zip(policies, addresses, strict=True):
             code = policy.jurisdiction
             refs.extend(((f'State code {code}', f'"{code}"'),
                          (f'State policy {code}', f'Tax_Tables!{absolute_coordinate(address)}')))
@@ -149,13 +167,17 @@ def write_context(put: Callable[[str, str, str], None], tax_value: Callable[[str
         prefix = MULTI_STATE_NATIVE_CONTEXT
     if with_state_filing_runtime:
         prefix = state_catalog.NATIVE_CONTEXT if with_state_catalog else STATE_FILING_NATIVE_CONTEXT
+    if shared_catalog:
+        prefix = (state_catalog.ORDERED_MARKETPLACE_NATIVE_CONTEXT if marketplace else
+                  state_catalog.ORDERED_NATIVE_CONTEXT)
     put('BB3', f'="{prefix}"&' + '&'.join(chunks),'report_caption')
     return len(refs)
 
 
 def _context(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
              with_filing_identity: bool = False, with_multi_state_runtime: bool = False,
-             with_state_filing_runtime: bool = False, with_state_catalog: bool = False) -> int:
+             with_state_filing_runtime: bool = False, with_state_catalog: bool = False,
+             shared_catalog: bool = False, marketplace: bool = False) -> int:
     """Bind the shared context formulas to the workbook compiler's effective tax cells."""
     def tax_value(address: str) -> object:
         """Use an authored override before reading the baseline."""
@@ -166,7 +188,8 @@ def _context(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fal
                          tax_value,
                          with_state_policy=with_state_policy, with_filing_identity=with_filing_identity,
                          with_multi_state_runtime=with_multi_state_runtime,
-                         with_state_filing_runtime=with_state_filing_runtime, with_state_catalog=with_state_catalog)
+                         with_state_filing_runtime=with_state_filing_runtime, with_state_catalog=with_state_catalog,
+                         shared_catalog=shared_catalog, marketplace=marketplace)
 
 
 def _outputs(m):
