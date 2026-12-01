@@ -11,6 +11,7 @@ from decimal import Decimal
 from types import ModuleType
 
 from openpyxl.utils.cell import get_column_letter
+from market_receipt_cells import literal_match as _equal, typed_formula as _typed
 
 from oregon_candidate_worksheet import YEAR
 from oregon_year_context import DATED_SCHEDULE, _dated_schedule
@@ -37,20 +38,6 @@ _TEXT_FIELDS = frozenset(('B2', 'B4', 'B5', 'A24', 'A30'))
 def _integer(ref: str, minimum: int | str, maximum: int | str) -> str:
     """Require a numeric integer, never a numeric string or logical value."""
     return f'AND(ISNUMBER({ref}),{ref}=INT({ref}),{ref}>={minimum},{ref}<={maximum})'
-
-
-def _typed(ref: str) -> str:
-    """Preserve numeric cells, and tag text, blank and logical values distinctly."""
-    return (f'IF(ISBLANK({ref}),"b",IF(ISNUMBER({ref}),{ref},'
-            f'IF(ISLOGICAL({ref}),IF({ref},"v1","v0"),IF(AND(ISTEXT({ref}),LEN({ref})<=512),"t"&{ref},NA()))))')
-
-
-def _equal(live: str, saved: str) -> str:
-    """Compare literal saved values without converting numbers to rounded text."""
-    return (f'AND(NOT(_xlfn.ISFORMULA({saved})),IF(ISNUMBER({live}),'
-            f'AND(ISNUMBER({saved}),ABS({live}-{saved})=0),'
-            f'IF(EXACT({live},""),OR(ISBLANK({saved}),AND(ISTEXT({saved}),EXACT({saved},""))),'
-            f'AND(ISTEXT({saved}),EXACT({live},{saved})))))')
 
 
 def _policy_valid(

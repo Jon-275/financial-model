@@ -80,6 +80,16 @@ PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansa
 
 The check compares the base and selected trial to the independent calculation. It also makes sure the preview withholds trials when the selection, settings, or brokerage facts fall outside its scope. Saved market runs stay unavailable. Mac Excel and Windows are unverified for live inspection.
 
+## Verify the Kansas policy receipt
+
+Use `--test-kansas-market-receipt` for the macro-free diagnostic. `Kansas_Market_Receipt` lists the protected published amounts and rates used by the funding calculation, the selected residency and pension facts, and the forecast basis for each year. It checks the base year and inspected trial against the fiscal calendar through the longest eligible stress.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_market_receipt.py'
+```
+
+The test copies the current receipt into a disposable workbook to exercise matching and stale states. It checks that an inactive scenario edit leaves the selected plan’s receipt current, while changed active facts or a damaged tax table prevent a match. The workbook cannot save a market batch. Mac Excel and Windows are unverified for the receipt diagnostic.
+
 ## Verify ordered inputs
 
 Build the base-plan preview from the fictional template. The published
