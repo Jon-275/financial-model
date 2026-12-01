@@ -18,7 +18,7 @@ from .missouri_funding import (
 from .missouri_tax import (
     _FEDERAL_DEDUCTION_BOUNDS, _PRIVATE_PENSION_CAP, _PRIVATE_PENSION_COMBINED_LIMIT, _primary_income_percent,
 )
-from .missouri_tax_forecast import MissouriFundingBasis
+from .missouri_tax_forecast import MissouriAgedYearPolicy, MissouriFundingBasis
 from .tax import TaxTables
 
 
@@ -96,9 +96,10 @@ def _settle_missouri_joint_cash(
             or tuple(owner.owner_number for owner in owners) != (1, 2)
             or type(first_owner) is not int or first_owner not in (1, 2)):
         raise ValueError('Supply Missouri Joint owners 1 and 2 in filer order and choose the first owner explicitly.')
-    if any(not 60 <= owner.income.age <= 66 or owner.income.blind or owner.income.social_security_disability
+    maximum_age = 68 if isinstance(basis, MissouriAgedYearPolicy) else 66
+    if any(not 60 <= owner.income.age <= maximum_age or owner.income.blind or owner.income.social_security_disability
            for owner in owners):
-        raise ValueError('The Missouri Joint search requires both owners to be 60 to 66 without blindness or disability.')
+        raise ValueError(f'The Missouri Joint search requires both owners to be 60 to {maximum_age} without blindness or disability.')
     if (any(owner.withdrawal or owner.income.qualified_private_pension for owner in owners)
             or any((income.qualified_dividends, income.investment_interest, income.social_security, income.hsa_contribution))
             or income.payroll_tax > income.ordinary_income):

@@ -264,6 +264,22 @@ The tests check the live 2028 withdrawal and actual next owner balance,
 the aged standard deduction, the expired federal enhancement, and 2029
 tax and bill payments. [Continuation scope](../docs/development/model-contracts.md#missouri-2029-senior-continuation)
 
+### Verify the Missouri aged forecast through 2031
+
+Use `build_missouri_shared_aged_horizon_donor` with the exact shared
+source and confirmed 2027 through 2029 facts. Add ordered 2030 and 2031
+`MissouriAgedYearInputs` with a cumulative index from the published 2027
+federal schedule, confirmed tax ages, owner healthcare, and the access
+limit for each year.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_aged_horizon
+```
+
+Check that the owner balance from each close sets the next year's access.
+Compare separate cash and obligations, the zero temporary deduction, and
+the dated expenses. [Forecast scope](../docs/development/model-contracts.md#missouri-aged-forecast-through-2031)
+
 ### Verify the Missouri ordered reader
 
 The Python tests use disposable copies of the tracked ordered workbook. The

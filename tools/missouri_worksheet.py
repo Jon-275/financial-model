@@ -104,7 +104,7 @@ def _case_cells(
 
 def _input_check(
     *, automatic: bool = False, case_sheet: str = CASE, opening_sheet: str | None = None, age65_review: bool = False,
-    followup: bool = False,
+    followup_year: int | None = None,
 ) -> str:
     """Check entries, dated carry links and conservative integer limits before pricing."""
     case = f"'{case_sheet}'!"
@@ -113,11 +113,13 @@ def _input_check(
     linked = set(_LINKED_OPENING) | {'B5'} if opening_sheet else set()
     if opening_sheet and age65_review:
         linked.add('B20')
-    if followup:
+    if followup_year is not None:
         linked.update(('B13', 'C13'))
-    highest_age = 65 if followup else 64 if opening_sheet and age65_review else 63
+    highest_age = 64 if opening_sheet and age65_review else 63
+    if followup_year is not None:
+        highest_age = 65 + (followup_year - 2029)
     checks += [f'NOT(_xlfn.ISFORMULA({value}))' for cell, value in ref.items() if cell not in linked]
-    year = 2029 if followup else 2028 if opening_sheet else 2027
+    year = followup_year if followup_year is not None else 2028 if opening_sheet else 2027
     if opening_sheet:
         checks += [f'_xlfn.ISFORMULA({ref[cell]})' for cell in sorted(linked)]
         checks += [f'AND(ISNUMBER({case}B15),NOT(_xlfn.ISFORMULA({case}B15)),{case}B15>=1,{case}B15<=1.1,'
@@ -197,7 +199,7 @@ def _state_tax(taxable: str, bracket: str, basis: str = '') -> str:
 def _calculation_cells(
     brackets: MissouriBracketForecast, *, automatic: bool = False,
     case_sheet: str = CASE, opening_sheet: str | None = None, search_sheet: str = SEARCH, age65_review: bool = False,
-    followup: bool = False,
+    followup_year: int | None = None,
 ) -> dict[str, object]:
     """Build integer tax and payment formulas under sourced input bounds."""
     case = f"'{case_sheet}'!"
@@ -207,7 +209,7 @@ def _calculation_cells(
     cells: dict[str, object] = {
         'A1': '2027 tax and cash calculation',
         'A2': 'Entry guard', 'B2': _input_check(automatic=automatic, case_sheet=case_sheet, opening_sheet=opening_sheet,
-                                               age65_review=age65_review, followup=followup),
+                                               age65_review=age65_review, followup_year=followup_year),
         'A3': 'Money labels show the precision used internally. Final cash uses units of $0.00000000001.',
         'A5': 'Ordinary income and draw (cents)',
         'A6': 'Opening private balance (cents)', 'A7': 'Proposed owner draw (cents)',
