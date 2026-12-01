@@ -169,7 +169,12 @@ PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_native_kan
 PYTHONPATH=tools:tests python3 tests/kansas_native_acceptance.py single /path/to/fictional-save.xlsm --pairs 5 --variable-cpi
 ```
 
-Use `joint` for the matching Joint fixture. Calc verified the active variable Single and Joint settlements and withheld the cash result and capture after a linked index was corrupted. Packaging rejected both a changed market index and a substituted funding check. A change to the CPI deviation made the typed receipt stale while preserving the saved values. Mac batch and Windows evidence are pending for this candidate.
+Use `joint` for the matching Joint fixture. Calc verified the active variable Single and Joint settlements and withheld the cash result and capture after a linked index was corrupted. Packaging rejected both a changed market index and a substituted funding check. A change to the CPI deviation made the typed receipt stale while preserving the saved values. Mac Excel 16.115.26112215 saved and reopened both variable-inflation batches on November 30, 2026. Each matched 43 captures, all 33 stresses, three ranked ledgers and 1,262 independently priced fields. The receipt remained matching. Windows remains unverified.
+
+| Profile | VBA elapsed | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | ---: | --- | --- |
+| Single | 5.782 s | `d1200b82e158575e12a6ebddaa74e03d196657f8e04855991a8d22855cf1e7a9` | `6299d79cd083c5ca14af24f03623c9502574b9ad385ee7de0c9d6e5270f740c0` |
+| Joint | 5.948 s | `6c2c9a2a6f89d32adb2d5ec09a84e1de31fa570750263c84ec1914f5efcbff2a` | `f2ac2c620bddf612e97d338f0856b7be0b759760de58accac70c710e8e7afd31` |
 
 ## Verify ordered inputs
 
