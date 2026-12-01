@@ -53,6 +53,10 @@ class OregonRetirementCreditWorksheetTests(TestCase):
         self.assertTrue(credit_excluded(empty))
         self.assertFalse(credit_excluded(replace(empty, employee_deferral=500)))
         self.assertFalse(credit_excluded(replace(empty, employer_deposit=500)))
+        self.assertFalse(credit_excluded(replace(empty, employer_deposit=500, wages=0)))
+        self.assertFalse(credit_excluded(replace(empty, employer_deposit=500, wage_growth=-1)))
+        self.assertTrue(credit_excluded(replace(empty, employee_deferral=500, wages=0)))
+        self.assertTrue(credit_excluded(replace(empty, employee_deferral=500, wage_growth=-1)))
         self.assertTrue(credit_excluded(replace(empty, employer_deposit=500, retirement_age=63)))
 
     def test_wage_floor_requires_exact_amount_and_available_cash_year(self) -> None:
@@ -78,6 +82,10 @@ class OregonRetirementCreditWorksheetTests(TestCase):
             'joint-bad-age': ({'B137': 'Joint', 'B97': 2, 'B9': None}, False),
             'joint-fractional-age': ({'B137': 'Joint', 'B97': 2, 'B9': 55.1}, False),
             'joint-text-owner': ({'B137': 'Joint', 'B97': '2', 'B9': 55}, False),
+            'employer-no-wages': ({'B26': 0, 'B33': 500, 'B10': 64}, False),
+            'employer-no-growth': ({'B26': 0, 'B33': 500, 'B10': 64, 'B12': 18_000, 'B13': -1}, False),
+            'employer-no-work-year': ({'B26': 0, 'B33': 500}, True),
+            'employee-no-wages': ({'B26': 0, 'B32': 500, 'B10': 64}, True),
             'california-unaffected': ({'B136': 'CA', 'B97': 2}, True),
         }
         with TemporaryDirectory() as directory:

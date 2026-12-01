@@ -49,7 +49,8 @@ def credit_excluded(facts: RetirementCreditAdmission) -> bool:
     # Count any possible first-year job deposit even if some later market
     # paths exhaust the pension. No balance path can create pension cash
     # when both the opening balance and every possible deposit are zero.
-    receives_deposit = age + 1 < retirement and wages > 0 and growth > -1 and (deferral > 0 or deposit > 0)
+    employee_contribution = deferral > 0 and wages > 0 and growth > -1
+    receives_deposit = age + 1 < retirement and (deposit > 0 or employee_contribution)
     pension_possible = balance > 0 or receives_deposit
     if not pension_possible:
         return True
@@ -94,8 +95,8 @@ def worksheet_check() -> str:
             f'OR({age}>{STRESS_END_AGE},{candidate_age}<{_CREDIT_OWNER_AGE},'
             f'AND({age}<{retirement},{employee}=0,GESTEP({ordinary},{limit})))'
         )
-    contributions = (f'AND({opened}+1<{retirement},{wages}>0,{growth}>-1,'
-                     f'OR({employee}>0,{employer}>0))')
+    employee_contribution = f'AND({employee}>0,{wages}>0,{growth}>-1)'
+    contributions = f'AND({opened}+1<{retirement},OR({employer}>0,{employee_contribution}))'
     possible = f'OR(Inputs!$B$26>0,{contributions})'
     eligible_years = ','.join(eligible_year_checks)
     active = 'EXACT(Inputs!$B$136,"OR")'
