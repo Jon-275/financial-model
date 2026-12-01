@@ -4,6 +4,7 @@ from collections.abc import Callable
 from types import ModuleType
 
 from oregon_workbook import ACTIVE
+import oregon_state_details as details
 from oregon_year_context import DATED_SCHEDULE
 from risk_engine.oregon_marketplace import _PUBLISHED_BANDS, _PUBLISHED_GUIDELINE
 from state_catalog import OREGON_MARKETPLACE_ROWS as CONFIRMATION_ROWS
@@ -17,8 +18,17 @@ GUIDELINE_CHECK = 'B5'
 CONTRIBUTION_CHECK = 'B6'
 
 
-def configure_inputs(model: ModuleType) -> None:
+def coverage_rows(ordered: bool) -> dict[int, tuple[int, int]]:
+    """Select the canonical dated rows for this workbook layout."""
+    return details.COVERAGE if ordered else CONFIRMATION_ROWS
+
+
+def configure_inputs(model: ModuleType, *, ordered: bool = False) -> None:
     """Expose a literal yes or no for each selected scenario and year."""
+    if ordered:
+        details.configure(model.put)
+        _configure_policy_checks(model)
+        return
     for year, rows in CONFIRMATION_ROWS.items():
         for adult, row in zip(('Primary', 'Spouse'), rows, strict=True):
             model.put('Inputs', f'A{row}', f'{adult} Marketplace eligibility in {year}', 'label')
@@ -53,14 +63,16 @@ def _configure_policy_checks(model: ModuleType) -> None:
         model.put(DATED_SCHEDULE, cell, f'=IFERROR(AND({literals}),FALSE())')
 
 
-def _literal_status(row: int) -> str:
+def _literal_status(row: int, *, ordered: bool = False) -> str:
     """Require a literal 0 or 1 that matches its selected row."""
+    if ordered:
+        return f'AND({details.literal(row)},OR(B{row}=0,B{row}=1))'
     raw = f'INDEX(D{row}:F{row},1,B4)'
     return (f'AND(NOT(ISBLANK({raw})),ISNUMBER({raw}),NOT(_xlfn.ISFORMULA({raw})),'
             f'_xlfn.ISFORMULA(B{row}),B{row}={raw},OR(B{row}=0,B{row}=1))')
 
 
-def scope_checks() -> list[tuple[str, str]]:
+def scope_checks(*, ordered: bool = False) -> list[tuple[str, str]]:
     """Validate filing, year and member facts before the projection is enabled."""
     joint = 'EXACT(B137,"Joint")'
     checks = [
@@ -71,18 +83,22 @@ def scope_checks() -> list[tuple[str, str]]:
         (f'AND(_xlfn.ISFORMULA({DATED_SCHEDULE}!{CONTRIBUTION_CHECK}),{DATED_SCHEDULE}!{CONTRIBUTION_CHECK})',
          'Restore the published Marketplace contribution table'),
     ]
-    for offset, (primary, spouse) in enumerate(CONFIRMATION_ROWS.values(), 1):
+    if ordered:
+        check = details.reference(details.POLICY_CHECK)
+        checks.append((f'AND(_xlfn.ISFORMULA({check}),{check})', 'Restore the Oregon year or adult on State Details'))
+    for offset, (primary, spouse) in enumerate(coverage_rows(ordered).values(), 1):
         primary_on, spouse_on = f'B{primary}=1', f'B{spouse}=1'
         active = f'B53>=B8+{offset}'
         confirmed = f'AND({active},OR({primary_on},{spouse_on}))'
         primary_age, spouse_age = f'B8+{offset}', f'B9+{offset}'
-        spouse_raw = f'INDEX(D{spouse}:F{spouse},1,B4)'
-        absent = f'AND(_xlfn.ISFORMULA(B{spouse}),B{spouse}=0,OR(ISBLANK({spouse_raw}),{_literal_status(spouse)}))'
+        spouse_raw = details.selected(spouse) if ordered else f'INDEX(D{spouse}:F{spouse},1,B4)'
+        spouse_status = _literal_status(spouse, ordered=ordered)
+        absent = f'AND(_xlfn.ISFORMULA(B{spouse}),B{spouse}=0,OR(ISBLANK({spouse_raw}),{spouse_status}))'
         benchmark = f'IF(AND({primary_on},{spouse_on}),B118,IF({primary_on},B119,B120))'
         checks.extend((
-            (f'IF({active},{_literal_status(primary)},TRUE())',
+            (f'IF({active},{_literal_status(primary, ordered=ordered)},TRUE())',
              'Enter 0 or 1 for primary Marketplace eligibility in each active year'),
-            (f'IF(AND({active},{joint}),{_literal_status(spouse)},TRUE())',
+            (f'IF(AND({active},{joint}),{spouse_status},TRUE())',
              'Enter 0 or 1 for spouse Marketplace eligibility in each active year'),
             (f'IF(AND({active},NOT({joint})),{absent},TRUE())', 'Leave spouse eligibility blank or 0 for Single'),
             (f'IF({confirmed},{primary_age}>=B10,TRUE())', 'Confirm Marketplace eligibility only after retirement'),
@@ -96,9 +112,10 @@ def scope_checks() -> list[tuple[str, str]]:
     return checks
 
 
-def annual_guard(year: int, p: Callable[[str], str], h: Callable[[str], str], prior_tax_index: str) -> str:
+def annual_guard(year: int, p: Callable[[str], str], h: Callable[[str], str], prior_tax_index: str,
+                 *, ordered: bool = False) -> str:
     """Ensure the local ledger's coverage is ready before pricing any draw."""
-    primary, spouse = (f'Inputs!$B${row}' for row in CONFIRMATION_ROWS[year])
+    primary, spouse = (f'Inputs!$B${row}' for row in coverage_rows(ordered)[year])
     joint = f'EXACT({p("F")},"MFJ")'
     single = f'EXACT({p("F")},"Single")'
     guideline = f'IF({joint},Tax_Tables!$C$215,Tax_Tables!$B$215)*{prior_tax_index}'
@@ -114,9 +131,9 @@ def annual_guard(year: int, p: Callable[[str], str], h: Callable[[str], str], pr
             f'{numeric},IF(OR({primary}=1,{spouse}=1),{enrolled},AND({zeros})))')
 
 
-def bind_healthcare(model: ModuleType) -> None:
+def bind_healthcare(model: ModuleType, *, ordered: bool = False) -> None:
     """Bind the year-specific confirmation and display the selected credit once."""
-    for projection_row, (primary, spouse) in enumerate(CONFIRMATION_ROWS.values(), 6):
+    for projection_row, (primary, spouse) in enumerate(coverage_rows(ordered).values(), 6):
         for column, replacement in (
             ('U', f'Inputs!$B${primary}'),
             ('V', f'Inputs!$B${spouse}'),
