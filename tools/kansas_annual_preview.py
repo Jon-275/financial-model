@@ -281,8 +281,8 @@ def configure_live_trial(m: ModuleType, inspection: str, *, with_market_receipt:
         volatility = (kansas_market_receipt.FIXED_INFLATION, 'Turn off variable inflation for Kansas trials')
         scenario = KANSAS_STRESS_PREVIEW_SCHEMA
     if variable_cpi:
-        if native or not with_market_receipt or standard_codes is None:
-            raise ValueError('Use variable CPI with the separate standard trial preview.')
+        if not with_market_receipt or standard_codes is None:
+            raise ValueError('Variable CPI requires the standard trial compiler and policy receipt.')
         volatility = (kansas_market_receipt.CPI_MODE, 'Enter 0 or 1 for variable inflation')
         scenario = KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA
     checks = (

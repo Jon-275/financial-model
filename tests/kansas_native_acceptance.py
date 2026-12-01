@@ -8,7 +8,7 @@ from zipfile import ZipFile
 from pyopenvba import ExcelFile
 
 from kansas_market_runner import kansas_market_runner_source
-from kansas_market_workbook import CONTEXT_PREFIX, SCHEMA
+from kansas_market_workbook import CONTEXT_PREFIX, SCHEMA, VARIABLE_CONTEXT_PREFIX
 from multi_state_native_acceptance import check_hidden_risk_results
 from native_capture_acceptance import same
 from native_excel_acceptance import positions, same_saved_value
@@ -20,7 +20,7 @@ from oregon_native_acceptance import desktop_vba
 from risk_engine.paths import TrialOutcome
 from risk_engine.report import _representative_trials
 from risk_engine.tax import TaxTables
-from state_policy import KANSAS_PLANNING_POLICY
+from state_policy import KANSAS_PLANNING_POLICY, KANSAS_VARIABLE_CPI_NATIVE_SCHEMA
 from test_risk_kansas_standard_stresses import ALLOCATION, INPUTS, SETTINGS, KansasStressTests, dated
 from xlsx_read import Workbook, col_letter
 
@@ -32,6 +32,16 @@ CASES = {
     'joint-2': ({**INPUTS, 'D137': 'Joint', 'D97': 2}, 0),
     'joint-short-only': ({**INPUTS, 'D137': 'Joint', 'D9': 99, 'D97': 2}, 1),
 }
+VARIABLE_SETTINGS = {**SETTINGS, 'B32': 1, 'B33': .021, 'B34': .45, 'B35': -.025, 'B36': .12}
+VARIABLE_SELECTORS = {'single-2': 2, 'joint-2': 1003}
+
+
+def case_setup(case: str, pairs: int, *, variable_cpi: bool = False) -> tuple[dict, int, dict]:
+    """Return only the declared literal settings for the selected proof profile."""
+    inputs, selector = CASES[case]
+    if variable_cpi:
+        selector = VARIABLE_SELECTORS[case]
+    return inputs, selector, {**(VARIABLE_SETTINGS if variable_cpi else SETTINGS), 'B29': pairs}
 
 
 def require(condition: bool, message: str) -> None:
@@ -50,30 +60,35 @@ def references() -> tuple[TaxTables, dict[int, float]]:
     }
 
 
-def check_inputs(book: Workbook, case: str, *, pairs: int = SETTINGS['B29'], stale: bool = False) -> None:
+def check_inputs(book: Workbook, case: str, *, pairs: int = SETTINGS['B29'], stale: bool = False,
+                 variable_cpi: bool = False) -> None:
     """Read the selected inputs as literals and verify the published workbook markers."""
-    inputs, selector = CASES[case]
+    inputs, selector, settings = case_setup(case, pairs, variable_cpi=variable_cpi)
     facts = {**inputs, 'D149': inputs['D149'] + 1000} if stale else inputs
-    for sheet, cells in (('Inputs', facts), ('Risk_Settings', {**SETTINGS, 'B29': pairs}), ('Asset_Allocation', ALLOCATION),
-                         ('Risk_Trials', {'B3': selector}), ('Risk_Data', {'Z2': SCHEMA})):
+    schema = KANSAS_VARIABLE_CPI_NATIVE_SCHEMA if variable_cpi else SCHEMA
+    for sheet, cells in (('Inputs', facts), ('Risk_Settings', settings), ('Asset_Allocation', ALLOCATION),
+                         ('Risk_Trials', {'B3': selector}), ('Risk_Data', {'Z2': schema})):
         for ref, value in cells.items():
             observed = book[sheet][ref]
             require(observed.formula is None and type(observed.value) is not bool and observed.value == value,
                     f'{sheet}!{ref} differs from the fictional source.')
 
 
-def check_policy(book: Workbook, inputs: dict[str, object]) -> None:
+def check_policy(book: Workbook, inputs: dict[str, object], *, variable_cpi: bool = False) -> None:
     """Check every saved receipt value, including typed currency and inactive dates."""
-    header = ('tkansas-market-receipt-v1', 1, 't' + inputs['D137'], 'tKS',
+    version = 'v2' if variable_cpi else 'v1'
+    header = (f'tkansas-market-receipt-{version}', 1, 't' + inputs['D137'], 'tKS',
               'tks-individual-2027-nominal-v1', 2027, 'tHold the published 2027 Kansas amounts and rates',
               'tYes', inputs['D149'], 2026, 95, 98, 2029, 2036, 2027, 105,
-              3605, 850, 9160, 23000, 8240, 700, 18320, 46000, .052, .0558, 'tcash brokerage at cost', 0)
+              3605, 850, 9160, 23000, 8240, 700, 18320, 46000, .052, .0558, 'tcash brokerage at cost', int(variable_cpi))
+    if variable_cpi:
+        header += tuple(VARIABLE_SETTINGS[f'B{row}'] for row in range(33, 37))
     expected = [*header]
     for year in range(2027, 2037):
         expected.extend((year, 2027, 'tPublished' if year == 2027 else 'tNominal forecast',
                          'tks-individual-2027-nominal-v1'))
     sheet = book[RECEIPT]
-    for index in range(112 * 4):
+    for index in range((112 + int(variable_cpi)) * 4):
         year_row, column = 9 + index // 4, index % 4
         value = expected[index] if index < len(expected) else ''
         live, saved = (sheet[f'{zone[column]}{year_row}'] for zone in ('EFGH', 'JKLM'))
@@ -99,13 +114,14 @@ def compare_row(sheet: object, row: int, expected: dict[int, object]) -> int:
     return len(expected)
 
 
-def check_batch(book: Workbook, case: str, *, pairs: int = SETTINGS['B29']) -> None:
+def check_batch(book: Workbook, case: str, *, pairs: int = SETTINGS['B29'], variable_cpi: bool = False) -> None:
     """Reconcile each stored primary path and the independently ranked funding paths."""
-    check_inputs(book, case, pairs=pairs)
-    inputs, selector = CASES[case]
-    check_policy(book, inputs)
+    check_inputs(book, case, pairs=pairs, variable_cpi=variable_cpi)
+    inputs, selector, settings = case_setup(case, pairs, variable_cpi=variable_cpi)
+    check_policy(book, inputs, variable_cpi=variable_cpi)
     context = book['Market_Paths']['BB3'].value
-    require(isinstance(context, str) and context.startswith(CONTEXT_PREFIX)
+    prefix = VARIABLE_CONTEXT_PREFIX if variable_cpi else CONTEXT_PREFIX
+    require(isinstance(context, str) and context.startswith(prefix)
             and context == book['Risk_Data']['Z8'].value, 'The saved financial identity differs.')
     require(book[RECEIPT]['B5'].value is True and book['Risk_Trials']['C7'].value == bool(selector),
             'The inspection selector or calculated fiscal coverage was not restored.')
@@ -118,7 +134,7 @@ def check_batch(book: Workbook, case: str, *, pairs: int = SETTINGS['B29']) -> N
     checked = 0
     captured = positions(book)
     for code, row in captured.items():
-        annual = reference.reference(taxes, divisors, inputs, code, base)
+        annual = reference.reference(taxes, divisors, inputs, code, base, market_settings=settings)
         facts = [{(sheet, column): value for sheet, column, value, _ in year.cells} for year in annual]
         index = [('Trial_Projection', 'H'), ('Trial_Projection', 'C'), ('Trial_Cash_Flow', 'Q')]
         price, ages, unpaid = (tuple(year[key] for year in facts) for key in index)
@@ -161,7 +177,8 @@ def check_batch(book: Workbook, case: str, *, pairs: int = SETTINGS['B29']) -> N
     print(f'{case}: {len(captured)} captured trials, three ranked ledgers, {checked} independent fields.')
 
 
-def check_unchanged(prior: Workbook, later: Workbook, status: str, *, pairs: int = SETTINGS['B29']) -> None:
+def check_unchanged(prior: Workbook, later: Workbook, status: str, *, pairs: int = SETTINGS['B29'],
+                    variable_cpi: bool = False) -> None:
     """Check that a stale or failed replacement preserves the prior stored result."""
     require(later['Risk_Data']['Z1'].value == status, f'The report must be {status}.')
     require(prior['Market_Paths']['BB3'].value == later['Market_Paths']['BB3'].value,
@@ -171,7 +188,7 @@ def check_unchanged(prior: Workbook, later: Workbook, status: str, *, pairs: int
     check_hidden_risk_results(prior, later)
     limits = {'Risk_Trials': (8, 8 + 2 * pairs + 32, 1, TRIAL_RECORD_COLUMN),
               'Funding_Path_Data': (8, 10, 1, FUNDING_RECORD_COLUMN),
-              RECEIPT: (9, 120, 10, 13), 'Risk_Data': (7, 11, 26, 26)}
+              RECEIPT: (9, 120 + int(variable_cpi), 10, 13), 'Risk_Data': (7, 11, 26, 26)}
     for name, (first, last, left, right) in limits.items():
         for row in range(first, last + 1):
             if name == 'Risk_Data' and row == 9:
@@ -182,9 +199,10 @@ def check_unchanged(prior: Workbook, later: Workbook, status: str, *, pairs: int
                         f'{name}!{address} changed in the retained batch.')
 
 
-def check_runner(saved: Path) -> None:
+def check_runner(saved: Path, *, variable_cpi: bool = False) -> None:
     """Verify the saved file still has the reviewed code despite Excel metadata changes."""
-    expected = kansas_market_runner_source((dated.ROOT / 'tools/vba/RunMarketRisk.bas').read_text())
+    base = (dated.ROOT / 'tools/vba/RunMarketRisk.bas').read_text()
+    expected = kansas_market_runner_source(base, variable_cpi=variable_cpi)
     with ZipFile(saved) as archive:
         sheet_count = len(fromstring(archive.read('xl/workbook.xml')).findall('{*}sheets/{*}sheet'))
     with ExcelFile(saved) as package:
@@ -213,21 +231,22 @@ def main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('case', choices=('single', 'joint', 'single-2', 'joint-2'))
     parser.add_argument('--pairs', type=pair_count, default=SETTINGS['B29'])
+    parser.add_argument('--variable-cpi', action='store_true')
     parser.add_argument('saved', type=Path)
     parser.add_argument('--prior', type=Path)
     parser.add_argument('--status', choices=('current', 'stale', 'failed'), default='current')
     args = parser.parse_args()
     case = args.case if args.case.endswith('-2') else f'{args.case}-2'
-    check_runner(args.saved)
+    check_runner(args.saved, variable_cpi=args.variable_cpi)
     with Workbook(args.saved) as later:
         if args.status == 'current':
-            check_batch(later, case, pairs=args.pairs)
+            check_batch(later, case, pairs=args.pairs, variable_cpi=args.variable_cpi)
         else:
             require(args.prior is not None, 'Retained result checks need the prior verified save.')
             with Workbook(args.prior) as prior:
-                check_batch(prior, case, pairs=args.pairs)
-                check_inputs(later, case, pairs=args.pairs, stale=args.status == 'stale')
-                check_unchanged(prior, later, args.status, pairs=args.pairs)
+                check_batch(prior, case, pairs=args.pairs, variable_cpi=args.variable_cpi)
+                check_inputs(later, case, pairs=args.pairs, stale=args.status == 'stale', variable_cpi=args.variable_cpi)
+                check_unchanged(prior, later, args.status, pairs=args.pairs, variable_cpi=args.variable_cpi)
                 print(f'{args.case}: {args.status} status retains every saved result and receipt.')
 
 

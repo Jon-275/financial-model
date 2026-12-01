@@ -147,6 +147,17 @@ Excel for Mac 16.115.26112215 saved and reopened both two-pair workbooks. Each m
 | Single | 6.359 s | `a931a678f5b3c9d0b6e37eb0330b9558f0f1221169fb5632a753b19580f90eca` | `590cde397678947fc00114c54ceaac3457b3876ef483cac7104c74462e6f9612` |
 | Joint | 4.876 s | `d2cef87a228b34231568c9f087803b952a522a4e4a06ede53af5d4ec37bb1e8f` | `90a1f361beff6541d5f9984b5432d1a489e78d19dd194fd0cc69d5f2075c3e35` |
 
+## Qualify Kansas variable-inflation native batches
+
+Build with `--test-kansas-native-variable-cpi` and package with `--kansas-variable-cpi-preflight`. This candidate has its own workbook and runner identifiers. Its policy receipt records the CPI setting, deviation, persistence and bounds. Every captured year must pass the dated funding check before the runner can publish the batch.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_native_kansas_variable_cpi.py'
+PYTHONPATH=tools:tests python3 tests/kansas_native_acceptance.py single /path/to/fictional-save.xlsm --pairs 5 --variable-cpi
+```
+
+Use `joint` for the matching Joint fixture. Calc verified the active variable Single and Joint settlements and withheld the cash result and capture after a linked index was corrupted. Packaging rejected both a changed market index and a substituted funding check. A change to the CPI deviation made the typed receipt stale while preserving the saved values. Mac batch and Windows evidence are pending for this candidate.
+
 ## Verify ordered inputs
 
 Build the base-plan preview from the fictional template. The published

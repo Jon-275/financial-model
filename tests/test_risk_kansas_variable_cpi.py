@@ -12,7 +12,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from lxml import etree
 
-from kansas_native_acceptance import references
+from kansas_native_acceptance import VARIABLE_SETTINGS, references
 from model_plan import _arguments
 from package_macro import package_macro
 from risk_engine.tax import TaxTables
@@ -26,22 +26,27 @@ from xlsx_values import X, sheet_parts
 
 FLAG = '--test-kansas-variable-cpi'
 SCHEMA = 'workbook-kansas-variable-cpi-preview-v1'
-SETUP = {**SETTINGS, 'B29': 3, 'B32': 1, 'B33': .021, 'B34': .45, 'B35': -.025, 'B36': .12}
+SETUP = {**VARIABLE_SETTINGS, 'B29': 3}
 JOINT = {**INPUTS, 'D137': 'Joint', 'D97': 2}
 
 
-def tamper_index(source: Path, target: Path) -> None:
-    """Change both linked values by corrupting their common market index input."""
+def tamper_formula(source: Path, target: Path, sheet_name: str, address: str, formula: str) -> None:
+    """Create a disposable copy with one deliberately invalid formula."""
     with ZipFile(source) as previous, ZipFile(target, 'x', ZIP_DEFLATED) as output:
-        part = sheet_parts(previous)['Market_Paths']
+        part = sheet_parts(previous)[sheet_name]
         for entry in previous.infolist():
             data = previous.read(entry)
             if entry.filename == part:
                 sheet = etree.fromstring(data)
-                cell, = sheet.xpath('//*[local-name()="c" and @r="J8"]')
-                cell.find(X + 'f').text = '1.5'
+                cell, = sheet.xpath('//*[local-name()="c" and @r=$address]', address=address)
+                cell.find(X + 'f').text = formula
                 data = etree.tostring(sheet)
             output.writestr(entry, data)
+
+
+def tamper_index(source: Path, target: Path) -> None:
+    """Change both linked values by corrupting their common market index input."""
+    tamper_formula(source, target, 'Market_Paths', 'J8', '1.5')
 
 
 class KansasVariableCpiTests(unittest.TestCase):
