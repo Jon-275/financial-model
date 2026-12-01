@@ -40,7 +40,7 @@ _INDEXED_FEDERAL = ('B42', 'C42', 'B43', 'C43', *(f'{col}{row}' for row in range
 
 def _case_cells(
     brackets: MissouriBracketForecast, inputs: Mapping[str, object], *, automatic: bool = False,
-    calculation_sheet: str = CALC,
+    calculation_sheet: str = CALC, search_sheet: str = SEARCH,
 ) -> dict[str, object]:
     """Prepare the entry and closing view. A failed guard withholds every numeric result."""
     cells: dict[str, object] = {
@@ -66,7 +66,7 @@ def _case_cells(
     }
     cells.update(inputs)
     if automatic:
-        search = f"'{SEARCH}'!"
+        search = f"'{search_sheet}'!"
         cells.update({
             'A1': 'Missouri automatic withdrawal',
             'A2': 'Development worksheet for 2027. Choose an owner order and review the selected draw.',
@@ -188,11 +188,11 @@ def _state_tax(taxable: str, bracket: str, basis: str = '') -> str:
 
 def _calculation_cells(
     brackets: MissouriBracketForecast, *, automatic: bool = False,
-    case_sheet: str = CASE, opening_sheet: str | None = None,
+    case_sheet: str = CASE, opening_sheet: str | None = None, search_sheet: str = SEARCH,
 ) -> dict[str, object]:
     """Build integer tax and payment formulas under sourced input bounds."""
     case = f"'{case_sheet}'!"
-    active = f"'{SEARCH}'!B3" if automatic else 'B2'
+    active = f"'{search_sheet}'!B3" if automatic else 'B2'
     filing = f'{case}B5="Joint"'
     cells: dict[str, object] = {
         'A1': '2027 tax and cash calculation',
@@ -264,7 +264,7 @@ def _calculation_cells(
         'A69': 'Missouri private pension', 'B69': 'https://dor.mo.gov/faq/taxation/individual/pension.html',
     }
     for col in 'BC':
-        draw = f"'{SEARCH}'!{'D' if col == 'B' else 'E'}4" if automatic else f'ROUND({case}{col}14*100,0)'
+        draw = f"'{search_sheet}'!{'D' if col == 'B' else 'E'}4" if automatic else f'ROUND({case}{col}14*100,0)'
         cells.update({
             f'{col}5': f'=IF({active}="Ready",ROUND({case}{col}11*100,0)+{col}7,0)',
             f'{col}6': f'=IF({active}="Ready",ROUND({case}{col}12*100,0),0)',
@@ -289,11 +289,11 @@ def _calculation_cells(
         opening = f"'{opening_sheet}'!"
         cells.update({
             'A1': '2028 tax and cash forecast', 'A42': '2028 indexed standard deduction', 'A43': '2028 indexed AMT exemption',
-            'B27': f'=IF(B2="Ready",B8*{_PER_CENT}+{opening}B34,0)',
+            'B27': f'=IF({active}="Ready",B8*{_PER_CENT}+{opening}B34,0)',
             'B28': '=B26+B29',
-            'A29': 'Prior tax due (fine units)', 'B29': f'=IF(B2="Ready",{opening}B35,0)',
+            'A29': 'Prior tax due (fine units)', 'B29': f'=IF({active}="Ready",{opening}B35,0)',
             'B30': f'=IF(B28<={_LIMIT * _FINE},MIN(B27,B29),0)',
-            'C32': f'=IF(B2="Ready",{opening}C35,0)',
+            'C32': f'=IF({active}="Ready",{opening}C35,0)',
             'A64': '2027 federal source',
             'A70': 'Missouri standard deduction', 'B70': 'https://revisor.mo.gov/main/OneSection.aspx?section=143.131',
         })
@@ -302,9 +302,9 @@ def _calculation_cells(
     return cells
 
 
-def _search_cells() -> dict[str, object]:
+def _search_cells(*, case_sheet: str = CASE, calculation_sheet: str = CALC) -> dict[str, object]:
     """Quote every eligible cent, then choose first coverage or least unpaid cash."""
-    case, basis = f"'{CASE}'!", f"'{CALC}'!"
+    case, basis = f"'{case_sheet}'!", f"'{calculation_sheet}'!"
     first, last = _FIRST_CANDIDATE_ROW, _FIRST_CANDIDATE_ROW + _AUTO_LIMIT
     obligations = f'MAX(R{first}:R{last})+I6'
     ready = f'{basis}B2="Ready"'

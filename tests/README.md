@@ -180,6 +180,26 @@ and check the recorded owner balances and cash. **Prepared Evidence** shows
 the source workbook checksum and closing comparison. Rebuild from the source
 when the case changes. [Scope and evidence](../docs/development/model-contracts.md#missouri-ordered-workbook-review)
 
+### Verify the live two-year Missouri review
+
+Use a disposable ordered source with the 2027 and 2028 cash years in scope.
+Keep the same confirmed facts file format. Both access limits must be at or
+below $25. The 2028 index must keep the federal chart thresholds in cents.
+
+```sh
+python3 tools/missouri_ordered_two_years.py scratch/mo-source.xlsm scratch/mo-two-year.xlsx \
+  --confirmed-facts scratch/mo-facts.json --october-2025-cpi 324.800 \
+  --2028-federal-index 1.024 --2028-access-limit 25
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_two_years
+```
+
+In the Single test, the source has $20 in the opening pre-tax account, $10 of
+2027 access, $10 of annual retirement spending and a $5 one-time expense in
+2027. Change retirement spending to $7 on **Plan Inputs**. Check that the
+2027 closing carries $2 of unpaid bills into 2028. The 2028 draw should be $9
+and leave $1 in the account. Check the dated inputs on **State Details**,
+then select **FL** and **MO** and verify that both years clear and return.
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.
