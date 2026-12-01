@@ -548,6 +548,19 @@ revised cash flows.
 PYTHONPATH=tools:tests python -m unittest test_risk_oregon_combined_credit_live_spending
 ```
 
+Mac Excel 16.115.26112215 edited the selected **Retirement spending**
+cell in three fictional workbooks on November 30, 2026. The Single
+$7 increase and Joint $11 decrease repriced their two settlements
+without a refresh and reconciled after saving and reopening. A $1
+increase at 2.5% inflation withheld both years after reopening.
+Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single live edit | `364b83b3ad577770b82316dabc035022f52e0ac3edcb7b661a8cfd0691b8927e` | `5df9f88e7181912025b59b4fcaff109c9a6937a1660aa356995dd7a52dedea5a` |
+| Joint live edit | `92914ce690b0d2e482041f5b5d513d3adff684757949e90c74c91d1a9834ef54` | `e555d21ac4f78e86d16a6738e3a43e14fe7227c8bb71b331c53ffbbcc3b6dc70` |
+| Precision refusal | `c6eb90eb971f59079dd3c37ce07155ba9f8f53c492026c040372896c049a2476` | `f5d77fa0d47d3220a9a3978592f4f3cecea01f2fb5361325c3963bdfbb224a7b` |
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use
