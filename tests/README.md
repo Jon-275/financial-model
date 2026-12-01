@@ -376,6 +376,31 @@ Before a public qualification, verify the new package in Mac Excel and qualify
 native publication against the matching dated coverage receipt. Windows remains
 unverified.
 
+### Build the native Oregon Marketplace candidate
+
+For a private native smoke test, use
+`--test-ordered-state-catalog-marketplace-native` to author the workbook and
+`--ordered-catalog-marketplace` to install its matching VBA project. The
+native writer snapshots the literal 2027 and 2028 eligibility for each adult
+before it changes the workbook. It writes the coverage and forecast basis
+with the completed batch. Other states leave any Oregon receipt untouched.
+
+Use fictional Single and Joint plans with five pairs and seed 2026. Use the
+same facts in a separate macro-free companion extended to age 105 and
+recalculated in Calc. After Mac Excel saves and reopens the candidate, run
+the following command from the repository root.
+
+```sh
+PYTHONPATH=tools:tests python3 tests/oregon_native_acceptance.py "$saved" \
+  --ordered-catalog-marketplace --pairs 5 --stress-source "$age105"
+```
+
+Require 43 outcomes, all three ranked histories, and an exact matching
+receipt. Verify that missing eligibility for a spouse in 2028 refuses the
+run even when the base ends in 2027. This candidate remains private pending
+Mac signoff for the exact package and broader release verification. Windows
+remains unverified.
+
 ## Share an updated workbook
 
 Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the combined state and filing runner and calculate both release checksums.

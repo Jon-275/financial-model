@@ -15,26 +15,37 @@ from native_results import ENGINE, VALID_CAPTURE_COUNT_FORMULA, _status
 from ordered_input_reader import OrderedInputs
 import state_catalog
 from ordered_input_runner import runner_source as ordered_source
-from oregon_dated_settlement import DATED_SCHEDULE, configure as author_schedule
+from oregon_dated_settlement import (
+    DATED_SCHEDULE, MARKETPLACE_BASIS, MARKETPLACE_BASIS_ADDRESS, configure as author_schedule,
+)
 from oregon_market_runner import (
-    FRAGMENT, ORDERED_FRAGMENT, POLICY_VERSION, POLICY_VERSION_CELL, RECEIPT_SHEET, _ordered_entries,
+    FRAGMENT, MARKETPLACE_PLAN_ROWS, ORDERED_FRAGMENT, POLICY_VERSION, POLICY_VERSION_CELL, RECEIPT_SHEET, _ordered_entries,
     _require_ordered_editor, _require_receipt_names, ordered_receipt_refs, receipt_freshness, receipt_inspection,
 )
 from oregon_market_workbook import _bind_receipt
+from oregon_ordered_reader import _validate_marketplace_policy
 from risk_engine.scenario import TAX_TABLE_LAST_ROW
 from state_policy import WORKBOOK_STATE_POLICY_SCHEMA_CELL
 from state_policy_runner import PROTECT_OUTPUTS, state_policy_runner_source
 from vba_declarations import audit_vba_declarations
 
 
-def runner_source(source: str) -> str:
+def runner_source(source: str, *, marketplace: bool = False) -> str:
     """Combine catalog admission with Oregon-only receipt capture and rollback."""
-    source = ordered_source(state_policy_runner_source(source, with_state_catalog=True, shared_catalog=True),
-                            version=state_catalog.ORDERED_NATIVE_EDITOR)
+    editor = state_catalog.ORDERED_MARKETPLACE_NATIVE_EDITOR if marketplace else state_catalog.ORDERED_NATIVE_EDITOR
+    prefix = state_catalog.ORDERED_MARKETPLACE_NATIVE_CONTEXT if marketplace else state_catalog.ORDERED_NATIVE_CONTEXT
+    source = ordered_source(state_policy_runner_source(
+        source, with_state_catalog=True, shared_catalog=True, marketplace=marketplace,
+    ), version=editor)
     shared_state = ('Private mSharedState As String\nPrivate mSharedFiling As String\n'
                     'Private mOregonReceipt As Variant\n'
-                    f'Private Const OREGON_CONTEXT_PREFIX As String = "{state_catalog.ORDERED_NATIVE_CONTEXT}"\n'
-                    f'Private Const ORDERED_OREGON_VERSION As String = "{state_catalog.ORDERED_NATIVE_EDITOR}"\n')
+                    f'Private Const OREGON_CONTEXT_PREFIX As String = "{prefix}"\n'
+                    f'Private Const ORDERED_OREGON_VERSION As String = "{editor}"\n')
+    if marketplace:
+        shared_state += (
+            f'Private Const OREGON_MARKETPLACE_BASIS_ADDRESS As String = "{MARKETPLACE_BASIS_ADDRESS}"\n'
+            f'Private Const OREGON_MARKETPLACE_BASIS As String = "{MARKETPLACE_BASIS}"\n'
+        )
     restore = ('        note = RestoreResults(trialResults, oldBatch, trialIDs, oldIDs, pathResults, oldPaths, '
                'pathIDs, oldPathIDs, results, oldMetadata)\n        AddNote cleanupText, note\n')
     capture_calculation = ('        If attempt = 1 Then\n            FinishTrialCalculation\n        Else\n'
@@ -90,6 +101,17 @@ def runner_source(source: str) -> str:
         ('    RecalculateTrialYears book, True\n',
          '    If SameStateText(book.Worksheets("Inputs").Range("B136").Value2, "OR") Then RequireOregonTrialYears book\n'),
     )
+    if marketplace:
+        replacements += (
+            ('    Dim receipt As Worksheet,', '    Dim rawCoverage As Variant\n    Dim receipt As Worksheet,'),
+            ('        rawOregon = ReadOrderedOregonFacts(book)\n',
+             '        rawOregon = ReadOrderedOregonFacts(book)\n        rawCoverage = ReadOrderedMarketplaceCoverage(book)\n'),
+            ('        RequireOrderedOregonRelay book, rawOregon\n',
+             '        RequireOrderedOregonRelay book, rawOregon\n        RequireOrderedMarketplaceRelay book, rawCoverage\n'),
+            ('    If useOregon Then RequireOrderedOregonUnchanged book, rawOregon\n',
+             '    If useOregon Then\n        RequireOrderedOregonUnchanged book, rawOregon\n'
+             '        RequireOrderedMarketplaceUnchanged book, rawCoverage\n    End If\n'),
+        )
     for before, after in replacements:
         source, count = re.subn('^' + re.escape(before), lambda _: after, source, flags=re.MULTILINE)
         if count != 1:
@@ -114,7 +136,12 @@ Private Sub RequireSharedCaptureIdentity(ByVal book As Workbook, ByVal context A
 End Sub
 '''
     source += '\n' + FRAGMENT.read_text(encoding='ascii') + '\n' + ORDERED_FRAGMENT.read_text(encoding='ascii')
-    source += _ordered_entries()
+    source += _ordered_entries(marketplace=marketplace)
+    if marketplace:
+        rows = ', '.join(map(str, MARKETPLACE_PLAN_ROWS))
+        source += ('\nPrivate Function MarketplacePlanRows() As Variant\n'
+                   f'    MarketplacePlanRows = Array({rows})\nEnd Function\n')
+        source += '\n' + FRAGMENT.with_name('RunnerMarketplaceOregon.fragment').read_text(encoding='ascii')
     audit_vba_declarations(source)
     return source
 
@@ -132,7 +159,7 @@ def _require_cells(workbook: Workbook, sheet: str, expected: dict[str, object]) 
         raise ValueError(f'{sheet}!{next(iter(pending))} is missing from the shared workbook contract.')
 
 
-def require_layout(workbook: Workbook, xml: _Element) -> None:
+def require_layout(workbook: Workbook, xml: _Element, *, marketplace: bool = False) -> None:
     """Bind the private writer to the exact four-state layout and freshness rules."""
     from filing_native_candidate import CAPTURE_VALID_FORMULA
     from native_risk import MODEL_SHEETS, NATIVE_SHEETS
@@ -143,9 +170,13 @@ def require_layout(workbook: Workbook, xml: _Element) -> None:
     if not required.issubset(workbook.sheetnames):
         raise ValueError('The shared native candidate is missing a required worksheet.')
     results = workbook['Risk_Data']
-    if results['Z2'].value != state_catalog.ORDERED_NATIVE_SCHEMA or results['Z4'].value != ENGINE:
+    schema = state_catalog.ORDERED_MARKETPLACE_NATIVE_SCHEMA if marketplace else state_catalog.ORDERED_NATIVE_SCHEMA
+    editor = state_catalog.ORDERED_MARKETPLACE_NATIVE_EDITOR if marketplace else state_catalog.ORDERED_NATIVE_EDITOR
+    if results['Z2'].value != schema or results['Z4'].value != ENGINE:
         raise ValueError('Use the matching private shared native workbook and engine.')
-    _require_ordered_editor(workbook, version=state_catalog.ORDERED_NATIVE_EDITOR, shared=True)
+    _require_ordered_editor(workbook, version=editor, shared=True, marketplace=marketplace)
+    if marketplace:
+        _validate_marketplace_policy(workbook)
     OrderedInputs(workbook['Inputs'], workbook[input_order.SHEET])
     table = dict(state_catalog.OREGON_MARKERS)
     table.update({WORKBOOK_STATE_POLICY_SCHEMA_CELL: state_catalog.OREGON_WORKBOOK_SCHEMA,
@@ -162,8 +193,9 @@ def require_layout(workbook: Workbook, xml: _Element) -> None:
         authored.cells[sheet][address] = value
 
     authored.put = put
-    years = author_schedule(authored, full_horizon=True, ordered=True, payroll_editor=state_catalog.ORDERED_NATIVE_EDITOR)
-    _bind_receipt(authored, years, 4 + ANNUAL_CAPACITY, extra_header_refs=ordered_receipt_refs(), state_scoped=True)
+    years = author_schedule(authored, full_horizon=True, with_marketplace=marketplace, ordered=True, payroll_editor=editor)
+    _bind_receipt(authored, years, 4 + ANNUAL_CAPACITY,
+                  extra_header_refs=ordered_receipt_refs(marketplace=marketplace), state_scoped=True)
     for sheet in (DATED_SCHEDULE, RECEIPT_SHEET):
         _require_cells(workbook, sheet, authored.cells[sheet])
     _require_cells(workbook, 'Inputs', {'B147': authored.cells['Inputs']['B147']})
@@ -173,7 +205,7 @@ def require_layout(workbook: Workbook, xml: _Element) -> None:
            for column, value in enumerate(values, 1)}
     market: dict[str, object] = {'AL3': state_catalog.ORDERED_NATIVE_BATCH_GATE}
     write_context(lambda address, value, _: market.update({address: value}), tax.get, with_state_policy=True,
-                  with_state_filing_runtime=True, with_state_catalog=True, shared_catalog=True)
+                  with_state_filing_runtime=True, with_state_catalog=True, shared_catalog=True, marketplace=marketplace)
     _require_cells(workbook, 'Market_Paths', market)
     status: dict[str, object] = {'AB3': VALID_CAPTURE_COUNT_FORMULA}
     _status(lambda address, value, _: status.update({

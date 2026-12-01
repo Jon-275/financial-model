@@ -26,14 +26,18 @@ from native_capture_acceptance import same
 from native_excel_acceptance import check_reuse_note, positions, same_saved_value
 from native_filing_desktop_acceptance import CAPTURE_RANGES
 from native_results import ENGINE
-from oregon_dated_settlement import DATED_SCHEDULE, HOURS_ROWS, configure, full_horizon_calendar
+from oregon_dated_settlement import (
+    DATED_SCHEDULE, HOURS_ROWS, MARKETPLACE_BASIS, MARKETPLACE_BASIS_ADDRESS, configure, full_horizon_calendar,
+)
 from oregon_market_receipt import SHEET as RECEIPT_SHEET, SCHEMA as RECEIPT_SCHEMA
 from ordered_input_reader import OrderedInputWorkbook
 from oregon_market_runner import (
     CONTEXT_PREFIX, ORDERED_CONTEXT_PREFIX, ORDERED_SCHEMA, POLICY_VERSION, POLICY_VERSION_CELL, SCHEMA,
     require_oregon_market_layout,
 )
-from oregon_ordered_reader import read_catalog_marketplace_facts, read_ordered_market_facts
+from oregon_ordered_reader import (
+    read_catalog_marketplace_facts, read_catalog_marketplace_native_facts, read_ordered_market_facts,
+)
 import oregon_state_details as details
 from package_macro import CFB, ExcelFile, MODULE, _runner_source
 from shared_catalog_runner import require_layout as require_shared_layout
@@ -48,6 +52,7 @@ from risk_engine.scenario import (
 from risk_engine.tax import TaxTables
 from state_catalog import (
     OREGON_POLICY, OREGON_VERSION_CELL, OREGON_WORKBOOK_SCHEMA, ORDERED_NATIVE_CONTEXT as SHARED_CONTEXT,
+    ORDERED_MARKETPLACE_NATIVE_CONTEXT, ORDERED_MARKETPLACE_NATIVE_EDITOR, ORDERED_MARKETPLACE_NATIVE_SCHEMA,
     ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_MARKETPLACE_PREVIEW_SCHEMA,
     ORDERED_NATIVE_EDITOR as SHARED_EDITOR, ORDERED_NATIVE_SCHEMA as SHARED_SCHEMA,
 )
@@ -68,8 +73,9 @@ class Source:
     binary: bytes
     raw_inputs: dict[str, object]
     raw_tax: dict[str, object]
-    ordered_editor_literals: tuple[int | float | None, ...] = ()
+    ordered_editor_literals: tuple[int | float | str | None, ...] = ()
     coverage: tuple[OregonMarketplaceCoverage | None, ...] = ()
+    editor: str = ''
 
 
 def typed(value: bool | str | int | float | None) -> str | int | float:
@@ -101,14 +107,14 @@ def desktop_vba(text: str, *, ordered: bool = False) -> tuple[str, ...]:
                          for i, token in enumerate(split.split(line))) for line in text.splitlines())
 
 
-def verify_saved_runner(binary: bytes, *, shared: bool = False) -> None:
+def verify_saved_runner(binary: bytes, *, shared: bool = False, marketplace: bool = False) -> None:
     """Check the Mac evidence archive without imposing pristine build metadata."""
     with ZipFile(BytesIO(binary)) as archive:
         layout = etree.fromstring(archive.read('xl/workbook.xml'))
         with closing(load_workbook(BytesIO(binary), read_only=True, keep_links=False)) as raw:
             ordered = input_order.SHEET in raw.sheetnames
-            if shared:
-                require_shared_layout(raw, layout)
+            if shared or marketplace:
+                require_shared_layout(raw, layout, marketplace=marketplace)
             else:
                 require_oregon_market_layout(raw, layout, ordered=ordered)
         payload = CFB.from_bytes(archive.read('xl/vbaProject.bin'))
@@ -128,8 +134,9 @@ def verify_saved_runner(binary: bytes, *, shared: bool = False) -> None:
             modules, forms, refs = saved.vba_modules(), saved.forms(), saved.references()
     if set(modules) != expected or forms:
         raise ValueError('The Excel-saved VBA archive contains unexpected code or forms.')
-    reviewed = _runner_source(False, None, oregon_market_preflight=not shared,
-                              ordered_catalog_preflight=shared, ordered=ordered)
+    reviewed = _runner_source(False, None, oregon_market_preflight=not (shared or marketplace),
+                              ordered_catalog_preflight=shared, ordered_catalog_marketplace=marketplace,
+                              ordered=ordered)
     if desktop_vba(modules.pop(MODULE), ordered=ordered) != desktop_vba(reviewed, ordered=ordered):
         raise ValueError('The Excel-saved VBA source differs from the reviewed Oregon runner.')
     if any(line.strip() and not line.startswith('Attribute VB_')
@@ -209,21 +216,28 @@ def annual_rows(cached: object, inputs: dict, expenses: dict[int, float], tax: d
     return tuple(snapshots)
 
 
-def read_source(binary: bytes, *, shared: bool = False, marketplace: bool = False) -> Source:
+def read_source(binary: bytes, *, shared: bool = False, marketplace: bool = False,
+                marketplace_native: bool = False) -> Source:
     """Read actual raw and cached annual facts from the same immutable v7 data."""
     digest = sha256(binary).hexdigest()
     with (closing(load_workbook(BytesIO(binary), read_only=True, keep_links=False)) as raw,
           closing(load_workbook(BytesIO(binary), read_only=True, data_only=True, keep_links=False)) as cached):
         ordered = input_order.SHEET in raw.sheetnames
-        if marketplace:
-            facts = read_catalog_marketplace_facts(raw, cached)
-            input_source = OrderedInputWorkbook(raw, versions=(ORDERED_MARKETPLACE_PREVIEW_EDITOR,))
+        has_coverage = marketplace or marketplace_native
+        editor = ''
+        if has_coverage:
+            read_facts = read_catalog_marketplace_native_facts if marketplace_native else read_catalog_marketplace_facts
+            facts = read_facts(raw, cached)
+            editor = ORDERED_MARKETPLACE_NATIVE_EDITOR if marketplace_native else ORDERED_MARKETPLACE_PREVIEW_EDITOR
+            input_source = OrderedInputWorkbook(raw, versions=(editor,))
         elif ordered:
             facts = read_ordered_market_facts(raw, cached, shared=shared)
-            input_source = OrderedInputWorkbook(raw, versions=(SHARED_EDITOR if shared else details.NATIVE_VERSION,))
+            editor = SHARED_EDITOR if shared else details.NATIVE_VERSION
+            input_source = OrderedInputWorkbook(raw, versions=(editor,))
         else:
             input_source = raw
-        schema = (ORDERED_MARKETPLACE_PREVIEW_SCHEMA if marketplace else SHARED_SCHEMA if shared else
+        schema = (ORDERED_MARKETPLACE_NATIVE_SCHEMA if marketplace_native else
+                  ORDERED_MARKETPLACE_PREVIEW_SCHEMA if marketplace else SHARED_SCHEMA if shared else
                   ORDERED_SCHEMA if ordered else SCHEMA)
         policy_marker = () if marketplace else (('Tax_Tables', POLICY_VERSION_CELL, POLICY_VERSION),)
         for name, address, expected in (
@@ -246,8 +260,10 @@ def read_source(binary: bytes, *, shared: bool = False, marketplace: bool = Fals
         worker_rows = tuple(entry for group in HOURS_ROWS.values() for entry in group)
         if ordered:
             hours = tuple(value for pair in facts.hours for value in pair)
-            entries = details.WORKER_ENTRIES + (details.ENTRIES[:4] if marketplace else ())
+            entries = details.WORKER_ENTRIES + (details.ENTRIES[:4] if has_coverage else ())
             editor_literals = tuple(raw[details.SHEET][f'{col}{entry.visible}'].value for entry in entries)
+            if marketplace_native:
+                editor_literals += (raw[DATED_SCHEDULE][MARKETPLACE_BASIS_ADDRESS].value,)
         else:
             amounts = []
             for row in worker_rows:
@@ -272,7 +288,7 @@ def read_source(binary: bytes, *, shared: bool = False, marketplace: bool = Fals
                           digest, digest, retained_investment_basis=True, state_policy=OREGON_POLICY,
                           state_filing=True)
         return Source(result, settings(raw, cached, inputs[14]), expenses, hours, binary, raw_inputs, raw_tax,
-                      editor_literals, facts.coverage if marketplace else ())
+                      editor_literals, facts.coverage if has_coverage else (), editor=editor)
 
 
 def matched_ledger(left: dict, right: dict, location: str) -> None:
@@ -361,8 +377,7 @@ def compare_receipt(book: Workbook, binary: bytes, source: Source, *, complete: 
     header = ('t'+RECEIPT_SCHEMA, base.selected, typed(base.inputs[PROFILE_ROW]), 'tOR', opened, age, end,
               base_last, stress_last)
     if source.ordered_editor_literals:
-        editor = (ORDERED_MARKETPLACE_PREVIEW_EDITOR if source.coverage else
-                  SHARED_EDITOR if shared else details.NATIVE_VERSION)
+        editor = source.editor or (SHARED_EDITOR if shared else details.NATIVE_VERSION)
         header += (typed(editor), *(typed(value) for value in source.ordered_editor_literals))
     checked = 0
     for row in range(first, last+1):
@@ -493,14 +508,16 @@ def main() -> None:
     layout = parser.add_mutually_exclusive_group()
     layout.add_argument('--ordered-catalog', action='store_true')
     layout.add_argument('--marketplace-preflight', action='store_true')
+    layout.add_argument('--ordered-catalog-marketplace', action='store_true')
     parser.add_argument('--stale-copy', type=Path, action='append', default=[])
     args = parser.parse_args()
     if args.marketplace_preflight and not args.prepare:
         parser.error('Use --prepare for the macro-free Marketplace preflight.')
     binary = args.saved.read_bytes()
     if not args.prepare:
-        verify_saved_runner(binary, shared=args.ordered_catalog)
-    mode = {'shared': args.ordered_catalog, 'marketplace': args.marketplace_preflight}
+        verify_saved_runner(binary, shared=args.ordered_catalog, marketplace=args.ordered_catalog_marketplace)
+    mode = {'shared': args.ordered_catalog, 'marketplace': args.marketplace_preflight,
+            'marketplace_native': args.ordered_catalog_marketplace}
     source = read_source(binary, **mode)
     stress = read_source(args.stress_source.read_bytes(), **mode) if args.stress_source else None
     pairs = source.settings.count
@@ -523,13 +540,17 @@ def main() -> None:
         if reference._market_periods[-1].age != 105:
             parser.error('Provide a recalculated --stress-source with the active plan extended to age 105.')
         schema, prefix = (ORDERED_SCHEMA, ORDERED_CONTEXT_PREFIX) if source.ordered_editor_literals else (SCHEMA, CONTEXT_PREFIX)
-        if args.ordered_catalog:
+        if args.ordered_catalog_marketplace:
+            schema, prefix = ORDERED_MARKETPLACE_NATIVE_SCHEMA, ORDERED_MARKETPLACE_NATIVE_CONTEXT
+        elif args.ordered_catalog:
             schema, prefix = SHARED_SCHEMA, SHARED_CONTEXT
         batch = _completed_batch(BytesIO(source.binary), schema=schema)
         calendar = f't{full_horizon_calendar().identity}|'
-        calendar_matches = calendar in batch.context if args.ordered_catalog else batch.context.endswith(calendar)
-        if not batch.context.startswith(prefix) or not calendar_matches:
-            raise ValueError('The native context lacks the v7 calendar fingerprint.')
+        shared = args.ordered_catalog or args.ordered_catalog_marketplace
+        calendar_matches = calendar in batch.context if shared else batch.context.endswith(calendar)
+        basis_matches = not args.ordered_catalog_marketplace or f't{MARKETPLACE_BASIS}|' in batch.context
+        if not batch.context.startswith(prefix) or not calendar_matches or not basis_matches:
+            raise ValueError('The native context lacks the expected policy calendar or forecast basis.')
         completed = book['Risk_Data']['Z7'].value
         captures = build_captures(reference, source.settings, int(source.scenario.inputs[53]), batch.context,
                                   completed, progress=lambda message: print(message, flush=True))

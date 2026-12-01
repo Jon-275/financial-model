@@ -88,11 +88,13 @@ def declarations(*, with_multi_state_runtime: bool = False, with_state_filing_ru
 
 def state_policy_runner_source(source: str, *, with_multi_state_runtime: bool = False,
                                with_state_filing_runtime: bool = False, with_state_catalog: bool = False,
-                               shared_catalog: bool = False) -> str:
+                               shared_catalog: bool = False, marketplace: bool = False) -> str:
     """Add state-policy validation ahead of the released runner's mutations."""
     source = source.replace('\r\n', '\n').rstrip() + '\n'
     if with_multi_state_runtime and with_state_filing_runtime:
         raise ValueError('Select one native state runner.')
+    if marketplace and not shared_catalog:
+        raise ValueError('Use the shared state catalog for dated Marketplace results.')
     if shared_catalog and not with_state_catalog:
         raise ValueError('The shared runner requires the four-state catalog.')
     if with_state_catalog:
@@ -147,7 +149,7 @@ def state_policy_runner_source(source: str, *, with_multi_state_runtime: bool = 
         gate = state_catalog.ORDERED_NATIVE_BATCH_GATE if shared_catalog else BATCH_STATUS_FORMULA
         result = _with_state_filing_preflight(result, gate=gate)
     if with_state_catalog:
-        result = _with_state_catalog_preflight(result, shared=shared_catalog)
+        result = _with_state_catalog_preflight(result, shared=shared_catalog, marketplace=marketplace)
     audit_vba_declarations(result)
     return result
 
@@ -228,15 +230,17 @@ def _with_state_filing_preflight(source: str, *, gate: str = BATCH_STATUS_FORMUL
         'selected filing and California identity', 'selected filing and state identity')
 
 
-def _with_state_catalog_preflight(source: str, *, shared: bool = False) -> str:
+def _with_state_catalog_preflight(source: str, *, shared: bool = False, marketplace: bool = False) -> str:
     """Enforce the v6 state catalog before starting or publishing a run."""
     from filing_risk_identity import _typed
 
     values = state_catalog.ORDERED_NATIVE_VALUES if shared else state_catalog.CONTEXT_VALUES
     catalog_suffix = ''.join(_typed(value) for value in values)
     markers = state_catalog.OREGON_MARKERS if shared else state_catalog.MARKERS
-    schema = state_catalog.ORDERED_NATIVE_SCHEMA if shared else state_catalog.NATIVE_SCHEMA
-    context = state_catalog.ORDERED_NATIVE_CONTEXT if shared else state_catalog.NATIVE_CONTEXT
+    schema = (state_catalog.ORDERED_MARKETPLACE_NATIVE_SCHEMA if marketplace else
+              state_catalog.ORDERED_NATIVE_SCHEMA if shared else state_catalog.NATIVE_SCHEMA)
+    context = (state_catalog.ORDERED_MARKETPLACE_NATIVE_CONTEXT if marketplace else
+               state_catalog.ORDERED_NATIVE_CONTEXT if shared else state_catalog.NATIVE_CONTEXT)
     table_schema = state_catalog.OREGON_WORKBOOK_SCHEMA if shared else state_catalog.WORKBOOK_SCHEMA
     state_choices = 'CA, FL, TX or OR' if shared else 'CA, FL or TX'
     texas_guard = '        And Not SameStateText(jurisdiction, STATE_TEXAS_JURISDICTION)'
