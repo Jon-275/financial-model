@@ -321,6 +321,10 @@ PYTHONPATH=tools:tests python3 -m unittest test_risk_ordered_state_catalog_prefl
 
 See the [four-state preview evidence](../docs/development/state-expansion-plan.md#shared-four-state-workbook-preview) for the matched Calc matrix and pinned Mac saves. The shared preview still needs native runner qualification.
 
+Use the [shared refresh contract](shared-refresh-contract.md) when checking
+dependencies for the private four-state runner. It pins the first and later
+funding source banks and verifies both state branches in the authored workbook.
+
 ## Verify the Oregon native market candidate
 
 Build the dedicated Oregon preflight into a scratch directory. The fixtures
