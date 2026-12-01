@@ -626,6 +626,8 @@ whose sign or ordering remains ambiguous.
 PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_exhaustive_search
 ```
 
+Excel for Mac 16.115.26112215 recalculated, saved and reopened the 13-case fictional worksheet on December 1, 2026. Eight selections and five refusals matched the independent calculation, including the exact fractional endpoint. The source SHA-256 was `bfe82a3a771a0c7852601287584ffaa1e53e4a338f3f7d50e10c8241f5c3a1c5`. The reopened save SHA-256 was `65404d2a378e64cd410a19a3b62fd84fea7305d29379cf3df598e14794c1c7c2`. Windows remains unverified.
+
 The wide Oregon prefix checks a continuous funding region beyond the small
 exhaustive grid. It proves the ordinary-income cash margin increases between
 the matched ACA, federal AGI and Oregon taxable-income cutoffs. An exact
@@ -637,6 +639,8 @@ available account range.
 ```sh
 PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_wide_prefix
 ```
+
+Excel for Mac 16.115.26112215 saved and reopened the 19-case wide-prefix fixture on December 1, 2026. Nine results matched the independent calculation, including the linked 2027 and 2028 withdrawals of $2,319.90 and $2,673.72. Ten unresolved cases withheld cash and tax figures. The source SHA-256 was `0c60c84836e4fb2494d5dac26f65a88d3ef78cadbf1243fe94ffae4d1b6a246a`. The reopened save SHA-256 was `dc3bcc95a575e56c285460ef7c8f9d711352a7ad95270c5c7a98c74f8d3b7b34`. Windows remains unverified.
 
 The private `--test-ordered-state-catalog-shared-combined-credit` workbook
 uses the certified selection in `Funding_Calc`, `Projection`, `Cash_Flow`
@@ -658,6 +662,15 @@ when the selected inputs establish no opening IRA or contributions and
 satisfy its usual checks. This private mode is macro-free and keeps trial
 inspection disabled for combined scenarios. Windows is unverified.
 
+Excel for Mac 16.115.26112215 saved and reopened four fictional cases on December 1, 2026. Both filing choices matched the independent two-year funding, tax, retirement credit, and premium credit checks. The stale owner and unverified cutoff withheld both years.
+
+| Case | Source SHA-256 | Reopened SHA-256 |
+| --- | --- | --- |
+| single | `4b75963a4482c5ff36f338b67e7ebd07de4950bdd61f1b126c53f58f28b03826` | `491339e48a8624c3633ea60aff050845d703ee95d857b7f69534abedaf4f3fd1` |
+| joint | `cd78458d8ca6762444aac9e6922b94a2106c466867777db8274d08fdcc0c86a4` | `6f22c9f0394b87be0337ef5b9ea4b08d29ee91707361547cafc1ff852a3d2ca6` |
+| stale-owner | `3d869df5273bc982feb416e0bc59564df77bf791de455a445f76d32b35f32155` | `4a55db3f65e7eea9601de1cfeb13718655c41fb418d12108f3f1c8d77cab252f` |
+| crosses-cutoff | `dfde8f14a7f1052852c0eddcb9e4b49d6f9e6e7f2477457857781c9bbd9b59a6` | `4953aee34cdb9485d74dc93906fdecfa67a4c72d1cfb04550e58dea3bd621a15` |
+
 Use `--test-ordered-state-catalog-shared-combined-credit-133` to exercise two
 verified intervals when income crosses the 133% Marketplace threshold. The
 first cent on or above that amount uses the higher contribution rate.
@@ -668,6 +681,14 @@ capacity when there is no whole cent on the right.
 ```sh
 PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_marketplace_cutoff
 ```
+
+Excel for Mac 16.115.26112215 saved and reopened three fictional shared cases on December 1, 2026. The independent check matched funding before and after the cutoff. The full shortfall carried the remaining unpaid expenses into 2028. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened SHA-256 |
+| --- | --- | --- |
+| funded-left | `35cfd144680cf264ee087900c7f13c9db14e80cc21f7993db03ee23cb8de32cf` | `f700e00d5355431b0353bca874d61ebf62713de1d1fece86f92a0f0e3ff14e81` |
+| funded-right | `223a68f23a349310f78a8f7969fab40cededfec0480773ccef7f3f8b8a1147d9` | `e5fbeac00f21ec17614e5308a552f0c59a5adf4e897af6b880d7ae45f90afb37` |
+| full-shortfall | `d9d1fd9e6668488fb2521f434dbcffee77793939088dd82b82714e74135a0101` | `b78ef3c8580020f63e02af7d705e50b01b4bbea56232a3096f88d5b666d053a4` |
 
 ### Build the native Oregon Marketplace candidate
 
