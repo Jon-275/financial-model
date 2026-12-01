@@ -725,6 +725,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Inspect long-term gains, losses and carryovers in a macro-free Kansas projection.')
     states.add_argument('--test-kansas-invested-live-trial', action='store_true',
                         help='Inspect a seeded Kansas path with invested brokerage and long-term loss carry.')
+    states.add_argument('--test-kansas-invested-stresses', action='store_true',
+                        help='Inspect standard stress paths with invested Kansas brokerage and signed losses.')
     states.add_argument('--test-oregon-annual-preview', action='store_true',
                         help='Author an Oregon annual preview with no saved market runs.')
     states.add_argument('--test-oregon-dated-context', action='store_true',
@@ -770,7 +772,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_kansas_standard_stresses or options.test_kansas_native_market
             or options.test_kansas_variable_cpi or options.test_kansas_native_variable_cpi
             or options.test_kansas_social_security or options.test_kansas_positive_brokerage
-            or options.test_kansas_signed_brokerage or options.test_kansas_invested_live_trial) and old_filing_mode:
+            or options.test_kansas_signed_brokerage or options.test_kansas_invested_live_trial
+            or options.test_kansas_invested_stresses) and old_filing_mode:
         parser.error('Select the combined state and filing mode on its own.')
     return options
 
@@ -804,7 +807,7 @@ def main() -> None:
                                 or with_kansas_social_security)
     with_kansas_stresses = options.test_kansas_standard_stresses or with_kansas_native or with_kansas_variable_cpi
     with_kansas_receipt = options.test_kansas_market_receipt or with_kansas_stresses
-    with_kansas_invested = options.test_kansas_invested_live_trial
+    with_kansas_invested = options.test_kansas_invested_live_trial or options.test_kansas_invested_stresses
     with_kansas_trial = options.test_kansas_live_trial or with_kansas_receipt or with_kansas_invested
     trial_diagnostic = options.test_single_native_profile or with_history or with_kansas_trial
     kansas_brokerage: kansas_annual_preview.Brokerage | None = None
@@ -953,6 +956,8 @@ def main() -> None:
             raise ValueError('Invested Kansas trials require a dated cash plan.')
         kansas_invested_live.configure(
             m, kansas_years, native_risk.filing_inspection_formula(with_state_policy=False, with_irmaa_history=False),
+            standard_selector=native_risk.listed_trial_codes('B3', with_diagnostic=False)
+            if options.test_kansas_invested_stresses else None,
         )
     elif with_kansas_trial:
         kansas_annual_preview.configure_live_trial(

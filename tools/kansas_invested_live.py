@@ -11,7 +11,8 @@ import tax_policy
 from kansas_annual_preview import FIRST_CASH_ROW, SAVED_UNAVAILABLE, horizon_age_check
 from kansas_market_receipt import CPI_MODE
 from state_policy import (
-    KANSAS_BROKERAGE_FACTS_ROW, KANSAS_INVESTED_LIVE_PREVIEW_SCHEMA, KANSAS_PREVIEW_INPUT_ROWS,
+    KANSAS_BROKERAGE_FACTS_ROW, KANSAS_INVESTED_LIVE_PREVIEW_SCHEMA, KANSAS_INVESTED_STRESS_PREVIEW_SCHEMA,
+    KANSAS_PREVIEW_INPUT_ROWS,
     WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_SCHEMA_CELL,
 )
 from tax_policy import KansasWorksheetInputs
@@ -46,7 +47,8 @@ def _prior_carry_check(model: ModuleType, row: int, closing_column: str) -> str:
     return f'AND(COUNT({prior},{source})=2,{prior}={source})'
 
 
-def configure(model: ModuleType, years: dict[int, KansasWorksheetInputs], inspection: str) -> None:
+def configure(model: ModuleType, years: dict[int, KansasWorksheetInputs], inspection: str, *,
+              standard_selector: str | None = None) -> None:
     """Verify each selected Kansas trial row and expose results only for a complete path."""
     put = model.put
     facts_row = KANSAS_BROKERAGE_FACTS_ROW
@@ -62,9 +64,15 @@ def configure(model: ModuleType, years: dict[int, KansasWorksheetInputs], inspec
                f'EXACT(Trial_Inputs!$B${residence},Inputs!$B${residence}),'
                f'COUNT({numeric})={len(numeric_facts)},{linked_facts})')
     selector = 'AND(ISNUMBER(B3),B3=INT(B3),B3>=0,B3<=2000)'
+    selection_tip = 'Choose a seeded fixed or flexible pair'
+    schema = KANSAS_INVESTED_LIVE_PREVIEW_SCHEMA
+    if standard_selector is not None:
+        selector = f'AND(ISNUMBER(B3),B3=INT(B3),{standard_selector})'
+        selection_tip = 'Choose a listed seeded pair or standard stress'
+        schema = KANSAS_INVESTED_STRESS_PREVIEW_SCHEMA
     checks = (
         ('EXACT(Inputs!B129,"OK")', 'Inputs!B129'),
-        (selector, '"Choose a seeded fixed or flexible pair"'),
+        (selector, f'"{selection_tip}"'),
         (CPI_MODE, '"Choose fixed or variable inflation"'),
         (matched, '"Check Kansas brokerage tax facts"'),
         (horizon_age_check('$F$3'), '"Check the ages and survivor settings"'),
@@ -76,9 +84,9 @@ def configure(model: ModuleType, years: dict[int, KansasWorksheetInputs], inspec
     put('Market_Paths', 'AL3', SAVED_UNAVAILABLE, 'report_caption')
     put('Market_Paths', 'BB3', '', 'note')
 
-    put('Tax_Tables', WORKBOOK_STATE_POLICY_SCHEMA_CELL, KANSAS_INVESTED_LIVE_PREVIEW_SCHEMA, 'note')
+    put('Tax_Tables', WORKBOOK_STATE_POLICY_SCHEMA_CELL, schema, 'note')
     put('Risk_Data', 'Z1', 'invalid')
-    put('Risk_Data', 'Z2', KANSAS_INVESTED_LIVE_PREVIEW_SCHEMA, 'note')
+    put('Risk_Data', 'Z2', schema, 'note')
     closing_column = funding_search.columns(tax_policy)['ClosingFedLoss']
     for row, facts in years.items():
         carry = _prior_carry_check(model, row, closing_column)
@@ -110,3 +118,9 @@ def configure(model: ModuleType, years: dict[int, KansasWorksheetInputs], inspec
     put('Risk Results', 'B3', SAVED_UNAVAILABLE, 'report_caption')
     put('Risk Results', 'B4', 'Use Risk_Trials to inspect a fixed or flexible pair before saving any evidence.', 'report_caption')
     put('Summary', 'F13', 'Saved market results are unavailable in this preview.', 'report_caption')
+    if standard_selector is not None:
+        put('Risk_Trials', 'A2', 'Enter a seeded pair or standard stress in B3. Check row 7 for the settlement.',
+            'report_caption')
+        put('Risk_Trials', 'A4', 'Early-loss pairs use 2001–2013 and 2101–2113. Use 2201–2207 for named stresses.',
+            'report_caption')
+        put('Risk Results', 'B4', 'Use Risk_Trials to inspect a seeded path or standard stress.', 'report_caption')

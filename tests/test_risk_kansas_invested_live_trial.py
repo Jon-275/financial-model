@@ -1,5 +1,6 @@
 """Reconcile signed Kansas investment trials and verify that broken paths stop."""
 
+from bisect import bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr
 from io import StringIO
@@ -53,6 +54,22 @@ class Settlement(NamedTuple):
     projection: dict[str, float]
     market: dict[str, float]
     closing_portfolio: float
+    medical: float
+    surcharge: float
+
+
+class LegacyMedicare(NamedTuple):
+    """The workbook's published input tables for its legacy Medicare estimate."""
+
+    single: tuple[float, ...]
+    joint: tuple[float, ...]
+    charges: tuple[float, ...]
+
+    def surcharge(self, *, magi: float, index: float, single: bool, age: int, spouse: int) -> float:
+        """Apply the active profile's indexed lookback tier to eligible beneficiaries."""
+        floor = self.single if single else self.joint
+        tier = max(0, bisect_right(floor, magi / index) - 1)
+        return self.charges[tier] * index * (int(age >= 65) + int(spouse >= 65))
 
 
 def _fee_adjusted(rate: float) -> float:
@@ -60,27 +77,41 @@ def _fee_adjusted(rate: float) -> float:
     return (1 + rate) * (1 - FEE) - 1
 
 
-def reference(tables: TaxTables, inputs: dict, code: int, settings: dict,
-              baseline: list[Settlement] | None = None) -> list[Settlement]:
-    """Reprice the seeded returns, reinvested basis and Schedule D carry without reading Excel."""
+def _seeded_market(inputs: dict, code: int, settings: dict) -> MarketPath:
+    """Construct seeded annual returns and inflation using the independent market stream."""
     ages = tuple(range(inputs['D8'] + 1, inputs['D53'] + 1))
+    retirement = inputs['D10']
     model = NativeReturnModel(RiskInputs((.18, *MEANS[1:]), (.25, *VOLATILITIES[1:]), IDENTITY, MIX, MIX))
-    expected_cpi = inputs['D14']
-    path = (model.market_path(ages, inputs['D10'], settings['B30'], (code - 1) % 1000,
-                             settings['B31'], settings['B9'], inflation=expected_cpi, vary_inflation=settings['B32'] == 1,
-                             inflation_sd=settings['B33'], persistence=settings['B34'],
-                             lower=settings['B35'], upper=settings['B36'])
-            if code else MarketPath(model.baseline_path(ages, inputs['D10']), (expected_cpi,) * len(ages)))
-    price = 1.
+    cpi = inputs['D14']
+    if code == 0:
+        return MarketPath(model.baseline_path(ages, retirement), (cpi,) * len(ages))
+    return model.market_path(ages, retirement, settings['B30'], (code - 1) % 1000, settings['B31'], settings['B9'],
+                             inflation=cpi, vary_inflation=settings['B32'] == 1, inflation_sd=settings['B33'],
+                             persistence=settings['B34'], lower=settings['B35'], upper=settings['B36'])
+
+
+def reference(tables: TaxTables, inputs: dict, code: int, settings: dict, baseline: list[Settlement] | None = None,
+              *, path: MarketPath | None = None, divisors: dict[int, float] | None = None,
+              medicare: LegacyMedicare | None = None) -> list[Settlement]:
+    """Reprice market returns, invested basis and Schedule D carry without reading Excel."""
+    path = path or _seeded_market(inputs, code, settings)
+    price, unpaid = 1., 0.
+    medical_floor = {2206: 18_000, 2207: 25_000}.get(code, 0)
+    flexible = 1001 <= code <= 2000 or 2101 <= code <= 2113
     balance, basis, tradition, carry = (inputs[key] for key in ('D25', 'D51', 'D26', 'D127'))
     single = inputs['D137'] == 'Single'
     filing = 'Single' if single else 'MFJ'
     output = []
-    for step, (age, rates, cpi) in enumerate(zip(ages, path.returns, path.inflation, strict=True), 1):
-        year = 2026 + step
+    for step, (rates, cpi) in enumerate(zip(path.returns, path.inflation, strict=True), 1):
+        year, age = 2026 + step, inputs['D8'] + step
         spouse = 0 if single else inputs['D9'] + step
         price *= 1 + cpi
-        pension, exempt, budget = (inputs[key] * price for key in ('D52', 'D149', 'D37'))
+        pension, exempt = ((inputs['D52'] * price, inputs['D149'] * price)
+                           if inputs['D87'] <= age <= inputs['D88'] else (0., 0.))
+        budget = inputs['D37'] * price
+        lookback = output[step - 3].projection['AK'] if step >= 3 else 0.
+        surcharge = medicare.surcharge(magi=lookback, index=price, single=single, age=age, spouse=spouse) if medicare else 0.
+        medical = max(0., medical_floor * (1 + inputs['B132']) ** step - surcharge)
         interest, dividends = balance * INTEREST, balance * DIVIDENDS
         assumptions = KansasTaxInputs(
             ordinary_income=pension, investment_interest=interest, qualified_dividends=dividends,
@@ -91,14 +122,22 @@ def reference(tables: TaxTables, inputs: dict, code: int, settings: dict,
         )
         market_net, ira_net = map(_fee_adjusted, rates[:2])
         cut = 0.
-        if code > 1000 and baseline is not None:
+        if flexible and baseline is not None:
             base_balance = baseline[step - 2].closing_portfolio if step > 1 else inputs['D25'] + inputs['D26']
             cut = Guardrail(settings['B6'], settings['B7'], settings['B8']).reduction(
                 True, balance + tradition, base_balance, budget)
         fiscal = tables.for_year(year, path.inflation[0], price, filing, age, spouse)
         ratio = basis / balance if balance else 0.
-        cash = FundingInputs(pension, budget - cut, 0, 0, balance, tradition, 0, 0, 0, tradition, ratio, 0, 1, False)
+        owner_age = spouse if inputs['D97'] == 2 else age
+        rmd = 0.
+        if owner_age >= max(72, inputs['D67']):
+            if divisors is None:
+                raise ValueError('The fictional retired owner needs an approved RMD divisor.')
+            rmd = tradition / divisors[owner_age]
+        cash = FundingInputs(pension, budget - cut + medical + surcharge + unpaid, 0, 0, balance, tradition, 0,
+                             rmd, 0, tradition, ratio, 0, 1, False)
         settled = solve_funding(fiscal, assumptions, cash)
+        unpaid = max(0., -settled.margin)
         draw = settled.taxable_draw
         removed = draw * ratio
         gain = draw - removed
@@ -118,11 +157,13 @@ def reference(tables: TaxTables, inputs: dict, code: int, settings: dict,
         basis = basis - removed + reinvested if balance > 0 else 0.
         tradition = (tradition - settled.traditional_draw) * (1 + ira_net)
         output.append(Settlement(
-            {'B': year, 'H': price, 'V': draw, 'W': settled.traditional_draw, 'AC': interest,
+            {'B': year, 'C': age, 'D': spouse, 'H': price, 'S': rmd, 'V': draw,
+             'W': settled.traditional_draw, 'AC': interest,
              'AE': gain, 'AF': dividends, 'AK': agi, 'AS': taxable, 'AT': state_tax, 'AV': settled.tax.total_tax,
              'BC': balance, 'BD': basis, 'BE': tradition, 'BH': balance + tradition,
              'BV': capital, 'BW': carry, 'BY': 0., 'CE': removed, 'CF': reinvested},
-            {'A': year, 'F': cpi, 'G': price, 'J': price, 'AA': market_net, 'AB': ira_net, 'AE': cut}, balance + tradition,
+            {'A': year, 'F': cpi, 'G': price, 'J': price, 'AA': market_net, 'AB': ira_net, 'AE': cut},
+            balance + tradition, medical, surcharge,
         ))
     return output
 

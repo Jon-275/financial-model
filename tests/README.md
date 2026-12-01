@@ -185,6 +185,20 @@ PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansa
 
 Calc matched nine trial years and the companion base plans. The seeded brokerage fell 10.57% in 2027 and recovered 42.80% in 2028. The Single trial realized a $5,082.18 gain in 2029 and used losses from earlier years. A mismatched opening basis, wrong market date, invalid return, altered price index or stale carry withheld the affected trial results.
 
+## Verify Kansas invested brokerage stresses
+
+Build the macro-free workbook with `--test-kansas-invested-stresses`. Confirm the brokerage tax facts on **Inputs**. On **Risk_Trials**, select an early-loss pair or named stress. Codes 2001–2013 keep fixed spending. Codes 2101–2113 use the same returns and allow spending cuts. Codes 2201–2207 cover inflation, longevity, a combined stress and two medical spending floors. The seeded pairs still use the inflation setting from **Risk_Settings**. Named stresses use their own fixed inflation assumption.
+
+The trial keeps the same signed basis, loss carry and owner-specific withdrawal rules as the base plan. Review the selected year, tax, brokerage, carry and spending cut on **Trial_Projection**. The summary requires a complete path, including any extension through age 105. A taxable brokerage return of −100% requires separate worthless-security treatment and withholds the trial. This preview supports inspection of one path at a time. Saved market batches require separate qualification.
+
+```sh
+KANSAS_INVESTED_STRESS_MATRIX=all PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_invested_stresses.py'
+```
+
+Omit `KANSAS_INVESTED_STRESS_MATRIX=all` to use the representative CI cases.
+
+Calc matched 230 cash years across all 33 stresses for each household profile. The checks cover the account owner’s required distributions, loss carry, price index, spending cuts and medical costs. The separate Single longevity case matched 41 cash years through age 105, including the first Medicare surcharge from the two-year income lookback. A −100% brokerage return, an unsupported spouse age at the extended horizon and an unlisted stress each withheld the trial.
+
 ## Qualify Kansas native market batches
 
 Build the separate development workbook with `model_plan.py --test-kansas-native-market` and the normal author and package tools. Install the source runner with `package_macro.py --kansas-market-preflight`. The workbook checks the complete age-105 stress scope before running a batch. Each capture checks the dated Kansas policy and the financial assumptions. The report requires a complete matching batch. Brokerage stays at cost and paired paths use fixed inflation.
