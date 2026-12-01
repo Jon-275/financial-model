@@ -56,13 +56,14 @@ class OrderedInputs:
 class OrderedInputWorkbook:
     """Provide the logical Inputs sheet to the independent scenario reader."""
 
-    def __init__(self, workbook: Workbook) -> None:
+    def __init__(self, workbook: Workbook, *, expected_layout: str | None = None) -> None:
         """Require the explicit layout marker before admitting a reordered preview."""
         self.workbook = workbook
         self.sheetnames = workbook.sheetnames
         model = workbook['Inputs']
         self.version = model[input_order.MARKER].value
-        if self.version not in (input_order.VERSION, input_order.NATIVE_VERSION):
+        layouts = (input_order.VERSION, input_order.NATIVE_VERSION) if expected_layout is None else (expected_layout,)
+        if self.version not in layouts:
             raise ValueError('Missing the ordered input layout version.')
         self.inputs = OrderedInputs(model, workbook[input_order.SHEET])
 

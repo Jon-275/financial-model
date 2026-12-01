@@ -231,6 +231,23 @@ owner balances with the independent annual settlement. The tests also
 check the case with access ending at $50,000.01.
 [Scope and evidence](../docs/development/model-contracts.md#missouri-2028-live-age-65-worksheet)
 
+### Verify the shared Missouri age-65 donor
+
+Use `build_missouri_shared_age65_donor` with the macro-free five-state
+receipt preflight after staging one literal Missouri scenario. Supply the
+same dated owner and healthcare confirmations as the live builder. Keep
+the raw source and donor together for the private mount and pass the
+exact SHA-256 of the donor. The mount requires the original bytes of both files.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_shared_age65_donor
+```
+
+The generated binding lists the captured physical entries. Verify it
+checks the opening year and scenario, and omits only the 2028 retirement
+spending field from the fixed facts in the reviewed Joint transition.
+Single has no editable spending exception. [Donor scope](../docs/development/model-contracts.md#missouri-shared-age-65-donor)
+
 ### Verify the Missouri ordered reader
 
 The Python tests use disposable copies of the tracked ordered workbook. The

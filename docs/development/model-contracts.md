@@ -439,6 +439,12 @@ Calc reconciled the first funded draw on both sides of the $50,000 cliff and the
 
 The shared workbook still uses its existing private Missouri mode. Shared admission needs a dated age-65 continuation and negative state-switch checks. Live age-65 Mac Excel saves, Medicare calculations, lower-income retired Single, later senior years, markets and public admission remain open. Windows remains unverified.
 
+#### Missouri shared age-65 donor
+
+The age-65 compiler can prepare a separate two-year calculation package from a staged macro-free shared workbook. It verifies the original five-state preview and each Plan Inputs relay. The selected scenario must use literal Missouri and Single or Joint. The donor records the exact source digest and validates the captured dates and scenario entries. Use the matching shared mount to see the worksheet results.
+
+The 2027 close uses fixed working-year spending. A Joint case that enters retirement in 2028 can edit its retirement spending on **Plan Inputs**. The second year adds captured one-time expenses dated 2028 once before adding separately confirmed healthcare. Working Single keeps the same captured budget in both years. The sheets end in 2028. [Donor checks](../../tests/README.md#verify-the-shared-missouri-age-65-donor)
+
 #### Missouri two-year prepared workbook
 
 The macro-free workbook reprices the prepared Single or Joint draws independently. Open **Missouri 2027** for the first settlement, then **Missouri 2028** for the opening and second settlement. The 2028 sheet links the year, filing profile, owner ages, both private balances, cash, unpaid tax and unpaid bills to the 2027 calculation. The linked cash and obligations retain the settlement's $0.00000000001 units. The final closing records the 2029 opening. [Rebuild and verify](../../tests/README.md#verify-the-two-year-missouri-workbook)
