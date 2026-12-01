@@ -16,6 +16,23 @@ from model_plan import _arguments
 
 
 class OregonOrderedNativeRunnerTests(TestCase):
+    def test_excel_save_normalizes_only_observed_member_casing(self) -> None:
+        """Accept the Mac save while rejecting changed members, constants and strings."""
+        from oregon_native_acceptance import desktop_vba
+
+        expected = 'If receipt.Rows.Count < 2 Then detail = receipt.Address & "Keep .Rows and .Address"'
+        saved = 'If receipt.rows.count < 2 Then detail = receipt.address & "Keep .Rows and .Address"'
+        self.assertNotEqual(desktop_vba(saved), desktop_vba(expected))
+        trusted = desktop_vba(expected, ordered=True)
+        self.assertEqual(desktop_vba(saved, ordered=True), trusted)
+        for changed in (
+            saved.replace('receipt.rows', 'receipt.Columns'),
+            saved.replace('receipt.address ', 'receipt.AddressLocal '),
+            saved.replace('< 2', '< 3'),
+            saved.replace('Keep .Rows', 'Keep .rows'),
+        ):
+            self.assertNotEqual(desktop_vba(changed, ordered=True), trusted)
+
     def test_requires_an_explicit_runnable_option(self) -> None:
         """Keep the diagnostic and existing v7 architecture distinct."""
         options = _arguments(('--test-oregon-ordered-native-market', 'source.xlsx', 'plan.json'))

@@ -83,10 +83,13 @@ def exact(actual: object, expected: object) -> bool:
     return type(actual) is type(expected) and actual == expected
 
 
-def desktop_vba(text: str) -> tuple[str, ...]:
+def desktop_vba(text: str, *, ordered: bool = False) -> tuple[str, ...]:
     """Normalize only member casing rewritten by Excel, outside strings."""
     split = re.compile(r'("(?:[^"\n]|"")*")')
-    cases = re.compile(r'\.(?:count|hasformula|column|name|areas)\b|\bleft(?=\$\()', re.IGNORECASE)
+    members = 'count|hasformula|column|name|areas'
+    if ordered:
+        members += '|rows|address'
+    cases = re.compile(rf'\.(?:{members})\b|\bleft(?=\$\()', re.IGNORECASE)
     return tuple(''.join(token if i % 2 else cases.sub(lambda match: match[0].lower(), token)
                          for i, token in enumerate(split.split(line))) for line in text.splitlines())
 
@@ -116,7 +119,7 @@ def verify_saved_runner(binary: bytes) -> None:
     if set(modules) != expected or forms:
         raise ValueError('The Excel-saved VBA archive contains unexpected code or forms.')
     reviewed = _runner_source(False, None, oregon_market_preflight=True, ordered=ordered)
-    if desktop_vba(modules.pop(MODULE)) != desktop_vba(reviewed):
+    if desktop_vba(modules.pop(MODULE), ordered=ordered) != desktop_vba(reviewed, ordered=ordered):
         raise ValueError('The Excel-saved VBA source differs from the reviewed Oregon runner.')
     if any(line.strip() and not line.startswith('Attribute VB_')
            for source in modules.values() for line in source.splitlines()):
