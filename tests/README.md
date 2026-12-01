@@ -96,6 +96,26 @@ On November 30, 2026, Excel for Mac 16.115.26112215 saved and reopened three fic
 | Stale after active pension edit | `d33ef5c10d48194daf2b1387cf1da9701efd7c60212b69b86660fe53e37a86e4` | `ef904f4ab6cd8aa827f30049c267d9087c1f3522106c1e520a2c81f150623cc0` |
 | Invalid after a tax figure edit | `c12ea2bd640a493fec347c151e6fd70ef8ab8b04441675c90806969698a9fa68` | `593f6bd2f71e4933c473aa76974847510d8404de6802897a23e47c32bbdbc0c6` |
 
+## Verify Kansas market stresses
+
+Build with `--test-kansas-standard-stresses` for the macro-free preview. Choose a paired trial or a standard stress in **Risk_Trials**. The taxable brokerage stays at cost in every scenario. Traditional, Roth and HSA returns use the regular market assumptions. Keep **Vary annual inflation?** at `0` for paired paths. Named inflation stresses still use 4% or 5%.
+
+```sh
+KANSAS_STRESS_MATRIX=all PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_standard_stresses.py'
+```
+
+The comparison checks the 33 standard stresses, paired paths and the Kansas fiscal-year receipt against independent market and tax calculations. Omit `KANSAS_STRESS_MATRIX=all` for the representative checks used by CI. Calc matched 131 active cash years across all 33 standard stresses, one paired path and an additional Joint case. Five invalid setups withheld their trials. Saved batches remain unavailable in the preview. Windows remains unverified.
+
+On November 30, 2026, Excel for Mac 16.115.26112215 recalculated, saved and reopened five full-size fictional copies from `b4e28a2767403b0ebcf46e0a2b751757e22b2d7a`. The independent comparison verified the 3-year seeded market draw, 3-year flexible equity stress, 10-year Joint stress through age 105, 3-year medical-reserve stress and refusal of variable inflation. Both Excel and Calc kept saved batches disabled.
+
+| Fictional copy | Source workbook SHA-256 | Mac save SHA-256 |
+| --- | --- | --- |
+| Seeded market draw | `df37a9fbfc7ef88d92290f0c5a48b1fc3644ef307772395c6d9a7f30674e3990` | `e45c5a2e71ce01672307fbfb78f432708646a775675b78f0e11b6bce54b10cac` |
+| Flexible equity stress | `0ae66806291ce739b2c9b7c01f113c803b3334d49f116da4349a9ececb0a28dc` | `3dd42b0c058cad9719b6607ca07710291a172caebb580f1801685796855c2da2` |
+| Joint combined stress | `cb38c18c14dd71a3c3f8c72eb9c1b3b08b2e32f83bda86289f15e31db781b3c3` | `db8b49b70b9329ce70759c68cd66087e9fc7b1f9ada1c61d1dfd8ad08163e8f9` |
+| Medical reserve stress | `5ffd2aeb4976a67ba6f056c9aa171e724ea3fab4f9788c9d5ac80f58ba2e516b` | `bdedb345e60f53baa2ea1bc1b068ff8e981fa75d38bd03d66a995e9885a2289d` |
+| Variable inflation withheld | `a3da6247cbe1090d40569e3eb7f5d71c2f62795879166c26864d0efb8f17eb33` | `4d0aff2c5ba595ad89cf6cd3758d0a70391bc0aa6845f0282dd45af724764fb8` |
+
 ## Verify ordered inputs
 
 Build the macro-free preview from the fictional template to test the layout and
