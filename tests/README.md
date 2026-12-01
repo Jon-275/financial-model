@@ -91,6 +91,24 @@ PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_misso
 
 The Calc check compares the selected draw and dated opening with the independent exhaustive search. It exercises the first funded result, the least unpaid result, both draw orders, the final cent at the scope limit, and a draw formula overwritten by hand. [Selection rules and follow-up](../docs/development/model-contracts.md#missouri-automatic-workbook-draws)
 
+### Verify prepared Missouri draws at larger balances
+
+Use the scoped Python interval search to prepare a portable workbook at larger accessible balances. Save these fictional inputs as `scratch/missouri-interval-case.json` from the repository root. The example puts $20,000 of accessible retirement savings behind a Single case with a federal deduction cliff. [Worksheet input labels](#verify-the-missouri-proposed-draw-worksheet)
+
+```json
+{"B11": 49999.98, "B12": 35000, "B13": 20000, "B16": 0, "B17": 0, "B18": 0, "B19": 0, "B20": 44908.93}
+```
+
+```sh
+mkdir -p scratch
+python3 tools/missouri_interval_worksheet.py scratch/missouri-interval.xlsx \
+  --case-json scratch/missouri-interval-case.json \
+  --federal-workbook workbook/retirement-model.xlsm --october-2025-cpi 324.800
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_missouri_interval_worksheet.py'
+```
+
+Read **Prepared owner draw**, **Cash direction** and the 2028 opening on **Missouri 2027**. **MO Interval Receipt** records the input snapshot, the margins of the visited intervals, and the preceding cent where applicable. Rebuild from the case JSON after an edit. The Calc check reprices the prepared draw and withholds results if the facts or owner or tax closing do not reconcile. [Limits and evidence](../docs/development/model-contracts.md#missouri-prepared-interval-workbook)
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.

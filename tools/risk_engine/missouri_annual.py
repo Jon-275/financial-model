@@ -68,7 +68,7 @@ class MissouriAnnualSettlement:
 
 def settle_missouri_2027_annual(
     brackets: MissouriBracketForecast, tables: TaxTables, opening: MissouriAnnualOpening, income: MissouriFundingInputs,
-    owners: tuple[MissouriOwnerDraw, ...], *, first_owner: int, bills_due_cents: int,
+    owners: tuple[MissouriOwnerDraw, ...], *, first_owner: int, bills_due_cents: int, capture_intervals: bool = False,
 ) -> MissouriAnnualSettlement:
     """Settle one 2027 year and produce a dated handoff without repricing the next year.
 
@@ -96,12 +96,13 @@ def settle_missouri_2027_annual(
             raise ValueError('Missouri Single requires owner 1 as the first owner.')
         funding = settle_missouri_2027_single_cash(
             brackets, tables, income, owners[0], cash_before_draw_cents=ordinary_cents, bills_due_cents=bills_due_cents,
-            cash_adjustment=carry,
+            cash_adjustment=carry, capture_intervals=capture_intervals,
         )
     else:
         funding = settle_missouri_2027_joint_cash(
             brackets, tables, income, (owners[0], owners[1]), first_owner=first_owner,
             cash_before_draw_cents=ordinary_cents, bills_due_cents=bills_due_cents, cash_adjustment=carry,
+            capture_intervals=capture_intervals,
         )
 
     draws = tuple(Decimal(cents).scaleb(-2) for cents in funding.owner_draw_cents)

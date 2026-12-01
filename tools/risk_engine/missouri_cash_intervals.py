@@ -1,12 +1,23 @@
 """Shared cent-grid stepping for the guarded Missouri cash searches."""
 
 from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
 from decimal import Decimal
 from itertools import pairwise
 
 
 MAX_AGI = 200_000
 MAX_CASH_CENTS = 100_000_000
+
+
+@dataclass(frozen=True, slots=True)
+class CashIntervalEvidence:
+    """Record the margins at both inclusive ends of a visited cent interval."""
+
+    first_cent: int
+    last_cent: int
+    first_margin: Decimal
+    last_margin: Decimal
 
 
 def require_cash_adjustment(amount: Decimal) -> None:
@@ -39,15 +50,22 @@ def band_spans(start: int, stop: int, band_at: Callable[[int], int]) -> Iterator
     yield from pairwise(sorted(boundaries))
 
 
-def select_cash_cent(spans: Iterable[tuple[int, int]], margin: Callable[[int], Decimal]) -> tuple[int, Decimal]:
+def select_cash_cent(
+    spans: Iterable[tuple[int, int]], margin: Callable[[int], Decimal], *,
+    evidence: list[CashIntervalEvidence] | None = None,
+) -> tuple[int, Decimal]:
     """Find first funding or best cash across ordered spans with rising margins."""
     selected = 0
     best = margin(selected)
     if best >= 0:
+        if evidence is not None:
+            evidence.append(CashIntervalEvidence(0, 0, best, best))
         return selected, best
     for start, stop in spans:
         endpoint = stop - 1
         cash = margin(endpoint)
+        if evidence is not None:
+            evidence.append(CashIntervalEvidence(start, endpoint, margin(start), cash))
         if cash >= 0:
             selected = first_true(start, stop, lambda cents: margin(cents) >= 0)
             return selected, margin(selected)

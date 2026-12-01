@@ -77,6 +77,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_kansas_annual_preview.py'
       - name: Reconcile guarded Missouri proposed draws and dated openings in Calc
         run: python -m unittest discover -s tests -p 'test_risk_missouri_worksheet.py'
+      - name: Reprice prepared Missouri interval selections in Calc
+        run: python -m unittest discover -s tests -p 'test_risk_missouri_interval_worksheet.py'
       - name: Reconcile state and household choices in the release workbook
         run: python tests/state_filing_preview_acceptance.py "$RISK_TEST_WORKBOOK" --runtime
       - name: Reconcile Texas annual workbooks in Calc
