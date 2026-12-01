@@ -226,6 +226,20 @@ this mode.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_dated_marketplace
 ```
 
+Use `--test-oregon-ordered-marketplace` to build the same dated diagnostic
+with the ordered Plan Inputs form. Follow **Oregon state details** in the
+section index. Enter each active year’s eligibility by adult and the Oregon
+assessable hours for any worker with wages. Use the same scenario column on
+both sheets. The existing Plan Inputs form still ends with one-time expenses.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_ordered_marketplace
+```
+
+The independent reader `oregon_ordered_reader.read_details` checks the written
+entries, dates and adult labels and reconciles them with the saved calculation.
+This preview is macro-free. Native saved market batches are disabled.
+
 To replay the Mac check from the repository root, build a disposable package and
 generate the two fictional fixtures.
 

@@ -12,7 +12,7 @@ from oregon_chart_cutoffs import chart_cutoff_formulas
 from oregon_workbook import ACTIVE, SCOPE_CELL
 from oregon_year_context import DATED_SCHEDULE, _dated_schedule
 import oregon_marketplace_worksheet as marketplace
-from state_catalog import OREGON_MARKETPLACE_INPUT_ROWS
+import oregon_state_details as details
 from published_tax import indexed
 from risk_engine.oregon_calendar import OregonCalendarYear, OregonPolicyCalendar
 from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
@@ -25,7 +25,7 @@ MAX_END_AGE = 105
 LAST_STRESS_YEAR = 2026 + MAX_END_AGE - MIN_OPENING_AGE
 CALENDAR_ID_ROW = LAST_STRESS_YEAR - FIRST_YEAR + 5
 CALENDAR_ID_ADDRESS = f'B{CALENDAR_ID_ROW}'
-HOURS_ROWS = {2027: (143, 144), 2028: (145, 146)}
+HOURS_ROWS = details.HOURS
 CASH_SCOPE_ERROR = 'Check Oregon year and funding amounts'
 TRIAL_ERROR = 'Choose trial 1 with zero market variation or trial 2201 with fixed inflation settings'
 FORECAST = OregonIndexedIncomeForecast(
@@ -53,6 +53,7 @@ class Year:
     columns: dict[str, str]
     full_horizon: bool = False
     marketplace: bool = False
+    ordered: bool = False
 
     def schedule(self, field: str) -> str:
         """Map legacy cell-address keys to fields in the designated dated row."""
@@ -91,9 +92,10 @@ def full_horizon_calendar() -> OregonPolicyCalendar:
     return calendar
 
 
-def configure(model: ModuleType, *, full_horizon: bool = False, with_marketplace: bool = False) -> dict[int, Year]:
+def configure(model: ModuleType, *, full_horizon: bool = False, with_marketplace: bool = False,
+              ordered: bool = False) -> dict[int, Year]:
     """Write fixed dated assumptions and authorize only the verified fact pattern."""
-    if full_horizon and with_marketplace:
+    if (full_horizon and with_marketplace) or (ordered and not with_marketplace):
         raise ValueError('Select the two-year Oregon Marketplace settlement.')
     calendar = full_horizon_calendar() if full_horizon else None
     forecasts = (FORECAST,) if calendar is None else tuple(
@@ -134,21 +136,24 @@ def configure(model: ModuleType, *, full_horizon: bool = False, with_marketplace
                 checks.append(f'NOT(_xlfn.ISFORMULA({address}))')
         model.put(DATED_SCHEDULE, f'{verified}{row}', f'=IFERROR(AND({",".join(checks)}),FALSE())')
     columns['verified'] = verified
-    years = {year: Year(year, columns, full_horizon, with_marketplace)
+    years = {year: Year(year, columns, full_horizon, with_marketplace, ordered)
              for year in range(FIRST_YEAR, FIRST_YEAR + end - 1)}
     if calendar is not None:
         model.put(DATED_SCHEDULE, f'A{CALENDAR_ID_ROW}', 'Forecast assumption identity', 'header')
         model.put(DATED_SCHEDULE, CALENDAR_ID_ADDRESS, calendar.identity)
-    for year, rows in HOURS_ROWS.items():
-        for owner, row in zip(('Primary', 'Spouse'), rows, strict=True):
-            model.put('Inputs', f'A{row}', f'{owner} Oregon assessable hours in {year}', 'label')
-            model.put('Inputs', f'B{row}', f'=INDEX($D{row}:$F{row},1,$B$4)', 'input_active')
-            for column in 'DEF':
-                model.put('Inputs', f'{column}{row}', '', 'input')
-            model.put('Inputs', f'G{row}', 'Enter Workers’ Benefit Fund hours for each job with wages.', 'note')
+    if not ordered:
+        for year, rows in HOURS_ROWS.items():
+            for owner, row in zip(('Primary', 'Spouse'), rows, strict=True):
+                model.put('Inputs', f'A{row}', f'{owner} Oregon assessable hours in {year}', 'label')
+                model.put('Inputs', f'B{row}', f'=INDEX($D{row}:$F{row},1,$B$4)', 'input_active')
+                for column in 'DEF':
+                    model.put('Inputs', f'{column}{row}', '', 'input')
+                model.put('Inputs', f'G{row}', 'Enter Workers’ Benefit Fund hours for each job with wages.', 'note')
     model.put('Inputs', 'A147', 'Oregon plan scope', 'label')
     if with_marketplace:
-        marketplace.configure_inputs(model)
+        marketplace.configure_inputs(model, ordered=ordered)
+    if ordered:
+        model.MODULES.append(details.SHEET)
     model.put('Inputs', SCOPE_CELL, scope_formula(years, full_horizon=full_horizon), 'note')
     return years
 
@@ -187,8 +192,9 @@ def scope_formula(years: dict[int, Year], *, full_horizon: bool = False) -> str:
         ('AND(B51=B25,Asset_Allocation!B99=0,Asset_Allocation!C99=0,'
          'MAX(Asset_Allocation!B104:C105)=0)', 'Use brokerage at cost with zero returns and investment income'),
     ]
+    ordered = years[FIRST_YEAR].ordered
     if years[FIRST_YEAR].marketplace:
-        checks[5:6] = marketplace.scope_checks()
+        checks[5:6] = marketplace.scope_checks(ordered=ordered)
     if full_horizon:
         first, last = years[FIRST_YEAR].schedule('verified'), years[LAST_STRESS_YEAR].schedule('verified')
         dates = first + ':' + last.split('!', 1)[1]
@@ -207,8 +213,15 @@ def scope_formula(years: dict[int, Year], *, full_horizon: bool = False) -> str:
         first = f'AND({working},OR(NOT({joint}),B126>0))'
         second = f'AND({working},{joint},B126<1)'
         for row, has_wages in ((primary, first), (spouse, second)):
+            if ordered:
+                raw = details.selected(row)
+                absent = f'AND(B{row}=0,OR(ISBLANK({raw}),{details.literal(row)}))'
+                ready = (f'IF(B53<B8+{offset},TRUE(),IF({has_wages},'
+                         f'AND({details.literal(row)},B{row}>=0,B{row}<=8784),{absent}))')
+            else:
+                ready = f'IF({has_wages},AND(ISNUMBER(INDEX(D{row}:F{row},1,B4)),B{row}>=0,B{row}<=8784),TRUE())'
             checks.append((
-                f'IF({has_wages},AND(ISNUMBER(INDEX(D{row}:F{row},1,B4)),B{row}>=0,B{row}<=8784),TRUE())',
+                ready,
                 'Enter assessable hours for each Oregon worker and year',
             ))
     result = '"OK"'
@@ -217,7 +230,8 @@ def scope_formula(years: dict[int, Year], *, full_horizon: bool = False) -> str:
     return f'=IFERROR(IF(EXACT(B136,"OR"),{result},""),"Check Oregon plan inputs")'
 
 
-def trial_gate(annual_validation: str, *, full_horizon: bool = False, with_marketplace: bool = False) -> str:
+def trial_gate(annual_validation: str, *, full_horizon: bool = False, with_marketplace: bool = False,
+               ordered: bool = False) -> str:
     """Allow only expected-return inspection and preserve Medicare history."""
     if full_horizon:
         return (f'IF(Inputs!$B$129<>"OK",Inputs!$B$129,IF(AL5<>"OK",AL5,'
@@ -225,7 +239,8 @@ def trial_gate(annual_validation: str, *, full_horizon: bool = False, with_marke
                 'EXACT(Inputs!$B$137,Trial_Inputs!$B$137))),"Check trial inputs",'
                 'IF(AND(Inputs!$B$137="Joint",OR(Inputs!$B$54<$F$3,Inputs!$B$9+$F$3-Inputs!$B$8>120)),'
                 f'"Check survivor and spouse ages for this Oregon trial",{annual_validation}))))')
-    coverage_matches = (''.join(f',Inputs!$B${row}=Trial_Inputs!$B${row}' for row in OREGON_MARKETPLACE_INPUT_ROWS)
+    rows = sorted(row for pair in marketplace.coverage_rows(ordered).values() for row in pair)
+    coverage_matches = (''.join(f',Inputs!$B${row}=Trial_Inputs!$B${row}' for row in rows)
                         if with_marketplace else '')
     return (
         'IF(AND(Risk_Settings!$B$32=0,OR(Risk_Trials!$B$3=2201,'
@@ -302,7 +317,8 @@ def search_fields(
         bounds.extend(f'({deduction}+{edge})' for edge in chart)
     required = (f'ISNUMBER({mandatory}),{mandatory}>=0,{mandatory}<={traditional}'
                 if policy.full_horizon else f'{p("T")}=0')
-    healthcare = f'{marketplace.annual_guard(policy.year, p, health, prior_tax_index)},' if policy.marketplace else ''
+    healthcare = (f'{marketplace.annual_guard(policy.year, p, health, prior_tax_index, ordered=policy.ordered)},'
+                  if policy.marketplace else '')
     guard = (f'IFERROR(AND({active},{p("B")}={policy.year},{policy.schedule("verified")},'
              f'{healthcare}{early_chart}OR({brokerage}=0,{p("AB")}=1),'
              f'{required},{cash("J")}=0,{ordinary}>=0,{cap}>=0,{ordinary}+{cap}<=10000000),FALSE())')

@@ -22,6 +22,8 @@ _BASE_TAX = (0, 0, 27, 61, 101, 148, 202, 263)
 _TAX_RATES = (0, .02, .025, .03, .035, .04, .045, .047)
 _FEDERAL_DEDUCTION_BOUNDS = (25_000, 50_000, 100_000, 125_000)
 _FEDERAL_DEDUCTION_RATES = (.35, .25, .15, .05, 0)
+_PRIVATE_PENSION_CAP = 6_000
+_PRIVATE_PENSION_SINGLE_LIMIT = 25_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,10 +157,10 @@ def _estimate_owner_tax(
                    else 0 for person in owners)
     public = sum(max(0, min(48_967, person.qualified_public_pension) - exempt_social)
                  for person, exempt_social in zip(owners, social, strict=True))
-    private_limit = 32_000 if combined else 25_000
+    private_limit = 32_000 if combined else _PRIVATE_PENSION_SINGLE_LIMIT
     private_phaseout = max(0, household_agi - sum(person.federal_taxable_social_security for person in owners)
                            - private_limit)
-    private = max(0, sum(min(6_000, person.qualified_private_pension) for person in owners) - private_phaseout)
+    private = max(0, sum(min(_PRIVATE_PENSION_CAP, person.qualified_private_pension) for person in owners) - private_phaseout)
     federal_rate = _FEDERAL_DEDUCTION_RATES[bisect_left(_FEDERAL_DEDUCTION_BOUNDS, household_agi)]
     federal_deduction = min(10_000 if combined else 5_000, eligible_federal_tax * federal_rate)
     senior_or_blind = sum(int(person.age >= 65) + int(person.blind) for person in owners)
