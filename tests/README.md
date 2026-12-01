@@ -68,6 +68,18 @@ opening year, state and filing dropdowns and ages. Add the worked expense,
 switch scenarios, save a disposable copy, and inspect the result in Summary
 and the 2032 projection row.
 
+## Verify the Missouri proposed-draw worksheet
+
+Build a disposable macro-free worksheet with an explicit assumption for the missing October 2025 CPI-U. Open **Missouri 2027** to enter a fictional Single or Joint case and a proposed withdrawal. Keep the opening state, amounts and ages in scope. Read **Input check**, then **Cash direction** and the dated closing balances. The **MO Calculation** sheet contains the forecast chart and the tax and payment formulas.
+
+```sh
+mkdir -p scratch
+python3 tools/missouri_worksheet.py scratch/missouri-2027.xlsx --october-2025-cpi 324.800
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_missouri_worksheet.py'
+```
+
+The worksheet prices an entered draw. Use the independent Python search to select a draw. The Calc check reconciles tax, owner allocations, cash direction and the 2028 opening, including exact payment and fractional carry. Directly entering 2028 or a formula in an input withholds the quote. [Scope and sources](../docs/development/model-contracts.md#missouri-proposed-draw-worksheet)
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.
