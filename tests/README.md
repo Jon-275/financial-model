@@ -574,6 +574,19 @@ Windows remains unverified.
 | Joint live edit | `92914ce690b0d2e482041f5b5d513d3adff684757949e90c74c91d1a9834ef54` | `e555d21ac4f78e86d16a6738e3a43e14fe7227c8bb71b331c53ffbbcc3b6dc70` |
 | Precision refusal | `c6eb90eb971f59079dd3c37ce07155ba9f8f53c492026c040372896c049a2476` | `f5d77fa0d47d3220a9a3978592f4f3cecea01f2fb5361325c3963bdfbb224a7b` |
 
+### Verify combined credits in the shared annual engine
+
+The independent annual engine accepts `OregonProjectionYear.ira_facts`
+for both 2027 and projected 2028. This route checks dated Marketplace
+coverage and qualified IRA ownership before pricing both credits at each
+candidate withdrawal. It settles the chosen draw through the common annual
+cash ledger. The cases cover both filing choices and unpaid spending carry
+after account exhaustion.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_shared_oregon_combined_annual
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use
