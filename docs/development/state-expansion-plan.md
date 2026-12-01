@@ -127,6 +127,31 @@ The private report check found a preview condition that hid seven valid stress r
 
 Release work remains open for Oregon’s combined credits and Missouri’s longer-horizon market calculations. Review the matching workbook, PDF and download links after all 12 native combinations pass on the release candidate. Windows remains unverified.
 
+#### Ordinary Oregon in the integrated native workbook
+
+The next private build kept the improved report and added native market runs for Oregon household plans with ordinary income and brokerage cash held at cost. Both filing profiles used variable inflation and all 33 standard stresses, including the age-105 stress. The archived numbers refer to Mac Excel 16.115.26112215, and the workbook source kept the same Missouri worksheet evidence.
+
+| Oregon filing | Mac Excel run | Independent comparison | Reopened SHA-256 |
+| --- | ---: | --- | --- |
+| Single | 234.609 s | 4,214 annual, 579,405 trial, 14,376 ranked funding and 16,380 tax receipt values | `96f471f6b38883385b5d44c45c010f835e80098bd259d94de1dbd3c101782fb9` |
+| Joint | 239.328 s | 4,214 annual, 579,405 trial, 14,376 ranked funding and 16,380 tax receipt values | `817596b6299685604339a9085bbf829befe9ec316ee1e09688017cd2d3853647` |
+
+The corrected six-page Mac Excel and tagged Calc reports matched a freshly saved California case on the private candidate. Both matched the same 253 Summary cells and the saved path prices. The native chart check compared 52 positions within 0.473 pt. The tagged report matched 20 plotted data positions within 0.038 pt.
+
+The corrected native six-page Oregon Single PDF from the 1,000-pair save matched 322 Summary cells and 183 chart positions within 0.537 pt. It shows the Oregon Single tax scope on every page and labels ages 62, 77, 92 and 105. Its SHA-256 is `a52f99b0a4458cad4ed848d73da442480da73b9618e20fd7f26fe7cdf62044df`.
+
+The corrected tagged Calc rehearsal retained the checked workbook's currency display and all four age labels. It matched the same 322 cells and 176 chart points within 0.034 pt. The tags, page order and chart description passed. Its SHA-256 is `fff44ebbf155439710a4ab8afff47e21c5fd577b8a747223240f7acdca267009`.
+
+Four five-pair Mac checks on the same build matched the independent California, Florida, Texas and Kansas Single calculations. Each matched 43 outcomes after reopening and left the Oregon receipts inactive. The full twelve-case release matrix is still open.
+
+#### Missouri market continuation and Oregon combined credits
+
+The Missouri worksheet independently matched 30 cash and tax stress paths through 2031. The three longer paths reach age 100 or 105 and still need the longer state tax and healthcare schedule. Mac Excel saved the selected Joint market trial, and the independent check used its 2031 closing owner balance, unpaid bills and 2030 income to model the following year on the same random stream. All 35 regression cases passed. The extra year is an independent projection. The native Missouri runner still needs the full age range, dated healthcare and required withdrawals, as well as its saved receipts.
+
+Oregon's combined retirement-income and Marketplace credits still use selected live worksheet paths. An independent 2029 check carried the verified 2028 brokerage, cost basis and unpaid costs into Medicare only after the IRA reached exactly zero. It rejected a $0.0001 remaining balance and used the 2027 income from the same path for the Medicare surcharge. The native runner still needs to verify that handoff, later years with positive IRA balances, and the full set of sampled returns and inflation paths. Both states continue to withhold a current market report where those checks are still open.
+
+Publish only after the final six-state workbook and matching PDF pass the full native matrix. Windows remains unverified.
+
 ## State rules and source checks
 
 | State | Model work | Primary sources |
