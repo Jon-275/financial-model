@@ -31,6 +31,7 @@ import workbook_guide
 import native_risk
 import oregon_dated_settlement
 import oregon_marketplace_worksheet
+import oregon_state_details
 import oregon_workbook
 import oregon_market_receipt
 import oregon_market_workbook
@@ -687,6 +688,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Build the ordered Inputs preview with California and Florida base projections.')
     states.add_argument('--test-ordered-inputs-runtime', action='store_true',
                         help='Build the ordered workbook for Mac native qualification.')
+    states.add_argument('--test-ordered-state-catalog-runtime', action='store_true',
+                        help='Build the ordered CA, FL and TX workbook for Mac native qualification.')
     states.add_argument('--test-state-filing-runtime', action='store_true',
                         help='Author the combined state and household candidate for native qualification.')
     states.add_argument('--test-texas-annual-preview', action='store_true',
@@ -701,6 +704,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author a guarded 2027–2028 Oregon workbook and expected-return trial.')
     states.add_argument('--test-oregon-dated-marketplace', action='store_true',
                         help='Author a disposable Oregon Marketplace worksheet for 2027 and 2028.')
+    states.add_argument('--test-oregon-ordered-marketplace', action='store_true',
+                        help='Use Plan Inputs and State Details for dated Oregon Marketplace estimates.')
     states.add_argument('--test-oregon-market-receipt', action='store_true',
                         help='Inspect Oregon market receipt freshness without enabling saved results.')
     states.add_argument('--test-oregon-full-horizon', action='store_true',
@@ -728,9 +733,11 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error('Use the Florida state pilot separately from the Single filing workbook.')
     if (options.test_ordered_inputs or options.test_ordered_inputs_runtime or options.test_state_filing_preview or options.test_state_filing_runtime
             or options.test_texas_annual_preview or options.test_state_catalog_runtime
+            or options.test_ordered_state_catalog_runtime
             or options.test_kansas_annual_preview
             or options.test_oregon_annual_preview or options.test_oregon_dated_context
             or options.test_oregon_dated_settlement or options.test_oregon_dated_marketplace
+            or options.test_oregon_ordered_marketplace
             or options.test_oregon_market_receipt
             or options.test_oregon_full_horizon or options.test_oregon_native_market) and old_filing_mode:
         parser.error('Select the combined state and filing mode on its own.')
@@ -748,14 +755,16 @@ def main() -> None:
     legacy_oregon = (options.test_oregon_annual_preview or options.test_oregon_dated_context
                      or options.test_oregon_market_receipt)
     with_oregon_full_horizon = options.test_oregon_full_horizon or options.test_oregon_native_market
-    with_marketplace = options.test_oregon_dated_marketplace
+    ordered_oregon = options.test_oregon_ordered_marketplace
+    with_marketplace = options.test_oregon_dated_marketplace or ordered_oregon
     with_oregon_settlement = options.test_oregon_dated_settlement or with_oregon_full_horizon or with_marketplace
     with_oregon_preview = legacy_oregon or with_oregon_settlement
-    with_state_catalog = options.test_texas_annual_preview or options.test_state_catalog_runtime or with_oregon_preview
+    catalog_runtime = options.test_state_catalog_runtime or options.test_ordered_state_catalog_runtime
+    ordered_runtime = options.test_ordered_inputs_runtime or options.test_ordered_state_catalog_runtime
+    with_state_catalog = options.test_texas_annual_preview or catalog_runtime or with_oregon_preview
     with_state_preview = (options.test_ordered_inputs or options.test_state_filing_preview
                           or options.test_texas_annual_preview or with_oregon_preview)
-    with_state_runtime = (options.test_ordered_inputs_runtime or options.test_state_filing_runtime
-                          or options.test_state_catalog_runtime)
+    with_state_runtime = ordered_runtime or options.test_state_filing_runtime or catalog_runtime
     with_state_filing = with_state_preview or with_state_runtime
     with_multi_state_policy = options.test_florida_policy or options.test_multi_state_runtime or with_state_filing
     with_state_policy = options.test_california_policy or with_filing_identity or with_multi_state_policy
@@ -763,11 +772,11 @@ def main() -> None:
     trial_diagnostic = options.test_single_native_profile or with_history
     with_kansas_preview = options.test_kansas_annual_preview
     diagnostic = options.test_single_filing_profile or trial_diagnostic or with_kansas_preview
-    ordered_inputs = options.test_ordered_inputs or options.test_ordered_inputs_runtime
+    ordered_inputs = options.test_ordered_inputs or ordered_runtime or ordered_oregon
     inputs(wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history,
            with_state_filing=with_state_filing or with_kansas_preview, with_ordered_inputs=ordered_inputs)
     oregon_years = (oregon_dated_settlement.configure(m, full_horizon=with_oregon_full_horizon,
-                                                    with_marketplace=with_marketplace)
+                                                    with_marketplace=with_marketplace, ordered=ordered_oregon)
                     if with_oregon_settlement else None)
     if legacy_oregon:
         oregon_workbook.configure(m)
@@ -846,7 +855,7 @@ def main() -> None:
         _diagnostic_single_household(wb, with_irmaa_history=with_history, with_oregon_preview=legacy_oregon,
                                      oregon_years=oregon_years)
     if with_marketplace:
-        oregon_marketplace_worksheet.bind_healthcare(m)
+        oregon_marketplace_worksheet.bind_healthcare(m, ordered=ordered_oregon)
     market_display = ({(sheet, address): cells[sheet][address]
                        for sheet, address in oregon_market_workbook.DISPLAY_FIELDS}
                       if options.test_oregon_native_market else {})
@@ -860,6 +869,7 @@ def main() -> None:
                           with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview,
                           with_oregon_settlement=with_oregon_settlement,
                           with_oregon_marketplace=with_marketplace,
+                          with_oregon_state_details=ordered_oregon,
                           with_oregon_full_horizon=with_oregon_full_horizon)
     if options.test_oregon_native_market:
         oregon_market_workbook.configure(m, wb, oregon_years, END, market_display)
@@ -886,11 +896,13 @@ def main() -> None:
         kansas_annual_preview.configure(m)
     extra_sheets = []
     if ordered_inputs:
-        put('Inputs', 'D136', 'FL')
+        put('Inputs', 'D136', 'TX' if options.test_ordered_state_catalog_runtime else 'FL')
+        if options.test_ordered_state_catalog_runtime:
+            put('Inputs', 'G128', 'California only. Other states ignore this amount.')
         put('Inputs', 'D137', 'Single')
         put('Inputs', 'D11', 1)
         input_order.configure(put, cells['Inputs'], lambda address: wb['Inputs'][address].value,
-                              native=options.test_ordered_inputs_runtime)
+                              native=ordered_runtime)
         for address, value in cells['Market_Paths'].items():
             if isinstance(value, str) and 'ISFORMULA(Inputs!' in value:
                 put('Market_Paths', address, input_order.entry_checks(value))
@@ -900,10 +912,14 @@ def main() -> None:
                     put(sheet, address, visible)
         for address, text in input_order.START_HERE.items():
             put('README', address, text)
-        if not options.test_ordered_inputs_runtime:
+        if not ordered_runtime:
             put('README', 'B14', 'Review and save the base plan')
             put('README', 'B15', 'This preview shows the base projection. Save a PDF from Summary to keep a result.')
             put('Summary', 'K22', 'Market risk is unavailable in this preview.')
+        if ordered_oregon:
+            put('Inputs', input_order.MARKER, oregon_state_details.VERSION, 'note')
+            put(input_order.SHEET, 'H19', 'Oregon state details', 'report_link')
+            put('README', 'B15', 'For Oregon, open State Details. Inspect the dated base plan and available trial.')
         put('Summary', f'B{input_record.SECOND_ROW + 5}',
             'Input amounts use opening-year prices. See Plan Inputs for detailed healthcare settings.')
         put('Asset_Allocation', 'A2', 'Review the assumptions and choose both investment profiles on Plan Inputs.')

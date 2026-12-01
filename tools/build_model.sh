@@ -3,11 +3,11 @@ set -euo pipefail
 
 candidate_mode=
 case ${1:-} in
-  --california-candidate|--state-filing-candidate|--ordered-inputs-candidate) candidate_mode=$1; shift ;;
+  --california-candidate|--state-filing-candidate|--ordered-inputs-candidate|--ordered-state-catalog-candidate) candidate_mode=$1; shift ;;
 esac
 
 if [[ $# -ne 2 ]]; then
-  printf 'Usage: %s [--california-candidate|--state-filing-candidate|--ordered-inputs-candidate] BASELINE.xlsx OUTPUT.xlsm\n' "$0" >&2
+  printf 'Usage: %s [--california-candidate|--state-filing-candidate|--ordered-inputs-candidate|--ordered-state-catalog-candidate] BASELINE.xlsx OUTPUT.xlsm\n' "$0" >&2
   exit 2
 fi
 
@@ -25,6 +25,7 @@ if [[ -n "$candidate_mode" ]]; then
   temp_dir=$(mktemp -d "$output_dir/.workbook-candidate.XXXXXXXX")
   case "$candidate_mode" in
     --ordered-inputs-candidate) set -- --test-ordered-inputs-runtime ;;
+    --ordered-state-catalog-candidate) set -- --test-ordered-state-catalog-runtime ;;
     --state-filing-candidate) set -- --test-state-filing-runtime ;;
     --california-candidate) set -- --test-california-policy ;;
   esac
@@ -52,6 +53,8 @@ PYTHON
 elif [[ "$candidate_mode" == --ordered-inputs-candidate ]]; then
   # The draft already has the ordered editor and uses the combined market schema.
   set -- --test-state-filing-runtime
+elif [[ "$candidate_mode" == --ordered-state-catalog-candidate ]]; then
+  set -- --test-state-catalog-runtime
 fi
 "$python_bin" "$tool_dir/native_bootstrap.py" "$draft" \
   "$temp_dir/example/retirement-model.xlsx" --soffice "$office_bin" "$@"
@@ -63,6 +66,9 @@ if [[ -n "$candidate_mode" ]]; then
   if [[ "$candidate_mode" == --state-filing-candidate || "$candidate_mode" == --ordered-inputs-candidate ]]; then
     runner=--state-filing-preflight
     audit_mode=--state-filing-candidate
+  elif [[ "$candidate_mode" == --ordered-state-catalog-candidate ]]; then
+    runner=--state-catalog-preflight
+    audit_mode=--state-catalog-candidate
   fi
   "$python_bin" "$tool_dir/package_macro.py" "$runner" "$temp_dir/example/retirement-model.xlsx" "$candidate"
   "$python_bin" -S -B "$tool_dir/check_workbook_commit.py" "$audit_mode" "$candidate"

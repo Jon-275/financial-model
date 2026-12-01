@@ -151,6 +151,7 @@ def load_fixture(directory: Path) -> dict[str, Any]:
         raise ValueError('The fixture manifest does not match the desktop catalog.')
     source = check_source(fixture['commit'], fixture['source_sha256'])
     with Workbook(BytesIO(source)) as pinned_workbook:
+        pinned_ordered = input_order.SHEET in pinned_workbook.parts
         metadata = pinned_workbook['Risk_Data']
         if (metadata['Z2'].value, metadata['Z4'].value) != (fixture['risk_schema'], fixture['risk_engine']):
             raise ValueError('The fixture risk format differs from the pinned source workbook.')
@@ -168,6 +169,9 @@ def load_fixture(directory: Path) -> dict[str, Any]:
     with ZipFile(BytesIO(source)) as pinned, ZipFile(input_path) as prepared:
         if pinned.read('xl/vbaProject.bin') != prepared.read('xl/vbaProject.bin'):
             raise ValueError('The desktop input VBA project differs from the pinned source.')
+    with Workbook(input_path) as prepared:
+        if (input_order.SHEET in prepared.parts) != pinned_ordered:
+            raise ValueError('The desktop input layout differs from the pinned source.')
     check_workbook(input_path, fixture, pairs=pairs)
     return fixture
 
@@ -207,12 +211,12 @@ def prepare(source: Path, revision: str, expected: str, directory: Path, case: s
     write_json(directory / 'fixture.json', fixture)
 
 
-def reference_authoring_options(schema: str) -> tuple[str, ...]:
+def reference_authoring_options(schema: str, *, ordered: bool = False) -> tuple[str, ...]:
     """Keep edited benchmarks on the state policy of their pinned release."""
     if schema == state_catalog.NATIVE_SCHEMA:
-        return ('--test-state-catalog-runtime',)
+        return ('--test-ordered-state-catalog-runtime' if ordered else '--test-state-catalog-runtime',)
     if schema == STATE_FILING_NATIVE_SCHEMA:
-        return ('--test-state-filing-runtime',)
+        return ('--test-ordered-inputs-runtime' if ordered else '--test-state-filing-runtime',)
     if schema == MULTI_STATE_NATIVE_SCHEMA:
         return ('--test-multi-state-runtime',)
     if schema == WORKBOOK_STATE_POLICY_NATIVE_SCHEMA:
@@ -234,11 +238,13 @@ def make_reference(directory: Path, soffice: str) -> None:
     if reference.exists() or (directory / 'reference.json').exists():
         raise ValueError('The fixture already has a reference. Use a new fixture directory to rebuild it.')
     schema = fixture['risk_schema']
-    authoring_options = reference_authoring_options(schema)
+    with Workbook(directory / INPUT) as desktop_input:
+        ordered = input_order.SHEET in desktop_input.parts
+    authoring_options = reference_authoring_options(schema, ordered=ordered)
     bootstrap_options = ()
     edits = fixture['overrides']
     if schema in STATE_SCHEMAS:
-        bootstrap_options = authoring_options
+        bootstrap_options = reference_authoring_options(schema)
         inputs = {**edits['Inputs'], STATE_INPUT: fixture['state_jurisdiction']}
         if schema in PROFILE_SCHEMAS:
             inputs[PROFILE_INPUT] = fixture['household_filing_profile']
@@ -256,7 +262,7 @@ def make_reference(directory: Path, soffice: str) -> None:
             ('package_model.py', (template, plan, authored, draft)),
         ):
             subprocess.run([sys.executable, str(tools / script), *map(str, arguments)], check=True)
-        write_values(draft, edited, edits)
+        write_values(draft, edited, input_order.route_entries(edits, ordered=ordered))
         subprocess.run([sys.executable, str(tools / 'native_bootstrap.py'), str(edited),
                         str(reference), '--soffice', soffice, *bootstrap_options], check=True)
     check_workbook(reference, fixture, pairs=fixture['pairs'])
