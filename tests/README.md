@@ -140,6 +140,16 @@ PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansa
 
 Calc matched 24 cash years across the annual plans and paired trials for Single and Joint. Both variable trial cases include traditional withdrawals after the benefit begins. The check also covers a fixed-inflation case with benefits below the federal inclusion threshold and rejected claim ages. The preview keeps saved market batches unavailable. Windows remains unverified.
 
+## Verify Kansas brokerage income
+
+Build with `--test-kansas-positive-brokerage` and open the macro-free workbook. In **Inputs**, confirm the brokerage tax facts for the selected scenario. The preview uses one federal and Kansas basis. It covers long-term sales, fully taxable interest and qualified dividends. Kansas starts from federal adjusted gross income and applies the modeled Kansas pension subtraction. [Kansas K-40](https://www.ksrevenue.gov/pdf/k-4025.pdf#page=2) · [Kansas Schedule S](https://www.ksrevenue.gov/incomebook25.html)
+
+The plan allocates the existing portfolio basis in proportion to each sale. Use this approximation for eligible long-term holdings. Check tax lots against brokerage records when filing. The preview adds reinvested yields on the retained portfolio and new deposits to basis. Each active phase uses at-par cash with no yields, or a net return above the two reinvested yields. The plan withholds cases with an opening loss or unconfirmed tax facts. Kansas uses published 2027 figures and holds them constant for later years. The preview supports the annual projection and keeps trial inspection and saved batches unavailable. [IRS Publication 550](https://www.irs.gov/publications/p550) · [IRS Publication 551](https://www.irs.gov/publications/p551)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_positive_brokerage.py'
+```
+
 ## Qualify Kansas native market batches
 
 Build the separate development workbook with `model_plan.py --test-kansas-native-market` and the normal author and package tools. Install the source runner with `package_macro.py --kansas-market-preflight`. The workbook checks the complete age-105 stress scope before running a batch. Each capture checks the dated Kansas policy and the financial assumptions. The report requires a complete matching batch. Brokerage stays at cost and paired paths use fixed inflation.
