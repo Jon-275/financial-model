@@ -376,6 +376,20 @@ Before a public qualification, verify the new package in Mac Excel and qualify
 native publication against the matching dated coverage receipt. Windows remains
 unverified.
 
+### Check the Oregon retirement-income credit guard
+
+Use `--test-ordered-state-catalog-retirement-credit-guard` in the shared build
+commands and keep the output as an `.xlsx`. This diagnostic checks every
+required cash year through 2031. It uses the selected traditional account
+owner, both possible opening and future pension balances, and a conservative
+minimum taxable wage calculation. It withholds base and stress results when
+the retirement-income credit could apply.
+
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_retirement_credit_worksheet`
+for the refusal and matched calculation cases. The [retirement-income credit
+contract](oregon-retirement-income-credit-contract.md) records the authority
+and the remaining funding integration required for an expanded release.
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use

@@ -33,7 +33,7 @@ def _check_inspection(model: ModuleType, *, state_scoped: bool = False) -> None:
 
 
 def configure_preflight(model: ModuleType, years: dict[int, Year], annual_end: int, *,
-                        shared: bool = False, marketplace: bool = False) -> None:
+                        shared: bool = False, marketplace: bool = False, credit_guard: bool = False) -> None:
     """Expose the live v7 fiscal checks in the ordered, macro-free package."""
     first = years[FIRST_YEAR]
     if not first.full_horizon or not first.ordered or first.marketplace != marketplace or (marketplace and not shared):
@@ -43,7 +43,10 @@ def configure_preflight(model: ModuleType, years: dict[int, Year], annual_end: i
         refs += tuple(details.selected(row, sheet=RECEIPT_SHEET) for rows in details.COVERAGE.values() for row in rows)
     _bind_receipt(model, years, annual_end, extra_header_refs=refs, state_scoped=shared)
     _check_inspection(model, state_scoped=shared)
-    schema = (state_catalog.ORDERED_MARKETPLACE_PREVIEW_SCHEMA if marketplace else
+    if credit_guard and not marketplace:
+        raise ValueError('Use the shared Marketplace preflight for the retirement-income credit guard.')
+    schema = (state_catalog.ORDERED_RETIREMENT_GUARD_SCHEMA if credit_guard else
+              state_catalog.ORDERED_MARKETPLACE_PREVIEW_SCHEMA if marketplace else
               state_catalog.ORDERED_PREVIEW_SCHEMA if shared else details.PREFLIGHT_SCHEMA)
     model.put('Risk_Data', 'Z2', schema, 'note')
     if shared:

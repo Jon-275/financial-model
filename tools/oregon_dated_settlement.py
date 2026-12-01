@@ -13,10 +13,11 @@ from oregon_workbook import ACTIVE, SCOPE_CELL
 from oregon_year_context import DATED_SCHEDULE, _dated_schedule
 import oregon_marketplace_worksheet as marketplace
 import oregon_state_details as details
+import oregon_retirement_credit_admission as retirement_credit
 from published_tax import indexed
 from risk_engine.oregon_calendar import OregonCalendarYear, OregonPolicyCalendar
 from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
-from state_catalog import ORDERED_MARKETPLACE_NATIVE_EDITOR
+from state_catalog import ORDERED_MARKETPLACE_NATIVE_EDITOR, ORDERED_RETIREMENT_GUARD_EDITOR
 
 
 FIRST_YEAR = 2027
@@ -168,8 +169,12 @@ def configure(model: ModuleType, *, full_horizon: bool = False, with_marketplace
         details.configure(model.put, hours_only=True, version=payroll_editor)
     if ordered:
         model.MODULES.append(details.SHEET)
+    credit_guard = payroll_editor == ORDERED_RETIREMENT_GUARD_EDITOR
+    if credit_guard:
+        model.put(details.SHEET, retirement_credit.STATUS_CELL, retirement_credit.worksheet_check(), None)
     model.put('Inputs', SCOPE_CELL, scope_formula(
         years, full_horizon=full_horizon, market_basis=payroll_editor == ORDERED_MARKETPLACE_NATIVE_EDITOR,
+        credit_guard=credit_guard,
     ), 'note')
     return years
 
@@ -186,7 +191,8 @@ def bind_cash_basis(model: ModuleType) -> None:
                 model.put(sheet, address, model.active(row, f'IF({ACTIVE},{at_par},{original[1:]})'))
 
 
-def scope_formula(years: dict[int, Year], *, full_horizon: bool = False, market_basis: bool = False) -> str:
+def scope_formula(years: dict[int, Year], *, full_horizon: bool = False, market_basis: bool = False,
+                  credit_guard: bool = False) -> str:
     """Report a scope error before an unsupported base year can start evaluating."""
     federal = 'Tax_Tables!'
     single_rates = federal + '$D$144:$D$150'
@@ -252,6 +258,9 @@ def scope_formula(years: dict[int, Year], *, full_horizon: bool = False, market_
                 ready,
                 'Enter assessable hours for each Oregon worker and year',
             ))
+    if credit_guard:
+        status = details.reference(retirement_credit.STATUS_CELL)
+        checks.append((f'AND(_xlfn.ISFORMULA({status}),{status})', retirement_credit.MESSAGE))
     result = '"OK"'
     for condition, message in reversed(checks):
         result = f'IF({condition},{result},"{message}")'

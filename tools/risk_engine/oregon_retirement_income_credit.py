@@ -11,7 +11,13 @@ from .oregon_tax import _age, _amount
 # https://www.oregonlegislature.gov/bills_laws/ors/ors316.html
 _FIRST_REVIEWED_YEAR = 2026
 _LAST_CREDIT_YEAR = 2031
+_CREDIT_OWNER_AGE = 62
 _CREDIT_RATE = .09
+
+
+def _income_and_pension_limits(joint: bool) -> tuple[int, int]:
+    """Return the nominal phaseout base and pension cap for the filing profile."""
+    return (30_000, 15_000) if joint else (15_000, 7_500)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -73,14 +79,14 @@ def estimate_oregon_retirement_income_credit(
             raise ValueError('Supply the age and taxable pension amount for each Oregon owner.')
         age = _age(owner.age, 'pension owner age')
         pension = _amount(owner.taxable_pension, 'owner’s taxable pension')
-        if age >= 62:
+        if age >= _CREDIT_OWNER_AGE:
             eligible_pension += pension
     eligible_pension = _amount(eligible_pension, 'eligible household pension')
     household = _amount(inputs.household_income, 'adjusted household income', allow_negative=True)
     benefits = _amount(inputs.social_security_and_tier_one, 'household Social Security and Tier 1 RRB benefits')
     available_tax = _amount(inputs.income_tax_before_credit, 'income tax before retirement credit')
 
-    income_base, pension_limit = (30_000, 15_000) if joint else (15_000, 7_500)
+    income_base, pension_limit = _income_and_pension_limits(joint)
     if year > _LAST_CREDIT_YEAR:
         return OregonRetirementIncomeCreditQuote(year, eligible_pension, 0., 0., available_tax)
     limit = max(0., pension_limit - benefits - max(0., household - income_base))
