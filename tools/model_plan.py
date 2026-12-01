@@ -715,6 +715,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author a disposable Oregon Marketplace worksheet for 2027 and 2028.')
     states.add_argument('--test-oregon-ordered-marketplace', action='store_true',
                         help='Use Plan Inputs and State Details for dated Oregon Marketplace estimates.')
+    states.add_argument('--test-oregon-ordered-market-preflight', action='store_true',
+                        help='Check the ordered Oregon full horizon and v7 live fiscal receipt without VBA.')
     states.add_argument('--test-oregon-market-receipt', action='store_true',
                         help='Inspect Oregon market receipt freshness without enabling saved results.')
     states.add_argument('--test-oregon-full-horizon', action='store_true',
@@ -747,6 +749,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_oregon_annual_preview or options.test_oregon_dated_context
             or options.test_oregon_dated_settlement or options.test_oregon_dated_marketplace
             or options.test_oregon_ordered_marketplace
+            or options.test_oregon_ordered_market_preflight
             or options.test_oregon_market_receipt
             or options.test_oregon_full_horizon or options.test_oregon_native_market
             or options.test_kansas_dated_settlement or options.test_kansas_full_horizon
@@ -765,9 +768,10 @@ def main() -> None:
     with_filing_identity = options.test_single_native_identity or with_filing_candidate
     legacy_oregon = (options.test_oregon_annual_preview or options.test_oregon_dated_context
                      or options.test_oregon_market_receipt)
-    with_oregon_full_horizon = options.test_oregon_full_horizon or options.test_oregon_native_market
-    ordered_oregon = options.test_oregon_ordered_marketplace
-    with_marketplace = options.test_oregon_dated_marketplace or ordered_oregon
+    preflight = options.test_oregon_ordered_market_preflight
+    with_oregon_full_horizon = options.test_oregon_full_horizon or options.test_oregon_native_market or preflight
+    ordered_oregon = options.test_oregon_ordered_marketplace or preflight
+    with_marketplace = options.test_oregon_dated_marketplace or options.test_oregon_ordered_marketplace
     with_oregon_settlement = options.test_oregon_dated_settlement or with_oregon_full_horizon or with_marketplace
     with_oregon_preview = legacy_oregon or with_oregon_settlement
     catalog_runtime = options.test_state_catalog_runtime or options.test_ordered_state_catalog_runtime
@@ -892,6 +896,8 @@ def main() -> None:
                           with_oregon_full_horizon=with_oregon_full_horizon, with_kansas_trial=with_kansas_trial)
     if options.test_oregon_native_market:
         oregon_market_workbook.configure(m, wb, oregon_years, END, market_display)
+    if preflight:
+        oregon_market_workbook.configure_preflight(m, oregon_years, END)
     if options.test_oregon_dated_context:
         forecast = OregonIndexedIncomeForecast(year=2028, observed_through_year=2026,
                                               cpi_u_average=Decimal('330'))
@@ -940,9 +946,12 @@ def main() -> None:
             put('README', 'B15', 'This preview shows the base projection. Save a PDF from Summary to keep a result.')
             put('Summary', 'K22', 'Market risk is unavailable in this preview.')
         if ordered_oregon:
-            put('Inputs', input_order.MARKER, oregon_state_details.VERSION, 'note')
+            version = oregon_state_details.MARKET_PREFLIGHT_VERSION if preflight else oregon_state_details.VERSION
+            put('Inputs', input_order.MARKER, version, 'note')
             put(input_order.SHEET, 'H19', 'Oregon state details', 'report_link')
-            put('README', 'B15', 'For Oregon, open State Details. Inspect the dated base plan and available trial.')
+            instructions = ('For Oregon, enter worker hours on State Details before checking the base or stress trial.'
+                            if preflight else 'For Oregon, open State Details. Inspect the dated base plan and available trial.')
+            put('README', 'B15', instructions)
         put('Summary', f'B{input_record.SECOND_ROW + 5}',
             'Input amounts use opening-year prices. See Plan Inputs for detailed healthcare settings.')
         put('Asset_Allocation', 'A2', 'Review the assumptions and choose both investment profiles on Plan Inputs.')

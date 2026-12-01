@@ -13,6 +13,7 @@ from pyopenvba.cfb import CFB
 from pyopenvba.vba import decompress
 
 import input_order
+from oregon_state_details import PREFLIGHT_SCHEMA as OREGON_ORDERED_PREFLIGHT_SCHEMA
 from ordered_input_runner import runner_source as ordered_runner_source
 from filing_native_candidate import verify_filing_candidate
 from filing_policy_runner import filing_policy_runner_source, reject_filing_runner_layout
@@ -175,6 +176,9 @@ def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: boo
         raise ValueError('The Kansas annual preview is macro-free.')
     if 'Risk_Data' in workbook.sheetnames and workbook['Risk_Data']['Z2'].value == OREGON_NATIVE_SCHEMA:
         raise ValueError('The native Oregon workbook requires its dedicated preflight.')
+    if ('Risk_Data' in workbook.sheetnames
+            and workbook['Risk_Data']['Z2'].value == OREGON_ORDERED_PREFLIGHT_SCHEMA):
+        raise ValueError('The ordered Oregon market preflight is macro-free.')
     if state_catalog_preflight:
         if 'Risk_Data' not in workbook.sheetnames or workbook['Risk_Data']['Z2'].value != state_catalog.NATIVE_SCHEMA:
             raise ValueError('The state catalog preflight requires the native v6 workbook.')

@@ -95,8 +95,8 @@ def full_horizon_calendar() -> OregonPolicyCalendar:
 def configure(model: ModuleType, *, full_horizon: bool = False, with_marketplace: bool = False,
               ordered: bool = False) -> dict[int, Year]:
     """Write fixed dated assumptions and authorize only the verified fact pattern."""
-    if (full_horizon and with_marketplace) or (ordered and not with_marketplace):
-        raise ValueError('Select the two-year Oregon Marketplace settlement.')
+    if (full_horizon and with_marketplace) or (ordered and not (full_horizon or with_marketplace)):
+        raise ValueError('Select the two-year Marketplace settlement or the ordinary-income full horizon.')
     calendar = full_horizon_calendar() if full_horizon else None
     forecasts = (FORECAST,) if calendar is None else tuple(
         year.income_forecast for year in calendar.years if year.income_forecast is not None
@@ -152,6 +152,8 @@ def configure(model: ModuleType, *, full_horizon: bool = False, with_marketplace
     model.put('Inputs', 'A147', 'Oregon plan scope', 'label')
     if with_marketplace:
         marketplace.configure_inputs(model, ordered=ordered)
+    elif ordered:
+        details.configure(model.put, hours_only=True)
     if ordered:
         model.MODULES.append(details.SHEET)
     model.put('Inputs', SCOPE_CELL, scope_formula(years, full_horizon=full_horizon), 'note')
@@ -195,6 +197,9 @@ def scope_formula(years: dict[int, Year], *, full_horizon: bool = False) -> str:
     ordered = years[FIRST_YEAR].ordered
     if years[FIRST_YEAR].marketplace:
         checks[5:6] = marketplace.scope_checks(ordered=ordered)
+    elif ordered:
+        check = details.reference(details.POLICY_CHECK)
+        checks.append((f'AND(_xlfn.ISFORMULA({check}),{check})', 'Restore the Oregon year or adult on State Details'))
     if full_horizon:
         first, last = years[FIRST_YEAR].schedule('verified'), years[LAST_STRESS_YEAR].schedule('verified')
         dates = first + ':' + last.split('!', 1)[1]
@@ -208,7 +213,8 @@ def scope_formula(years: dict[int, Year], *, full_horizon: bool = False) -> str:
         checks.append(('Tax_Tables!$B$84>=Tax_Tables!$B$83', 'Review the federal alternative minimum tax rates'))
         checks.append(('B10<=B8+3', 'Finish working by the 2029 cash year'))
     for offset, (primary, spouse) in enumerate(HOURS_ROWS.values(), 1):
-        working = f'AND(B53>=B8+{offset},B8+{offset}<B10,B12*(1+B13)^{offset}>0)'
+        base_year = '' if ordered and full_horizon else f'B53>=B8+{offset},'
+        working = f'AND({base_year}B8+{offset}<B10,B12*(1+B13)^{offset}>0)'
         joint = 'AND(B137="Joint",B11=2)'
         first = f'AND({working},OR(NOT({joint}),B126>0))'
         second = f'AND({working},{joint},B126<1)'
@@ -216,8 +222,8 @@ def scope_formula(years: dict[int, Year], *, full_horizon: bool = False) -> str:
             if ordered:
                 raw = details.selected(row)
                 absent = f'AND(B{row}=0,OR(ISBLANK({raw}),{details.literal(row)}))'
-                ready = (f'IF(B53<B8+{offset},TRUE(),IF({has_wages},'
-                         f'AND({details.literal(row)},B{row}>=0,B{row}<=8784),{absent}))')
+                required = f'IF({has_wages},AND({details.literal(row)},B{row}>=0,B{row}<=8784),{absent})'
+                ready = required if full_horizon else f'IF(B53<B8+{offset},TRUE(),{required})'
             else:
                 ready = f'IF({has_wages},AND(ISNUMBER(INDEX(D{row}:F{row},1,B4)),B{row}>=0,B{row}<=8784),TRUE())'
             checks.append((
