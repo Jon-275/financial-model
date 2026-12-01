@@ -103,13 +103,16 @@ def _case_cells(
 
 
 def _input_check(
-    *, automatic: bool = False, case_sheet: str = CASE, opening_sheet: str | None = None,
+    *, automatic: bool = False, case_sheet: str = CASE, opening_sheet: str | None = None, age65_review: bool = False,
 ) -> str:
     """Check entries, dated carry links and conservative integer limits before pricing."""
     case = f"'{case_sheet}'!"
     ref = {address: f'{case}{address}' for address in _DEFAULT_INPUTS if not automatic or address not in ('B14', 'C14')}
     checks = [f'ISNUMBER({value})' for key, value in ref.items() if key != 'B5']
     linked = set(_LINKED_OPENING) | {'B5'} if opening_sheet else set()
+    if opening_sheet and age65_review:
+        linked.add('B20')
+    highest_age = 64 if opening_sheet and age65_review else 63
     checks += [f'NOT(_xlfn.ISFORMULA({value}))' for cell, value in ref.items() if cell not in linked]
     year = 2028 if opening_sheet else 2027
     if opening_sheet:
@@ -121,12 +124,12 @@ def _input_check(
     household = (
         f'OR(AND(EXACT({ref["B5"]},"Single"),{ref["B7"]}=1,{absent_spouse}),'
         f'AND(EXACT({ref["B5"]},"Joint"),OR({ref["B7"]}=1,{ref["B7"]}=2),'
-        f'{ref["C10"]}>=59,{ref["C10"]}<=63,{ref["C10"]}=INT({ref["C10"]})))'
+        f'{ref["C10"]}>=59,{ref["C10"]}<={highest_age},{ref["C10"]}=INT({ref["C10"]})))'
     )
     amounts = [cell for cell in ref if cell[1:] in ('11', '12', '13', '14', '16', '17', '18', '19', '20')]
     amount_check = []
     for cell in amounts:
-        places = 3 if cell in ('B16', 'B17', 'B18', 'B19') else 2
+        places = 6 if cell == 'B16' and age65_review else 3 if cell in ('B16', 'B17', 'B18', 'B19') else 2
         limit = 1_000_000 if cell in ('B12', 'C12') else 200_000
         value = ref[cell]
         rounding = f',{value}=ROUND({value},{places})' if not (opening_sheet and cell in ('B17', 'B18', 'B19')) else ''
@@ -149,9 +152,10 @@ def _input_check(
     else:
         money += [f'ROUND(SUM({case}B17,{case}B11:C11,{case}B{draw_row}:C{draw_row})*1000,0)<={_LIMIT * 1000}',
                   f'ROUND(SUM({case}B18:B20)*1000,0)<={_LIMIT * 1000}']
+    entry_message = 'Review the prepared entries and opening links' if age65_review else 'Enter literal data in every input'
     return (
-        f'=IFERROR(IF(NOT(AND({literals})),"Enter literal data in every input",'
-        f'IF(NOT(AND({ref["B4"]}={year},{ref["B6"]}=1,{household},{ref["B10"]}>=59,{ref["B10"]}<=63,'
+        f'=IFERROR(IF(NOT(AND({literals})),"{entry_message}",'
+        f'IF(NOT(AND({ref["B4"]}={year},{ref["B6"]}=1,{household},{ref["B10"]}>=59,{ref["B10"]}<={highest_age},'
         f'{ref["B10"]}=INT({ref["B10"]}))),"Check year, confirmed scope and owner ages",'
         f'IF(NOT(AND({",".join(amount_check + access)})),"Check amounts, access and draw order",'
         f'IF(AND({",".join(money)}),"Ready","Amounts exceed this worksheet scope")))),'
@@ -188,15 +192,17 @@ def _state_tax(taxable: str, bracket: str, basis: str = '') -> str:
 
 def _calculation_cells(
     brackets: MissouriBracketForecast, *, automatic: bool = False,
-    case_sheet: str = CASE, opening_sheet: str | None = None, search_sheet: str = SEARCH,
+    case_sheet: str = CASE, opening_sheet: str | None = None, search_sheet: str = SEARCH, age65_review: bool = False,
 ) -> dict[str, object]:
     """Build integer tax and payment formulas under sourced input bounds."""
     case = f"'{case_sheet}'!"
     active = f"'{search_sheet}'!B3" if automatic else 'B2'
     filing = f'{case}B5="Joint"'
+    payroll_units = 1_000_000 if age65_review else 1000
     cells: dict[str, object] = {
         'A1': '2027 tax and cash calculation',
-        'A2': 'Entry guard', 'B2': _input_check(automatic=automatic, case_sheet=case_sheet, opening_sheet=opening_sheet),
+        'A2': 'Entry guard', 'B2': _input_check(automatic=automatic, case_sheet=case_sheet, opening_sheet=opening_sheet,
+                                               age65_review=age65_review),
         'A3': 'Money labels show the precision used internally. Final cash uses units of $0.00000000001.',
         'A5': 'Ordinary income and draw (cents)',
         'A6': 'Opening private balance (cents)', 'A7': 'Proposed owner draw (cents)',
@@ -221,7 +227,8 @@ def _calculation_cells(
         'A23': 'Missouri bracket table row by owner',
         'A25': 'Missouri tax by owner (fine units)',
         'A26': 'Current tax including payroll (fine units)',
-        'B26': f'=B13*10000000+SUM(B25:C25)+IF({active}="Ready",ROUND({case}B16*1000,0),0)*{_PER_MILL}',
+        'B26': f'=B13*10000000+SUM(B25:C25)+IF({active}="Ready",ROUND({case}B16*{payroll_units},0),0)'
+               f'*{_FINE // payroll_units}',
         'A27': 'Available cash (fine units)',
         'B27': f'=(B8*10+IF({active}="Ready",ROUND({case}B17*1000,0),0))*{_PER_MILL}',
         'A28': 'Prior and current tax due (fine units)', 'B28': f'=B26+B29*{_PER_MILL}',

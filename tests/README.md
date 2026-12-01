@@ -161,6 +161,24 @@ The adapter uses the provided healthcare cash amounts. Medicare coverage,
 premiums and income-related surcharges need separate qualification.
 [Scope and sources](../docs/development/model-contracts.md#missouri-ordered-age-65-transition)
 
+### Verify the prepared Missouri age-65 worksheet
+
+Run the Calc reconciliation with the same ordered, fictional confirmed facts.
+The Python builder is `build_missouri_age65_worksheet` in
+`tools/missouri_age65_worksheet.py`. It writes a separate macro-free workbook
+from the prepared transition and leaves the source intact.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_age65_worksheet
+```
+
+Check the 2027 closing and linked 2028 opening. On **Missouri 2028**, verify
+the separate owner healthcare costs, the ordinary aged standard deduction
+and the federal senior deduction. **Prepared Evidence** compares the
+formula results with the independent settlement. A changed formula or
+eligibility confirmation should withhold the case.
+[Scope and evidence](../docs/development/model-contracts.md#missouri-prepared-age-65-worksheet)
+
 ### Verify the Missouri ordered reader
 
 The Python tests use disposable copies of the tracked ordered workbook. The
