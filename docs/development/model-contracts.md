@@ -487,6 +487,17 @@ Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional cases 
 | mo-spouse-owner | `a3095979cebf50203fef0394ef001e1311391b03e8719b277e20fa759fd1269e` | `997bbcd5ff9f700e5f3ee6507f9ab5212c348a6404f148c369ec6d8220a8376f` |
 | mo-fractional-payroll | `2b825933b7348551035833401af7459dda6eecee813ceed0eba637914abebfb9` | `30a5ae9b2f272623be3635987cea21e544a5dd27bca7aa4338f033f8cbbfef12` |
 
+#### Mac Excel live two-year evidence
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened the three fictional cases and one spending edit on November 30, 2026. The Single budget change from $10 to $7 reduced the 2027 unpaid bills from $5 to $2. The 2028 draw changed from $10 to $9 and left $1 in the same account. The retiring Joint case carried $0.005 and used $15 from the spouse’s account. The working Joint case matched the $3,731.2708 indexed federal charge. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| mo-single-live | `81a261048847734dde0c25e38026da3d9555e68901003a6c045013d0be2c4aed` | `d51c723cfa1e6f6242e44e9c311f40551bddbd1f4ed6a8c2398190a7e2d4aa6b` |
+| mo-retiring-joint | `ff2ce5bf489d16753b3ab537eade5d4be9dc2ab55e1c334f94515b8bc454be4b` | `bf79589a5ab79e9830c21f399d22f1c48ad2cb28c6b860d8a3d82636c5cee3a0` |
+| mo-working-joint | `c45f9a65d22d1e9b814f35962948cd74151308b74a3b4d737172eabd9666af13` | `e8f64325d1aac261f0e0405220f332224d2db2a1bbac3af15947c2c41e818f1a` |
+| mo-single-spending-edit | `81a261048847734dde0c25e38026da3d9555e68901003a6c045013d0be2c4aed` | `2ddcf12594ce14d782884ab5973fccc0e7b869a696f3c9d21df64b312c27b0e0` |
+
 ### Quantitative test strategy
 
 - For a performance-only change, require exact RNG vectors, paired identities, stress selection, publication counts, success classification, shortfall dates and rank keys. If the optimization changes reuse decisions, compare eligible cases to independently calculated uncached trials and record the proof. Reconcile numerical columns with existing tolerances, including both real and nominal series and all closing accounts. Exercise zero shocks, withdrawal-cliff cases, first/last trial ID, ties, irregular return/price paths, cuts and no cuts, and long-to-short horizon changes. Test trial ID partitions and reorderings against the serial reference. [Native RNG tests](../../tests/test_native_random.py) · [Calculation order acceptance](../../tests/native_order_acceptance.py)
