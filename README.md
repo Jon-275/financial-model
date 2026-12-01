@@ -13,7 +13,7 @@ The model estimates taxes for a single person or a couple filing jointly who liv
 ## Before you start
 
 - Use **desktop Excel for Mac** and keep the `.xlsm` file format. Windows is unverified. [v1.5.0 release notes](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0)
-- **Run market risk** requires macros. Follow your organization's macro policy. Excel for the web can show saved results but cannot run the analysis.
+- **Run market risk** needs macros in desktop Excel. You can review the base plan with macros off. Excel for the web can show saved results.
 - Keep calculation set to **Automatic**. The base projection updates when you edit inputs.
 - Use **100 paired paths** while trying changes or **1,000** for a final report. Runtime depends on your Mac and plan. [Measured runtimes](docs/risk-analysis.md#measured-runtime)
 

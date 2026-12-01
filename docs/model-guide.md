@@ -10,7 +10,7 @@ Follow the tabs from left to right. Enter your figures on the input sheet and re
 
 Save a private copy in the workbook's original Excel format. Open it in desktop Excel for Mac and keep calculation set to **Automatic**. Choose **Open Plan Inputs**.
 
-Macros are needed for **Run market risk**. Follow your organization's macro policy. Excel for the web can show saved results but cannot run the analysis. Windows is unverified.
+**Run market risk** needs macros in desktop Excel. You can review the base plan with macros off. Excel for the web can show saved results. Windows is unverified.
 
 <a id="enter-income-spending-and-savings"></a>
 <a id="enter-retirement-account-details"></a>

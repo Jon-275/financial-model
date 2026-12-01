@@ -12,6 +12,25 @@ import build_site
 import check_public_release
 
 
+class PublicWorkbookCopyTests(unittest.TestCase):
+    def test_macro_guidance_is_for_individual_readers(self) -> None:
+        """Keep employer and organization requirements out of the public macro guidance."""
+        root = Path(__file__).resolve().parents[1]
+        for name in (
+            "README.md",
+            "docs/getting-started.md",
+            "docs/model-guide.md",
+            "docs/risk-analysis.md",
+            "site/index.html",
+        ):
+            with self.subTest(path=name):
+                copy = (root / name).read_text(encoding="utf-8").lower()
+                self.assertNotRegex(
+                    copy,
+                    r"your (?:organi[sz]ation|employer|company|it team|administrator)|macro policy",
+                )
+
+
 class SiteReleaseManifestTests(unittest.TestCase):
     def setUp(self) -> None:
         """Create a small site and release with independently recorded digests."""

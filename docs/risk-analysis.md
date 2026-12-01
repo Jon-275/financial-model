@@ -29,7 +29,7 @@ Use a cut you could sustain. Read the number of paths and years needing cuts alo
 ## Run the analysis
 
 1. Resolve input and calculation messages. Keep Excel calculation set to **Automatic**.
-2. On **Summary**, choose **Run market risk** with macros permitted in desktop Excel. Follow your organization's macro policy.
+2. Use desktop Excel. If Excel asks, enable macros for this workbook only if you trust the file. On **Summary**, choose **Run market risk**.
 3. Watch the status bar. Wait for **Risk results are current** before reading or printing the results.
 
 On Excel for Mac 16.115.2, **Summary** can blank while the status bar shows progress. The **Cancel** button can be unavailable in that state. Save your work before starting a run and allow it time to finish.

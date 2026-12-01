@@ -25,7 +25,7 @@ If a plan shows a shortfall, find the first unpaid cost and the age and year it 
 
 When you want to test market outcomes, review the investment mix on **Asset_Allocation**. On **Risk_Settings**, enter **100** in **Paired market paths** (**B29**) for exploration. For comparisons, keep the seed, pair count, return convention and inflation settings consistent across plans.
 
-If your organization permits macros, close other workbooks, return to **Summary** and choose **Run market risk**. Watch Excel's status bar and wait for **Risk results are current**. [Settings and result definitions](risk-analysis.md)
+Close other workbooks. If Excel asks, enable macros for this workbook only if you trust the file. On **Summary**, choose **Run market risk**. Watch Excel's status bar and wait for **Risk results are current**. [Settings and result definitions](risk-analysis.md)
 
 Use 1,000 pairs for a final report. Runtime depends on your Mac and plan. [Measured runtimes](risk-analysis.md#measured-runtime)
 
@@ -53,6 +53,6 @@ If you see more or fewer than six pages, select only **Summary** and check **Act
 
 ### Macros are blocked
 
-Keep your existing macro policy. Use the input sheet and **Summary** for the base projection. Excel for the web can show saved results. Running market risk requires desktop Excel with macros permitted.
+With macros off, use **Plan Inputs** and **Summary** for the base projection. Excel for the web can show saved results. Running market risk requires macros in desktop Excel.
 
 [Ask for help](https://github.com/Jon-275/financial-model/issues/new/choose) with the planner version or download date, Excel and macOS versions, steps and exact message. Use fictional figures. Do not attach a personal workbook or report.
