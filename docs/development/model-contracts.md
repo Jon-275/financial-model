@@ -476,6 +476,17 @@ The prepared workbook supports practical balances in the guarded 2027 case. The 
 3. Derive visibility from the outcome and signature. New or edited inputs yield missing or stale results. Invalid inputs direct users to their settings. An incomplete saved batch directs users to rerun. During a run, show progress in place of a current batch. On success, expose only a complete and matching batch. On cancel or error, restore workbook state and Excel settings, retain the prior batch for inspection, and mark the attempted run cancelled or failed. Retry starts from a fresh snapshot. A previously complete batch can be current again when matching inputs are restored and no blocking execution state remains. [Result status](../../tools/native_results.py) · [Restoration acceptance](../../tests/native_excel_acceptance.py)
 4. Keep Explore at 100 pairs, Final at 1,000, and retain the current custom range. Use a single validated count and seed, complete all stresses in each mode, and label completed mode/count in Summary and PDF. Keep default and stress results auditable when changing view. Users can continue to inspect and refresh saved workbooks in their original version. [Risk guide](../risk-analysis.md)
 
+#### Mac Excel review workbook evidence
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional cases on November 30, 2026. It matched the Single withdrawal and remaining balance, working Joint payroll and closing tax reserve, the spouse-only retirement withdrawal, and fractional payroll. Selecting FL in the Single workbook withheld the calculated result and showed “Choose MO on Plan Inputs.” Restoring MO recovered the same result. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| mo-single | `c1805981cbb6f9496e590a88bed3160f160afe8350477b9ae91cbe7705f70abd` | `3323b7e8da87c55eaf8e8b21ab17f56fcf0b052c0fa6f237ab5dc4bd3f43eca1` |
+| mo-working-joint | `3536f4a7928d3432d5b22e52dfe0931a9c2ed18a9f36e3c672e65b82f561813d` | `6add23c1880ea179453b1b5826f250554e6c8230489706b7d5d163801cff0257` |
+| mo-spouse-owner | `a3095979cebf50203fef0394ef001e1311391b03e8719b277e20fa759fd1269e` | `997bbcd5ff9f700e5f3ee6507f9ab5212c348a6404f148c369ec6d8220a8376f` |
+| mo-fractional-payroll | `2b825933b7348551035833401af7459dda6eecee813ceed0eba637914abebfb9` | `30a5ae9b2f272623be3635987cea21e544a5dd27bca7aa4338f033f8cbbfef12` |
+
 ### Quantitative test strategy
 
 - For a performance-only change, require exact RNG vectors, paired identities, stress selection, publication counts, success classification, shortfall dates and rank keys. If the optimization changes reuse decisions, compare eligible cases to independently calculated uncached trials and record the proof. Reconcile numerical columns with existing tolerances, including both real and nominal series and all closing accounts. Exercise zero shocks, withdrawal-cliff cases, first/last trial ID, ties, irregular return/price paths, cuts and no cuts, and long-to-short horizon changes. Test trial ID partitions and reorderings against the serial reference. [Native RNG tests](../../tests/test_native_random.py) · [Calculation order acceptance](../../tests/native_order_acceptance.py)
