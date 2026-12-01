@@ -4,14 +4,14 @@ Add four full-year resident state options alongside California and Florida. Keep
 
 ## Published workbook and pilot
 
-The public workbook offers California and Florida for Single and Joint households. Choose the state in **Household and plan dates** on **Plan Inputs**. Four more states are in development. Windows remains unverified. [Current release](https://github.com/Jon-275/financial-model/releases/tag/v1.4.0)
+The public workbook offers California, Florida and Texas for Single and Joint households. Choose the state in **Household and plan dates** on **Plan Inputs**. Windows remains unverified. [Current release](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0)
 
-| State in the pilot | What has been tested | What is still needed |
+| State | What has been tested | What is still needed |
 | --- | --- | --- |
-| Texas | Mac Excel reconciled Single and Joint. The 1,000-pair Single run, tagged PDF and previews match the exact candidate pinned by the release audit. [Desktop evidence](desktop-verification.md#texas-state-catalog-qualification) · [Release audit](https://github.com/Jon-275/financial-model/pull/156) | Finish protected release checks, package the versioned downloads, and update the site. [Release workflow](../publishing.md#workbook-releases) |
-| Oregon | The ordinary-income candidate reconciled 1,000 pairs and 33 stresses for each filing choice in Mac Excel. Separate dated Marketplace cases also passed in Calc and Mac Excel, including Joint coverage changes and the ordered input flow. [Ordinary-income evidence](oregon-native-market-evidence.md) · [Marketplace evidence](#joint-oregon-marketplace-worksheet-verification) | Carry the dated rules into the shared native workbook. Verify the supported income, withdrawal and filing cases, then qualify the public workbook, report and guides. |
-| Kansas | The independent 2026 and 2027 estimates are merged. The guarded 2027 worksheet reconciled Single and Joint in Calc. [2027 worksheet](https://github.com/Jon-275/financial-model/pull/159) · [Planning years](https://github.com/Jon-275/financial-model/pull/133) | Carry the forecast into the full workbook and check Mac Excel, market runs and reports. |
-| Missouri | The 2026 resident estimate, owner income checks, and bracket-only 2027 forecast are merged. The private retirement withdrawal quote has independent tests. [Owner income](https://github.com/Jon-275/financial-model/pull/132) · [Bracket forecast](https://github.com/Jon-275/financial-model/pull/137) · [Withdrawal quote](https://github.com/Jon-275/financial-model/pull/155) | Verify the full 2027 rules and carry each owner's income and accounts through funding and trials. |
+| Texas | **Released in v1.5.0.** The workbook, tagged report, website and guides cover Single and Joint. Mac Excel reconciled a 1,000-pair Single run and a 25-pair Joint run. Calc matched both profiles. [Desktop evidence](desktop-verification.md#texas-ordered-inputs-qualification) | Review source years alongside the published states. [Annual review](../annual-tax-review.md) |
+| Oregon | The shared private workbook matched 1,000 pairs and all 33 stresses for each profile in Mac Excel with dated Marketplace coverage. [Mac results](#shared-oregon-marketplace-native-verification) | Price the retirement-income credit in eligible cases, extend the supported tax inputs, and qualify the public workbook and report. [Credit reference](https://github.com/Jon-275/financial-model/pull/192) |
+| Kansas | The separate private workbook matched 1,000 pairs and all 33 stresses for each profile in Mac Excel. [Native evidence](https://github.com/Jon-275/financial-model/pull/187) | Integrate the dated cash and risk checks into the shared workbook and qualify the report. |
+| Missouri | The 2026 estimate uses owner-classified income. The 2027 proposed-draw worksheet matched Mac Excel against independent funding and showed each owner's 2028 opening. [Worksheet evidence](https://github.com/Jon-275/financial-model/pull/188) | Complete the supported tax forecast, multi-year settlement and shared workbook qualification. |
 
 ## State rules and source checks
 
@@ -63,6 +63,19 @@ Mac Excel 16.115.26112215 recalculated, saved and reopened seven fictional files
 | Joint, missing spouse stress eligibility | Withheld the base and selected trial | `1d2e6b1c81156cf4f895f0bebffb5c9782c555aa3cf449ac176aaad60c0e6579` | `35b62abb994c58106a2a93f428b9428e56a85b326e7f52ecac30f1d53ed3eaf1` |
 | Joint, coverage beyond 2028 | Withheld the base and selected trial | `a363353c7d542d98756d97e1307ea9a637009cc2910ec2acd5f3a13d9f1a22cb` | `37aa98dc888b0daf0c1a2c5e4ba1ee3115b1968c1771021afe28d8b32e4f4248` |
 | Joint, missing stress-year Medicare cost | Withheld the base and selected trial | `ee08a67a600c7e98935cb9405aa49748bcbd561d2aa56a0f70710d289f5aa153` | `7d1a24a8e3c93c8b4584f2d063ad90e773cae878e559efc70031f92eb9fd635a` |
+
+### Shared Oregon Marketplace native verification
+
+Mac Excel 16.115.26112215 ran and reopened four fictional workbooks on November 30, 2026. Each full run used seed 2026 and recorded 2,033 outcomes, including all 33 stresses. The independent reference matched 579,405 capture values, 14,376 ranked funding values and 16,380 saved receipt fields per full run. The receipt stayed matching after reopen. The 2027 and 2028 eligibility inputs and the age-105 companion were held fixed across pair counts.
+
+| Profile and pairs | VBA elapsed | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | ---: | --- | --- |
+| Single, 5 | 5.709 s | `0048eec0b0a9132766bb55c93a7bf7e6952a129ef4e79ea38ff6bbee25588290` | `a831203c707c019d65afbdd893b9363fb078b37c46780636056e8ddc66939c12` |
+| Joint, 5 | 6.277 s | `f774df4a5eae0b3dfe8bf17e4cd4719acbfd74fd7369ed38162a611371fb950b` | `0fee5c26b591249c34737bfb86a5ea811f09c41a686a14cf0d7e85a3e956ec5a` |
+| Single, 1,000 | 137.089 s | `ce27e456b95d6a0a29b67d552bf4bc5bdb0021d9ce152608acb35cb03a8a2798` | `a85f978a0f475f4d123a7dec3553d6a3b30590abe0a3fd356b009a8909fbdade` |
+| Joint, 1,000 | 121.428 s | `3c82b3ee9f048f777201570e663d3e59debac634eecf9ccc3a5c6c9a4e93059a` | `44504418a2603da4f6d804fd181e25761db9c6d4b0a9c65cea0ed48b0431dda0` |
+
+The fictional plans use the supported ordinary-income and Marketplace scope. Broader public qualification still needs the eligible retirement-credit cases, the shared release package, and matching print and guides. Windows remains unverified.
 
 A local integration rehearsal combined the planned tax, worksheet, runner and report changes. The combined set passed 267 risk tests, 175 native tests, the report and documentation checks, and the Kansas, Oregon and separate-return Calc fixtures. The Texas Calc comparison also matched Florida and legacy California and exercised two Roth conversion amounts.
 
