@@ -135,6 +135,8 @@ def main():
         ordered_oregon = editor in oregon_state_details.VERSIONS
         oregon_hours_only = editor in oregon_state_details.PAYROLL_VERSIONS
         with_oregon_ira_credit = editor in oregon_state_details.IRA_EDITOR_VERSIONS
+        bound_oregon_credit = (plan['cells'].get('Risk_Data', {}).get('Z2')
+                               == state_catalog.ORDERED_COMBINED_CREDIT_BOUND_SCHEMA)
         with_oregon_marketplace = with_oregon_preview and all(
             f'B{row}' in plan['cells']['Inputs'] for row in state_catalog.OREGON_MARKETPLACE_INPUT_ROWS
         )
@@ -296,7 +298,8 @@ def main():
                 report_layout._link(root, {'A3': f"'{search_sheet}'!B14", 'C3': f"'{quote_sheet}'!B15"})
             if input_order.SHEET in plan['cells']:
                 ordered_input_layout.retarget_links(root)
-            protection.apply(n, root, oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit)
+            protection.apply(n, root, oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit,
+                             bound_oregon_credit=bound_oregon_credit)
             workbook_metadata.clear_revision_ids(root)
             changes[part]=pack(root); print(n,len(edits),flush=True)
         changes['xl/styles.xml'] = pack(style_root)

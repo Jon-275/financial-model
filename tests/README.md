@@ -507,6 +507,27 @@ unverified.
 | Single with an IRA credit | `491001f0e6fc4f7bffb1c4f22243b99c81068c0c7b2ccbca9356bb025fdad472` | `eaea804d8c74e7180092629af8d1f83d8d6672599461175349404f47c71211f6` |
 | Joint | `e96edc98b8eb6c59ebfab0ce945129013f4224ace7e96a75bfef1a5974065f5d` | `6264445b89035161603d101608938bdb684ee91130aae3e95066139598f70a11` |
 
+### Refresh a bound Oregon combined-credit workbook
+
+Build with `--test-ordered-state-catalog-combined-credit-bound` and save
+the fictional inputs in **Plan Inputs** and **State Details**. The ordered
+intake checks the selected scenario and the shared assumptions. The refresh
+writes an independent copy with the existing two-year settlement and an
+assumption record. Open the new file and use **Oregon Annual Settlement**
+and **Oregon Annual Settlement 2028**.
+
+```sh
+python tools/oregon_combined_credit_bound.py entered.xlsx refreshed.xlsx
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_combined_credit_bound
+```
+
+After a scoped input changes, recalculation withholds both settlements until
+the next successful refresh. Edits to a different scenario's Plan Inputs or
+State Details leave the selected case current. The record also covers shared
+one-time expenses, asset inputs and published policy assumptions. The
+workbook uses the same limited two-year, retired-household scope and remains
+macro-free. The refreshed file uses automatic recalculation.
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use

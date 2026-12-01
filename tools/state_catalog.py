@@ -49,6 +49,7 @@ ORDERED_IRA_CREDIT_PREVIEW_SCHEMA = 'retirement-risk-ordered-catalog-ira-credit-
 ORDERED_IRA_CREDIT_PREVIEW_EDITOR = 'ordered-catalog-ira-credit-preview-v1'
 ORDERED_COMBINED_CREDIT_EDITOR = 'ordered-catalog-combined-credit-intake-v1'
 ORDERED_COMBINED_CREDIT_SCHEMA = 'retirement-risk-ordered-catalog-combined-credit-intake-v1'
+ORDERED_COMBINED_CREDIT_BOUND_SCHEMA = 'retirement-risk-ordered-catalog-combined-credit-bound-v1'
 ORDERED_RETIREMENT_GUARD_SCHEMA = 'retirement-risk-ordered-catalog-retirement-credit-guard-v1'
 ORDERED_RETIREMENT_GUARD_EDITOR = 'ordered-catalog-retirement-credit-guard-v1'
 ORDERED_MARKETPLACE_NATIVE_SCHEMA = 'retirement-risk-native-v9-ordered-catalog-marketplace'
