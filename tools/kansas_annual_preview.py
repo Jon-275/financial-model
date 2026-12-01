@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from dataclasses import replace
 from types import ModuleType
+from typing import Literal
 
 import funding_search
 import investment_results
@@ -14,7 +15,7 @@ from state_policy import (
     KANSAS_BROKERAGE_FACTS_ROW, KANSAS_CANDIDATE_POLICY, KANSAS_DATED_PREVIEW_SCHEMA, KANSAS_HORIZON_PREVIEW_SCHEMA,
     KANSAS_PLANNING_POLICY, KANSAS_POSITIVE_BROKERAGE_PREVIEW_SCHEMA,
     KANSAS_PREVIEW_INPUT_ROWS, KANSAS_PREVIEW_SCHEMA, KANSAS_RECEIPT_PREVIEW_SCHEMA, KANSAS_STRESS_PREVIEW_SCHEMA,
-    KANSAS_TRIAL_PREVIEW_SCHEMA, KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA,
+    KANSAS_SIGNED_BROKERAGE_PREVIEW_SCHEMA, KANSAS_TRIAL_PREVIEW_SCHEMA, KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA,
     WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_ROW,
     WORKBOOK_STATE_POLICY_SCHEMA_CELL, WORKBOOK_STATE_POLICY_SELECTOR_FORMULA,
 )
@@ -29,6 +30,7 @@ PLANNING_YEARS = {6: 2027, 7: 2028}
 FIRST_CASH_ROW = 6
 MAX_AGE = kansas_market_receipt.MAX_AGE
 TRIAL_BASIS_COLUMNS = {'CI': 'CL', 'CJ': 'CM'}
+Brokerage = Literal['positive', 'signed']
 
 
 def facts() -> tax_policy.KansasWorksheetInputs:
@@ -47,10 +49,16 @@ def _nonnegative_gain(market: str, basis: str) -> str:
     return f'AND(COUNT({market},{basis})=2,MIN({market},{basis})>=0,GESTEP({market},{basis})=1)'
 
 
+def _signed_basis(market: str, basis: str) -> str:
+    """Keep adjusted basis through a decline and require zero basis after full sale."""
+    return f'AND(COUNT({market},{basis})=2,MIN({market},{basis})>=0,OR({market}>0,{basis}=0))'
+
+
 def planning_facts(*, annual_end: int | None = None, with_market_receipt: bool = False,
-                   native: bool = False, positive_brokerage: bool = False) -> dict[int, tax_policy.KansasWorksheetInputs]:
+                   native: bool = False, brokerage: Brokerage | None = None) -> dict[int, tax_policy.KansasWorksheetInputs]:
     """Bind the exemption to the same year and income window as the taxable pension."""
     base = facts()
+    basis_check = _signed_basis if brokerage == 'signed' else _nonnegative_gain
     dates = ({row: 2027 + row - FIRST_CASH_ROW for row in range(FIRST_CASH_ROW, annual_end + 1)}
              if annual_end is not None else PLANNING_YEARS)
     return {
@@ -58,11 +66,11 @@ def planning_facts(*, annual_end: int | None = None, with_market_receipt: bool =
                      policy_ref=kansas_market_receipt.policy_ref if with_market_receipt else None,
                      clear_dormant_check=native,
                      matching_capital_basis=(
-                         _nonnegative_gain(f'Projection!$BC${row-1}', f'Projection!$BD${row-1}')
-                         if positive_brokerage else base.matching_capital_basis),
+                         basis_check(f'Projection!$BC${row-1}', f'Projection!$BD${row-1}')
+                         if brokerage is not None else base.matching_capital_basis),
                      supported_items=(
                          f'AND({base.supported_items},ISNUMBER(Projection!$AT${row-1}))'
-                         if positive_brokerage and row > FIRST_CASH_ROW else base.supported_items),
+                         if brokerage is not None and row > FIRST_CASH_ROW else base.supported_items),
                      exempt_retirement=f'IF(AND(Projection!$C${row}>=Inputs!$B$87,'
                      f'Projection!$C${row}<=Inputs!$B$88),Inputs!$B${EXEMPT_RETIREMENT}*Projection!$G${row},0)')
         for row, year in dates.items()
@@ -95,28 +103,46 @@ def _social_security_scope() -> str:
             'OR(EXACT(B137,"Single"),B9+B45-B8>=62))))')
 
 
-def _positive_brokerage_checks() -> tuple[tuple[str, str], ...]:
-    """Limit this forecast to taxable yields and a net return that preserves basis."""
+def _brokerage_checks(brokerage: Brokerage) -> tuple[tuple[str, str], ...]:
+    """Require the confirmed shared basis and validate every active return phase."""
     row = KANSAS_BROKERAGE_FACTS_ROW
     entered = ','.join(f'_xlfn.ISFORMULA({col}{row})' for col in 'DEF')
 
     def phase(rows: tuple[int, int, int]) -> str:
-        """Accept at-par cash or a net total return above reinvested yields."""
+        """Limit the positive model to basis preservation and the signed model to priced holdings."""
         net, dividends, interest = (investment_results.reference(row) for row in rows)
         total = f'({dividends}+{interest})'
-        return (f'AND(COUNT({net},{dividends},{interest})=3,MIN({dividends},{interest})>=0,'
-                f'OR(AND({total}=0,{net}=0),GESTEP({total},{net})=0))')
+        in_range = (f'GESTEP(-1,{net})=0' if brokerage == 'signed'
+                    else f'OR(AND({total}=0,{net}=0),GESTEP({total},{net})=0)')
+        return f'AND(COUNT({net},{dividends},{interest})=3,MIN({dividends},{interest})>=0,{in_range})'
 
+    basis_check = ((_signed_basis('B25', 'B51'), 'Enter a positive brokerage balance when adjusted basis remains')
+                   if brokerage == 'signed' else
+                   (_nonnegative_gain('B25', 'B51'), 'Keep opening basis at or below the brokerage balance'))
+    rate_message = ('Use nonnegative yields and a net brokerage return above -100%' if brokerage == 'signed'
+                    else 'Use nonnegative yields and a net return above reinvested yield, or zero for all three')
     return (
         (f'AND(EXACT(B{row},"Yes"),NOT(CHOOSE(B4,{entered})))', 'Confirm the brokerage tax facts'),
-        (_nonnegative_gain('B25', 'B51'), 'Keep opening basis at or below the brokerage balance'),
-        (f'AND(OR(B8+1>=B10,{phase((17, 63, 65))}),OR(B53<B10,{phase((18, 64, 66))}))',
-         'Use nonnegative yields and a net return above reinvested yield, or zero for all three'),
+        basis_check,
+        (f'AND(OR(B8+1>=B10,{phase((17, 63, 65))}),OR(B53<B10,{phase((18, 64, 66))}))', rate_message),
+    )
+
+
+def _signed_carry_checks() -> tuple[tuple[str, str], ...]:
+    """Validate the declared federal carry and bind the deduction limit to its published amount."""
+    formulas = ','.join(f'_xlfn.ISFORMULA({col}127)' for col in 'DEF')
+    limit = tax_policy.LOSS_LIMIT
+    return (
+        ('B128=0', 'Use zero California capital loss for a Kansas plan'),
+        (f'AND(COUNT(INDEX(D127:F127,1,B4))=1,B127>=0,NOT(CHOOSE(B4,{formulas})))',
+         'Enter a confirmed opening long-term loss, or zero'),
+        (f'AND(ISNUMBER({limit}),{limit}=3000,NOT(_xlfn.ISFORMULA({limit})))',
+         'Restore the published $3,000 federal limit'),
     )
 
 
 def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False, social_security: bool = False,
-           positive_brokerage: bool = False) -> str:
+           brokerage: Brokerage | None = None) -> str:
     """Withhold the annual workbook row until its declared cash facts qualify."""
     selected = f'INDEX(D{EXEMPT_RETIREMENT}:F{EXEMPT_RETIREMENT},1,B4)'
     active_year_income = 'IF(AND(B53>=B87,B53<=B88),B52,0)'
@@ -129,15 +155,18 @@ def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False, socia
     if social_security:
         zero_rows = tuple(row for row in zero_rows if row != 44)
         income_rule = 'Use ordinary wages or retirement income without ACA, account contributions or loss carry'
+    if brokerage == 'signed':
+        zero_rows = tuple(row for row in zero_rows if row not in (127, 128))
+        income_rule = 'Use ordinary wages or taxable retirement without Social Security, ACA or account contributions'
     zero = ','.join(f'B{row}=0' for row in (zero_rows if dated else sorted((*zero_rows, 14))))
     policy = KANSAS_PLANNING_POLICY if dated else KANSAS_CANDIDATE_POLICY
     timing = ('AND(B130=2026,B53=B8+2,Tax_Tables!$B$219=1)' if dated else
               'AND(B130=2026,B53=B8+1,Tax_Tables!$B$219=1)')
     period = 'two cash years' if dated else 'one cash year'
     spouse_end = 'B9+2' if dated else 'B9+1'
-    brokerage = 'AND(B25=B51,OR(B25=0,IF(B53<B10,AND(B63=0,B65=0),AND(B64=0,B66=0))))'
+    cash_brokerage = 'AND(B25=B51,OR(B25=0,IF(B53<B10,AND(B63=0,B65=0),AND(B64=0,B66=0))))'
     if dated:
-        brokerage = _brokerage_ok('B53')
+        cash_brokerage = _brokerage_ok('B53')
         active_year_income = 'IF(AND(B53>=B87,B8+1<=B88),B52,0)'
     owner_ages = f'AND(B53<B67,B53<=71,OR(B137="Single",AND({spouse_end}<=71,{spouse_end}<B67,B54>=B53)),B68=0)'
     owner_rule = 'Kansas preview excludes required distributions, SEPP and survivor years'
@@ -159,8 +188,9 @@ def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False, socia
         (f'AND({zero})', income_rule),
         *(((_social_security_scope(), 'Enter annual retirement benefits starting after retirement at age 62 to 70'),)
           if social_security else ()),
-        *(_positive_brokerage_checks() if positive_brokerage
-          else ((brokerage, 'Use brokerage at cost basis with zero investment income'),)),
+        *(_brokerage_checks(brokerage) if brokerage is not None
+          else ((cash_brokerage, 'Use brokerage at cost basis with zero investment income'),)),
+        *(_signed_carry_checks() if brokerage == 'signed' else ()),
         (f'AND(COUNT({selected})=1,NOT(CHOOSE(B4,{exemption_formula})),B{EXEMPT_RETIREMENT}>=0,'
          f'B{EXEMPT_RETIREMENT}<={active_year_income},'
          'OR(B52=0,B86=1))',
@@ -209,7 +239,7 @@ def _summary_assumptions(put: Callable[..., None]) -> None:
 def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False,
               with_live_trial: bool = False, with_market_receipt: bool = False,
               with_standard_stresses: bool = False, social_security: bool = False,
-              positive_brokerage: bool = False) -> None:
+              brokerage: Brokerage | None = None) -> None:
     """Bind the diagnostic input and report scope to the selected Kansas quote."""
     put = m.put
     schema = KANSAS_DATED_PREVIEW_SCHEMA if dated else KANSAS_PREVIEW_SCHEMA
@@ -241,19 +271,25 @@ def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False,
             put('Inputs', f'{column}{row}', default, 'input' if row != EXEMPT_RETIREMENT else 'decimal_input')
         put('Inputs', f'G{row}', note, 'note')
     _examples(put, dated=dated, full_horizon=full_horizon)
-    if positive_brokerage:
-        schema = KANSAS_POSITIVE_BROKERAGE_PREVIEW_SCHEMA
+    if brokerage is not None:
+        schema = (KANSAS_SIGNED_BROKERAGE_PREVIEW_SCHEMA if brokerage == 'signed'
+                  else KANSAS_POSITIVE_BROKERAGE_PREVIEW_SCHEMA)
         row = KANSAS_BROKERAGE_FACTS_ROW
         put('Inputs', f'A{row}', 'Confirm brokerage tax facts', 'label')
         put('Inputs', f'B{row}', f'=INDEX($D{row}:$F{row},1,$B$4)', 'input_active')
         for column in 'DEF':
             put('Inputs', f'{column}{row}', 'No', 'input')
-        put('Inputs', f'G{row}', 'Confirm long-term sales, fully taxable yields and the same basis for federal and Kansas tax.', 'note')
+        note = ('Confirm long-term gains and losses, taxable yields, and matching federal and Kansas basis and loss history.'
+                if brokerage == 'signed'
+                else 'Confirm long-term sales, fully taxable yields and the same basis for federal and Kansas tax.')
+        put('Inputs', f'G{row}', note, 'note')
+        if brokerage == 'signed':
+            put('Inputs', 'G127', 'Enter unused long-term loss from the previous return, or zero.', 'note')
     prior = m.cells['Inputs']['B129'].removeprefix('=')
     if with_market_receipt:
         prior = f'IF({kansas_market_receipt.SHEET}!$B$3,{prior},"Restore the Kansas policy figures")'
     put('Inputs', 'B129', _scope(prior, dated=dated, full_horizon=full_horizon, social_security=social_security,
-                                       positive_brokerage=positive_brokerage), 'note')
+                                       brokerage=brokerage), 'note')
     if social_security:
         put('Inputs', 'A44', 'Social Security retirement benefit', 'label')
         put('Inputs', 'G44', 'Use the annual benefit in today’s dollars, before Medicare or tax withholding.', 'note')
@@ -316,9 +352,12 @@ def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False,
         'B19': 'Keep the .xlsx format. The preview calculates the annual case without macros.',
     }.items():
         put('README', cell, value)
-    if positive_brokerage:
+    if brokerage is not None:
         put('README', 'B8', 'Confirm the brokerage tax facts in Inputs before viewing results.')
-        put('README', 'B15', 'Projection shows brokerage gains, taxable yields and basis. Cash_Flow shows which withdrawals pay bills.')
+        detail = ('Projection shows gains, losses and federal loss carryover. Cash_Flow shows the effect on cash.'
+                  if brokerage == 'signed' else
+                  'Projection shows brokerage gains, taxable yields and basis. Cash_Flow shows which withdrawals pay bills.')
+        put('README', 'B15', detail)
     put('Summary', 'F13', 'Unavailable in the Kansas annual preview.', 'report_caption')
     if social_security:
         put('Summary', 'C38', 'The Kansas estimate subtracts the Social Security included in federal income.', 'note')

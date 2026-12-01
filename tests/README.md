@@ -161,6 +161,18 @@ The plan allocates the existing portfolio basis in proportion to each sale. Use 
 PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_positive_brokerage.py'
 ```
 
+## Verify Kansas brokerage losses and carryover
+
+Build with `--test-kansas-signed-brokerage` for the separate annual preview. Confirm long-term brokerage sales and losses, taxable yields, and matching federal and Kansas basis and loss history. Enter the unused long-term loss from the previous return in the federal carryover input. Use zero if there is no carryover and keep the California carryover at zero. The preview uses proportional portfolio basis and assumes no wash sales, short-term lots, or separate Kansas adjustments for these investments. [K.S.A. 79-32,117 as amended by 2026 SB 300, section 2](https://www.sos.ks.gov/publications/sessionlaws/2026/Chapter-154-SB-300.html) · [Kansas Schedule S](https://www.ksrevenue.gov/pdf/schs25.pdf)
+
+The worksheet preserves adjusted basis through price changes. Only a sale releases basis and records a gain or loss. It uses the federal Schedule D deduction and carryover in each tax year. Kansas starts with that year’s federal adjusted gross income. A prior-year loss can offset a later gain, and an unused amount carries forward. The preview requires a net return above −100% so it can distinguish a priced holding from a worthless security. Trial inspection and saved batches are unavailable in this preview. [IRS Schedule D instructions and carryover worksheet](https://www.irs.gov/instructions/i1040sd) · [IRS Publication 550](https://www.irs.gov/publications/p550)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_signed_brokerage.py'
+```
+
+Calc matched 12 cash years. The Single case realized a $4,421.58 loss in 2027 and carried $2,671.58 into 2028. The Joint case used $818 of its 2027 loss for federal carryover purposes. Its 2029 gain used the remaining $1,957.98 carry. In a separate case, the 2027 balance fell below basis without a sale and created no tax loss. A broken carryover stopped the later settlements and made the report ask for a funding check.
+
 ## Qualify Kansas native market batches
 
 Build the separate development workbook with `model_plan.py --test-kansas-native-market` and the normal author and package tools. Install the source runner with `package_macro.py --kansas-market-preflight`. The workbook checks the complete age-105 stress scope before running a batch. Each capture checks the dated Kansas policy and the financial assumptions. The report requires a complete matching batch. Brokerage stays at cost and paired paths use fixed inflation.
