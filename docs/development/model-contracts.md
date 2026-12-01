@@ -336,7 +336,23 @@ The 2027 diagnostic prices one proposed set of fully taxable, penalty-free priva
 
 Use the published federal table values and a named Missouri forecast. This case requires full-year residency, the standard deduction, zero capital sales or loss carryforwards and zero tax-exempt interest. The source facts exclude public pensions, additional adjustments, credits, local and cross-border taxes, penalties and the enhanced federal senior deduction. Eligible federal income tax for the Missouri deduction excludes federal payroll and net investment income taxes in the quoted case. [Missouri federal tax deduction](https://revisor.mo.gov/main/OneSection.aspx?section=143.171) · [Missouri combined-return instructions](https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf)
 
-To select withdrawals, define the order or optimization rule across owners. Prove coverage on both sides of federal and state bracket and deduction thresholds, taxable Social Security, private pension phaseouts, rounded Missouri owner shares and each owner's access limit. Under the model's unrounded cash convention, the proposal tests show lower net cash after a one-cent increase across a federal deduction tier and a tax change when a penny moves between spouses. Verify the first funded draw, cases with no feasible draw, cash carryover and both owner balances before worksheet or market admission. [Proposed draw tests](../../tests/test_risk_missouri_2027_funding.py)
+#### Missouri cash search reference
+
+The 2027 reference prices one cash year with up to $100 total in accessible whole cents. It preserves each owner's actual opening and accessible balances, and any accessible fraction of a cent stays with its owner. The caller chooses the first owner and supplies cash before the draw and all modeled tax, plus bills excluding that same tax. The reference tries each cent from zero in ascending order. The first owner supplies the draw up to their accessible whole cents, then the second owner supplies the rest. [Cash search reference](../../tools/risk_engine/missouri_cash_oracle.py)
+
+The first funded draw has a cash margin of zero or more after federal and state tax and bills. Every earlier eligible draw has already been priced. If every draw falls short, the reference returns the one with the smallest unpaid amount. A tie goes to the smaller draw. The result includes both owner balances, both tax quotes, the unrounded margin and the number of candidates checked. An unfunded final candidate can follow an earlier funded draw, so prices at the ends of the search cannot establish feasibility.
+
+The tests use the published 2027 federal schedule and a Missouri bracket forecast with the October 2025 CPI-U assumption set to 324.800. The state deduction tiers and other limits retain the 2026 basis. The owner-share rounding uses the combined-return statute and the latest return instruction available for this check, the 2025 form. The model uses full-precision quotes, so a test step can cross a tax threshold between whole dollars. [Federal schedule](https://www.irs.gov/pub/irs-drop/rp-26-35.pdf) · [Federal tax deduction](https://revisor.mo.gov/main/OneSection.aspx?section=143.171) · [Combined return statute](https://revisor.mo.gov/main/OneSection.aspx?section=143.031) · [MO-1040 instructions, lines 7 and 12](https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf)
+
+| Fictional case with $10,000 of cash before tax | Bills | Accessible whole cents | Selected draw |
+| --- | ---: | ---: | --- |
+| Single with $49,999.98 of ordinary income | $4,908.94 | 6 | Owner 1 draws $0.02, leaving $0.005. The next cent lowers the Missouri federal tax deduction and makes the case unfunded. |
+| Same Single case | $4,908.95 | 6 | Owner 1 draws $0.02. The smallest unpaid amount is $0.005. |
+| Same Single case with more accessible savings | $4,908.95 | 2,200 | Owner 1 draws $21.18, the first funded cent after the deduction drops. |
+| Joint with owner incomes of $33,879.98 and $22,120 | $7,035.66 | 70 and 20 | Owner 1 draws $0.01. At $0.02, that owner's rounded taxable share rises from 60% to 61% and cash falls below the bills. |
+| Same Joint case | $7,035.67 | 70 and 20 | The first funded draw is $0.55 from owner 1 if owner 1 goes first, or $0.03 from owner 2 if owner 2 goes first. |
+
+Use this reference to check a later worksheet search. Larger balances, alternative draw orders chosen by the model, tax and bill payment order, cash carryover, multi-year projections and market trials require separate work. Prove both sides of each applicable breakpoint, including state and federal brackets, tax deductions, taxable Social Security, private pension phaseouts, rounded owner shares and access limits. [Boundary and settlement tests](../../tests/test_risk_missouri_2027_funding.py)
 
 ## Market paths, execution and publication
 
