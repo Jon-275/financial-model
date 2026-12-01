@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from .missouri_bracket_forecast import MissouriBracketForecast
-from .missouri_cash_intervals import require_cash_adjustment
+from .missouri_cash_intervals import CashIntervalEvidence, require_cash_adjustment
 from .missouri_funding import (
     Missouri2027OwnerFundingQuote, MissouriFundingInputs, MissouriOwnerDraw, quote_missouri_2027_owner_draws,
 )
@@ -26,6 +26,7 @@ class Missouri2027CashSettlement:
     candidates_checked: int
     quote: Missouri2027OwnerFundingQuote
     cash_adjustment: Decimal = Decimal(0)
+    intervals: tuple[CashIntervalEvidence, ...] = ()
 
     @property
     def funded(self) -> bool:

@@ -8,7 +8,9 @@ from functools import cache
 from itertools import pairwise
 
 from .missouri_bracket_forecast import MissouriBracketForecast
-from .missouri_cash_intervals import MAX_AGI, MAX_CASH_CENTS, band_spans, first_true, require_cash_adjustment, select_cash_cent
+from .missouri_cash_intervals import (
+    MAX_AGI, MAX_CASH_CENTS, CashIntervalEvidence, band_spans, first_true, require_cash_adjustment, select_cash_cent,
+)
 from .missouri_cash_oracle import Missouri2027CashSettlement
 from .missouri_funding import (
     Missouri2027OwnerFundingQuote, MissouriFundingInputs, MissouriOwnerDraw, quote_missouri_2027_owner_draws,
@@ -55,7 +57,7 @@ def settle_missouri_2027_joint_cash(
     brackets: MissouriBracketForecast, tables: TaxTables, income: MissouriFundingInputs,
     owners: tuple[MissouriOwnerDraw, MissouriOwnerDraw], *, first_owner: int,
     cash_before_draw_cents: int, bills_due_cents: int,
-    cash_adjustment: Decimal = Decimal(0),
+    cash_adjustment: Decimal = Decimal(0), capture_intervals: bool = False,
 ) -> Missouri2027CashSettlement:
     """Find the first funded or earliest best-margin cent for a restricted Joint plan.
 
@@ -113,8 +115,11 @@ def settle_missouri_2027_joint_cash(
         """Use the unrounded, current-tax cash comparison of the exhaustive oracle."""
         return quote(cents).cash_margin(cash_before_draw_cents + cents - bills_due_cents, cash_adjustment=cash_adjustment)
 
-    selected, selected_margin = select_cash_cent(_joint_spans(brackets, first_limit, capacity, quote), margin)
+    evidence: list[CashIntervalEvidence] = []
+    selected, selected_margin = select_cash_cent(
+        _joint_spans(brackets, first_limit, capacity, quote), margin, evidence=evidence if capture_intervals else None,
+    )
     return Missouri2027CashSettlement(
         first_owner, cash_before_draw_cents, bills_due_cents, draws(selected), selected_margin,
-        quote.cache_info().misses, quote(selected), cash_adjustment=cash_adjustment,
+        quote.cache_info().misses, quote(selected), cash_adjustment=cash_adjustment, intervals=tuple(evidence),
     )
