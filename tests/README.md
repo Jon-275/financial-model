@@ -146,6 +146,18 @@ The 2028 closing is the last calculated year. [Scope and verification](../docs/d
 
 Run the separate Python age-65 settlement and phaseout tests with `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_senior_owner`. [Senior scope and sources](../docs/development/model-contracts.md#missouri-senior-owner-settlement)
 
+### Verify the Missouri ordered reader
+
+The Python tests use disposable copies of the tracked ordered workbook. The
+fixtures include the literal Missouri label, an explicit 2027 forecast and
+reviewed owner-specific facts. They verify the chosen scenario's spending,
+payroll, wage shares and sole traditional account owner. The independent
+settlement covers the first cash year before investment returns. [Scope and inputs](../docs/development/model-contracts.md#missouri-ordered-workbook-reader)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_inputs
+```
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.
