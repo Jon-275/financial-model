@@ -296,6 +296,20 @@ when the benefit index did not match. Windows remains unverified.
 | Single deflation | `3d0fb57a7a929e8bcec10f02397e46eb231530412968e51016461d38d4a11ed9` | `cf515eaccb8c1974e5cf1476c640e9bd9dad0f12886fc8b9c3a2d382ea7f2fcc` |
 | Altered benefit index | `2b720dc05355b0e7a7d69580dbe8005e6380e9f35f2c94e01451b782688d5066` | `0bb675f723c3d5a10eb843224b8146e83ad6acce35fb7cac923e73c492242aac` |
 
+Mac Excel 16.115.26112215 also saved and reopened four standard-stress
+fixtures. The independent calculation matched 41 cash years for Single
+and 41 for Joint, including the benefits, Medicare surcharges and owner
+distributions through age 105. An out-of-range spouse age and a worthless
+brokerage investment withheld their trial results. Windows remains
+unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single longevity and Medicare | `53a3c0e46718cf7c615c418d666cd5216e2f69eabd74abc327e8fb3c084aa7fe` | `e10d386f1e8fe8c7e78d8f73dde0887d6c73c0302293b975e1f4c53ad55b2e20` |
+| Joint long combined stress | `bc870aae3904af902d03abd4fe615798fd3ee171e10ae7ca6416dc6dbb2cdea3` | `6eff1d292bc4022447fa3c7e03aafcc098977c56d2b3668ddbea5016bcf600e9` |
+| Spouse age outside stress scope | `a60cc41b1f4f463a6a78ce572f1a8d77590eab9ee80955590338c17acc572c4c` | `2865378a4f682326c83c3b59b3c6e42ed8c6aff6db6b73feed633fd1f453a86a` |
+| Worthless brokerage investment | `086aac85e29096a65795d4c9ae232259b0b4cb3baf999b254e228cb3cecaaa29` | `1c1398ae88cd74861ba15b0bb7920dd0ba89e4a8d08c205ec1c12a8f425d62d5` |
+
 ## Qualify the private Kansas invested native workbook
 
 Build with `--test-kansas-invested-native` and use `--kansas-invested-preflight` with `package_macro.py`. The revised receipt records the selected literal brokerage classification, opening market value, adjusted basis and federal carryover. Each capture must match its fiscal years, closing brokerage balance, released and reinvested basis, realized gain or loss and selected federal carryover.
