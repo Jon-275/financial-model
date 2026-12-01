@@ -88,6 +88,17 @@ On November 30, 2026, Mac Excel 16.115.26112215 recalculated, saved and reopened
 | Florida with dormant Oregon inputs | Base and trial admitted with Oregon scope inactive | `a907b0ec60866a9bbc090165e2a6517856ab09487d4728bbd27fdb53c793048d` | `712f9bd5b928e7a3613b3739cc718bf8e526520a9b5f80ed0f8733878ba5dafc` |
 | Texas with dormant Oregon inputs | Base and trial admitted with Oregon scope inactive | `236a81dc5bf2714a5b2f82529ab58268cf4b6a9aff36f9ecb425a29ba1821186` | `e7285cadef1881deab0ba0842a439743544568db5fa8741cae2eec0d1119be5d` |
 
+### Oregon IRA credit in annual and trial funding
+
+Mac Excel 16.115.26112215 saved and reopened four fictional credit-aware worksheets on November 30, 2026. The independent pricing matched the annual and selected trial income tax, credit, funding, balances and unpaid cash. The chart witnesses select the earlier draw because Oregon tax rises to $250.999975 at $2,000.01. Combined Marketplace eligibility remains withheld in this preview. Windows remains unverified.
+
+| Case | Selected withdrawal | Oregon income tax | Unpaid spending | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | ---: | ---: | ---: | --- | --- |
+| Single | $17,774.02 | $266.615875 | $0 | `11b667232b4f7a7b1a227d0bca0b91a1c3d9fd4e004d799c8060a02377617451` | `d41cd0b98220ab636f3b0a97cbd6abf3c0f9010be00ecabbd9b8671e581acfdb` |
+| Joint, spouse owns IRA | $35,810.99 | $572.38581250 | $0 | `e25741a3d4df0110c044fb2ed33f56a74abbf723ad65097e5097d3c6b30f5e90` | `7771d8683f1ae7d1f57d5043665c6ca85c8c81410ed7fef73499fafa9a4cf37f` |
+| 2028 tax jump, first funded cent | $2,000 | $250.25 | $0 | `1ac869f28c1b43d51881c42a7d23db5ea8246c5af9cf5870013e722bb7aedf23` | `82fe2aebeb0bf5c2c1e018069471468f3bd8b9775e614778fdd5f95161d53416` |
+| 2028 tax jump, best shortfall | $2,000 | $250.25 | $0.01 | `f9d0d72a35405c4839a3d76e1385c7ab30d56990fc65739ada2cab85842d581c` | `bc2024d8921ff2e744423f801450b8dad0e99bc2362f556ee907b66c37203bda` |
+
 A local integration rehearsal combined the planned tax, worksheet, runner and report changes. The combined set passed 267 risk tests, 175 native tests, the report and documentation checks, and the Kansas, Oregon and separate-return Calc fixtures. The Texas Calc comparison also matched Florida and legacy California and exercised two Roth conversion amounts.
 
 ## Build in this order
