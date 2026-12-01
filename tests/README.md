@@ -289,6 +289,10 @@ in the other states. Saved market results are unavailable.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_ordered_state_catalog_preflight
 ```
 
+Use the [shared refresh contract](shared-refresh-contract.md) when checking
+dependencies for the private four-state runner. It pins the first and later
+funding source banks and verifies both state branches in the authored workbook.
+
 ## Verify the Oregon native market candidate
 
 Build the dedicated Oregon preflight into a scratch directory. The fixtures
