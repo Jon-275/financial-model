@@ -7,6 +7,9 @@ from openpyxl.utils.cell import absolute_coordinate
 
 SHEET = 'State Details'
 VERSION = 'ordered-oregon-marketplace-v1'
+MARKET_PREFLIGHT_VERSION = 'ordered-oregon-market-preflight-v1'
+PREFLIGHT_SCHEMA = 'retirement-risk-oregon-ordered-preflight-v1'
+VERSIONS = (VERSION, MARKET_PREFLIGHT_VERSION)
 HOURS = {2027: (143, 144), 2028: (145, 146)}
 COVERAGE = {2027: (160, 161), 2028: (162, 163)}
 POLICY_CHECK = 'H2'
@@ -30,6 +33,7 @@ ENTRIES = tuple(
     for member, (adult, canonical) in enumerate(zip(('Primary', 'Spouse'), members, strict=True))
 )
 BY_CANONICAL = {entry.canonical: entry for entry in ENTRIES}
+WORKER_ENTRIES = tuple(entry for entry in ENTRIES if entry.label == 'Assessable hours')
 
 
 def reference(address: str) -> str:
@@ -37,11 +41,11 @@ def reference(address: str) -> str:
     return f"'{SHEET}'!{absolute_coordinate(address)}"
 
 
-def selected(row: int, *, editor: bool = False) -> str:
+def selected(row: int, *, sheet: str = 'Inputs') -> str:
     """Read the physical scenario input, including a genuinely blank cell."""
     visible = BY_CANONICAL[row].visible
-    start = f'$D${visible}' if editor else reference(f'D{visible}')
-    scenario = 'Inputs!$B$4' if editor else '$B$4'
+    start = f'$D${visible}' if sheet == SHEET else reference(f'D{visible}')
+    scenario = '$B$4' if sheet == 'Inputs' else 'Inputs!$B$4'
     return f'INDEX({start}:$F${visible},1,{scenario})'
 
 
@@ -57,8 +61,10 @@ def literal(row: int) -> str:
     return f'AND(_xlfn.ISFORMULA({verified}),{verified})'
 
 
-def configure(put: Callable[[str, str, object, str | None], None]) -> None:
+def configure(put: Callable[[str, str, object, str | None], None], *, hours_only: bool = False) -> None:
     """Author the editor and its immutable field identities."""
+    entries = WORKER_ENTRIES if hours_only else ENTRIES
+    version = MARKET_PREFLIGHT_VERSION if hours_only else VERSION
     put(SHEET, 'A1', 'Oregon state details', 'report_title')
     put(SHEET, 'A2', 'Enter Oregon facts in the same scenario column you use on Plan Inputs.', 'report_body')
     put(SHEET, 'A3', 'Back to Plan Inputs', 'report_link')
@@ -67,7 +73,7 @@ def configure(put: Callable[[str, str, object, str | None], None]) -> None:
     for column, label in zip('ABCDEFG', ('Year', 'Adult', 'Assumption', 'Scenario 1', 'Scenario 2',
                                          'Scenario 3', 'How to enter it'), strict=True):
         put(SHEET, f'{column}5', label, 'report_table_head')
-    for entry in ENTRIES:
+    for entry in entries:
         row = entry.visible
         for column, value in zip('ABC', (entry.year, entry.adult, entry.label), strict=True):
             put(SHEET, f'{column}{row}', value, 'whole' if column == 'A' else 'label')
@@ -77,19 +83,25 @@ def configure(put: Callable[[str, str, object, str | None], None]) -> None:
                 if entry.label == 'Marketplace eligibility' else 'Enter Oregon assessable hours for a job with wages.')
         put(SHEET, f'G{row}', note, 'report_caption')
         put('Inputs', f'B{entry.canonical}', selector(entry.canonical), 'input_active')
-        raw = selected(entry.canonical, editor=True)
+        raw = selected(entry.canonical, sheet=SHEET)
         active = f'Inputs!$B${entry.canonical}'
         put(SHEET, f'I{row}', f'=IFERROR(AND(NOT(ISBLANK({raw})),ISNUMBER({raw}),'
             f'NOT(_xlfn.ISFORMULA({raw})),_xlfn.ISFORMULA({active}),{active}={raw}),FALSE())', None)
-    put(SHEET, 'A10', 'Confirm public coverage, Medicare and employer coverage before entering 1.', 'report_caption')
+    if hours_only:
+        put(SHEET, 'A6', 'Use ordinary income and brokerage cash at cost. Marketplace credits are disabled.', 'report_caption')
+        put(SHEET, 'A7', 'Enter hours for either working year, even if a stress path uses it after the base plan ends.',
+            'report_caption')
+        put(SHEET, 'A10', 'This preflight checks Oregon assumptions. Saved market batches are unavailable.', 'report_caption')
+    else:
+        put(SHEET, 'A10', 'Confirm public coverage, Medicare and employer coverage before entering 1.', 'report_caption')
     put(SHEET, 'A11', 'Oregon employee payroll', 'detail_band')
-    checks = [f'AND(EXACT(H1,"{VERSION}"),NOT(_xlfn.ISFORMULA(H1)))']
-    for entry in ENTRIES:
+    checks = [f'AND(EXACT(H1,"{version}"),NOT(_xlfn.ISFORMULA(H1)))']
+    for entry in entries:
         row = entry.visible
         checks.extend((
             f'AND(ISNUMBER(A{row}),A{row}={entry.year},NOT(_xlfn.ISFORMULA(A{row})))',
             f'AND(EXACT(B{row},"{entry.adult}"),NOT(_xlfn.ISFORMULA(B{row})))',
             f'AND(EXACT(C{row},"{entry.label}"),NOT(_xlfn.ISFORMULA(C{row})))',
         ))
-    put(SHEET, 'H1', VERSION, 'note')
+    put(SHEET, 'H1', version, 'note')
     put(SHEET, POLICY_CHECK, f'=IFERROR(AND({",".join(checks)}),FALSE())', None)

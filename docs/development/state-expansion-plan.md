@@ -58,7 +58,7 @@ A local integration rehearsal combined the planned tax, worksheet, runner and re
 2. **Kansas and Oregon.** Implement the income adjustment and payroll components in separate PRs. Supply only the additional scenario facts each state needs. Reconcile bracket and deduction boundaries, Social Security and pension treatment, Roth conversions and investment income. Verify Oregon’s per-worker wage bases and any hours-based employee assessment around the calendar-year boundary.
 3. **Missouri.** Add owner amounts where the source of income matters. Allocate each spouse’s Missouri AGI from wages, benefits, accounts, gains and adjustments before dividing taxable income. Preserve the surviving spouse’s income and balances after the modeled transition. Check one-earner and asymmetric two-earner households, owner withdrawals, capital gains and losses, and the survivor year. Require an actual owner amount where the result depends on it.
 4. **Workbook and reports.** Under **Household and plan dates** on **Plan Inputs**, extend **State tax jurisdiction** as each policy qualifies. Keep **Household filing profile** in the same section and preserve the scenario columns. Show the selected state name and opening filing status on the results and identify the state policy year. Explain the Missouri combined return in the guide and show local and cross-border limits where relevant. Keep the fictional workbook, tagged PDF, previews and guides on the same release.
-5. **Verify and publish.** Reconcile all 12 state and household combinations in the base plan and a live market trial. Verify year boundaries, stale results after a selection change, retained history, and rejection of unsupported codes. Open and save the exact public candidate in Mac Excel, run 1,000 pairs and 33 stresses, and compare the native PDF and tagged report with the saved values. Publish only after the protected PR checks pass. Record each policy, source, fixture and release in T3. Windows remains unverified.
+5. **Verify and publish.** Reconcile the base plan and a live market trial for every state and household combination in the release. The full six-state roadmap covers 12 combinations. Verify year boundaries, stale results after a selection change, retained history and rejection of unsupported codes. Open and save the exact public candidate in Mac Excel, run 1,000 pairs and 33 stresses, and compare the native PDF and tagged report with the saved values. Publish only after the protected PR checks pass. Record each policy, source, fixture and release in T3. Windows remains unverified.
 
 ### Oregon integration order
 
@@ -74,6 +74,16 @@ Repeat the independent market check with `PYTHONPATH=tools python3 tests/oregon_
 - Changing the selected state or household profile makes the saved market run stale. The old history stays available for audit, and a completed rerun restores figures under the new selection.
 - Older workbooks keep their existing financial results and format-specific rules. A migration preserves the user’s inputs and recalculates the market run under the new identity.
 - For the same supported facts and year, workbook formulas and the independent calculation agree on taxes, funding and any shortfall. Scope warnings identify missing state-specific facts before a run.
+
+## Ordered Oregon Market preflight
+
+On November 30, 2026, Excel for Mac 16.115.26112215 recalculated, saved and reopened three macro-free workbooks built from `03029d4ee58c66f63e4b26f7d3b2315d52ab78b4`. The independent comparison checked that the Joint base stopping in 2027 still needed hours for a 2028 stress, that a Single plan used the scenario 2 column and that an employed spouse with missing hours blocked calculation. Calc matched the same scope and results. The preflight does not save market batches. Windows remains unverified.
+
+| Fictional copy | Mac save SHA-256 |
+| --- | --- |
+| Joint with stress-year spouse hours | `99cef9ee34918cbe13559a674ccd9c312450893ce895b7d6e0299f8d3f7c9dfc` |
+| Single in scenario 2 | `f6fff46f1c8eec5874e4181364136589146abe936a36698d586cf94096f0c3f7` |
+| Missing hours for a working spouse | `2eb7b0f54c26d416e8771b5d1d9b5fd6365d89c3adccf32c71b0223cb6da4311` |
 
 ## Joint Oregon Marketplace worksheet verification
 

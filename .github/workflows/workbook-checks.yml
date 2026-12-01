@@ -165,6 +165,8 @@ jobs:
           python tests/ordered_inputs_acceptance.py "$build_dir/ordered.xlsx"
       - name: Verify Marketplace credits under variable inflation
         run: python tests/aca_inflation_acceptance.py "$RISK_TEST_WORKBOOK"
+      - name: Reconcile ordered Oregon worker hours and stress years in Calc
+        run: python -m unittest discover -s tests -p 'test_risk_oregon_ordered_preflight.py'
 
   one_time_expenses:
     name: Workbook one-time expenses
