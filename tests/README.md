@@ -528,6 +528,19 @@ one-time expenses, asset inputs and published policy assumptions. The
 workbook uses the same limited two-year, retired-household scope and remains
 macro-free. The refreshed file uses automatic recalculation.
 
+Mac Excel 16.115.26112215 recalculated, saved and reopened three fictional
+files on November 30, 2026. The independent checker matched both annual
+settlements for Single and Joint, including positive federal Marketplace
+and Oregon IRA credits in each year. Changing 2028 coverage withheld both
+settlements and showed **Refresh Oregon credit inputs** after reopening.
+Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single | `abfd4e689ceecf0ba96aad55ab4c292cc66736523c1e5e16b6fd925ea25127b2` | `c754a75f0b4f5fe089fb93698d9d28592aaa5354640b8cc440b328e8c8b8c004` |
+| Joint | `acad5446173fa89f7d693f5cc52bbde369bd12391572dbf80c7c99fefb13e978` | `9ef076787bf59ac7b579aacc6587740dcfe2e1fc797a301536aa999bf167e913` |
+| Changed coverage | `c0dd7ad54e5e5f2b894e9abacb6f2537ceffba603b4dcd03d5f2d3404ae5e6f3` | `e4777cc3a6400355e1a4a568523fbebbfe9a62b6366826acabd82385e31dddf4` |
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use
