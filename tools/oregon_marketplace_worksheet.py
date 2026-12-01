@@ -23,11 +23,12 @@ def coverage_rows(ordered: bool) -> dict[int, tuple[int, int]]:
     return details.COVERAGE if ordered else CONFIRMATION_ROWS
 
 
-def configure_inputs(model: ModuleType, *, ordered: bool = False) -> None:
+def configure_inputs(model: ModuleType, *, ordered: bool = False, editor: str | None = None,
+                     policy_cells: tuple[str, str] = (GUIDELINE_CHECK, CONTRIBUTION_CHECK)) -> None:
     """Expose a literal yes or no for each selected scenario and year."""
     if ordered:
-        details.configure(model.put)
-        _configure_policy_checks(model)
+        details.configure(model.put, version=editor)
+        _configure_policy_checks(model, policy_cells)
         return
     for year, rows in CONFIRMATION_ROWS.items():
         for adult, row in zip(('Primary', 'Spouse'), rows, strict=True):
@@ -37,7 +38,7 @@ def configure_inputs(model: ModuleType, *, ordered: bool = False) -> None:
                 model.put('Inputs', f'{column}{row}', '', 'input')
             model.put('Inputs', f'G{row}',
                       'Enter 1 if eligible all year across modeled incomes, or 0 if no credit.', 'note')
-    _configure_policy_checks(model)
+    _configure_policy_checks(model, policy_cells)
 
 
 def _exact_number(cell: str, value: float) -> str:
@@ -45,7 +46,7 @@ def _exact_number(cell: str, value: float) -> str:
     return f'AND(ISNUMBER({cell}),NOT(_xlfn.ISFORMULA({cell})),GESTEP({cell},{value}),GESTEP({value},{cell}))'
 
 
-def _configure_policy_checks(model: ModuleType) -> None:
+def _configure_policy_checks(model: ModuleType, policy_cells: tuple[str, str]) -> None:
     """Check published literals without expanding the main scope formula."""
     tax = 'Tax_Tables!'
     guideline = (('A214', 2026), ('A215', 2027), ('B215', _PUBLISHED_GUIDELINE['Single']),
@@ -56,8 +57,8 @@ def _configure_policy_checks(model: ModuleType) -> None:
                              for row, band in enumerate(_PUBLISHED_BANDS, 221)
                              for column, amount in zip('ABCD', band, strict=True))
     for cell, label, literals in (
-        (GUIDELINE_CHECK, 'Marketplace poverty guideline verified', guidelines),
-        (CONTRIBUTION_CHECK, 'Marketplace contribution table verified', contributions),
+        (policy_cells[0], 'Marketplace poverty guideline verified', guidelines),
+        (policy_cells[1], 'Marketplace contribution table verified', contributions),
     ):
         model.put(DATED_SCHEDULE, 'A' + cell[1:], label, 'label')
         model.put(DATED_SCHEDULE, cell, f'=IFERROR(AND({literals}),FALSE())')
@@ -72,23 +73,32 @@ def _literal_status(row: int, *, ordered: bool = False) -> str:
             f'_xlfn.ISFORMULA(B{row}),B{row}={raw},OR(B{row}=0,B{row}=1))')
 
 
-def scope_checks(*, ordered: bool = False) -> list[tuple[str, str]]:
+def scope_checks(*, ordered: bool = False, stress_coverage: bool = False,
+                 policy_cells: tuple[str, str] = (GUIDELINE_CHECK, CONTRIBUTION_CHECK)) -> list[tuple[str, str]]:
     """Validate filing, year and member facts before the projection is enabled."""
     joint = 'EXACT(B137,"Joint")'
     checks = [
         (f'OR({joint},EXACT(B137,"Single"))', 'Use Single or Joint filing for this Oregon Marketplace preview'),
         ('AND(B116=0,B117=0,B14>=0)', 'Use the dated Oregon Marketplace eligibility inputs and nonnegative inflation'),
-        (f'AND(_xlfn.ISFORMULA({DATED_SCHEDULE}!{GUIDELINE_CHECK}),{DATED_SCHEDULE}!{GUIDELINE_CHECK})',
+        (f'AND(_xlfn.ISFORMULA({DATED_SCHEDULE}!{policy_cells[0]}),{DATED_SCHEDULE}!{policy_cells[0]})',
          'Restore the published Marketplace poverty guideline'),
-        (f'AND(_xlfn.ISFORMULA({DATED_SCHEDULE}!{CONTRIBUTION_CHECK}),{DATED_SCHEDULE}!{CONTRIBUTION_CHECK})',
+        (f'AND(_xlfn.ISFORMULA({DATED_SCHEDULE}!{policy_cells[1]}),{DATED_SCHEDULE}!{policy_cells[1]})',
          'Restore the published Marketplace contribution table'),
     ]
     if ordered:
         check = details.reference(details.POLICY_CHECK)
         checks.append((f'AND(_xlfn.ISFORMULA({check}),{check})', 'Restore the Oregon year or adult on State Details'))
+    if stress_coverage:
+        checks.extend((
+            (f'AND(B8+3>=MIN(65,B104),OR(NOT({joint}),AND(B9>=18,B9+3>=MIN(65,B105))))',
+             'Use Marketplace eligibility ending by 2028 for both adults'),
+            (f'OR(B101<>1,AND(OR(B104>105,SUM(B108,B110)>0),'
+             f'OR(NOT({joint}),B105=126,B105>B9+105-B8,SUM(B109,B111)>0)))',
+             'Enter Medicare costs through the required stress years'),
+        ))
     for offset, (primary, spouse) in enumerate(coverage_rows(ordered).values(), 1):
         primary_on, spouse_on = f'B{primary}=1', f'B{spouse}=1'
-        active = f'B53>=B8+{offset}'
+        active = 'TRUE()' if stress_coverage else f'B53>=B8+{offset}'
         confirmed = f'AND({active},OR({primary_on},{spouse_on}))'
         primary_age, spouse_age = f'B8+{offset}', f'B9+{offset}'
         spouse_raw = details.selected(spouse) if ordered else f'INDEX(D{spouse}:F{spouse},1,B4)'

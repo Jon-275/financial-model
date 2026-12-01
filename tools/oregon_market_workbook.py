@@ -32,14 +32,20 @@ def _check_inspection(model: ModuleType, *, state_scoped: bool = False) -> None:
     model.put('Risk_Trials', 'C7', receipt_inspection(valid, shared=state_scoped), 'whole')
 
 
-def configure_preflight(model: ModuleType, years: dict[int, Year], annual_end: int, *, shared: bool = False) -> None:
+def configure_preflight(model: ModuleType, years: dict[int, Year], annual_end: int, *,
+                        shared: bool = False, marketplace: bool = False) -> None:
     """Expose the live v7 fiscal checks in the ordered, macro-free package."""
     first = years[FIRST_YEAR]
-    if not first.full_horizon or not first.ordered or first.marketplace:
-        raise ValueError('Use the ordered, ordinary-income Oregon full horizon.')
-    _bind_receipt(model, years, annual_end, extra_header_refs=ordered_receipt_refs(), state_scoped=shared)
+    if not first.full_horizon or not first.ordered or first.marketplace != marketplace or (marketplace and not shared):
+        raise ValueError('Use the matching ordered Oregon full-horizon diagnostic.')
+    refs = ordered_receipt_refs()
+    if marketplace:
+        refs += tuple(details.selected(row, sheet=RECEIPT_SHEET) for rows in details.COVERAGE.values() for row in rows)
+    _bind_receipt(model, years, annual_end, extra_header_refs=refs, state_scoped=shared)
     _check_inspection(model, state_scoped=shared)
-    model.put('Risk_Data', 'Z2', state_catalog.ORDERED_PREVIEW_SCHEMA if shared else details.PREFLIGHT_SCHEMA, 'note')
+    schema = (state_catalog.ORDERED_MARKETPLACE_PREVIEW_SCHEMA if marketplace else
+              state_catalog.ORDERED_PREVIEW_SCHEMA if shared else details.PREFLIGHT_SCHEMA)
+    model.put('Risk_Data', 'Z2', schema, 'note')
     if shared:
         for sheet, cell in (('Market_Paths', 'AL3'), ('Summary', 'B31'), ('Risk Results', 'B3'), ('Risk_Data', 'AA4')):
             model.put(sheet, cell, state_catalog.ORDERED_PREVIEW_MARKET_DISABLED, 'report_caption')
