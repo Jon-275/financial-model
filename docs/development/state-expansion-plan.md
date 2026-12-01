@@ -116,7 +116,16 @@ The enlarged workbook moves some common cash inputs outside the v6 runner's refr
 
 Source `eb60678b8d59ec6786eae16a654c237ca60ab479` builds a private macro-enabled candidate with a new run identity. It recalculates the full shared workbook before each capture and uses the typed Oregon receipt only for an Oregon plan. Calc verified five valid state and filing examples and refused an Oregon plan with missing spouse hours. The independent Oregon comparison matched the annual calculation and the base and stress receipt fields for both filing choices.
 
-The candidate still needs a completed native run, save and reopen in Mac Excel. The isolated Mac could not open the per-file macro prompt while the screen was locked. No native result was produced under the new identity. The tested Oregon scope covers ordinary income, worker hours and cash brokerage held at cost. Windows remains unverified.
+On November 30, 2026, Excel for Mac 16.115.26112215 completed, saved and reopened 1,000 pairs and 33 stresses for each Oregon filing choice. Both had 2,033 current outcomes and a matching receipt. The independent comparison matched 579,405 trial values, 14,376 ranked funding values and 16,380 typed receipt fields for each save. Run time before saving was about 185 seconds for Single and 143 seconds for Joint.
+
+| Filing choice | Fictional source SHA-256 | Mac save SHA-256 |
+| --- | --- | --- |
+| Single | `8cc7569f98a218a20fd52c941e7c416d7bac231251e5838a2667195f1e54a0fe` | `bc5bc74f407adfd847841daf1b46b8f09d374adf6cad4bbab79ea21ad75332d4` |
+| Joint | `fe038697b08cf7e0e7072211249185ffde964adbcd2256ffe474870c45b52e1c` | `f0a8e0bbdb4e25fc180de15014fafb3759ab9ec970d1f3212055281d4112a444` |
+
+Mac Excel also matched independent five-pair runs for California Joint, Florida Single and Texas Single. Editing the selected Oregon plan to Florida hid the old results and retained 604,004 result and receipt positions. The successful Florida rerun left 8,190 dormant Oregon receipt positions intact.
+
+This candidate covers ordinary Oregon income, worker hours and cash brokerage held at cost. The Marketplace, investment income, conversion and survivor cases still need release qualification. Windows remains unverified.
 
 ## Joint Oregon Marketplace worksheet verification
 
