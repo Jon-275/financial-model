@@ -5,6 +5,7 @@ from openpyxl import Workbook
 from openpyxl.utils.cell import range_boundaries
 
 import input_order
+from oregon_dated_settlement import DATED_SCHEDULE, MARKETPLACE_BASIS_ADDRESS
 from native_results import ENGINE
 from oregon_market_receipt import _typed
 import oregon_state_details as details
@@ -25,18 +26,25 @@ BATCH_GATE = (f'=IF(IFERROR({RECEIPT_SHEET}!$B$2,FALSE()),IF(AL6="OK",AL4,AL6),'
 ORDERED_FRAGMENT = FRAGMENT.with_name('RunnerOrderedOregon.fragment')
 ORDERED_ENTRY_CELLS = ('B4', 'B130', *(f'{col}{row}' for col in 'DEF'
                                     for row in (8, 10, 11, 12, 13, 126, 136, 137)))
+MARKETPLACE_PLAN_ROWS = (9, 53, *range(101, 112), 116, 117, 118, 119, 120)
+MARKETPLACE_ENTRY_CELLS = tuple(f'{col}{row}' for col in 'DEF' for row in MARKETPLACE_PLAN_ROWS)
 
 
-def ordered_receipt_refs() -> tuple[str, ...]:
-    """Locate the ordered receipt's version and four physical worker entries."""
-    return (details.reference('H1'), *(details.selected(entry.canonical, sheet=RECEIPT_SHEET)
+def ordered_receipt_refs(*, marketplace: bool = False) -> tuple[str, ...]:
+    """Locate the literal worker and, when applicable, Marketplace receipt fields."""
+    refs = (details.reference('H1'), *(details.selected(entry.canonical, sheet=RECEIPT_SHEET)
                                        for entry in details.WORKER_ENTRIES))
+    if marketplace:
+        refs += tuple(details.selected(row, sheet=RECEIPT_SHEET) for rows in details.COVERAGE.values() for row in rows)
+        refs += (f'{DATED_SCHEDULE}!${MARKETPLACE_BASIS_ADDRESS[0]}${MARKETPLACE_BASIS_ADDRESS[1:]}',)
+    return refs
 
 
-def _ordered_entries() -> str:
+def _ordered_entries(*, marketplace: bool = False) -> str:
     """Generate a VBA literal reader from the exact ordered formula map."""
+    keys = (*ORDERED_ENTRY_CELLS, *MARKETPLACE_ENTRY_CELLS) if marketplace else ORDERED_ENTRY_CELLS
     cases = '\n'.join(f'        Case "{key}": address = "{input_order.absolute_coordinate(input_order.ENTRIES[key])}"'
-                      for key in ORDERED_ENTRY_CELLS)
+                      for key in keys)
     return f'''
 Private Function OrderedOregonEntry(ByVal inputs As Worksheet, ByVal canonical As String) As Range
     Dim address As String, qualified As String
@@ -81,12 +89,21 @@ def oregon_market_runner_source(source: str, *, ordered: bool = False) -> str:
     audit_vba_declarations(source)
     return source
 
-def receipt_freshness(original: str) -> str:
+def receipt_freshness(original: str, *, shared: bool = False) -> str:
     """Make a calendar change stale while preserving the other risk statuses."""
     if not original.startswith('='):
         raise ValueError('The Oregon risk status requires the regular batch check.')
-    return (f'=IF(AND(Z6="complete",{RECEIPT_SHEET}!$B$2,NOT({RECEIPT_SHEET}!$B$4)),'
+    state = 'EXACT(Inputs!$B$136,"OR"),' if shared else ''
+    return (f'=IF(AND({state}Z6="complete",{RECEIPT_SHEET}!$B$2,NOT({RECEIPT_SHEET}!$B$4)),'
             f'"stale",{original[1:]})')
+
+
+def receipt_inspection(original: str, *, shared: bool = False) -> str:
+    """Gate an inspected path on Oregon years only when Oregon is active."""
+    check = f'IFERROR({RECEIPT_SHEET}!$B$5,FALSE())'
+    if shared:
+        check = f'IF(EXACT(Inputs!$B$136,"OR"),{check},TRUE())'
+    return f'=IF({check},{original[1:]},0)'
 
 
 def require_oregon_market_layout(workbook: Workbook, xml: _Element, *, ordered: bool = False) -> None:
@@ -128,23 +145,27 @@ def require_oregon_market_layout(workbook: Workbook, xml: _Element, *, ordered: 
         _require_ordered_editor(workbook)
 
 
-def _require_ordered_editor(workbook: Workbook) -> None:
+def _require_ordered_editor(workbook: Workbook, *, version: str = details.NATIVE_VERSION,
+                            shared: bool = False, marketplace: bool = False) -> None:
     """Check the named workbook's physical year, adult and input relays."""
     if details.SHEET not in workbook.sheetnames:
         raise ValueError('The ordered Oregon workbook needs State Details.')
     inputs, editor = workbook['Inputs'], workbook[details.SHEET]
-    if (inputs[input_order.MARKER].value, editor['H1'].value) != (details.NATIVE_VERSION,) * 2:
+    if (inputs[input_order.MARKER].value, editor['H1'].value) != (version,) * 2:
         raise ValueError('Use the matching ordered Oregon editor.')
-    for key in ORDERED_ENTRY_CELLS:
+    keys = (*ORDERED_ENTRY_CELLS, *MARKETPLACE_ENTRY_CELLS) if marketplace else ORDERED_ENTRY_CELLS
+    for key in keys:
         if inputs[key].value != input_order.relay(key):
             raise ValueError(f'The ordered Oregon Plan Inputs relay changed at {key}.')
-    for entry in details.WORKER_ENTRIES:
+    for entry in (details.ENTRIES if marketplace else details.WORKER_ENTRIES):
         actual = tuple(editor[f'{col}{entry.visible}'].value for col in 'ABC')
         if actual != (entry.year, entry.adult, entry.label) or inputs[f'B{entry.canonical}'].value != details.selector(entry.canonical):
             raise ValueError(f'The ordered Oregon State Details row {entry.visible} changed.')
     receipt = workbook[RECEIPT_SHEET]
-    for column, ref in zip('NOPQR', ordered_receipt_refs(), strict=True):
-        if receipt[f'{column}6'].value != '=' + _typed(ref):
+    columns = 'NOPQRSTUVW' if marketplace else 'NOPQR'
+    for column, ref in zip(columns, ordered_receipt_refs(marketplace=marketplace), strict=True):
+        expected = f'=IF(EXACT(Inputs!$B$136,"OR"),{_typed(ref)},"")' if shared else '=' + _typed(ref)
+        if receipt[f'{column}6'].value != expected:
             raise ValueError(f'The ordered Oregon typed receipt field {column}6 changed.')
 
 

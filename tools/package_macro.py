@@ -26,6 +26,7 @@ from oregon_market_runner import (
 from release_workbook import approved_workbook_receipt
 from risk_engine.scenario import workbook_has_explicit_state_policy
 import state_catalog
+from shared_catalog_runner import require_layout as require_shared_layout, runner_source as shared_runner_source
 from state_policy import (
     KANSAS_MARKET_NATIVE_SCHEMA, KANSAS_MARKET_WORKBOOK_SCHEMA, KANSAS_PREVIEW_SCHEMAS,
     WORKBOOK_STATE_POLICY_SCHEMA_CELL,
@@ -71,8 +72,16 @@ def _runner_source(state_policy_preflight: bool, test_runner_source: str | None,
                    filing_candidate: bool = False, multi_state_preflight: bool = False,
                    state_filing_preflight: bool = False, state_catalog_preflight: bool = False,
                    oregon_market_preflight: bool = False, kansas_market_preflight: bool = False,
+                   ordered_catalog_preflight: bool = False, ordered_catalog_marketplace: bool = False,
                    ordered: bool = False) -> str:
     """Select one audited source without changing the published default."""
+    if ordered_catalog_preflight or ordered_catalog_marketplace:
+        if (not ordered or state_policy_preflight or multi_state_preflight or state_filing_preflight
+                or state_catalog_preflight or oregon_market_preflight or kansas_market_preflight
+                or filing_candidate or test_runner_source is not None
+                or (ordered_catalog_preflight and ordered_catalog_marketplace)):
+            raise ValueError('Select the private ordered catalog preflight on its own.')
+        return shared_runner_source(SOURCE.read_text(encoding='ascii'), marketplace=ordered_catalog_marketplace)
     if ordered and not (state_filing_preflight or state_catalog_preflight or oregon_market_preflight):
         raise ValueError('The ordered input layout requires the combined filing or state catalog preflight.')
     if kansas_market_preflight:
@@ -116,6 +125,7 @@ def verify_project(
     path: str | Path, *, state_policy_preflight: bool = False, test_runner_source: str | None = None,
     filing_candidate: bool = False, multi_state_preflight: bool = False, state_filing_preflight: bool = False,
     state_catalog_preflight: bool = False, oregon_market_preflight: bool = False, kansas_market_preflight: bool = False,
+    ordered_catalog_preflight: bool = False, ordered_catalog_marketplace: bool = False,
 ) -> None:
     """Require the selected runner, empty document modules and approved references."""
     with ZipFile(path) as archive:
@@ -127,6 +137,7 @@ def verify_project(
             multi_state_preflight=multi_state_preflight, state_filing_preflight=state_filing_preflight,
             state_catalog_preflight=state_catalog_preflight, oregon_market_preflight=oregon_market_preflight,
             kansas_market_preflight=kansas_market_preflight,
+            ordered_catalog_preflight=ordered_catalog_preflight, ordered_catalog_marketplace=ordered_catalog_marketplace,
             ordered=ordered,
         )
         if filing_candidate:
@@ -134,7 +145,9 @@ def verify_project(
         else:
             raw = load_workbook(path, read_only=True, keep_links=False)
             try:
-                if oregon_market_preflight:
+                if ordered_catalog_preflight or ordered_catalog_marketplace:
+                    require_shared_layout(raw, book, marketplace=ordered_catalog_marketplace)
+                elif oregon_market_preflight:
                     require_oregon_market_layout(raw, book, ordered=ordered)
                 elif kansas_market_preflight:
                     require_kansas_market_layout(raw, book)
@@ -202,6 +215,10 @@ def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: boo
             and workbook['Risk_Data']['Z2'].value in (OREGON_NATIVE_SCHEMA, OREGON_ORDERED_NATIVE_SCHEMA)):
         raise ValueError('The native Oregon workbook requires its dedicated preflight.')
     if ('Risk_Data' in workbook.sheetnames
+            and workbook['Risk_Data']['Z2'].value in (
+                state_catalog.ORDERED_NATIVE_SCHEMA, state_catalog.ORDERED_MARKETPLACE_NATIVE_SCHEMA)):
+        raise ValueError('The shared native workbook requires its dedicated preflight.')
+    if ('Risk_Data' in workbook.sheetnames
             and workbook['Risk_Data']['Z2'].value == OREGON_ORDERED_PREFLIGHT_SCHEMA):
         raise ValueError('The ordered Oregon market preflight is macro-free.')
     if ('Risk_Data' in workbook.sheetnames
@@ -234,6 +251,7 @@ def package_macro(
     source: str | Path, destination: str | Path, *, state_policy_preflight: bool = False, test_runner_source: str | None = None,
     filing_candidate: bool = False, multi_state_preflight: bool = False, state_filing_preflight: bool = False,
     state_catalog_preflight: bool = False, oregon_market_preflight: bool = False, kansas_market_preflight: bool = False,
+    ordered_catalog_preflight: bool = False, ordered_catalog_marketplace: bool = False,
 ) -> None:
     """Package the default released runner or an explicitly selected candidate."""
     source, destination = Path(source), Path(destination)
@@ -250,13 +268,16 @@ def package_macro(
                                  state_catalog_preflight=state_catalog_preflight,
                                  oregon_market_preflight=oregon_market_preflight,
                                  kansas_market_preflight=kansas_market_preflight,
-                                 ordered=ordered)
+                                 ordered_catalog_preflight=ordered_catalog_preflight,
+                                 ordered_catalog_marketplace=ordered_catalog_marketplace, ordered=ordered)
     if filing_candidate:
         verify_filing_candidate(source)
     else:
         draft = load_workbook(source, read_only=True, keep_links=False)
         try:
-            if oregon_market_preflight:
+            if ordered_catalog_preflight or ordered_catalog_marketplace:
+                require_shared_layout(draft, book, marketplace=ordered_catalog_marketplace)
+            elif oregon_market_preflight:
                 require_oregon_market_layout(draft, book, ordered=ordered)
             elif kansas_market_preflight:
                 require_kansas_market_layout(draft, book)
@@ -298,7 +319,9 @@ def package_macro(
         verify_project(build, state_policy_preflight=state_policy_preflight, test_runner_source=test_runner_source,
                        filing_candidate=filing_candidate, multi_state_preflight=multi_state_preflight,
                        state_filing_preflight=state_filing_preflight, state_catalog_preflight=state_catalog_preflight,
-                       oregon_market_preflight=oregon_market_preflight, kansas_market_preflight=kansas_market_preflight)
+                       oregon_market_preflight=oregon_market_preflight, kansas_market_preflight=kansas_market_preflight,
+                       ordered_catalog_preflight=ordered_catalog_preflight,
+                       ordered_catalog_marketplace=ordered_catalog_marketplace)
         # One filesystem operation publishes the complete file and refuses to overwrite another run.
         link(build, destination)
 
@@ -320,8 +343,14 @@ if __name__ == '__main__':
                            help='Package the Oregon native market runner for desktop qualification.')
     preflight.add_argument('--kansas-market-preflight', action='store_true',
                            help='Package the Kansas native market runner for desktop qualification.')
+    preflight.add_argument('--ordered-catalog-preflight', action='store_true',
+                           help='Package the private four-state ordered desktop runner.')
+    preflight.add_argument('--ordered-catalog-marketplace', action='store_true',
+                           help='Package the private dated Oregon Marketplace desktop runner.')
     args = parser.parse_args()
     package_macro(args.source, args.destination, state_policy_preflight=args.state_policy_preflight,
                   multi_state_preflight=args.multi_state_preflight, state_filing_preflight=args.state_filing_preflight,
                   state_catalog_preflight=args.state_catalog_preflight,
-                  oregon_market_preflight=args.oregon_market_preflight, kansas_market_preflight=args.kansas_market_preflight)
+                  oregon_market_preflight=args.oregon_market_preflight, kansas_market_preflight=args.kansas_market_preflight,
+                  ordered_catalog_preflight=args.ordered_catalog_preflight,
+                  ordered_catalog_marketplace=args.ordered_catalog_marketplace)

@@ -157,6 +157,18 @@ opening year, state and filing dropdowns and ages. Add the worked expense,
 switch scenarios, save a disposable copy, and inspect the result in Summary
 and the 2032 projection row.
 
+## Verify the Missouri proposed-draw worksheet
+
+Build a disposable macro-free worksheet with an explicit assumption for the missing October 2025 CPI-U. Open **Missouri 2027** to enter a fictional Single or Joint case and a proposed withdrawal. Keep the opening state, amounts and ages in scope. Read **Input check**, then **Cash direction** and the dated closing balances. The **MO Calculation** sheet contains the forecast chart and the tax and payment formulas.
+
+```sh
+mkdir -p scratch
+python3 tools/missouri_worksheet.py scratch/missouri-2027.xlsx --october-2025-cpi 324.800
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_missouri_worksheet.py'
+```
+
+The worksheet prices an entered draw. Use the independent Python search to select a draw. The Calc check reconciles tax, owner allocations, cash direction and the 2028 opening, including exact payment and fractional carry. Directly entering 2028 or a formula in an input withholds the quote. [Scope and sources](../docs/development/model-contracts.md#missouri-proposed-draw-worksheet)
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.
@@ -380,6 +392,10 @@ PYTHONPATH=tools:tests python3 -m unittest test_risk_ordered_state_catalog_prefl
 
 See the [four-state preview evidence](../docs/development/state-expansion-plan.md#shared-four-state-workbook-preview) for the matched Calc matrix and pinned Mac saves. The shared preview still needs native runner qualification.
 
+Use the [shared refresh contract](shared-refresh-contract.md) when checking
+dependencies for the private four-state runner. It pins the first and later
+funding source banks and verifies both state branches in the authored workbook.
+
 ## Verify the Oregon native market candidate
 
 Build the dedicated Oregon preflight into a scratch directory. The fixtures
@@ -428,6 +444,64 @@ The five-pair Single and Joint saves passed the [Mac evidence checks](../docs/de
 This candidate uses the ordinary-income and cash-brokerage scope of the
 existing Oregon native build. The shared state catalog and full release
 qualification are still in development.
+
+## Build the private shared native candidate
+
+Build into a scratch directory and keep the generated package out of the public download.
+
+```sh
+scratch=$(mktemp -d)
+python3 tools/model_plan.py --test-ordered-state-catalog-native workbook/build-template.xlsx "$scratch/plan.json"
+python3 tools/author_model.py "$scratch/plan.json" "$scratch/authored.xlsx"
+python3 tools/package_model.py workbook/build-template.xlsx "$scratch/plan.json" "$scratch/authored.xlsx" "$scratch/draft.xlsx"
+python3 tools/package_macro.py --ordered-catalog-preflight "$scratch/draft.xlsx" "$scratch/private.xlsm"
+PYTHONPATH=tools:tests python3 -m unittest test_native_shared_catalog_runner
+```
+
+Use the [shared refresh contract](shared-refresh-contract.md) to verify the full calculation schedule. Test California, Florida, Texas and both Oregon filing profiles with the same independent annual and market checks as their prior candidates. Use `--ordered-catalog` with the Oregon saved-batch checker and a recalculated age-105 companion. Verify that runs for other states leave Oregon's saved receipt untouched and that invalid Oregon worker hours leave the prior batch intact. Record Mac save and reopen evidence before release qualification. Windows remains unverified.
+
+### Inspect the shared Oregon Marketplace paths
+
+Use `--test-ordered-state-catalog-marketplace-preflight` in the shared build
+commands above. Keep the output as an `.xlsx` and omit the macro packager.
+Enter each adult's eligibility for 2027 and 2028 on **State Details**, even when
+the base plan ends before 2028. This diagnostic models households whose
+Marketplace eligibility has ended by 2029. If Medicare starts in a stress
+year, enter those costs on **Plan Inputs**. Other states keep their existing
+calculation and have no live Oregon receipt.
+
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_shared_oregon_marketplace`
+to check the independently priced cutoff, inflation and market paths, age-105
+stress years, and unsupported facts. Saved risk is unavailable in this build.
+The [Mac save-and-reopen evidence](../docs/development/state-expansion-plan.md#shared-oregon-marketplace-preflight) records seven desktop cases.
+Qualify native publication against the matching dated coverage receipt before release.
+Windows remains unverified.
+
+### Build the native Oregon Marketplace candidate
+
+For a private native smoke test, use
+`--test-ordered-state-catalog-marketplace-native` to author the workbook and
+`--ordered-catalog-marketplace` to install its matching VBA project. The
+native writer snapshots the literal 2027 and 2028 eligibility for each adult
+before it changes the workbook. It writes the coverage and forecast basis
+with the completed batch. Other states leave any Oregon receipt untouched.
+
+Use fictional Single and Joint plans with five pairs and seed 2026. Use the
+same facts in a separate macro-free companion extended to age 105 and
+recalculated in Calc. After Mac Excel saves and reopens the candidate, run
+the following command from the repository root.
+
+```sh
+PYTHONPATH=tools:tests python3 tests/oregon_native_acceptance.py "$saved" \
+  --ordered-catalog-marketplace --pairs 5 --stress-source "$age105"
+```
+
+Require 43 outcomes for five pairs or 2,033 outcomes for 1,000 pairs, all
+three ranked histories, and an exact matching receipt. Verify that missing
+eligibility for a spouse in 2028 refuses the run even when the base ends in
+2027. The [Mac evidence](../docs/development/state-expansion-plan.md#shared-oregon-marketplace-native-verification)
+records both pair counts for Single and Joint. The candidate remains private
+pending broader release verification. Windows remains unverified.
 
 ## Share an updated workbook
 

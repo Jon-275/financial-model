@@ -43,6 +43,20 @@ OREGON_PREVIEW_SCHEMA = 'retirement-risk-oregon-annual-preview-v1'
 ORDERED_PREVIEW_SCHEMA = 'retirement-risk-ordered-state-catalog-preview-v1'
 ORDERED_PREVIEW_EDITOR = 'ordered-state-catalog-preview-v1'
 ORDERED_PREVIEW_MARKET_DISABLED = 'Saved market results are unavailable in this state catalog preview.'
+ORDERED_MARKETPLACE_PREVIEW_SCHEMA = 'retirement-risk-ordered-catalog-marketplace-preview-v1'
+ORDERED_MARKETPLACE_PREVIEW_EDITOR = 'ordered-catalog-marketplace-preview-v1'
+ORDERED_MARKETPLACE_NATIVE_SCHEMA = 'retirement-risk-native-v9-ordered-catalog-marketplace'
+ORDERED_MARKETPLACE_NATIVE_EDITOR = 'ordered-catalog-marketplace-native-v1'
+ORDERED_MARKETPLACE_NATIVE_CONTEXT = 'native-risk-v9-ordered-catalog-marketplace|'
+ORDERED_NATIVE_SCHEMA = 'retirement-risk-native-v8-ordered-catalog'
+ORDERED_NATIVE_EDITOR = 'ordered-state-catalog-native-v1'
+ORDERED_NATIVE_CONTEXT = 'native-risk-v8-ordered-catalog|'
+ORDERED_NATIVE_BATCH_GATE = (
+    '=IF(EXACT(Inputs!$B$136,"OR"),IF(IFERROR(Oregon_Market_Receipt!$B$2,FALSE()),'
+    'IF(AL6="OK",AL4,AL6),"Review the Oregon policy calendar through the required stress years."),IF(AL6="OK",AL4,AL6))'
+)
+ORDERED_NATIVE_VALUES = (OREGON_CATALOG, len(OREGON_POLICIES), *(value for policy in OREGON_POLICIES
+                                                               for value in (policy.jurisdiction, policy.version)))
 OREGON_MARKET_DISABLED = 'Saved market results are unavailable in the Oregon annual preview.'
 OREGON_TRIAL_DISABLED = 'Oregon annual preview. Return to the base plan to see Oregon results.'
 OREGON_VERSION_CELL = 'B273'
