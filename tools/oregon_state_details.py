@@ -1,0 +1,95 @@
+"""Author the versioned State Details editor for the dated Oregon diagnostic."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from openpyxl.utils.cell import absolute_coordinate
+
+SHEET = 'State Details'
+VERSION = 'ordered-oregon-marketplace-v1'
+HOURS = {2027: (143, 144), 2028: (145, 146)}
+COVERAGE = {2027: (160, 161), 2028: (162, 163)}
+POLICY_CHECK = 'H2'
+
+
+@dataclass(frozen=True, slots=True)
+class Entry:
+    """Bind a canonical input to an exact year, adult and editor row."""
+
+    canonical: int
+    visible: int
+    year: int
+    adult: str
+    label: str
+
+
+ENTRIES = tuple(
+    Entry(canonical, visible + 2 * index + member, year, adult, label)
+    for calendar, visible, label in ((COVERAGE, 6, 'Marketplace eligibility'), (HOURS, 12, 'Assessable hours'))
+    for index, (year, members) in enumerate(calendar.items())
+    for member, (adult, canonical) in enumerate(zip(('Primary', 'Spouse'), members, strict=True))
+)
+BY_CANONICAL = {entry.canonical: entry for entry in ENTRIES}
+
+
+def reference(address: str) -> str:
+    """Use a qualified editor reference in a workbook formula."""
+    return f"'{SHEET}'!{absolute_coordinate(address)}"
+
+
+def selected(row: int, *, editor: bool = False) -> str:
+    """Read the physical scenario input, including a genuinely blank cell."""
+    visible = BY_CANONICAL[row].visible
+    start = f'$D${visible}' if editor else reference(f'D{visible}')
+    scenario = 'Inputs!$B$4' if editor else '$B$4'
+    return f'INDEX({start}:$F${visible},1,{scenario})'
+
+
+def selector(row: int) -> str:
+    """Give formulas a canonical numeric zero only when the editor is blank."""
+    raw = selected(row)
+    return f'=IF(ISBLANK({raw}),0,{raw})'
+
+
+def literal(row: int) -> str:
+    """Require a numeric raw entry and its matching canonical selection."""
+    verified = reference(f'I{BY_CANONICAL[row].visible}')
+    return f'AND(_xlfn.ISFORMULA({verified}),{verified})'
+
+
+def configure(put: Callable[[str, str, object, str | None], None]) -> None:
+    """Author the editor and its immutable field identities."""
+    put(SHEET, 'A1', 'Oregon state details', 'report_title')
+    put(SHEET, 'A2', 'Enter Oregon facts in the same scenario column you use on Plan Inputs.', 'report_body')
+    put(SHEET, 'A3', 'Back to Plan Inputs', 'report_link')
+    put(SHEET, 'D3', '=IF(EXACT(Inputs!B136,"OR"),Inputs!B147,"Choose OR on Plan Inputs to use these entries.")',
+        'report_caption')
+    for column, label in zip('ABCDEFG', ('Year', 'Adult', 'Assumption', 'Scenario 1', 'Scenario 2',
+                                         'Scenario 3', 'How to enter it'), strict=True):
+        put(SHEET, f'{column}5', label, 'report_table_head')
+    for entry in ENTRIES:
+        row = entry.visible
+        for column, value in zip('ABC', (entry.year, entry.adult, entry.label), strict=True):
+            put(SHEET, f'{column}{row}', value, 'whole' if column == 'A' else 'label')
+        for column in 'DEF':
+            put(SHEET, f'{column}{row}', '', 'input')
+        note = ('Enter 1 only if eligible all year across modeled incomes, or 0 for no credit.'
+                if entry.label == 'Marketplace eligibility' else 'Enter Oregon assessable hours for a job with wages.')
+        put(SHEET, f'G{row}', note, 'report_caption')
+        put('Inputs', f'B{entry.canonical}', selector(entry.canonical), 'input_active')
+        raw = selected(entry.canonical, editor=True)
+        active = f'Inputs!$B${entry.canonical}'
+        put(SHEET, f'I{row}', f'=IFERROR(AND(NOT(ISBLANK({raw})),ISNUMBER({raw}),'
+            f'NOT(_xlfn.ISFORMULA({raw})),_xlfn.ISFORMULA({active}),{active}={raw}),FALSE())', None)
+    put(SHEET, 'A10', 'Confirm public coverage, Medicare and employer coverage before entering 1.', 'report_caption')
+    put(SHEET, 'A11', 'Oregon employee payroll', 'detail_band')
+    checks = [f'AND(EXACT(H1,"{VERSION}"),NOT(_xlfn.ISFORMULA(H1)))']
+    for entry in ENTRIES:
+        row = entry.visible
+        checks.extend((
+            f'AND(ISNUMBER(A{row}),A{row}={entry.year},NOT(_xlfn.ISFORMULA(A{row})))',
+            f'AND(EXACT(B{row},"{entry.adult}"),NOT(_xlfn.ISFORMULA(B{row})))',
+            f'AND(EXACT(C{row},"{entry.label}"),NOT(_xlfn.ISFORMULA(C{row})))',
+        ))
+    put(SHEET, 'H1', VERSION, 'note')
+    put(SHEET, POLICY_CHECK, f'=IFERROR(AND({",".join(checks)}),FALSE())', None)
