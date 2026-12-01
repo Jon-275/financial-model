@@ -2,7 +2,10 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from types import ModuleType
+from openpyxl.utils.cell import coordinate_from_string
+from openpyxl.workbook.workbook import Workbook
 
 import oregon_combined_credit_bound as bound
 import oregon_combined_credit_path as path
@@ -14,7 +17,8 @@ from input_order import ENTRIES, SHEET as PLAN_INPUTS
 from oregon_dated_settlement import Year
 from oregon_shared_exhaustive_search import FIRST, LAST, _column
 from state_catalog import (
-    ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA, ORDERED_SHARED_CREDIT_TRIAL_SCHEMA,
+    ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA,
+    ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
 )
 
 FIRST_YEAR, LAST_YEAR = 2027, 2028
@@ -130,8 +134,9 @@ def select(
     model.put(selection.sheet, 'A3', basis, 'report_caption')
     model.put(selection.sheet, 'B13', f'=IFERROR(AND({",".join(worksheet_checks)}),FALSE())')
     model.MODULES.append(selection.sheet)
-    compiler = (cutoff.configure if schema in (ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA,ORDERED_SHARED_CREDIT_TRIAL_SCHEMA)
-                else wide.configure)
+    cutoff_modes = (ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA, ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, ORDERED_SHARED_CREDIT_UPPER_SCHEMA)
+    compiler = (partial(cutoff.configure,include_upper=schema==ORDERED_SHARED_CREDIT_UPPER_SCHEMA)
+                if schema in cutoff_modes else wide.configure)
     compiler(model,selection.sheet,year,years,live=facts.__getitem__,signed=signed,receipt_ready='$B$13',
              opening_spouse_age=None if first else _ref(quote.SHEET,19))
     return selection
@@ -193,3 +198,67 @@ def editor_status(model: ModuleType) -> None:
         status = f'IF({selection.ready()},{status},"{year}: "&{selection.value(6)})'
     model.put(PLAN_INPUTS,'A3',
               f'=IF(AND({ACTIVE},Inputs!$B$70=3),{status},{original})')
+
+
+def prior_ready(*, trial: bool = False) -> str:
+    """Start the second settlement only when the first closed successfully."""
+    first = Selection(FIRST_YEAR,trial=trial)
+    sheet = 'Trial_Projection' if trial else 'Projection'
+    return f'OR(NOT({ACTIVE}),AND({first.ready()},ISNUMBER({sheet}!$BE$6)))'
+
+
+def withhold_incomplete(model: ModuleType, baseline: Workbook) -> None:
+    """Stop unaudited downstream stages before they can consume missing amounts."""
+    outputs = {
+        'Cash_Flow': 'C M N O P Q R S T U V W Y Z AC AD AE AF AG AH AI AJ AK AL AS AT AU AV AW',
+        'Projection': 'M Q Z BB BC BD BE BF BH BI BJ BL BM BN BO BQ BR BS CE CF CI CJ',
+        'Roth_Access': 'U V W X Y Z AA AB AC AD AE AF AG AH AI AJ AK AL AM AN AO AP',
+        'Healthcare': 'S AC AD AF',
+        'Checks': 'C D E F G H K L M N O P Q R S T U V W X Y',
+    }
+    for trial in (False,True):
+        combined_prefix = 'Trial_' if trial else ''
+        previous = prior_ready(trial=trial)
+        for name, fields in outputs.items():
+            sheet = combined_prefix + name
+            for row, year in ((6,FIRST_YEAR),(7,LAST_YEAR)):
+                authored = model.cells[sheet]
+                existing = ({cell.coordinate:cell.value for items in baseline[sheet].iter_rows(min_row=row,max_row=row)
+                             for cell in items if cell.value is not None} if sheet in baseline.sheetnames else {})
+                dated = {address:value for address,value in (existing|authored).items()
+                         if coordinate_from_string(address)[1] == row
+                         and isinstance(value,str) and value.startswith('=')}
+                current = f'OR(NOT({ACTIVE}),{Selection(year,trial=trial).ready()})'
+                for address, original in dated.items():
+                    column = coordinate_from_string(address)[0]
+                    guard = current if column in fields.split() else None
+                    if row == 7:
+                        guard = previous if guard is None else f'AND({previous},{guard})'
+                    if guard is not None:
+                        model.put(sheet,address,f'=IF({guard},{original[1:]},"")')
+            if name == 'Cash_Flow' and trial:
+                for row, year in ((6,FIRST_YEAR),(7,LAST_YEAR)):
+                    check = f'AM{row}'
+                    original = model.cells[sheet][check][1:]
+                    ready = Selection(year,trial=True).ready()
+                    model.put(sheet,check,f'=IF(OR(NOT({ACTIVE}),{ready}),{original},"Review")')
+    for address in ('B41','B47'):
+        metrics = model.cells['Planning Metrics']
+        model.put('Planning Metrics',address,
+                  f'=IF(OR(NOT({ACTIVE}),Report_Data!$Q$2>0),{metrics[address][1:]},"")')
+    for address in ('AH8','AI8'):
+        market = model.cells['Market_Paths']
+        model.put('Market_Paths',address,
+                  f'=IF(AND({prior_ready()},{prior_ready(trial=True)}),{market[address][1:]},"")')
+
+
+def gate_private_search(model: ModuleType) -> None:
+    """Keep unsigned or unrolled auxiliary search banks dormant."""
+    for sheet, ready in (
+        (search.BANK,READY),
+        (path.BANK,f'AND({READY},OR(EXACT(\'{path.settlement.SHEET}\'!$B$5,"Funded"),'
+                   f'EXACT(\'{path.settlement.SHEET}\'!$B$5,"Unfunded")))'),
+    ):
+        for address, original in tuple(model.cells[sheet].items()):
+            if isinstance(original,str) and original.startswith('='):
+                model.put(sheet,address,f'=IF({ready},{original[1:]},"")')

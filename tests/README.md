@@ -684,6 +684,18 @@ Saved batches are unavailable. Windows is unverified.
 PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_market_trial
 ```
 
+Use `--test-ordered-state-catalog-shared-combined-credit-upper` to check the
+400% Marketplace cutoff in the shared annual and trial ledgers. When
+income at the zero request already reaches 133%, a crossing at 400% can
+use two verified funding intervals. Income at exactly 400% remains
+eligible, and a request above it uses the next interval. Additional
+unresolved cutoffs still withhold the corresponding report. The separate
+trial inspection rules and saved-batch limits apply.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_marketplace_upper
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use

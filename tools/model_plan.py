@@ -413,6 +413,8 @@ def funding(wb: Workbook, *, with_multi_state_policy: bool = False, with_oregon_
                  "health":lambda c:hc(c,r),"active":f"NOT({outside(r)})",
                  "fed_loss":prior("BW"),"ca_loss":prior("BY")}
         year = 2027 + r - 6
+        if shared_oregon_combined == state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA and year == 2028:
+            context['stage_guard'] = oregon_shared_combined_route.prior_ready()
         combined = None
         if shared_oregon_combined is not None and oregon_years is not None and year <= oregon_shared_combined_route.LAST_YEAR:
             combined = oregon_shared_combined_route.select(
@@ -757,6 +759,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author the private Oregon shared cash projection with the 133% Marketplace cutoff.')
     states.add_argument('--test-ordered-state-catalog-shared-combined-credit-trial', action='store_true',
                         help='Inspect the guarded Oregon two-year combined-credit stress trials.')
+    states.add_argument('--test-ordered-state-catalog-shared-combined-credit-upper', action='store_true',
+                        help='Inspect Oregon shared annual and trial cash across the 400% Marketplace cutoff.')
     states.add_argument('--test-ordered-state-catalog-retirement-credit-guard', action='store_true',
                         help='Withhold potentially eligible Oregon retirement-income credit scenarios.')
     states.add_argument('--test-ordered-state-catalog-marketplace-native', action='store_true',
@@ -809,6 +813,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_ordered_state_catalog_shared_combined_credit
             or options.test_ordered_state_catalog_shared_combined_credit_133
             or options.test_ordered_state_catalog_shared_combined_credit_trial
+            or options.test_ordered_state_catalog_shared_combined_credit_upper
             or options.test_ordered_state_catalog_retirement_credit_guard
             or options.test_ordered_state_catalog_marketplace_preflight
             or options.test_ordered_state_catalog_marketplace_native
@@ -833,7 +838,10 @@ def main() -> None:
     shared_native = options.test_ordered_state_catalog_native or marketplace_native
     ordered_native = options.test_oregon_ordered_native_market or shared_native
     ira_credit_preview = options.test_ordered_state_catalog_ira_credit_preview
+    upper_marketplace = options.test_ordered_state_catalog_shared_combined_credit_upper
+    market_trial = options.test_ordered_state_catalog_shared_combined_credit_trial or upper_marketplace
     shared_oregon_combined = (
+        state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA if upper_marketplace else
         state_catalog.ORDERED_SHARED_CREDIT_TRIAL_SCHEMA if options.test_ordered_state_catalog_shared_combined_credit_trial else
         state_catalog.ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA if options.test_ordered_state_catalog_shared_combined_credit_133 else
         state_catalog.ORDERED_SHARED_COMBINED_CREDIT_SCHEMA if options.test_ordered_state_catalog_shared_combined_credit else None
@@ -1028,9 +1036,12 @@ def main() -> None:
         oregon_shared_combined_route.scope(m, ordinary_oregon_scope, schema=shared_oregon_combined)
         oregon_shared_combined_route.settlement(m, wb)
         put('Risk_Data', 'Z2', shared_oregon_combined, 'note')
-        if options.test_ordered_state_catalog_shared_combined_credit_trial:
+        if market_trial:
             assert oregon_years is not None
-            oregon_shared_market_trial.configure(m,oregon_years)
+            oregon_shared_market_trial.configure(m,oregon_years,schema=shared_oregon_combined)
+        if upper_marketplace:
+            oregon_shared_combined_route.gate_private_search(m)
+            oregon_shared_combined_route.withhold_incomplete(m,wb)
     if with_kansas_preview:
         kansas_annual_preview.configure(m)
     extra_sheets = []
@@ -1070,7 +1081,7 @@ def main() -> None:
                 instructions = 'For Oregon, confirm IRA treatment and year-end ages on State Details.'
             elif combined_credit_intake and not combined_credit_bound:
                 instructions = 'Enter Oregon facts on Plan Inputs and State Details for the independent two-year intake.'
-            elif options.test_ordered_state_catalog_shared_combined_credit_trial:
+            elif market_trial:
                 instructions = 'Confirm both Oregon years. Choose a trial on Risk_Trials and read Oregon Trial Detail.'
             elif shared_oregon_combined:
                 instructions = 'Confirm both Oregon years, then review the common cash flow. Market risk is unavailable.'

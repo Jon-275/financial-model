@@ -30,6 +30,7 @@ from state_catalog import (
     ORDERED_SHARED_COMBINED_CREDIT_SCHEMA as SHARED_SCHEMA,
     ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA as CUTOFF_SCHEMA,
     ORDERED_SHARED_CREDIT_TRIAL_SCHEMA as TRIAL_SCHEMA,
+    ORDERED_SHARED_CREDIT_UPPER_SCHEMA as UPPER_SCHEMA,
 )
 from workbook_recalc import clear_formula_results
 
@@ -233,7 +234,7 @@ def refresh(source: Path, destination: Path) -> None:
                 raise ValueError('Use the macro-free ordered Oregon workbook.')
             with closing(load_workbook(handle, read_only=True, keep_links=False)) as raw:
                 schema = raw['Risk_Data']['Z2'].value if 'Risk_Data' in raw.sheetnames else None
-                live_spending = schema in (LIVE_SCHEMA, SHARED_SCHEMA, CUTOFF_SCHEMA, TRIAL_SCHEMA)
+                live_spending = schema in (LIVE_SCHEMA, SHARED_SCHEMA, CUTOFF_SCHEMA, TRIAL_SCHEMA, UPPER_SCHEMA)
                 facts = intake.read_ordered_combined(raw, schema=schema if live_spending else SCHEMA)
                 if SHEET not in raw.sheetnames or any(sheet not in raw.sheetnames for sheet in _MAPPED):
                     raise ValueError('Expected the matching bound Oregon ledger.')

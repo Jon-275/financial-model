@@ -12,6 +12,7 @@ from oregon_dated_settlement import Year
 from oregon_shared_combined_route import ACTIVE, READY, FIRST_YEAR, Selection, _matches, _ref, _schema_check
 from oregon_shared_marketplace_cutoff import configure as certify
 from state_catalog import ORDERED_SHARED_CREDIT_TRIAL_SCHEMA as SCHEMA
+from state_catalog import ORDERED_SHARED_CREDIT_UPPER_SCHEMA
 
 
 DETAIL = 'Oregon Trial Detail'
@@ -47,7 +48,7 @@ def _literal_number(cell: str) -> str:
 
 
 def _raw_amounts(
-    put: Callable[[str, str], None], row: int, *, next_year: bool, year: int,
+    put: Callable[[str, str], None], row: int, *, next_year: bool, year: int, include_upper: bool,
 ) -> tuple[str, dict[int, str]]:
     """Map exact signed starting cash amounts to the chosen trial's dated prices."""
     q = NEXT_QUOTE if next_year else FIRST_QUOTE
@@ -69,8 +70,9 @@ def _raw_amounts(
         raw_cell, units, first, second = (f'{column}{line}' for column in 'JKLM')
         put(raw_cell,f'IF({_CPI_CASE},{value},"")')
         integer = f'ROUND({raw_cell}*{SCALE},0)'
-        put(units,(f'IF(AND({_matches(raw_cell,f"{integer}/{SCALE}")},'
-                   f'{raw_cell}>=0,{raw_cell}<={MAX_AMOUNT}),{integer},"")'))
+        amount = (f'IF(AND({_matches(raw_cell,f"{integer}/{SCALE}")},'
+                  f'{raw_cell}>=0,{raw_cell}<={MAX_AMOUNT}),{integer},"")')
+        put(units,f'IF(ISNUMBER({raw_cell}),{amount},"")' if include_upper else amount)
         put(first,_scaled(units,f'({SCALE}+$J$2)'))
         put(second,_scaled(first,f'({SCALE}+$J$3)'))
         bound = _ref(s if key == 15 else q,key)
@@ -83,7 +85,7 @@ def _raw_amounts(
     return amounts.pop(15), amounts
 
 
-def _bank(model: ModuleType, year: Year, years: dict[int, Year], row: int) -> Selection:
+def _bank(model: ModuleType, year: Year, years: dict[int, Year], row: int, *, include_upper: bool) -> Selection:
     """Price the actual pre-selection trial cash with the reviewed withdrawal search."""
     selected = Selection(year.year,trial=True)
     first = year.year == FIRST_YEAR
@@ -104,7 +106,7 @@ def _bank(model: ModuleType, year: Year, years: dict[int, Year], row: int) -> Se
     market_row = row+1
     put('J2',_basis_points(_FIRST_RATE))
     put('J3',_basis_points(_SECOND_RATE))
-    expenses, signed_amounts = _raw_amounts(put,row,next_year=not first,year=year.year)
+    expenses, signed_amounts = _raw_amounts(put,row,next_year=not first,year=year.year,include_upper=include_upper)
     inflation = '0' if first else '$J$2'
     signed_amounts[17] = inflation
     expected_return = f'IF({_LOSS_CASE},ROUND({_LOSS}*{SCALE},0),0)' if first else '0'
@@ -138,11 +140,11 @@ def _bank(model: ModuleType, year: Year, years: dict[int, Year], row: int) -> Se
     put('B13',f'IFERROR(AND({",".join(checks)}),FALSE())')
     model.MODULES.append(selected.sheet)
     certify(model,selected.sheet,year,years,live=facts.__getitem__,signed=signed,receipt_ready='$B$13',
-            opening_spouse_age=None if first else _ref(FIRST_QUOTE,19))
+            opening_spouse_age=None if first else _ref(FIRST_QUOTE,19),include_upper=include_upper)
     return selected
 
 
-def _admit(model: ModuleType) -> None:
+def _admit(model: ModuleType, schema: str) -> None:
     """Admit only confirmed deterministic modes before the common ledger evaluates."""
     code = _CONTROL
     choice = f'OR({code}=1,{code}=2001,{_CPI_CASE})'
@@ -155,7 +157,7 @@ def _admit(model: ModuleType) -> None:
             f'{_literal_number(_LOSS)},{_LOSS}>=-1,{_LOSS}<=0,'
             f'GESTEP({_LOSS},ROUND({_LOSS},4)),GESTEP(ROUND({_LOSS},4),{_LOSS}),{equity}=1),TRUE())')
     checks = (
-        ACTIVE, READY, _schema_check(SCHEMA), f'ISNUMBER({code})', f'NOT(_xlfn.ISFORMULA({code}))', choice,
+        ACTIVE, READY, _schema_check(schema), f'ISNUMBER({code})', f'NOT(_xlfn.ISFORMULA({code}))', choice,
         'Inputs!$B$129="OK"', 'Inputs!$B$130=2026', 'Inputs!$B$70=3', 'Inputs!$B$53=Inputs!$B$8+2',
         *(_literal_number(f'Risk_Settings!$B${row}') for row in (29,31,32)),
         'Risk_Settings!$B$29>=1', 'Risk_Settings!$B$29<=1000',
@@ -216,10 +218,11 @@ def _report(model: ModuleType, first: Selection, second: Selection) -> None:
             model.put(DETAIL,f'{column}{row}',f'=IF({_VALID},{book}!{field}{source},"")',style)
 
 
-def configure(model: ModuleType, years: dict[int, Year]) -> None:
+def configure(model: ModuleType, years: dict[int, Year], *, schema: str = SCHEMA) -> None:
     """Bind the common selected Trial_Funding_Calc rows to the trial certificates."""
-    _admit(model)
-    selections = tuple(_bank(model,years[year],years,row) for row,year in enumerate((2027,2028),6))
+    _admit(model,schema)
+    upper = schema == ORDERED_SHARED_CREDIT_UPPER_SCHEMA
+    selections = tuple(_bank(model,years[year],years,row,include_upper=upper) for row,year in enumerate((2027,2028),6))
     for cell, value in tuple(model.cells['Trial_Funding_Calc'].items()):
         if not isinstance(value,str) or not value.startswith('='):
             continue

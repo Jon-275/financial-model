@@ -29,12 +29,12 @@ SINGLE_REGION = replace(SINGLE, yearly=(
 
 @skipUnless(SOFFICE, 'LibreOffice verifies the shared settlement')
 class SharedCombinedRouteTests(TestCase):
-    def reconcile(self, actual: Workbook, sample: Sample) -> None:
+    def reconcile(self, actual: Workbook, sample: Sample, *, trial_active: bool = False) -> None:
         """Compare final common values to both independently priced annual settlements."""
         checker = fixtures.OregonOrderedCombinedIntakeTests()
         checker.setUpClass()
         checker.reconcile(actual,sample)
-        self.assertEqual(actual['Risk_Trials']['C7'].value,0)
+        self.assertEqual(actual['Risk_Trials']['C7'].value,int(trial_active))
         self.assertEqual(actual['Inputs']['B147'].value,'OK')
         self.assertEqual(actual[RECEIPT]['B2'].value,'Current')
         for row, name in enumerate((FIRST,SECOND),6):
