@@ -80,13 +80,13 @@ Calc and Mac Excel matched the base plan and the three admitted trials to the in
 
 ## Verify the Kansas policy receipt
 
-Use `--test-kansas-market-receipt` for the macro-free diagnostic. `Kansas_Market_Receipt` lists the protected published amounts and rates used by the funding calculation, the selected residency and pension facts, and the forecast basis for each year. It checks the base year and inspected trial against the fiscal calendar through the longest eligible stress.
+Use `--test-kansas-market-receipt` for the macro-free diagnostic. `Kansas_Market_Receipt` records the protected Kansas tax figures, selected residence, total and exempt pension amounts, and pension start and end ages. It records the spouse’s age for Joint plans. It also checks base and inspected trial years against the fiscal calendar through the longest eligible stress.
 
 ```sh
 PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_market_receipt.py'
 ```
 
-The test copies the current receipt into a disposable workbook. It checks that an inactive scenario edit leaves the selected plan’s receipt current. Changing active facts makes the receipt stale. Altering a protected tax figure invalidates it and withholds annual and trial results. The workbook cannot save a market batch.
+The Calc test copies the current receipt into a disposable workbook. Edits to an inactive scenario or the unused spouse age on a Single plan leave the receipt current. Joint spouse age and each pension fact make it stale when changed. A copy missing the new household row is stale. Altering a protected tax figure invalidates the receipt and withholds annual and trial results. Saved market batches remain unavailable.
 
 On November 30, 2026, Excel for Mac 16.115.26112215 saved and reopened three fictional copies from source `97daec109f7e5c52a0d8a5262fc62165190187f6`. The independent comparison checked annual and trial tax, required distributions and policy years through 2030. A separate Calc save matched each result. Windows remains unverified.
 
@@ -345,6 +345,19 @@ fiscal year.
 ```sh
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_ordered_preflight
 ```
+
+Use `--test-ordered-state-catalog-preflight` for the macro-free workbook that
+combines CA, FL, TX and OR on Plan Inputs. Check the selected state and filing,
+then inspect the base plan and an individual trial. In Oregon, use State Details
+for the worker hours and restrict the plan to the ordinary-income scope above.
+The Oregon fiscal receipt follows the selected Oregon scenario and stays inactive
+in the other states. Saved market results are unavailable.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_ordered_state_catalog_preflight
+```
+
+See the [four-state preview evidence](../docs/development/state-expansion-plan.md#shared-four-state-workbook-preview) for the matched Calc matrix and pinned Mac saves. The shared preview still needs native runner qualification.
 
 ## Verify the Oregon native market candidate
 
