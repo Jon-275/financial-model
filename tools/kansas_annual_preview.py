@@ -42,7 +42,7 @@ def facts() -> tax_policy.KansasWorksheetInputs:
 
 
 def planning_facts(*, annual_end: int | None = None,
-                   with_market_receipt: bool = False) -> dict[int, tax_policy.KansasWorksheetInputs]:
+                   with_market_receipt: bool = False, native: bool = False) -> dict[int, tax_policy.KansasWorksheetInputs]:
     """Bind the exemption to the same year and income window as the taxable pension."""
     base = facts()
     dates = ({row: 2027 + row - FIRST_CASH_ROW for row in range(FIRST_CASH_ROW, annual_end + 1)}
@@ -50,6 +50,7 @@ def planning_facts(*, annual_end: int | None = None,
     return {
         row: replace(base, planning_year=year, with_state_columns=annual_end is not None,
                      policy_ref=kansas_market_receipt.policy_ref if with_market_receipt else None,
+                     clear_dormant_check=native,
                      exempt_retirement=f'IF(AND(Projection!$C${row}>=Inputs!$B$87,'
                      f'Projection!$C${row}<=Inputs!$B$88),Inputs!$B${EXEMPT_RETIREMENT}*Projection!$G${row},0)')
         for row, year in dates.items()
@@ -62,6 +63,12 @@ def _brokerage_ok(end_age: str, *, prefix: str = '') -> str:
                            for rows in ((17, 63, 65), (18, 64, 66)))
     return (f'AND({prefix}B25={prefix}B51,OR({prefix}B8+1>={prefix}B10,AND({working})),'
             f'OR({end_age}<{prefix}B10,AND({retirement})))')
+
+
+def horizon_age_check(end_age: str) -> str:
+    """Require a cash year, no survivor transition and both filers within the stress scope."""
+    return (f'AND({end_age}>Inputs!B8,{end_age}<={MAX_AGE},OR(Inputs!B137="Single",'
+            f'AND(Inputs!B54>={end_age},Inputs!B9+{end_age}-Inputs!B8<={MAX_AGE})))')
 
 
 def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False) -> str:
@@ -260,7 +267,7 @@ def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False,
 
 
 def configure_live_trial(m: ModuleType, inspection: str, *, with_market_receipt: bool = False,
-                         standard_codes: str | None = None) -> None:
+                         standard_codes: str | None = None, native: bool = False) -> None:
     """Guard the inspected paths and keep their results out of the saved batch."""
     put = m.put
     end = '$F$3'
@@ -277,9 +284,7 @@ def configure_live_trial(m: ModuleType, inspection: str, *, with_market_receipt:
         (f'AND(EXACT(Trial_Inputs!$B$136,"KS"),EXACT(Trial_Inputs!$B${RESIDENCE},"Yes"),'
          f'ISNUMBER(Trial_Inputs!$B${EXEMPT_RETIREMENT}),'
          f'Trial_Inputs!$B${EXEMPT_RETIREMENT}=Inputs!$B${EXEMPT_RETIREMENT})', 'Check Kansas facts for this trial'),
-        (f'AND({end}>Inputs!B8,{end}<={MAX_AGE},OR(Inputs!B137="Single",'
-         f'AND(Inputs!B54>={end},Inputs!B9+{end}-Inputs!B8<={MAX_AGE})))',
-         'Check ages and survivor settings for this Kansas trial'),
+        (horizon_age_check(end), 'Check ages and survivor settings for this Kansas trial'),
         (_brokerage_ok(end, prefix='Inputs!'), 'Use brokerage at cost basis with zero investment income'),
     )
     gate = inspection.removeprefix('=')
@@ -287,10 +292,11 @@ def configure_live_trial(m: ModuleType, inspection: str, *, with_market_receipt:
         gate = f'IF({condition},{gate},"{reason}")'
     put('Market_Paths', 'AL4', f'=IFERROR(IF(Inputs!B129="OK",{gate},Inputs!B129),"Check Kansas trial inputs")',
         'report_caption')
-    put('Market_Paths', 'AL3', SAVED_UNAVAILABLE, 'report_caption')
-    put('Market_Paths', 'BB3', '', 'note')
-    put('Risk_Data', 'Z1', 'invalid')
-    put('Risk_Data', 'Z2', scenario)
+    if not native:
+        put('Market_Paths', 'AL3', SAVED_UNAVAILABLE, 'report_caption')
+        put('Market_Paths', 'BB3', '', 'note')
+        put('Risk_Data', 'Z1', 'invalid')
+        put('Risk_Data', 'Z2', scenario)
     if standard_codes is None:
         put('Risk_Settings', 'B31', 0)
         put('Risk_Trials', 'A2', 'Use 1 for expected returns, 2201 for 4% inflation, or 2204 to age 105.', 'report_caption')
@@ -298,5 +304,6 @@ def configure_live_trial(m: ModuleType, inspection: str, *, with_market_receipt:
         put('Risk_Trials', 'A2', 'Choose a paired trial or a stress in 2001–2013, 2101–2113 or 2201–2207.', 'report_caption')
         put('Risk_Trials', 'A4', 'Brokerage stays at cost in every trial. Random paths use fixed inflation.', 'report_caption')
         put('Market_Paths', 'AA5', 'Cash brokerage return at cost', 'header')
-    put('Risk Results', 'B3', SAVED_UNAVAILABLE, 'report_caption')
+    if not native:
+        put('Risk Results', 'B3', SAVED_UNAVAILABLE, 'report_caption')
     _summary_assumptions(put)

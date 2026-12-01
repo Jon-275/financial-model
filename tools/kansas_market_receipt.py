@@ -7,7 +7,8 @@ from openpyxl.utils.cell import absolute_coordinate
 from market_receipt_cells import literal_match, typed_formula
 from risk_engine.kansas_tax import KANSAS_JOINT_AMOUNTS, KANSAS_LOWER_RATE, KANSAS_SINGLE_AMOUNTS, KANSAS_UPPER_RATE
 from state_policy import (
-    KANSAS_PLANNING_POLICY, KANSAS_PREVIEW_INPUT_ROWS, KANSAS_RECEIPT_PREVIEW_SCHEMA, KANSAS_STRESS_PREVIEW_SCHEMA,
+    KANSAS_MARKET_WORKBOOK_SCHEMA, KANSAS_PLANNING_POLICY, KANSAS_PREVIEW_INPUT_ROWS,
+    KANSAS_RECEIPT_PREVIEW_SCHEMA, KANSAS_STRESS_PREVIEW_SCHEMA,
 )
 
 
@@ -58,8 +59,10 @@ def _period_matches(year: str, observed: str, source: str, basis: str, expected_
             f'ISNUMBER({source}),{source}={absolute_coordinate(_SOURCE)},EXACT({basis},{expected_basis}))')
 
 
-def configure(model: ModuleType, *, stress_end_age: str | None = None) -> None:
-    """Write a complete receipt without enabling capture or a market runner."""
+def configure(model: ModuleType, *, stress_end_age: str | None = None, native: bool = False) -> None:
+    """Bind the complete receipt to the applicable worksheet identity."""
+    if native and stress_end_age is None:
+        raise ValueError('A native Kansas receipt requires the full standard trial calendar.')
     model.MODULES.append(SHEET)
 
     def put(address: str, value: str | int | float, style: str = 'report_caption') -> None:
@@ -80,7 +83,7 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None) -> None:
     fixed = ''
     if stress_end_age is not None:
         trial_end = stress_end_age
-        schema = KANSAS_STRESS_PREVIEW_SCHEMA
+        schema = KANSAS_MARKET_WORKBOOK_SCHEMA if native else KANSAS_STRESS_PREVIEW_SCHEMA
         code_ok = 'EXACT(Market_Paths!$J$3,"OK")'
         fixed = f',{FIXED_INFLATION}'
     live = f'$E${_FIRST_HEADER}:$H${_HOUSEHOLD_ROW}'

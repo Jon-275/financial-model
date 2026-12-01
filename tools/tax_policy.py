@@ -71,6 +71,7 @@ class KansasWorksheetInputs:
     planning_year: int | None = None
     with_state_columns: bool = False
     policy_ref: Callable[[str], str] | None = None
+    clear_dormant_check: bool = False
 
 
 def kansas_candidate_scope(p: Callable[[str], str], federal_loss: str, california_loss: str,

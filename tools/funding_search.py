@@ -95,8 +95,10 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
         if kansas_2027.planning_year is not None:
             column, _ = coordinate_from_string(cell.replace('$', ''))
             cell = f'${column}${first}'
-        m.put(sheet, detail_address(cell.replace('$', '')),
-              f'=IF({scope},"{tax.KANSAS_READY}","{tax.KANSAS_NEEDS_FACTS}")', 'note')
+        status = f'IF({scope},"{tax.KANSAS_READY}","{tax.KANSAS_NEEDS_FACTS}")'
+        if kansas_2027.clear_dormant_check:
+            status = f'IF({base_enabled},{status},"")'
+        m.put(sheet, detail_address(cell.replace('$', '')), '=' + status, 'note')
         base_enabled = f'AND({base_enabled},EXACT({cell},"{tax.KANSAS_READY}"))'
     oregon = oregon_workbook.ACTIVE if with_oregon_preview else None
     state = oregon_workbook.ACTIVE if oregon_year is not None else oregon

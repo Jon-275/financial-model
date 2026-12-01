@@ -470,7 +470,7 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
               with_state_catalog: bool = False, with_oregon_preview: bool = False,
               with_oregon_settlement: bool = False, with_oregon_full_horizon: bool = False,
               with_oregon_marketplace: bool = False, with_oregon_state_details: bool = False,
-              with_kansas_trial: bool = False, with_kansas_stresses: bool = False) -> None:
+              with_kansas_trial: bool = False, with_kansas_stresses: bool = False, with_kansas_native: bool = False) -> None:
     """Build the trial ledger while retaining the release guard in verification mode."""
     if with_filing_identity and not (with_state_policy and with_single_native_profile and with_irmaa_history):
         raise ValueError('Native filing identity requires the guarded California diagnostic with dated Medicare history.')
@@ -496,6 +496,8 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
         raise ValueError('Use the separate Kansas household trial preview.')
     if with_kansas_stresses and not with_kansas_trial:
         raise ValueError('Kansas stresses require the separate Kansas household trial preview.')
+    if with_kansas_native and not with_kansas_stresses:
+        raise ValueError('Native Kansas requires the qualified standard stress workbook.')
     _settings(m)
     _clone_annual(m, baseline, with_state_policy=with_state_policy,
                   with_single_native_profile=with_single_native_profile, with_irmaa_history=with_irmaa_history,
@@ -563,7 +565,8 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
             if with_oregon_full_horizon:
                 detail = 'Use Risk_Trials to inspect a listed path. Oregon holds brokerage cash at cost on every path.'
             m.put('Risk Results', 'B4', detail, 'report_caption')
-    if with_single_native_profile and not (with_filing_candidate or with_state_filing_preview or with_state_filing_runtime):
+    if with_single_native_profile and not (with_filing_candidate or with_state_filing_preview
+                                           or with_state_filing_runtime or with_kansas_native):
         # Inspection is available before a filing-aware runner can save a batch.
         m.put(TRIAL, 'A2', 'Select a trial in B3 to inspect the live annual calculation. Saved results are disabled.',
               'report_caption')
