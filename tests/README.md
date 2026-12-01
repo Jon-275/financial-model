@@ -88,7 +88,15 @@ Use `--test-kansas-market-receipt` for the macro-free diagnostic. `Kansas_Market
 PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_market_receipt.py'
 ```
 
-The test copies the current receipt into a disposable workbook to exercise matching and stale states. It checks that an inactive scenario edit leaves the selected plan’s receipt current, while changed active facts or a damaged tax table prevent a match. The workbook cannot save a market batch. Mac Excel and Windows are unverified for the receipt diagnostic.
+The test copies the current receipt into a disposable workbook. It checks that an inactive scenario edit leaves the selected plan’s receipt current. Changing active facts makes the receipt stale. Altering a protected tax figure invalidates it and withholds annual and trial results. The workbook cannot save a market batch.
+
+On November 30, 2026, Excel for Mac 16.115.26112215 saved and reopened three fictional copies from source `97daec109f7e5c52a0d8a5262fc62165190187f6`. The independent comparison checked annual and trial tax, required distributions and policy years through 2030. A separate Calc save matched each result. Windows remains unverified.
+
+| Receipt | Source workbook SHA-256 | Mac save SHA-256 |
+| --- | --- | --- |
+| Matching | `c47a8076575a67ffd9a207bb86ccaa934aa7d95cf47d79bb70387a0779d5c2a1` | `e7934c9e2a391c5cb60833e096781e014a5487b080ac619e0dc848317a48792c` |
+| Stale after active pension edit | `d33ef5c10d48194daf2b1387cf1da9701efd7c60212b69b86660fe53e37a86e4` | `ef904f4ab6cd8aa827f30049c267d9087c1f3522106c1e520a2c81f150623cc0` |
+| Invalid after a tax figure edit | `c12ea2bd640a493fec347c151e6fd70ef8ab8b04441675c90806969698a9fa68` | `593f6bd2f71e4933c473aa76974847510d8404de6802897a23e47c32bbdbc0c6` |
 
 ## Verify ordered inputs
 
