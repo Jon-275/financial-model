@@ -372,9 +372,9 @@ calculation and have no live Oregon receipt.
 Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_shared_oregon_marketplace`
 to check the independently priced cutoff, inflation and market paths, age-105
 stress years, and unsupported facts. Saved risk is unavailable in this build.
-Before a public qualification, verify the new package in Mac Excel and qualify
-native publication against the matching dated coverage receipt. Windows remains
-unverified.
+The [Mac save-and-reopen evidence](../docs/development/state-expansion-plan.md#shared-oregon-marketplace-preflight) records seven desktop cases.
+Qualify native publication against the matching dated coverage receipt before release.
+Windows remains unverified.
 
 ### Check the Oregon retirement-income credit guard
 
@@ -409,11 +409,12 @@ PYTHONPATH=tools:tests python3 tests/oregon_native_acceptance.py "$saved" \
   --ordered-catalog-marketplace --pairs 5 --stress-source "$age105"
 ```
 
-Require 43 outcomes, all three ranked histories, and an exact matching
-receipt. Verify that missing eligibility for a spouse in 2028 refuses the
-run even when the base ends in 2027. This candidate remains private pending
-Mac signoff for the exact package and broader release verification. Windows
-remains unverified.
+Require 43 outcomes for five pairs or 2,033 outcomes for 1,000 pairs, all
+three ranked histories, and an exact matching receipt. Verify that missing
+eligibility for a spouse in 2028 refuses the run even when the base ends in
+2027. The [Mac evidence](../docs/development/state-expansion-plan.md#shared-oregon-marketplace-native-verification)
+records both pair counts for Single and Joint. The candidate remains private
+pending broader release verification. Windows remains unverified.
 
 ## Share an updated workbook
 
