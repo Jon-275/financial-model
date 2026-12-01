@@ -199,6 +199,22 @@ Omit `KANSAS_INVESTED_STRESS_MATRIX=all` to use the representative CI cases.
 
 Calc matched 230 cash years across all 33 stresses for each household profile. The checks cover the account owner’s required distributions, loss carry, price index, spending cuts and medical costs. The separate Single longevity case matched 41 cash years through age 105, including the first Medicare surcharge from the two-year income lookback. A −100% brokerage return, an unsupported spouse age at the extended horizon and an unlisted stress each withheld the trial.
 
+## Verify Kansas Social Security and invested brokerage together
+
+Build the private annual workbook with `--test-kansas-invested-social-security`. In **Inputs**, confirm the brokerage tax facts and enter the full annual retirement benefit and claim age. This preview uses one start year for a Joint household. A claim starts after retirement at a whole age from 62 to 70. Both Joint filers must reach 62 by that first benefit year.
+
+**Projection** shows the realized gain or loss, federal loss carryover, taxable benefit and Kansas income tax. A taxable sale can change how much of the benefit enters federal adjusted gross income. The Kansas calculation subtracts that included amount, while **Cash_Flow** uses the full benefit to pay bills. [IRS Publication 915, Worksheet 1](https://www.irs.gov/publications/p915) · [IRS Schedule D instructions](https://www.irs.gov/instructions/i1040sd) · [K.S.A. 79-32,117 as amended by 2026 SB 300, section 2](https://www.sos.ks.gov/publications/sessionlaws/2026/Chapter-154-SB-300.html)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_invested_social_security.py'
+PYTHONPATH=tools:tests python3 tests/test_risk_kansas_invested_social_security.py single /path/to/single.xlsx --stage /path/to/combined.xlsx
+PYTHONPATH=tools:tests python3 tests/test_risk_kansas_invested_social_security.py single /path/to/single-save.xlsx
+```
+
+Use `joint` for the Joint fixture or `before-retirement` to check a withheld settlement. The fixtures are fictional. The checker follows each cash year from the loss through a later gain, then checks the federal inclusion, Kansas subtraction and annual cash against independent calculations. Trial inspection and saved markets use separate workbook qualification.
+
+Calc matched eight cash years. At age 67, the Single sale moved provisional income from $20,016.43 to $26,391.88, putting $695.94 of the benefit into federal income. The Joint sale moved provisional income from $42,209.31 to $45,392.40 and brought the federally taxable benefit to $7,183.54. Kansas subtracted the full federal inclusion in both cases. Unsupported claim ages or mismatched federal and Kansas basis withheld the annual settlement.
+
 ## Qualify the private Kansas invested native workbook
 
 Build with `--test-kansas-invested-native` and use `--kansas-invested-preflight` with `package_macro.py`. The revised receipt records the selected literal brokerage classification, opening market value, adjusted basis and federal carryover. Each capture must match its fiscal years, closing brokerage balance, released and reinvested basis, realized gain or loss and selected federal carryover.
