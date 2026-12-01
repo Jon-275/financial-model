@@ -1,0 +1,110 @@
+"""Certify tax intervals once and reselect a whole-cent draw when budgets change."""
+
+from dataclasses import replace
+from decimal import Decimal
+from functools import cache
+from itertools import pairwise
+
+from missouri_worksheet import _FINE, _FIRST_CANDIDATE_ROW, _LIMIT, _candidate_cells, _search_cells
+from risk_engine.missouri_annual import MissouriAnnualSettlement
+from risk_engine.missouri_bracket_forecast import MissouriBracketForecast
+from risk_engine.missouri_funding import MissouriFundingInputs, MissouriOwnerFundingQuote, _quote_missouri_forecast_owner_draws
+from risk_engine.missouri_joint_cash import _joint_spans
+from risk_engine.missouri_single_cash import _cash_spans
+from risk_engine.missouri_tax_forecast import MissouriFundingBasis
+from risk_engine.tax import TaxTables
+
+
+Span = tuple[int, int]
+
+
+def certify_ordered_intervals(
+    basis: MissouriFundingBasis, tables: TaxTables, annual: MissouriAnnualSettlement, capacity: int,
+) -> tuple[Span, ...]:
+    """Cover the full authorized draw range for the ordered case's sole account owner."""
+    funding = annual.funding
+    ordinary = Decimal(annual.ordinary_income_cents).scaleb(-2)
+    if type(capacity) is not int or capacity < 0 or annual.ordinary_income_cents + capacity > _LIMIT * 100:
+        raise ValueError('Income plus certified access must fit the $75,000 cash limit.')
+    if (capacity and annual.ordinary_income_cents
+            or any(owner.accessible_balance and owner.owner_number != funding.first_owner for owner in funding.quote.draws)):
+        raise ValueError('The certified ordered range requires one eligible retirement account and no wages while drawing.')
+    income = MissouriFundingInputs(
+        ordinary_income=float(ordinary), payroll_tax=funding.quote.federal_payroll_tax,
+        full_year_missouri_resident=True, standard_deduction=True, unsupported_items=(),
+    )
+    draws = tuple(replace(owner, opening_balance=max(owner.opening_balance, capacity / 100)
+                          if owner.owner_number == funding.first_owner else owner.opening_balance,
+                          accessible_balance=capacity / 100 if owner.owner_number == funding.first_owner else 0,
+                          withdrawal=0) for owner in funding.quote.draws)
+    chart = basis if isinstance(basis, MissouriBracketForecast) else basis.state_chart
+    filing = annual.opening.filing
+
+    @cache
+    def quote(cents: int) -> MissouriOwnerFundingQuote:
+        """Use the same classified taxes as the independent interval solver."""
+        actual = tuple(replace(draw, withdrawal=cents / 100) if draw.owner_number == funding.first_owner else draw
+                       for draw in draws)
+        return _quote_missouri_forecast_owner_draws(basis, filing, tables, income, actual)
+
+    spans = (_cash_spans(chart, float(ordinary), capacity, quote) if filing == 'Single'
+             else _joint_spans(chart, capacity, capacity, quote))
+    # Isolate one cent on either side of an independent cut. Within this scope
+    # a binary tie in state taxable income or rounded owner share can move a
+    # cut by at most one cent relative to the worksheet's exact integer calculation.
+    cuts = {0, capacity + 1}
+    for lo, hi in spans:
+        cuts.update(cut for bound in (lo, hi) for cut in (bound - 1, bound, bound + 1)
+                    if 0 <= cut <= capacity + 1)
+    return tuple((lo, hi - 1) for lo, hi in pairwise(sorted(cuts)))
+
+
+def interval_search_cells(
+    case_sheet: str, calculation_sheet: str, spans: tuple[Span, ...],
+) -> tuple[dict[str, object], dict[str, int]]:
+    """Quote clipped endpoints and bisect only the earliest funded interval."""
+    first = _FIRST_CANDIDATE_ROW
+    last = first + len(spans) - 1
+    capacity = spans[-1][1]
+    case, basis = f"'{case_sheet}'!", f"'{calculation_sheet}'!"
+    cells = _search_cells(case_sheet=case_sheet, calculation_sheet=calculation_sheet, max_cents=0)
+    lower, upper = f'U{first}:U{last}', f'A{first}:A{last}'
+    margins, funded = f'S{first}:S{last}', f'W{first}:W{last}'
+    final = last + max(1, capacity.bit_length()) + 1
+    cells.update({
+        'A1': 'Certified withdrawal intervals',
+        'A2': 'Quote each eligible interval end. Search within the first interval that covers the bills.',
+        'B3': f'=IF({basis}B2<>"Ready",{basis}B2,IF(OR(B6<0,B6>{capacity}),"Access exceeds the certified range",'
+              f'IF(MAX(R{first}:R{last})+I6>{_LIMIT * _FINE},"Keep obligations within $75,000","Ready")))',
+        'B4': f'=IF(B3<>"Ready","",IF(H4>0,U{final},INDEX({upper},I4)))',
+        'H4': f'=IF(B3="Ready",IFERROR(MATCH(1,{funded},0),0),0)',
+        'I4': f'=IF(B3="Ready",MATCH(MAX({margins}),{margins},0),0)',
+        'B7': '=IF(B3<>"Ready","",IF(H4>0,"First funded draw","Least unpaid amount"))',
+        'U8': 'First cent', 'V8': 'Last cent', 'W8': 'Funded',
+    })
+    controls: dict[str, int] = {}
+    for row, (lo, hi) in enumerate(spans, first):
+        controls[f'U{row}'], controls[f'V{row}'] = lo, hi
+        cells.update({
+            f'A{row}': f'=MIN($B$6,V{row})',
+            f'W{row}': f'=IF(AND(ISNUMBER(S{row}),S{row}>=0),1,0)',
+            **_candidate_cells(row, case, basis, f'U{row}<=$B$6'),
+        })
+    cells.update(controls)
+    for row in range(last + 1, final):
+        if row == last + 1:
+            low, high = f'INDEX({lower},$H$4)', f'INDEX({upper},$H$4)'
+        else:
+            low = f'IF(S{row - 1}>=0,U{row - 1},A{row - 1}+1)'
+            high = f'IF(S{row - 1}>=0,A{row - 1},V{row - 1})'
+        cells.update({
+            f'U{row}': f'=IF($H$4>0,{low},0)',
+            f'V{row}': f'=IF($H$4>0,{high},0)',
+            f'A{row}': f'=QUOTIENT(U{row}+V{row},2)',
+            **_candidate_cells(row, case, basis, '$H$4>0'),
+        })
+    cells.update({
+        f'U{final}': f'=IF($H$4>0,IF(S{final - 1}>=0,U{final - 1},A{final - 1}+1),0)',
+        f'A{final}': 'Selected first funded cent',
+    })
+    return cells, controls

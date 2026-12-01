@@ -302,18 +302,47 @@ def _calculation_cells(
     return cells
 
 
-def _search_cells(*, case_sheet: str = CASE, calculation_sheet: str = CALC) -> dict[str, object]:
+def _candidate_cells(row: int, case: str, basis: str, candidate: str) -> dict[str, object]:
+    """Price the draw cents in column A using the common integer tax formulas."""
+    filing = f'{case}B5="Joint"'
+    slices = ','.join(_federal_slice(filing, f'F{row}', band, basis) for band in range(47, 54))
+    return {
+        f'B{row}': f'=IF({candidate},IF({case}B7=1,MIN(A{row},$E$6),MAX(0,A{row}-$F$6)),0)',
+        f'C{row}': f'=IF({candidate},A{row}-B{row},0)',
+        f'D{row}': f'=$C$6+B{row}',
+        f'E{row}': f'=D{row}+$D$6+C{row}',
+        f'F{row}': f'=MAX(0,E{row}-IF({filing},{basis}$B$42,{basis}$C$42))',
+        f'G{row}': f'=MAX(SUM({slices}),MAX(0,E{row}-IF({filing},{basis}$B$43,{basis}$C$43))*26)',
+        f'H{row}': f'=MIN(IF({filing},10000,5000)*1000000,G{row}*{_deduction_tier(f"E{row}", basis)})',
+        f'I{row}': f'=MAX(0,MIN({basis}$B$45,B{row})+MIN({basis}$B$45,C{row})'
+                   f'-MAX(0,E{row}-IF({filing},{basis}$B$44,{basis}$C$44)))',
+        f'J{row}': f'=MAX(0,(F{row}-I{row})*10000-H{row})',
+        f'K{row}': '=' + _primary_share(filing, f'D{row}', f'E{row}'),
+        f'L{row}': f'=J{row}*K{row}',
+        f'M{row}': f'=J{row}*(100-K{row})',
+        f'N{row}': '=' + _state_bracket(f'L{row}', basis),
+        f'O{row}': '=' + _state_bracket(f'M{row}', basis),
+        f'P{row}': '=' + _state_tax(f'L{row}', f'N{row}', basis),
+        f'Q{row}': '=' + _state_tax(f'M{row}', f'O{row}', basis),
+        f'R{row}': f'=IF({candidate},G{row}*10000000+P{row}+Q{row}+$G$6,"")',
+        f'S{row}': f'=IF(AND($B$3="Ready",{candidate}),E{row}*{_PER_CENT}+$H$6-R{row}-$I$6,"")',
+        f'T{row}': f'=IF(AND(ISNUMBER(S{row}),S{row}>=0),A{row},$B$6+1)',
+    }
+
+
+def _search_cells(
+    *, case_sheet: str = CASE, calculation_sheet: str = CALC, max_cents: int = _AUTO_LIMIT,
+) -> dict[str, object]:
     """Quote every eligible cent, then choose first coverage or least unpaid cash."""
     case, basis = f"'{case_sheet}'!", f"'{calculation_sheet}'!"
-    first, last = _FIRST_CANDIDATE_ROW, _FIRST_CANDIDATE_ROW + _AUTO_LIMIT
+    first, last = _FIRST_CANDIDATE_ROW, _FIRST_CANDIDATE_ROW + max_cents
     obligations = f'MAX(R{first}:R{last})+I6'
     ready = f'{basis}B2="Ready"'
-    filing = f'{case}B5="Joint"'
     cells: dict[str, object] = {
         'A1': 'Fixed-order whole-cent search',
         'A2': 'Candidate zero appears first. Each active row prices the next cent in the same owner order.',
         'A3': 'Search input check',
-        'B3': f'=IF(NOT({ready}),{basis}B2,IF(B6>{_AUTO_LIMIT},"Use no more than $25 of accessible balances",'
+        'B3': f'=IF(NOT({ready}),{basis}B2,IF(B6>{max_cents},"Use no more than ${max_cents / 100:g} of accessible balances",'
                f'IF({obligations}>{_LIMIT * _FINE},"Keep every candidate within $75,000 of obligations","Ready")))',
         'A4': 'Selected total cents and first owner cents',
         'B4': f'=IF(B3<>"Ready","",IF(MIN(T{first}:T{last})<=B6,MIN(T{first}:T{last}),'
@@ -346,31 +375,8 @@ def _search_cells(*, case_sheet: str = CASE, calculation_sheet: str = CALC) -> d
 
     for cent, row in enumerate(range(first, last + 1)):
         # The guarded cap applies to integer cents regardless of which owner draws first.
-        candidate = f'A{row}<=$B$6'
-        slices = ','.join(_federal_slice(filing, f'F{row}', band, basis) for band in range(47, 54))
-        cells.update({
-            f'A{row}': cent,
-            f'B{row}': f'=IF({candidate},IF({case}B7=1,MIN(A{row},$E$6),MAX(0,A{row}-$F$6)),0)',
-            f'C{row}': f'=IF({candidate},A{row}-B{row},0)',
-            f'D{row}': f'=$C$6+B{row}',
-            f'E{row}': f'=D{row}+$D$6+C{row}',
-            f'F{row}': f'=MAX(0,E{row}-IF({filing},{basis}$B$42,{basis}$C$42))',
-            f'G{row}': f'=MAX(SUM({slices}),MAX(0,E{row}-IF({filing},{basis}$B$43,{basis}$C$43))*26)',
-            f'H{row}': f'=MIN(IF({filing},10000,5000)*1000000,G{row}*{_deduction_tier(f"E{row}", basis)})',
-            f'I{row}': f'=MAX(0,MIN({basis}$B$45,B{row})+MIN({basis}$B$45,C{row})'
-                       f'-MAX(0,E{row}-IF({filing},{basis}$B$44,{basis}$C$44)))',
-            f'J{row}': f'=MAX(0,(F{row}-I{row})*10000-H{row})',
-            f'K{row}': '=' + _primary_share(filing, f'D{row}', f'E{row}'),
-            f'L{row}': f'=J{row}*K{row}',
-            f'M{row}': f'=J{row}*(100-K{row})',
-            f'N{row}': '=' + _state_bracket(f'L{row}', basis),
-            f'O{row}': '=' + _state_bracket(f'M{row}', basis),
-            f'P{row}': '=' + _state_tax(f'L{row}', f'N{row}', basis),
-            f'Q{row}': '=' + _state_tax(f'M{row}', f'O{row}', basis),
-            f'R{row}': f'=IF({candidate},G{row}*10000000+P{row}+Q{row}+$G$6,"")',
-            f'S{row}': f'=IF(AND($B$3="Ready",{candidate}),E{row}*{_PER_CENT}+$H$6-R{row}-$I$6,"")',
-            f'T{row}': f'=IF(AND(ISNUMBER(S{row}),S{row}>=0),A{row},$B$6+1)',
-        })
+        cells[f'A{row}'] = cent
+        cells.update(_candidate_cells(row, case, basis, f'A{row}<=$B$6'))
     return cells
 
 
