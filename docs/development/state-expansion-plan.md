@@ -86,3 +86,14 @@ The dated diagnostic accepts separate Marketplace eligibility for each adult in 
 | Ineligible Medicare spouse | Both the base and trial ledgers withheld the projection. | `a1a9902f29e7c7ee0f0ae42f69d22e0901555636ff37ab17b633b54953234b6b` |
 
 This worksheet is a development preview with saved market batches disabled. Windows remains unverified. [Build and verify the Oregon worksheet](../../tests/README.md#verify-the-oregon-candidate-worksheet)
+
+### Missouri proposed-draw Mac evidence
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional worksheet cases on November 30, 2026. Three accepted cases matched the independent tax and cash settlement, including owner balances at the 2028 opening. The worksheet withheld all 16 displayed results when asked to price 2028. This is a guarded 2027 estimate using the documented CPI assumption. Windows remains unverified.
+
+| Case | Confirmed result | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- | --- |
+| Single, exact coverage | Tax paid and verified 2028 opening balance | `19a12b793676641c0437868c86458d9b8688e329aec1ade88e4bf4594acdc532` | `fbc2857fcc587d5be686b52865dda73199e84e7403baf45d639482a142533fee` |
+| Joint, first funded cent | Cash remained and both owner balances matched | `57263e49459fab50ccf5e12d952b3a3a7dd8633f6b18e36c7c950d0012e0cf97` | `759dd1397402a9040c3c7c3562b8dab30b256a1a4027cd368320387927284fcf` |
+| Joint, one cent more | Shortfall matched at the tax threshold | `0fd3b55af1deae682c6efd39cbd71b0fe7f72202ec86677498865a9b5783660c` | `7f26fb2b131c909c0840d21fc790c4dcc7170e4fd41897710eeaf2473753f30a` |
+| Unsupported 2028 calculation | All case results withheld | `c0c82017d7694202480f34347fedfc3cd6b3e0a715484b985978459cab36aebc` | `2724b0e8c51bc1fe91bb85bb92ea73928895d2243289dbabfc774f446d537f45` |
