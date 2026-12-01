@@ -168,24 +168,36 @@ def filing_inspection_formula(*, with_state_policy: bool, with_irmaa_history: bo
     return '=' + household
 
 
+def listed_trial_codes(code: str, *, with_diagnostic: bool = True) -> str:
+    """Return the standard trial list for a workbook selector."""
+    paired = (f'AND({code}>=1,{code}<=2000,IF(ISNUMBER(Risk_Settings!B29),'
+              f'IF({code}>1000,{code}-1000,{code})<=Risk_Settings!B29,TRUE()))')
+    diagnostic = f',{code}=-1' if with_diagnostic else ''
+    return (f'OR({code}=0{diagnostic},{paired},AND({code}>=2001,{code}<=2013),'
+            f'AND({code}>=2101,{code}<=2113),AND({code}>=2201,{code}<=2207))')
+
+
+def trial_end_age(code: str, base_age: str) -> str:
+    """Keep the plan end age unless the selected stress extends it."""
+    return f'MAX({base_age},IF({code}=2203,100,IF(OR({code}=2204,{code}=2205),105,0)))'
+
+
 def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
                           with_single_native_profile: bool = False, with_irmaa_history: bool = False,
                           with_filing_identity: bool = False, with_filing_candidate: bool = False,
                           with_multi_state_pilot: bool = False, with_state_filing_preview: bool = False,
                           with_state_filing_runtime: bool = False, with_state_catalog: bool = False,
-                          with_oregon_full_horizon: bool = False) -> None:
+                          with_oregon_full_horizon: bool = False, with_kansas_stresses: bool = False) -> None:
     """Author the selected trial calendar and the applicable input checks."""
     put = lambda a,v,s=None:m.put(MARKET,a,v,s)
     put('A1','Market path and annual prices','detail_title')
     put('A2','Inspect the selected trial. Fixed and flexible policies share its returns and inflation.','report_caption')
     # AL3 reports an invalid path count. Keep invalid trial IDs distinguishable.
-    paired = ('AND(B3>=1,B3<=2000,IF(ISNUMBER(Risk_Settings!B29),'
-              'IF(B3>1000,B3-1000,B3)<=Risk_Settings!B29,TRUE()))')
-    listed = f'OR(B3=0,B3=-1,{paired},AND(B3>=2001,B3<=2013),AND(B3>=2101,B3<=2113),AND(B3>=2201,B3<=2207))'
+    listed = listed_trial_codes('B3', with_diagnostic=not with_kansas_stresses)
     annual_status = 'AL4' if with_single_native_profile or with_multi_state_pilot else 'AL3'
     for address,label,value in (
         ('A3','Trial',f'={CONTROL}'),('C3','Modeled years',f'=IF(OR({CONTROL}<=0,Inputs!B70=0),0,F3-Inputs!B8+1)'),
-        ('E3','End age',f'=MAX(Inputs!B53,IF({CONTROL}=2203,100,IF(OR({CONTROL}=2204,{CONTROL}=2205),105,0)))'),
+        ('E3','End age',f'={trial_end_age(CONTROL, "Inputs!B53")}'),
         ('G3','Flexible spending',f'=OR(AND({CONTROL}>=1001,{CONTROL}<=2000),AND({CONTROL}>=2101,{CONTROL}<=2113))'),
         ('I3','Input check',f'=IF(IF(ISNUMBER(B3),AND(B3=INT(B3),{listed}),FALSE()),{annual_status},"Enter a listed trial number")'),
     ):
@@ -295,6 +307,8 @@ def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
             result = f'IF(AND({random},Risk_Settings!$B$31=0),{nominal},{sample})'
             if account == 0 and with_oregon_full_horizon:
                 result = f'IF({oregon_workbook.ACTIVE},0,{result})'
+            if account == 0 and with_kansas_stresses:
+                result = '0'
             emit(L(27+account),result,'percent_active')
         # The cut formula is bound after the trial engine has been instantiated.
         emit('AE','0','money');emit('AF',f'AE{row}/G{row}','money')
@@ -451,7 +465,8 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
               with_state_filing_preview: bool = False, with_state_filing_runtime: bool = False,
               with_state_catalog: bool = False, with_oregon_preview: bool = False,
               with_oregon_settlement: bool = False, with_oregon_full_horizon: bool = False,
-              with_oregon_marketplace: bool = False, with_kansas_trial: bool = False) -> None:
+              with_oregon_marketplace: bool = False, with_kansas_trial: bool = False,
+              with_kansas_stresses: bool = False) -> None:
     """Build the trial ledger while retaining the release guard in verification mode."""
     if with_filing_identity and not (with_state_policy and with_single_native_profile and with_irmaa_history):
         raise ValueError('Native filing identity requires the guarded California diagnostic with dated Medicare history.')
@@ -475,6 +490,8 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
         raise ValueError('Full-horizon Oregon trials require the dated workbook settlement.')
     if with_kansas_trial and (with_state_policy or not with_single_native_profile or with_irmaa_history):
         raise ValueError('Use the separate Kansas household trial preview.')
+    if with_kansas_stresses and not with_kansas_trial:
+        raise ValueError('Kansas stresses require the separate Kansas household trial preview.')
     _settings(m)
     _clone_annual(m, baseline, with_state_policy=with_state_policy,
                   with_single_native_profile=with_single_native_profile, with_irmaa_history=with_irmaa_history,
@@ -485,7 +502,7 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
                           with_filing_candidate=with_filing_candidate, with_multi_state_pilot=with_multi_state_pilot,
                           with_state_filing_preview=with_state_filing_preview,
                           with_state_filing_runtime=with_state_filing_runtime, with_state_catalog=with_state_catalog,
-                          with_oregon_full_horizon=with_oregon_full_horizon)
+                          with_oregon_full_horizon=with_oregon_full_horizon, with_kansas_stresses=with_kansas_stresses)
     if with_oregon_preview:
         m.put(MARKET, 'AL3', state_catalog.OREGON_MARKET_DISABLED, 'report_caption')
         original = filing_inspection_formula(with_state_policy=with_state_policy,
