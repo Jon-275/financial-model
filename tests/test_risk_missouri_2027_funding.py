@@ -6,8 +6,10 @@ from pathlib import Path
 from unittest import TestCase
 
 from risk_engine.missouri_bracket_forecast import MissouriBracketBasis, MissouriBracketForecast
+from risk_engine.missouri_cash_intervals import select_cash_cent
 from risk_engine.missouri_cash_oracle import settle_missouri_2027_cash
 from risk_engine.missouri_funding import MissouriFundingInputs, MissouriOwnerDraw, quote_missouri_2027_owner_draws
+from risk_engine.missouri_joint_cash import settle_missouri_2027_joint_cash
 from risk_engine.missouri_owner_handoff import MissouriIncomeByOwner, price_missouri_owner_income
 from risk_engine.missouri_single_cash import settle_missouri_2027_single_cash
 from risk_engine.tax import TaxTables
@@ -367,6 +369,160 @@ class Missouri2027FundingTests(TestCase):
         with self.assertRaisesRegex(ValueError, 'million'):
             settle_missouri_2027_single_cash(self.brackets, self.tables, income, owner, cash_before_draw_cents=0,
                                              bills_due_cents=100_000_001)
+
+    def test_joint_interval_search_matches_half_percent_ties_in_both_directions(self) -> None:
+        """Half ties round primary up, including when new spouse income reduces the share."""
+        for primary, spouse, first, shares in (
+            (33_879.98, 22_120, 1, (60, 61, 61)),
+            (22_120, 33_879.98, 2, (40, 40, 39)),
+        ):
+            with self.subTest(first=first):
+                owners = (self.owner(primary, accessible=.70), self.owner(spouse, accessible=.70, owner_number=2))
+                income = self.income(55_999.98)
+                selected = ((1, 0), (55, 0)) if first == 1 else ((0, 1), (0, 55))
+                for bill, expected in zip((703_566, 703_567), selected, strict=True):
+                    cash = {'first_owner': first, 'cash_before_draw_cents': 1_000_000, 'bills_due_cents': bill}
+                    fast = settle_missouri_2027_joint_cash(self.brackets, self.tables, income, owners, **cash)
+                    exhaustive = settle_missouri_2027_cash(self.brackets, 'MFJ', self.tables, income, owners, **cash)
+                    self.assertTrue(fast.funded)
+                    self.assertEqual(fast.owner_draw_cents, expected)
+                    self.assertEqual(fast.cash_margin, exhaustive.cash_margin)
+                    self.assertEqual(fast.quote, exhaustive.quote)
+                margins = []
+                for cents, share in enumerate(shares, start=1):
+                    proposal = tuple(replace(owner, withdrawal=cents / 100 if owner.owner_number == first else 0)
+                                     for owner in owners)
+                    direct = quote_missouri_2027_owner_draws(self.brackets, 'MFJ', self.tables, income, proposal)
+                    primary_taxable, spouse_taxable = direct.missouri.tax.owner_taxable_income
+                    self.assertAlmostEqual(100 * primary_taxable / (primary_taxable + spouse_taxable), share)
+                    margins.append(10_000 + cents / 100 - direct.current_tax_due)
+                earlier, later = (0, 1) if first == 1 else (1, 2)
+                self.assertGreater(margins[earlier], margins[later] + .40)
+
+    def test_joint_interval_search_preserves_exact_rounded_zero_and_hundred(self) -> None:
+        """Handle exact extreme shares even when both owners have taxable ordinary income."""
+        for primary, spouse, bill, draw_cents in (
+            (299.99, 59_700, 625_000, 1), (59_699.99, 300, 625_000, 0),
+            (59_699.99, 300, 625_453, 0),
+        ):
+            with self.subTest(primary=primary, bill=bill):
+                owners = (self.owner(primary, accessible=.22), self.owner(spouse, accessible=0, owner_number=2))
+                income = self.income(59_999.99)
+                cash = {'first_owner': 1, 'cash_before_draw_cents': 1_000_000, 'bills_due_cents': bill}
+                fast = settle_missouri_2027_joint_cash(self.brackets, self.tables, income, owners, **cash)
+                exhaustive = settle_missouri_2027_cash(self.brackets, 'MFJ', self.tables, income, owners, **cash)
+                self.assertEqual(fast.owner_draw_cents, (draw_cents, 0))
+                self.assertEqual(fast.funded, bill == 625_000)
+                self.assertEqual(fast.cash_margin, exhaustive.cash_margin)
+                self.assertEqual(fast.quote, exhaustive.quote)
+                opening = quote_missouri_2027_owner_draws(self.brackets, 'MFJ', self.tables, income, owners)
+                at = quote_missouri_2027_owner_draws(
+                    self.brackets, 'MFJ', self.tables, income, (replace(owners[0], withdrawal=.01), owners[1]),
+                )
+                if primary == 299.99:
+                    self.assertEqual(opening.missouri.tax.owner_taxable_income[0], 0)
+                    self.assertGreater(at.missouri.tax.owner_taxable_income[0], 0)
+                else:
+                    self.assertGreater(opening.missouri.tax.owner_taxable_income[1], 0)
+                    self.assertEqual(at.missouri.tax.owner_taxable_income[1], 0)
+
+        # Re-scaling this 100% balance by 100/100 used to make the spouse's taxable amount negative.
+        case = (self.owner(59_699.99, withdrawal=.13), self.owner(300, owner_number=2))
+        direct = quote_missouri_2027_owner_draws(self.brackets, 'MFJ', self.tables, self.income(59_999.99), case)
+        self.assertEqual(direct.missouri.tax.owner_taxable_income[1], 0)
+        self.assertEqual(direct.missouri.tax.owner_tax[1], 0)
+
+    def test_joint_interval_search_matches_oracle_when_the_draw_owner_changes(self) -> None:
+        """Compare both order paths, access cutoffs and exact after-tax margins."""
+        for a, b, distance in ((0, 0, .01), (22_120, 33_879.98, .11), (300, 59_699.98, .04),
+                               (59_700, 299.98, .09), (29_000, 70_999.98, .32), (24_000, 7_999.98, .08)):
+            for first in (1, 2):
+                owners = (self.owner(a, accessible=distance + .009), self.owner(b, accessible=.703, owner_number=2))
+                income = self.income(round(a + b, 2))
+                opening = quote_missouri_2027_owner_draws(self.brackets, 'MFJ', self.tables, income, owners)
+                for offset in (0, 2, 8, 43, 81, 108):
+                    cash = {'first_owner': first, 'cash_before_draw_cents': 5_000_000,
+                            'bills_due_cents': 5_000_000 - round(opening.current_tax_due * 100) + offset}
+                    with self.subTest(a=a, b=b, first=first, offset=offset):
+                        fast = settle_missouri_2027_joint_cash(self.brackets, self.tables, income, owners, **cash)
+                        exhaustive = settle_missouri_2027_cash(self.brackets, 'MFJ', self.tables, income, owners, **cash)
+                        self.assertEqual(fast.owner_draw_cents, exhaustive.owner_draw_cents)
+                        self.assertEqual(fast.cash_margin, exhaustive.cash_margin)
+                        self.assertEqual(fast.quote, exhaustive.quote)
+
+    def test_joint_interval_search_splits_a_simultaneous_two_owner_chart_jump(self) -> None:
+        """Find a funded cent even when both owners' next bracket bases jump at once."""
+        owners = (self.owner(23_733.33, accessible=.07), self.owner(23_733.31, accessible=0, owner_number=2))
+        income = self.income(47_466.64)
+        for bills, funded in ((826_798, True), (826_799, False)):
+            with self.subTest(bills=bills):
+                cash = {'first_owner': 1, 'cash_before_draw_cents': 1_000_000, 'bills_due_cents': bills}
+                fast = settle_missouri_2027_joint_cash(self.brackets, self.tables, income, owners, **cash)
+                exhaustive = settle_missouri_2027_cash(self.brackets, 'MFJ', self.tables, income, owners, **cash)
+                self.assertEqual(fast.owner_draw_cents, (2, 0))
+                self.assertEqual(fast.funded, funded)
+                self.assertEqual(fast.cash_margin, exhaustive.cash_margin)
+                after = quote_missouri_2027_owner_draws(
+                    self.brackets, 'MFJ', self.tables, income, (replace(owners[0], withdrawal=.03), owners[1]),
+                )
+                self.assertTrue(all(taxed < 6_955 for taxed in fast.quote.missouri.tax.owner_taxable_income))
+                self.assertTrue(all(taxed > 6_955 for taxed in after.missouri.tax.owner_taxable_income))
+                self.assertLess(10_000.03 - after.current_tax_due, bills / 100)
+
+    def test_joint_interval_search_prices_large_draws_from_both_owners(self) -> None:
+        """Use the chosen order across a fifteen-million-cent domain with an exact predecessor."""
+        income = self.income(50_000)
+        owners = (self.owner(30_000, opening=125_000, accessible=70_000),
+                  self.owner(20_000, opening=135_000, accessible=80_000, owner_number=2))
+        for first, amounts in ((1, (7_000_000, 7_078_489)), (2, (6_078_489, 8_000_000))):
+            with self.subTest(first=first):
+                paid = settle_missouri_2027_joint_cash(self.brackets, self.tables, income, owners, first_owner=first,
+                                                       cash_before_draw_cents=0, bills_due_cents=11_000_000)
+                self.assertEqual(paid.owner_draw_cents, amounts)
+                self.assertTrue(paid.funded)
+                self.assertLess(paid.candidates_checked, 1_600)
+                prior_draws = tuple(replace(owner, withdrawal=(amount - (owner.owner_number != first)) / 100)
+                                    for owner, amount in zip(owners, amounts, strict=True))
+                prior = quote_missouri_2027_owner_draws(self.brackets, 'MFJ', self.tables, income, prior_draws)
+                self.assertLess(prior.total_withdrawal - prior.current_tax_due, 110_000)
+                self.assertEqual(paid.quote.closing_balances,
+                                 tuple(o.opening_balance - a / 100 for o, a in zip(owners, amounts, strict=True)))
+        unpaid = settle_missouri_2027_joint_cash(self.brackets, self.tables, income, owners, first_owner=1,
+                                                 cash_before_draw_cents=0, bills_due_cents=20_000_000)
+        self.assertEqual(unpaid.owner_draw_cents, (7_000_000, 8_000_000))
+        self.assertEqual(unpaid.unpaid, Decimal('83245.322'))
+        self.assertLess(unpaid.candidates_checked, 1_600)
+
+    def test_missouri_cash_intervals_keep_the_earliest_equal_shortfall(self) -> None:
+        """On a margin tie, match the first minimum found by an exhaustive enumeration."""
+        margins = tuple(map(Decimal, ('-2', '-1', '-4', '-1', '-4', '-2')))
+        chosen = max(range(len(margins)), key=margins.__getitem__)
+        self.assertEqual(select_cash_cent(((0, 2), (2, 4), (4, 6)), margins.__getitem__), (chosen, margins[chosen]))
+        self.assertEqual(chosen, 1)
+
+    def test_joint_interval_search_refuses_additional_income_and_ambiguous_owners(self) -> None:
+        """Fail before searching an owner, year, balance or income assumption outside scope."""
+        owners = (self.owner(30_000), self.owner(20_000, owner_number=2))
+        income = self.income(50_000)
+        cash = {'first_owner': 1, 'cash_before_draw_cents': 0, 'bills_due_cents': 1_000}
+        fractional = replace(owners[0].income, federal_ordinary_before_social_security=30_000.001)
+        for records in (
+            (owners[1], owners[0]), (owners[0], owners[0]),
+            (replace(owners[0], income=replace(owners[0].income, age=65)), owners[1]),
+            (replace(owners[0], income=replace(owners[0].income, qualified_private_pension=1)), owners[1]),
+            (replace(owners[0], income=fractional), owners[1]),
+        ):
+            with self.subTest(records=records), self.assertRaises(ValueError):
+                settle_missouri_2027_joint_cash(self.brackets, self.tables, income, records, **cash)
+        for edited in (replace(income, qualified_dividends=1), replace(income, investment_interest=1),
+                       replace(income, social_security=1), replace(income, ordinary_income=50_000.01)):
+            with self.subTest(edited=edited), self.assertRaises(ValueError):
+                settle_missouri_2027_joint_cash(self.brackets, self.tables, edited, owners, **cash)
+        with self.assertRaisesRegex(ValueError, 'first owner'):
+            settle_missouri_2027_joint_cash(self.brackets, self.tables, income, owners, **{**cash, 'first_owner': False})
+        with self.assertRaisesRegex(ValueError, 'maximum'):
+            more = replace(owners[0], opening_balance=180_000, accessible_balance=180_000)
+            settle_missouri_2027_joint_cash(self.brackets, self.tables, income, (more, owners[1]), **cash)
 
     def test_owner_social_security_shares_reconcile_after_a_draw(self) -> None:
         """Allocate taxable benefits by each recipient's gross share and age."""
