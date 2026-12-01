@@ -15,6 +15,7 @@ from zipfile import ZipFile
 from openpyxl import Workbook as Spreadsheet
 from pyopenvba import ExcelFile
 
+import input_order
 import desktop_benchmark as benchmark
 import desktop_evidence as evidence
 from xlsx_read import Workbook
@@ -43,27 +44,36 @@ class EditedReferenceTests(unittest.TestCase):
         with ZipFile(archive, 'w'):
             pass
         single = {'household_filing_profile': 'Single'}
-        for version, mode, state, profile in (('v4', '--test-multi-state-runtime', 'FL', {}),
-                                              ('v5', '--test-state-filing-runtime', 'FL', single),
-                                              ('v6', '--test-state-catalog-runtime', 'TX', single)):
+        for version, mode, state, profile, ordered in (
+            ('v4', '--test-multi-state-runtime', 'FL', {}, False),
+            ('v5', '--test-state-filing-runtime', 'FL', single, False),
+            ('v6', '--test-state-catalog-runtime', 'TX', single, False),
+            ('v5', '--test-ordered-inputs-runtime', 'FL', single, True),
+            ('v6', '--test-ordered-state-catalog-runtime', 'TX', single, True),
+        ):
             fixture = {'fixture': 'extended-125', 'risk_schema': f'retirement-risk-native-{version}',
                        'state_jurisdiction': state, 'pairs': 100, 'commit': 'a' * 40,
                        'overrides': benchmark.overrides('extended-125', 100), **profile}
-            with (self.subTest(version=version), TemporaryDirectory() as folder,
+            with (self.subTest(version=version, ordered=ordered), TemporaryDirectory() as folder,
                   patch.object(benchmark, 'load_fixture', return_value=fixture),
                   patch.object(benchmark, 'git', return_value=archive.getvalue()),
+                  patch.object(benchmark, 'Workbook') as book,
                   patch.object(benchmark, 'write_values') as write,
                   patch.object(benchmark, 'check_workbook'),
                   patch.object(benchmark, 'digest', return_value='b' * 64),
                   patch.object(benchmark.subprocess, 'run') as run):
+                desktop_input = book.return_value.__enter__.return_value
+                desktop_input.parts = {input_order.SHEET} if ordered else set()
                 benchmark.make_reference(Path(folder), 'soffice')
                 calls = [call.args[0] for call in run.call_args_list]
                 self.assertIn(mode, calls[0])
-                self.assertIn(mode, calls[-1])
+                (bootstrap_mode,) = benchmark.reference_authoring_options(fixture['risk_schema'])
+                self.assertIn(bootstrap_mode, calls[-1])
                 inputs = {'D53': 125, 'D136': state}
                 if profile:
                     inputs['D137'] = 'Single'
-                self.assertEqual(write.call_args.args[2]['Inputs'], inputs)
+                self.assertEqual(write.call_args.args[2]['Plan Inputs' if ordered else 'Inputs'],
+                                 input_order.fixture_entries(inputs) if ordered else inputs)
                 self.assertEqual(fixture['overrides']['Inputs'], {'D53': 125})
 
     def test_fixture_cannot_differ_from_its_pinned_scope(self) -> None:
