@@ -113,3 +113,19 @@ PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_fund
 
 The combined reference qualifies annual Single and Joint quotes only. It
 leaves all existing worksheets, native batches and public artifacts intact.
+
+The macro-free candidate worksheet qualifies a supplied withdrawal. It
+converts ordinary income, withdrawals and the projected poverty guideline to
+integers in $0.0001 units before applying the Marketplace income cutoffs.
+For the upper limit, income must be at or below four times the guideline.
+For band transitions, income multiplied by 100 is compared with the
+guideline multiplied by each integer percentage. The maximum supported
+income of $10 million puts those comparisons below the exact binary64
+integer limit. Tax calculations after band selection use the unrounded
+worksheet estimates and the dated federal and Oregon schedules.
+
+The worksheet withholds Oregon funding and risk results. A funding search
+must establish the Oregon taxable-income chart crossing in every reachable
+Marketplace regime before it can publish a selected withdrawal. That search
+will also need exact transition handling when the index or account balances
+carry more precision than this candidate sheet allows.

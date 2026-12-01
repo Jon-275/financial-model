@@ -410,6 +410,24 @@ to verify the independently priced Single, Joint, and Oregon bracket
 boundary results. See the [retirement-income credit contract](oregon-retirement-income-credit-contract.md)
 for the funding proof and remaining native work.
 
+### Quote both Oregon credits on a proposed withdrawal
+
+Use `--test-oregon-combined-credit-quote` in the usual three build commands
+and keep the output as an `.xlsx`. Open **Oregon Credit Quote**, enter a
+fictional Single or Joint household and the actual IRA withdrawal, and
+confirm which adults qualify for full-year Marketplace coverage. A Joint
+case needs both ages and a coverage answer for each adult. Enter 2028
+inflation in whole basis points. For example, 250 means 2.50%. Enter money
+with up to four decimal places.
+
+The worksheet shows the credits and income taxes for that withdrawal.
+Oregon plan and trial results are withheld in this mode. Use the independent
+annual reference to check each quote. [Oregon retirement-income credit contract](oregon-retirement-income-credit-contract.md)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_quote
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use
