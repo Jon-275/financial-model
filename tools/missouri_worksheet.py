@@ -157,7 +157,7 @@ def _primary_share(filing: str, primary_agi: str, combined_agi: str) -> str:
 
 def _state_bracket(taxable: str, basis: str = '') -> str:
     """Select an owner's band using the quote's inclusive bracket ceiling."""
-    return f'COUNTIF({basis}$D$47:$D$53,"<"&{taxable})+1'
+    return f'SUMPRODUCT(--({basis}$D$47:$D$53<{taxable}))+1'
 
 
 def _state_tax(taxable: str, bracket: str, basis: str = '') -> str:

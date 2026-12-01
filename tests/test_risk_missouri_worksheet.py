@@ -11,7 +11,9 @@ from unittest import TestCase, skipUnless
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
-from missouri_worksheet import CASE, SEARCH, build_missouri_worksheet
+from openpyxl import Workbook as AuthorWorkbook
+
+from missouri_worksheet import CASE, SEARCH, _state_bracket, build_missouri_worksheet
 from risk_engine.missouri_annual import MissouriAnnualOpening, MissouriOpeningOwner, settle_missouri_2027_annual
 from risk_engine.missouri_cash_oracle import settle_missouri_2027_cash
 from risk_engine.missouri_funding import quote_missouri_2027_owner_draws
@@ -59,6 +61,33 @@ class MissouriWorksheetTests(TestCase):
         for path in sources:
             self.assertTrue((calculated / path.name).exists(), result.stdout + result.stderr)
         return calculated
+
+    def test_calc_selects_missouri_brackets_at_fine_unit_boundaries(self) -> None:
+        """Compare the numeric ceiling and its adjacent units in both quote locations."""
+        authored = AuthorWorkbook()
+        chart = authored.active
+        chart.title = 'State brackets'
+        candidates = authored.create_sheet('Proposed draws')
+        expected = []
+        for band, upper in enumerate(self.funding.brackets.upper_bounds, 1):
+            ceiling = upper * 100_000_000
+            chart[f'D{46 + band}'] = ceiling
+            for adjustment in (-1, 0, 1):
+                row = len(expected) + 1
+                expected.append(band + int(adjustment > 0))
+                for sheet, basis in ((chart, ''), (candidates, "'State brackets'!")):
+                    sheet[f'A{row}'] = ceiling + adjustment
+                    formula = _state_bracket(f'A{row}', basis)
+                    self.assertNotIn('&', formula, 'Avoid converting fine-unit taxable amounts to text.')
+                    sheet[f'B{row}'] = '=' + formula
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / 'brackets.xlsx'
+            authored.save(path)
+            with Workbook(self.recalculate(root, (path,)) / path.name) as calculated:
+                scan_errors(calculated)
+                for name in (chart.title, candidates.title):
+                    self.assertEqual([calculated[name][f'B{row}'].value for row in range(1, len(expected) + 1)], expected)
 
     def compare_case(self, path: Path, case: WorksheetCase) -> None:
         """Compare tax, ledger, order choice and both dated owner balances."""
