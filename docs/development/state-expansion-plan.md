@@ -150,7 +150,29 @@ Four five-pair Mac checks on the same build matched the independent California, 
 
 The Missouri worksheet independently matched 30 cash and tax stress paths through 2031. The three longer paths reach age 100 or 105 and still need the longer state tax and healthcare schedule. Mac Excel saved the selected Joint market trial, and the independent check used its 2031 closing owner balance, unpaid bills and 2030 income to model the following year on the same random stream. All 35 regression cases passed. The extra year is an independent projection. The native Missouri runner still needs the full age range, dated healthcare and required withdrawals, as well as its saved receipts.
 
-Oregon's combined retirement-income and Marketplace credits still use selected live worksheet paths. An independent 2029 check carried the verified 2028 brokerage, cost basis and unpaid costs into Medicare only after the IRA reached exactly zero. It rejected a $0.0001 remaining balance and used the 2027 income from the same path for the Medicare surcharge. The native runner still needs to verify that handoff, later years with positive IRA balances, and the full set of sampled returns and inflation paths. Both states continue to withhold a current market report where those checks are still open.
+Oregon's combined retirement-income and Marketplace credits still use selected live worksheet paths. An independent 2029 check carried the verified 2028 brokerage, cost basis and unpaid costs into Medicare only after the IRA reached exactly zero. It rejected a $0.0001 remaining balance and used the 2027 income from the same path for the Medicare surcharge.
+
+#### December 1 Oregon and Missouri desktop follow-up
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened the fictional inspection workbooks below. Calc and the independent calculation matched the annual amounts and rejection cases.
+
+- **Oregon Single.** The 2027 and 2028 cash rows included both credits. Three selected paths then carried exact IRA depletion, brokerage and basis into the 2029 Medicare year with the 2027 income from the same path. The funded case drew $21,842.39 from brokerage and closed with $78,140.8625 of cash and basis. The 4% inflation arrears case carried its prior unpaid bills and ended 2029 with $24,158.35 unpaid. A neighboring path with about $0.000066588284 in its IRA held back the 2029 figures.
+- **Missouri Joint.** After the verified selected path reached exactly zero in both IRAs in 2032, the cash worksheet carried dated Medicare costs, bills and separately tracked tax through age 100 or 105. Mac Excel matched the independent calculation across 106 annual rows. The rising-cost case applied 5% inflation from 2033, with nominal Medicare costs. A separate exact-cash test priced Missouri tax on a $60,000 withdrawal against $100,000 of current bills and preserved a $0.00000000001 difference in the withdrawal search. A fourth worksheet used the retained 2032 price from authenticated random trial 1017 with a $35,000 starting-price living budget. That case and its planned comparison both depleted in 2032. Mac Excel matched 37 later cash years using that trial’s inflation rates.
+
+| Inspection | 2029 or final-year evidence | Reopened SHA-256 |
+| --- | --- | --- |
+| Oregon funded | $78,140.8625 brokerage cash and basis | `7c981c9657e2d0998c9185a3145bdb9a4d10e9745884741a9b29fbaf760a1d53` |
+| Oregon arrears | $24,158.35 unpaid bills | `2ad13431aec50799fcaf139a18d2c99c622d2c725e6bb633c68fd68d0723913e` |
+| Oregon exact account depletion | $0.0052520890 brokerage draw and zero closing brokerage | `2a51d11110513bdf7a55ac7487d589b181ca86d5f2e6cdb2898201b55f4bda35` |
+| Oregon positive IRA neighbor | 2029 figures withheld | `dd98d8e35635263ba8f062d0dcec37a96f0257dbc431a4838d3437035d8d7148` |
+| Missouri age 100, flat prices | 32 years checked, $1,827,496.665 unpaid bills | `6270276a9455f0d3bb3bdd7b03b45caf805b1334399bb84c2193c66fb04830ad` |
+| Missouri age 105, flat prices | 37 years checked, $2,110,496.665 unpaid bills | `e8a72320a7adebe6ee5b97e6b1a4a715e8e387150ae7b24aa28598b12d9b4fe0` |
+| Missouri age 105, 5% inflation from 2033 | 37 years checked, $5,595,973.985 unpaid bills | `3e28cfdf9b2f72b4085ec5c1dbb658b6002a2f5b22dbd60e1d3ce8d0c15c4ed6` |
+| Missouri age 105, sampled inflation | 37 years checked, $1,643,343.145 unpaid bills | `03ca89d22ed05da753f050100c46df3d0bb3d638d5b50f6de8b80312052bddbe` |
+
+A separate market-only Excel inspection matched all 258 random words and 43 dated inflation and IRA return pairs for trial 1017. Its reopened SHA-256 is `46961843f8113ccae32e79eb1faff7defe07b3d4a4468b9eaae439a88573a270`. Its workbook market report stayed unavailable.
+
+Native Oregon market runs still need the wider Medicare handoff with a positive IRA, later years and both filing choices with both credits. Missouri still needs the long market runs with taxable income, required withdrawals and dated healthcare across both filing choices. The selected workbook inspections leave native batch publication closed for these cases.
 
 Publish only after the final six-state workbook and matching PDF pass the full native matrix. Windows remains unverified.
 
