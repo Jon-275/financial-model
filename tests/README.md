@@ -80,6 +80,17 @@ PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_misso
 
 The worksheet prices an entered draw. Use the independent Python search to select a draw. The Calc check reconciles tax, owner allocations, cash direction and the 2028 opening, including exact payment and fractional carry. Directly entering 2028 or a formula in an input withholds the quote. [Scope and sources](../docs/development/model-contracts.md#missouri-proposed-draw-worksheet)
 
+### Verify automatic Missouri draws
+
+Pass `--automatic-draw` to build the internal mode for up to $25 of combined accessible balances. Enter the actual balances and first draw owner on **Missouri 2027**. Read **Selected draw**, **Cash direction**, and **Draw selection**. **MO Draw Search** shows the tested cents and their margins.
+
+```sh
+python3 tools/missouri_worksheet.py scratch/missouri-automatic.xlsx --october-2025-cpi 324.800 --automatic-draw
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_missouri_worksheet.py'
+```
+
+The Calc check compares the selected draw and dated opening with the independent exhaustive search. It exercises the first funded result, the least unpaid result, both draw orders, the final cent at the scope limit, and a draw formula overwritten by hand. [Selection rules and follow-up](../docs/development/model-contracts.md#missouri-automatic-workbook-draws)
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.
