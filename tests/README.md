@@ -56,7 +56,7 @@ Use `--test-kansas-dated-settlement` with `model_plan.py` for the macro-free wor
 PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_dated_settlement.py'
 ```
 
-The Calc checks compare the selected withdrawals, payable tax, closing balances and carried spending to the independent calculation for Single and Joint. The preview covers full-year residency, ordinary wages, cash retirement income, and brokerage held at cost with no income. It keeps trial inspection and saved market results unavailable. Mac Excel and Windows are unverified for this preview.
+Calc and Mac Excel matched the withdrawals, tax, closing balances and unpaid spending to the independent calculation for Single and Joint. The preview covers full-year residency, ordinary wages, cash retirement income and brokerage held at cost with no income. It keeps trial inspection and saved market results unavailable. Windows remains unverified. [Mac saves](../docs/development/state-expansion-plan.md#dated-kansas-annual-workbook-verification)
 
 The Single example carried $16,967.31 of unpaid spending from 2027 into 2028. Its 2028 traditional withdrawal of $36,457.53 covered the carried amount and current bills. In the Joint example, the spouse reached 65 in 2028. The model applied the second age-based deduction, calculated $1,904.16 of Kansas tax, and drew $2,154.55 from the traditional account.
 
@@ -68,7 +68,7 @@ Build with `--test-kansas-full-horizon` to use a continuous plan with 2026 openi
 PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_full_horizon.py'
 ```
 
-Calc matched each of 43 Single and 37 Joint cash years to the independent calculation. The Joint fixture places the traditional account under the spouse. In that plan, required distributions start when the spouse reaches 73. The worksheets withheld results for a plan ending at 106. Mac Excel and Windows are unverified for the full-horizon preview.
+Calc and Mac Excel matched 43 Single and 37 Joint cash years to the independent calculation. The Joint fixture places the traditional account under the spouse. In that plan, required distributions start when the spouse reaches 73. The worksheets withheld results for a plan ending at 106. Windows remains unverified. [Mac saves](../docs/development/state-expansion-plan.md#dated-kansas-annual-workbook-verification)
 
 ## Verify ordered inputs
 
