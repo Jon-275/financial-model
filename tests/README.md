@@ -258,6 +258,14 @@ Use `joint` for the Joint fixture or `before-retirement` to check a withheld set
 
 Calc matched eight cash years. At age 67, the Single sale moved provisional income from $20,016.43 to $26,391.88, putting $695.94 of the benefit into federal income. The Joint sale moved provisional income from $42,209.31 to $45,392.40 and brought the federally taxable benefit to $7,183.54. Kansas subtracted the full federal inclusion in both cases. Unsupported claim ages or mismatched federal and Kansas basis withheld the annual settlement.
 
+Mac Excel 16.115.26112215 recalculated, saved and reopened the two profiles and the early-claim case on November 30, 2026. The independent reference matched eight cash years, including the federal benefit inclusion, Kansas subtraction, brokerage basis and signed loss carryover. Excel withheld settlement when benefits were scheduled before retirement. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| single | `e23688eeac338542d7e1ba9fb8a3dc6d9ef7161e26c17ecdccd8d68b9cfe8028` | `9308001c3af1bc42b47fd6deb7c1a3a6815349c106d8366a2c77d74b2b77bf71` |
+| joint | `c55032404019022226f208a6b2a7af0520ce64c37e03a552594542c446c3cd2d` | `f96fe3429e89403132d2d998dd0ebe54f08f84ac928f93e37ecaebbe42738c7a` |
+| before-retirement | `db18b76fc87ec5d713dcafe8cdb2b6d2ce586f8190bff3a814103e1cf13011e5` | `54af7c4cc71431cb0290f60d81dfb2a3e9a93f00aa396c8a0f2d246aec83921c` |
+
 ## Qualify the private Kansas invested native workbook
 
 Build with `--test-kansas-invested-native` and use `--kansas-invested-preflight` with `package_macro.py`. The revised receipt records the selected literal brokerage classification, opening market value, adjusted basis and federal carryover. Each capture must match its fiscal years, closing brokerage balance, released and reinvested basis, realized gain or loss and selected federal carryover.
