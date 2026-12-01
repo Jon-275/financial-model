@@ -92,7 +92,19 @@ A single private workbook then switched from Missouri to Oregon to Kansas and ba
 | Kansas | `ed9e800aa33b18f9bf32e5afe85c558e8a2b52e87e1cab648317d1439c6938f7` |
 | Missouri | `639f4f296686f205a339a080b8c3a7d705f120ac5d1ce3e7ceb353e87f411313` |
 
-The shared live inputs and individual market paths have been checked in private. Release qualification still requires the same six-state native workbook, Summary PDF, guides and public download links. Windows remains unverified.
+#### Six-state native source checks
+
+Mac Excel and Calc verified the formulas and named capture ranges before a market runner was installed. The same source switched among Oregon Single with Medicare, Kansas Single and Missouri Joint. Kansas passed the market preflight. The workbook withheld saved market results for Oregon and Missouri and kept their verified annual cash results. Mac Excel saved and reopened all three selections without formula errors.
+
+| Selection | Reopened SHA-256 |
+| --- | --- |
+| Oregon Single | `3384ad15f32f29752781aa54103281a32b12bb868ed96d0139ac32d39b1e8dec` |
+| Kansas Single | `459707296b99dced0345b0e8a107bd590ce5abd5f3eeb18be4a219c48912d6d0` |
+| Missouri Joint | `4f3d4d534296e955f9ccf992ad767f047f943a96cb56b6cebbc2b47071066d30` |
+
+A corrected private Kansas runner completed 1,000 paired paths and all 33 stresses for each filing profile. The reopened Single and Joint workbooks matched 87,739 and 87,775 independent outcome fields, respectively, and 12 ranked tax years each. The saved SHA-256 values were `2651b8558abaadbc6d4d70b8d404eb1fec5a426d03359d2509a3618db6e16073` for Single and `214315bc499388029df9f2f6929ded0444eb9d4377e3778b43900ebec4a48a8a` for Joint.
+
+Release qualification requires 12 saved runs from the same six-state build, one for each state's Single and Joint profile, followed by a check of the matching Summary PDF and downloads. Oregon still needs native saved results with both credits, and Missouri still needs native saved results with owner-specific cash and taxes. Windows remains unverified.
 
 ## State rules and source checks
 
