@@ -71,7 +71,7 @@ def _case_cells(brackets: MissouriBracketForecast, inputs: Mapping[str, object])
         formula = expression if index == 25 else f"'{CALC}'!{expression}"
         cells[f'B{index}'] = f'=IF(B22="Ready",{formula},"")'
     for index, expression in {32: 'C38', 33: 'C39/100', 37: 'C22/100000000', 38: f'C25/{_FINE}'}.items():
-        cells[f'C{index}'] = f'=IF(AND(B22="Ready",B5="Joint"),\'{CALC}\'!{expression},"")'
+        cells[f'C{index}'] = f'=IF(B22="Ready",IF(B5="Joint",\'{CALC}\'!{expression},""),"")'
     cells['D31'] = 'The next opening carries balances and liabilities. It has no tax calculation.'
     return cells
 
@@ -121,6 +121,7 @@ def _input_check() -> str:
 def _calculation_cells(brackets: MissouriBracketForecast) -> dict[str, object]:
     """Build integer tax and payment formulas under sourced input bounds."""
     case = f"'{CASE}'!"
+    joint_case = f'IF(B2="Ready",{case}B5="Joint",FALSE())'
     cells: dict[str, object] = {
         'A1': '2027 tax and cash calculation',
         'A2': 'Entry guard', 'B2': _input_check(),
@@ -128,22 +129,22 @@ def _calculation_cells(brackets: MissouriBracketForecast) -> dict[str, object]:
         'A5': 'Ordinary income and draw (cents)',
         'A6': 'Opening private balance (cents)', 'A7': 'Proposed owner draw (cents)',
         'A8': 'Household adjusted gross income (cents)', 'B8': '=SUM(B5:C5)',
-        'A9': 'Federal standard deduction (cents)', 'B9': f'=IF({case}B5="Joint",B42,C42)',
+        'A9': 'Federal standard deduction (cents)', 'B9': f'=IF({joint_case},B42,C42)',
         'A10': 'Federal taxable ordinary amount (cents)', 'B10': '=MAX(0,B8-B9)',
         'A11': 'Federal ordinary tax ($0.0001)', 'B11': '=SUM(H47:H53)',
-        'A12': 'Federal tentative AMT ($0.0001)', 'B12': f'=MAX(0,B8-IF({case}B5="Joint",B43,C43))*26',
+        'A12': 'Federal tentative AMT ($0.0001)', 'B12': f'=MAX(0,B8-IF({joint_case},B43,C43))*26',
         'A13': 'Federal income tax ($0.0001)', 'B13': '=MAX(B11,B12)',
         'A14': 'Federal tax deduction rate (whole percent)',
         'B14': '=INDEX(B57:B61,COUNTIF(A57:A60,"<"&B8)+1)',
         'A15': 'Federal tax deduction ($0.000001)',
-        'B15': f'=MIN(IF({case}B5="Joint",10000,5000)*1000000,B13*B14)',
-        'A16': 'Private pension phaseout starts (cents)', 'B16': f'=IF({case}B5="Joint",B44,C44)',
+        'B15': f'=MIN(IF({joint_case},10000,5000)*1000000,B13*B14)',
+        'A16': 'Private pension phaseout starts (cents)', 'B16': f'=IF({joint_case},B44,C44)',
         'A17': 'Private retirement subtraction (cents)',
         'B17': '=MAX(0,MIN(B45,B7)+MIN(B45,C7)-MAX(0,B8-B16))',
         'A18': 'Household Missouri taxable amount ($0.000001)',
         'B18': '=MAX(0,(B8-B9-B17)*10000-B15)',
         'A19': 'Taxable percentage by owner (whole percent)',
-        'B19': f'=IF({case}B5="Joint",IF(B8>0,QUOTIENT(200*B5+B8,2*B8),0),100)', 'C19': '=100-B19',
+        'B19': f'=IF({joint_case},IF(B8>0,QUOTIENT(200*B5+B8,2*B8),0),100)', 'C19': '=100-B19',
         'A22': 'Missouri taxable amount by owner ($0.00000001)', 'B22': '=B18*B19', 'C22': '=B18*C19',
         'A23': 'Missouri bracket table row by owner',
         'A25': 'Missouri tax by owner (fine units)',
@@ -202,8 +203,8 @@ def _calculation_cells(brackets: MissouriBracketForecast) -> dict[str, object]:
         })
     for row, (joint, single, rate) in enumerate(zip(FEDERAL[6], FEDERAL[144], accumulate(_ORDINARY_RATE_STEPS), strict=True), 47):
         cells.update({f'A{row}': joint * 100, f'B{row}': single * 100, f'C{row}': round(rate * 100)})
-        upper = f'MIN(B10,IF({case}B5="Joint",A{row + 1},B{row + 1}))' if row < 53 else 'B10'
-        cells[f'H{row}'] = f'=MAX(0,{upper}-IF({case}B5="Joint",A{row},B{row}))*C{row}'
+        upper = f'MIN(B10,IF({joint_case},A{row + 1},B{row + 1}))' if row < 53 else 'B10'
+        cells[f'H{row}'] = f'=MAX(0,{upper}-IF({joint_case},A{row},B{row}))*C{row}'
     for row, upper in enumerate(brackets.upper_bounds, 47):
         cells[f'D{row}'] = upper * 100_000_000
     for row, (lower, base, rate) in enumerate(zip((0, *brackets.upper_bounds), brackets.base_tax, brackets.rates, strict=True), 47):
