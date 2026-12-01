@@ -74,3 +74,15 @@ Repeat the independent market check with `PYTHONPATH=tools python3 tests/oregon_
 - Changing the selected state or household profile makes the saved market run stale. The old history stays available for audit, and a completed rerun restores figures under the new selection.
 - Older workbooks keep their existing financial results and format-specific rules. A migration preserves the user’s inputs and recalculates the market run under the new identity.
 - For the same supported facts and year, workbook formulas and the independent calculation agree on taxes, funding and any shortfall. Scope warnings identify missing state-specific facts before a run.
+
+## Joint Oregon Marketplace worksheet verification
+
+The dated diagnostic accepts separate Marketplace eligibility for each adult in 2027 and projected 2028. The poverty guideline comes from the tax household, and the benchmark premium comes from the adults covered in that year. Calc passed 12 cases. Excel for Mac 16.115.26112215 saved and reopened three Joint cases on November 30, 2026. The independent calculation checked draw, credit, Oregon tax, total tax, closing balances and cash.
+
+| Mac case | What passed | Saved SHA-256 |
+| --- | --- | --- |
+| Primary enrolled, spouse on Medicare | At exactly 400% of the two-person guideline, the credit priced the lowest funded withdrawal. The fixed 4% inflation case passed too. | `303d4b614d8d9b6045fa751d38dbd9914513b85871f58baada840d6b1affe7ef` |
+| Covered adults changed | The worksheet used spouse-only benchmark costs in 2027 and both adults in 2028. The small brokerage balance carried across years. | `22db3ebb63157ea6762e185559bcb4481b4c4d3644395cba5c99e95f107a25c4` |
+| Ineligible Medicare spouse | Both the base and trial ledgers withheld the projection. | `a1a9902f29e7c7ee0f0ae42f69d22e0901555636ff37ab17b633b54953234b6b` |
+
+This worksheet is a development preview with saved market batches disabled. Windows remains unverified. [Build and verify the Oregon worksheet](../../tests/README.md#verify-the-oregon-candidate-worksheet)

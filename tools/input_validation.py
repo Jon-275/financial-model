@@ -152,7 +152,7 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
                      optional=True),
         )
     if name == 'Inputs' and with_oregon_marketplace:
-        rules = (*rules, _between(_rows(*state_catalog.OREGON_MARKETPLACE_ROWS.values()), 0, 1,
+        rules = (*rules, _between(_rows(*state_catalog.OREGON_MARKETPLACE_INPUT_ROWS), 0, 1,
                                  'Enter 0 for no credit or 1 for confirmed Marketplace eligibility.',
                                  whole=True, optional=True))
     if name == 'Inputs' and with_single_filing_profile:

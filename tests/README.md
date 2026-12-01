@@ -175,16 +175,22 @@ checks on Inputs to review eligibility. Saved market results remain disabled.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_dated_settlement
 ```
 
-Use `--test-oregon-dated-marketplace` to compare Single Oregon plans with
-confirmed Marketplace eligibility in 2027 or 2028. Choose detailed healthcare
-and enter the gross annual enrollment premium and primary-only benchmark.
-Use rows 148–149 on Inputs to enter 0 or 1 for each active year. Enter 1 only
-for a retired adult under 65 with confirmed full-year eligibility across the
-modeled income range. Confirm Oregon public coverage, Medicare and employer
-coverage before entering 1. The 2027 calculation uses the 2026 HHS guideline
-and 2027 federal contribution rates. The 2028 estimate indexes the guideline
-by the path's 2027 inflation and carries the contribution rates forward.
-Trial 1 and the fixed 4% inflation trial 2201 are available for inspection.
+Use `--test-oregon-dated-marketplace` to compare Single and Joint Oregon
+plans with confirmed Marketplace eligibility in 2027 or 2028. Choose detailed
+healthcare and enter each gross annual enrollment premium and the benchmark
+for the adults receiving the credit. Use Inputs rows 148–149 for the primary
+filer and rows 150–151 for the spouse. Enter 0 or 1 for each active year.
+Single filers can leave spouse rows empty. Enter 1 only for a retired adult
+under 65 with confirmed full-year eligibility across the modeled income range.
+Confirm Oregon public coverage, Medicare and employer coverage before entering
+1. The poverty guideline follows the tax household, including an uncovered
+spouse on a Joint return.
+
+The 2027 calculation uses the 2026 HHS guideline and 2027 federal contribution
+rates. The 2028 estimate indexes the guideline by the path's 2027 inflation and
+carries the contribution rates forward. Trial 1 and the fixed 4% inflation
+trial 2201 are available for inspection. Saved market batches are disabled in
+this mode.
 
 ```sh
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_dated_marketplace
