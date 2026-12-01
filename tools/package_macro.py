@@ -182,6 +182,9 @@ def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: boo
     if ('Risk_Data' in workbook.sheetnames
             and workbook['Risk_Data']['Z2'].value == OREGON_ORDERED_PREFLIGHT_SCHEMA):
         raise ValueError('The ordered Oregon market preflight is macro-free.')
+    if ('Risk_Data' in workbook.sheetnames
+            and workbook['Risk_Data']['Z2'].value == state_catalog.ORDERED_PREVIEW_SCHEMA):
+        raise ValueError('The ordered state catalog preflight is macro-free.')
     if state_catalog_preflight:
         if 'Risk_Data' not in workbook.sheetnames or workbook['Risk_Data']['Z2'].value != state_catalog.NATIVE_SCHEMA:
             raise ValueError('The state catalog preflight requires the native v6 workbook.')
