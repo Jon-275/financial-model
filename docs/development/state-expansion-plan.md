@@ -75,6 +75,15 @@ Mac Excel 16.115.26112215 ran and reopened four fictional workbooks on November 
 | Single, 1,000 | 137.089 s | `ce27e456b95d6a0a29b67d552bf4bc5bdb0021d9ce152608acb35cb03a8a2798` | `a85f978a0f475f4d123a7dec3553d6a3b30590abe0a3fd356b009a8909fbdade` |
 | Joint, 1,000 | 121.428 s | `3c82b3ee9f048f777201570e663d3e59debac634eecf9ccc3a5c6c9a4e93059a` | `44504418a2603da4f6d804fd181e25761db9c6d4b0a9c65cea0ed48b0431dda0` |
 
+The same native package passed five-pair comparisons on CA Joint, FL Single and TX Single. Each matched 43 outcomes and three ranked histories, and kept the Oregon receipt inactive. The Oregon case missing the 2028 spouse eligibility refused publication before it started. All four saved and reopened in Mac Excel.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| California Joint | `67e390ace23d56276c3d70e241cb40b3046939c94108b7d39cd1a2c4a3d646cd` | `559d3f49d9620351c9b7a2f425fc91db9ec5e845b566a96fb70c2f46ee116dab` |
+| Florida Single | `64ab7fdcd26a8d06cbe4a0195a9431af75873d20134089649aa82c62117fc94f` | `d5bcbd838af70016d3cd21b98cbd163c1402f776a4f103c272cec09789fd2ee6` |
+| Texas Single | `2744c736c57b28c2b057377477490478f2bf2106ae2382382fdc3d9cc405bf1b` | `da1512ea4c2d71bc9df6d9e0b8f990254ebaf1a7e160aa88308c6b89d409e3a7` |
+| Oregon with missing spouse eligibility | `7f0c858c11d4f5cace93ba18b8907d1e37af34c13ab9c969098fb607031b301e` | `5083834faf29879d4b2117c5a884e65c537004d999bf098346530724de829f8c` |
+
 The fictional plans use the supported ordinary-income and Marketplace scope. Broader public qualification still needs the eligible retirement-credit cases, the shared release package, and matching print and guides. Windows remains unverified.
 
 A local integration rehearsal combined the planned tax, worksheet, runner and report changes. The combined set passed 267 risk tests, 175 native tests, the report and documentation checks, and the Kansas, Oregon and separate-return Calc fixtures. The Texas Calc comparison also matched Florida and legacy California and exercised two Roth conversion amounts.
