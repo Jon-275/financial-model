@@ -740,12 +740,13 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error('Use the Florida state pilot separately from the Single filing workbook.')
     if (options.test_ordered_inputs or options.test_ordered_inputs_runtime or options.test_state_filing_preview or options.test_state_filing_runtime
             or options.test_texas_annual_preview or options.test_state_catalog_runtime
-            or options.test_kansas_annual_preview or options.test_kansas_dated_settlement
-            or options.test_kansas_full_horizon or options.test_kansas_live_trial or options.test_kansas_market_receipt
+            or options.test_kansas_annual_preview
             or options.test_oregon_annual_preview or options.test_oregon_dated_context
             or options.test_oregon_dated_settlement or options.test_oregon_dated_marketplace
             or options.test_oregon_market_receipt
-            or options.test_oregon_full_horizon or options.test_oregon_native_market) and old_filing_mode:
+            or options.test_oregon_full_horizon or options.test_oregon_native_market
+            or options.test_kansas_dated_settlement or options.test_kansas_full_horizon
+            or options.test_kansas_live_trial or options.test_kansas_market_receipt) and old_filing_mode:
         parser.error('Select the combined state and filing mode on its own.')
     return options
 

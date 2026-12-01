@@ -10,7 +10,7 @@ The public workbook offers California and Florida for Single and Joint household
 | --- | --- | --- |
 | Texas | Mac Excel reconciled Single and Joint. The 1,000-pair Single run, tagged PDF and previews match the exact candidate pinned by the release audit. [Desktop evidence](desktop-verification.md#texas-state-catalog-qualification) · [Release audit](https://github.com/Jon-275/financial-model/pull/156) | Finish protected release checks, package the versioned downloads, and update the site. [Release workflow](../publishing.md#workbook-releases) |
 | Oregon | Mac Excel reconciled 1,000 pairs and all 33 stresses for Single and Joint using ordinary income and brokerage at cost. The separate Single Marketplace candidate passed the 2027 and 2028 Calc cases. [Mac evidence](oregon-native-market-evidence.md) · [Marketplace worksheet](https://github.com/Jon-275/financial-model/pull/160) | Verify Joint and Mac Excel Marketplace cases, then extend broader tax coverage and qualify the public workbook, report and guides. |
-| Kansas | The guarded Single and Joint workbook uses published state amounts in 2027 and holds them fixed for later forecasts. Calc matched annual settlement through age 105 and checked expected-return, fixed-inflation, and longevity trials. [2027 worksheet](https://github.com/Jon-275/financial-model/pull/159) · [Trial checks](../../tests/README.md#verify-kansas-live-trials) | Verify the full horizon and live trials on Mac Excel. Extend the tax cases, then qualify saved market runs and the public report. |
+| Kansas | The guarded workbook uses published state amounts in 2027 and holds them fixed for later forecasts. Calc and Mac Excel matched Single and Joint annual settlement through age 105 and checked expected-return, fixed-inflation and longevity trials. [2027 worksheet](https://github.com/Jon-275/financial-model/pull/159) · [Trial checks](#kansas-live-trial-verification) | Extend the tax cases and verify all 33 standard stresses. Qualify saved market runs and the public report. |
 | Missouri | The 2026 resident estimate, owner income checks, and bracket-only 2027 forecast are merged. The private retirement withdrawal quote has independent tests. [Owner income](https://github.com/Jon-275/financial-model/pull/132) · [Bracket forecast](https://github.com/Jon-275/financial-model/pull/137) · [Withdrawal quote](https://github.com/Jon-275/financial-model/pull/155) | Verify the full 2027 rules and carry each owner's income and accounts through funding and trials. |
 
 ## State rules and source checks
@@ -72,6 +72,30 @@ Repeat the independent market check with `PYTHONPATH=tools python3 tests/oregon_
 2. Calculate each worker’s spendable pay before funding. The cash ledger subtracts Oregon payroll charges from wages. When a proposed draw changes federal AGI, calculate its allowable ACA credit before the Oregon subtraction. The year’s tax amount then goes into the same settlement as the federal liability.
 3. Match the full-precision worksheet and Python search around Oregon’s federal AGI thresholds, its taxable-income brackets and the ACA boundaries. Keep the first funded draw when there are two funded intervals. For an unfunded year, verify the best cash margin and closing unpaid amount. Include the whole-cent example as a separate reference and test fractional balances, signed capital gains, Roth conversions and a working-to-retired transition.
 4. Carry the same calculations through annual detail, withdrawal comparisons, market trials and the saved result checks. Add Oregon to the public dropdown after the worksheet and desktop results agree and the workbook, PDF, website, and guides describe the same scope.
+
+## Dated Kansas annual workbook verification
+
+Excel for Mac 16.115.26112215 recalculated, saved and reopened both the 2027–2028 and age-105 Kansas workbooks on November 30, 2026. The independent comparison matched taxes, traditional draws, closing balances, carried amounts and the source year in each case. The long workbooks reconciled 43 Single cash years and 37 Joint cash years, including required distributions based on the traditional account owner's age.
+
+| Mac case | Saved SHA-256 |
+| --- | --- |
+| Two-year Single | `9ecac2e67a1774bf87f34812853452ffe430e17bd62235e47e0c69c8b52c9203` |
+| Two-year Joint | `e849fd1d635237f9d6b651eddc84ec4c91b18aabffba07705d78e76eb25463bb` |
+| Age-105 Single | `5f6ace042e313f96db3fc52e2d34394d7ad3cd9277d20058d5e923329fb5e014` |
+| Age-105 Joint | `1dea7e18ff3bf3de8ee7cf7f59f042f99d22721a43327ef31ed042c624e67d77` |
+
+The Kansas amounts use published 2027 figures and hold those figures in nominal dollars for later years. The preview withholds saved market results. Windows remains unverified.
+
+### Kansas live trial verification
+
+Calc and Excel for Mac 16.115.26112215 reconciled the guarded expected-return, fixed 4% inflation, and age-105 longevity trials. Mac Excel saved and reopened all four fixtures on November 30, 2026. The independent comparison matched each admitted trial's tax, draw, source year and closing balances. Selector 2 withheld its trial values. Saved market batches remain disabled. Windows remains unverified.
+
+| Mac case | Saved SHA-256 |
+| --- | --- |
+| Expected returns, trial 1 | `50480e758a79910e7cdbc60a4bdcba43ba826a989ef6de3aa5649eb40c1991ba` |
+| Fixed 4% inflation, trial 2201 | `9efebfbb674dedff31d0b19e03759923593b28a4832bb43040b0306e3bb27643` |
+| Longevity through age 105, trial 2204 | `a1ff4ecb41e909208f7109c88cac6248c5728bb23d4ce7ac25051ab0527b78b3` |
+| Unsupported trial 2 | `7b8df671fd38eb9b901f8f59a7dda9b53e2ce76e978f8b04eacb4f180e5da228` |
 
 ## Results that must hold
 
