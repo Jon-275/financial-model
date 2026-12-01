@@ -1,9 +1,11 @@
 """Price retirement-income credits at each candidate in an at-cost IRA plan."""
 
 from dataclasses import dataclass, replace
+from fractions import Fraction
 
 from .funding import FundingInputs
-from .oregon_funding import OregonCandidatePricer, OregonFundingTax
+from .oregon_funding import OregonCandidatePricer, OregonFundingTax, quote_oregon_candidate
+from .oregon_marketplace import OregonMarketplaceCoverage, _credit_at_exact_income
 from .oregon_retirement_income_credit import (
     OregonPensionOwner, OregonRetirementIncomeCreditInputs, OregonRetirementIncomeCreditQuote,
     _CREDIT_OWNER_AGE, _CREDIT_RATE, _LAST_CREDIT_YEAR, estimate_oregon_retirement_income_credit,
@@ -54,12 +56,17 @@ def _validated_ages(pricer: OregonCandidatePricer, facts: OregonIraFundingFacts)
 
 def solve_oregon_ira_credit_funding(
     pricer: OregonCandidatePricer, cash: FundingInputs, facts: OregonIraFundingFacts,
+    *, marketplace_coverage: OregonMarketplaceCoverage | None = None, first_year_inflation: float | None = None,
 ) -> OregonIraCreditFundingResult:
     """Find the first funded cent or exact endpoint, or the earliest best shortfall.
 
     The contract covers nonnegative ordinary income, at-cost brokerage cash
-    and a known, fully taxable IRA owned by one adult. It excludes ACA,
-    Social Security (including Tier 1), HSA, Roth and income adjustments.
+    and a known, fully taxable IRA owned by one adult. Supply confirmed
+    full-year coverage and matching actual covered and benchmark premiums
+    for the published 2027 or projected 2028 Marketplace rules. The 2028
+    guideline needs the prior year's inflation. Include incurred premiums
+    in required spending. Social Security (including Tier 1), HSA, Roth
+    and income adjustments are excluded.
     The credit reduces current Oregon liability only. Opening unpaid tax
     remains in the cash calculation.
     """
@@ -70,20 +77,29 @@ def solve_oregon_ira_credit_funding(
     ordinary = _dollars(facts.nonpension_household_income, 'nonpension household income')
     if ordinary != _dollars(pricer.income.ordinary_income, 'ordinary income'):
         raise ValueError('The confirmed nonpension household income must match the annual ordinary income.')
+    covered = marketplace_coverage is not None
+    if not covered and first_year_inflation is not None:
+        raise ValueError('Supply prior-year inflation only for dated Oregon Marketplace coverage.')
+    if covered and not isinstance(marketplace_coverage, OregonMarketplaceCoverage):
+        raise ValueError('Confirm dated Oregon Marketplace coverage before pricing the IRA draw.')
     for label, values in (
-        ('ACA coverage', (cash.aca_actual, cash.aca_benchmark, cash.aca_fpl,
-                          pricer.aca_actual, pricer.aca_benchmark, pricer.aca_fpl)),
         ('HSA cash or deductions', (cash.hsa_paid, pricer.income.hsa_contribution)),
         ('Roth withdrawals', (cash.roth_available,)),
         ('capital-loss carryover', (pricer.income.opening_federal_loss,)),
     ):
         if any(type(value) not in (int, float) or value != 0 for value in values):
             raise ValueError(f'Oregon IRA credit funding excludes {label}.')
-    plan = _draw_plan(pricer, cash, cash.opening_brokerage_basis, False)
+    plan = _draw_plan(pricer, cash, cash.opening_brokerage_basis, covered)
     basis_matches = (cash.opening_brokerage_basis is None or
                      _dollars(cash.opening_brokerage_basis, 'opening brokerage basis') == plan.brokerage)
     if _dollars(cash.basis_ratio, 'basis ratio') != 1 or not basis_matches:
         raise ValueError('Oregon IRA credit funding requires brokerage cash held at cost.')
+    guideline = None if marketplace_coverage is None else marketplace_coverage.bind_exact_guideline(
+        pricer.federal_tax, primary_age=pricer.primary_age, spouse_age=pricer.spouse_age,
+        cached_guideline=pricer.aca_fpl, first_year_inflation=first_year_inflation,
+    )
+    actual = _dollars(cash.aca_actual, 'ACA eligible premiums')
+    benchmark = _dollars(cash.aca_benchmark, 'ACA benchmark premium')
 
     age_eligible = (primary_age >= _CREDIT_OWNER_AGE if facts.traditional_owner == 1 else
                     spouse_age is not None and spouse_age >= _CREDIT_OWNER_AGE)
@@ -92,24 +108,46 @@ def solve_oregon_ira_credit_funding(
     # IRA draw. The uncapped credit can decline at most nine cents per dollar.
     # Capping against Oregon tax can only raise the margin's minimum slope:
     # post-credit tax is max(0, pre-credit Oregon tax - uncapped credit).
-    _validate_rates(pricer.federal_tax, False, credit_loss_rate=credit_loss_rate)
+    # The Marketplace path has no gains, investment income or NIIT, so its
+    # federal bound only needs regular ordinary and tentative AMT tax.
+    _validate_rates(pricer.federal_tax, covered, credit_loss_rate=credit_loss_rate, ordinary_only=covered)
 
-    def price(traditional: float, gain: float) -> tuple[OregonFundingTax, OregonRetirementIncomeCreditQuote]:
+    def price(traditional: Fraction) -> tuple[OregonFundingTax, OregonRetirementIncomeCreditQuote]:
         """Apply the statutory credit exactly once to the actual distribution."""
-        before = pricer.price(traditional_draw=traditional, conversion=0, realized_gain=gain)
-        primary = OregonPensionOwner(age=primary_age, taxable_pension=traditional if facts.traditional_owner == 1 else 0.)
+        distribution = float(traditional)
+        if guideline is None:
+            before = pricer.price(traditional_draw=distribution, conversion=0, realized_gain=0)
+            household_income = before.federal.agi
+        else:
+            # Confirmed ordinary cash and the fully taxable IRA draw are all
+            # MAGI. Compute the inclusive eligibility tests before float tax.
+            magi = ordinary + traditional
+            household_income = float(magi)
+            federal = replace(pricer.federal_tax.evaluate(pricer.income, distribution, 0, 0),
+                              agi=household_income, aca_magi=household_income)
+            before = quote_oregon_candidate(
+                pricer.year, pricer.filing_status, federal,
+                allowable_aca_credit=_credit_at_exact_income(magi, guideline, actual, benchmark),
+                primary_age=pricer.primary_age, spouse_age=pricer.spouse_age,
+                federal_payroll_tax=pricer.income.payroll_tax, income_forecast=pricer.income_forecast,
+            )
+        primary = OregonPensionOwner(age=primary_age, taxable_pension=distribution if facts.traditional_owner == 1 else 0.)
         spouse = None if spouse_age is None else OregonPensionOwner(
-            age=spouse_age, taxable_pension=traditional if facts.traditional_owner == 2 else 0.,
+            age=spouse_age, taxable_pension=distribution if facts.traditional_owner == 2 else 0.,
         )
         credit = estimate_oregon_retirement_income_credit(
             pricer.year, pricer.filing_status, OregonRetirementIncomeCreditInputs(
-                primary=primary, spouse=spouse, household_income=before.federal.agi,
+                primary=primary, spouse=spouse, household_income=household_income,
                 social_security_and_tier_one=0, income_tax_before_credit=before.oregon.income_tax,
             ),
         )
         tax = replace(before, oregon=replace(before.oregon, income_tax=credit.income_tax_after_credit))
         return tax, credit
 
-    funding = _solve_quoted_funding(pricer, plan, lambda traditional, gain: price(traditional, gain)[0])
-    _, retirement_credit = price(funding.traditional_draw, funding.realized_gain)
+    def funding_price(traditional: Fraction, _gain: Fraction) -> OregonFundingTax:
+        """Adapt the at-cost quote to the shared funding search."""
+        return price(traditional)[0]
+
+    funding, traditional = _solve_quoted_funding(pricer, plan, funding_price, exact_ordinary_fpl=guideline)
+    _, retirement_credit = price(traditional)
     return OregonIraCreditFundingResult(funding, retirement_credit)
