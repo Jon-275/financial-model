@@ -5,13 +5,22 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from native_order_acceptance import audit
-from native_shared_refresh import audit_refresh_contract, legacy_gaps
+from native_shared_refresh import audit_capture_inputs, audit_refresh_contract, legacy_gaps
 from package_macro import _runner_source
 from test_risk_ordered_state_catalog_preflight import OPTION, build
 from test_risk_oregon_ordered_marketplace import edit_state_cell
 
 
 class NativeSharedRefreshTests(TestCase):
+    def test_only_the_withheld_signature_is_exempt_from_the_market_capture(self) -> None:
+        """Allow the preview signature without exempting adjacent market sources."""
+        market = {(2, 7): '=0'}
+        terminal = {'Market_Paths': market, 'Risk_Trials': {(2, 7): '=Market_Paths!$BB$3'}}
+        self.assertEqual(audit_capture_inputs(terminal, {}, [], 2, {}), 2)
+        terminal['Risk_Trials'][2, 7] = '=Market_Paths!$BB$4'
+        with self.assertRaisesRegex(ValueError, 'outside the current capture'):
+            audit_capture_inputs(terminal, {}, [], 2, {})
+
     def test_old_windows_miss_shifts_and_new_dependencies(self) -> None:
         """Require the first and all later cash years to expose their real ranges."""
         with TemporaryDirectory(prefix='shared-refresh-contract-') as temporary:

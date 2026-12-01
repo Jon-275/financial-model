@@ -71,10 +71,14 @@ jobs:
         run: |
           command -v soffice
           python -m unittest discover -s tests -p 'test_risk_mfs_workbook.py'
-      - name: Reconcile the one-year Kansas funding worksheet and workbook in Calc
+      - name: Reconcile Kansas funding and annual workbooks in Calc
         run: |
           python -m unittest discover -s tests -p 'test_risk_kansas_worksheet.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_annual_preview.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_dated_settlement.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_full_horizon.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_live_trial.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_market_receipt.py'
       - name: Reconcile state and household choices in the release workbook
         run: python tests/state_filing_preview_acceptance.py "$RISK_TEST_WORKBOOK" --runtime
       - name: Reconcile Texas annual workbooks in Calc
@@ -169,9 +173,7 @@ jobs:
       - name: Verify Marketplace credits under variable inflation
         run: python tests/aca_inflation_acceptance.py "$RISK_TEST_WORKBOOK"
       - name: Reconcile ordered Oregon worker hours and stress years in Calc
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_oregon_ordered_preflight.py'
-          python -m unittest discover -s tests -p 'test_risk_ordered_state_catalog_preflight.py'
+        run: python -m unittest discover -s tests -p 'test_risk_oregon_ordered_preflight.py'
       - name: Compare the four ordered state choices in Calc
         run: python -m unittest discover -s tests -p 'test_risk_ordered_state_catalog_preflight.py'
 
