@@ -297,6 +297,20 @@ source in the check. The cases cover a zero-rate comparison, a depletion
 loss after funding, inflation, fixed access, and an out-of-scope path
 refusal. [Bridge scope](../docs/development/model-contracts.md#independent-missouri-five-year-market-path)
 
+### Verify the Missouri fixed trial 1 evidence compiler
+
+Call `author_missouri_trial1` with the prepared market case, the exact
+staged shared source, the aged donor, a recalculated fixed selector 1
+calibration and a new output path. The calibration must retain the
+source and dated donor digests and show five checked cash years.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_trial1_proof
+```
+
+The paired mount displays the ledger only after every formula and annual
+amount agrees. [Evidence scope](../docs/development/model-contracts.md#independent-evidence-for-missouri-fixed-trial-1)
+
 ### Verify the Missouri ordered reader
 
 The Python tests use disposable copies of the tracked ordered workbook. The
