@@ -3,7 +3,7 @@
 from types import ModuleType, SimpleNamespace
 
 from lxml.etree import _Element
-from openpyxl.utils.cell import column_index_from_string
+from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
 from openpyxl import Workbook
 
 from funding_search import ROWS as FUNDING_ROWS
@@ -128,9 +128,10 @@ def require_kansas_market_layout(workbook: Workbook, xml: _Element) -> None:
     model = SimpleNamespace(MODULES=[], native_names=names,
                             put=lambda _sheet, address, value, _style: cells.__setitem__(address, value))
     receipt.configure(model, stress_end_age=native_risk.trial_end_age(native_risk.CONTROL, 'Inputs!$B$53'), native=True)
-    raw = _read_cells(workbook, receipt.SHEET, 120)
-    if any(raw.get(address) != value for address, value in cells.items()):
-        raise ValueError('The Kansas workbook has altered fiscal receipt formulas or policy values.')
+    last_receipt_row = max(coordinate_from_string(address)[1] for address in cells)
+    raw = _read_cells(workbook, receipt.SHEET, last_receipt_row)
+    if mismatch := next((address for address, value in cells.items() if raw.get(address) != value), None):
+        raise ValueError(f'The Kansas workbook has an altered fiscal receipt at {receipt.SHEET}!{mismatch}.')
     _require_local_names(workbook, xml, names[receipt.SHEET])
 
 

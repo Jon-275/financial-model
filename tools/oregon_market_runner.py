@@ -4,23 +4,82 @@ from lxml.etree import _Element
 from openpyxl import Workbook
 from openpyxl.utils.cell import range_boundaries
 
+import input_order
 from native_results import ENGINE
-from state_market_runner import state_market_runner_source
+from oregon_market_receipt import _typed
+import oregon_state_details as details
+from state_market_runner import FRAGMENT, state_market_runner_source
+from vba_declarations import audit_vba_declarations
 
 
 SCHEMA = 'retirement-risk-native-v7'
 CONTEXT_PREFIX = 'native-risk-v7|'
+ORDERED_SCHEMA = 'retirement-risk-native-v7-ordered'
+ORDERED_CONTEXT_PREFIX = 'native-risk-v7-ordered|'
+ORDERED_RECEIPT_RECTANGLES = ((5, 69, 131), (71, 135, 131))
 RECEIPT_SHEET = 'Oregon_Market_Receipt'
 POLICY_VERSION = 'or-cash-market-v1'
 POLICY_VERSION_CELL = 'B274'
 BATCH_GATE = (f'=IF(IFERROR({RECEIPT_SHEET}!$B$2,FALSE()),IF(AL6="OK",AL4,AL6),'
               '"Review the Oregon policy calendar through the required stress years.")')
+ORDERED_FRAGMENT = FRAGMENT.with_name('RunnerOrderedOregon.fragment')
+ORDERED_ENTRY_CELLS = ('B4', 'B130', *(f'{col}{row}' for col in 'DEF'
+                                    for row in (8, 10, 11, 12, 13, 126, 136, 137)))
 
 
-def oregon_market_runner_source(source: str) -> str:
-    """Add the Oregon policy receipt while preserving its reviewed VBA."""
-    return state_market_runner_source(source, state='Oregon', code='OR', schema=SCHEMA, context_prefix=CONTEXT_PREFIX)
+def ordered_receipt_refs() -> tuple[str, ...]:
+    """Locate the ordered receipt's version and four physical worker entries."""
+    return (details.reference('H1'), *(details.selected(entry.canonical, sheet=RECEIPT_SHEET)
+                                       for entry in details.WORKER_ENTRIES))
 
+
+def _ordered_entries() -> str:
+    """Generate a VBA literal reader from the exact ordered formula map."""
+    cases = '\n'.join(f'        Case "{key}": address = "{input_order.absolute_coordinate(input_order.ENTRIES[key])}"'
+                      for key in ORDERED_ENTRY_CELLS)
+    return f'''
+Private Function OrderedOregonEntry(ByVal inputs As Worksheet, ByVal canonical As String) As Range
+    Dim address As String, qualified As String
+    Select Case canonical
+{cases}
+        Case Else: RaiseRunError "A required ordered Oregon input is missing."
+    End Select
+    qualified = "'{input_order.SHEET}'!" & address
+    If Not inputs.Range(canonical).HasFormula Then RaiseRunError "Restore the Oregon Plan Inputs link."
+    RequireText inputs.Range(canonical).Formula, _
+        "=IF(ISBLANK(" & qualified & ")," & Chr$(34) & Chr$(34) & "," & qualified & ")", _
+        "Restore the Oregon Plan Inputs link."
+    Set OrderedOregonEntry = inputs.Parent.Worksheets("{input_order.SHEET}").Range(address)
+    If OrderedOregonEntry.HasFormula Then RaiseRunError "Enter a literal value on Plan Inputs."
+End Function
+'''
+
+
+def oregon_market_runner_source(source: str, *, ordered: bool = False) -> str:
+    """Add the shared receipt transaction and the ordered Oregon input checks."""
+    schema, prefix = (ORDERED_SCHEMA, ORDERED_CONTEXT_PREFIX) if ordered else (SCHEMA, CONTEXT_PREFIX)
+    source = state_market_runner_source(source, state='Oregon', code='OR', schema=schema, context_prefix=prefix)
+    if not ordered:
+        return source
+    changes = (
+        ('Private mOregonReceipt As Variant\n',
+         f'Private Const ORDERED_OREGON_VERSION As String = "{details.NATIVE_VERSION}"\n'
+         'Private mOregonReceipt As Variant\n'),
+        ('    Dim captured As Variant, order() As Long',
+         '    Dim rawOregon As Variant\n    Dim captured As Variant, order() As Long'),
+        ('    Set book = ThisWorkbook\n', '    Set book = ThisWorkbook\n    rawOregon = ReadOrderedOregonFacts(book)\n'),
+        ('    BeginOregonReceipt book, savedReceipt, context\n',
+         '    RequireOrderedOregonRelay book, rawOregon\n    BeginOregonReceipt book, savedReceipt, context\n'),
+        ('    selectorRestored = True\n', '    selectorRestored = True\n'
+         '    RequireOrderedOregonUnchanged book, rawOregon\n'),
+    )
+    for before, after in changes:
+        if source.count(before) != 1:
+            raise ValueError(f'Unexpected ordered Oregon runner anchor for {before.strip().splitlines()[0]!r}.')
+        source = source.replace(before, after, 1)
+    source += '\n' + ORDERED_FRAGMENT.read_text(encoding='ascii') + _ordered_entries()
+    audit_vba_declarations(source)
+    return source
 
 def receipt_freshness(original: str) -> str:
     """Make a calendar change stale while preserving the other risk statuses."""
@@ -30,7 +89,7 @@ def receipt_freshness(original: str) -> str:
             f'"stale",{original[1:]})')
 
 
-def require_oregon_market_layout(workbook: Workbook, xml: _Element) -> None:
+def require_oregon_market_layout(workbook: Workbook, xml: _Element, *, ordered: bool = False) -> None:
     """Require the dated Oregon workbook contract before installing its runner."""
     from native_funding_paths import DATA_SHEET
     from native_results import _status
@@ -40,8 +99,11 @@ def require_oregon_market_layout(workbook: Workbook, xml: _Element) -> None:
                 'Oregon_Dated_Schedule', RECEIPT_SHEET, DATA_SHEET, *MODEL_SHEETS.values(), *NATIVE_SHEETS}
     if not required.issubset(workbook.sheetnames):
         raise ValueError('The Oregon market workbook is missing its annual, trial or receipt sheets.')
+    if ordered != (input_order.SHEET in workbook.sheetnames):
+        raise ValueError('Select the matching ordered or original Oregon runner.')
     results = workbook['Risk_Data']
-    if results['Z2'].value != SCHEMA or results['Z4'].value != ENGINE:
+    schema, prefix = (ORDERED_SCHEMA, ORDERED_CONTEXT_PREFIX) if ordered else (SCHEMA, CONTEXT_PREFIX)
+    if results['Z2'].value != schema or results['Z4'].value != ENGINE:
         raise ValueError('Oregon market qualification requires the native v7 workbook and matching engine.')
     if workbook['Tax_Tables'][POLICY_VERSION_CELL].value != POLICY_VERSION:
         raise ValueError('The Oregon market workbook has an unexpected tax policy version.')
@@ -49,7 +111,7 @@ def require_oregon_market_layout(workbook: Workbook, xml: _Element) -> None:
     if market['AL3'].value != BATCH_GATE:
         raise ValueError('The Oregon workbook must check policy coverage before admitting market runs.')
     context = market['BB3'].value
-    if not isinstance(context, str) or not context.startswith(f'="{CONTEXT_PREFIX}'):
+    if not isinstance(context, str) or not context.startswith(f'="{prefix}'):
         raise ValueError('The Oregon market assumption record has the wrong schema.')
     formulas: dict[str, str] = {}
 
@@ -61,10 +123,32 @@ def require_oregon_market_layout(workbook: Workbook, xml: _Element) -> None:
     if results['Z1'].value != receipt_freshness(formulas['Z1']):
         raise ValueError('The Oregon market workbook must compare the live and saved policy receipts.')
     sheet_id = str(workbook.sheetnames.index(RECEIPT_SHEET))
-    _require_receipt_names(xml, sheet_id)
+    _require_receipt_names(xml, sheet_id, ordered=ordered)
+    if ordered:
+        _require_ordered_editor(workbook)
 
 
-def _require_receipt_names(xml: _Element, sheet_id: str) -> None:
+def _require_ordered_editor(workbook: Workbook) -> None:
+    """Check the named workbook's physical year, adult and input relays."""
+    if details.SHEET not in workbook.sheetnames:
+        raise ValueError('The ordered Oregon workbook needs State Details.')
+    inputs, editor = workbook['Inputs'], workbook[details.SHEET]
+    if (inputs[input_order.MARKER].value, editor['H1'].value) != (details.NATIVE_VERSION,) * 2:
+        raise ValueError('Use the matching ordered Oregon editor.')
+    for key in ORDERED_ENTRY_CELLS:
+        if inputs[key].value != input_order.relay(key):
+            raise ValueError(f'The ordered Oregon Plan Inputs relay changed at {key}.')
+    for entry in details.WORKER_ENTRIES:
+        actual = tuple(editor[f'{col}{entry.visible}'].value for col in 'ABC')
+        if actual != (entry.year, entry.adult, entry.label) or inputs[f'B{entry.canonical}'].value != details.selector(entry.canonical):
+            raise ValueError(f'The ordered Oregon State Details row {entry.visible} changed.')
+    receipt = workbook[RECEIPT_SHEET]
+    for column, ref in zip('NOPQR', ordered_receipt_refs(), strict=True):
+        if receipt[f'{column}6'].value != '=' + _typed(ref):
+            raise ValueError(f'The ordered Oregon typed receipt field {column}6 changed.')
+
+
+def _require_receipt_names(xml: _Element, sheet_id: str, *, ordered: bool = False) -> None:
     """Validate the local receipt ranges in the macro package."""
     prefixes = (f"'{RECEIPT_SHEET}'!", f'{RECEIPT_SHEET}!')
     names: dict[str, str] = {}
@@ -93,3 +177,5 @@ def _require_receipt_names(xml: _Element, sheet_id: str) -> None:
     live, saved = rectangles
     if live[0] != 5 or live[1] >= saved[0] or live[2] != saved[2] or live[1] - live[0] != saved[1] - saved[0]:
         raise ValueError('The Oregon workbook policy receipts must have matching, disjoint dimensions.')
+    if ordered and (live, saved) != ORDERED_RECEIPT_RECTANGLES:
+        raise ValueError('The ordered Oregon receipt ranges must include the exact worker and fiscal fields.')

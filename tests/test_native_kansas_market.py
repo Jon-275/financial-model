@@ -74,10 +74,11 @@ class KansasMarketRunnerTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, 'dedicated preflight'):
                 package_macro(workbook, out / 'wrong-runner.xlsm')
-            altered = out / 'altered.xlsx'
-            prepare_xlsx(workbook, altered, {'Kansas_Market_Receipt': {'Q9': 999}})
-            with self.assertRaisesRegex(ValueError, 'altered fiscal receipt'):
-                package_macro(altered, out / 'altered.xlsm', kansas_market_preflight=True)
+            for address, substitute in (('Q9', 999), ('A121', 'Changed household tax facts')):
+                altered = out / f'altered-{address}.xlsx'
+                prepare_xlsx(workbook, altered, {'Kansas_Market_Receipt': {address: substitute}})
+                with self.assertRaisesRegex(ValueError, f'altered fiscal receipt at Kansas_Market_Receipt!{address}'):
+                    package_macro(altered, altered.with_suffix('.xlsm'), kansas_market_preflight=True)
 
             saved = out / 'saved'
             saved.mkdir()

@@ -484,19 +484,25 @@ def _ordered_workbook(raw: Workbook) -> OrderedInputWorkbook:
         _invalid(input_order.SHEET, str(error))
 
 
+def _native_inputs(raw: Workbook) -> Workbook | OrderedInputWorkbook:
+    """Read verified literal entries for an ordered native workbook."""
+    if input_order.SHEET in raw.sheetnames:
+        ordered = _ordered_workbook(raw)
+        if ordered.version != input_order.NATIVE_VERSION:
+            _invalid(input_order.SHEET, 'build the ordered native layout to run market risk')
+        return ordered
+    return raw
+
+
 def validate_state_filing_layout(raw: Workbook) -> StatePolicy:
     """Screen a combined workbook before any native market settings change."""
-    if input_order.SHEET in raw.sheetnames:
-        raw = _ordered_workbook(raw)
-        if raw.version != input_order.NATIVE_VERSION:
-            _invalid(input_order.SHEET, 'build the ordered native layout to run market risk')
-    _, policy = _state_runtime_layout(raw, with_state_filing=True)
+    _, policy = _state_runtime_layout(_native_inputs(raw), with_state_filing=True)
     return policy
 
 
 def validate_state_catalog_layout(raw: Workbook) -> StatePolicy:
     """Screen the native catalog layout before any market settings change."""
-    _, policy = _state_runtime_layout(raw, with_state_filing=True, with_state_catalog=True)
+    _, policy = _state_runtime_layout(_native_inputs(raw), with_state_filing=True, with_state_catalog=True)
     return policy
 
 
