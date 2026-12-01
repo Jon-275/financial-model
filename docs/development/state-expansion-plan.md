@@ -79,7 +79,12 @@ The private Kansas native workbook saved and reopened 1,000 paired paths and all
 
 Oregon's guarded worksheet trial matched the independent calculation in three Mac Excel saves after reopening. The 4% inflation Single case drew $369.3975 from the IRA in 2027 and $629.5789 in 2028. The Joint asset-loss case applied the loss after the withdrawal and ended the two years with $13,962.47 and $13,110.91 of IRA assets. Cash, taxes and both credits were reconciled for all three cases. [Guarded worksheet trial](https://github.com/Jon-275/financial-model/pull/244)
 
-The first six-state cash build matched the selected Oregon, Kansas and Missouri figures. Its Mac workbook scan found dormant Oregon calculation errors when another state was selected. This build remains a private development checkpoint. The combined cash check requires a clean workbook scan after the state guards are corrected. Saved market results, the release report and public downloads still need testing against the same final package. Windows remains unverified.
+The first six-state cash build exposed errors in inactive Oregon sheets. The corrected build keeps those calculations closed until the selected state and annual inputs are ready. Mac Excel and Calc matched Oregon and Kansas Single and Joint, both sides of the Missouri threshold, and working Single through the 2032 opening. The saved workbooks passed a full formula-error scan.
+
+- **Oregon 400% cutoff.** Mac Excel matched the annual and 4% inflation trial, including the 2027 withdrawal, zero premium credit above the threshold and carried 2028 bills. A separate 2028 two-cut case kept the verified 2027 result and withheld the unproved year. Both saved copies passed the formula-error scan. [Higher cutoff](https://github.com/Jon-275/financial-model/pull/248)
+- **Missouri market inspection.** Mac Excel and Calc matched five dated years for a zero-rate and an adverse Joint case. The adverse case ended with no IRA balance and $26,137.715 of unpaid bills. Replacing the original return formula with a constant at the same value withheld the full result. [Independent worksheet check](https://github.com/Jon-275/financial-model/pull/247)
+
+These checks cover the private worksheet and individual market paths. The final six-state native workbook, report and public downloads still need joint verification. Windows remains unverified.
 
 ## State rules and source checks
 
