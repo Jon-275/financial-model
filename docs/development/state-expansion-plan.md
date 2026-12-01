@@ -85,6 +85,17 @@ On November 30, 2026, Excel for Mac 16.115.26112215 recalculated, saved and reop
 | Single in scenario 2 | `f6fff46f1c8eec5874e4181364136589146abe936a36698d586cf94096f0c3f7` |
 | Missing hours for a working spouse | `2eb7b0f54c26d416e8771b5d1d9b5fd6365d89c3adccf32c71b0223cb6da4311` |
 
+## Ordered Oregon native market smoke
+
+On November 30, 2026, Excel for Mac 16.115.26112215 ran five pairs and all 33 standard stresses per filing choice using the Oregon-only ordered candidate `bcb098111772238383c1afa271e509ad8941b16f`. Each workbook reopened with 43 outcomes, a matching receipt and current results. The independent verifier matched 12,255 trial values, 14,376 ranked funding values and 16,380 live and saved receipt fields per workbook. The Single annual comparison covered 784 values. The Joint base ended in 2027, and its age-105 stress source independently covered the additional years.
+
+| Fictional copy | Source SHA-256 | Mac save SHA-256 |
+| --- | --- | --- |
+| Single | `fe496a93f4964a2adfe803b6a421a3145c8fd68fdd83da2aa5311ec996fd4b15` | `653be6cdb036155c04005ddb0aa8ee6b533a684c91f65f3788d1001252c23aa3` |
+| Joint | `06b85eb9b2608ce4c04c390be8eecf5f0718c0cb38d824cbdf088fce0c5d7c05` | `41faf2deb4cdb12922ebcb95d8bc841a72afedc2ed3005088c0b5b3e2dea15ee` |
+
+With missing hours for a working spouse, the runner stopped before starting and preserved the results status, outcome count, selector and receipt status. The verifier compares the saved VBA source, including Excel's changes to the casing of two member names. The [reproduction steps](../../tests/README.md#verify-the-ordered-oregon-candidate) use ordinary income and brokerage cash held at cost. They exclude Marketplace credits, conversions and survivor filing. Integrating Oregon into the shared public workbook and qualifying that package remain open. Windows remains unverified.
+
 ## Joint Oregon Marketplace worksheet verification
 
 The dated diagnostic accepts separate Marketplace eligibility for each adult in 2027 and projected 2028. The poverty guideline comes from the tax household, and the benchmark premium comes from the adults covered in that year. Calc passed 12 cases. Excel for Mac 16.115.26112215 saved and reopened three Joint cases on November 30, 2026. The independent calculation checked draw, credit, Oregon tax, total tax, closing balances and cash.
