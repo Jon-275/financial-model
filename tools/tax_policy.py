@@ -75,7 +75,8 @@ class KansasWorksheetInputs:
 
 
 def kansas_candidate_scope(p: Callable[[str], str], federal_loss: str, california_loss: str,
-                           facts: KansasWorksheetInputs) -> str:
+                           facts: KansasWorksheetInputs, *,
+                           index_check: Callable[[str], str] | None = None) -> str:
     """Check tax year, filing and classified facts before any Kansas funding quote."""
     filing, age, spouse, year, index = (p(field) for field in ('F', 'C', 'D', 'B', 'H'))
     policy, fiscal_year, exponent = KANSAS_CANDIDATE_POLICY, KANSAS_CANDIDATE_POLICY.published_income_year, ''
@@ -85,6 +86,8 @@ def kansas_candidate_scope(p: Callable[[str], str], federal_loss: str, californi
         exponent = f'^{fiscal_year - 2026}'
     inflation, published = 'Inputs!$B$14', 'Tax_Tables!$B$219'
     expected_index = f'(1+{inflation}){exponent}'
+    fixed_check = (f'ABS({index}-{expected_index})<=0.000000000001*MAX({index},{expected_index})'
+                   if exponent else f'ABS({index}-(1+{inflation}))<=0.000000000001*MAX({index},1+{inflation})')
     ordinary = f'({p("I")}-{p("J")}-{p("K")}+{p("O")})'
     positive_or_zero = (
         facts.exempt_retirement, facts.us_obligation_interest, facts.non_kansas_municipal_interest,
@@ -98,8 +101,7 @@ def kansas_candidate_scope(p: Callable[[str], str], federal_loss: str, californi
         f'EXACT({facts.jurisdiction},"{policy.jurisdiction}")',
         f'EXACT({facts.policy_version},"{policy.version}")',
         f'{year}={fiscal_year}', f'{published}=1', f'{inflation}>-1', f'{index}>0',
-        (f'ABS({index}-{expected_index})<=0.000000000001*MAX({index},{expected_index})'
-         if exponent else f'ABS({index}-(1+{inflation}))<=0.000000000001*MAX({index},1+{inflation})'),
+        index_check(fixed_check) if index_check is not None else fixed_check,
         f'OR(AND(EXACT({filing},"Single"),{spouse}=0),EXACT({filing},"MFJ"))',
         f'{age}=INT({age})', f'{spouse}=INT({spouse})', f'{california_loss}=0', f'{p("AU")}=0',
         *(f'ISLOGICAL({value})' for value in attestations),

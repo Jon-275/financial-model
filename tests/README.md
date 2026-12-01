@@ -118,6 +118,16 @@ On November 30, 2026, Excel for Mac 16.115.26112215 recalculated, saved and reop
 | Medical reserve stress | `5ffd2aeb4976a67ba6f056c9aa171e724ea3fab4f9788c9d5ac80f58ba2e516b` | `bdedb345e60f53baa2ea1bc1b068ff8e981fa75d38bd03d66a995e9885a2289d` |
 | Variable inflation withheld | `a3da6247cbe1090d40569e3eb7f5d71c2f62795879166c26864d0efb8f17eb33` | `4d0aff2c5ba595ad89cf6cd3758d0a70391bc0aa6845f0282dd45af724764fb8` |
 
+## Verify Kansas variable inflation
+
+Build with `--test-kansas-variable-cpi` to inspect paired returns and annual inflation in a macro-free workbook. Set **Vary annual inflation?** to `1` on **Risk_Settings**, then choose a paired trial. Each tax year uses the previous year’s index multiplied by one plus that year’s inflation rate. The federal table starts from the path’s first annual rate. After 2027, Kansas holds its published amounts and rates in nominal dollars.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_variable_cpi.py'
+```
+
+Calc matched 19 active cash years across variable Single and Joint paths, an ordinary fixed-inflation pair, and a named fixed stress through age 105. Changing a linked index without changing the annual rate withholds the affected settlement and invalidates the trial receipt. The preview keeps saved market batches unavailable. Windows remains unverified.
+
 ## Qualify Kansas native market batches
 
 Build the separate development workbook with `model_plan.py --test-kansas-native-market` and the normal author and package tools. Install the source runner with `package_macro.py --kansas-market-preflight`. The workbook checks the complete age-105 stress scope before running a batch. Each capture checks the dated Kansas policy and the financial assumptions. The report requires a complete matching batch. Brokerage stays at cost and paired paths use fixed inflation.

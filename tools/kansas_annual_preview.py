@@ -13,7 +13,7 @@ from input_record import SECOND_ROW
 from state_policy import (
     KANSAS_CANDIDATE_POLICY, KANSAS_DATED_PREVIEW_SCHEMA, KANSAS_HORIZON_PREVIEW_SCHEMA, KANSAS_PLANNING_POLICY,
     KANSAS_PREVIEW_INPUT_ROWS, KANSAS_PREVIEW_SCHEMA, KANSAS_RECEIPT_PREVIEW_SCHEMA, KANSAS_STRESS_PREVIEW_SCHEMA,
-    KANSAS_TRIAL_PREVIEW_SCHEMA,
+    KANSAS_TRIAL_PREVIEW_SCHEMA, KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA,
     WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_ROW,
     WORKBOOK_STATE_POLICY_SCHEMA_CELL, WORKBOOK_STATE_POLICY_SELECTOR_FORMULA,
 )
@@ -267,7 +267,8 @@ def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False,
 
 
 def configure_live_trial(m: ModuleType, inspection: str, *, with_market_receipt: bool = False,
-                         standard_codes: str | None = None, native: bool = False) -> None:
+                         standard_codes: str | None = None, native: bool = False,
+                         variable_cpi: bool = False) -> None:
     """Guard the inspected paths and keep their results out of the saved batch."""
     put = m.put
     end = '$F$3'
@@ -279,6 +280,11 @@ def configure_live_trial(m: ModuleType, inspection: str, *, with_market_receipt:
         selector = (f'AND(ISNUMBER(B3),B3=INT(B3),{standard_codes})', 'Enter a listed trial number')
         volatility = (kansas_market_receipt.FIXED_INFLATION, 'Turn off variable inflation for Kansas trials')
         scenario = KANSAS_STRESS_PREVIEW_SCHEMA
+    if variable_cpi:
+        if native or not with_market_receipt or standard_codes is None:
+            raise ValueError('Use variable CPI with the separate standard trial preview.')
+        volatility = (kansas_market_receipt.CPI_MODE, 'Enter 0 or 1 for variable inflation')
+        scenario = KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA
     checks = (
         selector, volatility,
         (f'AND(EXACT(Trial_Inputs!$B$136,"KS"),EXACT(Trial_Inputs!$B${RESIDENCE},"Yes"),'
@@ -304,6 +310,9 @@ def configure_live_trial(m: ModuleType, inspection: str, *, with_market_receipt:
         put('Risk_Trials', 'A2', 'Choose a paired trial or a stress in 2001–2013, 2101–2113 or 2201–2207.', 'report_caption')
         put('Risk_Trials', 'A4', 'Brokerage stays at cost in every trial. Random paths use fixed inflation.', 'report_caption')
         put('Market_Paths', 'AA5', 'Cash brokerage return at cost', 'header')
+    if variable_cpi:
+        put('Risk_Trials', 'A4', 'Brokerage stays at cost. Use Risk_Settings B32 to vary inflation in paired paths.',
+            'report_caption')
     if not native:
         put('Risk Results', 'B3', SAVED_UNAVAILABLE, 'report_caption')
     _summary_assumptions(put)

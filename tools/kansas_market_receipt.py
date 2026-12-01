@@ -8,7 +8,7 @@ from market_receipt_cells import literal_match, typed_formula
 from risk_engine.kansas_tax import KANSAS_JOINT_AMOUNTS, KANSAS_LOWER_RATE, KANSAS_SINGLE_AMOUNTS, KANSAS_UPPER_RATE
 from state_policy import (
     KANSAS_MARKET_WORKBOOK_SCHEMA, KANSAS_PLANNING_POLICY, KANSAS_PREVIEW_INPUT_ROWS,
-    KANSAS_RECEIPT_PREVIEW_SCHEMA, KANSAS_STRESS_PREVIEW_SCHEMA,
+    KANSAS_RECEIPT_PREVIEW_SCHEMA, KANSAS_STRESS_PREVIEW_SCHEMA, KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA,
 )
 
 
@@ -20,6 +20,7 @@ OPENING_YEAR = 2026
 SOURCE_YEAR = OPENING_YEAR + 1
 FORECAST_BASIS = 'Hold the published 2027 Kansas amounts and rates'
 FIXED_INFLATION = 'AND(ISNUMBER(Risk_Settings!$B$32),Risk_Settings!$B$32=0)'
+CPI_MODE = 'AND(ISNUMBER(Risk_Settings!$B$32),OR(Risk_Settings!$B$32=0,Risk_Settings!$B$32=1))'
 _FIRST_HEADER = 9
 _FIRST_YEAR = 16
 _LAST_YEAR = _FIRST_YEAR + MAX_AGE - 1
@@ -58,10 +59,13 @@ def _period_matches(year: str, observed: str, source: str, basis: str, expected_
             f'ISNUMBER({source}),{source}={absolute_coordinate(_SOURCE)},EXACT({basis},{expected_basis}))')
 
 
-def configure(model: ModuleType, *, stress_end_age: str | None = None, native: bool = False) -> None:
+def configure(model: ModuleType, *, stress_end_age: str | None = None, native: bool = False,
+              variable_cpi: bool = False) -> None:
     """Bind the complete receipt to the applicable worksheet identity."""
     if native and stress_end_age is None:
         raise ValueError('A native Kansas receipt requires the full standard trial calendar.')
+    if variable_cpi and (native or stress_end_age is None):
+        raise ValueError('Use variable CPI with the separate standard trial preview.')
     model.MODULES.append(SHEET)
 
     def put(address: str, value: str | int | float, style: str = 'report_caption') -> None:
@@ -83,6 +87,9 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
         schema = KANSAS_MARKET_WORKBOOK_SCHEMA if native else KANSAS_STRESS_PREVIEW_SCHEMA
         code_ok = 'EXACT(Market_Paths!$J$3,"OK")'
         fixed = f',{FIXED_INFLATION}'
+    if variable_cpi:
+        schema = KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA
+        fixed = f',{CPI_MODE}'
     live = f'$E${_FIRST_HEADER}:$H${_LAST_YEAR}'
     saved = f'$J${_FIRST_HEADER}:$M${_LAST_YEAR}'
 
