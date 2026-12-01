@@ -9,6 +9,7 @@ from risk_engine.missouri_bracket_forecast import MissouriBracketBasis, Missouri
 from risk_engine.missouri_cash_oracle import settle_missouri_2027_cash
 from risk_engine.missouri_funding import MissouriFundingInputs, MissouriOwnerDraw, quote_missouri_2027_owner_draws
 from risk_engine.missouri_owner_handoff import MissouriIncomeByOwner, price_missouri_owner_income
+from risk_engine.missouri_single_cash import settle_missouri_2027_single_cash
 from risk_engine.tax import TaxTables
 from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY
 from xlsx_read import Workbook
@@ -238,6 +239,148 @@ class Missouri2027FundingTests(TestCase):
         self.assertEqual(unpaid.owner_draw_cents, (10_000,))
         self.assertEqual(unpaid.candidates_checked, 10_001)
         self.assertEqual(unpaid.unpaid, Decimal('.01'))
+
+    def test_single_interval_search_uses_the_oracles_unrounded_boundary(self) -> None:
+        """Match the exhaustive search at exact payment and either side of it."""
+        owner = self.owner(16_602, accessible=0)
+        cash = {'cash_before_draw_cents': 30, 'bills_due_cents': 0}
+        for payroll, expected in ((.10, Decimal(0)), (.099, Decimal('.001')), (.101, Decimal('-.001'))):
+            with self.subTest(payroll=payroll):
+                income = self.income(16_602, payroll)
+                result = settle_missouri_2027_single_cash(self.brackets, self.tables, income, owner, **cash)
+                baseline = settle_missouri_2027_cash(
+                    self.brackets, 'Single', self.tables, income, (owner,), first_owner=1, **cash,
+                )
+                self.assertEqual(result.cash_margin, expected)
+                self.assertEqual(result, baseline)
+
+    def test_single_interval_search_crosses_both_directions_of_missouri_brackets(self) -> None:
+        """Find a funded cent hidden by a later tax jump in either band direction."""
+        for ordinary, access, bills, cents, taxable_before, taxable_after in (
+            (22_366, 5.46, 932_427, 542, 5_564.0003, 5_563.99995),
+            (25_159.98, .07, 893_538, 2, 8_346, 8_346.00975),
+        ):
+            with self.subTest(ordinary=ordinary):
+                owner = self.owner(ordinary, accessible=access)
+                cash = {'cash_before_draw_cents': 1_000_000, 'bills_due_cents': bills}
+                single = settle_missouri_2027_single_cash(self.brackets, self.tables, self.income(ordinary),
+                                                         owner, **cash)
+                check = settle_missouri_2027_cash(self.brackets, 'Single', self.tables, self.income(ordinary),
+                                                  (owner,), first_owner=1, **cash)
+                self.assertEqual(single.owner_draw_cents, (cents,))
+                self.assertTrue(single.funded)
+                self.assertEqual(single.cash_margin, check.cash_margin)
+                self.assertEqual(single.quote, check.quote)
+                self.assertAlmostEqual(single.quote.missouri.tax.owner_taxable_income[0], taxable_before)
+                after = quote_missouri_2027_owner_draws(
+                    self.brackets, 'Single', self.tables, self.income(ordinary),
+                    (replace(owner, withdrawal=(cents + 1) / 100),),
+                )
+                self.assertAlmostEqual(after.missouri.tax.owner_taxable_income[0], taxable_after)
+                self.assertGreater(after.current_tax_due, single.quote.current_tax_due + .01)
+                self.assertLess(10_000 + (cents + 1) / 100 - after.current_tax_due, bills / 100)
+                cash['bills_due_cents'] += 1
+                unpaid = settle_missouri_2027_single_cash(self.brackets, self.tables, self.income(ordinary),
+                                                         owner, **cash)
+                exhaustive = settle_missouri_2027_cash(
+                    self.brackets, 'Single', self.tables, self.income(ordinary), (owner,), first_owner=1, **cash,
+                )
+                self.assertFalse(unpaid.funded)
+                self.assertEqual(unpaid.owner_draw_cents, (cents,))
+                self.assertEqual(unpaid.cash_margin, exhaustive.cash_margin)
+
+    def test_single_interval_search_matches_the_exhaustive_oracle(self) -> None:
+        """Exercise small intervals with two charts, every federal cliff and zero margins."""
+        for october in ('324.800', '324.000'):
+            brackets = replace(self.brackets, assumed_october_2025_cpi=Decimal(october))
+            for ordinary in (0, 16_599.98, 22_366, 24_999.98, 25_159.98, 49_999.98, 99_999.98, 124_999.98):
+                owner = self.owner(ordinary, accessible=1.009)
+                income = self.income(ordinary, payroll=min(ordinary, .57))
+                opening = quote_missouri_2027_owner_draws(brackets, 'Single', self.tables, income, (owner,))
+                for adjustment in (-1, 0, 1, 62, 108):
+                    cash = {
+                        'cash_before_draw_cents': 5_000_000,
+                        'bills_due_cents': 5_000_000 - round(opening.current_tax_due * 100) + adjustment,
+                    }
+                    with self.subTest(october=october, ordinary=ordinary, bills=cash['bills_due_cents']):
+                        result = settle_missouri_2027_single_cash(brackets, self.tables, income, owner, **cash)
+                        exhaustive = settle_missouri_2027_cash(
+                            brackets, 'Single', self.tables, income, (owner,), first_owner=1, **cash,
+                        )
+                        self.assertEqual(result.owner_draw_cents, exhaustive.owner_draw_cents)
+                        self.assertEqual(result.cash_margin, exhaustive.cash_margin)
+                        self.assertEqual(result.quote, exhaustive.quote)
+
+    def test_single_interval_search_prices_large_balances_without_a_cent_scan(self) -> None:
+        """Resolve the exact predecessor and bounded least shortfall over 20 million cents."""
+        owner = self.owner(0, opening=270_000, accessible=200_000)
+        paid = settle_missouri_2027_single_cash(
+            self.brackets, self.tables, self.income(0), owner, cash_before_draw_cents=0, bills_due_cents=12_000_000,
+        )
+        self.assertEqual(paid.owner_draw_cents, (15_064_259,))
+        self.assertEqual(paid.cash_margin, Decimal('.00567'))
+        self.assertAlmostEqual(paid.quote.closing_balances[0], 119_357.41)
+        self.assertTrue(paid.funded)
+        self.assertLess(paid.candidates_checked, 250)
+        prior = quote_missouri_2027_owner_draws(
+            self.brackets, 'Single', self.tables, self.income(0), (replace(owner, withdrawal=150_642.58),),
+        )
+        self.assertLess(150_642.58 - prior.current_tax_due, 120_000)
+        unpaid = settle_missouri_2027_single_cash(
+            self.brackets, self.tables, self.income(0), owner, cash_before_draw_cents=0, bills_due_cents=25_000_000,
+        )
+        self.assertEqual(unpaid.owner_draw_cents, (20_000_000,))
+        self.assertEqual(unpaid.unpaid, Decimal('94808.161'))
+        self.assertLess(unpaid.candidates_checked, 250)
+
+    def test_single_interval_search_crosses_private_pension_cap_and_phaseout(self) -> None:
+        """Verify the two private-pension boundaries against direct checked proposals."""
+        owner = self.owner(20_000, opening=15_000, accessible=12_000)
+        income = self.income(20_000)
+        for bills, chosen, pension, adjacent in (
+            (1_499_742, 600_000, 5_000, (5_000, 4_999.99)),
+            (1_905_513, 1_100_000, 0, (.01, 0)),
+        ):
+            with self.subTest(chosen=chosen):
+                paid = settle_missouri_2027_single_cash(
+                    self.brackets, self.tables, income, owner, cash_before_draw_cents=1_000_000, bills_due_cents=bills,
+                )
+                self.assertEqual(paid.owner_draw_cents, (chosen,))
+                self.assertTrue(paid.funded)
+                self.assertAlmostEqual(paid.quote.missouri.tax.private_pension_subtraction, pension)
+                before, after = (quote_missouri_2027_owner_draws(
+                    self.brackets, 'Single', self.tables, income, (replace(owner, withdrawal=point / 100),),
+                ) for point in (chosen - 1, chosen + 1))
+                self.assertLess(10_000 + (chosen - 1) / 100 - before.current_tax_due, bills / 100)
+                for quote, expected in zip((before, after), adjacent, strict=True):
+                    self.assertAlmostEqual(quote.missouri.tax.private_pension_subtraction, expected)
+
+    def test_single_interval_search_rejects_facts_outside_its_proved_domain(self) -> None:
+        """Prevent a wider tax case or precision domain from entering the interval proof."""
+        owner = self.owner(45_000)
+        income = self.income(45_000)
+        cash = {'cash_before_draw_cents': 0, 'bills_due_cents': 1_000}
+        for person in (
+            replace(owner.income, age=65), replace(owner.income, age=59), replace(owner.income, blind=True),
+            replace(owner.income, social_security_disability=True), replace(owner.income, qualified_private_pension=1),
+            replace(owner.income, federal_ordinary_before_social_security=45_000.00000001),
+        ):
+            with self.subTest(person=person), self.assertRaises(ValueError):
+                settle_missouri_2027_single_cash(self.brackets, self.tables, income, replace(owner, income=person), **cash)
+        for edited in (
+            replace(income, qualified_dividends=1), replace(income, hsa_contribution=1),
+            replace(income, payroll_tax=45_001), replace(income, social_security=1),
+        ):
+            with self.subTest(edited=edited), self.assertRaises(ValueError):
+                settle_missouri_2027_single_cash(self.brackets, self.tables, edited, owner, **cash)
+        with self.assertRaisesRegex(ValueError, 'whole cents'):
+            settle_missouri_2027_single_cash(self.brackets, self.tables, self.income(10.002), self.owner(10.002), **cash)
+        with self.assertRaisesRegex(ValueError, 'maximum'):
+            settle_missouri_2027_single_cash(self.brackets, self.tables, self.income(199_999.98),
+                                             self.owner(199_999.98, accessible=.03), **cash)
+        with self.assertRaisesRegex(ValueError, 'million'):
+            settle_missouri_2027_single_cash(self.brackets, self.tables, income, owner, cash_before_draw_cents=0,
+                                             bills_due_cents=100_000_001)
 
     def test_cash_search_adds_tax_components_without_binary_sum_noise(self) -> None:
         """At the exact payment boundary, preserve real sub-cent surpluses and shortages."""
