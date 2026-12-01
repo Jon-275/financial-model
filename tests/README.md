@@ -146,6 +146,21 @@ The 2028 closing is the last calculated year. [Scope and verification](../docs/d
 
 Run the separate Python age-65 settlement and phaseout tests with `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_senior_owner`. [Senior scope and sources](../docs/development/model-contracts.md#missouri-senior-owner-settlement)
 
+### Verify the ordered Missouri age-65 transition
+
+Run the age-65 adapter against ordered fictional Single and Joint inputs.
+Each owner has a separate confirmed 2028 healthcare cash amount and a
+confirmed federal senior deduction status. The test checks the exact 2027
+close, dated 2028 taxes and selected draw, and the 2029 opening.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_age65
+```
+
+The adapter uses the provided healthcare cash amounts. Medicare coverage,
+premiums and income-related surcharges need separate qualification.
+[Scope and sources](../docs/development/model-contracts.md#missouri-ordered-age-65-transition)
+
 ### Verify the Missouri ordered reader
 
 The Python tests use disposable copies of the tracked ordered workbook. The
