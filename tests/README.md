@@ -46,6 +46,28 @@ For the archived California v2 format, use `--california-candidate`. The tracked
 
 To build a Florida v4 candidate, follow the [state-policy build and comparison](../docs/development/model-contracts.md#florida-native-qualification). Use the full Florida fictional inputs for the release example.
 
+## Verify dated Kansas annual settlement
+
+Use `--test-kansas-dated-settlement` with `model_plan.py` for the macro-free workbook. It starts with opening balances in 2026 and two cash years. For 2027, it uses the published state amounts. For 2028, it holds the 2027 Kansas amounts and rates. Federal amounts continue to follow the workbook’s inflation assumptions.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_dated_settlement.py'
+```
+
+Calc and Mac Excel matched the withdrawals, tax, closing balances and unpaid spending to the independent calculation for Single and Joint. The preview covers full-year residency, ordinary wages, cash retirement income and brokerage held at cost with no income. It keeps trial inspection and saved market results unavailable. Windows remains unverified. [Mac saves](../docs/development/state-expansion-plan.md#dated-kansas-annual-workbook-verification)
+
+The Single example carried $16,967.31 of unpaid spending from 2027 into 2028. Its 2028 traditional withdrawal of $36,457.53 covered the carried amount and current bills. In the Joint example, the spouse reached 65 in 2028. The model applied the second age-based deduction, calculated $1,904.16 of Kansas tax, and drew $2,154.55 from the traditional account.
+
+## Verify the Kansas full horizon
+
+Build with `--test-kansas-full-horizon` to use a continuous plan with 2026 opening balances. The preview holds Kansas 2027 amounts and rates for all later years. **Projection** shows each cash year’s basis and its source year. The plan uses the existing required distribution rules for the owner of the traditional account. It keeps both filers within age 105 and withholds trial inspection and market runs.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_full_horizon.py'
+```
+
+Calc and Mac Excel matched 43 Single and 37 Joint cash years to the independent calculation. The Joint fixture places the traditional account under the spouse. In that plan, required distributions start when the spouse reaches 73. The worksheets withheld results for a plan ending at 106. Windows remains unverified. [Mac saves](../docs/development/state-expansion-plan.md#dated-kansas-annual-workbook-verification)
+
 ## Verify ordered inputs
 
 Build the macro-free preview from the fictional template to test the layout and
@@ -329,6 +351,24 @@ credit or conversions, and no survivor year. Windows remains unverified.
 Run the [independent acceptance checker](../docs/development/oregon-native-market-evidence.md#reopen-and-reconcile)
 against each saved workbook and its matching age-105 source before recording
 results in the delivery ledger.
+
+### Verify the ordered Oregon candidate
+
+Build with `--test-oregon-ordered-native-market` and add
+`--ordered` to the fixture command above. The packager selects the matching
+runner from the versioned workbook. Use the same standalone acceptance command
+with the ordered fixture and its recalculated age-105 companion.
+
+The Joint fixture ends the base in 2027 and still requires hours for both
+workers in 2028, because a stress reaches that year. The Single fixture
+selects scenario 2 and leaves spouse hours blank. Enter hours on State Details
+in the same scenario column as Plan Inputs. The receipt preserves an empty
+hours entry and a numeric zero as distinct facts.
+
+The five-pair Single and Joint saves passed the [Mac evidence checks](../docs/development/state-expansion-plan.md#ordered-oregon-native-market-smoke).
+This candidate uses the ordinary-income and cash-brokerage scope of the
+existing Oregon native build. The shared state catalog and full release
+qualification are still in development.
 
 ## Share an updated workbook
 

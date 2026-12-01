@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, replace
 from decimal import Decimal
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -18,7 +19,7 @@ import test_risk_missouri_2027_funding as funding_cases
 from xlsx_read import Workbook, q, scan_errors, sheet_parts
 
 
-SOFFICE = shutil.which('soffice')
+SOFFICE = os.environ.get('SOFFICE_BIN') or shutil.which('soffice')
 
 
 @dataclass(frozen=True, slots=True)
