@@ -74,12 +74,15 @@ def _raw_path_formulas(payload: bytes) -> dict[str, str]:
             for address, expression in raw.items()}
 
 
-def _formula_identity(reference: str, stored: str) -> str:
+def _formula_identity(reference: str, stored: str, *, scalar_index: bool = False) -> str:
     """Match original formula structure independently of common displayed separators."""
     actual = f'MID(_xlfn.FORMULATEXT({reference}),2,8192)'
     canonical = f'UPPER(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE({actual}," ",""),";",","),"\'",""))'
     for sheet in ('INPUTS', 'RISK_SETTINGS', 'ASSET_ALLOCATION'):
         canonical = f'SUBSTITUTE({canonical},"${sheet}.","{sheet}!")'
+    if scalar_index:
+        # Excel displays implicit intersection for the shared return's scalar INDEX lookups.
+        canonical = f'SUBSTITUTE({canonical},"@INDEX(","INDEX(")'
     return f'EXACT({canonical},{stored})'
 
 
@@ -242,7 +245,8 @@ def author_missouri_trial1(
         row, source_row = 12 + index, 7 + index
         values = item.rates
         refs = tuple(f'Market_Paths!{col}{source_row}' for col in ('A', 'F', 'AB'))
-        structure = ','.join(_formula_identity(ref, f'{dest}{row}') for ref, dest in zip(refs, 'FGH', strict=True))
+        structure = ','.join(_formula_identity(ref, f'{dest}{row}', scalar_index=dest == 'H')
+                             for ref, dest in zip(refs, 'FGH', strict=True))
         previous = '1' if not index else f'D{row - 1}'
         data.update({
             f'A{row}': values.year, f'B{row}': values.inflation, f'C{row}': values.traditional_return,

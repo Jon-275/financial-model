@@ -65,7 +65,10 @@ class MissouriTrial1ProofTests(TestCase):
 
     def test_rate_guard_keeps_structural_reference_through_locale_conversion(self) -> None:
         """Use formula identity in addition to numeric equality in the emitted check."""
-        guard = _formula_identity('Market_Paths!AB7', 'H12')
+        guard = _formula_identity('Market_Paths!AB7', 'H12', scalar_index=True)
         self.assertIn('FORMULATEXT(Market_Paths!AB7)', guard)
         self.assertIn('"$ASSET_ALLOCATION.","ASSET_ALLOCATION!"', guard)
+        self.assertIn('"@INDEX(","INDEX("', guard)
         self.assertTrue(guard.endswith(',H12)'))
+        for reference, stored in (('Market_Paths!A7', 'F12'), ('Market_Paths!F7', 'G12')):
+            self.assertNotIn('"@INDEX("', _formula_identity(reference, stored))
