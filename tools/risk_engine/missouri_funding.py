@@ -1,6 +1,7 @@
 """Price owner-specific private retirement withdrawals in the 2027 Missouri forecast."""
 
 from dataclasses import dataclass, fields, replace
+from decimal import Decimal
 from math import fsum, isfinite
 from sys import float_info
 
@@ -95,6 +96,7 @@ class Missouri2027OwnerFundingQuote:
     federal: TaxResult
     eligible_federal_income_tax: float
     missouri: Missouri2027TaxForecast
+    federal_payroll_tax: float
 
     @property
     def total_withdrawal(self) -> float:
@@ -105,6 +107,16 @@ class Missouri2027OwnerFundingQuote:
     def current_tax_due(self) -> float:
         """Combine current federal and state liability, counting payroll once."""
         return self.federal.total_tax + self.missouri.tax.total_tax
+
+    def cash_margin(self, cash_for_tax_cents: int) -> Decimal:
+        """Compare exact available cents with the sum of individual quoted taxes."""
+        amounts = (
+            self.federal.federal_ordinary, self.federal.federal_gains, self.federal.niit, self.federal.amt,
+            self.federal_payroll_tax, *self.missouri.tax.owner_tax,
+        )
+        # Converting a float aggregate would carry its addition error into the funding decision.
+        tax = sum((Decimal(str(amount)) for amount in amounts), Decimal(0))
+        return Decimal(cash_for_tax_cents).scaleb(-2) - tax
 
     @property
     def closing_balances(self) -> tuple[float, ...]:
@@ -157,4 +169,4 @@ def quote_missouri_2027_owner_draws(
     eligible = federal.federal_ordinary + federal.federal_gains + federal.amt
     primary, *spouse = allocated
     missouri = estimate_missouri_2027_tax(brackets, filing, primary, eligible, *spouse)
-    return Missouri2027OwnerFundingQuote(draws, allocated, federal, eligible, missouri)
+    return Missouri2027OwnerFundingQuote(draws, allocated, federal, eligible, missouri, income.payroll_tax)

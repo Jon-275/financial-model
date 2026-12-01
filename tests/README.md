@@ -50,9 +50,9 @@ To build a Florida v4 candidate, follow the [state-policy build and comparison](
 
 ## Verify ordered inputs
 
-Build the base-plan preview from the fictional template. The published
-workbook and native runner keep their current layout until release
-qualification.
+Build the macro-free preview from the fictional template to test the layout and
+base projection. Use the [ordered workbook build](#build-the-workbook) for
+native runner checks.
 
 ```sh
 mkdir -p scratch
@@ -82,7 +82,7 @@ The v4 compatibility tests load the workbook from the pinned v1.2.0 release comm
 
 GitHub recalculates sample plans in LibreOffice and compares them with expected results. A failure lists the command and case. Follow the separate annual review for tax changes. [Workbook checks workflow](../.github/workflows/workbook-checks.yml) · [Annual tax review](../docs/annual-tax-review.md)
 
-Open a pull request into `main`. **Workbook checks**, **Greptile Review** and **Gemini Review** must pass on the latest commit. Address every open review thread before merging. [Branch rules](https://github.com/Jon-275/financial-model/rules/27295551)
+Open a pull request into `main`. **Workbook checks**, **Greptile Review**, **Gemini Review** and **drift / Repository drift check** must pass on the latest commit. Address every open review thread before merging. [Branch rules](https://github.com/Jon-275/financial-model/rules)
 
 ## Use dev-loop during development
 
@@ -99,13 +99,13 @@ devloop changelog check
 3. After committing, run `devloop size --base origin/main`, or use the predecessor ref for a stacked pull request. The pilot uses an 800-line budget. A workbook or PDF is binary and counts as zero lines, so describe the changes and link the validation evidence in the pull request.
 4. Wait for reviewers on the current commit. Reply to findings with `accepted:` or `rejected:` and explain the fix or decision. Batch fixes into one push per review round.
 
-The [pilot workflow](../.github/workflows/devloop.yml) reports instruction drift, PR size and changelog validation. Treat its results as advisory during the pilot. Use `devloop sync` after editing `devloop.toml` or a project skill, then commit the generated updates with the source change. Keep `.githooks` enabled for the workbook privacy check. Before preparing a release, use `devloop changelog build --dry-run` to preview the notes.
+The separate [repository drift check](../.github/workflows/drift-check.yml) is required. The [hygiene workflow](../.github/workflows/devloop.yml) reports drift, PR size and changelog validation. Use `devloop sync` after editing `devloop.toml` or a project skill, then commit the generated updates with the source change. Keep `.githooks` enabled for the workbook privacy check. Before preparing a release, use `devloop changelog build --dry-run` to preview the notes.
 
 Use the normal repository identity for commits. Keep coding-tool attribution out of commit metadata, messages and pull request descriptions. The repository setting disables automatic commit trailers.
 
 ## Verify a changed workbook in Excel
 
-1. Open a test copy in **desktop Excel for Mac** without a repair prompt. Go from **Start Here** to **Inputs**. Change an input and the end age. Check that **Summary** updates, **Annual Detail** ends at that age and old market results become out of date.
+1. Open a test copy in **desktop Excel for Mac** without a repair prompt. Go from **Start Here** to **Plan Inputs**. Change an input and **Plan through age**. Check that **Summary** updates, **Annual Detail** ends at that age and old market results become out of date.
 2. Review **Asset_Allocation** and **Risk_Settings**, then choose **Run market risk** on **Summary**. Test **Cancel**, rerun and save when the status says **Risk results are current**. If market calculations changed, compare saved results with an independent reference using the same fictional inputs and seed. [Market result comparison](native_excel_acceptance.py)
 3. Switch dollar views on **Summary**. Preview all six pages on Letter and A4, including both decision records. Record the Excel version, checks performed and checks still open in the pull request. [Print instructions](../docs/model-guide.md#print-your-plan)
 
@@ -175,16 +175,22 @@ checks on Inputs to review eligibility. Saved market results remain disabled.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_dated_settlement
 ```
 
-Use `--test-oregon-dated-marketplace` to compare Single Oregon plans with
-confirmed Marketplace eligibility in 2027 or 2028. Choose detailed healthcare
-and enter the gross annual enrollment premium and primary-only benchmark.
-Use rows 148–149 on Inputs to enter 0 or 1 for each active year. Enter 1 only
-for a retired adult under 65 with confirmed full-year eligibility across the
-modeled income range. Confirm Oregon public coverage, Medicare and employer
-coverage before entering 1. The 2027 calculation uses the 2026 HHS guideline
-and 2027 federal contribution rates. The 2028 estimate indexes the guideline
-by the path's 2027 inflation and carries the contribution rates forward.
-Trial 1 and the fixed 4% inflation trial 2201 are available for inspection.
+Use `--test-oregon-dated-marketplace` to compare Single and Joint Oregon
+plans with confirmed Marketplace eligibility in 2027 or 2028. Choose detailed
+healthcare and enter each gross annual enrollment premium and the benchmark
+for the adults receiving the credit. Use Inputs rows 148–149 for the primary
+filer and rows 150–151 for the spouse. Enter 0 or 1 for each active year.
+Single filers can leave spouse rows empty. Enter 1 only for a retired adult
+under 65 with confirmed full-year eligibility across the modeled income range.
+Confirm Oregon public coverage, Medicare and employer coverage before entering
+1. The poverty guideline follows the tax household, including an uncovered
+spouse on a Joint return.
+
+The 2027 calculation uses the 2026 HHS guideline and 2027 federal contribution
+rates. The 2028 estimate indexes the guideline by the path's 2027 inflation and
+carries the contribution rates forward. Trial 1 and the fixed 4% inflation
+trial 2201 are available for inspection. Saved market batches are disabled in
+this mode.
 
 ```sh
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_dated_marketplace

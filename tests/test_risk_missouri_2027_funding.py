@@ -240,6 +240,20 @@ class Missouri2027FundingTests(TestCase):
         self.assertEqual(unpaid.candidates_checked, 10_001)
         self.assertEqual(unpaid.unpaid, Decimal('.01'))
 
+    def test_single_interval_search_uses_the_oracles_unrounded_boundary(self) -> None:
+        """Match the exhaustive search at exact payment and either side of it."""
+        owner = self.owner(16_602, accessible=0)
+        cash = {'cash_before_draw_cents': 30, 'bills_due_cents': 0}
+        for payroll, expected in ((.10, Decimal(0)), (.099, Decimal('.001')), (.101, Decimal('-.001'))):
+            with self.subTest(payroll=payroll):
+                income = self.income(16_602, payroll)
+                result = settle_missouri_2027_single_cash(self.brackets, self.tables, income, owner, **cash)
+                baseline = settle_missouri_2027_cash(
+                    self.brackets, 'Single', self.tables, income, (owner,), first_owner=1, **cash,
+                )
+                self.assertEqual(result.cash_margin, expected)
+                self.assertEqual(result, baseline)
+
     def test_single_interval_search_crosses_both_directions_of_missouri_brackets(self) -> None:
         """Find a funded cent hidden by a later tax jump in either band direction."""
         for ordinary, access, bills, cents, taxable_before, taxable_after in (
@@ -367,6 +381,27 @@ class Missouri2027FundingTests(TestCase):
         with self.assertRaisesRegex(ValueError, 'million'):
             settle_missouri_2027_single_cash(self.brackets, self.tables, income, owner, cash_before_draw_cents=0,
                                              bills_due_cents=100_000_001)
+
+    def test_cash_search_adds_tax_components_without_binary_sum_noise(self) -> None:
+        """At the exact payment boundary, preserve real sub-cent surpluses and shortages."""
+        owner = self.owner(16_602, accessible=0)
+        for payroll, expected, funded in (
+            (.10, Decimal(0), True),
+            (.099, Decimal('.001'), True),
+            (.101, Decimal('-.001'), False),
+        ):
+            with self.subTest(payroll=payroll):
+                settlement = settle_missouri_2027_cash(
+                    self.brackets, 'Single', self.tables, self.income(16_602, payroll), (owner,),
+                    first_owner=1, cash_before_draw_cents=30, bills_due_cents=0,
+                )
+                # Two dollars above the federal deduction at 10%, with no Missouri taxable income.
+                self.assertEqual(settlement.quote.federal.federal_ordinary, .20)
+                self.assertEqual(settlement.quote.missouri.tax.owner_tax, (0,))
+                self.assertEqual(settlement.owner_draw_cents, (0,))
+                self.assertEqual(settlement.cash_margin, expected)
+                self.assertEqual(settlement.funded, funded)
+                self.assertEqual(settlement.unpaid, Decimal(0) if funded else Decimal('.001'))
 
     def test_owner_social_security_shares_reconcile_after_a_draw(self) -> None:
         """Allocate taxable benefits by each recipient's gross share and age."""

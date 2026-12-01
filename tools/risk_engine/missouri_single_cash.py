@@ -100,8 +100,7 @@ def settle_missouri_2027_single_cash(
 
     def margin(cents: int) -> Decimal:
         """Use the exhaustive oracle's unrounded cash comparison."""
-        available = Decimal(cash_before_draw_cents + cents - bills_due_cents).scaleb(-2)
-        return available - Decimal(str(quote(cents).current_tax_due))
+        return quote(cents).cash_margin(cash_before_draw_cents + cents - bills_due_cents)
 
     selected = 0
     best = margin(selected)
