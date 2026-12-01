@@ -53,23 +53,26 @@ def configure_preflight(model: ModuleType, years: dict[int, Year], annual_end: i
 
 def configure(
     model: ModuleType, baseline: Workbook, years: dict[int, Year], annual_end: int,
-    market_display: dict[tuple[str, str], str], *, ordered: bool = False, shared: bool = False,
+    market_display: dict[tuple[str, str], str], *, ordered: bool = False, shared: bool = False, marketplace: bool = False,
 ) -> None:
     """Install policy and result gates after the ordinary trial worksheets are authored."""
     first = years[FIRST_YEAR]
-    if not first.full_horizon or first.marketplace or first.ordered != ordered or (shared and not ordered):
+    if (not first.full_horizon or first.marketplace != marketplace or first.ordered != ordered
+            or (shared and not ordered) or (marketplace and not shared)):
         raise ValueError('The Oregon native workbook requires the full stress-year calculation.')
-    _bind_receipt(model, years, annual_end, extra_header_refs=ordered_receipt_refs() if ordered else (),
+    _bind_receipt(model, years, annual_end,
+                  extra_header_refs=ordered_receipt_refs(marketplace=marketplace) if ordered else (),
                   state_scoped=shared)
     model.put('Tax_Tables', 'A274', 'Oregon market policy version', 'label')
     model.put('Tax_Tables', POLICY_VERSION_CELL, POLICY_VERSION, 'note')
-    schema = state_catalog.ORDERED_NATIVE_SCHEMA if shared else ORDERED_SCHEMA if ordered else SCHEMA
+    schema = (state_catalog.ORDERED_MARKETPLACE_NATIVE_SCHEMA if marketplace else
+              state_catalog.ORDERED_NATIVE_SCHEMA if shared else ORDERED_SCHEMA if ordered else SCHEMA)
     model.put('Risk_Data', 'Z2', schema, 'note')
     model.put('Market_Paths', 'AL3', state_catalog.ORDERED_NATIVE_BATCH_GATE if shared else BATCH_GATE, 'report_caption')
     model.put('Risk_Data', 'Z1', receipt_freshness(model.cells['Risk_Data']['Z1'], shared=shared), 'report_caption')
 
     _context(model, baseline, with_state_policy=True, with_state_filing_runtime=True, with_state_catalog=True,
-             shared_catalog=shared)
+             shared_catalog=shared, marketplace=marketplace)
     if not shared:
         formula = model.cells['Market_Paths']['BB3']
         expected = f'="{state_catalog.NATIVE_CONTEXT}"'

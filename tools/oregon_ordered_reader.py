@@ -13,7 +13,9 @@ from openpyxl.workbook.workbook import Workbook
 
 import input_order
 from ordered_input_reader import OrderedInputs
-from oregon_dated_settlement import DATED_SCHEDULE, configure as author_dated_schedule, full_horizon_calendar
+from oregon_dated_settlement import (
+    DATED_SCHEDULE, MARKETPLACE_BASIS, MARKETPLACE_BASIS_ADDRESS, configure as author_dated_schedule, full_horizon_calendar,
+)
 from oregon_market_receipt import SHEET as RECEIPT_SHEET
 from oregon_market_runner import ORDERED_SCHEMA
 import oregon_state_details as details
@@ -21,7 +23,10 @@ from risk_engine.oregon_marketplace import OregonMarketplaceCoverage, _PUBLISHED
 from risk_engine.oregon_projection import OregonProjectionYear
 from risk_engine.scenario import _allocation
 from state_catalog import ORDERED_NATIVE_EDITOR, ORDERED_NATIVE_SCHEMA, ORDERED_PREVIEW_EDITOR, ORDERED_PREVIEW_SCHEMA
-from state_catalog import ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_MARKETPLACE_PREVIEW_SCHEMA, OREGON_PREVIEW_SCHEMA
+from state_catalog import (
+    ORDERED_MARKETPLACE_NATIVE_EDITOR, ORDERED_MARKETPLACE_NATIVE_SCHEMA, ORDERED_MARKETPLACE_PREVIEW_EDITOR,
+    ORDERED_MARKETPLACE_PREVIEW_SCHEMA, OREGON_PREVIEW_SCHEMA,
+)
 
 
 def _number(value: object, label: str, minimum: float, maximum: float) -> float:
@@ -226,6 +231,9 @@ def _read_market_preflight(raw: Workbook, cached: Workbook | None, version: str,
     entries = details.ENTRIES if marketplace else details.WORKER_ENTRIES
     form = _verified_form(raw, version, schema, entries)
     _validate_full_calendar(raw)
+    native_marketplace = marketplace and version == ORDERED_MARKETPLACE_NATIVE_EDITOR
+    if native_marketplace and raw[DATED_SCHEDULE][MARKETPLACE_BASIS_ADDRESS].value != MARKETPLACE_BASIS:
+        raise ValueError('Restore the Oregon Marketplace forecast basis.')
     selected = _whole(form['B4'].value, 'scenario number', 1, 3)
     column = 'DEF'[selected - 1]
 
@@ -314,7 +322,9 @@ def _read_market_preflight(raw: Workbook, cached: Workbook | None, version: str,
     if cached is not None:
         receipt = cached[RECEIPT_SHEET]
         active = cached['Inputs']
-        columns = 'NOPQRSTUV' if marketplace else 'NOPQR'
+        columns = 'NOPQRSTUVW' if native_marketplace else 'NOPQRSTUV' if marketplace else 'NOPQR'
+        if native_marketplace:
+            typed_coverage.append('t' + MARKETPLACE_BASIS)
         bound_fields = tuple(receipt[f'{col}6'].value for col in columns)
         statuses = ('missing', 'matching') if allow_matching else ('missing',)
         if (active['B4'].value != selected or active['B130'].value != opened or active['B147'].value != 'OK'
@@ -343,6 +353,12 @@ def read_catalog_marketplace_facts(raw: Workbook, cached: Workbook | None) -> Or
     """Check actual active and stress inputs for the shared Marketplace preview."""
     return _read_market_preflight(raw, cached, ORDERED_MARKETPLACE_PREVIEW_EDITOR,
                                   ORDERED_MARKETPLACE_PREVIEW_SCHEMA, marketplace=True)
+
+
+def read_catalog_marketplace_native_facts(raw: Workbook, cached: Workbook | None) -> OregonMarketPreflight:
+    """Require the exact coverage-aware writer and forecast basis in a saved workbook."""
+    return _read_market_preflight(raw, cached, ORDERED_MARKETPLACE_NATIVE_EDITOR,
+                                  ORDERED_MARKETPLACE_NATIVE_SCHEMA, allow_matching=True, marketplace=True)
 
 
 def read_market_preflight(path: Path, *, require_calculated: bool = True) -> OregonMarketPreflight:
