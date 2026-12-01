@@ -13,6 +13,7 @@ from pyopenvba.cfb import CFB
 from pyopenvba.vba import decompress
 
 import input_order
+from oregon_state_details import PREFLIGHT_SCHEMA as OREGON_ORDERED_PREFLIGHT_SCHEMA
 from ordered_input_runner import runner_source as ordered_runner_source
 from filing_native_candidate import verify_filing_candidate
 from filing_policy_runner import filing_policy_runner_source, reject_filing_runner_layout
@@ -63,8 +64,8 @@ def _runner_source(state_policy_preflight: bool, test_runner_source: str | None,
                    state_filing_preflight: bool = False, state_catalog_preflight: bool = False,
                    oregon_market_preflight: bool = False, ordered: bool = False) -> str:
     """Select one audited source without changing the published default."""
-    if ordered and not state_filing_preflight:
-        raise ValueError('The ordered input layout requires the combined filing preflight.')
+    if ordered and not (state_filing_preflight or state_catalog_preflight):
+        raise ValueError('The ordered input layout requires the combined filing or state catalog preflight.')
     if oregon_market_preflight:
         if (state_policy_preflight or multi_state_preflight or state_filing_preflight or state_catalog_preflight
                 or filing_candidate or test_runner_source is not None):
@@ -74,7 +75,8 @@ def _runner_source(state_policy_preflight: bool, test_runner_source: str | None,
         if (state_policy_preflight or multi_state_preflight or state_filing_preflight or filing_candidate
                 or test_runner_source is not None):
             raise ValueError('The state catalog must use only its reviewed preflight.')
-        return state_policy_runner_source(SOURCE.read_text(encoding='ascii'), with_state_catalog=True)
+        source = state_policy_runner_source(SOURCE.read_text(encoding='ascii'), with_state_catalog=True)
+        return ordered_runner_source(source) if ordered else source
     if state_filing_preflight:
         if state_policy_preflight or multi_state_preflight or filing_candidate or test_runner_source is not None:
             raise ValueError('The combined filing and state candidate must use only its reviewed preflight.')
@@ -173,6 +175,9 @@ def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: boo
         raise ValueError('The Kansas annual preview is macro-free.')
     if 'Risk_Data' in workbook.sheetnames and workbook['Risk_Data']['Z2'].value == OREGON_NATIVE_SCHEMA:
         raise ValueError('The native Oregon workbook requires its dedicated preflight.')
+    if ('Risk_Data' in workbook.sheetnames
+            and workbook['Risk_Data']['Z2'].value == OREGON_ORDERED_PREFLIGHT_SCHEMA):
+        raise ValueError('The ordered Oregon market preflight is macro-free.')
     if state_catalog_preflight:
         if 'Risk_Data' not in workbook.sheetnames or workbook['Risk_Data']['Z2'].value != state_catalog.NATIVE_SCHEMA:
             raise ValueError('The state catalog preflight requires the native v6 workbook.')

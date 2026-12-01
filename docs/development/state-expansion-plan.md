@@ -4,12 +4,12 @@ Add four full-year resident state options alongside California and Florida. Keep
 
 ## Published workbook and pilot
 
-The public workbook offers California and Florida for Single and Joint households. Choose the state in **Household and plan dates** on **Plan Inputs**. Four more states are in development. Windows remains unverified. [Current release](https://github.com/Jon-275/financial-model/releases/tag/v1.4.0)
+The public workbook offers California, Florida and Texas for Single and Joint households. Choose the state in **Household and plan dates** on **Plan Inputs**. Kansas, Missouri and Oregon are still in development. Windows remains unverified. [Current release](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0)
 
-| State in the pilot | What has been tested | What is still needed |
+| State | What has been tested | What is still needed |
 | --- | --- | --- |
-| Texas | Mac Excel reconciled Single and Joint. The 1,000-pair Single run, tagged PDF and previews match the candidate pinned by the release audit. [Desktop evidence](desktop-verification.md#texas-state-catalog-qualification) · [Release audit](https://github.com/Jon-275/financial-model/pull/156) | Verify the ordered **Plan Inputs** workbook and matching report. Finish protected release checks before packaging versioned downloads and activating the site. [Release workflow](../publishing.md#workbook-releases) |
-| Oregon | Mac Excel reconciled 1,000 pairs and all 33 stresses for Single and Joint using ordinary income and brokerage at cost. The separate Single Marketplace candidate passed the 2027 and 2028 Calc cases. [Mac evidence](oregon-native-market-evidence.md) · [Marketplace worksheet](https://github.com/Jon-275/financial-model/pull/160) | Verify Joint and Mac Excel Marketplace cases, then extend broader tax coverage and qualify the public workbook, report and guides. |
+| Texas | **Released in v1.5.0.** The ordered workbook, tagged report, website and guides cover Single and Joint. Mac Excel reconciled the 1,000-pair Single run and the 25-pair Joint run. Calc checked both profiles. [Ordered workbook evidence](desktop-verification.md#texas-ordered-inputs-qualification) | Review source years and policy changes with the other published states. [Annual review](../annual-tax-review.md) |
+| Oregon | The ordinary-income candidate reconciled 1,000 pairs and 33 stresses for each filing choice in Mac Excel. Separate dated Marketplace cases also passed in Calc and Mac Excel, including Joint coverage changes and the ordered input flow. [Ordinary-income evidence](oregon-native-market-evidence.md) · [Marketplace evidence](#joint-oregon-marketplace-worksheet-verification) | Carry the dated rules into the shared native workbook. Verify the supported income, withdrawal and filing cases, then qualify the public workbook, report and guides. |
 | Kansas | The independent 2026 and 2027 estimates are merged. The guarded 2027 worksheet reconciled Single and Joint in Calc. [2027 worksheet](https://github.com/Jon-275/financial-model/pull/159) · [Planning years](https://github.com/Jon-275/financial-model/pull/133) | Carry the forecast into the full workbook and check Mac Excel, market runs and reports. |
 | Missouri | The 2026 resident estimate uses classified owner income. The guarded 2027 worksheet repriced proposed draws for ordinary-income Single and Joint cases in Calc. It reconciled both owners' balances, cash and liabilities in a dated 2028 opening. [Annual settlement](model-contracts.md#missouri-annual-settlement-and-dated-opening) · [Worksheet](model-contracts.md#missouri-proposed-draw-worksheet) | Confirm the 2027 state schedule and extend the proof to additional income. Add automatic worksheet draw selection, qualify a dated policy for the next cash year, and verify Mac Excel, market trials and reports. |
 
@@ -48,7 +48,7 @@ The fictional release starts with 2026 opening balances and first models cash fl
 | Oregon multi-year reference | The independent model follows dated tax and payroll rules through annual settlement and market repricing. Fictional Single and Joint fixtures each completed 1,000 market pairs and the 33 standard stresses, including coverage through age 105. [Calendar PR #143](https://github.com/Jon-275/financial-model/pull/143) · [Withdrawals PR #144](https://github.com/Jon-275/financial-model/pull/144) · [Reference PR #146](https://github.com/Jon-275/financial-model/pull/146) | Use the independent model to verify the next workbook tax cases. |
 | Oregon dated workbook settlement | Mac Excel saved and reopened the guarded two-year Single and Joint trials with the same results. Calc matched the longer dated projection, including required minimum distributions and longevity stress through age 105. [Two-year settlement PR #147](https://github.com/Jon-275/financial-model/pull/147) · [Full-horizon preview PR #150](https://github.com/Jon-275/financial-model/pull/150) | Carry the dated settlement through the additional tax cases. |
 | Oregon native market preflight | **Mac verified.** Single and Joint each completed 1,000 pairs and all 33 standard stresses. Both saved and reopened with 2,033 outcomes and a matching policy receipt. Each matched the independent annual calculation and all three ranked funding histories. [Native candidate PR #151](https://github.com/Jon-275/financial-model/pull/151) · [Exact Mac evidence](oregon-native-market-evidence.md) | Qualify the public workbook, PDF, and guides after broader tax coverage passes. Windows remains unverified. |
-| Oregon Marketplace credit | The dated independent candidate binds confirmed coverage, premiums, and the federal guideline to each year's draw. Calc verified the Single worksheet at the 400% cutoff and in the fixed 4% inflation trial. [Independent candidate](https://github.com/Jon-275/financial-model/pull/154) · [Worksheet evidence](https://github.com/Jon-275/financial-model/pull/160) | Check Joint and Mac Excel, then expand investment income, benefits, conversions and survivor filing. |
+| Oregon Marketplace credit | The dated candidate uses each year's confirmed coverage, premiums and federal guideline to price withdrawals. Calc verified the Single cutoff and fixed 4% inflation. Calc and Mac Excel matched the Joint member and Medicare cases. [Independent candidate](https://github.com/Jon-275/financial-model/pull/154) · [Joint worksheet evidence](#joint-oregon-marketplace-worksheet-verification) | Carry the correct credit through saved native runs. Expand coverage for investment income, benefits, conversions and survivor filing. |
 
 A local integration rehearsal combined the planned tax, worksheet, runner and report changes. The combined set passed 267 risk tests, 175 native tests, the report and documentation checks, and the Kansas, Oregon and separate-return Calc fixtures. The Texas Calc comparison also matched Florida and legacy California and exercised two Roth conversion amounts.
 
@@ -58,7 +58,7 @@ A local integration rehearsal combined the planned tax, worksheet, runner and re
 2. **Kansas and Oregon.** Implement the income adjustment and payroll components in separate PRs. Supply only the additional scenario facts each state needs. Reconcile bracket and deduction boundaries, Social Security and pension treatment, Roth conversions and investment income. Verify Oregon’s per-worker wage bases and any hours-based employee assessment around the calendar-year boundary.
 3. **Missouri.** Add owner amounts where the source of income matters. Allocate each spouse’s Missouri AGI from wages, benefits, accounts, gains and adjustments before dividing taxable income. Preserve the surviving spouse’s income and balances after the modeled transition. Check one-earner and asymmetric two-earner households, owner withdrawals, capital gains and losses, and the survivor year. Require an actual owner amount where the result depends on it.
 4. **Workbook and reports.** Under **Household and plan dates** on **Plan Inputs**, extend **State tax jurisdiction** as each policy qualifies. Keep **Household filing profile** in the same section and preserve the scenario columns. Show the selected state name and opening filing status on the results and identify the state policy year. Explain the Missouri combined return in the guide and show local and cross-border limits where relevant. Keep the fictional workbook, tagged PDF, previews and guides on the same release.
-5. **Verify and publish.** Reconcile all 12 state and household combinations in the base plan and a live market trial. Verify year boundaries, stale results after a selection change, retained history, and rejection of unsupported codes. Open and save the exact public candidate in Mac Excel, run 1,000 pairs and 33 stresses, and compare the native PDF and tagged report with the saved values. Publish only after the protected PR checks pass. Record each policy, source, fixture and release in T3. Windows remains unverified.
+5. **Verify and publish.** Reconcile the base plan and a live market trial for every state and household combination in the release. The full six-state roadmap covers 12 combinations. Verify year boundaries, stale results after a selection change, retained history and rejection of unsupported codes. Open and save the exact public candidate in Mac Excel, run 1,000 pairs and 33 stresses, and compare the native PDF and tagged report with the saved values. Publish only after the protected PR checks pass. Record each policy, source, fixture and release in T3. Windows remains unverified.
 
 ### Oregon integration order
 
@@ -75,6 +75,16 @@ Repeat the independent market check with `PYTHONPATH=tools python3 tests/oregon_
 - Older workbooks keep their existing financial results and format-specific rules. A migration preserves the user’s inputs and recalculates the market run under the new identity.
 - For the same supported facts and year, workbook formulas and the independent calculation agree on taxes, funding and any shortfall. Scope warnings identify missing state-specific facts before a run.
 
+## Ordered Oregon Market preflight
+
+On November 30, 2026, Excel for Mac 16.115.26112215 recalculated, saved and reopened three macro-free workbooks built from `03029d4ee58c66f63e4b26f7d3b2315d52ab78b4`. The independent comparison checked that the Joint base stopping in 2027 still needed hours for a 2028 stress, that a Single plan used the scenario 2 column and that an employed spouse with missing hours blocked calculation. Calc matched the same scope and results. The preflight does not save market batches. Windows remains unverified.
+
+| Fictional copy | Mac save SHA-256 |
+| --- | --- |
+| Joint with stress-year spouse hours | `99cef9ee34918cbe13559a674ccd9c312450893ce895b7d6e0299f8d3f7c9dfc` |
+| Single in scenario 2 | `f6fff46f1c8eec5874e4181364136589146abe936a36698d586cf94096f0c3f7` |
+| Missing hours for a working spouse | `2eb7b0f54c26d416e8771b5d1d9b5fd6365d89c3adccf32c71b0223cb6da4311` |
+
 ## Joint Oregon Marketplace worksheet verification
 
 The dated diagnostic accepts separate Marketplace eligibility for each adult in 2027 and projected 2028. The poverty guideline comes from the tax household, and the benchmark premium comes from the adults covered in that year. Calc passed 12 cases. Excel for Mac 16.115.26112215 saved and reopened three Joint cases on November 30, 2026. The independent calculation checked draw, credit, Oregon tax, total tax, closing balances and cash.
@@ -86,6 +96,14 @@ The dated diagnostic accepts separate Marketplace eligibility for each adult in 
 | Ineligible Medicare spouse | Both the base and trial ledgers withheld the projection. | `a1a9902f29e7c7ee0f0ae42f69d22e0901555636ff37ab17b633b54953234b6b` |
 
 This worksheet is a development preview with saved market batches disabled. Windows remains unverified. [Build and verify the Oregon worksheet](../../tests/README.md#verify-the-oregon-candidate-worksheet)
+
+### Ordered Oregon Marketplace preview
+
+The ordered version places dated eligibility by adult and worker hours on **State Details**. Open it from the section index on **Plan Inputs** and use the same scenario column on both sheets. The independent reader checks each entry and its year and adult before comparing saved results.
+
+Calc verified the Joint projection and fixed 4% inflation trial. Excel for Mac 16.115.26112215 saved and reopened the ordered Joint case and the ineligible Medicare spouse case, then both matched the independent check. The Joint save had SHA-256 `b7f0c6bce0c9452dd40868efaf240fd57c2bffea89ed3ee353f17c1929449794`. The refusal save had SHA-256 `c0bdc6f0d0e617494e1552ce4ce4d9b963e2fa6f61e1d0ee0108f7c4ec01d87a`.
+
+This worksheet is a development preview with saved market batches disabled. Windows remains unverified.
 
 ### Missouri proposed-draw Mac evidence
 

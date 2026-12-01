@@ -1,8 +1,8 @@
 # Try the example
 
-Open the fictional plan for one person in Florida. Save the first result, then see how a later retirement age changes the plan. You can compare the base results before running market risk.
+Open the fictional plan for one person in Texas. Save the first result, then see how a later retirement age changes the plan. You can compare the base results before running market risk.
 
-[Download v1.4.0 for Excel for Mac](https://github.com/Jon-275/financial-model/releases/download/v1.4.0/retirement-model.xlsm) · [View the v1.4.0 example report](https://github.com/Jon-275/financial-model/releases/download/v1.4.0/retirement-plan-example.pdf)
+[Download v1.5.0 for Excel for Mac](https://github.com/Jon-275/financial-model/releases/download/v1.5.0/retirement-model.xlsm) · [View the v1.5.0 example report](https://github.com/Jon-275/financial-model/releases/download/v1.5.0/retirement-plan-example.pdf)
 
 ## Start Here: save a copy
 
@@ -12,7 +12,7 @@ On **Start Here**, choose **Open Plan Inputs**.
 
 ## Plan Inputs and Summary
 
-1. Enter **1** in **Scenario to view or edit (1–3)** and confirm **Example plan**. In **Household and plan dates**, confirm Florida (`FL`), `Single`, the opening year, and the ages.
+1. Enter **1** in **Scenario to view or edit (1–3)** and confirm **Example plan**. In **Household and plan dates**, confirm Texas (`TX`), `Single`, the opening year and the ages.
 2. Read **Pay and retirement income**, **Savings and contributions**, and **Spending and healthcare**. Keep the fictional figures. At **Review your plan**, choose **Open Summary** and save the first result.
 3. Return to **Household and plan dates**. Change only **Retirement age** from **60** to **65** in **Example plan**. Compare the base results on **Summary**. If you want to compare market results, run market risk again after the edit.
 4. Restore the retirement age or close your practice copy. For a second one-input comparison, change one savings contribution. [Investing early lesson](investing-early.md)
@@ -25,7 +25,7 @@ If a plan shows a shortfall, find the first unpaid cost and the age and year it 
 
 When you want to test market outcomes, review the investment mix on **Asset_Allocation**. On **Risk_Settings**, enter **100** in **Paired market paths** (**B29**) for exploration. For comparisons, keep the seed, pair count, return convention and inflation settings consistent across plans.
 
-If your organization permits macros, close other workbooks, return to **Summary** and choose **Run market risk**. Watch Excel's status bar and wait for **Risk results are current**. [Settings and result definitions](risk-analysis.md)
+Close other workbooks. If Excel asks, enable macros for this workbook only if you trust the file. On **Summary**, choose **Run market risk**. Watch Excel's status bar and wait for **Risk results are current**. [Settings and result definitions](risk-analysis.md)
 
 Use 1,000 pairs for a final report. Runtime depends on your Mac and plan. [Measured runtimes](risk-analysis.md#measured-runtime)
 
@@ -53,6 +53,6 @@ If you see more or fewer than six pages, select only **Summary** and check **Act
 
 ### Macros are blocked
 
-Keep your existing macro policy. Use the input sheet and **Summary** for the base projection. Excel for the web can show saved results. Running market risk requires desktop Excel with macros permitted.
+With macros off, use **Plan Inputs** and **Summary** for the base projection. Excel for the web can show saved results. Running market risk requires macros in desktop Excel.
 
 [Ask for help](https://github.com/Jon-275/financial-model/issues/new/choose) with the planner version or download date, Excel and macOS versions, steps and exact message. Use fictional figures. Do not attach a personal workbook or report.
