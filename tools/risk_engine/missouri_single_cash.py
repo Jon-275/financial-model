@@ -8,7 +8,7 @@ from functools import cache
 from itertools import pairwise
 
 from .missouri_bracket_forecast import MissouriBracketForecast
-from .missouri_cash_intervals import MAX_AGI, MAX_CASH_CENTS, band_spans, first_true, select_cash_cent
+from .missouri_cash_intervals import MAX_AGI, MAX_CASH_CENTS, band_spans, first_true, require_cash_adjustment, select_cash_cent
 from .missouri_cash_oracle import Missouri2027CashSettlement
 from .missouri_funding import Missouri2027OwnerFundingQuote, MissouriFundingInputs, MissouriOwnerDraw, quote_missouri_2027_owner_draws
 from .missouri_tax import _FEDERAL_DEDUCTION_BOUNDS, _PRIVATE_PENSION_CAP, _PRIVATE_PENSION_SINGLE_LIMIT
@@ -37,6 +37,7 @@ def _cash_spans(
 def settle_missouri_2027_single_cash(
     brackets: MissouriBracketForecast, tables: TaxTables, income: MissouriFundingInputs,
     owner: MissouriOwnerDraw, *, cash_before_draw_cents: int, bills_due_cents: int,
+    cash_adjustment: Decimal = Decimal(0),
 ) -> Missouri2027CashSettlement:
     """Find the first funded or earliest best-margin cent for one ordinary-income filer.
 
@@ -44,11 +45,13 @@ def settle_missouri_2027_single_cash(
     income and accessible draw together may reach $200,000. Federal payroll
     tax may be supplied as a fixed amount. Cash and bills may each reach
     $1 million. Other income and adjustments must be zero. The existing quote prices each
-    tested cent. The result reports how many distinct points were quoted.
+    tested cent. Prior cash net of liabilities is supplied in unrounded dollars.
+    The result reports how many distinct points were quoted.
     """
     if any(type(cents) is not int or not 0 <= cents <= MAX_CASH_CENTS
            for cents in (cash_before_draw_cents, bills_due_cents)):
         raise ValueError('Supply cash and bills in nonnegative whole cents up to $1 million each.')
+    require_cash_adjustment(cash_adjustment)
     if not isinstance(income, MissouriFundingInputs) or not isinstance(owner, MissouriOwnerDraw):
         raise ValueError('Supply the classified Missouri Single income and actual owner balances.')
     person = owner.income
@@ -78,10 +81,10 @@ def settle_missouri_2027_single_cash(
 
     def margin(cents: int) -> Decimal:
         """Use the exhaustive oracle's unrounded cash comparison."""
-        return quote(cents).cash_margin(cash_before_draw_cents + cents - bills_due_cents)
+        return quote(cents).cash_margin(cash_before_draw_cents + cents - bills_due_cents, cash_adjustment=cash_adjustment)
 
     selected, chosen_margin = select_cash_cent(_cash_spans(brackets, income.ordinary_income, capacity, quote), margin)
     return Missouri2027CashSettlement(
         1, cash_before_draw_cents, bills_due_cents, (selected,), chosen_margin, quote.cache_info().misses,
-        quote(selected),
+        quote(selected), cash_adjustment=cash_adjustment,
     )

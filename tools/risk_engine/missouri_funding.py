@@ -108,15 +108,19 @@ class Missouri2027OwnerFundingQuote:
         """Combine current federal and state liability, counting payroll once."""
         return self.federal.total_tax + self.missouri.tax.total_tax
 
-    def cash_margin(self, cash_for_tax_cents: int) -> Decimal:
-        """Compare exact available cents with the sum of individual quoted taxes."""
+    @property
+    def cash_tax_due(self) -> Decimal:
+        """Sum the individual quoted taxes without rounding any cash components."""
         amounts = (
             self.federal.federal_ordinary, self.federal.federal_gains, self.federal.niit, self.federal.amt,
             self.federal_payroll_tax, *self.missouri.tax.owner_tax,
         )
         # Converting a float aggregate would carry its addition error into the funding decision.
-        tax = sum((Decimal(str(amount)) for amount in amounts), Decimal(0))
-        return Decimal(cash_for_tax_cents).scaleb(-2) - tax
+        return sum((Decimal(str(amount)) for amount in amounts), Decimal(0))
+
+    def cash_margin(self, cash_for_tax_cents: int, *, cash_adjustment: Decimal = Decimal(0)) -> Decimal:
+        """Compare exact available cash and prior-year carry with current tax."""
+        return Decimal(cash_for_tax_cents).scaleb(-2) + cash_adjustment - self.cash_tax_due
 
     @property
     def closing_balances(self) -> tuple[float, ...]:
