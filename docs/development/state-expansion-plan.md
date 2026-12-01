@@ -142,6 +142,22 @@ On November 30, 2026, Excel for Mac 16.115.26112215 ran five pairs and all 33 st
 
 With missing hours for a working spouse, the runner stopped before starting and preserved the results status, outcome count, selector and receipt status. The verifier compares the saved VBA source, including Excel's changes to the casing of two member names. The [reproduction steps](../../tests/README.md#verify-the-ordered-oregon-candidate) use ordinary income and brokerage cash held at cost. They exclude Marketplace credits, conversions and survivor filing. Integrating Oregon into the shared public workbook and qualifying that package remain open. Windows remains unverified.
 
+## Shared four-state workbook preview
+
+The macro-free workbook at `43261f513dd58353d256dd91e5de93d134da5b81` combines California, Florida, Texas and guarded Oregon on **Plan Inputs**. Calc matched all six already released state and filing combinations to the v6 workbook and checked Oregon Single and Joint. An inactive Oregon calendar neither changes another state's results nor populates its Oregon receipt.
+
+On November 30, 2026, Excel for Mac 16.115.26112215 saved and reopened five pinned copies. California Joint and Texas Single each matched 2,074 base and live trial values to v6. Independent Oregon wage cash matched both profiles for the 2028 stress year. The stress reached age 105 in 2069. A duplicate Oregon fiscal year withheld both ledgers. All copies kept saved market batches unavailable.
+
+| Fictional copy | Source SHA-256 | Mac save SHA-256 |
+| --- | --- | --- |
+| Oregon Single | `98f53df642442c1b73bb6964742e5cf07805bb9f708905cc86df54f3953bbf2b` | `5e0629c999787a830a4dfd7d1e6249d06ed2d8504014dd5265bce2f2c3de838c` |
+| Oregon Joint | `16f0c9154f24bfe39fc7141b23017afea56a69f4e3428442e1bbaa4355173505` | `f2b3c110b18d9df29e190292bd3a28009948967096a4e3bb072c7134e4a1f5a8` |
+| Duplicate Oregon fiscal year | `856949b3c80cb7e2d00fd45de1e637c68a8813a8ecece1d3fe92aa36991cebd4` | `836c90a42f7d8a30824fc061efdddf429c9dc7632772139797028605ecd5706f` |
+| California Joint | `7efce2936d4df956680edbe886dda55986ed9aaf3c9204ea087766e2308b386c` | `5e2986d06c7254567e4d527056a8594eb10c21854c614fb189fbfc0eae3f6f48` |
+| Texas Single | `bbf057d509cb577b87cb7f04bdcbf2b148d0ba08ed420967c3e34d6c5ffc99d4` | `aa680c198ed044bded5d7bf2d0063c844d661b737243ec0f9cee6b8125eb8100` |
+
+The enlarged workbook moves some common cash inputs outside the v6 runner's refresh range. The next native version needs to cover the expanded dependencies and bind the selected state's rules to the batch. This is a development preview. Windows remains unverified.
+
 ## Joint Oregon Marketplace worksheet verification
 
 The dated diagnostic accepts separate Marketplace eligibility for each adult in 2027 and projected 2028. The poverty guideline comes from the tax household, and the benchmark premium comes from the adults covered in that year. Calc passed 12 cases. Excel for Mac 16.115.26112215 saved and reopened three Joint cases on November 30, 2026. The independent calculation checked draw, credit, Oregon tax, total tax, closing balances and cash.

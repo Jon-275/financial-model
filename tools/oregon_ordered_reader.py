@@ -19,6 +19,7 @@ import oregon_state_details as details
 from risk_engine.oregon_marketplace import OregonMarketplaceCoverage
 from risk_engine.oregon_projection import OregonProjectionYear
 from risk_engine.scenario import _allocation
+from state_catalog import ORDERED_PREVIEW_EDITOR, ORDERED_PREVIEW_SCHEMA
 from state_catalog import OREGON_PREVIEW_SCHEMA
 
 
@@ -196,10 +197,9 @@ def _validate_full_calendar(raw: Workbook) -> None:
             raise ValueError(f'Restore the Oregon fiscal policy at {DATED_SCHEDULE}!{address}.')
 
 
-def _read_market_preflight(raw: Workbook, cached: Workbook | None, *, native: bool = False) -> OregonMarketPreflight:
+def _read_market_preflight(raw: Workbook, cached: Workbook | None, version: str, schema: str, *,
+                           allow_matching: bool = False) -> OregonMarketPreflight:
     """Bind exact physical worker hours to active and stress year coverage."""
-    version, schema = ((details.NATIVE_VERSION, ORDERED_SCHEMA) if native else
-                       (details.MARKET_PREFLIGHT_VERSION, details.PREFLIGHT_SCHEMA))
     form = _verified_form(raw, version, schema, details.WORKER_ENTRIES)
     _validate_full_calendar(raw)
     selected = _whole(form['B4'].value, 'scenario number', 1, 3)
@@ -262,7 +262,7 @@ def _read_market_preflight(raw: Workbook, cached: Workbook | None, *, native: bo
         receipt = cached[RECEIPT_SHEET]
         active = cached['Inputs']
         bound_fields = tuple(receipt[f'{col}6'].value for col in 'NOPQR')
-        statuses = ('missing', 'matching') if native else ('missing',)
+        statuses = ('missing', 'matching') if allow_matching else ('missing',)
         if (active['B4'].value != selected or active['B130'].value != opened or active['B147'].value != 'OK'
                 or receipt['B2'].value is not True or receipt['B5'].value is not True
                 or receipt['B3'].value not in statuses
@@ -274,13 +274,19 @@ def _read_market_preflight(raw: Workbook, cached: Workbook | None, *, native: bo
 
 def read_ordered_market_facts(raw: Workbook, cached: Workbook | None) -> OregonMarketPreflight:
     """Read the exact ordered native identity, worker facts and fiscal schedule."""
-    return _read_market_preflight(raw, cached, native=True)
+    return _read_market_preflight(raw, cached, details.NATIVE_VERSION, ORDERED_SCHEMA, allow_matching=True)
+
+
+def read_catalog_oregon_facts(raw: Workbook, cached: Workbook | None) -> OregonMarketPreflight:
+    """Verify the active Oregon identity and live receipt in the shared preview."""
+    return _read_market_preflight(raw, cached, ORDERED_PREVIEW_EDITOR, ORDERED_PREVIEW_SCHEMA)
 
 
 def read_market_preflight(path: Path, *, require_calculated: bool = True) -> OregonMarketPreflight:
     """Read ordinary-income layout facts without admitting a saved market batch."""
+    version, schema = details.MARKET_PREFLIGHT_VERSION, details.PREFLIGHT_SCHEMA
     with closing(load_workbook(path, read_only=True, data_only=False)) as raw:
         if require_calculated:
             with closing(load_workbook(path, read_only=True, data_only=True)) as cached:
-                return _read_market_preflight(raw, cached)
-        return _read_market_preflight(raw, None)
+                return _read_market_preflight(raw, cached, version, schema)
+        return _read_market_preflight(raw, None, version, schema)
