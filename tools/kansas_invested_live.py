@@ -24,7 +24,6 @@ _FINANCIAL_PROJECTION_COLUMNS = (
 )
 _TRIAL_STATUS = 'Market_Paths!$AL$7'
 _INVALID_PATH = '"Review the trial year, return or loss carryover"'
-_BENEFIT_PATHS = 'OR(B3<=2000,B3=2001,B3=2101,B3=2201)'
 SETTLEMENT_STATUS = ('=IFERROR(IF(J3<>"OK",J3,IF(B3=0,"Choose a paired trial",'
                      'IF(AND(Trial_Inputs!B70>1,COUNT(Trial_Projection!$AT$6:$AT$130)=Trial_Inputs!B70-1,'
                      'COUNTIF(Trial_Cash_Flow!$AM$5:$AM$130,"OK")=Trial_Inputs!B70,'
@@ -101,9 +100,6 @@ def inspection_formula(inspection: str, standard_selector: str | None = None, *,
     if standard_selector is not None:
         selector = f'AND(ISNUMBER(B3),B3=INT(B3),{standard_selector})'
         selection_tip = 'Choose a listed seeded pair or standard stress'
-    if social_security:
-        selector = f'AND({selector},{_BENEFIT_PATHS})'
-        selection_tip = 'Choose a seeded pair, 2001, 2101 or 2201'
     checks = (
         ('EXACT(Inputs!B129,"OK")', 'Inputs!B129'),
         (selector, f'"{selection_tip}"'),
@@ -179,6 +175,3 @@ def configure(model: ModuleType, years: dict[int, KansasWorksheetInputs], inspec
         put('Risk_Trials', 'A4', 'Early-loss pairs use 2001–2013 and 2101–2113. Use 2201–2207 for named stresses.',
             'report_caption')
         put('Risk Results', 'B4', 'Use Risk_Trials to inspect a seeded path or standard stress.', 'report_caption')
-    if social_security:
-        put('Risk_Trials', 'A4', 'Use 2001 or 2101 for an early loss, or 2201 for 4% inflation.', 'report_caption')
-        put('Risk Results', 'B4', 'Inspect a seeded pair or one of the listed Kansas benefit stresses.', 'report_caption')

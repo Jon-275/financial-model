@@ -4,6 +4,7 @@ from argparse import ArgumentParser
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr
 from io import StringIO
+from os import environ
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import NamedTuple
@@ -18,6 +19,7 @@ from test_risk_kansas_invested_live_trial import LegacyMedicare, reference, stag
 from test_risk_kansas_invested_social_security import CASES as ANNUAL_FIXTURES, build
 from test_risk_kansas_invested_stresses import STRESS_SETTINGS, stress_references, stressed_market
 from test_risk_kansas_social_security import published_inclusion
+from test_risk_kansas_standard_stresses import STRESS_CODES
 from test_risk_kansas_variable_cpi import tamper_formula
 from workbook_recalc import recalculate
 from xlsx_read import Workbook
@@ -27,6 +29,8 @@ FLAG = '--test-kansas-invested-benefit-trials'
 SCHEMA = 'workbook-kansas-invested-benefit-trials-v1'
 SINGLE = ANNUAL_FIXTURES['single'][0]
 JOINT = {**ANNUAL_FIXTURES['joint'][0], 'D52': 23_000}
+LONG_SINGLE = {**SINGLE, 'D26': 340_000, 'D37': 135_000, 'D52': 99_000, 'D88': 105}
+LONG_JOINT = {**JOINT, 'D26': 600_000, 'D37': 222_000, 'D52': 175_000, 'D88': 105}
 
 
 class TrialCase(NamedTuple):
@@ -46,14 +50,22 @@ ACTIVE = {
     'single-inflation': TrialCase(SINGLE, 2201, cutoff=True),
     'joint-inflation': TrialCase(JOINT, 2201, cutoff=True),
     'single-deflation': TrialCase(SINGLE, 3, {**STRESS_SETTINGS, 'B33': .04}),
+    'long-single-2204': TrialCase(LONG_SINGLE, 2204),
+    'long-joint-2205': TrialCase(LONG_JOINT, 2205),
 }
+STANDARD = {f'{profile}-{code}': TrialCase(inputs, code)
+            for profile, inputs in (('single', SINGLE), ('joint', JOINT))
+            for code in STRESS_CODES}
+REPRESENTATIVE = (2013, 2113, *range(2202, 2208))
 INACTIVE = {
-    'unlisted-stress': TrialCase(SINGLE, 2204),
+    'unlisted-stress': TrialCase(SINGLE, 2208),
     'fractional-claim': TrialCase({**JOINT, 'D45': 67.5}, 1002),
     'wrong-claim-relay': TrialCase(JOINT, 1002),
     'wrong-benefit-index': TrialCase(SINGLE, 2),
     'wrong-benefit-formula': TrialCase(SINGLE, 2),
     'wrong-carry': TrialCase(SINGLE, 2),
+    'spouse-over-stress-age': TrialCase({**JOINT, 'D9': 65}, 2204),
+    'worthless-stress': TrialCase(SINGLE, 2001, {**STRESS_SETTINGS, 'B14': -1}),
 }
 CHANGES = {
     'wrong-claim-relay': ('Trial_Inputs', 'B45', '68'),
@@ -61,7 +73,7 @@ CHANGES = {
     'wrong-benefit-formula': ('Trial_Projection', 'N8', '12345'),
     'wrong-carry': ('Trial_Projection', 'BW7', '0'),
 }
-CASES = ACTIVE | INACTIVE
+CASES = ACTIVE | STANDARD | INACTIVE
 
 
 def check_identity(unit: unittest.TestCase, book: Workbook) -> None:
@@ -85,13 +97,13 @@ def check_trial(unit: unittest.TestCase, book: Workbook, name: str, tables: TaxT
         start = 8 if name in ('wrong-benefit-index', 'wrong-benefit-formula', 'wrong-carry') else 6
         if start == 8:
             unit.assertIsInstance(projection['AT7'].value, (int, float))
-        else:
+        elif name != 'worthless-stress':
             unit.assertEqual(book['Trial_Inputs']['B70'].value, 0)
         for row in range(start, 10):
             for col in ('AI', 'AT', 'V'):
                 unit.assertIn(projection[f'{col}{row}'].value, ('', None))
         return
-    inputs, code, settings, cutoff = ACTIVE[name]
+    inputs, code, settings, cutoff = CASES[name]
     unit.assertEqual(book['Risk_Trials']['B3'].value, code)
     unit.assertEqual(book['Inputs']['B129'].value, 'OK')
     unit.assertEqual((book['Trial_Inputs']['B44'].value, book['Trial_Inputs']['B45'].value),
@@ -104,6 +116,7 @@ def check_trial(unit: unittest.TestCase, book: Workbook, name: str, tables: TaxT
     for prefix, years in (('', base), ('Trial_', expected)):
         for row, year in enumerate(years, 6):
             p, cash = book[prefix + 'Projection'], book[prefix + 'Cash_Flow']
+            health = book[prefix + 'Healthcare']
             for col, amount in year.projection.items():
                 tolerance = 0 if col in ('B', 'C', 'D') else 1e-10 if col == 'H' else .011
                 unit.assertAlmostEqual(p[f'{col}{row}'].value, amount, delta=tolerance, msg=f'{prefix}Projection!{col}{row}')
@@ -112,12 +125,15 @@ def check_trial(unit: unittest.TestCase, book: Workbook, name: str, tables: TaxT
                     tolerance = .011 if col == 'AE' else 1e-10
                     unit.assertAlmostEqual(book['Market_Paths'][f'{col}{row+1}'].value, amount,
                                            delta=tolerance, msg=f'Market_Paths!{col}{row+1}')
+                unit.assertAlmostEqual(health[f'AH{row}'].value, year.medical, delta=.011, msg=f'{prefix}Healthcare!AH{row}')
+            unit.assertAlmostEqual(health[f'L{row}'].value, year.surcharge, delta=.011, msg=f'{prefix}Healthcare!L{row}')
             p = year.projection
             for col, amount in {'C': p['N'] + p['O'], 'M': p['AV'], 'Q': year.unpaid,
                                 'Y': sum(p[key] for key in ('N', 'O', 'V', 'W'))}.items():
                 unit.assertAlmostEqual(cash[f'{col}{row}'].value, amount, delta=.011, msg=f'{prefix}Cash_Flow!{col}{row}')
     unit.assertAlmostEqual(trial['H7'].value, expected[-1].closing_portfolio, delta=.011)
-    loss, carry, claim, after = (year.projection for year in expected)
+    unit.assertIn(projection[f'AT{6+len(expected)}'].value, ('', None))
+    loss, carry, claim, after = (year.projection for year in expected[:4])
     unit.assertEqual((loss['N'], carry['AI']), (0, 0))
     unit.assertLess(loss['AE'], 0)
     unit.assertGreater(loss['BW'], 0)
@@ -139,6 +155,12 @@ def check_trial(unit: unittest.TestCase, book: Workbook, name: str, tables: TaxT
         unit.assertEqual(after['N'], claim['N'])
     if name == 'joint-flexible-loss':
         unit.assertGreater(expected[1].market['AE'], 0)
+    if name.startswith('long-'):
+        unit.assertEqual(expected[-1].projection['C'], 105)
+        unit.assertGreater(expected[-1].projection['N'], 0)
+        first_rmd_age = next(year.projection['C'] for year in expected if year.projection['S'] > 0)
+        first_surcharge_age = next(year.projection['C'] for year in expected if year.surcharge > 0)
+        unit.assertEqual((first_rmd_age, first_surcharge_age), (73, 69) if name == 'long-single-2204' else (75, 71))
 
 
 class KansasInvestedBenefitTrialTests(unittest.TestCase):
@@ -176,8 +198,12 @@ class KansasInvestedBenefitTrialTests(unittest.TestCase):
                 return recalculate(draft, out, folder / f'{name}-profile', str(SOFFICE), 360)
 
             tables, divisors, medicare = stress_references()
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                for name, path in zip(CASES, pool.map(calculate, CASES), strict=True):
+            standards = (tuple(STANDARD) if environ.get('KANSAS_INVESTED_BENEFIT_STRESS_MATRIX') == 'all'
+                         else tuple(name for name, case in STANDARD.items() if case.code in REPRESENTATIVE))
+            cases = (*ACTIVE, *standards, *INACTIVE)
+            workers = int(environ.get('KANSAS_INVESTED_BENEFIT_STRESS_WORKERS', '2'))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for name, path in zip(cases, pool.map(calculate, cases), strict=True):
                     with self.subTest(name=name), Workbook(path) as book:
                         check_trial(self, book, name, tables, divisors, medicare)
 

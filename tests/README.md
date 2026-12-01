@@ -268,19 +268,22 @@ Mac Excel 16.115.26112215 recalculated, saved and reopened the two profiles and 
 
 ## Verify Kansas invested benefit trials
 
-Build with `--test-kansas-invested-benefit-trials`. Confirm the brokerage tax facts, benefit amount and first full benefit age for the active household. On **Risk_Trials**, enter a seeded fixed or flexible pair, 2001 or 2101 for the first early-loss pair, or 2201 for the 4% inflation stress. Row 7 shows the settlement status. **Trial_Projection** shows the selected brokerage sale, loss carry, federal benefit inclusion and Kansas state tax.
+Build with `--test-kansas-invested-benefit-trials`. Confirm the brokerage tax facts, benefit amount and first full benefit age for the active household. On **Risk_Trials**, enter a seeded fixed or flexible pair or one of the 33 standard stresses. The early-loss codes are 2001–2013 for fixed spending and 2101–2113 for flexible spending. Codes 2201–2207 cover inflation, longer lives, combined shocks and medical spending. Row 7 shows the settlement status. **Trial_Projection** shows the selected brokerage sale, loss carry, federal benefit inclusion and Kansas state tax.
 
 The selected path uses its own price index to start the benefit and retains the highest benefit price index reached since the claim. The worksheet checks that each trial keeps the admitted benefit and claim age and uses the preceding year's settled loss. An incorrect price, benefit or carry withholds that year and later results. This private workbook inspects one live path at a time.
 
 ```sh
 PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_invested_benefit_trials.py'
+KANSAS_INVESTED_BENEFIT_STRESS_MATRIX=all PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_invested_benefit_trials.py'
 PYTHONPATH=tools:tests python3 tests/test_risk_kansas_invested_benefit_trials.py joint-seeded /path/to/joint.xlsx --stage /path/to/authored.xlsx
 PYTHONPATH=tools:tests python3 tests/test_risk_kansas_invested_benefit_trials.py joint-seeded /path/to/joint-save.xlsx
 ```
 
-Calc matched the selected path and its base plan for seven fictional cases. In the seeded Single case a $19,623.61 gain used $2,425.08 of carried loss, and $11,180.21 of the benefit entered federal income. In the seeded Joint case the corresponding amounts were $8,079.99, $679.10 and $11,890.64. Kansas subtracted the federal benefit inclusion in both cases. In the deflation case the gross benefit stayed at $13,833.38 after the price index fell. An unsupported selector, invalid claim, or a changed benefit link, index or loss carry withheld the affected settlement.
+Calc matched all 33 standard stresses for both profiles and the separate seeded and long-horizon cases. It compared 586 trial cash years against the independent reference. At age 69 the Single longevity case applied a $1,267.93 Medicare surcharge using the age-67 return, then took its first required distribution at age 73. The combined Joint stress applied its first surcharge at primary age 71 and took the first required distribution from the spouse at age 73, when the primary filer was 75. Both paths retained benefits through age 105.
 
-Mac Excel 16.115.26112215 saved and reopened both seeded profiles, the
+In the seeded Single case a $19,623.61 gain used $2,425.08 of carried loss, and $11,180.21 of the benefit entered federal income. In the seeded Joint case the corresponding amounts were $8,079.99, $679.10 and $11,890.64. Kansas subtracted the federal benefit inclusion in both cases. In the deflation case the gross benefit stayed at $13,833.38 after the price index fell. Eight cases withheld results for invalid selectors, age or claim facts, a worthless security, or a changed benefit link, index or loss carry.
+
+In the first live preview, Mac Excel 16.115.26112215 saved and reopened both seeded profiles, the
 deflation case and the altered benefit index on November 30, 2026. The
 independent comparison matched the federal benefit inclusion, Kansas tax,
 brokerage basis and loss carry. Excel withheld the affected trial year
