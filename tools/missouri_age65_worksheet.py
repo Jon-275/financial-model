@@ -162,6 +162,7 @@ def _compile_live_age65(
 def _write_age65_worksheet(
     output: Path, review: MissouriOrderedAge65Transition, *, certificate: MissouriAge65DrawCertificate | None = None,
     binding: dict[str, object] | None = None,
+    appended: dict[str, dict[str, object]] | None = None,
 ) -> None:
     """Share the dated workbook layout and keep separate admission rules for each mode."""
     forecast = review.policy
@@ -271,4 +272,8 @@ def _write_age65_worksheet(
         after['D41'] = 'Includes reviewed one-time expenses. The separate healthcare costs are shown above.'
         sheets[BINDING] = binding
         widths[BINDING] = (49, 72, 20, 65)
+    if appended is not None:
+        sheets.update(appended)
+        for name in appended:
+            widths[name] = (52, 68, 20, 85)
     author({'order': list(sheets), 'cells': sheets, 'column_widths': widths}, output)

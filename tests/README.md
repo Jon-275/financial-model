@@ -248,6 +248,22 @@ checks the opening year and scenario, and omits only the 2028 retirement
 spending field from the fixed facts in the reviewed Joint transition.
 Single has no editable spending exception. [Donor scope](../docs/development/model-contracts.md#missouri-shared-age-65-donor)
 
+### Verify the Missouri 2029 senior continuation
+
+Use `build_missouri_shared_2029_age65_donor` with the staged shared workbook,
+the original 2027 and 2028 facts, and separate confirmed 2029 ages and
+owner healthcare. Choose an explicit 2029 index from the published 2027
+schedule and confirm the available access limit. An exact source and donor
+pair is required for the 2029 mount.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_2029_age65
+```
+
+The tests check the live 2028 withdrawal and actual next owner balance,
+the aged standard deduction, the expired federal enhancement, and 2029
+tax and bill payments. [Continuation scope](../docs/development/model-contracts.md#missouri-2029-senior-continuation)
+
 ### Verify the Missouri ordered reader
 
 The Python tests use disposable copies of the tracked ordered workbook. The
