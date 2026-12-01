@@ -149,6 +149,17 @@ Excel for Mac 16.115.26112215 saved and reopened both two-pair workbooks. Each m
 | Single, 1,000 | 169.609 s | `38c928b34e406ffe2a64ef8c6b0cb7524e34ec60ac0a10bb377cf54aae47c474` | `2f4589b84d79c96e4aad0e3c155466bf3a495bfb922f0139abeee2722259310f` |
 | Joint, 1,000 | 180.046 s | `28d17b42e1986de00de8378c8b1601b3bee7e5f49e03ebb500eb65879fbdda95` | `d0bf97dd11d3c0cd843d0bc3b9c019056487c3b71c2199c454156168a7a2ac72` |
 
+### Kansas variable-inflation Mac checks
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional scenarios on November 30, 2026. The checked formulas follow each year of the selected path. Saved market output is disabled in this preview. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single variable market path, matched annual prices and Kansas tax | `801a157b1788ad5583d1db135e837ec8f2dc3a08c1bd8490f33d3a0598be7da2` | `cfb86da27edc2b3010a157a8bff7ffe897a700bf771439b991a7ef8d34e96d2d` |
+| Joint variable path, matched flexible spending and funding | `6a977e52b81bc27aab6fa03cb160cd294eb1d12f098b98f688c937690adbc324` | `f71e185eb1235b9e00c6d68e8d825c5a0bc0132ecec91382fc5c3e0334f220e0` |
+| Joint named stress, held fixed inflation | `9d82e3631ff5f15ee8e3fc598fe92914ab3cc969bee1d575687a3b43e30fb2ef` | `ee74367c58edb6e45b8cfc6538c7dceb0c2598c8da82f0a0364d4b2fcfd618f4` |
+| Inconsistent index, withheld tax and cash for that year | `f593ba8ce90fc89344b08b2ca3866624a4f30edc861a875c6eeebae0c082f03e` | `d82d8a0a73c814e3cf79f55ef2b1f759e6e1de64e778bde542485613189302f4` |
+
 ## Verify ordered inputs
 
 Build the base-plan preview from the fictional template. The published
