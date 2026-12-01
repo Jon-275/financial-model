@@ -126,6 +126,12 @@ def main() -> None:
     parser.add_argument('--runtime', action='store_true', help='Check the runnable release layout')
     parser.add_argument('--soffice', default='soffice')
     args = parser.parse_args()
+    runtime_schema = state_filing.NATIVE_SCHEMA
+    if args.runtime:
+        with Workbook(args.workbook) as book:
+            count, record = (book['Risk_Data'][key].value for key in ('Z10', 'Z8'))
+            runtime_schema = book['Risk_Data']['Z2'].value
+            assert runtime_schema in (state_filing.NATIVE_SCHEMA, state_catalog.NATIVE_SCHEMA)
     with ZipFile(args.workbook) as archive:
         parts = sheet_parts(archive)
         ordered = input_order.SHEET in parts
@@ -135,15 +141,18 @@ def main() -> None:
         expected = address if ordered else 'D137:F137'
         filing_rule, = (rule for rule in rules if rule.get('sqref') == expected)
         assert filing_rule.get('type') == 'list' and filing_rule.findtext(q('formula1')) == '"Joint,Single"'
+        if args.runtime:
+            state_sheet, state_address = input_order.literal_location('D136', ordered=ordered)
+            assert state_sheet == sheet_name
+            targets = [f'{column}{state_address[1:]}' for column in 'DEF'] if ordered else ['D136:F136']
+            choices = '"CA,FL,TX"' if runtime_schema == state_catalog.NATIVE_SCHEMA else '"CA,FL"'
+            for target in targets:
+                state_rule, = (rule for rule in rules if rule.get('sqref') == target)
+                assert state_rule.get('type') == 'list' and state_rule.findtext(q('formula1')) == choices
     with TemporaryDirectory(prefix='state-filing-preview-') as directory, ThreadPoolExecutor(max_workers=2) as pool:
         root = Path(directory)
         source = args.workbook
-        runtime_schema = state_filing.NATIVE_SCHEMA
         if args.runtime:
-            with Workbook(source) as book:
-                count, record = (book['Risk_Data'][key].value for key in ('Z10', 'Z8'))
-                runtime_schema = book['Risk_Data']['Z2'].value
-                assert runtime_schema in (state_filing.NATIVE_SCHEMA, state_catalog.NATIVE_SCHEMA)
             cached = root / 'release-cache.xlsm'
             checked = prepare_cache_copy(source, cached, count, record)
             print(f'Checked {checked:,} saved assumption records before the state and filing matrix.', flush=True)

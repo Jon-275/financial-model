@@ -41,6 +41,9 @@ APPROVED_WORKBOOKS = {
     '83652a129df9b12712c59ad5e855ab6b73fbd7711c0bbe52d46fee3aa54dd5ea': ReleaseWorkbookReceipt(
         'd6989951e9fc00f9c7f8c674a765f3666471048066446beb14340ba6c23045bf', False, state_filing_preflight=True,
     ),
+    'c0100be51634584e5a0709da123d432b65784a54c40a528eae096840af0eded2': ReleaseWorkbookReceipt(
+        'fde7e6234e5c0d6782501f74553cbd1e17aeeefeb4bbe834dbeefc4786ef1a64', False, state_catalog_preflight=True,
+    ),
 }
 
 
