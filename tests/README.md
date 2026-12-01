@@ -280,6 +280,19 @@ PYTHONPATH=tools:tests python3 tests/test_risk_kansas_invested_benefit_trials.py
 
 Calc matched the selected path and its base plan for seven fictional cases. In the seeded Single case a $19,623.61 gain used $2,425.08 of carried loss, and $11,180.21 of the benefit entered federal income. In the seeded Joint case the corresponding amounts were $8,079.99, $679.10 and $11,890.64. Kansas subtracted the federal benefit inclusion in both cases. In the deflation case the gross benefit stayed at $13,833.38 after the price index fell. An unsupported selector, invalid claim, or a changed benefit link, index or loss carry withheld the affected settlement.
 
+Mac Excel 16.115.26112215 saved and reopened both seeded profiles, the
+deflation case and the altered benefit index on November 30, 2026. The
+independent comparison matched the federal benefit inclusion, Kansas tax,
+brokerage basis and loss carry. Excel withheld the affected trial year
+when the benefit index did not match. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single seeded | `e3c57ac01a1ee15dd4f432a7966ad413500544e3aa8a0c8c19cb0848cbd753c2` | `dcc4d0b25651e07b60d93fe5252274821a4065a5016f7b04e0ba86f96522f3a8` |
+| Joint seeded flexible | `215a5338b539b10034b82010d72cd62451d4829e21e95137387c0829da27bdd1` | `43a4e6a07d04c29dc97e7a258e35bd742a772fe602df3c0a745ab54210583256` |
+| Single deflation | `3d0fb57a7a929e8bcec10f02397e46eb231530412968e51016461d38d4a11ed9` | `cf515eaccb8c1974e5cf1476c640e9bd9dad0f12886fc8b9c3a2d382ea7f2fcc` |
+| Altered benefit index | `2b720dc05355b0e7a7d69580dbe8005e6380e9f35f2c94e01451b782688d5066` | `0bb675f723c3d5a10eb843224b8146e83ad6acce35fb7cac923e73c492242aac` |
+
 ## Qualify the private Kansas invested native workbook
 
 Build with `--test-kansas-invested-native` and use `--kansas-invested-preflight` with `package_macro.py`. The revised receipt records the selected literal brokerage classification, opening market value, adjusted basis and federal carryover. Each capture must match its fiscal years, closing brokerage balance, released and reinvested basis, realized gain or loss and selected federal carryover.
