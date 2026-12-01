@@ -614,6 +614,18 @@ or its reachability proof is unresolved.
 PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_probe_binding
 ```
 
+The bounded Oregon withdrawal check fits the complete request domain into
+the shared 72-row grid. It checks zero and the three account endpoints,
+then every interior whole cent above mandatory withdrawals. Requests
+below mandatory have the same payout and tax as zero. Only a fully verified
+domain can return the earliest funded request or the best verified shortfall.
+The check withholds a larger domain, a reachable unready quote, or a margin
+whose sign or ordering remains ambiguous.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_exhaustive_search
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use
