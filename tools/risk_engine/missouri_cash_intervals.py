@@ -9,6 +9,12 @@ MAX_AGI = 200_000
 MAX_CASH_CENTS = 100_000_000
 
 
+def require_cash_adjustment(amount: Decimal) -> None:
+    """Require a finite, explicit carry from prior cash and liabilities."""
+    if not isinstance(amount, Decimal) or not amount.is_finite() or abs(amount) > MAX_CASH_CENTS // 100:
+        raise ValueError('Missouri cash carry must be finite Decimal dollars up to $1 million in either direction.')
+
+
 def first_true(start: int, stop: int, predicate: Callable[[int], bool]) -> int:
     """Find the first true cent in a false-to-true interval, or its exclusive end."""
     while start < stop:
