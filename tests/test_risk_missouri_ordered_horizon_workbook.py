@@ -3,6 +3,7 @@
 from dataclasses import replace
 from decimal import Decimal
 from hashlib import sha256
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -19,7 +20,7 @@ from xlsx_read import Workbook, scan_errors
 from xlsx_values import write_values
 
 
-SOFFICE = shutil.which('soffice')
+SOFFICE = os.environ.get('SOFFICE_BIN') or shutil.which('soffice')
 
 
 class MissouriOrderedHorizonWorkbookTests(TestCase):
