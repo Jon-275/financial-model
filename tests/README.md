@@ -372,9 +372,9 @@ calculation and have no live Oregon receipt.
 Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_shared_oregon_marketplace`
 to check the independently priced cutoff, inflation and market paths, age-105
 stress years, and unsupported facts. Saved risk is unavailable in this build.
-Before a public qualification, verify the new package in Mac Excel and qualify
-native publication against the matching dated coverage receipt. Windows remains
-unverified.
+The [Mac save-and-reopen evidence](../docs/development/state-expansion-plan.md#shared-oregon-marketplace-preflight) records seven desktop cases.
+Qualify native publication against the matching dated coverage receipt before release.
+Windows remains unverified.
 
 ### Build the native Oregon Marketplace candidate
 
