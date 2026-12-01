@@ -428,6 +428,20 @@ annual reference to check each quote. [Oregon retirement-income credit contract]
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_quote
 ```
 
+### Verify automatic funding with both Oregon credits
+
+Build with `--test-oregon-combined-credit-funding`. On **Oregon Credit Quote**,
+enter the household and coverage facts. On **Oregon Funding Search**, enter
+cash income, spending including premiums, opening unpaid tax, brokerage held
+at cost, available qualifying IRA balance, and required IRA distributions.
+The selected withdrawal appears in the quote so its tax and credits can be
+reconciled. The workbook checks one year and withholds the full Oregon plan
+and trial.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_search
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use

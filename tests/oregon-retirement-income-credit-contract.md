@@ -124,8 +124,24 @@ income of $10 million puts those comparisons below the exact binary64
 integer limit. Tax calculations after band selection use the unrounded
 worksheet estimates and the dated federal and Oregon schedules.
 
-The worksheet withholds Oregon funding and risk results. A funding search
-must establish the Oregon taxable-income chart crossing in every reachable
-Marketplace regime before it can publish a selected withdrawal. That search
-will also need exact transition handling when the index or account balances
-carry more precision than this candidate sheet allows.
+The separate annual funding worksheet certifies the two lower Oregon chart
+crossings by comparing the taxable thresholds plus the state deduction
+against the lowest federal deduction and AMT exemption. Federal tax is zero
+through those crossings. At higher income it rises at less than the rate of
+income, so even the loss of the entire Marketplace credit cannot take state
+taxable income back below either already-crossed threshold. The upper chart
+crossing lies above the inclusive Marketplace range and can be found by
+bisection. The workbook checks these inequalities before searching.
+
+The search compares the cents on both sides of the Oregon charts, exemption
+and federal subtraction thresholds, and the Marketplace contribution and
+eligibility boundaries. It checks the exact account endpoints separately.
+Cash increases between jumps because federal, Oregon and lost credits together
+consume less than a dollar of each additional draw. The ordinary and AMT
+bound is 0.42. The Marketplace contribution, Oregon retirement-credit loss
+and Oregon income tax add at most 0.1958, 0.09 and 0.099 per dollar. Thus one
+additional cent improves cash by at least $0.001952 between jumps. A margin or an uncapped
+upper-chart comparison within $0.00001 of its boundary is withheld unless
+the applicable integer comparison settles it. The worksheet also withholds
+distinct draws whose best shortfall cannot be ordered within the quote
+precision. The Oregon full plan, trial and native runner remain separate.
