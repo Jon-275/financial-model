@@ -1,15 +1,11 @@
 """Assemble the native Oregon runner with its independent policy receipt."""
 
-import re
-from pathlib import Path
-
 from lxml.etree import _Element
 from openpyxl import Workbook
 from openpyxl.utils.cell import range_boundaries
 
 from native_results import ENGINE
-from state_policy_runner import BEGIN, PROTECT_OUTPUTS, RESET_SELECTOR
-from vba_declarations import audit_vba_declarations
+from state_market_runner import state_market_runner_source
 
 
 SCHEMA = 'retirement-risk-native-v7'
@@ -19,78 +15,11 @@ POLICY_VERSION = 'or-cash-market-v1'
 POLICY_VERSION_CELL = 'B274'
 BATCH_GATE = (f'=IF(IFERROR({RECEIPT_SHEET}!$B$2,FALSE()),IF(AL6="OK",AL4,AL6),'
               '"Review the Oregon policy calendar through the required stress years.")')
-FRAGMENT = Path(__file__).with_name('vba') / 'RunnerOregonReceipt.fragment'
 
 
 def oregon_market_runner_source(source: str) -> str:
-    """Add Oregon-only admission and receipt publication to the audited runner."""
-    source = source.replace('\r\n', '\n').rstrip() + '\n'
-    context = '    context = AssumptionRecord(book)\n'
-    publish = '    results.Range("Z6:Z11").Value2 = metadata\n'
-    restore = ('        note = RestoreResults(trialResults, oldBatch, trialIDs, oldIDs, pathResults, oldPaths, '
-               'pathIDs, oldPathIDs, results, oldMetadata)\n'
-               '        AddNote cleanupText, note\n')
-    checks = '    RequireText AssumptionRecord(book), context, "The assumptions changed during the run. Run market risk again."'
-    changes = (
-        ('"retirement-risk-native-v1"', f'"{SCHEMA}"'),
-        ('Option Explicit\n', f'Option Explicit\n\nPrivate Const OREGON_CONTEXT_PREFIX As String = "{CONTEXT_PREFIX}"\n'
-         'Private mOregonReceipt As Variant\n'),
-        ('    Dim preparedTrials As Boolean, preparedResults As Boolean, preparedPaths As Boolean\n',
-         '    Dim preparedTrials As Boolean, preparedResults As Boolean, preparedPaths As Boolean\n'
-         '    Dim receiptSheet As Worksheet, receiptProtection As Variant, preparedReceipt As Boolean\n'
-         '    Dim savedReceipt As Range, oldReceipt As Variant\n'),
-        ('    mRunning = True\n', '    mRunning = True\n    mOregonReceipt = Empty\n'),
-        ('    ValidateRanges trialCurrent, trialResults, trialIDs, pathCurrent, pathResults, pathIDs\n',
-         '    ValidateRanges trialCurrent, trialResults, trialIDs, pathCurrent, pathResults, pathIDs\n'
-         '    Set receiptSheet = book.Worksheets("Oregon_Market_Receipt")\n'
-         '    Set savedReceipt = LocalRange(receiptSheet, "OregonSavedReceipt")\n'
-         '    RequireNoFormulas savedReceipt\n'),
-        (PROTECT_OUTPUTS + BEGIN + RESET_SELECTOR, ''),
-        (context, context + '    BeginOregonReceipt book, savedReceipt, context\n'
-         + PROTECT_OUTPUTS + '    PrepareProtection receiptSheet, receiptProtection, preparedReceipt\n'
-         + BEGIN + RESET_SELECTOR + '    Application.Calculate\n'),
-        ('    oldMetadata = results.Range("Z6:Z11").Value2\n',
-         '    oldMetadata = results.Range("Z6:Z11").Value2\n'
-         '    oldReceipt = savedReceipt.Value2\n'),
-        (publish, '    savedReceipt.Value2 = mOregonReceipt\n' + publish),
-        ('    RequireText results.Range("Z1").Value2, "current",',
-         '    RequireOregonBoolean LocalRange(receiptSheet, "OregonReceiptMatches").Value2, _\n'
-         '        "The saved Oregon policy receipt does not match the completed batch."\n'
-         '    RequireText results.Range("Z1").Value2, "current",'),
-        (restore, restore + '        note = RestoreOregonReceipt(savedReceipt, oldReceipt)\n'
-         '        AddNote cleanupText, note\n'),
-        ('    If preparedTrials Then\n',
-         '    If preparedReceipt Then\n'
-         '        note = RestoreProtection(receiptSheet, receiptProtection)\n'
-         '        AddNote cleanupText, note\n'
-         '    End If\n'
-         '    mOregonReceipt = Empty\n'
-         '    If preparedTrials Then\n'),
-        ('        source.Calculate\n', '        RequireOregonTrialYears book\n        source.Calculate\n'),
-    )
-    for before, after in changes:
-        if source.count(before) != 1:
-            raise ValueError(f'Unexpected Oregon runner anchor for {before.strip().splitlines()[0]!r}.')
-        source = source.replace(before, after, 1)
-    assumption_line = re.compile(r'^([ ]+)' + re.escape(checks.lstrip()) + r'$', re.MULTILINE)
-    source, count = assumption_line.subn(r'\1RequireOregonReceipt book\n\g<0>', source)
-    if count != 3:
-        raise ValueError('Expected the Oregon publication, reuse and capture assumption checks.')
-    # The Oregon formula bank has a separate graph. Until a scoped order is
-    # qualified, retries and restored inspection use the same full calculation.
-    old_order = re.compile(r'^Private Sub RecalculateTrialYears\([^\n]+\)\n.*?^End Sub$', re.MULTILINE | re.DOTALL)
-    source, count = old_order.subn(
-        'Private Sub RecalculateTrialYears(ByVal book As Workbook, Optional ByVal restoringInspection As Boolean = False)\n'
-        '    FinishTrialCalculation\n'
-        '    If Not restoringInspection Then RequireOregonTrialYears book\n'
-        'End Sub',
-        source,
-    )
-    if count != 1:
-        raise ValueError('Expected one ordered trial routine for the Oregon full calculation path.')
-    result = source + '\n' + FRAGMENT.read_text(encoding='ascii')
-    audit_vba_declarations(result)
-    return result
+    """Add the Oregon policy receipt while preserving its reviewed VBA."""
+    return state_market_runner_source(source, state='Oregon', code='OR', schema=SCHEMA, context_prefix=CONTEXT_PREFIX)
 
 
 def receipt_freshness(original: str) -> str:
