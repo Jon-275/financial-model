@@ -161,6 +161,17 @@ The plan allocates the existing portfolio basis in proportion to each sale. Use 
 PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_positive_brokerage.py'
 ```
 
+### Kansas brokerage Mac checks
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional cases on November 30, 2026. The independent annual calculations matched eight active Kansas cash years. The opening-loss and pasted classification cases withheld annual outputs. The separate native runner still uses its narrower supported brokerage scope. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single brokerage sales, yields and closing basis | `37fd2037beca8f3dbd2d255890dc1546e5843f58220b4a06963bdc3839efca02` | `137cbaf3ebff374a22d5879a1ef2de9f6fb0956157ea8ae2756b989ca7e72659` |
+| Joint brokerage contribution, reinvested yields and closing basis | `c3e2abdd4cfa33e7f1409b7a55bf3dc3e2b1d9605f5c7a8ea03f0d81c33853f7` | `c8d2f2601c5fe788f8e161cc9c3c8493e059989c20259b6e8827b63eb6ffab8a` |
+| Opening position with a loss, annual calculation withheld | `e71df04595bea1690bce96cff6d54e8a3d27df49051e16acaede44a19142c099` | `cadd55b67ebcce95b00653ae23ab3807be1f5455a08ca63da867f70f246d81ff` |
+| Pasted classification formula, annual calculation withheld | `fe9b0c971ccef4c567c0da0b32fbd767cb2d6e1ecf965efe6171d997737d3e55` | `379625f47e9207ca9eea98ccf5d57f70d1eac22fcb16b377c528f7512a1490b0` |
+
 ## Verify Kansas brokerage losses and carryover
 
 Build with `--test-kansas-signed-brokerage` for the separate annual preview. Confirm long-term brokerage sales and losses, taxable yields, and matching federal and Kansas basis and loss history. Enter the unused long-term loss from the previous return in the federal carryover input. Use zero if there is no carryover and keep the California carryover at zero. The preview uses proportional portfolio basis and assumes no wash sales, short-term lots, or separate Kansas adjustments for these investments. [K.S.A. 79-32,117 as amended by 2026 SB 300, section 2](https://www.sos.ks.gov/publications/sessionlaws/2026/Chapter-154-SB-300.html) · [Kansas Schedule S](https://www.ksrevenue.gov/pdf/schs25.pdf)
@@ -172,6 +183,16 @@ PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansa
 ```
 
 Calc matched 12 cash years. The Single case realized a $4,421.58 loss in 2027 and carried $2,671.58 into 2028. The Joint case used $818 of its 2027 loss for federal carryover purposes. Its 2029 gain used the remaining $1,957.98 carry. In a separate case, the 2027 balance fell below basis without a sale and created no tax loss. A broken carryover stopped the later settlements and made the report ask for a funding check.
+
+### Kansas brokerage loss Mac checks
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened three fictional workbooks on November 30, 2026. The independent calculation matched each of the six settled years. Excel withheld the case with different state and federal basis. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single with loss carryover used in 2028 | `9ae7a26bbf712a4ba1692402e6dcc1865f8e644b9ebfe63edebaf4534b0f527f` | `bccb1d1e7857765ef03b6df0824519f2488ff300ffecc5f64f8bb37a4eaec9ea` |
+| Joint with loss carryover used through 2029 | `d8d8df46654ffb1dd197482fadacad715a7139715351a9a300dacc6ca4737f8e` | `3458d0ee49b74b8394cda83f31e297c22fd67c5fdbc7f44e3cd496ec19b10335` |
+| Different Kansas and federal basis, results withheld | `6e08e6a492caf512b0f418c1fe9febe5a2aafbb803fc3b5120fbfeccbb82b716` | `4a148be65aa81e20bbda84836f5599af351826787992d452f2543a3e432a1fc1` |
 
 ## Qualify Kansas native market batches
 
