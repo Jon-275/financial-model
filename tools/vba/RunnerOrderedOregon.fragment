@@ -1,0 +1,140 @@
+Private Function ReadOrderedOregonFacts(ByVal book As Workbook) As Variant
+    Dim inputs As Worksheet, details As Worksheet, entryCell As Range
+    Dim selected As Long, firstAge As Long, retirement As Long, workers As Long
+    Dim wage As Double, growth As Double, share As Double, workerShare As Double
+    Dim profile As String, scenario As String, literal As Variant, elapsed As Long, opened As Long
+    Dim facts(0 To 12) As Variant, index As Long, row As Long, visible As Long, employed As Boolean
+    Set inputs = book.Worksheets("Inputs")
+    Set details = book.Worksheets("State Details")
+    RequireOrderedOregonText inputs.Range("J1"), ORDERED_OREGON_VERSION
+    RequireOrderedOregonText details.Range("H1"), ORDERED_OREGON_VERSION
+    selected = WholeNumber(OrderedOregonEntry(inputs, "B4").Value2, 1, 3, "Choose a scenario on Plan Inputs.")
+    scenario = Chr$(67 + selected)
+    RequireOrderedOregonText OrderedOregonEntry(inputs, scenario & "136"), "OR"
+    literal = OrderedOregonEntry(inputs, scenario & "137").Value2
+    If VarType(literal) <> vbString Then RaiseRunError "Choose Single or Joint on Plan Inputs."
+    profile = CStr(literal)
+    If StrComp(profile, "Single", vbBinaryCompare) <> 0 And StrComp(profile, "Joint", vbBinaryCompare) <> 0 Then _
+        RaiseRunError "Choose Single or Joint on Plan Inputs."
+    firstAge = WholeNumber(OrderedOregonEntry(inputs, scenario & "8").Value2, 18, 104, "Check the Oregon opening age.")
+    retirement = WholeNumber(OrderedOregonEntry(inputs, scenario & "10").Value2, 0, firstAge + 3, "Finish Oregon work by 2029.")
+    opened = WholeNumber(OrderedOregonEntry(inputs, "B130").Value2, 2026, 2026, "Use the 2026 opening year.")
+    literal = OrderedOregonEntry(inputs, scenario & "12").Value2
+    If Not IsEmpty(literal) Or retirement > firstAge + 1 Then
+        wage = OrderedOregonNumber(literal, 0#, 1.79769313486231E+308, "Enter Oregon employee wages on Plan Inputs.")
+    End If
+    growth = OrderedOregonNumber(OrderedOregonEntry(inputs, scenario & "13").Value2, -1#, 1.79769313486231E+308, _
+        "Enter the annual wage growth on Plan Inputs.")
+    workers = 1
+    share = 1#
+    If StrComp(profile, "Joint", vbBinaryCompare) = 0 Then
+        workers = WholeNumber(OrderedOregonEntry(inputs, scenario & "11").Value2, 1, 2, "Choose one or two workers.")
+        If workers = 2 Then share = OrderedOregonNumber(OrderedOregonEntry(inputs, scenario & "126").Value2, 0#, 1#, _
+            "Enter the primary Oregon wage share.")
+    End If
+    facts(0) = CDbl(selected)
+    facts(1) = profile
+    facts(2) = CDbl(firstAge)
+    facts(3) = CDbl(retirement)
+    facts(4) = wage
+    facts(5) = growth
+    facts(6) = CDbl(workers)
+    facts(7) = share
+    facts(8) = CDbl(opened)
+    For index = 0 To 3
+        row = 143 + index
+        visible = 12 + index
+        elapsed = 1 + index \ 2
+        Set entryCell = details.Cells(visible, 1)
+        If entryCell.HasFormula Then RaiseRunError "Restore the Oregon payroll year on State Details."
+        If WholeNumber(entryCell.Value2, opened + elapsed, opened + elapsed, _
+            "Restore the Oregon payroll year on State Details.") <> opened + elapsed Then _
+            RaiseRunError "Restore the Oregon payroll year on State Details."
+        workerShare = share
+        If index Mod 2 = 0 Then
+            RequireOrderedOregonText details.Cells(visible, 2), "Primary"
+        Else
+            RequireOrderedOregonText details.Cells(visible, 2), "Spouse"
+            workerShare = 1# - share
+        End If
+        RequireOrderedOregonText details.Cells(visible, 3), "Assessable hours"
+        With inputs.Cells(row, 2)
+            If Not .HasFormula Then RaiseRunError "Restore the Oregon worker-hours link."
+            RequireText .Formula, OrderedOregonHoursFormula(visible), "Restore the Oregon worker-hours link."
+        End With
+        employed = firstAge + elapsed < retirement And wage > 0# And growth > -1# And workerShare > 0#
+        Set entryCell = details.Cells(visible, selected + 3)
+        If entryCell.HasFormula Then RaiseRunError "Use literal Oregon hours on State Details."
+        literal = entryCell.Value2
+        If IsEmpty(literal) And Not employed Then
+            facts(9 + index) = "b"
+        Else
+            facts(9 + index) = OrderedOregonNumber(literal, 0#, 8784#, "Enter assessable hours for each Oregon worker and year.")
+            If Not employed And facts(9 + index) <> 0# Then RaiseRunError "Clear hours for an Oregon adult without wages."
+        End If
+    Next index
+    ReadOrderedOregonFacts = facts
+End Function
+
+Private Sub RequireOrderedOregonRelay(ByVal book As Workbook, ByRef facts As Variant)
+    Dim inputs As Worksheet, receipt As Worksheet, rows As Variant, value As Variant
+    Dim index As Long
+    Set inputs = book.Worksheets("Inputs")
+    Set receipt = book.Worksheets("Oregon_Market_Receipt")
+    rows = Array(4, 137, 8, 10, 12, 13, 11, 126, 130)
+    For index = 0 To UBound(rows)
+        If index <> 7 Or facts(6) = 2# Then
+            value = inputs.Cells(rows(index), 2).Value2
+            If index = 4 And facts(4) = 0# Then
+                If IsEmpty(value) Then value = 0#
+                If VarType(value) = vbString Then
+                    If Len(value) = 0 Then value = 0#
+                End If
+            End If
+            If Not SameOregonReceiptField(value, facts(index)) Then RaiseRunError "The selected Oregon plan must be recalculated."
+        End If
+    Next index
+    RequireText inputs.Range("B136").Value2, "OR", "The selected Oregon state must be recalculated."
+    If Not inputs.Range("B147").HasFormula Then RaiseRunError "Restore the Oregon scope calculation."
+    RequireText inputs.Range("B147").Value2, "OK", "Check the active Oregon plan scope."
+    If LocalRange(receipt, "OregonLiveReceipt").Address <> "$E$6:$BQ$131" Or _
+        LocalRange(receipt, "OregonSavedReceipt").Address <> "$BS$6:$EE$131" Then _
+        RaiseRunError "Restore the exact ordered Oregon receipt ranges."
+    RequireText receipt.Range("N6").Value2, "t" & ORDERED_OREGON_VERSION, "The Oregon receipt uses another editor."
+    For index = 0 To 3
+        value = facts(9 + index)
+        If Not SameOregonReceiptField(receipt.Cells(6, 15 + index).Value2, value) Then _
+            RaiseRunError "Recalculate the typed Oregon hours receipt."
+        If VarType(value) = vbString Then value = 0#
+        If Not SameOregonReceiptField(inputs.Cells(143 + index, 2).Value2, value) Then _
+            RaiseRunError "Recalculate the selected Oregon worker hours."
+    Next index
+End Sub
+
+Private Sub RequireOrderedOregonUnchanged(ByVal book As Workbook, ByRef original As Variant)
+    Dim current As Variant, index As Long
+    current = ReadOrderedOregonFacts(book)
+    For index = 0 To UBound(original)
+        If Not SameOregonReceiptField(current(index), original(index)) Then _
+            RaiseRunError "The ordered Oregon plan changed during the run."
+    Next index
+    RequireOrderedOregonRelay book, original
+End Sub
+
+Private Sub RequireOrderedOregonText(ByVal area As Range, ByVal expected As String)
+    If area.HasFormula Then RaiseRunError "Restore the literal Oregon layout or state selection."
+    RequireText area.Value2, expected, "Restore the ordered Oregon layout or state selection."
+End Sub
+
+Private Function OrderedOregonNumber(ByVal value As Variant, ByVal minimum As Double, ByVal maximum As Double, _
+    ByVal message As String) As Double
+    If Not IsNumericInput(value) Then RaiseRunError message
+    If CDbl(value) < minimum Or CDbl(value) > maximum Then RaiseRunError message
+    OrderedOregonNumber = CDbl(value)
+End Function
+
+Private Function OrderedOregonHoursFormula(ByVal visible As Long) As String
+    Dim reference As String
+    reference = "INDEX('State Details'!$D$" & visible & ":$F$" & visible & ",1,$B$4)"
+    OrderedOregonHoursFormula = "=IF(ISBLANK(" & reference & "),0," & reference & ")"
+End Function

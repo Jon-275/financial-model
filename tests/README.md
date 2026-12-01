@@ -309,6 +309,21 @@ Run the [independent acceptance checker](../docs/development/oregon-native-marke
 against each saved workbook and its matching age-105 source before recording
 results in the delivery ledger.
 
+### Verify the ordered Oregon candidate
+
+Build with `--test-oregon-ordered-native-market` and add
+`--ordered` to the fixture command above. The packager selects the matching
+runner from the versioned workbook. Use the same standalone acceptance command
+with the ordered fixture and its recalculated age-105 companion.
+
+The Joint fixture ends the base in 2027 and still requires hours for both
+workers in 2028, because a stress reaches that year. The Single fixture
+selects scenario 2 and leaves spouse hours blank. Enter hours on State Details
+in the same scenario column as Plan Inputs. The receipt preserves an empty
+hours entry and a numeric zero as distinct facts. This candidate uses the
+ordinary-income and cash-brokerage scope of the existing Oregon native build.
+Confirm its own Mac save and reopen evidence before using its saved results.
+
 ## Share an updated workbook
 
 Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the combined state and filing runner and calculate both release checksums.

@@ -102,7 +102,7 @@ def main():
         with_oregon_preview = state_schema == state_catalog.OREGON_WORKBOOK_SCHEMA
         editor = plan['cells']['Inputs'].get(input_order.MARKER)
         ordered_oregon = editor in oregon_state_details.VERSIONS
-        oregon_hours_only = editor == oregon_state_details.MARKET_PREFLIGHT_VERSION
+        oregon_hours_only = editor in oregon_state_details.PAYROLL_VERSIONS
         with_oregon_marketplace = with_oregon_preview and all(
             f'B{row}' in plan['cells']['Inputs'] for row in state_catalog.OREGON_MARKETPLACE_INPUT_ROWS
         )
@@ -249,7 +249,7 @@ def main():
         report_layout.install_print_names(wb)
         install_dashboard(src, authored, wb, changes, sp['Summary'], ap['Summary'])
         native_package.install(wb, changes, plan.get('native_names', {}),
-                               with_buttons=editor not in (input_order.VERSION, *oregon_state_details.VERSIONS))
+                               with_buttons=editor not in (input_order.VERSION, *oregon_state_details.DIAGNOSTIC_VERSIONS))
         # Keep the native conversion charts below the comparison controls.
         part = 'xl/drawings/drawing2.xml'
         drawing = read(src, part)

@@ -93,10 +93,12 @@ def full_horizon_calendar() -> OregonPolicyCalendar:
 
 
 def configure(model: ModuleType, *, full_horizon: bool = False, with_marketplace: bool = False,
-              ordered: bool = False) -> dict[int, Year]:
+              ordered: bool = False, ordered_native: bool = False) -> dict[int, Year]:
     """Write fixed dated assumptions and authorize only the verified fact pattern."""
     if (full_horizon and with_marketplace) or (ordered and not (full_horizon or with_marketplace)):
         raise ValueError('Select the two-year Marketplace settlement or the ordinary-income full horizon.')
+    if ordered_native and not (ordered and full_horizon):
+        raise ValueError('Use the ordered full horizon for native Oregon.')
     calendar = full_horizon_calendar() if full_horizon else None
     forecasts = (FORECAST,) if calendar is None else tuple(
         year.income_forecast for year in calendar.years if year.income_forecast is not None
@@ -153,7 +155,7 @@ def configure(model: ModuleType, *, full_horizon: bool = False, with_marketplace
     if with_marketplace:
         marketplace.configure_inputs(model, ordered=ordered)
     elif ordered:
-        details.configure(model.put, hours_only=True)
+        details.configure(model.put, hours_only=True, native=ordered_native)
     if ordered:
         model.MODULES.append(details.SHEET)
     model.put('Inputs', SCOPE_CELL, scope_formula(years, full_horizon=full_horizon), 'note')
