@@ -51,9 +51,9 @@ The shared dependency check merged. The public workbook is still v1.5.0 for Cali
 
 | State | Verified | Remaining release work |
 | --- | --- | --- |
-| Oregon | Calc and Mac Excel matched eight bounded withdrawal selections and five refusals, including the exact fractional account limit. Excel saved and reopened the same 13-case workbook. [Evidence](https://github.com/Jon-275/financial-model/pull/235) | Connect the selector to the shared cash projection for wider draw ranges. Verify both credits and saved market results in the release candidate. |
-| Kansas | The receipt regression confirmed that Joint spouse age and pension edits make a saved receipt stale. In a separate shared trial workbook, Mac Excel matched four cash years each for Single and Joint. A changed final-year state tax withheld the trial result. Calc also refused changed benefit inclusion, closing basis and loss carry. [Receipt correction](https://github.com/Jon-275/financial-model/pull/175) | Attach the verified signed-basis and Social Security calculations to the shared native runner. Check typed receipts after save and reopen and verify report freshness. |
-| Missouri | Calc and Mac Excel matched both sides of the age-65 withdrawal threshold and the capped shortfall. A bad healthcare link withheld 2028 while 2027 stayed verified. The Department of Revenue still lists 2026 as its latest estimated-tax declaration. [Worksheet evidence](https://github.com/Jon-275/financial-model/pull/234) · [State forms](https://dor.mo.gov/forms/index.php?formName=MO1040ES) | Bring the dated owner calculation into the shared workbook, verify state switches and finish the supported horizon and native market path. Keep 2027 and later amounts labeled as forecasts. |
+| Oregon | Calc and Mac Excel matched eight bounded withdrawal selections and five refusals, including the exact fractional account limit. Excel saved and reopened the same 13-case workbook. [Evidence](https://github.com/Jon-275/financial-model/pull/235) | Extend the shared cash calculation past 2028 and qualify both credits in native market runs. |
+| Kansas | The receipt regression confirmed that Joint spouse age and pension edits make a saved receipt stale. In a separate shared trial workbook, Mac Excel matched four cash years each for Single and Joint. A changed final-year state tax withheld the trial result. Calc also refused changed benefit inclusion, closing basis and loss carry. [Receipt correction](https://github.com/Jon-275/financial-model/pull/175) | Merge the shared compiler and runner changes, then requalify the exact combined release workbook and reports. |
+| Missouri | Calc and Mac Excel matched both sides of the age-65 withdrawal threshold and the capped shortfall. A bad healthcare link withheld 2028 while 2027 stayed verified. The Department of Revenue still lists 2026 as its latest estimated-tax declaration. [Worksheet evidence](https://github.com/Jon-275/financial-model/pull/234) · [State forms](https://dor.mo.gov/forms/index.php?formName=MO1040ES) | Complete the owner and fiscal checks for native market runs and later years. Keep 2027 and later amounts labeled as forecasts. |
 
 The Kansas Mac results used Excel 16.115.26112215. Each source was recalculated, saved and reopened before comparison.
 
@@ -62,6 +62,18 @@ The Kansas Mac results used Excel 16.115.26112215. Each source was recalculated,
 | Single, invested brokerage and Social Security | `0c742fca6ff10fcc50b0810ca9a46c4becac2558c95b5dc1549e6fadbc560f04` | `13f04e894dacbda6dabed88ec2db6fcc5d2e08e81f7d245e7ef306702a346a1e` |
 | Joint, invested brokerage and Social Security | `d4c562a39788533239f953e69e1bc3d3fa4283f2c4c65982619b06682984453c` | `954be6ef75a47a09b523b82702261dfee76fef3693d49fb1bbaebbd1a5cf5159` |
 | Joint, changed final-year state tax | `6e6283446acc253d67ee75abaf6de063fdd5bcf3a786086f2247140167c59832` | `68c525d0fcdedfbde048c2aa378e66052512dad9652da56a0e69b26fb30fb11c` |
+
+#### Later Mac checks
+
+The private Kansas native workbook saved and reopened 1,000 paired paths and all 33 stresses for both filing choices. The independent calculation matched all 2,033 outcomes and 12 ranked tax years per profile. Mac Excel also exported the six-page Summary. The tagged PDF matched the same 253 Summary cells and all 20 vector chart values. The public release still needs the combined candidate.
+
+| Kansas profile | Native run | Compared trial fields | Reopened SHA-256 |
+| --- | ---: | ---: | --- |
+| Single | 312.130 s | 87,739 | `6b055822f43adef772e2bbf33743f1355a97341d31675d9bf25ed507457e7441` |
+| Joint | 316.232 s | 87,775 | `9a170f825aefa49de346ff76d235605d54305c89b2ed589f4818b54e0377838f` |
+
+- **Oregon.** Mac Excel matched both credits in the shared cash, funding, tax and healthcare sheets for both filing choices in 2027 and 2028. A second set matched funded requests on both sides of the 133% Marketplace cutoff and carried unpaid costs into 2028 when available funds ran out. Shared combined-credit trials and longer horizons remain in development. [Shared worksheet](https://github.com/Jon-275/financial-model/pull/240) · [Cutoff evidence](https://github.com/Jon-275/financial-model/pull/242)
+- **Missouri.** Mac Excel matched two Joint cases and working Single through 2031 and the 2032 opening. Three altered cases withheld the affected figures. Switching to Florida cleared the Missouri figures and switching back restored the verified draw. The private market calculation has passed independent five-year comparisons. The shared native run still needs qualification. [2029 evidence](https://github.com/Jon-275/financial-model/pull/239) · [2031 evidence](https://github.com/Jon-275/financial-model/pull/241)
 
 ## State rules and source checks
 
