@@ -124,10 +124,18 @@ Build the separate development workbook with `model_plan.py --test-kansas-native
 
 ```sh
 PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_native_kansas_market.py'
-PYTHONPATH=tools:tests python3 tests/kansas_native_acceptance.py single-2 /path/to/fictional-mac-save.xlsm
+PYTHONPATH=tools:tests python3 tests/kansas_native_acceptance.py single /path/to/fictional-mac-save.xlsm
+PYTHONPATH=tools:tests python3 tests/kansas_native_acceptance.py joint /path/to/fictional-mac-save.xlsm --pairs 1000
 ```
 
-Use the fictional inputs in `tests/kansas_native_acceptance.py`. The comparator covers both members of each pair, all 33 stresses, the ranked funding records, the typed receipt and the retained state after a valid pension revision or a failed publication. The Calc rehearsal matched 1,106 fields across 37 captures and three ranked paths, then confirmed that a pension edit made the report stale while retaining the saved values. Desktop execution and rollback verification are pending. Windows remains unverified.
+Use the fictional inputs in `tests/kansas_native_acceptance.py`. The comparator covers both members of each pair, all 33 stresses, the ranked funding records, the typed receipt and the retained state after a valid pension revision or a failed publication. The Calc rehearsal matched 1,106 fields across 37 captures and three ranked paths, then confirmed that a pension edit made the report stale while retaining the saved values.
+
+Excel for Mac 16.115.26112215 saved and reopened both two-pair workbooks. Each matched 37 captures, three ranked paths and 1,106 independent fields. The full benchmark changes the pair count to 1,000 and uses the same household facts, seed and market assumptions. Full benchmark and rollback evidence are pending. Windows remains unverified.
+
+| Profile | VBA elapsed | Source SHA-256 | Mac save SHA-256 |
+| --- | ---: | --- | --- |
+| Single | 6.359 s | `a931a678f5b3c9d0b6e37eb0330b9558f0f1221169fb5632a753b19580f90eca` | `590cde397678947fc00114c54ceaac3457b3876ef483cac7104c74462e6f9612` |
+| Joint | 4.876 s | `d2cef87a228b34231568c9f087803b952a522a4e4a06ede53af5d4ec37bb1e8f` | `90a1f361beff6541d5f9984b5432d1a489e78d19dd194fd0cc69d5f2075c3e35` |
 
 ## Verify ordered inputs
 

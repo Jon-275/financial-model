@@ -1,6 +1,6 @@
 """Reconcile the exact fictional Kansas native smoke cases after an Excel save."""
 
-from argparse import ArgumentParser
+from argparse import ArgumentParser, ArgumentTypeError
 from pathlib import Path
 from xml.etree.ElementTree import fromstring
 from zipfile import ZipFile
@@ -50,11 +50,11 @@ def references() -> tuple[TaxTables, dict[int, float]]:
     }
 
 
-def check_inputs(book: Workbook, case: str, *, stale: bool = False) -> None:
+def check_inputs(book: Workbook, case: str, *, pairs: int = SETTINGS['B29'], stale: bool = False) -> None:
     """Read the selected inputs as literals and verify the published workbook markers."""
     inputs, selector = CASES[case]
     facts = {**inputs, 'D149': inputs['D149'] + 1000} if stale else inputs
-    for sheet, cells in (('Inputs', facts), ('Risk_Settings', SETTINGS), ('Asset_Allocation', ALLOCATION),
+    for sheet, cells in (('Inputs', facts), ('Risk_Settings', {**SETTINGS, 'B29': pairs}), ('Asset_Allocation', ALLOCATION),
                          ('Risk_Trials', {'B3': selector}), ('Risk_Data', {'Z2': SCHEMA})):
         for ref, value in cells.items():
             observed = book[sheet][ref]
@@ -99,9 +99,9 @@ def compare_row(sheet: object, row: int, expected: dict[int, object]) -> int:
     return len(expected)
 
 
-def check_batch(book: Workbook, case: str) -> None:
+def check_batch(book: Workbook, case: str, *, pairs: int = SETTINGS['B29']) -> None:
     """Reconcile each stored primary path and the independently ranked funding paths."""
-    check_inputs(book, case)
+    check_inputs(book, case, pairs=pairs)
     inputs, selector = CASES[case]
     check_policy(book, inputs)
     context = book['Market_Paths']['BB3'].value
@@ -116,7 +116,8 @@ def check_batch(book: Workbook, case: str) -> None:
     opening = inputs['D25'] + inputs['D26']
     fixed = {}
     checked = 0
-    for code, row in positions(book).items():
+    captured = positions(book)
+    for code, row in captured.items():
         annual = reference.reference(taxes, divisors, inputs, code, base)
         facts = [{(sheet, column): value for sheet, column, value, _ in year.cells} for year in annual]
         index = [('Trial_Projection', 'H'), ('Trial_Projection', 'C'), ('Trial_Cash_Flow', 'Q')]
@@ -140,7 +141,7 @@ def check_batch(book: Workbook, case: str) -> None:
             fields.update({start: opening, **{start + i: number for i, number in enumerate(values, 1)}})
             fields[start + len(values) + 1] = None
         checked += compare_row(table, row, fields)
-        if code <= SETTINGS['B29']:
+        if code <= pairs:
             outcome = TrialOutcome(code, first_age, real_balance[-1], max(deficits))
             fixed[code] = (outcome, facts)
 
@@ -157,10 +158,10 @@ def check_batch(book: Workbook, case: str) -> None:
                        37: ('Trial_Projection', 'AV')}
             fields.update({group + position: cash_year[key] for position, key in members.items()})
         checked += compare_row(funding, row, fields)
-    print(f'{case}: {len(positions(book))} captured trials, three ranked ledgers, {checked} independent fields.')
+    print(f'{case}: {len(captured)} captured trials, three ranked ledgers, {checked} independent fields.')
 
 
-def check_unchanged(prior: Workbook, later: Workbook, status: str) -> None:
+def check_unchanged(prior: Workbook, later: Workbook, status: str, *, pairs: int = SETTINGS['B29']) -> None:
     """Check that a stale or failed replacement preserves the prior stored result."""
     require(later['Risk_Data']['Z1'].value == status, f'The report must be {status}.')
     require(prior['Market_Paths']['BB3'].value == later['Market_Paths']['BB3'].value,
@@ -168,7 +169,7 @@ def check_unchanged(prior: Workbook, later: Workbook, status: str) -> None:
     if status == 'stale':
         require(later[RECEIPT]['B7'].value is False, 'The active pension edit must invalidate the state receipt.')
     check_hidden_risk_results(prior, later)
-    limits = {'Risk_Trials': (8, 8 + 2 * SETTINGS['B29'] + 32, 1, TRIAL_RECORD_COLUMN),
+    limits = {'Risk_Trials': (8, 8 + 2 * pairs + 32, 1, TRIAL_RECORD_COLUMN),
               'Funding_Path_Data': (8, 10, 1, FUNDING_RECORD_COLUMN),
               RECEIPT: (9, 120, 10, 13), 'Risk_Data': (7, 11, 26, 26)}
     for name, (first, last, left, right) in limits.items():
@@ -196,24 +197,37 @@ def check_runner(saved: Path) -> None:
                 'Excel evidence contains unexpected document code.')
 
 
+def pair_count(text: str) -> int:
+    """Require the same whole-number pair bounds as the workbook."""
+    try:
+        count = int(text)
+    except ValueError:
+        raise ArgumentTypeError('Use a whole pair count between 1 and 1,000.') from None
+    if not 1 <= count <= 1000:
+        raise ArgumentTypeError('Use a whole pair count between 1 and 1,000.')
+    return count
+
+
 def main() -> None:
     """Verify a current batch or its retained stale or failed replacement."""
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument('case', choices=('single-2', 'joint-2'))
+    parser.add_argument('case', choices=('single', 'joint', 'single-2', 'joint-2'))
+    parser.add_argument('--pairs', type=pair_count, default=SETTINGS['B29'])
     parser.add_argument('saved', type=Path)
     parser.add_argument('--prior', type=Path)
     parser.add_argument('--status', choices=('current', 'stale', 'failed'), default='current')
     args = parser.parse_args()
+    case = args.case if args.case.endswith('-2') else f'{args.case}-2'
     check_runner(args.saved)
     with Workbook(args.saved) as later:
         if args.status == 'current':
-            check_batch(later, args.case)
+            check_batch(later, case, pairs=args.pairs)
         else:
             require(args.prior is not None, 'Retained result checks need the prior verified save.')
             with Workbook(args.prior) as prior:
-                check_batch(prior, args.case)
-                check_inputs(later, args.case, stale=args.status == 'stale')
-                check_unchanged(prior, later, args.status)
+                check_batch(prior, case, pairs=args.pairs)
+                check_inputs(later, case, pairs=args.pairs, stale=args.status == 'stale')
+                check_unchanged(prior, later, args.status, pairs=args.pairs)
                 print(f'{args.case}: {args.status} status retains every saved result and receipt.')
 
 

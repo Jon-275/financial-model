@@ -63,7 +63,7 @@ class CashYear(NamedTuple):
 def annual_rates(code: int, ages: tuple[int, ...]) -> tuple[tuple[float, ...], ...]:
     """Price account shocks independently from the worksheet."""
     model = NativeReturnModel(RiskInputs(MEANS, VOLATILITIES, IDENTITY, MIX, MIX))
-    if code in (1, 2, 1001, 1002):
+    if 1 <= code <= 2000:
         return model.market_path(ages, 96, 2026, (code - 1) % 1000).returns
     if 2001 <= code <= 2113:
         return model.sequence_path(ages, 96, 2, STOCK_SHOCKS[(code - 1) % 100])
@@ -74,6 +74,12 @@ def annual_rates(code: int, ages: tuple[int, ...]) -> tuple[tuple[float, ...], .
 
 
 class KansasStressTests(unittest.TestCase):
+    def test_last_pair_uses_its_own_common_market_stream(self) -> None:
+        """Use the same seeded returns for both variants of the highest paired ID."""
+        ages = (96, 97, 98)
+        self.assertEqual(annual_rates(1000, ages), annual_rates(2000, ages))
+        self.assertNotEqual(annual_rates(1000, ages), annual_rates(1, ages))
+
     def test_dedicated_mode_and_macro_rejection(self) -> None:
         """Require a separate preview and reject either of its macro layout markers."""
         paths = ['source.xlsx', 'plan.json']
@@ -173,7 +179,7 @@ class KansasStressTests(unittest.TestCase):
         inflation = {2201: .04, 2202: .05, 2205: .05}.get(code, inputs['D14'])
         floor = {2206: 18_000, 2207: 25_000}.get(code, 0)
         guardrail = Guardrail(SETTINGS['B6'], SETTINGS['B7'], SETTINGS['B8'])
-        flexible = 1001 <= code <= 1002 or 2101 <= code <= 2113
+        flexible = 1001 <= code <= 2000 or 2101 <= code <= 2113
         filing = 'Single' if inputs['D137'] == 'Single' else 'MFJ'
         broker, traditional, unpaid = inputs['D25'], inputs['D26'], 0.
         rows = []
