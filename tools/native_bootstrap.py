@@ -27,6 +27,7 @@ from openpyxl.utils.datetime import to_excel
 
 import native_capture as trial
 import native_funding_paths as funding_paths
+import input_order
 import state_catalog
 import state_filing
 from filing_profile import MARKET_DISABLED_REASON
@@ -422,7 +423,10 @@ def bootstrap(source: Path, destination: Path, executable: str, timeout: int,
         calendar = baseline
         if end_age < 105:
             extended = work / 'extended.xlsx'
-            write_values(source, extended, {'Inputs': {f'{get_column_letter(3 + selected)}53': 105}})
+            with closing(load_workbook(source, read_only=True, keep_links=False)) as draft:
+                ordered = input_order.SHEET in draft.sheetnames
+            extension = {'Inputs': {f'{get_column_letter(3 + selected)}53': 105}}
+            write_values(source, extended, input_order.route_entries(extension, ordered=ordered))
             calendar = _calculate(extended, work, 'extended', executable, timeout)
         guarded = multi_state_candidate or state_filing_candidate or state_catalog_candidate
         read = load_state_runtime_scenario if guarded else load_scenario
