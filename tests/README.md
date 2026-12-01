@@ -626,6 +626,8 @@ whose sign or ordering remains ambiguous.
 PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_exhaustive_search
 ```
 
+Excel for Mac 16.115.26112215 recalculated, saved and reopened the 13-case fictional worksheet on December 1, 2026. Eight selections and five refusals matched the independent calculation, including the exact fractional endpoint. The source SHA-256 was `bfe82a3a771a0c7852601287584ffaa1e53e4a338f3f7d50e10c8241f5c3a1c5`. The reopened save SHA-256 was `65404d2a378e64cd410a19a3b62fd84fea7305d29379cf3df598e14794c1c7c2`. Windows remains unverified.
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use
