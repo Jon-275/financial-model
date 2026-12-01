@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from .missouri_bracket_forecast import MissouriBracketForecast
+from .missouri_cash_intervals import require_cash_adjustment
 from .missouri_funding import (
     Missouri2027OwnerFundingQuote, MissouriFundingInputs, MissouriOwnerDraw, quote_missouri_2027_owner_draws,
 )
@@ -24,6 +25,7 @@ class Missouri2027CashSettlement:
     cash_margin: Decimal
     candidates_checked: int
     quote: Missouri2027OwnerFundingQuote
+    cash_adjustment: Decimal = Decimal(0)
 
     @property
     def funded(self) -> bool:
@@ -39,6 +41,7 @@ class Missouri2027CashSettlement:
 def settle_missouri_2027_cash(
     brackets: MissouriBracketForecast, filing: str, tables: TaxTables, income: MissouriFundingInputs,
     owners: tuple[MissouriOwnerDraw, ...], *, first_owner: int, cash_before_draw_cents: int, bills_due_cents: int,
+    cash_adjustment: Decimal = Decimal(0),
 ) -> Missouri2027CashSettlement:
     """Choose the first funded cent or the earliest cent with the best margin.
 
@@ -46,10 +49,12 @@ def settle_missouri_2027_cash(
     Bills exclude the tax priced by the quote. Supply each actual accessible
     balance and start with zero draws. Search at most $100 of accessible
     whole cents, exhausting the specified first owner's cents before using the
-    second owner's. This is an oracle for one fixed draw order and one cash year.
+    second owner's. Prior cash net of liabilities is supplied separately in
+    unrounded dollars. This is an oracle for one fixed draw order and one cash year.
     """
     if any(type(cents) is not int or cents < 0 for cents in (cash_before_draw_cents, bills_due_cents)):
         raise ValueError('Supply cash and bills in nonnegative cents.')
+    require_cash_adjustment(cash_adjustment)
     opening = quote_missouri_2027_owner_draws(brackets, filing, tables, income, owners)
     if type(first_owner) is not int or first_owner not in range(1, len(owners) + 1):
         raise ValueError('Choose an actual first owner for the Missouri cash search.')
@@ -62,10 +67,11 @@ def settle_missouri_2027_cash(
 
     def margin(cents: int, quote: Missouri2027OwnerFundingQuote) -> Decimal:
         """Price remaining cash after bills and current tax without cash rounding."""
-        return quote.cash_margin(cash_before_draw_cents + cents - bills_due_cents)
+        return quote.cash_margin(cash_before_draw_cents + cents - bills_due_cents, cash_adjustment=cash_adjustment)
 
     best = Missouri2027CashSettlement(
         first_owner, cash_before_draw_cents, bills_due_cents, (0,) * len(owners), margin(0, opening), 1, opening,
+        cash_adjustment=cash_adjustment,
     )
     if best.funded:
         return best
