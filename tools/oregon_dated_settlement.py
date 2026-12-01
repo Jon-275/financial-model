@@ -16,6 +16,7 @@ import oregon_state_details as details
 from published_tax import indexed
 from risk_engine.oregon_calendar import OregonCalendarYear, OregonPolicyCalendar
 from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
+from state_catalog import ORDERED_MARKETPLACE_NATIVE_EDITOR
 
 
 FIRST_YEAR = 2027
@@ -26,6 +27,8 @@ LAST_STRESS_YEAR = 2026 + MAX_END_AGE - MIN_OPENING_AGE
 CALENDAR_ID_ROW = LAST_STRESS_YEAR - FIRST_YEAR + 5
 CALENDAR_ID_ADDRESS = f'B{CALENDAR_ID_ROW}'
 MARKETPLACE_POLICY_CELLS = (f'B{CALENDAR_ID_ROW+2}', f'B{CALENDAR_ID_ROW+3}')
+MARKETPLACE_BASIS_ADDRESS = f'B{CALENDAR_ID_ROW+4}'
+MARKETPLACE_BASIS = '2027 HHS guideline and IRS contribution table with 2028 prior-year inflation forecast'
 HOURS_ROWS = details.HOURS
 CASH_SCOPE_ERROR = 'Check Oregon year and funding amounts'
 TRIAL_ERROR = 'Choose trial 1 with zero market variation or trial 2201 with fixed inflation settings'
@@ -158,11 +161,16 @@ def configure(model: ModuleType, *, full_horizon: bool = False, with_marketplace
         marketplace.configure_inputs(model, ordered=ordered, editor=payroll_editor,
                                      policy_cells=MARKETPLACE_POLICY_CELLS if full_horizon else
                                      (marketplace.GUIDELINE_CHECK, marketplace.CONTRIBUTION_CHECK))
+        if payroll_editor == ORDERED_MARKETPLACE_NATIVE_EDITOR:
+            model.put(DATED_SCHEDULE, 'A' + MARKETPLACE_BASIS_ADDRESS[1:], 'Marketplace policy basis', 'header')
+            model.put(DATED_SCHEDULE, MARKETPLACE_BASIS_ADDRESS, MARKETPLACE_BASIS, 'note')
     elif ordered:
         details.configure(model.put, hours_only=True, version=payroll_editor)
     if ordered:
         model.MODULES.append(details.SHEET)
-    model.put('Inputs', SCOPE_CELL, scope_formula(years, full_horizon=full_horizon), 'note')
+    model.put('Inputs', SCOPE_CELL, scope_formula(
+        years, full_horizon=full_horizon, market_basis=payroll_editor == ORDERED_MARKETPLACE_NATIVE_EDITOR,
+    ), 'note')
     return years
 
 
@@ -178,7 +186,7 @@ def bind_cash_basis(model: ModuleType) -> None:
                 model.put(sheet, address, model.active(row, f'IF({ACTIVE},{at_par},{original[1:]})'))
 
 
-def scope_formula(years: dict[int, Year], *, full_horizon: bool = False) -> str:
+def scope_formula(years: dict[int, Year], *, full_horizon: bool = False, market_basis: bool = False) -> str:
     """Report a scope error before an unsupported base year can start evaluating."""
     federal = 'Tax_Tables!'
     single_rates = federal + '$D$144:$D$150'
@@ -210,6 +218,10 @@ def scope_formula(years: dict[int, Year], *, full_horizon: bool = False) -> str:
     elif ordered:
         check = details.reference(details.POLICY_CHECK)
         checks.append((f'AND(_xlfn.ISFORMULA({check}),{check})', 'Restore the Oregon year or adult on State Details'))
+    if market_basis:
+        basis = f'{DATED_SCHEDULE}!{MARKETPLACE_BASIS_ADDRESS}'
+        checks.append((f'AND(NOT(_xlfn.ISFORMULA({basis})),EXACT({basis},"{MARKETPLACE_BASIS}"))',
+                       'Restore the Oregon Marketplace forecast basis'))
     if full_horizon:
         first, last = years[FIRST_YEAR].schedule('verified'), years[LAST_STRESS_YEAR].schedule('verified')
         dates = first + ':' + last.split('!', 1)[1]
