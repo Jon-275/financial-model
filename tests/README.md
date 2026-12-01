@@ -219,6 +219,25 @@ spending. The first draw is $50,000. Raise spending to $44,908.93 and check
 that the first draw changes to $50,021.16 and the 2028 access drops to
 $19,978.84. Both years use the same active retirement budget.
 
+### Verify the third Missouri cash year
+
+Use an ordered source whose plan covers 2029 and keeps both owners in the
+reviewed age range. Name both the federal index and the confirmed access for
+2029. The third year uses certified withdrawal intervals.
+
+```sh
+python3 tools/missouri_ordered_two_years.py scratch/mo-source.xlsm scratch/mo-three-year.xlsx \
+  --confirmed-facts scratch/mo-facts.json --october-2025-cpi 324.800 \
+  --2028-federal-index 1.024 --2028-access-limit 70000 \
+  --2029-federal-index 1.050 --2029-access-limit 70000
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_third_year
+```
+
+In **Missouri 2029**, check that the opening figures match the 2028 closing.
+For the working Joint test, the $40,000 wage produces $514 of federal income
+tax after applying the $34,860 forecast standard deduction. Read the 2029
+index in **State Details** and verify the live spending and state switches.
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.
