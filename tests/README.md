@@ -179,6 +179,20 @@ formula results with the independent settlement. A changed formula or
 eligibility confirmation should withhold the case.
 [Scope and evidence](../docs/development/model-contracts.md#missouri-prepared-age-65-worksheet)
 
+Mac Excel 16.115.26112215 recalculated, saved and reopened four
+fictional workbooks on November 30, 2026. Working Single and retiring
+Joint matched both cash years, the separate senior deduction,
+healthcare spending and the confirmed owner draws. A missing
+healthcare amount and a changed eligibility fact each withheld both
+years after reopening. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Working Single | `b64b20a2063d5959922fe1bdd19e3d2e84e7811733bfc80cb4c57d9ed1048e73` | `1c7f12fba785db8e1770e5aee44def47e0b9f77035e9c8e8cde0358a2a01890e` |
+| Retiring Joint | `59385d5a4bc86573d69e370460365c5ed0697f0b528b6ddbf52ad500419d5a43` | `10ba84a5a1349ad0659ece353726468063eaac70f24ef15925c94daabf711741` |
+| Omitted healthcare | `3a63bd81ae8e9a7636c4539187b2b172f2437828a0b0a3451ef261a7b18ae0ef` | `511d89c08f4e478002f3efcea0d74efccb0b7a4881cef7804b05f53a2ebefd7c` |
+| Changed eligibility | `64ab48992185e4bbc6383833c5395f9b046930b603aa404ab2f1f5e7403962ce` | `5bc5c7143086c6b06f6e0251f994823bd8c9aa1bd4779983b1bd60b03d6169df` |
+
 ### Verify the Missouri ordered reader
 
 The Python tests use disposable copies of the tracked ordered workbook. The
