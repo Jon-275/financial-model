@@ -9,6 +9,7 @@ from pyopenvba import ExcelFile
 
 from kansas_market_runner import kansas_market_runner_source
 from kansas_market_workbook import CONTEXT_PREFIX, SCHEMA
+from multi_state_native_acceptance import check_hidden_risk_results
 from native_capture_acceptance import same
 from native_excel_acceptance import positions, same_saved_value
 from native_capture_layout import (
@@ -162,6 +163,11 @@ def check_batch(book: Workbook, case: str) -> None:
 def check_unchanged(prior: Workbook, later: Workbook, status: str) -> None:
     """Check that a stale or failed replacement preserves the prior stored result."""
     require(later['Risk_Data']['Z1'].value == status, f'The report must be {status}.')
+    require(prior['Market_Paths']['BB3'].value == later['Market_Paths']['BB3'].value,
+            'The retained-case comparison requires identical shared financial assumptions.')
+    if status == 'stale':
+        require(later[RECEIPT]['B7'].value is False, 'The active pension edit must invalidate the state receipt.')
+    check_hidden_risk_results(prior, later)
     limits = {'Risk_Trials': (8, 8 + 2 * SETTINGS['B29'] + 32, 1, TRIAL_RECORD_COLUMN),
               'Funding_Path_Data': (8, 10, 1, FUNDING_RECORD_COLUMN),
               RECEIPT: (9, 120, 10, 13), 'Risk_Data': (7, 11, 26, 26)}
