@@ -77,6 +77,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_kansas_annual_preview.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_dated_settlement.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_full_horizon.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_live_trial.py'
       - name: Reconcile guarded Missouri proposed draws and dated openings in Calc
         run: python -m unittest discover -s tests -p 'test_risk_missouri_worksheet.py'
       - name: Reconcile state and household choices in the release workbook
