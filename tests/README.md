@@ -626,6 +626,8 @@ whose sign or ordering remains ambiguous.
 PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_exhaustive_search
 ```
 
+Excel for Mac 16.115.26112215 recalculated, saved and reopened the 13-case fictional worksheet on December 1, 2026. Eight selections and five refusals matched the independent calculation, including the exact fractional endpoint. The source SHA-256 was `bfe82a3a771a0c7852601287584ffaa1e53e4a338f3f7d50e10c8241f5c3a1c5`. The reopened save SHA-256 was `65404d2a378e64cd410a19a3b62fd84fea7305d29379cf3df598e14794c1c7c2`. Windows remains unverified.
+
 The wide Oregon prefix checks a continuous funding region beyond the small
 exhaustive grid. It proves the ordinary-income cash margin increases between
 the matched ACA, federal AGI and Oregon taxable-income cutoffs. An exact
@@ -637,6 +639,8 @@ available account range.
 ```sh
 PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_wide_prefix
 ```
+
+Excel for Mac 16.115.26112215 saved and reopened the 19-case wide-prefix fixture on December 1, 2026. Nine results matched the independent calculation, including the linked 2027 and 2028 withdrawals of $2,319.90 and $2,673.72. Ten unresolved cases withheld cash and tax figures. The source SHA-256 was `0c60c84836e4fb2494d5dac26f65a88d3ef78cadbf1243fe94ffae4d1b6a246a`. The reopened save SHA-256 was `dc3bcc95a575e56c285460ef7c8f9d711352a7ad95270c5c7a98c74f8d3b7b34`. Windows remains unverified.
 
 ### Build the native Oregon Marketplace candidate
 
