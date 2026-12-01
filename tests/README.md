@@ -286,6 +286,17 @@ remains unverified.
 | Single with no 2030 IRA access | `4549f915dd16ef067df787ef8530e7fc5f40e2cddd3601544b2b18e7cb2a8f93` | `5ff2c1092073e9c711711a92b657e0797be18731cff072d9d8a346ea79cea979` |
 | Joint working through 2031 | `1732bebcff3ea50d88061576d88564a4622bc281cf0ec62ccfcc66f61f1e1608` | `9d8ce04b074ecc1b3c01b1974d1f0811fa87dd6bc9f43eb7168e015628259327` |
 
+The linked-input check compares the formula result with the reviewed
+calculation. Mac Excel kept the original $16,100 draw and $10,300 in
+2031 unpaid bills after reopening the corrected Single workbook. A
+separate copy with the 2030 spending formula set to zero withheld the
+2030 and 2031 settlements and left 2029 ready. Calc matched both cases.
+
+| Linked-spending check | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Reviewed spending | `c0349740af7935f3934add824a18e5a82d35729b8e8a839d1caee6a223a20b31` | `d400c46946d8c6df1ac1a56aef0a4c816db0d9771959a27f17567b3467e6bcb0` |
+| Replaced 2030 spending formula | `a28c31e9538262f3d70a221ed64b361eac4f10695df3ebaa1c709b1e2b60cc69` | `9b11406c8ef910207d9316191e43f55d586485b47f3c0782aa68e2743b80caf4` |
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.

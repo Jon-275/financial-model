@@ -128,10 +128,12 @@ class MissouriOrderedHorizonWorkbookTests(TestCase):
             write_values(root / 'state-off.xlsx', root / 'restored.xlsx',
                          {input_order.SHEET: input_order.fixture_entries({'D136': 'MO'})})
             self.fixtures.seeds().mutate(original, root / 'replace-carry.xlsx', 'Missouri 2030', 'B12', 22_000)
+            self.fixtures.seeds().mutate(original, root / 'replace-bills-formula.xlsx', 'Missouri 2030', 'B20', '=0')
             calculated = root / 'calc'
             calculated.mkdir()
             inputs = [
-                *(f'{name}-build' for name in cases if name != 'budget'), *edits, 'restored', 'replace-carry',
+                *(f'{name}-build' for name in cases if name != 'budget'), *edits, 'restored',
+                'replace-carry', 'replace-bills-formula',
             ]
             subprocess.run(
                 [SOFFICE, f'-env:UserInstallation={(root / "profile").as_uri()}', '--headless', '--convert-to', 'xlsx',
@@ -152,9 +154,11 @@ class MissouriOrderedHorizonWorkbookTests(TestCase):
                         self.assertNotEqual(sheet['B22'].value, 'Ready')
                         self.assertIsNone(sheet['B33'].value)
                         self.assertIsNone(sheet['B36'].value)
-            with Workbook(calculated / 'replace-carry.xlsx') as workbook:
-                scan_errors(workbook)
-                self.assertEqual(workbook['Missouri 2029']['B22'].value, 'Ready')
-                self.assertEqual(workbook['Missouri 2030']['B22'].value, 'Restore the reviewed input links')
-                self.assertEqual(workbook['Missouri 2031']['B22'].value, 'Complete the 2030 review first')
-                self.assertIsNone(workbook['Missouri 2031']['B33'].value)
+            for name in ('replace-carry', 'replace-bills-formula'):
+                with self.subTest(refused=name), Workbook(calculated / f'{name}.xlsx') as workbook:
+                    scan_errors(workbook)
+                    self.assertEqual(workbook['Missouri 2029']['B22'].value, 'Ready')
+                    self.assertEqual(workbook['Missouri 2030']['B22'].value, 'Restore the reviewed input links')
+                    self.assertIsNone(workbook['Missouri 2030']['B33'].value)
+                    self.assertEqual(workbook['Missouri 2031']['B22'].value, 'Complete the 2030 review first')
+                    self.assertIsNone(workbook['Missouri 2031']['B33'].value)

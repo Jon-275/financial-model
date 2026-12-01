@@ -24,6 +24,7 @@ from missouri_worksheet import (
     CALC, CASE, SEARCH, _AUTO_LIMIT, _FINE, _INDEXED_FEDERAL, _LIMIT, _LINKED_OPENING, _PER_CENT,
     _calculation_cells, _case_cells, _search_cells,
 )
+from native_balance_checks import _on_another_sheet
 from ordered_input_reader import OrderedInputWorkbook
 from risk_engine.missouri_annual import MissouriAnnualSettlement, _settle_missouri_annual
 from risk_engine.missouri_bracket_forecast import MissouriBracketBasis, MissouriBracketForecast
@@ -249,10 +250,14 @@ def _sheets(
                 continue
             ref = f'{case_ref}{address}'
             if isinstance(value, str) and value.startswith('='):
-                input_checks.append(f'_xlfn.ISFORMULA({ref})')
+                formula_check = f'_xlfn.ISFORMULA({ref})'
+                if private_calendar:
+                    expected = _on_another_sheet(value, f"'{case}'")
+                    formula_check = f'AND({formula_check},{ref}=({expected}))'
+                input_checks.append(formula_check)
             else:
                 input_checks.append(f'AND(ISNUMBER({ref}),{ref}={value},NOT(_xlfn.ISFORMULA({ref})))')
-        if is_later:
+        if is_later and not private_calendar:
             input_checks.extend(f'{case_ref}{cell}={prior}{ref}' for cell, ref in _LINKED_OPENING.items() if cell != 'C10')
             input_checks.append(f'IF({case_ref}B5="Joint",{case_ref}C10={prior}C38,{case_ref}C10=0)')
         linked = {address: f'=IF({gating},{value[1:]},"")' if isinstance(value, str) and value.startswith('=') else value
