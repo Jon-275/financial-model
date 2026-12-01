@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 from openpyxl import load_workbook
+from openpyxl.utils import get_column_letter
 
 from author_model import author
 import input_order
@@ -108,11 +109,12 @@ def _require_federal_cent_floors(source_chart: Mapping[str, object], forecasts: 
 
 
 def _source_details(
-    editor: Mapping[str, object], first: MissouriOrdered2027Settlement, forecast: Missouri2028PolicyForecast,
+    editor: Mapping[str, object], first: MissouriOrdered2027Settlement, forecasts: tuple[MissouriIndexedForecast, ...],
     source_chart: Mapping[str, object], budgets: tuple[str, ...], caps: tuple[Decimal, ...],
-    interval_controls: Mapping[str, int], third: Missouri2029PolicyForecast | None,
+    interval_controls: Mapping[str, int], *, private_calendar: bool,
 ) -> dict[str, object]:
     """Record explicit dated bases and gate every fixed source assumption."""
+    forecast = forecasts[0]
     cpi = forecast.state_chart.assumed_october_2025_cpi
     details = {
         'A1': 'Missouri tax and cash assumptions', 'A2': 'Source workbook SHA-256', 'B2': first.source_sha256,
@@ -132,13 +134,14 @@ def _source_details(
         'A15': 'State chart basis', 'B15': 'https://dor.mo.gov/forms/MO-1040ES_2026.pdf',
         'A17': 'Worksheet cell', 'B17': 'Captured value', 'C17': 'Matches',
     }
-    if third is not None:
+    for offset, policy in enumerate(forecasts[1:], 3):
+        column = get_column_letter(offset + 1)
         details.update({
             'A8': 'Federal index from 2027',
-            'D5': 2029, 'D6': 'Forecast from published 2027',
-            'D7': 'Holds the same nominal Missouri chart and limits.',
-            'D8': third.federal_index, 'D9': caps[2],
-            'D10': 'Held rates. Cash stays below the 2027 wage cap.',
+            f'{column}5': policy.year, f'{column}6': 'Forecast from published 2027',
+            f'{column}7': 'Holds the same nominal Missouri chart and limits.',
+            f'{column}8': policy.federal_index, f'{column}9': caps[offset - 1],
+            f'{column}10': 'Held rates. Cash stays below the 2027 wage cap.',
         })
     selected = 'DEF'[first.scenario_number - 1]
     controls = [
@@ -148,20 +151,27 @@ def _source_details(
         if address not in budgets
     ]
     controls.extend((f"'{CALC}'!{cell}", source_chart[cell], False) for cell in _BASIS_CELLS)
-    future = [(CALC_2028, forecast.federal_index)]
-    if third is not None:
-        future.append((CALC_2029, third.federal_index))
-    for calc, index in future:
+    for policy in forecasts:
+        calc, index = f'MO {policy.year} Calculation', policy.federal_index
         controls.extend(
             (f"'{calc}'!{cell}", int(Decimal(source_chart[cell]) * index)
              if cell in _INDEXED_FEDERAL else source_chart[cell], cell in _INDEXED_FEDERAL)
             for cell in _BASIS_CELLS
         )
-    controls.extend((address, details[address], False) for address in ('B8', 'C8', 'B9', 'C9', 'D8', 'D9')
-                    if address in details)
+    later_controls = (f'{get_column_letter(offset)}{row}' for offset in range(4, 3 + len(forecasts)) for row in (8, 9))
+    controls.extend((address, details[address], False) for address in ('B8', 'C8', 'B9', 'C9', *later_controls))
     controls.extend((address, value, False) for address, value in interval_controls.items())
     if interval_controls:
         details['A13'] = 'The draw search uses certified tax intervals. Closings are before investment returns.'
+    if private_calendar:
+        details.update({
+            'A1': 'Private Missouri forecast assumptions',
+            'A8': 'Federal index from 2027',
+            'A11': 'Ages 60–64. Single or Joint. Wages and one confirmed traditional retirement account.',
+        })
+        provenance = (f'{get_column_letter(column)}{row}' for column in range(2, len(forecasts) + 3)
+                      for row in (5, 6, 7, 10))
+        controls.extend((address, details[address], False) for address in ('B2', 'B4', *provenance))
     for row, (ref, value, formula) in enumerate(controls, 18):
         form = f'_xlfn.ISFORMULA({ref})' if formula else f'NOT(_xlfn.ISFORMULA({ref}))'
         if value is None:
@@ -177,27 +187,43 @@ def _source_details(
     return details
 
 
+def _year_tabs(year: int) -> tuple[str, str, str]:
+    """Return the existing first-year names and the standard dated forecast tab names."""
+    return (CASE, CALC, SEARCH) if year == 2027 else (f'Missouri {year}', f'MO {year} Calculation', f'MO {year} Draw Search')
+
+
 def _sheets(
-    first: MissouriOrdered2027Settlement, forecast: Missouri2028PolicyForecast, budgets: tuple[str, ...],
-    editor: dict[str, object], caps: tuple[Decimal, ...],
-    certified: tuple[tuple[Span, ...], ...] | None, *, third: Missouri2029PolicyForecast | None = None,
+    first: MissouriOrdered2027Settlement, forecasts: tuple[MissouriIndexedForecast, ...], budgets: tuple[str, ...],
+    editor: dict[str, object], caps: tuple[Decimal, ...], certified: tuple[tuple[Span, ...], ...] | None,
+    *, private_calendar: bool = False,
 ) -> dict[str, dict[str, object]]:
-    """Assemble two searches in settlement order with exact linked spending and carry."""
-    chart = forecast.state_chart
+    """Assemble the searches in settlement order with exact linked spending and carry."""
+    chart = forecasts[0].state_chart
     col = 'DEF'[first.scenario_number - 1]
     select, state = _entry('B4'), _entry(f'{col}{WORKBOOK_JURISDICTION_ROW}')
     raw = f"'{DETAILS}'!B3"
     first_ready = f"'{CASE}'!B22=\"Ready\""
     editor_status = f"'{CASE_2028}'!B22"
-    inputs_by_year = [(2027, CASE, CALC, SEARCH), (2028, CASE_2028, CALC_2028, SEARCH_2028)]
-    if third is not None:
-        inputs_by_year.append((2029, CASE_2029, CALC_2029, SEARCH_2029))
+    inputs_by_year = tuple((year, *_year_tabs(year)) for year in (2027, *(policy.year for policy in forecasts)))
+    if private_calendar:
+        editor_status = f"'{inputs_by_year[-1][1]}'!B22"
+        for _, case, _, _ in reversed(inputs_by_year[1:-1]):
+            check = f"'{case}'!B22"
+            editor_status = f'IF({check}="Ready",{editor_status},{check})'
+    elif len(forecasts) == 2:
         editor_status = f'IF(\'{CASE_2028}\'!B22="Ready",\'{CASE_2029}\'!B22,\'{CASE_2028}\'!B22)'
     editor.update({
         'A1': 'Plan Inputs for the Missouri cash projection',
         'A2': 'Choose the prepared scenario and MO. Adjust the active spending budgets to compare cash outcomes.',
         'A3': f'=IF({first_ready},{editor_status},\'{CASE}\'!B22)',
     })
+    if private_calendar:
+        editor.update({
+            'A1': f'Private Missouri cash review, 2027–{forecasts[-1].year}',
+            'A2': 'Ages 60–64. Single or Joint. Use the prepared scenario and edit only the active spending budgets.',
+            f"A{input_order.HEADINGS['Review your plan'] + 1}":
+                f'Open the Missouri tabs in year order, 2027 through {forecasts[-1].year}.',
+        })
     sheets = {EDITOR: editor}
     interval_controls = {}
     for offset, (year, case, calc, search) in enumerate(inputs_by_year):
@@ -205,7 +231,7 @@ def _sheets(
         prior_year, prior_case, prior_calc, _ = inputs_by_year[max(0, offset - 1)]
         case_ref, prior = f"'{case}'!", f"'{prior_calc}'!"
         prior_ready = f"'{prior_case}'!B22=\"Ready\""
-        detail_column = 'BCD'[offset]
+        detail_column = get_column_letter(offset + 2)
         active = f"'{search}'!B3"
         gating = f'AND({raw},{prior_ready})' if is_later else raw
         linked = _linked_case(first)
@@ -244,6 +270,11 @@ def _sheets(
         if is_later:
             view.update({'A15': 'Federal forecast index',
                          'D17': f'Cash, tax and unpaid bills come from the {prior_year} closing.'})
+        if private_calendar:
+            view.update({
+                'A1': f'Private Missouri cash review for {year}',
+                'A3': 'Ages 60–64. Single or Joint. See State Details for the tax and income limits.',
+            })
         readiness = f'IF(NOT({prior_ready}),"Complete the {prior_year} review first",' if is_later else ''
         cash = (f'{prior}B34+' if is_later else '') + f'ROUND(SUM({case_ref}B11:C11,{case_ref}B13:C13)*100,0)*{_PER_CENT}'
         basis = _calculation_cells(
@@ -277,7 +308,9 @@ def _sheets(
             steps['H6'] = f'=IF({ready},{prior}B34,0)'
             steps['I6'] = f'=IF({ready},{prior}B35+{prior}C35+ROUND({case_ref}B20*100,0)*{_PER_CENT},0)'
         sheets.update({case: view, calc: basis, search: steps})
-    sheets[DETAILS] = _source_details(editor, first, forecast, sheets[CALC], budgets, caps, interval_controls, third)
+    sheets[DETAILS] = _source_details(
+        editor, first, forecasts, sheets[CALC], budgets, caps, interval_controls, private_calendar=private_calendar,
+    )
     return sheets
 
 
@@ -355,7 +388,7 @@ def _build_ordered_horizon(
             )
     for annual in annuals:
         _validate_width(annual)
-    sheets = _sheets(first, forecast, tuple(sorted(budgets)), editor, caps, certified, third=third)
+    sheets = _sheets(first, forecasts, tuple(sorted(budgets)), editor, caps, certified)
     state_cells = ' '.join(input_order.ENTRIES[f'{col}{WORKBOOK_JURISDICTION_ROW}'] for col in 'DEF')
     order = [CASE, CASE_2028, EDITOR, DETAILS, CALC, CALC_2028, SEARCH, SEARCH_2028]
     widths = {CASE: (43, 37, 18, 86), CASE_2028: (43, 37, 18, 86),

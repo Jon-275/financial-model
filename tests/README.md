@@ -250,8 +250,27 @@ expenses, cash, tax and bill obligations, and the 2032 opening.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_horizon
 ```
 
-The cases exercise the private Python adapter that supplies inputs to a
-future live workbook compiler. [Fictional calendar and expected values](fixtures/missouri_ordered_horizon.json) · [Scope and evidence](../docs/development/model-contracts.md#missouri-private-ordered-forecast-calendar)
+The cases exercise the private Python adapter that supplies dated controls
+and independent results to the live workbook compiler. [Fictional calendar and expected values](fixtures/missouri_ordered_horizon.json) · [Scope and evidence](../docs/development/model-contracts.md#missouri-private-ordered-forecast-calendar)
+
+### Verify the private live Missouri workbook
+
+Use a disposable ordered source and the confirmed owner facts. Pass the
+fictional forecast calendar for 2028 through 2031. Limit the source to the
+reviewed Single or Joint case with owner ages 60 to 64 in every cash year.
+
+```sh
+python3 tools/missouri_ordered_horizon_workbook.py scratch/mo-source.xlsm scratch/mo-private-live.xlsx \
+  --confirmed-facts scratch/mo-facts.json --forecast-calendar tests/fixtures/missouri_ordered_horizon.json
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_horizon_workbook
+```
+
+On **Plan Inputs**, change the active spending budget and check the annual
+tabs in sequence. In **Missouri 2031**, verify the opening against the 2030
+closing and compare the selected draw, tax and 2032 opening with the fixture.
+**State Details** shows the confirmed access limit and the dated federal
+index. Setting **State tax jurisdiction** to FL withholds the results.
+[Private scope and evidence](../docs/development/model-contracts.md#missouri-private-live-forecast-workbook)
 
 ## Check a change
 
