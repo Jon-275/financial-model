@@ -112,6 +112,12 @@ On November 30, 2026, Excel for Mac 16.115.26112215 saved and reopened five pinn
 
 The enlarged workbook moves some common cash inputs outside the v6 runner's refresh range. The next native version needs to cover the expanded dependencies and bind the selected state's rules to the batch. This is a development preview. Windows remains unverified.
 
+### Shared native runner candidate
+
+Source `eb60678b8d59ec6786eae16a654c237ca60ab479` builds a private macro-enabled candidate with a new run identity. It recalculates the full shared workbook before each capture and uses the typed Oregon receipt only for an Oregon plan. Calc verified five valid state and filing examples and refused an Oregon plan with missing spouse hours. The independent Oregon comparison matched the annual calculation and the base and stress receipt fields for both filing choices.
+
+The candidate still needs a completed native run, save and reopen in Mac Excel. The isolated Mac could not open the per-file macro prompt while the screen was locked. No native result was produced under the new identity. The tested Oregon scope covers ordinary income, worker hours and cash brokerage held at cost. Windows remains unverified.
+
 ## Joint Oregon Marketplace worksheet verification
 
 The dated diagnostic accepts separate Marketplace eligibility for each adult in 2027 and projected 2028. The poverty guideline comes from the tax household, and the benchmark premium comes from the adults covered in that year. Calc passed 12 cases. Excel for Mac 16.115.26112215 saved and reopened three Joint cases on November 30, 2026. The independent calculation checked draw, credit, Oregon tax, total tax, closing balances and cash.
