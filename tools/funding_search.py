@@ -75,6 +75,19 @@ def headers(m, sheet: str, tax: ModuleType, *, with_oregon_preview: bool = False
     m.row(sheet, 1, ['Year', 'Age', 'Calculation step', *base, *_extra_headers(tax, kansas_2027).values(),
                     *guide_space, 'Candidate point or lower bound', 'Best funding margin', 'Best available draw'], 'header')
 
+
+def account_draws(request: str, *, mandatory: str, brokerage: str, traditional: str, roth: str,
+                  brokerage_start: str, brokerage_end: str, traditional_end: str, capacity: str) -> tuple[str, str, str]:
+    """Return the shared draw formulas using the supplied account endpoints."""
+    taxable = (f'IF({request}>={brokerage_end},{brokerage},'
+               f'MIN({brokerage},MAX(0,{request}-{brokerage_start})))')
+    pretax = (f'IF({request}>={traditional_end},{traditional},'
+              f'IF({request}<={brokerage_end},MIN(MAX({request},{mandatory}),{brokerage_start}),'
+              f'MIN({traditional},MAX({brokerage_start},{request}-{brokerage}))))')
+    aftertax = f'IF({request}>={capacity},{roth},MIN({roth},MAX(0,{request}-{traditional_end})))'
+    return taxable, pretax, aftertax
+
+
 def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, with_oregon_preview=False,
          oregon_year: oregon_dated_settlement.Year | None = None, kansas_2027=None):
     kansas = kansas_2027 is not None
@@ -258,9 +271,10 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
     t=first; a=f'A{t}'
     # Each exact breakpoint returns the account's stated capacity. Between
     # breakpoints, only the current account takes a partial withdrawal.
-    taxable=f'IF({a}>={broker_hi},{broker_cap},MIN({broker_cap},MAX(0,{a}-{broker_lo})))'
-    trad=f'IF({a}>={trad_hi},{trad_limit},IF({a}<={broker_hi},MIN(MAX({a},{mandatory}),{broker_lo}),MIN({trad_limit},MAX({broker_lo},{a}-{broker_cap}))))'
-    roth=f'IF({a}>={cap},{cash("J")},MIN({cash("J")},MAX(0,{a}-{trad_hi})))'
+    taxable, trad, roth = account_draws(
+        a, mandatory=mandatory, brokerage=broker_cap, traditional=trad_limit, roth=cash('J'),
+        brokerage_start=broker_lo, brokerage_end=broker_hi, traditional_end=trad_hi, capacity=cap,
+    )
     # The comparison varies the request, using the same capped conversion
     # policy and bracket as the projection.
     conversion=f'IF(AND(D{t}=1,{allow}),MIN(MAX(0,{prev("BE")}-F{t}),{req},IF(Inputs!$B$48=2,MAX(0,{p("U")}-MAX(0,F{t}-{mandatory})),{req})),0)'
