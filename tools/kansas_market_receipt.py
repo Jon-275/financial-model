@@ -22,6 +22,7 @@ FIXED_INFLATION = 'AND(ISNUMBER(Risk_Settings!$B$32),Risk_Settings!$B$32=0)'
 _FIRST_HEADER = 9
 _FIRST_YEAR = 16
 _LAST_YEAR = _FIRST_YEAR + MAX_AGE - 1
+_HOUSEHOLD_ROW = _LAST_YEAR + 1
 _LIVE = 'EFGH'
 _SAVED = 'JKLM'
 _SOURCE = 'Q19'
@@ -68,6 +69,8 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None) -> None:
     opened, age, end = ('Inputs!$B$130', 'Inputs!$B$8', 'Inputs!$B$53')
     selected, profile, state = ('Inputs!$B$4', 'Inputs!$B$137', 'Inputs!$B$136')
     residence, pension = (f'Inputs!$B${row}' for row in KANSAS_PREVIEW_INPUT_ROWS)
+    spouse, total_pension, pension_start, pension_end = (f'Inputs!$B${row}' for row in (9, 52, 87, 88))
+    joint = f'EXACT({profile},"Joint")'
     plan_rows, trial_rows, trial_code = ('Inputs!$B$70', 'Trial_Inputs!$B$70', 'Risk_Trials!$B$3')
     source, basis = map(absolute_coordinate, (_SOURCE, _BASIS))
     base_end, stress_end, first_year = (f'{opened}+{end}-{age}', f'{opened}+{MAX_AGE}-{age}', f'{opened}+1')
@@ -80,8 +83,8 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None) -> None:
         schema = KANSAS_STRESS_PREVIEW_SCHEMA
         code_ok = 'EXACT(Market_Paths!$J$3,"OK")'
         fixed = f',{FIXED_INFLATION}'
-    live = f'$E${_FIRST_HEADER}:$H${_LAST_YEAR}'
-    saved = f'$J${_FIRST_HEADER}:$M${_LAST_YEAR}'
+    live = f'$E${_FIRST_HEADER}:$H${_HOUSEHOLD_ROW}'
+    saved = f'$J${_FIRST_HEADER}:$M${_HOUSEHOLD_ROW}'
 
     put('A1', 'Kansas market receipt diagnostic', 'detail_title')
     put('A2', 'Review the tax figures, forecast years and matching receipt. Saved market runs remain unavailable.')
@@ -122,10 +125,15 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None) -> None:
     for index, ref in enumerate(refs):
         put(f'{_LIVE[index % len(_LIVE)]}{_FIRST_HEADER + index // len(_LIVE)}', '=' + typed_formula(ref))
 
-    for row in range(_FIRST_HEADER, _LAST_YEAR + 1):
+    put(f'A{_HOUSEHOLD_ROW}', 'Household tax facts', 'label')
+    put(f'E{_HOUSEHOLD_ROW}', f'=IF({joint},{typed_formula(spouse)},"b")', 'whole')
+    for column, ref, style in (('F', total_pension, 'cents'), ('G', pension_start, 'whole'), ('H', pension_end, 'whole')):
+        put(f'{column}{_HOUSEHOLD_ROW}', '=' + typed_formula(ref), style)
+
+    for row in range(_FIRST_HEADER, _HOUSEHOLD_ROW + 1):
         fields = (literal_match(f'{left}{row}', f'{right}{row}') for left, right in zip(_LIVE, _SAVED, strict=True))
         put(f'D{row}', '=IFERROR(AND(' + ','.join(fields) + '),FALSE())')
-        if row < _FIRST_YEAR:
+        if not _FIRST_YEAR <= row <= _LAST_YEAR:
             continue
         step = row - _FIRST_YEAR + 1
         projection_row = 5 + step
@@ -147,15 +155,18 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None) -> None:
             f'AND({trial_year}="",{market_year}="")),FALSE())')
 
     put('B4', (f'=IFERROR(AND({POLICY_CHECK},{_integer(selected,1,3)},EXACT({state},"KS"),'
-               f'OR(EXACT({profile},"Single"),EXACT({profile},"Joint")),EXACT({residence},"Yes"),'
+               f'OR(EXACT({profile},"Single"),{joint}),EXACT({residence},"Yes"),'
                f'ISNUMBER({pension}),{pension}>=0,{_integer(opened,OPENING_YEAR,OPENING_YEAR)},'
+               f'ISNUMBER({total_pension}),{total_pension}>={pension},'
+               f'{_integer(pension_start,0,125)},{_integer(pension_end,pension_start,125)},'
                f'{_integer(age,0,MAX_AGE-1)},{_integer(end,f"{age}+1",MAX_AGE)},'
+               f'IF({joint},{_integer(spouse,0,f"{MAX_AGE}-({end}-{age})")},TRUE()),'
                f'EXACT(Inputs!$B$129,"OK"),{plan_rows}={end}-{age}+1,AND(B{_FIRST_YEAR}:B{_LAST_YEAR}){fixed}),FALSE())'))
     put('B5', (f'=IFERROR(AND(B4,{code_ok},'
                f'ISNUMBER({trial_code}),{trial_rows}=IF({trial_code}=0,0,{trial_end}-{age}+1),'
                f'Trial_Inputs!$B$130={opened},Market_Paths!$D$3={trial_rows},AND(C{_FIRST_YEAR}:C{_LAST_YEAR})),FALSE())'))
     put('B6', f'=IF(NOT(B4),"invalid",IF(COUNTA({saved})=0,"missing",'
-        f'IF(AND(D{_FIRST_HEADER}:D{_LAST_YEAR}),"matching","stale")))')
+        f'IF(AND(D{_FIRST_HEADER}:D{_HOUSEHOLD_ROW}),"matching","stale")))')
     put('B7', '=EXACT(B6,"matching")')
     model.native_names[SHEET] = {
         'KansasPolicyFigures': '$B$3', 'KansasReceiptCoverage': '$B$4', 'KansasTrialPolicyYears': '$B$5',

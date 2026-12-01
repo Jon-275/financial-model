@@ -57,6 +57,17 @@ def price_missouri_owner_income(
     """Price one federal candidate and allocate its income to each Missouri filer."""
     if type(year) is not int or year != 2026:
         raise ValueError('Missouri owner pricing uses the verified 2026 estimate year.')
+    return _price_classified_owner_income(
+        year, filing, tables, income, owners,
+        traditional_draw=traditional_draw, conversion=conversion, realized_gain=realized_gain,
+    )
+
+
+def _price_classified_owner_income(
+    year: int, filing: str, tables: TaxTables, income: TaxInputs, owners: tuple[MissouriIncomeByOwner, ...],
+    *, traditional_draw: float, conversion: float, realized_gain: float,
+) -> tuple[TaxResult, tuple[MissouriOwner, ...]]:
+    """Reconcile owner facts against the federal tables for one authorized nominal year."""
     if filing not in ('Single', 'MFJ'):
         raise ValueError('Missouri owner allocation requires Single or MFJ.')
     count = 1 if filing == 'Single' else 2

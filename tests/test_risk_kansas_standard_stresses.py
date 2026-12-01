@@ -106,7 +106,11 @@ class KansasStressTests(unittest.TestCase):
                 result = run((executable, str(dated.ROOT / 'tools' / f'{tool}.py'), *map(str, args)),
                              check=False, capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(loads(plan.read_text())['cells']['Tax_Tables']['B266'], SCHEMA)
+            plans = loads(plan.read_text())
+            self.assertEqual(plans['cells']['Tax_Tables']['B266'], SCHEMA)
+            names = plans['native_names'][SHEET]
+            self.assertEqual(names['KansasLiveReceipt'], '$E$9:$H$121')
+            self.assertEqual(names['KansasSavedReceipt'], '$J$9:$M$121')
             with ZipFile(workbook) as package:
                 self.assertNotIn('xl/vbaProject.bin', package.namelist())
             with self.assertRaisesRegex(ScenarioError, 'Kansas annual preview'):
@@ -145,10 +149,18 @@ class KansasStressTests(unittest.TestCase):
                             self.assertEqual(book['Trial_Inputs']['B70'].value, 0)
                             self.assertIn(book['Trial_Projection']['AT6'].value, ('', None))
                             self.assertIs(book[SHEET]['B5'].value, False)
+                            if name == 'variable-inflation':
+                                self.assertIs(book[SHEET]['B4'].value, False)
                             continue
                         self.assertEqual(book['Market_Paths']['AL4'].value, 'OK')
                         self.assertIs(book[SHEET]['B5'].value, True)
                         self.assertEqual(book[SHEET]['B6'].value, 'missing')
+                        receipt = book[SHEET]
+                        self.assertEqual(tuple(receipt[cell].value for cell in ('H1', 'G15', 'H15', 'E16')),
+                                         ('kansas-market-receipt-v1', 'tcash brokerage at cost', 0, 2027))
+                        spouse = inputs['D9'] if inputs['D137'] == 'Joint' else 'b'
+                        self.assertEqual(tuple(receipt[f'{col}121'].value for col in 'EFGH'),
+                                         (spouse, inputs['D52'], inputs['D87'], inputs['D88']))
                         rows = self.reference(tables, divisors, inputs, code, base)
                         self.assertEqual(book['Trial_Inputs']['B70'].value, len(rows) + 1)
                         for i, targets in enumerate(rows, 6):
