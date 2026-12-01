@@ -118,6 +118,17 @@ On November 30, 2026, Excel for Mac 16.115.26112215 recalculated, saved and reop
 | Medical reserve stress | `5ffd2aeb4976a67ba6f056c9aa171e724ea3fab4f9788c9d5ac80f58ba2e516b` | `bdedb345e60f53baa2ea1bc1b068ff8e981fa75d38bd03d66a995e9885a2289d` |
 | Variable inflation withheld | `a3da6247cbe1090d40569e3eb7f5d71c2f62795879166c26864d0efb8f17eb33` | `4d0aff2c5ba595ad89cf6cd3758d0a70391bc0aa6845f0282dd45af724764fb8` |
 
+## Qualify Kansas native market batches
+
+Build the separate development workbook with `model_plan.py --test-kansas-native-market` and the normal author and package tools. Install the source runner with `package_macro.py --kansas-market-preflight`. The workbook checks the complete age-105 stress scope before running a batch. Each capture checks the dated Kansas policy and the financial assumptions. The report requires a complete matching batch. Brokerage stays at cost and paired paths use fixed inflation.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_native_kansas_market.py'
+PYTHONPATH=tools:tests python3 tests/kansas_native_acceptance.py single-2 /path/to/fictional-mac-save.xlsm
+```
+
+Use the fictional inputs in `tests/kansas_native_acceptance.py`. The comparator covers both members of each pair, all 33 stresses, the ranked funding records, the typed receipt and the retained state after a valid pension revision or a failed publication. The Calc rehearsal matched 1,106 fields across 37 captures and three ranked paths, then confirmed that a pension edit made the report stale while retaining the saved values. Desktop execution and rollback verification are pending. Windows remains unverified.
+
 ## Verify ordered inputs
 
 Build the base-plan preview from the fictional template. The published

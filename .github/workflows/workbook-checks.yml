@@ -80,6 +80,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_kansas_live_trial.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_market_receipt.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_standard_stresses.py'
+          python -m unittest discover -s tests -p 'test_native_kansas_market.py'
       - name: Reconcile state and household choices in the release workbook
         run: python tests/state_filing_preview_acceptance.py "$RISK_TEST_WORKBOOK" --runtime
       - name: Reconcile Texas annual workbooks in Calc

@@ -173,7 +173,7 @@ class KansasStressTests(unittest.TestCase):
         inflation = {2201: .04, 2202: .05, 2205: .05}.get(code, inputs['D14'])
         floor = {2206: 18_000, 2207: 25_000}.get(code, 0)
         guardrail = Guardrail(SETTINGS['B6'], SETTINGS['B7'], SETTINGS['B8'])
-        flexible = code == 1001 or 2101 <= code <= 2113
+        flexible = 1001 <= code <= 1002 or 2101 <= code <= 2113
         filing = 'Single' if inputs['D137'] == 'Single' else 'MFJ'
         broker, traditional, unpaid = inputs['D25'], inputs['D26'], 0.
         rows = []

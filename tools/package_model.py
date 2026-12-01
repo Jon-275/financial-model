@@ -26,7 +26,8 @@ import state_catalog
 import state_filing
 from filing_risk_identity import WORKBOOK_FILING_SCHEMA_CELL
 from state_policy import (
-    KANSAS_PREVIEW_SCHEMAS, MULTI_STATE_WORKBOOK_SCHEMA, WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_SCHEMA_CELL,
+    KANSAS_MARKET_WORKBOOK_SCHEMA, KANSAS_PREVIEW_SCHEMAS, MULTI_STATE_WORKBOOK_SCHEMA,
+    WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_SCHEMA_CELL,
 )
 from openpyxl.formula.translate import Translator
 from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
@@ -97,7 +98,7 @@ def main():
                     overlay[n]={c.get('r'):c for c in read(revised,p).iter(x('c'))}
         with_state_policy = f'B{WORKBOOK_JURISDICTION_ROW}' in plan['cells'].get('Inputs', {})
         state_schema = plan['cells'].get('Tax_Tables', {}).get(WORKBOOK_STATE_POLICY_SCHEMA_CELL)
-        with_kansas_preview = state_schema in KANSAS_PREVIEW_SCHEMAS
+        with_kansas_preview = state_schema in (*KANSAS_PREVIEW_SCHEMAS, KANSAS_MARKET_WORKBOOK_SCHEMA)
         with_oregon_preview = state_schema == state_catalog.OREGON_WORKBOOK_SCHEMA
         with_oregon_marketplace = with_oregon_preview and all(
             f'B{row}' in plan['cells']['Inputs'] for row in state_catalog.OREGON_MARKETPLACE_ROWS.values()
