@@ -6,7 +6,9 @@ from openpyxl.utils.cell import absolute_coordinate
 
 from market_receipt_cells import literal_match, typed_formula
 from risk_engine.kansas_tax import KANSAS_JOINT_AMOUNTS, KANSAS_LOWER_RATE, KANSAS_SINGLE_AMOUNTS, KANSAS_UPPER_RATE
-from state_policy import KANSAS_PLANNING_POLICY, KANSAS_PREVIEW_INPUT_ROWS, KANSAS_RECEIPT_PREVIEW_SCHEMA
+from state_policy import (
+    KANSAS_PLANNING_POLICY, KANSAS_PREVIEW_INPUT_ROWS, KANSAS_RECEIPT_PREVIEW_SCHEMA, KANSAS_STRESS_PREVIEW_SCHEMA,
+)
 
 
 SHEET = 'Kansas_Market_Receipt'
@@ -16,6 +18,7 @@ MAX_AGE = 105
 OPENING_YEAR = 2026
 SOURCE_YEAR = OPENING_YEAR + 1
 FORECAST_BASIS = 'Hold the published 2027 Kansas amounts and rates'
+FIXED_INFLATION = 'AND(ISNUMBER(Risk_Settings!$B$32),Risk_Settings!$B$32=0)'
 _FIRST_HEADER = 9
 _FIRST_YEAR = 16
 _LAST_YEAR = _FIRST_YEAR + MAX_AGE - 1
@@ -55,7 +58,7 @@ def _period_matches(year: str, observed: str, source: str, basis: str, expected_
             f'ISNUMBER({source}),{source}={absolute_coordinate(_SOURCE)},EXACT({basis},{expected_basis}))')
 
 
-def configure(model: ModuleType) -> None:
+def configure(model: ModuleType, *, stress_end_age: str | None = None) -> None:
     """Write a complete receipt without enabling capture or a market runner."""
     model.MODULES.append(SHEET)
 
@@ -72,6 +75,14 @@ def configure(model: ModuleType) -> None:
     source, basis = map(absolute_coordinate, (_SOURCE, _BASIS))
     base_end, stress_end, first_year = (f'{opened}+{end}-{age}', f'{opened}+{MAX_AGE}-{age}', f'{opened}+1')
     trial_end = f'IF({trial_code}=2204,{MAX_AGE},{end})'
+    schema = KANSAS_RECEIPT_PREVIEW_SCHEMA
+    code_ok = f'OR({trial_code}=0,{trial_code}=1,{trial_code}=2201,{trial_code}=2204)'
+    fixed = ''
+    if stress_end_age is not None:
+        trial_end = stress_end_age
+        schema = KANSAS_STRESS_PREVIEW_SCHEMA
+        code_ok = 'EXACT(Market_Paths!$J$3,"OK")'
+        fixed = f',{FIXED_INFLATION}'
     live = f'$E${_FIRST_HEADER}:$H${_HOUSEHOLD_ROW}'
     saved = f'$J${_FIRST_HEADER}:$M${_HOUSEHOLD_ROW}'
 
@@ -100,7 +111,7 @@ def configure(model: ModuleType) -> None:
         put('P' + address[1:], label, 'label')
         put(address, value)
     policy = 'Tax_Tables!$B$275'
-    markers = ((policy, KANSAS_PLANNING_POLICY.version), ('Tax_Tables!$B$266', KANSAS_RECEIPT_PREVIEW_SCHEMA),
+    markers = ((policy, KANSAS_PLANNING_POLICY.version), ('Tax_Tables!$B$266', schema),
                ('$H$1', SCHEMA), (basis, FORECAST_BASIS))
     for ref, value in markers:
         figure_checks.append(f'AND(NOT(_xlfn.ISFORMULA({ref})),EXACT({ref},"{value}"))')
@@ -109,6 +120,8 @@ def configure(model: ModuleType) -> None:
 
     refs = ('$H$1', selected, profile, state, policy, source, basis, residence, pension, opened, age, end,
             base_end, stress_end, first_year, str(MAX_AGE), *map(absolute_coordinate, _ADDRESSES.values()))
+    if stress_end_age is not None:
+        refs += ('"cash brokerage at cost"', 'Risk_Settings!$B$32')
     for index, ref in enumerate(refs):
         put(f'{_LIVE[index % len(_LIVE)]}{_FIRST_HEADER + index // len(_LIVE)}', '=' + typed_formula(ref))
 
@@ -148,8 +161,8 @@ def configure(model: ModuleType) -> None:
                f'{_integer(pension_start,0,125)},{_integer(pension_end,pension_start,125)},'
                f'{_integer(age,0,MAX_AGE-1)},{_integer(end,f"{age}+1",MAX_AGE)},'
                f'IF({joint},{_integer(spouse,0,f"{MAX_AGE}-({end}-{age})")},TRUE()),'
-               f'EXACT(Inputs!$B$129,"OK"),{plan_rows}={end}-{age}+1,AND(B{_FIRST_YEAR}:B{_LAST_YEAR})),FALSE())'))
-    put('B5', (f'=IFERROR(AND(B4,OR({trial_code}=0,{trial_code}=1,{trial_code}=2201,{trial_code}=2204),'
+               f'EXACT(Inputs!$B$129,"OK"),{plan_rows}={end}-{age}+1,AND(B{_FIRST_YEAR}:B{_LAST_YEAR}){fixed}),FALSE())'))
+    put('B5', (f'=IFERROR(AND(B4,{code_ok},'
                f'ISNUMBER({trial_code}),{trial_rows}=IF({trial_code}=0,0,{trial_end}-{age}+1),'
                f'Trial_Inputs!$B$130={opened},Market_Paths!$D$3={trial_rows},AND(C{_FIRST_YEAR}:C{_LAST_YEAR})),FALSE())'))
     put('B6', f'=IF(NOT(B4),"invalid",IF(COUNTA({saved})=0,"missing",'

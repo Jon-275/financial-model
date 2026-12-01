@@ -1,6 +1,7 @@
 """Read the dated Oregon editor without entering the saved-market reader."""
 
 from collections import defaultdict
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 from math import inf, isfinite
@@ -16,11 +17,11 @@ from oregon_dated_settlement import DATED_SCHEDULE, configure as author_dated_sc
 from oregon_market_receipt import SHEET as RECEIPT_SHEET
 from oregon_market_runner import ORDERED_SCHEMA
 import oregon_state_details as details
-from risk_engine.oregon_marketplace import OregonMarketplaceCoverage
+from risk_engine.oregon_marketplace import OregonMarketplaceCoverage, _PUBLISHED_BANDS, _PUBLISHED_GUIDELINE
 from risk_engine.oregon_projection import OregonProjectionYear
 from risk_engine.scenario import _allocation
-from state_catalog import ORDERED_PREVIEW_EDITOR, ORDERED_PREVIEW_SCHEMA
-from state_catalog import OREGON_PREVIEW_SCHEMA
+from state_catalog import ORDERED_NATIVE_EDITOR, ORDERED_NATIVE_SCHEMA, ORDERED_PREVIEW_EDITOR, ORDERED_PREVIEW_SCHEMA
+from state_catalog import ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_MARKETPLACE_PREVIEW_SCHEMA, OREGON_PREVIEW_SCHEMA
 
 
 def _number(value: object, label: str, minimum: float, maximum: float) -> float:
@@ -56,6 +57,32 @@ def _verified_form(raw: Workbook, version: str, schema: str, entries: tuple[deta
         if model[f'B{entry.canonical}'].value != details.selector(entry.canonical):
             raise ValueError(f'The Oregon calculation link to State Details row {row} has changed.')
     return form
+
+
+def _coverage(
+    members: tuple[float, ...], ages: tuple[int, int], retirement: int, year: int,
+    scenario: Callable[[int], object],
+) -> OregonMarketplaceCoverage | None:
+    """Check literal eligibility against that year's ages, jobs and premiums."""
+    if any(members):
+        if ages[0] < retirement:
+            raise ValueError('Confirm Oregon Marketplace eligibility only after retirement.')
+        for covered, age, plan_row, medicare_row, premium_row in zip(
+            members, ages, (102, 103), (104, 105), (106, 107), strict=True,
+        ):
+            if covered:
+                medicare = _whole(scenario(medicare_row), 'Medicare start age', 0, 126)
+                if not 18 <= age < min(65, medicare):
+                    raise ValueError('Confirm Oregon Marketplace eligibility before Medicare and age 65.')
+                _whole(scenario(101), 'detailed healthcare choice 1', 1, 1)
+                _whole(scenario(plan_row), 'Marketplace coverage code 1', 1, 1)
+                if _number(scenario(premium_row), 'Marketplace enrollment premium', 0, inf) == 0:
+                    raise ValueError('Enter a positive Marketplace enrollment premium.')
+        benchmark = 118 if all(members) else 119 if members[0] else 120
+        if _number(scenario(benchmark), 'Marketplace benchmark premium', 0, inf) == 0:
+            raise ValueError('Enter a positive Marketplace benchmark premium.')
+    return (OregonMarketplaceCoverage(year=year, primary_full_year=bool(members[0]),
+                                      spouse_full_year=bool(members[1])) if any(members) else None)
 
 
 def _read(raw: Workbook, cached: Workbook | None) -> tuple[OregonProjectionYear, ...]:
@@ -114,23 +141,7 @@ def _read(raw: Workbook, cached: Workbook | None) -> tuple[OregonProjectionYear,
                         for row, adult, required in zip(rows, ('primary', 'spouse'), (True, joint), strict=True))
         if any(value not in (0, 1) for value in members):
             raise ValueError('Confirm Marketplace eligibility with a literal 0 or 1.')
-        if any(members):
-            if opening + elapsed < retired:
-                raise ValueError('Confirm Oregon Marketplace eligibility only after retirement.')
-            for covered, age, plan_row, medicare_row, premium_row in zip(
-                members, (opening + elapsed, spouse + elapsed), (102, 103), (104, 105), (106, 107), strict=True,
-            ):
-                if covered:
-                    medicare = _whole(scenario(medicare_row), 'Medicare start age', 0, 126)
-                    if not 18 <= age < min(65, medicare):
-                        raise ValueError('Confirm Oregon Marketplace eligibility before Medicare and age 65.')
-                    _whole(scenario(101), 'detailed healthcare choice 1', 1, 1)
-                    _whole(scenario(plan_row), 'Marketplace coverage code 1', 1, 1)
-                    if _number(scenario(premium_row), 'Marketplace enrollment premium', 0, inf) == 0:
-                        raise ValueError('Enter a positive Marketplace enrollment premium.')
-            benchmark = 118 if all(members) else 119 if members[0] else 120
-            if _number(scenario(benchmark), 'Marketplace benchmark premium', 0, inf) == 0:
-                raise ValueError('Enter a positive Marketplace benchmark premium.')
+        coverage = _coverage(members, (opening + elapsed, spouse + elapsed), retired, year, scenario)
         working = opening + elapsed < retired and wages > 0 and growth > -1
         primary_hours, spouse_hours = (
             state_input(row, f'{adult} assessable hours', 8784, required=working and has_wages)
@@ -144,8 +155,6 @@ def _read(raw: Workbook, cached: Workbook | None) -> tuple[OregonProjectionYear,
                 raise ValueError(f'Recalculate the saved Oregon coverage for {year}.')
             if cached['Cash_Flow'][f'L{row}'].value not in ('Funded', 'Unfunded'):
                 raise ValueError(f'The saved Oregon funding row for {year} is unavailable.')
-        coverage = (OregonMarketplaceCoverage(year=year, primary_full_year=bool(members[0]),
-                                              spouse_full_year=bool(members[1])) if any(members) else None)
         facts.append(OregonProjectionYear(year=year, primary_hours=primary_hours, spouse_hours=spouse_hours,
                                           primary_deferral_share=float(owner == 1), aca_eligible=any(members),
                                           marketplace_coverage=coverage))
@@ -171,6 +180,7 @@ class OregonMarketPreflight:
     stress_through_year: int
     hours: tuple[tuple[float, float], ...]
     calendar_identity: str
+    coverage: tuple[OregonMarketplaceCoverage | None, ...] = ()
 
 
 def _validate_full_calendar(raw: Workbook) -> None:
@@ -197,10 +207,24 @@ def _validate_full_calendar(raw: Workbook) -> None:
             raise ValueError(f'Restore the Oregon fiscal policy at {DATED_SCHEDULE}!{address}.')
 
 
+def _validate_marketplace_policy(raw: Workbook) -> None:
+    """Reject substituted federal guidelines or contribution inputs before reading coverage."""
+    tax = raw['Tax_Tables']
+    guideline = {'A214': 2026, 'A215': 2027,
+                 'B215': _PUBLISHED_GUIDELINE['Single'], 'C215': _PUBLISHED_GUIDELINE['MFJ']}
+    bands = {f'{column}{row}': value for row, band in enumerate(_PUBLISHED_BANDS, 221)
+             for column, value in zip('ABCD', band, strict=True)}
+    for address, wanted in (guideline | bands).items():
+        cell = tax[address]
+        if type(cell.value) not in (int, float) or cell.value != wanted:
+            raise ValueError(f'Restore the Oregon Marketplace policy at Tax_Tables!{address}.')
+
+
 def _read_market_preflight(raw: Workbook, cached: Workbook | None, version: str, schema: str, *,
-                           allow_matching: bool = False) -> OregonMarketPreflight:
+                           allow_matching: bool = False, marketplace: bool = False) -> OregonMarketPreflight:
     """Bind exact physical worker hours to active and stress year coverage."""
-    form = _verified_form(raw, version, schema, details.WORKER_ENTRIES)
+    entries = details.ENTRIES if marketplace else details.WORKER_ENTRIES
+    form = _verified_form(raw, version, schema, entries)
     _validate_full_calendar(raw)
     selected = _whole(form['B4'].value, 'scenario number', 1, 3)
     column = 'DEF'[selected - 1]
@@ -224,7 +248,7 @@ def _read_market_preflight(raw: Workbook, cached: Workbook | None, version: str,
     share = _number(scenario(126), 'primary wage share', 0, 1) if workers == 2 else 1.
     wages = _number(scenario(12), 'wage amount', 0, inf) if retirement_age > opening_age + 1 else 0.
     growth = _number(scenario(13), 'wage growth', -1, inf) if wages else 0.
-    for credit_row in ((116, 117) if joint else (116,)):
+    for credit_row in ((116, 117) if joint or marketplace else (116,)):
         _whole(scenario(credit_row), 'Marketplace credit (0 in this preflight)', 0, 0)
     if cached is not None:
         # B147 is a saved formula result. Its scoped literals may have changed
@@ -258,28 +282,67 @@ def _read_market_preflight(raw: Workbook, cached: Workbook | None, version: str,
             pair.append(hours)
             typed_hours.append('b' if value is None else hours)
         pairs.append((pair[0], pair[1]))
+    coverage = []
+    typed_coverage: list[float | str] = []
+    if marketplace:
+        _validate_marketplace_policy(raw)
+        spouse_age = _whole(scenario(9), 'spouse opening age', 18, 120) if joint else 0
+        for index, age in enumerate((opening_age, spouse_age) if joint else (opening_age,)):
+            medicare = _whole(scenario(104 + index), 'Medicare start age', 0, 126)
+            if age + 3 < min(65, medicare):
+                raise ValueError('Use Marketplace eligibility ending by 2028 for both adults.')
+            if scenario(101) == 1 and medicare < 126 and medicare <= age + 105 - opening_age:
+                premiums = tuple(0 if value is None else _number(value, 'Medicare premium', 0, inf)
+                                 for value in map(scenario, (108 + index, 110 + index)))
+                if not any(premiums):
+                    raise ValueError('Enter Medicare costs through the required stress years.')
+        for offset, (year, rows) in enumerate(details.COVERAGE.items(), 1):
+            members = []
+            for canonical, required in zip(rows, (True, joint), strict=True):
+                entry = details.BY_CANONICAL[canonical]
+                value = editor[f'{column}{entry.visible}'].value
+                label = f'{year} {entry.adult.lower()} Marketplace eligibility'
+                flag = 0 if value is None and not required else _whole(value, label, 0, 1)
+                if not required and flag:
+                    raise ValueError('Leave spouse Marketplace eligibility blank or 0 for Single.')
+                if cached is not None and cached['Inputs'][f'B{canonical}'].value != flag:
+                    raise ValueError(f'Recalculate the saved Oregon {label}.')
+                members.append(flag)
+                typed_coverage.append('b' if value is None else flag)
+            coverage.append(_coverage(tuple(members), (opening_age + offset, spouse_age + offset),
+                                      retirement_age, year, scenario))
     if cached is not None:
         receipt = cached[RECEIPT_SHEET]
         active = cached['Inputs']
-        bound_fields = tuple(receipt[f'{col}6'].value for col in 'NOPQR')
+        columns = 'NOPQRSTUV' if marketplace else 'NOPQR'
+        bound_fields = tuple(receipt[f'{col}6'].value for col in columns)
         statuses = ('missing', 'matching') if allow_matching else ('missing',)
         if (active['B4'].value != selected or active['B130'].value != opened or active['B147'].value != 'OK'
                 or receipt['B2'].value is not True or receipt['B5'].value is not True
                 or receipt['B3'].value not in statuses
-                or bound_fields != ('t' + version, *typed_hours)):
+                or bound_fields != ('t' + version, *typed_hours, *typed_coverage)):
             raise ValueError('Recalculate the ordered Oregon fiscal preflight.')
     return OregonMarketPreflight(selected, filing, opened + end_age - opening_age, opened + 105 - opening_age,
-                                 tuple(pairs), full_horizon_calendar().identity)
+                                 tuple(pairs), full_horizon_calendar().identity, tuple(coverage))
 
 
-def read_ordered_market_facts(raw: Workbook, cached: Workbook | None) -> OregonMarketPreflight:
+def read_ordered_market_facts(raw: Workbook, cached: Workbook | None,
+                              *, shared: bool = False) -> OregonMarketPreflight:
     """Read the exact ordered native identity, worker facts and fiscal schedule."""
-    return _read_market_preflight(raw, cached, details.NATIVE_VERSION, ORDERED_SCHEMA, allow_matching=True)
+    version, schema = ((ORDERED_NATIVE_EDITOR, ORDERED_NATIVE_SCHEMA) if shared else
+                       (details.NATIVE_VERSION, ORDERED_SCHEMA))
+    return _read_market_preflight(raw, cached, version, schema, allow_matching=True)
 
 
 def read_catalog_oregon_facts(raw: Workbook, cached: Workbook | None) -> OregonMarketPreflight:
     """Verify the active Oregon identity and live receipt in the shared preview."""
     return _read_market_preflight(raw, cached, ORDERED_PREVIEW_EDITOR, ORDERED_PREVIEW_SCHEMA)
+
+
+def read_catalog_marketplace_facts(raw: Workbook, cached: Workbook | None) -> OregonMarketPreflight:
+    """Check actual active and stress inputs for the shared Marketplace preview."""
+    return _read_market_preflight(raw, cached, ORDERED_MARKETPLACE_PREVIEW_EDITOR,
+                                  ORDERED_MARKETPLACE_PREVIEW_SCHEMA, marketplace=True)
 
 
 def read_market_preflight(path: Path, *, require_calculated: bool = True) -> OregonMarketPreflight:

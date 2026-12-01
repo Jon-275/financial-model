@@ -12,7 +12,8 @@ from example_inputs import BASE_SCENARIO
 from input_record import SECOND_ROW
 from state_policy import (
     KANSAS_CANDIDATE_POLICY, KANSAS_DATED_PREVIEW_SCHEMA, KANSAS_HORIZON_PREVIEW_SCHEMA, KANSAS_PLANNING_POLICY,
-    KANSAS_PREVIEW_INPUT_ROWS, KANSAS_PREVIEW_SCHEMA, KANSAS_RECEIPT_PREVIEW_SCHEMA, KANSAS_TRIAL_PREVIEW_SCHEMA,
+    KANSAS_PREVIEW_INPUT_ROWS, KANSAS_PREVIEW_SCHEMA, KANSAS_RECEIPT_PREVIEW_SCHEMA, KANSAS_STRESS_PREVIEW_SCHEMA,
+    KANSAS_TRIAL_PREVIEW_SCHEMA,
     WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_ROW,
     WORKBOOK_STATE_POLICY_SCHEMA_CELL, WORKBOOK_STATE_POLICY_SELECTOR_FORMULA,
 )
@@ -149,7 +150,8 @@ def _summary_assumptions(put: Callable[..., None]) -> None:
 
 
 def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False,
-              with_live_trial: bool = False, with_market_receipt: bool = False) -> None:
+              with_live_trial: bool = False, with_market_receipt: bool = False,
+              with_standard_stresses: bool = False) -> None:
     """Bind the diagnostic input and report scope to the selected Kansas quote."""
     put = m.put
     schema = KANSAS_DATED_PREVIEW_SCHEMA if dated else KANSAS_PREVIEW_SCHEMA
@@ -160,7 +162,7 @@ def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False,
     if with_live_trial:
         schema = KANSAS_TRIAL_PREVIEW_SCHEMA
     if with_market_receipt:
-        schema = KANSAS_RECEIPT_PREVIEW_SCHEMA
+        schema = KANSAS_STRESS_PREVIEW_SCHEMA if with_standard_stresses else KANSAS_RECEIPT_PREVIEW_SCHEMA
     for row, label, default, note in (
         (WORKBOOK_JURISDICTION_ROW, WORKBOOK_JURISDICTION_LABEL, 'KS',
          ('Kansas only in this projection.' if full_horizon else
@@ -257,14 +259,21 @@ def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False,
         put('Risk_Data', 'Z2', schema)
 
 
-def configure_live_trial(m: ModuleType, inspection: str, *, with_market_receipt: bool = False) -> None:
-    """Guard the narrow inspected paths and keep their results out of the saved batch."""
+def configure_live_trial(m: ModuleType, inspection: str, *, with_market_receipt: bool = False,
+                         standard_codes: str | None = None) -> None:
+    """Guard the inspected paths and keep their results out of the saved batch."""
     put = m.put
     end = '$F$3'
+    selector = ('OR(B3=0,B3=1,B3=2201,B3=2204)', 'Choose trial 1, 2201 or 2204 to inspect')
+    volatility = ('AND(COUNT(Risk_Settings!$B$31:$B$32)=2,Risk_Settings!$B$31=0,Risk_Settings!$B$32=0)',
+                  'Use zero market variation and turn off variable inflation')
+    scenario = KANSAS_RECEIPT_PREVIEW_SCHEMA if with_market_receipt else KANSAS_TRIAL_PREVIEW_SCHEMA
+    if standard_codes is not None:
+        selector = (f'AND(ISNUMBER(B3),B3=INT(B3),{standard_codes})', 'Enter a listed trial number')
+        volatility = (kansas_market_receipt.FIXED_INFLATION, 'Turn off variable inflation for Kansas trials')
+        scenario = KANSAS_STRESS_PREVIEW_SCHEMA
     checks = (
-        ('OR(B3=0,B3=1,B3=2201,B3=2204)', 'Choose trial 1, 2201 or 2204 to inspect'),
-        ('AND(COUNT(Risk_Settings!$B$31:$B$32)=2,Risk_Settings!$B$31=0,Risk_Settings!$B$32=0)',
-         'Use zero market variation and turn off variable inflation'),
+        selector, volatility,
         (f'AND(EXACT(Trial_Inputs!$B$136,"KS"),EXACT(Trial_Inputs!$B${RESIDENCE},"Yes"),'
          f'ISNUMBER(Trial_Inputs!$B${EXEMPT_RETIREMENT}),'
          f'Trial_Inputs!$B${EXEMPT_RETIREMENT}=Inputs!$B${EXEMPT_RETIREMENT})', 'Check Kansas facts for this trial'),
@@ -280,10 +289,14 @@ def configure_live_trial(m: ModuleType, inspection: str, *, with_market_receipt:
         'report_caption')
     put('Market_Paths', 'AL3', SAVED_UNAVAILABLE, 'report_caption')
     put('Market_Paths', 'BB3', '', 'note')
-    put('Risk_Settings', 'B31', 0)
     put('Risk_Data', 'Z1', 'invalid')
-    schema = KANSAS_RECEIPT_PREVIEW_SCHEMA if with_market_receipt else KANSAS_TRIAL_PREVIEW_SCHEMA
-    put('Risk_Data', 'Z2', schema)
-    put('Risk_Trials', 'A2', 'Use 1 for expected returns, 2201 for 4% inflation, or 2204 to age 105.', 'report_caption')
+    put('Risk_Data', 'Z2', scenario)
+    if standard_codes is None:
+        put('Risk_Settings', 'B31', 0)
+        put('Risk_Trials', 'A2', 'Use 1 for expected returns, 2201 for 4% inflation, or 2204 to age 105.', 'report_caption')
+    else:
+        put('Risk_Trials', 'A2', 'Choose a paired trial or a stress in 2001–2013, 2101–2113 or 2201–2207.', 'report_caption')
+        put('Risk_Trials', 'A4', 'Brokerage stays at cost in every trial. Random paths use fixed inflation.', 'report_caption')
+        put('Market_Paths', 'AA5', 'Cash brokerage return at cost', 'header')
     put('Risk Results', 'B3', SAVED_UNAVAILABLE, 'report_caption')
     _summary_assumptions(put)
