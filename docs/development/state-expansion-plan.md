@@ -190,6 +190,21 @@ On November 30, 2026, Excel for Mac 16.115.26112215 saved and reopened five pinn
 
 The enlarged workbook moves some common cash inputs outside the v6 runner's refresh range. The next native version needs to cover the expanded dependencies and bind the selected state's rules to the batch. This is a development preview. Windows remains unverified.
 
+### Shared native runner candidate
+
+Source `eb60678b8d59ec6786eae16a654c237ca60ab479` builds a private macro-enabled candidate with a new run identity. It recalculates the full shared workbook before each capture and uses the typed Oregon receipt only for an Oregon plan. Calc verified five valid state and filing examples and refused an Oregon plan with missing spouse hours. The independent Oregon comparison matched the annual calculation and the base and stress receipt fields for both filing choices.
+
+On November 30, 2026, Excel for Mac 16.115.26112215 completed, saved and reopened 1,000 pairs and 33 stresses for each Oregon filing choice. Both had 2,033 current outcomes and a matching receipt. The independent comparison matched 579,405 trial values, 14,376 ranked funding values and 16,380 typed receipt fields for each save. Run time before saving was about 185 seconds for Single and 143 seconds for Joint.
+
+| Filing choice | Fictional source SHA-256 | Mac save SHA-256 |
+| --- | --- | --- |
+| Single | `8cc7569f98a218a20fd52c941e7c416d7bac231251e5838a2667195f1e54a0fe` | `bc5bc74f407adfd847841daf1b46b8f09d374adf6cad4bbab79ea21ad75332d4` |
+| Joint | `fe038697b08cf7e0e7072211249185ffde964adbcd2256ffe474870c45b52e1c` | `f0a8e0bbdb4e25fc180de15014fafb3759ab9ec970d1f3212055281d4112a444` |
+
+Mac Excel also matched independent five-pair runs for California Joint, Florida Single and Texas Single. Editing the selected Oregon plan to Florida hid the old results and retained 604,004 result and receipt positions. The successful Florida rerun left 8,190 dormant Oregon receipt positions intact.
+
+This candidate covers ordinary Oregon income, worker hours and cash brokerage held at cost. The Marketplace, investment income, conversion and survivor cases still need release qualification. Windows remains unverified.
+
 ## Joint Oregon Marketplace worksheet verification
 
 The dated diagnostic accepts separate Marketplace eligibility for each adult in 2027 and projected 2028. The poverty guideline comes from the tax household, and the benchmark premium comes from the adults covered in that year. Calc passed 12 cases. Excel for Mac 16.115.26112215 saved and reopened three Joint cases on November 30, 2026. The independent calculation checked draw, credit, Oregon tax, total tax, closing balances and cash.

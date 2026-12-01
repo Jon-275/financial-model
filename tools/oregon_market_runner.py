@@ -143,12 +143,21 @@ def oregon_market_runner_source(source: str, *, ordered: bool = False) -> str:
     return result
 
 
-def receipt_freshness(original: str) -> str:
+def receipt_freshness(original: str, *, shared: bool = False) -> str:
     """Make a calendar change stale while preserving the other risk statuses."""
     if not original.startswith('='):
         raise ValueError('The Oregon risk status requires the regular batch check.')
-    return (f'=IF(AND(Z6="complete",{RECEIPT_SHEET}!$B$2,NOT({RECEIPT_SHEET}!$B$4)),'
+    state = 'EXACT(Inputs!$B$136,"OR"),' if shared else ''
+    return (f'=IF(AND({state}Z6="complete",{RECEIPT_SHEET}!$B$2,NOT({RECEIPT_SHEET}!$B$4)),'
             f'"stale",{original[1:]})')
+
+
+def receipt_inspection(original: str, *, shared: bool = False) -> str:
+    """Gate an inspected path on Oregon years only when Oregon is active."""
+    check = f'IFERROR({RECEIPT_SHEET}!$B$5,FALSE())'
+    if shared:
+        check = f'IF(EXACT(Inputs!$B$136,"OR"),{check},TRUE())'
+    return f'=IF({check},{original[1:]},0)'
 
 
 def require_oregon_market_layout(workbook: Workbook, xml: _Element, *, ordered: bool = False) -> None:
@@ -190,12 +199,13 @@ def require_oregon_market_layout(workbook: Workbook, xml: _Element, *, ordered: 
         _require_ordered_editor(workbook)
 
 
-def _require_ordered_editor(workbook: Workbook) -> None:
+def _require_ordered_editor(workbook: Workbook, *, version: str = details.NATIVE_VERSION,
+                            shared: bool = False) -> None:
     """Check the named workbook's physical year, adult and input relays."""
     if details.SHEET not in workbook.sheetnames:
         raise ValueError('The ordered Oregon workbook needs State Details.')
     inputs, editor = workbook['Inputs'], workbook[details.SHEET]
-    if (inputs[input_order.MARKER].value, editor['H1'].value) != (details.NATIVE_VERSION,) * 2:
+    if (inputs[input_order.MARKER].value, editor['H1'].value) != (version,) * 2:
         raise ValueError('Use the matching ordered Oregon editor.')
     for key in ORDERED_ENTRY_CELLS:
         if inputs[key].value != input_order.relay(key):
@@ -206,7 +216,8 @@ def _require_ordered_editor(workbook: Workbook) -> None:
             raise ValueError(f'The ordered Oregon State Details row {entry.visible} changed.')
     receipt = workbook[RECEIPT_SHEET]
     for column, ref in zip('NOPQR', ordered_receipt_refs(), strict=True):
-        if receipt[f'{column}6'].value != '=' + _typed(ref):
+        expected = f'=IF(EXACT(Inputs!$B$136,"OR"),{_typed(ref)},"")' if shared else '=' + _typed(ref)
+        if receipt[f'{column}6'].value != expected:
             raise ValueError(f'The ordered Oregon typed receipt field {column}6 changed.')
 
 
