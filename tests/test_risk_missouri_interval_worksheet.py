@@ -6,11 +6,13 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
+from xml.etree import ElementTree as ET
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from missouri_interval_worksheet import RECEIPT, build_missouri_interval_worksheet
-from missouri_worksheet import CALC, CASE
+from missouri_worksheet import CALC, CASE, _FINE
 import test_risk_missouri_2027_funding as funding_cases
-from xlsx_read import Workbook, scan_errors
+from xlsx_read import Workbook, q, scan_errors, sheet_parts
 from xlsx_values import write_values
 
 
@@ -19,6 +21,21 @@ _CASH = {'B16': 0, 'B17': 0, 'B18': 0, 'B19': 0}
 _SINGLE = {**_CASH, 'B11': 49_999.98, 'B12': 35_000, 'B13': 20_000, 'B20': 44_908.93}
 _JOINT = {**_CASH, 'B5': 'Joint', 'B10': 59, 'C10': 63, 'B11': 33_879.98, 'C11': 22_120,
           'B12': 19_000, 'C12': 22_000, 'B13': 8_000, 'C13': 8_000, 'B20': 64_000}
+
+
+def _shift_payment(source: Path, output: Path) -> None:
+    """Move one dollar from prior tax paid into current tax without changing total cash."""
+    with ZipFile(source) as original, ZipFile(output, 'x', ZIP_DEFLATED) as edited:
+        target = sheet_parts(original)[CALC]
+        for part in original.namelist():
+            content = original.read(part)
+            if part == target:
+                root = ET.fromstring(content)
+                formula = root.find(f'.//{q("c")}[@r="B30"]/{q("f")}')
+                assert formula is not None and formula.text is not None
+                formula.text = f'({formula.text})-{_FINE}'
+                content = ET.tostring(root)
+            edited.writestr(part, content)
 
 
 class MissouriIntervalExportTests(TestCase):
@@ -37,6 +54,7 @@ class MissouriIntervalExportTests(TestCase):
             ({**_SINGLE, 'B14': 1}, 'selects the draws'),
             ({**_SINGLE, 'C11': 1}, 'second owner'),
             ({**_SINGLE, 'B11': 76_000, 'B20': 100}, '75,000 worksheet'),
+            ({**_CASH, 'B11': 30_000, 'B13': 0, 'B18': 40_000, 'B20': 40_000}, '75,000 worksheet total'),
             ({**_SINGLE, 'B13': 160_000, 'B12': 200_000}, '200,000'),
             ({**_JOINT, 'B7': 2, 'C13': 22_000.01}, 'accessible and opening balance'),
         )
@@ -58,6 +76,8 @@ class MissouriIntervalExportTests(TestCase):
                              (Decimal('13920.05'), Decimal('14000')), 'Cash left'),
             'unfunded': ({**_CASH, 'B11': 30_000, 'B12': 15_000, 'B13': 10_000, 'B20': 70_000},
                          (1_000_000,), (Decimal('5000'),), 'Shortfall'),
+            'prior-tax-first': ({**_CASH, 'B11': 30_000, 'B12': 15_000, 'B13': 0, 'B18': 40_000, 'B20': 20_000},
+                                (0,), (Decimal('15000'),), 'Shortfall'),
         }
         edits = {
             'reallocated-wages': {CASE: {'B11': 33_879.99, 'C11': 22_119.99}},
@@ -65,6 +85,7 @@ class MissouriIntervalExportTests(TestCase):
             'changed-order': {CASE: {'B7': 2}},
             'changed-basis-label': {CASE: {'B8': 'Official 2027 chart'}},
             'overwritten-rate-base': {CALC: {'F54': 100_000_000_000}},
+            'changed-payment-order': {},
         }
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -76,7 +97,10 @@ class MissouriIntervalExportTests(TestCase):
                     root / f'{label}.xlsx', self.case.brackets, self.case.tables, edits=facts,
                 )
             for label, changed in edits.items():
-                write_values(root / 'primary-first.xlsx', root / f'{label}.xlsx', changed)
+                if label == 'changed-payment-order':
+                    _shift_payment(root / 'prior-tax-first.xlsx', root / f'{label}.xlsx')
+                else:
+                    write_values(root / 'primary-first.xlsx', root / f'{label}.xlsx', changed)
             subprocess.run(
                 [SOFFICE, f'-env:UserInstallation={(root / "profile").as_uri()}', '--headless',
                  '--convert-to', 'xlsx', '--outdir', str(calculated),
@@ -92,7 +116,11 @@ class MissouriIntervalExportTests(TestCase):
                     self.assertEqual(sheet['B39'].value, 'Least unpaid amount' if direction == 'Shortfall' else 'First funded draw')
                     self.assertEqual((proof['B3'].value, proof['B4'].value), (True, True))
                     self.assertEqual(sheet['B31'].value, 2028)
-                    self.assertGreater(proof['B5'].value, 1_000_000 - 1)
+                    if label == 'prior-tax-first':
+                        self.assertEqual(proof['B5'].value, 0)
+                        self.assertEqual((proof['L8'].value, proof['L9'].value), (30_000, 0))
+                    else:
+                        self.assertGreater(proof['B5'].value, 1_000_000 - 1)
                     self.assertLess(proof['B6'].value, 350)
                     for col, cents, balance in zip('BC'[:len(draws)], draws, balances, strict=True):
                         self.assertEqual(Decimal(str(sheet[f'{col}14'].value)), Decimal(cents).scaleb(-2))
@@ -115,10 +143,15 @@ class MissouriIntervalExportTests(TestCase):
                 with self.subTest(label=label), Workbook(calculated / f'{label}.xlsx') as workbook:
                     scan_errors(workbook)
                     sheet, proof = workbook[CASE], workbook[RECEIPT]
-                    changed_rate = label == 'overwritten-rate-base'
-                    self.assertEqual(proof['B3'].value, changed_rate)
+                    changed_calculation = label in ('overwritten-rate-base', 'changed-payment-order')
+                    self.assertEqual(proof['B3'].value, changed_calculation)
                     self.assertFalse(proof['B4'].value)
-                    self.assertEqual(sheet['B22'].value, 'Prepared closing differs' if changed_rate else
+                    self.assertEqual(sheet['B22'].value, 'Prepared closing differs' if changed_calculation else
                                      'Inputs changed. Rebuild the interval receipt')
+                    if label == 'changed-payment-order':
+                        self.assertEqual(workbook[CALC]['B31'].value, _FINE)
+                        with Workbook(calculated / 'prior-tax-first.xlsx') as before:
+                            for address in ('B34', 'B35', 'C35'):
+                                self.assertEqual(workbook[CALC][address].value, before[CALC][address].value)
                     for address in ('B23', 'B26', 'B31', 'B33', 'C33', 'B34', 'B35', 'B36', 'B39'):
                         self.assertIsNone(sheet[address].value)
