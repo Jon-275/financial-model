@@ -658,6 +658,17 @@ when the selected inputs establish no opening IRA or contributions and
 satisfy its usual checks. This private mode is macro-free and keeps trial
 inspection disabled for combined scenarios. Windows is unverified.
 
+Use `--test-ordered-state-catalog-shared-combined-credit-133` to exercise two
+verified intervals when income crosses the 133% Marketplace threshold. The
+first cent on or above that amount uses the higher contribution rate.
+Other unresolved cutoffs still withhold the result. The Calc check covers a
+funded request on each side, a full shortfall and carry, and exact fractional
+capacity when there is no whole cent on the right.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_marketplace_cutoff
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use

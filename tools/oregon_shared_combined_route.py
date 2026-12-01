@@ -8,17 +8,16 @@ import oregon_combined_credit_bound as bound
 import oregon_combined_credit_path as path
 import oregon_combined_credit_quote as quote
 import oregon_combined_credit_search as search
+import oregon_shared_marketplace_cutoff as cutoff
 import oregon_shared_wide_prefix as wide
 from input_order import ENTRIES, SHEET as PLAN_INPUTS
 from oregon_dated_settlement import Year
 from oregon_shared_exhaustive_search import FIRST, LAST, _column
-from state_catalog import ORDERED_SHARED_COMBINED_CREDIT_SCHEMA
+from state_catalog import ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA
 
 FIRST_YEAR, LAST_YEAR = 2027, 2028
 FIRST_ROW = 6
 READY = f"EXACT('{bound.SHEET}'!$B$2,\"Current\")"
-SCHEMA = (f'AND(NOT(_xlfn.ISFORMULA(Risk_Data!$Z$2)),'
-          f'EXACT(Risk_Data!$Z$2,"{ORDERED_SHARED_COMBINED_CREDIT_SCHEMA}"))')
 STATE = 'EXACT(Inputs!$B$136,"OR")'
 # The older ordinary scope still validates account order, ages and withdrawals.
 _ORDINARY_CELL = f"'{bound.SHEET}'!$B$4"
@@ -26,6 +25,11 @@ ORDINARY = f'AND(_xlfn.ISFORMULA({_ORDINARY_CELL}),ISLOGICAL({_ORDINARY_CELL}),{
 ACTIVE = f'AND({STATE},NOT({ORDINARY}))'
 _CASH_TOLERANCE = '0.00000002'
 _CASH = Callable[[str], str]
+
+
+def _schema_check(schema: str) -> str:
+    """Check this exact ordered private workbook identity."""
+    return f'AND(NOT(_xlfn.ISFORMULA(Risk_Data!$Z$2)),EXACT(Risk_Data!$Z$2,"{schema}"))'
 
 
 def _ref(sheet: str, row: int) -> str:
@@ -83,6 +87,7 @@ class Selection:
 def select(
     model: ModuleType, year: Year, years: dict[int, Year], *,
     p: _CASH, prior: _CASH, cash: _CASH, health: _CASH, active: str,
+    schema: str = ORDERED_SHARED_COMBINED_CREDIT_SCHEMA,
 ) -> Selection:
     """Build the certified selection from actual pre-selection annual inputs."""
     selection = Selection(year.year)
@@ -105,7 +110,7 @@ def select(
         'carry_verified': 'FALSE()' if first else Selection(FIRST_YEAR).ready(),
     }
     worksheet_checks = [
-        ACTIVE, active, READY, SCHEMA,
+        ACTIVE, active, READY, _schema_check(schema),
         f'OR(EXACT({p("E")},"Bridge"),EXACT({p("E")},"Pre-Medicare"))',
         f'{cash("E")}=0', f'{cash("J")}=0',
         f'Asset_Allocation!$C$99=0', f'Asset_Allocation!$C$100=0',
@@ -122,12 +127,13 @@ def select(
     model.put(selection.sheet, 'A3', basis, 'report_caption')
     model.put(selection.sheet, 'B13', f'=IFERROR(AND({",".join(worksheet_checks)}),FALSE())')
     model.MODULES.append(selection.sheet)
-    wide.configure(model,selection.sheet,year,years,live=facts.__getitem__,signed=signed,receipt_ready='$B$13',
-                   opening_spouse_age=None if first else _ref(quote.SHEET,19))
+    compiler = cutoff.configure if schema == ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA else wide.configure
+    compiler(model,selection.sheet,year,years,live=facts.__getitem__,signed=signed,receipt_ready='$B$13',
+             opening_spouse_age=None if first else _ref(quote.SHEET,19))
     return selection
 
 
-def scope(model: ModuleType, ordinary_scope: str) -> None:
+def scope(model: ModuleType, ordinary_scope: str, *, schema: str = ORDERED_SHARED_COMBINED_CREDIT_SCHEMA) -> None:
     """Admit current raw combined facts before any annual formula is evaluated."""
     checks = []
     for row in (26,32,33):
@@ -138,7 +144,7 @@ def scope(model: ModuleType, ordinary_scope: str) -> None:
     model.put(bound.SHEET,'A4','No opening IRA or contributions','label')
     model.put(bound.SHEET,'B4',f'=IFERROR(AND({",".join(checks)}),FALSE())')
     model.put('Inputs', 'B147',
-              f'=IFERROR(IF({ACTIVE},IF({SCHEMA},IF({READY},"OK",\'{bound.SHEET}\'!$B$2),'
+              f'=IFERROR(IF({ACTIVE},IF({_schema_check(schema)},IF({READY},"OK",\'{bound.SHEET}\'!$B$2),'
               f'"Restore the Oregon workbook version"),{ordinary_scope[1:]}),'
               '"Check Oregon combined-credit inputs")', 'note')
 

@@ -138,6 +138,7 @@ def main():
         bound_oregon_credit = plan['cells'].get('Risk_Data', {}).get('Z2') in (
             state_catalog.ORDERED_COMBINED_CREDIT_BOUND_SCHEMA, state_catalog.ORDERED_COMBINED_CREDIT_LIVE_SPENDING_SCHEMA,
             state_catalog.ORDERED_SHARED_COMBINED_CREDIT_SCHEMA,
+            state_catalog.ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA,
         )
         with_oregon_marketplace = with_oregon_preview and all(
             f'B{row}' in plan['cells']['Inputs'] for row in state_catalog.OREGON_MARKETPLACE_INPUT_ROWS
