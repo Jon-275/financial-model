@@ -282,12 +282,14 @@ The runner shares the reviewed Kansas receipt transaction. The workbook keeps a 
 
 ### Mac Excel invested-batch checks
 
-Mac Excel 16.115.26112215 ran five pairs and all 33 stresses for both profiles on November 30, 2026. Each save reopened with a current batch and matching signed fiscal receipt. The independent verifier matched 1,395 fields for Single and 1,294 fields for Joint, plus three ranked histories in each file. The full-size saved checks and Windows remain open.
+Mac Excel 16.115.26112215 ran 5 and 1,000 pairs and all 33 stresses for both profiles on November 30, 2026. All four saves reopened with a current batch and matching signed fiscal receipt. The independent verifier matched 1,395 Single fields and 1,294 Joint fields in the 5-pair runs, and 53,135 Single fields and 53,034 Joint fields in the 1,000-pair runs. It matched all three ranked histories in each file. VBA took 203.411 seconds for the full Single run and 193.618 seconds for Joint. Windows remains unverified.
 
 | Case | Source SHA-256 | Reopened workbook SHA-256 |
 | --- | --- | --- |
 | single-5 | `48e5e862ef24c16d8be66bdb6d5a6bb1a2413ccac2e64bd703b7f2a8edc71648` | `0d574f1a91e67ec5737314147c349b033c353a7eed3f7198b274b51b15805288` |
 | joint-5 | `a2e432d3b3c8e070f269aadbbf135bfaaab5fa1537d8812dcff5557aadf30fa4` | `c2350e518cdc1ae01d4307156f398bf3f837852c10f164780bd207f6fe87590e` |
+| single-1000 | `d8381cd4a68f0bf37a9e7ef027fa727bff62060b4006d01dd0aeccc411ddc31f` | `2123e255b5ec352b018f8ad837db4802b28aef11b7cfb98c7ea42d01a16e90b8` |
+| joint-1000 | `af9128c8185492d45995d5b0c0f3e005cb94655e995f88dd1f3d131f570d9441` | `f7261e381ccc87180117d270ae8b941475cfba8f94f5d36e449f4d3cd69ba81a` |
 
 ## Qualify Kansas native market batches
 
