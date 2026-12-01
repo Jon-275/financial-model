@@ -108,6 +108,27 @@ A corrected private Kansas runner completed 1,000 paired paths and all 33 stress
 
 Release qualification requires 12 saved runs from the same six-state build, one for each state's Single and Joint profile, followed by a check of the matching Summary PDF and downloads. Oregon still needs native saved results with both credits, and Missouri still needs native saved results with owner-specific cash and taxes. Windows remains unverified.
 
+#### Native Mac runs on the private shared workbook
+
+Mac Excel 16.115.26112215 saved and reopened 1,000 pairs and all 33 stresses for Single and Joint in California, Florida, Kansas and Texas. Each workbook matched all 2,033 outcomes and the three ranked funding histories. Kansas also matched 12 dated tax years per profile. The runs used the same private workbook build and separate fictional input cases.
+
+| State | Filing | Mac Excel run | Independent comparison | Reopened SHA-256 |
+| --- | --- | ---: | --- | --- |
+| California | Single | 250.569 s | 49,061 outcome fields and 582 ranked funding fields | `f84ce27142a78e5437ae86301cae3fa4ae9403004b298481c0c6b696c19a0125` |
+| California | Joint | 297.723 s | 49,023 outcome fields and 582 ranked funding fields | `92e026815d2c3a1572114312867531cd800ace0872f8f3e14793c4bf1fab4cdd` |
+| Florida | Single | 261.947 s | 49,023 outcome fields and 582 ranked funding fields | `3e6c1598c4c09d52236dfe7b2797f448613cc846dc2b82e1669304f3f95304cf` |
+| Florida | Joint | 249.813 s | 49,023 outcome fields and 582 ranked funding fields | `42a258e0ad8e3e0dfb78a49ded376d18d81a4e22d7037bc9efb16a71e250da34` |
+| Texas | Single | 211.111 s | 49,023 outcome fields and 582 ranked funding fields | `f8719d1c8344bfc921e2a9a8e383969279c6248d70bbc289bebf5155d37f32d1` |
+| Texas | Joint | 213.903 s | 49,023 outcome fields and 582 ranked funding fields | `2b052cbdafd3528a88cc909e4155dae1d8c40c6acd0f18621e8ebf004b59edae` |
+| Kansas | Single | 375.994 s | 87,739 outcome fields and 12 ranked tax years | `01a53420c29458850da664171cf1a5a5567624068ebef1b00d0712b3725d8896` |
+| Kansas | Joint | 338.623 s | 87,775 outcome fields and 12 ranked tax years | `f2b85e2d08104ea1d9ad4f9847b7f4b3d166fc81b467f7d25e8dfe6b3e1a066c` |
+
+Switching the same workbook to Oregon or Missouri withheld the market report before the runner changed any saved result. The previous California batch stayed intact after save and reopen. The scoped cash calculations remain available.
+
+The private report check found a preview condition that hid seven valid stress results. The corrected report uses the saved stress results and the prices from each market path. A tagged Calc rehearsal matched all six pages, 253 Summary cells and 20 chart points. The report still needs to qualify against the final six-state workbook.
+
+Release work remains open for Oregon’s combined credits and Missouri’s longer-horizon market calculations. Review the matching workbook, PDF and download links after all 12 native combinations pass on the release candidate. Windows remains unverified.
+
 ## State rules and source checks
 
 | State | Model work | Primary sources |
