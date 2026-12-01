@@ -13,6 +13,25 @@ The public workbook offers California, Florida and Texas for Single and Joint ho
 | Kansas | The independent 2026 and 2027 estimates are merged. The guarded 2027 worksheet reconciled Single and Joint in Calc. [2027 worksheet](https://github.com/Jon-275/financial-model/pull/159) · [Planning years](https://github.com/Jon-275/financial-model/pull/133) | Carry the forecast into the full workbook and check Mac Excel, market runs and reports. |
 | Missouri | The 2026 resident estimate and private withdrawal quote use classified owner income. The restricted 2027 diagnostic prices proposed owner draws under an explicit forecast. The exhaustive reference checks up to $100 in a chosen owner order. Interval searches handle up to $200,000 of ordinary income and accessible draws for Single or Joint owner records in an explicit order. [2027 diagnostic](model-contracts.md#missouri-2027-resident-diagnostic) · [Single intervals](model-contracts.md#missouri-single-cash-intervals) · [Joint intervals](model-contracts.md#missouri-joint-cash-intervals) | Verify the full 2027 rules. Extend the proof to additional income, then carry each owner's income and balance through the worksheet, annual settlement and trials. |
 
+### November 30 development evidence
+
+The release workbook still offers California, Florida and Texas. The evidence below is for fictional development workbooks.
+
+- **Oregon.** The ordered fiscal preflight merged. The ordered native PR also passed a Mac regression with the unused Single worker count blank. Its saved batch had 43 outcomes and a matching receipt after reopening. Separate Mac checks matched the combined retirement and Marketplace credits, the selected draw and the annual cash settlement. The live 2027-to-2028 carry passed Calc. [Ordered preflight](https://github.com/Jon-275/financial-model/pull/176) · [Ordered native PR](https://github.com/Jon-275/financial-model/pull/177) · [Annual settlement](https://github.com/Jon-275/financial-model/pull/211) · [Two-year carry](https://github.com/Jon-275/financial-model/pull/217)
+- **Kansas.** The age-105 annual baseline merged. The invested stress preview matched all 33 stresses for both profiles in Calc. Mac Excel matched five selected stress workbooks covering 60 cash years. A separate invested native candidate saved, reopened and reconciled both five-pair profiles. Full-size invested saves are pending. [Annual baseline](https://github.com/Jon-275/financial-model/pull/169) · [Invested stress preview](https://github.com/Jon-275/financial-model/pull/212) · [Invested native candidate](https://github.com/Jon-275/financial-model/pull/216)
+- **Missouri.** The Joint owner cash search merged. The private ordered review matched Single and Joint spending changes, larger withdrawals, and dated carry through 2029 in Mac Excel and Calc. The state schedule remains a forecast. The Missouri Department of Revenue's MO-1040ES listing still shows 2026 as its latest year. [Joint owner calculation](https://github.com/Jon-275/financial-model/pull/179) · [Larger withdrawals](https://github.com/Jon-275/financial-model/pull/213) · [2029 cash year](https://github.com/Jon-275/financial-model/pull/214) · [Missouri forms listing](https://dor.mo.gov/forms/index.php?formName=MO1040ES)
+
+The private shared Kansas and Oregon workbook ran 1,000 pairs and all 33 stresses per profile in Mac Excel 16.115.26112215. Each workbook saved and reopened with the selected state’s fiscal receipt matching. The Kansas runs used brokerage at cost. The Oregon runs used dated Marketplace eligibility. Each Oregon profile also matched 14,376 ranked funding fields and 16,380 receipt fields.
+
+| Profile | Excel run | Independently checked capture fields | Reopened SHA-256 |
+| --- | ---: | ---: | --- |
+| Kansas Single | 240.057 s | 53,002 | `c98dcfdeb80f147b74662f7f193c8b48d052e9a90cdca741a4315d656d6cde86` |
+| Kansas Joint | 234.306 s | 53,002 | `f4b457d374fc0812c9ae11afee396e828cc34b6de15fbfdb2a0b7ae19595a4b6` |
+| Oregon Single | 123.537 s | 579,405 | `ca282730d8ef79b53159b63b4e67a119be6fdedf3e70f2fca2bac17b66c12efe` |
+| Oregon Joint | 128.037 s | 579,405 | `34bd4cb43dd262e115617a9e4bbe701e235b4272930accac18b20219591342ed` |
+
+The public release gate still requires an integrated workbook, protected PR checks, and matching tagged report, website and guides. Windows remains unverified.
+
 ## State rules and source checks
 
 | State | Model work | Primary sources |
