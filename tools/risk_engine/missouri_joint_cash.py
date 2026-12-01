@@ -8,7 +8,7 @@ from functools import cache
 from itertools import pairwise
 
 from .missouri_bracket_forecast import MissouriBracketForecast
-from .missouri_cash_intervals import MAX_AGI, MAX_CASH_CENTS, band_spans, first_true, select_cash_cent
+from .missouri_cash_intervals import MAX_AGI, MAX_CASH_CENTS, band_spans, first_true, require_cash_adjustment, select_cash_cent
 from .missouri_cash_oracle import Missouri2027CashSettlement
 from .missouri_funding import (
     Missouri2027OwnerFundingQuote, MissouriFundingInputs, MissouriOwnerDraw, quote_missouri_2027_owner_draws,
@@ -55,6 +55,7 @@ def settle_missouri_2027_joint_cash(
     brackets: MissouriBracketForecast, tables: TaxTables, income: MissouriFundingInputs,
     owners: tuple[MissouriOwnerDraw, MissouriOwnerDraw], *, first_owner: int,
     cash_before_draw_cents: int, bills_due_cents: int,
+    cash_adjustment: Decimal = Decimal(0),
 ) -> Missouri2027CashSettlement:
     """Find the first funded or earliest best-margin cent for a restricted Joint plan.
 
@@ -62,11 +63,13 @@ def settle_missouri_2027_joint_cash(
     or blindness claims. Ages must be 60 to 64. Total income plus accessible
     draws may reach $200,000. Cash and bills may each reach $1 million. Use
     the specified first owner's accessible whole cents before the other owner's.
-    This is a one-year diagnostic with the existing Missouri forecast quote.
+    Prior cash net of liabilities is supplied in unrounded dollars. This is
+    a one-year diagnostic with the existing Missouri forecast quote.
     """
     if any(type(cents) is not int or not 0 <= cents <= MAX_CASH_CENTS
            for cents in (cash_before_draw_cents, bills_due_cents)):
         raise ValueError('Supply cash and bills in nonnegative whole cents up to $1 million each.')
+    require_cash_adjustment(cash_adjustment)
     if not isinstance(income, MissouriFundingInputs) or not isinstance(owners, tuple) or len(owners) != 2:
         raise ValueError('Supply classified Missouri Joint income and two actual owner records.')
     if (not all(isinstance(owner, MissouriOwnerDraw) for owner in owners)
@@ -108,10 +111,10 @@ def settle_missouri_2027_joint_cash(
 
     def margin(cents: int) -> Decimal:
         """Use the unrounded, current-tax cash comparison of the exhaustive oracle."""
-        return quote(cents).cash_margin(cash_before_draw_cents + cents - bills_due_cents)
+        return quote(cents).cash_margin(cash_before_draw_cents + cents - bills_due_cents, cash_adjustment=cash_adjustment)
 
     selected, selected_margin = select_cash_cent(_joint_spans(brackets, first_limit, capacity, quote), margin)
     return Missouri2027CashSettlement(
         first_owner, cash_before_draw_cents, bills_due_cents, draws(selected), selected_margin,
-        quote.cache_info().misses, quote(selected),
+        quote.cache_info().misses, quote(selected), cash_adjustment=cash_adjustment,
     )
