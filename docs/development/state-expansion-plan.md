@@ -39,6 +39,8 @@ The fictional release starts with 2026 opening balances and first models cash fl
 | Texas saved market tests | Mac Excel reconciled both 25-pair profiles and the 1,000-pair Single fixture with all 33 stresses. The full save reopened with the same run stamp. The native PDFs, tagged Summary and three previews matched the candidate. Switching to Florida hid the old results and preserved the saved trial and funding cells. [PR #125](https://github.com/Jon-275/financial-model/pull/125) · [PR #127](https://github.com/Jon-275/financial-model/pull/127) · [PR #138](https://github.com/Jon-275/financial-model/pull/138) | Verify the versioned public workbook, report and site package through the release workflow. |
 | Kansas funding candidate | The 2027 income quote feeds the proposed withdrawal and final amount due. Calc matched four Single and Joint funding cases to Python and rejected five invalid inputs. [PR #126](https://github.com/Jon-275/financial-model/pull/126) · [PR #130](https://github.com/Jon-275/financial-model/pull/130) | Match the full annual worksheet and native runs, including the later-year forecast. |
 | Kansas planning years | Independent pricing distinguishes published 2026 and 2027 figures from the nominal 2027 state amounts used in later projections. Federal indexing continues independently. [PR #133](https://github.com/Jon-275/financial-model/pull/133) | Carry the state source year into the annual worksheet, trial context and report. |
+| Kansas dated settlement | Each cash year uses the tax quote for that year and carries balances into the next. Calc checked a working-to-retired Single plan with unpaid spending and a Joint pension with spouse age 65. It withheld settlement for unsupported residency, opening year, policy or brokerage assumptions. [Dated settlement checks](../../tests/README.md#verify-dated-kansas-annual-settlement) | Use the same scope and source-year checks in the first live trials. |
+| Kansas full-horizon settlement | The macro-free preview covered 43 Single and 37 Joint cash years. Calc matched the state and federal taxes, closing balances and distributions through age 105. Required distributions followed the account owner's age in both plans. An out-of-range age withheld settlement. [Full-horizon checks](../../tests/README.md#verify-the-kansas-full-horizon) | Extend the scope to signed investment income, Social Security, conversions and survivor filing before native market qualification. |
 | Oregon wage cash and funding candidate | The 2027 candidate separates transit, Paid Leave and federal payroll wages. Python prices the proposed draw’s federal tax, calculates its allowable ACA credit and uses that credit for Oregon income tax. [PR #128](https://github.com/Jon-275/financial-model/pull/128) · [PR #136](https://github.com/Jon-275/financial-model/pull/136) | Check the earliest feasible draw around Oregon and ACA thresholds, then match the worksheet and desktop paths. |
 | Oregon funding thresholds | The independent whole-cent tests recover the first funded draw when an Oregon tax cliff makes a larger draw fail. The tests also cover ACA boundaries, including cases where a credit change makes taxable income cross the same Oregon bracket twice. [PR #129](https://github.com/Jon-275/financial-model/pull/129) · [PR #139](https://github.com/Jon-275/financial-model/pull/139) | Extend the search proof to full-precision balances, investment income and conversions. Transfer the same cases to the worksheet. |
 | Oregon income forecast | The independent calculator derives a labeled forecast from an explicit CPI-U assumption, preserves fixed thresholds and reproduces the published 2026 legislative schedule. BLS did not publish October 2025 CPI-U, so two 2027 test assumptions are kept distinct. [PR #131](https://github.com/Jon-275/financial-model/pull/131) · [BLS source note](https://www.bls.gov/cpi/additional-resources/2025-federal-government-shutdown-impact-cpi-faq.htm) | Use a dated forecast or a published table for each year and link that basis to the saved results. |
@@ -69,6 +71,19 @@ Repeat the independent market check with `PYTHONPATH=tools python3 tests/oregon_
 3. Match the full-precision worksheet and Python search around Oregon’s federal AGI thresholds, its taxable-income brackets and the ACA boundaries. Keep the first funded draw when there are two funded intervals. For an unfunded year, verify the best cash margin and closing unpaid amount. Include the whole-cent example as a separate reference and test fractional balances, signed capital gains, Roth conversions and a working-to-retired transition.
 4. Carry the same calculations through annual detail, withdrawal comparisons, market trials and the saved result checks. Add Oregon to the public dropdown after the worksheet and desktop results agree and the workbook, PDF, website, and guides describe the same scope.
 
+## Dated Kansas annual workbook verification
+
+Excel for Mac 16.115.26112215 recalculated, saved and reopened both the 2027–2028 and age-105 Kansas workbooks on November 30, 2026. The independent comparison matched taxes, traditional draws, closing balances, carried amounts and the source year in each case. The long workbooks reconciled 43 Single cash years and 37 Joint cash years, including required distributions based on the traditional account owner's age.
+
+| Mac case | Saved SHA-256 |
+| --- | --- |
+| Two-year Single | `9ecac2e67a1774bf87f34812853452ffe430e17bd62235e47e0c69c8b52c9203` |
+| Two-year Joint | `e849fd1d635237f9d6b651eddc84ec4c91b18aabffba07705d78e76eb25463bb` |
+| Age-105 Single | `5f6ace042e313f96db3fc52e2d34394d7ad3cd9277d20058d5e923329fb5e014` |
+| Age-105 Joint | `1dea7e18ff3bf3de8ee7cf7f59f042f99d22721a43327ef31ed042c624e67d77` |
+
+The Kansas amounts use published 2027 figures and hold those figures in nominal dollars for later years. The preview withholds saved market results. Windows remains unverified.
+
 ## Results that must hold
 
 - Changing the selected state or household profile makes the saved market run stale. The old history stays available for audit, and a completed rerun restores figures under the new selection.
@@ -84,6 +99,17 @@ On November 30, 2026, Excel for Mac 16.115.26112215 recalculated, saved and reop
 | Joint with stress-year spouse hours | `99cef9ee34918cbe13559a674ccd9c312450893ce895b7d6e0299f8d3f7c9dfc` |
 | Single in scenario 2 | `f6fff46f1c8eec5874e4181364136589146abe936a36698d586cf94096f0c3f7` |
 | Missing hours for a working spouse | `2eb7b0f54c26d416e8771b5d1d9b5fd6365d89c3adccf32c71b0223cb6da4311` |
+
+## Ordered Oregon native market smoke
+
+On November 30, 2026, Excel for Mac 16.115.26112215 ran five pairs and all 33 standard stresses per filing choice using the Oregon-only ordered candidate `bcb098111772238383c1afa271e509ad8941b16f`. Each workbook reopened with 43 outcomes, a matching receipt and current results. The independent verifier matched 12,255 trial values, 14,376 ranked funding values and 16,380 live and saved receipt fields per workbook. The Single annual comparison covered 784 values. The Joint base ended in 2027, and its age-105 stress source independently covered the additional years.
+
+| Fictional copy | Source SHA-256 | Mac save SHA-256 |
+| --- | --- | --- |
+| Single | `fe496a93f4964a2adfe803b6a421a3145c8fd68fdd83da2aa5311ec996fd4b15` | `653be6cdb036155c04005ddb0aa8ee6b533a684c91f65f3788d1001252c23aa3` |
+| Joint | `06b85eb9b2608ce4c04c390be8eecf5f0718c0cb38d824cbdf088fce0c5d7c05` | `41faf2deb4cdb12922ebcb95d8bc841a72afedc2ed3005088c0b5b3e2dea15ee` |
+
+With missing hours for a working spouse, the runner stopped before starting and preserved the results status, outcome count, selector and receipt status. The verifier compares the saved VBA source, including Excel's changes to the casing of two member names. The [reproduction steps](../../tests/README.md#verify-the-ordered-oregon-candidate) use ordinary income and brokerage cash held at cost. They exclude Marketplace credits, conversions and survivor filing. Integrating Oregon into the shared public workbook and qualifying that package remain open. Windows remains unverified.
 
 ## Joint Oregon Marketplace worksheet verification
 

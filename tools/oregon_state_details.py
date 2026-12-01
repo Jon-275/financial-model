@@ -9,7 +9,10 @@ SHEET = 'State Details'
 VERSION = 'ordered-oregon-marketplace-v1'
 MARKET_PREFLIGHT_VERSION = 'ordered-oregon-market-preflight-v1'
 PREFLIGHT_SCHEMA = 'retirement-risk-oregon-ordered-preflight-v1'
-VERSIONS = (VERSION, MARKET_PREFLIGHT_VERSION)
+NATIVE_VERSION = 'ordered-oregon-native-market-v1'
+DIAGNOSTIC_VERSIONS = (VERSION, MARKET_PREFLIGHT_VERSION)
+VERSIONS = (*DIAGNOSTIC_VERSIONS, NATIVE_VERSION)
+PAYROLL_VERSIONS = (MARKET_PREFLIGHT_VERSION, NATIVE_VERSION)
 HOURS = {2027: (143, 144), 2028: (145, 146)}
 COVERAGE = {2027: (160, 161), 2028: (162, 163)}
 POLICY_CHECK = 'H2'
@@ -61,10 +64,11 @@ def literal(row: int) -> str:
     return f'AND(_xlfn.ISFORMULA({verified}),{verified})'
 
 
-def configure(put: Callable[[str, str, object, str | None], None], *, hours_only: bool = False) -> None:
+def configure(put: Callable[[str, str, object, str | None], None], *, hours_only: bool = False,
+              native: bool = False) -> None:
     """Author the editor and its immutable field identities."""
     entries = WORKER_ENTRIES if hours_only else ENTRIES
-    version = MARKET_PREFLIGHT_VERSION if hours_only else VERSION
+    version = NATIVE_VERSION if native else MARKET_PREFLIGHT_VERSION if hours_only else VERSION
     put(SHEET, 'A1', 'Oregon state details', 'report_title')
     put(SHEET, 'A2', 'Enter Oregon facts in the same scenario column you use on Plan Inputs.', 'report_body')
     put(SHEET, 'A3', 'Back to Plan Inputs', 'report_link')
@@ -91,7 +95,9 @@ def configure(put: Callable[[str, str, object, str | None], None], *, hours_only
         put(SHEET, 'A6', 'Use ordinary income and brokerage cash at cost. Marketplace credits are disabled.', 'report_caption')
         put(SHEET, 'A7', 'Enter hours for either working year, even if a stress path uses it after the base plan ends.',
             'report_caption')
-        put(SHEET, 'A10', 'This preflight checks Oregon assumptions. Saved market batches are unavailable.', 'report_caption')
+        note = ('Run market risk on Summary after checking the selected Oregon assumptions.' if native else
+                'This preflight checks Oregon assumptions. Saved market batches are unavailable.')
+        put(SHEET, 'A10', note, 'report_caption')
     else:
         put(SHEET, 'A10', 'Confirm public coverage, Medicare and employer coverage before entering 1.', 'report_caption')
     put(SHEET, 'A11', 'Oregon employee payroll', 'detail_band')

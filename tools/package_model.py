@@ -27,7 +27,7 @@ import state_catalog
 import state_filing
 from filing_risk_identity import WORKBOOK_FILING_SCHEMA_CELL
 from state_policy import (
-    KANSAS_PREVIEW_SCHEMA, MULTI_STATE_WORKBOOK_SCHEMA, WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_SCHEMA_CELL,
+    KANSAS_PREVIEW_SCHEMAS, MULTI_STATE_WORKBOOK_SCHEMA, WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_SCHEMA_CELL,
 )
 from openpyxl.formula.translate import Translator
 from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
@@ -98,11 +98,11 @@ def main():
                     overlay[n]={c.get('r'):c for c in read(revised,p).iter(x('c'))}
         with_state_policy = f'B{WORKBOOK_JURISDICTION_ROW}' in plan['cells'].get('Inputs', {})
         state_schema = plan['cells'].get('Tax_Tables', {}).get(WORKBOOK_STATE_POLICY_SCHEMA_CELL)
-        with_kansas_preview = state_schema == KANSAS_PREVIEW_SCHEMA
+        with_kansas_preview = state_schema in KANSAS_PREVIEW_SCHEMAS
         with_oregon_preview = state_schema == state_catalog.OREGON_WORKBOOK_SCHEMA
         editor = plan['cells']['Inputs'].get(input_order.MARKER)
         ordered_oregon = editor in oregon_state_details.VERSIONS
-        oregon_hours_only = editor == oregon_state_details.MARKET_PREFLIGHT_VERSION
+        oregon_hours_only = editor in oregon_state_details.PAYROLL_VERSIONS
         with_oregon_marketplace = with_oregon_preview and all(
             f'B{row}' in plan['cells']['Inputs'] for row in state_catalog.OREGON_MARKETPLACE_INPUT_ROWS
         )
@@ -249,7 +249,7 @@ def main():
         report_layout.install_print_names(wb)
         install_dashboard(src, authored, wb, changes, sp['Summary'], ap['Summary'])
         native_package.install(wb, changes, plan.get('native_names', {}),
-                               with_buttons=editor not in (input_order.VERSION, *oregon_state_details.VERSIONS))
+                               with_buttons=editor not in (input_order.VERSION, *oregon_state_details.DIAGNOSTIC_VERSIONS))
         # Keep the native conversion charts below the comparison controls.
         part = 'xl/drawings/drawing2.xml'
         drawing = read(src, part)
