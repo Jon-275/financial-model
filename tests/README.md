@@ -199,6 +199,20 @@ Omit `KANSAS_INVESTED_STRESS_MATRIX=all` to use the representative CI cases.
 
 Calc matched 230 cash years across all 33 stresses for each household profile. The checks cover the account owner’s required distributions, loss carry, price index, spending cuts and medical costs. The separate Single longevity case matched 41 cash years through age 105, including the first Medicare surcharge from the two-year income lookback. A −100% brokerage return, an unsupported spouse age at the extended horizon and an unlisted stress each withheld the trial.
 
+## Qualify the private Kansas invested native workbook
+
+Build with `--test-kansas-invested-native` and use `--kansas-invested-preflight` with `package_macro.py`. The revised receipt records the selected literal brokerage classification, opening market value, adjusted basis and federal carryover. Each capture must match its fiscal years, closing brokerage balance, released and reinvested basis, realized gain or loss and selected federal carryover.
+
+Use the fictional fixtures for Single and Joint and stage both pair counts for each profile. Open a disposable copy, run market risk, save it separately and reopen the save before comparing. The checker reads the restored inspection, every captured path, the three ranked funding ledgers and the saved typed fiscal receipt.
+
+```sh
+PYTHONPATH=tools:tests python tests/kansas_invested_native_acceptance.py single /path/to/single-5.xlsm --pairs 5 --stage /path/to/authored.xlsx
+PYTHONPATH=tools:tests python tests/kansas_invested_native_acceptance.py single /path/to/single-5-save.xlsm --pairs 5
+PYTHONPATH=tools:tests python tests/kansas_invested_native_acceptance.py joint /path/to/joint-1000-save.xlsm --pairs 1000
+```
+
+The runner shares the reviewed Kansas receipt transaction. The workbook keeps a separate native identity and remains a private qualification candidate. Release checks do not admit it.
+
 ## Qualify Kansas native market batches
 
 Build the separate development workbook with `model_plan.py --test-kansas-native-market` and the normal author and package tools. Install the source runner with `package_macro.py --kansas-market-preflight`. The workbook checks the complete age-105 stress scope before running a batch. Each capture checks the dated Kansas policy and the financial assumptions. The report requires a complete matching batch. Brokerage stays at cost and paired paths use fixed inflation.

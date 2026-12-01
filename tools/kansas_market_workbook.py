@@ -14,6 +14,7 @@ from native_capture import CONTEXT_PREFIX as BASE_CONTEXT, _outputs, write_conte
 from native_results import ENGINE, _status
 import native_risk
 from state_policy import (
+    KANSAS_BROKERAGE_FACTS_ROW, KANSAS_INVESTED_NATIVE_SCHEMA, KANSAS_INVESTED_NATIVE_WORKBOOK_SCHEMA,
     KANSAS_MARKET_NATIVE_SCHEMA as SCHEMA, KANSAS_MARKET_WORKBOOK_SCHEMA as WORKBOOK_SCHEMA,
     KANSAS_PREVIEW_INPUT_ROWS, KANSAS_PLANNING_POLICY, KANSAS_VARIABLE_CPI_NATIVE_SCHEMA,
     KANSAS_VARIABLE_CPI_WORKBOOK_SCHEMA, WORKBOOK_STATE_POLICY_SCHEMA_CELL,
@@ -78,7 +79,8 @@ def _read_cells(workbook: Workbook, sheet: str, end: int) -> dict[str, object]:
             for cell in row if cell.value is not None}
 
 
-def require_kansas_market_layout(workbook: Workbook, xml: _Element, *, variable_cpi: bool = False) -> None:
+def require_kansas_market_layout(workbook: Workbook, xml: _Element, *, variable_cpi: bool = False,
+                                 invested: bool = False) -> None:
     """Require the state's actual receipt formulas, local names and native control graph."""
     required = {'Inputs', 'Projection', 'Tax_Tables', 'Risk_Data', 'Risk_Settings', receipt.SHEET,
                 'Funding_Path_Data', *native_risk.MODEL_SHEETS.values(), *native_risk.NATIVE_SHEETS}
@@ -87,6 +89,8 @@ def require_kansas_market_layout(workbook: Workbook, xml: _Element, *, variable_
     tables, results = workbook['Tax_Tables'], workbook['Risk_Data']
     workbook_schema = KANSAS_VARIABLE_CPI_WORKBOOK_SCHEMA if variable_cpi else WORKBOOK_SCHEMA
     runner_schema = KANSAS_VARIABLE_CPI_NATIVE_SCHEMA if variable_cpi else SCHEMA
+    if invested:
+        workbook_schema, runner_schema = KANSAS_INVESTED_NATIVE_WORKBOOK_SCHEMA, KANSAS_INVESTED_NATIVE_SCHEMA
     if (tables[WORKBOOK_STATE_POLICY_SCHEMA_CELL].value != workbook_schema
             or tables['B275'].value != KANSAS_PLANNING_POLICY.version
             or results['Z2'].value != runner_schema or results['Z4'].value != ENGINE):
@@ -103,15 +107,24 @@ def require_kansas_market_layout(workbook: Workbook, xml: _Element, *, variable_
             expected_capture[address] = value
 
     model = SimpleNamespace(put=put)
-    native_risk._calendar_and_returns(model, with_single_native_profile=True, with_kansas_stresses=True)
+    native_risk._calendar_and_returns(model, with_single_native_profile=True, with_kansas_stresses=not invested)
     inspection = native_risk.filing_inspection_formula(with_state_policy=False, with_irmaa_history=False)
-    configure_live_trial(model, inspection, with_market_receipt=True, native=True, variable_cpi=variable_cpi,
-                         standard_codes=native_risk.listed_trial_codes('B3', with_diagnostic=False))
+    standard_codes = native_risk.listed_trial_codes('B3', with_diagnostic=False)
+    if invested:
+        from kansas_invested_live import SETTLEMENT_STATUS, inspection_formula
+        from kansas_invested_native import BATCH_GATE as invested_gate, financial_context as invested_context
+        expected_market['AL4'] = inspection_formula(inspection, standard_codes)
+        expected_market['AL7'] = SETTLEMENT_STATUS
+    else:
+        configure_live_trial(model, inspection, with_market_receipt=True, native=True, variable_cpi=variable_cpi,
+                             standard_codes=standard_codes)
     _outputs(model)
     table_values = _read_cells(workbook, 'Tax_Tables', 275)
     write_context(lambda key, value, style: put('Market_Paths', key, value, style), table_values.get)
-    expected_market['AL3'] = VARIABLE_BATCH_GATE if variable_cpi else BATCH_GATE
-    expected_market['BB3'] = financial_context(expected_market['BB3'], variable_cpi=variable_cpi)
+    expected_market['AL3'] = invested_gate if invested else VARIABLE_BATCH_GATE if variable_cpi else BATCH_GATE
+    base_context = expected_market['BB3']
+    expected_market['BB3'] = (invested_context(base_context) if invested
+                             else financial_context(base_context, variable_cpi=variable_cpi))
     # The cloned annual compiler replaces placeholder spending cuts and adds
     # their comparison inputs after the market calendar is authored.
     for row in range(6, 132):
@@ -132,19 +145,26 @@ def require_kansas_market_layout(workbook: Workbook, xml: _Element, *, variable_
         if inputs[f'B{row}'].value != f'=IF(ISBLANK(Inputs!B{row}),"",Inputs!B{row})':
             raise ValueError('Kansas trials must read the active state, household and pension facts.')
 
-    _require_fiscal_columns(workbook, variable_cpi=variable_cpi)
+    if invested:
+        for row in (25, 51, 127):
+            if inputs[f'B{row}'].value != f'=IF(ISBLANK(Inputs!B{row}),"",Inputs!B{row})':
+                raise ValueError('The invested Kansas trial must read the active opening balance, basis and carry.')
+        if inputs[f'B{KANSAS_BROKERAGE_FACTS_ROW}'].value != f'=Inputs!B{KANSAS_BROKERAGE_FACTS_ROW}':
+            raise ValueError('The invested Kansas trial must read the active brokerage classification.')
+
+    _require_fiscal_columns(workbook, variable_cpi=variable_cpi, invested=invested)
     cells, names = {}, {}
     model = SimpleNamespace(MODULES=[], native_names=names,
                             put=lambda _sheet, address, value, _style: cells.__setitem__(address, value))
     receipt.configure(model, stress_end_age=native_risk.trial_end_age(native_risk.CONTROL, 'Inputs!$B$53'),
-                      native=True, variable_cpi=variable_cpi)
-    raw = _read_cells(workbook, receipt.SHEET, 120 + int(variable_cpi))
+                      native=True, variable_cpi=variable_cpi or invested, invested=invested)
+    raw = _read_cells(workbook, receipt.SHEET, 122 if invested else 120 + int(variable_cpi))
     if any(raw.get(address) != value for address, value in cells.items()):
         raise ValueError('The Kansas workbook has altered fiscal receipt formulas or policy values.')
     _require_local_names(workbook, xml, names[receipt.SHEET])
 
 
-def _require_fiscal_columns(workbook: Workbook, *, variable_cpi: bool) -> None:
+def _require_fiscal_columns(workbook: Workbook, *, variable_cpi: bool, invested: bool = False) -> None:
     """Keep the annual source columns linked to the settled year and active horizon."""
     year = receipt.SOURCE_YEAR
     for prefix, first in (('', 'CI'), ('Trial_', 'CL')):
@@ -160,7 +180,8 @@ def _require_fiscal_columns(workbook: Workbook, *, variable_cpi: bool) -> None:
     check_column = column_index_from_string('BA')
     rows = workbook['Trial_Funding_Calc'].iter_rows(
         min_row=2, max_row=2 + 124 * FUNDING_ROWS, min_col=check_column, max_col=check_column, values_only=True)
-    variable_years = planning_facts(annual_end=130, with_market_receipt=True, native=True) if variable_cpi else {}
+    variable_years = (planning_facts(annual_end=130, with_market_receipt=True, native=True,
+                                     brokerage='signed' if invested else None) if variable_cpi or invested else {})
     for index, (check,) in enumerate(rows):
         if index % FUNDING_ROWS:
             if check is not None:
@@ -168,7 +189,10 @@ def _require_fiscal_columns(workbook: Workbook, *, variable_cpi: bool) -> None:
         else:
             row = 6 + index // FUNDING_ROWS
             prefix = f'=IF(NOT({row}-4>Trial_Inputs!$B$70),IF('
-            if variable_cpi:
+            if invested:
+                from kansas_invested_live import fiscal_scope
+                valid = check == fiscal_scope(row, variable_years[row])
+            elif variable_cpi:
                 valid = check == trial_scope(row, variable_years[row])
             else:
                 valid = (isinstance(check, str) and check.startswith(prefix)
