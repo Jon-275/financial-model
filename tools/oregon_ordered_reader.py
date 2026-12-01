@@ -14,6 +14,7 @@ import input_order
 from ordered_input_reader import OrderedInputs
 from oregon_dated_settlement import DATED_SCHEDULE, configure as author_dated_schedule, full_horizon_calendar
 from oregon_market_receipt import SHEET as RECEIPT_SHEET
+from oregon_market_runner import ORDERED_SCHEMA
 import oregon_state_details as details
 from risk_engine.oregon_marketplace import OregonMarketplaceCoverage
 from risk_engine.oregon_projection import OregonProjectionYear
@@ -195,9 +196,11 @@ def _validate_full_calendar(raw: Workbook) -> None:
             raise ValueError(f'Restore the Oregon fiscal policy at {DATED_SCHEDULE}!{address}.')
 
 
-def _read_market_preflight(raw: Workbook, cached: Workbook | None) -> OregonMarketPreflight:
+def _read_market_preflight(raw: Workbook, cached: Workbook | None, *, native: bool = False) -> OregonMarketPreflight:
     """Bind exact physical worker hours to active and stress year coverage."""
-    form = _verified_form(raw, details.MARKET_PREFLIGHT_VERSION, details.PREFLIGHT_SCHEMA, details.WORKER_ENTRIES)
+    version, schema = ((details.NATIVE_VERSION, ORDERED_SCHEMA) if native else
+                       (details.MARKET_PREFLIGHT_VERSION, details.PREFLIGHT_SCHEMA))
+    form = _verified_form(raw, version, schema, details.WORKER_ENTRIES)
     _validate_full_calendar(raw)
     selected = _whole(form['B4'].value, 'scenario number', 1, 3)
     column = 'DEF'[selected - 1]
@@ -259,13 +262,19 @@ def _read_market_preflight(raw: Workbook, cached: Workbook | None) -> OregonMark
         receipt = cached[RECEIPT_SHEET]
         active = cached['Inputs']
         bound_fields = tuple(receipt[f'{col}6'].value for col in 'NOPQR')
+        statuses = ('missing', 'matching') if native else ('missing',)
         if (active['B4'].value != selected or active['B130'].value != opened or active['B147'].value != 'OK'
                 or receipt['B2'].value is not True or receipt['B5'].value is not True
-                or receipt['B3'].value != 'missing'
-                or bound_fields != ('t' + details.MARKET_PREFLIGHT_VERSION, *typed_hours)):
+                or receipt['B3'].value not in statuses
+                or bound_fields != ('t' + version, *typed_hours)):
             raise ValueError('Recalculate the ordered Oregon fiscal preflight.')
     return OregonMarketPreflight(selected, filing, opened + end_age - opening_age, opened + 105 - opening_age,
                                  tuple(pairs), full_horizon_calendar().identity)
+
+
+def read_ordered_market_facts(raw: Workbook, cached: Workbook | None) -> OregonMarketPreflight:
+    """Read the exact ordered native identity, worker facts and fiscal schedule."""
+    return _read_market_preflight(raw, cached, native=True)
 
 
 def read_market_preflight(path: Path, *, require_calculated: bool = True) -> OregonMarketPreflight:
