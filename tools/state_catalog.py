@@ -45,7 +45,8 @@ OREGON_TRIAL_DISABLED = 'Oregon annual preview. Return to the base plan to see O
 OREGON_VERSION_CELL = 'B273'
 OREGON_PAYROLL_ROWS = (143, 144, 145, 146)
 OREGON_STATUS = 'B147'
-OREGON_MARKETPLACE_ROWS = {2027: 148, 2028: 149}
+OREGON_MARKETPLACE_ROWS = {2027: (148, 150), 2028: (149, 151)}
+OREGON_MARKETPLACE_INPUT_ROWS = tuple(sorted(row for pair in OREGON_MARKETPLACE_ROWS.values() for row in pair))
 OREGON_MARKERS = (
     ('A270', 'State tax policy catalog'), ('B270', OREGON_CATALOG),
     ('A271', 'State tax policy count'), ('B271', len(OREGON_POLICIES)),

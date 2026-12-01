@@ -2,7 +2,7 @@
   "schema_version": 1,
   "version": "v1.4.0",
   "source_commit": "d16f679813a59e6f42c0bcc169c8f531524948b0",
-  "guides_revision": "d16f679813a59e6f42c0bcc169c8f531524948b0",
+  "guides_revision": "945236ba8f7293e42a1cdcfd87d38ddd454858c7",
   "compatibility": {
     "mac": {
       "status": "supported",

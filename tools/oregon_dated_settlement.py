@@ -12,6 +12,7 @@ from oregon_chart_cutoffs import chart_cutoff_formulas
 from oregon_workbook import ACTIVE, SCOPE_CELL
 from oregon_year_context import DATED_SCHEDULE, _dated_schedule
 import oregon_marketplace_worksheet as marketplace
+from state_catalog import OREGON_MARKETPLACE_INPUT_ROWS
 from published_tax import indexed
 from risk_engine.oregon_calendar import OregonCalendarYear, OregonPolicyCalendar
 from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
@@ -224,7 +225,7 @@ def trial_gate(annual_validation: str, *, full_horizon: bool = False, with_marke
                 'EXACT(Inputs!$B$137,Trial_Inputs!$B$137))),"Check trial inputs",'
                 'IF(AND(Inputs!$B$137="Joint",OR(Inputs!$B$54<$F$3,Inputs!$B$9+$F$3-Inputs!$B$8>120)),'
                 f'"Check survivor and spouse ages for this Oregon trial",{annual_validation}))))')
-    coverage_matches = (''.join(f',Inputs!$B${row}=Trial_Inputs!$B${row}' for row in marketplace.CONFIRMATION_ROWS.values())
+    coverage_matches = (''.join(f',Inputs!$B${row}=Trial_Inputs!$B${row}' for row in OREGON_MARKETPLACE_INPUT_ROWS)
                         if with_marketplace else '')
     return (
         'IF(AND(Risk_Settings!$B$32=0,OR(Risk_Trials!$B$3=2201,'

@@ -78,8 +78,7 @@ def settle_missouri_2027_single_cash(
 
     def margin(cents: int) -> Decimal:
         """Use the exhaustive oracle's unrounded cash comparison."""
-        available = Decimal(cash_before_draw_cents + cents - bills_due_cents).scaleb(-2)
-        return available - Decimal(str(quote(cents).current_tax_due))
+        return quote(cents).cash_margin(cash_before_draw_cents + cents - bills_due_cents)
 
     selected, chosen_margin = select_cash_cent(_cash_spans(brackets, income.ordinary_income, capacity, quote), margin)
     return Missouri2027CashSettlement(
