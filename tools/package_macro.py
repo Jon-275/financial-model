@@ -24,7 +24,7 @@ from oregon_market_runner import (
 from release_workbook import approved_workbook_receipt
 from risk_engine.scenario import workbook_has_explicit_state_policy
 import state_catalog
-from state_policy import KANSAS_PREVIEW_SCHEMA, WORKBOOK_STATE_POLICY_SCHEMA_CELL
+from state_policy import KANSAS_PREVIEW_SCHEMAS, WORKBOOK_STATE_POLICY_SCHEMA_CELL
 from state_policy_runner import state_policy_runner_source, verify_pairing
 from vba_declarations import audit_vba_declarations
 
@@ -174,8 +174,9 @@ def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: boo
     """Keep completed and partial schema markers with their own runner."""
     from risk_engine.scenario import workbook_has_multi_state_policy, workbook_has_state_catalog, workbook_has_state_filing
 
-    if ('Tax_Tables' in workbook.sheetnames
-            and workbook['Tax_Tables'][WORKBOOK_STATE_POLICY_SCHEMA_CELL].value == KANSAS_PREVIEW_SCHEMA):
+    if (('Tax_Tables' in workbook.sheetnames
+         and workbook['Tax_Tables'][WORKBOOK_STATE_POLICY_SCHEMA_CELL].value in KANSAS_PREVIEW_SCHEMAS)
+            or ('Risk_Data' in workbook.sheetnames and workbook['Risk_Data']['Z2'].value in KANSAS_PREVIEW_SCHEMAS)):
         raise ValueError('The Kansas annual preview is macro-free.')
     if ('Risk_Data' in workbook.sheetnames
             and workbook['Risk_Data']['Z2'].value in (OREGON_NATIVE_SCHEMA, OREGON_ORDERED_NATIVE_SCHEMA)):

@@ -24,6 +24,7 @@ _FEDERAL_DEDUCTION_BOUNDS = (25_000, 50_000, 100_000, 125_000)
 _FEDERAL_DEDUCTION_RATES = (.35, .25, .15, .05, 0)
 _PRIVATE_PENSION_CAP = 6_000
 _PRIVATE_PENSION_SINGLE_LIMIT = 25_000
+_PRIVATE_PENSION_COMBINED_LIMIT = 32_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,15 +89,27 @@ def _owner_federal_agi(owners: tuple[MissouriOwner, ...]) -> tuple[float, ...]:
     return tuple(min(combined, max(0, owner.federal_agi)) for owner in owners)
 
 
+def _primary_income_percent(agi: tuple[float, ...]) -> int:
+    """Round the primary owner's share exactly as prescribed for a combined return."""
+    owner_agi, spouse_agi = (Decimal(str(amount)) for amount in agi)
+    combined = owner_agi + spouse_agi
+    if combined == 0:
+        return 0
+    percent = 100 * owner_agi / combined
+    return min(100, max(0, int(percent.to_integral_value(rounding=ROUND_HALF_UP))))
+
+
 def _state_taxable_income(agi: tuple[float, ...], taxable_income: float) -> tuple[float, ...]:
     """Apply the return’s whole-percent shares and preserve their sum."""
     if len(agi) == 1:
         return (taxable_income,)
     if taxable_income == 0:
         return (0.0, 0.0)
-    owner_agi, spouse_agi = (Decimal(str(amount)) for amount in agi)
-    percent = 100 * owner_agi / (owner_agi + spouse_agi)
-    primary_percent = min(100, max(0, int(percent.to_integral_value(rounding=ROUND_HALF_UP))))
+    primary_percent = _primary_income_percent(agi)
+    if primary_percent == 100:
+        return (taxable_income, 0.0)
+    if primary_percent == 0:
+        return (0.0, taxable_income)
     primary = taxable_income * primary_percent / 100
     return primary, taxable_income - primary
 
@@ -157,7 +170,7 @@ def _estimate_owner_tax(
                    else 0 for person in owners)
     public = sum(max(0, min(48_967, person.qualified_public_pension) - exempt_social)
                  for person, exempt_social in zip(owners, social, strict=True))
-    private_limit = 32_000 if combined else _PRIVATE_PENSION_SINGLE_LIMIT
+    private_limit = _PRIVATE_PENSION_COMBINED_LIMIT if combined else _PRIVATE_PENSION_SINGLE_LIMIT
     private_phaseout = max(0, household_agi - sum(person.federal_taxable_social_security for person in owners)
                            - private_limit)
     private = max(0, sum(min(_PRIVATE_PENSION_CAP, person.qualified_private_pension) for person in owners) - private_phaseout)
