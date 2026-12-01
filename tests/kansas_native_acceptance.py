@@ -158,7 +158,8 @@ def check_batch(book: Workbook, case: str, *, pairs: int = SETTINGS['B29']) -> N
                        37: ('Trial_Projection', 'AV')}
             fields.update({group + position: cash_year[key] for position, key in members.items()})
         checked += compare_row(funding, row, fields)
-    print(f'{case}: {len(captured)} captured trials, three ranked ledgers, {checked} independent fields.')
+    fixture = f"{case.removesuffix('-2')}-{pairs}"
+    print(f'{fixture}: {len(captured)} captured trials, three ranked ledgers, {checked} independent fields.')
 
 
 def check_unchanged(prior: Workbook, later: Workbook, status: str, *, pairs: int = SETTINGS['B29']) -> None:
