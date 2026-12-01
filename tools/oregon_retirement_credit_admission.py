@@ -79,8 +79,13 @@ def worksheet_check() -> str:
     opened, spouse, retirement = ('Inputs!$B$8', 'Inputs!$B$9', 'Inputs!$B$10')
     wages, growth = ('Inputs!$B$12', 'Inputs!$B$13')
     employee, employer = ('Inputs!$B$32', 'Inputs!$B$33')
-    owner = f'IF(Inputs!$B$97=1,{opened},{spouse})'
-    limit = f'IF(EXACT(Inputs!$B$137,"Joint"),{JOINT_INCOME_LIMIT},{SINGLE_INCOME_LIMIT})'
+    owner_code, filing = ('Inputs!$B$97', 'Inputs!$B$137')
+    joint, single = (f'EXACT({filing},"Joint")', f'EXACT({filing},"Single")')
+    spouse_owner = f'AND({joint},{owner_code}=2)'
+    owner = f'IF({spouse_owner},{spouse},{opened})'
+    spouse_age = f'AND(ISNUMBER({spouse}),{spouse}>=18,{spouse}<=120,{spouse}=INT({spouse}))'
+    valid_owner = f'AND(ISNUMBER({owner_code}),IF({spouse_owner},{spouse_age},{owner_code}=1))'
+    limit = f'IF({joint},{JOINT_INCOME_LIMIT},{SINGLE_INCOME_LIMIT})'
     eligible_year_checks = []
     for offset in range(1, LAST_REVIEW_OFFSET + 1):
         age, candidate_age = f'{opened}+{offset}', f'{owner}+{offset}+1'
@@ -94,4 +99,5 @@ def worksheet_check() -> str:
     possible = f'OR(Inputs!$B$26>0,{contributions})'
     eligible_years = ','.join(eligible_year_checks)
     active = 'EXACT(Inputs!$B$136,"OR")'
-    return f'=IFERROR(IF({active},OR(NOT({possible}),AND({eligible_years})),TRUE()),FALSE())'
+    return (f'=IFERROR(IF({active},AND(OR({single},{joint}),{valid_owner},'
+            f'OR(NOT({possible}),AND({eligible_years}))),TRUE()),FALSE())')
