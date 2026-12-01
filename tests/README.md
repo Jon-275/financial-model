@@ -289,6 +289,8 @@ in the other states. Saved market results are unavailable.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_ordered_state_catalog_preflight
 ```
 
+See the [four-state preview evidence](../docs/development/state-expansion-plan.md#shared-four-state-workbook-preview) for the matched Calc matrix and pinned Mac saves. The shared preview still needs native runner qualification.
+
 Use the [shared refresh contract](shared-refresh-contract.md) when checking
 dependencies for the private four-state runner. It pins the first and later
 funding source banks and verifies both state branches in the authored workbook.
@@ -335,9 +337,12 @@ The Joint fixture ends the base in 2027 and still requires hours for both
 workers in 2028, because a stress reaches that year. The Single fixture
 selects scenario 2 and leaves spouse hours blank. Enter hours on State Details
 in the same scenario column as Plan Inputs. The receipt preserves an empty
-hours entry and a numeric zero as distinct facts. This candidate uses the
-ordinary-income and cash-brokerage scope of the existing Oregon native build.
-Confirm its own Mac save and reopen evidence before using its saved results.
+hours entry and a numeric zero as distinct facts.
+
+The five-pair Single and Joint saves passed the [Mac evidence checks](../docs/development/state-expansion-plan.md#ordered-oregon-native-market-smoke).
+This candidate uses the ordinary-income and cash-brokerage scope of the
+existing Oregon native build. The shared state catalog and full release
+qualification are still in development.
 
 ## Share an updated workbook
 
