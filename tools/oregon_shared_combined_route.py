@@ -1,0 +1,185 @@
+"""Route one certified Oregon selection into the common cash projection."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from types import ModuleType
+
+import oregon_combined_credit_bound as bound
+import oregon_combined_credit_path as path
+import oregon_combined_credit_quote as quote
+import oregon_combined_credit_search as search
+import oregon_shared_wide_prefix as wide
+from input_order import ENTRIES, SHEET as PLAN_INPUTS
+from oregon_dated_settlement import Year
+from oregon_shared_exhaustive_search import FIRST, LAST, _column
+from state_catalog import ORDERED_SHARED_COMBINED_CREDIT_SCHEMA
+
+FIRST_YEAR, LAST_YEAR = 2027, 2028
+FIRST_ROW = 6
+READY = f"EXACT('{bound.SHEET}'!$B$2,\"Current\")"
+SCHEMA = (f'AND(NOT(_xlfn.ISFORMULA(Risk_Data!$Z$2)),'
+          f'EXACT(Risk_Data!$Z$2,"{ORDERED_SHARED_COMBINED_CREDIT_SCHEMA}"))')
+STATE = 'EXACT(Inputs!$B$136,"OR")'
+# The older ordinary scope still validates account order, ages and withdrawals.
+_ORDINARY_CELL = f"'{bound.SHEET}'!$B$4"
+ORDINARY = f'AND(_xlfn.ISFORMULA({_ORDINARY_CELL}),ISLOGICAL({_ORDINARY_CELL}),{_ORDINARY_CELL})'
+ACTIVE = f'AND({STATE},NOT({ORDINARY}))'
+_CASH_TOLERANCE = '0.00000002'
+_CASH = Callable[[str], str]
+
+
+def _ref(sheet: str, row: int) -> str:
+    """Reference one signed or selected bank value."""
+    return f"'{sheet}'!$B${row}"
+
+
+def _matches(computed: str, confirmed: str) -> str:
+    """Reconcile nominal $0.0001 values computed in a different operation order."""
+    return f'AND(ISNUMBER({computed}),ISNUMBER({confirmed}),ABS({computed}-{confirmed})<={_CASH_TOLERANCE})'
+
+
+@dataclass(frozen=True, slots=True)
+class Selection:
+    """Link a supported dated quote to the final common funding row."""
+
+    year: int
+
+    @property
+    def sheet(self) -> str:
+        """Name the internal bank associated with this exact calendar year."""
+        return f'Oregon Shared {self.year}'
+
+    def value(self, row: int) -> str:
+        """Address a bank output without changing the shared column geometry."""
+        return _ref(self.sheet, row)
+
+    def work(self, key: int) -> str:
+        """Read an intermediate only from the certified candidate row."""
+        column = _column(key)
+        return f"INDEX('{self.sheet}'!${column}${FIRST}:${column}${LAST},{self.value(14)}-{FIRST}+1)"
+
+    def ready(self) -> str:
+        """Prove that a feasible or fully priced shortfall candidate was selected."""
+        return f'ISNUMBER({self.value(14)})'
+
+    def active(self) -> str:
+        """Select the combined route only for a potentially eligible Oregon plan."""
+        return ACTIVE
+
+    def fields(self) -> dict[str, str]:
+        """Use the same certified tax, draws and margin in every common consumer."""
+        return {
+            'V': self.value(8), 'W': self.value(9), 'Y': '0',
+            'AK': self.work(6), 'AM': self.work(38), 'AN': self.work(40),
+            'AQ': f'MAX(0,{self.work(41)}-{self.work(40)})',
+            'AS': self.work(45), 'AT': self.work(9), 'AV': self.value(10),
+            'OregonDeduction': self.work(44), 'OregonFederal': self.work(43),
+            'OregonSubtraction': self.work(42), 'OregonGross': self.work(46),
+            'OregonExemption': self.work(47), 'AcaMagi': self.work(6),
+            'PremiumCredit': self.value(11), 'FundingMargin': self.value(12),
+        }
+
+
+def select(
+    model: ModuleType, year: Year, years: dict[int, Year], *,
+    p: _CASH, prior: _CASH, cash: _CASH, health: _CASH, active: str,
+) -> Selection:
+    """Build the certified selection from actual pre-selection annual inputs."""
+    selection = Selection(year.year)
+    first = year.year == FIRST_YEAR
+    quote_sheet = quote.SHEET if first else path.QUOTE
+    search_sheet = search.SHEET if first else path.SEARCH
+
+    def signed(row: int) -> str:
+        """Read the current verified dated amount or household fact."""
+        return _ref(quote_sheet, row)
+
+    expenses = _ref(search_sheet, 15)
+    facts = {
+        'year': p('B'), 'filing': p('F'), 'inflation_bps': f'ROUND(Inputs!$B$14*{quote.SCALE},0)' if not first else '0',
+        'primary_age': p('C'), 'spouse_age': p('D'), 'owner': 'Inputs!$B$97',
+        'ordinary': signed(22), 'primary_covered': health('U'), 'spouse_covered': health('V'),
+        'premium': signed(28), 'benchmark': signed(29), 'expenses': expenses,
+        'unpaid_expenses': cash('AR'), 'unpaid_tax': cash('F'), 'mandatory': p('T'),
+        'ira': cash('I'), 'brokerage': cash('H'), 'basis': prior('BD'),
+        'carry_verified': 'FALSE()' if first else Selection(FIRST_YEAR).ready(),
+    }
+    worksheet_checks = [
+        ACTIVE, active, READY, SCHEMA,
+        f'OR(EXACT({p("E")},"Bridge"),EXACT({p("E")},"Pre-Medicare"))',
+        f'{cash("E")}=0', f'{cash("J")}=0',
+        f'Asset_Allocation!$C$99=0', f'Asset_Allocation!$C$100=0',
+        _matches(p('O'), signed(22)), _matches(cash('C'), signed(22)),
+        _matches(f'({cash("D")}-{cash("AR")})', expenses),
+        _matches(health('M'),signed(28)), _matches(health('N'),signed(29)),
+    ]
+    if not first:
+        worksheet_checks.append(Selection(FIRST_YEAR).ready())
+    model.put(selection.sheet, 'A1', f'Oregon {year.year} shared withdrawal check', 'report_title')
+    model.put(selection.sheet, 'A2', 'Use the matching confirmed household and cash amounts.', 'report_caption')
+    basis = ('Published 2027 federal schedule and 2027 indexed Oregon estimate' if first else
+             '2028 forecast using prior-year inflation and the Oregon CPI assumption')
+    model.put(selection.sheet, 'A3', basis, 'report_caption')
+    model.put(selection.sheet, 'B13', f'=IFERROR(AND({",".join(worksheet_checks)}),FALSE())')
+    model.MODULES.append(selection.sheet)
+    wide.configure(model,selection.sheet,year,years,live=facts.__getitem__,signed=signed,receipt_ready='$B$13',
+                   opening_spouse_age=None if first else _ref(quote.SHEET,19))
+    return selection
+
+
+def scope(model: ModuleType, ordinary_scope: str) -> None:
+    """Admit current raw combined facts before any annual formula is evaluated."""
+    checks = []
+    for row in (26,32,33):
+        address = ENTRIES[f'D{row}']
+        raw = bound._Field(PLAN_INPUTS,address,True).ref()
+        checks.append(f'AND(NOT(ISBLANK({raw})),ISNUMBER({raw}),NOT(_xlfn.ISFORMULA({raw})),'
+                      f'{raw}=0,Inputs!$B${row}=0)')
+    model.put(bound.SHEET,'A4','No opening IRA or contributions','label')
+    model.put(bound.SHEET,'B4',f'=IFERROR(AND({",".join(checks)}),FALSE())')
+    model.put('Inputs', 'B147',
+              f'=IFERROR(IF({ACTIVE},IF({SCHEMA},IF({READY},"OK",\'{bound.SHEET}\'!$B$2),'
+              f'"Restore the Oregon workbook version"),{ordinary_scope[1:]}),'
+              '"Check Oregon combined-credit inputs")', 'note')
+
+
+def settlement(model: ModuleType, baseline: ModuleType) -> None:
+    """Keep the common settlement coherent when any dated selection is withheld."""
+    model.put('Cash_Flow','AX4','Oregon retirement-income credit','header')
+    for year in (FIRST_YEAR,LAST_YEAR):
+        selection = Selection(year)
+        row = FIRST_ROW + year - FIRST_YEAR
+        valid = f'OR(NOT({ACTIVE}),{selection.ready()})'
+        # These amounts depend on the chosen candidate and must not expose
+        # zero or a partial ordinary ledger when a combined proof refuses.
+        for sheet, columns in (
+            ('Cash_Flow', ('C','M','N','O','P','Q','R','S','T','U','V','Y','Z','AC','AD','AE','AF','AG',
+                           'AH','AI','AJ','AK','AL','AS','AT','AU','AV','AW')),
+            ('Projection', ('M','Q','Z','BB','BC','BD','BE','BH','BJ','BN','BO','BR')),
+        ):
+            for column in columns:
+                address = f'{column}{row}'
+                original = model.cells[sheet].get(address) or baseline[sheet][address].value
+                assert isinstance(original,str) and original.startswith('='), (sheet,address)
+                expression = original[1:]
+                if year == FIRST_YEAR and sheet == 'Projection' and column == 'BE':
+                    closing = f'(ROUND({model.pj("BE",row-1)}*{quote.SCALE},0)-ROUND({selection.value(9)}*{quote.SCALE},0))/{quote.SCALE}'
+                    expression = f'IF({ACTIVE},{closing},{expression})'
+                model.put(sheet,address,f'=IF({valid},{expression},"")')
+        check = f'AM{row}'
+        old_check = model.cells['Cash_Flow'][check][1:]
+        model.put('Cash_Flow',check,model.active(row,f'IF({valid},{old_check},"Review")'))
+        model.put('Cash_Flow',f'AX{row}',f'=IF(AND({ACTIVE},{selection.ready()}),{selection.work(8)},"")','cents')
+    trial_status = model.cells['Risk_Trials']['C7'][1:]
+    model.put('Risk_Trials','C7',f'=IF({ACTIVE},0,{trial_status})')
+
+
+def editor_status(model: ModuleType) -> None:
+    """Explain a failed selected year without revealing an ordinary estimate."""
+    original = model.cells[PLAN_INPUTS]['A3'][1:]
+    status = original
+    for year in (LAST_YEAR,FIRST_YEAR):
+        selection = Selection(year)
+        status = f'IF({selection.ready()},{status},"{year}: "&{selection.value(6)})'
+    model.put(PLAN_INPUTS,'A3',
+              f'=IF(AND({ACTIVE},Inputs!$B$70=3),{status},{original})')

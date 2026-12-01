@@ -43,6 +43,7 @@ import oregon_state_details
 import oregon_workbook
 import oregon_market_receipt
 import oregon_market_workbook
+import oregon_shared_combined_route
 import oregon_year_context
 from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
 from risk_engine.scenario import HSA_RETURN_ROWS
@@ -374,16 +375,18 @@ def funding_headers(sheet: str, *, with_oregon_preview: bool = False, kansas_202
 def emit_funding_group(sheet: str, first: int, context: dict[str, Callable[[str], str] | str],
                        requested_conversion: str | None, *, with_multi_state_policy: bool = False,
                        with_oregon_preview: bool = False, oregon_year: oregon_dated_settlement.Year | None = None,
-                       kansas_2027: tax_policy.KansasWorksheetInputs | None = None) -> tuple[int, dict[str, str]]:
+                       kansas_2027: tax_policy.KansasWorksheetInputs | None = None,
+                       oregon_combined: oregon_shared_combined_route.Selection | None = None) -> tuple[int, dict[str, str]]:
     """Write the candidate search for one annual settlement or conversion request."""
     return funding_search.emit(sys.modules[__name__],sheet,first,context,requested_conversion,tax_policy,healthcare,
                                with_multi_state_policy=with_multi_state_policy, with_oregon_preview=with_oregon_preview,
-                               oregon_year=oregon_year, kansas_2027=kansas_2027)
+                               oregon_year=oregon_year, kansas_2027=kansas_2027, oregon_combined=oregon_combined)
 
 
 def funding(wb: Workbook, *, with_multi_state_policy: bool = False, with_oregon_preview: bool = False,
             oregon_years: dict[int, oregon_dated_settlement.Year] | None = None,
-            kansas_2027: tax_policy.KansasWorksheetInputs | None = None) -> None:
+            kansas_2027: tax_policy.KansasWorksheetInputs | None = None,
+            shared_oregon_combined: bool = False) -> None:
     """Author the baseline's search blocks and any admitted state-specific year."""
     del wb
     s="Funding_Calc"
@@ -408,10 +411,17 @@ def funding(wb: Workbook, *, with_multi_state_policy: bool = False, with_oregon_
         context={"p":p,"prev":prior,"cash":lambda c:cf("AB" if c=="C" else c,r),
                  "health":lambda c:hc(c,r),"active":f"NOT({outside(r)})",
                  "fed_loss":prior("BW"),"ca_loss":prior("BY")}
+        year = 2027 + r - 6
+        combined = None
+        if shared_oregon_combined and oregon_years is not None and year <= oregon_shared_combined_route.LAST_YEAR:
+            combined = oregon_shared_combined_route.select(
+                sys.modules[__name__], oregon_years[year], oregon_years,
+                p=p, prior=prior, cash=context['cash'], health=context['health'], active=context['active'],
+            )
         end,_=emit_funding_group(s,group(r),context,None,with_multi_state_policy=with_multi_state_policy,
                                  with_oregon_preview=with_oregon_preview and r == 6,
-                                 oregon_year=oregon_years.get(2027 + r - 6) if oregon_years else None,
-                                 kansas_2027=kansas_2027 if r == 6 else None)
+                                 oregon_year=oregon_years.get(year) if oregon_years else None,
+                                 kansas_2027=kansas_2027 if r == 6 else None, oregon_combined=combined)
         assert end==group(r)+STEPS-1
 
 
@@ -739,6 +749,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Bind the private two-year Oregon credit path to ordered assumptions.')
     states.add_argument('--test-ordered-state-catalog-combined-credit-live-spending', action='store_true',
                         help='Recalculate private Oregon spending from the selected ordered form.')
+    states.add_argument('--test-ordered-state-catalog-shared-combined-credit', action='store_true',
+                        help='Author the private two-year Oregon combined-credit common cash projection.')
     states.add_argument('--test-ordered-state-catalog-retirement-credit-guard', action='store_true',
                         help='Withhold potentially eligible Oregon retirement-income credit scenarios.')
     states.add_argument('--test-ordered-state-catalog-marketplace-native', action='store_true',
@@ -788,6 +800,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_ordered_state_catalog_combined_credit_intake
             or options.test_ordered_state_catalog_combined_credit_bound
             or options.test_ordered_state_catalog_combined_credit_live_spending
+            or options.test_ordered_state_catalog_shared_combined_credit
             or options.test_ordered_state_catalog_retirement_credit_guard
             or options.test_ordered_state_catalog_marketplace_preflight
             or options.test_ordered_state_catalog_marketplace_native
@@ -812,7 +825,8 @@ def main() -> None:
     shared_native = options.test_ordered_state_catalog_native or marketplace_native
     ordered_native = options.test_oregon_ordered_native_market or shared_native
     ira_credit_preview = options.test_ordered_state_catalog_ira_credit_preview
-    live_oregon_spending = options.test_ordered_state_catalog_combined_credit_live_spending
+    shared_oregon_combined = options.test_ordered_state_catalog_shared_combined_credit
+    live_oregon_spending = options.test_ordered_state_catalog_combined_credit_live_spending or shared_oregon_combined
     combined_credit_bound = options.test_ordered_state_catalog_combined_credit_bound or live_oregon_spending
     combined_credit_intake = options.test_ordered_state_catalog_combined_credit_intake or combined_credit_bound
     retirement_credit_guard = options.test_ordered_state_catalog_retirement_credit_guard
@@ -858,12 +872,14 @@ def main() -> None:
                                                     with_marketplace=with_marketplace, ordered=ordered_oregon,
                                                     payroll_editor=payroll_editor)
                     if with_oregon_settlement else None)
+    ordinary_oregon_scope = cells['Inputs'].get('B147')
     if legacy_oregon:
         oregon_workbook.configure(m)
     cash_ledger(with_oregon_preview=legacy_oregon, oregon_years=oregon_years)
     roth()
     funding(wb, with_multi_state_policy=with_multi_state_policy, with_oregon_preview=legacy_oregon,
-            oregon_years=oregon_years, kansas_2027=kansas_annual_preview.facts() if with_kansas_preview else None)
+            oregon_years=oregon_years, kansas_2027=kansas_annual_preview.facts() if with_kansas_preview else None,
+            shared_oregon_combined=shared_oregon_combined)
     projection(wb)
     reporting()
     risk_cleanup.configure(m, wb)
@@ -988,12 +1004,18 @@ def main() -> None:
         oregon_combined_credit_settlement.configure(m)
     if combined_credit_path:
         combined_schema = (
+            state_catalog.ORDERED_SHARED_COMBINED_CREDIT_SCHEMA if shared_oregon_combined else
             oregon_combined_credit_bound.LIVE_SCHEMA if live_oregon_spending else
             oregon_combined_credit_bound.SCHEMA if combined_credit_bound else oregon_combined_credit_path.SCHEMA
         )
         oregon_combined_credit_path.configure(m, oregon_years, schema=combined_schema, live_spending=live_oregon_spending)
     if combined_credit_bound:
         oregon_combined_credit_bound.configure(m, live_spending=live_oregon_spending)
+    if shared_oregon_combined:
+        assert ordinary_oregon_scope is not None
+        oregon_shared_combined_route.scope(m, ordinary_oregon_scope)
+        oregon_shared_combined_route.settlement(m, wb)
+        put('Risk_Data', 'Z2', state_catalog.ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, 'note')
     if with_kansas_preview:
         kansas_annual_preview.configure(m)
     extra_sheets = []
@@ -1003,6 +1025,8 @@ def main() -> None:
         put('Inputs', 'D11', 1)
         input_order.configure(put, cells['Inputs'], lambda address: wb['Inputs'][address].value,
                               native=options.test_ordered_inputs_runtime or ordered_native)
+        if shared_oregon_combined:
+            oregon_shared_combined_route.editor_status(m)
         for address, value in cells['Market_Paths'].items():
             if isinstance(value, str) and 'ISFORMULA(Inputs!' in value:
                 put('Market_Paths', address, input_order.entry_checks(value))
@@ -1031,6 +1055,8 @@ def main() -> None:
                 instructions = 'For Oregon, confirm IRA treatment and year-end ages on State Details.'
             elif combined_credit_intake and not combined_credit_bound:
                 instructions = 'Enter Oregon facts on Plan Inputs and State Details for the independent two-year intake.'
+            elif shared_oregon_combined:
+                instructions = 'Confirm both Oregon years, then review the common cash flow. Market risk is unavailable.'
             elif live_oregon_spending:
                 instructions = 'After the first refresh, edit whole-dollar retirement spending on Plan Inputs and review both Oregon settlements.'
             elif combined_credit_bound:

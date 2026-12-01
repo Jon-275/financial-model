@@ -24,6 +24,7 @@ def _fixed(value: str, decimals: int) -> str:
 
 def _facts(
     year: Year, live: Callable[[str], str], signed: Callable[[int], str], receipt_ready: str,
+    opening_spouse_age: str | None,
 ) -> tuple[dict[Cell, str], str]:
     """Reconcile the shared year's inputs with the previously confirmed dated facts."""
     joint = f'EXACT({live("filing")},"MFJ")'
@@ -37,6 +38,11 @@ def _facts(
     primary, spouse = live('primary_age'), live('spouse_age')
     primary_covered, spouse_covered = live('primary_covered'), live('spouse_covered')
     policy_ready = year.schedule('verified')
+    no_spouse = f'ISBLANK({signed(19)})'
+    if opening_spouse_age is not None:
+        # The ordered 2028 quote carries the prior household by formula.
+        no_spouse = (f'AND(ISBLANK({opening_spouse_age}),_xlfn.ISFORMULA({signed(19)}),'
+                     f'EXACT({signed(19)},""))')
     checks = [
         f'ISLOGICAL({receipt_ready})', receipt_ready,
         f'_xlfn.ISFORMULA({policy_ready})', f'ISLOGICAL({policy_ready})', policy_ready,
@@ -51,7 +57,7 @@ def _facts(
         _same(live('ordinary'), signed(22)), _fixed(live('ordinary'), 4),
         _fixed(primary, 0), f'{primary}>=18', f'{primary}<65',
         f'IF({joint},AND({_same(spouse,signed(19))},{_fixed(spouse,0)},{spouse}>=18,{spouse}<65),'
-        f'AND({_same(spouse,"0")},ISBLANK({signed(19)})))',
+        f'AND({_same(spouse,"0")},{no_spouse}))',
         f'IF({_same(owner,"1")},{primary},{spouse})>=60',
         _same(primary_covered, signed(26)),
         f'OR({_same(primary_covered,"0")},{_same(primary_covered,"1")})',
@@ -67,6 +73,7 @@ def _facts(
 def bind_candidate(
     year: Year, years: dict[int, Year], ref: Callable[[Cell], str], *,
     live: Callable[[str], str], signed: Callable[[int], str], receipt_ready: str,
+    opening_spouse_age: str | None = None,
 ) -> dict[Cell, str]:
     """Bind actual common allocations and dated facts before pricing one candidate.
 
@@ -78,7 +85,9 @@ def bind_candidate(
     """
     if year.year not in (2027, 2028) or years.get(year.year) != year:
         raise ValueError('Use the matching 2027 or 2028 Oregon policy row.')
-    quoted, facts_ready = _facts(year, live, signed, receipt_ready)
+    if opening_spouse_age is not None and year.year != 2028:
+        raise ValueError('Use a carried spouse age only in the second Oregon year.')
+    quoted, facts_ready = _facts(year, live, signed, receipt_ready, opening_spouse_age)
     broker, ira, mandatory, request, kind = (live(name) for name in (
         'brokerage', 'ira', 'mandatory', 'request', 'request_kind',
     ))

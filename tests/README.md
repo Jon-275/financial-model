@@ -638,6 +638,26 @@ available account range.
 PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_wide_prefix
 ```
 
+The private `--test-ordered-state-catalog-shared-combined-credit` workbook
+uses the certified selection in `Funding_Calc`, `Projection`, `Cash_Flow`
+and `Healthcare`. Enter a fictional retired Single or Joint household for
+2027 and 2028 on Plan Inputs and State Details. Use the ordered refresh
+command to write a separate confirmed workbook. Recalculate and read both
+cash years. The second year uses the previous year's unrounded brokerage
+balance and labels policy figures as forecasts.
+
+```sh
+python tools/oregon_combined_credit_bound.py entered.xlsx confirmed.xlsx
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_combined_route
+```
+
+The shared route currently needs one verified funding region per year.
+Stale facts or unresolved cutoffs withhold the corresponding cash results
+and the combined report. The existing ordinary Oregon path is available
+when the selected inputs establish no opening IRA or contributions and
+satisfy its usual checks. This private mode is macro-free and keeps trial
+inspection disabled for combined scenarios. Windows is unverified.
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use
