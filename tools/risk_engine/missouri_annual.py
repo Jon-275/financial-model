@@ -119,10 +119,18 @@ def _settle_missouri_annual(
             capture_intervals=capture_intervals,
         )
 
+    return _close_missouri_annual(opening, funding, ordinary.scaleb(-2))
+
+
+def _close_missouri_annual(
+    opening: MissouriAnnualOpening, funding: MissouriCashSettlement, ordinary_cash: Decimal,
+) -> MissouriAnnualSettlement:
+    """Close the dated opening from a verified selection and its cash quote."""
+    ordinary_cents, bills_due_cents = funding.cash_before_draw_cents, funding.bills_due_cents
     draws = tuple(Decimal(cents).scaleb(-2) for cents in funding.owner_draw_cents)
     current_tax = funding.quote.cash_tax_due
     current_bills = Decimal(bills_due_cents).scaleb(-2)
-    available = opening.cash + ordinary.scaleb(-2) + sum(draws)
+    available = opening.cash + ordinary_cash + sum(draws)
     prior_tax_paid = min(available, opening.tax_payable)
     available -= prior_tax_paid
     current_tax_paid = min(available, current_tax)

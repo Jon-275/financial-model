@@ -179,6 +179,23 @@ formula results with the independent settlement. A changed formula or
 eligibility confirmation should withhold the case.
 [Scope and evidence](../docs/development/model-contracts.md#missouri-prepared-age-65-worksheet)
 
+### Verify the Missouri age-65 draw certificate
+
+Use the private `prepare_missouri_age65_draw_certificate` reader with the
+confirmed 2027 and 2028 facts. Call the certificate’s `settle` method with
+2028 spending outside the separately confirmed owner healthcare costs.
+The same certificate reprices different spending without rereading the
+workbook or changing the opening.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_age65_intervals
+```
+
+The tests check the first funded and least unpaid cents around $50,000,
+and refuse unconfirmed eligibility, a different policy year, unsupported
+Single retirement or amounts outside the cash limit.
+[Scope and evidence](../docs/development/model-contracts.md#missouri-2028-age-65-draw-certificate)
+
 Mac Excel 16.115.26112215 recalculated, saved and reopened four
 fictional workbooks on November 30, 2026. Working Single and retiring
 Joint matched both cash years, the separate senior deduction,
