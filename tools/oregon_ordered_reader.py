@@ -1,14 +1,19 @@
 """Read the dated Oregon editor without entering the saved-market reader."""
 
+from collections import defaultdict
 from contextlib import closing
+from dataclasses import dataclass
 from math import inf, isfinite
 from pathlib import Path
+from types import ModuleType
 
 from openpyxl import load_workbook
 from openpyxl.workbook.workbook import Workbook
 
 import input_order
 from ordered_input_reader import OrderedInputs
+from oregon_dated_settlement import DATED_SCHEDULE, configure as author_dated_schedule, full_horizon_calendar
+from oregon_market_receipt import SHEET as RECEIPT_SHEET
 import oregon_state_details as details
 from risk_engine.oregon_marketplace import OregonMarketplaceCoverage
 from risk_engine.oregon_projection import OregonProjectionYear
@@ -30,23 +35,30 @@ def _whole(value: object, label: str, minimum: int, maximum: int) -> int:
     return int(number)
 
 
-def _read(raw: Workbook, cached: Workbook | None) -> tuple[OregonProjectionYear, ...]:
+def _verified_form(raw: Workbook, version: str, schema: str, entries: tuple[details.Entry, ...]) -> OrderedInputs:
     """Check immutable editor identities before reading any dated selections."""
     model = raw['Inputs']
-    if (model[input_order.MARKER].value != details.VERSION or details.SHEET not in raw.sheetnames
-            or raw['Risk_Data']['Z2'].value != OREGON_PREVIEW_SCHEMA):
-        raise ValueError('Expected the ordered Oregon Marketplace diagnostic.')
+    if (model[input_order.MARKER].value != version or details.SHEET not in raw.sheetnames
+            or raw['Risk_Data']['Z2'].value != schema):
+        raise ValueError('Expected the matching ordered Oregon diagnostic.')
     form = OrderedInputs(model, raw[input_order.SHEET])
     editor = raw[details.SHEET]
-    if editor['H1'].value != details.VERSION:
+    if editor['H1'].value != version:
         raise ValueError('The Oregon State Details version has changed.')
-    for entry in details.ENTRIES:
+    for entry in entries:
         row = entry.visible
         identities = tuple(editor[f'{column}{row}'].value for column in 'ABC')
         if identities != (entry.year, entry.adult, entry.label):
             raise ValueError(f'Restore the Oregon year or adult on State Details row {row}.')
         if model[f'B{entry.canonical}'].value != details.selector(entry.canonical):
             raise ValueError(f'The Oregon calculation link to State Details row {row} has changed.')
+    return form
+
+
+def _read(raw: Workbook, cached: Workbook | None) -> tuple[OregonProjectionYear, ...]:
+    """Read the admitted two-year Marketplace facts."""
+    form = _verified_form(raw, details.VERSION, OREGON_PREVIEW_SCHEMA, details.ENTRIES)
+    editor = raw[details.SHEET]
 
     selected = _whole(form['B4'].value, 'scenario number', 1, 3)
     column = 'DEF'[selected - 1]
@@ -144,3 +156,109 @@ def read_details(path: Path, *, require_calculated: bool = True) -> tuple[Oregon
             with closing(load_workbook(path, read_only=True, data_only=True)) as cached:
                 return _read(raw, cached)
         return _read(raw, None)
+
+
+@dataclass(frozen=True, slots=True)
+class OregonMarketPreflight:
+    """Retain the literal worker pairs and the approved fiscal interval."""
+
+    selected: int
+    filing: str
+    base_through_year: int
+    stress_through_year: int
+    hours: tuple[tuple[float, float], ...]
+    calendar_identity: str
+
+
+def _validate_full_calendar(raw: Workbook) -> None:
+    """Compare the input schedule's complete literal columns to the v7 source."""
+    expected = ModuleType('ordered_oregon_calendar')
+    expected.MODULES = []
+    expected.cells = defaultdict(dict)
+
+    def put(sheet: str, address: str, value: object, _style: str | None = None) -> None:
+        """Retain the exact source values without a workbook calculation."""
+        expected.cells[sheet][address] = value
+
+    expected.put = put
+    author_dated_schedule(expected, full_horizon=True)
+    literals = {address: value for address, value in expected.cells[DATED_SCHEDULE].items()
+                if not (isinstance(value, str) and value.startswith('='))}
+    observed = {
+        cell.coordinate: cell.value for row in raw[DATED_SCHEDULE].iter_rows()
+        for cell in row if hasattr(cell, 'coordinate') and cell.coordinate in literals
+    }
+    for address, wanted in literals.items():
+        actual = observed.get(address)
+        if actual != wanted or type(actual) is bool:
+            raise ValueError(f'Restore the Oregon fiscal policy at {DATED_SCHEDULE}!{address}.')
+
+
+def _read_market_preflight(raw: Workbook, cached: Workbook | None) -> OregonMarketPreflight:
+    """Bind exact physical worker hours to active and stress year coverage."""
+    form = _verified_form(raw, details.MARKET_PREFLIGHT_VERSION, details.PREFLIGHT_SCHEMA, details.WORKER_ENTRIES)
+    _validate_full_calendar(raw)
+    selected = _whole(form['B4'].value, 'scenario number', 1, 3)
+    column = 'DEF'[selected - 1]
+
+    def scenario(row: int) -> object:
+        """Read a scoped plan literal and compare its saved relay."""
+        value = form[f'{column}{row}'].value
+        if cached is not None and cached['Inputs'][f'B{row}'].value != value:
+            raise ValueError(f'Recalculate the saved Oregon Plan Inputs value at row {row}.')
+        return value
+
+    state, filing = scenario(136), scenario(137)
+    if state != 'OR' or filing not in ('Single', 'Joint'):
+        raise ValueError('Choose Oregon and a Single or Joint household.')
+    opened = _whole(form['B130'].value, 'opening year', 2026, 2026)
+    opening_age = _whole(scenario(8), 'opening age', 18, 104)
+    end_age = _whole(scenario(53), 'end age', opening_age + 1, 105)
+    retirement_age = _whole(scenario(10), 'retirement age', 0, opening_age + 3)
+    joint = filing == 'Joint'
+    workers = _whole(scenario(11), 'number of workers', 1, 2) if joint else 1
+    share = _number(scenario(126), 'primary wage share', 0, 1) if workers == 2 else 1.
+    wages = _number(scenario(12), 'wage amount', 0, inf) if retirement_age > opening_age + 1 else 0.
+    growth = _number(scenario(13), 'wage growth', -1, inf) if wages else 0.
+    for credit_row in ((116, 117) if joint else (116,)):
+        _whole(scenario(credit_row), 'Marketplace credit (0 in this preflight)', 0, 0)
+
+    editor = raw[details.SHEET]
+    pairs = []
+    typed_hours: list[float | str] = []
+    for offset, (year, rows) in enumerate(details.HOURS.items(), 1):
+        working = opening_age + offset < retirement_age and wages > 0 and growth > -1
+        pair = []
+        for row, employed in zip(rows, (share > 0, share < 1), strict=True):
+            field = details.BY_CANONICAL[row]
+            value = editor[f'{column}{field.visible}'].value
+            label = f'{year} {field.adult.lower()} assessable hours'
+            required = working and employed
+            hours = 0. if value is None and not required else _number(value, label, 0, 8784)
+            if not required and hours:
+                raise ValueError(f'Clear {label} when this adult has no wages.')
+            if cached is not None and cached['Inputs'][f'B{row}'].value != hours:
+                raise ValueError(f'Recalculate the saved Oregon {label}.')
+            pair.append(hours)
+            typed_hours.append('b' if value is None else hours)
+        pairs.append((pair[0], pair[1]))
+    if cached is not None:
+        receipt = cached[RECEIPT_SHEET]
+        active = cached['Inputs']
+        bound_fields = tuple(receipt[f'{col}6'].value for col in 'NOPQR')
+        if (active['B4'].value != selected or active['B130'].value != opened or active['B147'].value != 'OK'
+                or receipt['B2'].value is not True or receipt['B5'].value is not True
+                or receipt['B3'].value != 'missing'
+                or bound_fields != ('t' + details.MARKET_PREFLIGHT_VERSION, *typed_hours)):
+            raise ValueError('Recalculate the ordered Oregon fiscal preflight.')
+    return OregonMarketPreflight(selected, filing, opened + end_age - opening_age, opened + 105 - opening_age,
+                                 tuple(pairs), full_horizon_calendar().identity)
+
+
+def read_market_preflight(path: Path, *, require_calculated: bool = True) -> OregonMarketPreflight:
+    """Read ordinary-income layout facts without admitting a saved market batch."""
+    with closing(load_workbook(path, read_only=True, data_only=False)) as raw:
+        if require_calculated:
+            with closing(load_workbook(path, read_only=True, data_only=True)) as cached:
+                return _read_market_preflight(raw, cached)
+        return _read_market_preflight(raw, None)

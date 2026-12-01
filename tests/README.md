@@ -261,6 +261,23 @@ full-horizon preview keeps saved market batches disabled.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_full_horizon
 ```
 
+Use `--test-oregon-ordered-market-preflight` to inspect that ordinary-income
+full horizon with Plan Inputs and State Details. Select a scenario on Plan
+Inputs and enter hours by worker and year in the matching column on State
+Details. Enter 2028 hours if the household still has employee wages that year,
+even when the base plan ends in 2027. A stress trial can extend to age 105.
+The inspection uses taxable brokerage cash held at cost and the dated Oregon
+fiscal calendar. Marketplace credits and saved market batches are disabled.
+
+`oregon_ordered_reader.read_market_preflight` checks the saved calculation
+against the worker entries and published and forecast calendar rows. The Calc
+test includes an omitted spouse's hours, a changed adult label and a repeated
+fiscal year.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_ordered_preflight
+```
+
 ## Verify the Oregon native market candidate
 
 Build the dedicated Oregon preflight into a scratch directory. The fixtures

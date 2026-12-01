@@ -79,6 +79,7 @@ def _policy_valid(
 def configure(
     model: ModuleType, *, schedule_end: int, annual_end: int, schedule_columns: dict[str, str],
     extra_text_fields: frozenset[str] = frozenset(), same_year_fields: frozenset[str] = frozenset(),
+    extra_header_refs: tuple[str, ...] = (),
 ) -> None:
     """Author the named receipt and separate coverage, freshness and trial guards.
 
@@ -86,7 +87,7 @@ def configure(
     2027. Additional state policy fields in that row enter the same receipt.
     Name any additional text fields and same-year source keys explicitly.
     The active base ledger and a live trial are checked against independently
-    generated calendar keys.
+    generated calendar keys. Optional plan facts reuse the typed header row.
     """
     if (type(annual_end) is not int or not _FIRST_ANNUAL <= annual_end <= _LAST_ANNUAL
             or type(schedule_end) is not int or not 2 <= schedule_end <= 1_048_576):
@@ -110,6 +111,8 @@ def configure(
     checks = tuple(get_column_letter(i) for i in range(_LIVE_FIRST + 2 * len(live) + 2,
                                                      _LIVE_FIRST + 2 * len(live) + 2 + (len(live) - 1) // _FIELDS_PER_CHECK + 1))
     final = annual_end + 1
+    if len(extra_header_refs) > len(live) - 9:
+        raise ValueError('The Oregon receipt has insufficient space for the declared plan fields.')
     opened, age, end_age = 'Inputs!$B$130', 'Inputs!$B$8', 'Inputs!$B$53'
     age_limit = annual_end - _FIRST_ANNUAL + 1
     base_last = f'{opened}+{end_age}-{age}'
@@ -140,6 +143,8 @@ def configure(
         put(col + str(_HEADER), '=' + _typed(ref))
     put(live[7] + str(_HEADER), f'={base_last}')
     put(live[8] + str(_HEADER), f'={stress_last}')
+    for col, ref in zip(live[9:], extra_header_refs):
+        put(col + str(_HEADER), '=' + _typed(ref))
 
     for row in range(_HEADER, final + 1):
         for offset, column in enumerate(checks):
