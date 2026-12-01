@@ -83,7 +83,8 @@ Private Sub RequireOrderedOregonRelay(ByVal book As Workbook, ByRef facts As Var
     Set receipt = book.Worksheets("Oregon_Market_Receipt")
     rows = Array(4, 137, 8, 10, 12, 13, 11, 126, 130)
     For index = 0 To UBound(rows)
-        If index <> 7 Or facts(6) = 2# Then
+        If (index <> 6 Or StrComp(CStr(facts(1)), "Joint", vbBinaryCompare) = 0) And _
+            (index <> 7 Or facts(6) = 2#) Then
             value = inputs.Cells(rows(index), 2).Value2
             If index = 4 And facts(4) = 0# Then
                 If IsEmpty(value) Then value = 0#
