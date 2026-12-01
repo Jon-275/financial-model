@@ -587,6 +587,22 @@ after account exhaustion.
 PYTHONPATH=tools:tests python -m unittest test_risk_shared_oregon_combined_annual
 ```
 
+### Compare shared Oregon candidate quotes and cutoff probes
+
+Run the following Calc test to check the shared funding grid's cutoff
+neighbors and each supplied combined quote against the independent
+reference. The quote accepts confirmed ordinary income and the actual
+IRA payout in $0.0001 units. Fractional carry retains its full value.
+The quote withholds uncertain statutory comparisons near discontinuities.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_candidate_quote
+```
+
+This test covers an individual probe and its account allocation. A shared
+funding search must use the validated quote for every evaluated request
+and independently reconcile the selected draw and unpaid amounts.
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use
