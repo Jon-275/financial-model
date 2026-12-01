@@ -18,7 +18,7 @@ from oregon_market_runner import ORDERED_SCHEMA
 import oregon_state_details as details
 from risk_engine.oregon_marketplace import OregonMarketplaceCoverage
 from risk_engine.oregon_projection import OregonProjectionYear
-from state_catalog import ORDERED_PREVIEW_EDITOR, ORDERED_PREVIEW_SCHEMA
+from state_catalog import ORDERED_NATIVE_EDITOR, ORDERED_NATIVE_SCHEMA, ORDERED_PREVIEW_EDITOR, ORDERED_PREVIEW_SCHEMA
 from state_catalog import OREGON_PREVIEW_SCHEMA
 
 
@@ -259,9 +259,12 @@ def _read_market_preflight(raw: Workbook, cached: Workbook | None, version: str,
                                  tuple(pairs), full_horizon_calendar().identity)
 
 
-def read_ordered_market_facts(raw: Workbook, cached: Workbook | None) -> OregonMarketPreflight:
+def read_ordered_market_facts(raw: Workbook, cached: Workbook | None,
+                              *, shared: bool = False) -> OregonMarketPreflight:
     """Read the exact ordered native identity, worker facts and fiscal schedule."""
-    return _read_market_preflight(raw, cached, details.NATIVE_VERSION, ORDERED_SCHEMA, allow_matching=True)
+    version, schema = ((ORDERED_NATIVE_EDITOR, ORDERED_NATIVE_SCHEMA) if shared else
+                       (details.NATIVE_VERSION, ORDERED_SCHEMA))
+    return _read_market_preflight(raw, cached, version, schema, allow_matching=True)
 
 
 def read_catalog_oregon_facts(raw: Workbook, cached: Workbook | None) -> OregonMarketPreflight:

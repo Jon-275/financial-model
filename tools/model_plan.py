@@ -711,6 +711,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author an ordered Oregon workbook for native desktop qualification.')
     states.add_argument('--test-ordered-state-catalog-preflight', action='store_true',
                         help='Check four resident states with the ordered editor and live trials.')
+    states.add_argument('--test-ordered-state-catalog-native', action='store_true',
+                        help='Author the private four-state ordered desktop candidate.')
     states.add_argument('--test-oregon-market-receipt', action='store_true',
                         help='Inspect Oregon market receipt freshness without enabling saved results.')
     states.add_argument('--test-oregon-full-horizon', action='store_true',
@@ -745,6 +747,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_oregon_ordered_market_preflight
             or options.test_oregon_ordered_native_market
             or options.test_ordered_state_catalog_preflight
+            or options.test_ordered_state_catalog_native
             or options.test_oregon_market_receipt
             or options.test_oregon_full_horizon or options.test_oregon_native_market) and old_filing_mode:
         parser.error('Select the combined state and filing mode on its own.')
@@ -762,12 +765,14 @@ def main() -> None:
     legacy_oregon = (options.test_oregon_annual_preview or options.test_oregon_dated_context
                      or options.test_oregon_market_receipt)
     preflight = options.test_oregon_ordered_market_preflight
-    ordered_native = options.test_oregon_ordered_native_market
+    shared_native = options.test_ordered_state_catalog_native
+    ordered_native = options.test_oregon_ordered_native_market or shared_native
     shared_preflight = options.test_ordered_state_catalog_preflight
     native_oregon = options.test_oregon_native_market or ordered_native
     with_oregon_full_horizon = options.test_oregon_full_horizon or native_oregon or preflight or shared_preflight
     ordered_oregon = options.test_oregon_ordered_marketplace or preflight or ordered_native or shared_preflight
-    payroll_editor = (oregon_state_details.NATIVE_VERSION if ordered_native else
+    payroll_editor = (state_catalog.ORDERED_NATIVE_EDITOR if shared_native else
+                      oregon_state_details.NATIVE_VERSION if ordered_native else
                       state_catalog.ORDERED_PREVIEW_EDITOR if shared_preflight else None)
     with_marketplace = options.test_oregon_dated_marketplace or options.test_oregon_ordered_marketplace
     with_oregon_settlement = options.test_oregon_dated_settlement or with_oregon_full_horizon or with_marketplace
@@ -885,7 +890,8 @@ def main() -> None:
                           with_oregon_state_details=ordered_oregon,
                           with_oregon_full_horizon=with_oregon_full_horizon)
     if native_oregon:
-        oregon_market_workbook.configure(m, wb, oregon_years, END, market_display, ordered=ordered_native)
+        oregon_market_workbook.configure(m, wb, oregon_years, END, market_display, ordered=ordered_native,
+                                        shared=shared_native)
     if preflight or shared_preflight:
         oregon_market_workbook.configure_preflight(m, oregon_years, END, shared=shared_preflight)
     if options.test_oregon_dated_context:
@@ -911,7 +917,7 @@ def main() -> None:
         kansas_annual_preview.configure(m)
     extra_sheets = []
     if ordered_inputs:
-        put('Inputs', 'D136', 'OR' if ordered_native else 'FL')
+        put('Inputs', 'D136', 'OR' if options.test_oregon_ordered_native_market else 'FL')
         put('Inputs', 'D137', 'Single')
         put('Inputs', 'D11', 1)
         input_order.configure(put, cells['Inputs'], lambda address: wb['Inputs'][address].value,
@@ -934,14 +940,16 @@ def main() -> None:
                                          else oregon_state_details.VERSION)
             put('Inputs', input_order.MARKER, version, 'note')
             put(input_order.SHEET, 'H19', 'Oregon state details', 'report_link')
-            if ordered_native:
+            if shared_native:
+                instructions = 'For Oregon, enter worker hours on State Details. Review the plan before running market risk.'
+            elif ordered_native:
                 instructions = 'Enter Oregon worker hours on State Details before reviewing the plan and running market risk.'
             elif preflight or shared_preflight:
                 instructions = 'For Oregon, enter worker hours on State Details before checking the base or stress trial.'
             else:
                 instructions = 'For Oregon, open State Details. Inspect the dated base plan and available trial.'
             put('README', 'B15', instructions)
-            if shared_preflight:
+            if shared_preflight or shared_native:
                 put('README', 'B11', 'Choose CA, FL, TX or OR on Plan Inputs. Oregon covers ordinary income through age 105.')
         put('Summary', f'B{input_record.SECOND_ROW + 5}',
             'Input amounts use opening-year prices. See Plan Inputs for detailed healthcare settings.')

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from openpyxl.utils.cell import absolute_coordinate
 
-from state_catalog import ORDERED_PREVIEW_EDITOR
+from state_catalog import ORDERED_NATIVE_EDITOR, ORDERED_PREVIEW_EDITOR
 
 SHEET = 'State Details'
 VERSION = 'ordered-oregon-marketplace-v1'
@@ -13,8 +13,8 @@ MARKET_PREFLIGHT_VERSION = 'ordered-oregon-market-preflight-v1'
 PREFLIGHT_SCHEMA = 'retirement-risk-oregon-ordered-preflight-v1'
 NATIVE_VERSION = 'ordered-oregon-native-market-v1'
 DIAGNOSTIC_VERSIONS = (VERSION, MARKET_PREFLIGHT_VERSION, ORDERED_PREVIEW_EDITOR)
-VERSIONS = (*DIAGNOSTIC_VERSIONS, NATIVE_VERSION)
-PAYROLL_VERSIONS = (MARKET_PREFLIGHT_VERSION, NATIVE_VERSION, ORDERED_PREVIEW_EDITOR)
+VERSIONS = (*DIAGNOSTIC_VERSIONS, NATIVE_VERSION, ORDERED_NATIVE_EDITOR)
+PAYROLL_VERSIONS = (MARKET_PREFLIGHT_VERSION, NATIVE_VERSION, ORDERED_PREVIEW_EDITOR, ORDERED_NATIVE_EDITOR)
 HOURS = {2027: (143, 144), 2028: (145, 146)}
 COVERAGE = {2027: (160, 161), 2028: (162, 163)}
 POLICY_CHECK = 'H2'
@@ -99,7 +99,8 @@ def configure(put: Callable[[str, str, object, str | None], None], *, hours_only
         put(SHEET, 'A6', 'Use ordinary income and brokerage cash at cost. Marketplace credits are disabled.', 'report_caption')
         put(SHEET, 'A7', 'Enter hours for either working year, even if a stress path uses it after the base plan ends.',
             'report_caption')
-        note = ('Run market risk on Summary after checking the selected Oregon assumptions.' if version == NATIVE_VERSION else
+        note = ('Run market risk on Summary after checking the selected Oregon assumptions.'
+                if version in (NATIVE_VERSION, ORDERED_NATIVE_EDITOR) else
                 'This preflight checks Oregon assumptions. Saved market batches are unavailable.')
         put(SHEET, 'A10', note, 'report_caption')
     else:
