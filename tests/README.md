@@ -289,6 +289,8 @@ in the other states. Saved market results are unavailable.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_ordered_state_catalog_preflight
 ```
 
+See the [four-state preview evidence](../docs/development/state-expansion-plan.md#shared-four-state-workbook-preview) for the matched Calc matrix and pinned Mac saves. The shared preview still needs native runner qualification.
+
 ## Verify the Oregon native market candidate
 
 Build the dedicated Oregon preflight into a scratch directory. The fixtures
