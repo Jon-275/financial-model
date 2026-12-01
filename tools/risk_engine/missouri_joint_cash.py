@@ -79,7 +79,8 @@ def _settle_missouri_joint_cash(
     """Find the first funded or earliest best-margin cent for a restricted Joint plan.
 
     Supply both owners' ordinary income without separate pensions, disability
-    or blindness claims. Ages must be 60 to 64. Total income plus accessible
+    or blindness claims. Ages must be 60 to 66, with confirmation for ages 65 to 66.
+    Total income plus accessible
     draws may reach $200,000. Cash and bills may each reach $1 million. Use
     the specified first owner's accessible whole cents before the other owner's.
     Prior cash net of liabilities is supplied in unrounded dollars. This is
@@ -95,9 +96,9 @@ def _settle_missouri_joint_cash(
             or tuple(owner.owner_number for owner in owners) != (1, 2)
             or type(first_owner) is not int or first_owner not in (1, 2)):
         raise ValueError('Supply Missouri Joint owners 1 and 2 in filer order and choose the first owner explicitly.')
-    if any(not 60 <= owner.income.age <= 64 or owner.income.blind or owner.income.social_security_disability
+    if any(not 60 <= owner.income.age <= 66 or owner.income.blind or owner.income.social_security_disability
            for owner in owners):
-        raise ValueError('The Missouri Joint search requires both owners to be 60 to 64 without blindness or disability.')
+        raise ValueError('The Missouri Joint search requires both owners to be 60 to 66 without blindness or disability.')
     if (any(owner.withdrawal or owner.income.qualified_private_pension for owner in owners)
             or any((income.qualified_dividends, income.investment_interest, income.social_security, income.hsa_contribution))
             or income.payroll_tax > income.ordinary_income):

@@ -144,6 +144,8 @@ from the two accounts, pays the old bills, and records $571.63 in the second
 account at the 2029 opening. Rebuild from the source JSON to edit the case.
 The 2028 closing is the last calculated year. [Scope and verification](../docs/development/model-contracts.md#missouri-two-year-prepared-workbook)
 
+Run the separate Python age-65 settlement and phaseout tests with `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_senior_owner`. [Senior scope and sources](../docs/development/model-contracts.md#missouri-senior-owner-settlement)
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.

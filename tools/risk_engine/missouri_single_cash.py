@@ -60,7 +60,8 @@ def _settle_missouri_single_cash(
 ) -> Missouri2027CashSettlement:
     """Find the first funded or earliest best-margin cent under the dated forecast.
 
-    Use owner 1, age 60–64, without a blindness or disability claim or pension. The initial
+    Use owner 1, age 60–66, without a blindness or disability claim or pension. Confirm
+    senior eligibility at ages 65–66, with ordinary income at least $25,000. The initial
     income and accessible draw together may reach $200,000. Federal payroll
     tax may be supplied as a fixed amount. Cash and bills may each reach
     $1 million. Other income and adjustments must be zero. The existing quote prices each
@@ -74,8 +75,8 @@ def _settle_missouri_single_cash(
     if not isinstance(income, MissouriFundingInputs) or not isinstance(owner, MissouriOwnerDraw):
         raise ValueError('Supply the classified Missouri Single income and actual owner balances.')
     person = owner.income
-    if not 60 <= person.age <= 64 or person.blind or person.social_security_disability:
-        raise ValueError('The Missouri Single search requires an unblinded owner aged 60 to 64 without disability benefits.')
+    if not 60 <= person.age <= 66 or person.blind or person.social_security_disability:
+        raise ValueError('The Missouri Single search requires an unblinded owner aged 60 to 66 without disability benefits.')
     if (owner.withdrawal or person.qualified_private_pension or income.qualified_dividends
             or income.investment_interest or income.social_security or income.hsa_contribution
             or income.payroll_tax > income.ordinary_income
