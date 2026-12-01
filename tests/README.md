@@ -140,6 +140,17 @@ PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansa
 
 Calc matched 24 cash years across the annual plans and paired trials for Single and Joint. Both variable trial cases include traditional withdrawals after the benefit begins. The check also covers a fixed-inflation case with benefits below the federal inclusion threshold and rejected claim ages. The preview keeps saved market batches unavailable. Windows remains unverified.
 
+### Kansas Social Security Mac checks
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional cases on November 30, 2026. The independent comparison matched annual and trial cash and confirmed that Kansas excludes federally taxable Social Security. An under-age Joint claim withheld the base and trial. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single with taxable benefits and traditional withdrawals | `39cdd2cc528b88df76efd2dc6c655e37700a077fbfacf8e5417fafea0b5c4065` | `ff0cc562935535093e1e390ecd7d9f5b7ebaf16dae69b5a5a82b3eea2a031064` |
+| Joint with taxable benefits and flexible spending | `d3e4a92ef31f99a6a564d9315653d15566c65dc959a6f816e4fbe3ece1c4e3c6` | `60cef8bb72960222e1507f0b5763eba7b7c4034c5ff9b28adfd7ee93a7ef28a7` |
+| Single with cash benefits below federal thresholds | `5a5c7c4896d06c899561507e7d7c62108f953bda2c18fdee15285ce40fad46fd` | `14d04111ea392d343c1c2d6f5e617d8b1d4b7fc9f3842de2ad486a1ccb71de5b` |
+| Joint younger than the supported claim age, results withheld | `ba3d7cd96b4057c93e9e43fec6f83534874bf7088921e073b80c5cf61f4dab3c` | `ea856374465763985afb3a6aa6377a9e21cacfc1b32df31db37d5a3d49e09446` |
+
 ## Qualify Kansas native market batches
 
 Build the separate development workbook with `model_plan.py --test-kansas-native-market` and the normal author and package tools. Install the source runner with `package_macro.py --kansas-market-preflight`. The workbook checks the complete age-105 stress scope before running a batch. Each capture checks the dated Kansas policy and the financial assumptions. The report requires a complete matching batch. Brokerage stays at cost and paired paths use fixed inflation.
