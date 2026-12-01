@@ -42,3 +42,38 @@ $316.375 after applying a $405 credit to $721.375.
 The private v9 workbook and its evidence use their original ordinary-income
 and Marketplace estimate. The independent credit component does not change
 that artifact.
+
+## Verify the independent IRA funding path
+
+Use `solve_oregon_ira_credit_funding` with one confirmed owner of a fully
+taxable qualifying IRA and each adult's December 31 age. Supply fully
+taxable nonpension household income before the draw. The solver applies the
+credit to current Oregon liability only and preserves any opening unpaid
+tax. Its scope covers at-cost brokerage cash. It refuses ACA coverage,
+Social Security and Tier 1 benefits, other pension types, HSA or Roth
+flows, capital gains or losses, and other income adjustments.
+
+The solver prices the actual IRA payout, including mandatory funds. The
+statutory credit is continuous within each existing Oregon tax regime. Its
+loss adds at most nine cents of current state liability per additional
+dollar. The rate gate reserves those nine cents before the cent search.
+The Oregon taxable-income chart, exemption and federal subtraction
+boundaries still check both sides of every tax jump.
+
+Run the separate decimal cent sweeps with the following command.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_ira_credit_funding
+```
+
+The fixtures verify both filings immediately below and above both phaseout
+boundaries. They also check two rounded Oregon chart transitions, a
+fractional account endpoint, the actual owner and year-end age, the statutory
+sunset, and the cap at current Oregon liability. In the 2028 upward
+tax-jump case, Oregon liability after credit is $250.25 at a $2,000 draw
+and $250.999975 at $2,000.01. The smaller draw can fund the plan or give
+the best remaining shortfall even though a larger draw is available.
+
+Worksheet and native verification for the credit-aware cash path remain
+separate. The guarded worksheet continues to withhold cases that may need
+the credit.
