@@ -100,7 +100,7 @@ def main():
         with_kansas_preview = state_schema in KANSAS_PREVIEW_SCHEMAS
         with_oregon_preview = state_schema == state_catalog.OREGON_WORKBOOK_SCHEMA
         with_oregon_marketplace = with_oregon_preview and all(
-            f'B{row}' in plan['cells']['Inputs'] for row in state_catalog.OREGON_MARKETPLACE_ROWS.values()
+            f'B{row}' in plan['cells']['Inputs'] for row in state_catalog.OREGON_MARKETPLACE_INPUT_ROWS
         )
         with_state_catalog = state_schema == state_catalog.WORKBOOK_SCHEMA or with_oregon_preview
         with_multi_state_policy = state_schema == MULTI_STATE_WORKBOOK_SCHEMA or with_state_catalog

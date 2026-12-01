@@ -100,7 +100,7 @@ def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool 
             if with_oregon_settlement:
                 rows = (*rows, *state_catalog.OREGON_PAYROLL_ROWS)
             if with_oregon_marketplace:
-                rows = (*rows, *state_catalog.OREGON_MARKETPLACE_ROWS.values())
+                rows = (*rows, *state_catalog.OREGON_MARKETPLACE_INPUT_ROWS)
             if with_kansas_trial:
                 rows = (*rows, WORKBOOK_JURISDICTION_ROW, *KANSAS_PREVIEW_INPUT_ROWS)
             for row in rows:

@@ -690,6 +690,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Build the ordered Inputs preview with California and Florida base projections.')
     states.add_argument('--test-ordered-inputs-runtime', action='store_true',
                         help='Build the ordered workbook for Mac native qualification.')
+    states.add_argument('--test-ordered-state-catalog-runtime', action='store_true',
+                        help='Build the ordered CA, FL and TX workbook for Mac native qualification.')
     states.add_argument('--test-state-filing-runtime', action='store_true',
                         help='Author the combined state and household candidate for native qualification.')
     states.add_argument('--test-texas-annual-preview', action='store_true',
@@ -709,7 +711,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
     states.add_argument('--test-oregon-dated-settlement', action='store_true',
                         help='Author a guarded 2027–2028 Oregon workbook and expected-return trial.')
     states.add_argument('--test-oregon-dated-marketplace', action='store_true',
-                        help='Author a disposable Single Oregon Marketplace worksheet for 2027 and 2028.')
+                        help='Author a disposable Oregon Marketplace worksheet for 2027 and 2028.')
     states.add_argument('--test-oregon-market-receipt', action='store_true',
                         help='Inspect Oregon market receipt freshness without enabling saved results.')
     states.add_argument('--test-oregon-full-horizon', action='store_true',
@@ -737,6 +739,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error('Use the Florida state pilot separately from the Single filing workbook.')
     if (options.test_ordered_inputs or options.test_ordered_inputs_runtime or options.test_state_filing_preview or options.test_state_filing_runtime
             or options.test_texas_annual_preview or options.test_state_catalog_runtime
+            or options.test_ordered_state_catalog_runtime
             or options.test_kansas_annual_preview
             or options.test_oregon_annual_preview or options.test_oregon_dated_context
             or options.test_oregon_dated_settlement or options.test_oregon_dated_marketplace
@@ -762,11 +765,12 @@ def main() -> None:
     with_marketplace = options.test_oregon_dated_marketplace
     with_oregon_settlement = options.test_oregon_dated_settlement or with_oregon_full_horizon or with_marketplace
     with_oregon_preview = legacy_oregon or with_oregon_settlement
-    with_state_catalog = options.test_texas_annual_preview or options.test_state_catalog_runtime or with_oregon_preview
+    catalog_runtime = options.test_state_catalog_runtime or options.test_ordered_state_catalog_runtime
+    ordered_runtime = options.test_ordered_inputs_runtime or options.test_ordered_state_catalog_runtime
+    with_state_catalog = options.test_texas_annual_preview or catalog_runtime or with_oregon_preview
     with_state_preview = (options.test_ordered_inputs or options.test_state_filing_preview
                           or options.test_texas_annual_preview or with_oregon_preview)
-    with_state_runtime = (options.test_ordered_inputs_runtime or options.test_state_filing_runtime
-                          or options.test_state_catalog_runtime)
+    with_state_runtime = ordered_runtime or options.test_state_filing_runtime or catalog_runtime
     with_state_filing = with_state_preview or with_state_runtime
     with_multi_state_policy = options.test_florida_policy or options.test_multi_state_runtime or with_state_filing
     with_state_policy = options.test_california_policy or with_filing_identity or with_multi_state_policy
@@ -777,7 +781,7 @@ def main() -> None:
     with_kansas_dated = options.test_kansas_dated_settlement or with_kansas_full_horizon
     with_kansas_preview = options.test_kansas_annual_preview or with_kansas_dated
     diagnostic = options.test_single_filing_profile or trial_diagnostic or with_kansas_preview
-    ordered_inputs = options.test_ordered_inputs or options.test_ordered_inputs_runtime
+    ordered_inputs = options.test_ordered_inputs or ordered_runtime
     inputs(wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history,
            with_state_filing=with_state_filing or with_kansas_preview, with_ordered_inputs=ordered_inputs)
     oregon_years = (oregon_dated_settlement.configure(m, full_horizon=with_oregon_full_horizon,
@@ -909,11 +913,13 @@ def main() -> None:
         kansas_annual_preview.configure(m, dated=with_kansas_dated, full_horizon=with_kansas_full_horizon)
     extra_sheets = []
     if ordered_inputs:
-        put('Inputs', 'D136', 'FL')
+        put('Inputs', 'D136', 'TX' if options.test_ordered_state_catalog_runtime else 'FL')
+        if options.test_ordered_state_catalog_runtime:
+            put('Inputs', 'G128', 'California only. Other states ignore this amount.')
         put('Inputs', 'D137', 'Single')
         put('Inputs', 'D11', 1)
         input_order.configure(put, cells['Inputs'], lambda address: wb['Inputs'][address].value,
-                              native=options.test_ordered_inputs_runtime)
+                              native=ordered_runtime)
         for address, value in cells['Market_Paths'].items():
             if isinstance(value, str) and 'ISFORMULA(Inputs!' in value:
                 put('Market_Paths', address, input_order.entry_checks(value))
@@ -923,7 +929,7 @@ def main() -> None:
                     put(sheet, address, visible)
         for address, text in input_order.START_HERE.items():
             put('README', address, text)
-        if not options.test_ordered_inputs_runtime:
+        if not ordered_runtime:
             put('README', 'B14', 'Review and save the base plan')
             put('README', 'B15', 'This preview shows the base projection. Save a PDF from Summary to keep a result.')
             put('Summary', 'K22', 'Market risk is unavailable in this preview.')
