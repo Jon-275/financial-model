@@ -9,13 +9,14 @@ from risk_engine.kansas_tax import KANSAS_JOINT_AMOUNTS, KANSAS_LOWER_RATE, KANS
 from state_policy import (
     KANSAS_MARKET_WORKBOOK_SCHEMA, KANSAS_PLANNING_POLICY, KANSAS_PREVIEW_INPUT_ROWS,
     KANSAS_RECEIPT_PREVIEW_SCHEMA, KANSAS_STRESS_PREVIEW_SCHEMA, KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA,
-    KANSAS_VARIABLE_CPI_WORKBOOK_SCHEMA,
+    KANSAS_SOCIAL_SECURITY_PREVIEW_SCHEMA, KANSAS_VARIABLE_CPI_WORKBOOK_SCHEMA,
 )
 
 
 SHEET = 'Kansas_Market_Receipt'
 SCHEMA = 'kansas-market-receipt-v1'
 VARIABLE_NATIVE_RECEIPT = 'kansas-market-receipt-v2'
+SOCIAL_SECURITY_RECEIPT = 'kansas-market-receipt-social-security-preview-v1'
 POLICY_CHECK = 'B3'
 MAX_AGE = 105
 OPENING_YEAR = 2026
@@ -61,15 +62,19 @@ def _period_matches(year: str, observed: str, source: str, basis: str, expected_
 
 
 def configure(model: ModuleType, *, stress_end_age: str | None = None, native: bool = False,
-              variable_cpi: bool = False) -> None:
+              variable_cpi: bool = False, social_security: bool = False) -> None:
     """Bind the complete receipt to the applicable worksheet identity."""
     if native and stress_end_age is None:
         raise ValueError('A native Kansas receipt requires the full standard trial calendar.')
     if variable_cpi and stress_end_age is None:
         raise ValueError('Variable CPI needs the full standard trial calendar.')
+    if social_security and (native or not variable_cpi):
+        raise ValueError('Use Social Security in the separate annual and trial preview.')
     variable_native = native and variable_cpi
     receipt_version = VARIABLE_NATIVE_RECEIPT if variable_native else SCHEMA
-    first_year_row = _FIRST_YEAR + int(variable_native)
+    if social_security:
+        receipt_version = SOCIAL_SECURITY_RECEIPT
+    first_year_row = _FIRST_YEAR + int(variable_native or social_security)
     last_year_row = first_year_row + MAX_AGE - 1
     model.MODULES.append(SHEET)
 
@@ -95,6 +100,8 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
     if variable_cpi:
         schema = KANSAS_VARIABLE_CPI_WORKBOOK_SCHEMA if variable_native else KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA
         fixed = f',{CPI_MODE}'
+    if social_security:
+        schema = KANSAS_SOCIAL_SECURITY_PREVIEW_SCHEMA
     live = f'$E${_FIRST_HEADER}:$H${last_year_row}'
     saved = f'$J${_FIRST_HEADER}:$M${last_year_row}'
 
@@ -137,6 +144,8 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
     if variable_native:
         from kansas_variable_cpi import fiscal_ready
         refs += tuple(f'Risk_Settings!$B${row}' for row in range(33, 37))
+    if social_security:
+        refs += ('Inputs!$B$44', 'Inputs!$B$45')
     for index, ref in enumerate(refs):
         put(f'{_LIVE[index % len(_LIVE)]}{_FIRST_HEADER + index // len(_LIVE)}', '=' + typed_formula(ref))
 

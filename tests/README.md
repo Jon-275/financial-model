@@ -128,6 +128,18 @@ PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansa
 
 Calc matched 19 active cash years across variable Single and Joint paths, an ordinary fixed-inflation pair, and a named fixed stress through age 105. Changing a linked index without changing the annual rate withholds the affected settlement and invalidates the trial receipt. The preview keeps saved market batches unavailable. Windows remains unverified.
 
+## Verify Kansas retirement benefits
+
+Build with `--test-kansas-social-security` for the macro-free preview. Enter the annual retirement benefit before Medicare premiums or tax withholding and the primary person’s age in the first full benefit year. The model admits a new claim at ages 62–70 after retirement and after opening. Joint uses one combined benefit and one start year, when both filers are at least 62. [Social Security Administration retirement guidance](https://www.ssa.gov/retirement/plan-for-retirement)
+
+The cash plan receives the whole modeled benefit after the start age. Federal inclusion uses that year’s income and withdrawals. Kansas subtracts the part included in federal adjusted gross income. The preview uses the existing published 2027 Kansas tax figures and nominal forecast for later years. [IRS Publication 915, Worksheet 1](https://www.irs.gov/publications/p915) · [Kansas Schedule S, line A10](https://www.ksrevenue.gov/incomebook25.html) · [Kansas 2024 Senate Bill 1, section 18](https://kslegislature.gov/li_2024s/b2023_24/measures/documents/sb1_enrolled.pdf)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_social_security.py'
+```
+
+Calc matched 24 cash years across the annual plans and paired trials for Single and Joint. Both variable trial cases include traditional withdrawals after the benefit begins. The check also covers a fixed-inflation case with benefits below the federal inclusion threshold and rejected claim ages. The preview keeps saved market batches unavailable. Windows remains unverified.
+
 ## Qualify Kansas native market batches
 
 Build the separate development workbook with `model_plan.py --test-kansas-native-market` and the normal author and package tools. Install the source runner with `package_macro.py --kansas-market-preflight`. The workbook checks the complete age-105 stress scope before running a batch. Each capture checks the dated Kansas policy and the financial assumptions. The report requires a complete matching batch. Brokerage stays at cost and paired paths use fixed inflation.
