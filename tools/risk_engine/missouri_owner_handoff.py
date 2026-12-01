@@ -65,7 +65,7 @@ def price_missouri_owner_income(
 
 def _price_classified_owner_income(
     year: int, filing: str, tables: TaxTables, income: TaxInputs, owners: tuple[MissouriIncomeByOwner, ...],
-    *, traditional_draw: float, conversion: float, realized_gain: float,
+    *, traditional_draw: float, conversion: float, realized_gain: float, federal_index: float = 1,
 ) -> tuple[TaxResult, tuple[MissouriOwner, ...]]:
     """Reconcile owner facts against the federal tables for one authorized nominal year."""
     if filing not in ('Single', 'MFJ'):
@@ -85,13 +85,13 @@ def _price_classified_owner_income(
     if any(type(owner.blind) is not bool for owner in owners):
         raise ValueError('Missouri blindness eligibility must be true or false.')
     primary_age, spouse_age = owners[0].age, owners[1].age if count == 2 else 0
-    federal_year = tables.for_year(year, 0, 1, filing, primary_age, spouse_age)
+    federal_year = tables.for_year(year, 0, federal_index, filing, primary_age, spouse_age)
     blind_count = sum(owner.blind for owner in owners)
     if blind_count:
         # Federal age and blindness each use the same dated increment. Compare
         # with one age qualification toggled while holding filing and year fixed.
         has_senior_allowance = primary_age >= 65
-        comparison = tables.for_year(year, 0, 1, filing, 64 if has_senior_allowance else 65, spouse_age)
+        comparison = tables.for_year(year, 0, federal_index, filing, 64 if has_senior_allowance else 65, spouse_age)
         difference = comparison.federal_deduction - federal_year.federal_deduction
         increment = -difference if has_senior_allowance else difference
         deduction = federal_year.federal_deduction + blind_count * increment
