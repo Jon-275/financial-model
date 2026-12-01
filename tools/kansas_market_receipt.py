@@ -25,6 +25,8 @@ FIXED_INFLATION = 'AND(ISNUMBER(Risk_Settings!$B$32),Risk_Settings!$B$32=0)'
 CPI_MODE = 'AND(ISNUMBER(Risk_Settings!$B$32),OR(Risk_Settings!$B$32=0,Risk_Settings!$B$32=1))'
 _FIRST_HEADER = 9
 _FIRST_YEAR = 16
+_LAST_YEAR = _FIRST_YEAR + MAX_AGE - 1
+_HOUSEHOLD_ROW = _LAST_YEAR + 1
 _LIVE = 'EFGH'
 _SAVED = 'JKLM'
 _SOURCE = 'Q19'
@@ -70,7 +72,8 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
     variable_native = native and variable_cpi
     receipt_version = VARIABLE_NATIVE_RECEIPT if variable_native else SCHEMA
     first_year_row = _FIRST_YEAR + int(variable_native)
-    last_year_row = first_year_row + MAX_AGE - 1
+    last_year_row = _LAST_YEAR + int(variable_native)
+    household_row = _HOUSEHOLD_ROW + int(variable_native)
     model.MODULES.append(SHEET)
 
     def put(address: str, value: str | int | float, style: str = 'report_caption') -> None:
@@ -80,6 +83,8 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
     opened, age, end = ('Inputs!$B$130', 'Inputs!$B$8', 'Inputs!$B$53')
     selected, profile, state = ('Inputs!$B$4', 'Inputs!$B$137', 'Inputs!$B$136')
     residence, pension = (f'Inputs!$B${row}' for row in KANSAS_PREVIEW_INPUT_ROWS)
+    spouse, total_pension, pension_start, pension_end = (f'Inputs!$B${row}' for row in (9, 52, 87, 88))
+    joint = f'EXACT({profile},"Joint")'
     plan_rows, trial_rows, trial_code = ('Inputs!$B$70', 'Trial_Inputs!$B$70', 'Risk_Trials!$B$3')
     source, basis = map(absolute_coordinate, (_SOURCE, _BASIS))
     base_end, stress_end, first_year = (f'{opened}+{end}-{age}', f'{opened}+{MAX_AGE}-{age}', f'{opened}+1')
@@ -95,8 +100,8 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
     if variable_cpi:
         schema = KANSAS_VARIABLE_CPI_WORKBOOK_SCHEMA if variable_native else KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA
         fixed = f',{CPI_MODE}'
-    live = f'$E${_FIRST_HEADER}:$H${last_year_row}'
-    saved = f'$J${_FIRST_HEADER}:$M${last_year_row}'
+    live = f'$E${_FIRST_HEADER}:$H${household_row}'
+    saved = f'$J${_FIRST_HEADER}:$M${household_row}'
 
     put('A1', 'Kansas market receipt diagnostic', 'detail_title')
     put('A2', 'Review the tax figures, forecast years and matching receipt. Saved market runs remain unavailable.')
@@ -140,10 +145,15 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
     for index, ref in enumerate(refs):
         put(f'{_LIVE[index % len(_LIVE)]}{_FIRST_HEADER + index // len(_LIVE)}', '=' + typed_formula(ref))
 
-    for row in range(_FIRST_HEADER, last_year_row + 1):
+    put(f'A{household_row}', 'Household tax facts', 'label')
+    put(f'E{household_row}', f'=IF({joint},{typed_formula(spouse)},"b")', 'whole')
+    for column, ref, style in (('F', total_pension, 'cents'), ('G', pension_start, 'whole'), ('H', pension_end, 'whole')):
+        put(f'{column}{household_row}', '=' + typed_formula(ref), style)
+
+    for row in range(_FIRST_HEADER, household_row + 1):
         fields = (literal_match(f'{left}{row}', f'{right}{row}') for left, right in zip(_LIVE, _SAVED, strict=True))
         put(f'D{row}', '=IFERROR(AND(' + ','.join(fields) + '),FALSE())')
-        if row < first_year_row:
+        if not first_year_row <= row <= last_year_row:
             continue
         step = row - first_year_row + 1
         projection_row = 5 + step
@@ -167,15 +177,18 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
             f'AND({trial_year}="",{market_year}="")),FALSE())')
 
     put('B4', (f'=IFERROR(AND({POLICY_CHECK},{_integer(selected,1,3)},EXACT({state},"KS"),'
-               f'OR(EXACT({profile},"Single"),EXACT({profile},"Joint")),EXACT({residence},"Yes"),'
+               f'OR(EXACT({profile},"Single"),{joint}),EXACT({residence},"Yes"),'
                f'ISNUMBER({pension}),{pension}>=0,{_integer(opened,OPENING_YEAR,OPENING_YEAR)},'
+               f'ISNUMBER({total_pension}),{total_pension}>={pension},'
+               f'{_integer(pension_start,0,125)},{_integer(pension_end,pension_start,125)},'
                f'{_integer(age,0,MAX_AGE-1)},{_integer(end,f"{age}+1",MAX_AGE)},'
+               f'IF({joint},{_integer(spouse,0,f"{MAX_AGE}-({end}-{age})")},TRUE()),'
                f'EXACT(Inputs!$B$129,"OK"),{plan_rows}={end}-{age}+1,AND(B{first_year_row}:B{last_year_row}){fixed}),FALSE())'))
     put('B5', (f'=IFERROR(AND(B4,{code_ok},'
                f'ISNUMBER({trial_code}),{trial_rows}=IF({trial_code}=0,0,{trial_end}-{age}+1),'
                f'Trial_Inputs!$B$130={opened},Market_Paths!$D$3={trial_rows},AND(C{first_year_row}:C{last_year_row})),FALSE())'))
     put('B6', f'=IF(NOT(B4),"invalid",IF(COUNTA({saved})=0,"missing",'
-        f'IF(AND(D{_FIRST_HEADER}:D{last_year_row}),"matching","stale")))')
+        f'IF(AND(D{_FIRST_HEADER}:D{household_row}),"matching","stale")))')
     put('B7', '=EXACT(B6,"matching")')
     model.native_names[SHEET] = {
         'KansasPolicyFigures': '$B$3', 'KansasReceiptCoverage': '$B$4', 'KansasTrialPolicyYears': '$B$5',
