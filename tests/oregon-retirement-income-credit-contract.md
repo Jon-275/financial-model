@@ -129,3 +129,16 @@ must establish the Oregon taxable-income chart crossing in every reachable
 Marketplace regime before it can publish a selected withdrawal. That search
 will also need exact transition handling when the index or account balances
 carry more precision than this candidate sheet allows.
+
+### Mac Excel check for the combined quote
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened six fictional workbooks on November 30, 2026. The independent calculation matched five quotes and confirmed that missing coverage withholds all results. The Joint 2028 fractional-income case kept its $3,044.7568864 Marketplace credit at $87,624.688 of income. The simultaneous-credit Joint case matched $10,666.8139610743 for Marketplace and $1,126.75 for the Oregon IRA credit. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| single-2027-cutoff | `beccacdca19de09690d93976cef71414b7b410eaeeb793914285a90154804f7d` | `1a1b1f083597bbc1463b6cfe28b3336c57e6d8e6a780263d7cc11d3d9cdbfa06` |
+| joint-2027-cutoff | `988bacfb574cf7bff53b4fd693c09a9e8f753b040f6622541a9079c4041faa6d` | `4f4e185ae3054fdeef537ef2642b19c403fbae7cff42a2b0fa7f6c9ea5e5a5e0` |
+| single-2028-cutoff | `81e17b28d72b318b25b6f16b6236378df7463b1d7d5f72da574e38feea2f7bb7` | `d22c2aa53c76d2ef836c865891f8e3d5473253b594f0e1338d431d39fe0ba138` |
+| joint-2028-fractional | `f683fd1d5cd0c460b88a127e776883529fe0ab99517cc37b0657014f3a9ad0f5` | `ecc15652588d08fb9061cd090efd9ff556e977198bbe711185990665a6cadcbe` |
+| joint-both-credits | `837ec2fca6b302ea0ccf9ea28e2966b6ad879df14c5c1e0e53cbbe35e26669e3` | `424b2717507d0a7393da83ec059f659a0edf7bdaa421cfa9f1fbb9c8c286cf82` |
+| joint-missing-coverage | `bd83093701f544e59b9607742633bc890d6f7ca1b02c42b544b3149c636f47ad` | `38b107d8efe6b036ee5744a88bec1b0515c9ef405baba50d893eadfc9c159104` |
