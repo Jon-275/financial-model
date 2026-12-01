@@ -9,9 +9,9 @@ The public workbook offers California, Florida and Texas for Single and Joint ho
 | State | What has been tested | What is still needed |
 | --- | --- | --- |
 | Texas | **Released in v1.5.0.** The ordered workbook, tagged report, website and guides cover Single and Joint. Mac Excel reconciled the 1,000-pair Single run and the 25-pair Joint run. Calc checked both profiles. [Ordered workbook evidence](desktop-verification.md#texas-ordered-inputs-qualification) | Review source years and policy changes with the other published states. [Annual review](../annual-tax-review.md) |
-| Oregon | The ordinary-income candidate reconciled 1,000 pairs and 33 stresses for each filing choice in Mac Excel. Separate dated Marketplace cases also passed in Calc and Mac Excel, including Joint coverage changes and the ordered input flow. [Ordinary-income evidence](oregon-native-market-evidence.md) · [Marketplace evidence](#joint-oregon-marketplace-worksheet-verification) | Carry the dated rules into the shared native workbook. Verify the supported income, withdrawal and filing cases, then qualify the public workbook, report and guides. |
-| Kansas | The independent 2026 and 2027 estimates are merged. The guarded 2027 worksheet reconciled Single and Joint in Calc. [2027 worksheet](https://github.com/Jon-275/financial-model/pull/159) · [Planning years](https://github.com/Jon-275/financial-model/pull/133) | Carry the forecast into the full workbook and check Mac Excel, market runs and reports. |
-| Missouri | The 2026 resident estimate uses classified owner income. The guarded 2027 diagnostic uses an explicit state forecast, owner draws and annual cash settlement for ordinary income. It records both owners' balances and unpaid amounts in a dated 2028 opening. [2027 diagnostic](model-contracts.md#missouri-2027-resident-diagnostic) · [Annual settlement](model-contracts.md#missouri-annual-settlement-and-dated-opening) | Confirm the 2027 state schedule and extend the proof to additional income. Qualify a dated policy for the next cash year, integrate both owners into the workbook, and verify market trials and reports. |
+| Oregon | The guarded native runner merged. Both profiles reconciled 1,000 pairs and 33 stresses in Mac Excel, and the age-105 Joint run also passed. Separate two-year workbooks matched both credits and updated both settlements after a live spending edit. [Native runner](https://github.com/Jon-275/financial-model/pull/177) · [Spending evidence](https://github.com/Jon-275/financial-model/pull/227) | Connect the exact combined credit quote to the shared withdrawal search. Verify cutoff and fractional-carry behavior before qualifying the native package. [Quote tests](https://github.com/Jon-275/financial-model/pull/230) |
+| Kansas | The guarded live-trial PR merged. Dedicated invested-brokerage runs matched 1,000 pairs and 33 stresses for each filing profile. Calc matched all 66 profile and stress combinations with Social Security, and Mac matched two age-105 cases. [Live trials](https://github.com/Jon-275/financial-model/pull/172) · [Invested native evidence](https://github.com/Jon-275/financial-model/pull/216) · [Benefit stresses](https://github.com/Jon-275/financial-model/pull/226) | Qualify invested brokerage and benefit calculations together in the shared native runner. Verify that an invalid prior balance or loss stops downstream calculation and saved results. |
+| Missouri | The owner-level annual calculation merged. A private workbook reconciled both profiles through 2031 in Calc and Mac Excel. Mac also verified a prepared age-65 calculation and changes that withhold both years. [Annual calculation](https://github.com/Jon-275/financial-model/pull/184) · [2031 workbook](https://github.com/Jon-275/financial-model/pull/221) · [Age-65 worksheet](https://github.com/Jon-275/financial-model/pull/229) | Extend the dated state and owner rules to the shared projection and qualify the native market paths. Review the official 2027 state schedule when available. |
 
 ### November 30 development evidence
 
@@ -31,6 +31,19 @@ The private shared Kansas and Oregon workbook ran 1,000 pairs and all 33 stresse
 | Oregon Joint | 128.037 s | 579,405 | `34bd4cb43dd262e115617a9e4bbe701e235b4272930accac18b20219591342ed` |
 
 The tagged Calc report and native Mac PDF for the private Kansas Single case retained the same saved balances and risk totals. The native report displays all four ages on the short timeline after applying automatic label spacing. The public release gate still requires an integrated workbook, protected PR checks, and matching tagged report, website and guides. Windows remains unverified.
+
+The age-105 Oregon Joint run finished in 240.060 seconds and kept a
+matching receipt after reopening. It matched 4,214 annual values and
+579,405 saved trial fields. The current five-state runner also matched
+California Joint, Florida Single and Texas Single against their
+independent five-pair controls. Both new state receipts stayed empty.
+
+The private six-state workbook places Missouri on the existing **Plan
+Inputs** dropdown. Its prepared reviews for both profiles reconciled
+through 2031 and the 2032 opening in Mac Excel. The ordinary projection
+and saved market results stay unavailable when Missouri is selected. Calc
+matched the existing projection and trial results for the other five
+states on identical inputs.
 
 ## State rules and source checks
 
