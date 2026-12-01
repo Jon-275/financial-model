@@ -71,6 +71,19 @@ Repeat the independent market check with `PYTHONPATH=tools python3 tests/oregon_
 3. Match the full-precision worksheet and Python search around Oregon’s federal AGI thresholds, its taxable-income brackets and the ACA boundaries. Keep the first funded draw when there are two funded intervals. For an unfunded year, verify the best cash margin and closing unpaid amount. Include the whole-cent example as a separate reference and test fractional balances, signed capital gains, Roth conversions and a working-to-retired transition.
 4. Carry the same calculations through annual detail, withdrawal comparisons, market trials and the saved result checks. Add Oregon to the public dropdown after the worksheet and desktop results agree and the workbook, PDF, website, and guides describe the same scope.
 
+## Dated Kansas annual workbook verification
+
+Excel for Mac 16.115.26112215 recalculated, saved and reopened both the 2027–2028 and age-105 Kansas workbooks on November 30, 2026. The independent comparison matched taxes, traditional draws, closing balances, carried amounts and the source year in each case. The long workbooks reconciled 43 Single cash years and 37 Joint cash years, including required distributions based on the traditional account owner's age.
+
+| Mac case | Saved SHA-256 |
+| --- | --- |
+| Two-year Single | `9ecac2e67a1774bf87f34812853452ffe430e17bd62235e47e0c69c8b52c9203` |
+| Two-year Joint | `e849fd1d635237f9d6b651eddc84ec4c91b18aabffba07705d78e76eb25463bb` |
+| Age-105 Single | `5f6ace042e313f96db3fc52e2d34394d7ad3cd9277d20058d5e923329fb5e014` |
+| Age-105 Joint | `1dea7e18ff3bf3de8ee7cf7f59f042f99d22721a43327ef31ed042c624e67d77` |
+
+The Kansas amounts use published 2027 figures and hold those figures in nominal dollars for later years. The preview withholds saved market results. Windows remains unverified.
+
 ## Results that must hold
 
 - Changing the selected state or household profile makes the saved market run stale. The old history stays available for audit, and a completed rerun restores figures under the new selection.
