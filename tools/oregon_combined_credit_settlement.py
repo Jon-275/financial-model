@@ -10,16 +10,17 @@ SHEET = 'Oregon Annual Settlement'
 SCHEMA = 'oregon-combined-credit-settlement-v1'
 
 
-def configure(model: ModuleType) -> None:
+def configure(model: ModuleType, *, sheet: str = SHEET, search_sheet: str = SEARCH, quote_sheet: str = QUOTE,
+              schema: str = SCHEMA, fixed_year: int | None = None) -> None:
     """Publish tax-first expenses and the next calendar's at-cost carrying balances."""
-    model.MODULES.append(SHEET)
-    search = f"'{SEARCH}'!"
-    quote = f"'{QUOTE}'!"
+    model.MODULES.append(sheet)
+    search = f"'{search_sheet}'!"
+    quote = f"'{quote_sheet}'!"
     ready = f'OR(EXACT({search}B5,"Funded"),EXACT({search}B5,"Unfunded"))'
 
     def put(address: str, value: str, style: str = 'report_caption') -> None:
         """Write one settlement figure or label to its owned worksheet."""
-        model.put(SHEET, address, value, style)
+        model.put(sheet, address, value, style)
 
     put('A1', 'Oregon annual settlement', 'report_title')
     put('A2', 'Enter the household and cash facts on Oregon Credit Quote and Oregon Funding Search.')
@@ -27,7 +28,7 @@ def configure(model: ModuleType) -> None:
     put('C3', 'Open household inputs', 'report_link')
     put('A4', 'Result and tax basis', 'detail_band')
     put('A5', 'Readiness', 'label')
-    reconciled = (f'AND(EXACT(Risk_Data!$Z$2,"{SCHEMA}"),NOT(_xlfn.ISFORMULA(Risk_Data!$Z$2)),'
+    reconciled = (f'AND(EXACT(Risk_Data!$Z$2,"{schema}"),NOT(_xlfn.ISFORMULA(Risk_Data!$Z$2)),'
                   f'EXACT({quote}B5,"OK"),ISNUMBER({quote}B11),'
                   f'E12>=0,E17>=0,E19>=0,E21>=0,E22>=0,E23>=0,E24>=0,E31>=0,E32=E31,E35>=0,'
                   f'ABS(E24-E25-{search}B9)<{EPSILON})')
@@ -65,11 +66,20 @@ def configure(model: ModuleType) -> None:
         34: ('IRA withdrawal', f'{search}B8'),
         35: ('Closing full IRA balance', f'(ROUND(E33*{SCALE},0)-ROUND(E34*{SCALE},0))/{SCALE}'),
     }
+    if fixed_year == 2028:
+        # The 2027 closing basis and liabilities already contain the precise
+        # computed settlement. Do not quantize any of those amounts on reuse.
+        rows[31] = (rows[31][0], f'MAX(0,{search}B17-{search}B7)+E24')
+        rows[32] = (rows[32][0], 'MAX(0,E29-E30)+E24')
+        rows[35] = (rows[35][0], 'MAX(0,E33-E34)')
     for row, (label, expression) in rows.items():
         put(f'A{row}', label, 'label')
         put(f'E{row}', f'=IF({ready},{expression},"")')
         style = 'whole' if row in (6, 28) else 'report_caption' if row in (7, 8, 9) else 'settlement_amount'
         put(f'B{row}', f'=IF(OR(B5="Funded",B5="Unfunded"),E{row},"")', style)
-    put('A37', 'Use these closing values as the next year’s opening facts when they fit that year’s input precision.')
-    model.put('Risk_Data', 'Z2', SCHEMA, 'note')
+    carry_note = ('The 2028 opening amounts link directly to these closing amounts.' if fixed_year == 2027 else
+                  'These figures are the closing balances of the two-year estimate.' if fixed_year == 2028 else
+                  'Use these closing values as the next year’s opening facts when they fit that year’s input precision.')
+    put('A37', carry_note)
+    model.put('Risk_Data', 'Z2', schema, 'note')
     model.put('README', 'B15', 'Open Oregon Annual Settlement for the tax, expenses and closing balances.', 'report_caption')

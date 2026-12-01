@@ -34,14 +34,15 @@ INPUTS = {
 _FEDERAL_SLOPES = ('0.10', '0.02', '0.10', '0.02', '0.08', '0.03', '0.02')
 
 
-def _literal(address: str) -> str:
-    """Require a numeric literal in the designated input cell."""
-    return f'ISNUMBER({address}),NOT(_xlfn.ISFORMULA({address}))'
+def _literal(address: str, *, linked: bool = False) -> str:
+    """Require a numeric literal or a declared prior-year formula."""
+    formula = f'_xlfn.ISFORMULA({address})'
+    return f'ISNUMBER({address}),{formula if linked else f"NOT({formula})"}'
 
 
-def _whole(address: str, lower: int, upper: int) -> str:
+def _whole(address: str, lower: int, upper: int, *, linked: bool = False) -> str:
     """Bound an integer input before using it in an exact expression."""
-    return f'AND({_literal(address)},{address}>={lower},{address}<={upper},{address}=INT({address}))'
+    return f'AND({_literal(address, linked=linked)},{address}>={lower},{address}<={upper},{address}=INT({address}))'
 
 
 def _money(address: str, positive: bool = False) -> str:
@@ -51,18 +52,23 @@ def _money(address: str, positive: bool = False) -> str:
             f'GESTEP({address},ROUND({address},4)),GESTEP(ROUND({address},4),{address}))')
 
 
-def _status(joint: str, schedule_verified: str, *, funding: bool = False) -> str:
+def _status(joint: str, schedule_verified: str, *, funding: bool = False,
+            fixed_year: int | None = None, carried_household: bool = False) -> str:
     """Explain the first missing fact and withhold the entire candidate when invalid."""
     money = (_money('B22') if funding else
              f'AND({_money("B22")},{_money("B23")},{_income_units()}<={MAX_AMOUNT*SCALE})')
+    filing_check = '_xlfn.ISFORMULA(B16)' if carried_household else 'NOT(_xlfn.ISFORMULA(B16))'
+    single_spouse = 'EXACT(B19,"")' if carried_household else 'ISBLANK(B19)'
+    primary = _whole('B18', 18, 120, linked=carried_household)
+    spouse = _whole('B19', 18, 120, linked=carried_household)
+    owner = _whole('B20', 1, 2, linked=carried_household)
     checks = (
-        (f'AND({_whole("B15", 2027, 2028)},EXACT(B3,"{SCHEMA}"),NOT(_xlfn.ISFORMULA(B3)))',
-         'Choose 2027 or projected 2028'),
-        (f'AND(NOT(_xlfn.ISFORMULA(B16)),OR({joint},EXACT(B16,"Single")))', 'Enter Single or Joint'),
+        (f'AND({_whole("B15", fixed_year or 2027, fixed_year or 2028)},EXACT(B3,"{SCHEMA}"),NOT(_xlfn.ISFORMULA(B3)))',
+         f'Use the {fixed_year} calendar' if fixed_year else 'Choose 2027 or projected 2028'),
+        (f'AND({filing_check},OR({joint},EXACT(B16,"Single")))', 'Enter Single or Joint'),
         (f'AND({_whole("B17", 0, 10_000)},OR(B15=2028,B17=0))', 'Enter prior-year inflation in whole basis points'),
-        (f'AND({_whole("B18", 18, 120)},IF({joint},{_whole("B19", 18, 120)},ISBLANK(B19)))',
-         'Enter year-end ages for each adult'),
-        (f'AND({_whole("B20", 1, 2)},OR({joint},B20=1),{_whole("B21", 1, 1)})',
+        (f'AND({primary},IF({joint},{spouse},{single_spouse}))', 'Enter year-end ages for each adult'),
+        (f'AND({owner},OR({joint},B20=1),{_whole("B21", 1, 1)})',
          'Confirm the IRA owner and tax facts'),
         (money, 'Enter income and withdrawal to four decimal places'),
         (f'AND({_whole("B26", 0, 1)},IF({joint},{_whole("B27", 0, 1)},ISBLANK(B27)))',
@@ -155,16 +161,17 @@ def formulas(years: dict[int, Year]) -> dict[int, tuple[str, str]]:
     }
 
 
-def configure(model: ModuleType, years: dict[int, Year], *, funding_sheet: str | None = None) -> None:
+def configure(model: ModuleType, years: dict[int, Year], *, funding_sheet: str | None = None,
+              sheet: str = SHEET, fixed_year: int | None = None, prior_quote: str | None = None) -> None:
     """Write the fixed-draw quote or expose the search's selected quote."""
     for year in (2027, 2028):
         if years[year].year != year:
             raise ValueError('The Oregon credit quote requires both exact annual schedules.')
-    model.MODULES.append(SHEET)
+    model.MODULES.append(sheet)
 
-    def put(address: str, value: str, style: str = 'report_caption') -> None:
+    def put(address: str, value: str | int, style: str = 'report_caption') -> None:
         """Keep each quote field on the dedicated worksheet."""
-        model.put(SHEET, address, value, style)
+        model.put(sheet, address, value, style)
 
     def verified(year: int) -> str:
         """Require the verified policy calculation rather than a typed success flag."""
@@ -177,7 +184,8 @@ def configure(model: ModuleType, years: dict[int, Year], *, funding_sheet: str |
     put('A4', 'Candidate result', 'detail_band')
     put('A5', 'Readiness', 'label')
     joint = 'EXACT(B16,"Joint")'
-    put('B5', _status(joint, f'IF(B15=2027,{verified(2027)},{verified(2028)})', funding=bool(funding_sheet)))
+    put('B5', _status(joint, f'IF(B15=2027,{verified(2027)},{verified(2028)})', funding=bool(funding_sheet),
+                      fixed_year=fixed_year, carried_household=bool(prior_quote)))
     for row, name in ((14, 'Household and withdrawal'), (25, 'Marketplace coverage'), (32, 'Calculation details')):
         put(f'A{row}', name, 'detail_band')
     for address, (label, hint) in INPUTS.items():
@@ -185,6 +193,17 @@ def configure(model: ModuleType, years: dict[int, Year], *, funding_sheet: str |
         put(f'A{row}', label, 'label')
         put(address, '', 'quote_amount_input' if row in ('22', '23', '28', '29') else 'input')
         put(f'C{row}', hint)
+    if fixed_year is not None:
+        put('B15', fixed_year, 'whole')
+        put('C15', f'This tab uses the {fixed_year} calendar.')
+    if prior_quote:
+        preceding = f"'{prior_quote}'!"
+        for row, expression in (
+            (16, f'{preceding}B16'), (18, f'{preceding}B18+1'),
+            (19, f'IF(EXACT(B16,"Joint"),{preceding}B19+1,"")'), (20, f'{preceding}B20'),
+        ):
+            put(f'B{row}', f'=IF(EXACT({preceding}B5,"OK"),{expression},"")', 'whole' if row != 16 else 'label')
+            put(f'C{row}', 'Confirmed by the 2027 household facts.')
     guard = 'B5="OK"'
     if funding_sheet:
         put('A23', 'Selected IRA withdrawal', 'label')
@@ -192,8 +211,11 @@ def configure(model: ModuleType, years: dict[int, Year], *, funding_sheet: str |
         put('C23', f'The selected IRA draw comes from {funding_sheet}.')
         guard = f'AND({guard},ISNUMBER(B23))'
     for row, (label, expression) in formulas(years).items():
-        put(f'A{row}', label, 'label')
         style = 'whole' if row in (34, 35) else 'report_caption' if row == 49 else 'cents'
+        if row == 34 and prior_quote:
+            expression = f"'{funding_sheet}'!E8"
+            label, style = 'Income scaled by 10,000', 'settlement_amount'
+        put(f'A{row}', label, 'label')
         put(f'B{row}', f'=IF({guard},{expression},"")', style)
     model.put('Inputs', 'B147', '=IF(EXACT(B136,"OR"),"Use Oregon Credit Quote for a proposed withdrawal","")', 'note')
     model.put('Inputs', 'D136', 'OR')

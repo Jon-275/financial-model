@@ -171,3 +171,20 @@ Closing amounts retain the calculation's precision. The next year's
 input form still requires literal amounts with up to four decimal places.
 The witness carries values representable in that input domain. The preview
 does not automate transfers between years.
+
+## Link the two dated settlements
+
+The separate two-year mode links the prior closing unpaid tax, unpaid
+expenses, brokerage basis, and full IRA balance into the next opening.
+The second year consumes unrounded cash balances and obligations. The
+opening IRA uses exact $0.0001 units from the first year's certified
+draw. The next IRA access limit is capped at that opening holding. The
+2028 tax quote uses the selected income from the same funding calculation.
+
+When the first year has an unrounded brokerage deposit, the second year
+checks that the corresponding account endpoints and reachable tax cuts
+are comfortably away from whole-cent request ranks. This protects the
+first funded cent, the best shortfall and the inclusive ACA cutoff against
+uncertainty in that fractional balance. A known exact-account endpoint is
+still quoted independently. Invalid years and unproved comparisons withhold
+the affected settlement and its carry.

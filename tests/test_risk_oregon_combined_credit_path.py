@@ -1,0 +1,174 @@
+"""Reconcile both years of the private Oregon path against direct decimal replay."""
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from dataclasses import dataclass, replace
+from decimal import Decimal
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase, skipUnless
+
+from openpyxl import load_workbook
+
+from model_plan import _arguments
+import oregon_combined_credit_path as path
+from oregon_combined_credit_quote import SHEET as QUOTE
+from oregon_combined_credit_search import SHEET as SEARCH
+from oregon_combined_credit_settlement import SHEET as SETTLEMENT
+import test_risk_oregon_combined_credit_quote as quotes
+from test_risk_oregon_combined_credit_search import Cash, decimal
+import test_risk_oregon_combined_credit_settlement as annual
+from test_risk_oregon_dated_settlement import SOFFICE
+from test_risk_ordered_state_catalog_preflight import build, calculate
+from xlsx_read import Workbook
+
+
+OPTION = '--test-oregon-combined-credit-path'
+UNIT = decimal('.0001')
+CARDS = {16: 22, 17: 32, 20: 23, 21: 35}
+
+
+@dataclass(frozen=True, slots=True)
+class PathCase:
+    """Hold two years of independently replayed and dated financial facts."""
+
+    first: annual.AnnualCase
+    second: annual.AnnualCase
+
+    def overrides(self) -> dict[str, dict]:
+        """Enter only new facts and leave each opening amount linked."""
+        first, second = self.first.overrides(), self.second.overrides()
+        del first[QUOTE]['B15']
+        for row in (15, 16, 18, 19, 20):
+            del second[QUOTE][f'B{row}']
+        for row in CARDS:
+            del second[SEARCH][f'B{row}']
+        return first | {path.QUOTE: second[QUOTE], path.SEARCH: second[SEARCH]}
+
+
+class OregonCombinedCreditPathTests(TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        """Bind the independent annual quote and actual settlement replay."""
+        cls.checker = annual.OregonCreditSettlementTests()
+        cls.checker.setUpClass()
+
+    def around(self, cash: Cash, request: str, above: str) -> Cash:
+        """Set a nearby current expense using only four-decimal entered facts."""
+        before = self.checker.reference.candidate(cash, decimal(request))[0]
+        return replace(cash, spending=(cash.spending+before+decimal(above)).quantize(UNIT))
+
+    def fixtures(self) -> dict[str, PathCase]:
+        """Exercise a fine brokerage carry in Single and fine arrears in Joint."""
+        result = {}
+        for name, facts, income, intent in (
+            ('single-brokerage', quotes.SINGLE, 21_000, '-.0378'),
+            ('joint-arrears', quotes.JOINT, 32_000, '.0124'),
+        ):
+            scenario = Cash(replace(facts, ordinary=income), decimal('12.3025'), decimal('12.3125'))
+            first = annual.AnnualCase(self.around(scenario, '0' if name == 'single-brokerage' else '12.3125', intent),
+                                      decimal(0), decimal('123.4567'))
+            _, close = self.checker.reference_settlement(first)
+            following = replace(facts, year=2028, primary=facts.primary+1,
+                                spouse=facts.spouse+1 if facts.spouse else None, ordinary=income, inflation=250)
+            cash = Cash(following, decimal('12.30'), decimal('12.36'), brokerage=close[32], prior_tax=close[22])
+            total = self.around(cash, '12.35' if name == 'single-brokerage' else '12.33', '-.001')
+            current = (total.spending-close[23]).quantize(UNIT)
+            second = annual.AnnualCase(replace(total, spending=current), close[23], close[35])
+            unrounded = close[32] if name == 'single-brokerage' else close[23]
+            self.assertNotEqual(unrounded, unrounded.quantize(UNIT))
+            if name == 'single-brokerage':
+                _, expected = self.checker.reference_settlement(second)
+                self.assertEqual(expected[30], close[32])
+                self.assertGreater(expected[34], decimal('12.30'))
+            for item in (first, second):
+                _, expected = self.checker.reference_settlement(item)
+                self.assertGreater(min(expected[13], expected[14]), 0)
+            result[name] = PathCase(first, second)
+        return result
+
+    def cutoff(self, case: PathCase) -> PathCase:
+        """Place the first uncredited 2028 cent immediately after the best shortfall."""
+        opening = case.second
+        cash = replace(opening.cash, quote=replace(opening.cash.quote, ordinary=65_423.69))
+        cash = self.around(cash, '12.34', '.001')
+        requested, state = self.checker.reference_settlement(replace(opening, cash=cash))
+        next_quote = self.checker.reference.candidate(cash, decimal('12.35'))[3]
+        self.assertEqual(requested, decimal('12.34'))
+        self.assertGreater(min(state[13], state[25]), 0)
+        self.assertEqual(next_quote['B7'], 0)
+        return replace(case, second=replace(opening, cash=cash))
+
+    def test_authoring_flag_is_separate(self) -> None:
+        """Require the two-year identity to be explicit."""
+        options = _arguments((OPTION, 'template.xlsx', 'plan.json'))
+        self.assertTrue(options.test_oregon_combined_credit_path)
+        self.assertFalse(options.test_oregon_combined_credit_settlement)
+
+    def compare(self, book: Workbook, case: PathCase) -> None:
+        """Check the whole ledger and the live closing-to-opening links."""
+        first, second = book[SETTLEMENT], book[path.SETTLEMENT]
+        self.assertEqual(book['Risk_Data']['Z2'].value, path.SCHEMA)
+        for sheet, item, cash, label in ((first,case.first,book[SEARCH],'Published 2027'),
+                                         (second,case.second,book[path.SEARCH],'2028 forecast')):
+            requested, outputs = self.checker.reference_settlement(item)
+            self.assertEqual(sheet['B5'].value, 'Funded' if outputs[25] == 0 else 'Unfunded')
+            self.assertEqual(sheet['B6'].value, item.cash.quote.year)
+            self.assertIn(label,sheet['B7'].value)
+            self.assertIn('2027 coverage' if item.cash.quote.year == 2027 else '2028 forecast', sheet['B8'].value)
+            self.assertIn('2027 nominal estimate' if item.cash.quote.year == 2027 else '2028 CPI-U forecast', sheet['B9'].value)
+            self.assertAlmostEqual(cash['B6'].value,float(requested),places=8)
+            for row, amount in outputs.items():
+                self.assertAlmostEqual(sheet[f'B{row}'].value,float(amount),places=7,msg=f'{sheet.title}!B{row}')
+        for opening, closing_row in CARDS.items():
+            self.assertEqual(book[path.SEARCH][f'B{opening}'].value, first[f'B{closing_row}'].value)
+        self.assertEqual((book['Inputs']['B70'].value,book['Trial_Inputs']['B70'].value),(0,0))
+
+    @skipUnless(SOFFICE, 'LibreOffice is needed for the Oregon two-year workbook')
+    def test_compiled_path_reprices_both_profiles_and_withholds_bad_prior_year(self) -> None:
+        """Verify funding, carried precision and invalidation with the exact Excel graph."""
+        cases = self.fixtures()
+        cases['single-cutoff'] = self.cutoff(cases['single-brokerage'])
+        with TemporaryDirectory(prefix='oregon-credit-path-') as directory:
+            root = Path(directory)
+            authored = build(root/'draft', OPTION)
+            with closing(load_workbook(authored,read_only=True)) as raw:
+                self.assertTrue(raw[QUOTE]['B15'].protection.locked)
+                self.assertTrue(raw[path.QUOTE]['B18'].protection.locked)
+                self.assertTrue(raw[path.SEARCH]['B17'].protection.locked)
+                self.assertFalse(raw[path.SEARCH]['B18'].protection.locked)
+            invalid = cases['joint-arrears'].overrides()
+            invalid[QUOTE]['B21'] = 0
+            close_boundary = cases['single-brokerage'].overrides()
+            close_boundary[SEARCH]['B15'] = float(cases['single-brokerage'].first.cash.spending-decimal('.0022'))
+            wrong_calendar = cases['joint-arrears'].overrides()
+            wrong_calendar[path.QUOTE]['B15'] = 2027
+            near_cutoff = cases['single-cutoff'].overrides()
+            near_cutoff[path.QUOTE]['B22'] = 65_423.6878
+            cases_edits = {name:case.overrides() for name,case in cases.items()} | {
+                'invalid-prior': invalid, 'ambiguous-cent': close_boundary, 'aliased-calendar': wrong_calendar,
+                'ambiguous-cutoff': near_cutoff,
+            }
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                jobs = {name:pool.submit(calculate,authored,root,name,edits) for name,edits in cases_edits.items()}
+                results = {name:job.result() for name,job in jobs.items()}
+            for name, case in cases.items():
+                with self.subTest(name=name), Workbook(results[name]) as book:
+                    self.compare(book,case)
+            with Workbook(results['invalid-prior']) as invalid_book:
+                self.assertEqual(invalid_book[path.SETTLEMENT]['B5'].value,'Settle 2027 before using 2028')
+                for row in (12, 22, 32, 35):
+                    self.assertIsNone(invalid_book[path.SETTLEMENT][f'B{row}'].value)
+            with Workbook(results['ambiguous-cent']) as ambiguous:
+                self.assertEqual(ambiguous[SETTLEMENT]['B5'].value,'Funded')
+                self.assertAlmostEqual(ambiguous[SETTLEMENT]['B32'].value,.0400025,places=8)
+                self.assertIn('Opening carry is too close', ambiguous[path.SETTLEMENT]['B5'].value)
+                self.assertIsNone(ambiguous[path.SETTLEMENT]['B35'].value)
+            with Workbook(results['aliased-calendar']) as alias:
+                self.assertEqual(alias[path.SETTLEMENT]['B5'].value,'Use the 2028 calendar')
+                self.assertIsNone(alias[path.SETTLEMENT]['B35'].value)
+            with Workbook(results['ambiguous-cutoff']) as ambiguous:
+                self.assertEqual(ambiguous[SETTLEMENT]['B5'].value,'Funded')
+                self.assertAlmostEqual(ambiguous[SETTLEMENT]['B32'].value,.0378025,places=8)
+                self.assertIn('Opening carry is too close', ambiguous[path.SETTLEMENT]['B5'].value)
+                self.assertIsNone(ambiguous[path.SETTLEMENT]['B35'].value)
