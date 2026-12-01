@@ -4,6 +4,7 @@ from argparse import ArgumentParser
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
+from decimal import Decimal
 from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -23,12 +24,16 @@ import oregon_combined_credit_settlement as settlement
 import oregon_combined_ordered_intake as intake
 import oregon_state_details as details
 from risk_engine.scenario import ASSET_ROWS, asset_profile_start
-from state_catalog import ORDERED_COMBINED_CREDIT_BOUND_SCHEMA as SCHEMA
+from state_catalog import (
+    ORDERED_COMBINED_CREDIT_BOUND_SCHEMA as SCHEMA,
+    ORDERED_COMBINED_CREDIT_LIVE_SPENDING_SCHEMA as LIVE_SCHEMA,
+)
 from workbook_recalc import clear_formula_results
 
 
 SHEET = 'Oregon Credit Inputs'
 STALE = 'Refresh Oregon credit inputs'
+INVALID_SPENDING = 'Check live retirement spending'
 _PLAN_ROWS = (*intake._ZERO_ROWS, 8, 9, 10, 14, 16, 25, 26, 37, 48, 51, 52, 53, 54,
               86, 87, 88, 97, *range(101, 108), *range(112, 116), 118, 119, 120, 136, 137)
 _QUOTE_ROWS = (17, 21, 22, *range(26, 31))
@@ -85,6 +90,54 @@ _EDITOR_FIELDS = (
     ) for row in rows),
 )
 _RESULT_FIELDS = tuple(_Field(sheet, address) for sheet, addresses in _MAPPED.items() for address in addresses)
+_SPENDING = _Field(input_order.SHEET, input_order.ENTRIES['D37'], True)
+_EXPENSES = {search.SHEET: 'F7', path.SEARCH: 'F9'}
+_MAX_UNITS = quote.MAX_AMOUNT * quote.SCALE
+
+
+def _receipt_fields(live_spending: bool) -> tuple[tuple[_Field, ...], tuple[_Field, ...]]:
+    """Release only selected recurring spending and its two exact derived outputs."""
+    if not live_spending:
+        return _EDITOR_FIELDS, _RESULT_FIELDS
+    return (tuple(field for field in _EDITOR_FIELDS if field != _SPENDING),
+            tuple(field for field in _RESULT_FIELDS if not (field.address == 'B15' and field.sheet in _EXPENSES)))
+
+
+def _configure_live_spending(model: ModuleType) -> str:
+    """Reprice whole-dollar spending in $0.0001 units without a rounding cut."""
+    put = model.put
+    raw = _SPENDING.ref()
+    for row, label in (
+        (2, 'Current retirement spending'), (3, 'Verified opening retirement spending'),
+        (4, 'Verified 2027 expenses in units'), (5, 'Verified 2028 expenses in units'),
+        (6, 'Change in opening dollars'), (7, 'Current 2027 expense units'),
+        (8, '2028 fractional units numerator'), (9, 'Current 2028 expense units'),
+    ):
+        put(SHEET, f'E{row}', label, 'label')
+    put(SHEET, 'F2', f'=IFERROR(IF(AND(NOT(ISBLANK({raw})),'
+        f'{quote._whole(raw, 0, quote.MAX_AMOUNT)}),{raw},""),"")', 'whole')
+    for row in (3, 4, 5):
+        put(SHEET, f'F{row}', '', 'whole')
+    put(SHEET, 'F6', '=IF(AND(ISNUMBER(F2),ISNUMBER(F3)),F2-F3,"")', 'whole')
+    scale = quote.SCALE
+    factor = f"({scale}+'{path.QUOTE}'!$B$17)"
+    square = f'({factor}*{factor})'
+    put(SHEET, 'F7', f'=IF(ISNUMBER(F6),F4+F6*{factor},"")', 'whole')
+    # The remainder numerator is below 10^11 even at the maximum accepted
+    # expense. Splitting it off avoids a large product near Excel's precision.
+    put(SHEET, 'F8', f'=IF(ISNUMBER(F6),F6*MOD({square},{scale}),"")', 'whole')
+    put(SHEET, 'F9', f'=IF(ISNUMBER(F8),IF(MOD(F8,{scale})=0,'
+        f'F5+F6*INT({square}/{scale})+F8/{scale},""),"")', 'whole')
+    checks = [quote._whole(f"'{path.QUOTE}'!$B$17", 0, scale),
+              quote._whole('F3', 0, quote.MAX_AMOUNT),
+              *(quote._whole(address, 0, _MAX_UNITS) for address in ('F4', 'F5')),
+              *(quote._whole(address, 0, _MAX_UNITS, linked=True) for address in _EXPENSES.values())]
+    for sheet, address in _EXPENSES.items():
+        derived = f"'{SHEET}'!${address[0]}${address[1:]}"
+        put(sheet, 'B15', f'=IF(ISNUMBER({derived}),{derived}/{scale},"")', 'quote_amount')
+        amount = f"'{sheet}'!$B$15"
+        checks.append(f'AND({quote._literal(amount, linked=True)},{amount}={address}/{scale})')
+    return f'IF(IFERROR(AND({",".join(checks)}),FALSE()),"Current","{INVALID_SPENDING}")'
 
 
 def _tag(value: _Value) -> str:
@@ -106,7 +159,7 @@ def _comparison(row: int, ref: str) -> str:
     return f'=IFERROR(AND(NOT(_xlfn.ISFORMULA({ref})),{cases}),FALSE())'
 
 
-def configure(model: ModuleType) -> None:
+def configure(model: ModuleType, *, live_spending: bool = False) -> None:
     """Gate both audited cash years on the same typed assumption receipt."""
     model.MODULES.append(SHEET)
     put = model.put
@@ -114,27 +167,32 @@ def configure(model: ModuleType) -> None:
     put(SHEET, 'A2', 'Status', 'label')
     put(SHEET, 'A3', 'Verified scenario', 'label')
     put(SHEET, 'B3', 0, 'whole')
-    checks = len(_EDITOR_FIELDS) + len(_RESULT_FIELDS)
+    editor_fields, result_fields = _receipt_fields(live_spending)
+    checks = len(editor_fields) + len(result_fields)
     last_row = checks + _FIRST_ROW - 1
+    current = _configure_live_spending(model) if live_spending else '"Current"'
     put(SHEET, 'B2', f'=IFERROR(IF(AND(ISNUMBER({_SELECTOR}),NOT(_xlfn.ISFORMULA({_SELECTOR})),'
-        f'{_SELECTOR}=B3,B3>=1,B3<=3,COUNTIF(D{_FIRST_ROW}:D{last_row},TRUE)={checks}),"Current","{STALE}"),"{STALE}")')
+        f'{_SELECTOR}=B3,B3>=1,B3<=3,COUNTIF(D{_FIRST_ROW}:D{last_row},TRUE)={checks}),{current},"{STALE}"),"{STALE}")')
     for column, value in zip('ABCD', ('Assumption', 'Type', 'Verified value', 'Matches'), strict=True):
         put(SHEET, f'{column}5', value, 'header')
-    for row, item in enumerate((*_EDITOR_FIELDS, *_RESULT_FIELDS), _FIRST_ROW):
+    for row, item in enumerate((*editor_fields, *result_fields), _FIRST_ROW):
         put(SHEET, f'A{row}', f'{item.sheet}!{item.address}', 'label')
         put(SHEET, f'B{row}', '', 'label')
         put(SHEET, f'C{row}', '', 'label')
         put(SHEET, f'D{row}', _comparison(row, item.ref()))
     fresh = f"EXACT('{SHEET}'!$B$2,\"Current\")"
+    refusal = f"'{SHEET}'!$B$2" if live_spending else f'"{STALE}"'
     for sheet in (quote.SHEET, path.QUOTE, search.SHEET, path.SEARCH, settlement.SHEET, path.SETTLEMENT):
         authored = model.cells[sheet]['B5']
-        put(sheet, 'B5', f'=IF({fresh},{authored[1:]},"{STALE}")', 'report_caption')
-    put('Risk_Data', 'Z2', SCHEMA, 'note')
+        put(sheet, 'B5', f'=IF({fresh},{authored[1:]},{refusal})', 'report_caption')
+    put('Risk_Data', 'Z2', LIVE_SCHEMA if live_spending else SCHEMA, 'note')
     put('README', 'B15', 'Enter facts on Plan Inputs and State Details. Refresh the ordered Oregon inputs before viewing both settlements.',
         'report_caption')
     for sheet in (search.SHEET, path.SEARCH):
-        put(sheet, 'A2', 'Edit assumptions on Plan Inputs and State Details. Refresh the ordered Oregon inputs after each change.',
-            'report_caption')
+        note = ('Edit whole-dollar retirement spending on Plan Inputs. Refresh after changing other assumptions.'
+                if live_spending else
+                'Edit assumptions on Plan Inputs and State Details. Refresh the ordered Oregon inputs after each change.')
+        put(sheet, 'A2', note, 'report_caption')
 
 
 def _set_values(root: etree._Element, edits: dict[str, _Value], x: Callable[[str], str]) -> None:
@@ -171,15 +229,27 @@ def refresh(source: Path, destination: Path) -> None:
             if any('vbaproject' in name.lower() for name in original.namelist()):
                 raise ValueError('Use the macro-free ordered Oregon workbook.')
             with closing(load_workbook(handle, read_only=True, keep_links=False)) as raw:
-                facts = intake.read_ordered_combined(raw, schema=SCHEMA)
+                schema = raw['Risk_Data']['Z2'].value if 'Risk_Data' in raw.sheetnames else None
+                live_spending = schema == LIVE_SCHEMA
+                facts = intake.read_ordered_combined(raw, schema=LIVE_SCHEMA if live_spending else SCHEMA)
                 if SHEET not in raw.sheetnames or any(sheet not in raw.sheetnames for sheet in _MAPPED):
                     raise ValueError('Expected the matching bound Oregon ledger.')
                 mapped = facts.path_overrides()
                 edits = {sheet: mapped[sheet] for sheet in _MAPPED}
                 column = 'DEF'[facts.scenario - 1]
-                values = [field.source(raw, column) for field in _EDITOR_FIELDS]
-                values.extend(edits[field.sheet][field.address] for field in _RESULT_FIELDS)
+                editor_fields, result_fields = _receipt_fields(live_spending)
+                values = [field.source(raw, column) for field in editor_fields]
+                values.extend(edits[field.sheet][field.address] for field in result_fields)
+                spending = _SPENDING.source(raw, column) if live_spending else None
             receipt: dict[str, _Value] = {'B3': facts.scenario}
+            if live_spending:
+                if type(spending) not in (int, float) or spending != int(spending):
+                    raise ValueError('Start with whole-dollar retirement spending for the live Oregon mode.')
+                receipt.update({'F3': int(spending),
+                                'F4': int(facts.years[0].expenses * Decimal(quote.SCALE)),
+                                'F5': int(facts.years[1].expenses * Decimal(quote.SCALE))})
+                for sheet in _EXPENSES:
+                    del edits[sheet]['B15']
             for row, value in enumerate(values, _FIRST_ROW):
                 receipt.update({f'B{row}': _tag(value), f'C{row}': value})
             edits[SHEET] = receipt

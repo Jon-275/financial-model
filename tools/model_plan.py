@@ -737,6 +737,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Check ordered Oregon facts for the private two-year credit path.')
     states.add_argument('--test-ordered-state-catalog-combined-credit-bound', action='store_true',
                         help='Bind the private two-year Oregon credit path to ordered assumptions.')
+    states.add_argument('--test-ordered-state-catalog-combined-credit-live-spending', action='store_true',
+                        help='Recalculate private Oregon spending from the selected ordered form.')
     states.add_argument('--test-ordered-state-catalog-retirement-credit-guard', action='store_true',
                         help='Withhold potentially eligible Oregon retirement-income credit scenarios.')
     states.add_argument('--test-ordered-state-catalog-marketplace-native', action='store_true',
@@ -785,6 +787,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_ordered_state_catalog_ira_credit_preview
             or options.test_ordered_state_catalog_combined_credit_intake
             or options.test_ordered_state_catalog_combined_credit_bound
+            or options.test_ordered_state_catalog_combined_credit_live_spending
             or options.test_ordered_state_catalog_retirement_credit_guard
             or options.test_ordered_state_catalog_marketplace_preflight
             or options.test_ordered_state_catalog_marketplace_native
@@ -809,7 +812,8 @@ def main() -> None:
     shared_native = options.test_ordered_state_catalog_native or marketplace_native
     ordered_native = options.test_oregon_ordered_native_market or shared_native
     ira_credit_preview = options.test_ordered_state_catalog_ira_credit_preview
-    combined_credit_bound = options.test_ordered_state_catalog_combined_credit_bound
+    live_oregon_spending = options.test_ordered_state_catalog_combined_credit_live_spending
+    combined_credit_bound = options.test_ordered_state_catalog_combined_credit_bound or live_oregon_spending
     combined_credit_intake = options.test_ordered_state_catalog_combined_credit_intake or combined_credit_bound
     retirement_credit_guard = options.test_ordered_state_catalog_retirement_credit_guard
     marketplace_preflight = (options.test_ordered_state_catalog_marketplace_preflight or retirement_credit_guard
@@ -983,10 +987,13 @@ def main() -> None:
     if combined_credit_settlement:
         oregon_combined_credit_settlement.configure(m)
     if combined_credit_path:
-        bound_schema = oregon_combined_credit_bound.SCHEMA if combined_credit_bound else oregon_combined_credit_path.SCHEMA
-        oregon_combined_credit_path.configure(m, oregon_years, schema=bound_schema)
+        combined_schema = (
+            oregon_combined_credit_bound.LIVE_SCHEMA if live_oregon_spending else
+            oregon_combined_credit_bound.SCHEMA if combined_credit_bound else oregon_combined_credit_path.SCHEMA
+        )
+        oregon_combined_credit_path.configure(m, oregon_years, schema=combined_schema, live_spending=live_oregon_spending)
     if combined_credit_bound:
-        oregon_combined_credit_bound.configure(m)
+        oregon_combined_credit_bound.configure(m, live_spending=live_oregon_spending)
     if with_kansas_preview:
         kansas_annual_preview.configure(m)
     extra_sheets = []
@@ -1024,6 +1031,8 @@ def main() -> None:
                 instructions = 'For Oregon, confirm IRA treatment and year-end ages on State Details.'
             elif combined_credit_intake and not combined_credit_bound:
                 instructions = 'Enter Oregon facts on Plan Inputs and State Details for the independent two-year intake.'
+            elif live_oregon_spending:
+                instructions = 'After the first refresh, edit whole-dollar retirement spending on Plan Inputs and review both Oregon settlements.'
             elif combined_credit_bound:
                 instructions = 'Enter Oregon facts on Plan Inputs and State Details. Refresh the ordered inputs, then open Oregon Annual Settlement.'
             elif marketplace_preflight:

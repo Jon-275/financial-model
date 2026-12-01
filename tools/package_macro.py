@@ -188,7 +188,8 @@ def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: boo
 
     if ('Risk_Data' in workbook.sheetnames
             and workbook['Risk_Data']['Z2'].value in (
-                state_catalog.ORDERED_COMBINED_CREDIT_SCHEMA, state_catalog.ORDERED_COMBINED_CREDIT_BOUND_SCHEMA)):
+                state_catalog.ORDERED_COMBINED_CREDIT_SCHEMA, state_catalog.ORDERED_COMBINED_CREDIT_BOUND_SCHEMA,
+                state_catalog.ORDERED_COMBINED_CREDIT_LIVE_SPENDING_SCHEMA)):
         raise ValueError('The ordered Oregon combined-credit intake is macro-free.')
     if ('Risk_Data' in workbook.sheetnames
             and workbook['Risk_Data']['Z2'].value == OREGON_COMBINED_QUOTE_SCHEMA):

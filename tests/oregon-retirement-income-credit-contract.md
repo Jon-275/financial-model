@@ -262,3 +262,14 @@ when that field is blank. Dated one-time expenses enter their own year in
 nominal dollars. The adapter requires exact amounts in the destination's
 four-decimal input domain. The 2028 opening facts come from the prior year's
 settlement. The adapter keeps those formulas in place.
+
+### Verify a live retirement-spending change
+
+Let `d` be the selected whole-dollar change from confirmed retirement
+spending and `n` be 10,000 plus inflation in basis points. Add `d * n`
+to the verified 2027 expense units. For 2028, divide `n * n` by 10,000
+into a quotient and remainder. Add `d` times the quotient plus `d`
+times the remainder divided by 10,000 to the confirmed 2028 units.
+One unit is $0.0001. The products remain below Excel's exact integer
+limit. A fractional 2028 remainder or an out-of-range expense withholds
+both years before the original funding proof runs.

@@ -528,6 +528,26 @@ one-time expenses, asset inputs and published policy assumptions. The
 workbook uses the same limited two-year, retired-household scope and remains
 macro-free. The refreshed file uses automatic recalculation.
 
+### Recalculate Oregon retirement spending from Plan Inputs
+
+Build with `--test-ordered-state-catalog-combined-credit-live-spending`
+and refresh the first confirmed workbook using the command above. Edit
+**Retirement spending** in the selected Plan Inputs scenario. The two
+settlements reprice from the whole-dollar change. Opening balances, other
+income, owner, dates, coverage and all other scoped facts still use the
+verified assumption record.
+
+The 2027 and 2028 expenses must each fit $0.0001 units and remain within
+the $10 million annual quote range. For example, with 1% inflation, a
+$1 increase adds $1.01 in 2027 and $1.0201 in 2028. With 2.5% inflation,
+a $1 change would add $1.050625 in 2028 and the workbook withholds both
+years. The existing funding and settlement checks still apply to the
+revised cash flows.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_combined_credit_live_spending
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use
