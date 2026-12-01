@@ -131,6 +131,7 @@ def _proof_cells(
     first: MissouriAnnualSettlement, later: MissouriAnnualSettlement,
     *, reviewed_basis: tuple[tuple[str, object, bool, float], ...] = (),
     reviewed_results: tuple[tuple[str, object, bool, float], ...] = (),
+    check_later_closing: bool = True,
 ) -> dict[str, object]:
     """Bind both years' captured data and chart cells to independently computed settlement."""
     cells: dict[str, object] = {
@@ -155,8 +156,10 @@ def _proof_cells(
     ]
     opening = [(f"'{CASE_2028}'!{cell}", value, True, 1e-8 if cell in ('B17', 'B18', 'B19') else 0)
                for cell, value in _opening_cells(later).items()]
-    closing = [(ref, value, True, tolerance)
-               for ref, value, tolerance in (*_close_controls(first, CALC), *_close_controls(later, CALC_2028))]
+    closes = _close_controls(first, CALC)
+    if check_later_closing:
+        closes.extend(_close_controls(later, CALC_2028))
+    closing = [(ref, value, True, tolerance) for ref, value, tolerance in closes]
     closing.extend(reviewed_results)
     row = 13
     for group, column in ((controls, 'B3'), (opening, 'B4'), (closing, 'B5')):

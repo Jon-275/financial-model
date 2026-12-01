@@ -80,6 +80,7 @@ def _ordered_interval_pricing(
 
 def interval_search_cells(
     case_sheet: str, calculation_sheet: str, spans: tuple[Span, ...],
+    *, age65_review: bool = False,
 ) -> tuple[dict[str, object], dict[str, int]]:
     """Quote clipped endpoints and bisect only the earliest funded interval."""
     first = _FIRST_CANDIDATE_ROW
@@ -107,7 +108,7 @@ def interval_search_cells(
         cells.update({
             f'A{row}': f'=MIN($B$6,V{row})',
             f'W{row}': f'=IF(AND(ISNUMBER(S{row}),S{row}>=0),1,0)',
-            **_candidate_cells(row, case, basis, f'U{row}<=$B$6'),
+            **_candidate_cells(row, case, basis, f'U{row}<=$B$6', age65_review=age65_review),
         })
     cells.update(controls)
     for row in range(last + 1, final):
@@ -120,10 +121,18 @@ def interval_search_cells(
             f'U{row}': f'=IF($H$4>0,{low},0)',
             f'V{row}': f'=IF($H$4>0,{high},0)',
             f'A{row}': f'=QUOTIENT(U{row}+V{row},2)',
-            **_candidate_cells(row, case, basis, '$H$4>0'),
+            **_candidate_cells(row, case, basis, '$H$4>0', age65_review=age65_review),
         })
     cells.update({
         f'U{final}': f'=IF($H$4>0,IF(S{final - 1}>=0,U{final - 1},A{final - 1}+1),0)',
         f'A{final}': 'Selected first funded cent',
     })
+    if age65_review:
+        selected = final + 2
+        cells.update({
+            f'A{selected}': '=IF(B3="Ready",B4,0)',
+            **_candidate_cells(selected, case, basis, '$B$3="Ready"', age65_review=True),
+            'J4': f'=R{selected}', 'K4': f'=S{selected}',
+            'J5': 'Selected tax (fine units)', 'K5': 'Selected margin (fine units)',
+        })
     return cells, controls
