@@ -70,6 +70,7 @@ class KansasWorksheetInputs:
     kpers_contributions: str
     planning_year: int | None = None
     with_state_columns: bool = False
+    policy_ref: Callable[[str], str] | None = None
 
 
 def kansas_candidate_scope(p: Callable[[str], str], federal_loss: str, california_loss: str,
@@ -116,16 +117,21 @@ def _kansas_candidate_formulas(p: Callable[[str], str], single: str,
                                facts: KansasWorksheetInputs) -> dict[str, str]:
     """Use the signed federal AGI and the shared Kansas 2027 schedule."""
     solo, joint = KANSAS_SINGLE_AMOUNTS, KANSAS_JOINT_AMOUNTS
+    def figure(key: str, value: int | float) -> str:
+        """Use the authorized policy table only in the receipt workbook."""
+        return facts.policy_ref(key) if facts.policy_ref is not None else str(value)
+
     aged = f'--({p("C")}>=65)'
     taxable = p('AS' if facts.with_state_columns else 'KansasTaxable')
-    threshold = f'IF({single},{solo.lower_band_limit},{joint.lower_band_limit})'
+    threshold = f'IF({single},{figure("single_band", solo.lower_band_limit)},{figure("joint_band", joint.lower_band_limit)})'
     agi = (f'{p("AK")}-{p("AI")}-{facts.exempt_retirement}-{facts.us_obligation_interest}'
            f'+{facts.non_kansas_municipal_interest}+{facts.kpers_contributions}')
-    deduction = (f'IF({single},{solo.standard_deduction}+{solo.age_addition}*{aged},'
-                 f'{joint.standard_deduction}+{joint.age_addition}*({aged}+--({p("D")}>=65)))')
-    exemption = f'IF({single},{solo.personal_exemption},{joint.personal_exemption})'
-    tax = (f'{KANSAS_LOWER_RATE}*MIN({taxable},{threshold})'
-           f'+{KANSAS_UPPER_RATE}*MAX(0,{taxable}-{threshold})')
+    deduction = (f'IF({single},{figure("single_deduction", solo.standard_deduction)}+{figure("single_age", solo.age_addition)}*{aged},'
+                 f'{figure("joint_deduction", joint.standard_deduction)}+{figure("joint_age", joint.age_addition)}*'
+                 f'({aged}+--({p("D")}>=65)))')
+    exemption = f'IF({single},{figure("single_exemption", solo.personal_exemption)},{figure("joint_exemption", joint.personal_exemption)})'
+    tax = (f'{figure("lower_rate", KANSAS_LOWER_RATE)}*MIN({taxable},{threshold})'
+           f'+{figure("upper_rate", KANSAS_UPPER_RATE)}*MAX(0,{taxable}-{threshold})')
     if facts.with_state_columns:
         return {'AS': f'MAX(0,{agi}-{deduction}-{exemption})', 'AT': tax}
     return {

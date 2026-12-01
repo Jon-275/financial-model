@@ -23,6 +23,7 @@ import investment_results
 import start_here
 import funding_search
 import kansas_annual_preview
+import kansas_market_receipt
 import risk_cleanup
 import risk_presentation
 import risk_workbook
@@ -706,6 +707,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author a macro-free Kansas projection through age 105.')
     states.add_argument('--test-kansas-live-trial', action='store_true',
                         help='Author Kansas expected-return and fixed stress trial inspection.')
+    states.add_argument('--test-kansas-market-receipt', action='store_true',
+                        help='Author a macro-free Kansas policy and fiscal receipt diagnostic.')
     states.add_argument('--test-oregon-annual-preview', action='store_true',
                         help='Author an Oregon annual preview with no saved market runs.')
     states.add_argument('--test-oregon-dated-context', action='store_true',
@@ -760,7 +763,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_oregon_market_receipt
             or options.test_oregon_full_horizon or options.test_oregon_native_market
             or options.test_kansas_dated_settlement or options.test_kansas_full_horizon
-            or options.test_kansas_live_trial) and old_filing_mode:
+            or options.test_kansas_live_trial or options.test_kansas_market_receipt) and old_filing_mode:
         parser.error('Select the combined state and filing mode on its own.')
     return options
 
@@ -796,7 +799,8 @@ def main() -> None:
     with_multi_state_policy = options.test_florida_policy or options.test_multi_state_runtime or with_state_filing
     with_state_policy = options.test_california_policy or with_filing_identity or with_multi_state_policy
     with_history = options.test_single_irmaa_history or with_filing_identity or with_state_filing
-    with_kansas_trial = options.test_kansas_live_trial
+    with_kansas_receipt = options.test_kansas_market_receipt
+    with_kansas_trial = options.test_kansas_live_trial or with_kansas_receipt
     trial_diagnostic = options.test_single_native_profile or with_history or with_kansas_trial
     with_kansas_full_horizon = options.test_kansas_full_horizon or with_kansas_trial
     with_kansas_dated = options.test_kansas_dated_settlement or with_kansas_full_horizon
@@ -813,7 +817,8 @@ def main() -> None:
         oregon_workbook.configure(m)
     cash_ledger(with_oregon_preview=legacy_oregon, oregon_years=oregon_years)
     roth()
-    kansas_years = (kansas_annual_preview.planning_facts(annual_end=END if with_kansas_full_horizon else None)
+    kansas_years = (kansas_annual_preview.planning_facts(annual_end=END if with_kansas_full_horizon else None,
+                                                        with_market_receipt=with_kansas_receipt)
                     if with_kansas_dated
                     else {6: kansas_annual_preview.facts()} if with_kansas_preview else None)
     funding(wb, with_multi_state_policy=with_multi_state_policy, with_oregon_preview=legacy_oregon,
@@ -891,7 +896,8 @@ def main() -> None:
     if with_marketplace:
         oregon_marketplace_worksheet.bind_healthcare(m, ordered=ordered_oregon)
     if with_kansas_trial:
-        kansas_annual_preview.configure(m, dated=True, full_horizon=True, with_live_trial=True)
+        kansas_annual_preview.configure(m, dated=True, full_horizon=True, with_live_trial=True,
+                                        with_market_receipt=with_kansas_receipt)
     market_display = ({(sheet, address): cells[sheet][address]
                        for sheet, address in oregon_market_workbook.DISPLAY_FIELDS}
                       if native_oregon else {})
@@ -933,7 +939,10 @@ def main() -> None:
     if with_kansas_trial:
         kansas_annual_preview.configure_live_trial(
             m, native_risk.filing_inspection_formula(with_state_policy=False, with_irmaa_history=False),
+            with_market_receipt=with_kansas_receipt,
         )
+        if with_kansas_receipt:
+            kansas_market_receipt.configure(m)
     elif with_kansas_preview:
         kansas_annual_preview.configure(m, dated=with_kansas_dated, full_horizon=with_kansas_full_horizon)
     extra_sheets = []
