@@ -256,6 +256,15 @@ PYTHONPATH=tools:tests python tests/kansas_invested_native_acceptance.py joint /
 
 The runner shares the reviewed Kansas receipt transaction. The workbook keeps a separate native identity and remains a private qualification candidate. Release qualification runs separately.
 
+### Mac Excel invested-batch checks
+
+Mac Excel 16.115.26112215 ran five pairs and all 33 stresses for both profiles on November 30, 2026. Each save reopened with a current batch and matching signed fiscal receipt. The independent verifier matched 1,395 fields for Single and 1,294 fields for Joint, plus three ranked histories in each file. The full-size saved checks and Windows remain open.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| single-5 | `48e5e862ef24c16d8be66bdb6d5a6bb1a2413ccac2e64bd703b7f2a8edc71648` | `0d574f1a91e67ec5737314147c349b033c353a7eed3f7198b274b51b15805288` |
+| joint-5 | `a2e432d3b3c8e070f269aadbbf135bfaaab5fa1537d8812dcff5557aadf30fa4` | `c2350e518cdc1ae01d4307156f398bf3f837852c10f164780bd207f6fe87590e` |
+
 ## Qualify Kansas native market batches
 
 Build the separate development workbook with `model_plan.py --test-kansas-native-market` and the normal author and package tools. Install the source runner with `package_macro.py --kansas-market-preflight`. The workbook checks the complete age-105 stress scope before running a batch. Each capture checks the dated Kansas policy and the financial assumptions. The report requires a complete matching batch. Brokerage stays at cost and paired paths use fixed inflation.
