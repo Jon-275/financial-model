@@ -11,7 +11,7 @@ The public workbook offers California and Florida for Single and Joint household
 | Texas | Mac Excel reconciled Single and Joint. The 1,000-pair Single run, tagged PDF and previews match the candidate pinned by the release audit. [Desktop evidence](desktop-verification.md#texas-state-catalog-qualification) · [Release audit](https://github.com/Jon-275/financial-model/pull/156) | Verify the ordered **Plan Inputs** workbook and matching report. Finish protected release checks before packaging versioned downloads and activating the site. [Release workflow](../publishing.md#workbook-releases) |
 | Oregon | Mac Excel reconciled 1,000 pairs and all 33 stresses for Single and Joint using ordinary income and brokerage at cost. The separate Single Marketplace candidate passed the 2027 and 2028 Calc cases. [Mac evidence](oregon-native-market-evidence.md) · [Marketplace worksheet](https://github.com/Jon-275/financial-model/pull/160) | Verify Joint and Mac Excel Marketplace cases, then extend broader tax coverage and qualify the public workbook, report and guides. |
 | Kansas | The independent 2026 and 2027 estimates are merged. The guarded 2027 worksheet reconciled Single and Joint in Calc. [2027 worksheet](https://github.com/Jon-275/financial-model/pull/159) · [Planning years](https://github.com/Jon-275/financial-model/pull/133) | Carry the forecast into the full workbook and check Mac Excel, market runs and reports. |
-| Missouri | Calc verified the guarded live ordered settlement through 2029, with certified withdrawals, budget edits and actual owner, cash and obligation carry. Python qualified a bounded senior case. [Senior settlement](model-contracts.md#missouri-senior-owner-settlement) · [Larger live range](model-contracts.md#missouri-live-ordered-withdrawals-at-larger-balances) · [Third cash year](model-contracts.md#missouri-live-ordered-third-cash-year) | Confirm the official 2027 state chart and qualify the full projection horizon. Expand owner, income and deduction coverage, then verify the integrated model in Mac Excel with market trials and reports. |
+| Missouri | Mac Excel and Calc verified the guarded live ordered settlement through 2029, with certified withdrawals, budget edits and actual owner, cash and obligation carry. Python qualified a bounded senior case. [Senior settlement](model-contracts.md#missouri-senior-owner-settlement) · [Larger live range](model-contracts.md#missouri-live-ordered-withdrawals-at-larger-balances) · [Third cash year](model-contracts.md#missouri-live-ordered-third-cash-year) | Confirm the official 2027 state chart and qualify the full projection horizon. Expand owner, income and deduction coverage, then verify the integrated model in Mac Excel with market trials and reports. |
 
 ## State rules and source checks
 
@@ -37,8 +37,8 @@ The fictional release starts with 2026 opening balances and first models cash fl
 | Missouri senior owner settlement | The guarded independent 2027–2028 calculation prices the federal deduction and its phaseout separately from Missouri's aged standard deduction. Tests reconcile Single and Joint cash, the age-65 transition and both owner orders near deduction thresholds. [Senior evidence](model-contracts.md#missouri-senior-owner-settlement) | Carry the confirmed owner facts to the worksheet, qualify lower-income Single, broader income and ages, then verify the projection and market runs. |
 | Missouri ordered workbook reader | The Python adapter reads an explicitly dated 2027 case from disposable shared workbook copies. It checks the selected wage split and the named traditional owner. Both Joint wage amounts, federal payroll, spouse draws and Single one-time expenses reconcile. [Ordered input and settlement evidence](model-contracts.md#missouri-ordered-workbook-reader) | Add supported owner and annual policy facts to the workbook controls and formula calculation. Then extend the relevant owner accounts, cash years and native market results. |
 | Missouri ordered workbook review | Calc recalculated prepared Single and Joint cases from the copied **Plan Inputs**. The state dropdown withheld results on FL and restored them on MO when the inputs matched. Changes to the income split, owner, other inputs or tax chart also withheld results. [Ordered review evidence](model-contracts.md#missouri-ordered-workbook-review) | Verify the prepared review in Mac Excel. Extend case reselection, later years, income and owner coverage before native market and release checks. |
-| Missouri live ordered two-year review | Active spending edits trigger live withdrawal reselection for the bounded Single and Joint cases. Calc verified carried bills, fractional cash, the nominal Missouri forecast and the indexed federal schedule. [Two-year review evidence](model-contracts.md#missouri-live-ordered-two-year-review) | Verify this exact review in Mac Excel. Expand the draw range, later years, owner and income coverage before native market and release checks. |
-| Missouri live withdrawal range | Calc verified both dated searches with certified tax intervals, larger Single and spouse-owned Joint draws, live budget changes and the actual remaining 2028 account limit. [Larger live range evidence](model-contracts.md#missouri-live-ordered-withdrawals-at-larger-balances) | Verify this review in Mac Excel. Extend later-year, owner and income coverage before native market and release checks. |
+| Missouri live ordered two-year review | Active spending edits trigger live withdrawal reselection for the bounded Single and Joint cases. Mac Excel and Calc verified carried bills, fractional cash, the nominal Missouri forecast and the indexed federal schedule. [Two-year review evidence](model-contracts.md#missouri-live-ordered-two-year-review) | Expand the draw range, later years, owner and income coverage before native market and release checks. |
+| Missouri live withdrawal range | Mac Excel and Calc verified both dated searches with certified tax intervals, larger Single and spouse-owned Joint draws, live budget changes and the actual remaining 2028 account limit. [Larger live range evidence](model-contracts.md#missouri-live-ordered-withdrawals-at-larger-balances) | Extend later-year, owner and income coverage before native market and release checks. |
 | Missouri third cash year | Calc and Mac Excel verified guarded 2029 forecasts and carried owner balances, cash and obligations. Calc also exercised live budget edits. Both two-year modes kept their workbook contents on the same inputs. [Third-year evidence](model-contracts.md#missouri-live-ordered-third-cash-year) · [PR #214](https://github.com/Jon-275/financial-model/pull/214) | Connect the private calendar to the live workbook after 2029. |
 | Missouri private forecast calendar | Five-year Single and Joint checks verify explicit federal indices, the held state chart, each owner's balance and separate cash, tax and bill obligations through 2031. Each year supplies the compiler with a certified draw range and the actual independent opening and close. [Calendar evidence](model-contracts.md#missouri-private-ordered-forecast-calendar) | Compile and verify live later-year formulas. Qualify broader ages, owner and income sources, official state updates, and native market reports before release. |
 | Oregon income and payroll estimates | Separate 2026 tax schedules preserve the department’s estimate and the newer legislative figures. The first 2027 income candidate carries forward the legislative figures as a forecast. Employee payroll uses published 2027 rates. [PR #122](https://github.com/Jon-275/financial-model/pull/122) · `b41a39a` | Verify later rule years and forecast assumptions. |
@@ -94,3 +94,46 @@ The dated diagnostic accepts separate Marketplace eligibility for each adult in 
 | Ineligible Medicare spouse | Both the base and trial ledgers withheld the projection. | `a1a9902f29e7c7ee0f0ae42f69d22e0901555636ff37ab17b633b54953234b6b` |
 
 This worksheet is a development preview with saved market batches disabled. Windows remains unverified. [Build and verify the Oregon worksheet](../../tests/README.md#verify-the-oregon-candidate-worksheet)
+
+### Missouri proposed-draw Mac evidence
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional worksheet cases on November 30, 2026. Three accepted cases matched the independent tax and cash settlement, including owner balances at the 2028 opening. The worksheet withheld all 16 displayed results when asked to price 2028. This is a guarded 2027 estimate using the documented CPI assumption. Windows remains unverified.
+
+| Case | Confirmed result | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- | --- |
+| Single, exact coverage | Tax paid and verified 2028 opening balance | `19a12b793676641c0437868c86458d9b8688e329aec1ade88e4bf4594acdc532` | `fbc2857fcc587d5be686b52865dda73199e84e7403baf45d639482a142533fee` |
+| Joint, first funded cent | Cash remained and both owner balances matched | `57263e49459fab50ccf5e12d952b3a3a7dd8633f6b18e36c7c950d0012e0cf97` | `759dd1397402a9040c3c7c3562b8dab30b256a1a4027cd368320387927284fcf` |
+| Joint, one cent more | Shortfall matched at the tax threshold | `0fd3b55af1deae682c6efd39cbd71b0fe7f72202ec86677498865a9b5783660c` | `7f26fb2b131c909c0840d21fc790c4dcc7170e4fd41897710eeaf2473753f30a` |
+| Unsupported 2028 calculation | All case results withheld | `c0c82017d7694202480f34347fedfc3cd6b3e0a715484b985978459cab36aebc` | `2724b0e8c51bc1fe91bb85bb92ea73928895d2243289dbabfc774f446d537f45` |
+
+### Missouri automatic-draw Mac evidence
+
+Mac Excel 16.115.26112215 saved and reopened three fictional automatic-draw cases on November 30, 2026. The selected cents, tax and dated owner balances matched the independent reference. This diagnostic searches up to $25 of accessible withdrawals. Windows remains unverified.
+
+| Case | Confirmed result | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- | --- |
+| Single after the tax cliff | $21.18 funded the plan | `78bd18fa93d01cab633bcf634e727d0c4f5708c3792d5f9f26a2039c90844862` | `df1e1fc7393cc5e99fce3218a45f608933156e17522b4ae60ffdf76b51bd8592` |
+| Single with no funded draw | $0.02 left the smallest unpaid amount | `65cb383461fc892c0d85ef5f4e6eed3d6e7d37bf7be1873427f3c51ed568d396` | `ad4c9e34aeb7725cfe879f75b0628dc2668e905a21c11444fd165136f671b424` |
+| Joint, spouse draws first | $0.03 from owner 2 funded the plan | `657c30687e32e8b20b9a4d0db6d43218fce63135e6e3fb531c7a98b5088e9e5a` | `fcd92bf159b4f66ed363161bff71cc64ae4e8bc0c6f4d39e8185edd6f7c503dd` |
+
+### Missouri larger-balance Mac evidence
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional prepared worksheets on November 30, 2026. Each matched the independent tax, selected draw, payment order and dated owner balances. The interval search examined the full available cent range using the quotes below. Windows remains unverified.
+
+| Case | Draw by owner | Tax quotes evaluated | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | ---: | --- | --- |
+| Single, tax-cliff recovery | $21.18 | 23 | `e3a470124a9696962189d9210b9ce6b0504ff32cf6d7a2bc34a4e8df8fd8bb1e` | `e7d7c8a5bd9d773cf84b2b59021ecb279d6a0fc281b2832ded821413e5363ae8` |
+| Single, smallest shortfall | $10,000 | 6 | `dcfa48684d7aaa9a5fd095a4974661302b24f878c2968785a2a9661dfdb3e7f0` | `6b239fa3e21534818676eaa24d7205c3db6305734621f29f9582d978266ea97e` |
+| Joint, primary draws first | $8,000 and $5,079.95 | 273 | `9c72b24f1970a7cd805538e7f66161f9d032a17206f07c079782f45bb0a10429` | `532f8fae2b552143bfb6c611d651b36af06d010b6f900043f40b8a77885af0d7` |
+| Joint, spouse draws first | $5,079.95 and $8,000 | 269 | `7536606638585d2fe577e5576600459ae95d6dc2393ad82dd6159eb2a7dd4b83` | `4faba31d4e1cbc5249270ce1e4ea1efcfe27a731e04355e5d7dfe4d83f169599` |
+
+### Missouri two-year workbook Mac evidence
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened the four exact prepared workbooks on November 30, 2026. Both dates matched the prepared checks. Each 2028 opening agreed with the preceding owner balance and cash, tax and bill carryover. The forecast uses the documented nominal Missouri chart and explicit federal index. Windows remains unverified.
+
+| Case | Verified result | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- | --- |
+| Joint | Carried $5,350 of bills and matched both 2028 owner balances | `3627b04b2b2c76c183d1f6e5b77ae5d0f985435c935bff1439ff5cdc33006ebc` | `756671d3bb33e7afeb995531cabd696c65c190a88f705496a9944732e7bb483d` |
+| Single | Carried a fractional bill and matched the tax-cliff shortfall | `4b2e05d7ebd5aa107b982083c8607987122507b22b213a98808a034029e160b3` | `f264231c94ce9764792c342ada1aeea81f56025f672866403eaed7609b921dc6` |
+| Single with carried cash | Carried $0.001 and settled all obligations | `276177a6ea7b2a929f4502ac1ea9fccd8e1b48c29800d81ad1912586743681e4` | `86b1e9555a79741fa1728bee57dbbdd8263938b1e1ffcac347f587951223ba87` |
+| Single with carried tax | Paid $0.001 of deferred tax before current bills | `4c176e195edd795d67eac81f47c2bce760cad6cf7c9b0e1ef922aff76220f414` | `2cbdd76a268d91aa1a92d8acd6bae78b9febfda604fccccca6ed384d4834e805` |
