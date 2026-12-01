@@ -61,9 +61,8 @@ def settle_missouri_2027_cash(
         raise ValueError(f'The Missouri cash oracle has a maximum of {_MAX_ACCESSIBLE_CENTS} accessible cents.')
 
     def margin(cents: int, quote: Missouri2027OwnerFundingQuote) -> Decimal:
-        """Compare exact cash cents with the existing quote before return rounding."""
-        available_for_tax = Decimal(cash_before_draw_cents + cents - bills_due_cents).scaleb(-2)
-        return available_for_tax - Decimal(str(quote.current_tax_due))
+        """Price remaining cash after bills and current tax without cash rounding."""
+        return quote.cash_margin(cash_before_draw_cents + cents - bills_due_cents)
 
     best = Missouri2027CashSettlement(
         first_owner, cash_before_draw_cents, bills_due_cents, (0,) * len(owners), margin(0, opening), 1, opening,

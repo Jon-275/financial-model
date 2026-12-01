@@ -239,6 +239,27 @@ class Missouri2027FundingTests(TestCase):
         self.assertEqual(unpaid.candidates_checked, 10_001)
         self.assertEqual(unpaid.unpaid, Decimal('.01'))
 
+    def test_cash_search_adds_tax_components_without_binary_sum_noise(self) -> None:
+        """At the exact payment boundary, preserve real sub-cent surpluses and shortages."""
+        owner = self.owner(16_602, accessible=0)
+        for payroll, expected, funded in (
+            (.10, Decimal(0), True),
+            (.099, Decimal('.001'), True),
+            (.101, Decimal('-.001'), False),
+        ):
+            with self.subTest(payroll=payroll):
+                settlement = settle_missouri_2027_cash(
+                    self.brackets, 'Single', self.tables, self.income(16_602, payroll), (owner,),
+                    first_owner=1, cash_before_draw_cents=30, bills_due_cents=0,
+                )
+                # Two dollars above the federal deduction at 10%, with no Missouri taxable income.
+                self.assertEqual(settlement.quote.federal.federal_ordinary, .20)
+                self.assertEqual(settlement.quote.missouri.tax.owner_tax, (0,))
+                self.assertEqual(settlement.owner_draw_cents, (0,))
+                self.assertEqual(settlement.cash_margin, expected)
+                self.assertEqual(settlement.funded, funded)
+                self.assertEqual(settlement.unpaid, Decimal(0) if funded else Decimal('.001'))
+
     def test_owner_social_security_shares_reconcile_after_a_draw(self) -> None:
         """Allocate taxable benefits by each recipient's gross share and age."""
         primary = self.owner(15_000, withdrawal=8_000)
