@@ -149,6 +149,7 @@ class MissouriWorksheetTests(TestCase):
         refused = {
             'year': {**single_exact, 'B4': 2028}, 'access': {**chart, 'B14': .08},
             'formula': {**single_exact, 'B4': '=2027'}, 'missing': {**single_exact, 'B18': None},
+            'household-error': {**single_exact, 'B5': '=1/0'},
             'order': {**joint, 'C14': .01}, 'scope': {**single_exact, 'B6': 0},
             'single-other': {**single_exact, 'C10': -1, 'C11': 1},
             'unsafe-cash': {**single_exact, 'B17': 75_000},
@@ -170,7 +171,12 @@ class MissouriWorksheetTests(TestCase):
                     self.compare_case(calculated / path.name, case)
             for path in rejects:
                 with self.subTest(path=path.name), Workbook(calculated / path.name) as workbook:
-                    scan_errors(workbook)
+                    if path.stem == 'reject-household-error':
+                        errors = [(tab.title, cell.coordinate) for tab in workbook for row in tab.iter_rows()
+                                  for cell in row if cell.data_type == 'e']
+                        self.assertEqual(errors, [(CASE, 'B5')])
+                    else:
+                        scan_errors(workbook)
                     sheet = workbook[CASE]
                     self.assertNotEqual(sheet['B22'].value, 'Ready')
                     for row in range(23, 39):
