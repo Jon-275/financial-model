@@ -1,16 +1,18 @@
 # Inputs reference
 
-Find your input by the section title in [Plan Inputs](#plan-inputs-in-v140) or by the [v1.3.0 row numbers](#earlier-v130-workbook). Use opening-year prices unless a cell says otherwise.
+Find your input by the section title in [Plan Inputs](#plan-inputs) or by the [v1.3.0 row numbers](#earlier-v130-workbook). Use opening-year prices unless a cell says otherwise.
 
 [Workbook guide](model-guide.md#inputs) · [Calculation rules](model-methods.md)
 
-## Plan Inputs in v1.4.0
+<a id="plan-inputs-in-v140"></a>
+
+## Plan Inputs
 
 Choose the scenario before entering figures. Check the active values as you work. Fields marked **Shared** apply to every scenario.
 
 | Section | What to enter or review |
 | --- | --- |
-| Household and plan dates | Set the opening year, state tax jurisdiction, household filing profile, current age, retirement age and **Plan through age**. Enter a spouse's age for `Joint`. Starting ages and balances refer to the opening year. The forecast starts the following year. |
+| Household and plan dates | Set the opening year, state, household filing profile, current age, retirement age and **Plan through age**. Choose `CA`, `FL` or `TX` in the scenario column. Enter a spouse's age for `Joint`. Starting ages and balances refer to the opening year. The forecast starts the following year. |
 | Pay and retirement income | Enter wages before taxes and deductions. Confirm the number of earners and estimated Social Security benefits at the selected claim age. For a plan that starts in retirement, leave pay blank. |
 | Savings and contributions | Enter account balances at the start of the plan. Enter annual contributions and any employer match separately. |
 | Spending and healthcare | Include healthcare in working-year spending. Enter retirement living costs and retirement healthcare budgets separately. Use **0** for a period you model with no spending. |
@@ -20,7 +22,15 @@ Choose the scenario before entering figures. Check the active values as you work
 | Account access, withdrawals and taxes | Enter ownership, Roth access, brokerage cost basis, planned Roth conversions, withdrawal order, and relevant loss carryforwards. |
 | Detailed healthcare | Enter coverage, Medicare dates, premiums, out-of-pocket costs, applicable Marketplace details and past-return information used for Medicare. |
 | Survivor and long-term care | Review survivor assumptions for `Joint` and enter any care costs. Use the notes beside each field for how to leave these assumptions out. |
-| One-time expenses | Enter a description, calendar year and cost for each expense in the final section. These expenses apply to all scenarios. |
+| One-time expenses | Enter an expense, calendar year and cost in the final section. A cost applies to every scenario that includes that year. |
+
+### Account access, withdrawals and taxes
+
+Choose the opening Roth account type and identify who owns the balances. Enter the first contribution tax year and any amounts already available for withdrawal. For a workplace plan, enter its confirmed withdrawal age. Use **126** for unconfirmed access. For `Single`, assign the traditional account and health savings account to yourself.
+
+### Detailed healthcare and Medicare returns
+
+Use **Detailed healthcare** for coverage and costs by person. For the Medicare income surcharge, enter the applicable filing status, tax year and income for each of the two past returns used by the plan. Use the status on each return. The household filing profile applies to the opening year of the plan.
 
 ### One-time expense example
 
@@ -32,7 +42,7 @@ Enter each expense once. The planner adds costs in the same year and adjusts the
 
 ## Earlier v1.3.0 workbook
 
-On **Inputs**, choose a scenario in **B4**, then edit its shaded cells. Column B shows the active values. The sections below follow the rows in the published workbook.
+On **Inputs**, choose a scenario in **B4**, then edit its shaded cells. Column B shows the active values. The sections below follow the rows in v1.3.0.
 
 ### Ages, pay and assumptions
 

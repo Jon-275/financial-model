@@ -25,7 +25,7 @@ from release_workbook import approved_workbook_receipt
 from risk_engine.scenario import workbook_has_explicit_state_policy
 import state_catalog
 from shared_catalog_runner import require_layout as require_shared_layout, runner_source as shared_runner_source
-from state_policy import KANSAS_PREVIEW_SCHEMA, WORKBOOK_STATE_POLICY_SCHEMA_CELL
+from state_policy import KANSAS_PREVIEW_SCHEMAS, WORKBOOK_STATE_POLICY_SCHEMA_CELL
 from state_policy_runner import state_policy_runner_source, verify_pairing
 from vba_declarations import audit_vba_declarations
 
@@ -74,8 +74,8 @@ def _runner_source(state_policy_preflight: bool, test_runner_source: str | None,
                 or state_catalog_preflight or oregon_market_preflight or filing_candidate or test_runner_source is not None):
             raise ValueError('Select the private ordered catalog preflight on its own.')
         return shared_runner_source(SOURCE.read_text(encoding='ascii'))
-    if ordered and not (state_filing_preflight or oregon_market_preflight):
-        raise ValueError('The ordered input layout requires the combined filing preflight.')
+    if ordered and not (state_filing_preflight or state_catalog_preflight or oregon_market_preflight):
+        raise ValueError('The ordered input layout requires the combined filing or state catalog preflight.')
     if oregon_market_preflight:
         if (state_policy_preflight or multi_state_preflight or state_filing_preflight or state_catalog_preflight
                 or filing_candidate or test_runner_source is not None):
@@ -85,7 +85,8 @@ def _runner_source(state_policy_preflight: bool, test_runner_source: str | None,
         if (state_policy_preflight or multi_state_preflight or state_filing_preflight or filing_candidate
                 or test_runner_source is not None):
             raise ValueError('The state catalog must use only its reviewed preflight.')
-        return state_policy_runner_source(SOURCE.read_text(encoding='ascii'), with_state_catalog=True)
+        source = state_policy_runner_source(SOURCE.read_text(encoding='ascii'), with_state_catalog=True)
+        return ordered_runner_source(source) if ordered else source
     if state_filing_preflight:
         if state_policy_preflight or multi_state_preflight or filing_candidate or test_runner_source is not None:
             raise ValueError('The combined filing and state candidate must use only its reviewed preflight.')
@@ -182,8 +183,9 @@ def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: boo
     """Keep completed and partial schema markers with their own runner."""
     from risk_engine.scenario import workbook_has_multi_state_policy, workbook_has_state_catalog, workbook_has_state_filing
 
-    if ('Tax_Tables' in workbook.sheetnames
-            and workbook['Tax_Tables'][WORKBOOK_STATE_POLICY_SCHEMA_CELL].value == KANSAS_PREVIEW_SCHEMA):
+    if (('Tax_Tables' in workbook.sheetnames
+         and workbook['Tax_Tables'][WORKBOOK_STATE_POLICY_SCHEMA_CELL].value in KANSAS_PREVIEW_SCHEMAS)
+            or ('Risk_Data' in workbook.sheetnames and workbook['Risk_Data']['Z2'].value in KANSAS_PREVIEW_SCHEMAS)):
         raise ValueError('The Kansas annual preview is macro-free.')
     if ('Risk_Data' in workbook.sheetnames
             and workbook['Risk_Data']['Z2'].value in (OREGON_NATIVE_SCHEMA, OREGON_ORDERED_NATIVE_SCHEMA)):
