@@ -25,6 +25,7 @@ MAX_END_AGE = 105
 LAST_STRESS_YEAR = 2026 + MAX_END_AGE - MIN_OPENING_AGE
 CALENDAR_ID_ROW = LAST_STRESS_YEAR - FIRST_YEAR + 5
 CALENDAR_ID_ADDRESS = f'B{CALENDAR_ID_ROW}'
+MARKETPLACE_POLICY_CELLS = (f'B{CALENDAR_ID_ROW+2}', f'B{CALENDAR_ID_ROW+3}')
 HOURS_ROWS = details.HOURS
 CASH_SCOPE_ERROR = 'Check Oregon year and funding amounts'
 TRIAL_ERROR = 'Choose trial 1 with zero market variation or trial 2201 with fixed inflation settings'
@@ -95,8 +96,9 @@ def full_horizon_calendar() -> OregonPolicyCalendar:
 def configure(model: ModuleType, *, full_horizon: bool = False, with_marketplace: bool = False,
               ordered: bool = False, payroll_editor: str | None = None) -> dict[int, Year]:
     """Write fixed dated assumptions and authorize only the verified fact pattern."""
-    if (full_horizon and with_marketplace) or (ordered and not (full_horizon or with_marketplace)):
-        raise ValueError('Select the two-year Marketplace settlement or the ordinary-income full horizon.')
+    if (full_horizon and with_marketplace and (not ordered or payroll_editor is None)
+            or ordered and not (full_horizon or with_marketplace)):
+        raise ValueError('Use a versioned ordered editor for the Marketplace full horizon.')
     if payroll_editor is not None and not (ordered and full_horizon):
         raise ValueError('Use the ordered full horizon for the Oregon payroll editor.')
     calendar = full_horizon_calendar() if full_horizon else None
@@ -138,7 +140,7 @@ def configure(model: ModuleType, *, full_horizon: bool = False, with_marketplace
                 checks.append(f'NOT(_xlfn.ISFORMULA({address}))')
         model.put(DATED_SCHEDULE, f'{verified}{row}', f'=IFERROR(AND({",".join(checks)}),FALSE())')
     columns['verified'] = verified
-    years = {year: Year(year, columns, full_horizon, with_marketplace, ordered)
+    years = {year: Year(year, columns, full_horizon, with_marketplace and year <= LAST_YEAR, ordered)
              for year in range(FIRST_YEAR, FIRST_YEAR + end - 1)}
     if calendar is not None:
         model.put(DATED_SCHEDULE, f'A{CALENDAR_ID_ROW}', 'Forecast assumption identity', 'header')
@@ -153,7 +155,9 @@ def configure(model: ModuleType, *, full_horizon: bool = False, with_marketplace
                 model.put('Inputs', f'G{row}', 'Enter Workers’ Benefit Fund hours for each job with wages.', 'note')
     model.put('Inputs', 'A147', 'Oregon plan scope', 'label')
     if with_marketplace:
-        marketplace.configure_inputs(model, ordered=ordered)
+        marketplace.configure_inputs(model, ordered=ordered, editor=payroll_editor,
+                                     policy_cells=MARKETPLACE_POLICY_CELLS if full_horizon else
+                                     (marketplace.GUIDELINE_CHECK, marketplace.CONTRIBUTION_CHECK))
     elif ordered:
         details.configure(model.put, hours_only=True, version=payroll_editor)
     if ordered:
@@ -198,7 +202,11 @@ def scope_formula(years: dict[int, Year], *, full_horizon: bool = False) -> str:
     ]
     ordered = years[FIRST_YEAR].ordered
     if years[FIRST_YEAR].marketplace:
-        checks[5:6] = marketplace.scope_checks(ordered=ordered)
+        checks[5:6] = marketplace.scope_checks(
+            ordered=ordered, stress_coverage=full_horizon,
+            policy_cells=MARKETPLACE_POLICY_CELLS if full_horizon else
+            (marketplace.GUIDELINE_CHECK, marketplace.CONTRIBUTION_CHECK),
+        )
     elif ordered:
         check = details.reference(details.POLICY_CHECK)
         checks.append((f'AND(_xlfn.ISFORMULA({check}),{check})', 'Restore the Oregon year or adult on State Details'))
@@ -300,6 +308,20 @@ def _full_chart_probes(
     return hits, formulas
 
 
+def _marketplace_chart_guard(p: Callable[[str], str], deduction: str, lower_edge: str,
+                             upper_edge: str, guideline: str) -> str:
+    """Allow the ordinary inverse only when every chart crossing remains exact."""
+    joint = f'{p("F")}="MFJ"'
+    indexed_amt = [indexed('0', f'IF({joint},Tax_Tables!$B${joint_row},Tax_Tables!$B${single_row})', p('B'), p('H'))
+                   for joint_row, single_row in ((235, 236), (237, 238))]
+    # Zero federal tax fixes both low crossings at the unadjusted chart targets.
+    # Credit can only increase taxable income above the ordinary estimate.
+    lower = f'GESTEP(MIN({p("AL")},{",".join(indexed_amt)}),{deduction}+{lower_edge})'
+    # Before the upper target AGI alone is too low. At and beyond it the credit is zero.
+    upper = f'NOT(GESTEP(4*{guideline},{deduction}+{upper_edge}))'
+    return f'OR({guideline}=0,AND({lower},{upper}))'
+
+
 def search_fields(
     policy: Year, first: int, grid: int, control: int, final: int, *,
     p: Callable[[str], str], cash: Callable[[str], str], health: Callable[[str], str],
@@ -323,6 +345,9 @@ def search_fields(
         amt_exemption = indexed('0', f'IF({joint},Tax_Tables!$B$235,Tax_Tables!$B$236)', p('B'), p('H'))
         early_chart = f'{deduction}+{chart[-1]}<=MIN({p("AL")},{amt_exemption}),'
         bounds.extend(f'({deduction}+{edge})' for edge in chart)
+    elif policy.marketplace:
+        upper = f'IF({joint},{policy.schedule("A29")},{policy.schedule("A23")})'
+        early_chart = _marketplace_chart_guard(p, deduction, chart[-1], upper, health('O')) + ','
     required = (f'ISNUMBER({mandatory}),{mandatory}>=0,{mandatory}<={traditional}'
                 if policy.full_horizon else f'{p("T")}=0')
     healthcare = (f'{marketplace.annual_guard(policy.year, p, health, prior_tax_index, ordered=policy.ordered)},'

@@ -359,6 +359,23 @@ PYTHONPATH=tools:tests python3 -m unittest test_native_shared_catalog_runner
 
 Use the [shared refresh contract](shared-refresh-contract.md) to verify the full calculation schedule. Test California, Florida, Texas and both Oregon filing profiles with the same independent annual and market checks as their prior candidates. Use `--ordered-catalog` with the Oregon saved-batch checker and a recalculated age-105 companion. Verify that runs for other states leave Oregon's saved receipt untouched and that invalid Oregon worker hours leave the prior batch intact. Record Mac save and reopen evidence before release qualification. Windows remains unverified.
 
+### Inspect the shared Oregon Marketplace paths
+
+Use `--test-ordered-state-catalog-marketplace-preflight` in the shared build
+commands above. Keep the output as an `.xlsx` and omit the macro packager.
+Enter each adult's eligibility for 2027 and 2028 on **State Details**, even when
+the base plan ends before 2028. This diagnostic models households whose
+Marketplace eligibility has ended by 2029. If Medicare starts in a stress
+year, enter those costs on **Plan Inputs**. Other states keep their existing
+calculation and have no live Oregon receipt.
+
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_shared_oregon_marketplace`
+to check the independently priced cutoff, inflation and market paths, age-105
+stress years, and unsupported facts. Saved risk is unavailable in this build.
+Before a public qualification, verify the new package in Mac Excel and qualify
+native publication against the matching dated coverage receipt. Windows remains
+unverified.
+
 ## Share an updated workbook
 
 Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the combined state and filing runner and calculate both release checksums.
