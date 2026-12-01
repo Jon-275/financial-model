@@ -626,6 +626,18 @@ whose sign or ordering remains ambiguous.
 PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_exhaustive_search
 ```
 
+The wide Oregon prefix checks a continuous funding region beyond the small
+exhaustive grid. It proves the ordinary-income cash margin increases between
+the matched ACA, federal AGI and Oregon taxable-income cutoffs. An exact
+integer-cent search and adjacent quote find the first funded request, with
+separate checks for fractional account endpoints. A funded result can stop
+within the verified prefix. A shortfall needs proof across the entire
+available account range.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_wide_prefix
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use

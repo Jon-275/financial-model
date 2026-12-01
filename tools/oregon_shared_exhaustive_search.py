@@ -28,17 +28,63 @@ def _column(key: Cell) -> str:
     return get_column_letter(key + 12 if isinstance(key, int) else 61 + _BINDINGS.index(key))
 
 
-def _extent(live: Callable[[str], str]) -> dict[str, str]:
+def _at(row: int, key: Cell) -> str:
+    """Address a candidate's common typed work or tax cell."""
+    return f'{_column(key)}{row}'
+
+
+def _candidate(
+    model: ModuleType, sheet: str, row: int, year: Year, years: dict[int, Year], *,
+    kind: str, request: str, reachable: str, live: Callable[[str], str],
+    signed: Callable[[int], str], receipt_ready: str,
+) -> None:
+    """Price one actual shared account allocation and its spendable cash."""
+    mandatory, ira, broker = (live(key) for key in ('mandatory','ira','brokerage'))
+    broker_end, cap = f'({mandatory}+{broker})', f'({ira}+{broker})'
+
+    def formula(cell: str, expression: str) -> None:
+        """Write a candidate formula on the explicit bank sheet."""
+        model.put(sheet, cell, f'={expression}')
+
+    def ref(key: Cell) -> str:
+        """Address the work or quote cell for this candidate."""
+        return _at(row,key)
+
+    formula(f'C{row}', reachable)
+    formula(f'D{row}', f'IF(C{row},{request},"")')
+    model.put(sheet, f'E{row}', kind)
+    addresses = {'request': f'D{row}', 'request_kind': f'E{row}', 'capacity': cap,
+                 'broker_draw': f'H{row}', 'ira_draw': f'I{row}', 'roth_draw': f'J{row}'}
+    for column, expression in zip('HIJ', account_draws(
+        addresses['request'], mandatory=mandatory, brokerage=broker, traditional=ira, roth='0',
+        brokerage_start=mandatory, brokerage_end=broker_end, traditional_end=cap, capacity=cap,
+    ), strict=True):
+        formula(f'{column}{row}', f'IF(C{row},{expression},"")')
+    binding = bind_candidate(
+        year, years, ref, live=lambda key: addresses[key] if key in addresses else live(key),
+        signed=signed, receipt_ready=f'AND(ISLOGICAL({receipt_ready}),{receipt_ready},C{row})',
+    )
+    for key, expression in binding.items():
+        formula(ref(key), f'IF(C{row},{expression},"")')
+    payouts = f'({ref("broker_draw_units")}+{ref("ira_draw_units")})/{SCALE}'
+    obligations = '-'.join(live(key) for key in ('expenses','unpaid_expenses','unpaid_tax'))
+    margin = f'{live("ordinary")}+{payouts}+{ref(7)}-{ref(11)}-{obligations}'
+    formula(f'F{row}', reachable_probe_ready(f'C{row}', ref(5)))
+    formula(f'G{row}', f'IF(AND(C{row},F{row}),{margin},"")')
+
+
+def _extent(live: Callable[[str], str], *, bounded: bool = True) -> dict[str, str]:
     """Cover every rank whose actual payout can differ from the zero request."""
     mandatory, ira, broker = (live(key) for key in ('mandatory', 'ira', 'brokerage'))
     fixed_broker = _fixed(broker, 4)
     budget = (live('ordinary'), *(live(key) for key in ('expenses','unpaid_expenses','unpaid_tax')))
     bounds = ','.join(f'ISNUMBER({cell}),{cell}>=0,{cell}<={MAX_AMOUNT}' for cell in budget)
+    rank_check = f'OR({fixed_broker},ABS(B2/{CENT}-ROUND(B2/{CENT},0))>2*{EPSILON}*100),' if bounded else ''
+    slots = f',B4<={MAX_CENTS}' if bounded else ''
     known = (f'AND({_fixed(mandatory,4)},{_fixed(ira,4)},ISNUMBER({broker}),{broker}>=0,'
              f'{mandatory}>=0,{ira}>={mandatory},{ira}+{broker}<={MAX_AMOUNT},'
              f'OR({fixed_broker},AND(ISLOGICAL({live("carry_verified")}),{live("carry_verified")})),'
-             f'OR({fixed_broker},ABS(B2/{CENT}-ROUND(B2/{CENT},0))>2*{EPSILON}*100),'
-             f'{bounds},{live("expenses")}>={live("premium")},B4<={MAX_CENTS})')
+             f'{rank_check}{bounds},{live("expenses")}>={live("premium")}{slots})')
     return {
         'B2': f'IFERROR(ROUND({ira}*{SCALE},0)+IF({fixed_broker},ROUND({broker}*{SCALE},0),{broker}*{SCALE}),0)',
         'B3': f'IFERROR(INT(ROUND({mandatory}*{SCALE},0)/{CENT})+1,0)',
@@ -73,37 +119,18 @@ def configure(
     broker_range = f'${broker_column}${FIRST}:${broker_column}${LAST}'
     ira_range = f'${ira_column}${FIRST}:${ira_column}${LAST}'
     funded, negative = (f'${column}${FIRST}:${column}${LAST}' for column in 'KL')
-    obligations = '-'.join(live(key) for key in ('expenses','unpaid_expenses','unpaid_tax'))
     for row in range(FIRST, LAST+1):
         offset = row-FIRST-4
         kind, request = endpoints[row-FIRST] if offset < 0 else ('cent', f'($B$3+{offset})/100')
-        formula(f'C{row}', '$B$5' if offset < 0 else f'AND($B$5,{offset}<$B$4)')
-        formula(f'D{row}', f'IF(C{row},{request},"")')
-        model.put(sheet, f'E{row}', kind)
+        _candidate(
+            model, sheet, row, year, years, kind=kind, request=request,
+            reachable='$B$5' if offset < 0 else f'AND($B$5,{offset}<$B$4)',
+            live=live, signed=signed, receipt_ready=receipt_ready,
+        )
 
         def ref(key: Cell) -> str:
             """Address this candidate's typed work or quote cell."""
-            return f'{_column(key)}{row}'
-
-        addresses = {'request': f'D{row}', 'request_kind': f'E{row}', 'capacity': cap,
-                     'broker_draw': f'H{row}', 'ira_draw': f'I{row}', 'roth_draw': f'J{row}'}
-        for column, expression in zip('HIJ', account_draws(
-            addresses['request'], mandatory=mandatory, brokerage=broker, traditional=ira, roth='0',
-            brokerage_start=mandatory, brokerage_end=broker_end, traditional_end=cap, capacity=cap,
-        ), strict=True):
-            formula(f'{column}{row}', f'IF(C{row},{expression},"")')
-        binding = bind_candidate(
-            year, years, ref,
-            live=lambda key: addresses[key] if key in addresses else live(key),
-            signed=signed, receipt_ready=f'AND(ISLOGICAL({receipt_ready}),{receipt_ready},C{row})',
-        )
-        for key, expression in binding.items():
-            formula(ref(key), f'IF(C{row},{expression},"")')
-        payouts = f'({ref("broker_draw_units")}+{ref("ira_draw_units")})/{SCALE}'
-        margin = f'{live("ordinary")}+{payouts}+{ref(7)}-{ref(11)}-{obligations}'
-        formula(f'F{row}', reachable_probe_ready(f'C{row}', ref(5)))
-        # Unreachable rows are covered by F, but cannot create a cash margin.
-        formula(f'G{row}', f'IF(AND(C{row},F{row}),{margin},"")')
+            return _at(row,key)
         formula(f'K{row}', f'IF(ISNUMBER(G{row}),IF(GESTEP(G{row},{EPSILON}),{ref("request_units")},""),"")')
         formula(f'L{row}', f'IF(ISNUMBER(G{row}),IF(GESTEP(G{row},$B$13-2*{EPSILON}),{ref("request_units")},""),"")')
         same_draws = (

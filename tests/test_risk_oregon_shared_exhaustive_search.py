@@ -1,6 +1,7 @@
 """Compare the complete bounded shared worksheet domain with independent replay."""
 
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from pathlib import Path
@@ -66,7 +67,8 @@ def _cases() -> tuple[Witness, ...]:
 
 def _author(
     model: ModuleType, book: Author, years: dict[int, Year], case: Witness, ordinal: int,
-) -> None:
+    *, compiler: Callable[..., None] = configure,
+) -> dict[str, str]:
     """Write one exact physical group through the shared authoring capability."""
     cash = case.cash
     facts = cash.quote
@@ -92,12 +94,13 @@ def _author(
         28: 12_000, 29: 12_000,
     }.items():
         receipt.cell(row, column, value)
-    configure(
+    compiler(
         model, f'Case {ordinal}', years[facts.year], years,
         live=lambda key: f"'Common facts'!${columns[key]}${row}",
         signed=lambda key: f"'Confirmed facts'!${get_column_letter(key)}${row}",
         receipt_ready=f"'Common facts'!${columns['receipt_ready']}${row}",
     )
+    return {field:f'{column}{row}' for field, column in columns.items()}
 
 
 @skipUnless(SOFFICE, 'LibreOffice verifies the shared withdrawal formulas')

@@ -32,6 +32,7 @@ INPUTS = {
 
 # Ordinary marginal rate increments, IRS Rev. Proc. 2026-35 Table 1 and Table 3.
 _FEDERAL_SLOPES = ('0.10', '0.02', '0.10', '0.02', '0.08', '0.03', '0.02')
+_AMT_LOWER, _AMT_UPPER, _AMT_PHASEOUT = '0.26', '0.28', '0.5'
 
 
 def _literal(address: str, *, linked: bool = False) -> str:
@@ -147,9 +148,9 @@ def formulas(years: dict[int, Year]) -> dict[int, tuple[str, str]]:
         36: ('Federal forecast factor', f'({SCALE}+B17)/{SCALE}'),
         37: ('Federal standard deduction', standard),
         38: ('Federal regular taxable income', 'MAX(0,B6-B37)'),
-        39: ('Federal alternative minimum taxable income', f'MAX(0,B6-MAX(0,{exemption}-0.5*MAX(0,B6-{phaseout})))'),
+        39: ('Federal alternative minimum taxable income', f'MAX(0,B6-MAX(0,{exemption}-{_AMT_PHASEOUT}*MAX(0,B6-{phaseout})))'),
         40: ('Federal regular income tax', f'IF({joint},{_regular_tax("B38", "B36", 6)},{_regular_tax("B38", "B36", 144)})'),
-        41: ('Federal tentative minimum tax', f'0.26*MIN(B39,{amt_step})+0.28*MAX(0,B39-{amt_step})'),
+        41: ('Federal tentative minimum tax', f'{_AMT_LOWER}*MIN(B39,{amt_step})+{_AMT_UPPER}*MAX(0,B39-{amt_step})'),
         42: ('Oregon federal tax subtraction', state['federal_subtraction']),
         43: ('Federal tax eligible for subtraction', state['eligible_federal_tax']),
         44: ('Oregon standard deduction', state['standard_deduction']),
