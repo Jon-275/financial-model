@@ -71,14 +71,14 @@ jobs:
         run: |
           command -v soffice
           python -m unittest discover -s tests -p 'test_risk_mfs_workbook.py'
-      - name: Reconcile the one-year Kansas funding worksheet and workbook in Calc
+      - name: Reconcile Kansas funding and annual workbooks in Calc
         run: |
           python -m unittest discover -s tests -p 'test_risk_kansas_worksheet.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_annual_preview.py'
-      - name: Reconcile guarded Missouri proposed draws and dated openings in Calc
-        run: python -m unittest discover -s tests -p 'test_risk_missouri_worksheet.py'
-      - name: Reprice prepared Missouri interval selections in Calc
-        run: python -m unittest discover -s tests -p 'test_risk_missouri_interval_worksheet.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_dated_settlement.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_full_horizon.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_live_trial.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_market_receipt.py'
       - name: Reconcile state and household choices in the release workbook
         run: python tests/state_filing_preview_acceptance.py "$RISK_TEST_WORKBOOK" --runtime
       - name: Reconcile Texas annual workbooks in Calc
@@ -92,6 +92,10 @@ jobs:
           done
           python tests/texas_annual_preview_acceptance.py \
             "$build_dir/texas-annual-preview.xlsx" "$build_dir/state-filing-preview.xlsx"
+      - name: Reconcile guarded Missouri proposed draws and dated openings in Calc
+        run: python -m unittest discover -s tests -p 'test_risk_missouri_worksheet.py'
+      - name: Reprice prepared Missouri interval selections in Calc
+        run: python -m unittest discover -s tests -p 'test_risk_missouri_interval_worksheet.py'
       - name: Verify survivor income and medical costs
         run: |
           python tests/survivor_floor_acceptance.py "$RISK_TEST_WORKBOOK"
@@ -125,6 +129,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_risk_oregon_candidate_worksheet.py'
       - name: Reconcile the dated Oregon Marketplace worksheet in Calc
         run: python -m unittest discover -s tests -p 'test_risk_oregon_dated_marketplace.py'
+      - name: Verify the ordered Oregon Marketplace worksheet in Calc
+        run: python -m unittest discover -s tests -p 'test_risk_oregon_ordered_marketplace.py'
       - name: Reconcile the Oregon annual workbook and withdrawal boundaries in Calc
         run: |
           build_dir=$(mktemp -d "$RUNNER_TEMP/oregon-preview.XXXXXXXX")
@@ -167,6 +173,10 @@ jobs:
           python tests/ordered_inputs_acceptance.py "$build_dir/ordered.xlsx"
       - name: Verify Marketplace credits under variable inflation
         run: python tests/aca_inflation_acceptance.py "$RISK_TEST_WORKBOOK"
+      - name: Reconcile ordered Oregon worker hours and stress years in Calc
+        run: python -m unittest discover -s tests -p 'test_risk_oregon_ordered_preflight.py'
+      - name: Compare the four ordered state choices in Calc
+        run: python -m unittest discover -s tests -p 'test_risk_ordered_state_catalog_preflight.py'
 
   one_time_expenses:
     name: Workbook one-time expenses

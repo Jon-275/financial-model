@@ -14,6 +14,7 @@ from targeting import FIRST_TRIAL, LAST_TRIAL
 import workbook_layout
 import workbook_metadata
 import input_order
+import oregon_state_details
 import input_validation
 import ordered_input_layout
 from irmaa_history import HISTORY_CHECK_ROW
@@ -26,7 +27,7 @@ import state_catalog
 import state_filing
 from filing_risk_identity import WORKBOOK_FILING_SCHEMA_CELL
 from state_policy import (
-    KANSAS_PREVIEW_SCHEMA, MULTI_STATE_WORKBOOK_SCHEMA, WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_SCHEMA_CELL,
+    KANSAS_PREVIEW_SCHEMAS, MULTI_STATE_WORKBOOK_SCHEMA, WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_SCHEMA_CELL,
 )
 from openpyxl.formula.translate import Translator
 from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
@@ -97,8 +98,11 @@ def main():
                     overlay[n]={c.get('r'):c for c in read(revised,p).iter(x('c'))}
         with_state_policy = f'B{WORKBOOK_JURISDICTION_ROW}' in plan['cells'].get('Inputs', {})
         state_schema = plan['cells'].get('Tax_Tables', {}).get(WORKBOOK_STATE_POLICY_SCHEMA_CELL)
-        with_kansas_preview = state_schema == KANSAS_PREVIEW_SCHEMA
+        with_kansas_preview = state_schema in KANSAS_PREVIEW_SCHEMAS
         with_oregon_preview = state_schema == state_catalog.OREGON_WORKBOOK_SCHEMA
+        editor = plan['cells']['Inputs'].get(input_order.MARKER)
+        ordered_oregon = editor in oregon_state_details.VERSIONS
+        oregon_hours_only = editor in oregon_state_details.PAYROLL_VERSIONS
         with_oregon_marketplace = with_oregon_preview and all(
             f'B{row}' in plan['cells']['Inputs'] for row in state_catalog.OREGON_MARKETPLACE_INPUT_ROWS
         )
@@ -220,13 +224,23 @@ def main():
                                    with_state_filing=with_state_filing or with_kansas_preview,
                                    with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview,
                                    with_oregon_marketplace=with_oregon_marketplace,
-                                   with_kansas_preview=with_kansas_preview)
+                                   with_kansas_preview=with_kansas_preview, with_oregon_state_details=ordered_oregon,
+                                   oregon_hours_only=oregon_hours_only)
             if n == input_order.SHEET:
                 model_inputs = E.fromstring(changes[sp['Inputs']])
-                ordered_input_layout.apply(root, model_inputs, style_ids, number_formats, active_fill)
+                ordered_input_layout.apply(root, model_inputs, style_ids, number_formats, active_fill,
+                                           state_details_sheet=oregon_state_details.SHEET if ordered_oregon else None)
+            if n == oregon_state_details.SHEET:
+                report_layout._columns(root, (12, 15, 25, 16, 16, 16, 45, 2, 2))
+                for column in root.find(x('cols'))[7:]:
+                    column.set('hidden', '1')
+                report_layout._rows(root, 15, 29, {1: 37, 2: 33, 5: 30, 10: 32})
+                scope_rows = ('A6:G6', 'A7:G7') if oregon_hours_only else ()
+                report_layout._merges(root, ['A2:G2', 'A3:C3', 'D3:G3', *scope_rows, 'A10:G10', 'A11:G11'])
+                report_layout._link(root, {'A3': f"'{input_order.SHEET}'!A7"})
             if input_order.SHEET in plan['cells']:
                 ordered_input_layout.retarget_links(root)
-            protection.apply(n, root)
+            protection.apply(n, root, oregon_hours_only=oregon_hours_only)
             workbook_metadata.clear_revision_ids(root)
             changes[part]=pack(root); print(n,len(edits),flush=True)
         changes['xl/styles.xml'] = pack(style_root)
@@ -235,7 +249,7 @@ def main():
         report_layout.install_print_names(wb)
         install_dashboard(src, authored, wb, changes, sp['Summary'], ap['Summary'])
         native_package.install(wb, changes, plan.get('native_names', {}),
-                               with_buttons=plan['cells']['Inputs'].get(input_order.MARKER) != input_order.VERSION)
+                               with_buttons=editor not in (input_order.VERSION, *oregon_state_details.DIAGNOSTIC_VERSIONS))
         # Keep the native conversion charts below the comparison controls.
         part = 'xl/drawings/drawing2.xml'
         drawing = read(src, part)

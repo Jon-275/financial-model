@@ -13,14 +13,18 @@ from pyopenvba.cfb import CFB
 from pyopenvba.vba import decompress
 
 import input_order
+from oregon_state_details import PREFLIGHT_SCHEMA as OREGON_ORDERED_PREFLIGHT_SCHEMA
 from ordered_input_runner import runner_source as ordered_runner_source
 from filing_native_candidate import verify_filing_candidate
 from filing_policy_runner import filing_policy_runner_source, reject_filing_runner_layout
-from oregon_market_runner import SCHEMA as OREGON_NATIVE_SCHEMA, oregon_market_runner_source, require_oregon_market_layout
+from oregon_market_runner import (
+    ORDERED_SCHEMA as OREGON_ORDERED_NATIVE_SCHEMA, SCHEMA as OREGON_NATIVE_SCHEMA,
+    oregon_market_runner_source, require_oregon_market_layout,
+)
 from release_workbook import approved_workbook_receipt
 from risk_engine.scenario import workbook_has_explicit_state_policy
 import state_catalog
-from state_policy import KANSAS_PREVIEW_SCHEMA, WORKBOOK_STATE_POLICY_SCHEMA_CELL
+from state_policy import KANSAS_PREVIEW_SCHEMAS, WORKBOOK_STATE_POLICY_SCHEMA_CELL
 from state_policy_runner import state_policy_runner_source, verify_pairing
 from vba_declarations import audit_vba_declarations
 
@@ -63,18 +67,19 @@ def _runner_source(state_policy_preflight: bool, test_runner_source: str | None,
                    state_filing_preflight: bool = False, state_catalog_preflight: bool = False,
                    oregon_market_preflight: bool = False, ordered: bool = False) -> str:
     """Select one audited source without changing the published default."""
-    if ordered and not state_filing_preflight:
-        raise ValueError('The ordered input layout requires the combined filing preflight.')
+    if ordered and not (state_filing_preflight or state_catalog_preflight or oregon_market_preflight):
+        raise ValueError('The ordered input layout requires the combined filing or state catalog preflight.')
     if oregon_market_preflight:
         if (state_policy_preflight or multi_state_preflight or state_filing_preflight or state_catalog_preflight
                 or filing_candidate or test_runner_source is not None):
             raise ValueError('Select the Oregon market preflight on its own.')
-        return oregon_market_runner_source(SOURCE.read_text(encoding='ascii'))
+        return oregon_market_runner_source(SOURCE.read_text(encoding='ascii'), ordered=ordered)
     if state_catalog_preflight:
         if (state_policy_preflight or multi_state_preflight or state_filing_preflight or filing_candidate
                 or test_runner_source is not None):
             raise ValueError('The state catalog must use only its reviewed preflight.')
-        return state_policy_runner_source(SOURCE.read_text(encoding='ascii'), with_state_catalog=True)
+        source = state_policy_runner_source(SOURCE.read_text(encoding='ascii'), with_state_catalog=True)
+        return ordered_runner_source(source) if ordered else source
     if state_filing_preflight:
         if state_policy_preflight or multi_state_preflight or filing_candidate or test_runner_source is not None:
             raise ValueError('The combined filing and state candidate must use only its reviewed preflight.')
@@ -105,11 +110,12 @@ def verify_project(
     with ZipFile(path) as archive:
         book = etree.fromstring(archive.read('xl/workbook.xml'))
         _reject_mfs_diagnostic(book)
+        ordered = book.find(f"{{*}}sheets/{{*}}sheet[@name='{input_order.SHEET}']") is not None
         expected_runner = _runner_source(
             state_policy_preflight, test_runner_source, filing_candidate=filing_candidate,
             multi_state_preflight=multi_state_preflight, state_filing_preflight=state_filing_preflight,
             state_catalog_preflight=state_catalog_preflight, oregon_market_preflight=oregon_market_preflight,
-            ordered=book.find(f"{{*}}sheets/{{*}}sheet[@name='{input_order.SHEET}']") is not None,
+            ordered=ordered,
         )
         if filing_candidate:
             verify_filing_candidate(path)
@@ -117,7 +123,7 @@ def verify_project(
             raw = load_workbook(path, read_only=True, keep_links=False)
             try:
                 if oregon_market_preflight:
-                    require_oregon_market_layout(raw, book)
+                    require_oregon_market_layout(raw, book, ordered=ordered)
                 else:
                     _require_compatible_layout(raw, multi_state_preflight=multi_state_preflight,
                                                state_filing_preflight=state_filing_preflight,
@@ -168,11 +174,19 @@ def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: boo
     """Keep completed and partial schema markers with their own runner."""
     from risk_engine.scenario import workbook_has_multi_state_policy, workbook_has_state_catalog, workbook_has_state_filing
 
-    if ('Tax_Tables' in workbook.sheetnames
-            and workbook['Tax_Tables'][WORKBOOK_STATE_POLICY_SCHEMA_CELL].value == KANSAS_PREVIEW_SCHEMA):
+    if (('Tax_Tables' in workbook.sheetnames
+         and workbook['Tax_Tables'][WORKBOOK_STATE_POLICY_SCHEMA_CELL].value in KANSAS_PREVIEW_SCHEMAS)
+            or ('Risk_Data' in workbook.sheetnames and workbook['Risk_Data']['Z2'].value in KANSAS_PREVIEW_SCHEMAS)):
         raise ValueError('The Kansas annual preview is macro-free.')
-    if 'Risk_Data' in workbook.sheetnames and workbook['Risk_Data']['Z2'].value == OREGON_NATIVE_SCHEMA:
+    if ('Risk_Data' in workbook.sheetnames
+            and workbook['Risk_Data']['Z2'].value in (OREGON_NATIVE_SCHEMA, OREGON_ORDERED_NATIVE_SCHEMA)):
         raise ValueError('The native Oregon workbook requires its dedicated preflight.')
+    if ('Risk_Data' in workbook.sheetnames
+            and workbook['Risk_Data']['Z2'].value == OREGON_ORDERED_PREFLIGHT_SCHEMA):
+        raise ValueError('The ordered Oregon market preflight is macro-free.')
+    if ('Risk_Data' in workbook.sheetnames
+            and workbook['Risk_Data']['Z2'].value == state_catalog.ORDERED_PREVIEW_SCHEMA):
+        raise ValueError('The ordered state catalog preflight is macro-free.')
     if state_catalog_preflight:
         if 'Risk_Data' not in workbook.sheetnames or workbook['Risk_Data']['Z2'].value != state_catalog.NATIVE_SCHEMA:
             raise ValueError('The state catalog preflight requires the native v6 workbook.')
@@ -210,18 +224,19 @@ def package_macro(
     with ZipFile(source) as original:
         book = etree.fromstring(original.read('xl/workbook.xml'))
         _reject_mfs_diagnostic(book)
+    ordered = book.find(f"{{*}}sheets/{{*}}sheet[@name='{input_order.SHEET}']") is not None
     source_text = _runner_source(state_policy_preflight, test_runner_source, filing_candidate=filing_candidate,
                                  multi_state_preflight=multi_state_preflight, state_filing_preflight=state_filing_preflight,
                                  state_catalog_preflight=state_catalog_preflight,
                                  oregon_market_preflight=oregon_market_preflight,
-                                 ordered=book.find(f"{{*}}sheets/{{*}}sheet[@name='{input_order.SHEET}']") is not None)
+                                 ordered=ordered)
     if filing_candidate:
         verify_filing_candidate(source)
     else:
         draft = load_workbook(source, read_only=True, keep_links=False)
         try:
             if oregon_market_preflight:
-                require_oregon_market_layout(draft, book)
+                require_oregon_market_layout(draft, book, ordered=ordered)
             else:
                 _require_compatible_layout(draft, multi_state_preflight=multi_state_preflight,
                                            state_filing_preflight=state_filing_preflight,
