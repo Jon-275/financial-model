@@ -119,3 +119,14 @@ Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional prepar
 | Single, smallest shortfall | $10,000 | 6 | `dcfa48684d7aaa9a5fd095a4974661302b24f878c2968785a2a9661dfdb3e7f0` | `6b239fa3e21534818676eaa24d7205c3db6305734621f29f9582d978266ea97e` |
 | Joint, primary draws first | $8,000 and $5,079.95 | 273 | `9c72b24f1970a7cd805538e7f66161f9d032a17206f07c079782f45bb0a10429` | `532f8fae2b552143bfb6c611d651b36af06d010b6f900043f40b8a77885af0d7` |
 | Joint, spouse draws first | $5,079.95 and $8,000 | 269 | `7536606638585d2fe577e5576600459ae95d6dc2393ad82dd6159eb2a7dd4b83` | `4faba31d4e1cbc5249270ce1e4ea1efcfe27a731e04355e5d7dfe4d83f169599` |
+
+### Missouri two-year workbook Mac evidence
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened the four exact prepared workbooks on November 30, 2026. Both dates matched the prepared checks. Each 2028 opening agreed with the preceding owner balance and cash, tax and bill carryover. The forecast uses the documented nominal Missouri chart and explicit federal index. Windows remains unverified.
+
+| Case | Verified result | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- | --- |
+| Joint | Carried $5,350 of bills and matched both 2028 owner balances | `3627b04b2b2c76c183d1f6e5b77ae5d0f985435c935bff1439ff5cdc33006ebc` | `756671d3bb33e7afeb995531cabd696c65c190a88f705496a9944732e7bb483d` |
+| Single | Carried a fractional bill and matched the tax-cliff shortfall | `4b2e05d7ebd5aa107b982083c8607987122507b22b213a98808a034029e160b3` | `f264231c94ce9764792c342ada1aeea81f56025f672866403eaed7609b921dc6` |
+| Single with carried cash | Carried $0.001 and settled all obligations | `276177a6ea7b2a929f4502ac1ea9fccd8e1b48c29800d81ad1912586743681e4` | `86b1e9555a79741fa1728bee57dbbdd8263938b1e1ffcac347f587951223ba87` |
+| Single with carried tax | Paid $0.001 of deferred tax before current bills | `4c176e195edd795d67eac81f47c2bce760cad6cf7c9b0e1ef922aff76220f414` | `2cbdd76a268d91aa1a92d8acd6bae78b9febfda604fccccca6ed384d4834e805` |
