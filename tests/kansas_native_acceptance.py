@@ -7,6 +7,7 @@ from zipfile import ZipFile
 
 from pyopenvba import ExcelFile
 
+from kansas_market_receipt import SHEET as RECEIPT, _FIRST_HEADER, _HOUSEHOLD_ROW
 from kansas_market_runner import kansas_market_runner_source
 from kansas_market_workbook import CONTEXT_PREFIX, SCHEMA
 from multi_state_native_acceptance import check_hidden_risk_results
@@ -25,7 +26,6 @@ from test_risk_kansas_standard_stresses import ALLOCATION, INPUTS, SETTINGS, Kan
 from xlsx_read import Workbook, col_letter
 
 
-RECEIPT = 'Kansas_Market_Receipt'
 TABLES = dated.ROOT / 'workbook' / 'retirement-model.xlsm'
 CASES = {
     'single-2': (INPUTS, 2205),
@@ -72,10 +72,12 @@ def check_policy(book: Workbook, inputs: dict[str, object]) -> None:
     for year in range(2027, 2037):
         expected.extend((year, 2027, 'tPublished' if year == 2027 else 'tNominal forecast',
                          'tks-individual-2027-nominal-v1'))
+    expected.extend([''] * (4 * (_HOUSEHOLD_ROW - _FIRST_HEADER) - len(expected)))
+    spouse = inputs['D9'] if inputs['D137'] == 'Joint' else 'b'
+    expected.extend((spouse, inputs['D52'], inputs['D87'], inputs['D88']))
     sheet = book[RECEIPT]
-    for index in range(112 * 4):
-        year_row, column = 9 + index // 4, index % 4
-        value = expected[index] if index < len(expected) else ''
+    for index, value in enumerate(expected):
+        year_row, column = _FIRST_HEADER + index // 4, index % 4
         live, saved = (sheet[f'{zone[column]}{year_row}'] for zone in ('EFGH', 'JKLM'))
         if value == '':
             matches = live.value in ('', None) and saved.value in ('', None)
@@ -172,14 +174,15 @@ def check_unchanged(prior: Workbook, later: Workbook, status: str, *, pairs: int
     check_hidden_risk_results(prior, later)
     limits = {'Risk_Trials': (8, 8 + 2 * pairs + 32, 1, TRIAL_RECORD_COLUMN),
               'Funding_Path_Data': (8, 10, 1, FUNDING_RECORD_COLUMN),
-              RECEIPT: (9, 120, 10, 13), 'Risk_Data': (7, 11, 26, 26)}
+              RECEIPT: (_FIRST_HEADER, _HOUSEHOLD_ROW, 10, 13), 'Risk_Data': (7, 11, 26, 26)}
     for name, (first, last, left, right) in limits.items():
         for row in range(first, last + 1):
             if name == 'Risk_Data' and row == 9:
                 continue  # The failure or refresh message describes the later attempt.
             for column in range(left, right + 1):
                 address = f'{col_letter(column)}{row}'
-                require(same_saved_value(prior[name][address].value, later[name][address].value),
+                before, after = prior[name][address], later[name][address]
+                require(before.formula is None and after.formula is None and same_saved_value(before.value, after.value),
                         f'{name}!{address} changed in the retained batch.')
 
 
