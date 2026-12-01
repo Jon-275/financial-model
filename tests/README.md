@@ -390,6 +390,26 @@ for the refusal and matched calculation cases. The [retirement-income credit
 contract](oregon-retirement-income-credit-contract.md) records the authority
 and the remaining funding integration required for an expanded release.
 
+### Inspect an Oregon IRA retirement-income credit
+
+Use `--test-ordered-state-catalog-ira-credit-preview` in the shared build
+commands. Keep the workbook as an `.xlsx`. On **State Details**, confirm
+that all modeled traditional withdrawals are fully taxable qualifying IRA
+distributions for the selected owner. Enter each participating adult’s
+December 31, 2027 age. The worksheet verifies those ages against the
+modeled tax ages and advances them by one for each later tax year.
+
+For separately entered other income, confirm that it is fully taxable
+nonpension cash. This preview requires the entire taxable amount to be
+received as cash. Use the existing Marketplace preview for ACA work.
+The credit appears in the funding worksheet and reduces the selected
+Oregon liability once.
+
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_ira_credit_worksheet`
+to verify the independently priced Single, Joint, and Oregon bracket
+boundary results. See the [retirement-income credit contract](oregon-retirement-income-credit-contract.md)
+for the funding proof and remaining native work.
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use

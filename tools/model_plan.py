@@ -32,6 +32,7 @@ import workbook_guide
 import native_risk
 import oregon_dated_settlement
 import oregon_marketplace_worksheet
+import oregon_ira_credit_worksheet
 import oregon_state_details
 import oregon_workbook
 import oregon_market_receipt
@@ -387,6 +388,9 @@ def funding(wb: Workbook, *, with_multi_state_policy: bool = False, with_oregon_
                   'Oregon tax before credit', 'Oregon exemption credit')
         for column, label in zip(oregon_dated_settlement.QUOTE_COLUMNS.values(), labels, strict=True):
             put(s, f'{funding_search.detail_column(column)}1', label, 'header')
+        if oregon_years[2027].ira_credit:
+            column = funding_search.detail_column(oregon_ira_credit_worksheet.CREDIT_COLUMN)
+            put(s, f'{column}1', 'Oregon retirement-income credit', 'header')
         for label, column in oregon_dated_settlement.SCORE_COLUMNS.items():
             put(s, f'{funding_search.detail_column(column)}1', label, 'header')
         if oregon_years[2027].full_horizon:
@@ -713,6 +717,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Check four resident states with the ordered editor and live trials.')
     states.add_argument('--test-ordered-state-catalog-marketplace-preflight', action='store_true',
                         help='Inspect dated Oregon Marketplace paths in the shared macro-free workbook.')
+    states.add_argument('--test-ordered-state-catalog-ira-credit-preview', action='store_true',
+                        help='Inspect Oregon taxable IRA withdrawals with the retirement-income credit.')
     states.add_argument('--test-ordered-state-catalog-retirement-credit-guard', action='store_true',
                         help='Withhold potentially eligible Oregon retirement-income credit scenarios.')
     states.add_argument('--test-ordered-state-catalog-marketplace-native', action='store_true',
@@ -754,6 +760,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_oregon_ordered_native_market
             or options.test_ordered_state_catalog_preflight
             or options.test_ordered_state_catalog_native
+            or options.test_ordered_state_catalog_ira_credit_preview
             or options.test_ordered_state_catalog_retirement_credit_guard
             or options.test_ordered_state_catalog_marketplace_preflight
             or options.test_ordered_state_catalog_marketplace_native
@@ -777,15 +784,17 @@ def main() -> None:
     marketplace_native = options.test_ordered_state_catalog_marketplace_native
     shared_native = options.test_ordered_state_catalog_native or marketplace_native
     ordered_native = options.test_oregon_ordered_native_market or shared_native
+    ira_credit_preview = options.test_ordered_state_catalog_ira_credit_preview
     retirement_credit_guard = options.test_ordered_state_catalog_retirement_credit_guard
     marketplace_preflight = options.test_ordered_state_catalog_marketplace_preflight or retirement_credit_guard
-    shared_preflight = options.test_ordered_state_catalog_preflight or marketplace_preflight
+    shared_preflight = options.test_ordered_state_catalog_preflight or marketplace_preflight or ira_credit_preview
     native_oregon = options.test_oregon_native_market or ordered_native
     with_oregon_full_horizon = options.test_oregon_full_horizon or native_oregon or preflight or shared_preflight
     ordered_oregon = options.test_oregon_ordered_marketplace or preflight or ordered_native or shared_preflight
     payroll_editor = (state_catalog.ORDERED_MARKETPLACE_NATIVE_EDITOR if marketplace_native else
                       state_catalog.ORDERED_NATIVE_EDITOR if shared_native else
                       oregon_state_details.NATIVE_VERSION if ordered_native else
+                      state_catalog.ORDERED_IRA_CREDIT_PREVIEW_EDITOR if ira_credit_preview else
                       state_catalog.ORDERED_RETIREMENT_GUARD_EDITOR if retirement_credit_guard else
                       state_catalog.ORDERED_MARKETPLACE_PREVIEW_EDITOR if marketplace_preflight else
                       state_catalog.ORDERED_PREVIEW_EDITOR if shared_preflight else None)
@@ -904,13 +913,14 @@ def main() -> None:
                           with_oregon_settlement=with_oregon_settlement,
                           with_oregon_marketplace=with_marketplace,
                           with_oregon_state_details=ordered_oregon,
-                          with_oregon_full_horizon=with_oregon_full_horizon)
+                          with_oregon_full_horizon=with_oregon_full_horizon, with_oregon_ira_credit=ira_credit_preview)
     if native_oregon:
         oregon_market_workbook.configure(m, wb, oregon_years, END, market_display, ordered=ordered_native,
                                         shared=shared_native, marketplace=marketplace_native)
     if preflight or shared_preflight:
         oregon_market_workbook.configure_preflight(m, oregon_years, END, shared=shared_preflight,
-                                                   marketplace=marketplace_preflight, credit_guard=retirement_credit_guard)
+                                                   marketplace=marketplace_preflight, credit_guard=retirement_credit_guard,
+                                                   ira_credit=ira_credit_preview)
     if options.test_oregon_dated_context:
         forecast = OregonIndexedIncomeForecast(year=2028, observed_through_year=2026,
                                               cpi_u_average=Decimal('330'))
@@ -963,6 +973,8 @@ def main() -> None:
                 instructions = 'For Oregon, enter worker hours on State Details. Review the plan before running market risk.'
             elif ordered_native:
                 instructions = 'Enter Oregon worker hours on State Details before reviewing the plan and running market risk.'
+            elif ira_credit_preview:
+                instructions = 'For Oregon, confirm IRA treatment and year-end ages on State Details.'
             elif marketplace_preflight:
                 instructions = 'For Oregon, enter dated coverage and worker hours on State Details before inspecting a path.'
             elif preflight or shared_preflight:

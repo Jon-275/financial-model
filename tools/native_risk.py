@@ -88,7 +88,8 @@ def _settings(m):
 def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
                   with_single_native_profile: bool = False, with_irmaa_history: bool = False,
                   with_oregon_preview: bool = False, with_oregon_settlement: bool = False,
-                  with_oregon_marketplace: bool = False, with_oregon_state_details: bool = False) -> None:
+                  with_oregon_marketplace: bool = False, with_oregon_state_details: bool = False,
+                  with_oregon_ira_credit: bool = False) -> None:
     """Instantiate the compiled financial formulas; do not maintain a second policy."""
     for source, target in MODEL_SHEETS.items():
         if source == 'Inputs':
@@ -103,6 +104,8 @@ def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool 
                 coverage = (oregon_state_details.COVERAGE.values() if with_oregon_state_details
                             else state_catalog.OREGON_MARKETPLACE_ROWS.values())
                 rows = (*rows, *sorted(row for pair in coverage for row in pair))
+            if with_oregon_ira_credit:
+                rows = (*rows, *oregon_state_details.IRA_CREDIT_ROWS)
             for row in rows:
                 if row in investment_results.RETIRED_ROWS:
                     continue
@@ -448,7 +451,8 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
               with_state_filing_preview: bool = False, with_state_filing_runtime: bool = False,
               with_state_catalog: bool = False, with_oregon_preview: bool = False,
               with_oregon_settlement: bool = False, with_oregon_full_horizon: bool = False,
-              with_oregon_marketplace: bool = False, with_oregon_state_details: bool = False) -> None:
+              with_oregon_marketplace: bool = False, with_oregon_state_details: bool = False,
+              with_oregon_ira_credit: bool = False) -> None:
     """Build the trial ledger while retaining the release guard in verification mode."""
     if with_filing_identity and not (with_state_policy and with_single_native_profile and with_irmaa_history):
         raise ValueError('Native filing identity requires the guarded California diagnostic with dated Medicare history.')
@@ -474,7 +478,8 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
     _clone_annual(m, baseline, with_state_policy=with_state_policy,
                   with_single_native_profile=with_single_native_profile, with_irmaa_history=with_irmaa_history,
                   with_oregon_preview=with_oregon_preview, with_oregon_settlement=with_oregon_settlement,
-                  with_oregon_marketplace=with_oregon_marketplace, with_oregon_state_details=with_oregon_state_details)
+                  with_oregon_marketplace=with_oregon_marketplace, with_oregon_state_details=with_oregon_state_details,
+                  with_oregon_ira_credit=with_oregon_ira_credit)
     _calendar_and_returns(m, with_state_policy=with_state_policy, with_single_native_profile=with_single_native_profile,
                           with_irmaa_history=with_irmaa_history, with_filing_identity=with_filing_identity,
                           with_filing_candidate=with_filing_candidate, with_multi_state_pilot=with_multi_state_pilot,
