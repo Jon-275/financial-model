@@ -13,7 +13,9 @@ import oregon_shared_wide_prefix as wide
 from input_order import ENTRIES, SHEET as PLAN_INPUTS
 from oregon_dated_settlement import Year
 from oregon_shared_exhaustive_search import FIRST, LAST, _column
-from state_catalog import ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA
+from state_catalog import (
+    ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA, ORDERED_SHARED_CREDIT_TRIAL_SCHEMA,
+)
 
 FIRST_YEAR, LAST_YEAR = 2027, 2028
 FIRST_ROW = 6
@@ -47,11 +49,12 @@ class Selection:
     """Link a supported dated quote to the final common funding row."""
 
     year: int
+    trial: bool = False
 
     @property
     def sheet(self) -> str:
         """Name the internal bank associated with this exact calendar year."""
-        return f'Oregon Shared {self.year}'
+        return f'Oregon {"Trial" if self.trial else "Shared"} {self.year}'
 
     def value(self, row: int) -> str:
         """Address a bank output without changing the shared column geometry."""
@@ -127,7 +130,8 @@ def select(
     model.put(selection.sheet, 'A3', basis, 'report_caption')
     model.put(selection.sheet, 'B13', f'=IFERROR(AND({",".join(worksheet_checks)}),FALSE())')
     model.MODULES.append(selection.sheet)
-    compiler = cutoff.configure if schema == ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA else wide.configure
+    compiler = (cutoff.configure if schema in (ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA,ORDERED_SHARED_CREDIT_TRIAL_SCHEMA)
+                else wide.configure)
     compiler(model,selection.sheet,year,years,live=facts.__getitem__,signed=signed,receipt_ready='$B$13',
              opening_spouse_age=None if first else _ref(quote.SHEET,19))
     return selection

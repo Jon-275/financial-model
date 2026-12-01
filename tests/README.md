@@ -669,6 +669,21 @@ capacity when there is no whole cent on the right.
 PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_marketplace_cutoff
 ```
 
+The private `--test-ordered-state-catalog-shared-combined-credit-trial`
+workbook lets you inspect both confirmed Oregon years on **Oregon Trial
+Detail**. Refresh the ordered facts first. On **Risk_Settings**, set market
+variation and variable inflation to zero. Enter 1 for the base path,
+2201 for 4% inflation with matching starting medical and general rates,
+or 2001 for a first-year equity loss. The latter uses a one-year loss
+and an equity-only traditional account. Both adverse paths require the
+dated prices and first-year IRA closing balance to fit the model's precision.
+The workbook shows both years only after the selected trial reconciles.
+Saved batches are unavailable. Windows is unverified.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_market_trial
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use

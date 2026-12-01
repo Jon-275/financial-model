@@ -129,7 +129,7 @@ def _update_sheet_titles(app, names):
         offset += size
 
 
-def apply_tab_order(workbook, app=None):
+def apply_tab_order(workbook, app=None, *, private_oregon_trial: bool = False):
     """Reorder tabs and preserve worksheet IDs and relationships."""
     sheets = workbook.find(_MAIN + 'sheets')
     original = [sheet.get('name') for sheet in sheets]
@@ -151,6 +151,11 @@ def apply_tab_order(workbook, app=None):
     for bank in (oregon_combined_credit_search.BANK, oregon_combined_credit_path.BANK):
         if bank in indices:
             by_name[bank].set('state', 'hidden')
+    if private_oregon_trial:
+        for name in indices:
+            if (name.startswith(('Trial_', 'Oregon Trial 20'))
+                    or name in ('Market_Paths', 'Random_Numbers', 'Funding_Path_Data')):
+                by_name[name].set('state', 'hidden')
     starts = (oregon_combined_credit_settlement.SHEET, oregon_combined_credit_search.SHEET,
               oregon_combined_credit_quote.SHEET, 'README', 'Start Here', ordered[0])
     start = str(next(indices[name] for name in starts if name in indices))

@@ -44,6 +44,7 @@ import oregon_workbook
 import oregon_market_receipt
 import oregon_market_workbook
 import oregon_shared_combined_route
+import oregon_shared_market_trial
 import oregon_year_context
 from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
 from risk_engine.scenario import HSA_RETURN_ROWS
@@ -754,6 +755,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author the private two-year Oregon combined-credit common cash projection.')
     states.add_argument('--test-ordered-state-catalog-shared-combined-credit-133', action='store_true',
                         help='Author the private Oregon shared cash projection with the 133% Marketplace cutoff.')
+    states.add_argument('--test-ordered-state-catalog-shared-combined-credit-trial', action='store_true',
+                        help='Inspect the guarded Oregon two-year combined-credit stress trials.')
     states.add_argument('--test-ordered-state-catalog-retirement-credit-guard', action='store_true',
                         help='Withhold potentially eligible Oregon retirement-income credit scenarios.')
     states.add_argument('--test-ordered-state-catalog-marketplace-native', action='store_true',
@@ -805,6 +808,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_ordered_state_catalog_combined_credit_live_spending
             or options.test_ordered_state_catalog_shared_combined_credit
             or options.test_ordered_state_catalog_shared_combined_credit_133
+            or options.test_ordered_state_catalog_shared_combined_credit_trial
             or options.test_ordered_state_catalog_retirement_credit_guard
             or options.test_ordered_state_catalog_marketplace_preflight
             or options.test_ordered_state_catalog_marketplace_native
@@ -830,6 +834,7 @@ def main() -> None:
     ordered_native = options.test_oregon_ordered_native_market or shared_native
     ira_credit_preview = options.test_ordered_state_catalog_ira_credit_preview
     shared_oregon_combined = (
+        state_catalog.ORDERED_SHARED_CREDIT_TRIAL_SCHEMA if options.test_ordered_state_catalog_shared_combined_credit_trial else
         state_catalog.ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA if options.test_ordered_state_catalog_shared_combined_credit_133 else
         state_catalog.ORDERED_SHARED_COMBINED_CREDIT_SCHEMA if options.test_ordered_state_catalog_shared_combined_credit else None
     )
@@ -1023,6 +1028,9 @@ def main() -> None:
         oregon_shared_combined_route.scope(m, ordinary_oregon_scope, schema=shared_oregon_combined)
         oregon_shared_combined_route.settlement(m, wb)
         put('Risk_Data', 'Z2', shared_oregon_combined, 'note')
+        if options.test_ordered_state_catalog_shared_combined_credit_trial:
+            assert oregon_years is not None
+            oregon_shared_market_trial.configure(m,oregon_years)
     if with_kansas_preview:
         kansas_annual_preview.configure(m)
     extra_sheets = []
@@ -1062,6 +1070,8 @@ def main() -> None:
                 instructions = 'For Oregon, confirm IRA treatment and year-end ages on State Details.'
             elif combined_credit_intake and not combined_credit_bound:
                 instructions = 'Enter Oregon facts on Plan Inputs and State Details for the independent two-year intake.'
+            elif options.test_ordered_state_catalog_shared_combined_credit_trial:
+                instructions = 'Confirm both Oregon years. Choose a trial on Risk_Trials and read Oregon Trial Detail.'
             elif shared_oregon_combined:
                 instructions = 'Confirm both Oregon years, then review the common cash flow. Market risk is unavailable.'
             elif live_oregon_spending:

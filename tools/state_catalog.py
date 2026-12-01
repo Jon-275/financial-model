@@ -53,6 +53,7 @@ ORDERED_COMBINED_CREDIT_BOUND_SCHEMA = 'retirement-risk-ordered-catalog-combined
 ORDERED_COMBINED_CREDIT_LIVE_SPENDING_SCHEMA = 'retirement-risk-ordered-catalog-combined-credit-live-spending-v1'
 ORDERED_SHARED_COMBINED_CREDIT_SCHEMA = 'retirement-risk-ordered-catalog-shared-combined-credit-v1'
 ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA = 'retirement-risk-ordered-catalog-shared-combined-credit-133-v1'
+ORDERED_SHARED_CREDIT_TRIAL_SCHEMA = 'retirement-risk-ordered-catalog-shared-combined-credit-trial-v1'
 ORDERED_RETIREMENT_GUARD_SCHEMA = 'retirement-risk-ordered-catalog-retirement-credit-guard-v1'
 ORDERED_RETIREMENT_GUARD_EDITOR = 'ordered-catalog-retirement-credit-guard-v1'
 ORDERED_MARKETPLACE_NATIVE_SCHEMA = 'retirement-risk-native-v9-ordered-catalog-marketplace'
