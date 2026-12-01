@@ -154,10 +154,10 @@ Oregon's combined retirement-income and Marketplace credits still use selected l
 
 #### December 1 Oregon and Missouri desktop follow-up
 
-Mac Excel 16.115.26112215 recalculated, saved and reopened the fictional inspection workbooks below. Calc and the independent calculation matched the annual amounts and rejection cases.
+Mac Excel 16.115.26112215 recalculated, saved and reopened the fictional inspection workbooks below. Calc and the independent calculation matched the annual amounts and rejection cases. [Input fixtures and reproduction steps](state-expansion-desktop-inspections.md)
 
-- **Oregon Single.** The 2027 and 2028 cash rows included both credits. Three selected paths then carried exact IRA depletion, brokerage and basis into the 2029 Medicare year with the 2027 income from the same path. The funded case drew $21,842.39 from brokerage and closed with $78,140.8625 of cash and basis. The 4% inflation arrears case carried its prior unpaid bills and ended 2029 with $24,158.35 unpaid. A neighboring path with about $0.000066588284 in its IRA held back the 2029 figures.
-- **Missouri Joint.** After the verified selected path reached exactly zero in both IRAs in 2032, the cash worksheet carried dated Medicare costs, bills and separately tracked tax through age 100 or 105. Mac Excel matched the independent calculation across 106 annual rows. The rising-cost case applied 5% inflation from 2033, with nominal Medicare costs. A separate exact-cash test priced Missouri tax on a $60,000 withdrawal against $100,000 of current bills and preserved a $0.00000000001 difference in the withdrawal search. A fourth worksheet used the retained 2032 price from authenticated random trial 1017 with a $35,000 starting-price living budget. That case and its planned comparison both depleted in 2032. Mac Excel matched 37 later cash years using that trial’s inflation rates.
+- **Oregon Single.** The 2027 and 2028 cash rows included both credits. Three selected paths used the 2027 income from the same path and carried brokerage and basis into the 2029 Medicare year after exact IRA depletion. The funded case drew $21,842.39 from brokerage and closed with $78,140.8625 of cash and basis. The 4% inflation arrears case ended 2029 with $24,158.35 unpaid. The separate remaining-IRA calculation matched a three-year loss, a 4% inflation case and exact withdrawal of the $0.0000665883 account remainder. Each calculation withheld the adjacent case that belonged to the other route.
+- **Missouri Joint.** After the selected path reached exactly zero in both IRAs in 2032, the cash worksheet carried dated Medicare costs, bills and separately tracked tax through age 100 or 105. Mac Excel matched the independent calculation across 106 cash years in the three fixed-price or fixed-inflation checks. A fourth workbook calculated the 2032 close for authenticated trial 1017 with a $35,000 starting-price living budget and fed that close directly into 37 later cash years using the same trial’s inflation. Separate worksheets verified a $59,407.45 taxable Joint withdrawal in 2032 and a $0.00000000001 difference across the withdrawal boundary for a case with $100,000 of bills.
 
 | Inspection | 2029 or final-year evidence | Reopened SHA-256 |
 | --- | --- | --- |
@@ -165,14 +165,19 @@ Mac Excel 16.115.26112215 recalculated, saved and reopened the fictional inspect
 | Oregon arrears | $24,158.35 unpaid bills | `2ad13431aec50799fcaf139a18d2c99c622d2c725e6bb633c68fd68d0723913e` |
 | Oregon exact account depletion | $0.0052520890 brokerage draw and zero closing brokerage | `2a51d11110513bdf7a55ac7487d589b181ca86d5f2e6cdb2898201b55f4bda35` |
 | Oregon positive IRA neighbor | 2029 figures withheld | `dd98d8e35635263ba8f062d0dcec37a96f0257dbc431a4838d3437035d8d7148` |
+| Oregon remaining IRA, three-year loss | $17,210.1439 IRA draw and $476.087049 Oregon credit | `28ac311c1b592199c2bbac2ac74742c26fdf81aa2665a4bdd532c6168dfa161e` |
+| Oregon remaining IRA, 4% inflation | $22,462.1687473684 IRA draw and $3.4048127368 Oregon credit | `cfc660d59f99bc64d96ef3b07cf0c664478405940f3cb6dd23b6913f0db2504d` |
+| Oregon remaining IRA, fractional endpoint | $0.0000665883 IRA draw and zero closing IRA | `92cf77a668d564528a06a81a4cfaa85e6a622e63ac1372e2caddf9c0a43228cb` |
+| Oregon depleted neighbor | 2029 figures withheld on the remaining-IRA route | `1c8dfcc0a4e9af9e7a5cb6a6929e2b9b47e0a4550bbd5ba9eeb9d9befe71a915` |
 | Missouri age 100, flat prices | 32 years checked, $1,827,496.665 unpaid bills | `6270276a9455f0d3bb3bdd7b03b45caf805b1334399bb84c2193c66fb04830ad` |
 | Missouri age 105, flat prices | 37 years checked, $2,110,496.665 unpaid bills | `e8a72320a7adebe6ee5b97e6b1a4a715e8e387150ae7b24aa28598b12d9b4fe0` |
 | Missouri age 105, 5% inflation from 2033 | 37 years checked, $5,595,973.985 unpaid bills | `3e28cfdf9b2f72b4085ec5c1dbb658b6002a2f5b22dbd60e1d3ce8d0c15c4ed6` |
-| Missouri age 105, sampled inflation | 37 years checked, $1,643,343.145 unpaid bills | `03ca89d22ed05da753f050100c46df3d0bb3d638d5b50f6de8b80312052bddbe` |
+| Missouri age 105, sampled inflation | 2032 close and 37 later years checked, $1,643,343.145 unpaid bills | `e02b45a0c26289fe5104162cb0a3f38a22c5a0d302aea970a4df1b3eee013a48` |
+| Missouri taxable 2032 Joint withdrawal | $59,407.45 IRA draw and $2,507.44925775 current tax | `4470cd2a2e6515049ae85d112b5cd701e59e49b4e61679a06f3a6315e9057389` |
 
 A separate market-only Excel inspection matched all 258 random words and 43 dated inflation and IRA return pairs for trial 1017. Its reopened SHA-256 is `46961843f8113ccae32e79eb1faff7defe07b3d4a4468b9eaae439a88573a270`. Its workbook market report stayed unavailable.
 
-Native Oregon market runs still need the wider Medicare handoff with a positive IRA, later years and both filing choices with both credits. Missouri still needs the long market runs with taxable income, required withdrawals and dated healthcare across both filing choices. The selected workbook inspections leave native batch publication closed for these cases.
+Native Oregon market runs still need variable inflation and the wider Medicare and later-year rules for both filing choices with both credits. Missouri still needs the long market runs with taxable income, required withdrawals and dated healthcare across both filing choices. The selected workbook inspections leave native batch publication closed for these cases.
 
 Publish only after the final six-state workbook and matching PDF pass the full native matrix. Windows remains unverified.
 
