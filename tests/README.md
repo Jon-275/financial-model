@@ -130,12 +130,14 @@ PYTHONPATH=tools:tests python3 tests/kansas_native_acceptance.py joint /path/to/
 
 Use the fictional inputs in `tests/kansas_native_acceptance.py`. The comparator covers both members of each pair, all 33 stresses, the ranked funding records, the typed receipt and the retained state after a valid pension revision or a failed publication. The Calc rehearsal matched 1,106 fields across 37 captures and three ranked paths, then confirmed that a pension edit made the report stale while retaining the saved values.
 
-Excel for Mac 16.115.26112215 saved and reopened both two-pair workbooks. Each matched 37 captures, three ranked paths and 1,106 independent fields. The full benchmark changes the pair count to 1,000 and uses the same household facts, seed and market assumptions. Full benchmark and rollback evidence are pending. Windows remains unverified.
+Excel for Mac 16.115.26112215 saved and reopened both two-pair workbooks. Each matched 37 captures, three ranked paths and 1,106 independent fields. The full benchmark changes the pair count to 1,000 and uses the same household facts, seed and market assumptions. Both 1,000-pair saves matched 2,033 captures, 53,002 independent fields and all three ranked ledgers. The receipt remained matching after reopening each workbook. Windows remains unverified.
 
-| Profile | VBA elapsed | Source SHA-256 | Mac save SHA-256 |
+| Profile and pairs | VBA elapsed | Source SHA-256 | Mac save SHA-256 |
 | --- | ---: | --- | --- |
-| Single | 6.359 s | `a931a678f5b3c9d0b6e37eb0330b9558f0f1221169fb5632a753b19580f90eca` | `590cde397678947fc00114c54ceaac3457b3876ef483cac7104c74462e6f9612` |
-| Joint | 4.876 s | `d2cef87a228b34231568c9f087803b952a522a4e4a06ede53af5d4ec37bb1e8f` | `90a1f361beff6541d5f9984b5432d1a489e78d19dd194fd0cc69d5f2075c3e35` |
+| Single, 2 | 6.359 s | `a931a678f5b3c9d0b6e37eb0330b9558f0f1221169fb5632a753b19580f90eca` | `590cde397678947fc00114c54ceaac3457b3876ef483cac7104c74462e6f9612` |
+| Joint, 2 | 4.876 s | `d2cef87a228b34231568c9f087803b952a522a4e4a06ede53af5d4ec37bb1e8f` | `90a1f361beff6541d5f9984b5432d1a489e78d19dd194fd0cc69d5f2075c3e35` |
+| Single, 1,000 | 169.609 s | `38c928b34e406ffe2a64ef8c6b0cb7524e34ec60ac0a10bb377cf54aae47c474` | `2f4589b84d79c96e4aad0e3c155466bf3a495bfb922f0139abeee2722259310f` |
+| Joint, 1,000 | 180.046 s | `28d17b42e1986de00de8378c8b1601b3bee7e5f49e03ebb500eb65879fbdda95` | `d0bf97dd11d3c0cd843d0bc3b9c019056487c3b71c2199c454156168a7a2ac72` |
 
 ## Verify ordered inputs
 
