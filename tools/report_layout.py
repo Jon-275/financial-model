@@ -355,7 +355,7 @@ def _style_inputs(root, styles, number_formats, active_fill, *, with_state_filin
     sections = {7, 15, 25, 32, 36, 42, 44, 46, 53, 58, 70, 73, 85, 100, 130}
     oregon_rows = state_catalog.OREGON_PAYROLL_ROWS if with_oregon_preview else ()
     if with_oregon_marketplace:
-        oregon_rows = (*oregon_rows, *state_catalog.OREGON_MARKETPLACE_ROWS.values())
+        oregon_rows = (*oregon_rows, *state_catalog.OREGON_MARKETPLACE_INPUT_ROWS)
     oregon_status_row = int(state_catalog.OREGON_STATUS[1:])
     editable = []
     for row in root.find(X + 'sheetData'):
