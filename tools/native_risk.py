@@ -1,6 +1,7 @@
 """Build a native Excel trial model from the same annual financial compiler."""
 import investment_results
 import irmaa_history
+from kansas_annual_preview import TRIAL_BASIS_COLUMNS
 import oregon_dated_settlement
 import oregon_state_details
 import oregon_workbook
@@ -16,7 +17,7 @@ from openpyxl.utils.cell import get_column_letter as L
 from filing_profile import HOUSEHOLD_COLUMN, MARKET_DISABLED_REASON, PROFILE_ROW
 from risk_engine.scenario import ONE_TIME_EXPENSE_ROWS
 from state_policy import (
-    CALIFORNIA_POLICY, FLORIDA_POLICY, MULTI_STATE_NATIVE_SCHEMA, MULTI_STATE_PREVIEW_MARKET_DISABLED,
+    CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_PREVIEW_INPUT_ROWS, MULTI_STATE_NATIVE_SCHEMA, MULTI_STATE_PREVIEW_MARKET_DISABLED,
     WORKBOOK_JURISDICTION_ERROR,
     WORKBOOK_JURISDICTION_ROW,
 )
@@ -88,7 +89,8 @@ def _settings(m):
 def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
                   with_single_native_profile: bool = False, with_irmaa_history: bool = False,
                   with_oregon_preview: bool = False, with_oregon_settlement: bool = False,
-                  with_oregon_marketplace: bool = False, with_oregon_state_details: bool = False) -> None:
+                  with_oregon_marketplace: bool = False, with_oregon_state_details: bool = False,
+                  with_kansas_trial: bool = False) -> None:
     """Instantiate the compiled financial formulas; do not maintain a second policy."""
     for source, target in MODEL_SHEETS.items():
         if source == 'Inputs':
@@ -103,6 +105,8 @@ def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool 
                 coverage = (oregon_state_details.COVERAGE.values() if with_oregon_state_details
                             else state_catalog.OREGON_MARKETPLACE_ROWS.values())
                 rows = (*rows, *sorted(row for pair in coverage for row in pair))
+            if with_kansas_trial:
+                rows = (*rows, WORKBOOK_JURISDICTION_ROW, *KANSAS_PREVIEW_INPUT_ROWS)
             for row in rows:
                 if row in investment_results.RETIRED_ROWS:
                     continue
@@ -129,6 +133,9 @@ def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool 
             if (with_oregon_preview and source == 'Funding_Calc' and isinstance(value, str)
                     and value.startswith(f"='{oregon_workbook.SHEET}'!")):
                 value = '=""'
+            if with_kansas_trial and source == 'Projection':
+                column = address.rstrip('0123456789')
+                address = f'{TRIAL_BASIS_COLUMNS.get(column, column)}{row}'
             m.put(target,address,_rename(value),style)
         m.shared[target] = deepcopy(m.shared[source])
     trial_inputs = MODEL_SHEETS['Inputs']
@@ -448,7 +455,8 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
               with_state_filing_preview: bool = False, with_state_filing_runtime: bool = False,
               with_state_catalog: bool = False, with_oregon_preview: bool = False,
               with_oregon_settlement: bool = False, with_oregon_full_horizon: bool = False,
-              with_oregon_marketplace: bool = False, with_oregon_state_details: bool = False) -> None:
+              with_oregon_marketplace: bool = False, with_oregon_state_details: bool = False,
+              with_kansas_trial: bool = False) -> None:
     """Build the trial ledger while retaining the release guard in verification mode."""
     if with_filing_identity and not (with_state_policy and with_single_native_profile and with_irmaa_history):
         raise ValueError('Native filing identity requires the guarded California diagnostic with dated Medicare history.')
@@ -470,11 +478,14 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
         raise ValueError('Oregon settlement requires the guarded Oregon preview.')
     if with_oregon_full_horizon and not with_oregon_settlement:
         raise ValueError('Full-horizon Oregon trials require the dated workbook settlement.')
+    if with_kansas_trial and (with_state_policy or not with_single_native_profile or with_irmaa_history):
+        raise ValueError('Use the separate Kansas household trial preview.')
     _settings(m)
     _clone_annual(m, baseline, with_state_policy=with_state_policy,
                   with_single_native_profile=with_single_native_profile, with_irmaa_history=with_irmaa_history,
                   with_oregon_preview=with_oregon_preview, with_oregon_settlement=with_oregon_settlement,
-                  with_oregon_marketplace=with_oregon_marketplace, with_oregon_state_details=with_oregon_state_details)
+                  with_oregon_marketplace=with_oregon_marketplace, with_oregon_state_details=with_oregon_state_details,
+                  with_kansas_trial=with_kansas_trial)
     _calendar_and_returns(m, with_state_policy=with_state_policy, with_single_native_profile=with_single_native_profile,
                           with_irmaa_history=with_irmaa_history, with_filing_identity=with_filing_identity,
                           with_filing_candidate=with_filing_candidate, with_multi_state_pilot=with_multi_state_pilot,
