@@ -176,6 +176,8 @@ def audit_capture_inputs(terminal: dict[str, dict[tuple[int, int], str]], annual
             local = set()
             owner = f'{sheet}!{letter(col)}{row}'
             for ref in references(formula, sheet):
+                if ref.is_cell(MARKET, number('BB'), 3):
+                    continue  # The preflight withholds the saved-batch signature.
                 if ref.sheet == RECEIPT:
                     require(ref.inside(receipt), f'{owner} reads outside the typed receipt')
                     local.update((RECEIPT, c, r) for c, r in coordinates(ref) & terminal[RECEIPT].keys())
@@ -187,8 +189,6 @@ def audit_capture_inputs(terminal: dict[str, dict[tuple[int, int], str]], annual
                     visited.add(ref)
                     if ref.sheet in STABLE or ref.is_cell('Risk_Trials', 2, 3):
                         continue
-                    if ref.is_cell(MARKET, number('BB'), 3):
-                        continue  # The preflight withholds the saved-batch signature.
                     if ref.sheet == STATE_DETAILS:
                         require(ref.inside(editor) and not coordinates(ref) & editor_formulas.keys(),
                                 f'{owner} reads a nonliteral Oregon editor source')

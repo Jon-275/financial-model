@@ -965,8 +965,9 @@ def main() -> None:
         kansas_annual_preview.configure(m, dated=with_kansas_dated, full_horizon=with_kansas_full_horizon)
     extra_sheets = []
     if ordered_inputs:
+        standalone_oregon = options.test_oregon_ordered_native_market
         put('Inputs', 'D136', ('TX' if options.test_ordered_state_catalog_runtime else
-                               'OR' if ordered_native else 'FL'))
+                               'OR' if standalone_oregon else 'FL'))
         if options.test_ordered_state_catalog_runtime:
             put('Inputs', 'G128', 'California only. Other states ignore this amount.')
         put('Inputs', 'D137', 'Single')
