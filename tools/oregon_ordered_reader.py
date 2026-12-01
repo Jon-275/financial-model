@@ -19,6 +19,7 @@ from oregon_market_runner import ORDERED_SCHEMA
 import oregon_state_details as details
 from risk_engine.oregon_marketplace import OregonMarketplaceCoverage, _PUBLISHED_BANDS, _PUBLISHED_GUIDELINE
 from risk_engine.oregon_projection import OregonProjectionYear
+from risk_engine.scenario import _allocation
 from state_catalog import ORDERED_NATIVE_EDITOR, ORDERED_NATIVE_SCHEMA, ORDERED_PREVIEW_EDITOR, ORDERED_PREVIEW_SCHEMA
 from state_catalog import ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_MARKETPLACE_PREVIEW_SCHEMA, OREGON_PREVIEW_SCHEMA
 
@@ -249,6 +250,18 @@ def _read_market_preflight(raw: Workbook, cached: Workbook | None, version: str,
     growth = _number(scenario(13), 'wage growth', -1, inf) if wages else 0.
     for credit_row in ((116, 117) if joint or marketplace else (116,)):
         _whole(scenario(credit_row), 'Marketplace credit (0 in this preflight)', 0, 0)
+    if cached is not None:
+        # B147 is a saved formula result. Its scoped literals may have changed
+        # since that formula was last calculated.
+        for row in (14, 25, 27, 34, 35, 44, 46, 47, 48, 51, 52, 68, 127, *((9, 54) if joint else ())):
+            scenario(row)
+        profiles = {row: _whole(scenario(row), 'investment profile', 1, 3) for row in (15, 16)}
+        fee = _number(form['B131'].value, 'annual investment fee', 0, 1)
+        if cached['Inputs']['B131'].value != fee:
+            raise ValueError('Recalculate the saved Oregon Plan Inputs investment fee.')
+        # Reprice the at-cost sleeve from the editable allocations. Cached
+        # computed return and yield cells alone cannot prove that scope.
+        _allocation(raw, {**profiles, 131: fee, **dict.fromkeys((17, 18, 63, 64, 65, 66), 0.)})
 
     editor = raw[details.SHEET]
     pairs = []
