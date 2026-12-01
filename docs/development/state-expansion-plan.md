@@ -107,3 +107,14 @@ Mac Excel 16.115.26112215 saved and reopened three fictional automatic-draw case
 | Single after the tax cliff | $21.18 funded the plan | `78bd18fa93d01cab633bcf634e727d0c4f5708c3792d5f9f26a2039c90844862` | `df1e1fc7393cc5e99fce3218a45f608933156e17522b4ae60ffdf76b51bd8592` |
 | Single with no funded draw | $0.02 left the smallest unpaid amount | `65cb383461fc892c0d85ef5f4e6eed3d6e7d37bf7be1873427f3c51ed568d396` | `ad4c9e34aeb7725cfe879f75b0628dc2668e905a21c11444fd165136f671b424` |
 | Joint, spouse draws first | $0.03 from owner 2 funded the plan | `657c30687e32e8b20b9a4d0db6d43218fce63135e6e3fb531c7a98b5088e9e5a` | `fcd92bf159b4f66ed363161bff71cc64ae4e8bc0c6f4d39e8185edd6f7c503dd` |
+
+### Missouri larger-balance Mac evidence
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional prepared worksheets on November 30, 2026. Each matched the independent tax, selected draw, payment order and dated owner balances. The interval search examined the full available cent range using the quotes below. Windows remains unverified.
+
+| Case | Draw by owner | Tax quotes evaluated | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | ---: | --- | --- |
+| Single, tax-cliff recovery | $21.18 | 23 | `e3a470124a9696962189d9210b9ce6b0504ff32cf6d7a2bc34a4e8df8fd8bb1e` | `e7d7c8a5bd9d773cf84b2b59021ecb279d6a0fc281b2832ded821413e5363ae8` |
+| Single, smallest shortfall | $10,000 | 6 | `dcfa48684d7aaa9a5fd095a4974661302b24f878c2968785a2a9661dfdb3e7f0` | `6b239fa3e21534818676eaa24d7205c3db6305734621f29f9582d978266ea97e` |
+| Joint, primary draws first | $8,000 and $5,079.95 | 273 | `9c72b24f1970a7cd805538e7f66161f9d032a17206f07c079782f45bb0a10429` | `532f8fae2b552143bfb6c611d651b36af06d010b6f900043f40b8a77885af0d7` |
+| Joint, spouse draws first | $5,079.95 and $8,000 | 269 | `7536606638585d2fe577e5576600459ae95d6dc2393ad82dd6159eb2a7dd4b83` | `4faba31d4e1cbc5249270ce1e4ea1efcfe27a731e04355e5d7dfe4d83f169599` |
