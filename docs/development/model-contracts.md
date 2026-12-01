@@ -486,6 +486,39 @@ The prepared workbook supports practical balances in the guarded 2027 case. The 
 3. Derive visibility from the outcome and signature. New or edited inputs yield missing or stale results. Invalid inputs direct users to their settings. An incomplete saved batch directs users to rerun. During a run, show progress in place of a current batch. On success, expose only a complete and matching batch. On cancel or error, restore workbook state and Excel settings, retain the prior batch for inspection, and mark the attempted run cancelled or failed. Retry starts from a fresh snapshot. A previously complete batch can be current again when matching inputs are restored and no blocking execution state remains. [Result status](../../tools/native_results.py) · [Restoration acceptance](../../tests/native_excel_acceptance.py)
 4. Keep Explore at 100 pairs, Final at 1,000, and retain the current custom range. Use a single validated count and seed, complete all stresses in each mode, and label completed mode/count in Summary and PDF. Keep default and stress results auditable when changing view. Users can continue to inspect and refresh saved workbooks in their original version. [Risk guide](../risk-analysis.md)
 
+#### Mac Excel review workbook evidence
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional cases on November 30, 2026. It matched the Single withdrawal and remaining balance, working Joint payroll and closing tax reserve, the spouse-only retirement withdrawal, and fractional payroll. Selecting FL in the Single workbook withheld the calculated result and showed “Choose MO on Plan Inputs.” Restoring MO recovered the same result. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| mo-single | `c1805981cbb6f9496e590a88bed3160f160afe8350477b9ae91cbe7705f70abd` | `3323b7e8da87c55eaf8e8b21ab17f56fcf0b052c0fa6f237ab5dc4bd3f43eca1` |
+| mo-working-joint | `3536f4a7928d3432d5b22e52dfe0931a9c2ed18a9f36e3c672e65b82f561813d` | `6add23c1880ea179453b1b5826f250554e6c8230489706b7d5d163801cff0257` |
+| mo-spouse-owner | `a3095979cebf50203fef0394ef001e1311391b03e8719b277e20fa759fd1269e` | `997bbcd5ff9f700e5f3ee6507f9ab5212c348a6404f148c369ec6d8220a8376f` |
+| mo-fractional-payroll | `2b825933b7348551035833401af7459dda6eecee813ceed0eba637914abebfb9` | `30a5ae9b2f272623be3635987cea21e544a5dd27bca7aa4338f033f8cbbfef12` |
+
+#### Mac Excel live two-year evidence
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened the three fictional cases and one spending edit on November 30, 2026. The Single budget change from $10 to $7 reduced the 2027 unpaid bills from $5 to $2. The 2028 draw changed from $10 to $9 and left $1 in the same account. The retiring Joint case carried $0.005 and used $15 from the spouse’s account. The working Joint case matched the $3,731.2708 indexed federal charge. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| mo-single-live | `81a261048847734dde0c25e38026da3d9555e68901003a6c045013d0be2c4aed` | `d51c723cfa1e6f6242e44e9c311f40551bddbd1f4ed6a8c2398190a7e2d4aa6b` |
+| mo-retiring-joint | `ff2ce5bf489d16753b3ab537eade5d4be9dc2ab55e1c334f94515b8bc454be4b` | `bf79589a5ab79e9830c21f399d22f1c48ad2cb28c6b860d8a3d82636c5cee3a0` |
+| mo-working-joint | `c45f9a65d22d1e9b814f35962948cd74151308b74a3b4d737172eabd9666af13` | `e8f64325d1aac261f0e0405220f332224d2db2a1bbac3af15947c2c41e818f1a` |
+| mo-single-spending-edit | `81a261048847734dde0c25e38026da3d9555e68901003a6c045013d0be2c4aed` | `2ddcf12594ce14d782884ab5973fccc0e7b869a696f3c9d21df64b312c27b0e0` |
+
+#### Mac Excel checks for larger live withdrawals
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened three fictional cases and one spending edit on November 30, 2026. A one-cent rise in the Single budget changed the selected 2027 draw from $50,000 to $50,021.16 and reduced the 2028 opening account to $19,978.84. The capped case retained $0.005 unpaid. In the Joint case, the spouse drew $35,111.47 and kept $34,888.53. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| mo-large-single | `96ab7ebdfeb6140e9128e206c79f22c265b4820e6636442e7a74b810036a97fc` | `a3a197f8f9cd8ce92afc8e4701313ce60f079ac545c5419649d4d86c48434e0e` |
+| mo-large-joint | `0fd0c373a1b3bbaa540a79887d8554e4073470ec8de2aa3b4dba0a058e64f84c` | `6e84d038a93c0d4cda7547ce422623402b0da82969a24f32c17e2c58dd8e0d56` |
+| mo-large-least-unpaid | `56b9e26907b25599391ed634ae70fc0d09fb4b251a88f6a84bd7515cf3c4773d` | `78b2cf9c75b771e1823cee4037f0842ceb8c583f9273755c56cde77ea2edfb66` |
+| mo-large-single-cliff | `96ab7ebdfeb6140e9128e206c79f22c265b4820e6636442e7a74b810036a97fc` | `2cc102bd58bedc5b300277d9556c68cfe5ad6fd654ef8ed1adf6731d3912685e` |
+
 ### Quantitative test strategy
 
 - For a performance-only change, require exact RNG vectors, paired identities, stress selection, publication counts, success classification, shortfall dates and rank keys. If the optimization changes reuse decisions, compare eligible cases to independently calculated uncached trials and record the proof. Reconcile numerical columns with existing tolerances, including both real and nominal series and all closing accounts. Exercise zero shocks, withdrawal-cliff cases, first/last trial ID, ties, irregular return/price paths, cuts and no cuts, and long-to-short horizon changes. Test trial ID partitions and reorderings against the serial reference. [Native RNG tests](../../tests/test_native_random.py) · [Calculation order acceptance](../../tests/native_order_acceptance.py)
