@@ -5,12 +5,25 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from model_plan import _arguments
+from oregon_native_acceptance import desktop_vba
 from package_macro import _runner_source, package_macro, verify_project
 from test_risk_ordered_state_catalog_preflight import build
 from test_risk_oregon_ordered_marketplace import edit_state_cell
 
 
 class SharedCatalogRunnerTests(TestCase):
+    def test_excel_saved_shared_vba_normalizes_observed_right_builtin(self) -> None:
+        """Accept Excel's built-in casing while retaining literal and operation checks."""
+        reviewed = 'RequireText Right$(context, Len(tail)), "Right$(expected)"'
+        observed = reviewed.replace('Right$(context', 'right$(context')
+        expected = desktop_vba(reviewed, ordered=True, shared=True)
+        self.assertEqual(desktop_vba(observed, ordered=True, shared=True), expected)
+        self.assertNotEqual(desktop_vba(observed, ordered=True), desktop_vba(reviewed, ordered=True))
+        self.assertNotEqual(desktop_vba(observed.replace('Right$(expected)', 'right$(expected)'),
+                                        ordered=True, shared=True), expected)
+        self.assertNotEqual(desktop_vba(observed.replace('Len(tail)', 'Len(other)'),
+                                        ordered=True, shared=True), expected)
+
     def test_candidate_has_its_own_option(self) -> None:
         """Keep the shared native and diagnostic package contracts distinct."""
         options = _arguments(('--test-ordered-state-catalog-native', 'source.xlsx', 'plan.json'))
