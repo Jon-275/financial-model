@@ -1,9 +1,10 @@
-"""Confirm Single Oregon Marketplace coverage in a disposable dated worksheet."""
+"""Confirm Oregon Marketplace coverage in a disposable dated worksheet."""
 
 from collections.abc import Callable
 from types import ModuleType
 
 from oregon_workbook import ACTIVE
+from oregon_year_context import DATED_SCHEDULE
 from risk_engine.oregon_marketplace import _PUBLISHED_BANDS, _PUBLISHED_GUIDELINE
 from state_catalog import OREGON_MARKETPLACE_ROWS as CONFIRMATION_ROWS
 
@@ -12,17 +13,21 @@ CASH_BREAKS = ('1', '1.33', '4')
 # The highest derivative of the statutory MAGI times its rate is .1958 at 300%.
 # The existing Oregon proof allows combined federal tax and lost PTC up to .75.
 MAX_FEDERAL_SLOPE = '0.5542'
+GUIDELINE_CHECK = 'B5'
+CONTRIBUTION_CHECK = 'B6'
 
 
 def configure_inputs(model: ModuleType) -> None:
     """Expose a literal yes or no for each selected scenario and year."""
-    for year, row in CONFIRMATION_ROWS.items():
-        model.put('Inputs', f'A{row}', f'Confirmed Marketplace eligibility in {year}', 'label')
-        model.put('Inputs', f'B{row}', f'=INDEX($D{row}:$F{row},1,$B$4)', 'input_active')
-        for column in 'DEF':
-            model.put('Inputs', f'{column}{row}', '', 'input')
-        model.put('Inputs', f'G{row}',
-                  'Enter 1 if eligible all year across the modeled income range, or 0 if no credit.', 'note')
+    for year, rows in CONFIRMATION_ROWS.items():
+        for adult, row in zip(('Primary', 'Spouse'), rows, strict=True):
+            model.put('Inputs', f'A{row}', f'{adult} Marketplace eligibility in {year}', 'label')
+            model.put('Inputs', f'B{row}', f'=INDEX($D{row}:$F{row},1,$B$4)', 'input_active')
+            for column in 'DEF':
+                model.put('Inputs', f'{column}{row}', '', 'input')
+            model.put('Inputs', f'G{row}',
+                      'Enter 1 if eligible all year across modeled incomes, or 0 if no credit.', 'note')
+    _configure_policy_checks(model)
 
 
 def _exact_number(cell: str, value: float) -> str:
@@ -30,59 +35,91 @@ def _exact_number(cell: str, value: float) -> str:
     return f'AND(ISNUMBER({cell}),NOT(_xlfn.ISFORMULA({cell})),GESTEP({cell},{value}),GESTEP({value},{cell}))'
 
 
-def scope_checks() -> list[tuple[str, str]]:
-    """Validate raw inputs and the pinned policy without depending on projection cells."""
+def _configure_policy_checks(model: ModuleType) -> None:
+    """Check published literals without expanding the main scope formula."""
     tax = 'Tax_Tables!'
     guideline = (('A214', 2026), ('A215', 2027), ('B215', _PUBLISHED_GUIDELINE['Single']),
                  ('C215', _PUBLISHED_GUIDELINE['MFJ']))
+    guidelines = ','.join(_exact_number(f'{tax}${address[0]}${address[1:]}', amount)
+                          for address, amount in guideline)
+    contributions = ','.join(_exact_number(f'{tax}${column}${row}', amount)
+                             for row, band in enumerate(_PUBLISHED_BANDS, 221)
+                             for column, amount in zip('ABCD', band, strict=True))
+    for cell, label, literals in (
+        (GUIDELINE_CHECK, 'Marketplace poverty guideline verified', guidelines),
+        (CONTRIBUTION_CHECK, 'Marketplace contribution table verified', contributions),
+    ):
+        model.put(DATED_SCHEDULE, 'A' + cell[1:], label, 'label')
+        model.put(DATED_SCHEDULE, cell, f'=IFERROR(AND({literals}),FALSE())')
+
+
+def _literal_status(row: int) -> str:
+    """Require a literal 0 or 1 that matches its selected row."""
+    raw = f'INDEX(D{row}:F{row},1,B4)'
+    return (f'AND(NOT(ISBLANK({raw})),ISNUMBER({raw}),NOT(_xlfn.ISFORMULA({raw})),'
+            f'_xlfn.ISFORMULA(B{row}),B{row}={raw},OR(B{row}=0,B{row}=1))')
+
+
+def scope_checks() -> list[tuple[str, str]]:
+    """Validate filing, year and member facts before the projection is enabled."""
+    joint = 'EXACT(B137,"Joint")'
     checks = [
-        ('EXACT(B137,"Single")', 'Use Single filing for this Oregon Marketplace preview'),
+        (f'OR({joint},EXACT(B137,"Single"))', 'Use Single or Joint filing for this Oregon Marketplace preview'),
         ('AND(B116=0,B117=0,B14>=0)', 'Use the dated Oregon Marketplace eligibility inputs and nonnegative inflation'),
-        ('AND(' + ','.join(_exact_number(f'{tax}${address[0]}${address[1:]}', amount)
-                           for address, amount in guideline) + ')',
+        (f'AND(_xlfn.ISFORMULA({DATED_SCHEDULE}!{GUIDELINE_CHECK}),{DATED_SCHEDULE}!{GUIDELINE_CHECK})',
          'Restore the published Marketplace poverty guideline'),
-        ('AND(' + ','.join(_exact_number(f'{tax}${column}${row}', amount)
-                           for row, band in enumerate(_PUBLISHED_BANDS, 221)
-                           for column, amount in zip('ABCD', band, strict=True)) + ')',
+        (f'AND(_xlfn.ISFORMULA({DATED_SCHEDULE}!{CONTRIBUTION_CHECK}),{DATED_SCHEDULE}!{CONTRIBUTION_CHECK})',
          'Restore the published Marketplace contribution table'),
     ]
-    for offset, row in enumerate(CONFIRMATION_ROWS.values(), 1):
-        raw = f'INDEX(D{row}:F{row},1,B4)'
+    for offset, (primary, spouse) in enumerate(CONFIRMATION_ROWS.values(), 1):
+        primary_on, spouse_on = f'B{primary}=1', f'B{spouse}=1'
         active = f'B53>=B8+{offset}'
-        confirmed = f'AND({active},B{row}=1)'
-        age = f'B8+{offset}'
+        confirmed = f'AND({active},OR({primary_on},{spouse_on}))'
+        primary_age, spouse_age = f'B8+{offset}', f'B9+{offset}'
+        spouse_raw = f'INDEX(D{spouse}:F{spouse},1,B4)'
+        absent = f'AND(_xlfn.ISFORMULA(B{spouse}),B{spouse}=0,OR(ISBLANK({spouse_raw}),{_literal_status(spouse)}))'
+        benchmark = f'IF(AND({primary_on},{spouse_on}),B118,IF({primary_on},B119,B120))'
         checks.extend((
-            (f'IF({active},AND(NOT(ISBLANK({raw})),ISNUMBER({raw}),NOT(_xlfn.ISFORMULA({raw})),'
-             f'_xlfn.ISFORMULA(B{row}),B{row}={raw},OR(B{row}=0,B{row}=1)),TRUE())',
-             'Enter 0 or 1 for Oregon Marketplace eligibility in each active year'),
-            (f'IF({confirmed},{age}>=B10,TRUE())', 'Confirm Marketplace eligibility only after retirement'),
-            (f'IF({confirmed},AND({age}>=18,{age}<65,{age}<B104),TRUE())',
+            (f'IF({active},{_literal_status(primary)},TRUE())',
+             'Enter 0 or 1 for primary Marketplace eligibility in each active year'),
+            (f'IF(AND({active},{joint}),{_literal_status(spouse)},TRUE())',
+             'Enter 0 or 1 for spouse Marketplace eligibility in each active year'),
+            (f'IF(AND({active},NOT({joint})),{absent},TRUE())', 'Leave spouse eligibility blank or 0 for Single'),
+            (f'IF({confirmed},{primary_age}>=B10,TRUE())', 'Confirm Marketplace eligibility only after retirement'),
+            (f'IF({confirmed},AND(IF({primary_on},AND({primary_age}>=18,{primary_age}<65,{primary_age}<B104),TRUE()),'
+             f'IF({spouse_on},AND({spouse_age}>=18,{spouse_age}<65,{spouse_age}<B105),TRUE())),TRUE())',
              'Confirm Marketplace eligibility before age 65 and before Medicare'),
-            (f'IF({confirmed},AND(B101=1,B102=1,B106>0,B119>0),TRUE())',
-             'Enter the Marketplace enrollment premium and a primary-only benchmark premium'),
+            (f'IF({confirmed},AND(B101=1,IF({primary_on},AND(B102=1,B106>0),TRUE()),'
+             f'IF({spouse_on},AND(B103=1,B107>0),TRUE()),{benchmark}>0),TRUE())',
+             'Enter each Marketplace premium and the benchmark for the eligible adults'),
         ))
     return checks
 
 
 def annual_guard(year: int, p: Callable[[str], str], h: Callable[[str], str], prior_tax_index: str) -> str:
     """Ensure the local ledger's coverage is ready before pricing any draw."""
-    confirmed = f'Inputs!$B${CONFIRMATION_ROWS[year]}'
-    guideline = f'Tax_Tables!$B$215*{prior_tax_index}'
+    primary, spouse = (f'Inputs!$B${row}' for row in CONFIRMATION_ROWS[year])
+    joint = f'EXACT({p("F")},"MFJ")'
+    single = f'EXACT({p("F")},"Single")'
+    guideline = f'IF({joint},Tax_Tables!$C$215,Tax_Tables!$B$215)*{prior_tax_index}'
     premiums = [h(column) for column in ('M', 'N', 'O')]
     numeric = ','.join(f'ISNUMBER({value})' for value in premiums)
     zeros = ','.join(f'{value}=0' for value in premiums)
-    enrolled = (f'AND(EXACT({h("D")},"Marketplace"),{p("E")}<>"Working",{h("W")}=0,'
-                f'{h("F")}>0,{h("M")}={h("F")},{h("N")}>0,{h("O")}={guideline},{h("O")}>0,'
-                f'{h("P")}>={h("M")},MAX({",".join(premiums)})<=10000000)')
-    return (f'AND(EXACT({p("F")},"Single"),{h("A")}={year},{h("U")}={confirmed},{h("V")}=0,'
-            f'{numeric},IF({confirmed}=1,{enrolled},AND({zeros})))')
+    enrollment = f'IF({primary}=1,{h("F")},0)+IF({spouse}=1,{h("G")},0)'
+    covered_primary = f'IF({primary}=1,AND(EXACT({h("D")},"Marketplace"),{h("W")}=0,{h("F")}>0),TRUE())'
+    covered_spouse = f'IF({spouse}=1,AND(EXACT({h("E")},"Marketplace"),{h("X")}=0,{h("G")}>0),TRUE())'
+    enrolled = (f'AND({covered_primary},{covered_spouse},{p("E")}<>"Working",{h("M")}={enrollment},'
+                f'{h("N")}>0,{h("O")}={guideline},{h("O")}>0,{h("P")}>={h("M")},MAX({",".join(premiums)})<=10000000)')
+    return (f'AND(OR({joint},AND({single},{spouse}=0)),{h("A")}={year},{h("U")}={primary},{h("V")}={spouse},'
+            f'{numeric},IF(OR({primary}=1,{spouse}=1),{enrolled},AND({zeros})))')
 
 
 def bind_healthcare(model: ModuleType) -> None:
     """Bind the year-specific confirmation and display the selected credit once."""
-    for projection_row, confirmation in enumerate(CONFIRMATION_ROWS.values(), 6):
+    for projection_row, (primary, spouse) in enumerate(CONFIRMATION_ROWS.values(), 6):
         for column, replacement in (
-            ('U', f'Inputs!$B${confirmation}'),
+            ('U', f'Inputs!$B${primary}'),
+            ('V', f'Inputs!$B${spouse}'),
             ('R', f'IF(ISNUMBER({model.cf("AC", projection_row)}),{model.cf("AC", projection_row)},"")'),
         ):
             address = f'{column}{projection_row}'
