@@ -1,4 +1,4 @@
-"""Search a guarded 2027 Missouri Joint cash case in a caller-chosen owner order."""
+"""Search a guarded Missouri Joint cash case in a caller-chosen owner order."""
 
 from bisect import bisect_left
 from collections.abc import Callable, Iterator
@@ -13,17 +13,18 @@ from .missouri_cash_intervals import (
 )
 from .missouri_cash_oracle import Missouri2027CashSettlement
 from .missouri_funding import (
-    Missouri2027OwnerFundingQuote, MissouriFundingInputs, MissouriOwnerDraw, quote_missouri_2027_owner_draws,
+    MissouriOwnerFundingQuote, MissouriFundingInputs, MissouriOwnerDraw, _quote_missouri_forecast_owner_draws,
 )
 from .missouri_tax import (
     _FEDERAL_DEDUCTION_BOUNDS, _PRIVATE_PENSION_CAP, _PRIVATE_PENSION_COMBINED_LIMIT, _primary_income_percent,
 )
+from .missouri_tax_forecast import MissouriFundingBasis
 from .tax import TaxTables
 
 
 def _joint_spans(
     brackets: MissouriBracketForecast, first_limit: int, capacity: int,
-    quote: Callable[[int], Missouri2027OwnerFundingQuote],
+    quote: Callable[[int], MissouriOwnerFundingQuote],
 ) -> Iterator[tuple[int, int]]:
     """Split at changes in draw owner, deductions, rounded share and either tax band."""
     end = capacity + 1
@@ -55,6 +56,22 @@ def _joint_spans(
 
 def settle_missouri_2027_joint_cash(
     brackets: MissouriBracketForecast, tables: TaxTables, income: MissouriFundingInputs,
+    owners: tuple[MissouriOwnerDraw, MissouriOwnerDraw], *, first_owner: int,
+    cash_before_draw_cents: int, bills_due_cents: int,
+    cash_adjustment: Decimal = Decimal(0), capture_intervals: bool = False,
+) -> Missouri2027CashSettlement:
+    """Use the existing 2027 Joint entry point with an explicit 2027 chart."""
+    if not isinstance(brackets, MissouriBracketForecast):
+        raise ValueError('Supply an explicit Missouri 2027 bracket forecast.')
+    return _settle_missouri_joint_cash(
+        brackets, tables, income, owners, first_owner=first_owner,
+        cash_before_draw_cents=cash_before_draw_cents, bills_due_cents=bills_due_cents,
+        cash_adjustment=cash_adjustment, capture_intervals=capture_intervals,
+    )
+
+
+def _settle_missouri_joint_cash(
+    basis: MissouriFundingBasis, tables: TaxTables, income: MissouriFundingInputs,
     owners: tuple[MissouriOwnerDraw, MissouriOwnerDraw], *, first_owner: int,
     cash_before_draw_cents: int, bills_due_cents: int,
     cash_adjustment: Decimal = Decimal(0), capture_intervals: bool = False,
@@ -94,7 +111,8 @@ def settle_missouri_2027_joint_cash(
         raise ValueError(f'The Missouri Joint search has a maximum of ${MAX_AGI:,} of income plus accessible draws.')
     if sum(allocated) != ordinary or any(amount != amount.quantize(Decimal('.01')) for amount in (ordinary, *allocated)):
         raise ValueError('Missouri Joint ordinary income must match the two owner amounts exactly in whole cents.')
-    opening = quote_missouri_2027_owner_draws(brackets, 'MFJ', tables, income, owners)
+    opening = _quote_missouri_forecast_owner_draws(basis, 'MFJ', tables, income, owners)
+    chart = basis if isinstance(basis, MissouriBracketForecast) else basis.state_chart
     first_limit = limits[first_owner - 1]
 
     def draws(cents: int) -> tuple[int, int]:
@@ -104,12 +122,12 @@ def settle_missouri_2027_joint_cash(
         return (first, remainder) if first_owner == 1 else (remainder, first)
 
     @cache
-    def quote(cents: int) -> Missouri2027OwnerFundingQuote:
+    def quote(cents: int) -> MissouriOwnerFundingQuote:
         """Cache each distinct policy quote used to locate the boundaries."""
         if cents == 0:
             return opening
         changes = tuple(replace(owner, withdrawal=draw / 100) for owner, draw in zip(owners, draws(cents), strict=True))
-        return quote_missouri_2027_owner_draws(brackets, 'MFJ', tables, income, changes)
+        return _quote_missouri_forecast_owner_draws(basis, 'MFJ', tables, income, changes)
 
     def margin(cents: int) -> Decimal:
         """Use the unrounded, current-tax cash comparison of the exhaustive oracle."""
@@ -117,7 +135,7 @@ def settle_missouri_2027_joint_cash(
 
     evidence: list[CashIntervalEvidence] = []
     selected, selected_margin = select_cash_cent(
-        _joint_spans(brackets, first_limit, capacity, quote), margin, evidence=evidence if capture_intervals else None,
+        _joint_spans(chart, first_limit, capacity, quote), margin, evidence=evidence if capture_intervals else None,
     )
     return Missouri2027CashSettlement(
         first_owner, cash_before_draw_cents, bills_due_cents, draws(selected), selected_margin,

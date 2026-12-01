@@ -1,4 +1,4 @@
-"""Search all eligible cent intervals for one restricted 2027 Missouri Single case."""
+"""Search eligible cent intervals for a restricted Missouri Single case."""
 
 from bisect import bisect_left
 from collections.abc import Callable, Iterator
@@ -12,14 +12,17 @@ from .missouri_cash_intervals import (
     MAX_AGI, MAX_CASH_CENTS, CashIntervalEvidence, band_spans, first_true, require_cash_adjustment, select_cash_cent,
 )
 from .missouri_cash_oracle import Missouri2027CashSettlement
-from .missouri_funding import Missouri2027OwnerFundingQuote, MissouriFundingInputs, MissouriOwnerDraw, quote_missouri_2027_owner_draws
+from .missouri_funding import (
+    MissouriOwnerFundingQuote, MissouriFundingInputs, MissouriOwnerDraw, _quote_missouri_forecast_owner_draws,
+)
 from .missouri_tax import _FEDERAL_DEDUCTION_BOUNDS, _PRIVATE_PENSION_CAP, _PRIVATE_PENSION_SINGLE_LIMIT
+from .missouri_tax_forecast import MissouriFundingBasis
 from .tax import TaxTables
 
 
 def _cash_spans(
     brackets: MissouriBracketForecast, ordinary: float, capacity: int,
-    quote: Callable[[int], Missouri2027OwnerFundingQuote],
+    quote: Callable[[int], MissouriOwnerFundingQuote],
 ) -> Iterator[tuple[int, int]]:
     """Yield ascending cent spans without federal deduction or state-chart jumps."""
     cuts = {0, capacity + 1, min(capacity + 1, 100 * _PRIVATE_PENSION_CAP + 1)}
@@ -41,7 +44,21 @@ def settle_missouri_2027_single_cash(
     owner: MissouriOwnerDraw, *, cash_before_draw_cents: int, bills_due_cents: int,
     cash_adjustment: Decimal = Decimal(0), capture_intervals: bool = False,
 ) -> Missouri2027CashSettlement:
-    """Find the first funded or earliest best-margin cent for one ordinary-income filer.
+    """Use the existing 2027 Single entry point with an explicit 2027 chart."""
+    if not isinstance(brackets, MissouriBracketForecast):
+        raise ValueError('Supply an explicit Missouri 2027 bracket forecast.')
+    return _settle_missouri_single_cash(
+        brackets, tables, income, owner, cash_before_draw_cents=cash_before_draw_cents, bills_due_cents=bills_due_cents,
+        cash_adjustment=cash_adjustment, capture_intervals=capture_intervals,
+    )
+
+
+def _settle_missouri_single_cash(
+    basis: MissouriFundingBasis, tables: TaxTables, income: MissouriFundingInputs,
+    owner: MissouriOwnerDraw, *, cash_before_draw_cents: int, bills_due_cents: int,
+    cash_adjustment: Decimal = Decimal(0), capture_intervals: bool = False,
+) -> Missouri2027CashSettlement:
+    """Find the first funded or earliest best-margin cent under the dated forecast.
 
     Use owner 1, age 60–64, without a blindness or disability claim or pension. The initial
     income and accessible draw together may reach $200,000. Federal payroll
@@ -71,15 +88,16 @@ def settle_missouri_2027_single_cash(
         raise ValueError(f'The Missouri Single search has a maximum of ${MAX_AGI:,} of income plus accessible draws.')
     if ordinary != ordinary.quantize(Decimal('.01')):
         raise ValueError('Enter Missouri Single ordinary income in whole cents.')
-    opening = quote_missouri_2027_owner_draws(brackets, 'Single', tables, income, (owner,))
+    opening = _quote_missouri_forecast_owner_draws(basis, 'Single', tables, income, (owner,))
+    chart = basis if isinstance(basis, MissouriBracketForecast) else basis.state_chart
 
     @cache
-    def quote(cents: int) -> Missouri2027OwnerFundingQuote:
+    def quote(cents: int) -> MissouriOwnerFundingQuote:
         """Cache the existing forecast quote for each distinct candidate."""
         if cents == 0:
             return opening
         proposed = replace(owner, withdrawal=cents / 100)
-        return quote_missouri_2027_owner_draws(brackets, 'Single', tables, income, (proposed,))
+        return _quote_missouri_forecast_owner_draws(basis, 'Single', tables, income, (proposed,))
 
     def margin(cents: int) -> Decimal:
         """Use the exhaustive oracle's unrounded cash comparison."""
@@ -87,7 +105,7 @@ def settle_missouri_2027_single_cash(
 
     evidence: list[CashIntervalEvidence] = []
     selected, chosen_margin = select_cash_cent(
-        _cash_spans(brackets, income.ordinary_income, capacity, quote), margin,
+        _cash_spans(chart, income.ordinary_income, capacity, quote), margin,
         evidence=evidence if capture_intervals else None,
     )
     return Missouri2027CashSettlement(

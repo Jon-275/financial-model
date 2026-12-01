@@ -1,4 +1,4 @@
-"""Price owner-specific private retirement withdrawals in the 2027 Missouri forecast."""
+"""Price owner-specific private retirement withdrawals in dated Missouri forecasts."""
 
 from dataclasses import dataclass, fields, replace
 from decimal import Decimal
@@ -11,7 +11,10 @@ from state_policy import FLORIDA_POLICY
 from .missouri_bracket_forecast import MissouriBracketForecast
 from .missouri_owner_handoff import MissouriIncomeByOwner, _price_classified_owner_income
 from .missouri_tax import MissouriOwner
-from .missouri_tax_forecast import Missouri2027TaxForecast, estimate_missouri_2027_tax
+from .missouri_tax_forecast import (
+    Missouri2027TaxForecast, Missouri2028PolicyForecast, Missouri2028TaxForecast, MissouriFundingBasis,
+    _estimate_missouri_2028_tax, estimate_missouri_2027_tax,
+)
 from .tax import TaxInputs, TaxResult, TaxTables
 
 
@@ -88,14 +91,14 @@ class MissouriOwnerDraw:
 
 
 @dataclass(frozen=True, slots=True)
-class Missouri2027OwnerFundingQuote:
+class MissouriOwnerFundingQuote:
     """Record the proposed transactions, both tax calculations and owner amounts."""
 
     draws: tuple[MissouriOwnerDraw, ...]
     owner_income: tuple[MissouriOwner, ...]
     federal: TaxResult
     eligible_federal_income_tax: float
-    missouri: Missouri2027TaxForecast
+    missouri: Missouri2027TaxForecast | Missouri2028TaxForecast
     federal_payroll_tax: float
 
     @property
@@ -133,6 +136,9 @@ class Missouri2027OwnerFundingQuote:
         return tuple(draw.accessible_balance - draw.withdrawal for draw in self.draws)
 
 
+Missouri2027OwnerFundingQuote = MissouriOwnerFundingQuote
+
+
 def quote_missouri_2027_owner_draws(
     brackets: MissouriBracketForecast, filing: str, tables: TaxTables, income: MissouriFundingInputs,
     draws: tuple[MissouriOwnerDraw, ...],
@@ -145,6 +151,16 @@ def quote_missouri_2027_owner_draws(
     """
     if not isinstance(brackets, MissouriBracketForecast):
         raise ValueError('Supply an explicit Missouri 2027 bracket forecast.')
+    return _quote_missouri_forecast_owner_draws(brackets, filing, tables, income, draws)
+
+
+def _quote_missouri_forecast_owner_draws(
+    basis: MissouriFundingBasis, filing: str, tables: TaxTables, income: MissouriFundingInputs,
+    draws: tuple[MissouriOwnerDraw, ...],
+) -> MissouriOwnerFundingQuote:
+    """Price an owner draw with the admitted state and federal basis for its own year."""
+    if not isinstance(basis, (MissouriBracketForecast, Missouri2028PolicyForecast)):
+        raise ValueError('Supply a dated Missouri forecast.')
     if filing not in ('Single', 'MFJ'):
         raise ValueError('Missouri funding requires Single or MFJ.')
     expected = (1,) if filing == 'Single' else (1, 2)
@@ -166,11 +182,14 @@ def quote_missouri_2027_owner_draws(
         qualified_private_pension=draw.income.qualified_private_pension + draw.withdrawal,
     ) for draw in draws)
     federal, allocated = _price_classified_owner_income(
-        brackets.year, filing, tables, income, owners,
+        basis.year, filing, tables, income, owners,
         traditional_draw=fsum(draw.withdrawal for draw in draws), conversion=0, realized_gain=0,
+        federal_index=float(basis.federal_index) if isinstance(basis, Missouri2028PolicyForecast) else 1,
     )
     # Missouri §143.171 uses federal Chapter 1 income tax for this no-credit case.
     eligible = federal.federal_ordinary + federal.federal_gains + federal.amt
     primary, *spouse = allocated
-    missouri = estimate_missouri_2027_tax(brackets, filing, primary, eligible, *spouse)
-    return Missouri2027OwnerFundingQuote(draws, allocated, federal, eligible, missouri, income.payroll_tax)
+    missouri = (estimate_missouri_2027_tax(basis, filing, primary, eligible, *spouse)
+                if isinstance(basis, MissouriBracketForecast)
+                else _estimate_missouri_2028_tax(basis, filing, primary, eligible, *spouse))
+    return MissouriOwnerFundingQuote(draws, allocated, federal, eligible, missouri, income.payroll_tax)
