@@ -7,6 +7,7 @@ from openpyxl.utils.cell import absolute_coordinate
 
 from state_catalog import (
     ORDERED_MARKETPLACE_NATIVE_EDITOR, ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_NATIVE_EDITOR, ORDERED_PREVIEW_EDITOR,
+    ORDERED_RETIREMENT_GUARD_EDITOR,
 )
 
 SHEET = 'State Details'
@@ -14,7 +15,7 @@ VERSION = 'ordered-oregon-marketplace-v1'
 MARKET_PREFLIGHT_VERSION = 'ordered-oregon-market-preflight-v1'
 PREFLIGHT_SCHEMA = 'retirement-risk-oregon-ordered-preflight-v1'
 NATIVE_VERSION = 'ordered-oregon-native-market-v1'
-MARKETPLACE_VERSIONS = (VERSION, ORDERED_MARKETPLACE_PREVIEW_EDITOR)
+MARKETPLACE_VERSIONS = (VERSION, ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_RETIREMENT_GUARD_EDITOR)
 DIAGNOSTIC_VERSIONS = (*MARKETPLACE_VERSIONS, MARKET_PREFLIGHT_VERSION, ORDERED_PREVIEW_EDITOR)
 VERSIONS = (*DIAGNOSTIC_VERSIONS, NATIVE_VERSION, ORDERED_NATIVE_EDITOR, ORDERED_MARKETPLACE_NATIVE_EDITOR)
 PAYROLL_VERSIONS = (MARKET_PREFLIGHT_VERSION, NATIVE_VERSION, ORDERED_PREVIEW_EDITOR, ORDERED_NATIVE_EDITOR)
@@ -108,7 +109,7 @@ def configure(put: Callable[[str, str, object, str | None], None], *, hours_only
         put(SHEET, 'A10', note, 'report_caption')
     else:
         put(SHEET, 'A10', 'Confirm public coverage, Medicare and employer coverage before entering 1.', 'report_caption')
-        if version in (ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_MARKETPLACE_NATIVE_EDITOR):
+        if version in (ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_MARKETPLACE_NATIVE_EDITOR, ORDERED_RETIREMENT_GUARD_EDITOR):
             put(SHEET, 'A16', 'Enter 0 or 1 for both years. A stress can reach 2028 after a shorter base plan ends.',
                 'report_caption')
     put(SHEET, 'A11', 'Oregon employee payroll', 'detail_band')

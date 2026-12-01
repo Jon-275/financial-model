@@ -171,6 +171,17 @@ The same native package passed five-pair comparisons on CA Joint, FL Single and 
 
 The fictional plans use the supported ordinary-income and Marketplace scope. Broader public qualification still needs the eligible retirement-credit cases, the shared release package, and matching print and guides. Windows remains unverified.
 
+### Oregon retirement-income credit guard
+
+On November 30, 2026, Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional cases. The guard checks possible year-end eligibility through 2031. The worksheet withholds Oregon calculations if a qualifying taxable pension could arise and the credit is absent from funding. Windows remains unverified.
+
+| Case | Confirmed result | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- | --- |
+| Oregon with no eligible payout | Base and trial matched the independent receipt | `4c5a0afef6f1cc60a3e3a60755ac118f9ef5ea506ab84ecb439d7bd3c205e3a4` | `3ff3865859c04c5648ea5832a28d12a2cf0c4955e3d26df583b4538a245587ca` |
+| Oregon, possible eligibility only in a later stress year | Withheld both base and trial | `c78185bc95d9bf36fe8a2d866b2f1ba69f1a8187266d5928eaae3b62628b3d2e` | `580bbfe48c821b0c03702b7acbc2474a72ef022135da53eccd6f430925497b65` |
+| Florida with dormant Oregon inputs | Base and trial admitted with Oregon scope inactive | `a907b0ec60866a9bbc090165e2a6517856ab09487d4728bbd27fdb53c793048d` | `712f9bd5b928e7a3613b3739cc718bf8e526520a9b5f80ed0f8733878ba5dafc` |
+| Texas with dormant Oregon inputs | Base and trial admitted with Oregon scope inactive | `236a81dc5bf2714a5b2f82529ab58268cf4b6a9aff36f9ecb425a29ba1821186` | `e7285cadef1881deab0ba0842a439743544568db5fa8741cae2eec0d1119be5d` |
+
 A local integration rehearsal combined the planned tax, worksheet, runner and report changes. The combined set passed 267 risk tests, 175 native tests, the report and documentation checks, and the Kansas, Oregon and separate-return Calc fixtures. The Texas Calc comparison also matched Florida and legacy California and exercised two Roth conversion amounts.
 
 ## Build in this order

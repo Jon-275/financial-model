@@ -729,6 +729,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Check four resident states with the ordered editor and live trials.')
     states.add_argument('--test-ordered-state-catalog-marketplace-preflight', action='store_true',
                         help='Inspect dated Oregon Marketplace paths in the shared macro-free workbook.')
+    states.add_argument('--test-ordered-state-catalog-retirement-credit-guard', action='store_true',
+                        help='Withhold potentially eligible Oregon retirement-income credit scenarios.')
     states.add_argument('--test-ordered-state-catalog-marketplace-native', action='store_true',
                         help='Author a private native candidate for dated Oregon Marketplace coverage.')
     states.add_argument('--test-ordered-state-catalog-native', action='store_true',
@@ -769,6 +771,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_oregon_ordered_native_market
             or options.test_ordered_state_catalog_preflight
             or options.test_ordered_state_catalog_native
+            or options.test_ordered_state_catalog_retirement_credit_guard
             or options.test_ordered_state_catalog_marketplace_preflight
             or options.test_ordered_state_catalog_marketplace_native
             or options.test_oregon_market_receipt
@@ -794,7 +797,8 @@ def main() -> None:
     marketplace_native = options.test_ordered_state_catalog_marketplace_native
     shared_native = options.test_ordered_state_catalog_native or marketplace_native
     ordered_native = options.test_oregon_ordered_native_market or shared_native
-    marketplace_preflight = options.test_ordered_state_catalog_marketplace_preflight
+    retirement_credit_guard = options.test_ordered_state_catalog_retirement_credit_guard
+    marketplace_preflight = options.test_ordered_state_catalog_marketplace_preflight or retirement_credit_guard
     shared_preflight = options.test_ordered_state_catalog_preflight or marketplace_preflight
     native_oregon = options.test_oregon_native_market or ordered_native
     with_oregon_full_horizon = options.test_oregon_full_horizon or native_oregon or preflight or shared_preflight
@@ -802,6 +806,7 @@ def main() -> None:
     payroll_editor = (state_catalog.ORDERED_MARKETPLACE_NATIVE_EDITOR if marketplace_native else
                       state_catalog.ORDERED_NATIVE_EDITOR if shared_native else
                       oregon_state_details.NATIVE_VERSION if ordered_native else
+                      state_catalog.ORDERED_RETIREMENT_GUARD_EDITOR if retirement_credit_guard else
                       state_catalog.ORDERED_MARKETPLACE_PREVIEW_EDITOR if marketplace_preflight else
                       state_catalog.ORDERED_PREVIEW_EDITOR if shared_preflight else None)
     with_marketplace = (options.test_oregon_dated_marketplace or options.test_oregon_ordered_marketplace
@@ -940,7 +945,7 @@ def main() -> None:
                                         shared=shared_native, marketplace=marketplace_native)
     if preflight or shared_preflight:
         oregon_market_workbook.configure_preflight(m, oregon_years, END, shared=shared_preflight,
-                                                   marketplace=marketplace_preflight)
+                                                   marketplace=marketplace_preflight, credit_guard=retirement_credit_guard)
     if options.test_oregon_dated_context:
         forecast = OregonIndexedIncomeForecast(year=2028, observed_through_year=2026,
                                               cpi_u_average=Decimal('330'))

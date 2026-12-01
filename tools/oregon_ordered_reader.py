@@ -19,13 +19,14 @@ from oregon_dated_settlement import (
 from oregon_market_receipt import SHEET as RECEIPT_SHEET
 from oregon_market_runner import ORDERED_SCHEMA
 import oregon_state_details as details
+import oregon_retirement_credit_admission as retirement_credit
 from risk_engine.oregon_marketplace import OregonMarketplaceCoverage, _PUBLISHED_BANDS, _PUBLISHED_GUIDELINE
 from risk_engine.oregon_projection import OregonProjectionYear
 from risk_engine.scenario import _allocation
 from state_catalog import ORDERED_NATIVE_EDITOR, ORDERED_NATIVE_SCHEMA, ORDERED_PREVIEW_EDITOR, ORDERED_PREVIEW_SCHEMA
 from state_catalog import (
     ORDERED_MARKETPLACE_NATIVE_EDITOR, ORDERED_MARKETPLACE_NATIVE_SCHEMA, ORDERED_MARKETPLACE_PREVIEW_EDITOR,
-    ORDERED_MARKETPLACE_PREVIEW_SCHEMA, OREGON_PREVIEW_SCHEMA,
+    ORDERED_MARKETPLACE_PREVIEW_SCHEMA, ORDERED_RETIREMENT_GUARD_EDITOR, ORDERED_RETIREMENT_GUARD_SCHEMA, OREGON_PREVIEW_SCHEMA,
 )
 
 
@@ -319,6 +320,23 @@ def _read_market_preflight(raw: Workbook, cached: Workbook | None, version: str,
                 typed_coverage.append('b' if value is None else flag)
             coverage.append(_coverage(tuple(members), (opening_age + offset, spouse_age + offset),
                                       retirement_age, year, scenario))
+    if version == ORDERED_RETIREMENT_GUARD_EDITOR:
+        if any(scenario(row) != 0 for row in (34, 44, 46, 47, 52, 127)) or scenario(25) != scenario(51):
+            raise ValueError('Use the guarded ordinary-income Oregon facts for this retirement-income credit check.')
+        if editor[retirement_credit.STATUS_CELL].value != retirement_credit.worksheet_check():
+            raise ValueError('Restore the Oregon retirement-income credit calculation.')
+        owner = _whole(scenario(97), 'traditional account owner', 1, 2 if joint else 1)
+        owner_age = opening_age if owner == 1 else _whole(scenario(9), 'spouse opening age', 18, 120)
+        bound = retirement_credit.RetirementCreditAdmission(
+            opening_age=opening_age, opening_owner_age=owner_age, retirement_age=retirement_age, joint=joint,
+            opening_balance=_number(scenario(26), 'opening traditional balance', 0, inf),
+            wages=_number(scenario(12), 'gross wages', 0, inf),
+            wage_growth=_number(scenario(13), 'annual wage growth', -1, inf),
+            employee_deferral=_number(scenario(32), 'employee deferral', 0, inf),
+            employer_deposit=_number(scenario(33), 'employer deposit', 0, inf),
+        )
+        if not retirement_credit.credit_excluded(bound):
+            raise ValueError(retirement_credit.MESSAGE)
     if cached is not None:
         receipt = cached[RECEIPT_SHEET]
         active = cached['Inputs']
@@ -359,6 +377,12 @@ def read_catalog_marketplace_native_facts(raw: Workbook, cached: Workbook | None
     """Require the exact coverage-aware writer and forecast basis in a saved workbook."""
     return _read_market_preflight(raw, cached, ORDERED_MARKETPLACE_NATIVE_EDITOR,
                                   ORDERED_MARKETPLACE_NATIVE_SCHEMA, allow_matching=True, marketplace=True)
+
+
+def read_catalog_retirement_guard_facts(raw: Workbook, cached: Workbook | None) -> OregonMarketPreflight:
+    """Require independently sufficient evidence that a retirement credit is unavailable."""
+    return _read_market_preflight(raw, cached, ORDERED_RETIREMENT_GUARD_EDITOR,
+                                  ORDERED_RETIREMENT_GUARD_SCHEMA, marketplace=True)
 
 
 def read_market_preflight(path: Path, *, require_calculated: bool = True) -> OregonMarketPreflight:
