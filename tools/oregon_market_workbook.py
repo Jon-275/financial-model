@@ -12,34 +12,40 @@ from oregon_market_runner import (
     RECEIPT_SHEET, SCHEMA, ordered_receipt_refs, receipt_freshness,
 )
 import oregon_state_details as details
-from state_catalog import NATIVE_CONTEXT
+import state_catalog
 
 
 DISPLAY_FIELDS = (('Summary', 'F13'), ('Summary', 'B31'), ('Risk Results', 'B3'), ('Risk Results', 'B4'))
 
 
 def _bind_receipt(model: ModuleType, years: dict[int, Year], annual_end: int, *,
-                  extra_header_refs: tuple[str, ...] = ()) -> None:
+                  extra_header_refs: tuple[str, ...] = (), state_scoped: bool = False) -> None:
     """Author the common typed schedule and inspected trial-year check."""
     columns = {key: column for key, column in years[FIRST_YEAR].columns.items() if key != 'verified'}
     configure_receipt(model, schedule_end=max(years) - FIRST_YEAR + 2, annual_end=annual_end,
-                      schedule_columns=columns, extra_header_refs=extra_header_refs)
+                      schedule_columns=columns, extra_header_refs=extra_header_refs, state_scoped=state_scoped)
 
 
-def _check_inspection(model: ModuleType) -> None:
+def _check_inspection(model: ModuleType, *, state_scoped: bool = False) -> None:
     """Withhold the selected trial when its annual fiscal records do not match."""
     valid = model.cells['Risk_Trials']['C7']
-    model.put('Risk_Trials', 'C7', f'=IF(IFERROR({RECEIPT_SHEET}!$B$5,FALSE()),{valid[1:]},0)', 'whole')
+    check = f'IFERROR({RECEIPT_SHEET}!$B$5,FALSE())'
+    if state_scoped:
+        check = f'IF(EXACT(Inputs!$B$136,"OR"),{check},TRUE())'
+    model.put('Risk_Trials', 'C7', f'=IF({check},{valid[1:]},0)', 'whole')
 
 
-def configure_preflight(model: ModuleType, years: dict[int, Year], annual_end: int) -> None:
+def configure_preflight(model: ModuleType, years: dict[int, Year], annual_end: int, *, shared: bool = False) -> None:
     """Expose the live v7 fiscal checks in the ordered, macro-free package."""
     first = years[FIRST_YEAR]
     if not first.full_horizon or not first.ordered or first.marketplace:
         raise ValueError('Use the ordered, ordinary-income Oregon full horizon.')
-    _bind_receipt(model, years, annual_end, extra_header_refs=ordered_receipt_refs())
-    _check_inspection(model)
-    model.put('Risk_Data', 'Z2', details.PREFLIGHT_SCHEMA, 'note')
+    _bind_receipt(model, years, annual_end, extra_header_refs=ordered_receipt_refs(), state_scoped=shared)
+    _check_inspection(model, state_scoped=shared)
+    model.put('Risk_Data', 'Z2', state_catalog.ORDERED_PREVIEW_SCHEMA if shared else details.PREFLIGHT_SCHEMA, 'note')
+    if shared:
+        for sheet, cell in (('Market_Paths', 'AL3'), ('Summary', 'B31'), ('Risk Results', 'B3'), ('Risk_Data', 'AA4')):
+            model.put(sheet, cell, state_catalog.ORDERED_PREVIEW_MARKET_DISABLED, 'report_caption')
 
 
 def configure(
@@ -59,7 +65,7 @@ def configure(
 
     _context(model, baseline, with_state_policy=True, with_state_filing_runtime=True, with_state_catalog=True)
     formula = model.cells['Market_Paths']['BB3']
-    expected = f'="{NATIVE_CONTEXT}"'
+    expected = f'="{state_catalog.NATIVE_CONTEXT}"'
     if not formula.startswith(expected):
         raise ValueError('The Oregon compiler needs the original native assumption expression.')
     formula = f'="{ORDERED_CONTEXT_PREFIX if ordered else CONTEXT_PREFIX}"' + formula[len(expected):]
