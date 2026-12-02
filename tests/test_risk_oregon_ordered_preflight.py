@@ -8,14 +8,17 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
 from zipfile import ZipFile
 
+from lxml import etree
 from openpyxl import load_workbook
+
+import input_order
 
 from model_plan import _arguments
 from oregon_native_market_fixtures import overrides
 from test_risk_oregon_dated_settlement import ROOT, SOFFICE
 from test_risk_oregon_ordered_marketplace import edit_state_cell
 from workbook_recalc import recalculate
-from xlsx_acceptance import prepare_xlsx
+from xlsx_acceptance import prepare_xlsx, q, sheet_parts
 from xlsx_read import Workbook
 
 OPTION = '--test-oregon-ordered-market-preflight'
@@ -54,6 +57,10 @@ class OregonOrderedPreflightTests(TestCase):
             self.assertIn('Inputs!$B$4', authored['Oregon_Market_Receipt']['R6'])
             with ZipFile(workbook) as archive:
                 self.assertFalse(any('vbaProject' in member for member in archive.namelist()))
+                editor = etree.fromstring(archive.read(sheet_parts(archive)[SHEET]))
+                validations = editor.find(q('dataValidations'))
+                self.assertEqual(len(validations), 1)
+                self.assertEqual(validations[0].get('sqref'), 'D12:F12 D13:F13 D14:F14 D15:F15')
             layout = load_workbook(workbook, read_only=True)
             try:
                 self.assertEqual(layout['Inputs']['J1'].value, MARKET_PREFLIGHT_VERSION)
@@ -98,6 +105,16 @@ class OregonOrderedPreflightTests(TestCase):
                 payroll = gross * .001 + (201_915 + gross / 3) * .006 + 3580 * .012
                 self.assertAlmostEqual(book['Trial_Cash_Flow']['AN7'].value, gross - payroll, places=6)
             self.assertEqual(read_market_preflight(valid), initial)
+            stale_basis = out / 'stale-basis.xlsx'
+            edit_state_cell(valid, stale_basis, input_order.ENTRIES['D51'], value='90000', sheet=input_order.SHEET)
+            with Workbook(stale_basis) as book:
+                self.assertEqual(book['Inputs']['B147'].value, 'OK')
+            with self.assertRaisesRegex(ValueError, 'Recalculate the saved Oregon Plan Inputs value at row 51'):
+                read_market_preflight(stale_basis)
+            stale_return = out / 'stale-return.xlsx'
+            edit_state_cell(valid, stale_return, 'B9', value='0.01', sheet='Asset_Allocation')
+            with self.assertRaisesRegex(ValueError, 'Asset_Allocation!B99'):
+                read_market_preflight(stale_return)
             stale = out / 'stale-hours.xlsx'
             edit_state_cell(valid, stale, 'D15', value='1600')
             with self.assertRaisesRegex(ValueError, 'Recalculate the saved Oregon 2028 spouse assessable hours'):

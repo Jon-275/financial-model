@@ -48,7 +48,7 @@ On **Projection**, a sale removes the same share of taxable cost basis as the sh
 
 ### Roth_Access
 
-The opening Roth balance uses one account type, chosen on Inputs. One owner's pre-tax IRA and 401(k) savings also share a balance and withdrawal rules. See the [input reference](input-reference.md#cash-and-account-access) for ownership and access settings.
+The opening Roth balance uses one account type, chosen under **Account access, withdrawals and taxes** on **Plan Inputs**. One owner's pre-tax IRA and 401(k) savings also share a balance and withdrawal rules. [Ownership and access settings](input-reference.md#account-access-withdrawals-and-taxes)
 
 ## Calculation checks
 

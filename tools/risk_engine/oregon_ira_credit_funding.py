@@ -82,6 +82,10 @@ def solve_oregon_ira_credit_funding(
         raise ValueError('Supply prior-year inflation only for dated Oregon Marketplace coverage.')
     if covered and not isinstance(marketplace_coverage, OregonMarketplaceCoverage):
         raise ValueError('Confirm dated Oregon Marketplace coverage before pricing the IRA draw.')
+    if not covered and any(type(value) not in (int, float) or value != 0 for value in (
+        cash.aca_actual, cash.aca_benchmark, cash.aca_fpl, pricer.aca_actual, pricer.aca_benchmark, pricer.aca_fpl,
+    )):
+        raise ValueError('Oregon IRA credit funding excludes ACA coverage without confirmed enrollment.')
     for label, values in (
         ('HSA cash or deductions', (cash.hsa_paid, pricer.income.hsa_contribution)),
         ('Roth withdrawals', (cash.roth_available,)),
