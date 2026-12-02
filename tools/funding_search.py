@@ -63,11 +63,15 @@ def _detail_formula(formula):
     return tokens.render()
 
 
-def headers(m, sheet: str, tax: ModuleType, *, with_oregon_preview: bool = False, kansas_2027: bool = False) -> None:
+def headers(m, sheet: str, tax: ModuleType, *, with_oregon_preview: bool = False, kansas_2027: bool = False,
+            with_kansas_state_columns: bool = False) -> None:
     """Label the result columns for the selected funding mode."""
     if with_oregon_preview and kansas_2027:
         raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
     base = [name.replace('California', 'State') for name in BASE_HEADERS] if with_oregon_preview else BASE_HEADERS
+    if with_kansas_state_columns:
+        base = [name.replace('California taxable', 'Kansas taxable income').replace('California tax', 'Kansas income tax')
+                for name in base]
     guide_space = [''] if kansas_2027 else []
     m.row(sheet, 1, ['Year', 'Age', 'Calculation step', *base, *_extra_headers(tax, kansas_2027).values(),
                     *guide_space, 'Candidate point or lower bound', 'Best funding margin', 'Best available draw'], 'header')
@@ -78,18 +82,24 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
     if kansas:
         if with_multi_state_policy or with_oregon_preview or oregon_year is not None:
             raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
-        if first != 2:
+        if first != 2 and kansas_2027.planning_year is None:
             raise ValueError('The Kansas worksheet candidate supports one funding year.')
-    col=oregon_columns(tax) if oregon_year is not None else columns(tax, kansas_2027=kansas)
-    extra_count = len(_extra_headers(tax, kansas))
+    with_kansas_details = kansas and not kansas_2027.with_state_columns
+    col=oregon_columns(tax) if oregon_year is not None else columns(tax, kansas_2027=with_kansas_details)
+    extra_count = len(_extra_headers(tax, with_kansas_details))
     p,prev,cash,h=(c[k] for k in ('p','prev','cash','health'))
     base_enabled=c['active']; cap=cash('K'); mandatory=p('T'); trad_limit=cash('I'); broker_cap=cash('H')
     if kansas:
         scope = tax.kansas_candidate_scope(p, c['fed_loss'], c['ca_loss'], kansas_2027)
-        qualifier = detail_address(tax.KANSAS_CHECK_CELL.replace('$', ''))
-        m.put(sheet, qualifier,
-              f'=IF({scope},"{tax.KANSAS_READY}","{tax.KANSAS_NEEDS_FACTS}")', 'note')
-        base_enabled = f'AND({base_enabled},EXACT({tax.KANSAS_CHECK_CELL},"{tax.KANSAS_READY}"))'
+        cell = tax.KANSAS_CHECK_CELL
+        if kansas_2027.planning_year is not None:
+            column, _ = coordinate_from_string(cell.replace('$', ''))
+            cell = f'${column}${first}'
+        status = f'IF({scope},"{tax.KANSAS_READY}","{tax.KANSAS_NEEDS_FACTS}")'
+        if kansas_2027.clear_dormant_check:
+            status = f'IF({base_enabled},{status},"")'
+        m.put(sheet, detail_address(cell.replace('$', '')), '=' + status, 'note')
+        base_enabled = f'AND({base_enabled},EXACT({cell},"{tax.KANSAS_READY}"))'
     oregon = oregon_workbook.ACTIVE if with_oregon_preview else None
     state = oregon_workbook.ACTIVE if oregon_year is not None else oregon
     enabled = f'AND({base_enabled},NOT({state}))' if state else base_enabled
@@ -105,8 +115,8 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
            f'AND({p("E")}<>"Working",{p("R")}=0,IF(Inputs!$B$97=1,{p("C")},{p("D")})<=Inputs!$B$50)')
     control=first+2*GRID
     search=control+1; final=first+ROWS-1
-    # Kansas quotes end in physical AQ. Physical AR is reserved for the workbook guide.
-    scratch_start=27+extra_count+int(kansas)
+    # The shorter Kansas previews put quote details before the shared workbook guide in AR.
+    scratch_start=27+extra_count+int(with_kansas_details)
     scratch=L(scratch_start)
     best=L(scratch_start+1)
     scratch_cell=lambda t:f'${scratch}${t}'

@@ -71,14 +71,6 @@ jobs:
         run: |
           command -v soffice
           python -m unittest discover -s tests -p 'test_risk_mfs_workbook.py'
-      - name: Reconcile the one-year Kansas funding worksheet and workbook in Calc
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_kansas_worksheet.py'
-          python -m unittest discover -s tests -p 'test_risk_kansas_annual_preview.py'
-      - name: Reconcile guarded Missouri proposed draws and dated openings in Calc
-        run: python -m unittest discover -s tests -p 'test_risk_missouri_worksheet.py'
-      - name: Reprice prepared Missouri interval selections in Calc
-        run: python -m unittest discover -s tests -p 'test_risk_missouri_interval_worksheet.py'
       - name: Reconcile state and household choices in the release workbook
         run: python tests/state_filing_preview_acceptance.py "$RISK_TEST_WORKBOOK" --runtime
       - name: Reconcile Texas annual workbooks in Calc
@@ -92,6 +84,10 @@ jobs:
           done
           python tests/texas_annual_preview_acceptance.py \
             "$build_dir/texas-annual-preview.xlsx" "$build_dir/state-filing-preview.xlsx"
+      - name: Reconcile guarded Missouri proposed draws and dated openings in Calc
+        run: python -m unittest discover -s tests -p 'test_risk_missouri_worksheet.py'
+      - name: Reprice prepared Missouri interval selections in Calc
+        run: python -m unittest discover -s tests -p 'test_risk_missouri_interval_worksheet.py'
       - name: Verify survivor income and medical costs
         run: |
           python tests/survivor_floor_acceptance.py "$RISK_TEST_WORKBOOK"
@@ -105,6 +101,32 @@ jobs:
           python tests/native_flexible_policy_acceptance.py "$RISK_TEST_WORKBOOK"
           python tests/native_capture_acceptance.py "$RISK_TEST_WORKBOOK" --codes pairs
           python tests/native_capture_acceptance.py "$RISK_TEST_WORKBOOK" --codes 1,1001,2205
+
+  kansas_calc:
+    name: Kansas workbook calculations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile Kansas funding and annual workbooks in Calc
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_kansas_worksheet.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_annual_preview.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_dated_settlement.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_full_horizon.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_live_trial.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_market_receipt.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_standard_stresses.py'
+          python -m unittest discover -s tests -p 'test_native_kansas_market.py'
 
   oregon_calc:
     name: Oregon workbook calculations
@@ -125,6 +147,11 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_risk_oregon_candidate_worksheet.py'
       - name: Reconcile the dated Oregon Marketplace worksheet in Calc
         run: python -m unittest discover -s tests -p 'test_risk_oregon_dated_marketplace.py'
+      - name: Verify ordered Oregon Marketplace worksheets in Calc
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_oregon_ordered_marketplace.py'
+          python -m unittest discover -s tests -p 'test_risk_shared_oregon_marketplace.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_retirement_credit_worksheet.py'
       - name: Reconcile the Oregon annual workbook and withdrawal boundaries in Calc
         run: |
           build_dir=$(mktemp -d "$RUNNER_TEMP/oregon-preview.XXXXXXXX")
@@ -167,6 +194,10 @@ jobs:
           python tests/ordered_inputs_acceptance.py "$build_dir/ordered.xlsx"
       - name: Verify Marketplace credits under variable inflation
         run: python tests/aca_inflation_acceptance.py "$RISK_TEST_WORKBOOK"
+      - name: Reconcile ordered Oregon worker hours and stress years in Calc
+        run: python -m unittest discover -s tests -p 'test_risk_oregon_ordered_preflight.py'
+      - name: Compare the four ordered state choices in Calc
+        run: python -m unittest discover -s tests -p 'test_risk_ordered_state_catalog_preflight.py'
 
   one_time_expenses:
     name: Workbook one-time expenses
@@ -230,7 +261,7 @@ jobs:
   workbook:
     # Keep this check name stable for the main branch ruleset.
     name: Workbook checks
-    needs: [structure_and_reports, oregon_calc, inputs_and_healthcare, one_time_expenses, scenarios]
+    needs: [structure_and_reports, kansas_calc, oregon_calc, inputs_and_healthcare, one_time_expenses, scenarios]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -238,14 +269,16 @@ jobs:
       - name: Require each workbook job to succeed
         env:
           STRUCTURE: ${{ needs.structure_and_reports.result }}
+          KANSAS: ${{ needs.kansas_calc.result }}
           OREGON: ${{ needs.oregon_calc.result }}
           INPUTS: ${{ needs.inputs_and_healthcare.result }}
           EXPENSES: ${{ needs.one_time_expenses.result }}
           SCENARIOS: ${{ needs.scenarios.result }}
         run: |
-          printf '%s\n' "Structure and reports: $STRUCTURE" "Oregon calculations: $OREGON" "Inputs and healthcare: $INPUTS" \
+          printf '%s\n' "Structure and reports: $STRUCTURE" "Kansas calculations: $KANSAS" "Oregon calculations: $OREGON" \
+            "Inputs and healthcare: $INPUTS" \
             "One-time expenses: $EXPENSES" "Representative scenarios: $SCENARIOS"
-          if [[ "$STRUCTURE" != success || "$OREGON" != success || "$INPUTS" != success ||
+          if [[ "$STRUCTURE" != success || "$KANSAS" != success || "$OREGON" != success || "$INPUTS" != success ||
                 "$EXPENSES" != success || "$SCENARIOS" != success ]]; then
             echo '::error::Every workbook job must succeed.'
             exit 1
