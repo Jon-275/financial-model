@@ -15,7 +15,7 @@ _MAX_ACCESSIBLE_CENTS = 10_000
 
 
 @dataclass(frozen=True, slots=True)
-class Missouri2027CashSettlement:
+class MissouriCashSettlement:
     """Hold the selected draw, unrounded cash margin and search evidence."""
 
     first_owner: int
@@ -37,6 +37,9 @@ class Missouri2027CashSettlement:
     def unpaid(self) -> Decimal:
         """Report the unpaid amount in dollars without rounding it to cents."""
         return max(Decimal(0), -self.cash_margin)
+
+
+Missouri2027CashSettlement = MissouriCashSettlement
 
 
 def settle_missouri_2027_cash(

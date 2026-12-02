@@ -155,7 +155,7 @@ def _validated_owners(
 
 def _estimate_owner_tax(
     owners: tuple[MissouriOwner, ...], eligible_federal_tax: float,
-    standard_deduction: tuple[int, int], owner_tax: Callable[[float], float],
+    standard_deduction: tuple[float, float], owner_tax: Callable[[float], float],
 ) -> MissouriTaxQuote:
     """Apply common resident adjustments with the supplied deduction and brackets."""
     combined = len(owners) == 2
