@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "version": "v1.4.0",
-  "source_commit": "d16f679813a59e6f42c0bcc169c8f531524948b0",
-  "guides_revision": "d16f679813a59e6f42c0bcc169c8f531524948b0",
+  "version": "v1.5.0",
+  "source_commit": "0e36a087414103c9aa194ced069eb4d04f2da115",
+  "guides_revision": "71866870d4b86b4d1506d1fe69aecec7af623598",
   "compatibility": {
     "mac": {
       "status": "supported",
@@ -14,9 +14,9 @@
         "macos": "26.7.3 (25G342)",
         "excel_build": "16.115.26112215",
         "excel_update_channel": "unobserved",
-        "reconciled_runs": 4,
-        "total_runs": 4,
-        "record": "https://github.com/Jon-275/financial-model/blob/d16f679813a59e6f42c0bcc169c8f531524948b0/docs/development/enhancement-plan.md#ordered-inputs-native-qualification"
+        "reconciled_runs": 6,
+        "total_runs": 6,
+        "record": "https://github.com/Jon-275/financial-model/blob/0e36a087414103c9aa194ced069eb4d04f2da115/docs/development/desktop-verification.md#texas-ordered-inputs-qualification"
       }
     },
     "windows": {
@@ -26,13 +26,13 @@
   },
   "downloads": {
     "LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    "retirement-model.xlsm": "83652a129df9b12712c59ad5e855ab6b73fbd7711c0bbe52d46fee3aa54dd5ea",
-    "retirement-plan-example.pdf": "3da6babfb617533b2163330edc775fec48f6e252e15abe4a678f68857750bd6c"
+    "retirement-model.xlsm": "c0100be51634584e5a0709da123d432b65784a54c40a528eae096840af0eded2",
+    "retirement-plan-example.pdf": "c9cb8059c9eb70779aef14158d43cfb11a58c6c013c1205405ca03f9eee5e0c3"
   },
   "previews": {
-    "input-decisions.png": "f8d5577e367dcb4b12064347d95637adde25f276287d3e4dfac3a6cc2be0ab41",
-    "market-risk.png": "f35876dfafb30fe4ebae370baeef38a31fa08323087131c84cea708e42f6b079",
+    "input-decisions.png": "fdb63b027bc242c67a8b1253c7a1e61d09bc6154039e2d690d39b38ab3c32784",
+    "market-risk.png": "4d0f7f3d51c426cc1155e191b9129368198f57d75a4e0be492c7d484577a984f",
     "social-preview.png": "eb631834ebff465e24da5e4b5363e8ed6ad5e12214b9fc9748a181b19db126fd",
-    "summary.png": "0f6bb2f858c68a2ebbb707d58080cf118dce257db28dabdf7282f769a08a59c2"
+    "summary.png": "b20a530c220d594c0991c020abd5b428a18661332b22d7134013fa15dba5ead7"
   }
 }
