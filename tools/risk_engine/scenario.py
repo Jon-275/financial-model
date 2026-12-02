@@ -187,7 +187,8 @@ def workbook_has_state_catalog(raw: Workbook) -> bool:
     """Recognize the catalog even when some of its markers are missing."""
     if 'Risk_Data' in raw.sheetnames and raw['Risk_Data']['Z2'].value in (
             state_catalog.PREVIEW_SCHEMA, state_catalog.NATIVE_SCHEMA, state_catalog.OREGON_PREVIEW_SCHEMA,
-            state_catalog.KANSAS_RISK_SCHEMA, state_catalog.KANSAS_TRIAL_SCHEMA, state_catalog.KANSAS_MARKETPLACE_TRIAL_SCHEMA):
+            state_catalog.KANSAS_RISK_SCHEMA, state_catalog.KANSAS_TRIAL_SCHEMA,
+            state_catalog.KANSAS_MARKETPLACE_TRIAL_SCHEMA, state_catalog.KANSAS_RECEIPT_SCHEMA):
         return True
     if 'Market_Paths' in raw.sheetnames:
         market = raw['Market_Paths']

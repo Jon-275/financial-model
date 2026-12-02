@@ -766,6 +766,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Check guarded Kansas fixed-inflation trials in the ordered state catalog.')
     states.add_argument('--test-ordered-five-state-marketplace-trials', action='store_true',
                         help='Inspect Oregon Marketplace and Kansas variable-inflation trials in one shared workbook.')
+    states.add_argument('--test-ordered-five-state-receipt-preflight', action='store_true',
+                        help='Check the separate Kansas and Oregon fiscal receipts in the ordered workbook.')
     states.add_argument('--test-ordered-state-catalog-native', action='store_true',
                         help='Author the private four-state ordered desktop candidate.')
     states.add_argument('--test-oregon-market-receipt', action='store_true',
@@ -808,6 +810,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_ordered_five_state_preflight
             or options.test_ordered_five_state_trials
             or options.test_ordered_five_state_marketplace_trials
+            or options.test_ordered_five_state_receipt_preflight
             or options.test_ordered_state_catalog_native
             or options.test_ordered_state_catalog_ira_credit_preview
             or options.test_ordered_state_catalog_retirement_credit_guard
@@ -841,7 +844,8 @@ def main() -> None:
     ordered_native = options.test_oregon_ordered_native_market or shared_native
     ira_credit_preview = options.test_ordered_state_catalog_ira_credit_preview
     retirement_credit_guard = options.test_ordered_state_catalog_retirement_credit_guard
-    shared_kansas_marketplace = options.test_ordered_five_state_marketplace_trials
+    shared_kansas_receipt = options.test_ordered_five_state_receipt_preflight
+    shared_kansas_marketplace = options.test_ordered_five_state_marketplace_trials or shared_kansas_receipt
     shared_kansas_live = options.test_ordered_five_state_trials or shared_kansas_marketplace
     shared_kansas = options.test_ordered_five_state_preflight or shared_kansas_live
     marketplace_preflight = (options.test_ordered_state_catalog_marketplace_preflight
@@ -904,7 +908,8 @@ def main() -> None:
         oregon_workbook.configure(m)
     cash_ledger(with_oregon_preview=legacy_oregon, oregon_years=oregon_years)
     roth()
-    kansas_years = (kansas_annual_preview.planning_facts(annual_end=END, rows=state_catalog.KANSAS_CANONICAL_ROWS)
+    kansas_years = (kansas_annual_preview.planning_facts(annual_end=END, rows=state_catalog.KANSAS_CANONICAL_ROWS,
+                                                        with_market_receipt=shared_kansas_receipt)
                     if shared_kansas else
                     kansas_annual_preview.planning_facts(annual_end=END if with_kansas_full_horizon else None,
                                                         with_market_receipt=with_kansas_receipt, native=with_kansas_native,
@@ -930,6 +935,10 @@ def main() -> None:
                                                   with_shared_kansas=shared_kansas)
     if shared_kansas:
         kansas_annual_preview.configure_shared(m)
+    if shared_kansas_receipt:
+        check = cells['Inputs']['B129'][1:]
+        put('Inputs', 'B129', f'=IF(AND(EXACT(B136,"KS"),NOT({kansas_market_receipt.SHEET}!$B$3)),'
+            f'"Restore the Kansas published tax figures",{check})', 'note')
     if with_filing_identity or with_state_filing:
         put('Tax_Tables', WORKBOOK_FILING_SCHEMA_LABEL_CELL, WORKBOOK_FILING_SCHEMA_LABEL, 'note')
         filing_schema = state_filing.FILING_SCHEMA if with_state_filing else WORKBOOK_FILING_SCHEMA
@@ -1033,6 +1042,14 @@ def main() -> None:
             kansas_variable_cpi.configure_shared_trial_checks(m, kansas_years, END)
         schema = (state_catalog.KANSAS_MARKETPLACE_TRIAL_SCHEMA if shared_kansas_marketplace else
                   state_catalog.KANSAS_TRIAL_SCHEMA if shared_kansas_live else state_catalog.KANSAS_RISK_SCHEMA)
+        if shared_kansas_receipt:
+            end_age = native_risk.trial_end_age(native_risk.CONTROL, 'Inputs!$B$53')
+            kansas_market_receipt.configure(m, stress_end_age=end_age, variable_cpi=True, shared=True)
+            valid = cells['Risk_Trials']['C7'][1:]
+            active = f'EXACT(Inputs!$B$136,"KS")'
+            check = f'OR(NOT({active}),IFERROR({kansas_market_receipt.SHEET}!$B$5,FALSE()))'
+            put('Risk_Trials', 'C7', f'=IF({check},{valid},0)', 'whole')
+            schema = state_catalog.KANSAS_RECEIPT_SCHEMA
         put('Risk_Data', 'Z2', schema, 'note')
     if options.test_oregon_dated_context:
         forecast = OregonIndexedIncomeForecast(year=2028, observed_through_year=2026,
