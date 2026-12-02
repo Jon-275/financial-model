@@ -1,8 +1,5 @@
 """Assemble the native Oregon runner with its independent policy receipt."""
 
-import re
-from pathlib import Path
-
 from lxml.etree import _Element
 from openpyxl import Workbook
 from openpyxl.utils.cell import range_boundaries
@@ -12,7 +9,7 @@ from oregon_dated_settlement import DATED_SCHEDULE, MARKETPLACE_BASIS_ADDRESS
 from native_results import ENGINE
 from oregon_market_receipt import _typed
 import oregon_state_details as details
-from state_policy_runner import BEGIN, PROTECT_OUTPUTS, RESET_SELECTOR
+from state_market_runner import FRAGMENT, state_market_runner_source
 from vba_declarations import audit_vba_declarations
 
 
@@ -26,7 +23,6 @@ POLICY_VERSION = 'or-cash-market-v1'
 POLICY_VERSION_CELL = 'B274'
 BATCH_GATE = (f'=IF(IFERROR({RECEIPT_SHEET}!$B$2,FALSE()),IF(AL6="OK",AL4,AL6),'
               '"Review the Oregon policy calendar through the required stress years.")')
-FRAGMENT = Path(__file__).with_name('vba') / 'RunnerOregonReceipt.fragment'
 ORDERED_FRAGMENT = FRAGMENT.with_name('RunnerOrderedOregon.fragment')
 ORDERED_ENTRY_CELLS = ('B4', 'B130', *(f'{col}{row}' for col in 'DEF'
                                     for row in (8, 10, 11, 12, 13, 126, 136, 137)))
@@ -68,88 +64,30 @@ End Function
 
 
 def oregon_market_runner_source(source: str, *, ordered: bool = False) -> str:
-    """Add Oregon-only admission and receipt publication to the audited runner."""
-    source = source.replace('\r\n', '\n').rstrip() + '\n'
-    context = '    context = AssumptionRecord(book)\n'
-    publish = '    results.Range("Z6:Z11").Value2 = metadata\n'
-    restore = ('        note = RestoreResults(trialResults, oldBatch, trialIDs, oldIDs, pathResults, oldPaths, '
-               'pathIDs, oldPathIDs, results, oldMetadata)\n'
-               '        AddNote cleanupText, note\n')
-    checks = '    RequireText AssumptionRecord(book), context, "The assumptions changed during the run. Run market risk again."'
+    """Add the shared receipt transaction and the ordered Oregon input checks."""
     schema, prefix = (ORDERED_SCHEMA, ORDERED_CONTEXT_PREFIX) if ordered else (SCHEMA, CONTEXT_PREFIX)
-    ordered_relay = '    RequireOrderedOregonRelay book, rawOregon\n' if ordered else ''
-    ordered_constant = f'Private Const ORDERED_OREGON_VERSION As String = "{details.NATIVE_VERSION}"\n' if ordered else ''
+    source = state_market_runner_source(source, state='Oregon', code='OR', schema=schema, context_prefix=prefix)
+    if not ordered:
+        return source
     changes = (
-        ('"retirement-risk-native-v1"', f'"{schema}"'),
-        ('Option Explicit\n', f'Option Explicit\n\nPrivate Const OREGON_CONTEXT_PREFIX As String = "{prefix}"\n'
-         + ordered_constant + 'Private mOregonReceipt As Variant\n'),
-        ('    Dim preparedTrials As Boolean, preparedResults As Boolean, preparedPaths As Boolean\n',
-         '    Dim preparedTrials As Boolean, preparedResults As Boolean, preparedPaths As Boolean\n'
-         '    Dim receiptSheet As Worksheet, receiptProtection As Variant, preparedReceipt As Boolean\n'
-         '    Dim savedReceipt As Range, oldReceipt As Variant\n'),
-        ('    mRunning = True\n', '    mRunning = True\n    mOregonReceipt = Empty\n'),
-        ('    ValidateRanges trialCurrent, trialResults, trialIDs, pathCurrent, pathResults, pathIDs\n',
-         '    ValidateRanges trialCurrent, trialResults, trialIDs, pathCurrent, pathResults, pathIDs\n'
-         '    Set receiptSheet = book.Worksheets("Oregon_Market_Receipt")\n'
-         '    Set savedReceipt = LocalRange(receiptSheet, "OregonSavedReceipt")\n'
-         '    RequireNoFormulas savedReceipt\n'),
-        (PROTECT_OUTPUTS + BEGIN + RESET_SELECTOR, ''),
-        (context, context + ordered_relay + '    BeginOregonReceipt book, savedReceipt, context\n'
-         + PROTECT_OUTPUTS + '    PrepareProtection receiptSheet, receiptProtection, preparedReceipt\n'
-         + BEGIN + RESET_SELECTOR + '    Application.Calculate\n'),
-        ('    oldMetadata = results.Range("Z6:Z11").Value2\n',
-         '    oldMetadata = results.Range("Z6:Z11").Value2\n'
-         '    oldReceipt = savedReceipt.Value2\n'),
-        (publish, '    savedReceipt.Value2 = mOregonReceipt\n' + publish),
-        ('    RequireText results.Range("Z1").Value2, "current",',
-         '    RequireOregonBoolean LocalRange(receiptSheet, "OregonReceiptMatches").Value2, _\n'
-         '        "The saved Oregon policy receipt does not match the completed batch."\n'
-         '    RequireText results.Range("Z1").Value2, "current",'),
-        (restore, restore + '        note = RestoreOregonReceipt(savedReceipt, oldReceipt)\n'
-         '        AddNote cleanupText, note\n'),
-        ('    If preparedTrials Then\n',
-         '    If preparedReceipt Then\n'
-         '        note = RestoreProtection(receiptSheet, receiptProtection)\n'
-         '        AddNote cleanupText, note\n'
-         '    End If\n'
-         '    mOregonReceipt = Empty\n'
-         '    If preparedTrials Then\n'),
-        ('        source.Calculate\n', '        RequireOregonTrialYears book\n        source.Calculate\n'),
+        ('Private mOregonReceipt As Variant\n',
+         f'Private Const ORDERED_OREGON_VERSION As String = "{details.NATIVE_VERSION}"\n'
+         'Private mOregonReceipt As Variant\n'),
+        ('    Dim captured As Variant, order() As Long',
+         '    Dim rawOregon As Variant\n    Dim captured As Variant, order() As Long'),
+        ('    Set book = ThisWorkbook\n', '    Set book = ThisWorkbook\n    rawOregon = ReadOrderedOregonFacts(book)\n'),
+        ('    BeginOregonReceipt book, savedReceipt, context\n',
+         '    RequireOrderedOregonRelay book, rawOregon\n    BeginOregonReceipt book, savedReceipt, context\n'),
+        ('    selectorRestored = True\n', '    selectorRestored = True\n'
+         '    RequireOrderedOregonUnchanged book, rawOregon\n'),
     )
-    if ordered:
-        changes += (
-            ('    Dim captured As Variant, order() As Long', '    Dim rawOregon As Variant\n'
-             '    Dim captured As Variant, order() As Long'),
-            ('    Set book = ThisWorkbook\n', '    Set book = ThisWorkbook\n    rawOregon = ReadOrderedOregonFacts(book)\n'),
-            ('    selectorRestored = True\n', '    selectorRestored = True\n'
-             '    RequireOrderedOregonUnchanged book, rawOregon\n'),
-        )
     for before, after in changes:
         if source.count(before) != 1:
-            raise ValueError(f'Unexpected Oregon runner anchor for {before.strip().splitlines()[0]!r}.')
+            raise ValueError(f'Unexpected ordered Oregon runner anchor for {before.strip().splitlines()[0]!r}.')
         source = source.replace(before, after, 1)
-    assumption_line = re.compile(r'^([ ]+)' + re.escape(checks.lstrip()) + r'$', re.MULTILINE)
-    source, count = assumption_line.subn(r'\1RequireOregonReceipt book\n\g<0>', source)
-    if count != 3:
-        raise ValueError('Expected the Oregon publication, reuse and capture assumption checks.')
-    # The Oregon formula bank has a separate graph. Until a scoped order is
-    # qualified, retries and restored inspection use the same full calculation.
-    old_order = re.compile(r'^Private Sub RecalculateTrialYears\([^\n]+\)\n.*?^End Sub$', re.MULTILINE | re.DOTALL)
-    source, count = old_order.subn(
-        'Private Sub RecalculateTrialYears(ByVal book As Workbook, Optional ByVal restoringInspection As Boolean = False)\n'
-        '    FinishTrialCalculation\n'
-        '    If Not restoringInspection Then RequireOregonTrialYears book\n'
-        'End Sub',
-        source,
-    )
-    if count != 1:
-        raise ValueError('Expected one ordered trial routine for the Oregon full calculation path.')
-    result = source + '\n' + FRAGMENT.read_text(encoding='ascii')
-    if ordered:
-        result += '\n' + ORDERED_FRAGMENT.read_text(encoding='ascii') + _ordered_entries()
-    audit_vba_declarations(result)
-    return result
-
+    source += '\n' + ORDERED_FRAGMENT.read_text(encoding='ascii') + _ordered_entries()
+    audit_vba_declarations(source)
+    return source
 
 def receipt_freshness(original: str, *, shared: bool = False) -> str:
     """Make a calendar change stale while preserving the other risk statuses."""
