@@ -189,12 +189,8 @@ def _settle_retirement_stress(
     reserves = _baseline_reserves(request) if flexible else ()
     history = _price_verified_trial(request, witness, reserves).result
     floor = _MEDICAL_FLOORS.get(trial_id, Decimal(0))
-    dated = []
-    for row, rate in zip(settings, tape[start:], strict=True):
-        primary, *other = row.medical
-        extra = max(Decimal(0), floor - sum(person.cash_cost.dollars for person in row.medical))
-        medical = (replace(primary, other_healthcare=primary.other_healthcare + extra), *other)
-        dated.append(replace(row, rates=rate, medical=medical))
+    dated = tuple(_dated_retirement_cash(row, rate, floor)
+                  for row, rate in zip(settings, tape[start:], strict=True))
     planned = ()
     if flexible:
         prefix = price_missouri_market_path(case, _constant_path(request, market.baseline, market.inflation))
@@ -202,8 +198,18 @@ def _settle_retirement_stress(
         base = tuple(replace(row, rates=MissouriMarketYear(row.policy.year, planned_return, inflation))
                      for row in settings)
         planned = _settle_after_prefix(bound, prefix, base, baseline_inflation=baseline_inflation)
-    return _settle_after_prefix(bound, history, tuple(dated), baseline_inflation=baseline_inflation,
+    return _settle_after_prefix(bound, history, dated, baseline_inflation=baseline_inflation,
                                 guardrail=request._guardrail if flexible else None, planned=planned)
+
+
+def _dated_retirement_cash(
+    row: MissouriLaterCashInputs, rate: MissouriMarketYear, floor: Decimal,
+) -> MissouriLaterCashInputs:
+    """Keep both dated owners and add any nominal stress reserve to current medical costs."""
+    owner, *others = row.medical
+    extra = max(Decimal(0), floor - sum(record.cash_cost.dollars for record in row.medical))
+    medical = (replace(owner, other_healthcare=owner.other_healthcare + extra), *others)
+    return replace(row, rates=rate, medical=medical)
 
 
 def _require_single_case(

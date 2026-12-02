@@ -20,6 +20,7 @@ from missouri_later_ira import (
 )
 from missouri_market_path import MissouriMarketCase, MissouriMarketPath, MissouriMarketYear, prepare_missouri_market_case
 from missouri_market_trials import prepare_missouri_market_trials
+from missouri_retirement_batch import expected_missouri_retirement_batch
 from missouri_retirement_medical import MissouriRetirementMedical
 from risk_engine.missouri_tax_forecast import MissouriLaterSinglePolicy
 from test_risk_missouri_aged_horizon import SINGLE_INPUTS
@@ -97,6 +98,18 @@ class MissouriLaterSingleTests(TestCase):
         self.assertGreater(results[2207][-1].closing.bills_payable, results[2206][-1].closing.bills_payable)
         self.assertEqual(results[2207][0].closing.bills_payable - results[2206][0].closing.bills_payable, 7000)
         self.assertEqual(tuple(row.rates for row in results[2001]), tuple(row.rates for row in results[2101]))
+
+        with self.subTest(batch='shared paired and stress results'):
+            batch = tuple(expected_missouri_retirement_batch(source, request, annual, pairs=2, end_age=98))
+            self.assertEqual(tuple(row.trial_id for row in batch[:4]), (1, 1001, 2, 1002))
+            self.assertEqual(len(batch), 37)
+            self.assertEqual(batch[0].words, batch[1].words)
+            self.assertNotEqual(batch[0].words, batch[2].words)
+            self.assertTrue(all(len(row.words) == 6 * (5 + len(row.later)) for row in batch[:4]))
+            self.assertEqual({row.trial_id: row.later for row in batch[4:]}, results)
+            for row in batch:
+                self.assertEqual(row.early.result.years[-1].closing, row.later[0].opening)
+                self.assertEqual(row.final_ira, sum(owner.balance for owner in row.later[-1].closing.owners))
 
         with self.assertRaisesRegex(ValueError, 'every later Missouri fiscal year'):
             continue_missouri_later_single_stress(source, request, annual[:-1], trial_id=2204, plan_end_age=98)
