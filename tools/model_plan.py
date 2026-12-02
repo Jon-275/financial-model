@@ -392,7 +392,7 @@ def emit_funding_group(sheet: str, first: int, context: dict[str, Callable[[str]
 def funding(wb: Workbook, *, with_multi_state_policy: bool = False, with_oregon_preview: bool = False,
             oregon_years: dict[int, oregon_dated_settlement.Year] | None = None,
             kansas_years: dict[int, tax_policy.KansasWorksheetInputs] | None = None,
-            shared_oregon_combined: bool = False) -> None:
+            shared_oregon_combined: str | None = None) -> None:
     """Author the baseline's search blocks and any admitted state-specific year."""
     del wb
     s="Funding_Calc"
@@ -420,10 +420,11 @@ def funding(wb: Workbook, *, with_multi_state_policy: bool = False, with_oregon_
                  "fed_loss":prior("BW"),"ca_loss":prior("BY")}
         year = 2027 + r - 6
         combined = None
-        if shared_oregon_combined and oregon_years is not None and year <= oregon_shared_combined_route.LAST_YEAR:
+        if shared_oregon_combined is not None and oregon_years is not None and year <= oregon_shared_combined_route.LAST_YEAR:
             combined = oregon_shared_combined_route.select(
                 sys.modules[__name__], oregon_years[year], oregon_years,
                 p=p, prior=prior, cash=context['cash'], health=context['health'], active=context['active'],
+                schema=shared_oregon_combined,
             )
         end,_=emit_funding_group(s,group(r),context,None,with_multi_state_policy=with_multi_state_policy,
                                  with_oregon_preview=with_oregon_preview and r == 6,
@@ -779,6 +780,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Recalculate private Oregon spending from the selected ordered form.')
     states.add_argument('--test-ordered-state-catalog-shared-combined-credit', action='store_true',
                         help='Author the private two-year Oregon combined-credit common cash projection.')
+    states.add_argument('--test-ordered-state-catalog-shared-combined-credit-133', action='store_true',
+                        help='Author the private Oregon shared cash projection with the 133% Marketplace cutoff.')
     states.add_argument('--test-ordered-state-catalog-retirement-credit-guard', action='store_true',
                         help='Withhold potentially eligible Oregon retirement-income credit scenarios.')
     states.add_argument('--test-ordered-state-catalog-marketplace-native', action='store_true',
@@ -830,6 +833,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_ordered_state_catalog_combined_credit_bound
             or options.test_ordered_state_catalog_combined_credit_live_spending
             or options.test_ordered_state_catalog_shared_combined_credit
+            or options.test_ordered_state_catalog_shared_combined_credit_133
             or options.test_ordered_state_catalog_retirement_credit_guard
             or options.test_ordered_state_catalog_marketplace_preflight
             or options.test_ordered_state_catalog_marketplace_native
@@ -859,8 +863,11 @@ def main() -> None:
     shared_native = options.test_ordered_state_catalog_native or marketplace_native
     ordered_native = options.test_oregon_ordered_native_market or shared_native
     ira_credit_preview = options.test_ordered_state_catalog_ira_credit_preview
-    shared_oregon_combined = options.test_ordered_state_catalog_shared_combined_credit
-    live_oregon_spending = options.test_ordered_state_catalog_combined_credit_live_spending or shared_oregon_combined
+    shared_oregon_combined = (
+        state_catalog.ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA if options.test_ordered_state_catalog_shared_combined_credit_133 else
+        state_catalog.ORDERED_SHARED_COMBINED_CREDIT_SCHEMA if options.test_ordered_state_catalog_shared_combined_credit else None
+    )
+    live_oregon_spending = options.test_ordered_state_catalog_combined_credit_live_spending or shared_oregon_combined is not None
     combined_credit_bound = options.test_ordered_state_catalog_combined_credit_bound or live_oregon_spending
     combined_credit_intake = options.test_ordered_state_catalog_combined_credit_intake or combined_credit_bound
     retirement_credit_guard = options.test_ordered_state_catalog_retirement_credit_guard
@@ -1060,7 +1067,7 @@ def main() -> None:
         oregon_combined_credit_settlement.configure(m)
     if combined_credit_path:
         combined_schema = (
-            state_catalog.ORDERED_SHARED_COMBINED_CREDIT_SCHEMA if shared_oregon_combined else
+            shared_oregon_combined if shared_oregon_combined else
             oregon_combined_credit_bound.LIVE_SCHEMA if live_oregon_spending else
             oregon_combined_credit_bound.SCHEMA if combined_credit_bound else oregon_combined_credit_path.SCHEMA
         )
@@ -1069,9 +1076,9 @@ def main() -> None:
         oregon_combined_credit_bound.configure(m, live_spending=live_oregon_spending)
     if shared_oregon_combined:
         assert ordinary_oregon_scope is not None
-        oregon_shared_combined_route.scope(m, ordinary_oregon_scope)
+        oregon_shared_combined_route.scope(m, ordinary_oregon_scope, schema=shared_oregon_combined)
         oregon_shared_combined_route.settlement(m, wb)
-        put('Risk_Data', 'Z2', state_catalog.ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, 'note')
+        put('Risk_Data', 'Z2', shared_oregon_combined, 'note')
     if with_kansas_trial:
         kansas_annual_preview.configure_live_trial(
             m, native_risk.filing_inspection_formula(with_state_policy=False, with_irmaa_history=False),

@@ -939,6 +939,25 @@ Excel for Mac 16.115.26112215 saved and reopened four fictional cases on Decembe
 | stale-owner | `3d869df5273bc982feb416e0bc59564df77bf791de455a445f76d32b35f32155` | `4a55db3f65e7eea9601de1cfeb13718655c41fb418d12108f3f1c8d77cab252f` |
 | crosses-cutoff | `dfde8f14a7f1052852c0eddcb9e4b49d6f9e6e7f2477457857781c9bbd9b59a6` | `4953aee34cdb9485d74dc93906fdecfa67a4c72d1cfb04550e58dea3bd621a15` |
 
+Use `--test-ordered-state-catalog-shared-combined-credit-133` to exercise two
+verified intervals when income crosses the 133% Marketplace threshold. The
+first cent on or above that amount uses the higher contribution rate.
+Other unresolved cutoffs still withhold the result. The Calc check covers a
+funded request on each side, a full shortfall and carry, and exact fractional
+capacity when there is no whole cent on the right.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_marketplace_cutoff
+```
+
+Excel for Mac 16.115.26112215 saved and reopened three fictional shared cases on December 1, 2026. The independent check matched funding before and after the cutoff. The full shortfall carried the remaining unpaid expenses into 2028. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened SHA-256 |
+| --- | --- | --- |
+| funded-left | `35cfd144680cf264ee087900c7f13c9db14e80cc21f7993db03ee23cb8de32cf` | `f700e00d5355431b0353bca874d61ebf62713de1d1fece86f92a0f0e3ff14e81` |
+| funded-right | `223a68f23a349310f78a8f7969fab40cededfec0480773ccef7f3f8b8a1147d9` | `e5fbeac00f21ec17614e5308a552f0c59a5adf4e897af6b880d7ae45f90afb37` |
+| full-shortfall | `d9d1fd9e6668488fb2521f434dbcffee77793939088dd82b82714e74135a0101` | `b78ef3c8580020f63e02af7d705e50b01b4bbea56232a3096f88d5b666d053a4` |
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use
