@@ -16,7 +16,7 @@ SETTLEMENT = f'{settlement.SHEET} 2028'
 
 
 def configure(model: ModuleType, years: dict[int, Year]) -> None:
-    """Bind both years to the same owner, household, and opening state."""
+    """Bind both years to one workbook schema, household, and opening state."""
     quote.configure(model, years, funding_sheet=search.SHEET, fixed_year=2027)
     search.configure(model, years, settlement=True)
     settlement.configure(model, schema=SCHEMA, fixed_year=2027)
