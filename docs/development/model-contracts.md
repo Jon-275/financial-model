@@ -451,6 +451,14 @@ The worksheet quotes the eligible endpoint of each interval after applying the c
 
 Calc verified an exact $50,000 Single draw followed by a drop in the cash margin at the next cent. Raising spending by $0.01 selected $50,021.16 and left $19,978.84 accessible to the next year. With the first-year amount capped just beyond the threshold, the review selected $50,000 as the least unpaid draw. It also repriced an edited Joint budget with a spouse-only withdrawal above $35,000. The $70,000 Single fixture uses 59 worksheet tax quote rows per year for a range with up to 7,000,001 possible draws. The larger search matched the exhaustive worksheet at small balances after a live edit. [Calc and independent cash comparisons](../../tests/test_risk_missouri_ordered_large_range.py)
 
+#### Missouri live ordered third cash year
+
+The separate third-year review requires a named 2028 policy, a 2029 federal index and a confirmed 2029 access limit. Each federal index applies directly to the published 2027 dollar amounts. The 2029 index must be at least the 2028 index and at most 1.10. Both must leave the worksheet's federal thresholds in cents. Missouri holds the named forecast chart and its modeled limits in nominal dollars through 2029. Confirmed future Missouri tables, projections after 2029 and older ages require their own qualification. [Federal source](https://www.irs.gov/irb/2026-48_irb) · [Missouri chart basis](https://dor.mo.gov/forms/MO-1040ES_2026.pdf) · [Missouri indexing statute](https://revisor.mo.gov/main/OneSection.aspx?section=143.011)
+
+The third year starts with the actual 2028 closing account owner and balance, cash, unpaid tax and unpaid bills. Each owner's age must stay from 60 to 64 across all three years. The 2029 search uses the same confirmed sole account owner and caps access at that person's remaining balance. The three searches keep the existing $75,000 cash and obligation limits. Active budget edits trigger reselection across the complete chain and each one-time expense stays in its own year. **State Details** labels the published and forecast values for all three years. The final close records a 2030 opening. [Build and verify](../../tests/README.md#verify-the-third-missouri-cash-year)
+
+Calc matched four starting cases and a live spending edit. A 2029 Single one-time cost produced $16,300 of bills and a $21,700 closing account. Joint cases verified the spouse-owned draw after two working years and $514 of 2029 federal tax on $40,000 of wages at index 1.050. The checks also cover arrears, ineligible ages, state changes, edited policy and a replaced opening formula. Both existing two-year modes produced identical workbook package parts when rebuilt from the same inputs. [Third-year checks](../../tests/test_risk_missouri_ordered_third_year.py)
+
 #### Missouri proposed-draw worksheet
 
 The macro-free developer worksheet accepts literal 2027 inputs for the guarded ordinary-income Single and Joint cases. Each participating owner is 60 to 64 in the cash year. Enter their opening balance, penalty-free access and proposed draw. If the second owner draws, the first owner must use their full accessible amount. The entry check also requires a full-year resident confirmation and the standard-deduction scope. The worksheet applies the sourced federal schedule and an explicitly supplied Missouri chart forecast. [Build and check the worksheet](../../tests/README.md#verify-the-missouri-proposed-draw-worksheet)
@@ -518,6 +526,17 @@ Mac Excel 16.115.26112215 recalculated, saved and reopened three fictional cases
 | mo-large-joint | `0fd0c373a1b3bbaa540a79887d8554e4073470ec8de2aa3b4dba0a058e64f84c` | `6e84d038a93c0d4cda7547ce422623402b0da82969a24f32c17e2c58dd8e0d56` |
 | mo-large-least-unpaid | `56b9e26907b25599391ed634ae70fc0d09fb4b251a88f6a84bd7515cf3c4773d` | `78b2cf9c75b771e1823cee4037f0842ceb8c583f9273755c56cde77ea2edfb66` |
 | mo-large-single-cliff | `96ab7ebdfeb6140e9128e206c79f22c265b4820e6636442e7a74b810036a97fc` | `2cc102bd58bedc5b300277d9556c68cfe5ad6fd654ef8ed1adf6731d3912685e` |
+
+#### Mac Excel checks for the third cash year
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened all four fictional cases on November 30, 2026. The 2029 Single example drew $16,300 and carried $21,700. The retiring Joint case carried $101.0542 cash and drew $34,903.28 from the spouse’s account. The working Joint case matched the $514 indexed federal income tax. The carried-bills case reopened with $15,052.4545335 entering 2029 and $55,352.4545335 unpaid at year end. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| mo-third-single | `6a19ba3fcbe788f9d0f4aad9f821887c2fe8d2e42f272a1f68d4cc33c7c316af` | `165f3b21c8045180f44bc5e61acc09bf25070170322a2d7b033e5bb6f485578e` |
+| mo-third-retiring-joint | `af3a5083af39567ef8fe477b1c15e5b8d4bc1236f73264efcb6d80f547baa355` | `f73255c008c88bdd248a12943f039efade8cb193bc1b1db0ab483ea0eb579776` |
+| mo-third-working-joint | `5d984e01fe3c4f9a48006130ce2005ea362b24330464772a4fea4c4bb9cdf87a` | `9e5a2c25c51d7f573bcf1e4427f8e38a23f3f44be7b3d91d1c77af95ffb7fe42` |
+| mo-third-carry-bills | `f8e0df790d5ef799343333e7250d00f23309387a43c59d04ade4d215047bb9d2` | `082d62431812eca18ad0a9d551b96096749980e172c11cd32e8ecfd55114ff77` |
 
 ### Quantitative test strategy
 
