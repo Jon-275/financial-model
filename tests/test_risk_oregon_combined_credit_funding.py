@@ -201,3 +201,19 @@ class OregonCombinedCreditFundingTests(TestCase):
             with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
                 solve_oregon_ira_credit_funding(invalid, bad_cash, facts, marketplace_coverage=enrollment,
                                                first_year_inflation=inflation)
+
+    def test_aca_inputs_require_confirmed_enrollment(self) -> None:
+        """A matching or partial ACA quote cannot use the unchecked non-Marketplace search."""
+        pricer, cash, facts, _, _ = self.scenario('Single', 2027, 10_000, money(20_000))
+        zeros = {'aca_actual': 0, 'aca_benchmark': 0, 'aca_fpl': 0}
+        self.assertEqual(solve_oregon_ira_credit_funding(
+            replace(pricer, **zeros), replace(cash, **zeros), facts,
+        ).funding.tax.premium_credit, 0)
+        with self.assertRaisesRegex(ValueError, 'ACA coverage without confirmed enrollment'):
+            solve_oregon_ira_credit_funding(pricer, cash, facts)
+        with self.assertRaisesRegex(ValueError, 'ACA coverage without confirmed enrollment'):
+            solve_oregon_ira_credit_funding(pricer, replace(cash, **zeros), facts)
+        for field in zeros:
+            nonzero = zeros | {field: 1}
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'confirmed enrollment'):
+                solve_oregon_ira_credit_funding(replace(pricer, **zeros), replace(cash, **nonzero), facts)
