@@ -180,18 +180,17 @@ def _sheets(
         working = f'B10+1<{_entry(f"{col}10")}'
         for column, owner in zip('BC', (1, 2), strict=True):
             linked[column + '13'] = f'=IF(OR({working},B7<>{owner}),0,MIN({cap},{column}12))'
-        input_checks = []
+        link_checks = []
         for address, value in linked.items():
             if address in ('B14', 'C14'):
                 continue
-            ref = f'{case_ref}{address}'
             if isinstance(value, str) and value.startswith('='):
-                input_checks.append(f'_xlfn.ISFORMULA({ref})')
+                expected = value[1:]
+                match = (f'EXACT({address},{expected})' if address == 'B5' else
+                         f'AND(ISNUMBER({address}),{address}=({expected}))')
+                link_checks.append(f'AND(_xlfn.ISFORMULA({address}),{match})')
             else:
-                input_checks.append(f'AND(ISNUMBER({ref}),{ref}={value},NOT(_xlfn.ISFORMULA({ref})))')
-        if is_later:
-            input_checks.extend(f'{case_ref}{cell}={prior}{ref}' for cell, ref in _LINKED_OPENING.items() if cell != 'C10')
-            input_checks.append(f'IF({case_ref}B5="Joint",{case_ref}C10={prior}C38,{case_ref}C10=0)')
+                link_checks.append(f'AND(ISNUMBER({address}),{address}={value},NOT(_xlfn.ISFORMULA({address})))')
         linked = {address: f'=IF({gating},{value[1:]},"")' if isinstance(value, str) and value.startswith('=') else value
                   for address, value in linked.items()}
         view = _case_cells(chart, linked, automatic=True, calculation_sheet=calc, search_sheet=search)
@@ -199,6 +198,8 @@ def _sheets(
         view.update({
             'A1': f'Missouri cash settlement for {year}', 'A2': 'Live draw selection from the ordered spending budgets.',
             'A3': 'See State Details for the tax basis and the reviewed input limits.',
+            'D4': 'Reviewed inputs match',
+            'E4': f'=IFERROR(IF({gating},AND({",".join(link_checks)}),FALSE()),FALSE())',
             'A8': 'Tax basis', 'B8': '2027 federal published. Missouri forecast.' if not is_later else '2028 federal and Missouri forecasts.',
             'D14': 'Each candidate draw is checked up to the confirmed accessible amount.',
             'D16': 'Payroll is calculated from the owner wages.',
@@ -216,7 +217,7 @@ def _sheets(
                   f'"Choose the prepared scenario {first.scenario_number}",'
                   f'IF(OR(_xlfn.ISFORMULA({state}),NOT(EXACT({state},"MO"))),"Choose MO on Plan Inputs",'
                   f'IF(NOT({raw}),"Review the spending inputs or rebuild for changed facts",'
-                  f'{readiness}IF(NOT(AND({",".join(input_checks)})),"Restore the reviewed input links",'
+                  f'{readiness}IF(NOT({case_ref}E4),"Restore the reviewed input links",'
                   f'IF({cash}>{_LIMIT * _FINE},"Available cash exceeds $75,000","Ready"))'
                   f'{")" if is_later else ""}))),"Check the review inputs")',
             'B26': f'=B13*10000000+SUM(B25:C25)+IF({active}="Ready",ROUND({case_ref}B16*{_PAYROLL_UNITS},0),0)'

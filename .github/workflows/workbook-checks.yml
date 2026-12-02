@@ -128,6 +128,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_kansas_standard_stresses.py'
           python -m unittest discover -s tests -p 'test_native_kansas_market.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_variable_cpi.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_social_security.py'
           python -m unittest discover -s tests -p 'test_native_kansas_variable_cpi.py'
 
   oregon_calc:
@@ -146,7 +147,9 @@ jobs:
       - name: Install LibreOffice Calc
         run: bash .github/scripts/install-calc.sh
       - name: Reconcile Oregon income and ACA candidate quotes in Calc
-        run: python -m unittest discover -s tests -p 'test_risk_oregon_candidate_worksheet.py'
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_oregon_candidate_worksheet.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_quote.py'
       - name: Reconcile the dated Oregon Marketplace worksheet in Calc
         run: python -m unittest discover -s tests -p 'test_risk_oregon_dated_marketplace.py'
       - name: Verify ordered Oregon Marketplace worksheets in Calc

@@ -37,13 +37,18 @@ def candidate_credit(year: int, ref: Callable[[str], str], state_tax: str) -> st
     if year > _LAST_CREDIT_YEAR:
         return '0'
     ira, primary, spouse, _ = details.IRA_CREDIT_ROWS
-    joint = f'EXACT({ref("F")},"MFJ")'
+    age = f'IF(Inputs!$B$97=1,Inputs!$B${primary},Inputs!$B${spouse})+{year-FIRST_CASH_YEAR}'
+    return amount_formula(ref('F'), age, ref('W'), ref('AK'), state_tax, f'Inputs!$B${ira}=1')
+
+
+def amount_formula(filing: str, age: str, distribution: str, income: str, state_tax: str, qualifies: str) -> str:
+    """Cap the qualifying taxable pension credit at current Oregon liability."""
+    joint = f'EXACT({filing},"MFJ")'
     single_base, single_cap = _income_and_pension_limits(False)
     joint_base, joint_cap = _income_and_pension_limits(True)
     base = f'IF({joint},{joint_base},{single_base})'
     cap = f'IF({joint},{joint_cap},{single_cap})'
-    age = f'IF(Inputs!$B$97=1,Inputs!$B${primary},Inputs!$B${spouse})+{year-FIRST_CASH_YEAR}'
-    excess = f'MAX(0,{ref("AK")}-{base})'
-    net_pension = f'MIN({ref("W")},MAX(0,{cap}-{excess}))'
-    return (f'IF(AND(Inputs!$B${ira}=1,{age}>={_CREDIT_OWNER_AGE}),'
+    excess = f'MAX(0,{income}-{base})'
+    net_pension = f'MIN({distribution},MAX(0,{cap}-{excess}))'
+    return (f'IF(AND({qualifies},{age}>={_CREDIT_OWNER_AGE}),'
             f'MIN({state_tax},{_CREDIT_RATE}*{net_pension}),0)')

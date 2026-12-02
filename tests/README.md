@@ -126,6 +126,29 @@ PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansa
 
 Calc matched 19 active cash years across variable Single and Joint paths, an ordinary fixed-inflation pair, and a named fixed stress through age 105. Changing a linked index without changing the annual rate withholds the affected settlement and invalidates the trial receipt. The preview keeps saved market batches unavailable. Windows remains unverified.
 
+## Verify Kansas retirement benefits
+
+Build with `--test-kansas-social-security` for the macro-free preview. Enter the annual retirement benefit before Medicare premiums or tax withholding and the primary person’s age in the first full benefit year. The model admits a new claim at ages 62–70 after retirement and after opening. Joint uses one combined benefit and one start year, when both filers are at least 62. [Social Security Administration retirement guidance](https://www.ssa.gov/retirement/plan-for-retirement)
+
+The cash plan receives the whole modeled benefit after the start age. Federal inclusion uses that year’s income and withdrawals. Kansas subtracts the part included in federal adjusted gross income. The preview uses the existing published 2027 Kansas tax figures and nominal forecast for later years. [IRS Publication 915, Worksheet 1](https://www.irs.gov/publications/p915) · [Kansas Schedule S, line A10](https://www.ksrevenue.gov/incomebook25.html) · [Kansas 2024 Senate Bill 1, section 18](https://kslegislature.gov/li_2024s/b2023_24/measures/documents/sb1_enrolled.pdf)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_social_security.py'
+```
+
+Calc matched 24 cash years across the annual plans and paired trials for Single and Joint. Both variable trial cases include traditional withdrawals after the benefit begins. The check also covers a fixed-inflation case with benefits below the federal inclusion threshold and rejected claim ages. The preview keeps saved market batches unavailable. Windows remains unverified.
+
+### Kansas Social Security Mac checks
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional cases on November 30, 2026. The independent comparison matched annual and trial cash and confirmed that Kansas excludes federally taxable Social Security. An under-age Joint claim withheld the base and trial. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single with taxable benefits and traditional withdrawals | `39cdd2cc528b88df76efd2dc6c655e37700a077fbfacf8e5417fafea0b5c4065` | `ff0cc562935535093e1e390ecd7d9f5b7ebaf16dae69b5a5a82b3eea2a031064` |
+| Joint with taxable benefits and flexible spending | `d3e4a92ef31f99a6a564d9315653d15566c65dc959a6f816e4fbe3ece1c4e3c6` | `60cef8bb72960222e1507f0b5763eba7b7c4034c5ff9b28adfd7ee93a7ef28a7` |
+| Single with cash benefits below federal thresholds | `5a5c7c4896d06c899561507e7d7c62108f953bda2c18fdee15285ce40fad46fd` | `14d04111ea392d343c1c2d6f5e617d8b1d4b7fc9f3842de2ad486a1ccb71de5b` |
+| Joint younger than the supported claim age, results withheld | `ba3d7cd96b4057c93e9e43fec6f83534874bf7088921e073b80c5cf61f4dab3c` | `ea856374465763985afb3a6aa6377a9e21cacfc1b32df31db37d5a3d49e09446` |
+
 ## Qualify Kansas native market batches
 
 Build the separate development workbook with `model_plan.py --test-kansas-native-market` and the normal author and package tools. Install the source runner with `package_macro.py --kansas-market-preflight`. The workbook checks the complete age-105 stress scope before running a batch. Each capture checks the dated Kansas policy and the financial assumptions. The report requires a complete matching batch. Brokerage stays at cost and paired paths use fixed inflation.
@@ -693,6 +716,24 @@ Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_ira_credit_work
 to verify the independently priced Single, Joint, and Oregon bracket
 boundary results. See the [retirement-income credit contract](oregon-retirement-income-credit-contract.md)
 for the funding proof and remaining native work.
+
+### Quote both Oregon credits on a proposed withdrawal
+
+Use `--test-oregon-combined-credit-quote` in the usual three build commands
+and keep the output as an `.xlsx`. Open **Oregon Credit Quote**, enter a
+fictional Single or Joint household and the actual IRA withdrawal, and
+confirm which adults qualify for full-year Marketplace coverage. A Joint
+case needs both ages and a coverage answer for each adult. Enter 2028
+inflation in whole basis points. For example, 250 means 2.50%. Enter money
+with up to four decimal places.
+
+The worksheet shows the credits and income taxes for that withdrawal.
+Oregon plan and trial results are withheld in this mode. Use the independent
+annual reference to check each quote. [Oregon retirement-income credit contract](oregon-retirement-income-credit-contract.md)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_quote
+```
 
 ### Build the native Oregon Marketplace candidate
 

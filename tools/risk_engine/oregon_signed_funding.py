@@ -143,7 +143,8 @@ def _draw_plan(
                      if cash.order == 2 else Fraction(0), gain_share, fixed_cash)
 
 
-def _validate_rates(year: YearTax, aca_eligible: bool, *, credit_loss_rate: float = 0) -> None:
+def _validate_rates(year: YearTax, aca_eligible: bool, *, credit_loss_rate: float = 0,
+                    ordinary_only: bool = False) -> None:
     """Certify continuous federal schedules and a positive smooth cash-margin slope."""
     for label, brackets in (('ordinary', year._ordinary), ('gains', year._gains)):
         if (not brackets.floors or brackets.floors[0] != 0 or not brackets.bases or brackets.bases[0] != 0
@@ -172,7 +173,9 @@ def _validate_rates(year: YearTax, aca_eligible: bool, *, credit_loss_rate: floa
     if max(gains) > min(year._amt_rate, year._amt_upper_rate) or year._amt_phaseout_rate > 1:
         raise ValueError('Oregon signed funding requires bounded preferential marginal rates.')
     amt = max(year._amt_rate, year._amt_upper_rate) * (1 + year._amt_phaseout_rate)
-    federal = max(max(year._ordinary.rates), amt) + max(gains) - min(gains) + year._niit_rate
+    federal = max(max(year._ordinary.rates), amt)
+    if not ordinary_only:
+        federal = federal + max(gains) - min(gains) + year._niit_rate
     aca = _aca_max_slope(year) if aca_eligible else 0
     if federal + aca > .89:
         raise ValueError('Oregon signed funding requires bounded combined federal and ACA marginal rates.')
@@ -202,8 +205,8 @@ def _near_par_chart_ranks(
 
 
 def _tax_boundaries(
-    lo: int, hi: int, quote: Callable[[int], OregonFundingTax], *, joint: bool, fpl: float,
-    chart_limits: tuple[float, ...], near_par_direction: int,
+    lo: int, hi: int, quote: Callable[[int], OregonFundingTax], *, joint: bool, fpl: float | Fraction,
+    chart_limits: tuple[float, ...], near_par_direction: int, exact_magi: Callable[[int], Fraction] | None,
 ) -> tuple[set[int], int | None]:
     """Choose neighboring cent ranks and identify any region beyond the direct-pricing limit."""
     points = {lo, hi}
@@ -220,10 +223,15 @@ def _tax_boundaries(
         points.update((cut - 1, cut))
 
     if fpl:
-        add(lo, hi, lambda rank: quote(rank).federal.aca_magi >= fpl)
-        add(lo, hi, lambda rank: quote(rank).federal.aca_magi > 4 * fpl)
+        def magi(rank: int) -> float | Fraction:
+            """Use the priced income definition at every Marketplace edge."""
+            return exact_magi(rank) if exact_magi is not None else quote(rank).federal.aca_magi
+
+        add(lo, hi, lambda rank: magi(rank) >= fpl)
+        add(lo, hi, lambda rank: magi(rank) > 4 * fpl)
         for edge in _ACA_BREAKS[1:-1]:
-            add(lo, hi, lambda rank, edge=edge: quote(rank).federal.aca_magi / fpl >= edge)
+            ratio = Fraction(str(edge)) if exact_magi is not None else edge
+            add(lo, hi, lambda rank, ratio=ratio: magi(rank) / fpl >= ratio)
 
     exemption, subtraction = _federal_agi_boundaries(joint)
     add(lo, hi, lambda rank: quote(rank).federal.agi > exemption)
@@ -270,15 +278,17 @@ def solve_oregon_signed_funding(
     """
     plan = _draw_plan(pricer, cash, opening_brokerage_basis, aca_eligible)
     _validate_rates(pricer.federal_tax, aca_eligible)
-    return _solve_quoted_funding(pricer, plan, lambda traditional, gain: pricer.price(
-        traditional_draw=traditional, conversion=0, realized_gain=gain,
+    result, _ = _solve_quoted_funding(pricer, plan, lambda traditional, gain: pricer.price(
+        traditional_draw=float(traditional), conversion=0, realized_gain=float(gain),
     ))
+    return result
 
 
 def _solve_quoted_funding(
-    pricer: OregonCandidatePricer, plan: _DrawPlan, price: Callable[[float, float], OregonFundingTax],
-) -> OregonSignedFundingResult:
-    """Use the shared cent search after the caller validates the candidate's cash slope."""
+    pricer: OregonCandidatePricer, plan: _DrawPlan, price: Callable[[Fraction, Fraction], OregonFundingTax], *,
+    exact_ordinary_fpl: Fraction | None = None,
+) -> tuple[OregonSignedFundingResult, Fraction]:
+    """Search after the slope check and retain the exact selected IRA amount."""
     joint = pricer.filing_status == 'MFJ'
     forecast = pricer.income_forecast
     chart = ((forecast.joint_chart if joint else forecast.single_chart) if forecast else
@@ -294,7 +304,7 @@ def _solve_quoted_funding(
         """Apply the exact balances and price the resulting candidate."""
         brokerage, traditional, roth = plan.draws(request)
         gain = brokerage * plan.gain_share
-        tax = price(float(traditional), float(gain))
+        tax = price(traditional, gain)
         margin = (plan.fixed_cash + brokerage + traditional + roth
                   + Fraction(str(tax.premium_credit)) - Fraction(str(tax.tax_due)))
         return _Quote((brokerage, traditional, roth), gain, tax, margin)
@@ -302,6 +312,12 @@ def _solve_quoted_funding(
     def rank_tax(rank: int) -> OregonFundingTax:
         """Quote the account and tax state of a whole-cent request."""
         return quote(Fraction(rank, 100)).tax
+
+    ordinary = Fraction(str(pricer.income.ordinary_income))
+
+    def rank_ordinary_magi(rank: int) -> Fraction:
+        """Read exact MAGI for the confirmed ordinary-income at-cost path."""
+        return ordinary + plan.draws(Fraction(rank, 100))[1]
 
     chosen = Fraction(0)
     near_par = 0 < abs(plan.gain_share) < Fraction('.001')
@@ -318,8 +334,9 @@ def _solve_quoted_funding(
                 near_par and plan.draws(lower)[0] != plan.draws(upper)[0]
             ) else 0
             ranks, last_verified = _tax_boundaries(
-                lo, hi, rank_tax, joint=joint, fpl=pricer.aca_fpl, chart_limits=chart_limits,
-                near_par_direction=direction,
+                lo, hi, rank_tax, joint=joint, chart_limits=chart_limits, near_par_direction=direction,
+                fpl=pricer.aca_fpl if exact_ordinary_fpl is None else exact_ordinary_fpl,
+                exact_magi=None if exact_ordinary_fpl is None else rank_ordinary_magi,
             )
         previous = lower
         for request in chain((Fraction(rank, 100) for rank in sorted(ranks)), (upper,)):
@@ -337,7 +354,8 @@ def _solve_quoted_funding(
 
     selected = quote(chosen)
     brokerage, traditional, roth = selected.draws
-    return OregonSignedFundingResult(
+    result = OregonSignedFundingResult(
         float(chosen), float(brokerage), float(traditional), float(roth), float(selected.gain),
         float(brokerage - selected.gain), selected.tax, float(selected.margin), selected.margin >= 0,
     )
+    return result, traditional
