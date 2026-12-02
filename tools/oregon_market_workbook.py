@@ -33,19 +33,24 @@ def _check_inspection(model: ModuleType, *, state_scoped: bool = False) -> None:
 
 
 def configure_preflight(model: ModuleType, years: dict[int, Year], annual_end: int, *,
-                        shared: bool = False, marketplace: bool = False, credit_guard: bool = False) -> None:
+                        shared: bool = False, marketplace: bool = False, credit_guard: bool = False,
+                        ira_credit: bool = False) -> None:
     """Expose the live v7 fiscal checks in the ordered, macro-free package."""
     first = years[FIRST_YEAR]
-    if not first.full_horizon or not first.ordered or first.marketplace != marketplace or (marketplace and not shared):
+    if (not first.full_horizon or not first.ordered or first.marketplace != marketplace
+            or first.ira_credit != ira_credit or ((marketplace or ira_credit) and not shared)):
         raise ValueError('Use the matching ordered Oregon full-horizon diagnostic.')
     refs = ordered_receipt_refs()
     if marketplace:
         refs += tuple(details.selected(row, sheet=RECEIPT_SHEET) for rows in details.COVERAGE.values() for row in rows)
+    if ira_credit:
+        refs += tuple(details.selected(row, sheet=RECEIPT_SHEET) for row in details.IRA_CREDIT_ROWS)
     _bind_receipt(model, years, annual_end, extra_header_refs=refs, state_scoped=shared)
     _check_inspection(model, state_scoped=shared)
     if credit_guard and not marketplace:
         raise ValueError('Use the shared Marketplace preflight for the retirement-income credit guard.')
-    schema = (state_catalog.ORDERED_RETIREMENT_GUARD_SCHEMA if credit_guard else
+    schema = (state_catalog.ORDERED_IRA_CREDIT_PREVIEW_SCHEMA if ira_credit else
+              state_catalog.ORDERED_RETIREMENT_GUARD_SCHEMA if credit_guard else
               state_catalog.ORDERED_MARKETPLACE_PREVIEW_SCHEMA if marketplace else
               state_catalog.ORDERED_PREVIEW_SCHEMA if shared else details.PREFLIGHT_SCHEMA)
     model.put('Risk_Data', 'Z2', schema, 'note')

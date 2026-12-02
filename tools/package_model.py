@@ -104,6 +104,7 @@ def main():
         editor = plan['cells']['Inputs'].get(input_order.MARKER)
         ordered_oregon = editor in oregon_state_details.VERSIONS
         oregon_hours_only = editor in oregon_state_details.PAYROLL_VERSIONS
+        with_oregon_ira_credit = editor == state_catalog.ORDERED_IRA_CREDIT_PREVIEW_EDITOR
         with_oregon_marketplace = with_oregon_preview and all(
             f'B{row}' in plan['cells']['Inputs'] for row in state_catalog.OREGON_MARKETPLACE_INPUT_ROWS
         )
@@ -226,7 +227,7 @@ def main():
                                    with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview,
                                    with_oregon_marketplace=with_oregon_marketplace,
                                    with_kansas_preview=with_kansas_preview, with_oregon_state_details=ordered_oregon,
-                                   oregon_hours_only=oregon_hours_only)
+                                   oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit)
             if n == input_order.SHEET:
                 model_inputs = E.fromstring(changes[sp['Inputs']])
                 ordered_input_layout.apply(root, model_inputs, style_ids, number_formats, active_fill,
@@ -235,13 +236,15 @@ def main():
                 report_layout._columns(root, (12, 15, 25, 16, 16, 16, 45, 2, 2))
                 for column in root.find(x('cols'))[7:]:
                     column.set('hidden', '1')
-                report_layout._rows(root, 15, 29, {1: 37, 2: 33, 5: 30, 10: 32})
+                report_layout._rows(root, 20 if with_oregon_ira_credit else 15, 29, {1: 37, 2: 33, 5: 30, 10: 32})
                 scope_rows = ('A6:G6', 'A7:G7') if oregon_hours_only else ()
+                if with_oregon_ira_credit:
+                    scope_rows += ('A16:G16',)
                 report_layout._merges(root, ['A2:G2', 'A3:C3', 'D3:G3', *scope_rows, 'A10:G10', 'A11:G11'])
                 report_layout._link(root, {'A3': f"'{input_order.SHEET}'!A7"})
             if input_order.SHEET in plan['cells']:
                 ordered_input_layout.retarget_links(root)
-            protection.apply(n, root, oregon_hours_only=oregon_hours_only)
+            protection.apply(n, root, oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit)
             workbook_metadata.clear_revision_ids(root)
             changes[part]=pack(root); print(n,len(edits),flush=True)
         changes['xl/styles.xml'] = pack(style_root)

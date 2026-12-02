@@ -25,12 +25,15 @@ def _grid(columns, rows):
     return {f'{column}{row}' for row in rows for column in columns}
 
 
-def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = False) -> set[str]:
+def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = False,
+                 with_oregon_ira_credit: bool = False) -> set[str]:
     """Return the editable coordinates for a worksheet in this package mode."""
     if name == input_order.SHEET:
         return set(input_order.ENTRIES.values())
     if name == oregon_state_details.SHEET:
         fields = oregon_state_details.WORKER_ENTRIES if oregon_hours_only else oregon_state_details.ENTRIES
+        if with_oregon_ira_credit:
+            fields = (*fields, *oregon_state_details.IRA_CREDIT_ENTRIES)
         return _grid('DEF', (entry.visible for entry in fields))
     if name == 'Inputs':
         selector = root.findtext(f'.//{X}c[@r="B4"]/{X}f')
@@ -106,10 +109,12 @@ class WorksheetProtection:
             self.xfs.set('count', str(len(self.xfs)))
         return self.variants[source]
 
-    def apply(self, name: str, root: ET._Element, *, oregon_hours_only: bool = False) -> None:
+    def apply(self, name: str, root: ET._Element, *, oregon_hours_only: bool = False,
+              with_oregon_ira_credit: bool = False) -> None:
         """Unlock only approved literal fields and enable sheet protection."""
         data = root.find(X + 'sheetData')
-        entries = _entry_cells(name, root, oregon_hours_only=oregon_hours_only)
+        entries = _entry_cells(name, root, oregon_hours_only=oregon_hours_only,
+                               with_oregon_ira_credit=with_oregon_ira_credit)
         if entries:
             # Excel treats a merged entry as one field. Unlock every component, including blank cells.
             for merge in root.iter(X + 'mergeCell'):

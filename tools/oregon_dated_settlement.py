@@ -12,12 +12,13 @@ from oregon_chart_cutoffs import chart_cutoff_formulas
 from oregon_workbook import ACTIVE, SCOPE_CELL
 from oregon_year_context import DATED_SCHEDULE, _dated_schedule
 import oregon_marketplace_worksheet as marketplace
+import oregon_ira_credit_worksheet as ira_credit
 import oregon_state_details as details
 import oregon_retirement_credit_admission as retirement_credit
 from published_tax import indexed
 from risk_engine.oregon_calendar import OregonCalendarYear, OregonPolicyCalendar
 from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
-from state_catalog import ORDERED_MARKETPLACE_NATIVE_EDITOR, ORDERED_RETIREMENT_GUARD_EDITOR
+from state_catalog import ORDERED_IRA_CREDIT_PREVIEW_EDITOR, ORDERED_MARKETPLACE_NATIVE_EDITOR, ORDERED_RETIREMENT_GUARD_EDITOR
 
 
 FIRST_YEAR = 2027
@@ -59,6 +60,7 @@ class Year:
     full_horizon: bool = False
     marketplace: bool = False
     ordered: bool = False
+    ira_credit: bool = False
 
     def schedule(self, field: str) -> str:
         """Map legacy cell-address keys to fields in the designated dated row."""
@@ -144,7 +146,10 @@ def configure(model: ModuleType, *, full_horizon: bool = False, with_marketplace
                 checks.append(f'NOT(_xlfn.ISFORMULA({address}))')
         model.put(DATED_SCHEDULE, f'{verified}{row}', f'=IFERROR(AND({",".join(checks)}),FALSE())')
     columns['verified'] = verified
-    years = {year: Year(year, columns, full_horizon, with_marketplace and year <= LAST_YEAR, ordered)
+    with_ira_credit = payroll_editor == ORDERED_IRA_CREDIT_PREVIEW_EDITOR
+    if with_ira_credit and with_marketplace:
+        raise ValueError('Use the Oregon IRA preview without Marketplace coverage.')
+    years = {year: Year(year, columns, full_horizon, with_marketplace and year <= LAST_YEAR, ordered, with_ira_credit)
              for year in range(FIRST_YEAR, FIRST_YEAR + end - 1)}
     if calendar is not None:
         model.put(DATED_SCHEDULE, f'A{CALENDAR_ID_ROW}', 'Forecast assumption identity', 'header')
@@ -258,6 +263,12 @@ def scope_formula(years: dict[int, Year], *, full_horizon: bool = False, market_
                 ready,
                 'Enter assessable hours for each Oregon worker and year',
             ))
+    if years[FIRST_YEAR].ira_credit:
+        checks[4] = (
+            'AND(B44=0,B46=0,B47=0,B127=0,B34=0,B27=0,B35=0,B48=1)',
+            'Use ordinary income, taxable-first draws and no Roth balances, payroll HSA or conversions',
+        )
+        checks.extend(ira_credit.scope_checks())
     if credit_guard:
         status = details.reference(retirement_credit.STATUS_CELL)
         checks.append((f'AND(_xlfn.ISFORMULA({status}),{status})', retirement_credit.MESSAGE))
@@ -304,10 +315,14 @@ def quote_fields(policy: Year, ref: Callable[[str], str]) -> dict[str, str]:
         inputs['allowable_aca'] = ref('PremiumCredit')
     quote = candidate_formulas(lambda key: inputs.get(key, '0'), validate=False, schedule_ref=policy.schedule)
     keys = ('standard_deduction', 'eligible_federal_tax', 'federal_subtraction', 'gross_oregon_tax', 'exemption_credit')
-    return {
+    fields = {
         **{key: quote[field] for key, field in zip(QUOTE_COLUMNS, keys, strict=True)},
         'AS': quote['taxable_income'], 'AT': quote['oregon_tax'],
     }
+    if policy.ira_credit:
+        fields[ira_credit.CREDIT_KEY] = ira_credit.candidate_credit(policy.year, ref, quote['oregon_tax'])
+        fields['AT'] = f'MAX(0,{quote["oregon_tax"]}-{ref(ira_credit.CREDIT_KEY)})'
+    return fields
 
 
 def _full_chart_probes(
@@ -349,7 +364,8 @@ def search_fields(
     prior_tax_index: str, active: str, lower: str, best: str, short: str,
 ) -> tuple[dict[str, str], dict[str, str]]:
     """Choose the earliest funded cent or exact account endpoint in the existing grid."""
-    ordinary = f'({p("I")}-{p("J")})'
+    other = f'+{p("O")}' if policy.ira_credit else ''
+    ordinary = f'({p("I")}-{p("J")}{other})'
     brokerage, traditional, cap = cash('H'), cash('I'), cash('K')
     mandatory = p('T') if policy.full_horizon else '0'
     joint = f'{p("F")}="MFJ"'
@@ -373,6 +389,8 @@ def search_fields(
                 if policy.full_horizon else f'{p("T")}=0')
     healthcare = (f'{marketplace.annual_guard(policy.year, p, health, prior_tax_index, ordered=policy.ordered)},'
                   if policy.marketplace else '')
+    if policy.ira_credit:
+        healthcare += f'AND({health("M")}=0,{health("N")}=0,{health("O")}=0,{cash("E")}=0),'
     guard = (f'IFERROR(AND({active},{p("B")}={policy.year},{policy.schedule("verified")},'
              f'{healthcare}{early_chart}OR({brokerage}=0,{p("AB")}=1),'
              f'{required},{cash("J")}=0,{ordinary}>=0,{cap}>=0,{ordinary}+{cap}<=10000000),FALSE())')
