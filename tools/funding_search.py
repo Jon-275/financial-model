@@ -81,7 +81,8 @@ def headers(m, sheet: str, tax: ModuleType, *, with_oregon_preview: bool = False
                     *guide_space, 'Candidate point or lower bound', 'Best funding margin', 'Best available draw'], 'header')
 
 def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, with_oregon_preview=False,
-         oregon_year: oregon_dated_settlement.Year | None = None, kansas_2027=None):
+         oregon_year: oregon_dated_settlement.Year | None = None, kansas_2027=None,
+         candidate_cells: list[str] | None = None):
     kansas = kansas_2027 is not None
     shared_kansas = (kansas and with_multi_state_policy
                      and kansas_2027.with_state_columns and kansas_2027.planning_year is not None)
@@ -151,7 +152,10 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
     def put(addr,value):
         if addr in overrides:
             value = f'IF({state},{overrides[addr]},{value})'
-        m.put(sheet, detail_address(addr), m.source_cache.localize(sheet, _detail_formula(value)))
+        address = detail_address(addr)
+        m.put(sheet, address, m.source_cache.localize(sheet, _detail_formula(value)))
+        if candidate_cells is not None:
+            candidate_cells.append(address)
     def on(guard,formula): return f'IF({guard},{formula},"")'
     def at(letter,t): return f'${letter}${t}'
     def shared(letter,lo,hi,formula):

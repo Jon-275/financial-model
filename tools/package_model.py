@@ -122,8 +122,9 @@ def main():
         with_kansas_preview = state_schema in (*KANSAS_PREVIEW_SCHEMAS, *KANSAS_MARKET_WORKBOOK_SCHEMAS)
         with_kansas_brokerage = state_schema in KANSAS_BROKERAGE_PREVIEW_SCHEMAS
         with_shared_kansas = state_schema == state_catalog.KANSAS_WORKBOOK_SCHEMA
-        with_kansas_invested_annual = (plan['cells'].get('Risk_Data', {}).get('Z2')
-                                       == state_catalog.KANSAS_INVESTED_ANNUAL_SCHEMA)
+        with_kansas_invested_annual = plan['cells'].get('Risk_Data', {}).get('Z2') in (
+            state_catalog.KANSAS_INVESTED_ANNUAL_SCHEMA, state_catalog.KANSAS_INVESTED_TRIAL_SCHEMA,
+        )
         if with_kansas_invested_annual:
             for sheet, cells in plan['cells'].items():
                 for address, value in cells.items():
