@@ -211,6 +211,8 @@ Release qualification still requires 12 saved and independently reconciled runs 
 
 The [Oregon and Missouri calculation checks](state-expansion-desktop-inspections.md#december-1-oregon-and-missouri-calculation-checks) record the checked cash handoffs. The [later Single inspections](state-expansion-desktop-inspections.md#oregon-medicare-and-missouri-single-retirement-checks) cover funded and depleted Oregon Medicare years and Missouri's first two required IRA withdrawals.
 
+The [later retirement inspections](state-expansion-desktop-inspections.md#oregon-sampled-paths-and-missouri-cash-after-depletion) verify the Oregon Joint Medicare handoff and both Missouri retirement cash chains through age 105. The independent Oregon calculation also reconciled 1,000 fixed and flexible pairs through age 105 for each profile. The remaining work is to run the combined-credit and longer Missouri paths in the shared native workbook, verify the final 12 saved batches, and compare the PDF against that build.
+
 ## State rules and source checks
 
 | State | Model work | Primary sources |
