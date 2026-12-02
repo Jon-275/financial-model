@@ -14,7 +14,8 @@ from .missouri_owner_handoff import MissouriIncomeByOwner, _price_classified_own
 from .missouri_tax import MissouriOwner, _PRIVATE_PENSION_SINGLE_LIMIT
 from .missouri_tax_forecast import (
     Missouri2027TaxForecast, Missouri2028PolicyForecast, Missouri2028TaxForecast, Missouri2029PolicyForecast,
-    Missouri2029TaxForecast, MissouriFundingBasis, _estimate_missouri_indexed_tax, estimate_missouri_2027_tax,
+    Missouri2029TaxForecast, MissouriFundingBasis, MissouriIndexedYearPolicy, MissouriIndexedYearTaxForecast,
+    _estimate_missouri_indexed_tax, estimate_missouri_2027_tax,
 )
 from .tax import TaxInputs, TaxResult, TaxTables
 
@@ -104,7 +105,7 @@ class MissouriOwnerFundingQuote:
     owner_income: tuple[MissouriOwner, ...]
     federal: TaxResult
     eligible_federal_income_tax: float
-    missouri: Missouri2027TaxForecast | Missouri2028TaxForecast | Missouri2029TaxForecast
+    missouri: Missouri2027TaxForecast | Missouri2028TaxForecast | Missouri2029TaxForecast | MissouriIndexedYearTaxForecast
     federal_payroll_tax: float
     enhanced_senior_deduction: Decimal = Decimal(0)
 
@@ -193,7 +194,8 @@ def _quote_missouri_forecast_owner_draws(
     draws: tuple[MissouriOwnerDraw, ...],
 ) -> MissouriOwnerFundingQuote:
     """Price an owner draw with the admitted state and federal basis for its own year."""
-    if not isinstance(basis, (MissouriBracketForecast, Missouri2028PolicyForecast, Missouri2029PolicyForecast)):
+    if not isinstance(basis, (MissouriBracketForecast, Missouri2028PolicyForecast, Missouri2029PolicyForecast,
+                              MissouriIndexedYearPolicy)):
         raise ValueError('Supply a dated Missouri forecast.')
     if filing not in ('Single', 'MFJ'):
         raise ValueError('Missouri funding requires Single or MFJ.')
@@ -203,6 +205,8 @@ def _quote_missouri_forecast_owner_draws(
         raise ValueError('Supply one actual draw record for each Missouri owner in filer order.')
     if not isinstance(income, MissouriFundingInputs):
         raise ValueError('Supply the restricted Missouri funding income and eligibility facts.')
+    if isinstance(basis, MissouriIndexedYearPolicy) and any(not 60 <= draw.income.age <= 64 for draw in draws):
+        raise ValueError('The Missouri indexed horizon requires owner ages 60 to 64.')
     if not isinstance(tables, TaxTables) or tables.state_policy != FLORIDA_POLICY:
         raise ValueError('Missouri funding requires federal-only tax tables.')
     for address, value in _FEDERAL_TABLE_VALUES.items():
