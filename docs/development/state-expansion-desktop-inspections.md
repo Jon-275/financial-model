@@ -182,3 +182,45 @@ Use archived revision `a1afefa` for the 2030 worksheet. Set the plan end age to 
 For the shared source, use the archived Oregon and Missouri calculation branches and the mount at `55e86de`. The Missouri donor is bound to the exact staged worksheet. In the preview, scenario 1 selects the Oregon Single trial and scenario 2 selects the Missouri Joint review. Open, recalculate, save and reopen each selection separately. Compare `Oregon Medicare 2030!B2`, `Missouri 2031!C33` and `Risk_Trials!C7`. Only the selected state's result appears and the saved market flag stays zero. The independent Missouri reference at `7ad0c58` checks the named stresses with the original dated owner and tax inputs.
 
 These worksheets support the [release matrix](state-expansion-plan.md#native-mac-regression-on-one-workbook-build). Windows remains unverified.
+
+#### Oregon combined credits through age 105
+
+On December 2, 2026, Excel for Mac 16.115.26112215 recalculated, saved and reopened two fictional selected paths. Both ran through age 105. The independent check compared 410 fields per filing choice across 41 Medicare years. It used each workbook's dated inputs and applied the federal and Oregon tax rules, healthcare costs and IRA withdrawals. It also checked the cash carried to the next year.
+
+To rebuild the two paths, use archived compiler revision `918aef2` and the `--test-ordered-oregon-sampled-cpi-medicare` build in `test_risk_oregon_sampled_cpi_medicare`. Start from that test's `single-return` and `joint-return` fixtures. In scenario 2, set the end age to 105, opening IRA to $43,500, annual living costs to $500 and primary Medicare premium to $500. Set primary other medical costs and out-of-pocket costs to zero. For Joint, set the spouse Medicare premium to $500 and spouse other medical costs to zero as well. Use trial 4, seed 2026 and the fixture's inflation and asset assumptions.
+
+Recalculate, save and reopen the copies in Mac Excel. Run `python tests/oregon_age105_acceptance.py ORACLE_CHECKOUT REOPENED_SINGLE.xlsx REOPENED_JOINT.xlsx` from the ledger checkout. Use the archived independent calculation at `fdca318` for `ORACLE_CHECKOUT`. The command checks ten numeric fields in each row and rejects an incomplete horizon or a cash row with an error.
+
+| Filing choice | First required IRA withdrawal | IRA at age 105 | Source SHA-256 | Reopened SHA-256 |
+| --- | ---: | ---: | --- | --- |
+| Single | $1,289.02 | $1,242.05 | `8b882d6c8123925997ad304791c389a9d559d722031cf68694eb96d02d66dd04` | `b1d1db2eab15f534ac733be3aaa98cc571b70a381cb9c1055c696c125528ce03` |
+| Joint | $1,548.28 | $1,458.60 | `ebf2ad6306d4dd390995925c1a9a247e61e7ebed9cd616456ac750ab79b5771c` | `783de813f5054d642e11666cc221f0478f3ed18228be390e145dd5a5c8f6d3d3` |
+
+Mac Excel also saved and reopened four selected stress paths. The independent check used the dated cash and market values and matched taxes, healthcare, living-cost cuts, IRA withdrawals and closing balances through the selected age.
+
+| Filing choice and stress | End age | Medicare values checked | Source SHA-256 | Reopened SHA-256 |
+| --- | ---: | ---: | --- | --- |
+| Single, early loss and flexible spending | 66 | 22 | `106f968a20ff811cbef6e387ee0bf7d28015a17415186cd95a35987b4d45ba13` | `d22786cd102564ac2214a78bb0558a13f2a11908c209b673bd5a092bc37326c8` |
+| Single, lower returns and longer life | 105 | 451 | `85784ab211553d4832ee21ed3ea82d1deb3b3c7b719c0c669d96a225c95aaa85` | `031139b72e36239e82e7970dfbad4b7390415237cbc6ac43512be40b0c01ba5a` |
+| Joint, lower returns and longer life | 105 | 451 | `dfa4f71806284ffd19f4f55c9a7dae9c2a46075cc70e72c21ca29288990ba898` | `ed2630e71fcdced652bc3f48f8b35e86ca7c8badedc2fcad67e5fb25a20f0b89` |
+| Joint, $25,000 medical spending floor | 66 | 22 | `f3ed4c75c9f8d6781f8f87d2f903bf82d9f7910c59e69d9f71a99e7bf5afddd9` | `dd25cfc419d05b5a5f427a925b0f6bb5f8a319613e8077d3f51a860793165f50` |
+
+The snapshots kept the saved market flag at zero. The shared native batch, the release workbook and the matching PDF remain open in the [release matrix](state-expansion-plan.md#native-mac-regression-on-one-workbook-build). Windows remains unverified.
+
+#### Missouri retirement withdrawals and independent batch
+
+On December 2, 2026, Excel for Mac 16.115.26112215 saved and reopened the two fictional withdrawals worksheets through age 105. The independent check matched the owner balances and both parts of the carried tax and bill amounts across 37 Single and 36 Joint retirement years. Each first required withdrawal was charged to the correct owner.
+
+| Filing choice | First required withdrawal in 2038 | Source SHA-256 | Reopened SHA-256 |
+| --- | ---: | --- | --- |
+| Single | $3,671.57 | `34ab19cbbb0f8fd58aee92f19c546eb4e46a0b862b43d7bdb84082dafa8d5ab9` | `1ca73b7a220c9cc32b33e43029ff76042aaa1d763ec502f921cd0f8450244771` |
+| Joint | $5,901.25 | `35f27f24905cd58b288eb30ebccbf0621d439fb80c27e680ff92b6a9a4b13b4a` | `0e793057a2d1e46099d5f0799b44537f412a30558a353e1d313110bf43a19ebc` |
+
+The independent Missouri calculation used seed 2028 with varying inflation and a default end age of 98. Each profile produced 2,033 outcomes from 1,000 fixed and flexible pairs and 33 standard stresses. Every pair shared the same market values, and each year's cash and account close matched the next opening. The age extensions reached 100 or 105 as specified.
+
+| Filing choice | Later retirement years checked across all outcomes | Result SHA-256 |
+| --- | ---: | --- |
+| Single | 61,006 | `7133bfa0e1882a2e0787fa54f8914188f80e8d41213ceadb991f9c5499a82e9b` |
+| Joint | 63,039 | `22a4aea1cae7dfac0d8c2f6c44874f7cacb16299657f7f4307949a0b6aabf767` |
+
+The Mac evidence covers individual retirement paths. The independent batch supplies expected values for the [shared native run](state-expansion-plan.md#native-mac-regression-on-one-workbook-build). Windows remains unverified.
