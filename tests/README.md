@@ -884,6 +884,23 @@ and trial.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_search
 ```
 
+### Settle the Oregon year and review closing amounts
+
+Build with `--test-oregon-combined-credit-settlement` for the same 2027 and
+projected 2028 scope. On **Oregon Funding Search**, enter current expenses
+including the eligible premiums, opening unpaid expenses, and the full
+opening IRA balance as well as the available portion. Use **Oregon Annual
+Settlement** to inspect the tax and expenses paid, closing unpaid amounts,
+and the next opening brokerage balance, tax basis and IRA balance.
+
+The fixture replays both years and checks the 2027 closing amounts against
+the 2028 opening facts. The Oregon base projection and market trial remain
+inactive in this private workbook.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_settlement
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use
