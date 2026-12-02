@@ -6,7 +6,7 @@ from state_policy import WORKBOOK_JURISDICTION_ROW
 from vba_declarations import audit_vba_declarations
 
 
-def runner_source(source: str) -> str:
+def runner_source(source: str, *, version: str = input_order.NATIVE_VERSION) -> str:
     """Validate the layout and read literal state and filing controls."""
     selector = '    If inputs.Range("B4").HasFormula Then RaiseRunError "Choose a literal scenario number on Inputs."\n'
     changes = (
@@ -30,7 +30,7 @@ def runner_source(source: str) -> str:
     source += f'''
 Private Function OrderedEntry(ByVal inputs As Worksheet, ByVal canonical As Range) As Range
     Dim address As String, qualified As String, expected As String
-    RequireStateLiteral inputs.Range("{input_order.MARKER}"), "{input_order.NATIVE_VERSION}", _
+    RequireStateLiteral inputs.Range("{input_order.MARKER}"), "{version}", _
         "Use the matching ordered workbook and runner."
     Select Case canonical.Address(False, False)
 {cases}
