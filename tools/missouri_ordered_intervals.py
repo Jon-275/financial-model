@@ -84,9 +84,11 @@ def _ordered_interval_pricing(
 
 def interval_search_cells(
     case_sheet: str, calculation_sheet: str, spans: tuple[Span, ...],
-    *, age65_review: bool = False, split_obligations: bool = False,
+    *, age65_review: bool = False, split_obligations: bool = False, minimum_cents: str | None = None,
 ) -> tuple[dict[str, object], dict[str, int]]:
     """Quote clipped endpoints and bisect only the earliest funded interval."""
+    if minimum_cents is not None and not split_obligations:
+        raise ValueError('A live minimum withdrawal requires the exact split-cash search.')
     first = _FIRST_CANDIDATE_ROW
     last = first + len(spans) - 1
     capacity = spans[-1][1]
@@ -109,11 +111,16 @@ def interval_search_cells(
     })
     controls: dict[str, int] = {}
     for row, (lo, hi) in enumerate(spans, first):
-        controls[f'U{row}'], controls[f'V{row}'] = lo, hi
+        controls[f'V{row}'] = hi
+        if minimum_cents is None:
+            controls[f'U{row}'] = lo
+        else:
+            controls[f'AB{row}'] = lo
+            cells[f'U{row}'] = f'=IF(ISNUMBER($J$6),MAX($J$6,AB{row}),$B$6+1)'
         cells.update({
             f'A{row}': f'=MIN($B$6,V{row})',
             f'W{row}': f'=IF(AND(ISNUMBER(S{row}),S{row}>=0),1,0)',
-            **_candidate_cells(row, case, basis, f'U{row}<=$B$6', age65_review=age65_review),
+            **_candidate_cells(row, case, basis, f'U{row}<=A{row}', age65_review=age65_review),
         })
     cells.update(controls)
     for row in range(last + 1, final):
@@ -141,12 +148,22 @@ def interval_search_cells(
             'J5': 'Selected tax (fine units)', 'K5': 'Selected margin (fine units)',
         })
     if split_obligations:
-        _split_margins(cells, basis, first, last, final, selected if age65_review else None)
+        _split_margins(cells, basis, first, last, final, selected if age65_review else None,
+                       live_minimum=minimum_cents is not None)
+    if minimum_cents is not None:
+        cells['J6'] = '=' + minimum_cents
+        cells['J7'] = 'Required withdrawal in cents'
+        cells['AB8'] = 'Certified interval start'
+        ready = str(cells['B3'])[1:]
+        cells['B3'] = (f'=IFERROR(IF(AND(_xlfn.ISFORMULA(J6),ISNUMBER(J6),J6={minimum_cents},'
+                       f'J6=INT(J6),J6>=0,J6<=B6),{ready},'
+                       '"Review required withdrawal"),"Review required withdrawal")')
     return cells, controls
 
 
 def _split_margins(
     cells: dict[str, object], basis: str, first: int, last: int, final: int, selected: int | None,
+    *, live_minimum: bool = False,
 ) -> None:
     """Rank wide obligations without combining whole cents and fractional cash."""
     scale = FINE_PER_CENT
@@ -154,7 +171,9 @@ def _split_margins(
     limits = {'H6': MAX_COMPONENT_CENTS, 'I6': MAX_COMPONENT_CENTS, 'H7': scale - 1, 'I7': scale - 1}
     checks = ','.join(f'ISNUMBER({ref}),{ref}=INT({ref}),{ref}>=0,{ref}<={top}' for ref, top in limits.items())
     choice = f'IF(H4>0,U{final},INDEX(A{first}:A{last},I4))'
-    quoted = (f'AND(B3="Ready",I4>0,COUNT({cents})=COUNTIF(U{first}:U{last},"<="&B6),'
+    eligible = (f'SUMPRODUCT(--(U{first}:U{last}<=A{first}:A{last}))' if live_minimum else
+                f'COUNTIF(U{first}:U{last},"<="&B6)')
+    quoted = (f'AND(B3="Ready",I4>0,COUNT({cents})={eligible},'
               f'OR(H4=0,COUNT(S{last + 1}:S{final - 1})={final - last - 1}))')
     cells.update({
         'B3': (

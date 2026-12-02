@@ -26,6 +26,22 @@ SOFFICE = environ.get('SOFFICE_BIN') or which('soffice')
 
 
 class MissouriSplitIntervalTests(TestCase):
+    def test_live_minimum_rebinds_each_certified_interval_and_refuses_wrong_mode(self) -> None:
+        """Keep endpoints above the linked floor and preserve the authored certificate."""
+        spans = ((0, 0), (1, 6), (7, 10))
+        cells, anchors = interval_search_cells(
+            'Case', 'Tax', spans, age65_review=True, split_obligations=True, minimum_cents="'Case'!B36",
+        )
+        first = _FIRST_CANDIDATE_ROW
+        self.assertEqual(anchors[f'AB{first}'], 0)
+        self.assertEqual(anchors[f'V{first + 2}'], 10)
+        self.assertEqual(cells['J6'], "='Case'!B36")
+        self.assertIn("_xlfn.ISFORMULA(J6),ISNUMBER(J6),J6='Case'!B36", cells['B3'])
+        self.assertIn('MAX($J$6,AB', cells[f'U{first}'])
+        self.assertIn('SUMPRODUCT', cells['Z4'])
+        with self.assertRaisesRegex(ValueError, 'exact split-cash'):
+            interval_search_cells('Case', 'Tax', spans, minimum_cents="'Case'!B36")
+
     def fixture(self, style: str) -> dict[str, object]:
         """Drive the ordinary interval formulas with independently authorized tax candidates."""
         cells, _ = interval_search_cells('Case', 'Tax', ((0, 0), (1, 6), (7, 10)),
