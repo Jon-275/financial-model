@@ -6,24 +6,28 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest import TestCase, skipUnless
 
+from openpyxl import Workbook as AuthoringWorkbook
 from openpyxl import load_workbook
 
 from model_plan import _arguments
 import oregon_combined_credit_path as path
 from oregon_combined_credit_quote import SHEET as QUOTE
 from oregon_combined_credit_search import SHEET as SEARCH
-from oregon_combined_credit_settlement import SHEET as SETTLEMENT
+import oregon_combined_credit_settlement as settlement
 import test_risk_oregon_combined_credit_quote as quotes
 from test_risk_oregon_combined_credit_search import Cash, decimal
 import test_risk_oregon_combined_credit_settlement as annual
 from test_risk_oregon_dated_settlement import SOFFICE
 from test_risk_ordered_state_catalog_preflight import build, calculate
+from workbook_recalc import recalculate
 from xlsx_read import Workbook
 
 
 OPTION = '--test-oregon-combined-credit-path'
+SETTLEMENT = settlement.SHEET
 UNIT = decimal('.0001')
 CARDS = {16: 22, 17: 32, 20: 23, 21: 35}
 
@@ -104,6 +108,52 @@ class OregonCombinedCreditPathTests(TestCase):
         options = _arguments((OPTION, 'template.xlsx', 'plan.json'))
         self.assertTrue(options.test_oregon_combined_credit_path)
         self.assertFalse(options.test_oregon_combined_credit_settlement)
+
+    @skipUnless(SOFFICE, 'LibreOffice is needed to check settlement schema gates')
+    def test_independent_settlement_schemas_use_their_own_cells(self) -> None:
+        """Check both authored guards and fail each one through its own marker."""
+        workbook = AuthoringWorkbook()
+        workbook.active.title = 'Risk_Data'
+        for sheet in ('README', QUOTE, SEARCH, SETTLEMENT, path.SETTLEMENT):
+            workbook.create_sheet(sheet)
+
+        def put(sheet: str, address: str, value: object, style: str) -> None:
+            workbook[sheet][address] = value
+
+        model = SimpleNamespace(MODULES=[], put=put)
+        markers = {'Z31': 'fictional-first-ledger', 'Z32': 'fictional-second-ledger'}
+        workbook['Risk_Data']['Z2'] = path.SCHEMA
+        for year, sheet, marker in ((2027, SETTLEMENT, 'Z31'), (2028, path.SETTLEMENT, 'Z32')):
+            settlement.configure(model, sheet=sheet, schema=markers[marker], schema_cell=marker,
+                                 fixed_year=year)
+        self.assertEqual({cell: workbook['Risk_Data'][cell].value for cell in (*markers, 'Z2')},
+                         markers | {'Z2': path.SCHEMA})
+        for sheet, cells in ((QUOTE, {'B5': 'OK', 'B7': 0, 'B8': 0, 'B11': 0, 'B15': 2027}),
+                             (SEARCH, {'B5': 'Funded', 'B7': 0, 'B8': 0, 'B9': 0, 'B14': 100, 'B15': 100,
+                                       'B16': 0, 'B17': 10, 'B20': 0, 'B21': 100})):
+            for address, value in cells.items():
+                workbook[sheet][address] = value
+
+        with TemporaryDirectory(prefix='oregon-settlement-schemas-') as directory:
+            root = Path(directory)
+            output = root/'saved'
+            output.mkdir()
+            for name, edits, invalid in (
+                ('both-valid', {}, None),
+                ('first-marker-mismatch', {'Z31': markers['Z32']}, SETTLEMENT),
+                ('second-marker-formula', {'Z32': f'="{markers["Z32"]}"'}, path.SETTLEMENT),
+            ):
+                with self.subTest(name=name):
+                    for address, value in (markers | edits).items():
+                        workbook['Risk_Data'][address] = value
+                    source = root/f'{name}.xlsx'
+                    workbook.save(source)
+                    saved = recalculate(source, output, root/f'profile-{name}', str(SOFFICE), 60)
+                    with Workbook(saved) as book:
+                        for sheet in (SETTLEMENT, path.SETTLEMENT):
+                            message = 'Check the settlement reconciliation' if sheet == invalid else 'Funded'
+                            self.assertEqual(book[sheet]['B5'].value, message)
+                            self.assertEqual(book[sheet]['B12'].value, None if sheet == invalid else 100)
 
     def compare(self, book: Workbook, case: PathCase) -> None:
         """Check the whole ledger and the live closing-to-opening links."""
