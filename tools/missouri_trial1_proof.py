@@ -79,7 +79,7 @@ def _raw_path_formulas(
 
 
 def _formula_identity(
-    reference: str, stored: str, *, scalar_index: bool = False,
+    reference: str, stored: str, *, scalar_index: bool = False, leading_scalar_if: bool = False,
     sheets: tuple[str, ...] = ('INPUTS', 'RISK_SETTINGS', 'ASSET_ALLOCATION'),
 ) -> str:
     """Match original formula structure independently of common displayed separators."""
@@ -90,7 +90,11 @@ def _formula_identity(
     if scalar_index:
         # Excel displays implicit intersection for the shared return's scalar INDEX lookups.
         canonical = f'SUBSTITUTE({canonical},"@INDEX(","INDEX(")'
-    return f'EXACT({canonical},{stored})'
+    exact = f'EXACT({canonical},{stored})'
+    if leading_scalar_if:
+        # Two sampled-return formulas can return a scalar range lookup from a branch.
+        return f'OR({exact},AND(LEFT({stored},3)="IF(",EXACT({canonical},"@"&{stored})))'
+    return exact
 
 
 def _sheet_names(year: int) -> tuple[str, str]:
@@ -106,6 +110,7 @@ def _amount(ref: str, expected: Decimal | float | int, factor: int, tolerance: i
 
 def _annual(
     case: MissouriMarketCase, result: MissouriMarketClose, policy: MissouriFundingBasis, index: int,
+    *, automatic_search: str | None = None,
 ) -> tuple[dict[str, object], dict[str, object], str]:
     """Independently reprice the captured owner draw, then check the entire closing."""
     annual = result.settlement
@@ -137,7 +142,10 @@ def _annual(
             f'{col}14': Decimal(str(draw.withdrawal)), f'{col}39': cost, f'{col}40': int(draw.income.age >= 65),
         })
     chart = policy if isinstance(policy, MissouriBracketForecast) else policy.state_chart
-    calc = _calculation_cells(chart, case_sheet=entry_name, opening_sheet=previous, age65_review=True)
+    calc = _calculation_cells(
+        chart, case_sheet=entry_name, opening_sheet=previous, age65_review=True,
+        automatic=automatic_search is not None, search_sheet=automatic_search or '',
+    )
     original = f"'{_sheet_names(2027)[1]}'!"
     federal_index = Decimal(1) if isinstance(policy, MissouriBracketForecast) else policy.federal_index
     if index:
