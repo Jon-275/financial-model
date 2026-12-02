@@ -138,6 +138,16 @@ class ExactCashAmountTests(TestCase):
                 self.assertIn('MOD(', sheet['C30'].formula)
                 self.assertNotIn('*1000000000', sheet['B30'].formula)
 
+    def test_refuses_sheet_names_that_only_differ_in_case(self) -> None:
+        """Prevent Excel from receiving ambiguous names for separate approved proposals."""
+        proposals = examples()
+        proposals['lower draw'] = proposals['Higher draw']
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / 'proof.xlsx'
+            with self.assertRaisesRegex(ValueError, 'unique regardless of case'):
+                build_missouri_exact_cash_workbook(path, proposals)
+            self.assertFalse(path.exists())
+
 
 @skipUnless(_SAVES or _CALC, 'Supply Calc or an independently recalculated exact cash proof')
 class ExactCashCalcTests(TestCase):

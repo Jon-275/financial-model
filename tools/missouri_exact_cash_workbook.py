@@ -117,6 +117,8 @@ def build_missouri_exact_cash_workbook(destination: Path, cases: Mapping[str, _Q
         raise ValueError('Use a new macro-free .xlsx destination for the Missouri exact cash proof.')
     if not cases or any(not name or len(name) > 31 or any(char in name for char in '[]:*?/\\') for name in cases):
         raise ValueError('Supply Excel sheet names for at least one independently authorized proposal.')
+    if len({name.casefold() for name in cases}) != len(cases):
+        raise ValueError('Excel sheet names must be unique regardless of case.')
     cells = {name: _case_cells(*proposal) for name, proposal in cases.items()}
     widths = (42, 26, 22, 3, 24, 24)
     author({'order': list(cells), 'cells': cells, 'column_widths': dict.fromkeys(cells, widths)}, destination)
