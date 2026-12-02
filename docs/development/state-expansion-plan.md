@@ -191,7 +191,11 @@ Mac Excel and Calc matched the selected Oregon fixed and flexible worksheets for
 
 Mac Excel and Calc also matched the 2033 Missouri Joint opening after exact IRA liquidation in 2032. The case carried both owners' balances, prior taxes and unpaid costs into the next cash year. The IRA stayed at zero and closing unpaid bills were $30,896.665.
 
-The [desktop checks](state-expansion-desktop-inspections.md#paired-oregon-credit-cash-and-missouri-zero-ira-opening) record the five reopened checksums and how to repeat the comparisons. The full twelve-case release matrix remains open. It still needs Oregon's later credit funding and Missouri's long-horizon owner, tax and healthcare receipts inside the native runner. Windows remains unverified.
+The 2030 Oregon Medicare worksheets matched Mac Excel, Calc and the independent quote. The funded Single case drew $23,648.37 from the IRA, paid $1,467.00 in current tax and closed with $579.02 in the IRA. The Joint case drew its final $3,853.75 and carried $33,603.47 in unpaid bills. In Calc, changing the dated tax chart withheld 2030 and preserved the verified 2029 results.
+
+Mac Excel and Calc also verified the two selections on copies of one workbook. Oregon used its sampled dates through 2030. Missouri used its dated review through 2031 and closed with $42,050 in the spouse's IRA. Each selection cleared the other state's cash figures and kept saved market results unavailable. The separate Missouri calculation checked all 33 standard stresses for Single and Joint, including the age-105 cases.
+
+The [desktop checks](state-expansion-desktop-inspections.md#paired-oregon-credit-cash-and-missouri-zero-ira-opening) record the reopened checksums and how to repeat the comparisons. The full twelve-case release matrix remains open. It still needs Oregon's remaining annual cash years and Missouri's long-horizon owner, tax and healthcare receipts inside the native runner. Windows remains unverified.
 
 #### Native Mac regression on one workbook build
 

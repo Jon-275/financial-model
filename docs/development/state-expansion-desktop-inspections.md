@@ -168,4 +168,17 @@ For Oregon, use archived development revision `e06cbd0` and the fictional fixtur
 
 For Missouri, use archived development revision `165fc8d` and the same fictional Joint source as the 2033 worksheet inspection. Set the 2032 living budget to $50,000 and the 2033 budget to $8,000. Run the zero IRA handoff cases in `test_risk_missouri_2033_joint` and `test_risk_missouri_2033_cash_workbook`. Compare the reopened worksheet with the independent 2033 settlement. The checked row starts and ends with zero IRA, makes zero owner withdrawals and carries the exact prior tax and bill balances.
 
+#### Oregon 2030 and state switching
+
+| Reopened inspection | SHA-256 |
+| --- | --- |
+| Oregon Single funded in 2030 | `a44c4df821850889ff2639fe2caa72de85304eed7433c68dc59329ec20d9009b` |
+| Oregon Joint IRA exhaustion in 2030 | `e5ef4425989760650ff3199e81a662f695b32cffd60be80f65572cd6aba9075f` |
+| Shared source with Missouri Joint active | `bcef749be2b515c63c3ad43c153e479855d5c4cdf0731b93a60403016eabf39d` |
+| Shared source with Oregon Single active | `ffcb84104191fb43495fbd9c3c2b5a57104e4014462419a1645d2b44abcd3fd3` |
+
+Use archived revision `a1afefa` for the 2030 worksheet. Set the plan end age to 66. Use the same Oregon test fixtures, with $52,500 in the Single opening IRA and $48,000 for Joint. The `verify_second_medicare` check compares withdrawals, the dated tax quote, closing IRA and the two-year Medicare lookback. The funded workbook uses its original trial selector.
+
+For the shared source, use the archived Oregon and Missouri calculation branches and the mount at `55e86de`. The Missouri donor is bound to the exact staged worksheet. In the preview, scenario 1 selects the Oregon Single trial and scenario 2 selects the Missouri Joint review. Open, recalculate, save and reopen each selection separately. Compare `Oregon Medicare 2030!B2`, `Missouri 2031!C33` and `Risk_Trials!C7`. Only the selected state's result appears and the saved market flag stays zero. The independent Missouri reference at `7ad0c58` checks the named stresses with the original dated owner and tax inputs.
+
 These worksheets support the [release matrix](state-expansion-plan.md#native-mac-regression-on-one-workbook-build). Windows remains unverified.
