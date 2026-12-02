@@ -12,6 +12,25 @@ import build_site
 import check_public_release
 
 
+class PublicWorkbookCopyTests(unittest.TestCase):
+    def test_macro_guidance_is_for_individual_readers(self) -> None:
+        """Keep employer and organization requirements out of the public macro guidance."""
+        root = Path(__file__).resolve().parents[1]
+        for name in (
+            "README.md",
+            "docs/getting-started.md",
+            "docs/model-guide.md",
+            "docs/risk-analysis.md",
+            "site/index.html",
+        ):
+            with self.subTest(path=name):
+                copy = (root / name).read_text(encoding="utf-8").lower()
+                self.assertNotRegex(
+                    copy,
+                    r"your (?:organi[sz]ation|employer|company|it team|administrator)|macro policy",
+                )
+
+
 class SiteReleaseManifestTests(unittest.TestCase):
     def setUp(self) -> None:
         """Create a small site and release with independently recorded digests."""
@@ -96,6 +115,21 @@ class SiteReleaseManifestTests(unittest.TestCase):
                 (self.root / "docs/images" / name).read_bytes(),
             )
         self.assertFalse((self.output / "assets/undeclared.png").exists())
+
+    def test_release_label_and_notes_use_the_manifest_version(self) -> None:
+        """Publish one version in the header and the release notes link."""
+        self.create_file(
+            "site/index.html",
+            '<p>Version {{release_version}}</p>'
+            '<a href="https://github.com/Jon-275/financial-model/releases/tag/{{release_tag}}">'
+            'Version {{release_version}} release notes</a>',
+        )
+        self.manifest["version"] = "v1.5.0"
+        self.write_manifest()
+        build_site.build(self.output)
+        index = (self.output / "index.html").read_text(encoding="utf-8")
+        self.assertIn("<p>Version 1.5.0</p>", index)
+        self.assertIn('releases/tag/v1.5.0">Version 1.5.0 release notes', index)
 
     def test_rejects_drift_before_removing_last_build(self) -> None:
         """Reject a different workbook, PDF, license or public preview before rebuilding."""

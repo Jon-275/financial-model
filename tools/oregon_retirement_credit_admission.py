@@ -49,7 +49,8 @@ def credit_excluded(facts: RetirementCreditAdmission) -> bool:
     # Count any possible first-year job deposit even if some later market
     # paths exhaust the pension. No balance path can create pension cash
     # when both the opening balance and every possible deposit are zero.
-    receives_deposit = age + 1 < retirement and wages > 0 and growth > -1 and (deferral > 0 or deposit > 0)
+    employee_contribution = deferral > 0 and wages > 0 and growth > -1
+    receives_deposit = age + 1 < retirement and (deposit > 0 or employee_contribution)
     pension_possible = balance > 0 or receives_deposit
     if not pension_possible:
         return True
@@ -79,8 +80,13 @@ def worksheet_check() -> str:
     opened, spouse, retirement = ('Inputs!$B$8', 'Inputs!$B$9', 'Inputs!$B$10')
     wages, growth = ('Inputs!$B$12', 'Inputs!$B$13')
     employee, employer = ('Inputs!$B$32', 'Inputs!$B$33')
-    owner = f'IF(Inputs!$B$97=1,{opened},{spouse})'
-    limit = f'IF(EXACT(Inputs!$B$137,"Joint"),{JOINT_INCOME_LIMIT},{SINGLE_INCOME_LIMIT})'
+    owner_code, filing = ('Inputs!$B$97', 'Inputs!$B$137')
+    joint, single = (f'EXACT({filing},"Joint")', f'EXACT({filing},"Single")')
+    spouse_owner = f'AND({joint},{owner_code}=2)'
+    owner = f'IF({spouse_owner},{spouse},{opened})'
+    spouse_age = f'AND(ISNUMBER({spouse}),{spouse}>=18,{spouse}<=120,{spouse}=INT({spouse}))'
+    valid_owner = f'AND(ISNUMBER({owner_code}),IF({spouse_owner},{spouse_age},{owner_code}=1))'
+    limit = f'IF({joint},{JOINT_INCOME_LIMIT},{SINGLE_INCOME_LIMIT})'
     eligible_year_checks = []
     for offset in range(1, LAST_REVIEW_OFFSET + 1):
         age, candidate_age = f'{opened}+{offset}', f'{owner}+{offset}+1'
@@ -89,9 +95,10 @@ def worksheet_check() -> str:
             f'OR({age}>{STRESS_END_AGE},{candidate_age}<{_CREDIT_OWNER_AGE},'
             f'AND({age}<{retirement},{employee}=0,GESTEP({ordinary},{limit})))'
         )
-    contributions = (f'AND({opened}+1<{retirement},{wages}>0,{growth}>-1,'
-                     f'OR({employee}>0,{employer}>0))')
+    employee_contribution = f'AND({employee}>0,{wages}>0,{growth}>-1)'
+    contributions = f'AND({opened}+1<{retirement},OR({employer}>0,{employee_contribution}))'
     possible = f'OR(Inputs!$B$26>0,{contributions})'
     eligible_years = ','.join(eligible_year_checks)
     active = 'EXACT(Inputs!$B$136,"OR")'
-    return f'=IFERROR(IF({active},OR(NOT({possible}),AND({eligible_years})),TRUE()),FALSE())'
+    return (f'=IFERROR(IF({active},AND(OR({single},{joint}),{valid_owner},'
+            f'OR(NOT({possible}),AND({eligible_years}))),TRUE()),FALSE())')

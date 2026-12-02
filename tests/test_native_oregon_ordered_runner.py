@@ -58,6 +58,13 @@ class OregonOrderedNativeRunnerTests(TestCase):
         with self.assertRaisesRegex(ValueError, 'ordered input layout'):
             _runner_source(False, None, ordered=True)
 
+    def test_single_does_not_require_the_dormant_worker_count(self) -> None:
+        """Compare worker count and spouse wage share only when the filing uses them."""
+        ordered = _runner_source(False, None, oregon_market_preflight=True, ordered=True)
+        section = ordered.split('Private Sub RequireOrderedOregonRelay', 1)[1].split('End Sub', 1)[0]
+        self.assertIn('index <> 6 Or StrComp(CStr(facts(1)), "Joint", vbBinaryCompare) = 0', section)
+        self.assertIn('index <> 7 Or facts(6) = 2#', section)
+
     def test_pairing_rejects_aliased_editors_and_receipts(self) -> None:
         """Permit only the matching executable layout and raw worker links."""
         from test_native_oregon_market_runner import OregonMarketRunnerTests

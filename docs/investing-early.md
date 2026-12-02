@@ -18,11 +18,11 @@ are for the exercise. Actual returns vary.
 
 ## Test one savings decision in the planner
 
-1. Open a fresh private copy of the fictional workbook. In v1.4.0, enter **1** in
+1. Open a fresh private copy of the fictional workbook. In v1.4.0 or later, enter **1** in
    **Scenario to view or edit (1–3)** on **Plan Inputs** and confirm **Example plan**. In the earlier v1.3.0 workbook, select
    **1** in **B4** on **Inputs**. Open **Summary** and record the base result.
 2. Find **Annual pre-tax 401(k) contributions** under **Savings and contributions** in
-   v1.4.0 or in **D32** in v1.3.0. Change the contribution from
+   v1.4.0 or later, or in **D32** in v1.3.0. Change the contribution from
    **$5,000** to **$6,000** in **Example plan**. Keep retirement age, spending,
    state and filing profile fixed.
 3. On **Summary**, compare the base result and the estimated portfolio at the
