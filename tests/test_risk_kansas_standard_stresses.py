@@ -184,19 +184,34 @@ class KansasStressTests(unittest.TestCase):
                 self.assertGreater(comparisons[2205][2], 0)
 
     def reference(self, tables: TaxTables, divisors: dict[int, float], inputs: dict, code: int,
-                  base: list[CashYear] | None = None) -> list[CashYear]:
+                  base: list[CashYear] | None = None, *, market_settings: dict | None = None) -> list[CashYear]:
         """Roll forward the fictional at-par sleeve without using workbook outcomes."""
         opening, end = inputs['D8'], {2203: 100, 2204: 105, 2205: 105}.get(code, inputs['D53'])
         ages = tuple(range(opening + 1, end + 1))
         inflation = {2201: .04, 2202: .05, 2205: .05}.get(code, inputs['D14'])
+        variable = bool(market_settings and market_settings['B32'] == 1 and 1 <= code <= 2000)
+        if variable:
+            model = NativeReturnModel(RiskInputs(MEANS, VOLATILITIES, IDENTITY, MIX, MIX))
+            path = model.market_path(
+                ages, inputs['D10'], market_settings['B30'], (code - 1) % 1000,
+                market_settings['B31'], market_settings['B9'], inflation=inflation, vary_inflation=True,
+                inflation_sd=market_settings['B33'], persistence=market_settings['B34'],
+                lower=market_settings['B35'], upper=market_settings['B36'],
+            )
+            rates_by_year, price_rates = path.returns, path.inflation
+        else:
+            rates_by_year, price_rates = annual_rates(code, ages), (inflation,) * len(ages)
+        federal_basis = price_rates[0]
         floor = {2206: 18_000, 2207: 25_000}.get(code, 0)
         guardrail = Guardrail(SETTINGS['B6'], SETTINGS['B7'], SETTINGS['B8'])
         flexible = 1001 <= code <= 2000 or 2101 <= code <= 2113
         filing = 'Single' if inputs['D137'] == 'Single' else 'MFJ'
         broker, traditional, unpaid = inputs['D25'], inputs['D26'], 0.
         rows = []
-        for step, (age, rates) in enumerate(zip(ages, annual_rates(code, ages), strict=True), 1):
-            year, factor = 2026 + step, (1 + inflation) ** step
+        factor = 1.
+        for step, (age, rates, price_rate) in enumerate(zip(ages, rates_by_year, price_rates, strict=True), 1):
+            year = 2026 + step
+            factor = factor * (1 + price_rate) if variable else (1 + inflation) ** step
             spouse = inputs['D9'] + step if filing == 'MFJ' else 0
             pension, exempt = ((inputs['D52'] * factor, inputs['D149'] * factor)
                                if inputs['D87'] <= age <= inputs['D88'] else (0, 0))
@@ -216,18 +231,21 @@ class KansasStressTests(unittest.TestCase):
             rmd = traditional / divisors[spouse if inputs['D97'] == 2 else age]
             facts = FundingInputs(pension, spending + medical - cut + unpaid, 0, 0, broker, traditional, 0,
                                   rmd, 0, traditional, 1, 0, 1, False)
-            priced = solve_funding(tables.for_year(year, inflation, factor, filing, age, spouse), income, facts)
+            tax_year = tables.for_year(year, federal_basis, factor, filing, age, spouse)
+            priced = solve_funding(tax_year, income, facts)
             quote = priced.tax.kansas
             self.assertIsNotNone(quote)
             unpaid = max(0, -priced.margin)
             broker = broker + max(0, priced.margin) - priced.taxable_draw
             traditional = (traditional - priced.traditional_draw) * (1 + rates[1])
             balance = broker + traditional
-            cells = (('Market_Paths', 'AA', 0., 0.), ('Market_Paths', 'AB', rates[1], 1e-12),
+            cells = (('Market_Paths', 'F', price_rate, 1e-12), ('Market_Paths', 'AA', 0., 0.),
+                     ('Market_Paths', 'AB', rates[1], 1e-12),
                          ('Market_Paths', 'AC', rates[2], 1e-12), ('Market_Paths', 'AD', rates[3], 1e-12),
                          ('Market_Paths', 'AE', cut, .011), ('Trial_Healthcare', 'AH', medical, .011),
                          ('Trial_Projection', 'B', year, 0), ('Trial_Projection', 'C', age, 0),
                          ('Trial_Projection', 'H', factor, 1e-12), ('Trial_Projection', 'CM', 2027, 0),
+                         ('Trial_Projection', 'O', pension, .011), ('Trial_Projection', 'AL', tax_year.federal_deduction, .011),
                          ('Trial_Projection', 'S', rmd, .011), ('Trial_Projection', 'AT', quote.income_tax, .011),
                          ('Trial_Projection', 'AV', priced.tax.total_tax, .011),
                          ('Trial_Projection', 'V', priced.taxable_draw, .011),

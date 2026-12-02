@@ -25,6 +25,7 @@ import funding_search
 import kansas_annual_preview
 import kansas_market_receipt
 import kansas_market_workbook
+import kansas_variable_cpi
 import risk_cleanup
 import risk_presentation
 import risk_workbook
@@ -718,6 +719,10 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Inspect standard market stress paths in a macro-free Kansas workbook.')
     states.add_argument('--test-kansas-native-market', action='store_true',
                         help='Authorize a disposable Kansas workbook for desktop saved-batch verification.')
+    states.add_argument('--test-kansas-variable-cpi', action='store_true',
+                        help='Inspect cumulative inflation and market returns in a macro-free Kansas workbook.')
+    states.add_argument('--test-kansas-native-variable-cpi', action='store_true',
+                        help='Author the dedicated variable-CPI candidate for desktop batch verification.')
     states.add_argument('--test-oregon-annual-preview', action='store_true',
                         help='Author an Oregon annual preview with no saved market runs.')
     states.add_argument('--test-oregon-dated-context', action='store_true',
@@ -788,7 +793,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_oregon_full_horizon or options.test_oregon_native_market
             or options.test_kansas_dated_settlement or options.test_kansas_full_horizon
             or options.test_kansas_live_trial or options.test_kansas_market_receipt
-            or options.test_kansas_standard_stresses or options.test_kansas_native_market) and old_filing_mode:
+            or options.test_kansas_standard_stresses or options.test_kansas_native_market
+            or options.test_kansas_variable_cpi or options.test_kansas_native_variable_cpi) and old_filing_mode:
         parser.error('Select the combined state and filing mode on its own.')
     return options
 
@@ -835,8 +841,9 @@ def main() -> None:
     with_multi_state_policy = options.test_florida_policy or options.test_multi_state_runtime or with_state_filing
     with_state_policy = options.test_california_policy or with_filing_identity or with_multi_state_policy
     with_history = options.test_single_irmaa_history or with_filing_identity or with_state_filing
-    with_kansas_native = options.test_kansas_native_market
-    with_kansas_stresses = options.test_kansas_standard_stresses or with_kansas_native
+    with_kansas_native = options.test_kansas_native_market or options.test_kansas_native_variable_cpi
+    with_kansas_variable_cpi = options.test_kansas_variable_cpi or options.test_kansas_native_variable_cpi
+    with_kansas_stresses = options.test_kansas_standard_stresses or with_kansas_native or with_kansas_variable_cpi
     with_kansas_receipt = options.test_kansas_market_receipt or with_kansas_stresses
     with_kansas_trial = options.test_kansas_live_trial or with_kansas_receipt
     trial_diagnostic = options.test_single_native_profile or with_history or with_kansas_trial
@@ -987,13 +994,18 @@ def main() -> None:
             m, native_risk.filing_inspection_formula(with_state_policy=False, with_irmaa_history=False),
             with_market_receipt=with_kansas_receipt,
             standard_codes=native_risk.listed_trial_codes('B3', with_diagnostic=False) if with_kansas_stresses else None,
-            native=with_kansas_native,
+            native=with_kansas_native, variable_cpi=with_kansas_variable_cpi,
         )
         if with_kansas_receipt:
             trial_end = native_risk.trial_end_age(native_risk.CONTROL, 'Inputs!$B$53') if with_kansas_stresses else None
-            kansas_market_receipt.configure(m, stress_end_age=trial_end, native=with_kansas_native)
+            kansas_market_receipt.configure(m, stress_end_age=trial_end, native=with_kansas_native,
+                                            variable_cpi=with_kansas_variable_cpi)
+        if with_kansas_variable_cpi:
+            if kansas_years is None:
+                raise ValueError('Kansas variable CPI requires a dated cash plan.')
+            kansas_variable_cpi.configure_trial_checks(m, kansas_years)
         if with_kansas_native:
-            kansas_market_workbook.configure(m, kansas_display)
+            kansas_market_workbook.configure(m, kansas_display, variable_cpi=with_kansas_variable_cpi)
     elif with_kansas_preview:
         kansas_annual_preview.configure(m, dated=with_kansas_dated, full_horizon=with_kansas_full_horizon)
     extra_sheets = []

@@ -1,13 +1,16 @@
 """Generate the guarded Kansas native market runner."""
 
-from kansas_market_workbook import CONTEXT_PREFIX, SCHEMA
+from kansas_market_workbook import CONTEXT_PREFIX, SCHEMA, VARIABLE_CONTEXT_PREFIX
+from state_policy import KANSAS_VARIABLE_CPI_NATIVE_SCHEMA
 from state_market_runner import state_market_runner_source
 from vba_declarations import audit_vba_declarations
 
 
-def kansas_market_runner_source(source: str) -> str:
+def kansas_market_runner_source(source: str, *, variable_cpi: bool = False) -> str:
     """Run Kansas retries and restoration with full calculation and verify dormant fiscal checks."""
-    source = state_market_runner_source(source, state='Kansas', code='KS', schema=SCHEMA, context_prefix=CONTEXT_PREFIX)
+    schema = KANSAS_VARIABLE_CPI_NATIVE_SCHEMA if variable_cpi else SCHEMA
+    prefix = VARIABLE_CONTEXT_PREFIX if variable_cpi else CONTEXT_PREFIX
+    source = state_market_runner_source(source, state='Kansas', code='KS', schema=schema, context_prefix=prefix)
     changes = (
         ('    Application.Calculate\n    marketCheck =',
          '    FinishTrialCalculation\n    marketCheck ='),

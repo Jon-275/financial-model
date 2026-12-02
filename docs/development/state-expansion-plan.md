@@ -4,7 +4,7 @@ Add four full-year resident state options alongside California and Florida. Keep
 
 ## Published workbook and pilot
 
-The public workbook offers California, Florida and Texas for Single and Joint households. Choose the state in **Household and plan dates** on **Plan Inputs**. Kansas, Missouri and Oregon are still in development. Windows remains unverified. [Current release](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0)
+The public workbook offers California, Florida and Texas for Single and Joint households. Choose the state in **Household and plan dates** on **Plan Inputs**. Kansas, Missouri and Oregon are still in development. Windows remains unverified. [Current release](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0) · [Latest Mac matrix](#native-mac-regression-on-one-workbook-build)
 
 | State | What has been tested | What is still needed |
 | --- | --- | --- |
@@ -94,6 +94,8 @@ A single private workbook then switched from Missouri to Oregon to Kansas and ba
 | Kansas | `ed9e800aa33b18f9bf32e5afe85c558e8a2b52e87e1cab648317d1439c6938f7` |
 | Missouri | `639f4f296686f205a339a080b8c3a7d705f120ac5d1ce3e7ceb353e87f411313` |
 
+Fresh private Kansas Single and Joint variable-inflation runs matched all 1,000 pairs, 33 stresses, and the expanded household pension and spouse receipt after reopening in Mac Excel. The final shared release still needs its own full matrix. [Variable inflation desktop checks](../../tests/README.md#qualify-kansas-variable-inflation-native-batches)
+
 #### Six-state native source checks
 
 Mac Excel and Calc verified the formulas and named capture ranges before a market runner was installed. The same source switched among Oregon Single with Medicare, Kansas Single and Missouri Joint. Kansas passed the market preflight. The workbook withheld saved market results for Oregon and Missouri and kept their verified annual cash results. Mac Excel saved and reopened all three selections without formula errors.
@@ -181,6 +183,34 @@ Native Oregon market runs still need variable inflation and the wider Medicare a
 
 Publish only after the final six-state workbook and matching PDF pass the full native matrix. Windows remains unverified.
 
+#### Native Mac regression on one workbook build
+
+Mac Excel 16.115.26112215 saved and reopened eight fictional cases from one development build, covering Single and Joint in California, Florida, Kansas and Texas. Each case used seed 2026, 1,000 paired paths and all 33 standard stresses. The independent calculation matched all 2,033 outcomes and the three ranked funding histories for each case. Kansas also matched 12 dated tax years for each profile. Oregon’s saved tax receipt stayed inactive in all eight cases. The common formula workbook SHA-256 was `ab42f3a6e899d5c42c1e8d24d018da2cf1000cddc0abe72cd4d0debbea544db8`, and the reviewed runner revision was `c658c770f338d507bba91cd54d1e82c8c2e7b723`.
+
+| State | Filing | Mac Excel run | Independent comparison | Reopened SHA-256 |
+| --- | --- | ---: | --- | --- |
+| California | Single | 254.208 s | 49,061 outcome fields and 582 ranked funding fields | `3e82ef94849aa172bdd239700fe2b6d6ecb0d27cc2795404ca40a41cda0b4ba1` |
+| California | Joint | 248.220 s | 49,023 outcome fields and 582 ranked funding fields | `13cc13fceec66828774bcb9da057d365b010c1125bee374a1c889c766eef8aad` |
+| Florida | Single | 225.508 s | 49,023 outcome fields and 582 ranked funding fields | `97419e1633ec825c941f968362efcca4fc14c72c22c79f72324cfd6b53516379` |
+| Florida | Joint | 235.696 s | 49,023 outcome fields and 582 ranked funding fields | `d13bfe635c813f9fb9db06163a80d60bc34bd170cfb43d820975b889edf9d857` |
+| Texas | Single | 240.868 s | 49,023 outcome fields and 582 ranked funding fields | `cd0257eb5eeb43999c31017fa4a2100060515a6ba324a3b0a26441499a343719` |
+| Texas | Joint | 221.396 s | 49,023 outcome fields and 582 ranked funding fields | `2a53117e50572f720de2cc6ff99fd4e66e5c7151115284e070efa72ec1e1a401` |
+| Kansas | Single | 357.001 s | 87,739 outcome fields and 12 ranked tax years | `abe77ef064b006c0e815b4cf978c3817dbf8c7252b64eac39f841ffee64836fd` |
+| Kansas | Joint | 361.709 s | 87,775 outcome fields and 12 ranked tax years | `2d25d908ce8ffda55ac4d921cbec9f72bb4efe510df34f8074433376219dab08` |
+
+The two archived Oregon ordinary-income cases used the same formula workbook and runner. Both saved and reopened 2,033 outcomes. Each matched 4,214 annual fields, 579,405 outcome fields, 14,376 ranked funding fields and 16,380 tax receipt fields. These cases used brokerage held at cost and ordinary income. They leave the broader combined-credit cases open.
+
+| Oregon ordinary-income case | Mac Excel run | Reopened SHA-256 |
+| --- | ---: | --- |
+| Single | 234.609 s | `96f471f6b38883385b5d44c45c010f835e80098bd259d94de1dbd3c101782fb9` |
+| Joint | 239.328 s | `817596b6299685604339a9085bbf829befe9ec316ee1e09688017cd2d3853647` |
+
+To repeat the comparison, start with the reviewed formula workbook and use one separate fictional copy per profile. Select the state and filing status in **Plan Inputs**, set seed 2026 and 1,000 pairs, and keep all 33 standard stresses. Recalculate, run, save, then reopen in Mac Excel. Compare the reopened outcomes and ranked paths with the independent calculation. Check the selected state’s policy receipt and confirm the inactive state receipts are empty. The [desktop inspection guide](state-expansion-desktop-inspections.md) records the approved Oregon and Missouri source assumptions.
+
+Release qualification still requires 12 saved and independently reconciled runs from the final six-state workbook. Oregon needs both credits in native saved trials for Single and Joint, including the transition to Medicare and the longer cash horizon. Missouri needs native saved trials for Single and Joint with dated taxes, healthcare and owner-level withdrawals across the full plan. Check the native and tagged Summary PDFs against the final saved workbook before publishing. Windows remains unverified. [Current downloads](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0)
+
+The [Oregon and Missouri calculation checks](state-expansion-desktop-inspections.md#december-1-oregon-and-missouri-calculation-checks) record the checked cash handoffs. The [later Single inspections](state-expansion-desktop-inspections.md#oregon-medicare-and-missouri-single-retirement-checks) cover funded and depleted Oregon Medicare years and Missouri's first two required IRA withdrawals.
+
 ## State rules and source checks
 
 | State | Model work | Primary sources |
@@ -202,6 +232,8 @@ The fictional release starts with 2026 opening balances and first models cash fl
 | Missouri 2026 income tax quote | The independent quote covers 2026 Single and married combined returns. A separate check matches each owner’s income and share of Social Security to the same federal calculation. [PR #121](https://github.com/Jon-275/financial-model/pull/121) · [PR #132](https://github.com/Jon-275/financial-model/pull/132) | Verify official 2027 limits and expand the income and owner rules beyond the guarded two-year settlement. |
 | Missouri bracket forecast | The bracket calculation reproduces the published 2024 through 2026 charts. A separate 2027 forecast uses an explicit missing-month CPI assumption and holds the 2026 rates. [PR #137](https://github.com/Jon-275/financial-model/pull/137) | Verify the official 2027 rates, deductions and adjustments before admitting a full return. |
 | Missouri two-year forecast | Python prices Single and Joint through 2028 with a nominal Missouri chart forecast and an explicit federal index. Calc and Mac Excel repriced the prepared draws and verified the 2027 closing links to 2028. Hand calculations and per-cent tests confirm owner draws, liability and payment. [Two-year reference](model-contracts.md#missouri-two-year-forecast) · [Mac evidence](#missouri-two-year-workbook-mac-evidence) | Qualify added ages and sources of income, then test live reselection, longer projections and market trials. |
+| Missouri senior owner settlement | The guarded independent 2027–2028 calculation prices the federal deduction and its phaseout separately from Missouri's aged standard deduction. Tests reconcile Single and Joint cash, the age-65 transition and both owner orders near deduction thresholds. [Senior evidence](model-contracts.md#missouri-senior-owner-settlement) | Carry the confirmed owner facts to the worksheet, qualify lower-income Single, broader income and ages, then verify the projection and market runs. |
+| Missouri ordered workbook reader | The Python adapter reads an explicitly dated 2027 case from disposable shared workbook copies. It checks the selected wage split and the named traditional owner. Both Joint wage amounts, federal payroll, spouse draws and Single one-time expenses reconcile. [Ordered input and settlement evidence](model-contracts.md#missouri-ordered-workbook-reader) | Add supported owner and annual policy facts to the workbook controls and formula calculation. Then extend the relevant owner accounts, cash years and native market results. |
 | Oregon income and payroll estimates | Separate 2026 tax schedules preserve the department’s estimate and the newer legislative figures. The first 2027 income candidate carries forward the legislative figures as a forecast. Employee payroll uses published 2027 rates. [PR #122](https://github.com/Jon-275/financial-model/pull/122) · `b41a39a` | Verify later rule years and forecast assumptions. |
 | Kansas 2026 and 2027 income tax quote | The independent Single and Joint estimates use year-specific rules, including published rules for the first cash year in 2027. [PR #123](https://github.com/Jon-275/financial-model/pull/123) · `cd68170` | Connect the estimates and forecast to the full workbook and trials. |
 | Texas annual and live-trial preview | The guarded workbook offers CA, FL and TX. Calc matched Texas and Florida under the same assumptions for Joint and Single, matched the California v5 results, and checked Roth conversion funding. [PR #124](https://github.com/Jon-275/financial-model/pull/124) · `0e10cd2` | Qualify saved market runs and the exact release workbook, report and guides. |

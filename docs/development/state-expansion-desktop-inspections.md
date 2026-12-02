@@ -68,3 +68,62 @@ Use `MissouriPostDepletionTest.build_years` for the flat and 5% variants, or `Mi
 For the connected workbook, pass the sampled result and the reviewed tax tables to `author_missouri_connected_depletion`. After reopening, run `verify_missouri_2032_cash` with the sampled 2032 settlement and `verify_post_depletion_save` with `connected=True`. The taxable 2032 fixture edits the approved scenario's traditional balance to $250,000 and sets the 2032 access limit to $62,000. `test_real_tax_and_source_guards` builds that fictional case, calls `author_missouri_2032_cash` and checks the selected draw, current tax and closing balance. Use the same verifier on the Mac reopen.
 
 For the market-only check, make a copy of the exact archived `pair-1017.xlsx`. Keep the common market formulas and set only `Market_Paths!D3` to the private test formula `=44`, which requests the opening row and 43 cash years. Recalculate and reopen. Compare `Random_Numbers!H5:H262` with the 36 initial and 222 later words from the sampled reference. Cross-check `Market_Paths!A7:A49`, `F7:F49` and `AB7:AB49` against the dated CPI and IRA rates at 12 decimal places. Require `Risk_Data!Z1` to stay `invalid` and `Risk_Trials!C7` to stay `0`.
+
+### December 1 Oregon and Missouri calculation checks
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened each fictional inspection. The Oregon combined-credit checks reconciled both Marketplace years in the shared funding, cash, tax and healthcare sheets. The bounded search found $325.79 and $332.06 for Single and $3,862.27 and $1,816.12 for Joint. It also retained the exact $277.145 brokerage limit. A case crossing the reviewed credit boundary and a case with a missing coverage entry withheld both selected years and the market report.
+
+The separate Oregon Medicare cash worksheets used the sampled annual inflation rates and an exactly depleted IRA. Single and Joint each matched ten years of spending, draw, closing cash and unpaid bills through age 74. When an input changed in the third year, the first two years still matched and the other eight withheld results.
+
+Missouri’s two-year inspection used the 2032 cash, unpaid tax, unpaid bills and owner balance calculated in the same workbook. Excel matched the fixed Joint case and two variable cases. The fixed path closed 2033 with $4,103.33 in the spouse’s traditional account. The variable cases ended with $3,532.17 and zero, respectively. Changing the 2032 budget withheld both affected years. The separate independent fixed-spending model carried the surviving IRA to the first required withdrawal and carried unpaid bills through primary age 105 after depletion. Missouri’s tax schedule remains a planning forecast.
+
+Mac Excel and Calc also reconciled six linked Missouri cash years from 2034 through 2039. The 2038 and 2039 required withdrawals were $5,901.25 and $5,876.35. Both used the spouse’s actual prior-year closing IRA balance. An edited 2037 budget withheld 2037 through 2039 and kept the earlier years verified.
+
+| Inspection | Reopened SHA-256 |
+| --- | --- |
+| Oregon shared Single | `957f8f5f6ba78b0186f35535e5b079565dab4fcced3fae9dadf6159c77ab7f44` |
+| Oregon shared Joint | `3c9ccd84210f890ee05db904dc9332e61ac19cb9b32b5ef1800fe4d2d83007c8` |
+| Oregon shared fractional limit | `ab2461ec07b953d2881bc252f218e286c18010565670194142f5df1ae63c6525` |
+| Oregon shared credit boundary | `53b02974edc06f06be72aba9c7c7ab4a7d7df13990089a1b15310808eaa3189e` |
+| Oregon shared changed coverage | `c3f7c547bcceaa6f6d3d7f462896d04babe226dfcb806b8870e8d1caf9fc0bd4` |
+| Oregon Medicare Single | `06de779721cda4c75a15a54e0d6da71bcf5c5abb5a2ba8445637b09cabcd4283` |
+| Oregon Medicare Joint | `6dab0e0e23fffa790597b1eee278114579927383c901f0ca1979b211304804b2` |
+| Oregon Medicare Joint with changed inflation | `14ece7d24d6032ddc700c61738e1425d4b04acf481a9d53ee4bc7abb5f2b7226` |
+| Missouri Joint fixed trial 17 | `aafa22b59432bdb7b6800407c78c69fa476290f82bd9dff879b196b9ba3c8908` |
+| Missouri Joint variable trial 1017 with positive IRA | `6c80bfb9b8ca579537a9ce5c88ed91fe04d9329c488f8c292a2b9c3380f7a142` |
+| Missouri Joint variable trial 1017 with depleted IRA | `0288c9093b9b6a99b49c0594d6a7dd7f502421c55774a8e90578e82d71669e20` |
+| Missouri Joint changed 2032 budget | `5ee74b4c875319323d6ea0ada3b51a95f197cba7cf8d6e48d0f0b893c2578282` |
+| Missouri Joint six linked years | `11e7f8263ff1642aa2469404eb6044e680c92a89acfc41a2ad22e4f22447d6c2` |
+| Missouri Joint changed 2037 budget | `b824652f2a672c8b5ee2f9ddd564416e5aa53ffb996f0afc20251583c8f26c66` |
+
+For maintainers with the archived development worktrees, the Oregon shared cash inspection uses revision `7818c68`. Run `PYTHONPATH=tools:tests python -m unittest test_risk_oregon_sampled_cpi_common`. The workbook build flag is `--test-ordered-oregon-sampled-cpi-common`. Use the Single, Joint, fractional, boundary and coverage scenarios from that test. On the reopened files, compare both years on `Oregon CPI Funding`, `Trial_Funding_Calc`, `Trial_Cash_Flow`, `Trial_Projection` and `Trial_Healthcare`. For the separate Medicare inspection at `de71c7a`, use `test_risk_oregon_depleted_medicare_workbook` for the 2029–2038 cash cases and the altered 2031 rate.
+
+For Missouri, use development revision `7feef44` and run `PYTHONPATH=tools:tests python -m unittest test_risk_missouri_2033_joint test_risk_missouri_2033_cash_workbook` with the two source paths and two reopened trial files described above. The fixed case uses $15,000 for the 2032 living budget and $8,000 for 2033. The variable cases use $1,000 in both years for the positive balance and $9,000 in both years for exact depletion. For the refusal, set the 2032 living budget to zero in the prepared depleted case. Reopen each workbook and compare the 2033 withdrawal, cash, taxes, bills and spouse IRA against the independent result. Use `test_risk_missouri_later_ira` at `5752d0c` for the separate later-year fixed reference.
+
+For those six linked years, run `test_risk_missouri_later_cash_workbook` at development revision `c78e50c`. Use its $400,000 fictional opening IRA, 0% inflation and 1% annual IRA return from 2034. The fixture uses the planned $2,000 living budget and a separate lower 2038 budget so the required withdrawal determines the transaction. Recalculate and reopen both workbooks. Compare the spouse account and the required withdrawal in both distribution years, and use the saved verifier to check the edited year and later outputs.
+
+The [release matrix](state-expansion-plan.md#native-mac-regression-on-one-workbook-build) tracks the remaining saved-market and publication checks. Windows remains unverified.
+
+### Oregon Medicare and Missouri Single retirement checks
+
+Mac Excel 16.115.26112215 and Calc agreed with the independent Oregon cash calculation for a fictional Single household. The same sampled path used two Marketplace years and then Medicare in 2029. One case drew $23,318.34 from the IRA and retained $11,123.83. A second drew the exact $14,442.169007852624 remaining in the account, applied $312.96 of Oregon retirement-income credit and carried $7,425.79 of unpaid bills. The depleted case carried the earlier unpaid bills into 2029. Missing Medicare confirmation and an IRA outside the reviewed range withheld the 2029 amounts. Two additional paths used deflation and two equal rates set by the inflation cap. The saved market report stayed unavailable in all seven workbooks.
+
+Mac Excel and Calc matched eight linked Missouri Single cash years from 2032 through 2039, using the same owner's prior closing IRA to calculate required withdrawals of $3,671.57 and $3,656.08. Editing the 2037 living budget withheld that year and the two dependent years. Single inputs kept the spouse fields blank. The independent reference separately followed the same fictional plan through age 105 and reconciled cash and unpaid bills after depletion. Missouri amounts for 2027 and later use a forecast.
+
+| Reopened Mac Excel inspection | SHA-256 |
+| --- | --- |
+| Oregon Single funded Medicare | `2cc0bda2a93b7c0d7a02ab32680c0588557930b80d669a0cb29335d5edcf221e` |
+| Oregon Single Medicare IRA liquidation | `5b433260b4926f311c83caf369f67a23478d6fdbd7bc4758de6ee4458a1aba81` |
+| Oregon Single Medicare after IRA depletion | `54cc2013dac3de667fe250cf5b6313fc16194bae400b8bc3a3abf9c0d2149f86` |
+| Oregon Single Medicare missing confirmation | `1fe7d47f5d58ea0536e19f3199e59ed8607a8fdbcaf9ed6ae05f1162b94b484c` |
+| Oregon Single Medicare IRA above reviewed range | `27486d7d299075f9074a8a2c883b05f7cef32c84882ff25329dace91fca4b850` |
+| Oregon Single with two deflation years | `17b9fffe727b8dc5585ec58e8e47f197831df02f2c8a898601c4766450db9d11` |
+| Oregon Single with two rates at the inflation cap | `ef4e54de181ab9d1b7eb130661e3294403e85b5c5d48763046907912f5f7cc2d` |
+| Missouri Single eight linked years | `ccbf2d965b66aa91885bffb7484d5ce880dd280ca2db60e68a1df2641b610402` |
+| Missouri Single changed 2037 budget | `b3d31fe27358059bdab27a1eb0125c1045e8b36788ec5d076d62cd748500dbed` |
+
+Use the archived Oregon trial revision `f4ccde2` for the first five cases and `48a675b` for the final two. Build with `--test-ordered-oregon-sampled-cpi-medicare`. The `test_risk_oregon_sampled_cpi_medicare` suite defines the fictional inputs. It compares the saved trial withdrawal, tax, medical cost, prior-year IRA and current closing balances. It also checks that the preview cannot publish market results.
+
+For Missouri, use archived revision `2ba7fb7` and the fictional `single-source.xlsx` from the approved 2031 worksheet inspection. Set `PLANNER_MISSOURI_AGED_HORIZON_DONORS` to its directory and run `PYTHONPATH=tools:tests python -m unittest test_risk_missouri_later_single test_risk_missouri_later_cash_workbook`. Use the tests' $125,000 IRA case and the changed 2037 budget. Recalculate, save and reopen the two workbooks. The worksheet test's saved verifier compares both halves of each carried cash amount, the current owner draw and the subsequent balance.
+
+These inspections support the [remaining release matrix](state-expansion-plan.md#native-mac-regression-on-one-workbook-build). Windows remains unverified.

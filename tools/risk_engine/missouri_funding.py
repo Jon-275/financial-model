@@ -9,8 +9,9 @@ from published_tax import FEDERAL, SCALARS
 from state_policy import FLORIDA_POLICY
 
 from .missouri_bracket_forecast import MissouriBracketForecast
+from .missouri_cash_intervals import MAX_AGI
 from .missouri_owner_handoff import MissouriIncomeByOwner, _price_classified_owner_income
-from .missouri_tax import MissouriOwner
+from .missouri_tax import MissouriOwner, _PRIVATE_PENSION_SINGLE_LIMIT
 from .missouri_tax_forecast import (
     Missouri2027TaxForecast, Missouri2028PolicyForecast, Missouri2028TaxForecast, MissouriFundingBasis,
     _estimate_missouri_2028_tax, estimate_missouri_2027_tax,
@@ -38,14 +39,15 @@ _FEDERAL_TABLE_VALUES = {
 class MissouriFundingInputs(TaxInputs):
     """Federal income before draws and explicit facts for a restricted resident case.
 
-    Declare any additional item, including a credit, the enhanced senior
-    deduction, a local tax, income from another state, or a distribution
-    penalty. Only cases with none are priced.
+    Confirm eligible senior owner numbers without storing Social Security
+    numbers. Declare any unsupported tax fact, such as a credit, local tax,
+    out-of-state income or distribution penalty.
     """
 
     full_year_missouri_resident: bool
     standard_deduction: bool
     unsupported_items: tuple[str, ...]
+    confirmed_senior_owners: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
         """Accept only finite amounts and the classified one-year case."""
@@ -53,6 +55,10 @@ class MissouriFundingInputs(TaxInputs):
             raise ValueError('Missouri funding requires full-year residency and the standard deduction.')
         if self.unsupported_items != ():
             raise ValueError('Missouri funding does not price additional taxes, credits or deductions.')
+        if (not isinstance(self.confirmed_senior_owners, tuple)
+                or any(type(owner) is not int or owner not in (1, 2) for owner in self.confirmed_senior_owners)
+                or tuple(sorted(set(self.confirmed_senior_owners))) != self.confirmed_senior_owners):
+            raise ValueError('Supply each confirmed senior owner number once in filer order.')
         for entry in fields(TaxInputs):
             amount = getattr(self, entry.name)
             if type(amount) not in (int, float) or not 0 <= amount <= float_info.max:
@@ -100,6 +106,7 @@ class MissouriOwnerFundingQuote:
     eligible_federal_income_tax: float
     missouri: Missouri2027TaxForecast | Missouri2028TaxForecast
     federal_payroll_tax: float
+    enhanced_senior_deduction: Decimal = Decimal(0)
 
     @property
     def total_withdrawal(self) -> float:
@@ -139,6 +146,33 @@ class MissouriOwnerFundingQuote:
 Missouri2027OwnerFundingQuote = MissouriOwnerFundingQuote
 
 
+def _senior_deduction(
+    year: int, filing: str, income: MissouriFundingInputs, draws: tuple[MissouriOwnerDraw, ...],
+) -> Decimal:
+    """Price §151(d)(5)(C) only for explicitly confirmed dated ordinary-income owners."""
+    senior = tuple(draw.owner_number for draw in draws if draw.income.age >= 65)
+    if not senior and not income.confirmed_senior_owners:
+        return Decimal(0)
+    if senior != income.confirmed_senior_owners:
+        raise ValueError('Use ages 60 to 64, or explicitly confirm each eligible senior owner aged 65 to 66.')
+    if year not in (2027, 2028) or any(not 60 <= draw.income.age <= 66 for draw in draws):
+        raise ValueError('Missouri senior funding supports 2027 and 2028 owner ages 60 to 66.')
+    if (any((income.qualified_dividends, income.investment_interest, income.social_security, income.hsa_contribution))
+            or income.payroll_tax > income.ordinary_income):
+        raise ValueError('Missouri senior funding requires ordinary income only and any fixed payroll tax within that income.')
+    if any(draw.income.qualified_private_pension or draw.income.blind or draw.income.social_security_disability
+           for draw in draws):
+        raise ValueError('Missouri senior funding requires zero existing pension, blindness and disability claims.')
+    if filing == 'Single' and income.ordinary_income < _PRIVATE_PENSION_SINGLE_LIMIT:
+        raise ValueError('The Missouri Single senior case requires at least $25,000 of ordinary income before draws.')
+    agi = Decimal(str(income.ordinary_income)) + sum(Decimal(str(draw.withdrawal)) for draw in draws)
+    if agi > MAX_AGI:
+        raise ValueError(f'Missouri senior funding supports up to ${MAX_AGI:,} of income plus draws.')
+    threshold = 75_000 if filing == 'Single' else 150_000
+    per_owner = max(Decimal(0), 6_000 - Decimal('.06') * max(Decimal(0), agi - threshold))
+    return len(senior) * per_owner
+
+
 def quote_missouri_2027_owner_draws(
     brackets: MissouriBracketForecast, filing: str, tables: TaxTables, income: MissouriFundingInputs,
     draws: tuple[MissouriOwnerDraw, ...],
@@ -176,6 +210,7 @@ def _quote_missouri_forecast_owner_draws(
         if type(actual) not in (int, float) or actual != value:
             raise ValueError(f'Missouri funding requires the published 2027 federal value at Tax_Tables!{address}.')
 
+    enhanced = _senior_deduction(basis.year, filing, income, draws)
     owners = tuple(replace(
         draw.income,
         federal_ordinary_before_social_security=draw.income.federal_ordinary_before_social_security + draw.withdrawal,
@@ -185,6 +220,7 @@ def _quote_missouri_forecast_owner_draws(
         basis.year, filing, tables, income, owners,
         traditional_draw=fsum(draw.withdrawal for draw in draws), conversion=0, realized_gain=0,
         federal_index=float(basis.federal_index) if isinstance(basis, Missouri2028PolicyForecast) else 1,
+        enhanced_senior_deduction=float(enhanced),
     )
     # Missouri §143.171 uses federal Chapter 1 income tax for this no-credit case.
     eligible = federal.federal_ordinary + federal.federal_gains + federal.amt
@@ -192,4 +228,4 @@ def _quote_missouri_forecast_owner_draws(
     missouri = (estimate_missouri_2027_tax(basis, filing, primary, eligible, *spouse)
                 if isinstance(basis, MissouriBracketForecast)
                 else _estimate_missouri_2028_tax(basis, filing, primary, eligible, *spouse))
-    return MissouriOwnerFundingQuote(draws, allocated, federal, eligible, missouri, income.payroll_tax)
+    return MissouriOwnerFundingQuote(draws, allocated, federal, eligible, missouri, income.payroll_tax, enhanced)

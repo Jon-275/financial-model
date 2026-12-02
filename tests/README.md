@@ -116,6 +116,16 @@ On November 30, 2026, Excel for Mac 16.115.26112215 recalculated, saved and reop
 | Medical reserve stress | `5ffd2aeb4976a67ba6f056c9aa171e724ea3fab4f9788c9d5ac80f58ba2e516b` | `bdedb345e60f53baa2ea1bc1b068ff8e981fa75d38bd03d66a995e9885a2289d` |
 | Variable inflation withheld | `a3da6247cbe1090d40569e3eb7f5d71c2f62795879166c26864d0efb8f17eb33` | `4d0aff2c5ba595ad89cf6cd3758d0a70391bc0aa6845f0282dd45af724764fb8` |
 
+## Verify Kansas variable inflation
+
+Build with `--test-kansas-variable-cpi` to inspect paired returns and annual inflation in a macro-free workbook. Set **Vary annual inflation?** to `1` on **Risk_Settings**, then choose a paired trial. Each tax year uses the previous year’s index multiplied by one plus that year’s inflation rate. The federal table starts from the path’s first annual rate. After 2027, Kansas holds its published amounts and rates in nominal dollars.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_variable_cpi.py'
+```
+
+Calc matched 19 active cash years across variable Single and Joint paths, an ordinary fixed-inflation pair, and a named fixed stress through age 105. Changing a linked index without changing the annual rate withholds the affected settlement and invalidates the trial receipt. The preview keeps saved market batches unavailable. Windows remains unverified.
+
 ## Qualify Kansas native market batches
 
 Build the separate development workbook with `model_plan.py --test-kansas-native-market` and the normal author and package tools. Install the source runner with `package_macro.py --kansas-market-preflight`. The workbook checks the complete age-105 stress scope before running a batch. Each capture checks the dated Kansas policy and the financial assumptions. The report requires a complete matching batch. Brokerage stays at cost and paired paths use fixed inflation.
@@ -136,6 +146,40 @@ Excel for Mac 16.115.26112215 saved and reopened both two-pair workbooks. Each m
 | Joint, 2 | 4.876 s | `d2cef87a228b34231568c9f087803b952a522a4e4a06ede53af5d4ec37bb1e8f` | `90a1f361beff6541d5f9984b5432d1a489e78d19dd194fd0cc69d5f2075c3e35` |
 | Single, 1,000 | 169.609 s | `38c928b34e406ffe2a64ef8c6b0cb7524e34ec60ac0a10bb377cf54aae47c474` | `2f4589b84d79c96e4aad0e3c155466bf3a495bfb922f0139abeee2722259310f` |
 | Joint, 1,000 | 180.046 s | `28d17b42e1986de00de8378c8b1601b3bee7e5f49e03ebb500eb65879fbdda95` | `d0bf97dd11d3c0cd843d0bc3b9c019056487c3b71c2199c454156168a7a2ac72` |
+
+### Kansas variable-inflation Mac checks
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional scenarios on November 30, 2026. The checked formulas follow each year of the selected path. Saved market output is disabled in this preview. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single variable market path, matched annual prices and Kansas tax | `801a157b1788ad5583d1db135e837ec8f2dc3a08c1bd8490f33d3a0598be7da2` | `cfb86da27edc2b3010a157a8bff7ffe897a700bf771439b991a7ef8d34e96d2d` |
+| Joint variable path, matched flexible spending and funding | `6a977e52b81bc27aab6fa03cb160cd294eb1d12f098b98f688c937690adbc324` | `f71e185eb1235b9e00c6d68e8d825c5a0bc0132ecec91382fc5c3e0334f220e0` |
+| Joint named stress, held fixed inflation | `9d82e3631ff5f15ee8e3fc598fe92914ab3cc969bee1d575687a3b43e30fb2ef` | `ee74367c58edb6e45b8cfc6538c7dceb0c2598c8da82f0a0364d4b2fcfd618f4` |
+| Inconsistent index, withheld tax and cash for that year | `f593ba8ce90fc89344b08b2ca3866624a4f30edc861a875c6eeebae0c082f03e` | `d82d8a0a73c814e3cf79f55ef2b1f759e6e1de64e778bde542485613189302f4` |
+
+## Qualify Kansas variable-inflation native batches
+
+Build with `--test-kansas-native-variable-cpi` and package with `--kansas-variable-cpi-preflight`. This candidate has its own workbook and runner identifiers. Its policy receipt records the CPI setting, deviation, persistence and bounds. Every captured year must pass the dated funding check before the runner can publish the batch.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_native_kansas_variable_cpi.py'
+PYTHONPATH=tools:tests python3 tests/kansas_native_acceptance.py single /path/to/fictional-save.xlsm --pairs 5 --variable-cpi
+```
+
+Use `joint` for the matching Joint fixture. Calc verified the active variable Single and Joint settlements and withheld the cash result and capture after a linked index was corrupted. Packaging rejected both a changed market index and a substituted funding check. A change to the CPI deviation made the typed receipt stale while preserving the saved values. Mac Excel 16.115.26112215 saved and reopened both variable-inflation batches on November 30, 2026. Each matched 43 captures, all 33 stresses, three ranked ledgers and 1,262 independently priced fields. The receipt remained matching. Windows remains unverified.
+
+| Profile | VBA elapsed | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | ---: | --- | --- |
+| Single | 5.782 s | `d1200b82e158575e12a6ebddaa74e03d196657f8e04855991a8d22855cf1e7a9` | `6299d79cd083c5ca14af24f03623c9502574b9ad385ee7de0c9d6e5270f740c0` |
+| Joint | 5.948 s | `6c2c9a2a6f89d32adb2d5ec09a84e1de31fa570750263c84ec1914f5efcbff2a` | `f2ac2c620bddf612e97d338f0856b7be0b759760de58accac70c710e8e7afd31` |
+
+On December 1, Mac Excel reran both filing profiles with the added household receipt fields for spouse age and pension. Each 1,000-pair run saved and reopened with all 33 stresses, 2,033 total outcomes, three ranked funding ledgers and 53,002 independently priced values. The reopened receipt matched. Removing the final household link caused the package check to refuse the workbook.
+
+| Profile and pairs | VBA elapsed | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | ---: | --- | --- |
+| Single, 1,000 | 216.646 s | `407d367c09e0cd3a4d050672c10448531d98a5e6d2af3d9fe9d00da81dbaec4e` | `b28c7c6f87ac8c4ffbece43e339eb14cf95eb55106f0cbaa4e8f8cc53f56e613` |
+| Joint, 1,000 | 234.816 s | `606c07537506e5f465c003170406df1e9d2cdb12a63caa7f11e17f2698180244` | `1f796df56a1f093a83b59a44549e665e7683ab053ef2baec758d8f23f88bcd98` |
 
 ## Verify ordered inputs
 
@@ -232,6 +276,20 @@ case carries $5,350 of bills from 2027. In 2028, it draws $900 and $1,378.37
 from the two accounts, pays the old bills, and records $571.63 in the second
 account at the 2029 opening. Rebuild from the source JSON to edit the case.
 The 2028 closing is the last calculated year. [Scope and verification](../docs/development/model-contracts.md#missouri-two-year-prepared-workbook)
+
+Run the separate Python age-65 settlement and phaseout tests with `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_senior_owner`. [Senior scope and sources](../docs/development/model-contracts.md#missouri-senior-owner-settlement)
+
+### Verify the Missouri ordered reader
+
+The Python tests use disposable copies of the tracked ordered workbook. The
+fixtures include the literal Missouri label, an explicit 2027 forecast and
+reviewed owner-specific facts. They verify the chosen scenario's spending,
+payroll, wage shares and sole traditional account owner. The independent
+settlement covers the first cash year before investment returns. [Scope and inputs](../docs/development/model-contracts.md#missouri-ordered-workbook-reader)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_inputs
+```
 
 ## Check a change
 
