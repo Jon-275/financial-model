@@ -9,6 +9,7 @@ from itertools import pairwise
 from missouri_worksheet import _FINE, _FIRST_CANDIDATE_ROW, _LIMIT, _candidate_cells, _search_cells
 from risk_engine.missouri_annual import MissouriAnnualSettlement
 from risk_engine.missouri_bracket_forecast import MissouriBracketForecast
+from risk_engine.missouri_exact_cash import FINE_PER_CENT, MAX_COMPONENT_CENTS
 from risk_engine.missouri_funding import MissouriFundingInputs, MissouriOwnerFundingQuote, _quote_missouri_forecast_owner_draws
 from risk_engine.missouri_joint_cash import _joint_spans
 from risk_engine.missouri_single_cash import _cash_spans
@@ -80,7 +81,7 @@ def _ordered_interval_pricing(
 
 def interval_search_cells(
     case_sheet: str, calculation_sheet: str, spans: tuple[Span, ...],
-    *, age65_review: bool = False,
+    *, age65_review: bool = False, split_obligations: bool = False,
 ) -> tuple[dict[str, object], dict[str, int]]:
     """Quote clipped endpoints and bisect only the earliest funded interval."""
     first = _FIRST_CANDIDATE_ROW
@@ -135,4 +136,65 @@ def interval_search_cells(
             'J4': f'=R{selected}', 'K4': f'=S{selected}',
             'J5': 'Selected tax (fine units)', 'K5': 'Selected margin (fine units)',
         })
+    if split_obligations:
+        _split_margins(cells, basis, first, last, final, selected if age65_review else None)
     return cells, controls
+
+
+def _split_margins(
+    cells: dict[str, object], basis: str, first: int, last: int, final: int, selected: int | None,
+) -> None:
+    """Rank wide obligations without combining whole cents and fractional cash."""
+    scale = FINE_PER_CENT
+    cents, rest, rank = f'S{first}:S{last}', f'X{first}:X{last}', f'Y{last}'
+    limits = {'H6': MAX_COMPONENT_CENTS, 'I6': MAX_COMPONENT_CENTS, 'H7': scale - 1, 'I7': scale - 1}
+    checks = ','.join(f'ISNUMBER({ref}),{ref}=INT({ref}),{ref}>=0,{ref}<={top}' for ref, top in limits.items())
+    choice = f'IF(H4>0,U{final},INDEX(A{first}:A{last},I4))'
+    quoted = (f'AND(B3="Ready",I4>0,COUNT({cents})=COUNTIF(U{first}:U{last},"<="&B6),'
+              f'OR(H4=0,COUNT(S{last + 1}:S{final - 1})={final - last - 1}))')
+    cells.update({
+        'B3': (
+            f'=IFERROR(IF({basis}B2<>"Ready",{basis}B2,IF(OR(B6<0,B6>V{last}),"Access exceeds the certified range",'
+            f'IF(AND({checks}),"Ready","Review exact cash and obligations"))),"Review exact cash and obligations")'
+        ),
+        'H5': 'Opening cash, floor cents and remainder', 'H6': '', 'H7': '',
+        'I5': 'Prior obligations and current bills, floor cents and remainder', 'I6': '', 'I7': '',
+        f'S{first - 1}': 'Margin floor cents', f'X{first - 1}': 'Margin fractional units',
+        f'Y{first - 1}': 'Best priced endpoint so far',
+        'I4': f'=IF(B3="Ready",{rank},0)',
+        'Z3': f'={quoted}',
+        'B4': f'=IF(Z3,{choice},"")',
+        'B7': '=IF(Z3,IF(H4>0,"First funded draw","Least unpaid amount"),"")',
+    })
+    for address in ('C4', 'D4', 'E4'):
+        cells[address] = str(cells[address]).replace('B3="Ready"', 'Z3')
+    rows = list(range(first, final))
+    if selected is not None:
+        rows.append(selected)
+        repriced = (f'IF(H4>0,S{selected}>=0,AND(S{selected}=INDEX({cents},I4),'
+                    f'X{selected}=INDEX({rest},I4)))')
+        cells.update({
+            'Z4': f'={quoted}',
+            'Z3': f'=IFERROR(IF(Z4,AND(ISNUMBER(S{selected}),{repriced}),FALSE()),FALSE())',
+            'J4': f'=IF(Z3,R{selected},"")', 'K4': f'=IF(Z3,S{selected},"")', 'L4': f'=IF(Z3,X{selected},"")',
+            'K5': 'Selected margin floor cents', 'L5': 'Selected margin fractional units',
+            f'A{selected}': f'=IF(Z4,{choice},0)',
+        })
+    for row in rows:
+        payable = f'R{row}'
+        gate = '$Z$4' if row == selected else '$B$3="Ready"'
+        ready = (
+            f'IFERROR(AND({gate},ISNUMBER({payable}),{payable}>=0,{payable}=INT({payable}),'
+            f'{payable}<={_LIMIT * _FINE}),FALSE())'
+        )
+        fractions = f'$H$7-MOD({payable},{scale})-$I$7'
+        cells[f'S{row}'] = f'=IF({ready},E{row}+$H$6-INT({payable}/{scale})-$I$6+INT(({fractions})/{scale}),"")'
+        cells[f'X{row}'] = f'=IF({ready},MOD({fractions},{scale}),"")'
+        if row > last:
+            continue
+        previous = '0' if row == first else f'Y{row - 1}'
+        index = row - first + 1
+        best_cents = f'INDEX($S${first}:$S${last},{previous})'
+        best_rest = f'INDEX($X${first}:$X${last},{previous})'
+        better = f'OR(S{row}>{best_cents},AND(S{row}={best_cents},X{row}>{best_rest}))'
+        cells[f'Y{row}'] = f'=IF(NOT(ISNUMBER(S{row})),{previous},IF({previous}=0,{index},IF({better},{index},{previous})))'
