@@ -72,6 +72,7 @@ class KansasFullHorizonTests(unittest.TestCase):
             self.assertNotIn('Kansas adjusted gross income', compiled['Funding_Calc'].values())
             self.assertIn('Kansas income tax', compiled['Funding_Calc'].values())
             self.assertIn('Kansas nominal forecast', compiled['Summary']['B6'])
+            self.assertEqual(compiled['Inputs']['E54'], 999)
 
             saved_folder = folder / 'saved'
             saved_folder.mkdir()
@@ -83,7 +84,8 @@ class KansasFullHorizonTests(unittest.TestCase):
                                                 'Asset_Allocation': dated.COMMON['Asset_Allocation']}, compact=True)
                 return recalculate(fixture, saved_folder, folder / f'{name}-profile', str(dated.SOFFICE), 360)
 
-            cases = (('single', SINGLE), ('joint', JOINT_OWNER), ('not-qualified', {**SINGLE, 'D53': 106}))
+            cases = (('single', SINGLE), ('joint', JOINT_OWNER), ('default-joint', {'B4': 2}),
+                     ('not-qualified', {**SINGLE, 'D53': 106}))
             with ThreadPoolExecutor(max_workers=2) as pool:
                 captures = [pool.submit(calculate, name, inputs) for name, inputs in cases]
                 for (name, inputs), capture in zip(cases, captures, strict=True):
@@ -96,5 +98,10 @@ class KansasFullHorizonTests(unittest.TestCase):
                             self.assertIn('105', saved['Inputs']['B129'].value)
                             self.assertIn(saved['Projection']['AT6'].value, (None, ''))
                             self.assertIn(saved['Cash_Flow']['N6'].value, (None, ''))
+                        elif name == 'default-joint':
+                            self.assertEqual(saved['Inputs']['B137'].value, 'Joint')
+                            self.assertEqual(saved['Inputs']['B129'].value, 'OK')
+                            self.assertEqual(saved['Inputs']['B70'].value, 40)
+                            self.assertIs(type(saved['Projection']['AT6'].value), float)
                         else:
                             dated.KansasDatedSettlementTests().check_settlement(saved, taxes, inputs, divisors=divisors)

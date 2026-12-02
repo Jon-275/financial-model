@@ -29,6 +29,17 @@ FLAG = '--test-kansas-market-receipt'
 SHEET = 'Kansas_Market_Receipt'
 
 
+def receipt_fields(book: Workbook, names: dict[str, str]) -> dict:
+    """Copy the exact typed live values into their matching saved positions."""
+    live, saved = (range_boundaries(names[key]) for key in ('KansasLiveReceipt', 'KansasSavedReceipt'))
+    return {
+        f'{col_letter(saved[0]+col)}{row}': value
+        for row in range(live[1], live[3]+1)
+        for col in range(live[2]-live[0]+1)
+        if (value := book[SHEET][f'{col_letter(live[0]+col)}{row}'].value) not in (None, '')
+    }
+
+
 class KansasMarketReceiptTests(unittest.TestCase):
     def test_receipt_has_its_own_authoring_mode(self) -> None:
         """Keep historical authoring flags and the macro-free receipt separate."""
@@ -82,13 +93,7 @@ class KansasMarketReceiptTests(unittest.TestCase):
             with Workbook(current) as baseline:
                 self.assertEqual(self.controls(baseline), (True, True, True, 'missing', False))
                 self.assertGreater(baseline['Projection']['AT6'].value, 0)
-                live, saved = (range_boundaries(names[key]) for key in ('KansasLiveReceipt', 'KansasSavedReceipt'))
-                fields = {
-                    f'{col_letter(saved[0]+col)}{row}': value
-                    for row in range(live[1], live[3]+1)
-                    for col in range(live[2]-live[0]+1)
-                    if (value := baseline[SHEET][f'{col_letter(live[0]+col)}{row}'].value) not in (None, '')
-                }
+                fields = receipt_fields(baseline, names)
                 self.assertEqual(tuple(baseline[SHEET][f'A{row}'].value for row in range(16, 21)),
                                  (2027, 2028, 2029, 2030, None))
                 self.assertEqual(baseline[SHEET]['G16'].value, 'tPublished')
@@ -113,6 +118,68 @@ class KansasMarketReceiptTests(unittest.TestCase):
                             self.assertEqual(changed['Inputs']['B70'].value, 0)
                             self.assertIn(changed['Projection']['AT6'].value, (None, ''))
 
+    @unittest.skipUnless(dated.SOFFICE, 'Calc is required for a Kansas receipt')
+    def test_receipt_covers_active_spouse_and_the_complete_pension_window(self) -> None:
+        """Retain numeric fiscal facts, reject copied stale facts, and ignore dormant spouse age."""
+        model = Author()
+        model.native_names = {}
+        model.cells = {
+            'Inputs': {'B4': 1, 'B8': 101, 'B9': 100, 'B52': 37_000.25, 'B53': 103, 'B70': 3,
+                       'B87': 101, 'B88': 103, 'B129': 'OK', 'B130': 2026,
+                       'B136': 'KS', 'B137': 'Joint', 'B148': 'Yes', 'B149': 1000},
+            'Tax_Tables': {'B266': KANSAS_RECEIPT_PREVIEW_SCHEMA, 'B275': KANSAS_PLANNING_POLICY.version},
+            'Projection': {'B6': 2027, 'B7': 2028, 'CI6': 'Published', 'CI7': 'Nominal forecast',
+                           'CJ6': 2027, 'CJ7': 2027},
+            'Trial_Inputs': {'B70': 3, 'B130': 2026},
+            'Trial_Projection': {'B6': 2027, 'B7': 2028, 'CL6': 'Published', 'CL7': 'Nominal forecast',
+                                 'CM6': 2027, 'CM7': 2027},
+            'Risk_Trials': {'B3': 2201},
+            'Market_Paths': {'D3': 3, 'A7': 2027, 'A8': 2028},
+        }
+        configure(model)
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            output = folder / 'saved'
+            output.mkdir()
+
+            def calculate(name: str, changes: dict, receipt: dict | None = None) -> Path:
+                """Recalculate only the receipt compiler and its controlled input sheets."""
+                source = folder / f'{name}.xlsx'
+                cells = {**model.cells, 'Inputs': model.cells['Inputs'] | changes,
+                         SHEET: model.cells[SHEET] | (receipt or {})}
+                author({'order': list(cells), 'cells': cells}, source)
+                return recalculate(source, output, folder / f'{name}-profile', str(dated.SOFFICE), 60)
+
+            names = model.native_names[SHEET]
+            with Workbook(calculate('joint', {})) as book:
+                joint = receipt_fields(book, names)
+            with Workbook(calculate('single', {'B137': 'Single'})) as book:
+                single = receipt_fields(book, names)
+            self.assertEqual(names['KansasLiveReceipt'], '$E$9:$H$121')
+            self.assertEqual(names['KansasSavedReceipt'], '$J$9:$M$121')
+            self.assertEqual(tuple(joint[f'{col}121'] for col in 'JKLM'), (100, 37_000.25, 101, 103))
+            self.assertEqual(single['J121'], 'b')
+            cases = (
+                ('same-household', {}, joint, 'matching'),
+                ('spouse-age', {'B9': 99}, joint, 'stale'),
+                ('fractional-pension-change', {'B52': 37_000.26}, joint, 'stale'),
+                ('pension-start', {'B87': 102}, joint, 'stale'),
+                ('pension-end', {'B88': 104}, joint, 'stale'),
+                ('shorter-old-copy', {}, {cell: value for cell, value in joint.items() if not cell.endswith('121')}, 'stale'),
+                ('saved-pension-as-text', {}, joint | {'K121': '37000.25'}, 'stale'),
+                ('invalid-pension-ages', {'B87': 104}, joint, 'invalid'),
+                ('invalid-joint-age', {'B9': ''}, joint, 'invalid'),
+                ('single-spouse', {'B137': 'Single', 'B9': 99}, single, 'matching'),
+                ('blank-single-spouse', {'B137': 'Single', 'B9': ''}, single, 'matching'),
+            )
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                pending = [(name, expected, pool.submit(calculate, name, change, receipt))
+                           for name, change, receipt, expected in cases]
+                for name, expected, result in pending:
+                    with self.subTest(case=name), Workbook(result.result()) as book:
+                        self.assertEqual(book[SHEET]['B6'].value, expected)
+                        self.assertIs(book[SHEET]['B7'].value, expected == 'matching')
+
     def controls(self, workbook: Workbook) -> tuple[object, ...]:
         """Check batch output remains unavailable for every receipt value."""
         self.assertEqual(workbook['Risk_Data']['Z1'].value, 'invalid')
@@ -127,8 +194,8 @@ class KansasMarketReceiptTests(unittest.TestCase):
         model = Author()
         model.native_names = {}
         model.cells = {
-            'Inputs': {'B4': 1, 'B8': 101, 'B53': 103, 'B70': 3, 'B129': 'OK', 'B130': 2026,
-                       'B136': 'KS', 'B137': 'Single', 'B148': 'Yes', 'B149': 1000},
+            'Inputs': {'B4': 1, 'B8': 101, 'B52': 20_000, 'B53': 103, 'B70': 3, 'B87': 101, 'B88': 103,
+                       'B129': 'OK', 'B130': 2026, 'B136': 'KS', 'B137': 'Single', 'B148': 'Yes', 'B149': 1000},
             'Tax_Tables': {'B266': KANSAS_RECEIPT_PREVIEW_SCHEMA, 'B275': KANSAS_PLANNING_POLICY.version},
             'Projection': {'B6': 2027, 'B7': 2028, 'CI6': 'Published', 'CI7': 'Nominal forecast',
                            'CJ6': 2027, 'CJ7': 2027},
