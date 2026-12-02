@@ -345,6 +345,12 @@ On December 1, Mac Excel reran all four cases from the protected-main integratio
 
 A local integration rehearsal combined the planned tax, worksheet, runner and report changes. The combined set passed 267 risk tests, 175 native tests, the report and documentation checks, and the Kansas, Oregon and separate-return Calc fixtures. The Texas Calc comparison also matched Florida and legacy California and exercised two Roth conversion amounts.
 
+### Shared Kansas annual preview
+
+The private five-state workbook adds Kansas to **Plan Inputs** and keeps its residence and exempt retirement inputs on **State Details**. It uses published 2027 Kansas amounts and clearly labels later years as nominal forecasts. It shows annual Kansas results for Single and Joint. Kansas trial inspection and saved market results remain unavailable in this preview.
+
+Calc matched both Kansas profiles against the independent tax, withdrawal and cash settlement. The missing Kansas fact withheld all corresponding annual cash results. California, Florida, Texas and Oregon retained their existing annual and live trial values with invalid dormant Kansas inputs. The released v1.5.0 and private shared v8 compiler plans also matched their archived builds byte for byte. The full Kansas native evidence stays with the dedicated candidate. [Kansas Mac evidence](https://github.com/Jon-275/financial-model/pull/187)
+
 ## Build in this order
 
 1. **State contract and Texas.** Define a new version for the expanded policy catalog. Resolve exact scenario codes to approved policies. Carry the selected code, policy version and filing profile through annual funding, the independent calculation, trial controls, saved results and reporting. Preserve the readers and runtime rules for published workbook formats. Verify Texas against Florida with identical assumptions and prove the state change makes the previous market run stale.
