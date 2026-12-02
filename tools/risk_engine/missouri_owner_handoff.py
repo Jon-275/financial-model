@@ -57,6 +57,18 @@ def price_missouri_owner_income(
     """Price one federal candidate and allocate its income to each Missouri filer."""
     if type(year) is not int or year != 2026:
         raise ValueError('Missouri owner pricing uses the verified 2026 estimate year.')
+    return _price_classified_owner_income(
+        year, filing, tables, income, owners,
+        traditional_draw=traditional_draw, conversion=conversion, realized_gain=realized_gain,
+    )
+
+
+def _price_classified_owner_income(
+    year: int, filing: str, tables: TaxTables, income: TaxInputs, owners: tuple[MissouriIncomeByOwner, ...],
+    *, traditional_draw: float, conversion: float, realized_gain: float, federal_index: float = 1,
+    enhanced_senior_deduction: float = 0,
+) -> tuple[TaxResult, tuple[MissouriOwner, ...]]:
+    """Reconcile owner facts against the federal tables for one authorized nominal year."""
     if filing not in ('Single', 'MFJ'):
         raise ValueError('Missouri owner allocation requires Single or MFJ.')
     count = 1 if filing == 'Single' else 2
@@ -74,19 +86,22 @@ def price_missouri_owner_income(
     if any(type(owner.blind) is not bool for owner in owners):
         raise ValueError('Missouri blindness eligibility must be true or false.')
     primary_age, spouse_age = owners[0].age, owners[1].age if count == 2 else 0
-    federal_year = tables.for_year(year, 0, 1, filing, primary_age, spouse_age)
+    federal_year = tables.for_year(year, 0, federal_index, filing, primary_age, spouse_age)
     blind_count = sum(owner.blind for owner in owners)
     if blind_count:
         # Federal age and blindness each use the same dated increment. Compare
         # with one age qualification toggled while holding filing and year fixed.
         has_senior_allowance = primary_age >= 65
-        comparison = tables.for_year(year, 0, 1, filing, 64 if has_senior_allowance else 65, spouse_age)
+        comparison = tables.for_year(year, 0, federal_index, filing, 64 if has_senior_allowance else 65, spouse_age)
         difference = comparison.federal_deduction - federal_year.federal_deduction
         increment = -difference if has_senior_allowance else difference
         deduction = federal_year.federal_deduction + blind_count * increment
         if increment < 0 or not isfinite(deduction):
             raise ValueError('Missouri requires a finite nonnegative federal blindness deduction increment.')
         federal_year = replace(federal_year, federal_deduction=deduction)
+    if enhanced_senior_deduction:
+        # Form 6251 lines 1a–2a add this regular-tax deduction back for AMT.
+        federal_year = replace(federal_year, federal_deduction=federal_year.federal_deduction + enhanced_senior_deduction)
     federal = federal_year.evaluate(income, traditional_draw, conversion, realized_gain)
 
     for label, amounts, expected in (
