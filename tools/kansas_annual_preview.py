@@ -300,6 +300,12 @@ def _shared_entry(canonical: int) -> str:
     return f'INDEX({oregon_state_details.reference(f"D{visible}")}:$F${visible},1,$B$4)'
 
 
+def shared_fact_relay(canonical: int) -> str:
+    """Return the locked formula that relays the active Kansas user entry."""
+    raw = _shared_entry(canonical)
+    return f'=IF(ISBLANK({raw}),"",{raw})'
+
+
 def _shared_literal(canonical: int) -> str:
     """Require a literal scenario entry and its matching protected relay."""
     row = _shared_entry_row(canonical)
@@ -331,12 +337,11 @@ def configure_shared(m: ModuleType, *, invested: bool = False) -> None:
                      'Confirm long-term gains and losses, taxable yields, and matching tax basis and loss history.', 'input'),)
     for canonical, (label, note, style) in zip(rows, entries, strict=True):
         visible = _shared_entry_row(canonical)
-        raw = _shared_entry(canonical)
         put(sheet, f'C{visible}', label, 'label')
         for column in 'DEF':
             put(sheet, f'{column}{visible}', '', style)
         put(sheet, f'G{visible}', note, 'report_caption')
-        put('Inputs', f'B{canonical}', f'=IF(ISBLANK({raw}),"",{raw})', 'input_active')
+        put('Inputs', f'B{canonical}', shared_fact_relay(canonical), 'input_active')
     prior = m.cells['Inputs']['B129'][1:]
     if invested:
         status = state_catalog.KANSAS_INVESTED_SCOPE_CELL

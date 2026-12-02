@@ -250,3 +250,20 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
         'KansasPolicyFigures': '$B$3', 'KansasReceiptCoverage': '$B$4', 'KansasTrialPolicyYears': '$B$5',
         'KansasReceiptMatches': '$B$7', 'KansasLiveReceipt': live, 'KansasSavedReceipt': saved,
     }
+
+
+def shared_capture(original: str) -> str:
+    """Require verified cash years for an active Kansas capture."""
+    state = 'EXACT(Inputs!$B$136,"KS")'
+    check = f'OR(NOT({state}),IFERROR({SHEET}!$B$5,FALSE()))'
+    if not original.startswith('='):
+        raise ValueError('The Kansas receipt requires an existing capture guard.')
+    return f'=IF({check},{original[1:]},0)'
+
+
+def shared_freshness(original: str) -> str:
+    """Make an active Kansas batch stale when its fiscal receipt changes."""
+    if not original.startswith('='):
+        raise ValueError('The Kansas receipt requires an existing batch status.')
+    return (f'=IF(AND(EXACT(Inputs!$B$136,"KS"),Z6="complete",Market_Paths!AL3="OK",'
+            f'NOT(IFERROR({SHEET}!$B$7,FALSE()))),"stale",{original[1:]})')

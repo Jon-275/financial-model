@@ -7,6 +7,7 @@ from openpyxl.utils.cell import absolute_coordinate
 
 from state_catalog import (
     KANSAS_EDITOR, KANSAS_MARKETPLACE_EDITOR, ORDERED_MARKETPLACE_NATIVE_EDITOR,
+    ORDERED_FIVE_STATE_INVESTED_NATIVE_EDITOR,
     ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_NATIVE_EDITOR, ORDERED_PREVIEW_EDITOR,
     ORDERED_RETIREMENT_GUARD_EDITOR, ORDERED_IRA_CREDIT_PREVIEW_EDITOR,
 )
@@ -20,7 +21,8 @@ MARKETPLACE_VERSIONS = (VERSION, ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_RET
                         KANSAS_MARKETPLACE_EDITOR)
 DIAGNOSTIC_VERSIONS = (*MARKETPLACE_VERSIONS, MARKET_PREFLIGHT_VERSION, ORDERED_PREVIEW_EDITOR,
                        ORDERED_IRA_CREDIT_PREVIEW_EDITOR, KANSAS_EDITOR)
-VERSIONS = (*DIAGNOSTIC_VERSIONS, NATIVE_VERSION, ORDERED_NATIVE_EDITOR, ORDERED_MARKETPLACE_NATIVE_EDITOR)
+NATIVE_MARKETPLACE_VERSIONS = (ORDERED_MARKETPLACE_NATIVE_EDITOR, ORDERED_FIVE_STATE_INVESTED_NATIVE_EDITOR)
+VERSIONS = (*DIAGNOSTIC_VERSIONS, NATIVE_VERSION, ORDERED_NATIVE_EDITOR, *NATIVE_MARKETPLACE_VERSIONS)
 PAYROLL_VERSIONS = (MARKET_PREFLIGHT_VERSION, NATIVE_VERSION, ORDERED_PREVIEW_EDITOR, ORDERED_NATIVE_EDITOR,
                     ORDERED_IRA_CREDIT_PREVIEW_EDITOR, KANSAS_EDITOR)
 HOURS = {2027: (143, 144), 2028: (145, 146)}
@@ -91,7 +93,7 @@ def configure(put: Callable[[str, str, object, str | None], None], *, hours_only
     if ira_credit:
         entries = (*entries, *IRA_CREDIT_ENTRIES)
         put(SHEET, 'A16', 'Oregon retirement-income credit', 'detail_band')
-    if (hours_only and version not in PAYROLL_VERSIONS) or (not hours_only and version not in (*MARKETPLACE_VERSIONS, ORDERED_MARKETPLACE_NATIVE_EDITOR)):
+    if (hours_only and version not in PAYROLL_VERSIONS) or (not hours_only and version not in (*MARKETPLACE_VERSIONS, *NATIVE_MARKETPLACE_VERSIONS)):
         raise ValueError('Use State Details with the matching ordered editor.')
     put(SHEET, 'A1', 'Oregon state details', 'report_title')
     put(SHEET, 'A2', 'Enter Oregon facts in the same scenario column you use on Plan Inputs.', 'report_body')
@@ -132,7 +134,7 @@ def configure(put: Callable[[str, str, object, str | None], None], *, hours_only
         put(SHEET, 'A10', note, 'report_caption')
     else:
         put(SHEET, 'A10', 'Confirm public coverage, Medicare and employer coverage before entering 1.', 'report_caption')
-        if version in (ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_MARKETPLACE_NATIVE_EDITOR, ORDERED_RETIREMENT_GUARD_EDITOR):
+        if version in (ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_RETIREMENT_GUARD_EDITOR, *NATIVE_MARKETPLACE_VERSIONS):
             put(SHEET, 'A16', 'Enter 0 or 1 for both years. A stress can reach 2028 after a shorter base plan ends.',
                 'report_caption')
     put(SHEET, 'A11', 'Oregon employee payroll', 'detail_band')
