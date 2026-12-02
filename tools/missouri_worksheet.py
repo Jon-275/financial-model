@@ -40,7 +40,7 @@ _INDEXED_FEDERAL = ('B42', 'C42', 'B43', 'C43', *(f'{col}{row}' for row in range
 
 def _case_cells(
     brackets: MissouriBracketForecast, inputs: Mapping[str, object], *, automatic: bool = False,
-    calculation_sheet: str = CALC,
+    calculation_sheet: str = CALC, search_sheet: str = SEARCH,
 ) -> dict[str, object]:
     """Prepare the entry and closing view. A failed guard withholds every numeric result."""
     cells: dict[str, object] = {
@@ -66,7 +66,7 @@ def _case_cells(
     }
     cells.update(inputs)
     if automatic:
-        search = f"'{SEARCH}'!"
+        search = f"'{search_sheet}'!"
         cells.update({
             'A1': 'Missouri automatic withdrawal',
             'A2': 'Development worksheet for 2027. Choose an owner order and review the selected draw.',
@@ -188,11 +188,11 @@ def _state_tax(taxable: str, bracket: str, basis: str = '') -> str:
 
 def _calculation_cells(
     brackets: MissouriBracketForecast, *, automatic: bool = False,
-    case_sheet: str = CASE, opening_sheet: str | None = None,
+    case_sheet: str = CASE, opening_sheet: str | None = None, search_sheet: str = SEARCH,
 ) -> dict[str, object]:
     """Build integer tax and payment formulas under sourced input bounds."""
     case = f"'{case_sheet}'!"
-    active = f"'{SEARCH}'!B3" if automatic else 'B2'
+    active = f"'{search_sheet}'!B3" if automatic else 'B2'
     filing = f'IF(B2="Ready",{case}B5="Joint",FALSE())'
     cells: dict[str, object] = {
         'A1': '2027 tax and cash calculation',
@@ -264,7 +264,7 @@ def _calculation_cells(
         'A69': 'Missouri private pension', 'B69': 'https://dor.mo.gov/faq/taxation/individual/pension.html',
     }
     for col in 'BC':
-        draw = f"'{SEARCH}'!{'D' if col == 'B' else 'E'}4" if automatic else f'ROUND({case}{col}14*100,0)'
+        draw = f"'{search_sheet}'!{'D' if col == 'B' else 'E'}4" if automatic else f'ROUND({case}{col}14*100,0)'
         cells.update({
             f'{col}5': f'=IF({active}="Ready",ROUND({case}{col}11*100,0)+{col}7,0)',
             f'{col}6': f'=IF({active}="Ready",ROUND({case}{col}12*100,0),0)',
@@ -289,11 +289,11 @@ def _calculation_cells(
         opening = f"'{opening_sheet}'!"
         cells.update({
             'A1': '2028 tax and cash forecast', 'A42': '2028 indexed standard deduction', 'A43': '2028 indexed AMT exemption',
-            'B27': f'=IF(B2="Ready",B8*{_PER_CENT}+{opening}B34,0)',
+            'B27': f'=IF({active}="Ready",B8*{_PER_CENT}+{opening}B34,0)',
             'B28': '=B26+B29',
-            'A29': 'Prior tax due (fine units)', 'B29': f'=IF(B2="Ready",{opening}B35,0)',
+            'A29': 'Prior tax due (fine units)', 'B29': f'=IF({active}="Ready",{opening}B35,0)',
             'B30': f'=IF(B28<={_LIMIT * _FINE},MIN(B27,B29),0)',
-            'C32': f'=IF(B2="Ready",{opening}C35,0)',
+            'C32': f'=IF({active}="Ready",{opening}C35,0)',
             'A64': '2027 federal source',
             'A70': 'Missouri standard deduction', 'B70': 'https://revisor.mo.gov/main/OneSection.aspx?section=143.131',
         })
@@ -302,18 +302,47 @@ def _calculation_cells(
     return cells
 
 
-def _search_cells() -> dict[str, object]:
+def _candidate_cells(row: int, case: str, basis: str, candidate: str) -> dict[str, object]:
+    """Price the draw cents in column A using the common integer tax formulas."""
+    filing = f'{case}B5="Joint"'
+    slices = ','.join(_federal_slice(filing, f'F{row}', band, basis) for band in range(47, 54))
+    return {
+        f'B{row}': f'=IF({candidate},IF({case}B7=1,MIN(A{row},$E$6),MAX(0,A{row}-$F$6)),0)',
+        f'C{row}': f'=IF({candidate},A{row}-B{row},0)',
+        f'D{row}': f'=$C$6+B{row}',
+        f'E{row}': f'=D{row}+$D$6+C{row}',
+        f'F{row}': f'=MAX(0,E{row}-IF({filing},{basis}$B$42,{basis}$C$42))',
+        f'G{row}': f'=MAX(SUM({slices}),MAX(0,E{row}-IF({filing},{basis}$B$43,{basis}$C$43))*26)',
+        f'H{row}': f'=MIN(IF({filing},10000,5000)*1000000,G{row}*{_deduction_tier(f"E{row}", basis)})',
+        f'I{row}': f'=MAX(0,MIN({basis}$B$45,B{row})+MIN({basis}$B$45,C{row})'
+                   f'-MAX(0,E{row}-IF({filing},{basis}$B$44,{basis}$C$44)))',
+        f'J{row}': f'=MAX(0,(F{row}-I{row})*10000-H{row})',
+        f'K{row}': '=' + _primary_share(filing, f'D{row}', f'E{row}'),
+        f'L{row}': f'=J{row}*K{row}',
+        f'M{row}': f'=J{row}*(100-K{row})',
+        f'N{row}': '=' + _state_bracket(f'L{row}', basis),
+        f'O{row}': '=' + _state_bracket(f'M{row}', basis),
+        f'P{row}': '=' + _state_tax(f'L{row}', f'N{row}', basis),
+        f'Q{row}': '=' + _state_tax(f'M{row}', f'O{row}', basis),
+        f'R{row}': f'=IF({candidate},G{row}*10000000+P{row}+Q{row}+$G$6,"")',
+        f'S{row}': f'=IF(AND($B$3="Ready",{candidate}),E{row}*{_PER_CENT}+$H$6-R{row}-$I$6,"")',
+        f'T{row}': f'=IF(AND(ISNUMBER(S{row}),S{row}>=0),A{row},$B$6+1)',
+    }
+
+
+def _search_cells(
+    *, case_sheet: str = CASE, calculation_sheet: str = CALC, max_cents: int = _AUTO_LIMIT,
+) -> dict[str, object]:
     """Quote every eligible cent, then choose first coverage or least unpaid cash."""
-    case, basis = f"'{CASE}'!", f"'{CALC}'!"
-    first, last = _FIRST_CANDIDATE_ROW, _FIRST_CANDIDATE_ROW + _AUTO_LIMIT
+    case, basis = f"'{case_sheet}'!", f"'{calculation_sheet}'!"
+    first, last = _FIRST_CANDIDATE_ROW, _FIRST_CANDIDATE_ROW + max_cents
     obligations = f'MAX(R{first}:R{last})+I6'
     ready = f'{basis}B2="Ready"'
-    filing = f'{case}B5="Joint"'
     cells: dict[str, object] = {
         'A1': 'Fixed-order whole-cent search',
         'A2': 'Candidate zero appears first. Each active row prices the next cent in the same owner order.',
         'A3': 'Search input check',
-        'B3': f'=IF(NOT({ready}),{basis}B2,IF(B6>{_AUTO_LIMIT},"Use no more than $25 of accessible balances",'
+        'B3': f'=IF(NOT({ready}),{basis}B2,IF(B6>{max_cents},"Use no more than ${max_cents / 100:g} of accessible balances",'
                f'IF({obligations}>{_LIMIT * _FINE},"Keep every candidate within $75,000 of obligations","Ready")))',
         'A4': 'Selected total cents and first owner cents',
         'B4': f'=IF(B3<>"Ready","",IF(MIN(T{first}:T{last})<=B6,MIN(T{first}:T{last}),'
@@ -346,31 +375,8 @@ def _search_cells() -> dict[str, object]:
 
     for cent, row in enumerate(range(first, last + 1)):
         # The guarded cap applies to integer cents regardless of which owner draws first.
-        candidate = f'A{row}<=$B$6'
-        slices = ','.join(_federal_slice(filing, f'F{row}', band, basis) for band in range(47, 54))
-        cells.update({
-            f'A{row}': cent,
-            f'B{row}': f'=IF({candidate},IF({case}B7=1,MIN(A{row},$E$6),MAX(0,A{row}-$F$6)),0)',
-            f'C{row}': f'=IF({candidate},A{row}-B{row},0)',
-            f'D{row}': f'=$C$6+B{row}',
-            f'E{row}': f'=D{row}+$D$6+C{row}',
-            f'F{row}': f'=MAX(0,E{row}-IF({filing},{basis}$B$42,{basis}$C$42))',
-            f'G{row}': f'=MAX(SUM({slices}),MAX(0,E{row}-IF({filing},{basis}$B$43,{basis}$C$43))*26)',
-            f'H{row}': f'=MIN(IF({filing},10000,5000)*1000000,G{row}*{_deduction_tier(f"E{row}", basis)})',
-            f'I{row}': f'=MAX(0,MIN({basis}$B$45,B{row})+MIN({basis}$B$45,C{row})'
-                       f'-MAX(0,E{row}-IF({filing},{basis}$B$44,{basis}$C$44)))',
-            f'J{row}': f'=MAX(0,(F{row}-I{row})*10000-H{row})',
-            f'K{row}': '=' + _primary_share(filing, f'D{row}', f'E{row}'),
-            f'L{row}': f'=J{row}*K{row}',
-            f'M{row}': f'=J{row}*(100-K{row})',
-            f'N{row}': '=' + _state_bracket(f'L{row}', basis),
-            f'O{row}': '=' + _state_bracket(f'M{row}', basis),
-            f'P{row}': '=' + _state_tax(f'L{row}', f'N{row}', basis),
-            f'Q{row}': '=' + _state_tax(f'M{row}', f'O{row}', basis),
-            f'R{row}': f'=IF({candidate},G{row}*10000000+P{row}+Q{row}+$G$6,"")',
-            f'S{row}': f'=IF(AND($B$3="Ready",{candidate}),E{row}*{_PER_CENT}+$H$6-R{row}-$I$6,"")',
-            f'T{row}': f'=IF(AND(ISNUMBER(S{row}),S{row}>=0),A{row},$B$6+1)',
-        })
+        cells[f'A{row}'] = cent
+        cells.update(_candidate_cells(row, case, basis, f'A{row}<=$B$6'))
     return cells
 
 
