@@ -51,8 +51,10 @@ def _money(address: str, positive: bool = False) -> str:
             f'GESTEP({address},ROUND({address},4)),GESTEP(ROUND({address},4),{address}))')
 
 
-def _status(joint: str, schedule_verified: str) -> str:
+def _status(joint: str, schedule_verified: str, *, funding: bool = False) -> str:
     """Explain the first missing fact and withhold the entire candidate when invalid."""
+    money = (_money('B22') if funding else
+             f'AND({_money("B22")},{_money("B23")},{_income_units()}<={MAX_AMOUNT*SCALE})')
     checks = (
         (f'AND({_whole("B15", 2027, 2028)},EXACT(B3,"{SCHEMA}"),NOT(_xlfn.ISFORMULA(B3)))',
          'Choose 2027 or projected 2028'),
@@ -62,8 +64,7 @@ def _status(joint: str, schedule_verified: str) -> str:
          'Enter year-end ages for each adult'),
         (f'AND({_whole("B20", 1, 2)},OR({joint},B20=1),{_whole("B21", 1, 1)})',
          'Confirm the IRA owner and tax facts'),
-        (f'AND({_money("B22")},{_money("B23")},{_income_units()}<={MAX_AMOUNT*SCALE})',
-         'Enter income and withdrawal to four decimal places'),
+        (money, 'Enter income and withdrawal to four decimal places'),
         (f'AND({_whole("B26", 0, 1)},IF({joint},{_whole("B27", 0, 1)},ISBLANK(B27)))',
          'Confirm Marketplace coverage for each adult'),
         (f'AND({_whole("B30", 1, 1)},OR(B26=1,B27=1),OR(B26=0,B18<65),OR(B27<>1,B19<65))',
@@ -105,41 +106,14 @@ def _income_units() -> str:
     return f'ROUND(B22*{SCALE},0)+ROUND(B23*{SCALE},0)'
 
 
-def configure(model: ModuleType, years: dict[int, Year]) -> None:
-    """Write the separate fixed-draw quote and withhold full Oregon projections."""
-    for year in (2027, 2028):
-        if years[year].year != year:
-            raise ValueError('The Oregon credit quote requires both exact annual schedules.')
-    model.MODULES.append(SHEET)
+def dated_formula(years: dict[int, Year], key: str) -> str:
+    """Resolve a policy figure from the two reviewed annual schedules."""
+    return f'IF(B15=2027,{years[2027].schedule(key)},{years[2028].schedule(key)})'
 
-    def put(address: str, value: str, style: str = 'report_caption') -> None:
-        """Keep each quote field on the dedicated worksheet."""
-        model.put(SHEET, address, value, style)
 
-    def schedule(key: str) -> str:
-        """Resolve tax brackets and caps from the selected dated schedule."""
-        return f'IF(B15=2027,{years[2027].schedule(key)},{years[2028].schedule(key)})'
-
-    def verified(year: int) -> str:
-        """Require the verified policy calculation rather than a typed success flag."""
-        status = years[year].schedule('verified')
-        return f'AND(_xlfn.ISFORMULA({status}),{status})'
-
-    put('A1', 'Oregon credits on a proposed withdrawal', 'report_title')
-    put('A2', 'Enter a fictional annual case to estimate credits and tax on the proposed IRA withdrawal.')
-    put('B3', SCHEMA, 'note')
-    put('A4', 'Candidate result', 'detail_band')
-    put('A5', 'Readiness', 'label')
+def formulas(years: dict[int, Year]) -> dict[int, tuple[str, str]]:
+    """Return the common quote formulas in their original B-column coordinates."""
     joint = 'EXACT(B16,"Joint")'
-    put('B5', _status(joint, f'IF(B15=2027,{verified(2027)},{verified(2028)})'), 'report_caption')
-    for row, name in ((14, 'Household and withdrawal'), (25, 'Marketplace coverage'), (32, 'Calculation details')):
-        put(f'A{row}', name, 'detail_band')
-    for address, (label, hint) in INPUTS.items():
-        row = address[1:]
-        put(f'A{row}', label, 'label')
-        put(address, '', 'quote_amount_input' if row in ('22', '23', '28', '29') else 'input')
-        put(f'C{row}', hint)
-
     filing = f'IF({joint},"MFJ","Single")'
     fields = {
         'federal_agi': 'B6', 'federal_income_tax': 'B10', 'filing': filing,
@@ -147,13 +121,14 @@ def configure(model: ModuleType, years: dict[int, Year]) -> None:
         'oregon_agi': 'B6', 'allowable_aca': 'B7', 'standard_deduction': 'B44', 'eligible_federal_tax': 'B43',
         'federal_subtraction': 'B42', 'taxable_income': 'B45', 'gross_oregon_tax': 'B46', 'exemption_credit': 'B47',
     }
-    state = candidate_formulas(lambda key: fields.get(key, '0'), validate=False, schedule_ref=schedule)
+    state = candidate_formulas(lambda key: fields.get(key, '0'), validate=False,
+                               schedule_ref=lambda key: dated_formula(years, key))
     seniors = f'(--(B18>=65)+IF({joint},--(B19>=65),0))'
     standard = f'IF({joint},{SCALARS[231][1]}+{seniors}*{SCALARS[233][1]},{SCALARS[232][1]}+{seniors}*{SCALARS[234][1]})*B36'
     exemption = f'IF({joint},{SCALARS[235][1]},{SCALARS[236][1]})*B36'
     phaseout = f'IF({joint},{SCALARS[237][1]},{SCALARS[238][1]})*B36'
     amt_step = f'{SCALARS[239][1]}*B36'
-    programs = {
+    return {
         6: ('Marketplace and Oregon income', f'B34/{SCALE}'),
         7: ('Federal Marketplace premium credit', aca_credit_formula('B34', 'B35', 'B28', 'B29')),
         8: ('Oregon retirement-income credit', amount_formula(filing, 'IF(B20=1,B18,B19)', 'B23', 'B6', 'B48', 'TRUE()')),
@@ -176,12 +151,50 @@ def configure(model: ModuleType, years: dict[int, Year]) -> None:
         46: ('Oregon gross income tax', state['gross_oregon_tax']),
         47: ('Oregon exemption credit', state['exemption_credit']),
         48: ('Oregon income tax before retirement credit', state['oregon_tax']),
-        49: ('Oregon income schedule', schedule('B2')),
+        49: ('Oregon income schedule', dated_formula(years, 'B2')),
     }
-    for row, (label, expression) in programs.items():
+
+
+def configure(model: ModuleType, years: dict[int, Year], *, funding_sheet: str | None = None) -> None:
+    """Write the fixed-draw quote or expose the search's selected quote."""
+    for year in (2027, 2028):
+        if years[year].year != year:
+            raise ValueError('The Oregon credit quote requires both exact annual schedules.')
+    model.MODULES.append(SHEET)
+
+    def put(address: str, value: str, style: str = 'report_caption') -> None:
+        """Keep each quote field on the dedicated worksheet."""
+        model.put(SHEET, address, value, style)
+
+    def verified(year: int) -> str:
+        """Require the verified policy calculation rather than a typed success flag."""
+        status = years[year].schedule('verified')
+        return f'AND(_xlfn.ISFORMULA({status}),{status})'
+
+    put('A1', 'Oregon credits on a proposed withdrawal', 'report_title')
+    put('A2', 'Enter a fictional annual case to estimate credits and tax on the proposed IRA withdrawal.')
+    put('B3', SCHEMA, 'note')
+    put('A4', 'Candidate result', 'detail_band')
+    put('A5', 'Readiness', 'label')
+    joint = 'EXACT(B16,"Joint")'
+    put('B5', _status(joint, f'IF(B15=2027,{verified(2027)},{verified(2028)})', funding=bool(funding_sheet)))
+    for row, name in ((14, 'Household and withdrawal'), (25, 'Marketplace coverage'), (32, 'Calculation details')):
+        put(f'A{row}', name, 'detail_band')
+    for address, (label, hint) in INPUTS.items():
+        row = address[1:]
+        put(f'A{row}', label, 'label')
+        put(address, '', 'quote_amount_input' if row in ('22', '23', '28', '29') else 'input')
+        put(f'C{row}', hint)
+    guard = 'B5="OK"'
+    if funding_sheet:
+        put('A23', 'Selected IRA withdrawal', 'label')
+        put('B23', f'=IF(ISNUMBER(\'{funding_sheet}\'!B8),\'{funding_sheet}\'!B8,"")', 'quote_amount')
+        put('C23', f'The selected IRA draw comes from {funding_sheet}.')
+        guard = f'AND({guard},ISNUMBER(B23))'
+    for row, (label, expression) in formulas(years).items():
         put(f'A{row}', label, 'label')
         style = 'whole' if row in (34, 35) else 'report_caption' if row == 49 else 'cents'
-        put(f'B{row}', f'=IF(B5="OK",{expression},"")', style)
+        put(f'B{row}', f'=IF({guard},{expression},"")', style)
     model.put('Inputs', 'B147', '=IF(EXACT(B136,"OR"),"Use Oregon Credit Quote for a proposed withdrawal","")', 'note')
     model.put('Inputs', 'D136', 'OR')
     model.put('Risk_Data', 'Z2', SCHEMA, 'note')
