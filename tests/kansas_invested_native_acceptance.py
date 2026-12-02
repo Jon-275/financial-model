@@ -4,7 +4,7 @@ from argparse import ArgumentParser
 from pathlib import Path
 
 from kansas_invested_native import CONTEXT_PREFIX
-from kansas_market_receipt import SHEET as RECEIPT
+from kansas_market_receipt import MAX_AGE, SHEET as RECEIPT
 from kansas_native_acceptance import check_runner, compare_row, pair_count, require
 from native_capture_acceptance import same
 from native_capture_layout import (
@@ -62,9 +62,11 @@ def check_receipt(book: Workbook, inputs: dict, settings: dict, selector: int) -
     values = list(header)
     for year in range(2027, 2037):
         values += [year, 2027, 'tPublished' if year == 2027 else 'tNominal forecast', 'tks-individual-2027-nominal-v1']
-    for index in range(4*114):
+    values.extend([''] * (len(header) + 4 * MAX_AGE - len(values)))
+    values.extend((inputs['D9'] if inputs['D137'] == 'Joint' else 'b',
+                   inputs['D52'], inputs['D87'], inputs['D88']))
+    for index, value in enumerate(values):
         row, column = 9 + index // 4, index % 4
-        value = values[index] if index < len(values) else ''
         live, saved = (sheet[f'{zone[column]}{row}'] for zone in ('EFGH', 'JKLM'))
         if value == '':
             matches = live.value in ('', None) and saved.value in ('', None)

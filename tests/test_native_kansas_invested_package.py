@@ -48,6 +48,7 @@ class KansasInvestedPackageTests(unittest.TestCase):
                 verify_project(native, kansas_variable_cpi_preflight=True)
             for name, sheet, cell, formula, reason in (
                 ('receipt', 'Kansas_Market_Receipt', 'C20', 'TRUE()', 'fiscal receipt'),
+                ('household', 'Kansas_Market_Receipt', 'F123', '0', 'fiscal receipt'),
                 ('settlement', 'Market_Paths', 'AL7', '"OK"', 'altered calendar'),
                 ('return', 'Market_Paths', 'AA8', '0', 'altered calendar'),
                 ('year', 'Trial_Funding_Calc', 'BA125', '"Kansas case ready"', 'funding check'),

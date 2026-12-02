@@ -62,6 +62,11 @@ class KansasVariableNativeTests(unittest.TestCase):
 
             out = folder / 'saved'
             out.mkdir()
+            missing_household = folder / 'missing-household-link.xlsx'
+            tamper_formula(case, missing_household, 'Kansas_Market_Receipt', 'H122', '0')
+            with self.assertRaisesRegex(ValueError, 'altered fiscal receipt at Kansas_Market_Receipt!H122'):
+                package_macro(missing_household, folder / 'missing-household-link.xlsm',
+                              kansas_variable_cpi_preflight=True)
             corrupted = folder / 'incoherent.xlsx'
             tamper_index(case, corrupted)
             with self.assertRaisesRegex(ValueError, 'altered calendar'):
@@ -79,6 +84,8 @@ class KansasVariableNativeTests(unittest.TestCase):
                         self.assertEqual(receipt['H1'].value, 'kansas-market-receipt-v2')
                         self.assertEqual(tuple(receipt[f'{column}16'].value for column in 'EFGH'),
                                          tuple(SETUP[f'B{row}'] for row in range(33, 37)))
+                        self.assertEqual(tuple(receipt[f'{column}122'].value for column in 'EFGH'),
+                                         tuple(inputs[f'D{row}'] for row in (9, 52, 87, 88)))
                         self.assertIs(receipt['B5'].value, valid)
                         self.assertEqual(book['Risk_Trials']['C7'].value, int(valid))
                         if valid:

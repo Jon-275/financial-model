@@ -4,6 +4,7 @@ from lxml import etree as ET
 
 from filing_profile import PROFILE_ROW as WORKBOOK_HOUSEHOLD_PROFILE_ROW
 from irmaa_history import HISTORY
+import oregon_state_details
 import state_catalog
 from state_policy import (
     CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_BROKERAGE_FACTS_ROW, KANSAS_PREVIEW_INPUT_ROWS, WORKBOOK_JURISDICTION_ROW,
@@ -114,9 +115,27 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
           with_multi_state_policy: bool = False, with_state_filing: bool = False,
           with_state_catalog: bool = False, with_oregon_preview: bool = False,
           with_oregon_marketplace: bool = False, with_kansas_preview: bool = False,
-          with_kansas_brokerage: bool = False) -> None:
+          with_oregon_state_details: bool = False, oregon_hours_only: bool = False,
+          with_oregon_ira_credit: bool = False, with_kansas_brokerage: bool = False) -> None:
     """Attach the input rules for this worksheet and authored policy schema."""
     rules = RULES.get(name)
+    if name == oregon_state_details.SHEET:
+        coverage = tuple(entry.visible for entry in oregon_state_details.ENTRIES if entry.canonical >= 160)
+        hours = tuple(entry.visible for entry in oregon_state_details.ENTRIES if entry.canonical < 160)
+        rules = (
+            _between(_rows(*hours), 0, 8784, 'Enter assessable hours from 0 to 8,784.', optional=True),
+        )
+        if with_oregon_ira_credit:
+            confirmation, primary, spouse, ordinary = (entry.visible for entry in oregon_state_details.IRA_CREDIT_ENTRIES)
+            rules += (
+                _between(_rows(confirmation, ordinary), 0, 1, 'Enter the requested confirmation.',
+                         whole=True, optional=True),
+                _between(_rows(primary, spouse), 0, 120, 'Enter the whole year-end age.',
+                         whole=True, optional=True),
+            )
+        if not oregon_hours_only:
+            rules = (_between(_rows(*coverage), 0, 1, 'Enter 0 or 1 for this adult and year.',
+                              whole=True, optional=True), *rules)
     if not rules:
         return
     if name == 'Inputs' and with_state_policy:
@@ -147,7 +166,7 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
         )
     if name == 'Inputs' and with_kansas_brokerage:
         rules = (*rules, (_rows(KANSAS_BROKERAGE_FACTS_ROW), 'list', None, '"Yes,No"', None, 'Choose Yes or No.', False))
-    if name == 'Inputs' and with_oregon_preview:
+    if name == 'Inputs' and with_oregon_preview and not with_oregon_state_details:
         primary_wages, primary_hours, spouse_wages, spouse_hours = state_catalog.OREGON_PAYROLL_ROWS
         rules = (
             *rules,
@@ -157,7 +176,7 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
                      optional=True),
         )
     if name == 'Inputs' and with_oregon_marketplace:
-        rules = (*rules, _between(_rows(*state_catalog.OREGON_MARKETPLACE_ROWS.values()), 0, 1,
+        rules = (*rules, _between(_rows(*state_catalog.OREGON_MARKETPLACE_INPUT_ROWS), 0, 1,
                                  'Enter 0 for no credit or 1 for confirmed Marketplace eligibility.',
                                  whole=True, optional=True))
     if name == 'Inputs' and with_single_filing_profile:
