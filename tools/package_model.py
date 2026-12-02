@@ -16,6 +16,7 @@ import workbook_metadata
 import input_order
 import oregon_combined_credit_quote
 import oregon_combined_credit_search
+import oregon_combined_credit_settlement
 import oregon_state_details
 import input_validation
 import ordered_input_layout
@@ -109,6 +110,16 @@ def main():
                 style_ids['quote_amount'] = str(len(xfs))
                 xfs.append(style)
                 xfs.set('count', str(len(xfs)))
+        if oregon_combined_credit_settlement.SHEET in plan['cells']:
+            identifier = str(max(int(item.get('numFmtId')) for item in numfmts) + 1)
+            E.SubElement(numfmts, x('numFmt'), numFmtId=identifier, formatCode='#,##0.00######')
+            numfmts.set('count', str(len(numfmts)))
+            style = deepcopy(xfs[int(style_ids['money'])])
+            style.set('numFmtId', identifier)
+            style.set('applyNumberFormat', '1')
+            style_ids['settlement_amount'] = str(len(xfs))
+            xfs.append(style)
+            xfs.set('count', str(len(xfs)))
         protection = WorksheetProtection(style_root)
         overlay = {}
         revised_sst = []
@@ -284,8 +295,17 @@ def main():
                 report_layout._merges(root, ['A1:C1', 'A2:C2', 'A4:C4', 'B5:C5', 'A14:C14', 'A25:C25', 'A32:C32'])
             if n == oregon_combined_credit_search.SHEET:
                 report_layout._columns(root, (46, 35, 66))
-                report_layout._rows(root, 19, 24, {1: 34, 2: 34})
+                report_layout._rows(root, 21 if oregon_combined_credit_settlement.SHEET in plan['cells'] else 19,
+                                    24, {1: 34, 2: 34})
                 report_layout._merges(root, ['A1:C1', 'A2:C2', 'A4:C4', 'B5:C5', 'A13:C13'])
+            if n == oregon_combined_credit_settlement.SHEET:
+                report_layout._columns(root, (48, 42, 44, 3, 3))
+                root.find(x('cols'))[4].set('hidden', '1')
+                report_layout._rows(root, 37, 23, {1: 34, 2: 32, 7: 30, 8: 30, 9: 30, 37: 34})
+                report_layout._merges(root, ['A1:C1', 'A2:C2', 'A4:C4', 'B5:C5', 'B7:C7', 'B8:C8', 'B9:C9',
+                                             'A11:C11', 'A27:C27', 'A37:C37'])
+                report_layout._link(root, {'A3': f"'{oregon_combined_credit_search.SHEET}'!B14",
+                                           'C3': f"'{oregon_combined_credit_quote.SHEET}'!B15"})
             if input_order.SHEET in plan['cells']:
                 ordered_input_layout.retarget_links(root)
             protection.apply(n, root, oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit,

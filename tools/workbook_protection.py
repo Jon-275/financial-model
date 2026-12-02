@@ -38,7 +38,10 @@ def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = Fals
             entries.remove('B23')
         return entries
     if name == oregon_combined_credit_search.SHEET:
-        return set(oregon_combined_credit_search.INPUTS)
+        entries = set(oregon_combined_credit_search.INPUTS)
+        if root.find(f'.//{X}c[@r="B21"]') is not None:
+            entries.update(oregon_combined_credit_search.SETTLEMENT_INPUTS)
+        return entries
     if name == input_order.SHEET:
         return set(input_order.ENTRIES.values())
     if name == oregon_state_details.SHEET:
