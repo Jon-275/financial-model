@@ -149,6 +149,97 @@ Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional cases 
 | Single with cash benefits below federal thresholds | `5a5c7c4896d06c899561507e7d7c62108f953bda2c18fdee15285ce40fad46fd` | `14d04111ea392d343c1c2d6f5e617d8b1d4b7fc9f3842de2ad486a1ccb71de5b` |
 | Joint younger than the supported claim age, results withheld | `ba3d7cd96b4057c93e9e43fec6f83534874bf7088921e073b80c5cf61f4dab3c` | `ea856374465763985afb3a6aa6377a9e21cacfc1b32df31db37d5a3d49e09446` |
 
+## Verify Kansas brokerage income
+
+Build with `--test-kansas-positive-brokerage` and open the macro-free workbook. In **Inputs**, confirm the brokerage tax facts for the selected scenario. The preview uses one federal and Kansas basis. It covers long-term sales, fully taxable interest and qualified dividends. Kansas starts from federal adjusted gross income and applies the modeled Kansas pension subtraction. [Kansas K-40](https://www.ksrevenue.gov/pdf/k-4025.pdf#page=2) · [Kansas Schedule S](https://www.ksrevenue.gov/incomebook25.html)
+
+The plan allocates the existing portfolio basis in proportion to each sale. Use this approximation for eligible long-term holdings. Check tax lots against brokerage records when filing. The preview adds reinvested yields on the retained portfolio and new deposits to basis. Each active phase uses at-par cash with no yields, or a net return above the two reinvested yields. The plan withholds cases with an opening loss or unconfirmed tax facts. Kansas uses published 2027 figures and holds them constant for later years. The preview supports the annual projection and keeps trial inspection and saved batches unavailable. [IRS Publication 550](https://www.irs.gov/publications/p550) · [IRS Publication 551](https://www.irs.gov/publications/p551)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_positive_brokerage.py'
+```
+
+### Kansas brokerage Mac checks
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional cases on November 30, 2026. The independent annual calculations matched eight active Kansas cash years. The opening-loss and pasted classification cases withheld annual outputs. The separate native runner still uses its narrower supported brokerage scope. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single brokerage sales, yields and closing basis | `37fd2037beca8f3dbd2d255890dc1546e5843f58220b4a06963bdc3839efca02` | `137cbaf3ebff374a22d5879a1ef2de9f6fb0956157ea8ae2756b989ca7e72659` |
+| Joint brokerage contribution, reinvested yields and closing basis | `c3e2abdd4cfa33e7f1409b7a55bf3dc3e2b1d9605f5c7a8ea03f0d81c33853f7` | `c8d2f2601c5fe788f8e161cc9c3c8493e059989c20259b6e8827b63eb6ffab8a` |
+| Opening position with a loss, annual calculation withheld | `e71df04595bea1690bce96cff6d54e8a3d27df49051e16acaede44a19142c099` | `cadd55b67ebcce95b00653ae23ab3807be1f5455a08ca63da867f70f246d81ff` |
+| Pasted classification formula, annual calculation withheld | `fe9b0c971ccef4c567c0da0b32fbd767cb2d6e1ecf965efe6171d997737d3e55` | `379625f47e9207ca9eea98ccf5d57f70d1eac22fcb16b377c528f7512a1490b0` |
+
+## Verify Kansas brokerage losses and carryover
+
+Build with `--test-kansas-signed-brokerage` for the separate annual preview. Confirm long-term brokerage sales and losses, taxable yields, and matching federal and Kansas basis and loss history. Enter the unused long-term loss from the previous return in the federal carryover input. Use zero if there is no carryover and keep the California carryover at zero. The preview uses proportional portfolio basis and assumes no wash sales, short-term lots, or separate Kansas adjustments for these investments. [K.S.A. 79-32,117 as amended by 2026 SB 300, section 2](https://www.sos.ks.gov/publications/sessionlaws/2026/Chapter-154-SB-300.html) · [Kansas Schedule S](https://www.ksrevenue.gov/pdf/schs25.pdf)
+
+The worksheet preserves adjusted basis through price changes. Only a sale releases basis and records a gain or loss. It uses the federal Schedule D deduction and carryover in each tax year. Kansas starts with that year’s federal adjusted gross income. A prior-year loss can offset a later gain, and an unused amount carries forward. The preview requires a net return above −100% so it can distinguish a priced holding from a worthless security. Trial inspection and saved batches are unavailable in this preview. [IRS Schedule D instructions and carryover worksheet](https://www.irs.gov/instructions/i1040sd) · [IRS Publication 550](https://www.irs.gov/publications/p550)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_signed_brokerage.py'
+```
+
+Calc matched 12 cash years. The Single case realized a $4,421.58 loss in 2027 and carried $2,671.58 into 2028. The Joint case used $818 of its 2027 loss for federal carryover purposes. Its 2029 gain used the remaining $1,957.98 carry. In a separate case, the 2027 balance fell below basis without a sale and created no tax loss. A broken carryover stopped the later settlements and made the report ask for a funding check.
+
+### Kansas brokerage loss Mac checks
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened three fictional workbooks on November 30, 2026. The independent calculation matched each of the six settled years. Excel withheld the case with different state and federal basis. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single with loss carryover used in 2028 | `9ae7a26bbf712a4ba1692402e6dcc1865f8e644b9ebfe63edebaf4534b0f527f` | `bccb1d1e7857765ef03b6df0824519f2488ff300ffecc5f64f8bb37a4eaec9ea` |
+| Joint with loss carryover used through 2029 | `d8d8df46654ffb1dd197482fadacad715a7139715351a9a300dacc6ca4737f8e` | `3458d0ee49b74b8394cda83f31e297c22fd67c5fdbc7f44e3cd496ec19b10335` |
+| Different Kansas and federal basis, results withheld | `6e08e6a492caf512b0f418c1fe9febe5a2aafbb803fc3b5120fbfeccbb82b716` | `4a148be65aa81e20bbda84836f5599af351826787992d452f2543a3e432a1fc1` |
+
+## Verify Kansas invested brokerage trial inspection
+
+Build the macro-free workbook with `--test-kansas-invested-live-trial`. Confirm the brokerage tax facts in **Inputs**. On **Risk_Trials**, choose a seeded fixed-spending trial from 1 to the paired path count. Add 1,000 to inspect its flexible-spending pair. The pair shares market returns and uses the inflation setting on **Risk_Settings**. Check row 7 for the settlement and open **Trial_Projection** to see the signed gain or loss and remaining federal carry.
+
+The trial matches opening values and each year’s loss carry to the funding settlement. Returns and fiscal dates must qualify for every active year. A failed year stops that settlement and later ones. The trial summary withholds its results until the entire selected path passes. This standalone preview covers seeded pairs with fixed or variable inflation. Standard stresses and saved batches use separate qualification.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_invested_live_trial.py'
+```
+
+Calc matched nine trial years and the companion base plans. The seeded brokerage fell 10.57% in 2027 and recovered 42.80% in 2028. The Single trial realized a $5,082.18 gain in 2029 and used losses from earlier years. A mismatched opening basis, wrong market date, invalid return, altered price index or stale carry withheld the affected trial results.
+
+### Mac Excel for invested Kansas trial inspection
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened three fictional workbooks on November 30, 2026. The independent reference verified six cash years for both pairs across fixed and flexible spending. An altered numeric carry withheld the following settlements and the trial summary. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| single-variable | `19f5efea0b03eeb34144dbe74757878110546b19f3ba9c543c485a85eeb38369` | `b548db8ed0fe92e0f965a0c5b3314d06b57d839ed313c0072bf0756b2765f996` |
+| joint-flexible | `9fcbfd92e7065907a567d3563a90c2dfd0cd24e7c985744be1f5d71c60429d23` | `e4cd309f42c51e967e2090845030e700cac77f840f8fa31b71f51be95054aed4` |
+| bad-carry | `55e105a138ab525c32c7dd8b5365b4a86721dd34b4b748ae400e31c2ed3c7518` | `17db98b44ef7b8088767b883907e79e39def8595ce8b3dfb074485fdca0a64ef` |
+
+## Verify Kansas invested brokerage stresses
+
+Build the macro-free workbook with `--test-kansas-invested-stresses`. Confirm the brokerage tax facts on **Inputs**. On **Risk_Trials**, select an early-loss pair or named stress. Codes 2001–2013 keep fixed spending. Codes 2101–2113 use the same returns and allow spending cuts. Codes 2201–2207 cover inflation, longevity, a combined stress and two medical spending floors. The seeded pairs still use the inflation setting from **Risk_Settings**. Named stresses use their own fixed inflation assumption.
+
+The trial keeps the same signed basis, loss carry and owner-specific withdrawal rules as the base plan. Review the selected year, tax, brokerage, carry and spending cut on **Trial_Projection**. The summary requires a complete path, including any extension through age 105. A taxable brokerage return of −100% requires separate worthless-security treatment and withholds the trial. This preview supports inspection of one path at a time. Saved market batches require separate qualification.
+
+```sh
+KANSAS_INVESTED_STRESS_MATRIX=all PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_invested_stresses.py'
+```
+
+Omit `KANSAS_INVESTED_STRESS_MATRIX=all` to use the representative CI cases.
+
+Calc matched 230 cash years across all 33 stresses for each household profile. The checks cover the account owner’s required distributions, loss carry, price index, spending cuts and medical costs. The separate Single longevity case matched 41 cash years through age 105, including the first Medicare surcharge from the two-year income lookback. A −100% brokerage return, an unsupported spouse age at the extended horizon and an unlisted stress each withheld the trial.
+
+### Mac Excel checks for invested Kansas stresses
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened the five fictional cases on November 30, 2026. The independent reference confirmed the taxes, brokerage basis, signed losses and account-owner distributions in 60 cash years. The 41-year Single case also matched the first income-related Medicare surcharge through age 105. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| single-2001 | `69be8da11839059b1c825b782dcb0d18fbb0b39ff9e4eaeb8c30eaecdc1b86ad` | `8b4d8060e1047ba00a31bb0d808a259cfa61ca776bd24ecf787c7c5c0b170fd2` |
+| single-2101 | `2f72bad4cfd714eb1fc71c4916e670bcca897e9ccdc36b9229ac1ecc29fd37c4` | `d591f05c0b5cf2162f1876a659b79013ce3ff2f99feaddf32421f5dd6417198f` |
+| joint-2205 | `f67a777686d03f3d8d560aaa2e6f4995fd9660111fce2906ed552cce266f6865` | `4cf983778b5f33f3eeea07961c2eeec1ecdb134f037a5cf9c480fbc1c31567c1` |
+| joint-2207 | `729c82d89b70731fb78b17d9ee93da89737abfe1c831b12b1c3b4233ea175a8e` | `0d63fc48a9ee847a2e62a00bc36326908bec635886272b34a4323c44151f789e` |
+| single-full-horizon-2204 | `b94557bc4ab922d84aecd42e0702fa21262f53410af4e409c23f8bee6f88a042` | `288705466489a32b4ca9a600524c68b2c80a453cbcad6f534ddd9ab9e0788660` |
+
 ## Qualify Kansas native market batches
 
 Build the separate development workbook with `model_plan.py --test-kansas-native-market` and the normal author and package tools. Install the source runner with `package_macro.py --kansas-market-preflight`. The workbook checks the complete age-105 stress scope before running a batch. Each capture checks the dated Kansas policy and the financial assumptions. The report requires a complete matching batch. Brokerage stays at cost and paired paths use fixed inflation.
@@ -335,6 +426,64 @@ the action to select **MO**, and the cash results should clear. Restore **MO**
 and check the recorded owner balances and cash. **Prepared Evidence** shows
 the source workbook checksum and closing comparison. Rebuild from the source
 when the case changes. [Scope and evidence](../docs/development/model-contracts.md#missouri-ordered-workbook-review)
+
+### Verify the live two-year Missouri review
+
+Use a disposable ordered source with the 2027 and 2028 cash years in scope.
+Keep the same confirmed facts file format. Both access limits must be at or
+below $25. The 2028 index must keep the federal chart thresholds in cents.
+
+```sh
+python3 tools/missouri_ordered_two_years.py scratch/mo-source.xlsm scratch/mo-two-year.xlsx \
+  --confirmed-facts scratch/mo-facts.json --october-2025-cpi 324.800 \
+  --2028-federal-index 1.024 --2028-access-limit 25
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_two_years
+```
+
+In the Single test, the source has $20 in the opening pre-tax account, $10 of
+2027 access, $10 of annual retirement spending and a $5 one-time expense in
+2027. Change retirement spending to $7 on **Plan Inputs**. Check that the
+2027 closing carries $2 of unpaid bills into 2028. The 2028 draw should be $9
+and leave $1 in the account. Check the dated inputs on **State Details**,
+then select **FL** and **MO** and verify that both years clear and return.
+
+### Verify the larger live Missouri range
+
+Use the same builder with `--large-range` for certified live withdrawals up
+to $75,000 in the guarded case. Set the confirmed access for both years and
+keep the total cash and obligations within $75,000 per year. **State Details**
+records the tax basis and the fixed inputs used to prepare the intervals.
+
+```sh
+python3 tools/missouri_ordered_two_years.py scratch/mo-source.xlsm scratch/mo-large.xlsx \
+  --confirmed-facts scratch/mo-facts.json --october-2025-cpi 324.800 \
+  --2028-federal-index 1.024 --2028-access-limit 70000 --large-range
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_large_range
+```
+
+The Single test uses a $70,000 pre-tax balance and $44,908.92 of retirement
+spending. The first draw is $50,000. Raise spending to $44,908.93 and check
+that the first draw changes to $50,021.16 and the 2028 access drops to
+$19,978.84. Both years use the same active retirement budget.
+
+### Verify the third Missouri cash year
+
+Use an ordered source whose plan covers 2029 and keeps both owners in the
+reviewed age range. Name both the federal index and the confirmed access for
+2029. The third year uses certified withdrawal intervals.
+
+```sh
+python3 tools/missouri_ordered_two_years.py scratch/mo-source.xlsm scratch/mo-three-year.xlsx \
+  --confirmed-facts scratch/mo-facts.json --october-2025-cpi 324.800 \
+  --2028-federal-index 1.024 --2028-access-limit 70000 \
+  --2029-federal-index 1.050 --2029-access-limit 70000
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_third_year
+```
+
+In **Missouri 2029**, check that the opening figures match the 2028 closing.
+For the working Joint test, the $40,000 wage produces $514 of federal income
+tax after applying the $34,860 forecast standard deduction. Read the 2029
+index in **State Details** and verify the live spending and state switches.
 
 ## Check a change
 
