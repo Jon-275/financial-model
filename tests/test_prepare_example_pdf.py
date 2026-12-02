@@ -1,6 +1,7 @@
 """Cover the chart age labels and table cells in the tagged example PDF."""
 
 from contextlib import nullcontext
+from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -48,8 +49,8 @@ class ExamplePdfTests(unittest.TestCase):
         """Convert Excel's numeric age cache without changing cached dollar values."""
         chart = etree.Element(CHART + 'plotArea')
         axis = etree.SubElement(chart, CHART + 'catAx')
-        body = etree.SubElement(etree.SubElement(axis, CHART + 'txPr'), DRAWING + 'bodyPr', rot='-2700000')
-        legend = etree.SubElement(chart, CHART + 'legend')
+        etree.SubElement(etree.SubElement(axis, CHART + 'txPr'), DRAWING + 'bodyPr', rot='-2700000')
+        etree.SubElement(chart, CHART + 'legend')
         for index in range(4):
             series = etree.SubElement(chart, CHART + 'ser')
             etree.SubElement(series, CHART + 'idx', val=str(index))
@@ -62,14 +63,20 @@ class ExamplePdfTests(unittest.TestCase):
                     point = etree.SubElement(cache, CHART + 'pt', idx=str(index))
                     etree.SubElement(point, CHART + 'v').text = str(start + index)
 
-        sparse_age_labels(chart, single_native=True)
-        self.assertEqual((body.get('rot'), body.get('vert')), ('0', 'horz'))
-        self.assertEqual(legend.find(f'{CHART}legendEntry/{CHART}delete').get('val'), '1')
-        for series in chart.findall(CHART + 'ser'):
-            labels = series.findall(f'.//{CHART}strLit/{CHART}pt/{CHART}v')
-            self.assertEqual([label.text for label in labels if label.text.strip()], ['62', '77', '92', '95'])
-            values = series.findall(f'.//{CHART}numLit/{CHART}pt/{CHART}v')
-            self.assertEqual([int(value.text) for value in values], list(range(500, 534)))
+        for horizontal in (True, False):
+            with self.subTest(horizontal=horizontal):
+                print_chart = deepcopy(chart)
+                sparse_age_labels(print_chart, numeric_age=True, horizontal_ages=horizontal)
+                body = print_chart.find(f'{CHART}catAx/{CHART}txPr/{DRAWING}bodyPr')
+                self.assertEqual(body.get('rot'), '0' if horizontal else '-2700000')
+                self.assertEqual(body.get('vert'), 'horz' if horizontal else None)
+                band = print_chart.find(f'{CHART}legend/{CHART}legendEntry/{CHART}delete')
+                self.assertEqual(band.get('val'), '1')
+                for series in print_chart.findall(CHART + 'ser'):
+                    labels = series.findall(f'.//{CHART}strLit/{CHART}pt/{CHART}v')
+                    self.assertEqual([label.text for label in labels if label.text.strip()], ['62', '77', '92', '95'])
+                    values = series.findall(f'.//{CHART}numLit/{CHART}pt/{CHART}v')
+                    self.assertEqual([int(value.text) for value in values], list(range(500, 534)))
 
     def test_single_report_rejects_unqualified_bytes(self) -> None:
         """Keep the Single option bound to the audited workbook and reference."""
