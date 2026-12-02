@@ -136,6 +136,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_kansas_live_trial.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_market_receipt.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_standard_stresses.py'
+          python -m unittest discover -s tests -p 'test_risk_shared_kansas_catalog.py'
           python -m unittest discover -s tests -p 'test_native_kansas_market.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_variable_cpi.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_social_security.py'
@@ -183,6 +184,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_oregon_candidate_worksheet.py'
           python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_quote.py'
           python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_search.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_settlement.py'
       - name: Reconcile the dated Oregon Marketplace worksheet in Calc
         run: python -m unittest discover -s tests -p 'test_risk_oregon_dated_marketplace.py'
 

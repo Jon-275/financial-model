@@ -188,9 +188,10 @@ def project(source: Path, output: Path, title: str, paper: str,
                     replacements[part] = sheet
             if calc_export:
                 chart = etree.fromstring(original.read(PORTFOLIO_CHART), reader)
-                numeric_age = (six_state_evidence is not None
-                               and chart.find(f'.//{CHART}cat/{CHART}numRef') is not None)
-                sparse_age_labels(chart, single_native=single_reference is not None or numeric_age)
+                six_state_numeric = (six_state_evidence is not None
+                                     and chart.find(f'.//{CHART}cat/{CHART}numRef') is not None)
+                sparse_age_labels(chart, numeric_age=single_reference is not None or six_state_numeric,
+                                  horizontal_ages=single_reference is not None)
                 replacements[PORTFOLIO_CHART] = chart
             for part in original.infolist():
                 if part.filename == 'xl/vbaProject.bin':
@@ -211,9 +212,10 @@ def freeze_saved_print_cells(sheet: etree._Element) -> None:
                 inline_text(cell, cell.findtext(q('v')) or '')
 
 
-def sparse_age_labels(chart: etree._Element, *, single_native: bool = False) -> None:
+def sparse_age_labels(chart: etree._Element, *, numeric_age: bool = False,
+                      horizontal_ages: bool = False) -> None:
     """Use the saved series in the Calc print copy, with sparse category labels."""
-    if single_native:
+    if numeric_age:
         for reference in chart.findall(f'.//{CHART}cat/{CHART}numRef'):
             formula = reference.find(CHART + 'f')
             cache = reference.find(CHART + 'numCache')
@@ -274,10 +276,11 @@ def sparse_age_labels(chart: etree._Element, *, single_native: bool = False) -> 
     axis_text = chart.find(f'.//{CHART}catAx/{CHART}txPr/{DRAWING}bodyPr')
     if axis_text is None:
         raise ValueError('The report chart has no age-axis text settings.')
-    if single_native:
-        # Calc skips some category positions when the native saved axis is rotated.
+    if horizontal_ages:
+        # The older Single export needs a horizontal axis to retain its endpoint labels.
         axis_text.attrib.update({'rot': '0', 'vert': 'horz', 'wrap': 'none'})
     else:
+        # A slight tilt fits long runs of categories without splitting digits.
         axis_text.attrib.update({'rot': '-2700000', 'wrap': 'none'})
 
 
