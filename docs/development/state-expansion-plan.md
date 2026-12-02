@@ -183,6 +183,16 @@ Native Oregon market runs still need variable inflation and the wider Medicare a
 
 Publish only after the final six-state workbook and matching PDF pass the full native matrix. Windows remains unverified.
 
+#### Paired Oregon cash and Missouri 2033 handoff
+
+[PR #202](https://github.com/Jon-275/financial-model/pull/202) merged the Oregon combined-credit funding guard. It requires confirmed Marketplace coverage before counting premiums, credits or other Marketplace inputs. [PR #255](https://github.com/Jon-275/financial-model/pull/255) merged the preceding Oregon and Missouri desktop evidence.
+
+Mac Excel and Calc matched the selected Oregon fixed and flexible worksheets for Single and Joint. Each pair kept the same seed, annual inflation, IRA returns and healthcare costs through two Marketplace years and the first Medicare year. The flexible Single case cut living costs by $784.23 in 2028 and $783.95 in 2029. Joint cut $1,289.85 in 2028. Both pairs kept the workbook's saved batch unavailable.
+
+Mac Excel and Calc also matched the 2033 Missouri Joint opening after exact IRA liquidation in 2032. The case carried both owners' balances, prior taxes and unpaid costs into the next cash year. The IRA stayed at zero and closing unpaid bills were $30,896.665.
+
+The [desktop checks](state-expansion-desktop-inspections.md#paired-oregon-credit-cash-and-missouri-zero-ira-opening) record the five reopened checksums and how to repeat the comparisons. The full twelve-case release matrix remains open. It still needs Oregon's later credit funding and Missouri's long-horizon owner, tax and healthcare receipts inside the native runner. Windows remains unverified.
+
 #### Native Mac regression on one workbook build
 
 Mac Excel 16.115.26112215 saved and reopened eight fictional cases from one development build, covering Single and Joint in California, Florida, Kansas and Texas. Each case used seed 2026, 1,000 paired paths and all 33 standard stresses. The independent calculation matched all 2,033 outcomes and the three ranked funding histories for each case. Kansas also matched 12 dated tax years for each profile. Oregon’s saved tax receipt stayed inactive in all eight cases. The common formula workbook SHA-256 was `ab42f3a6e899d5c42c1e8d24d018da2cf1000cddc0abe72cd4d0debbea544db8`, and the reviewed runner revision was `c658c770f338d507bba91cd54d1e82c8c2e7b723`.

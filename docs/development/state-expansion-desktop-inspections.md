@@ -151,3 +151,21 @@ Mac Excel recalculated Missouri Single's 37 linked retirement years and Joint's 
 Use archived Oregon revisions `382306c` and `7c618cd` with `--test-ordered-oregon-sampled-cpi-medicare` and the fictional cases in `test_risk_oregon_sampled_cpi_medicare`. Use `test_risk_oregon_sampled_medicare_horizon` at `2eda466` for the independent spending comparison. For Missouri, use `test_risk_missouri_later_cash_workbook` at `ea80907` with the approved fictional Single and Joint source workbooks. Continue each dated scenario through age 105, then edit the first depleted year's budget. The saved verifier compares owner balances, withdrawals and both parts of each carried payment amount. Revision `be38f4e` covers the wider split-cash range.
 
 The [same-build release matrix](state-expansion-plan.md#native-mac-regression-on-one-workbook-build) remains open. Windows remains unverified.
+
+### Paired Oregon credit cash and Missouri zero IRA opening
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened the five fictional worksheets. Calc independently repeated the spending and carry checks.
+
+| Reopened inspection | SHA-256 |
+| --- | --- |
+| Oregon Single, fixed | `d8d909f5491980f1612b1b45dd2ff9053bcc376b6547a018d7fe4955f8ea2f42` |
+| Oregon Single, flexible | `eed94158c1ecad2f5f0ecb4b7747de2d8cc8aa4976bfed50381e151cbd99fe7f` |
+| Oregon Joint, fixed | `a65b5727a9645a6e41a2a0f0e20243332177b74881a42cb8a5043816a92390c0` |
+| Oregon Joint, flexible | `7769025261d1a6016ceecc8e9747c09453c7e936d1186052bc42bd34a1249182` |
+| Missouri Joint, 2033 zero IRA opening | `e73af8379b80cf22da6fdb4494698b9ca753a428043caa5aa3577e122ff810e4` |
+
+For Oregon, use archived development revision `e06cbd0` and the fictional fixtures `single-return` and `joint-return` in `test_risk_oregon_sampled_cpi_medicare`. Build with `--test-ordered-oregon-sampled-cpi-medicare`. Use a 99% trigger, a 20% cut, and a 20% flexible share. For each profile, prepare one fixed copy with its original trial selector and a flexible copy using that selector plus 1,000. Run `verify_paired_spending` on the reopened files. It compares three annual observation rows and measures each cut against the actual and planned opening balances. It also checks annual healthcare cash, the 2029 Medicare result, an error-free workbook, and `Risk_Trials!C7=0`.
+
+For Missouri, use archived development revision `165fc8d` and the same fictional Joint source as the 2033 worksheet inspection. Set the 2032 living budget to $50,000 and the 2033 budget to $8,000. Run the zero IRA handoff cases in `test_risk_missouri_2033_joint` and `test_risk_missouri_2033_cash_workbook`. Compare the reopened worksheet with the independent 2033 settlement. The checked row starts and ends with zero IRA, makes zero owner withdrawals and carries the exact prior tax and bill balances.
+
+These worksheets support the [release matrix](state-expansion-plan.md#native-mac-regression-on-one-workbook-build). Windows remains unverified.
