@@ -11,7 +11,7 @@ The public workbook offers California, Florida and Texas for Single and Joint ho
 | Texas | **Released in v1.5.0.** The ordered workbook, tagged report, website and guides cover Single and Joint. Mac Excel reconciled the 1,000-pair Single run and the 25-pair Joint run. Calc checked both profiles. [Ordered workbook evidence](desktop-verification.md#texas-ordered-inputs-qualification) | Review source years and policy changes with the other published states. [Annual review](../annual-tax-review.md) |
 | Oregon | Mac Excel replayed both native profiles under the previously verified Marketplace scope. The two-year worksheet matched the retirement-income and Marketplace credits together, including the 133% cutoff, a 4% inflation trial and an early IRA loss. [Native runner](https://github.com/Jon-275/financial-model/pull/177) · [Cutoff search](https://github.com/Jon-275/financial-model/pull/242) · [Trial inspection](https://github.com/Jon-275/financial-model/pull/248) | Extend credit and tax coverage, and qualify saved results with those calculations in the shared workbook. |
 | Kansas | The corrected fiscal receipt merged. Mac Excel saved and reopened 1,000 pairs and 33 stresses for both profiles with invested brokerage and Social Security in a private shared native workbook. An altered final-year tax withheld the audited case in Mac Excel. [Receipt fix](https://github.com/Jon-275/financial-model/pull/175) · [Latest Mac evidence](#later-mac-checks) | Merge the shared runner and settlement changes through protected review, then recheck the exact six-state package. |
-| Missouri | The owner-level annual calculation merged. Mac Excel matched Single and Joint forecasts through 2031. The independent market calculation covers the same years and prices the current withdrawal before applying the investment return to the remaining balance. [Annual calculation](https://github.com/Jon-275/financial-model/pull/184) · [Dated owner forecast](https://github.com/Jon-275/financial-model/pull/241) · [Market path](https://github.com/Jon-275/financial-model/pull/245) | Complete the shared live and saved market calculations. Review the official 2027 state schedule when available. |
+| Missouri | The owner-level annual calculation merged. The independent 2028 forecast carries each owner’s remaining balance, cash and unpaid obligations from 2027. Mac Excel matched Single and Joint forecasts through 2031. The independent market calculation covers the same years and prices the current withdrawal before applying the investment return to the remaining balance. [Annual calculation](https://github.com/Jon-275/financial-model/pull/184) · [Two-year forecast](model-contracts.md#missouri-two-year-forecast) · [Dated owner forecast](https://github.com/Jon-275/financial-model/pull/241) · [Market path](https://github.com/Jon-275/financial-model/pull/245) | Complete the shared live and saved market calculations. Review the official 2027 state schedule when available. |
 
 ### November 30 development evidence
 
@@ -75,6 +75,8 @@ The private Kansas native workbook saved and reopened 1,000 paired paths and all
 - **Oregon.** Mac Excel matched both credits in the shared cash, funding, tax and healthcare sheets for both filing choices in 2027 and 2028. A second set matched funded requests on both sides of the 133% Marketplace cutoff and carried unpaid costs into 2028 when available funds ran out. Native saved trials with both credits and longer horizons remain in development. [Shared worksheet](https://github.com/Jon-275/financial-model/pull/240) · [Cutoff evidence](https://github.com/Jon-275/financial-model/pull/242)
 - **Missouri.** Mac Excel matched two Joint cases and working Single through 2031 and the 2032 opening. Three altered cases withheld the affected figures. Switching to Florida cleared the Missouri figures and switching back restored the verified draw. The private market calculation has passed independent five-year comparisons. The shared native run still needs qualification. [2029 evidence](https://github.com/Jon-275/financial-model/pull/239) · [2031 evidence](https://github.com/Jon-275/financial-model/pull/241)
 
+The prepared Missouri interval worksheet independently matched the owner withdrawals at larger balances in Calc and Mac Excel. It carries both closing owner balances, cash and unpaid bills into the next year. [Prepared interval evidence](model-contracts.md#missouri-prepared-interval-workbook)
+
 #### Shared cash and live trial integration
 
 Oregon's guarded worksheet trial matched the independent calculation in three Mac Excel saves after reopening. The 4% inflation Single case drew $369.3975 from the IRA in 2027 and $629.5789 in 2028. The Joint asset-loss case applied the loss after the withdrawal and ended the two years with $13,962.47 and $13,110.91 of IRA assets. Cash, taxes and both credits were reconciled for all three cases. [Guarded worksheet trial](https://github.com/Jon-275/financial-model/pull/248)
@@ -108,6 +110,79 @@ A corrected private Kansas runner completed 1,000 paired paths and all 33 stress
 
 Release qualification requires 12 saved runs from the same six-state build, one for each state's Single and Joint profile, followed by a check of the matching Summary PDF and downloads. Oregon still needs native saved results with both credits, and Missouri still needs native saved results with owner-specific cash and taxes. Windows remains unverified.
 
+#### Native Mac runs on the private shared workbook
+
+Mac Excel 16.115.26112215 saved and reopened 1,000 pairs and all 33 stresses for Single and Joint in California, Florida, Kansas and Texas. Each workbook matched all 2,033 outcomes and the three ranked funding histories. Kansas also matched 12 dated tax years per profile. The runs used the same private workbook build and separate fictional input cases.
+
+| State | Filing | Mac Excel run | Independent comparison | Reopened SHA-256 |
+| --- | --- | ---: | --- | --- |
+| California | Single | 250.569 s | 49,061 outcome fields and 582 ranked funding fields | `f84ce27142a78e5437ae86301cae3fa4ae9403004b298481c0c6b696c19a0125` |
+| California | Joint | 297.723 s | 49,023 outcome fields and 582 ranked funding fields | `92e026815d2c3a1572114312867531cd800ace0872f8f3e14793c4bf1fab4cdd` |
+| Florida | Single | 261.947 s | 49,023 outcome fields and 582 ranked funding fields | `3e6c1598c4c09d52236dfe7b2797f448613cc846dc2b82e1669304f3f95304cf` |
+| Florida | Joint | 249.813 s | 49,023 outcome fields and 582 ranked funding fields | `42a258e0ad8e3e0dfb78a49ded376d18d81a4e22d7037bc9efb16a71e250da34` |
+| Texas | Single | 211.111 s | 49,023 outcome fields and 582 ranked funding fields | `f8719d1c8344bfc921e2a9a8e383969279c6248d70bbc289bebf5155d37f32d1` |
+| Texas | Joint | 213.903 s | 49,023 outcome fields and 582 ranked funding fields | `2b052cbdafd3528a88cc909e4155dae1d8c40c6acd0f18621e8ebf004b59edae` |
+| Kansas | Single | 375.994 s | 87,739 outcome fields and 12 ranked tax years | `01a53420c29458850da664171cf1a5a5567624068ebef1b00d0712b3725d8896` |
+| Kansas | Joint | 338.623 s | 87,775 outcome fields and 12 ranked tax years | `f2b85e2d08104ea1d9ad4f9847b7f4b3d166fc81b467f7d25e8dfe6b3e1a066c` |
+
+Switching the same workbook to Oregon or Missouri withheld the market report before the runner changed any saved result. The previous California batch stayed intact after save and reopen. The scoped cash calculations remain available.
+
+The private report check found a preview condition that hid seven valid stress results. The corrected report uses the saved stress results and the prices from each market path. A tagged Calc rehearsal matched all six pages, 253 Summary cells and 20 chart points. The report still needs to qualify against the final six-state workbook.
+
+Release work remains open for Oregon’s combined credits and Missouri’s longer-horizon market calculations. Review the matching workbook, PDF and download links after all 12 native combinations pass on the release candidate. Windows remains unverified.
+
+#### Ordinary Oregon in the integrated native workbook
+
+The next private build kept the improved report and added native market runs for Oregon household plans with ordinary income and brokerage cash held at cost. Both filing profiles used variable inflation and all 33 standard stresses, including the age-105 stress. The archived numbers refer to Mac Excel 16.115.26112215, and the workbook source kept the same Missouri worksheet evidence.
+
+| Oregon filing | Mac Excel run | Independent comparison | Reopened SHA-256 |
+| --- | ---: | --- | --- |
+| Single | 234.609 s | 4,214 annual, 579,405 trial, 14,376 ranked funding and 16,380 tax receipt values | `96f471f6b38883385b5d44c45c010f835e80098bd259d94de1dbd3c101782fb9` |
+| Joint | 239.328 s | 4,214 annual, 579,405 trial, 14,376 ranked funding and 16,380 tax receipt values | `817596b6299685604339a9085bbf829befe9ec316ee1e09688017cd2d3853647` |
+
+The corrected six-page Mac Excel and tagged Calc reports matched a freshly saved California case on the private candidate. Both matched the same 253 Summary cells and the saved path prices. The native chart check compared 52 positions within 0.473 pt. The tagged report matched 20 plotted data positions within 0.038 pt.
+
+The corrected native six-page Oregon Single PDF from the 1,000-pair save matched 322 Summary cells and 183 chart positions within 0.537 pt. It shows the Oregon Single tax scope on every page and labels ages 62, 77, 92 and 105. Its SHA-256 is `a52f99b0a4458cad4ed848d73da442480da73b9618e20fd7f26fe7cdf62044df`.
+
+The corrected tagged Calc rehearsal retained the checked workbook's currency display and all four age labels. It matched the same 322 cells and 176 chart points within 0.034 pt. The tags, page order and chart description passed. Its SHA-256 is `fff44ebbf155439710a4ab8afff47e21c5fd577b8a747223240f7acdca267009`.
+
+Four five-pair Mac checks on the same build matched the independent California, Florida, Texas and Kansas Single calculations. Each matched 43 outcomes after reopening and left the Oregon receipts inactive. The full twelve-case release matrix is still open.
+
+#### Missouri market continuation and Oregon combined credits
+
+The Missouri worksheet independently matched 30 cash and tax stress paths through 2031. The three longer paths reach age 100 or 105 and still need the longer state tax and healthcare schedule. Mac Excel saved the selected Joint market trial, and the independent check used its 2031 closing owner balance, unpaid bills and 2030 income to model the following year on the same random stream. All 35 regression cases passed. The extra year is an independent projection. The native Missouri runner still needs the full age range, dated healthcare and required withdrawals, as well as its saved receipts.
+
+Oregon's combined retirement-income and Marketplace credits still use selected live worksheet paths. An independent 2029 check carried the verified 2028 brokerage, cost basis and unpaid costs into Medicare only after the IRA reached exactly zero. It rejected a $0.0001 remaining balance and used the 2027 income from the same path for the Medicare surcharge.
+
+#### December 1 Oregon and Missouri desktop follow-up
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened the fictional inspection workbooks below. Calc and the independent calculation matched the annual amounts and rejection cases. [Input fixtures and reproduction steps](state-expansion-desktop-inspections.md)
+
+- **Oregon Single.** The 2027 and 2028 cash rows included both credits. Three selected paths used the 2027 income from the same path and carried brokerage and basis into the 2029 Medicare year after exact IRA depletion. The funded case drew $21,842.39 from brokerage and closed with $78,140.8625 of cash and basis. The 4% inflation arrears case ended 2029 with $24,158.35 unpaid. The separate remaining-IRA calculation matched a three-year loss, a 4% inflation case and exact withdrawal of the $0.0000665883 account remainder. Each calculation withheld the adjacent case that belonged to the other route.
+- **Missouri Joint.** After the selected path reached exactly zero in both IRAs in 2032, the cash worksheet carried dated Medicare costs, bills and separately tracked tax through age 100 or 105. Mac Excel matched the independent calculation across 106 cash years in the three fixed-price or fixed-inflation checks. A fourth workbook calculated the 2032 close for authenticated trial 1017 with a $35,000 starting-price living budget and fed that close directly into 37 later cash years using the same trial’s inflation. Separate worksheets verified a $59,407.45 taxable Joint withdrawal in 2032 and a $0.00000000001 difference across the withdrawal boundary for a case with $100,000 of bills.
+
+| Inspection | 2029 or final-year evidence | Reopened SHA-256 |
+| --- | --- | --- |
+| Oregon funded | $78,140.8625 brokerage cash and basis | `7c981c9657e2d0998c9185a3145bdb9a4d10e9745884741a9b29fbaf760a1d53` |
+| Oregon arrears | $24,158.35 unpaid bills | `2ad13431aec50799fcaf139a18d2c99c622d2c725e6bb633c68fd68d0723913e` |
+| Oregon exact account depletion | $0.0052520890 brokerage draw and zero closing brokerage | `2a51d11110513bdf7a55ac7487d589b181ca86d5f2e6cdb2898201b55f4bda35` |
+| Oregon positive IRA neighbor | 2029 figures withheld | `dd98d8e35635263ba8f062d0dcec37a96f0257dbc431a4838d3437035d8d7148` |
+| Oregon remaining IRA, three-year loss | $17,210.1439 IRA draw and $476.087049 Oregon credit | `28ac311c1b592199c2bbac2ac74742c26fdf81aa2665a4bdd532c6168dfa161e` |
+| Oregon remaining IRA, 4% inflation | $22,462.1687473684 IRA draw and $3.4048127368 Oregon credit | `cfc660d59f99bc64d96ef3b07cf0c664478405940f3cb6dd23b6913f0db2504d` |
+| Oregon remaining IRA, fractional endpoint | $0.0000665883 IRA draw and zero closing IRA | `92cf77a668d564528a06a81a4cfaa85e6a622e63ac1372e2caddf9c0a43228cb` |
+| Oregon depleted neighbor | 2029 figures withheld on the remaining-IRA route | `1c8dfcc0a4e9af9e7a5cb6a6929e2b9b47e0a4550bbd5ba9eeb9d9befe71a915` |
+| Missouri age 100, flat prices | 32 years checked, $1,827,496.665 unpaid bills | `6270276a9455f0d3bb3bdd7b03b45caf805b1334399bb84c2193c66fb04830ad` |
+| Missouri age 105, flat prices | 37 years checked, $2,110,496.665 unpaid bills | `e8a72320a7adebe6ee5b97e6b1a4a715e8e387150ae7b24aa28598b12d9b4fe0` |
+| Missouri age 105, 5% inflation from 2033 | 37 years checked, $5,595,973.985 unpaid bills | `3e28cfdf9b2f72b4085ec5c1dbb658b6002a2f5b22dbd60e1d3ce8d0c15c4ed6` |
+| Missouri age 105, sampled inflation | 2032 close and 37 later years checked, $1,643,343.145 unpaid bills | `e02b45a0c26289fe5104162cb0a3f38a22c5a0d302aea970a4df1b3eee013a48` |
+| Missouri taxable 2032 Joint withdrawal | $59,407.45 IRA draw and $2,507.44925775 current tax | `4470cd2a2e6515049ae85d112b5cd701e59e49b4e61679a06f3a6315e9057389` |
+
+A separate market-only Excel inspection matched all 258 random words and 43 dated inflation and IRA return pairs for trial 1017. Its reopened SHA-256 is `46961843f8113ccae32e79eb1faff7defe07b3d4a4468b9eaae439a88573a270`. Its workbook market report stayed unavailable.
+
+Native Oregon market runs still need variable inflation and the wider Medicare and later-year rules for both filing choices with both credits. Missouri still needs the long market runs with taxable income, required withdrawals and dated healthcare across both filing choices. The selected workbook inspections leave native batch publication closed for these cases.
+
+Publish only after the final six-state workbook and matching PDF pass the full native matrix. Windows remains unverified.
+
 ## State rules and source checks
 
 | State | Model work | Primary sources |
@@ -126,8 +201,9 @@ The fictional release starts with 2026 opening balances and first models cash fl
 | Landmark | Evidence | Remaining release work |
 | --- | --- | --- |
 | Texas tax policy | The independent Joint and Single checks verified zero modeled Texas individual income and employee unemployment tax. [PR #120](https://github.com/Jon-275/financial-model/pull/120) · `ea189b2` | See the annual workbook preview below. |
-| Missouri 2026 income tax quote | The independent quote covers 2026 Single and married combined returns. A separate check matches each owner’s income and share of Social Security to the same federal calculation. [PR #121](https://github.com/Jon-275/financial-model/pull/121) · [PR #132](https://github.com/Jon-275/financial-model/pull/132) | Verify the 2027 rules for the first cash year and define how the plan projects later years. Carry owner balances and income through annual funding and trials. |
+| Missouri 2026 income tax quote | The independent quote covers 2026 Single and married combined returns. A separate check matches each owner’s income and share of Social Security to the same federal calculation. [PR #121](https://github.com/Jon-275/financial-model/pull/121) · [PR #132](https://github.com/Jon-275/financial-model/pull/132) | Verify official 2027 limits and expand the income and owner rules beyond the guarded two-year settlement. |
 | Missouri bracket forecast | The bracket calculation reproduces the published 2024 through 2026 charts. A separate 2027 forecast uses an explicit missing-month CPI assumption and holds the 2026 rates. [PR #137](https://github.com/Jon-275/financial-model/pull/137) | Verify the official 2027 rates, deductions and adjustments before admitting a full return. |
+| Missouri two-year forecast | Python prices Single and Joint through 2028 with a nominal Missouri chart forecast and an explicit federal index. Calc and Mac Excel repriced the prepared draws and verified the 2027 closing links to 2028. Hand calculations and per-cent tests confirm owner draws, liability and payment. [Two-year reference](model-contracts.md#missouri-two-year-forecast) · [Mac evidence](#missouri-two-year-workbook-mac-evidence) | Qualify added ages and sources of income, then test live reselection, longer projections and market trials. |
 | Oregon income and payroll estimates | Separate 2026 tax schedules preserve the department’s estimate and the newer legislative figures. The first 2027 income candidate carries forward the legislative figures as a forecast. Employee payroll uses published 2027 rates. [PR #122](https://github.com/Jon-275/financial-model/pull/122) · `b41a39a` | Verify later rule years and forecast assumptions. |
 | Kansas 2026 and 2027 income tax quote | The independent Single and Joint estimates use year-specific rules, including published rules for the first cash year in 2027. [PR #123](https://github.com/Jon-275/financial-model/pull/123) · `cd68170` | Connect the estimates and forecast to the full workbook and trials. |
 | Texas annual and live-trial preview | The guarded workbook offers CA, FL and TX. Calc matched Texas and Florida under the same assumptions for Joint and Single, matched the California v5 results, and checked Roth conversion funding. [PR #124](https://github.com/Jon-275/financial-model/pull/124) · `0e10cd2` | Qualify saved market runs and the exact release workbook, report and guides. |
@@ -337,3 +413,27 @@ Mac Excel 16.115.26112215 saved and reopened three fictional automatic-draw case
 | Single after the tax cliff | $21.18 funded the plan | `78bd18fa93d01cab633bcf634e727d0c4f5708c3792d5f9f26a2039c90844862` | `df1e1fc7393cc5e99fce3218a45f608933156e17522b4ae60ffdf76b51bd8592` |
 | Single with no funded draw | $0.02 left the smallest unpaid amount | `65cb383461fc892c0d85ef5f4e6eed3d6e7d37bf7be1873427f3c51ed568d396` | `ad4c9e34aeb7725cfe879f75b0628dc2668e905a21c11444fd165136f671b424` |
 | Joint, spouse draws first | $0.03 from owner 2 funded the plan | `657c30687e32e8b20b9a4d0db6d43218fce63135e6e3fb531c7a98b5088e9e5a` | `fcd92bf159b4f66ed363161bff71cc64ae4e8bc0c6f4d39e8185edd6f7c503dd` |
+
+### Missouri larger-balance Mac evidence
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional prepared worksheets on November 30, 2026. Each matched the independent tax, selected draw, payment order and dated owner balances. The interval search examined the full available cent range using the quotes below. Windows remains unverified.
+
+| Case | Draw by owner | Tax quotes evaluated | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | ---: | --- | --- |
+| Single, tax-cliff recovery | $21.18 | 23 | `e3a470124a9696962189d9210b9ce6b0504ff32cf6d7a2bc34a4e8df8fd8bb1e` | `e7d7c8a5bd9d773cf84b2b59021ecb279d6a0fc281b2832ded821413e5363ae8` |
+| Single, smallest shortfall | $10,000 | 6 | `dcfa48684d7aaa9a5fd095a4974661302b24f878c2968785a2a9661dfdb3e7f0` | `6b239fa3e21534818676eaa24d7205c3db6305734621f29f9582d978266ea97e` |
+| Joint, primary draws first | $8,000 and $5,079.95 | 273 | `9c72b24f1970a7cd805538e7f66161f9d032a17206f07c079782f45bb0a10429` | `532f8fae2b552143bfb6c611d651b36af06d010b6f900043f40b8a77885af0d7` |
+| Joint, spouse draws first | $5,079.95 and $8,000 | 269 | `7536606638585d2fe577e5576600459ae95d6dc2393ad82dd6159eb2a7dd4b83` | `4faba31d4e1cbc5249270ce1e4ea1efcfe27a731e04355e5d7dfe4d83f169599` |
+
+### Missouri two-year workbook Mac evidence
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened the four exact prepared workbooks on November 30, 2026. Both dates matched the prepared checks. Each 2028 opening agreed with the preceding owner balance and cash, tax and bill carryover. The forecast uses the documented nominal Missouri chart and explicit federal index. Windows remains unverified.
+
+| Case | Verified result | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- | --- |
+| Joint | Carried $5,350 of bills and matched both 2028 owner balances | `3627b04b2b2c76c183d1f6e5b77ae5d0f985435c935bff1439ff5cdc33006ebc` | `756671d3bb33e7afeb995531cabd696c65c190a88f705496a9944732e7bb483d` |
+| Single | Carried a fractional bill and matched the tax-cliff shortfall | `4b2e05d7ebd5aa107b982083c8607987122507b22b213a98808a034029e160b3` | `f264231c94ce9764792c342ada1aeea81f56025f672866403eaed7609b921dc6` |
+| Single with carried cash | Carried $0.001 and settled all obligations | `276177a6ea7b2a929f4502ac1ea9fccd8e1b48c29800d81ad1912586743681e4` | `86b1e9555a79741fa1728bee57dbbdd8263938b1e1ffcac347f587951223ba87` |
+| Single with carried tax | Paid $0.001 of deferred tax before current bills | `4c176e195edd795d67eac81f47c2bce760cad6cf7c9b0e1ef922aff76220f414` | `2cbdd76a268d91aa1a92d8acd6bae78b9febfda604fccccca6ed384d4834e805` |
+
+After refreshing against `4e316b70`, Mac Excel repeated the Single and Joint saves on December 1. The Joint 2028 result paid the carried $5,350 and retained $571.63 in the second owner's traditional account. The Single check preserved $0.017136 of unpaid bills and left the spouse result blank. The reopened hashes were `c9f6b8703b27540b37fa2c0103e7bdda4927d040f00a98361efad8c8ba0c83a6` for Joint and `05e0c94bae7d6d3303b42ba1494b5ed911ac79924dff2994cbfebd275c11ccd1` for Single. Both passed the workbook error scan.

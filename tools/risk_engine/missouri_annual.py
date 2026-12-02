@@ -1,13 +1,14 @@
-"""Close the guarded 2027 Missouri cash year and carry its actual owner balances."""
+"""Close guarded Missouri cash years and carry the actual owner balances."""
 
 from dataclasses import dataclass
 from decimal import Decimal
 
 from .missouri_bracket_forecast import MissouriBracketForecast
-from .missouri_cash_oracle import Missouri2027CashSettlement
+from .missouri_cash_oracle import MissouriCashSettlement
 from .missouri_funding import MissouriFundingInputs, MissouriOwnerDraw
-from .missouri_joint_cash import settle_missouri_2027_joint_cash
-from .missouri_single_cash import settle_missouri_2027_single_cash
+from .missouri_joint_cash import _settle_missouri_joint_cash
+from .missouri_single_cash import _settle_missouri_single_cash
+from .missouri_tax_forecast import MissouriFundingBasis
 from .tax import TaxTables
 
 
@@ -58,7 +59,7 @@ class MissouriAnnualSettlement:
     opening: MissouriAnnualOpening
     ordinary_income_cents: int
     bills_due_cents: int
-    funding: Missouri2027CashSettlement
+    funding: MissouriCashSettlement
     prior_tax_paid: Decimal
     current_tax_paid: Decimal
     prior_bills_paid: Decimal
@@ -68,17 +69,30 @@ class MissouriAnnualSettlement:
 
 def settle_missouri_2027_annual(
     brackets: MissouriBracketForecast, tables: TaxTables, opening: MissouriAnnualOpening, income: MissouriFundingInputs,
-    owners: tuple[MissouriOwnerDraw, ...], *, first_owner: int, bills_due_cents: int,
+    owners: tuple[MissouriOwnerDraw, ...], *, first_owner: int, bills_due_cents: int, capture_intervals: bool = False,
 ) -> MissouriAnnualSettlement:
-    """Settle one 2027 year and produce a dated handoff without repricing the next year.
+    """Keep the existing one-year entry point tied to the 2027 chart."""
+    if not isinstance(brackets, MissouriBracketForecast):
+        raise ValueError('Supply an explicit Missouri 2027 bracket forecast.')
+    return _settle_missouri_annual(
+        brackets, tables, opening, income, owners, first_owner=first_owner, bills_due_cents=bills_due_cents,
+        capture_intervals=capture_intervals,
+    )
+
+
+def _settle_missouri_annual(
+    basis: MissouriFundingBasis, tables: TaxTables, opening: MissouriAnnualOpening, income: MissouriFundingInputs,
+    owners: tuple[MissouriOwnerDraw, ...], *, first_owner: int, bills_due_cents: int, capture_intervals: bool = False,
+) -> MissouriAnnualSettlement:
+    """Settle the cash year only with its explicitly supplied and dated policy.
 
     The scope is the ordinary-income forecast of the Single and Joint cent
     searches. Ordinary income is received in cash before the quoted taxes.
     The caller supplies current bills and actual penalty-free account access.
     Private balances change only by the proved draw in the supplied order.
     """
-    if not isinstance(opening, MissouriAnnualOpening) or opening.year != 2027:
-        raise ValueError('Missouri annual settlement requires its dated tax policy for 2027.')
+    if not isinstance(opening, MissouriAnnualOpening) or opening.year != basis.year:
+        raise ValueError(f'Missouri annual settlement requires its dated tax policy for {basis.year}.')
     if not isinstance(income, MissouriFundingInputs):
         raise ValueError('Supply explicit Missouri annual ordinary-income facts.')
     if (not isinstance(owners, tuple) or len(owners) != len(opening.owners)
@@ -94,14 +108,15 @@ def settle_missouri_2027_annual(
     if opening.filing == 'Single':
         if type(first_owner) is not int or first_owner != 1:
             raise ValueError('Missouri Single requires owner 1 as the first owner.')
-        funding = settle_missouri_2027_single_cash(
-            brackets, tables, income, owners[0], cash_before_draw_cents=ordinary_cents, bills_due_cents=bills_due_cents,
-            cash_adjustment=carry,
+        funding = _settle_missouri_single_cash(
+            basis, tables, income, owners[0], cash_before_draw_cents=ordinary_cents, bills_due_cents=bills_due_cents,
+            cash_adjustment=carry, capture_intervals=capture_intervals,
         )
     else:
-        funding = settle_missouri_2027_joint_cash(
-            brackets, tables, income, (owners[0], owners[1]), first_owner=first_owner,
+        funding = _settle_missouri_joint_cash(
+            basis, tables, income, (owners[0], owners[1]), first_owner=first_owner,
             cash_before_draw_cents=ordinary_cents, bills_due_cents=bills_due_cents, cash_adjustment=carry,
+            capture_intervals=capture_intervals,
         )
 
     draws = tuple(Decimal(cents).scaleb(-2) for cents in funding.owner_draw_cents)
