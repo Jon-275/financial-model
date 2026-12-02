@@ -67,6 +67,10 @@ jobs:
           python tests/workbook_protection_acceptance.py "$RISK_TEST_WORKBOOK"
       - name: Install LibreOffice Calc
         run: bash .github/scripts/install-calc.sh
+      - name: Verify market return formula precision in Calc
+        run: |
+          command -v soffice
+          python -m unittest discover -s tests -p 'test_native_return_precision_formulas.py'
       - name: Reconcile the one-year separate-return workbook in Calc
         run: |
           command -v soffice
