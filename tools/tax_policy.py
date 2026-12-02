@@ -304,25 +304,33 @@ def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bo
         'CaAgi': f'SUM({ordinary_before_ss},{p("K")},{ca_cap},{dividends})',
         'CaExemptionCredit': f'MAX(0,{ca_personal}+{ca_senior}*{ca_senior_count}-{ca_count}*{ca_phaseout})',
     }
+    california_fields = ('AS', 'AT', 'CaCapitalIncome', 'ClosingCaLoss', 'CaAgi', 'CaExemptionCredit')
+    if with_multi_state_policy:
+        # These are California-only lines, including tax on every proposed draw.
+        for field in california_fields:
+            formulas[field] = f'IF({_CALIFORNIA_ACTIVE},{formulas[field]},0)'
     if kansas_2027 is not None:
         if with_multi_state_policy:
-            raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
-        for field in ('AS', 'AT', 'CaCapitalIncome', 'ClosingCaLoss', 'CaAgi', 'CaExemptionCredit'):
-            formulas[field] = '0'
-        formulas.update(_kansas_candidate_formulas(p, single, kansas_2027))
-        state_tax = p('AT' if kansas_2027.with_state_columns else 'KansasIncomeTax')
-        formulas['AV'] = f'SUM({ordinary_tax},{p("AO")},{p("AP")},{p("AQ")},{p("AR")},{state_tax})'
-    elif with_multi_state_policy:
-        # These are California-only lines, including tax on every proposed draw.
-        for field in ('AS', 'AT', 'CaCapitalIncome', 'ClosingCaLoss', 'CaAgi', 'CaExemptionCredit'):
-            formulas[field] = f'IF({_CALIFORNIA_ACTIVE},{formulas[field]},0)'
+            if not kansas_2027.with_state_columns or kansas_2027.planning_year is None:
+                raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
+        kansas = _kansas_candidate_formulas(p, single, kansas_2027)
+        if with_multi_state_policy:
+            active = f'EXACT({kansas_2027.jurisdiction},"KS")'
+            for field, calculation in kansas.items():
+                formulas[field] = f'IF({active},{calculation},{formulas[field]})'
+        else:
+            for field in california_fields:
+                formulas[field] = '0'
+            formulas.update(kansas)
+            state_tax = p('AT' if kansas_2027.with_state_columns else 'KansasIncomeTax')
+            formulas['AV'] = f'SUM({ordinary_tax},{p("AO")},{p("AP")},{p("AQ")},{p("AR")},{state_tax})'
     return formulas
 
 
 def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
                                     *, with_single_filing_profile: bool = False, with_multi_state_policy: bool = False,
                                     with_state_filing: bool = False, with_state_catalog: bool = False,
-                                    with_oregon_preview: bool = False) -> None:
+                                    with_oregon_preview: bool = False, with_shared_kansas: bool = False) -> None:
     """Author the state selector and verify the policy before annual calculations run."""
     if with_state_filing and not (with_single_filing_profile and with_multi_state_policy):
         raise ValueError('The combined tax gate requires both state and household filing inputs.')
@@ -330,6 +338,8 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
         raise ValueError('The state catalog requires the combined filing controls.')
     if with_oregon_preview and not with_state_catalog:
         raise ValueError('The Oregon preview requires the state catalog.')
+    if with_shared_kansas and not with_oregon_preview:
+        raise ValueError('The Kansas shared preview requires the Oregon catalog.')
     row = WORKBOOK_JURISDICTION_ROW
     code = CALIFORNIA_POLICY.jurisdiction
     selected = WORKBOOK_STATE_POLICY_SELECTION
@@ -342,6 +352,8 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
         note = 'Choose California, Florida or Texas for a full-year resident.'
     if with_oregon_preview:
         note = 'Choose the state you lived in all year. OR uses the Oregon annual preview.'
+    if with_shared_kansas:
+        note = 'Choose the state you lived in all year. Use State Details for Oregon or Kansas.'
     put('Inputs', f'G{row}', note if with_multi_state_policy else WORKBOOK_JURISDICTION_NOTE, 'note')
 
     schema_ref = f'Tax_Tables!{absolute_coordinate(WORKBOOK_STATE_POLICY_SCHEMA_CELL)}'
@@ -351,6 +363,8 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
         schema = state_catalog.WORKBOOK_SCHEMA
     if with_oregon_preview:
         schema = state_catalog.OREGON_WORKBOOK_SCHEMA
+    if with_shared_kansas:
+        schema = state_catalog.KANSAS_WORKBOOK_SCHEMA
     put('Tax_Tables', WORKBOOK_STATE_POLICY_SCHEMA_CELL, schema, 'note')
     put('Tax_Tables', WORKBOOK_CA_POLICY_VERSION_CELL, CALIFORNIA_POLICY.version, 'note')
     for cell, label in WORKBOOK_STATE_POLICY_TABLE_LABELS:
@@ -363,6 +377,8 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
         policies = state_catalog.POLICIES if with_state_catalog else (CALIFORNIA_POLICY, FLORIDA_POLICY)
         if with_oregon_preview:
             policies = state_catalog.OREGON_POLICIES
+        if with_shared_kansas:
+            policies = state_catalog.KANSAS_PREVIEW_POLICIES
         admitted = 'OR(' + ','.join(f'EXACT($B${row},"{policy.jurisdiction}")' for policy in policies) + ')'
         expected_selection = f'$B${row}'
     checks = (f'EXACT($A${row},"{WORKBOOK_JURISDICTION_LABEL}"),_xlfn.ISFORMULA($B${row}),'
@@ -379,6 +395,8 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
                    f'EXACT({florida_ref},"{FLORIDA_POLICY.version}")')
     if with_state_catalog:
         markers = state_catalog.OREGON_MARKERS if with_oregon_preview else state_catalog.MARKERS
+        if with_shared_kansas:
+            markers = state_catalog.KANSAS_CATALOG_MARKERS
         for cell, value in markers:
             put('Tax_Tables', cell, value, 'label' if cell.startswith('A') else 'note')
             reference = f'Tax_Tables!{absolute_coordinate(cell)}'
