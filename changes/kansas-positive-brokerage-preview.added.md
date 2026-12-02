@@ -1,0 +1,1 @@
+Add a guarded Kansas annual preview for positive long-term brokerage gains, taxable interest and qualified dividends. Check the settled withdrawals and retained basis against an independent calculation.
