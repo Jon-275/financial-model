@@ -191,7 +191,9 @@ jobs:
       - name: Install LibreOffice Calc
         run: bash .github/scripts/install-calc.sh
       - name: Reconcile shared Kansas invested stresses in Calc
-        run: python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_stresses.py'
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_stresses.py'
+          python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_settlement.py'
 
   oregon_calc:
     name: Oregon workbook calculations

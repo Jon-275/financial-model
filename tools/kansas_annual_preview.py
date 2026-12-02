@@ -95,12 +95,12 @@ def planning_facts(*, annual_end: int | None = None, with_market_receipt: bool =
             planned[row] = replace(
                 facts_for_year, matching_capital_basis=_signed_basis(f'Projection!$BC${prior}', f'Projection!$BD${prior}'),
                 supported_items=(f'AND({facts_for_year.supported_items},COUNT({loss},{source})=2,'
-                                 f'{loss}={source}{settled},{_basis_handoff(prior, trial=trial)})'),
+                                 f'{loss}={source}{settled},{basis_handoff(prior, trial=trial)})'),
             )
     return planned
 
 
-def _basis_handoff(prior: int, *, trial: bool = False) -> str:
+def basis_handoff(prior: int, *, trial: bool = False) -> str:
     """Reconcile the next opening to the actual selected prior-year sale and cash."""
     def previous(column: str) -> str:
         """Read one amount from the already settled projection row."""

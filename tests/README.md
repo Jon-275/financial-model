@@ -748,6 +748,8 @@ Excel for Mac opened, recalculated, saved and reopened all three fixtures from a
 
 Build a private `.xlsx` with `--test-ordered-five-state-invested-stresses`. Use the same Kansas household and brokerage confirmations, then choose a listed pair or stress on **Risk_Trials**. This mode uses the same cash and tax checks as the seeded preview and adds the standard early market loss, inflation, longevity, lower return and medical reserve cases. Saved market batches stay unavailable.
 
+Use `--test-ordered-five-state-invested-settlement` to check the selected Kansas cash and tax before the trial can be captured. It checks the selected candidate, the benefit included in federal income, the released and retained brokerage basis, and the signed loss carried forward. The last year must pass the same checks as every earlier year. A failed year withholds the inspected result. This mode still uses a macro-free workbook.
+
 The independent comparison uses fictional Single and Joint households and checks each active year. The two extended fixtures reach age 105. In the Single fixture the first required distribution and Medicare income surcharge occur at ages 73 and 69. In the Joint fixture the traditional account belongs to the spouse, so the first required distribution occurs when the primary filer is 75. The first Medicare income surcharge occurs when the primary filer is 71.
 
 ```sh
