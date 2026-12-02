@@ -513,6 +513,10 @@ The private worksheet extends the retained Joint IRA from the verified 2033 clos
 
 The fixed market provider binds the workbook and aged donor, active state and filing, selected owner, seed, and the original market formulas before pricing a named path. A saved reusable inspection must report the same rates and random words as the independently sampled tape. The focused receipt accepts up to 25 named checks. The verified sampler covers all 1,000 enabled selector positions used by the larger paired analysis. [Fixed input checks](../../tests/test_risk_missouri_fixed_batch.py)
 
+#### Missouri paired inputs through age 105
+
+The paired market provider uses the same authenticated rates and random words on each fixed and flexible pair. It binds the spending rule, chosen stress IDs and reviewed gross medical costs to that request. All 33 standard stresses have a separately typed retirement tape. The tests regenerate all 1,000 random streams through primary age 105 and verify that each checked extension retains its original market rows. [Paired market checks](../../tests/test_risk_missouri_market_trials.py)
+
 #### Missouri two-year prepared workbook
 
 The macro-free workbook reprices the prepared Single or Joint draws independently. Open **Missouri 2027** for the first settlement, then **Missouri 2028** for the opening and second settlement. The 2028 sheet links the year, filing profile, owner ages, both private balances, cash, unpaid tax and unpaid bills to the 2027 calculation. The linked cash and obligations retain the settlement's $0.00000000001 units. The final closing records the 2029 opening. [Rebuild and verify](../../tests/README.md#verify-the-two-year-missouri-workbook)

@@ -1,5 +1,6 @@
 """Independently price one qualified five-year Missouri path."""
 
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import asdict, dataclass, replace
 from decimal import Decimal, ROUND_HALF_UP, localcontext
@@ -195,12 +196,14 @@ def _cents(value: Decimal) -> Decimal:
 
 
 def _fund_path_year(
-    case: MissouriMarketCase, opening: MissouriAnnualOpening, period: _Period, price: Decimal, *,
+    case: MissouriMarketCase, opening: MissouriAnnualOpening, period: _Period, price: Decimal,
+    living: Decimal | None = None, medical_reserve: Decimal = Decimal(0), *,
     minimum_draw_cents: int = 0, require_worksheet_width: bool = True,
 ) -> MissouriAnnualSettlement:
     """Reprice the scheduled cash and verify the reachable funding range."""
     access = min(opening.owners[case.traditional_owner - 1].balance, period.access)
-    bills = _cents(period.spending * price) + _cents(period.one_time * price) + sum(period.healthcare)
+    living_cost = period.spending * price if living is None else living
+    bills = _cents(living_cost) + _cents(period.one_time * price) + sum(period.healthcare) + medical_reserve
     wages = sum(period.wages, Decimal(0))
     obligations = opening.tax_payable + opening.bills_payable + bills
     scope_error = f'The Missouri {opening.year} path exceeds the reviewed $75,000 cash or obligation width.'
@@ -259,17 +262,37 @@ def _close_market_year(
     return MissouriMarketClose(rates, price, annual, replace(annual.next_opening, owners=owners))
 
 
-def price_missouri_market_path(case: MissouriMarketCase, path: MissouriMarketPath) -> MissouriMarketResult:
-    """Price a complete scoped path, crediting returns after the year's cash settlement."""
+def _price_missouri_market_path(
+    case: MissouriMarketCase, path: MissouriMarketPath, *,
+    living_cut: Callable[[int, MissouriAnnualOpening, Decimal], Decimal] | None = None,
+    medical_reserves: tuple[Decimal, ...] | None = None,
+) -> tuple[MissouriMarketResult, tuple[Decimal, ...]]:
+    """Run the dated settlement and retain cents actually removed from living costs."""
     if not isinstance(case, MissouriMarketCase) or not isinstance(path, MissouriMarketPath) or path.identity != case.identity:
         raise ValueError('Use a path bound to the exact approved Missouri source, scenario and dated assumptions.')
-    opening, price, results = case.opening, Decimal(1), []
+    if medical_reserves is None:
+        medical_reserves = (Decimal(0),) * len(_YEARS)
+    if (type(medical_reserves) is not tuple or len(medical_reserves) != len(_YEARS)
+            or any(not isinstance(reserve, Decimal) or not reserve.is_finite()
+                   or not 0 <= reserve <= _LIMIT or reserve != _cents(reserve) for reserve in medical_reserves)):
+        raise ValueError('Supply one nonnegative whole-cent Missouri medical reserve for each approved year.')
+    opening, price, results, reductions = case.opening, Decimal(1), [], []
     with localcontext() as precision:
         precision.prec = 80
-        for period, rates in zip(case._periods, path.years, strict=True):
+        for index, (period, rates) in enumerate(zip(case._periods, path.years, strict=True)):
             price *= 1 + rates.inflation
-            annual = _fund_path_year(case, opening, period, price)
-            result = _close_market_year(annual, rates, price, case.traditional_owner)
-            opening = result.closing
-            results.append(result)
-    return MissouriMarketResult(case.identity, tuple(results))
+            living = period.spending * price
+            cut = Decimal(0) if living_cut is None else living_cut(index, opening, living)
+            if not isinstance(cut, Decimal) or not cut.is_finite() or not 0 <= cut <= living:
+                raise ValueError(f'The Missouri {rates.year} living cost reduction is outside its available budget.')
+            annual = _fund_path_year(case, opening, period, price, living - cut, medical_reserves[index])
+            reductions.append(_cents(living) - _cents(living - cut))
+            close = _close_market_year(annual, rates, price, case.traditional_owner)
+            opening = close.closing
+            results.append(close)
+    return MissouriMarketResult(case.identity, tuple(results)), tuple(reductions)
+
+
+def price_missouri_market_path(case: MissouriMarketCase, path: MissouriMarketPath) -> MissouriMarketResult:
+    """Price a fixed scoped path, crediting returns after the year's cash settlement."""
+    return _price_missouri_market_path(case, path)[0]
