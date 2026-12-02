@@ -293,9 +293,7 @@ def _trial_scope(residence: int, exempt: int, exact_facts_message: str) -> tuple
          f'ISNUMBER(Trial_Inputs!$B${exempt}),'
          f'Trial_Inputs!$B${exempt}=Inputs!$B${exempt})',
          exact_facts_message),
-        (f'AND({end}>Inputs!B8,{end}<={MAX_AGE},OR(Inputs!B137="Single",'
-         f'AND(Inputs!B54>={end},Inputs!B9+{end}-Inputs!B8<={MAX_AGE})))',
-         'Check ages and survivor settings for this Kansas trial'),
+        (horizon_age_check(end), 'Check ages and survivor settings for this Kansas trial'),
         (_brokerage_ok(end, prefix='Inputs!'), 'Use brokerage at cost basis with zero investment income'),
     )
 
@@ -508,14 +506,7 @@ def configure_live_trial(m: ModuleType, inspection: str, *, with_market_receipt:
             raise ValueError('Variable CPI requires the standard trial compiler and policy receipt.')
         volatility = (kansas_market_receipt.CPI_MODE, 'Enter 0 or 1 for variable inflation')
         scenario = KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA
-    checks = (
-        selector, volatility,
-        (f'AND(EXACT(Trial_Inputs!$B$136,"KS"),EXACT(Trial_Inputs!$B${RESIDENCE},"Yes"),'
-         f'ISNUMBER(Trial_Inputs!$B${EXEMPT_RETIREMENT}),'
-         f'Trial_Inputs!$B${EXEMPT_RETIREMENT}=Inputs!$B${EXEMPT_RETIREMENT})', 'Check Kansas facts for this trial'),
-        (horizon_age_check(end), 'Check ages and survivor settings for this Kansas trial'),
-        (_brokerage_ok(end, prefix='Inputs!'), 'Use brokerage at cost basis with zero investment income'),
-    )
+    checks = (selector, volatility, *_trial_scope(RESIDENCE, EXEMPT_RETIREMENT, 'Check Kansas facts for this trial'))
     gate = inspection.removeprefix('=')
     for condition, reason in reversed(checks):
         gate = f'IF({condition},{gate},"{reason}")'
