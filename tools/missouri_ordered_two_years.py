@@ -1,4 +1,4 @@
-"""Build a guarded two-year ordered Missouri projection with live budget changes."""
+"""Build a guarded dated ordered Missouri projection with live budget changes."""
 
 import argparse
 from collections.abc import Mapping
@@ -30,21 +30,25 @@ from risk_engine.missouri_funding import MissouriFundingInputs
 from risk_engine.missouri_ordered_inputs import (
     MissouriOrdered2027Facts, MissouriOrdered2027Settlement, _dollars, _expenses, _integer, _literal, _number, _settle, _tables,
 )
-from risk_engine.missouri_tax_forecast import Missouri2028PolicyForecast
+from risk_engine.missouri_tax_forecast import Missouri2028PolicyForecast, Missouri2029PolicyForecast, MissouriIndexedForecast
 from risk_engine.missouri_two_years import MissouriDatedOrdinaryInputs, MissouriDatedOwnerFacts, _owner_proposals
 from state_policy import WORKBOOK_JURISDICTION_ROW
 
 
 DETAILS = 'State Details'
 SEARCH_2028 = 'MO 2028 Draw Search'
+CASE_2029 = 'Missouri 2029'
+CALC_2029 = 'MO 2029 Calculation'
+SEARCH_2029 = 'MO 2029 Draw Search'
 
 
 def _later_reference(
-    ordered: OrderedInputWorkbook, first: MissouriOrdered2027Settlement, forecast: Missouri2028PolicyForecast,
-    access_cap: Decimal,
+    ordered: OrderedInputWorkbook, first: MissouriOrdered2027Settlement, forecast: MissouriIndexedForecast,
+    access_cap: Decimal, *, prior: MissouriAnnualSettlement | None = None,
 ) -> tuple[MissouriAnnualSettlement, tuple[str, ...]]:
-    """Independently price the initial 2028 case from the actual 2027 handoff."""
-    editor, opening = ordered.inputs, first.settlement.next_opening
+    """Independently price a forecast from the previous year's actual handoff."""
+    previous = first.settlement if prior is None else prior
+    editor, opening = ordered.inputs, previous.next_opening
     col = 'DEF'[first.scenario_number - 1]
 
     def field(row: int, label: str) -> object:
@@ -53,11 +57,11 @@ def _later_reference(
 
     ages = tuple(owner.age + 1 for owner in opening.owners)
     if max(ages) > 64:
-        raise ValueError('Both cash years of the ordered review require owner ages 60 to 64.')
+        raise ValueError('The ordered review requires owner ages 60 to 64 in every modeled year.')
     _integer(field(53, 'Plan through age'), 'Plan through age', ages[0], 125)
     rmd_age = _integer(field(67, 'Required distribution age'), 'Required distribution age', 1, 125)
     if ages[first.traditional_owner - 1] >= rmd_age:
-        raise ValueError('This ordered review excludes 2028 required distributions.')
+        raise ValueError(f'This ordered review excludes {forecast.year} required distributions.')
     retirement_age = _integer(field(10, 'Retirement age'), 'Retirement age', 0, 125)
     working = ages[0] < retirement_age
     wages = _dollars(field(12, 'Gross wages'), 'Gross wages') if working else Decimal(0)
@@ -68,21 +72,22 @@ def _later_reference(
     # The 2027 SSA per-earner cap exceeds the $75,000 cash limit by itself.
     payroll = wages * Decimal('.0765')
     current_budget = 36 if working else 37
-    bills = _dollars(field(current_budget, 'Active spending budget'), 'Active spending budget') + _expenses(editor, year=2028)
+    bills = (_dollars(field(current_budget, 'Active spending budget'), 'Active spending budget')
+             + _expenses(editor, year=forecast.year))
     owners = tuple(MissouriDatedOwnerFacts(
         owner_number=owner.owner_number,
         accessible_balance=min(owner.balance, access_cap) if owner.owner_number == first.traditional_owner and not working
         else Decimal(0),
         income=replace(draw.income, age=age, federal_ordinary_before_social_security=float(wage)),
     ) for owner, draw, age, wage in zip(
-        opening.owners, first.settlement.funding.quote.draws, ages, wages_by_owner, strict=True,
+        opening.owners, previous.funding.quote.draws, ages, wages_by_owner, strict=True,
     ))
     income = MissouriFundingInputs(
         ordinary_income=float(wages), payroll_tax=float(payroll), full_year_missouri_resident=True,
         standard_deduction=True, unsupported_items=(),
     )
     dated = MissouriDatedOrdinaryInputs(
-        year=2028, income=income, owners=owners, first_owner=first.traditional_owner, bills_due_cents=int(bills.scaleb(2)),
+        year=forecast.year, income=income, owners=owners, first_owner=first.traditional_owner, bills_due_cents=int(bills.scaleb(2)),
     )
     later = _settle_missouri_annual(
         forecast, _tables(ordered['Tax_Tables']), opening, income, _owner_proposals(opening, dated),
@@ -94,8 +99,8 @@ def _later_reference(
 
 def _source_details(
     editor: Mapping[str, object], first: MissouriOrdered2027Settlement, forecast: Missouri2028PolicyForecast,
-    source_chart: Mapping[str, object], budgets: tuple[str, ...], caps: tuple[Decimal, Decimal],
-    interval_controls: Mapping[str, int],
+    source_chart: Mapping[str, object], budgets: tuple[str, ...], caps: tuple[Decimal, ...],
+    interval_controls: Mapping[str, int], third: Missouri2029PolicyForecast | None,
 ) -> dict[str, object]:
     """Record explicit dated bases and gate every fixed source assumption."""
     cpi = forecast.state_chart.assumed_october_2025_cpi
@@ -117,6 +122,14 @@ def _source_details(
         'A15': 'State chart basis', 'B15': 'https://dor.mo.gov/forms/MO-1040ES_2026.pdf',
         'A17': 'Worksheet cell', 'B17': 'Captured value', 'C17': 'Matches',
     }
+    if third is not None:
+        details.update({
+            'A8': 'Federal index from 2027',
+            'D5': 2029, 'D6': 'Forecast from published 2027',
+            'D7': 'Holds the same nominal Missouri chart and limits.',
+            'D8': third.federal_index, 'D9': caps[2],
+            'D10': 'Held rates. Cash stays below the 2027 wage cap.',
+        })
     selected = 'DEF'[first.scenario_number - 1]
     controls = [
         (_entry(address), editor.get(target), False)
@@ -125,12 +138,17 @@ def _source_details(
         if address not in budgets
     ]
     controls.extend((f"'{CALC}'!{cell}", source_chart[cell], False) for cell in _BASIS_CELLS)
-    controls.extend(
-        (f"'{CALC_2028}'!{cell}", int(Decimal(source_chart[cell]) * forecast.federal_index)
-         if cell in _INDEXED_FEDERAL else source_chart[cell], cell in _INDEXED_FEDERAL)
-        for cell in _BASIS_CELLS
-    )
-    controls.extend((address, details[address], False) for address in ('B8', 'C8', 'B9', 'C9'))
+    future = [(CALC_2028, forecast.federal_index)]
+    if third is not None:
+        future.append((CALC_2029, third.federal_index))
+    for calc, index in future:
+        controls.extend(
+            (f"'{calc}'!{cell}", int(Decimal(source_chart[cell]) * index)
+             if cell in _INDEXED_FEDERAL else source_chart[cell], cell in _INDEXED_FEDERAL)
+            for cell in _BASIS_CELLS
+        )
+    controls.extend((address, details[address], False) for address in ('B8', 'C8', 'B9', 'C9', 'D8', 'D9')
+                    if address in details)
     controls.extend((address, value, False) for address, value in interval_controls.items())
     if interval_controls:
         details['A13'] = 'The draw search uses certified tax intervals. Closings are before investment returns.'
@@ -151,8 +169,8 @@ def _source_details(
 
 def _sheets(
     first: MissouriOrdered2027Settlement, forecast: Missouri2028PolicyForecast, budgets: tuple[str, ...],
-    editor: dict[str, object], caps: tuple[Decimal, Decimal],
-    certified: tuple[tuple[Span, ...], tuple[Span, ...]] | None,
+    editor: dict[str, object], caps: tuple[Decimal, ...],
+    certified: tuple[tuple[Span, ...], ...] | None, *, third: Missouri2029PolicyForecast | None = None,
 ) -> dict[str, dict[str, object]]:
     """Assemble two searches in settlement order with exact linked spending and carry."""
     chart = forecast.state_chart
@@ -160,23 +178,32 @@ def _sheets(
     select, state = _entry('B4'), _entry(f'{col}{WORKBOOK_JURISDICTION_ROW}')
     raw = f"'{DETAILS}'!B3"
     first_ready = f"'{CASE}'!B22=\"Ready\""
+    editor_status = f"'{CASE_2028}'!B22"
+    inputs_by_year = [(2027, CASE, CALC, SEARCH), (2028, CASE_2028, CALC_2028, SEARCH_2028)]
+    if third is not None:
+        inputs_by_year.append((2029, CASE_2029, CALC_2029, SEARCH_2029))
+        editor_status = f'IF(\'{CASE_2028}\'!B22="Ready",\'{CASE_2029}\'!B22,\'{CASE_2028}\'!B22)'
     editor.update({
         'A1': 'Plan Inputs for the Missouri cash projection',
         'A2': 'Choose the prepared scenario and MO. Adjust the active spending budgets to compare cash outcomes.',
-        'A3': f'=IF({first_ready},\'{CASE_2028}\'!B22,\'{CASE}\'!B22)',
+        'A3': f'=IF({first_ready},{editor_status},\'{CASE}\'!B22)',
     })
     sheets = {EDITOR: editor}
     interval_controls = {}
-    for is_later, case, calc, search in ((False, CASE, CALC, SEARCH), (True, CASE_2028, CALC_2028, SEARCH_2028)):
-        case_ref, prior = f"'{case}'!", f"'{CALC}'!"
+    for offset, (year, case, calc, search) in enumerate(inputs_by_year):
+        is_later = offset > 0
+        prior_year, prior_case, prior_calc, _ = inputs_by_year[max(0, offset - 1)]
+        case_ref, prior = f"'{case}'!", f"'{prior_calc}'!"
+        prior_ready = f"'{prior_case}'!B22=\"Ready\""
+        detail_column = 'BCD'[offset]
         active = f"'{search}'!B3"
-        gating = f'AND({raw},{first_ready})' if is_later else raw
+        gating = f'AND({raw},{prior_ready})' if is_later else raw
         linked = _linked_case(first)
         if is_later:
             linked.update({cell: f'={prior}{ref}' for cell, ref in _LINKED_OPENING.items()})
             linked['C10'] = f'=IF(B5="Joint",{prior}C38,0)'
-            linked['B15'] = f"='{DETAILS}'!C8"
-        cap = f"'{DETAILS}'!{'C' if is_later else 'B'}9"
+            linked['B15'] = f"='{DETAILS}'!{detail_column}8"
+        cap = f"'{DETAILS}'!{detail_column}9"
         working = f'B10+1<{_entry(f"{col}10")}'
         for column, owner in zip('BC', (1, 2), strict=True):
             linked[column + '13'] = f'=IF(OR({working},B7<>{owner}),0,MIN({cap},{column}12))'
@@ -194,23 +221,24 @@ def _sheets(
         linked = {address: f'=IF({gating},{value[1:]},"")' if isinstance(value, str) and value.startswith('=') else value
                   for address, value in linked.items()}
         view = _case_cells(chart, linked, automatic=True, calculation_sheet=calc, search_sheet=search)
-        year = 2028 if is_later else 2027
         view.update({
             'A1': f'Missouri cash settlement for {year}', 'A2': 'Live draw selection from the ordered spending budgets.',
             'A3': 'See State Details for the tax basis and the reviewed input limits.',
             'D4': 'Reviewed inputs match',
             'E4': f'=IFERROR(IF({gating},AND({",".join(link_checks)}),FALSE()),FALSE())',
-            'A8': 'Tax basis', 'B8': '2027 federal published. Missouri forecast.' if not is_later else '2028 federal and Missouri forecasts.',
+            'A8': 'Tax basis', 'B8': '2027 federal published. Missouri forecast.' if not is_later else
+            f'{year} federal and Missouri forecasts.',
             'D14': 'Each candidate draw is checked up to the confirmed accessible amount.',
             'D16': 'Payroll is calculated from the owner wages.',
             'D31': 'This closing carries the next opening before investment returns.',
         })
         if is_later:
-            view.update({'A15': 'Federal forecast index', 'D17': 'Cash, tax and unpaid bills come from the 2027 closing.'})
-        readiness = f'IF(NOT({first_ready}),"Complete the 2027 review first",' if is_later else ''
+            view.update({'A15': 'Federal forecast index',
+                         'D17': f'Cash, tax and unpaid bills come from the {prior_year} closing.'})
+        readiness = f'IF(NOT({prior_ready}),"Complete the {prior_year} review first",' if is_later else ''
         cash = (f'{prior}B34+' if is_later else '') + f'ROUND(SUM({case_ref}B11:C11,{case_ref}B13:C13)*100,0)*{_PER_CENT}'
         basis = _calculation_cells(
-            chart, automatic=True, case_sheet=case, opening_sheet=CALC if is_later else None, search_sheet=search,
+            chart, automatic=True, case_sheet=case, opening_sheet=prior_calc if is_later else None, search_sheet=search,
         )
         basis.update({
             'B2': f'=IFERROR(IF(OR(_xlfn.ISFORMULA({select}),{select}<>{first.scenario_number}),'
@@ -224,12 +252,14 @@ def _sheets(
                    f'*{_FINE_PER_PAYROLL_UNIT}',
         })
         if is_later:
+            basis.update({'A1': f'{year} tax and cash forecast', 'A42': f'{year} indexed standard deduction',
+                          'A43': f'{year} indexed AMT exemption'})
             for address in _INDEXED_FEDERAL:
-                basis[address] = f'=IFERROR(ROUND({prior}{address}*\'{DETAILS}\'!C8,0),0)'
+                basis[address] = f'=IFERROR(ROUND(\'{CALC}\'!{address}*\'{DETAILS}\'!{detail_column}8,0),0)'
         if certified is None:
             steps = _search_cells(case_sheet=case, calculation_sheet=calc)
         else:
-            steps, controls = interval_search_cells(case, calc, certified[int(is_later)])
+            steps, controls = interval_search_cells(case, calc, certified[offset])
             interval_controls.update({f"'{search}'!{address}": value for address, value in controls.items()})
             view['D14'] = 'The search checks the confirmed range at the current budget.'
         ready = f"'{calc}'!B2=\"Ready\""
@@ -238,7 +268,7 @@ def _sheets(
             steps['H6'] = f'=IF({ready},{prior}B34,0)'
             steps['I6'] = f'=IF({ready},{prior}B35+{prior}C35+ROUND({case_ref}B20*100,0)*{_PER_CENT},0)'
         sheets.update({case: view, calc: basis, search: steps})
-    sheets[DETAILS] = _source_details(editor, first, forecast, sheets[CALC], budgets, caps, interval_controls)
+    sheets[DETAILS] = _source_details(editor, first, forecast, sheets[CALC], budgets, caps, interval_controls, third)
     return sheets
 
 
@@ -246,54 +276,95 @@ def build_missouri_ordered_two_years(
     source: Path, output: Path, forecast: Missouri2028PolicyForecast, facts: MissouriOrdered2027Facts,
     *, access_2028: Decimal, large_range: bool = False,
 ) -> tuple[MissouriOrdered2027Settlement, MissouriAnnualSettlement]:
-    """Build a macro-free projection and return independent starting-case results."""
+    """Build either existing two-year mode with the same case and result contract."""
+    first, years = _build_ordered_horizon(source, output, forecast, facts, access_2028=access_2028, large_range=large_range)
+    return first, years[0]
+
+
+def build_missouri_ordered_three_years(
+    source: Path, output: Path, forecast: Missouri2029PolicyForecast, facts: MissouriOrdered2027Facts,
+    *, access_2028: Decimal, access_2029: Decimal,
+) -> tuple[MissouriOrdered2027Settlement, MissouriAnnualSettlement, MissouriAnnualSettlement]:
+    """Build three certified cash years from an explicit, dated forecast sequence."""
+    if not isinstance(forecast, Missouri2029PolicyForecast):
+        raise ValueError('Supply a separate 2029 Missouri forecast.')
+    first, years = _build_ordered_horizon(
+        source, output, forecast.prior, facts, access_2028=access_2028, large_range=True,
+        third=forecast, access_2029=access_2029,
+    )
+    return first, years[0], years[1]
+
+
+def _build_ordered_horizon(
+    source: Path, output: Path, forecast: Missouri2028PolicyForecast, facts: MissouriOrdered2027Facts,
+    *, access_2028: Decimal, large_range: bool,
+    third: Missouri2029PolicyForecast | None = None, access_2029: Decimal | None = None,
+) -> tuple[MissouriOrdered2027Settlement, tuple[MissouriAnnualSettlement, ...]]:
+    """Prepare and verify the full authorized owner range before compiling the sheets."""
     if output.suffix != '.xlsx' or not isinstance(forecast, Missouri2028PolicyForecast):
         raise ValueError('Use a separate .xlsx and an explicit 2028 Missouri forecast.')
     if not isinstance(facts, MissouriOrdered2027Facts):
         raise ValueError('Use confirmed owner, tax and account facts for 2027.')
     limit = Decimal(_LIMIT) if large_range else Decimal(_AUTO_LIMIT).scaleb(-2)
-    if (not isinstance(access_2028, Decimal) or not access_2028.is_finite()
-            or not 0 <= access_2028 <= limit
-            or access_2028 != access_2028.quantize(Decimal('.01'))
-            or facts.accessible_traditional > limit):
-        raise ValueError(f'Confirmed access must be nonnegative whole cents up to ${limit:,.0f} in either year.')
+    caps = (facts.accessible_traditional, access_2028)
+    if third is not None:
+        if not isinstance(access_2029, Decimal):
+            raise ValueError('Confirm the separate 2029 owner access limit.')
+        caps += (access_2029,)
+    if any(not isinstance(access, Decimal) or not access.is_finite() or not 0 <= access <= limit
+           or access != access.quantize(Decimal('.01')) for access in caps):
+        raise ValueError(f'Confirmed access must be nonnegative whole cents up to ${limit:,.0f} per year.')
     chart = forecast.state_chart
     if max(chart.base_tax) * _FINE > 2**53 or max(chart.upper_bounds) * 100_000_000 > 2**53:
         raise ValueError('The Missouri chart exceeds the workbook integer precision.')
-    index = forecast.federal_index
     source_chart = _calculation_cells(chart)
-    if index != index.quantize(Decimal('.001')) or any(
-        Decimal(source_chart[cell]) * index % 1 for cell in _INDEXED_FEDERAL
-    ):
-        raise ValueError('The 2028 federal index must use at most three decimals and leave all floors in whole cents.')
+    forecasts = (forecast,) if third is None else (forecast, third)
+    for policy in forecasts:
+        index = policy.federal_index
+        if index != index.quantize(Decimal('.001')) or any(
+            Decimal(source_chart[cell]) * index % 1 for cell in _INDEXED_FEDERAL
+        ):
+            raise ValueError(f'The {policy.year} federal index must use at most three decimals and leave all floors in whole cents.')
     payload = source.read_bytes()
     certified = None
     with BytesIO(payload) as content, closing(load_workbook(content, read_only=True, keep_links=False)) as workbook:
         ordered = OrderedInputWorkbook(workbook)
         first = _settle(ordered, sha256(payload).hexdigest(), chart, facts)
-        later, budgets = _later_reference(ordered, first, forecast, access_2028)
+        future = []
+        budgets = set()
+        previous = first.settlement
+        for policy, cap in zip(forecasts, caps[1:], strict=True):
+            previous, active_budgets = _later_reference(ordered, first, policy, cap, prior=previous)
+            future.append(previous)
+            budgets.update(active_budgets)
+        annuals = (first.settlement, *future)
         editor = _editor_cells(ordered)
         if large_range:
             tables = _tables(ordered['Tax_Tables'])
             owner = first.settlement.opening.owners[first.traditional_owner - 1]
             col = 'DEF'[first.scenario_number - 1]
-            retired_2028 = later.opening.owners[0].age + 1 >= ordered.inputs[f'{col}10'].value
-            full_later = min(access_2028, owner.balance) if retired_2028 else Decimal(0)
-            certified = (
-                certify_ordered_intervals(chart, tables, first.settlement, int(facts.accessible_traditional.scaleb(2))),
-                certify_ordered_intervals(forecast, tables, later, int(full_later.scaleb(2))),
+            retirement = ordered.inputs[f'{col}10'].value
+            certified = tuple(
+                certify_ordered_intervals(policy, tables, annual, int(min(cap, owner.balance).scaleb(2))
+                                          if annual.opening.owners[0].age + 1 >= retirement else 0)
+                for policy, annual, cap in zip((chart, *forecasts), annuals, caps, strict=True)
             )
-    for annual in (first.settlement, later):
+    for annual in annuals:
         _validate_width(annual)
-    sheets = _sheets(first, forecast, budgets, editor, (facts.accessible_traditional, access_2028), certified)
+    sheets = _sheets(first, forecast, tuple(sorted(budgets)), editor, caps, certified, third=third)
     state_cells = ' '.join(input_order.ENTRIES[f'{col}{WORKBOOK_JURISDICTION_ROW}'] for col in 'DEF')
+    order = [CASE, CASE_2028, EDITOR, DETAILS, CALC, CALC_2028, SEARCH, SEARCH_2028]
+    widths = {CASE: (43, 37, 18, 86), CASE_2028: (43, 37, 18, 86),
+              EDITOR: (52, 23, 16, 20, 20, 20, 92), DETAILS: (51, 72, 64)}
+    if third is not None:
+        order.insert(2, CASE_2029)
+        order.extend((CALC_2029, SEARCH_2029))
+        widths.update({CASE_2029: widths[CASE], DETAILS: (*widths[DETAILS], 65)})
     author({
-        'order': [CASE, CASE_2028, EDITOR, DETAILS, CALC, CALC_2028, SEARCH, SEARCH_2028], 'cells': sheets,
-        'column_widths': {CASE: (43, 37, 18, 86), CASE_2028: (43, 37, 18, 86),
-                          EDITOR: (52, 23, 16, 20, 20, 20, 92), DETAILS: (51, 72, 64)},
+        'order': order, 'cells': sheets, 'column_widths': widths,
         'list_validations': {EDITOR: ((state_cells, _STATES),)},
     }, output)
-    return first, later
+    return first, tuple(future)
 
 
 def main() -> None:
@@ -305,6 +376,8 @@ def main() -> None:
     parser.add_argument('--october-2025-cpi', type=Decimal, required=True)
     parser.add_argument('--2028-federal-index', type=Decimal, required=True, dest='federal_index')
     parser.add_argument('--2028-access-limit', type=Decimal, required=True, dest='access_2028')
+    parser.add_argument('--2029-federal-index', type=Decimal, dest='index_2029')
+    parser.add_argument('--2029-access-limit', type=Decimal, dest='access_2029')
     parser.add_argument('--large-range', action='store_true')
     args = parser.parse_args()
     data = json.loads(args.confirmed_facts.read_text(encoding='utf-8'))
@@ -318,9 +391,17 @@ def main() -> None:
     chart = MissouriBracketForecast(year=2027, basis=MissouriBracketBasis.INDEXED_AT_2026_RATES,
                                     assumed_october_2025_cpi=args.october_2025_cpi)
     forecast = Missouri2028PolicyForecast(state_chart=chart, federal_index=args.federal_index)
-    build_missouri_ordered_two_years(
-        args.source, args.output, forecast, facts, access_2028=args.access_2028, large_range=args.large_range,
-    )
+    if args.index_2029 is None and args.access_2029 is None:
+        build_missouri_ordered_two_years(
+            args.source, args.output, forecast, facts, access_2028=args.access_2028, large_range=args.large_range,
+        )
+    elif args.index_2029 is None or args.access_2029 is None:
+        parser.error('Supply both the 2029 federal index and the 2029 access limit.')
+    else:
+        build_missouri_ordered_three_years(
+            args.source, args.output, Missouri2029PolicyForecast(prior=forecast, federal_index=args.index_2029), facts,
+            access_2028=args.access_2028, access_2029=args.access_2029,
+        )
 
 
 if __name__ == '__main__':
