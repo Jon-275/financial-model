@@ -29,7 +29,7 @@ Use a cut you could sustain. Read the number of paths and years needing cuts alo
 ## Run the analysis
 
 1. Resolve input and calculation messages. Keep Excel calculation set to **Automatic**.
-2. On **Summary**, choose **Run market risk** with macros permitted in desktop Excel. Follow your organization's macro policy.
+2. Use desktop Excel. If Excel asks, enable macros for this workbook only if you trust the file. On **Summary**, choose **Run market risk**.
 3. Watch the status bar. Wait for **Risk results are current** before reading or printing the results.
 
 On Excel for Mac 16.115.2, **Summary** can blank while the status bar shows progress. The **Cancel** button can be unavailable in that state. Save your work before starting a run and allow it time to finish.
@@ -37,6 +37,8 @@ On Excel for Mac 16.115.2, **Summary** can blank while the status bar shows prog
 If a run fails, read **Risk_Settings A44**, correct the issue and rerun. Editing plan assumptions makes old results out of date. A failed, cancelled or incomplete run does not provide current results. Changing the dollar view does not require a new run.
 
 ## Measured runtime
+
+The v1.5.0 Texas Single example took 17 min 30 sec for its 1,000-pair qualification run in Excel for Mac. This measurement ends before saving. [Current Mac verification](development/desktop-verification.md#texas-ordered-inputs-qualification)
 
 These are the median times from three warm repeats on the released v1.0.0 workbook. The November 25, 2026 tests used a MacBook Pro with an M5 Pro chip, 24 GB RAM, macOS 26.7.3 and desktop Excel for Mac 16.115.2. Runtime depends on your Mac, plan and number of pairs. [Desktop timing evidence](development/desktop-verification.md#november-25-2026-mac-matrix)
 
