@@ -184,7 +184,8 @@ class SharedKansasInvestedAnnualTests(TestCase):
                     self.assertLess(len(formula), 8192, address)
             with self.assertRaisesRegex(ScenarioError, 'ordered|catalog'):
                 load_scenario(candidate)
-            for options, expected in (({}, 'macro-free'),
+            for options, expected in (({}, 'ordered input layout'),
+                                      ({'state_catalog_preflight': True}, 'macro-free'),
                                       ({'ordered_catalog_marketplace': True}, 'matching private shared native')):
                 with self.assertRaisesRegex(ValueError, expected):
                     package_macro(candidate, root/'refused.xlsm', **options)
