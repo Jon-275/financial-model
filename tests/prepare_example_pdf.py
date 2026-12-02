@@ -14,7 +14,7 @@ from pypdf.generic import ArrayObject, DictionaryObject, NameObject, TextStringO
 
 from example_pdf_acceptance import check, words
 from prepare_report_print import (
-    FLORIDA_REPORT_TAX_SCOPE, STATE_FILING_REPORT_TAX_SCOPE, report_context, verify_report_source, visible_ages,
+    FLORIDA_REPORT_TAX_SCOPE, report_context, report_tax_scope, verify_report_source, visible_ages,
 )
 
 
@@ -279,14 +279,19 @@ def verify_age_axis(path: Path, ages: tuple[str, ...]) -> None:
             raise ValueError('The printed portfolio chart contains a wrapped age label.')
 
 
-def verify_florida_footers(path: Path, date: str, tax_scope: str = FLORIDA_REPORT_TAX_SCOPE) -> None:
-    """Require the saved fictional preparation date and Florida scope on every page."""
+def verify_report_footers(path: Path, date: str, tax_scope: str) -> None:
+    """Require the saved fictional preparation date and tax scope on every page."""
     with pdfplumber.open(path) as doc:
         for number, page in enumerate(doc.pages, 1):
             footer = f'Fictional example · {date} · {tax_scope}. Page {number} of 6'
             text = (page.extract_text(x_tolerance=1) or '').splitlines()
             if not text or ' '.join(text[-1].split()) != footer:
-                raise ValueError(f'The Florida policy footer on page {number} differs from the saved workbook.')
+                raise ValueError(f'The tax scope footer on page {number} differs from the saved workbook.')
+
+
+def verify_florida_footers(path: Path, date: str, tax_scope: str = FLORIDA_REPORT_TAX_SCOPE) -> None:
+    """Keep the existing Florida footer verifier available."""
+    verify_report_footers(path, date, tax_scope)
 
 
 def prepare(workbook: Path, source: Path, output: Path, *, california_candidate: bool = False,
@@ -303,8 +308,9 @@ def prepare(workbook: Path, source: Path, output: Path, *, california_candidate:
                                          six_state_evidence=six_state_evidence)
     if florida_candidate or state_filing_candidate or catalog_scope is not None:
         _, date = report_context(workbook)
-        tax_scope = STATE_FILING_REPORT_TAX_SCOPE if state_filing_candidate else FLORIDA_REPORT_TAX_SCOPE
-        verify_florida_footers(source, date, catalog_scope or tax_scope)
+        tax_scope = report_tax_scope(catalog_scope, florida_candidate=florida_candidate,
+                                     state_filing_candidate=state_filing_candidate)
+        verify_report_footers(source, date, tax_scope)
     headings, alternative, ages = cached_description(workbook)
     source_pdf = PdfReader(source)
     pdf = PdfWriter(clone_from=source_pdf)

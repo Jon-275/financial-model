@@ -11,6 +11,8 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from lxml import etree
+from openpyxl.formula.tokenizer import Tokenizer
+from openpyxl.formula.translate import Translator
 
 from check_workbook_commit import check_native_package, risk_snapshot_digest
 from desktop_benchmark import digest, read_json, write_json
@@ -22,7 +24,7 @@ from risk_engine.paths import TrialOutcome
 from risk_engine.report import _representative_trials
 from workbook_privacy import audit_package
 import workbook_metadata
-from xlsx_read import Workbook, scan_errors, sheet_parts
+from xlsx_read import Workbook, q, scan_errors, sheet_parts
 from xlsx_values import write_values
 
 
@@ -35,6 +37,9 @@ PAIRS = 1000
 STRESSES = 33
 OUTCOMES = 2 * PAIRS + STRESSES
 PUBLISHED_REPORT_SHEETS = ('Inputs', 'Summary', 'Report_Data')
+EDITOR_SHEETS = ('Plan Inputs', 'Inputs', 'State Details', 'Asset_Allocation', 'Risk_Settings',
+                 'Income_Targeting', 'Summary', 'Tax_Tables')
+SIMPLE_SHEET = re.compile(r"^'([A-Za-z_][A-Za-z0-9_.]*)'(?=!)")
 METADATA_PARTS = ('xl/workbook.xml', 'docProps/app.xml', '[Content_Types].xml', 'xl/_rels/workbook.xml.rels')
 
 
@@ -177,11 +182,74 @@ def independent_result(output: str) -> dict:
     return result
 
 
+def worksheet_formulas(archive: ZipFile, part: str) -> dict[str, tuple[str, str | None, str]]:
+    """Expand shared formula groups and omit the serialized formula caches."""
+    root = etree.fromstring(archive.read(part), etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True))
+    shared: dict[str, Translator] = {}
+    result = {}
+    for cell in root.iter(q('c')):
+        formula = cell.find(q('f'))
+        if formula is None:
+            continue
+        address, kind, text = cell.get('r'), formula.get('t', 'normal'), formula.text or ''
+        if kind == 'shared':
+            group = formula.get('si')
+            if text:
+                shared[group] = Translator('=' + text, origin=address)
+            else:
+                text = shared[group].translate_formula(dest=address)[1:]
+            kind = 'normal'
+        result[address] = kind, formula.get('ref') if kind != 'normal' else None, text
+    return result
+
+
+def formula_tokens(formula: str) -> tuple[tuple[str, str, str], ...]:
+    """Use Excel's saved numeric precision and optional sheet quotes without changing text."""
+    result = []
+    for token in Tokenizer('=' + formula).items:
+        value = token.value
+        if token.type == 'OPERAND' and token.subtype == 'NUMBER':
+            value = format(float(value), '.15g')
+        elif token.type == 'OPERAND' and token.subtype == 'RANGE':
+            value = SIMPLE_SHEET.sub(r'\1', value)
+        result.append((token.type, token.subtype, value))
+    return tuple(result)
+
+
+def verify_workbook_contents(source: Path, saved: Path) -> None:
+    """Reject changes to worksheet definitions and editor literals beyond a native save."""
+    with ZipFile(source) as before, ZipFile(saved) as after:
+        left, right = sheet_parts(before), sheet_parts(after)
+        if left.keys() != right.keys():
+            raise ValueError('The reopened workbook has a different worksheet set.')
+        for name, part in left.items():
+            original = worksheet_formulas(before, part)
+            reopened = worksheet_formulas(after, right[name])
+            for address in original.keys() | reopened.keys():
+                a, b = original.get(address), reopened.get(address)
+                if a == b:
+                    continue
+                if a is None or b is None or a[:2] != b[:2] or formula_tokens(a[2]) != formula_tokens(b[2]):
+                    raise ValueError(f'The reopened workbook changed the formula at {name}!{address}.')
+    with Workbook(source) as before, Workbook(saved) as after:
+        for name in (*EDITOR_SHEETS, 'Risk_Trials'):
+            first, second = before[name], after[name]
+            literals = {'B3'} if name == 'Risk_Trials' else {
+                cell.coordinate for sheet in (first, second) for row in sheet.iter_rows() for cell in row
+                if cell.formula is None and cell.value not in (None, '')
+            }
+            for address in literals - ({'A44'} if name == 'Risk_Settings' else set()):
+                a, b = first[address].value, second[address].value
+                if not (a in (None, '') and b in (None, '')) and not same_saved_value(a, b):
+                    raise ValueError(f'The reopened workbook changed an editor value at {name}!{address}.')
+
+
 def verify_batch(source: Path, saved: Path, state: str, filing: str, slot: int, seed: int,
                  *, fixture_inputs: dict[str, dict] | None = None) -> tuple[int, ...]:
     """Verify exact state, current outcome IDs, context and three ranked rows."""
     if vba_identity(source) != vba_identity(saved):
         raise ValueError('The reopened workbook differs from the candidate runner source or libraries.')
+    verify_workbook_contents(source, saved)
     with Workbook(source) as before, Workbook(saved) as book:
         scan_errors(book)
         schema = before['Risk_Data']['Z2'].value

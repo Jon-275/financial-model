@@ -111,6 +111,15 @@ def report_context(source: Path) -> tuple[str, str]:
     return context, f'{date:%B} {date.day}, {date:%Y}'
 
 
+def report_tax_scope(verified_scope: str | None, *, florida_candidate: bool, state_filing_candidate: bool) -> str:
+    """Use the verified case scope for both projection and PDF verification."""
+    if verified_scope is not None:
+        return verified_scope
+    if state_filing_candidate:
+        return STATE_FILING_REPORT_TAX_SCOPE
+    return FLORIDA_REPORT_TAX_SCOPE if florida_candidate else CALIFORNIA_REPORT_TAX_SCOPE
+
+
 def project(source: Path, output: Path, title: str, paper: str,
             dollar_view: str | None, fictional_footer: bool, *, calc_export: bool = False,
             california_candidate: bool = False, florida_candidate: bool = False,
@@ -128,11 +137,8 @@ def project(source: Path, output: Path, title: str, paper: str,
                                          state_catalog_desktop=state_catalog_desktop,
                                          six_state_evidence=six_state_evidence)
     context = report_context(source) if fictional_footer else None
-    tax_scope = FLORIDA_REPORT_TAX_SCOPE if florida_candidate else CALIFORNIA_REPORT_TAX_SCOPE
-    if state_filing_candidate:
-        tax_scope = STATE_FILING_REPORT_TAX_SCOPE
-    if catalog_scope is not None:
-        tax_scope = catalog_scope
+    tax_scope = report_tax_scope(catalog_scope, florida_candidate=florida_candidate,
+                                 state_filing_candidate=state_filing_candidate)
     reader = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True)
     with TemporaryDirectory(dir=output.parent) as temp:
         staged = Path(temp) / 'report.xlsx'

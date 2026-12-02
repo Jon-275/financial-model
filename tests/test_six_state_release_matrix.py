@@ -7,13 +7,14 @@ from unittest import TestCase
 from zipfile import ZipFile
 
 from lxml import etree
+from openpyxl import Workbook as DraftWorkbook
 
-from prepare_report_print import freeze_saved_print_cells
+from prepare_report_print import freeze_saved_print_cells, report_tax_scope
 from six_state_release_matrix import (
-    CASES, checked_matrix, digest, equal_package, independent_result, observations, run_comparison,
-    validate_spec, write_json,
+    CASES, EDITOR_SHEETS, checked_matrix, digest, equal_package, independent_result, observations, run_comparison,
+    validate_spec, verify_workbook_contents, worksheet_formulas, write_json,
 )
-from xlsx_read import q
+from xlsx_read import MAIN, q
 
 
 def specification() -> dict:
@@ -58,6 +59,52 @@ class SixStateMatrixEvidenceTests(TestCase):
             observations(line, line.replace('complete', 'stale'), 'mo-joint', 1, 2026, (10, 50, 90))
         with self.assertRaisesRegex(ValueError, 'requested'):
             observations(line, line, 'mo-single', 1, 2026, (10, 50, 90))
+
+    def test_reopen_requires_unchanged_inputs_and_calculations(self) -> None:
+        """Permit native serialization and status changes while refusing edits outside the overrides."""
+        draft = DraftWorkbook()
+        draft.remove(draft.active)
+        for name in (*EDITOR_SHEETS, 'Risk_Trials', 'Projection'):
+            draft.create_sheet(name)
+        draft['Plan Inputs']['D25'] = 50
+        draft['Projection']['B7'] = "='Tax_Tables'!B7+1e-8+0.028000000000000001"
+        with TemporaryDirectory() as directory:
+            staged, reopened = (Path(directory) / f'{name}.xlsx' for name in ('staged', 'reopened'))
+            draft.save(staged)
+            draft['Projection']['B7'] = '=Tax_Tables!B7+0.00000001+0.028'
+            draft['Risk_Settings']['A44'] = 'Updated market paths'
+            draft.save(reopened)
+            verify_workbook_contents(staged, reopened)
+            draft['Plan Inputs']['D25'] = 51
+            draft.save(reopened)
+            with self.assertRaisesRegex(ValueError, 'Plan Inputs!D25'):
+                verify_workbook_contents(staged, reopened)
+            draft['Plan Inputs']['D25'] = 50
+            draft['Projection']['B7'] = '=Tax_Tables!B7-0.00000001+0.028'
+            draft.save(reopened)
+            with self.assertRaisesRegex(ValueError, 'Projection!B7'):
+                verify_workbook_contents(staged, reopened)
+
+    def test_shared_formula_group_and_cached_values(self) -> None:
+        """A Mac save may group equivalent formulas and write their results."""
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'shared.xlsx'
+            sheet = f'<worksheet xmlns="{MAIN}"><sheetData><row r="1">' + (
+                '<c r="A1"><f t="shared" si="2" ref="A1:B1">A2+1</f><v>8</v></c>'
+                '<c r="B1"><f t="shared" si="2"/><v>9</v></c></row></sheetData></worksheet>'
+            )
+            with ZipFile(path, 'x') as archive:
+                archive.writestr('sheet.xml', sheet)
+            with ZipFile(path) as archive:
+                self.assertEqual(worksheet_formulas(archive, 'sheet.xml'),
+                                 {'A1': ('normal', None, 'A2+1'), 'B1': ('normal', None, 'B2+1')})
+
+    def test_six_state_tax_scope_is_shared_by_the_print_and_pdf(self) -> None:
+        """Use the qualified jurisdiction and filing status in both footer paths."""
+        for scope in ('Joint filers · US federal and Kansas taxes', 'Single filer · US federal taxes · Texas resident'):
+            self.assertEqual(report_tax_scope(scope, florida_candidate=False, state_filing_candidate=False), scope)
+        self.assertEqual(report_tax_scope(None, florida_candidate=False, state_filing_candidate=False),
+                         'US federal and California taxes')
 
     def test_financial_comparison_must_cover_the_complete_batch(self) -> None:
         """Require the verifier to report actual compared paths and positive field counts."""
