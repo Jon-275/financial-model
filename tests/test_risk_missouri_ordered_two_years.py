@@ -81,6 +81,8 @@ class MissouriOrderedTwoYearTests(TestCase):
             for name, change in edits.items():
                 write_values(root / 'single.xlsx', root / f'{name}.xlsx', change)
             self.seeds().mutate(root / 'single.xlsx', root / 'opening-overwrite.xlsx', CASE_2028, 'B12', 10)
+            for name, sheet in (('first-bills-formula', CASE), ('second-bills-formula', CASE_2028)):
+                self.seeds().mutate(root / 'single.xlsx', root / f'{name}.xlsx', sheet, 'B20', '=0')
             write_values(root / 'state-off.xlsx', root / 'restored.xlsx',
                          {input_order.SHEET: input_order.fixture_entries({'D136': 'MO'})})
             calculated = root / 'calc'
@@ -88,7 +90,8 @@ class MissouriOrderedTwoYearTests(TestCase):
             subprocess.run(
                 [SOFFICE, f'-env:UserInstallation={(root / "profile").as_uri()}', '--headless', '--convert-to', 'xlsx',
                  '--outdir', str(calculated),
-                 *(str(root / f'{name}.xlsx') for name in (*cases, *edits, 'restored', 'opening-overwrite'))],
+                 *(str(root / f'{name}.xlsx') for name in (*cases, *edits, 'restored', 'opening-overwrite', 'first-bills-formula',
+                                                       'second-bills-formula'))],
                 check=True, capture_output=True, text=True, timeout=100,
             )
             for name in (*cases, 'restored'):
@@ -118,6 +121,14 @@ class MissouriOrderedTwoYearTests(TestCase):
                 self.assertEqual(book[CASE]['B22'].value, 'Ready')
                 self.assertEqual(book[CASE_2028]['B22'].value, 'Restore the reviewed input links')
                 self.assertIsNone(book[CASE_2028]['B33'].value)
+            for name, sheet in (('first-bills-formula', CASE), ('second-bills-formula', CASE_2028)):
+                with self.subTest(case=name), Workbook(calculated / f'{name}.xlsx') as book:
+                    scan_errors(book)
+                    self.assertEqual(book[sheet]['B22'].value, 'Restore the reviewed input links')
+                    self.assertIsNone(book[sheet]['B33'].value)
+                    self.assertIsNone(book[CASE_2028]['B33'].value)
+                    if sheet == CASE_2028:
+                        self.assertEqual(book[CASE]['B22'].value, 'Ready')
             for name in edits.keys() - {'budget-change'}:
                 with self.subTest(case=name), Workbook(calculated / f'{name}.xlsx') as book:
                     scan_errors(book)

@@ -63,6 +63,8 @@ def _select_draw(
         owners=tuple(MissouriOpeningOwner(index, int(values[f'{col}10']), values[f'{col}12'])
                      for index, col in enumerate(columns, 1)),
     )
+    if opening.tax_payable + opening.bills_payable + values['B20'] > _LIMIT:
+        raise ValueError('Opening tax, unpaid bills and current bills exceed the $75,000 worksheet total.')
     incomes = tuple(values[f'{col}11'] for col in columns)
     owners = tuple(MissouriOwnerDraw(
         owner_number=account.owner_number, opening_balance=float(account.balance),
@@ -82,9 +84,8 @@ def _select_draw(
     funding = annual.funding
     draw_total = sum(funding.owner_draw_cents)
     if (opening.cash + sum(incomes) + Decimal(draw_total).scaleb(-2) > _LIMIT
-            or opening.tax_payable + funding.quote.cash_tax_due > _LIMIT
-            or opening.bills_payable + values['B20'] > _LIMIT):
-        raise ValueError('The selected draw exceeds the $75,000 worksheet cash, tax or bill limit.')
+            or opening.tax_payable + funding.quote.cash_tax_due > _LIMIT):
+        raise ValueError('The selected draw exceeds the $75,000 worksheet cash or tax limit.')
     predecessor = None
     if draw_total > 0:
         prior = list(funding.owner_draw_cents)
@@ -145,6 +146,12 @@ def _receipt_cells(
                     f'ABS({calc}{col}25/{_FINE}-{detail}6)<=0.00000001']
     for row, calc_cell in zip(range(13, 17), ('B26', 'B34', 'B35', 'C35'), strict=True):
         closure.append(f'ABS({calc}{calc_cell}/{_FINE}-B{row})<=0.00000001')
+    for row, (label, payment) in enumerate((
+        ('Prior tax paid', annual.prior_tax_paid), ('Current tax paid', annual.current_tax_paid),
+        ('Prior bills paid', annual.prior_bills_paid), ('Current bills paid', annual.current_bills_paid),
+    ), 8):
+        cells[f'K{row}'], cells[f'L{row}'] = label, float(payment)
+        closure.append(f'ABS({calc}B{row + 22}/{_FINE}-L{row})<=0.00000001')
     cells['B4'] = f'=IF(B3,AND({",".join(closure)}),FALSE())'
     for row, (address, value) in enumerate(facts.items(), 21):
         source = f'{case}{address}'

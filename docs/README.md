@@ -1,6 +1,6 @@
 # Documentation
 
-The [v1.4.0 workbook](https://github.com/Jon-275/financial-model/releases/tag/v1.4.0) covers Single and Joint households living all year in California or Florida. Use desktop Excel for Mac and keep a private `.xlsm` copy. Windows remains unverified. Use fictional figures when asking for help.
+Use desktop Excel for Mac and keep a private `.xlsm` copy. The workbook covers Single and Joint households living all year in California, Florida or Texas. Windows remains unverified. Use fictional figures when asking for help. [Workbook release](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0)
 
 ## Learn by doing
 
