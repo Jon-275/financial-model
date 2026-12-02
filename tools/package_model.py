@@ -15,6 +15,7 @@ import workbook_layout
 import workbook_metadata
 import input_order
 import oregon_combined_credit_quote
+import oregon_combined_credit_search
 import oregon_state_details
 import input_validation
 import ordered_input_layout
@@ -28,7 +29,8 @@ import state_catalog
 import state_filing
 from filing_risk_identity import WORKBOOK_FILING_SCHEMA_CELL
 from state_policy import (
-    KANSAS_MARKET_WORKBOOK_SCHEMAS, KANSAS_PREVIEW_SCHEMAS, MULTI_STATE_WORKBOOK_SCHEMA,
+    KANSAS_BROKERAGE_PREVIEW_SCHEMAS, KANSAS_MARKET_WORKBOOK_SCHEMAS, KANSAS_PREVIEW_SCHEMAS,
+    MULTI_STATE_WORKBOOK_SCHEMA,
     WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_SCHEMA_CELL,
 )
 from openpyxl.formula.translate import Translator
@@ -100,6 +102,13 @@ def main():
             style_ids['quote_amount_input'] = str(len(xfs))
             xfs.append(style)
             xfs.set('count', str(len(xfs)))
+            if oregon_combined_credit_search.SHEET in plan['cells']:
+                style = deepcopy(xfs[int(style_ids['money'])])
+                style.set('numFmtId', identifier)
+                style.set('applyNumberFormat', '1')
+                style_ids['quote_amount'] = str(len(xfs))
+                xfs.append(style)
+                xfs.set('count', str(len(xfs)))
         protection = WorksheetProtection(style_root)
         overlay = {}
         revised_sst = []
@@ -111,6 +120,7 @@ def main():
         with_state_policy = f'B{WORKBOOK_JURISDICTION_ROW}' in plan['cells'].get('Inputs', {})
         state_schema = plan['cells'].get('Tax_Tables', {}).get(WORKBOOK_STATE_POLICY_SCHEMA_CELL)
         with_kansas_preview = state_schema in (*KANSAS_PREVIEW_SCHEMAS, *KANSAS_MARKET_WORKBOOK_SCHEMAS)
+        with_kansas_brokerage = state_schema in KANSAS_BROKERAGE_PREVIEW_SCHEMAS
         with_oregon_preview = state_schema == state_catalog.OREGON_WORKBOOK_SCHEMA
         editor = plan['cells']['Inputs'].get(input_order.MARKER)
         ordered_oregon = editor in oregon_state_details.VERSIONS
@@ -227,7 +237,8 @@ def main():
                                 print_tax_scope='US federal and Kansas taxes.' if with_kansas_preview else None,
                                 with_state_policy=with_state_policy, with_multi_state_policy=with_multi_state_policy,
                                 with_state_filing=with_state_filing, with_oregon_preview=with_oregon_preview,
-                                with_oregon_marketplace=with_oregon_marketplace)
+                                with_oregon_marketplace=with_oregon_marketplace,
+                                with_kansas_brokerage=with_kansas_brokerage)
             native_layout.apply(n, root, style_ids, number_formats, active_fill)
             decision_layout.apply(n, root, style_ids, number_formats, baseline_strings)
             input_validation.apply(n, root, with_state_policy=with_state_policy,
@@ -238,7 +249,8 @@ def main():
                                    with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview,
                                    with_oregon_marketplace=with_oregon_marketplace,
                                    with_kansas_preview=with_kansas_preview, with_oregon_state_details=ordered_oregon,
-                                   oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit)
+                                   oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit,
+                                   with_kansas_brokerage=with_kansas_brokerage)
             if n == input_order.SHEET:
                 model_inputs = E.fromstring(changes[sp['Inputs']])
                 ordered_input_layout.apply(root, model_inputs, style_ids, number_formats, active_fill,
@@ -258,6 +270,10 @@ def main():
                 report_layout._rows(root, 49, 22, {1: 34, 2: 29, 21: 36, 30: 30})
                 data.find(x('row') + '[@r="3"]').set('hidden', '1')
                 report_layout._merges(root, ['A1:C1', 'A2:C2', 'A4:C4', 'B5:C5', 'A14:C14', 'A25:C25', 'A32:C32'])
+            if n == oregon_combined_credit_search.SHEET:
+                report_layout._columns(root, (46, 35, 66))
+                report_layout._rows(root, 19, 24, {1: 34, 2: 34})
+                report_layout._merges(root, ['A1:C1', 'A2:C2', 'A4:C4', 'B5:C5', 'A13:C13'])
             if input_order.SHEET in plan['cells']:
                 ordered_input_layout.retarget_links(root)
             protection.apply(n, root, oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit)
