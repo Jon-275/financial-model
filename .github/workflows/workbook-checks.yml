@@ -180,10 +180,28 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_settlement.py'
           python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_path.py'
           python -m unittest discover -s tests -p 'test_risk_oregon_combined_ordered_intake.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_bound.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_live_spending.py'
       - name: Reconcile the dated Oregon Marketplace worksheet in Calc
         run: python -m unittest discover -s tests -p 'test_risk_oregon_dated_marketplace.py'
+
+  oregon_live_cash_calc:
+    name: Oregon live cash and confirmed inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile confirmed inputs and live Oregon spending in Calc
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_bound.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_live_spending.py'
 
   oregon_ordered_and_annual:
     name: Oregon ordered and annual calculations
@@ -315,7 +333,16 @@ jobs:
   workbook:
     # Keep this check name stable for the main branch ruleset.
     name: Workbook checks
-    needs: [structure_and_reports, kansas_calc, kansas_invested_calc, oregon_calc, oregon_ordered_and_annual, inputs_and_healthcare, one_time_expenses, scenarios]
+    needs:
+      - structure_and_reports
+      - kansas_calc
+      - kansas_invested_calc
+      - oregon_calc
+      - oregon_live_cash_calc
+      - oregon_ordered_and_annual
+      - inputs_and_healthcare
+      - one_time_expenses
+      - scenarios
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -326,6 +353,7 @@ jobs:
           KANSAS: ${{ needs.kansas_calc.result }}
           KANSAS_INVESTED: ${{ needs.kansas_invested_calc.result }}
           OREGON: ${{ needs.oregon_calc.result }}
+          OREGON_LIVE_CASH: ${{ needs.oregon_live_cash_calc.result }}
           OREGON_ORDERED: ${{ needs.oregon_ordered_and_annual.result }}
           INPUTS: ${{ needs.inputs_and_healthcare.result }}
           EXPENSES: ${{ needs.one_time_expenses.result }}
@@ -333,11 +361,13 @@ jobs:
         run: |
           printf '%s\n' "Structure and reports: $STRUCTURE" "Kansas calculations: $KANSAS" \
             "Kansas invested calculations: $KANSAS_INVESTED" "Oregon calculations: $OREGON" \
+            "Oregon live cash and confirmed inputs: $OREGON_LIVE_CASH" \
             "Oregon ordered and annual calculations: $OREGON_ORDERED" \
             "Inputs and healthcare: $INPUTS" \
             "One-time expenses: $EXPENSES" "Representative scenarios: $SCENARIOS"
           if [[ "$STRUCTURE" != success || "$KANSAS" != success || "$KANSAS_INVESTED" != success ||
-                "$OREGON" != success || "$OREGON_ORDERED" != success || "$INPUTS" != success ||
+                "$OREGON" != success || "$OREGON_LIVE_CASH" != success || "$OREGON_ORDERED" != success ||
+                "$INPUTS" != success ||
                 "$EXPENSES" != success || "$SCENARIOS" != success ]]; then
             echo '::error::Every workbook job must succeed.'
             exit 1
