@@ -399,6 +399,25 @@ In the Single test, the source has $20 in the opening pre-tax account, $10 of
 and leave $1 in the account. Check the dated inputs on **State Details**,
 then select **FL** and **MO** and verify that both years clear and return.
 
+### Verify the larger live Missouri range
+
+Use the same builder with `--large-range` for certified live withdrawals up
+to $75,000 in the guarded case. Set the confirmed access for both years and
+keep the total cash and obligations within $75,000 per year. **State Details**
+records the tax basis and the fixed inputs used to prepare the intervals.
+
+```sh
+python3 tools/missouri_ordered_two_years.py scratch/mo-source.xlsm scratch/mo-large.xlsx \
+  --confirmed-facts scratch/mo-facts.json --october-2025-cpi 324.800 \
+  --2028-federal-index 1.024 --2028-access-limit 70000 --large-range
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_large_range
+```
+
+The Single test uses a $70,000 pre-tax balance and $44,908.92 of retirement
+spending. The first draw is $50,000. Raise spending to $44,908.93 and check
+that the first draw changes to $50,021.16 and the 2028 access drops to
+$19,978.84. Both years use the same active retirement budget.
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.
@@ -757,6 +776,20 @@ annual reference to check each quote. [Oregon retirement-income credit contract]
 
 ```sh
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_quote
+```
+
+### Verify automatic funding with both Oregon credits
+
+Build with `--test-oregon-combined-credit-funding`. On **Oregon Credit Quote**,
+enter the household and coverage facts. On **Oregon Funding Search**, enter
+cash income, spending including premiums, opening unpaid tax, brokerage held
+at cost, available qualifying IRA balance, and required IRA distributions.
+The selected withdrawal appears in the quote so its tax and credits can be
+reconciled. The workbook checks one year and withholds the full Oregon plan
+and trial.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_search
 ```
 
 ### Build the native Oregon Marketplace candidate
