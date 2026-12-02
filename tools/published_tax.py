@@ -12,11 +12,13 @@ CALIFORNIA = {
     30: (0, 22912, 54314, 85722, 118996, 150394, 768218, 921854, 1536426),
     160: (0, 11456, 27157, 42861, 59498, 75197, 384109, 460927, 768213),
 }
+# Base and additional amount per age or blindness qualification, from IRS Rev. Proc. 2026-35 §3.15.
+FEDERAL_STANDARD_DEDUCTIONS_2027 = {'MFJ': (33_200, 1_700), 'Single': (16_600, 2_100)}
 SCALARS = {
-    231: ('2027 federal standard deduction — joint', 33200),
-    232: ('2027 federal standard deduction — single', 16600),
-    233: ('2027 additional standard deduction per eligible joint filer', 1700),
-    234: ('2027 additional standard deduction — eligible single filer', 2100),
+    231: ('2027 federal standard deduction — joint', FEDERAL_STANDARD_DEDUCTIONS_2027['MFJ'][0]),
+    232: ('2027 federal standard deduction — single', FEDERAL_STANDARD_DEDUCTIONS_2027['Single'][0]),
+    233: ('2027 additional standard deduction per eligible joint filer', FEDERAL_STANDARD_DEDUCTIONS_2027['MFJ'][1]),
+    234: ('2027 additional standard deduction — eligible single filer', FEDERAL_STANDARD_DEDUCTIONS_2027['Single'][1]),
     235: ('2027 federal AMT exemption — joint', 144700),
     236: ('2027 federal AMT exemption — single', 93000),
     237: ('2027 federal AMT exemption phaseout starts — joint', 1031900),
