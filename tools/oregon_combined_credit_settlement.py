@@ -2,6 +2,8 @@
 
 from types import ModuleType
 
+from openpyxl.utils.cell import coordinate_from_string
+
 from oregon_combined_credit_quote import SHEET as QUOTE
 from oregon_combined_credit_search import EPSILON, SCALE, SHEET as SEARCH
 
@@ -11,8 +13,15 @@ SCHEMA = 'oregon-combined-credit-settlement-v1'
 
 
 def configure(model: ModuleType, *, sheet: str = SHEET, search_sheet: str = SEARCH, quote_sheet: str = QUOTE,
-              schema: str = SCHEMA, fixed_year: int | None = None) -> None:
-    """Publish tax-first expenses and the next calendar's at-cost carrying balances."""
+              schema: str = SCHEMA, fixed_year: int | None = None, schema_cell: str = 'Z2') -> None:
+    """Publish tax-first expenses and the next calendar's at-cost carrying balances.
+
+    Ledgers in one workbook layout share its Risk_Data!Z2 schema. Independently
+    versioned ledgers must each specify a dedicated Risk_Data cell.
+    """
+    schema_column, schema_row = coordinate_from_string(schema_cell.upper())
+    schema_address = f'{schema_column}{schema_row}'
+    schema_ref = f'Risk_Data!${schema_column}${schema_row}'
     model.MODULES.append(sheet)
     search = f"'{search_sheet}'!"
     quote = f"'{quote_sheet}'!"
@@ -28,7 +37,7 @@ def configure(model: ModuleType, *, sheet: str = SHEET, search_sheet: str = SEAR
     put('C3', 'Open household inputs', 'report_link')
     put('A4', 'Result and tax basis', 'detail_band')
     put('A5', 'Readiness', 'label')
-    reconciled = (f'AND(EXACT(Risk_Data!$Z$2,"{schema}"),NOT(_xlfn.ISFORMULA(Risk_Data!$Z$2)),'
+    reconciled = (f'AND(EXACT({schema_ref},"{schema}"),NOT(_xlfn.ISFORMULA({schema_ref})),'
                   f'EXACT({quote}B5,"OK"),ISNUMBER({quote}B11),'
                   f'E12>=0,E17>=0,E19>=0,E21>=0,E22>=0,E23>=0,E24>=0,E31>=0,E32=E31,E35>=0,'
                   f'ABS(E24-E25-{search}B9)<{EPSILON})')
@@ -81,5 +90,5 @@ def configure(model: ModuleType, *, sheet: str = SHEET, search_sheet: str = SEAR
                   'These figures are the closing balances of the two-year estimate.' if fixed_year == 2028 else
                   'Use these closing values as the next year’s opening facts when they fit that year’s input precision.')
     put('A37', carry_note)
-    model.put('Risk_Data', 'Z2', schema, 'note')
+    model.put('Risk_Data', schema_address, schema, 'note')
     model.put('README', 'B15', 'Open Oregon Annual Settlement for the tax, expenses and closing balances.', 'report_caption')
