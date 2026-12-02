@@ -1,6 +1,7 @@
 """Bind confirmed Oregon Marketplace coverage to dated federal pricing inputs."""
 
 from dataclasses import dataclass
+from fractions import Fraction
 from math import isclose
 
 from .oregon_tax import _amount
@@ -19,6 +20,7 @@ _PUBLISHED_BANDS = (
     (1.5, 2, .0430, .0678), (2, 2.5, .0678, .0866),
     (2.5, 3, .0866, .1022), (3, 4, .1022, .1022),
 )
+_EXACT_BANDS = tuple(tuple(Fraction(str(value)) for value in band) for band in _PUBLISHED_BANDS)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -70,3 +72,27 @@ class OregonMarketplaceCoverage:
         if not isclose(actual, guideline, rel_tol=1e-12, abs_tol=0):
             raise ValueError('Oregon Marketplace poverty guideline does not match the coverage year and household.')
         return guideline
+
+    def bind_exact_guideline(
+        self, federal: YearTax, *, primary_age: int, spouse_age: int | None,
+        cached_guideline: float, first_year_inflation: float | None,
+    ) -> Fraction:
+        """Validate the dated policy and preserve the decimal eligibility cutoffs."""
+        if (first_year_inflation is not None) != (self.year == 2028):
+            raise ValueError('Supply prior-year inflation only for projected 2028 Oregon Marketplace coverage.')
+        inflation = 0. if first_year_inflation is None else first_year_inflation
+        self.bind_guideline(federal, primary_age=primary_age, spouse_age=spouse_age,
+                            cached_guideline=cached_guideline, first_year_inflation=inflation)
+        return _PUBLISHED_GUIDELINE[federal.filing_status] * (1 + Fraction(str(inflation)))
+
+
+def _credit_at_exact_income(magi: Fraction, fpl: Fraction, actual: Fraction, benchmark: Fraction) -> float:
+    """Price qualified premiums with the same exact inequalities used by the search."""
+    ratio = magi / fpl
+    if ratio < 1 or ratio > 4:
+        return 0.
+    for start, end, low, high in _EXACT_BANDS:
+        if ratio < end or end == 4:
+            rate = low + (ratio - start) * (high - low) / (end - start)
+            return float(min(actual, max(Fraction(0), benchmark - magi * rate)))
+    raise ArithmeticError('Oregon Marketplace credit could not price the reviewed income band.')
