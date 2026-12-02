@@ -8,6 +8,8 @@ from typing import Literal
 import funding_search
 import investment_results
 import kansas_market_receipt
+import oregon_state_details
+import state_catalog
 import tax_policy
 from example_inputs import BASE_SCENARIO
 from input_record import SECOND_ROW
@@ -33,13 +35,14 @@ TRIAL_BASIS_COLUMNS = {'CI': 'CL', 'CJ': 'CM'}
 Brokerage = Literal['positive', 'signed']
 
 
-def facts() -> tax_policy.KansasWorksheetInputs:
+def facts(rows: tuple[int, int] = KANSAS_PREVIEW_INPUT_ROWS) -> tax_policy.KansasWorksheetInputs:
     """Supply explicit classifications to the shared Kansas candidate expression."""
+    residence, exempt = rows
     return tax_policy.KansasWorksheetInputs(
         jurisdiction=STATE, policy_version='Tax_Tables!$B$275',
-        full_year_residence=f'EXACT(Inputs!$B${RESIDENCE},"Yes")',
+        full_year_residence=f'EXACT(Inputs!$B${residence},"Yes")',
         standard_deduction='TRUE()', matching_capital_basis=BASIS,
-        supported_items='EXACT(Inputs!$B$129,"OK")', exempt_retirement=f'Inputs!$B${EXEMPT_RETIREMENT}',
+        supported_items='EXACT(Inputs!$B$129,"OK")', exempt_retirement=f'Inputs!$B${exempt}',
         us_obligation_interest='0', non_kansas_municipal_interest='0', kpers_contributions='0',
     )
 
@@ -55,9 +58,10 @@ def _signed_basis(market: str, basis: str) -> str:
 
 
 def planning_facts(*, annual_end: int | None = None, with_market_receipt: bool = False,
-                   native: bool = False, brokerage: Brokerage | None = None) -> dict[int, tax_policy.KansasWorksheetInputs]:
+                   native: bool = False, brokerage: Brokerage | None = None,
+                   rows: tuple[int, int] = KANSAS_PREVIEW_INPUT_ROWS) -> dict[int, tax_policy.KansasWorksheetInputs]:
     """Bind the exemption to the same year and income window as the taxable pension."""
-    base = facts()
+    base = facts(rows)
     basis_check = _signed_basis if brokerage == 'signed' else _nonnegative_gain
     dates = ({row: 2027 + row - FIRST_CASH_ROW for row in range(FIRST_CASH_ROW, annual_end + 1)}
              if annual_end is not None else PLANNING_YEARS)
@@ -73,7 +77,7 @@ def planning_facts(*, annual_end: int | None = None, with_market_receipt: bool =
                          f'AND({base.supported_items},ISNUMBER(Projection!$AT${row-1}))'
                          if brokerage is not None and row > FIRST_CASH_ROW else base.supported_items),
                      exempt_retirement=f'IF(AND(Projection!$C${row}>=Inputs!$B$87,'
-                     f'Projection!$C${row}<=Inputs!$B$88),Inputs!$B${EXEMPT_RETIREMENT}*Projection!$G${row},0)')
+                     f'Projection!$C${row}<=Inputs!$B$88),{base.exempt_retirement}*Projection!$G${row},0)')
         for row, year in dates.items()
     }
 
@@ -145,13 +149,18 @@ def _signed_carry_checks() -> tuple[tuple[str, str], ...]:
 
 
 def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False, social_security: bool = False,
-           brokerage: Brokerage | None = None) -> str:
+           brokerage: Brokerage | None = None, shared: bool = False) -> str:
     """Withhold the annual workbook row until its declared cash facts qualify."""
-    selected = f'INDEX(D{EXEMPT_RETIREMENT}:F{EXEMPT_RETIREMENT},1,B4)'
+    residence, exempt = state_catalog.KANSAS_CANONICAL_ROWS if shared else KANSAS_PREVIEW_INPUT_ROWS
+    selected = _shared_entry(exempt) if shared else f'INDEX(D{exempt}:F{exempt},1,B4)'
     active_year_income = 'IF(AND(B53>=B87,B53<=B88),B52,0)'
     state_formula = ','.join(f'_xlfn.ISFORMULA({col}{WORKBOOK_JURISDICTION_ROW})' for col in 'DEF')
-    residence_formula = ','.join(f'_xlfn.ISFORMULA({col}{RESIDENCE})' for col in 'DEF')
-    exemption_formula = ','.join(f'_xlfn.ISFORMULA({col}{EXEMPT_RETIREMENT})' for col in 'DEF')
+    residence_formula = ','.join(f'_xlfn.ISFORMULA({col}{residence})' for col in 'DEF')
+    exemption_formula = ','.join(f'_xlfn.ISFORMULA({col}{exempt})' for col in 'DEF')
+    residence_literal = (_shared_literal(residence) if shared
+                         else f'NOT(CHOOSE(B4,{residence_formula}))')
+    exemption_literal = (_shared_literal(exempt) if shared
+                         else f'NOT(CHOOSE(B4,{exemption_formula}))')
     version = f'Tax_Tables!$B${VERSION[1:]}'
     zero_rows = (13, 27, *range(31, 36), 44, 46, 47, 101, 116, 117, 127, 128)
     income_rule = 'Use ordinary wages or taxable retirement with no Social Security, ACA, account contributions or loss carry'
@@ -183,7 +192,7 @@ def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False, socia
          f'EXACT({version},"{policy.version}"),NOT(_xlfn.ISFORMULA({version})))',
          'Select KS and use the approved Kansas tax table'),
         (timing, f'Use opening year 2026 and {period}'),
-        (f'AND(EXACT(B{RESIDENCE},"Yes"),NOT(CHOOSE(B4,{residence_formula})))',
+        (f'AND(EXACT(B{residence},"Yes"),{residence_literal})',
          'Confirm full-year Kansas residence'),
         *((('OR(B137="Single",COUNT(INDEX(D9:F9,1,B4))=1)', 'Enter your spouse’s age for a Joint plan'),)
           if dated else ()),
@@ -194,14 +203,86 @@ def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False, socia
         *(_brokerage_checks(brokerage) if brokerage is not None
           else ((cash_brokerage, 'Use brokerage at cost basis with zero investment income'),)),
         *(_signed_carry_checks() if brokerage == 'signed' else ()),
-        (f'AND(COUNT({selected})=1,NOT(CHOOSE(B4,{exemption_formula})),B{EXEMPT_RETIREMENT}>=0,'
-         f'B{EXEMPT_RETIREMENT}<={active_year_income},'
+        (f'AND(COUNT({selected})=1,{exemption_literal},B{exempt}>=0,'
+         f'B{exempt}<={active_year_income},'
          'OR(B52=0,B86=1))',
          'Classify Kansas-exempt retirement within the taxable cash retirement income'),
     )
     for condition, message in reversed(checks):
         prior = f'IF({condition},{prior},"{message}")'
     return f'=IFERROR({prior},"Check Kansas tax inputs")'
+
+
+def _shared_entry_row(canonical: int) -> int:
+    return state_catalog.KANSAS_ENTRY_ROWS[state_catalog.KANSAS_CANONICAL_ROWS.index(canonical)]
+
+
+def _shared_entry(canonical: int) -> str:
+    """Find the selected Kansas entry in the shared editor."""
+    visible = _shared_entry_row(canonical)
+    return f'INDEX({oregon_state_details.reference(f"D{visible}")}:$F${visible},1,$B$4)'
+
+
+def _shared_literal(canonical: int) -> str:
+    """Require a literal scenario entry and its matching protected relay."""
+    row = _shared_entry_row(canonical)
+    shared = oregon_state_details.reference
+    checks = ','.join(f'_xlfn.ISFORMULA({shared(f"{column}{row}")})' for column in 'DEF')
+    raw = _shared_entry(canonical)
+    return (f'AND(NOT(CHOOSE(B4,{checks})),_xlfn.ISFORMULA(B{canonical}),NOT(ISBLANK({raw})),'
+            f'B{canonical}={raw})')
+
+
+def configure_shared(m: ModuleType) -> None:
+    """Add Kansas facts and an active-state gate without changing neighboring policies."""
+    put = m.put
+    sheet = oregon_state_details.SHEET
+    put(sheet, 'A1', 'State details', 'report_title')
+    put(sheet, 'A2', 'Enter details for the state and scenario you chose on Plan Inputs.', 'report_body')
+    put(sheet, 'D3', '=IF(EXACT(Inputs!B136,"KS"),Inputs!B129,IF(EXACT(Inputs!B136,"OR"),Inputs!B147,'
+        '"Choose OR or KS on Plan Inputs to use these entries."))', 'report_caption')
+    put(sheet, 'A16', 'Kansas full-year residents', 'detail_band')
+    entries = (
+        ('Full-year residence', 'Choose Yes if every filer lives in Kansas throughout the plan.', 'input'),
+        ('Exempt retirement income', 'Enter the part of taxable cash retirement income that Kansas exempts.',
+         'decimal_input'),
+    )
+    for canonical, visible, (label, note, style) in zip(state_catalog.KANSAS_CANONICAL_ROWS,
+                                                         state_catalog.KANSAS_ENTRY_ROWS, entries, strict=True):
+        raw = _shared_entry(canonical)
+        put(sheet, f'C{visible}', label, 'label')
+        for column in 'DEF':
+            put(sheet, f'{column}{visible}', '', style)
+        put(sheet, f'G{visible}', note, 'report_caption')
+        put('Inputs', f'B{canonical}', f'=IF(ISBLANK({raw}),"",{raw})', 'input_active')
+    prior = m.cells['Inputs']['B129'][1:]
+    scope = _scope(prior, dated=True, full_horizon=True, shared=True)[1:]
+    put('Inputs', 'B129', f'=IF(EXACT(B136,"KS"),{scope},{prior})', 'note')
+    put('Tax_Tables', 'A275', 'Kansas state tax policy version', 'label')
+    put('Tax_Tables', VERSION, KANSAS_PLANNING_POLICY.version, 'note')
+    put('Tax_Tables', 'D275', KANSAS_PLANNING_POLICY.income_source, 'note')
+    active = f'EXACT({STATE},"KS")'
+    year = KANSAS_PLANNING_POLICY.published_income_year
+    put('Projection', 'CI4', 'Kansas tax basis', 'header')
+    put('Projection', 'CJ4', 'Kansas tax source year', 'header')
+    for row in range(FIRST_CASH_ROW, m.END + 1):
+        show = f'AND({active},ISNUMBER(AT{row}))'
+        put('Projection', f'CI{row}', m.active(row, f'IF({show},IF(B{row}={year},"Published","Nominal forecast"),"")'),
+            'note')
+        put('Projection', f'CJ{row}', m.active(row, f'IF({show},{year},"")'), 'whole')
+        for column, withheld in (('M', '""'), ('N', '""'), ('AM', '"Review"')):
+            address = f'{column}{row}'
+            settled = m.cells['Cash_Flow'][address][1:]
+            put('Cash_Flow', address,
+                m.active(row, f'IF(AND({active},NOT(ISNUMBER(Projection!AT{row}))),{withheld},{settled})'))
+
+
+def guard_shared_trial(m: ModuleType) -> None:
+    """Keep Kansas trial inspection off until the shared contract prices it."""
+    prior = m.cells['Market_Paths']['AL4'][1:]
+    m.put('Market_Paths', 'AL4',
+          f'=IF(EXACT({STATE},"KS"),IF(Inputs!B129="OK","Inspect the Kansas base projection in this preview.",'
+          f'Inputs!B129),{prior})', 'report_caption')
 
 
 def _examples(put: Callable[..., None], *, dated: bool = False, full_horizon: bool = False) -> None:
