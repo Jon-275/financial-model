@@ -625,6 +625,16 @@ python3 tools/missouri_trial1_inspection.py calibration.xlsx trial-donor.xlsx in
 
 Open and recalculate `inspection.xlsx` in Calc. **Missouri Fixed Trial 1** shows 2027–2031 once all five market and cash checks pass. Changed source controls, market expressions or annual amounts withhold every row. [Evidence scope](../docs/development/model-contracts.md#independent-evidence-for-missouri-fixed-trial-1)
 
+### Verify the private Missouri 2032 Joint continuation
+
+Set `PLANNER_MISSOURI_REUSABLE_TRIAL_DONORS` to the retained fictional source directory containing `zero-source.xlsx`. The check verifies the unshocked 2027–2031 history, owner-specific 2032 healthcare, the 2030 income lookback, partial payments, an independently priced taxable withdrawal, and refusal of changes outside scope.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_2032_joint
+```
+
+[Model contract](../docs/development/model-contracts.md#private-missouri-2032-joint-continuation)
+
 ### Verify the Missouri ordered reader
 
 The Python tests use disposable copies of the tracked ordered workbook. The

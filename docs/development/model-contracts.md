@@ -483,6 +483,12 @@ The compiler writes a sealed donor. Mount it into the same recalculated private 
 
 The worksheet evidence compares the original common market expressions and actual rate values. Excel may display an implicit intersection marker on the scalar `INDEX` lookups in the IRA return formula. The structural check normalizes that spelling only in column AB. It still requires the original lookups and all other operations. The formulas reprice each independently selected owner draw and check all five years' dated amounts, ages, owner access, taxes, spending and separate cash and liability balances. Post-return IRA balances feed the next year's opening. One failed check withholds the whole inspection ledger. Rebuild the review for changed inputs. Mac Excel and native market qualification remain open. Windows remains unverified.
 
+#### Private Missouri 2032 Joint continuation
+
+The independent 2032 check replays the approved 2027–2031 Joint example with zero investment returns and inflation. It carries the actual 2031 closing IRA balances, cash, unpaid taxes and unpaid bills. Both owners remain retired and reach ages 68 and 69. It requires the original workbook, filing profile, named IRA owner and dated facts. The forecast indexes the named 2027 federal schedule and retains the reviewed nominal Missouri chart. [Annual continuation](../../tools/missouri_2032_joint.py)
+
+The modeled 2030 Joint income must agree with the supplied Medicare lookback. Each owner has separate 2032 premium, surcharge and other medical amounts. The check adds a dated 2032 expense once, prices available withdrawals from the spent-down IRA, and carries exact cash and liabilities into the next year. Its existing $75,000 scope and exclusions for required distributions and a survivor change still apply. [Run the checks](../../tests/README.md#verify-the-private-missouri-2032-joint-continuation)
+
 #### Missouri two-year prepared workbook
 
 The macro-free workbook reprices the prepared Single or Joint draws independently. Open **Missouri 2027** for the first settlement, then **Missouri 2028** for the opening and second settlement. The 2028 sheet links the year, filing profile, owner ages, both private balances, cash, unpaid tax and unpaid bills to the 2027 calculation. The linked cash and obligations retain the settlement's $0.00000000001 units. The final closing records the 2029 opening. [Rebuild and verify](../../tests/README.md#verify-the-two-year-missouri-workbook)

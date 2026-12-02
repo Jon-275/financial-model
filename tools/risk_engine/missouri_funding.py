@@ -14,8 +14,9 @@ from .missouri_owner_handoff import MissouriIncomeByOwner, _price_classified_own
 from .missouri_tax import MissouriOwner, _PRIVATE_PENSION_SINGLE_LIMIT
 from .missouri_tax_forecast import (
     Missouri2027TaxForecast, Missouri2028PolicyForecast, Missouri2028TaxForecast, Missouri2029PolicyForecast,
+    Missouri2032JointPolicy,
     Missouri2029TaxForecast, MissouriAgedYearPolicy, MissouriFundingBasis, MissouriIndexedYearPolicy, MissouriIndexedYearTaxForecast,
-    _estimate_missouri_indexed_tax, estimate_missouri_2027_tax,
+    _estimate_missouri_indexed_tax, _reviewed_senior_max_age, estimate_missouri_2027_tax,
 )
 from .tax import TaxInputs, TaxResult, TaxTables
 
@@ -152,15 +153,16 @@ def _senior_deduction(
 ) -> Decimal:
     """Price §151(d)(5)(C) only for explicitly confirmed dated ordinary-income owners."""
     senior = tuple(draw.owner_number for draw in draws if draw.income.age >= 65)
-    maximum_age = 68 if isinstance(basis, MissouriAgedYearPolicy) else 66
-    if isinstance(basis, MissouriAgedYearPolicy) and not senior:
+    maximum_age = _reviewed_senior_max_age(basis)
+    aged = isinstance(basis, (MissouriAgedYearPolicy, Missouri2032JointPolicy))
+    if aged and not senior:
         raise ValueError('The aged continuation requires at least one confirmed owner aged 65 or older.')
     if not senior and not income.confirmed_senior_owners:
         return Decimal(0)
     if senior != income.confirmed_senior_owners:
         raise ValueError(f'Use ages 60 to 64, or explicitly confirm each eligible senior owner aged 65 to {maximum_age}.')
     year = basis.year
-    if (year not in (2027, 2028, 2029) and not isinstance(basis, MissouriAgedYearPolicy)
+    if (year not in (2027, 2028, 2029) and not aged
             or any(not 60 <= draw.income.age <= maximum_age for draw in draws)):
         raise ValueError(f'The Missouri {year} ordinary-income funding basis allows ages 60 to {maximum_age}.')
     if (any((income.qualified_dividends, income.investment_interest, income.social_security, income.hsa_contribution))
@@ -212,7 +214,11 @@ def _quote_missouri_forecast_owner_draws(
         raise ValueError('Supply one actual draw record for each Missouri owner in filer order.')
     if not isinstance(income, MissouriFundingInputs):
         raise ValueError('Supply the restricted Missouri funding income and eligibility facts.')
-    if isinstance(basis, MissouriIndexedYearPolicy) and not isinstance(basis, MissouriAgedYearPolicy) and any(
+    if isinstance(basis, Missouri2032JointPolicy) and (
+        filing != 'MFJ' or tuple(draw.income.age for draw in draws) != (68, 69) or income.ordinary_income
+    ):
+        raise ValueError('The 2032 continuing case requires retired Joint owners aged 68 and 69 with no other income.')
+    if isinstance(basis, MissouriIndexedYearPolicy) and not isinstance(basis, (MissouriAgedYearPolicy, Missouri2032JointPolicy)) and any(
         not 60 <= draw.income.age <= 64 for draw in draws
     ):
         raise ValueError('The Missouri indexed horizon requires owner ages 60 to 64.')
