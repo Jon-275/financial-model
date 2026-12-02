@@ -1,0 +1,1 @@
+Add a macro-free Kansas preview for standard stresses with invested brokerage and signed capital losses. Check the account owner’s required withdrawals, fixed and flexible spending, and dated tax and inflation calculations through age 105.
