@@ -28,6 +28,8 @@ CALIBRATION = 'private-mo-fixed-trial-calibration-v1'
 INSPECTION = 'private-mo-fixed-trial-inspection-v1'
 _GRID = Decimal('.000000000001')
 _ROW_COUNT = 5
+REUSABLE = 'private-mo-reusable-fixed-trial-v1'
+_SAMPLED_INPUTS = ('D', 'E', 'V', 'W', 'X', 'Y', 'Z')
 
 
 def _rate(value: object) -> Decimal:
@@ -62,9 +64,12 @@ def read_common_missouri_trial1(
     return MissouriMarketPath(identity, rows)
 
 
-def _raw_path_formulas(payload: bytes) -> dict[str, str]:
+def _raw_path_formulas(
+    payload: bytes, *, columns: tuple[str, ...] = ('A', 'F', 'AB'), opening: tuple[str, ...] = (),
+    periods: int = _ROW_COUNT,
+) -> dict[str, str]:
     """Capture the original common year and rate expressions for edit detection."""
-    references = {f'{column}{row}' for column in ('A', 'F', 'AB') for row in range(7, 7 + _ROW_COUNT)}
+    references = {f'{column}{row}' for column in columns for row in range(7, 7 + periods)} | set(opening)
     with ZipFile(BytesIO(payload)) as archive:
         market = read(archive, paths(archive)['Market_Paths'])
         raw = {cell.get('r'): cell.findtext(x('f')) for cell in market.iter(x('c')) if cell.get('r') in references}
