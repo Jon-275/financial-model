@@ -66,7 +66,8 @@ def _period_matches(year: str, observed: str, source: str, basis: str, expected_
 
 
 def configure(model: ModuleType, *, stress_end_age: str | None = None, native: bool = False,
-              variable_cpi: bool = False, social_security: bool = False, shared: bool = False) -> None:
+              variable_cpi: bool = False, social_security: bool = False, shared: bool = False,
+              invested_annual: bool = False) -> None:
     """Bind the complete receipt to the applicable worksheet identity."""
     if native and stress_end_age is None:
         raise ValueError('A native Kansas receipt requires the full standard trial calendar.')
@@ -74,11 +75,15 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
         raise ValueError('Variable CPI needs the full standard trial calendar.')
     if shared and not variable_cpi:
         raise ValueError('The shared Kansas receipt requires the variable-inflation contract.')
+    if invested_annual and (native or not shared):
+        raise ValueError('Use the invested annual diagnostics only in the macro-free shared preview.')
     if social_security and (native or shared or not variable_cpi):
         raise ValueError('Use Social Security in the separate annual and trial preview.')
     variable_native = native and variable_cpi
     typed_cpi = variable_native or shared
     receipt_version = SHARED_RECEIPT if shared else VARIABLE_NATIVE_RECEIPT if variable_native else SCHEMA
+    if invested_annual:
+        receipt_version = 'kansas-invested-annual-diagnostic-v1'
     if social_security:
         receipt_version = SOCIAL_SECURITY_RECEIPT
     shift = int(typed_cpi or social_security)
@@ -118,11 +123,15 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
         schema = KANSAS_SOCIAL_SECURITY_PREVIEW_SCHEMA
     if shared:
         schema = state_catalog.KANSAS_WORKBOOK_SCHEMA
+    if invested_annual:
+        code_ok = 'FALSE()'
     live = f'$E${_FIRST_HEADER}:$H${receipt_end}'
     saved = f'$J${_FIRST_HEADER}:$M${receipt_end}'
 
     put('A1', 'Kansas market receipt diagnostic', 'detail_title')
-    put('A2', 'Review the tax figures, forecast years and matching receipt. Saved market runs remain unavailable.')
+    message = ('Review the Kansas tax figures and annual forecast dates.' if invested_annual else
+               'Review the tax figures, forecast years and matching receipt. Saved market runs remain unavailable.')
+    put('A2', message)
     put('H1', receipt_version, 'note')
     for row, label in enumerate(('Policy figures verified', 'Calendar covers plan and longest trial', 'Inspected trial years',
                                  'Saved receipt status', 'Saved receipt matches'), 3):
@@ -157,7 +166,8 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
     refs = ('$H$1', selected, profile, state, policy, source, basis, residence, pension, opened, age, end,
             base_end, stress_end, first_year, str(MAX_AGE), *map(absolute_coordinate, _ADDRESSES.values()))
     if stress_end_age is not None:
-        refs += ('"cash brokerage at cost"', 'Risk_Settings!$B$32')
+        brokerage = 'invested brokerage annual forecast' if invested_annual else 'cash brokerage at cost'
+        refs += (f'"{brokerage}"', 'Risk_Settings!$B$32')
     if typed_cpi:
         from kansas_variable_cpi import fiscal_ready
         refs += tuple(f'Risk_Settings!$B${row}' for row in range(33, 37))

@@ -694,6 +694,32 @@ This candidate uses the ordinary-income and cash-brokerage scope of the
 existing Oregon native build. The shared state catalog and full release
 qualification are still in development.
 
+## Verify the shared invested Kansas annual preview
+
+Build with `--test-ordered-five-state-invested-annual` and keep the file as an `.xlsx`. On **Plan Inputs**, choose Kansas, then use the same scenario column on **State Details** to confirm full-year residence, exempt retirement income and brokerage tax facts. The brokerage confirmation covers long-term gains and losses, fully taxable yields, and matching federal and Kansas tax basis and loss history. Enter the annual Social Security benefit and its first full year if applicable.
+
+**Projection** shows the brokerage sale, signed gain or loss, remaining federal loss, federal benefit inclusion and Kansas tax. **Cash_Flow** shows the separate tax and cash settlement. Kansas uses the published 2027 tax figures and holds them in nominal dollars for later years. This preview covers the Kansas annual plan and preserves the existing annual and inspected paths for California, Florida, Texas and Oregon.
+
+Each Kansas cash year checks that the brokerage value and adjusted basis rolled forward from the selected sale and that the federal loss matches the selected prior funding calculation. A broken opening stops that year and later settlements. The package checks the length of authored formulas against Excel's limit. [Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_annual.py'
+PYTHONPATH=tools:tests python3 tests/test_risk_shared_kansas_invested_annual.py single /path/to/single.xlsx --stage /path/to/authored.xlsx
+PYTHONPATH=tools:tests python3 tests/test_risk_shared_kansas_invested_annual.py single /path/to/single-save.xlsx
+```
+
+The Kansas scope check sits in a separate formula so the existing tax checks stay within Excel's limit.
+
+Calc matched eight annual Kansas years. At age 67 the brokerage sales increased the federally taxable benefit to $695.94 for Single and $7,183.54 for Joint. Kansas subtracted those amounts and calculated $278.12 and $409.84 of state tax, respectively. A changed retained basis or loss carry withheld the affected year and the years that followed. California, Florida, Texas and Oregon kept the same annual and inspected cash values with the Kansas confirmation set to No.
+
+An earlier development build was checked in Excel for Mac on November 30, 2026. Both fictional filing profiles matched the independent annual comparison. A literal No to the brokerage confirmation withheld the Kansas annual and inspected results.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single | `21720fb4d9c08c7b1b2f2bf642c690fd1186a51788cd6ccb278043563b5f4671` | `57e067302ad7b68decb546b8feaa2331288346f409478758832c2ef3dad199aa` |
+| Joint | `45cd554d323c3039047fc7668ff316d419f67f5768634a5ae2db41cf0fe7c9aa` | `ad019f054cf252350a65a4de23ac255f7ab446aca9a7547d9ac6620ef4fa45ed` |
+| Unconfirmed brokerage basis | `733d5100fead378a465377c796fe5784d35164cf63f9416db9082a0a3aa26a48` | `053251f22cddac1846a36be77f2442951ad839779417795b3b167a67ae364cea` |
+
 ## Build the private shared native candidate
 
 Build into a scratch directory and keep the generated package out of the public download.
