@@ -270,11 +270,17 @@ def configure_shared(m: ModuleType) -> None:
         put('Projection', f'CI{row}', m.active(row, f'IF({show},IF(B{row}={year},"Published","Nominal forecast"),"")'),
             'note')
         put('Projection', f'CJ{row}', m.active(row, f'IF({show},{year},"")'), 'whole')
+
+
+def bind_shared_cash_scope(m: ModuleType) -> None:
+    """Keep unpriced Kansas tax out of the final household cash ledger."""
+    active = f'EXACT({STATE},"KS")'
+    for row in range(FIRST_CASH_ROW, m.END + 1):
+        ready = f'IF({active},ISNUMBER(Projection!AT{row}),TRUE())'
         for column, withheld in (('M', '""'), ('N', '""'), ('AM', '"Review"')):
             address = f'{column}{row}'
             settled = m.cells['Cash_Flow'][address][1:]
-            put('Cash_Flow', address,
-                m.active(row, f'IF(AND({active},NOT(ISNUMBER(Projection!AT{row}))),{withheld},{settled})'))
+            m.put('Cash_Flow', address, m.active(row, f'IF({ready},{settled},{withheld})'))
 
 
 def guard_shared_trial(m: ModuleType) -> None:
@@ -300,11 +306,13 @@ def _trial_scope(residence: int, exempt: int, exact_facts_message: str) -> tuple
     )
 
 
-def configure_shared_trial(m: ModuleType, inspection: str, standard_codes: str) -> None:
+def configure_shared_trial(m: ModuleType, inspection: str, standard_codes: str, *, variable_cpi: bool = False) -> None:
     """Admit only Kansas trials whose live annual quote uses the existing Kansas facts."""
+    inflation = ((kansas_market_receipt.CPI_MODE, 'Enter 0 or 1 for variable inflation') if variable_cpi else
+                 (kansas_market_receipt.FIXED_INFLATION, 'Turn off variable inflation for Kansas trials'))
     checks = (
         (f'AND(ISNUMBER(B3),B3=INT(B3),{standard_codes})', 'Choose a listed Kansas trial'),
-        (kansas_market_receipt.FIXED_INFLATION, 'Turn off variable inflation for Kansas trials'),
+        inflation,
         *_trial_scope(*state_catalog.KANSAS_CANONICAL_ROWS, 'Check the Kansas residence and exempt retirement amounts'),
     )
     qualified = inspection[1:]
