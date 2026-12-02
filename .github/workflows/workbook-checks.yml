@@ -155,6 +155,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_oregon_ordered_marketplace.py'
           python -m unittest discover -s tests -p 'test_risk_shared_oregon_marketplace.py'
           python -m unittest discover -s tests -p 'test_risk_oregon_retirement_credit_worksheet.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_ira_credit_worksheet.py'
       - name: Reconcile the Oregon annual workbook and withdrawal boundaries in Calc
         run: |
           build_dir=$(mktemp -d "$RUNNER_TEMP/oregon-preview.XXXXXXXX")

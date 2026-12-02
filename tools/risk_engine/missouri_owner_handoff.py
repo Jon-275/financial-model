@@ -66,6 +66,7 @@ def price_missouri_owner_income(
 def _price_classified_owner_income(
     year: int, filing: str, tables: TaxTables, income: TaxInputs, owners: tuple[MissouriIncomeByOwner, ...],
     *, traditional_draw: float, conversion: float, realized_gain: float, federal_index: float = 1,
+    enhanced_senior_deduction: float = 0,
 ) -> tuple[TaxResult, tuple[MissouriOwner, ...]]:
     """Reconcile owner facts against the federal tables for one authorized nominal year."""
     if filing not in ('Single', 'MFJ'):
@@ -98,6 +99,9 @@ def _price_classified_owner_income(
         if increment < 0 or not isfinite(deduction):
             raise ValueError('Missouri requires a finite nonnegative federal blindness deduction increment.')
         federal_year = replace(federal_year, federal_deduction=deduction)
+    if enhanced_senior_deduction:
+        # Form 6251 lines 1a–2a add this regular-tax deduction back for AMT.
+        federal_year = replace(federal_year, federal_deduction=federal_year.federal_deduction + enhanced_senior_deduction)
     federal = federal_year.evaluate(income, traditional_draw, conversion, realized_gain)
 
     for label, amounts, expected in (

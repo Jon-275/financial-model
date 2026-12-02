@@ -10,6 +10,7 @@ from types import ModuleType
 
 from openpyxl import load_workbook
 from openpyxl.workbook.workbook import Workbook
+from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 
 import input_order
 from ordered_input_reader import OrderedInputs
@@ -27,6 +28,7 @@ from state_catalog import ORDERED_NATIVE_EDITOR, ORDERED_NATIVE_SCHEMA, ORDERED_
 from state_catalog import (
     ORDERED_MARKETPLACE_NATIVE_EDITOR, ORDERED_MARKETPLACE_NATIVE_SCHEMA, ORDERED_MARKETPLACE_PREVIEW_EDITOR,
     ORDERED_MARKETPLACE_PREVIEW_SCHEMA, ORDERED_RETIREMENT_GUARD_EDITOR, ORDERED_RETIREMENT_GUARD_SCHEMA, OREGON_PREVIEW_SCHEMA,
+    ORDERED_IRA_CREDIT_PREVIEW_EDITOR, ORDERED_IRA_CREDIT_PREVIEW_SCHEMA,
 )
 
 
@@ -187,6 +189,7 @@ class OregonMarketPreflight:
     hours: tuple[tuple[float, float], ...]
     calendar_identity: str
     coverage: tuple[OregonMarketplaceCoverage | None, ...] = ()
+    ira_literals: tuple[int | None, ...] = ()
 
 
 def _validate_full_calendar(raw: Workbook) -> None:
@@ -226,10 +229,44 @@ def _validate_marketplace_policy(raw: Workbook) -> None:
             raise ValueError(f'Restore the Oregon Marketplace policy at Tax_Tables!{address}.')
 
 
+def _read_ira_literals(editor: ReadOnlyWorksheet, column: str, joint: bool,
+                       scenario: Callable[[int], object], cached: Workbook | None) -> tuple[int | None, ...]:
+    """Validate the physical IRA classification and first cash year's ages."""
+    actual = [editor[f'{column}{entry.visible}'].value for entry in details.IRA_CREDIT_ENTRIES]
+    confirmation = _whole(actual[0], 'qualifying IRA confirmation', 1, 1)
+    primary = _whole(actual[1], 'primary December 31, 2027 age', 0, 120)
+    opened = _whole(scenario(8), 'opening age before the IRA calculation', 18, 104)
+    if primary not in (opened, opened+1):
+        raise ValueError('Confirm the primary December 31, 2027 Oregon age.')
+    spouse = None if not joint and actual[2] is None else _whole(actual[2], 'spouse December 31, 2027 age', 0, 120)
+    spouse_opening = _whole(scenario(9), 'spouse opening age', 0, 120) if joint else 0
+    if (joint and spouse not in (spouse_opening, spouse_opening+1)) or (not joint and spouse not in (None, 0)):
+        raise ValueError('Confirm the spouse December 31, 2027 Oregon age.')
+    ordinary = _number(scenario(52), 'ordinary nonpension income', 0, inf)
+    ordinary_confirmation = None if actual[3] is None else _whole(actual[3], 'nonpension cash confirmation', 0, 1)
+    if ordinary and (ordinary_confirmation != 1 or scenario(86) != 1):
+        raise ValueError('Confirm fully taxable nonpension cash for Oregon other income.')
+    _whole(scenario(97), 'qualifying IRA owner', 1, 2 if joint else 1)
+    if any(scenario(row) != 0 for row in (27, 31, 34, 35, 44, 46, 47, 68, 127)):
+        raise ValueError('Use the Oregon IRA estimate without HSA, Roth, Social Security, conversion or loss facts.')
+    if scenario(25) != scenario(51):
+        raise ValueError('Use Oregon brokerage cash held at cost.')
+    facts = (confirmation, primary, spouse, ordinary_confirmation)
+    if cached is not None and any(
+        cached['Inputs'][f'B{row}'].value != (0 if value is None else value)
+        for row, value in zip(details.IRA_CREDIT_ROWS, facts, strict=True)
+    ):
+        raise ValueError('Recalculate the selected Oregon IRA and age facts.')
+    return facts
+
+
 def _read_market_preflight(raw: Workbook, cached: Workbook | None, version: str, schema: str, *,
                            allow_matching: bool = False, marketplace: bool = False) -> OregonMarketPreflight:
     """Bind exact physical worker hours to active and stress year coverage."""
     entries = details.ENTRIES if marketplace else details.WORKER_ENTRIES
+    ira_credit = version == ORDERED_IRA_CREDIT_PREVIEW_EDITOR
+    if ira_credit:
+        entries = (*entries, *details.IRA_CREDIT_ENTRIES)
     form = _verified_form(raw, version, schema, entries)
     _validate_full_calendar(raw)
     native_marketplace = marketplace and version == ORDERED_MARKETPLACE_NATIVE_EDITOR
@@ -320,6 +357,7 @@ def _read_market_preflight(raw: Workbook, cached: Workbook | None, version: str,
                 typed_coverage.append('b' if value is None else flag)
             coverage.append(_coverage(tuple(members), (opening_age + offset, spouse_age + offset),
                                       retirement_age, year, scenario))
+    ira_literals = _read_ira_literals(editor, column, joint, scenario, cached) if ira_credit else ()
     if version == ORDERED_RETIREMENT_GUARD_EDITOR:
         if any(scenario(row) != 0 for row in (34, 44, 46, 47, 52, 127)) or scenario(25) != scenario(51):
             raise ValueError('Use the guarded ordinary-income Oregon facts for this retirement-income credit check.')
@@ -340,9 +378,11 @@ def _read_market_preflight(raw: Workbook, cached: Workbook | None, version: str,
     if cached is not None:
         receipt = cached[RECEIPT_SHEET]
         active = cached['Inputs']
-        columns = 'NOPQRSTUVW' if native_marketplace else 'NOPQRSTUV' if marketplace else 'NOPQR'
+        columns = 'NOPQRSTUVW' if native_marketplace else 'NOPQRSTUV' if marketplace or ira_credit else 'NOPQR'
         if native_marketplace:
             typed_coverage.append('t' + MARKETPLACE_BASIS)
+        if ira_credit:
+            typed_coverage.extend('b' if value is None else value for value in ira_literals)
         bound_fields = tuple(receipt[f'{col}6'].value for col in columns)
         statuses = ('missing', 'matching') if allow_matching else ('missing',)
         if (active['B4'].value != selected or active['B130'].value != opened or active['B147'].value != 'OK'
@@ -351,7 +391,7 @@ def _read_market_preflight(raw: Workbook, cached: Workbook | None, version: str,
                 or bound_fields != ('t' + version, *typed_hours, *typed_coverage)):
             raise ValueError('Recalculate the ordered Oregon fiscal preflight.')
     return OregonMarketPreflight(selected, filing, opened + end_age - opening_age, opened + 105 - opening_age,
-                                 tuple(pairs), full_horizon_calendar().identity, tuple(coverage))
+                                 tuple(pairs), full_horizon_calendar().identity, tuple(coverage), ira_literals)
 
 
 def read_ordered_market_facts(raw: Workbook, cached: Workbook | None,
@@ -383,6 +423,11 @@ def read_catalog_retirement_guard_facts(raw: Workbook, cached: Workbook | None) 
     """Require independently sufficient evidence that a retirement credit is unavailable."""
     return _read_market_preflight(raw, cached, ORDERED_RETIREMENT_GUARD_EDITOR,
                                   ORDERED_RETIREMENT_GUARD_SCHEMA, marketplace=True)
+
+
+def read_catalog_ira_credit_facts(raw: Workbook, cached: Workbook | None) -> OregonMarketPreflight:
+    """Verify the explicit non-ACA private IRA mode and receipt before reconciliation."""
+    return _read_market_preflight(raw, cached, ORDERED_IRA_CREDIT_PREVIEW_EDITOR, ORDERED_IRA_CREDIT_PREVIEW_SCHEMA)
 
 
 def read_market_preflight(path: Path, *, require_calculated: bool = True) -> OregonMarketPreflight:

@@ -300,6 +300,20 @@ from the two accounts, pays the old bills, and records $571.63 in the second
 account at the 2029 opening. Rebuild from the source JSON to edit the case.
 The 2028 closing is the last calculated year. [Scope and verification](../docs/development/model-contracts.md#missouri-two-year-prepared-workbook)
 
+Run the separate Python age-65 settlement and phaseout tests with `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_senior_owner`. [Senior scope and sources](../docs/development/model-contracts.md#missouri-senior-owner-settlement)
+
+### Verify the Missouri ordered reader
+
+The Python tests use disposable copies of the tracked ordered workbook. The
+fixtures include the literal Missouri label, an explicit 2027 forecast and
+reviewed owner-specific facts. They verify the chosen scenario's spending,
+payroll, wage shares and sole traditional account owner. The independent
+settlement covers the first cash year before investment returns. [Scope and inputs](../docs/development/model-contracts.md#missouri-ordered-workbook-reader)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_inputs
+```
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.
@@ -621,6 +635,26 @@ Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_retirement_cred
 for the refusal and matched calculation cases. The [retirement-income credit
 contract](oregon-retirement-income-credit-contract.md) records the authority
 and the remaining funding integration required for an expanded release.
+
+### Inspect an Oregon IRA retirement-income credit
+
+Use `--test-ordered-state-catalog-ira-credit-preview` in the shared build
+commands. Keep the workbook as an `.xlsx`. On **State Details**, confirm
+that all modeled traditional withdrawals are fully taxable qualifying IRA
+distributions for the selected owner. Enter each participating adult’s
+December 31, 2027 age. The worksheet verifies those ages against the
+modeled tax ages and advances them by one for each later tax year.
+
+For separately entered other income, confirm that it is fully taxable
+nonpension cash. This preview requires the entire taxable amount to be
+received as cash. Use the existing Marketplace preview for ACA work.
+The credit appears in the funding worksheet and reduces the selected
+Oregon liability once.
+
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_ira_credit_worksheet`
+to verify the independently priced Single, Joint, and Oregon bracket
+boundary results. See the [retirement-income credit contract](oregon-retirement-income-credit-contract.md)
+for the funding proof and remaining native work.
 
 ### Build the native Oregon Marketplace candidate
 
