@@ -4,14 +4,16 @@ from pathlib import Path
 from sys import executable
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from lxml import etree
 from openpyxl import Workbook as DraftWorkbook
+from openpyxl.worksheet.datavalidation import DataValidation
 
 from prepare_report_print import freeze_saved_print_cells, report_tax_scope
 from six_state_release_matrix import (
-    CASES, EDITOR_SHEETS, checked_matrix, digest, equal_package, independent_result, observations, run_comparison,
+    CASES, EDITOR_SHEETS, checked_matrix, digest, equal_package, independent_result, observations, report_match, run_comparison,
     validate_spec, verify_workbook_contents, worksheet_formulas, write_json,
 )
 from xlsx_read import MAIN, q
@@ -140,6 +142,47 @@ class SixStateMatrixEvidenceTests(TestCase):
             write_json(bundle / 'spec.json', spec)
             with self.assertRaisesRegex(ValueError, 'Missing audited case ca-single'):
                 checked_matrix(bundle)
+
+    def test_report_preserves_inactive_missouri_presets_and_selection_controls(self) -> None:
+        """A Texas report leaves both editable Missouri scenario presets and their controls intact."""
+        draft = DraftWorkbook()
+        draft.remove(draft.active)
+        for name in (*EDITOR_SHEETS, 'Report_Data'):
+            draft.create_sheet(name)
+        plan = draft['Plan Inputs']
+        plan['B4'], plan['D9'], plan['D10'], plan['E9'], plan['E10'] = 3, 'MO', 'Single', 'MO', 'Joint'
+        plan.protection.sheet = True
+        choices = DataValidation(type='list', formula1='"MO"')
+        choices.add('D9:E9')
+        plan.add_data_validation(choices)
+        with (
+            TemporaryDirectory() as directory,
+            patch('six_state_release_matrix.audit_package'),
+            patch('six_state_release_matrix.check_native_package'),
+            patch('six_state_release_matrix.vba_identity', return_value='same runner'),
+            patch('six_state_release_matrix.risk_snapshot_digest', return_value='same Texas results'),
+        ):
+            example, released = (Path(directory) / f'{name}.xlsx' for name in ('example', 'released'))
+            draft.save(example)
+            draft.save(released)
+            report_match(example, released)
+
+            plan['E10'] = 'Single'
+            draft.save(released)
+            with self.assertRaisesRegex(ValueError, 'changed Plan Inputs'):
+                report_match(example, released)
+            plan['E10'] = 'Joint'
+
+            plan.protection.sheet = False
+            draft.save(released)
+            with self.assertRaisesRegex(ValueError, 'changed the protection or validation on Plan Inputs'):
+                report_match(example, released)
+            plan.protection.sheet = True
+
+            choices.formula1 = '"CA,MO"'
+            draft.save(released)
+            with self.assertRaisesRegex(ValueError, 'changed the protection or validation on Plan Inputs'):
+                report_match(example, released)
 
     def test_comparison_failure_keeps_diagnostic_and_allows_retry(self) -> None:
         """A failed independent command cannot install the successful audit transcript."""

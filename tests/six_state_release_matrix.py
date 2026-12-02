@@ -37,9 +37,9 @@ SCHEMA = 'SixStateReleaseEvidence/v1'
 PAIRS = 1000
 STRESSES = 33
 OUTCOMES = 2 * PAIRS + STRESSES
-PUBLISHED_REPORT_SHEETS = ('Inputs', 'Summary', 'Report_Data')
 EDITOR_SHEETS = ('Plan Inputs', 'Inputs', 'State Details', 'Asset_Allocation', 'Risk_Settings',
                  'Income_Targeting', 'Summary', 'Tax_Tables')
+PUBLISHED_REPORT_SHEETS = (*EDITOR_SHEETS, 'Report_Data')
 SIMPLE_SHEET = re.compile(r"^'([A-Za-z_][A-Za-z0-9_.]*)'(?=!)")
 METADATA_PARTS = ('xl/workbook.xml', 'docProps/app.xml', '[Content_Types].xml', 'xl/_rels/workbook.xml.rels')
 
@@ -372,6 +372,21 @@ def report_match(example: Path, workbook: Path) -> None:
         for sheet in PUBLISHED_REPORT_SHEETS:
             if before[sheet].rows != after[sheet].rows:
                 raise ValueError(f'The release workbook changed {sheet} from the qualified example.')
+    with ZipFile(example) as before, ZipFile(workbook) as after:
+        if before.read('xl/styles.xml') != after.read('xl/styles.xml'):
+            raise ValueError('The release workbook changed its cell styles or locks.')
+        left, right = sheet_parts(before), sheet_parts(after)
+        for name in EDITOR_SHEETS:
+            if editor_controls(before, left[name]) != editor_controls(after, right[name]):
+                raise ValueError(f'The release workbook changed the protection or validation on {name}.')
+
+
+def editor_controls(archive: ZipFile, part: str) -> tuple[bytes, ...]:
+    """Read worksheet locks and dropdown definitions through harmless XML repacking."""
+    root = etree.fromstring(archive.read(part))
+    controls = {'sheetProtection', 'dataValidations'}
+    return tuple(etree.tostring(node, method='c14n', exclusive=True)
+                 for node in root if etree.QName(node).localname in controls)
 
 
 def checked_matrix(bundle: Path) -> tuple[dict, list[dict]]:
