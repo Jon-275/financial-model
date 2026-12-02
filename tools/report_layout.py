@@ -3,6 +3,7 @@
 from copy import deepcopy
 import investment_results
 import state_catalog
+from state_policy import KANSAS_BROKERAGE_FACTS_ROW
 
 from lxml import etree as E
 from openpyxl.utils.cell import coordinate_from_string, column_index_from_string, get_column_letter
@@ -342,7 +343,8 @@ def _collapse_empty_return_rows(root):
 
 
 def _style_inputs(root, styles, number_formats, active_fill, *, with_state_filing: bool = False,
-                  with_oregon_preview: bool = False, with_oregon_marketplace: bool = False):
+                  with_oregon_preview: bool = False, with_oregon_marketplace: bool = False,
+                  with_kansas_brokerage: bool = False):
     """Lay out editable scenario cells and their validation messages."""
     view = root.find(f'{X}sheetViews/{X}sheetView')
     view.set('showGridLines', '0')
@@ -364,7 +366,8 @@ def _style_inputs(root, styles, number_formats, active_fill, *, with_state_filin
             row.set('ht', str({1: 38, 2: 28, 4: 25, 6: 30}.get(row_index, 30 if row_index in sections else 27)))
             row.set('customHeight', '1')
         elif (with_state_filing and 136 <= row_index <= 142
-              or with_oregon_preview and (row_index in oregon_rows or row_index == oregon_status_row)):
+              or with_oregon_preview and (row_index in oregon_rows or row_index == oregon_status_row)
+              or with_kansas_brokerage and row_index == KANSAS_BROKERAGE_FACTS_ROW):
             row.set('ht', '34')
             row.set('customHeight', '1')
         for cell in row:
@@ -447,7 +450,7 @@ def apply(name: str, root: E._Element, style_ids: dict, numbers: list[str], acti
           *, print_tax_scope: str | None = None,
           with_state_policy: bool = False, with_multi_state_policy: bool = False,
           with_state_filing: bool = False, with_oregon_preview: bool = False,
-          with_oregon_marketplace: bool = False) -> None:
+          with_oregon_marketplace: bool = False, with_kansas_brokerage: bool = False) -> None:
     """Apply report presentation, including reserved caption cells on explicit candidates."""
     view = root.find(f'{X}sheetViews/{X}sheetView')
     view.set('showGridLines', '0')
@@ -471,7 +474,8 @@ def apply(name: str, root: E._Element, style_ids: dict, numbers: list[str], acti
         root.find(X + 'dimension').set('ref', 'A1:I20')
     elif name == 'Inputs':
         _style_inputs(root, style_ids, numbers, active_fill, with_state_filing=with_state_filing,
-                      with_oregon_preview=with_oregon_preview, with_oregon_marketplace=with_oregon_marketplace)
+                      with_oregon_preview=with_oregon_preview, with_oregon_marketplace=with_oregon_marketplace,
+                      with_kansas_brokerage=with_kansas_brokerage)
     elif name == 'Summary':
         _columns(root, (3, 8, 7, 12.5, 12.5, 12.5, 12.5, 12.5, 12.5, 3, 28))
         _rows(root, input_record.LAST_ROW, 18, {3: 37, 8: 30, 9: 28, 12: 32, 34: 37, 40: 31, 55: 27,
