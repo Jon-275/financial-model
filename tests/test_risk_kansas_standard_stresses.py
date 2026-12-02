@@ -60,17 +60,17 @@ class CashYear(NamedTuple):
     cells: tuple[tuple[str, str, float, float], ...]
 
 
-def annual_rates(code: int, ages: tuple[int, ...]) -> tuple[tuple[float, ...], ...]:
+def annual_rates(code: int, ages: tuple[int, ...], retirement_age: int = 96) -> tuple[tuple[float, ...], ...]:
     """Price account shocks independently from the worksheet."""
     model = NativeReturnModel(RiskInputs(MEANS, VOLATILITIES, IDENTITY, MIX, MIX))
     if 1 <= code <= 2000:
-        return model.market_path(ages, 96, 2026, (code - 1) % 1000).returns
+        return model.market_path(ages, retirement_age, 2026, (code - 1) % 1000).returns
     if 2001 <= code <= 2113:
-        return model.sequence_path(ages, 96, 2, STOCK_SHOCKS[(code - 1) % 100])
+        return model.sequence_path(ages, retirement_age, 2, STOCK_SHOCKS[(code - 1) % 100])
     if code == 2205:
         reduced = tuple(sum(weight * (mean - .02) for weight, mean in zip(mix, MEANS, strict=True)) for mix in MIX)
         return (reduced,) * len(ages)
-    return model.baseline_path(ages, 96)
+    return model.baseline_path(ages, retirement_age)
 
 
 class KansasStressTests(unittest.TestCase):
@@ -200,7 +200,7 @@ class KansasStressTests(unittest.TestCase):
             )
             rates_by_year, price_rates = path.returns, path.inflation
         else:
-            rates_by_year, price_rates = annual_rates(code, ages), (inflation,) * len(ages)
+            rates_by_year, price_rates = annual_rates(code, ages, inputs['D10']), (inflation,) * len(ages)
         federal_basis = price_rates[0]
         floor = {2206: 18_000, 2207: 25_000}.get(code, 0)
         guardrail = Guardrail(SETTINGS['B6'], SETTINGS['B7'], SETTINGS['B8'])
@@ -209,12 +209,17 @@ class KansasStressTests(unittest.TestCase):
         broker, traditional, unpaid = inputs['D25'], inputs['D26'], 0.
         rows = []
         factor = 1.
+        social_index = 0.
         for step, (age, rates, price_rate) in enumerate(zip(ages, rates_by_year, price_rates, strict=True), 1):
             year = 2026 + step
             factor = factor * (1 + price_rate) if variable else (1 + inflation) ** step
             spouse = inputs['D9'] + step if filing == 'MFJ' else 0
             pension, exempt = ((inputs['D52'] * factor, inputs['D149'] * factor)
                                if inputs['D87'] <= age <= inputs['D88'] else (0, 0))
+            social = 0.
+            if inputs['D44'] and age >= inputs['D45']:
+                social_index = max(social_index, factor)
+                social = inputs['D44'] * social_index
             spending = inputs['D37'] * factor
             cut = 0.
             if flexible:
@@ -222,14 +227,15 @@ class KansasStressTests(unittest.TestCase):
                            else base[step - 2].closing_balance)
                 cut = guardrail.reduction(True, broker + traditional, planned, spending)
             medical = floor * (1 + inputs['B132']) ** step
-            income = KansasTaxInputs(ordinary_income=pension, full_year_kansas_resident=True,
+            income = KansasTaxInputs(ordinary_income=pension, social_security=social, full_year_kansas_resident=True,
                                      standard_deduction=True, matches_federal_capital_basis=True, unsupported_items=(),
                                      federal_taxable_kansas_exempt_retirement=exempt,
                                      federal_taxable_us_obligation_interest=0,
                                      federal_exempt_non_kansas_municipal_interest=0,
                                      federal_excluded_kpers_contributions=0)
-            rmd = traditional / divisors[spouse if inputs['D97'] == 2 else age]
-            facts = FundingInputs(pension, spending + medical - cut + unpaid, 0, 0, broker, traditional, 0,
+            owner_age = spouse if inputs['D97'] == 2 else age
+            rmd = traditional / divisors[owner_age] if owner_age >= max(72, inputs['D67']) else 0.
+            facts = FundingInputs(pension + social, spending + medical - cut + unpaid, 0, 0, broker, traditional, 0,
                                   rmd, 0, traditional, 1, 0, 1, False)
             tax_year = tables.for_year(year, federal_basis, factor, filing, age, spouse)
             priced = solve_funding(tax_year, income, facts)
@@ -245,7 +251,9 @@ class KansasStressTests(unittest.TestCase):
                          ('Market_Paths', 'AE', cut, .011), ('Trial_Healthcare', 'AH', medical, .011),
                          ('Trial_Projection', 'B', year, 0), ('Trial_Projection', 'C', age, 0),
                          ('Trial_Projection', 'H', factor, 1e-12), ('Trial_Projection', 'CM', 2027, 0),
-                         ('Trial_Projection', 'O', pension, .011), ('Trial_Projection', 'AL', tax_year.federal_deduction, .011),
+                         ('Trial_Projection', 'N', social, .011), ('Trial_Projection', 'O', pension, .011),
+                         ('Trial_Projection', 'AI', priced.tax.taxable_ss, .011),
+                         ('Trial_Projection', 'AL', tax_year.federal_deduction, .011),
                          ('Trial_Projection', 'S', rmd, .011), ('Trial_Projection', 'AT', quote.income_tax, .011),
                          ('Trial_Projection', 'AV', priced.tax.total_tax, .011),
                          ('Trial_Projection', 'V', priced.taxable_draw, .011),
