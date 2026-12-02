@@ -291,6 +291,28 @@ settlement covers the first cash year before investment returns. [Scope and inpu
 PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_inputs
 ```
 
+### Verify the ordered Missouri review
+
+Use a disposable ordered `mo-source.xlsm` fixture with the literal Missouri
+scenario. Save the matching confirmed facts as JSON. A fictional Single
+example uses `year_end_ages: [62]`, `accessible_traditional: "1000"` and
+sets `full_year_missouri_resident`, `standard_deduction` and
+`cash_and_tax_scope_confirmed` to `true`. The test fixture supplies an
+opening pre-tax balance of $5,000 and $525 of bills for 2027.
+
+```sh
+python3 tools/missouri_ordered_review.py scratch/mo-source.xlsm scratch/mo-review.xlsx \
+  --confirmed-facts scratch/mo-facts.json --october-2025-cpi 324.800
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_review
+```
+
+Read **Input check** on **Missouri 2027**. On **Plan Inputs**, change **State
+tax jurisdiction** in the selected scenario to **FL**. Both tabs should show
+the action to select **MO**, and the cash results should clear. Restore **MO**
+and check the recorded owner balances and cash. **Prepared Evidence** shows
+the source workbook checksum and closing comparison. Rebuild from the source
+when the case changes. [Scope and evidence](../docs/development/model-contracts.md#missouri-ordered-workbook-review)
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.

@@ -68,6 +68,13 @@ def author(plan, destination):
                     E.SubElement(cell, f'{{{X}}}v').text = str(int(value))
                 elif value is not None:
                     E.SubElement(cell, f'{{{X}}}v').text = str(value)
+        choices = plan.get('list_validations', {}).get(name, ())
+        if choices:
+            validations = E.SubElement(root, f'{{{X}}}dataValidations', count=str(len(choices)))
+            for addresses, options in choices:
+                rule = E.SubElement(validations, f'{{{X}}}dataValidation',
+                                    type='list', sqref=addresses, showErrorMessage='1', errorStyle='stop')
+                E.SubElement(rule, f'{{{X}}}formula1').text = '"' + ','.join(options) + '"'
         if name == 'Summary' and 'Report_Data' in plan['order']:
             E.SubElement(root, f'{{{X}}}drawing', attrib={f'{{{R}}}id': 'rId1'})
             sheet_rels = E.Element(f'{{{P}}}Relationships', nsmap={None: P})
