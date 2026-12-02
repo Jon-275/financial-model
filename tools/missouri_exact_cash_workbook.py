@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from author_model import author
+from formula_sources import literal_comparisons
 from risk_engine.missouri_exact_cash import CashAmount, ExactCashCase, ExactTaxQuote, FINE_PER_CENT, settle_quoted_draw
 
 
@@ -20,9 +21,8 @@ def _normalize(cents: str, fine: str) -> _Columns:
 def _guard(cell: str, value: _Cell) -> str:
     """Require a literal amount or provenance field identical to the approved case."""
     formula = f'NOT(_xlfn.ISFORMULA({cell}))'
-    if isinstance(value, str):
-        return f'AND({formula},ISTEXT({cell}),EXACT({cell},"{value}"))'
-    return f'AND({formula},ISNUMBER({cell}),{cell}={value})'
+    kind, exact = literal_comparisons(cell, value)
+    return f'AND({formula},{kind},{exact})'
 
 
 def _put_pair(cells: dict[str, _Cell], row: int, pair: _Columns, columns: _Columns = ('B', 'C')) -> None:

@@ -13,6 +13,7 @@ from unittest import TestCase, skipUnless
 
 from openpyxl import load_workbook
 
+from formula_sources import literal_comparisons
 from missouri_exact_cash_workbook import build_missouri_exact_cash_workbook
 from risk_engine.missouri_exact_cash import CashAmount, ExactCashCase, ExactTaxQuote, settle_quoted_draw
 from workbook_recalc import recalculate
@@ -109,6 +110,23 @@ class ExactCashAmountTests(TestCase):
             self.assertEqual(Fraction(outcome.closing_cash.dollars) - sum(Fraction(due.dollars) for due in outcome.unpaid),
                              cash - quoted_tax - bill - previous)
         self.assertEqual(Fraction(lower.unpaid[-1].dollars), _ONE_UNIT)
+
+    def test_excel_guard_matches_the_exact_stored_decimal(self) -> None:
+        """Emit the same binary64 at Excel precision and refuse a different value."""
+        address = "'Asset_Allocation'!B6"
+        rounded_xml = Decimal('0.074999999999999997')
+        expected = (f'ISNUMBER({address})', f'{address}=0.075')
+        self.assertEqual(literal_comparisons(address, rounded_xml), expected)
+        self.assertEqual(literal_comparisons(address, Decimal('0.075')), expected)
+        self.assertEqual(literal_comparisons('B11', 100_000_000_000),
+                         ('ISNUMBER(B11)', 'B11=100000000000'))
+        self.assertEqual(literal_comparisons('B5', 'Plan "A"'),
+                         ('ISTEXT(B5)', 'EXACT(B5,"Plan ""A""")'))
+        self.assertEqual(literal_comparisons(address, Decimal('0.0749999999999999'))[1],
+                         f'{address}=0.0749999999999999')
+        for altered in (Decimal('0.07500000000000001'), Decimal('1e-5000'), Decimal('NaN'), True, 10**15):
+            with self.subTest(altered=altered), self.assertRaisesRegex(ValueError, 'exactly representable'):
+                literal_comparisons(address, altered)
 
     def test_requires_exact_tax_authority_and_draw_access(self) -> None:
         """Reject a stale fingerprint, another candidate's quote, and unavailable owner funds."""
