@@ -61,6 +61,8 @@ def signed_case(unit: unittest.TestCase, book: Workbook, tables: TaxTables,
     filing = 'Single' if single else 'MFJ'
     balance, basis, tradition, opening_loss = (inputs[key] for key in ('D25', 'D51', 'D26', 'D127'))
     results = []
+    unit.assertEqual(projection['BC5'].value, balance)
+    unit.assertEqual(projection['BD5'].value, basis)
     unit.assertEqual(projection['BW5'].value, opening_loss)
     for step in range(1, 4):
         year, row = 2026 + step, 5 + step
@@ -147,6 +149,8 @@ class KansasSignedBrokerageTests(unittest.TestCase):
                     inputs[cell] = value
                 for cell in ('C104', 'C105'):
                     assets[cell] = 0
+                for cell in ('B99', 'B104', 'B105'):
+                    assets[cell] = 0
                 assets['C99'] = '="Draft"'
                 workbook.save(source)
                 assets['C99'] = -1
@@ -156,10 +160,14 @@ class KansasSignedBrokerageTests(unittest.TestCase):
                 assets['C99'] = .05
                 assets['C104'] = .05
                 workbook.save(root / 'equal-yield.xlsx')
+                assets['C99'] = '="Draft"'
+                inputs['B10'], inputs['B53'] = 66, 65
+                workbook.save(root / 'before-retirement.xlsx')
             saved = root / 'saved'
             saved.mkdir()
             cases = {'cash.xlsx': (False, False), 'total-loss.xlsx': (False, False),
-                     'zero.xlsx': (True, True), 'equal-yield.xlsx': (True, False)}
+                     'zero.xlsx': (True, True), 'equal-yield.xlsx': (True, False),
+                     'before-retirement.xlsx': (True, True)}
             for filename, expected in cases.items():
                 with self.subTest(filename=filename):
                     path = recalculate(root / filename, saved, root / (filename + '-profile'), str(SOFFICE), 60)

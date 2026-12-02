@@ -61,6 +61,7 @@ def planning_facts(*, annual_end: int | None = None, with_market_receipt: bool =
     basis_check = _signed_basis if brokerage == 'signed' else _nonnegative_gain
     dates = ({row: 2027 + row - FIRST_CASH_ROW for row in range(FIRST_CASH_ROW, annual_end + 1)}
              if annual_end is not None else PLANNING_YEARS)
+    # Projection row 4 contains labels. Row 5 loads the opening balance and basis.
     return {
         row: replace(base, planning_year=year, with_state_columns=annual_end is not None,
                      policy_ref=kansas_market_receipt.policy_ref if with_market_receipt else None,
@@ -122,6 +123,7 @@ def _brokerage_checks(brokerage: Brokerage) -> tuple[tuple[str, str], ...]:
                    (_nonnegative_gain('B25', 'B51'), 'Keep opening basis at or below the brokerage balance'))
     rate_message = ('Use nonnegative yields and a net brokerage return above -100%' if brokerage == 'signed'
                     else 'Use nonnegative yields and a net return above reinvested yield, or zero for all three')
+    # B53 is the plan end age. Rows after that age are blank in the annual preview.
     return (
         (f'AND(EXACT(B{row},"Yes"),NOT(CHOOSE(B4,{entered})))', 'Confirm the brokerage tax facts'),
         basis_check,
