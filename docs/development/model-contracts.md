@@ -423,6 +423,14 @@ Confirm actual 2027 year-end ages, full-year Missouri residence and the standard
 
 The tests read disposable copies of the actual ordered package. They check Single spending plus a dated expense, Joint wage attribution and payroll, and a retired Joint draw from the spouse's account. The rejected cases include missing owner or wage share, a fractional-cent split, changes to the workbook links or federal table, date mismatches and unsupported inputs. [Verify the ordered reader](../../tests/README.md#verify-the-missouri-ordered-reader)
 
+#### Missouri ordered workbook review
+
+The macro-free review copies the ordered **Plan Inputs** positions from a disposable source and reprices the selected 2027 draw on **Missouri 2027**. Use the prepared scenario and select **MO** on **Plan Inputs**. Both tabs show the current review status. Choosing another state or scenario withholds the financial results. Returning to the prepared selection restores the result when the captured facts and the worksheet calculation match. Rebuild from the source plan after changing a reviewed assumption. [Rebuild and verify](../../tests/README.md#verify-the-ordered-missouri-review)
+
+The review reads wages, spending and the opening pre-tax account from the captured ordered cells. It allocates wages and the opening balance to the relevant owners. The workbook calculates federal payroll from those wages, carries six decimal places in dollars and independently applies the forecast Missouri chart and published federal income schedule. **Prepared Evidence** records the source workbook SHA-256, source layout and scenario, assumptions and independent closing comparisons. The portable workbook covers ages 60 to 64 and the existing $75,000 cash and obligation limits. The outcome closes the 2027 cash year before account returns. [Review builder](../../tools/missouri_ordered_review.py)
+
+Calc verified four cases from the ordered workbook, including a Single $525 draw, working Joint payroll of $3,060, a $1,000 draw from a spouse-owned account, and $1,270.053765 of federal payroll. It withheld results across nine state, selector, assumption, chart and selected-draw edits, including text pasted into wages. Restoring MO restored the saved result. The native release workflow and multi-year trials require separate qualification. Windows remains unverified. [Calc cases](../../tests/test_risk_missouri_ordered_review.py)
+
 #### Missouri proposed-draw worksheet
 
 The macro-free developer worksheet accepts literal 2027 inputs for the guarded ordinary-income Single and Joint cases. Each participating owner is 60 to 64 in the cash year. Enter their opening balance, penalty-free access and proposed draw. If the second owner draws, the first owner must use their full accessible amount. The entry check also requires a full-year resident confirmation and the standard-deduction scope. The worksheet applies the sourced federal schedule and an explicitly supplied Missouri chart forecast. [Build and check the worksheet](../../tests/README.md#verify-the-missouri-proposed-draw-worksheet)
@@ -457,6 +465,17 @@ The prepared workbook supports practical balances in the guarded 2027 case. The 
 2. At start, snapshot the verified active assumptions, relevant Excel settings, protection, inspection selection and last complete batch. Reject re-entry. Stage outcomes under the run identity and provide progress at safe yield points. Verify trial IDs, counts, current assumptions, annual closings, representative path identities and report values before committing the complete set. Rank the fixed random trials by ending real balance ascending, first shortfall age ascending with missing last, largest unpaid balance descending, and trial ID ascending. Use the existing nearest-rank positions near the 10th, 50th and 90th percentiles. Compute annual percentile bands across paths and present representative ledgers as complete individual paths. [Runner](../../tools/vba/RunMarketRisk.bas) · [Capture schema](../../tools/native_capture.py)
 3. Derive visibility from the outcome and signature. New or edited inputs yield missing or stale results. Invalid inputs direct users to their settings. An incomplete saved batch directs users to rerun. During a run, show progress in place of a current batch. On success, expose only a complete and matching batch. On cancel or error, restore workbook state and Excel settings, retain the prior batch for inspection, and mark the attempted run cancelled or failed. Retry starts from a fresh snapshot. A previously complete batch can be current again when matching inputs are restored and no blocking execution state remains. [Result status](../../tools/native_results.py) · [Restoration acceptance](../../tests/native_excel_acceptance.py)
 4. Keep Explore at 100 pairs, Final at 1,000, and retain the current custom range. Use a single validated count and seed, complete all stresses in each mode, and label completed mode/count in Summary and PDF. Keep default and stress results auditable when changing view. Users can continue to inspect and refresh saved workbooks in their original version. [Risk guide](../risk-analysis.md)
+
+#### Mac Excel review workbook evidence
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional cases on November 30, 2026. It matched the Single withdrawal and remaining balance, working Joint payroll and closing tax reserve, the spouse-only retirement withdrawal, and fractional payroll. Selecting FL in the Single workbook withheld the calculated result and showed “Choose MO on Plan Inputs.” Restoring MO recovered the same result. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| mo-single | `c1805981cbb6f9496e590a88bed3160f160afe8350477b9ae91cbe7705f70abd` | `3323b7e8da87c55eaf8e8b21ab17f56fcf0b052c0fa6f237ab5dc4bd3f43eca1` |
+| mo-working-joint | `3536f4a7928d3432d5b22e52dfe0931a9c2ed18a9f36e3c672e65b82f561813d` | `6add23c1880ea179453b1b5826f250554e6c8230489706b7d5d163801cff0257` |
+| mo-spouse-owner | `a3095979cebf50203fef0394ef001e1311391b03e8719b277e20fa759fd1269e` | `997bbcd5ff9f700e5f3ee6507f9ab5212c348a6404f148c369ec6d8220a8376f` |
+| mo-fractional-payroll | `2b825933b7348551035833401af7459dda6eecee813ceed0eba637914abebfb9` | `30a5ae9b2f272623be3635987cea21e544a5dd27bca7aa4338f033f8cbbfef12` |
 
 ### Quantitative test strategy
 
