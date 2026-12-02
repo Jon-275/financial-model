@@ -1,0 +1,278 @@
+"""Author the bounded automatic funding search for the combined Oregon quote."""
+
+from collections.abc import Callable
+import re
+from types import ModuleType
+
+from openpyxl.utils.cell import get_column_letter
+
+import oregon_combined_credit_quote as quote
+from oregon_dated_settlement import Year
+from published_tax import SCALARS
+from risk_engine.oregon_marketplace import _PUBLISHED_BANDS, _PUBLISHED_GUIDELINE
+from risk_engine.oregon_tax import _federal_agi_boundaries
+
+
+SHEET = 'Oregon Funding Search'
+BANK = 'Oregon Funding Calc'
+SCHEMA = 'oregon-combined-credit-funding-v1'
+INPUTS = {
+    'B14': 'Cash income before account draws', 'B15': 'Spending including paid premiums',
+    'B16': 'Opening unpaid tax', 'B17': 'Brokerage cash held at cost',
+    'B18': 'Available qualifying IRA balance', 'B19': 'Required IRA withdrawal',
+}
+SCALE = quote.SCALE
+CENT = SCALE // 100
+MAX_UNITS = quote.MAX_AMOUNT * SCALE
+# The bounded formulas use fewer than 100 binary64 operations on dollar
+# amounts below $10 million. This envelope exceeds accumulated rounding
+# noise and is much smaller than the minimum margin rise per active cent.
+EPSILON = '0.00001'
+SEARCH_STEPS = 30
+_QUOTE_ADDRESS = re.compile(r'(?<![A-Z0-9$!])B(\d+)\b')
+
+
+def _adapt(formula: str, resolves: Callable[[int], str]) -> str:
+    """Map the quote template's B-column references to the search bank."""
+    return _QUOTE_ADDRESS.sub(lambda match: resolves(int(match[1])), formula)
+
+
+def _quoted(row: int) -> str:
+    """Read a single raw fact from the shared quote's editor."""
+    return f"'{quote.SHEET}'!$B${row}"
+
+
+class _Bank:
+    """Write search ranges and price every evaluated rank from the common quote."""
+
+    def __init__(self, model: ModuleType, years: dict[int, Year]) -> None:
+        """Pin the quote program and reserve the top rows for search controls."""
+        self.model = model
+        self.program = {row: formula for row, (_, formula) in quote.formulas(years).items() if row != 49}
+        self.columns = {row: get_column_letter(index) for index, row in enumerate(self.program, 5)}
+        self.next_row = 60
+
+    def put(self, address: str, formula: str) -> str:
+        """Expose one formula and return its written coordinate."""
+        self.model.put(BANK, address, f'={formula}')
+        return address
+
+    def fields(self, row: int) -> dict[int, str]:
+        """Bind the per-candidate quote outputs on a bank row."""
+        return {key: f'{column}{row}' for key, column in self.columns.items()}
+
+    def price(self, request: str, enabled: str, *, worksheet_row: int | None = None) -> int:
+        """Allocate a row and quote actual account draws at the requested amount."""
+        if worksheet_row is None:
+            worksheet_row = self.next_row
+            self.next_row += 1
+        row = worksheet_row
+        fields = self.fields(row)
+
+        def resolve(key: int) -> str:
+            """Use the simulated IRA amount and otherwise retain the shared facts."""
+            if key == 23:
+                return f'C{row}/{SCALE}'
+            return fields.get(key, _quoted(key))
+
+        def cell(column: str, formula: str) -> None:
+            """Do not calculate unneeded banks or expose partial figures."""
+            self.put(f'{column}{row}', f'IF({enabled},{formula},"")')
+
+        cell('A', request)
+        cell('B', f'MIN($B$5,MAX(0,A{row}-$B$7))')
+        cell('C', f'MIN($B$6,MAX($B$7,A{row}-B{row}))')
+        cell('D', f'($B$8+B{row}+C{row})/{SCALE}+{fields[7]}-{fields[11]}')
+        for key, formula in self.program.items():
+            cell(self.columns[key], _adapt(formula, resolve))
+        return row
+
+    def bisect(self, low: str, high: str, enabled: str,
+               predicate: Callable[[int], str]) -> tuple[str, str]:
+        """Use at most 30 steps on a cent interval of at most one billion ranks."""
+        for _ in range(SEARCH_STEPS):
+            row = self.next_row
+            left = self.put(f'AA{row}', f'IF({enabled},{low},"")')
+            right = self.put(f'AB{row}', f'IF({enabled},{high},"")')
+            middle = self.put(f'AC{row}', f'IF({enabled},INT(({left}+{right})/2),"")')
+            self.price(f'{middle}*{CENT}', f'AND({enabled},{left}<{right})')
+            first = predicate(row)
+            low = self.put(f'AD{row}', f'IF({enabled},IF({left}={right},{left},IF({first},{left},{middle}+1)),"")')
+            high = self.put(f'AE{row}', f'IF({enabled},IF({left}={right},{right},IF({first},{middle},{right})),"")')
+        return low, high
+
+
+def _cash(address: str) -> str:
+    """Read a designated literal cash cell from the funding sheet."""
+    return f"'{SHEET}'!{address}"
+
+
+def _jumps(bank: _Bank, years: dict[int, Year], joint: str) -> list[str]:
+    """Return the exact first cent in each new ACA or Oregon tax regime."""
+    def rank(numerator: str, denominator: int, *, strict: bool = False) -> str:
+        """Clip a rational income crossing into the whole-cent request range."""
+        crossing = f'({numerator})/{denominator}'
+        first = f'INT({crossing})+1' if strict else f'-INT(-({crossing}))'
+        return f'MAX(0,MIN($B$10,{first}))'
+
+    def dollars(edge: str, *, strict: bool = False) -> str:
+        """Translate an integer-dollar AGI edge after at-cost brokerage."""
+        return rank(f'({edge})*{SCALE}+$B$5-$B$3', CENT, strict=strict)
+
+    aca = [rank(f'{ratio}*$B$11+100*($B$5-$B$3)', 100*CENT, strict=ratio == 400)
+           for ratio in (100, *(round(end*100) for _, end, _, _ in _PUBLISHED_BANDS))]
+    single_exempt, single_caps = _federal_agi_boundaries(False)
+    joint_exempt, joint_caps = _federal_agi_boundaries(True)
+    tax = [dollars(f'IF({joint},{joint_exempt},{single_exempt})', strict=True)]
+    tax.extend(dollars(f'IF({joint},{j},{s})') for j, s in zip(joint_caps, single_caps, strict=True))
+    early = [dollars(f'$B$12+{_chart_edge(years, joint, index)}', strict=True) for index in (0, 1)]
+    upper = _upper_chart(bank, years, joint)
+    return ['0', *aca, *tax, *early, upper, '$B$10']
+
+
+def _chart_edge(years: dict[int, Year], joint: str, index: int) -> str:
+    """Read the inclusive chart threshold for the selected filing and year."""
+    single = _adapt(quote.dated_formula(years, f'A{21+index}'), _quoted)
+    married = _adapt(quote.dated_formula(years, f'A{27+index}'), _quoted)
+    return f'IF({joint},{married},{single})'
+
+
+def _upper_chart(bank: _Bank, years: dict[int, Year], joint: str) -> str:
+    """Find and certify both sides of the upper Oregon taxable-income jump."""
+    edge = _chart_edge(years, joint, 2)
+    bank.put('B13', edge)
+    ready = '$B$2="OK"'
+
+    def exceeds(row: int) -> str:
+        """Use the integer chart comparison when the statutory cap is binding."""
+        fields = bank.fields(row)
+        return (f'IF({fields[43]}-{fields[42]}>{EPSILON},'
+                f'{fields[34]}>($B$12+$B$13+{fields[42]})*{SCALE},'
+                f'NOT(GESTEP($B$13,{fields[45]})))')
+
+    result, _ = bank.bisect('0', '$B$10', ready, exceeds)
+    low = bank.price(f'MAX(0,{result}-1)*{CENT}', ready)
+    high = bank.price(f'MIN($B$10-1,{result})*{CENT}', ready)
+
+    def certified(row: int) -> str:
+        """Reject near-equality unless an exact cap or ordinary-income bound settles it."""
+        fields = bank.fields(row)
+        return (f'OR({fields[34]}<=($B$12+$B$13)*{SCALE},'
+                f'{fields[43]}-{fields[42]}>{EPSILON},ABS({fields[45]}-$B$13)>{EPSILON})')
+
+    bank.put('B14', f'IF({ready},AND({certified(low)},{certified(high)}),FALSE())')
+    return result
+
+
+def _interval(bank: _Bank, low: str, high: str) -> tuple[int, str]:
+    """Return a certified funded-first cent or the highest-margin cent of a continuous interval."""
+    live = f'AND($B$2="OK",$B$14,{low}<={high})'
+    endpoint = bank.price(f'({high})*{CENT}', live)
+    funded = f'IF({live},GESTEP(D{endpoint},{EPSILON}),FALSE())'
+    start, _ = bank.bisect(low, high, funded, lambda row: f'GESTEP(D{row},0)')
+    selected = bank.price(f'IF({funded},{start},{high})*{CENT}', live)
+    prior = bank.price(f'(A{selected}/{CENT}-1)*{CENT}', f'AND({funded},A{selected}>{low}*{CENT})')
+    certified = (f'IF({live},AND(ABS(D{endpoint})>{EPSILON},'
+                 f'IF({funded},D{selected}>{EPSILON},D{selected}<-{EPSILON}),'
+                 f'IF(AND({funded},A{selected}>{low}*{CENT}),D{prior}<-{EPSILON},TRUE())),TRUE())')
+    return selected, certified
+
+
+def _configure_controls(bank: _Bank, years: dict[int, Year], joint: str) -> None:
+    """Bind exact balances and establish that each chart predicate crosses only once."""
+    bank.put('B3', f'ROUND({_quoted(22)}*{SCALE},0)')
+    bank.put('B5', f'ROUND({_cash("$B$17")}*{SCALE},0)')
+    bank.put('B6', f'ROUND({_cash("$B$18")}*{SCALE},0)')
+    bank.put('B7', f'ROUND({_cash("$B$19")}*{SCALE},0)')
+    net = '-'.join(f'ROUND({_cash(f"$B${row}")}*{SCALE},0)' for row in (14, 15, 16))
+    bank.put('B8', net)
+    bank.put('B9', 'B5+B6')
+    bank.put('B10', f'INT(B9/{CENT})+1')
+    bank.put('B11', f'IF({joint},{_PUBLISHED_GUIDELINE["MFJ"]},{_PUBLISHED_GUIDELINE["Single"]})*({SCALE}+{_quoted(17)})')
+    bank.put('B12', _adapt(bank.program[44], _quoted))
+    facts = ','.join(quote._money(_cash(address)) for address in INPUTS)
+    liquidity = f'AND({facts},B7<=B6,B3+B9<={MAX_UNITS})'
+    # Below the second chart root target, ordinary and tentative federal tax
+    # are both zero. Above either low root, federal tax rises more slowly than
+    # AGI, so even losing all ACA cannot recross. The upper chart is beyond
+    # the last ACA-covered AGI and uses the ordinary monotone predicate.
+    lower = _chart_edge(years, joint, 1)
+    upper = _chart_edge(years, joint, 2)
+    lowest_federal_deduction = f'IF({joint},{SCALARS[231][1]},{SCALARS[232][1]})'
+    lowest_amt_exemption = f'IF({joint},{SCALARS[235][1]},{SCALARS[236][1]})'
+    proof = f'AND(B12+{lower}<=MIN({lowest_federal_deduction},{lowest_amt_exemption}),4*B11<(B12+{upper})*{SCALE})'
+    bank.put('B2', f'IFERROR(IF({_quoted(5)}<>"OK",{_quoted(5)},IF(NOT({liquidity}),'
+             f'"Check the exact cash and account amounts",IF({proof},"OK","Oregon chart scope is unverified"))),'
+             '"Check the funding facts")')
+
+
+def _choose(bank: _Bank, selected: list[int], certificates: list[str]) -> None:
+    """Select the earliest funded request or earliest unambiguous highest margin."""
+    for index, row in enumerate(selected, 1):
+        bank.put(f'M{index}', f'IF(ISNUMBER(D{row}),D{row},"")')
+        bank.put(f'N{index}', f'IF(AND(ISNUMBER(D{row}),D{row}>{EPSILON}),A{row},"")')
+    margins = f'M1:M{len(selected)}'
+    funded = f'N1:N{len(selected)}'
+    bank.put('B16', f'COUNT({funded})>0')
+    bank.put('B17', f'MAX({margins})')
+    best = ','.join(f'IF(AND(ISNUMBER(D{row}),D{row}=B17),A{row},{MAX_UNITS+1})' for row in selected)
+    bank.put('B18', f'IF(B16,MIN({funded}),MIN({best}))')
+    comparable = ','.join(f'IF(AND(ISNUMBER(D{row}),D{row}>=B17-2*{EPSILON}),'
+                          f'MAX(B7,A{row})=MAX(B7,B18),TRUE())' for row in selected)
+    bank.put('B19', f'IFERROR(IF(B2<>"OK",B2,IF(AND(B14,{",".join(certificates)},IF(B16,TRUE(),AND({comparable}))),'
+             'IF(B16,"Funded","Unfunded"),"Funding comparison is too close to certify")),"Check the funding calculation")')
+
+
+def configure(model: ModuleType, years: dict[int, Year]) -> None:
+    """Add the automatic search, auditable probe bank and selected quote."""
+    model.MODULES.extend((SHEET, BANK))
+    bank = _Bank(model, years)
+    joint = f'EXACT({_quoted(16)},"Joint")'
+    _configure_controls(bank, years, joint)
+    points = _jumps(bank, years, joint)
+    # Duplicated thresholds produce empty intervals. Using first new ranks
+    # makes the last cent on the old side enter a different cash comparison.
+    for index, point in enumerate(points, 1):
+        bank.put(f'L{index}', point)
+        bank.put(f'K{index}', f'SMALL($L$1:$L${len(points)},{index})')
+    selected = []
+    certificates = []
+    for index in range(1, len(points)):
+        row, proof = _interval(bank, f'K{index}', f'K{index+1}-1')
+        selected.append(row)
+        certificates.append(proof)
+    for request in ('0', '$B$7', '$B$7+$B$5', '$B$9'):
+        row = bank.price(request, 'AND($B$2="OK",$B$14)')
+        selected.append(row)
+        certificates.append(f'ABS(D{row})>{EPSILON}')
+    _choose(bank, selected, certificates)
+    picked = bank.price('$B$18', 'OR($B$19="Funded",$B$19="Unfunded")')
+
+    def put(address: str, value: str, style: str = 'report_caption') -> None:
+        """Write the search result or a literal cash field."""
+        model.put(SHEET, address, value, style)
+
+    put('A1', 'Fund a year with both Oregon credits', 'report_title')
+    put('A2', 'Enter the household on Oregon Credit Quote and the cash facts below. Inspect that quote for the selected draw.')
+    put('A4', 'Certified funding result', 'detail_band')
+    bank_ref = f"'{BANK}'!"
+    for row, label, expression in (
+        (5, 'Readiness', f'{bank_ref}B19'), (6, 'Selected request', f'{bank_ref}A{picked}/{SCALE}'),
+        (7, 'Brokerage withdrawal', f'{bank_ref}B{picked}/{SCALE}'), (8, 'IRA withdrawal', f'{bank_ref}C{picked}/{SCALE}'),
+        (9, 'Cash after spending and tax', f'{bank_ref}D{picked}'),
+        (10, 'Unpaid spending and tax', f'MAX(0,-{bank_ref}D{picked})'),
+    ):
+        put(f'A{row}', label, 'label')
+        if row == 5:
+            put('B5', f'={expression}')
+        else:
+            put(f'B{row}', f'=IF(OR(B5="Funded",B5="Unfunded"),{expression},"")', 'quote_amount')
+    put('A13', 'Cash and account facts', 'detail_band')
+    for address, label in INPUTS.items():
+        put('A' + address[1:], label, 'label')
+        put(address, '', 'quote_amount_input')
+    put('C14', 'Enter amounts in dollars to four decimal places.')
+    put('C17', 'Enter at-cost brokerage cash only.')
+    put('C19', 'Enter 0 when no IRA distribution is required.')
+    model.put('Risk_Data', 'Z2', SCHEMA, 'note')
+    model.put('README', 'B15', 'Open Oregon Funding Search and Oregon Credit Quote for the combined estimate.', 'report_caption')
