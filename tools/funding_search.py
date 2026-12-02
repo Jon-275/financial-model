@@ -7,6 +7,7 @@ import re
 from types import ModuleType
 
 import oregon_dated_settlement
+import oregon_ira_credit_worksheet
 import oregon_workbook
 from openpyxl.formula.tokenizer import Tokenizer
 from openpyxl.utils.cell import column_index_from_string, coordinate_from_string, get_column_letter as L
@@ -36,10 +37,12 @@ def columns(tax: ModuleType, *, kansas_2027: bool = False) -> dict[str, str]:
     return {**BASE_COLUMNS,**{key:L(i) for i,key in enumerate(_extra_headers(tax, kansas_2027),27)}}
 
 
-def oregon_columns(tax: ModuleType) -> dict[str, str]:
+def oregon_columns(tax: ModuleType, *, ira_credit: bool = False) -> dict[str, str]:
     """Add separate probe columns for the Oregon quote's intermediate amounts."""
     base = columns(tax)
-    extra = oregon_dated_settlement.QUOTE_COLUMNS
+    extra = oregon_dated_settlement.QUOTE_COLUMNS.copy()
+    if ira_credit:
+        extra[oregon_ira_credit_worksheet.CREDIT_KEY] = oregon_ira_credit_worksheet.CREDIT_COLUMN
     if base.keys() & extra.keys() or set(base.values()) & set(extra.values()):
         raise ValueError('Oregon quote intermediates must use distinct probe columns.')
     return base | extra
@@ -85,7 +88,8 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
         if first != 2 and kansas_2027.planning_year is None:
             raise ValueError('The Kansas worksheet candidate supports one funding year.')
     with_kansas_details = kansas and not kansas_2027.with_state_columns
-    col=oregon_columns(tax) if oregon_year is not None else columns(tax, kansas_2027=with_kansas_details)
+    col = (oregon_columns(tax, ira_credit=oregon_year.ira_credit) if oregon_year is not None
+           else columns(tax, kansas_2027=with_kansas_details))
     extra_count = len(_extra_headers(tax, with_kansas_details))
     p,prev,cash,h=(c[k] for k in ('p','prev','cash','health'))
     base_enabled=c['active']; cap=cash('K'); mandatory=p('T'); trad_limit=cash('I'); broker_cap=cash('H')

@@ -42,6 +42,11 @@ def author(plan, destination):
         E.SubElement(types, f'{{{T}}}Override', PartName='/' + part,
                      ContentType='application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml')
         root = E.Element(f'{{{X}}}worksheet', nsmap={None: X, 'r': R})
+        widths = plan.get('column_widths', {}).get(name)
+        if widths:
+            columns = E.SubElement(root, f'{{{X}}}cols')
+            for column, width in enumerate(widths, 1):
+                E.SubElement(columns, f'{{{X}}}col', min=str(column), max=str(column), width=str(width), customWidth='1')
         data = E.SubElement(root, f'{{{X}}}sheetData')
         rows = defaultdict(list)
         for address, value in plan['cells'].get(name, {}).items():

@@ -1,6 +1,7 @@
 """Check the separate Kansas market candidate and policy transaction."""
 
 from contextlib import redirect_stderr
+from dataclasses import replace
 from io import StringIO
 from pathlib import Path
 from subprocess import run
@@ -8,12 +9,12 @@ from sys import executable
 from tempfile import TemporaryDirectory
 import unittest
 
-from kansas_native_acceptance import CASES, check_inputs
+from kansas_native_acceptance import CASES, check_inputs, check_policy
 from risk_engine.scenario import ScenarioError, load_scenario, load_state_runtime_scenario
 from test_risk_kansas_standard_stresses import ALLOCATION, SETTINGS, dated
 from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
-from xlsx_read import Workbook
+from xlsx_read import Workbook, col_letter
 
 from model_plan import _arguments
 from package_macro import _runner_source, package_macro, verify_project
@@ -74,10 +75,11 @@ class KansasMarketRunnerTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, 'dedicated preflight'):
                 package_macro(workbook, out / 'wrong-runner.xlsm')
-            altered = out / 'altered.xlsx'
-            prepare_xlsx(workbook, altered, {'Kansas_Market_Receipt': {'Q9': 999}})
-            with self.assertRaisesRegex(ValueError, 'altered fiscal receipt'):
-                package_macro(altered, out / 'altered.xlsm', kansas_market_preflight=True)
+            for address, substitute in (('Q9', 999), ('A121', 'Changed household tax facts')):
+                altered = out / f'altered-{address}.xlsx'
+                prepare_xlsx(workbook, altered, {'Kansas_Market_Receipt': {address: substitute}})
+                with self.assertRaisesRegex(ValueError, f'altered fiscal receipt at Kansas_Market_Receipt!{address}'):
+                    package_macro(altered, altered.with_suffix('.xlsm'), kansas_market_preflight=True)
 
             saved = out / 'saved'
             saved.mkdir()
@@ -107,6 +109,21 @@ class KansasMarketRunnerTests(unittest.TestCase):
                         self.assertIs(cached['Kansas_Market_Receipt']['B5'].value, True)
                         self.assertIs(cached['Kansas_Market_Receipt']['B7'].value, False)
                         self.assertIn(cached['Trial_Funding_Calc']['BA1232'].value, ('', None))
+                        if name == 'single-2':
+                            receipt = cached['Kansas_Market_Receipt']
+                            for row in range(9, 122):
+                                for live_column, saved_column in zip(range(5, 9), range(10, 14), strict=True):
+                                    cell = receipt[f'{col_letter(live_column)}{row}']
+                                    receipt.rows.setdefault(row, {})[saved_column] = replace(
+                                        cell, coordinate=f'{col_letter(saved_column)}{row}', formula=None)
+                            receipt.rows[6][2] = replace(receipt['B6'], value='matching', formula=None)
+                            receipt.rows[7][2] = replace(receipt['B7'], value=True, formula=None)
+                            check_policy(cached, inputs)
+                            original = receipt['M121']
+                            for changed in (replace(original, value=102), replace(original, formula='101')):
+                                receipt.rows[121][13] = changed
+                                with self.assertRaisesRegex(ValueError, 'row 121'):
+                                    check_policy(cached, inputs)
 
 
 if __name__ == '__main__':

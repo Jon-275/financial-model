@@ -20,18 +20,16 @@ Rebuild after changing the source or template. The builder uses the fictional `w
 ```sh
 mkdir -p scratch
 build_dir=$(mktemp -d scratch/build.XXXXXXXX)
-bash tools/build_model.sh --ordered-inputs-candidate workbook/build-template.xlsx "$build_dir/retirement-model.xlsm"
+bash tools/build_model.sh --ordered-state-catalog-candidate workbook/build-template.xlsx "$build_dir/retirement-model.xlsm"
 ```
 
-The ordered build produces an audited Florida Single example with 1,000 paired paths. Use `--state-filing-candidate` to reproduce the v1.3.0 layout. The second and third examples are California Joint. Use the runnable release candidate to compare all four choices in Calc.
+The ordered state catalog build produces an audited Texas Single example with 1,000 paired paths. The other two examples are California Joint. Use the release candidate to compare all six state and filing combinations in Calc. The `--ordered-inputs-candidate` mode builds the CA/FL v1.4.0 layout, and `--state-filing-candidate` builds the v1.3.0 layout.
 
 ```sh
 PYTHONPATH=tools python3 tests/state_filing_preview_acceptance.py "$build_dir/retirement-model.xlsm" --runtime
 ```
 
-The Texas annual preview is a calculation workbook without a macro. Use it to compare Joint and Single
-plans in California, Florida and Texas and to inspect individual trials. Saved market results require
-separate qualification. Build it and a matching CA/FL preview from the same fictional template.
+The earlier Texas annual preview is a calculation workbook without a macro. Use it to reproduce the annual and live-trial comparison against the earlier CA/FL preview. Build both from the same fictional template.
 
 ```sh
 for mode in state-filing-preview texas-annual-preview; do
@@ -56,7 +54,7 @@ Use `--test-kansas-dated-settlement` with `model_plan.py` for the macro-free wor
 PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_dated_settlement.py'
 ```
 
-Calc and Mac Excel matched the withdrawals, tax, closing balances and unpaid spending to the independent calculation for Single and Joint. The preview covers full-year residency, ordinary wages, cash retirement income and brokerage held at cost with no income. It keeps trial inspection and saved market results unavailable. Windows remains unverified.
+Calc and Mac Excel matched the withdrawals, tax, closing balances and unpaid spending to the independent calculation for Single and Joint. The preview covers full-year residency, ordinary wages, cash retirement income and brokerage held at cost with no income. It keeps trial inspection and saved market results unavailable. Windows remains unverified. [Mac saves](../docs/development/state-expansion-plan.md#dated-kansas-annual-workbook-verification)
 
 The Single example carried $16,967.31 of unpaid spending from 2027 into 2028. Its 2028 traditional withdrawal of $36,457.53 covered the carried amount and current bills. In the Joint example, the spouse reached 65 in 2028. The model applied the second age-based deduction, calculated $1,904.16 of Kansas tax, and drew $2,154.55 from the traditional account.
 
@@ -68,7 +66,7 @@ Build with `--test-kansas-full-horizon` to use a continuous plan with 2026 openi
 PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_full_horizon.py'
 ```
 
-Calc and Mac Excel matched 43 Single and 37 Joint cash years to the independent calculation. The Joint fixture places the traditional account under the spouse. In that plan, required distributions start when the spouse reaches 73. The worksheets withheld results for a plan ending at 106. Windows remains unverified.
+Calc and Mac Excel matched 43 Single and 37 Joint cash years to the independent calculation. The Joint fixture places the traditional account under the spouse. In that plan, required distributions start when the spouse reaches 73. The worksheets withheld results for a plan ending at 106. Windows remains unverified. [Mac saves](../docs/development/state-expansion-plan.md#dated-kansas-annual-workbook-verification)
 
 ## Verify Kansas live trials
 
@@ -82,13 +80,13 @@ Calc and Mac Excel matched the base plan and the three admitted trials to the in
 
 ## Verify the Kansas policy receipt
 
-Use `--test-kansas-market-receipt` for the macro-free diagnostic. `Kansas_Market_Receipt` lists the protected published amounts and rates used by the funding calculation, the selected residency and pension facts, and the forecast basis for each year. It checks the base year and inspected trial against the fiscal calendar through the longest eligible stress.
+Use `--test-kansas-market-receipt` for the macro-free diagnostic. `Kansas_Market_Receipt` records the protected Kansas tax figures, selected residence, total and exempt pension amounts, and pension start and end ages. It records the spouse’s age for Joint plans. It also checks base and inspected trial years against the fiscal calendar through the longest eligible stress.
 
 ```sh
 PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_market_receipt.py'
 ```
 
-The test copies the current receipt into a disposable workbook. It checks that an inactive scenario edit leaves the selected plan’s receipt current. Changing active facts makes the receipt stale. Altering a protected tax figure invalidates it and withholds annual and trial results. The workbook cannot save a market batch.
+The Calc test copies the current receipt into a disposable workbook. Edits to an inactive scenario or the unused spouse age on a Single plan leave the receipt current. Joint spouse age and each pension fact make it stale when changed. A copy missing the new household row is stale. Altering a protected tax figure invalidates the receipt and withholds annual and trial results. Saved market batches remain unavailable.
 
 On November 30, 2026, Excel for Mac 16.115.26112215 saved and reopened three fictional copies from source `97daec109f7e5c52a0d8a5262fc62165190187f6`. The independent comparison checked annual and trial tax, required distributions and policy years through 2030. A separate Calc save matched each result. Windows remains unverified.
 
@@ -242,11 +240,18 @@ Use `joint` for the matching Joint fixture. Calc verified the active variable Si
 | Single | 5.782 s | `d1200b82e158575e12a6ebddaa74e03d196657f8e04855991a8d22855cf1e7a9` | `6299d79cd083c5ca14af24f03623c9502574b9ad385ee7de0c9d6e5270f740c0` |
 | Joint | 5.948 s | `6c2c9a2a6f89d32adb2d5ec09a84e1de31fa570750263c84ec1914f5efcbff2a` | `f2ac2c620bddf612e97d338f0856b7be0b759760de58accac70c710e8e7afd31` |
 
+On December 1, Mac Excel reran both filing profiles with the added household receipt fields for spouse age and pension. Each 1,000-pair run saved and reopened with all 33 stresses, 2,033 total outcomes, three ranked funding ledgers and 53,002 independently priced values. The reopened receipt matched. Removing the final household link caused the package check to refuse the workbook.
+
+| Profile and pairs | VBA elapsed | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | ---: | --- | --- |
+| Single, 1,000 | 216.646 s | `407d367c09e0cd3a4d050672c10448531d98a5e6d2af3d9fe9d00da81dbaec4e` | `b28c7c6f87ac8c4ffbece43e339eb14cf95eb55106f0cbaa4e8f8cc53f56e613` |
+| Joint, 1,000 | 234.816 s | `606c07537506e5f465c003170406df1e9d2cdb12a63caa7f11e17f2698180244` | `1f796df56a1f093a83b59a44549e665e7683ab053ef2baec758d8f23f88bcd98` |
+
 ## Verify ordered inputs
 
-Build the base-plan preview from the fictional template. The published
-workbook and native runner keep their current layout until release
-qualification.
+Build the macro-free preview from the fictional template to test the layout and
+base projection. Use the [ordered workbook build](#build-the-workbook) for
+native runner checks.
 
 ```sh
 mkdir -p scratch
@@ -262,6 +267,96 @@ opening year, state and filing dropdowns and ages. Add the worked expense,
 switch scenarios, save a disposable copy, and inspect the result in Summary
 and the 2032 projection row.
 
+## Verify the Missouri proposed-draw worksheet
+
+Build a disposable macro-free worksheet with an explicit assumption for the missing October 2025 CPI-U. Open **Missouri 2027** to enter a fictional Single or Joint case and a proposed withdrawal. Keep the opening state, amounts and ages in scope. Read **Input check**, then **Cash direction** and the dated closing balances. The **MO Calculation** sheet contains the forecast chart and the tax and payment formulas.
+
+```sh
+mkdir -p scratch
+python3 tools/missouri_worksheet.py scratch/missouri-2027.xlsx --october-2025-cpi 324.800
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_missouri_worksheet.py'
+```
+
+The worksheet prices an entered draw. Use the independent Python search to select a draw. The Calc check reconciles tax, owner allocations, cash direction and the 2028 opening, including exact payment and fractional carry. Directly entering 2028 or a formula in an input withholds the quote. [Scope and sources](../docs/development/model-contracts.md#missouri-proposed-draw-worksheet)
+
+### Verify automatic Missouri draws
+
+Pass `--automatic-draw` to build the internal mode for up to $25 of combined accessible balances. Enter the actual balances and first draw owner on **Missouri 2027**. Read **Selected draw**, **Cash direction**, and **Draw selection**. **MO Draw Search** shows the tested cents and their margins.
+
+```sh
+python3 tools/missouri_worksheet.py scratch/missouri-automatic.xlsx --october-2025-cpi 324.800 --automatic-draw
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_missouri_worksheet.py'
+```
+
+The Calc check compares the selected draw and dated opening with the independent exhaustive search. It exercises the first funded result, the least unpaid result, both draw orders, the final cent at the scope limit, and a draw formula overwritten by hand. [Selection rules and follow-up](../docs/development/model-contracts.md#missouri-automatic-workbook-draws)
+
+### Verify prepared Missouri draws at larger balances
+
+Use the scoped Python interval search to prepare a portable workbook at larger accessible balances. Save these fictional inputs as `scratch/missouri-interval-case.json` from the repository root. The example puts $20,000 of accessible retirement savings behind a Single case with a federal deduction cliff. [Worksheet input labels](#verify-the-missouri-proposed-draw-worksheet)
+
+```json
+{"B11": 49999.98, "B12": 35000, "B13": 20000, "B16": 0, "B17": 0, "B18": 0, "B19": 0, "B20": 44908.93}
+```
+
+```sh
+mkdir -p scratch
+python3 tools/missouri_interval_worksheet.py scratch/missouri-interval.xlsx \
+  --case-json scratch/missouri-interval-case.json \
+  --federal-workbook workbook/retirement-model.xlsm --october-2025-cpi 324.800
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_missouri_interval_worksheet.py'
+```
+
+Read **Prepared owner draw**, **Cash direction** and the 2028 opening on **Missouri 2027**. **MO Interval Receipt** records the input snapshot, the margins of the visited intervals, and the preceding cent where applicable. Rebuild from the case JSON after an edit. The Calc check reprices the prepared draw and withholds results if the facts or owner or tax closing do not reconcile. [Limits and evidence](../docs/development/model-contracts.md#missouri-prepared-interval-workbook)
+
+### Verify the two-year Missouri workbook
+
+Save this fictional case as `scratch/missouri-two-year-case.json`. The first
+year supplies the opening facts. The second supplies current wages, bills,
+scope confirmation, each owning account's accessible balance, payroll tax, and
+first draw owner.
+
+```json
+{
+  "2027": {
+    "B4": 2027, "B5": "Joint", "B6": 1, "B7": 1, "B10": 61, "C10": 61,
+    "B11": 10000, "C11": 5000, "B12": 1000, "C12": 2000,
+    "B13": 100, "C13": 50, "B16": 500, "B17": 0, "B18": 0, "B19": 0, "B20": 20000
+  },
+  "2028": {
+    "B6": 1, "B7": 1, "B11": 22000, "C11": 12000,
+    "B13": 900, "C13": 1950, "B16": 700, "B20": 30000
+  }
+}
+```
+
+```sh
+mkdir -p scratch
+python3 tools/missouri_two_year_worksheet.py scratch/missouri-two-year.xlsx \
+  --case-json scratch/missouri-two-year-case.json --federal-workbook workbook/retirement-model.xlsm \
+  --october-2025-cpi 324.800 --2028-federal-index 1.024
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_two_year_worksheet
+```
+
+Check **Input check** on each year and open **Prepared Evidence**. The Joint
+case carries $5,350 of bills from 2027. In 2028, it draws $900 and $1,378.37
+from the two accounts, pays the old bills, and records $571.63 in the second
+account at the 2029 opening. Rebuild from the source JSON to edit the case.
+The 2028 closing is the last calculated year. [Scope and verification](../docs/development/model-contracts.md#missouri-two-year-prepared-workbook)
+
+Run the separate Python age-65 settlement and phaseout tests with `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_senior_owner`. [Senior scope and sources](../docs/development/model-contracts.md#missouri-senior-owner-settlement)
+
+### Verify the Missouri ordered reader
+
+The Python tests use disposable copies of the tracked ordered workbook. The
+fixtures include the literal Missouri label, an explicit 2027 forecast and
+reviewed owner-specific facts. They verify the chosen scenario's spending,
+payroll, wage shares and sole traditional account owner. The independent
+settlement covers the first cash year before investment returns. [Scope and inputs](../docs/development/model-contracts.md#missouri-ordered-workbook-reader)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_inputs
+```
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.
@@ -276,7 +371,7 @@ The v4 compatibility tests load the workbook from the pinned v1.2.0 release comm
 
 GitHub recalculates sample plans in LibreOffice and compares them with expected results. A failure lists the command and case. Follow the separate annual review for tax changes. [Workbook checks workflow](../.github/workflows/workbook-checks.yml) · [Annual tax review](../docs/annual-tax-review.md)
 
-Open a pull request into `main`. **Workbook checks**, **Greptile Review** and **Gemini Review** must pass on the latest commit. Address every open review thread before merging. [Branch rules](https://github.com/Jon-275/financial-model/rules/27295551)
+Open a pull request into `main`. **Workbook checks**, **Greptile Review**, **Gemini Review** and **drift / Repository drift check** must pass on the latest commit. Address every open review thread before merging. [Branch rules](https://github.com/Jon-275/financial-model/rules)
 
 ## Use dev-loop during development
 
@@ -293,13 +388,13 @@ devloop changelog check
 3. After committing, run `devloop size --base origin/main`, or use the predecessor ref for a stacked pull request. The pilot uses an 800-line budget. A workbook or PDF is binary and counts as zero lines, so describe the changes and link the validation evidence in the pull request.
 4. Wait for reviewers on the current commit. Reply to findings with `accepted:` or `rejected:` and explain the fix or decision. Batch fixes into one push per review round.
 
-The [pilot workflow](../.github/workflows/devloop.yml) reports instruction drift, PR size and changelog validation. Treat its results as advisory during the pilot. Use `devloop sync` after editing `devloop.toml` or a project skill, then commit the generated updates with the source change. Keep `.githooks` enabled for the workbook privacy check. Before preparing a release, use `devloop changelog build --dry-run` to preview the notes.
+The separate [repository drift check](../.github/workflows/drift-check.yml) is required. The [hygiene workflow](../.github/workflows/devloop.yml) reports drift, PR size and changelog validation. Use `devloop sync` after editing `devloop.toml` or a project skill, then commit the generated updates with the source change. Keep `.githooks` enabled for the workbook privacy check. Before preparing a release, use `devloop changelog build --dry-run` to preview the notes.
 
 Use the normal repository identity for commits. Keep coding-tool attribution out of commit metadata, messages and pull request descriptions. The repository setting disables automatic commit trailers.
 
 ## Verify a changed workbook in Excel
 
-1. Open a test copy in **desktop Excel for Mac** without a repair prompt. Go from **Start Here** to **Inputs**. Change an input and the end age. Check that **Summary** updates, **Annual Detail** ends at that age and old market results become out of date.
+1. Open a test copy in **desktop Excel for Mac** without a repair prompt. Go from **Start Here** to **Plan Inputs**. Change an input and **Plan through age**. Check that **Summary** updates, **Annual Detail** ends at that age and old market results become out of date.
 2. Review **Asset_Allocation** and **Risk_Settings**, then choose **Run market risk** on **Summary**. Test **Cancel**, rerun and save when the status says **Risk results are current**. If market calculations changed, compare saved results with an independent reference using the same fictional inputs and seed. [Market result comparison](native_excel_acceptance.py)
 3. Switch dollar views on **Summary**. Preview all six pages on Letter and A4, including both decision records. Record the Excel version, checks performed and checks still open in the pull request. [Print instructions](../docs/model-guide.md#print-your-plan)
 
@@ -369,20 +464,40 @@ checks on Inputs to review eligibility. Saved market results remain disabled.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_dated_settlement
 ```
 
-Use `--test-oregon-dated-marketplace` to compare Single Oregon plans with
-confirmed Marketplace eligibility in 2027 or 2028. Choose detailed healthcare
-and enter the gross annual enrollment premium and primary-only benchmark.
-Use rows 148–149 on Inputs to enter 0 or 1 for each active year. Enter 1 only
-for a retired adult under 65 with confirmed full-year eligibility across the
-modeled income range. Confirm Oregon public coverage, Medicare and employer
-coverage before entering 1. The 2027 calculation uses the 2026 HHS guideline
-and 2027 federal contribution rates. The 2028 estimate indexes the guideline
-by the path's 2027 inflation and carries the contribution rates forward.
-Trial 1 and the fixed 4% inflation trial 2201 are available for inspection.
+Use `--test-oregon-dated-marketplace` to compare Single and Joint Oregon
+plans with confirmed Marketplace eligibility in 2027 or 2028. Choose detailed
+healthcare and enter each gross annual enrollment premium and the benchmark
+for the adults receiving the credit. Use Inputs rows 148–149 for the primary
+filer and rows 150–151 for the spouse. Enter 0 or 1 for each active year.
+Single filers can leave spouse rows empty. Enter 1 only for a retired adult
+under 65 with confirmed full-year eligibility across the modeled income range.
+Confirm Oregon public coverage, Medicare and employer coverage before entering
+1. The poverty guideline follows the tax household, including an uncovered
+spouse on a Joint return.
+
+The 2027 calculation uses the 2026 HHS guideline and 2027 federal contribution
+rates. The 2028 estimate indexes the guideline by the path's 2027 inflation and
+carries the contribution rates forward. Trial 1 and the fixed 4% inflation
+trial 2201 are available for inspection. Saved market batches are disabled in
+this mode.
 
 ```sh
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_dated_marketplace
 ```
+
+Use `--test-oregon-ordered-marketplace` to build the same dated diagnostic
+with the ordered Plan Inputs form. Follow **Oregon state details** in the
+section index. Enter each active year’s eligibility by adult and the Oregon
+assessable hours for any worker with wages. Use the same scenario column on
+both sheets. The existing Plan Inputs form still ends with one-time expenses.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_ordered_marketplace
+```
+
+The independent reader `oregon_ordered_reader.read_details` checks the written
+entries, dates and adult labels and reconciles them with the saved calculation.
+This preview is macro-free. Native saved market batches are disabled.
 
 To replay the Mac check from the repository root, build a disposable package and
 generate the two fictional fixtures.
@@ -435,6 +550,40 @@ full-horizon preview keeps saved market batches disabled.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_full_horizon
 ```
 
+Use `--test-oregon-ordered-market-preflight` to inspect that ordinary-income
+full horizon with Plan Inputs and State Details. Select a scenario on Plan
+Inputs and enter hours by worker and year in the matching column on State
+Details. Enter 2028 hours if the household still has employee wages that year,
+even when the base plan ends in 2027. A stress trial can extend to age 105.
+The inspection uses taxable brokerage cash held at cost and the dated Oregon
+fiscal calendar. Marketplace credits and saved market batches are disabled.
+
+`oregon_ordered_reader.read_market_preflight` checks the saved calculation
+against the worker entries and published and forecast calendar rows. The Calc
+test includes an omitted spouse's hours, a changed adult label and a repeated
+fiscal year.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_ordered_preflight
+```
+
+Use `--test-ordered-state-catalog-preflight` for the macro-free workbook that
+combines CA, FL, TX and OR on Plan Inputs. Check the selected state and filing,
+then inspect the base plan and an individual trial. In Oregon, use State Details
+for the worker hours and restrict the plan to the ordinary-income scope above.
+The Oregon fiscal receipt follows the selected Oregon scenario and stays inactive
+in the other states. Saved market results are unavailable.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_ordered_state_catalog_preflight
+```
+
+See the [four-state preview evidence](../docs/development/state-expansion-plan.md#shared-four-state-workbook-preview) for the matched Calc matrix and pinned Mac saves. The shared preview still needs native runner qualification.
+
+Use the [shared refresh contract](shared-refresh-contract.md) when checking
+dependencies for the private four-state runner. It pins the first and later
+funding source banks and verifies both state branches in the authored workbook.
+
 ## Verify the Oregon native market candidate
 
 Build the dedicated Oregon preflight into a scratch directory. The fixtures
@@ -466,17 +615,127 @@ Run the [independent acceptance checker](../docs/development/oregon-native-marke
 against each saved workbook and its matching age-105 source before recording
 results in the delivery ledger.
 
-## Share an updated workbook
+### Verify the ordered Oregon candidate
 
-Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the combined state and filing runner and calculate both release checksums.
+Build with `--test-oregon-ordered-native-market` and add
+`--ordered` to the fixture command above. The packager selects the matching
+runner from the versioned workbook. Use the same standalone acceptance command
+with the ordered fixture and its recalculated age-105 companion.
+
+The Joint fixture ends the base in 2027 and still requires hours for both
+workers in 2028, because a stress reaches that year. The Single fixture
+selects scenario 2 and leaves spouse hours blank. Enter hours on State Details
+in the same scenario column as Plan Inputs. The receipt preserves an empty
+hours entry and a numeric zero as distinct facts.
+
+The five-pair Single and Joint saves passed the [Mac evidence checks](../docs/development/state-expansion-plan.md#ordered-oregon-native-market-smoke).
+This candidate uses the ordinary-income and cash-brokerage scope of the
+existing Oregon native build. The shared state catalog and full release
+qualification are still in development.
+
+## Build the private shared native candidate
+
+Build into a scratch directory and keep the generated package out of the public download.
 
 ```sh
-python3 -S -B tools/check_workbook_commit.py --state-filing-candidate "$workbook"
+scratch=$(mktemp -d)
+python3 tools/model_plan.py --test-ordered-state-catalog-native workbook/build-template.xlsx "$scratch/plan.json"
+python3 tools/author_model.py "$scratch/plan.json" "$scratch/authored.xlsx"
+python3 tools/package_model.py workbook/build-template.xlsx "$scratch/plan.json" "$scratch/authored.xlsx" "$scratch/draft.xlsx"
+python3 tools/package_macro.py --ordered-catalog-preflight "$scratch/draft.xlsx" "$scratch/private.xlsm"
+PYTHONPATH=tools:tests python3 -m unittest test_native_shared_catalog_runner
+```
+
+Use the [shared refresh contract](shared-refresh-contract.md) to verify the full calculation schedule. Test California, Florida, Texas and both Oregon filing profiles with the same independent annual and market checks as their prior candidates. Use `--ordered-catalog` with the Oregon saved-batch checker and a recalculated age-105 companion. Verify that runs for other states leave Oregon's saved receipt untouched and that invalid Oregon worker hours leave the prior batch intact. Record Mac save and reopen evidence before release qualification. Windows remains unverified.
+
+### Inspect the shared Oregon Marketplace paths
+
+Use `--test-ordered-state-catalog-marketplace-preflight` in the shared build
+commands above. Keep the output as an `.xlsx` and omit the macro packager.
+Enter each adult's eligibility for 2027 and 2028 on **State Details**, even when
+the base plan ends before 2028. This diagnostic models households whose
+Marketplace eligibility has ended by 2029. If Medicare starts in a stress
+year, enter those costs on **Plan Inputs**. Other states keep their existing
+calculation and have no live Oregon receipt.
+
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_shared_oregon_marketplace`
+to check the independently priced cutoff, inflation and market paths, age-105
+stress years, and unsupported facts. Saved risk is unavailable in this build.
+The [Mac save-and-reopen evidence](../docs/development/state-expansion-plan.md#shared-oregon-marketplace-preflight) records seven desktop cases.
+Qualify native publication against the matching dated coverage receipt before release.
+Windows remains unverified.
+
+### Check the Oregon retirement-income credit guard
+
+Use `--test-ordered-state-catalog-retirement-credit-guard` in the shared build
+commands and keep the output as an `.xlsx`. This diagnostic checks every
+required cash year through 2031. It uses the selected traditional account
+owner, both possible opening and future pension balances, and a conservative
+minimum taxable wage calculation. It withholds base and stress results when
+the retirement-income credit could apply.
+
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_retirement_credit_worksheet`
+for the refusal and matched calculation cases. The [retirement-income credit
+contract](oregon-retirement-income-credit-contract.md) records the authority
+and the remaining funding integration required for an expanded release.
+
+### Inspect an Oregon IRA retirement-income credit
+
+Use `--test-ordered-state-catalog-ira-credit-preview` in the shared build
+commands. Keep the workbook as an `.xlsx`. On **State Details**, confirm
+that all modeled traditional withdrawals are fully taxable qualifying IRA
+distributions for the selected owner. Enter each participating adult’s
+December 31, 2027 age. The worksheet verifies those ages against the
+modeled tax ages and advances them by one for each later tax year.
+
+For separately entered other income, confirm that it is fully taxable
+nonpension cash. This preview requires the entire taxable amount to be
+received as cash. Use the existing Marketplace preview for ACA work.
+The credit appears in the funding worksheet and reduces the selected
+Oregon liability once.
+
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_ira_credit_worksheet`
+to verify the independently priced Single, Joint, and Oregon bracket
+boundary results. See the [retirement-income credit contract](oregon-retirement-income-credit-contract.md)
+for the funding proof and remaining native work.
+
+### Build the native Oregon Marketplace candidate
+
+For a private native smoke test, use
+`--test-ordered-state-catalog-marketplace-native` to author the workbook and
+`--ordered-catalog-marketplace` to install its matching VBA project. The
+native writer snapshots the literal 2027 and 2028 eligibility for each adult
+before it changes the workbook. It writes the coverage and forecast basis
+with the completed batch. Other states leave any Oregon receipt untouched.
+
+Use fictional Single and Joint plans with five pairs and seed 2026. Use the
+same facts in a separate macro-free companion extended to age 105 and
+recalculated in Calc. After Mac Excel saves and reopens the candidate, run
+the following command from the repository root.
+
+```sh
+PYTHONPATH=tools:tests python3 tests/oregon_native_acceptance.py "$saved" \
+  --ordered-catalog-marketplace --pairs 5 --stress-source "$age105"
+```
+
+Require 43 outcomes for five pairs or 2,033 outcomes for 1,000 pairs, all
+three ranked histories, and an exact matching receipt. Verify that missing
+eligibility for a spouse in 2028 refuses the run even when the base ends in
+2027. The [Mac evidence](../docs/development/state-expansion-plan.md#shared-oregon-marketplace-native-verification)
+records both pair counts for Single and Joint. The candidate remains private
+pending broader release verification. Windows remains unverified.
+
+## Share an updated workbook
+
+Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the ordered state catalog runner and calculate both release checksums.
+
+```sh
+python3 -S -B tools/check_workbook_commit.py --state-catalog-candidate "$workbook"
 PYTHONPATH=tools python3 - "$workbook" <<'PY'
 import sys
 from package_macro import verify_project
 
-verify_project(sys.argv[1], state_filing_preflight=True)
+verify_project(sys.argv[1], state_catalog_preflight=True)
 PY
 ```
 
@@ -493,23 +752,25 @@ python3 tests/example_pdf_acceptance.py "$workbook" docs/examples/retirement-pla
 
 Use the completed fictional workbook as `workbook` and the source checkout that produced it. The temporary print workbook keeps the saved preparation date with only **Summary** visible. For Calc, the projection verifies and encodes duplicate saved assumption records. It uses the cached chart values and sets sparse age labels on the temporary chart. LibreOffice exports the projection offline with tagged content. The final pass preserves the page streams, adds section bookmarks, headings, column headers and a chart description, and checks the printed values, age labels and vectors against the saved workbook.
 
-Save the desired **Dollar view** on **Summary** before preparing a Calc export. Calc export uses the saved chart values in that view. Use the **Annual Detail** and dollar-view override options for native Excel previews that can recalculate the chart.
+Save the desired **Dollar view** on **Summary** before preparing a Calc export. Calc export uses the saved chart values in that view. For the Texas example, set `mac_capture` to the separate, reconciled 1,000-pair Texas Single workbook saved by Mac Excel. Use the **Annual Detail** and dollar-view override options for native Excel previews that can recalculate the chart.
 
 ```sh
 scratch=$(mktemp -d)
 profile=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).as_uri())' "$scratch/calc")
-python3 tests/prepare_report_print.py "$workbook" "$scratch/summary.xlsx" --fictional-footer --calc-export
+python3 tests/prepare_report_print.py "$workbook" "$scratch/summary.xlsx" \
+  --fictional-footer --calc-export --state-catalog-desktop "$mac_capture"
 soffice "-env:UserInstallation=$profile" --headless \
   --convert-to 'pdf:calc_pdf_Export:{"UseTaggedPDF":{"type":"boolean","value":"true"},"ExportBookmarks":{"type":"boolean","value":"true"}}' \
   --outdir "$scratch" "$scratch/summary.xlsx"
-python3 tests/prepare_example_pdf.py "$workbook" "$scratch/summary.pdf" "$scratch/retirement-plan-example.pdf"
+python3 tests/prepare_example_pdf.py "$workbook" "$scratch/summary.pdf" "$scratch/retirement-plan-example.pdf" \
+  --state-catalog-desktop "$mac_capture"
 ```
 
 Inspect all six pages and the reading order. Use the verified PDF to generate the website previews. Keep the workbook and PDF hashes together in the release record. Verify native Excel display, printing and save and reopen separately. [Report preview commands](../docs/publishing.md#report-previews)
 
-For the current release, add `--state-filing-candidate` to both Python print commands. For the Florida v4 sample, add `--florida-candidate`. For a California v2 candidate, use `--california-candidate` in the print and workbook audit commands and `state_policy_preflight=True` in the VBA verifier.
+Use one matching candidate option for each file. For the v1.4.0 report, the print and workbook audit option is `--state-filing-candidate` and the VBA option is `state_filing_preflight=True`. For the Florida v4 report the print option is `--florida-candidate`. For a California v2 candidate, use `--california-candidate` in the print and workbook audit commands and `state_policy_preflight=True` in the VBA verifier.
 
-For the guarded Single report, set `workbook` to the [verified Single Mac save](../docs/development/filing-status-plan.md#mac-1000-pair-run). Add `--single-reference "$expected"` to both Python print commands, where `expected` is the matched independent JSON. The commands check both file hashes and the completed batch before using the saved report values.
+For the guarded Single report, set `workbook` to the [verified Single Mac save](../docs/development/filing-status-plan.md#mac-1000-pair-run). Use `--single-reference "$expected"` as the candidate option in both Python print commands. Set `expected` to the matched independent JSON. The commands check both file hashes and the completed batch before using the saved report values.
 
 ## Verify the one-year separate-return case
 

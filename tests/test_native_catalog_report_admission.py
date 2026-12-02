@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import input_order
 from prepare_report_print import TEXAS_REPORT_TAX_SCOPE, verify_catalog_report, verify_report_source
 from filing_profile import PROFILE_ROW
 from state_policy import TEXAS_POLICY
@@ -14,13 +15,19 @@ from state_policy import TEXAS_POLICY
 
 class CatalogReportAdmissionTests(unittest.TestCase):
     def catalog_report(self, *, runners: tuple[str, str] = ('texas', 'texas'),
-                       pairs: int = 1000, seed: int = 2026) -> str:
+                       pairs: int = 1000, seed: int = 2026, ordered: bool = False) -> str:
         """Isolate file I/O while exercising the real report and batch admission."""
         inputs = {address: SimpleNamespace(value=value, formula=None)
                   for address, value in {'B4': 1, 'B136': 'TX', 'B137': 'Single',
                                          'D136': 'TX', 'D137': 'Single'}.items()}
-        inputs.update({f'{column}{row}': SimpleNamespace(value=None)
+        inputs.update({f'{column}{row}': SimpleNamespace(value=None, formula=None)
                        for column in 'DEF' for row in range(138, 142)})
+        sheets = {'Inputs': inputs}
+        if ordered:
+            entries = {address: cell for address, cell in inputs.items() if address in input_order.ENTRIES}
+            sheets[input_order.SHEET] = input_order.fixture_entries(entries)
+            for address, cell in entries.items():
+                inputs[address] = SimpleNamespace(value=cell.value, formula=input_order.relay(address)[1:])
         scenario = SimpleNamespace(state_policy=TEXAS_POLICY, selected=1, inputs={PROFILE_ROW: 'Single'})
         batch = SimpleNamespace(count=pairs, seed=seed)
         with TemporaryDirectory() as directory, ExitStack() as mocks:
@@ -28,7 +35,9 @@ class CatalogReportAdmissionTests(unittest.TestCase):
             source.touch()
             desktop.touch()
             book = mocks.enter_context(patch('prepare_report_print.Workbook'))
-            book.return_value.__enter__.return_value = {'Inputs': inputs}
+            opened = book.return_value.__enter__.return_value
+            opened.parts = sheets
+            opened.__getitem__.side_effect = sheets.__getitem__
             mocks.enter_context(patch('desktop_evidence.vba_identity', side_effect=runners))
             for dependency in ('check_workbook_commit.check_native_package', 'model_acceptance.check_release_package',
                                'package_macro.verify_project', 'workbook_privacy.audit_package',
@@ -46,6 +55,10 @@ class CatalogReportAdmissionTests(unittest.TestCase):
     def test_catalog_report_admits_the_matched_texas_proof(self) -> None:
         """Accept the matched runner, release-size batch and fixture seed."""
         self.assertEqual(self.catalog_report(), TEXAS_REPORT_TAX_SCOPE)
+
+    def test_catalog_report_reads_the_actual_ordered_inputs(self) -> None:
+        """Accept cached control formulas only when the editor holds the known literals."""
+        self.assertEqual(self.catalog_report(ordered=True), TEXAS_REPORT_TAX_SCOPE)
 
     def test_catalog_report_rejects_mismatched_runner(self) -> None:
         """A report requires the same VBA source and libraries as the desktop capture."""
