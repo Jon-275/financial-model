@@ -27,7 +27,13 @@ class OregonFlexSampledTests(TestCase):
                                   calendar=self.reference.calendar,sampled_ira=sampled_ira,flex=flex)
 
     def test_actual_cut_uses_prior_path_balance_and_pre_cut_living_cost(self) -> None:
-        """Compare the dated cut with the existing guardrail and with equality."""
+        """Reconcile priced flexible cash and verify the exact trigger boundary."""
+        plan, sample = self.reference.plan('MFJ')
+        first_cash, later_cash = plan.dated_cash
+        extra_spending = Decimal('5000')
+        # The base fixture could fund the reduced bills without an IRA withdrawal.
+        later_cash = replace(later_cash, required_spending=later_cash.required_spending + extra_spending)
+        self.plan = replace(plan, dated_cash=(first_cash, later_cash))
         first,second = self.reference.vectors(self.plan,2001)
         fixed, = self.settle((first,second))[:1]
         base, = self.settle(self.reference.vectors(self.plan,1))[:1]
@@ -39,9 +45,36 @@ class OregonFlexSampledTests(TestCase):
         flex=FlexibleOregonPath(guardrail,costs,(original_opening,base_opening))
         flexible=self.settle((first,second),flex=flex)
         self.assertEqual(flexible[0].living_cut,0)
-        expected=guardrail.reduction(True,float(actual_opening),float(base_opening),30500*1.01**2)
-        self.assertAlmostEqual(float(flexible[1].living_cut),expected,places=10)
-        self.assertGreater(flexible[1].closing_ira,self.settle((first,second))[1].closing_ira)
+        expected_cut = Decimal('30500') * Decimal('1.01') ** 2 * Decimal('.2') * Decimal('.25')
+        self.assertLess(actual_opening, Fraction('.9') * base_opening)
+        self.assertEqual(flexible[1].living_cut, Fraction(expected_cut))
+        guardrail_cut = guardrail.reduction(True, float(actual_opening), float(base_opening), 30500 * 1.01 ** 2)
+        self.assertAlmostEqual(float(expected_cut), guardrail_cut, places=10)
+
+        opening, second_year = sample.yearly
+        income, spending, premium, benchmark, spouse = second_year
+        indexed_spending = Decimal(str(spending)) + extra_spending * Decimal('1.01') ** 2
+        reduced_spending = indexed_spending - expected_cut
+        once = (income, float(reduced_spending), premium, benchmark, spouse)
+        twice = (income, float(reduced_spending - expected_cut), premium, benchmark, spouse)
+        returns = tuple(Decimal(str(period.returns[1])) for period in (first, second))
+        _, expected = expected_years(self.reference.tables, replace(sample, yearly=(opening, once)), ira_returns=returns)
+        _, double_cut = expected_years(self.reference.tables, replace(sample, yearly=(opening, twice)), ira_returns=returns)
+        self.assertNotAlmostEqual(expected[34], double_cut[34], places=6)
+
+        settled = flexible[1]
+        funding = settled.funding
+        self.assertEqual(funding.funded, expected[5] == 'Funded')
+        actual_values = {
+            13: funding.tax.premium_credit, 14: settled.retirement_credit.credit,
+            15: funding.tax.tax_due, 22: settled.unpaid_tax, 23: settled.unpaid_spending,
+            30: funding.taxable_draw, 32: settled.closing_brokerage, 34: funding.traditional_draw,
+            35: settled.closing_ira, 36: funding.tax.oregon.income_tax,
+        }
+        for column, value in actual_values.items():
+            with self.subTest(fiscal_field=column):
+                self.assertAlmostEqual(float(value), expected[column], places=6)
+        self.assertGreater(settled.closing_ira, self.settle((first, second))[1].closing_ira)
         equality=replace(flex,guardrail=replace(guardrail,trigger=1),
                          planned_openings=(original_opening,actual_opening))
         self.assertEqual(self.settle((first,second),flex=equality)[1].living_cut,0)
