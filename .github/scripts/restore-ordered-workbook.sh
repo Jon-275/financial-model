@@ -21,4 +21,4 @@ else
 fi
 
 printf '%s  %s\n' "$released_sha256" "$archive" | shasum -a 256 -c -
-printf 'RISK_TEST_WORKBOOK=%s\n' "$archive" >> "$GITHUB_ENV"
+printf 'LEGACY_V150_WORKBOOK=%s\n' "$archive" >> "$GITHUB_ENV"
