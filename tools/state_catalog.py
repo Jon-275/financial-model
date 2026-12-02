@@ -1,7 +1,7 @@
 """Define the guarded workbook state catalog and versioned risk contracts."""
 
 from state_policy import (
-    CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY, StatePolicy,
+    CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_PLANNING_POLICY, TEXAS_POLICY, StatePolicy,
     WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
 )
 
@@ -38,6 +38,13 @@ OREGON_POLICY = StatePolicy(
 )
 OREGON_POLICIES = (*POLICIES, OREGON_POLICY)
 OREGON_WORKBOOK_SCHEMA = 'workbook-state-policy-v4'
+KANSAS_PREVIEW_POLICIES = (*OREGON_POLICIES, KANSAS_PLANNING_POLICY)
+KANSAS_WORKBOOK_SCHEMA = 'workbook-state-policy-five-state-preview-v1'
+KANSAS_RISK_SCHEMA = 'retirement-risk-ordered-five-state-preflight-v1'
+KANSAS_EDITOR = 'ordered-five-state-preflight-v1'
+KANSAS_CATALOG = 'state-policy-catalog-five-state-preview-v1'
+KANSAS_CANONICAL_ROWS = (156, 157)
+KANSAS_ENTRY_ROWS = (17, 18)
 OREGON_CATALOG = 'state-policy-catalog-v2'
 OREGON_PREVIEW_SCHEMA = 'retirement-risk-oregon-annual-preview-v1'
 ORDERED_PREVIEW_SCHEMA = 'retirement-risk-ordered-state-catalog-preview-v1'
@@ -72,9 +79,16 @@ OREGON_PAYROLL_ROWS = (143, 144, 145, 146)
 OREGON_STATUS = 'B147'
 OREGON_MARKETPLACE_ROWS = {2027: (148, 150), 2028: (149, 151)}
 OREGON_MARKETPLACE_INPUT_ROWS = tuple(sorted(row for pair in OREGON_MARKETPLACE_ROWS.values() for row in pair))
+OREGON_STATE_MARKERS = (
+    ('A273', 'Oregon state tax policy version'), (OREGON_VERSION_CELL, OREGON_POLICY.version),
+)
 OREGON_MARKERS = (
     ('A270', 'State tax policy catalog'), ('B270', OREGON_CATALOG),
     ('A271', 'State tax policy count'), ('B271', len(OREGON_POLICIES)),
-    *TEXAS_MARKERS,
-    ('A273', 'Oregon state tax policy version'), (OREGON_VERSION_CELL, OREGON_POLICY.version),
+    *TEXAS_MARKERS, *OREGON_STATE_MARKERS,
+)
+KANSAS_CATALOG_MARKERS = (
+    ('A270', 'State tax policy catalog'), ('B270', KANSAS_CATALOG),
+    ('A271', 'State tax policy count'), ('B271', len(KANSAS_PREVIEW_POLICIES)),
+    *TEXAS_MARKERS, *OREGON_STATE_MARKERS,
 )

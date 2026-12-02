@@ -1019,6 +1019,37 @@ pending broader release verification. Windows remains unverified.
 
 ## Share an updated workbook
 
+### Qualify the six-state Mac release
+
+Use one exact, reviewed `.xlsm` with fictional inputs for all 12 state and filing cases. Supply its SHA-256, the common seed and a spec with the cases `ca-single` through `mo-joint`. Each case needs a scenario `slot` from 1 to 3, a `verify` command array and any case-specific literal editor `overrides`. The tool replaces the `{saved}`, `{input}` and `{bundle}` arguments with the audited paths. Use a reviewed independent verifier that reports its actual comparison counts as the last line of JSON with keys `outcomes`, `ranked_histories` and `compared_fields`.
+
+```sh
+PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py stage "$candidate" "$spec" "$bundle"
+PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py ready "$bundle" tx-single
+```
+
+For every case, open its pinned disposable input in isolated Mac Excel, run 1,000 pairs and all 33 stresses, save, close and reopen. Record the selected scenario, state, filing, pair count, seed, current and complete status, outcome count and three ranked IDs as one value per line in `before.txt` and `reopened.txt`. Save the reopened copy as `reopened.xlsm` and record the exact input and saved SHA-256, Excel build and elapsed macro seconds as `input_sha256`, `saved_sha256`, `excel_build` and `seconds` in `native.json`. The audit checks the staged build, reopened values, trial IDs, VBA source, rankings, and independent financial comparison.
+
+```sh
+PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py audit "$bundle" tx-single
+```
+
+After every case passes, use a qualified example to create the public workbook. Prepare and inspect the native Summary print and the tagged PDF from that same workbook. For a tagged Calc export, use the example and bundle with both existing print commands. The print projection uses the verified saved Summary and chart data. Compare all six pages with the matched workbook and inspect the pages visually before publishing.
+
+```sh
+PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py report-workbook "$bundle" tx-single "$workbook"
+python3 tests/prepare_report_print.py "$workbook" "$scratch/summary.xlsx" \
+  --fictional-footer --calc-export --six-state-evidence "$bundle" tx-single
+# Export the tagged Calc PDF with the options described below.
+python3 tests/prepare_example_pdf.py "$workbook" "$scratch/summary.pdf" "$pdf" \
+  --six-state-evidence "$bundle" tx-single
+PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py assemble "$bundle" "$workbook" "$pdf" --example tx-single
+```
+
+Use the SHA-256 values in `release-evidence.json` for the exact artifact pair in the [release workflow](../docs/publishing.md#workbook-releases). Windows remains unverified.
+
+### Audit an updated workbook
+
 Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the ordered state catalog runner and calculate both release checksums.
 
 ```sh
