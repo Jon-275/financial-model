@@ -182,3 +182,14 @@ Use archived revision `a1afefa` for the 2030 worksheet. Set the plan end age to 
 For the shared source, use the archived Oregon and Missouri calculation branches and the mount at `55e86de`. The Missouri donor is bound to the exact staged worksheet. In the preview, scenario 1 selects the Oregon Single trial and scenario 2 selects the Missouri Joint review. Open, recalculate, save and reopen each selection separately. Compare `Oregon Medicare 2030!B2`, `Missouri 2031!C33` and `Risk_Trials!C7`. Only the selected state's result appears and the saved market flag stays zero. The independent Missouri reference at `7ad0c58` checks the named stresses with the original dated owner and tax inputs.
 
 These worksheets support the [release matrix](state-expansion-plan.md#native-mac-regression-on-one-workbook-build). Windows remains unverified.
+
+#### Oregon combined credits through age 105
+
+On December 2, 2026, Excel for Mac 16.115.26112215 recalculated, saved and reopened two fictional selected paths. Both ran through age 105. The independent check compared 410 fields per filing choice across 41 Medicare years. It used each workbook's dated inputs and applied the federal and Oregon tax rules, healthcare costs and IRA withdrawals. It also checked the cash carried to the next year.
+
+| Filing choice | First required IRA withdrawal | IRA at age 105 | Source SHA-256 | Reopened SHA-256 |
+| --- | ---: | ---: | --- | --- |
+| Single | $1,289.02 | $1,242.05 | `8b882d6c8123925997ad304791c389a9d559d722031cf68694eb96d02d66dd04` | `b1d1db2eab15f534ac733be3aaa98cc571b70a381cb9c1055c696c125528ce03` |
+| Joint | $1,548.28 | $1,458.60 | `ebf2ad6306d4dd390995925c1a9a247e61e7ebed9cd616456ac750ab79b5771c` | `783de813f5054d642e11666cc221f0478f3ed18228be390e145dd5a5c8f6d3d3` |
+
+The snapshots kept the saved market flag at zero. The shared native batch, the release workbook and the matching PDF remain open in the [release matrix](state-expansion-plan.md#native-mac-regression-on-one-workbook-build). Windows remains unverified.

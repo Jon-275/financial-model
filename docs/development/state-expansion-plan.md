@@ -195,7 +195,7 @@ The 2030 Oregon Medicare worksheets matched Mac Excel, Calc and the independent 
 
 Mac Excel and Calc also verified the two selections on copies of one workbook. Oregon used its sampled dates through 2030. Missouri used its dated review through 2031 and closed with $42,050 in the spouse's IRA. Each selection cleared the other state's cash figures and kept saved market results unavailable. The separate Missouri calculation checked all 33 standard stresses for Single and Joint, including the age-105 cases.
 
-The [desktop checks](state-expansion-desktop-inspections.md#paired-oregon-credit-cash-and-missouri-zero-ira-opening) record the reopened checksums and how to repeat the comparisons. The full twelve-case release matrix remains open. It still needs Oregon's remaining annual cash years and Missouri's long-horizon owner, tax and healthcare receipts inside the native runner. Windows remains unverified.
+The [desktop checks](state-expansion-desktop-inspections.md#paired-oregon-credit-cash-and-missouri-zero-ira-opening) record the reopened checksums and how to repeat the comparisons. On December 2, Mac Excel saved and reopened selected Oregon combined-credit paths through age 105 for Single and Joint. The independent check matched 41 Medicare years for each filing choice, including the required IRA withdrawal based on the prior year's owner balance. The twelve-case release matrix still needs the combined-credit Oregon and long-horizon Missouri paths inside the shared native runner. Windows remains unverified. [Oregon age-105 evidence](state-expansion-desktop-inspections.md#oregon-combined-credits-through-age-105)
 
 #### Native Mac regression on one workbook build
 
