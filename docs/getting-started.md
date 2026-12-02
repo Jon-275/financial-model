@@ -17,7 +17,7 @@ On **Start Here**, choose **Open Plan Inputs**.
 3. Return to **Household and plan dates**. Change only **Retirement age** from **60** to **65** in **Example plan**. Compare the base results on **Summary**. If you want to compare market results, run market risk again after the edit.
 4. Restore the retirement age or close your practice copy. For a second one-input comparison, change one savings contribution. [Investing early lesson](investing-early.md)
 
-Scenarios **2** and **3** use a California couple filing jointly. Fields marked **Shared**, including one-time expenses, apply to every scenario.
+Scenarios **2** and **3** use a California couple filing jointly. To try another state, choose a scenario and open the **State tax jurisdiction** dropdown in its column. The choices are California (`CA`), Florida (`FL`) and Texas (`TX`). Set **Household filing profile** in the same column. Fields marked **Shared**, including one-time expenses, apply to every scenario.
 
 If a plan shows a shortfall, find the first unpaid cost and the age and year it occurs. [Read the first-shortfall example](model-guide.md#first-shortfall)
 
