@@ -1,0 +1,196 @@
+"""Bind the Kansas forecast, input facts and fiscal dates to a typed receipt."""
+
+from types import ModuleType
+
+from openpyxl.utils.cell import absolute_coordinate
+
+from market_receipt_cells import literal_match, typed_formula
+from risk_engine.kansas_tax import KANSAS_JOINT_AMOUNTS, KANSAS_LOWER_RATE, KANSAS_SINGLE_AMOUNTS, KANSAS_UPPER_RATE
+from state_policy import (
+    KANSAS_MARKET_WORKBOOK_SCHEMA, KANSAS_PLANNING_POLICY, KANSAS_PREVIEW_INPUT_ROWS,
+    KANSAS_RECEIPT_PREVIEW_SCHEMA, KANSAS_STRESS_PREVIEW_SCHEMA, KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA,
+    KANSAS_VARIABLE_CPI_WORKBOOK_SCHEMA,
+)
+
+
+SHEET = 'Kansas_Market_Receipt'
+SCHEMA = 'kansas-market-receipt-v1'
+VARIABLE_NATIVE_RECEIPT = 'kansas-market-receipt-v2'
+POLICY_CHECK = 'B3'
+MAX_AGE = 105
+OPENING_YEAR = 2026
+SOURCE_YEAR = OPENING_YEAR + 1
+FORECAST_BASIS = 'Hold the published 2027 Kansas amounts and rates'
+FIXED_INFLATION = 'AND(ISNUMBER(Risk_Settings!$B$32),Risk_Settings!$B$32=0)'
+CPI_MODE = 'AND(ISNUMBER(Risk_Settings!$B$32),OR(Risk_Settings!$B$32=0,Risk_Settings!$B$32=1))'
+_FIRST_HEADER = 9
+_FIRST_YEAR = 16
+_LAST_YEAR = _FIRST_YEAR + MAX_AGE - 1
+_HOUSEHOLD_ROW = _LAST_YEAR + 1
+_LIVE = 'EFGH'
+_SAVED = 'JKLM'
+_SOURCE = 'Q19'
+_BASIS = 'Q20'
+_FIGURES = {
+    'single_deduction': ('Single standard deduction', KANSAS_SINGLE_AMOUNTS.standard_deduction),
+    'single_age': ('Single age addition', KANSAS_SINGLE_AMOUNTS.age_addition),
+    'single_exemption': ('Single personal exemption', KANSAS_SINGLE_AMOUNTS.personal_exemption),
+    'single_band': ('Single first bracket limit', KANSAS_SINGLE_AMOUNTS.lower_band_limit),
+    'joint_deduction': ('Joint standard deduction', KANSAS_JOINT_AMOUNTS.standard_deduction),
+    'joint_age': ('Joint age addition for each filer', KANSAS_JOINT_AMOUNTS.age_addition),
+    'joint_exemption': ('Joint personal exemption', KANSAS_JOINT_AMOUNTS.personal_exemption),
+    'joint_band': ('Joint first bracket limit', KANSAS_JOINT_AMOUNTS.lower_band_limit),
+    'lower_rate': ('First bracket rate', KANSAS_LOWER_RATE),
+    'upper_rate': ('Second bracket rate', KANSAS_UPPER_RATE),
+}
+_ADDRESSES = dict(zip(_FIGURES, (f'Q{row}' for row in range(_FIRST_HEADER, _FIRST_HEADER + len(_FIGURES))), strict=True))
+
+
+def policy_ref(key: str) -> str:
+    """Point the annual quote to the same literal values recorded by the receipt."""
+    return f"'{SHEET}'!{absolute_coordinate(_ADDRESSES[key])}"
+
+
+def _integer(ref: str, low: str | int, high: str | int) -> str:
+    """Accept a bounded number without treating text or logical values as dates."""
+    return f'AND(ISNUMBER({ref}),{ref}=INT({ref}),{ref}>={low},{ref}<={high})'
+
+
+def _period_matches(year: str, observed: str, source: str, basis: str, expected_basis: str) -> str:
+    """Require the fiscal year and source shown in the appropriate financial ledger."""
+    return (f'AND(ISNUMBER({year}),ISNUMBER({observed}),{observed}={year},'
+            f'ISNUMBER({source}),{source}={absolute_coordinate(_SOURCE)},EXACT({basis},{expected_basis}))')
+
+
+def configure(model: ModuleType, *, stress_end_age: str | None = None, native: bool = False,
+              variable_cpi: bool = False) -> None:
+    """Bind the complete receipt to the applicable worksheet identity."""
+    if native and stress_end_age is None:
+        raise ValueError('A native Kansas receipt requires the full standard trial calendar.')
+    if variable_cpi and stress_end_age is None:
+        raise ValueError('Variable CPI needs the full standard trial calendar.')
+    variable_native = native and variable_cpi
+    receipt_version = VARIABLE_NATIVE_RECEIPT if variable_native else SCHEMA
+    first_year_row = _FIRST_YEAR + int(variable_native)
+    last_year_row = _LAST_YEAR + int(variable_native)
+    household_row = _HOUSEHOLD_ROW + int(variable_native)
+    model.MODULES.append(SHEET)
+
+    def put(address: str, value: str | int | float, style: str = 'report_caption') -> None:
+        """Add one protected sheet value through the existing compiler."""
+        model.put(SHEET, address, value, style)
+
+    opened, age, end = ('Inputs!$B$130', 'Inputs!$B$8', 'Inputs!$B$53')
+    selected, profile, state = ('Inputs!$B$4', 'Inputs!$B$137', 'Inputs!$B$136')
+    residence, pension = (f'Inputs!$B${row}' for row in KANSAS_PREVIEW_INPUT_ROWS)
+    spouse, total_pension, pension_start, pension_end = (f'Inputs!$B${row}' for row in (9, 52, 87, 88))
+    joint = f'EXACT({profile},"Joint")'
+    plan_rows, trial_rows, trial_code = ('Inputs!$B$70', 'Trial_Inputs!$B$70', 'Risk_Trials!$B$3')
+    source, basis = map(absolute_coordinate, (_SOURCE, _BASIS))
+    base_end, stress_end, first_year = (f'{opened}+{end}-{age}', f'{opened}+{MAX_AGE}-{age}', f'{opened}+1')
+    trial_end = f'IF({trial_code}=2204,{MAX_AGE},{end})'
+    schema = KANSAS_RECEIPT_PREVIEW_SCHEMA
+    code_ok = f'OR({trial_code}=0,{trial_code}=1,{trial_code}=2201,{trial_code}=2204)'
+    fixed = ''
+    if stress_end_age is not None:
+        trial_end = stress_end_age
+        schema = KANSAS_MARKET_WORKBOOK_SCHEMA if native else KANSAS_STRESS_PREVIEW_SCHEMA
+        code_ok = 'EXACT(Market_Paths!$J$3,"OK")'
+        fixed = f',{FIXED_INFLATION}'
+    if variable_cpi:
+        schema = KANSAS_VARIABLE_CPI_WORKBOOK_SCHEMA if variable_native else KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA
+        fixed = f',{CPI_MODE}'
+    live = f'$E${_FIRST_HEADER}:$H${household_row}'
+    saved = f'$J${_FIRST_HEADER}:$M${household_row}'
+
+    put('A1', 'Kansas market receipt diagnostic', 'detail_title')
+    put('A2', 'Review the tax figures, forecast years and matching receipt. Saved market runs remain unavailable.')
+    put('H1', receipt_version, 'note')
+    for row, label in enumerate(('Policy figures verified', 'Calendar covers plan and longest trial', 'Inspected trial years',
+                                 'Saved receipt status', 'Saved receipt matches'), 3):
+        put(f'A{row}', label, 'label')
+    for column, title in (('A', 'Fiscal year'), ('B', 'Base year verified'), ('C', 'Trial year verified'),
+                          ('D', 'Receipt row matches'), ('E', 'Live receipt'), ('J', 'Saved receipt'),
+                          ('P', 'Kansas published figures'), ('Q', 'Amount or rate')):
+        put(f'{column}8', title, 'header')
+
+    figure_checks = []
+    for key, (label, value) in _FIGURES.items():
+        cell = _ADDRESSES[key]
+        label_cell = 'P' + cell[1:]
+        put(label_cell, label, 'label')
+        put(cell, value, 'decimal' if key.endswith('rate') else 'whole')
+        number = absolute_coordinate(cell)
+        label_ref = absolute_coordinate(label_cell)
+        figure_checks.append(f'AND(NOT(_xlfn.ISFORMULA({label_ref})),EXACT({label_ref},"{label}"))')
+        figure_checks.append(f'AND(ISNUMBER({number}),NOT(_xlfn.ISFORMULA({number})),ABS({number}-{value})=0)')
+    for address, label, value in ((_SOURCE, 'Published source year', SOURCE_YEAR), (_BASIS, 'Forecast rule', FORECAST_BASIS)):
+        put('P' + address[1:], label, 'label')
+        put(address, value)
+    policy = 'Tax_Tables!$B$275'
+    markers = ((policy, KANSAS_PLANNING_POLICY.version), ('Tax_Tables!$B$266', schema),
+               ('$H$1', receipt_version), (basis, FORECAST_BASIS))
+    for ref, value in markers:
+        figure_checks.append(f'AND(NOT(_xlfn.ISFORMULA({ref})),EXACT({ref},"{value}"))')
+    figure_checks.append(f'AND(ISNUMBER({source}),NOT(_xlfn.ISFORMULA({source})),{source}={SOURCE_YEAR})')
+    put(POLICY_CHECK, '=IFERROR(AND(' + ','.join(figure_checks) + '),FALSE())')
+
+    refs = ('$H$1', selected, profile, state, policy, source, basis, residence, pension, opened, age, end,
+            base_end, stress_end, first_year, str(MAX_AGE), *map(absolute_coordinate, _ADDRESSES.values()))
+    if stress_end_age is not None:
+        refs += ('"cash brokerage at cost"', 'Risk_Settings!$B$32')
+    if variable_native:
+        from kansas_variable_cpi import fiscal_ready
+        refs += tuple(f'Risk_Settings!$B${row}' for row in range(33, 37))
+    for index, ref in enumerate(refs):
+        put(f'{_LIVE[index % len(_LIVE)]}{_FIRST_HEADER + index // len(_LIVE)}', '=' + typed_formula(ref))
+
+    put(f'A{household_row}', 'Household tax facts', 'label')
+    put(f'E{household_row}', f'=IF({joint},{typed_formula(spouse)},"b")', 'whole')
+    for column, ref, style in (('F', total_pension, 'cents'), ('G', pension_start, 'whole'), ('H', pension_end, 'whole')):
+        put(f'{column}{household_row}', '=' + typed_formula(ref), style)
+
+    for row in range(_FIRST_HEADER, household_row + 1):
+        fields = (literal_match(f'{left}{row}', f'{right}{row}') for left, right in zip(_LIVE, _SAVED, strict=True))
+        put(f'D{row}', '=IFERROR(AND(' + ','.join(fields) + '),FALSE())')
+        if not first_year_row <= row <= last_year_row:
+            continue
+        step = row - first_year_row + 1
+        projection_row = 5 + step
+        year = f'$A{row}'
+        expected_basis = f'IF({year}={source},"Published","Nominal forecast")'
+        put(f'A{row}', f'=IFERROR(IF({opened}+{step}<={stress_end},{opened}+{step},""),"")', 'whole')
+        put(f'E{row}', f'=IF(ISNUMBER({year}),{year},"")', 'whole')
+        put(f'F{row}', f'=IF(ISNUMBER({year}),{source},"")', 'whole')
+        put(f'G{row}', f'=IF(ISNUMBER({year}),"t"&{expected_basis},"")')
+        put(f'H{row}', f'=IF(ISNUMBER({year}),"t"&{policy},"")')
+        base_year = f'Projection!$B${projection_row}'
+        trial_year, market_year = f'Trial_Projection!$B${projection_row}', f'Market_Paths!$A${projection_row + 1}'
+        base = _period_matches(year, base_year, f'Projection!$CJ${projection_row}',
+                               f'Projection!$CI${projection_row}', expected_basis)
+        trial = _period_matches(year, trial_year, f'Trial_Projection!$CM${projection_row}',
+                                f'Trial_Projection!$CL${projection_row}', expected_basis)
+        if variable_native:
+            trial = f'AND({trial},{fiscal_ready(projection_row)})'
+        put(f'B{row}', f'=IFERROR(IF(AND(ISNUMBER({year}),{year}<={base_end}),{base},{base_year}=""),FALSE())')
+        put(f'C{row}', f'=IFERROR(IF({step}<{trial_rows},AND({trial},ISNUMBER({market_year}),{market_year}={year}),'
+            f'AND({trial_year}="",{market_year}="")),FALSE())')
+
+    put('B4', (f'=IFERROR(AND({POLICY_CHECK},{_integer(selected,1,3)},EXACT({state},"KS"),'
+               f'OR(EXACT({profile},"Single"),{joint}),EXACT({residence},"Yes"),'
+               f'ISNUMBER({pension}),{pension}>=0,{_integer(opened,OPENING_YEAR,OPENING_YEAR)},'
+               f'ISNUMBER({total_pension}),{total_pension}>={pension},'
+               f'{_integer(pension_start,0,125)},{_integer(pension_end,pension_start,125)},'
+               f'{_integer(age,0,MAX_AGE-1)},{_integer(end,f"{age}+1",MAX_AGE)},'
+               f'IF({joint},{_integer(spouse,0,f"{MAX_AGE}-({end}-{age})")},TRUE()),'
+               f'EXACT(Inputs!$B$129,"OK"),{plan_rows}={end}-{age}+1,AND(B{first_year_row}:B{last_year_row}){fixed}),FALSE())'))
+    put('B5', (f'=IFERROR(AND(B4,{code_ok},'
+               f'ISNUMBER({trial_code}),{trial_rows}=IF({trial_code}=0,0,{trial_end}-{age}+1),'
+               f'Trial_Inputs!$B$130={opened},Market_Paths!$D$3={trial_rows},AND(C{first_year_row}:C{last_year_row})),FALSE())'))
+    put('B6', f'=IF(NOT(B4),"invalid",IF(COUNTA({saved})=0,"missing",'
+        f'IF(AND(D{_FIRST_HEADER}:D{household_row}),"matching","stale")))')
+    put('B7', '=EXACT(B6,"matching")')
+    model.native_names[SHEET] = {
+        'KansasPolicyFigures': '$B$3', 'KansasReceiptCoverage': '$B$4', 'KansasTrialPolicyYears': '$B$5',
+        'KansasReceiptMatches': '$B$7', 'KansasLiveReceipt': live, 'KansasSavedReceipt': saved,
+    }
