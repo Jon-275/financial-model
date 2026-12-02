@@ -33,7 +33,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
 
 from state_policy import (
-    CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_MARKET_NATIVE_SCHEMA, KANSAS_MARKET_WORKBOOK_SCHEMA,
+    CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_MARKET_NATIVE_SCHEMAS, KANSAS_MARKET_WORKBOOK_SCHEMAS,
     KANSAS_PREVIEW_SCHEMAS, LEGACY_CA_POLICY_HEADERS,
     MULTI_STATE_NATIVE_CONTEXT, MULTI_STATE_NATIVE_SCHEMA,
     MULTI_STATE_PREVIEW_MARKET_DISABLED, MULTI_STATE_WORKBOOK_SCHEMA,
@@ -1244,8 +1244,8 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
             or ('Risk_Data' in raw.sheetnames and raw['Risk_Data']['Z2'].value in KANSAS_PREVIEW_SCHEMAS)):
         _invalid('Risk_Data!Z2', 'the Kansas annual preview cannot produce a market run')
     if (('Tax_Tables' in raw.sheetnames
-         and raw['Tax_Tables'][WORKBOOK_STATE_POLICY_SCHEMA_CELL].value == KANSAS_MARKET_WORKBOOK_SCHEMA)
-            or ('Risk_Data' in raw.sheetnames and raw['Risk_Data']['Z2'].value == KANSAS_MARKET_NATIVE_SCHEMA)):
+         and raw['Tax_Tables'][WORKBOOK_STATE_POLICY_SCHEMA_CELL].value in KANSAS_MARKET_WORKBOOK_SCHEMAS)
+            or ('Risk_Data' in raw.sheetnames and raw['Risk_Data']['Z2'].value in KANSAS_MARKET_NATIVE_SCHEMAS)):
         _invalid('Risk_Data!Z2', 'use the Kansas desktop qualification route for this candidate')
     # Stable model headers guard fixed-coordinate reads against moved or replaced sheets.
     for sheet, cell, expected in (

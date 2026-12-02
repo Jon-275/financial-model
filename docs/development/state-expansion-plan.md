@@ -94,6 +94,8 @@ A single private workbook then switched from Missouri to Oregon to Kansas and ba
 | Kansas | `ed9e800aa33b18f9bf32e5afe85c558e8a2b52e87e1cab648317d1439c6938f7` |
 | Missouri | `639f4f296686f205a339a080b8c3a7d705f120ac5d1ce3e7ceb353e87f411313` |
 
+Fresh private Kansas Single and Joint variable-inflation runs matched all 1,000 pairs, 33 stresses, and the expanded household pension and spouse receipt after reopening in Mac Excel. The final shared release still needs its own full matrix. [Variable inflation desktop checks](../../tests/README.md#qualify-kansas-variable-inflation-native-batches)
+
 #### Six-state native source checks
 
 Mac Excel and Calc verified the formulas and named capture ranges before a market runner was installed. The same source switched among Oregon Single with Medicare, Kansas Single and Missouri Joint. Kansas passed the market preflight. The workbook withheld saved market results for Oregon and Missouri and kept their verified annual cash results. Mac Excel saved and reopened all three selections without formula errors.
