@@ -1,0 +1,422 @@
+"""Stage, audit and assemble the native Mac evidence for a six-state release."""
+
+from argparse import ArgumentParser
+from json import loads
+from math import isfinite
+from pathlib import Path
+import re
+from shutil import copyfile
+from subprocess import Popen, PIPE, STDOUT
+from tempfile import TemporaryDirectory
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from lxml import etree
+
+from check_workbook_commit import check_native_package, risk_snapshot_digest
+from desktop_benchmark import digest, read_json, write_json
+from desktop_evidence import vba_identity
+import input_order
+from multi_state_native_acceptance import _completed_batch
+from native_excel_acceptance import positions, same_saved_value
+from risk_engine.paths import TrialOutcome
+from risk_engine.report import _representative_trials
+from workbook_privacy import audit_package
+import workbook_metadata
+from xlsx_read import Workbook, scan_errors, sheet_parts
+from xlsx_values import write_values
+
+
+STATES = ('CA', 'FL', 'TX', 'KS', 'OR', 'MO')
+STATE_NAMES = dict(zip(STATES, ('California', 'Florida', 'Texas', 'Kansas', 'Oregon', 'Missouri'), strict=True))
+FILINGS = ('Single', 'Joint')
+CASES = tuple(f'{state.lower()}-{filing.lower()}' for state in STATES for filing in FILINGS)
+SCHEMA = 'SixStateReleaseEvidence/v1'
+PAIRS = 1000
+STRESSES = 33
+OUTCOMES = 2 * PAIRS + STRESSES
+PUBLISHED_REPORT_SHEETS = ('Inputs', 'Summary', 'Report_Data')
+METADATA_PARTS = ('xl/workbook.xml', 'docProps/app.xml', '[Content_Types].xml', 'xl/_rels/workbook.xml.rels')
+
+
+def case_route(name: str) -> tuple[str, str]:
+    """Map the short evidence directory name to workbook-facing values."""
+    state, filing = name.split('-')
+    return state.upper(), filing.title()
+
+
+def validate_spec(spec: dict) -> None:
+    """Require exact scope and executable verifier recipes from the release operator."""
+    if not isinstance(spec, dict) or set(spec) != {'candidate_sha256', 'seed', 'cases'}:
+        raise ValueError('Supply the reviewed candidate SHA-256, common seed and cases.')
+    sha, seed, cases = (spec[key] for key in ('candidate_sha256', 'seed', 'cases'))
+    if (not isinstance(sha, str) or not re.fullmatch(r'[a-f0-9]{64}', sha)
+            or type(seed) is not int or not 0 <= seed < 2**32):
+        raise ValueError('Use a reviewed candidate SHA-256 and a valid native seed.')
+    if not isinstance(cases, dict) or set(cases) != set(CASES):
+        raise ValueError('Supply all 12 state and filing combinations.')
+    for name, case in cases.items():
+        if not isinstance(case, dict) or not set(case) <= {'slot', 'verify', 'overrides'}:
+            raise ValueError(f'{name}: provide a slot, verifier and optional literal overrides.')
+        slot, verify = case.get('slot'), case.get('verify')
+        if type(slot) is not int or slot not in (1, 2, 3):
+            raise ValueError(f'{name}: select one of the three scenario slots.')
+        if (not isinstance(verify, list) or not verify
+                or not all(isinstance(arg, str) and arg for arg in verify)
+                or verify.count('{saved}') != 1 or verify[0] in ('{saved}', '{input}', '{bundle}')):
+            raise ValueError(f'{name}: provide an independent verifier command with one {{saved}} argument.')
+        case_inputs(spec['seed'], name, case)
+
+
+def case_inputs(seed: int, name: str, case: dict) -> dict[str, dict]:
+    """Allow only fixture inputs and pin the actual active route and run settings."""
+    stated = case.get('overrides', {})
+    allowed = {'Inputs', 'Plan Inputs', 'Asset_Allocation', 'Risk_Settings', 'Risk_Trials', 'State Details'}
+    if (not isinstance(stated, dict) or not set(stated) <= allowed
+            or not all(isinstance(cells, dict) for cells in stated.values())):
+        raise ValueError(f'{name}: use literal editor and market fixture overrides.')
+    values = input_order.route_entries(stated, ordered=True)
+    if 'Inputs' in values:
+        raise ValueError(f'{name}: use an editable Plan Inputs address.')
+    if set(values.get('Plan Inputs', {})) - set(input_order.ENTRIES.values()):
+        raise ValueError(f'{name}: use an editable Plan Inputs address.')
+    if set(values.get('Risk_Trials', {})) - {'B3'}:
+        raise ValueError(f'{name}: only the original trial selector may be staged on Risk_Trials.')
+    values = {tab: dict(cells) for tab, cells in values.items()}
+    column = 'DEF'[case['slot'] - 1]
+    state, filing = case_route(name)
+    fixed = {
+        'Plan Inputs': {'B4': case['slot'], input_order.ENTRIES[f'{column}136']: state,
+                        input_order.ENTRIES[f'{column}137']: filing},
+        'Risk_Settings': {'B29': PAIRS, 'B30': seed},
+    }
+    for tab, controls in fixed.items():
+        entries = values.setdefault(tab, {})
+        for address, expected in controls.items():
+            if address in entries and entries[address] != expected:
+                raise ValueError(f'{name}: {tab}!{address} conflicts with the case identity.')
+        entries.update(controls)
+    return values
+
+
+def equal_package(first: Path, second: Path) -> bool:
+    """Compare every uncompressed package member without container timestamps."""
+    with ZipFile(first) as left, ZipFile(second) as right:
+        names = set(left.namelist())
+        return (names == set(right.namelist()) and len(names) == len(left.infolist()) == len(right.infolist())
+                and all(left.read(name) == right.read(name) for name in names))
+
+
+def candidate_and_spec(bundle: Path) -> tuple[Path, dict]:
+    """Return the original workbook and check it against the copied spec."""
+    candidate = bundle / 'candidate.xlsm'
+    spec = read_json(bundle / 'spec.json')
+    validate_spec(spec)
+    if digest(candidate) != spec['candidate_sha256']:
+        raise ValueError('The bundle candidate differs from its reviewed input.')
+    return candidate, spec
+
+
+def stage(candidate: Path, spec_file: Path, bundle: Path) -> None:
+    """Derive each disposable input from a single exact macro-enabled build."""
+    spec = read_json(spec_file)
+    validate_spec(spec)
+    if candidate.suffix != '.xlsm' or digest(candidate) != spec['candidate_sha256']:
+        raise ValueError('Use the exact reviewed macro-enabled workbook candidate.')
+    check_native_package(candidate)
+    if bundle.exists() or bundle.is_symlink():
+        raise ValueError('Use a new qualification bundle path.')
+    with TemporaryDirectory(dir=bundle.parent) as temporary:
+        staged = Path(temporary) / bundle.name
+        staged.mkdir()
+        copyfile(candidate, staged / 'candidate.xlsm')
+        write_json(staged / 'spec.json', spec)
+        for name in CASES:
+            directory = staged / name
+            directory.mkdir()
+            write_values(staged / 'candidate.xlsm', directory / 'input.xlsm',
+                         case_inputs(spec['seed'], name, spec['cases'][name]))
+        candidate_and_spec(staged)
+        staged.rename(bundle)
+
+
+def verified_fixture(bundle: Path, name: str) -> tuple[Path, dict]:
+    """Check the exact tested inputs before running any workbook macro."""
+    source, spec = candidate_and_spec(bundle)
+    fixture = bundle / name / 'input.xlsm'
+    case = spec['cases'][name]
+    with TemporaryDirectory() as temporary:
+        recreated = Path(temporary) / fixture.name
+        write_values(source, recreated, case_inputs(spec['seed'], name, case))
+        if not equal_package(fixture, recreated):
+            raise ValueError(f'{name}: the native fixture differs from the approved candidate and literal overlays.')
+    return fixture, spec
+
+
+def observations(before: str, reopened: str, name: str, slot: int, seed: int, ranked: tuple[int, ...]) -> None:
+    """Verify before-close and reopened observations against the saved result."""
+    if before != reopened:
+        raise ValueError(f'{name}: the reopen observation differs from the saved Excel session.')
+    state, filing = case_route(name)
+    expected = (slot, state, filing, PAIRS, seed, 'current', 'complete', OUTCOMES, *ranked)
+    if reopened.splitlines() != list(map(str, expected)):
+        raise ValueError(f'{name}: the native observations differ from the requested completed capture.')
+
+
+def independent_result(output: str) -> dict:
+    """Require a machine-readable result covering all paths after financial comparison."""
+    lines = output.strip().splitlines()
+    try:
+        result = loads(lines[-1]) if lines else {}
+    except ValueError:
+        result = {}
+    if (not isinstance(result, dict)
+            or any(type(result.get(key)) is not int or result[key] != count
+                   for key, count in (('outcomes', OUTCOMES), ('ranked_histories', 3)))
+            or type(result.get('compared_fields')) is not int or result['compared_fields'] <= 0):
+        raise ValueError('Independent verification must report 2,033 outcomes, three ranked histories and compared fields.')
+    return result
+
+
+def verify_batch(source: Path, saved: Path, state: str, filing: str, slot: int, seed: int,
+                 *, fixture_inputs: dict[str, dict] | None = None) -> tuple[int, ...]:
+    """Verify exact state, current outcome IDs, context and three ranked rows."""
+    if vba_identity(source) != vba_identity(saved):
+        raise ValueError('The reopened workbook differs from the candidate runner source or libraries.')
+    with Workbook(source) as before, Workbook(saved) as book:
+        scan_errors(book)
+        schema = before['Risk_Data']['Z2'].value
+        batch = _completed_batch(saved, schema=schema)
+        inputs, data = book['Inputs'], book['Risk_Data']
+        if (inputs['B136'].value, inputs['B137'].value, inputs['B4'].value,
+                book['Plan Inputs']['B4'].value, batch.count, batch.seed) != (state, filing, slot, slot, PAIRS, seed):
+            raise ValueError('The completed workbook uses a different state, profile, slot or market setup.')
+        column = 'DEF'[slot - 1]
+        controls = {
+            'Plan Inputs': {'B4': slot, input_order.ENTRIES[f'{column}136']: state,
+                            input_order.ENTRIES[f'{column}137']: filing},
+            'Risk_Settings': {'B29': PAIRS, 'B30': seed},
+        }
+        for tab, values in controls.items():
+            for address, expected in values.items():
+                cell = book[tab][address]
+                if cell.formula is not None or type(cell.value) is not type(expected) or cell.value != expected:
+                    raise ValueError(f'{tab}!{address} does not contain the required literal fixture input.')
+        for tab, values in (fixture_inputs or {}).items():
+            for address, expected in values.items():
+                cell = book[tab][address]
+                matches = cell.value in (None, '') if expected in (None, '') else same_saved_value(expected, cell.value)
+                if cell.formula is not None or not matches:
+                    raise ValueError(f'{tab}!{address} differs from an approved scenario fixture input.')
+        old, stamp = before['Risk_Data']['Z7'].value, data['Z7'].value
+        if old not in (None, '') and (type(old) not in (int, float) or not isfinite(old) or stamp <= old):
+            raise ValueError('The reopened workbook needs a new completed native batch.')
+        if book['Market_Paths']['AL3'].value != 'OK':
+            raise ValueError('The reopened workbook has no admitted route.')
+        rows, trial_sheet = positions(book), book['Risk_Trials']
+        fixed = [TrialOutcome(code, trial_sheet[f'E{rows[code]}'].value,
+                              trial_sheet[f'G{rows[code]}'].value, trial_sheet[f'F{rows[code]}'].value)
+                 for code in range(1, PAIRS + 1)]
+        ranked = tuple(code for _, _, code in _representative_trials(fixed))
+        if tuple(book['Funding_Path_Data'][f'A{row}'].value for row in range(8, 11)) != ranked:
+            raise ValueError('A stored funding history does not match its fixed-path rank.')
+        return ranked
+
+
+def run_comparison(bundle: Path, directory: Path, recipe: list[str], log: Path) -> dict:
+    """Capture a reviewed verifier's actual exit code and complete output."""
+    arguments = {'{saved}': str(directory / 'reopened.xlsm'), '{input}': str(directory / 'input.xlsm'),
+                 '{bundle}': str(bundle)}
+    with log.open('x', encoding='utf-8') as transcript:
+        with Popen([arguments.get(arg, arg) for arg in recipe], stdout=PIPE, stderr=STDOUT,
+                   text=True, errors='replace') as verifier:
+            assert verifier.stdout is not None
+            for line in verifier.stdout:
+                print(line, end='', flush=True)
+                transcript.write(line)
+                transcript.flush()
+            if verifier.wait() != 0:
+                raise ValueError('The independent financial comparison failed.')
+    return independent_result(log.read_text(encoding='utf-8'))
+
+
+def audit(bundle: Path, name: str) -> dict:
+    """Bind one physical native capture and its comparison to the common candidate."""
+    bundle = bundle.resolve()
+    fixture, spec = verified_fixture(bundle, name)
+    directory = bundle / name
+    saved = directory / 'reopened.xlsm'
+    case, seed = spec['cases'][name], spec['seed']
+    native = read_json(directory / 'native.json')
+    if native.get('input_sha256') != digest(fixture) or native.get('saved_sha256') != digest(saved):
+        raise ValueError(f'{name}: the native session receipt does not identify these workbook bytes.')
+    timing = native.get('seconds')
+    if type(timing) not in (int, float) or not isfinite(timing) or timing <= 0 or not native.get('excel_build'):
+        raise ValueError(f'{name}: record the real Mac Excel build and elapsed run time.')
+    before, reopened = (directory / evidence for evidence in ('before.txt', 'reopened.txt'))
+    ranked = verify_batch(fixture, saved, *case_route(name), case['slot'], seed,
+                          fixture_inputs=case_inputs(seed, name, case))
+    observations(before.read_text(encoding='utf-8'), reopened.read_text(encoding='utf-8'),
+                 name, case['slot'], seed, ranked)
+    log = directory / 'financial-audit.txt'
+    finance = run_comparison(bundle, directory, case['verify'], log)
+    evidence = {'case': name, 'candidate_sha256': spec['candidate_sha256'], 'slot': case['slot'],
+                'pairs': PAIRS, 'seed': seed, 'stresses': STRESSES, 'outcomes': OUTCOMES,
+                'ranked_ids': list(ranked), 'seconds': timing, 'excel_build': native['excel_build'],
+                'independent': finance, 'spec_sha256': digest(bundle / 'spec.json'),
+                'artifact_sha256': {path.name: digest(path) for path in
+                                    (fixture, saved, before, reopened, log, directory / 'native.json')}}
+    write_json(directory / 'evidence.json', evidence)
+    return evidence
+
+
+def report_match(example: Path, workbook: Path) -> None:
+    """Allow privacy cleanup while requiring the exact verified report and capture values."""
+    audit_package(workbook)
+    check_native_package(workbook)
+    if vba_identity(example) != vba_identity(workbook):
+        raise ValueError('The release workbook has a different runner from the qualified example.')
+    with Workbook(example) as before, Workbook(workbook) as after:
+        if risk_snapshot_digest(before) != risk_snapshot_digest(after):
+            raise ValueError('The release workbook has a different saved market batch from the qualified example.')
+        for sheet in PUBLISHED_REPORT_SHEETS:
+            if before[sheet].rows != after[sheet].rows:
+                raise ValueError(f'The release workbook changed {sheet} from the qualified example.')
+
+
+def checked_matrix(bundle: Path) -> tuple[dict, list[dict]]:
+    """Require all 12 current receipts with their exact supporting files."""
+    _, spec = candidate_and_spec(bundle)
+    spec_sha = digest(bundle / 'spec.json')
+    records = []
+    for name in CASES:
+        directory = bundle / name
+        path = directory / 'evidence.json'
+        if not path.is_file():
+            raise ValueError(f'The six-state matrix is incomplete. Missing audited case {name}.')
+        receipt = read_json(path)
+        expected = {'case': name, 'candidate_sha256': spec['candidate_sha256'], 'spec_sha256': spec_sha,
+                    'seed': spec['seed'], 'slot': spec['cases'][name]['slot'], 'pairs': PAIRS,
+                    'stresses': STRESSES, 'outcomes': OUTCOMES}
+        if any(receipt.get(key) != value for key, value in expected.items()):
+            raise ValueError(f'{name}: the audit receipt differs from the approved matrix.')
+        artifacts = receipt.get('artifact_sha256', {})
+        if (set(artifacts) != {'input.xlsm', 'reopened.xlsm', 'before.txt', 'reopened.txt',
+                               'financial-audit.txt', 'native.json'}
+                or any(digest(directory / file) != sha for file, sha in artifacts.items())):
+            raise ValueError(f'{name}: an audited artifact differs from the recorded bytes.')
+        financial = independent_result((directory / 'financial-audit.txt').read_text(encoding='utf-8'))
+        if receipt.get('independent') != financial:
+            raise ValueError(f'{name}: the audit receipt differs from the independent comparison output.')
+        records.append(receipt)
+    if (len({r['excel_build'] for r in records}) != 1
+            or len({r['artifact_sha256']['reopened.xlsm'] for r in records}) != len(CASES)):
+        raise ValueError('Use one exact Mac Excel build and separate reopened files for all twelve cases.')
+    return spec, records
+
+
+def qualified_report_source(bundle: Path, example: str, workbook: Path) -> str:
+    """Verify the full matrix and return the report scope from the qualified example."""
+    if example not in CASES:
+        raise ValueError('Select an example from the six-state evidence matrix.')
+    checked_matrix(bundle)
+    match_recorded_report(bundle, example, workbook)
+    state, filing = case_route(example)
+    profile = 'Single filer' if filing == 'Single' else 'Joint filers'
+    if state in ('FL', 'TX'):
+        residents = 'resident' if filing == 'Single' else 'residents'
+        return f'{profile} · US federal taxes · {STATE_NAMES[state]} {residents}'
+    return f'{profile} · US federal and {STATE_NAMES[state]} taxes'
+
+
+def match_recorded_report(bundle: Path, example: str, workbook: Path) -> None:
+    """Bind the report to the audited native save and any subsequent metadata cleanup."""
+    reopened = bundle / example / 'reopened.xlsm'
+    source_sha, release_sha = digest(reopened), digest(workbook)
+    if source_sha != release_sha:
+        receipt = read_json(bundle / 'report-workbook.json')
+        expected = {'case': example, 'reopened_sha256': source_sha, 'workbook_sha256': release_sha}
+        if receipt != expected:
+            raise ValueError('The release workbook must be the qualified example with only personal metadata removed.')
+    report_match(reopened, workbook)
+
+
+def report_workbook(bundle: Path, example: str, output: Path) -> None:
+    """Remove personal metadata from the qualified native sample without changing any report value."""
+    if output.suffix != '.xlsm' or output.exists() or output.is_symlink():
+        raise ValueError('Use a new .xlsm release workbook path.')
+    record = bundle / 'report-workbook.json'
+    if record.exists() or record.is_symlink():
+        raise ValueError('A report workbook is already recorded for this qualification bundle.')
+    checked_matrix(bundle)
+    source = bundle / example / 'reopened.xlsm'
+    with TemporaryDirectory(dir=output.parent) as scratch:
+        cleaned = Path(scratch) / 'cleaned.xlsm'
+        with ZipFile(source) as original:
+            metadata = {name: etree.fromstring(original.read(name)) for name in METADATA_PARTS}
+            changes: dict[str, bytes] = {}
+            removed = workbook_metadata.clean_metadata(original, *metadata.values(), changes)
+            workbook_metadata.compact_shared_strings(original, sheet_parts(original).values(), changes)
+            changes.update({name: workbook_metadata._pack(tree) for name, tree in metadata.items()})
+            with ZipFile(cleaned, 'x', ZIP_DEFLATED, compresslevel=5) as saved:
+                for item in original.infolist():
+                    if item.filename not in removed:
+                        saved.writestr(item, changes.get(item.filename, original.read(item)))
+        report_match(source, cleaned)
+        evidence = {'case': example, 'reopened_sha256': digest(source), 'workbook_sha256': digest(cleaned)}
+        output.hardlink_to(cleaned)
+        write_json(record, evidence)
+
+
+def assemble(bundle: Path, workbook: Path, pdf: Path, example: str) -> dict:
+    """Qualify the pair only after proving the complete same-candidate Mac matrix."""
+    from example_pdf_acceptance import check
+
+    spec, records = checked_matrix(bundle)
+    match_recorded_report(bundle, example, workbook)
+    check(workbook, pdf)
+    result = {'schema': SCHEMA, 'candidate_sha256': spec['candidate_sha256'], 'example': example,
+              'reconciled_runs': len(records), 'windows': 'unverified', 'mac_excel_build': records[0]['excel_build'],
+              'workbook_sha256': digest(workbook), 'pdf_sha256': digest(pdf), 'cases': records}
+    write_json(bundle / 'release-evidence.json', result)
+    return result
+
+
+def main() -> None:
+    """Run a single stage, native evidence audit or release-assembly check."""
+    parser = ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest='command', required=True)
+    prepare = sub.add_parser('stage')
+    prepare.add_argument('candidate', type=Path)
+    prepare.add_argument('spec', type=Path)
+    prepare.add_argument('bundle', type=Path)
+    ready = sub.add_parser('ready')
+    ready.add_argument('bundle', type=Path)
+    ready.add_argument('case', choices=CASES)
+    verify = sub.add_parser('audit')
+    verify.add_argument('bundle', type=Path)
+    verify.add_argument('case', choices=CASES)
+    report = sub.add_parser('report-workbook')
+    report.add_argument('bundle', type=Path)
+    report.add_argument('case', choices=CASES)
+    report.add_argument('output', type=Path)
+    complete = sub.add_parser('assemble')
+    complete.add_argument('bundle', type=Path)
+    complete.add_argument('workbook', type=Path)
+    complete.add_argument('pdf', type=Path)
+    complete.add_argument('--example', choices=CASES, required=True)
+    args = parser.parse_args()
+    if args.command == 'stage':
+        stage(args.candidate, args.spec, args.bundle)
+    elif args.command == 'ready':
+        fixture, spec = verified_fixture(args.bundle, args.case)
+        print(*case_route(args.case), spec['cases'][args.case]['slot'], spec['seed'], digest(fixture))
+    elif args.command == 'audit':
+        audit(args.bundle, args.case)
+    elif args.command == 'report-workbook':
+        report_workbook(args.bundle, args.case, args.output)
+    else:
+        assemble(args.bundle, args.workbook, args.pdf, args.example)
+
+
+if __name__ == '__main__':
+    main()

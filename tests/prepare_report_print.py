@@ -70,8 +70,16 @@ def verify_catalog_report(source: Path, desktop: Path) -> str:
 
 def verify_report_source(source: Path, *, california_candidate: bool = False, florida_candidate: bool = False,
                          single_reference: Path | None = None, state_filing_candidate: bool = False,
-                         state_catalog_desktop: Path | None = None) -> str | None:
+                         state_catalog_desktop: Path | None = None,
+                         six_state_evidence: tuple[Path, str] | None = None) -> str | None:
     """Keep the qualified fictional Single report separate from release workbook admission."""
+    if six_state_evidence is not None:
+        if any((california_candidate, florida_candidate, single_reference, state_filing_candidate,
+                state_catalog_desktop)):
+            raise ValueError('Choose one report candidate.')
+        from six_state_release_matrix import qualified_report_source
+
+        return qualified_report_source(*six_state_evidence, source)
     if state_catalog_desktop is not None:
         if california_candidate or florida_candidate or single_reference is not None or state_filing_candidate:
             raise ValueError('Choose one report candidate.')
@@ -107,7 +115,8 @@ def project(source: Path, output: Path, title: str, paper: str,
             dollar_view: str | None, fictional_footer: bool, *, calc_export: bool = False,
             california_candidate: bool = False, florida_candidate: bool = False,
             single_reference: Path | None = None, state_filing_candidate: bool = False,
-            state_catalog_desktop: Path | None = None) -> None:
+            state_catalog_desktop: Path | None = None,
+            six_state_evidence: tuple[Path, str] | None = None) -> None:
     """Keep the original data, chart and print ranges in an isolated workbook copy."""
     if calc_export and (title != 'Summary' or dollar_view is not None):
         raise ValueError('Calc export requires Summary and the saved dollar view. Save the desired view before exporting.')
@@ -116,7 +125,8 @@ def project(source: Path, output: Path, title: str, paper: str,
     catalog_scope = verify_report_source(source, california_candidate=california_candidate,
                                          florida_candidate=florida_candidate, single_reference=single_reference,
                                          state_filing_candidate=state_filing_candidate,
-                                         state_catalog_desktop=state_catalog_desktop)
+                                         state_catalog_desktop=state_catalog_desktop,
+                                         six_state_evidence=six_state_evidence)
     context = report_context(source) if fictional_footer else None
     tax_scope = FLORIDA_REPORT_TAX_SCOPE if florida_candidate else CALIFORNIA_REPORT_TAX_SCOPE
     if state_filing_candidate:
@@ -127,7 +137,7 @@ def project(source: Path, output: Path, title: str, paper: str,
     with TemporaryDirectory(dir=output.parent) as temp:
         staged = Path(temp) / 'report.xlsx'
         print_source = source
-        if calc_export:
+        if calc_export and six_state_evidence is None:
             print_source = Path(temp) / 'verified-records.xlsm'
             with Workbook(source) as book:
                 count, signature = (book['Risk_Data'][cell].value for cell in ('Z10', 'Z8'))
@@ -161,11 +171,16 @@ def project(source: Path, output: Path, title: str, paper: str,
                             '[Content_Types].xml': types}
             for name, part in parts.items():
                 sheet = etree.fromstring(original.read(part), reader)
-                if apply_view(sheet, name, title, paper, dollar_view, context, tax_scope=tax_scope):
+                frozen = calc_export and six_state_evidence is not None and name in ('Summary', 'Report_Data')
+                if frozen:
+                    freeze_saved_print_cells(sheet)
+                if apply_view(sheet, name, title, paper, dollar_view, context, tax_scope=tax_scope) or frozen:
                     replacements[part] = sheet
             if calc_export:
                 chart = etree.fromstring(original.read(PORTFOLIO_CHART), reader)
-                sparse_age_labels(chart, single_native=single_reference is not None)
+                numeric_age = (six_state_evidence is not None
+                               and chart.find(f'.//{CHART}cat/{CHART}numRef') is not None)
+                sparse_age_labels(chart, single_native=single_reference is not None or numeric_age)
                 replacements[PORTFOLIO_CHART] = chart
             for part in original.infolist():
                 if part.filename == 'xl/vbaProject.bin':
@@ -174,6 +189,14 @@ def project(source: Path, output: Path, title: str, paper: str,
                 data = etree.tostring(tree, encoding='UTF-8') if tree is not None else original.read(part)
                 projected.writestr(part, data)
         output.hardlink_to(staged)
+
+
+def freeze_saved_print_cells(sheet: etree._Element) -> None:
+    """Render the already matched native report caches as disposable Calc display values."""
+    for cell in sheet.iter(q('c')):
+        formula = cell.find(q('f'))
+        if formula is not None:
+            cell.remove(formula)
 
 
 def sparse_age_labels(chart: etree._Element, *, single_native: bool = False) -> None:
@@ -315,10 +338,14 @@ if __name__ == '__main__':
                            help='Use the audited fictional Single Florida v5 report')
     candidate.add_argument('--state-catalog-desktop', type=Path,
                            help='Use the fictional Texas candidate and its matched saved Mac workbook')
+    candidate.add_argument('--six-state-evidence', nargs=2, metavar=('BUNDLE', 'CASE'),
+                           help='Use the qualified six-state Mac matrix and example case')
     args = parser.parse_args()
+    matrix = (Path(args.six_state_evidence[0]), args.six_state_evidence[1]) if args.six_state_evidence else None
     project(args.source, args.output, args.sheet, args.paper, args.dollar_view, args.fictional_footer,
             calc_export=args.calc_export, california_candidate=args.california_candidate,
             florida_candidate=args.florida_candidate, single_reference=args.single_reference,
-            state_filing_candidate=args.state_filing_candidate, state_catalog_desktop=args.state_catalog_desktop)
+            state_filing_candidate=args.state_filing_candidate, state_catalog_desktop=args.state_catalog_desktop,
+            six_state_evidence=matrix)
     with args.output.open('rb') as exported:
         print(f'Fictional print projection SHA-256 {file_digest(exported, "sha256").hexdigest()}')
