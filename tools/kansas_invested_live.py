@@ -31,10 +31,12 @@ SETTLEMENT_STATUS = ('=IFERROR(IF(J3<>"OK",J3,IF(B3=0,"Choose a paired trial",'
 
 
 def _market_row_check(row: int) -> str:
-    """Bind the settled year to the corresponding typed market inputs and price path."""
+    """Build the market check using annual names for the trial formula compiler."""
     year, cpi, price = (f'Market_Paths!${column}${row+1}' for column in ('A', 'F', 'G'))
     taxable = f'Market_Paths!$AA${row+1}'
     retirement = f'Market_Paths!$AB${row+1}:$AD${row+1}'
+    # trial_scope rewrites Projection references to Trial_Projection when emitting the guard.
+    # Trial column G reads the Market_Paths spending index; H reads the separate fiscal index.
     previous = f'Projection!$G${row-1}'
     cumulative = f'{previous}*(1+{cpi})'
     return (
@@ -46,7 +48,8 @@ def _market_row_check(row: int) -> str:
 
 
 def _prior_carry_check(row: int) -> str:
-    """Match the consumed federal loss to the selected prior funding candidate."""
+    """Match the carried federal loss to the prior selected trial funding candidate."""
+    # trial_scope remaps both the consumed balance and its source to the trial sheets.
     prior = f'Projection!$BW${row-1}'
     actual_column = funding_search.detail_column(funding_search.columns(tax_policy)['ClosingFedLoss'])
     source = ('Inputs!$B$127' if row == FIRST_CASH_ROW
