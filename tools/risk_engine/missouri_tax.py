@@ -11,6 +11,7 @@ Sources:
 """
 
 from bisect import bisect_left
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
 from math import isfinite
@@ -21,6 +22,9 @@ _BASE_TAX = (0, 0, 27, 61, 101, 148, 202, 263)
 _TAX_RATES = (0, .02, .025, .03, .035, .04, .045, .047)
 _FEDERAL_DEDUCTION_BOUNDS = (25_000, 50_000, 100_000, 125_000)
 _FEDERAL_DEDUCTION_RATES = (.35, .25, .15, .05, 0)
+_PRIVATE_PENSION_CAP = 6_000
+_PRIVATE_PENSION_SINGLE_LIMIT = 25_000
+_PRIVATE_PENSION_COMBINED_LIMIT = 32_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,15 +89,27 @@ def _owner_federal_agi(owners: tuple[MissouriOwner, ...]) -> tuple[float, ...]:
     return tuple(min(combined, max(0, owner.federal_agi)) for owner in owners)
 
 
+def _primary_income_percent(agi: tuple[float, ...]) -> int:
+    """Round the primary owner's share exactly as prescribed for a combined return."""
+    owner_agi, spouse_agi = (Decimal(str(amount)) for amount in agi)
+    combined = owner_agi + spouse_agi
+    if combined == 0:
+        return 0
+    percent = 100 * owner_agi / combined
+    return min(100, max(0, int(percent.to_integral_value(rounding=ROUND_HALF_UP))))
+
+
 def _state_taxable_income(agi: tuple[float, ...], taxable_income: float) -> tuple[float, ...]:
     """Apply the return’s whole-percent shares and preserve their sum."""
     if len(agi) == 1:
         return (taxable_income,)
     if taxable_income == 0:
         return (0.0, 0.0)
-    owner_agi, spouse_agi = (Decimal(str(amount)) for amount in agi)
-    percent = 100 * owner_agi / (owner_agi + spouse_agi)
-    primary_percent = min(100, max(0, int(percent.to_integral_value(rounding=ROUND_HALF_UP))))
+    primary_percent = _primary_income_percent(agi)
+    if primary_percent == 100:
+        return (taxable_income, 0.0)
+    if primary_percent == 0:
+        return (0.0, taxable_income)
     primary = taxable_income * primary_percent / 100
     return primary, taxable_income - primary
 
@@ -117,6 +133,15 @@ def estimate_missouri_tax(
     """
     if type(year) is not int or year != 2026:
         raise ValueError('The Missouri estimate has a verified annual bracket chart for 2026.')
+    owners = _validated_owners(filing, owner, spouse, eligible_federal_tax)
+    deduction = (32_200, 1_650) if filing == 'MFJ' else (16_100, 2_050)
+    return _estimate_owner_tax(owners, eligible_federal_tax, deduction, _owner_tax)
+
+
+def _validated_owners(
+    filing: str, owner: MissouriOwner, spouse: MissouriOwner | None, eligible_federal_tax: float,
+) -> tuple[MissouriOwner, ...]:
+    """Validate the filing status, classified owner records and federal tax fact."""
     if filing not in ('Single', 'MFJ'):
         raise ValueError('Choose Single or married filing jointly for the Missouri estimate.')
     if not isinstance(owner, MissouriOwner) or (filing == 'MFJ' and not isinstance(spouse, MissouriOwner)):
@@ -125,9 +150,15 @@ def estimate_missouri_tax(
         raise ValueError('A Single estimate uses one owner.')
     if type(eligible_federal_tax) not in (int, float) or not isfinite(eligible_federal_tax) or eligible_federal_tax < 0:
         raise ValueError('Eligible federal tax must be a finite nonnegative amount.')
-    combined = spouse is not None
-    owners = (owner, spouse) if spouse is not None else (owner,)
+    return (owner, spouse) if spouse is not None else (owner,)
 
+
+def _estimate_owner_tax(
+    owners: tuple[MissouriOwner, ...], eligible_federal_tax: float,
+    standard_deduction: tuple[float, float], owner_tax: Callable[[float], float],
+) -> MissouriTaxQuote:
+    """Apply common resident adjustments with the supplied deduction and brackets."""
+    combined = len(owners) == 2
     federal_gains = tuple(person.federal_net_capital_gain for person in owners)
     positive_gain = sum(max(0, value) for value in federal_gains)
     gain_subtraction = max(0, sum(federal_gains))
@@ -139,19 +170,20 @@ def estimate_missouri_tax(
                    else 0 for person in owners)
     public = sum(max(0, min(48_967, person.qualified_public_pension) - exempt_social)
                  for person, exempt_social in zip(owners, social, strict=True))
-    private_limit = 32_000 if combined else 25_000
+    private_limit = _PRIVATE_PENSION_COMBINED_LIMIT if combined else _PRIVATE_PENSION_SINGLE_LIMIT
     private_phaseout = max(0, household_agi - sum(person.federal_taxable_social_security for person in owners)
                            - private_limit)
-    private = max(0, sum(min(6_000, person.qualified_private_pension) for person in owners) - private_phaseout)
+    private = max(0, sum(min(_PRIVATE_PENSION_CAP, person.qualified_private_pension) for person in owners) - private_phaseout)
     federal_rate = _FEDERAL_DEDUCTION_RATES[bisect_left(_FEDERAL_DEDUCTION_BOUNDS, household_agi)]
     federal_deduction = min(10_000 if combined else 5_000, eligible_federal_tax * federal_rate)
     senior_or_blind = sum(int(person.age >= 65) + int(person.blind) for person in owners)
-    standard = 32_200 + senior_or_blind * 1_650 if combined else 16_100 + senior_or_blind * 2_050
+    base, additional = standard_deduction
+    standard = base + senior_or_blind * additional
     taxable = max(0, household_agi - sum(social) - public - private - federal_deduction - standard)
     owner_taxable = _state_taxable_income(agi, taxable)
     return MissouriTaxQuote(
         owner_adjusted_gross_income=agi, owner_taxable_income=owner_taxable,
-        owner_tax=tuple(_owner_tax(amount) for amount in owner_taxable),
+        owner_tax=tuple(owner_tax(amount) for amount in owner_taxable),
         capital_gain_subtraction=gain_subtraction, social_security_subtraction=sum(social),
         public_pension_subtraction=public, private_pension_subtraction=private,
         federal_tax_deduction=federal_deduction, standard_deduction=standard,

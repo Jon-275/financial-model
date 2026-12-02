@@ -1,7 +1,7 @@
 """Verify signed brokerage cash and a long-term capital loss across Kansas years."""
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import redirect_stderr
+from contextlib import closing, redirect_stderr
 from io import StringIO
 from pathlib import Path
 from subprocess import run
@@ -9,6 +9,9 @@ from sys import executable
 from tempfile import TemporaryDirectory
 import unittest
 
+from openpyxl import Workbook as CreateWorkbook
+
+from kansas_annual_preview import _brokerage_checks, _nonnegative_gain
 from kansas_native_acceptance import references
 from model_plan import _arguments
 from package_macro import package_macro
@@ -19,7 +22,7 @@ from test_risk_kansas_positive_brokerage import ALLOCATION, DIVIDENDS, FEE, INTE
 from test_risk_kansas_dated_settlement import ROOT, SOFFICE
 from test_risk_kansas_variable_cpi import tamper_formula
 from workbook_recalc import recalculate
-from xlsx_read import Workbook
+from xlsx_read import Workbook, scan_errors
 from xlsx_values import write_values
 
 
@@ -58,6 +61,8 @@ def signed_case(unit: unittest.TestCase, book: Workbook, tables: TaxTables,
     filing = 'Single' if single else 'MFJ'
     balance, basis, tradition, opening_loss = (inputs[key] for key in ('D25', 'D51', 'D26', 'D127'))
     results = []
+    unit.assertEqual(projection['BC5'].value, balance)
+    unit.assertEqual(projection['BD5'].value, basis)
     unit.assertEqual(projection['BW5'].value, opening_loss)
     for step in range(1, 4):
         year, row = 2026 + step, 5 + step
@@ -120,6 +125,57 @@ class KansasSignedBrokerageTests(unittest.TestCase):
                       '--test-kansas-positive-brokerage', '--test-single-filing-profile'):
             with self.subTest(other=other), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 _arguments([FLAG, other, *paths])
+
+    @unittest.skipUnless(SOFFICE, 'Calc checks comparison boundaries and missing values')
+    def test_non_numeric_basis_and_returns_fail_without_formula_errors(self) -> None:
+        """Reject blank formula results while preserving the strict Kansas return limits."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'cash.xlsx'
+            with closing(CreateWorkbook()) as workbook:
+                inputs = workbook.active
+                inputs.title = 'Inputs'
+                assets = workbook.create_sheet('Asset_Allocation')
+                for cell, value in {
+                    'B8': 64, 'B10': 65, 'B53': 66, 'A1': 100, 'B1': '="Draft"',
+                    'A2': 100, 'B2': 100, 'A3': 100, 'B3': 101, 'A4': 100, 'B4': '=""',
+                    'C1': '=' + _nonnegative_gain('A1', 'B1'),
+                    'C2': '=' + _nonnegative_gain('A2', 'B2'),
+                    'C3': '=' + _nonnegative_gain('A3', 'B3'),
+                    'C4': '=' + _nonnegative_gain('A4', 'B4'),
+                    'D1': '=' + _brokerage_checks('signed')[2][0],
+                    'D2': '=' + _brokerage_checks('positive')[2][0],
+                }.items():
+                    inputs[cell] = value
+                for cell in ('C104', 'C105'):
+                    assets[cell] = 0
+                for cell in ('B99', 'B104', 'B105'):
+                    assets[cell] = 0
+                assets['C99'] = '="Draft"'
+                workbook.save(source)
+                assets['C99'] = -1
+                workbook.save(root / 'total-loss.xlsx')
+                assets['C99'] = 0
+                workbook.save(root / 'zero.xlsx')
+                assets['C99'] = .05
+                assets['C104'] = .05
+                workbook.save(root / 'equal-yield.xlsx')
+                assets['C99'] = '="Draft"'
+                inputs['B10'], inputs['B53'] = 66, 65
+                workbook.save(root / 'before-retirement.xlsx')
+            saved = root / 'saved'
+            saved.mkdir()
+            cases = {'cash.xlsx': (False, False), 'total-loss.xlsx': (False, False),
+                     'zero.xlsx': (True, True), 'equal-yield.xlsx': (True, False),
+                     'before-retirement.xlsx': (True, True)}
+            for filename, expected in cases.items():
+                with self.subTest(filename=filename):
+                    path = recalculate(root / filename, saved, root / (filename + '-profile'), str(SOFFICE), 60)
+                    with Workbook(path) as book:
+                        scan_errors(book)
+                        self.assertEqual(tuple(book['Inputs'][f'C{row}'].value for row in (1, 2, 3, 4)),
+                                         (False, True, False, False))
+                        self.assertEqual(tuple(book['Inputs'][f'D{row}'].value for row in (1, 2)), expected)
 
     @unittest.skipUnless(SOFFICE, 'Calc is required for signed brokerage carryover parity')
     def test_admitted_annual_carry_and_refusal_paths(self) -> None:
