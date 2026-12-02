@@ -24,7 +24,7 @@ Save a private copy in the workbook's original Excel format. Open it in desktop 
 
 Select the scenario you want to edit on **Plan Inputs**. Enter values in its editable cells and check the active scenario before comparing results. Fields marked **Shared** apply to every scenario. Use **Section index** to find any group.
 
-1. In **Household and plan dates**, set the opening year, state tax jurisdiction, household filing profile and ages. The forecast starts the year after the opening balances. Choose `CA` for California, `FL` for Florida or `TX` for Texas. Use the state where everyone in the household lives for the full year.
+1. In **Household and plan dates**, set the opening year and ages. The forecast starts the year after the opening balances. In the selected scenario's column, open the **State tax jurisdiction** dropdown and choose `CA` for California, `FL` for Florida or `TX` for Texas. Use the state where everyone in the household lives for the full year. Set **Household filing profile** in the same column.
 2. Work through **Pay and retirement income**, **Savings and contributions**, and **Spending and healthcare**. Use annual amounts at opening-year prices unless the field says otherwise.
 3. At **Review your plan**, resolve any input message and open **Summary**. Confirm the state, opening filing status, and ages shown in the results.
 4. Review advanced assumptions when they apply to your plan. Enter any **One-time expenses** in the final section.
