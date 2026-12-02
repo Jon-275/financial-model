@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr
 from io import StringIO
+import json
 import os
 from pathlib import Path
 from subprocess import run
@@ -105,6 +106,26 @@ class KansasInvestedStressTests(unittest.TestCase):
                      '--test-kansas-signed-brokerage', '--test-single-native-profile'):
             with self.subTest(mode=mode), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 _arguments([FLAG, mode, *paths])
+
+    def test_emitted_guards_read_the_trial_ledger(self) -> None:
+        """Check the authored spending index, fiscal year and loss carry in ordinary and long rows."""
+        with TemporaryDirectory() as temporary:
+            plan = Path(temporary) / 'plan.json'
+            result = run((executable, str(ROOT / 'tools/model_plan.py'), FLAG,
+                          str(ROOT / 'workbook/build-template.xlsx'), str(plan)),
+                         check=False, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            cells = json.loads(plan.read_text())['cells']
+        projection = cells['Trial_Projection']
+        self.assertIn('Market_Paths!G7', projection['G6'])
+        self.assertIn('Market_Paths!J7', projection['H6'])
+        self.assertIn('Trial_Inputs!$B$70', projection['B46'])
+        for row, address, loss_row in ((7, 'BA125', 124), (46, 'BA4922', 4921)):
+            with self.subTest(row=row):
+                guard = cells['Trial_Funding_Calc'][address]
+                self.assertIn(f'Trial_Projection!$G${row-1}*(1+Market_Paths!$F${row+1})', guard)
+                self.assertIn(f'Market_Paths!$A${row+1}=Trial_Projection!$B${row}', guard)
+                self.assertIn(f'Trial_Projection!$BW${row-1}=Trial_Funding_Calc!$AE${loss_row}', guard)
 
     @unittest.skipUnless(SOFFICE, 'Calc is required for the invested stress matrix')
     def test_invested_stresses(self) -> None:
