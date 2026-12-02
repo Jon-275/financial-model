@@ -171,9 +171,13 @@ def project(source: Path, output: Path, title: str, paper: str,
                             '[Content_Types].xml': types}
             for name, part in parts.items():
                 sheet = etree.fromstring(original.read(part), reader)
-                frozen = calc_export and six_state_evidence is not None and name in ('Summary', 'Report_Data')
+                # The qualified Calc copy uses only the saved text and chart data.
+                frozen = calc_export and six_state_evidence is not None
                 if frozen:
-                    freeze_saved_print_cells(sheet)
+                    if name in ('Summary', 'Report_Data'):
+                        freeze_saved_print_cells(sheet)
+                    else:
+                        sheet.find(q('sheetData')).clear()
                 if apply_view(sheet, name, title, paper, dollar_view, context, tax_scope=tax_scope) or frozen:
                     replacements[part] = sheet
             if calc_export:
@@ -197,6 +201,8 @@ def freeze_saved_print_cells(sheet: etree._Element) -> None:
         formula = cell.find(q('f'))
         if formula is not None:
             cell.remove(formula)
+            if cell.get('t') == 'str':
+                inline_text(cell, cell.findtext(q('v')) or '')
 
 
 def sparse_age_labels(chart: etree._Element, *, single_native: bool = False) -> None:

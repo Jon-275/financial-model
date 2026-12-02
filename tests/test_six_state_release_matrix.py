@@ -1,6 +1,7 @@
 """Check that partial or mismatched runs cannot qualify the six-state release."""
 
 from pathlib import Path
+from sys import executable
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from zipfile import ZipFile
@@ -9,7 +10,8 @@ from lxml import etree
 
 from prepare_report_print import freeze_saved_print_cells
 from six_state_release_matrix import (
-    CASES, equal_package, independent_result, observations, validate_spec,
+    CASES, checked_matrix, digest, equal_package, independent_result, observations, run_comparison,
+    validate_spec, write_json,
 )
 from xlsx_read import q
 
@@ -78,4 +80,31 @@ class SixStateMatrixEvidenceTests(TestCase):
         self.assertIsNone(value.find(q('f')))
         self.assertIsNone(quote.find(q('f')))
         self.assertEqual((value.findtext(q('v')), value.get('s')), ('326.64', '2'))
-        self.assertEqual((quote.findtext(q('v')), quote.get('t')), ('Reviewed', 'str'))
+        self.assertEqual((quote.findtext(f'{q("is")}/{q("t")}'), quote.get('t')), ('Reviewed', 'inlineStr'))
+
+    def test_report_gate_refuses_a_bundle_without_native_receipts(self) -> None:
+        """An exact candidate and all staged fixtures still require native evidence."""
+        with TemporaryDirectory() as directory:
+            bundle = Path(directory)
+            candidate = bundle / 'candidate.xlsm'
+            candidate.write_bytes(b'staged source')
+            spec = specification()
+            spec['candidate_sha256'] = digest(candidate)
+            write_json(bundle / 'spec.json', spec)
+            with self.assertRaisesRegex(ValueError, 'Missing audited case ca-single'):
+                checked_matrix(bundle)
+
+    def test_comparison_failure_keeps_diagnostic_and_allows_retry(self) -> None:
+        """A failed independent command cannot install the successful audit transcript."""
+        with TemporaryDirectory() as folder:
+            directory = Path(folder)
+            log = directory / 'financial-audit.txt'
+            failure = [executable, '-c', 'import sys; print("Difference"); sys.exit(1)']
+            with self.assertRaisesRegex(ValueError, 'comparison failed'):
+                run_comparison(directory, directory, failure, log)
+            self.assertFalse(log.exists())
+            self.assertEqual(len(tuple(directory.glob('financial-attempt-*.txt'))), 1)
+            report = '{"outcomes":2033,"ranked_histories":3,"compared_fields":50000}'
+            recipe = [executable, '-c', f'print({report!r})']
+            self.assertEqual(run_comparison(directory, directory, recipe, log)['compared_fields'], 50000)
+            self.assertEqual(log.read_text().strip(), report)

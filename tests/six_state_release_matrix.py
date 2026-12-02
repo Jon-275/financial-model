@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from shutil import copyfile
 from subprocess import Popen, PIPE, STDOUT
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from lxml import etree
@@ -226,7 +226,9 @@ def run_comparison(bundle: Path, directory: Path, recipe: list[str], log: Path) 
     """Capture a reviewed verifier's actual exit code and complete output."""
     arguments = {'{saved}': str(directory / 'reopened.xlsm'), '{input}': str(directory / 'input.xlsm'),
                  '{bundle}': str(bundle)}
-    with log.open('x', encoding='utf-8') as transcript:
+    with NamedTemporaryFile(mode='w', encoding='utf-8', dir=directory, prefix='financial-attempt-',
+                            suffix='.txt', delete=False) as transcript:
+        attempt = Path(transcript.name)
         with Popen([arguments.get(arg, arg) for arg in recipe], stdout=PIPE, stderr=STDOUT,
                    text=True, errors='replace') as verifier:
             assert verifier.stdout is not None
@@ -235,8 +237,11 @@ def run_comparison(bundle: Path, directory: Path, recipe: list[str], log: Path) 
                 transcript.write(line)
                 transcript.flush()
             if verifier.wait() != 0:
-                raise ValueError('The independent financial comparison failed.')
-    return independent_result(log.read_text(encoding='utf-8'))
+                raise ValueError(f'The independent financial comparison failed. See {attempt.name}.')
+    result = independent_result(attempt.read_text(encoding='utf-8'))
+    log.hardlink_to(attempt)
+    attempt.unlink()
+    return result
 
 
 def audit(bundle: Path, name: str) -> dict:
@@ -245,6 +250,8 @@ def audit(bundle: Path, name: str) -> dict:
     fixture, spec = verified_fixture(bundle, name)
     directory = bundle / name
     saved = directory / 'reopened.xlsm'
+    if (directory / 'evidence.json').exists() or (directory / 'financial-audit.txt').exists():
+        raise ValueError(f'{name} already has a recorded independent audit.')
     case, seed = spec['cases'][name], spec['seed']
     native = read_json(directory / 'native.json')
     if native.get('input_sha256') != digest(fixture) or native.get('saved_sha256') != digest(saved):
