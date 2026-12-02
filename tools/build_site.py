@@ -90,7 +90,7 @@ def build(output: Path) -> None:
             raise ValueError("Choose an empty directory or an existing generated site directory")
 
     manifest_bytes = (ROOT / "site/release-manifest.json").read_bytes()
-    _, guides_revision, download_digests, preview_digests = read_manifest(manifest_bytes)
+    version, guides_revision, download_digests, preview_digests = read_manifest(manifest_bytes)
     artifacts = {
         **{f"downloads/{name}": (ROOT / source, download_digests[name]) for name, source in DOWNLOAD_SOURCES.items()},
         **{f"assets/{name}": (ROOT / "docs/images" / name, digest) for name, digest in preview_digests.items()},
@@ -103,6 +103,7 @@ def build(output: Path) -> None:
     output.mkdir(parents=True, exist_ok=True)
     marker.touch()
     index = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    index = index.replace("{{release_tag}}", version).replace("{{release_version}}", version[1:])
     index = re.sub(
         r"""(\shref\s*=\s*['"])""" + re.escape(GUIDE_PLACEHOLDER),
         rf"\g<1>{GUIDE_REPO}{guides_revision}/docs/",

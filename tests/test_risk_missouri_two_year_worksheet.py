@@ -137,6 +137,9 @@ class MissouriTwoYearWorksheetTests(TestCase):
                 self.assertAlmostEqual(after['B24'].value, 3698.048, delta=1e-8)
                 self.assertAlmostEqual(after['B25'].value, 1320.984136, delta=1e-8)
                 self.assertAlmostEqual(after['B36'].value, .017136, delta=1e-8)
+                for sheet in (before, after):
+                    for address in ('C32', 'C33', 'C37', 'C38'):
+                        self.assertIsNone(sheet[address].value, address)
             with Workbook(calculated / 'opening-cash.xlsx') as workbook:
                 scan_errors(workbook)
                 before, after = workbook[CASE], workbook[CASE_2028]
