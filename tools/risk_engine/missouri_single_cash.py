@@ -16,7 +16,7 @@ from .missouri_funding import (
     MissouriOwnerFundingQuote, MissouriFundingInputs, MissouriOwnerDraw, _quote_missouri_forecast_owner_draws,
 )
 from .missouri_tax import _FEDERAL_DEDUCTION_BOUNDS, _PRIVATE_PENSION_CAP, _PRIVATE_PENSION_SINGLE_LIMIT
-from .missouri_tax_forecast import MissouriAgedYearPolicy, MissouriFundingBasis
+from .missouri_tax_forecast import MissouriFundingBasis, _reviewed_senior_max_age
 from .tax import TaxTables
 
 
@@ -60,8 +60,8 @@ def _settle_missouri_single_cash(
 ) -> Missouri2027CashSettlement:
     """Find the first funded or earliest best-margin cent under the dated forecast.
 
-    Use owner 1, age 60–66, without a blindness or disability claim or pension. Confirm
-    senior eligibility at ages 65–66, with ordinary income at least $25,000. The initial
+    Use owner 1 without a blindness or disability claim or existing pension. Confirm
+    senior eligibility from age 65. The dated Single retirement forecast admits IRA-only income. The initial
     income and accessible draw together may reach $200,000. Federal payroll
     tax may be supplied as a fixed amount. Cash and bills may each reach
     $1 million. Other income and adjustments must be zero. The existing quote prices each
@@ -75,7 +75,7 @@ def _settle_missouri_single_cash(
     if not isinstance(income, MissouriFundingInputs) or not isinstance(owner, MissouriOwnerDraw):
         raise ValueError('Supply the classified Missouri Single income and actual owner balances.')
     person = owner.income
-    maximum_age = 68 if isinstance(basis, MissouriAgedYearPolicy) else 66
+    maximum_age = _reviewed_senior_max_age(basis)
     if not 60 <= person.age <= maximum_age or person.blind or person.social_security_disability:
         raise ValueError(f'The Missouri Single search requires an unblinded owner aged 60 to {maximum_age} without disability benefits.')
     if (owner.withdrawal or person.qualified_private_pension or income.qualified_dividends

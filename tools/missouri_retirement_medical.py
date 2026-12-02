@@ -10,7 +10,7 @@ from missouri_2032_joint import Medicare2032OwnerCost
 from risk_engine.missouri_exact_cash import CashAmount
 
 
-_FIRST_YEAR = 2033
+_FIRST_YEAR = 2032
 _LAST_YEAR = 2069
 _IRMAA_LIMITS = (109000, 137000, 171000, 205000, 500000)
 _ZERO = CashAmount(0, 0)
@@ -62,13 +62,16 @@ def require_zero_irmaa_source(chart: ReadOnlyWorksheet) -> None:
 
 def require_zero_irmaa(
     magi: Decimal, price: Fraction, baseline_inflation: Fraction,
-    owners: tuple[MissouriRetirementMedical | Medicare2032OwnerCost, ...],
+    owners: tuple[MissouriRetirementMedical | Medicare2032OwnerCost, ...], *, filing: str = 'MFJ',
 ) -> None:
-    """Check the stated zero surcharge against the modeled Joint thresholds."""
+    """Check the stated zero surcharge against the authenticated filing thresholds."""
+    if filing not in ('Single', 'MFJ'):
+        raise ValueError('Confirm the filing profile for the Missouri zero-IRMAA calculation.')
     thresholds = tuple(1000 * ((limit * price / 1000 + Fraction(1, 2)) // 1)
                        for limit in _IRMAA_LIMITS[:-1])
     top_factor = max(Fraction(1), price / (1 + baseline_inflation))
-    top = 1500 * ((_IRMAA_LIMITS[-1] * top_factor / 1000 + Fraction(1, 2)) // 1)
-    if (any(magi > 2 * threshold for threshold in thresholds) or magi >= top
+    multiple, top_multiplier = (2, 1500) if filing == 'MFJ' else (1, 1000)
+    top = top_multiplier * ((_IRMAA_LIMITS[-1] * top_factor / 1000 + Fraction(1, 2)) // 1)
+    if (any(magi > multiple * threshold for threshold in thresholds) or magi >= top
             or any(owner.irmaa for owner in owners)):
         raise ValueError('The Missouri cash continuation requires verified zero IRMAA for both owners.')

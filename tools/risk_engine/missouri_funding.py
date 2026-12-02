@@ -14,7 +14,7 @@ from .missouri_owner_handoff import MissouriIncomeByOwner, _price_classified_own
 from .missouri_tax import MissouriOwner, _PRIVATE_PENSION_SINGLE_LIMIT
 from .missouri_tax_forecast import (
     Missouri2027TaxForecast, Missouri2028PolicyForecast, Missouri2028TaxForecast, Missouri2029PolicyForecast,
-    Missouri2032JointPolicy, Missouri2033JointPolicy, MissouriLaterJointPolicy,
+    Missouri2032JointPolicy, Missouri2033JointPolicy, MissouriLaterJointPolicy, MissouriLaterSinglePolicy,
     Missouri2029TaxForecast, MissouriAgedYearPolicy, MissouriFundingBasis, MissouriIndexedYearPolicy, MissouriIndexedYearTaxForecast,
     _estimate_missouri_indexed_tax, _reviewed_senior_max_age, estimate_missouri_2027_tax,
 )
@@ -155,7 +155,7 @@ def _senior_deduction(
     senior = tuple(draw.owner_number for draw in draws if draw.income.age >= 65)
     maximum_age = _reviewed_senior_max_age(basis)
     aged = isinstance(basis, (MissouriAgedYearPolicy, Missouri2032JointPolicy, Missouri2033JointPolicy,
-                             MissouriLaterJointPolicy))
+                             MissouriLaterJointPolicy, MissouriLaterSinglePolicy))
     if aged and not senior:
         raise ValueError('The aged continuation requires at least one confirmed owner aged 65 or older.')
     if not senior and not income.confirmed_senior_owners:
@@ -172,7 +172,8 @@ def _senior_deduction(
     if any(draw.income.qualified_private_pension or draw.income.blind or draw.income.social_security_disability
            for draw in draws):
         raise ValueError('Missouri senior funding requires zero existing pension, blindness and disability claims.')
-    if filing == 'Single' and income.ordinary_income < _PRIVATE_PENSION_SINGLE_LIMIT:
+    if (filing == 'Single' and not isinstance(basis, MissouriLaterSinglePolicy)
+            and income.ordinary_income < _PRIVATE_PENSION_SINGLE_LIMIT):
         raise ValueError('The Missouri Single senior case requires at least $25,000 of ordinary income before draws.')
     agi = Decimal(str(income.ordinary_income)) + sum(Decimal(str(draw.withdrawal)) for draw in draws)
     if agi > MAX_AGI:
@@ -228,9 +229,13 @@ def _quote_missouri_forecast_owner_draws(
         or income.ordinary_income
     ):
         raise ValueError('The later Missouri forecast requires the same two retired owners and no other income.')
+    if isinstance(basis, MissouriLaterSinglePolicy) and (
+        filing != 'Single' or draws[0].income.age != basis.age or income.ordinary_income
+    ):
+        raise ValueError('The later Missouri Single forecast requires the same retired owner and no other income.')
     if (isinstance(basis, MissouriIndexedYearPolicy)
             and not isinstance(basis, (MissouriAgedYearPolicy, Missouri2032JointPolicy, Missouri2033JointPolicy,
-                                       MissouriLaterJointPolicy))
+                                       MissouriLaterJointPolicy, MissouriLaterSinglePolicy))
             and any(not 60 <= draw.income.age <= 64 for draw in draws)):
         raise ValueError('The Missouri indexed horizon requires owner ages 60 to 64.')
     if not isinstance(tables, TaxTables) or tables.state_policy != FLORIDA_POLICY:

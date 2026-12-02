@@ -153,6 +153,25 @@ class MissouriLaterJointPolicy(MissouriIndexedYearPolicy):
             raise ValueError('Supply a Missouri Joint forecast from 2034 through 2069.')
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MissouriLaterSinglePolicy(MissouriIndexedYearPolicy):
+    """Price a continuing Single retiree with a known birth year and owned IRA."""
+
+    birth_year: int
+
+    def __post_init__(self) -> None:
+        """Limit the forecast to a reviewed owner aged 65 through 105."""
+        self._require_basis(Decimal(8))
+        if (type(self.birth_year) is not int or self.birth_year < 1960
+                or not 2032 <= self.year <= 2069 or not 65 <= self.age <= 105):
+            raise ValueError('Supply the dated age-65 to age-105 forecast for a Missouri Single owner born from 1960.')
+
+    @property
+    def age(self) -> int:
+        """Use the owner's age at the end of the tax year."""
+        return self.year - self.birth_year
+
+
 @dataclass(frozen=True, slots=True)
 class MissouriIndexedYearTaxForecast:
     """Keep the actual cash year and the underlying dated assumptions with the quote."""
@@ -181,7 +200,7 @@ class MissouriForecastCalendar:
                 or any(not isinstance(policy, MissouriIndexedYearPolicy)
                        or isinstance(policy, (
                            MissouriAgedYearPolicy, Missouri2032JointPolicy, Missouri2033JointPolicy,
-                           MissouriLaterJointPolicy,
+                           MissouriLaterJointPolicy, MissouriLaterSinglePolicy,
                        ))
                        for policy in self.forecast_years)):
             raise ValueError('Supply explicit future year policies for the Missouri forecast calendar.')
@@ -202,6 +221,8 @@ MissouriFundingBasis = MissouriBracketForecast | MissouriIndexedForecast
 
 def _reviewed_senior_max_age(basis: MissouriFundingBasis) -> int:
     """Keep each later owner age tied to its separately dated forecast."""
+    if isinstance(basis, MissouriLaterSinglePolicy):
+        return basis.age
     if isinstance(basis, MissouriLaterJointPolicy):
         return basis.year - 1963
     if isinstance(basis, Missouri2033JointPolicy):
