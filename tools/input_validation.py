@@ -116,7 +116,8 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
           with_state_catalog: bool = False, with_oregon_preview: bool = False,
           with_oregon_marketplace: bool = False, with_kansas_preview: bool = False,
           with_oregon_state_details: bool = False, oregon_hours_only: bool = False,
-          with_oregon_ira_credit: bool = False, with_kansas_brokerage: bool = False) -> None:
+          with_oregon_ira_credit: bool = False, with_kansas_brokerage: bool = False,
+          with_shared_kansas: bool = False) -> None:
     """Attach the input rules for this worksheet and authored policy schema."""
     rules = RULES.get(name)
     if name == oregon_state_details.SHEET:
@@ -136,6 +137,10 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
         if not oregon_hours_only:
             rules = (_between(_rows(*coverage), 0, 1, 'Enter 0 or 1 for this adult and year.',
                               whole=True, optional=True), *rules)
+        if with_shared_kansas:
+            residence, exemption = state_catalog.KANSAS_ENTRY_ROWS
+            rules = (*rules, (_rows(residence), 'list', None, '"Yes,No"', None, 'Choose Yes or No.', True),
+                     _minimum(_rows(exemption), 0, 'Enter exempt retirement income of 0 or more.', optional=True))
     if not rules:
         return
     if name == 'Inputs' and with_state_policy:
@@ -154,6 +159,9 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
             if with_oregon_preview:
                 policies = state_catalog.OREGON_POLICIES
                 message = 'Choose CA (California), FL (Florida), TX (Texas), or OR (Oregon).'
+            if with_shared_kansas:
+                policies = state_catalog.KANSAS_PREVIEW_POLICIES
+                message = 'Choose CA, FL, TX, OR or KS for a full-year resident.'
             options = '"' + ','.join(policy.jurisdiction for policy in policies) + '"'
             rule = (_rows(row), 'list', None, options, None, message, False)
         rules = (*rules, rule)
