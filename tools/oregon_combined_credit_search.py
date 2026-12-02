@@ -21,6 +21,7 @@ INPUTS = {
     'B16': 'Opening unpaid tax', 'B17': 'Brokerage cash held at cost',
     'B18': 'Available qualifying IRA balance', 'B19': 'Required IRA withdrawal',
 }
+SETTLEMENT_INPUTS = {'B20': 'Opening unpaid expenses', 'B21': 'Full opening qualifying IRA balance'}
 SCALE = quote.SCALE
 CENT = SCALE // 100
 MAX_UNITS = quote.MAX_AMOUNT * SCALE
@@ -178,19 +179,26 @@ def _interval(bank: _Bank, low: str, high: str) -> tuple[int, str]:
     return selected, certified
 
 
-def _configure_controls(bank: _Bank, years: dict[int, Year], joint: str) -> None:
+def _configure_controls(bank: _Bank, years: dict[int, Year], joint: str, *, settlement: bool = False) -> None:
     """Bind exact balances and establish that each chart predicate crosses only once."""
     bank.put('B3', f'ROUND({_quoted(22)}*{SCALE},0)')
     bank.put('B5', f'ROUND({_cash("$B$17")}*{SCALE},0)')
     bank.put('B6', f'ROUND({_cash("$B$18")}*{SCALE},0)')
     bank.put('B7', f'ROUND({_cash("$B$19")}*{SCALE},0)')
-    net = '-'.join(f'ROUND({_cash(f"$B${row}")}*{SCALE},0)' for row in (14, 15, 16))
+    cash_rows = (14, 15, 16, 20) if settlement else (14, 15, 16)
+    net = '-'.join(f'ROUND({_cash(f"$B${row}")}*{SCALE},0)' for row in cash_rows)
     bank.put('B8', net)
     bank.put('B9', 'B5+B6')
     bank.put('B10', f'INT(B9/{CENT})+1')
     bank.put('B11', f'IF({joint},{_PUBLISHED_GUIDELINE["MFJ"]},{_PUBLISHED_GUIDELINE["Single"]})*({SCALE}+{_quoted(17)})')
     bank.put('B12', _adapt(bank.program[44], _quoted))
     facts = ','.join(quote._money(_cash(address)) for address in INPUTS)
+    if settlement:
+        opening_ira = _cash('$B$21')
+        current_expenses = _cash('$B$15')
+        facts += (f',{quote._money(_cash("$B$20"))},{quote._money(opening_ira)},'
+                  f'B6<=ROUND({opening_ira}*{SCALE},0),'
+                  f'ROUND({current_expenses}*{SCALE},0)>=ROUND({_quoted(28)}*{SCALE},0)')
     liquidity = f'AND({facts},B7<=B6,B3+B9<={MAX_UNITS})'
     # Below the second chart root target, ordinary and tentative federal tax
     # are both zero. Above either low root, federal tax rises more slowly than
@@ -223,12 +231,12 @@ def _choose(bank: _Bank, selected: list[int], certificates: list[str]) -> None:
              'IF(B16,"Funded","Unfunded"),"Funding comparison is too close to certify")),"Check the funding calculation")')
 
 
-def configure(model: ModuleType, years: dict[int, Year]) -> None:
+def configure(model: ModuleType, years: dict[int, Year], *, settlement: bool = False) -> None:
     """Add the automatic search, auditable probe bank and selected quote."""
     model.MODULES.extend((SHEET, BANK))
     bank = _Bank(model, years)
     joint = f'EXACT({_quoted(16)},"Joint")'
-    _configure_controls(bank, years, joint)
+    _configure_controls(bank, years, joint, settlement=settlement)
     points = _jumps(bank, years, joint)
     # Duplicated thresholds produce empty intervals. Using first new ranks
     # makes the last cent on the old side enter a different cash comparison.
@@ -271,6 +279,13 @@ def configure(model: ModuleType, years: dict[int, Year]) -> None:
     for address, label in INPUTS.items():
         put('A' + address[1:], label, 'label')
         put(address, '', 'quote_amount_input')
+    if settlement:
+        put('A15', 'Current expenses including premiums', 'label')
+        for address, label in SETTLEMENT_INPUTS.items():
+            put('A' + address[1:], label, 'label')
+            put(address, '', 'quote_amount_input')
+        put('C20', 'Enter 0 when there are no expenses carried from last year.')
+        put('C21', 'Include IRA money that cannot be withdrawn this year.')
     put('C14', 'Enter amounts in dollars to four decimal places.')
     put('C17', 'Enter at-cost brokerage cash only.')
     put('C19', 'Enter 0 when no IRA distribution is required.')

@@ -12,9 +12,9 @@ On **Cash_Flow**, columns AR–AW separate the opening unpaid bills, repayments,
 
 Eligible Roth funds can cover a cash need during working years. The model applies each owner's account-access rules and updates the remaining contribution and conversion basis. It tests withdrawals against the available balance and skips a planned conversion when eligible savings cannot cover its costs.
 
-Withdrawal order 1 uses taxable investments first. Order 2 uses traditional savings up to the ordinary taxable income limit in row 49, then taxable investments. With order 2, Roth conversions use any room left under that limit. The limit is entered after the standard deduction and rises with inflation. The model counts 85% of Social Security for this withdrawal limit and calculates actual tax from the benefit tax formula.
+Under **Account access, withdrawals and taxes** on **Plan Inputs**, withdrawal order **1** uses taxable investments first. Order **2** uses traditional savings up to the **Ordinary taxable income ceiling**, then taxable investments. With order **2**, Roth conversions use any room left under that limit. Enter the limit after the standard deduction. It rises with inflation. The model counts 85% of Social Security for this withdrawal limit and calculates actual tax from the benefit tax formula.
 
-Set the age when required minimum distributions begin in row 67. The workbook uses the IRS Uniform Lifetime Table to calculate them. Required withdrawals above what the plan spends go into the taxable account. Use row 68 to model fixed early withdrawals under section 72(t). The payment uses the rate in row 69 and stays fixed for at least five years or until age 60, whichever is later. The workbook uses whole ages for the age-59½ rule and pauses Roth conversions during that period.
+In the same section, set **RMD start age**. The workbook uses the IRS Uniform Lifetime Table to calculate required withdrawals. Amounts the plan does not spend go into the taxable account. To model fixed early withdrawals, use the **72(t)/SEPP election** and set **72(t) payment as % of traditional balance**. The payment stays fixed for at least five years or until age 60, whichever is later. The workbook uses whole ages for the age-59½ rule and pauses Roth conversions during that period.
 
 ## When Roth savings become available
 
@@ -26,7 +26,7 @@ Workplace Roth requires verified plan access and a qualified withdrawal. Use a s
 
 The workbook uses other adjusted gross income, tax-exempt interest and half of Social Security benefits to estimate how much of the benefit is taxable. Up to 85% of the benefit can count as taxable income. Tax-exempt municipal interest also counts in the income tests for Marketplace credits and Medicare surcharges.
 
-In a `Joint` scenario, the workbook uses single-filer rules starting the year after the first death. The survivor’s Social Security amount comes from the share of combined benefits entered in row 55. Spending and healthcare use the shares in rows 56–57. A `Single` scenario starts with one person and uses that person’s amounts from the opening year.
+In a `Joint` scenario, the workbook uses single-filer rules starting the year after the first death. Under **Survivor and long-term care**, enter the survivor’s shares of combined Social Security, spending and healthcare. A `Single` scenario starts with one person and uses that person’s amounts from the opening year.
 
 ## Tax rates and healthcare credits
 
@@ -44,7 +44,7 @@ The model treats qualified dividends and capital gains as ordinary income for Ca
 
 For full-year Florida and Texas residents, the model sets state individual income tax and employee state payroll tax to zero. Federal taxes and the federal capital loss carryforward still apply. The California carryforward applies only to California scenarios. Each state has its own policy identifier in the saved results.
 
-Payroll taxes use wages by earner. Confirm the wage split in row 126. The model tracks federal and California capital losses separately. Enter each unused loss from prior returns as a positive amount in rows 127–128.
+Payroll taxes use wages by earner. Confirm **Primary share of combined wages** under **Other income and housing details**. Under **Account access, withdrawals and taxes**, enter unused federal and California capital losses separately as positive amounts.
 
 ## Investment mix and account values
 
@@ -52,7 +52,7 @@ Each account uses the investment profile selected for working years or retiremen
 
 For taxable investments, enter the cost basis from your brokerage records. When the model sells part of the account, it assigns that same share of the opening basis to the sale. New deposits and reinvested income on the remaining investments add to the closing basis. If it sells the entire account and deposits new money that year, the new deposit starts with its own cost basis.
 
-The workbook applies investment returns after deposits and withdrawals. The estimated tax rate in row 61 is used for after-tax net worth.
+The workbook applies investment returns after deposits and withdrawals. It uses **Effective tax rate on the traditional balance** under **Account access, withdrawals and taxes** to estimate after-tax net worth.
 
 ## How the Monte Carlo simulation works
 

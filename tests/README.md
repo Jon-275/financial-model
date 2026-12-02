@@ -192,6 +192,54 @@ Mac Excel 16.115.26112215 recalculated, saved and reopened three fictional workb
 | Joint with loss carryover used through 2029 | `d8d8df46654ffb1dd197482fadacad715a7139715351a9a300dacc6ca4737f8e` | `3458d0ee49b74b8394cda83f31e297c22fd67c5fdbc7f44e3cd496ec19b10335` |
 | Different Kansas and federal basis, results withheld | `6e08e6a492caf512b0f418c1fe9febe5a2aafbb803fc3b5120fbfeccbb82b716` | `4a148be65aa81e20bbda84836f5599af351826787992d452f2543a3e432a1fc1` |
 
+## Verify Kansas invested brokerage trial inspection
+
+Build the macro-free workbook with `--test-kansas-invested-live-trial`. Confirm the brokerage tax facts in **Inputs**. On **Risk_Trials**, choose a seeded fixed-spending trial from 1 to the paired path count. Add 1,000 to inspect its flexible-spending pair. The pair shares market returns and uses the inflation setting on **Risk_Settings**. Check row 7 for the settlement and open **Trial_Projection** to see the signed gain or loss and remaining federal carry.
+
+The trial matches opening values and each year’s loss carry to the funding settlement. Returns and fiscal dates must qualify for every active year. A failed year stops that settlement and later ones. The trial summary withholds its results until the entire selected path passes. This standalone preview covers seeded pairs with fixed or variable inflation. Standard stresses and saved batches use separate qualification.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_invested_live_trial.py'
+```
+
+Calc matched nine trial years and the companion base plans. The seeded brokerage fell 10.57% in 2027 and recovered 42.80% in 2028. The Single trial realized a $5,082.18 gain in 2029 and used losses from earlier years. A mismatched opening basis, wrong market date, invalid return, altered price index or stale carry withheld the affected trial results.
+
+### Mac Excel for invested Kansas trial inspection
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened three fictional workbooks on November 30, 2026. The independent reference verified six cash years for both pairs across fixed and flexible spending. An altered numeric carry withheld the following settlements and the trial summary. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| single-variable | `19f5efea0b03eeb34144dbe74757878110546b19f3ba9c543c485a85eeb38369` | `b548db8ed0fe92e0f965a0c5b3314d06b57d839ed313c0072bf0756b2765f996` |
+| joint-flexible | `9fcbfd92e7065907a567d3563a90c2dfd0cd24e7c985744be1f5d71c60429d23` | `e4cd309f42c51e967e2090845030e700cac77f840f8fa31b71f51be95054aed4` |
+| bad-carry | `55e105a138ab525c32c7dd8b5365b4a86721dd34b4b748ae400e31c2ed3c7518` | `17db98b44ef7b8088767b883907e79e39def8595ce8b3dfb074485fdca0a64ef` |
+
+## Verify Kansas invested brokerage stresses
+
+Build the macro-free workbook with `--test-kansas-invested-stresses`. Confirm the brokerage tax facts on **Inputs**. On **Risk_Trials**, select an early-loss pair or named stress. Codes 2001–2013 keep fixed spending. Codes 2101–2113 use the same returns and allow spending cuts. Codes 2201–2207 cover inflation, longevity, a combined stress and two medical spending floors. The seeded pairs still use the inflation setting from **Risk_Settings**. Named stresses use their own fixed inflation assumption.
+
+The trial keeps the same signed basis, loss carry and owner-specific withdrawal rules as the base plan. Review the selected year, tax, brokerage, carry and spending cut on **Trial_Projection**. The summary requires a complete path, including any extension through age 105. A taxable brokerage return of −100% requires separate worthless-security treatment and withholds the trial. This preview supports inspection of one path at a time. Saved market batches require separate qualification.
+
+```sh
+KANSAS_INVESTED_STRESS_MATRIX=all PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_invested_stresses.py'
+```
+
+Omit `KANSAS_INVESTED_STRESS_MATRIX=all` to use the representative CI cases.
+
+Calc matched 230 cash years across all 33 stresses for each household profile. The checks cover the account owner’s required distributions, loss carry, price index, spending cuts and medical costs. The separate Single longevity case matched 41 cash years through age 105, including the first Medicare surcharge from the two-year income lookback. A −100% brokerage return, an unsupported spouse age at the extended horizon and an unlisted stress each withheld the trial.
+
+### Mac Excel checks for invested Kansas stresses
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened the five fictional cases on November 30, 2026. The independent reference confirmed the taxes, brokerage basis, signed losses and account-owner distributions in 60 cash years. The 41-year Single case also matched the first income-related Medicare surcharge through age 105. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| single-2001 | `69be8da11839059b1c825b782dcb0d18fbb0b39ff9e4eaeb8c30eaecdc1b86ad` | `8b4d8060e1047ba00a31bb0d808a259cfa61ca776bd24ecf787c7c5c0b170fd2` |
+| single-2101 | `2f72bad4cfd714eb1fc71c4916e670bcca897e9ccdc36b9229ac1ecc29fd37c4` | `d591f05c0b5cf2162f1876a659b79013ce3ff2f99feaddf32421f5dd6417198f` |
+| joint-2205 | `f67a777686d03f3d8d560aaa2e6f4995fd9660111fce2906ed552cce266f6865` | `4cf983778b5f33f3eeea07961c2eeec1ecdb134f037a5cf9c480fbc1c31567c1` |
+| joint-2207 | `729c82d89b70731fb78b17d9ee93da89737abfe1c831b12b1c3b4233ea175a8e` | `0d63fc48a9ee847a2e62a00bc36326908bec635886272b34a4323c44151f789e` |
+| single-full-horizon-2204 | `b94557bc4ab922d84aecd42e0702fa21262f53410af4e409c23f8bee6f88a042` | `288705466489a32b4ca9a600524c68b2c80a453cbcad6f534ddd9ab9e0788660` |
+
 ## Qualify Kansas native market batches
 
 Build the separate development workbook with `model_plan.py --test-kansas-native-market` and the normal author and package tools. Install the source runner with `package_macro.py --kansas-market-preflight`. The workbook checks the complete age-105 stress scope before running a batch. Each capture checks the dated Kansas policy and the financial assumptions. The report requires a complete matching batch. Brokerage stays at cost and paired paths use fixed inflation.
@@ -1021,6 +1069,23 @@ and trial.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_search
 ```
 
+### Settle the Oregon year and review closing amounts
+
+Build with `--test-oregon-combined-credit-settlement` for the same 2027 and
+projected 2028 scope. On **Oregon Funding Search**, enter current expenses
+including the eligible premiums, opening unpaid expenses, and the full
+opening IRA balance as well as the available portion. Use **Oregon Annual
+Settlement** to inspect the tax and expenses paid, closing unpaid amounts,
+and the next opening brokerage balance, tax basis and IRA balance.
+
+The fixture replays both years and checks the 2027 closing amounts against
+the 2028 opening facts. The Oregon base projection and market trial remain
+inactive in this private workbook.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_settlement
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use
@@ -1048,6 +1113,37 @@ records both pair counts for Single and Joint. The candidate remains private
 pending broader release verification. Windows remains unverified.
 
 ## Share an updated workbook
+
+### Qualify the six-state Mac release
+
+Use one exact, reviewed `.xlsm` with fictional inputs for all 12 state and filing cases. Supply its SHA-256, the common seed and a spec with the cases `ca-single` through `mo-joint`. Each case needs a scenario `slot` from 1 to 3, a `verify` command array and any case-specific literal editor `overrides`. The tool replaces the `{saved}`, `{input}` and `{bundle}` arguments with the audited paths. Use a reviewed independent verifier that reports its actual comparison counts as the last line of JSON with keys `outcomes`, `ranked_histories` and `compared_fields`.
+
+```sh
+PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py stage "$candidate" "$spec" "$bundle"
+PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py ready "$bundle" tx-single
+```
+
+For every case, open its pinned disposable input in isolated Mac Excel, run 1,000 pairs and all 33 stresses, save, close and reopen. Record the selected scenario, state, filing, pair count, seed, current and complete status, outcome count and three ranked IDs as one value per line in `before.txt` and `reopened.txt`. Save the reopened copy as `reopened.xlsm` and record the exact input and saved SHA-256, Excel build and elapsed macro seconds as `input_sha256`, `saved_sha256`, `excel_build` and `seconds` in `native.json`. The audit checks the staged build, reopened values, trial IDs, VBA source, rankings, and independent financial comparison.
+
+```sh
+PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py audit "$bundle" tx-single
+```
+
+After every case passes, use a qualified example to create the public workbook. Prepare and inspect the native Summary print and the tagged PDF from that same workbook. For a tagged Calc export, use the example and bundle with both existing print commands. The print projection uses the verified saved Summary and chart data. Compare all six pages with the matched workbook and inspect the pages visually before publishing.
+
+```sh
+PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py report-workbook "$bundle" tx-single "$workbook"
+python3 tests/prepare_report_print.py "$workbook" "$scratch/summary.xlsx" \
+  --fictional-footer --calc-export --six-state-evidence "$bundle" tx-single
+# Export the tagged Calc PDF with the options described below.
+python3 tests/prepare_example_pdf.py "$workbook" "$scratch/summary.pdf" "$pdf" \
+  --six-state-evidence "$bundle" tx-single
+PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py assemble "$bundle" "$workbook" "$pdf" --example tx-single
+```
+
+Use the SHA-256 values in `release-evidence.json` for the exact artifact pair in the [release workflow](../docs/publishing.md#workbook-releases). Windows remains unverified.
+
+### Audit an updated workbook
 
 Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the ordered state catalog runner and calculate both release checksums.
 

@@ -195,7 +195,9 @@ The 2030 Oregon Medicare worksheets matched Mac Excel, Calc and the independent 
 
 Mac Excel and Calc also verified the two selections on copies of one workbook. Oregon used its sampled dates through 2030. Missouri used its dated review through 2031 and closed with $42,050 in the spouse's IRA. Each selection cleared the other state's cash figures and kept saved market results unavailable. The separate Missouri calculation checked all 33 standard stresses for Single and Joint, including the age-105 cases.
 
-The [desktop checks](state-expansion-desktop-inspections.md#paired-oregon-credit-cash-and-missouri-zero-ira-opening) record the reopened checksums and how to repeat the comparisons. The full twelve-case release matrix remains open. It still needs Oregon's remaining annual cash years and Missouri's long-horizon owner, tax and healthcare receipts inside the native runner. Windows remains unverified.
+The [desktop checks](state-expansion-desktop-inspections.md#paired-oregon-credit-cash-and-missouri-zero-ira-opening) record the reopened checksums and how to repeat the comparisons. On December 2, Mac Excel saved and reopened selected Oregon combined-credit paths through age 105 and four Oregon stress paths. Independent calculations matched their Medicare cash and withdrawals for both filing choices. [Oregon age-105 and stress evidence](state-expansion-desktop-inspections.md#oregon-combined-credits-through-age-105)
+
+Mac Excel saved and reopened both Missouri withdrawal worksheets through age 105. The withdrawal search used the required amount calculated from the actual prior owner balance. The independent Missouri calculation completed 1,000 fixed and flexible pairs and all 33 standard stresses for each filing choice. The twelve-case release matrix still needs both states' longer calculations inside the shared native runner. Windows remains unverified. [Missouri withdrawal and independent batch evidence](state-expansion-desktop-inspections.md#missouri-retirement-withdrawals-and-independent-batch)
 
 #### Native Mac regression on one workbook build
 
@@ -353,6 +355,12 @@ On December 1, Mac Excel reran all four cases from the protected-main integratio
 | 2028 bracket edge, best shortfall | `1d97e59c43b01f7d50bf3cf57ffdf4c021b9b42c4f9857243362da219d72f74b` | `77d6e8116766dfbfcbd9f7bf3253f891743d6755c03f6ce01439430f35d6548e` |
 
 A local integration rehearsal combined the planned tax, worksheet, runner and report changes. The combined set passed 267 risk tests, 175 native tests, the report and documentation checks, and the Kansas, Oregon and separate-return Calc fixtures. The Texas Calc comparison also matched Florida and legacy California and exercised two Roth conversion amounts.
+
+### Shared Kansas annual preview
+
+The private five-state workbook adds Kansas to **Plan Inputs** and keeps its residence and exempt retirement inputs on **State Details**. It uses published 2027 Kansas amounts and clearly labels later years as nominal forecasts. It shows annual Kansas results for Single and Joint. Kansas trial inspection and saved market results remain unavailable in this preview.
+
+Calc matched both Kansas profiles against the independent tax, withdrawal and cash settlement. The missing Kansas fact withheld all corresponding annual cash results. California, Florida, Texas and Oregon retained their existing annual and live trial values with invalid dormant Kansas inputs. The released v1.5.0 and private shared v8 compiler plans also matched their archived builds byte for byte. The full Kansas native evidence stays with the dedicated candidate. [Kansas Mac evidence](https://github.com/Jon-275/financial-model/pull/187)
 
 ## Build in this order
 

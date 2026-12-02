@@ -25,7 +25,7 @@ Start by reading the included plan, then try a one-input comparison. The lessons
 
 ## Test different scenarios
 
-Start with the fictional Single plan. On **Plan Inputs**, open **Household and plan dates** and choose the **State tax jurisdiction** and **Household filing profile** in the same scenario column. To compare retirement age or spending, save the first **Summary**, then change that one input in the same scenario. Run market risk again before comparing market results. [Try the fictional Single plan](docs/getting-started.md)
+Start with the fictional Single plan. On **Plan Inputs**, choose a scenario number. Under **Household and plan dates**, use the **State tax jurisdiction** dropdown in that scenario's column, then set **Household filing profile** in the same column. To compare retirement age or spending, save the first **Summary**, then change that one input in the same scenario. Run market risk again before comparing market results. [Try the fictional Single plan](docs/getting-started.md)
 
 ## Follow the workbook
 
