@@ -1,0 +1,74 @@
+Private Function ReadOrderedMarketplaceCoverage(ByVal book As Workbook) As Variant
+    Dim inputs As Worksheet, editor As Worksheet, control As Range, policy As Range
+    Dim facts() As Variant, planRows As Variant, current As Variant
+    Dim selected As Long, fieldIndex As Long, editorRow As Long, fiscalYear As Long
+    Dim scenarioColumn As String, adult As String, joint As Boolean
+    Set inputs = book.Worksheets("Inputs")
+    Set editor = book.Worksheets("State Details")
+    selected = WholeNumber(OrderedOregonEntry(inputs, "B4").Value2, 1, 3, "Choose a scenario on Plan Inputs.")
+    scenarioColumn = Chr$(67 + selected)
+    joint = SameStateText(OrderedOregonEntry(inputs, scenarioColumn & "137").Value2, "Joint")
+    Set policy = book.Worksheets("Oregon_Dated_Schedule").Range(OREGON_MARKETPLACE_BASIS_ADDRESS)
+    RequireOrderedOregonText policy, OREGON_MARKETPLACE_BASIS
+    planRows = MarketplacePlanRows()
+    ReDim facts(0 To 4 + UBound(planRows))
+    For fieldIndex = 0 To 3
+        editorRow = 6 + fieldIndex
+        fiscalYear = 2027 + fieldIndex \ 2
+        adult = "Primary"
+        If fieldIndex Mod 2 = 1 Then adult = "Spouse"
+        Set control = editor.Cells(editorRow, 1)
+        If control.HasFormula Then RaiseRunError "Restore the Oregon Marketplace fiscal year."
+        If WholeNumber(control.Value2, fiscalYear, fiscalYear, "Restore the Oregon Marketplace fiscal year.") <> fiscalYear Then _
+            RaiseRunError "Restore the Oregon Marketplace fiscal year."
+        RequireOrderedOregonText editor.Cells(editorRow, 2), adult
+        RequireOrderedOregonText editor.Cells(editorRow, 3), "Marketplace eligibility"
+        With inputs.Cells(160 + fieldIndex, 2)
+            If Not .HasFormula Then RaiseRunError "Restore the Oregon Marketplace eligibility link."
+            RequireText .Formula, OrderedOregonHoursFormula(editorRow), "Restore the Oregon Marketplace eligibility link."
+        End With
+        Set control = editor.Cells(editorRow, selected + 3)
+        If control.HasFormula Then RaiseRunError "Use literal Marketplace eligibility on State Details."
+        current = control.Value2
+        If IsEmpty(current) And adult = "Spouse" And Not joint Then
+            facts(fieldIndex) = "b"
+        Else
+            facts(fieldIndex) = CDbl(WholeNumber(current, 0, 1, "Enter each required 2027 and 2028 Marketplace eligibility."))
+            If adult = "Spouse" And Not joint And facts(fieldIndex) <> 0# Then _
+                RaiseRunError "Leave spouse Marketplace eligibility blank or 0 for Single."
+        End If
+    Next fieldIndex
+    For fieldIndex = LBound(planRows) To UBound(planRows)
+        current = OrderedOregonEntry(inputs, scenarioColumn & CStr(planRows(fieldIndex))).Value2
+        If Not IsEmpty(current) Then
+            If Not IsNumericInput(current) Then RaiseRunError "Enter literal Oregon coverage and premium amounts on Plan Inputs."
+        End If
+        facts(4 + fieldIndex) = current
+    Next fieldIndex
+    ReadOrderedMarketplaceCoverage = facts
+End Function
+
+Private Sub RequireOrderedMarketplaceRelay(ByVal book As Workbook, ByRef facts As Variant)
+    Dim inputs As Worksheet, receipt As Worksheet, fieldIndex As Long, current As Variant
+    Set inputs = book.Worksheets("Inputs")
+    Set receipt = book.Worksheets("Oregon_Market_Receipt")
+    For fieldIndex = 0 To 3
+        current = facts(fieldIndex)
+        If Not SameOregonReceiptField(receipt.Cells(6, 19 + fieldIndex).Value2, current) Then _
+            RaiseRunError "Recalculate the typed Oregon Marketplace coverage receipt."
+        If VarType(current) = vbString Then current = 0#
+        If Not SameOregonReceiptField(inputs.Cells(160 + fieldIndex, 2).Value2, current) Then _
+            RaiseRunError "Recalculate the dated Oregon Marketplace eligibility."
+    Next fieldIndex
+    RequireText receipt.Range("W6").Value2, "t" & OREGON_MARKETPLACE_BASIS, "The Oregon Marketplace forecast basis has changed."
+End Sub
+
+Private Sub RequireOrderedMarketplaceUnchanged(ByVal book As Workbook, ByRef facts As Variant)
+    Dim current As Variant, fieldIndex As Long
+    current = ReadOrderedMarketplaceCoverage(book)
+    For fieldIndex = LBound(facts) To UBound(facts)
+        If Not SameOregonReceiptField(current(fieldIndex), facts(fieldIndex)) Then _
+            RaiseRunError "The Oregon Marketplace assumptions changed during the run."
+    Next fieldIndex
+    RequireOrderedMarketplaceRelay book, facts
+End Sub

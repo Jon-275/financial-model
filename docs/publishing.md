@@ -15,7 +15,7 @@ python3 -m http.server 8000 --directory scratch/site
 
 Open `http://localhost:8000`. The builder checks local file links and same-page anchors. It verifies downloads and report previews against the [public release manifest](../site/release-manifest.json) before packaging and again on the packaged files. The build publishes the manifest and a matching `SHA256SUMS.txt` in `downloads/`. The checksums are sorted by filename and use the same format as the GitHub release.
 
-In `site/index.html`, use a quoted GitHub link under `/blob/main/docs/` for each public product guide. The builder pins these links in the generated site to the manifest's `guides_revision` and preserves their page anchors. For a guide correction on an existing release, point `guides_revision` at the reviewed documentation commit. Keep the release source commit and artifact digests tied to the released files.
+In `site/index.html`, use a quoted GitHub link under `/blob/main/docs/` for each public product guide. The builder pins these links in the generated site to the manifest's `guides_revision` and preserves their page anchors. It also fills in the version label and release notes link from the manifest. For a guide correction on an existing release, point `guides_revision` at the reviewed documentation commit. Keep the release source commit and artifact digests tied to the released files.
 
 Verify the packaged downloads locally:
 

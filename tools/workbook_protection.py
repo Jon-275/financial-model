@@ -6,6 +6,9 @@ from lxml import etree as ET
 from openpyxl.utils.cell import get_column_letter, range_boundaries
 
 import input_order
+import oregon_combined_credit_quote
+import oregon_combined_credit_search
+import oregon_state_details
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
 from irmaa_history import HISTORY_CHECK_ROW, HISTORY_ENTRY_ROWS
 from plan_report import DOLLAR_VIEW_CELL
@@ -14,7 +17,7 @@ from risk_engine.scenario import (
     RISK_RETURN_BASIS_ROW, RISK_STRESS_ROWS, SCENARIO_INPUT_ROWS, TAX_TABLE_LAST_ROW,
     asset_profile_start,
 )
-from state_policy import KANSAS_PREVIEW_INPUT_ROWS, WORKBOOK_JURISDICTION_ROW
+from state_policy import KANSAS_BROKERAGE_FACTS_ROW, KANSAS_PREVIEW_INPUT_ROWS, WORKBOOK_JURISDICTION_ROW
 from state_catalog import OREGON_MARKETPLACE_INPUT_ROWS, OREGON_PAYROLL_ROWS, OREGON_STATUS
 
 X = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
@@ -24,9 +27,23 @@ def _grid(columns, rows):
     return {f'{column}{row}' for row in rows for column in columns}
 
 
-def _entry_cells(name, root):
+def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = False,
+                 with_oregon_ira_credit: bool = False) -> set[str]:
+    """Return the editable coordinates for a worksheet in this package mode."""
+    if name == oregon_combined_credit_quote.SHEET:
+        entries = set(oregon_combined_credit_quote.INPUTS)
+        if root.find(f'.//{X}c[@r="B23"]/{X}f') is not None:
+            entries.remove('B23')
+        return entries
+    if name == oregon_combined_credit_search.SHEET:
+        return set(oregon_combined_credit_search.INPUTS)
     if name == input_order.SHEET:
         return set(input_order.ENTRIES.values())
+    if name == oregon_state_details.SHEET:
+        fields = oregon_state_details.WORKER_ENTRIES if oregon_hours_only else oregon_state_details.ENTRIES
+        if with_oregon_ira_credit:
+            fields = (*fields, *oregon_state_details.IRA_CREDIT_ENTRIES)
+        return _grid('DEF', (entry.visible for entry in fields))
     if name == 'Inputs':
         selector = root.findtext(f'.//{X}c[@r="B4"]/{X}f')
         if selector == input_order.relay('B4')[1:]:
@@ -45,6 +62,9 @@ def _entry_cells(name, root):
                     entries.update(_grid('DEF', (row,)))
         if root.find(f'.//{X}c[@r="B{KANSAS_PREVIEW_INPUT_ROWS[0]}"]/{X}f') is not None:
             entries.update(_grid('DEF', KANSAS_PREVIEW_INPUT_ROWS))
+            row = KANSAS_BROKERAGE_FACTS_ROW
+            if root.find(f'.//{X}c[@r="B{row}"]/{X}f') is not None:
+                entries.update(_grid('DEF', (row,)))
         return entries
     if name == 'Summary':
         return {DOLLAR_VIEW_CELL, 'D90'}
@@ -101,9 +121,12 @@ class WorksheetProtection:
             self.xfs.set('count', str(len(self.xfs)))
         return self.variants[source]
 
-    def apply(self, name, root):
+    def apply(self, name: str, root: ET._Element, *, oregon_hours_only: bool = False,
+              with_oregon_ira_credit: bool = False) -> None:
+        """Unlock only approved literal fields and enable sheet protection."""
         data = root.find(X + 'sheetData')
-        entries = _entry_cells(name, root)
+        entries = _entry_cells(name, root, oregon_hours_only=oregon_hours_only,
+                               with_oregon_ira_credit=with_oregon_ira_credit)
         if entries:
             # Excel treats a merged entry as one field. Unlock every component, including blank cells.
             for merge in root.iter(X + 'mergeCell'):
