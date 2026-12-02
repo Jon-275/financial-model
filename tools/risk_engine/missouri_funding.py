@@ -13,8 +13,8 @@ from .missouri_cash_intervals import MAX_AGI
 from .missouri_owner_handoff import MissouriIncomeByOwner, _price_classified_owner_income
 from .missouri_tax import MissouriOwner, _PRIVATE_PENSION_SINGLE_LIMIT
 from .missouri_tax_forecast import (
-    Missouri2027TaxForecast, Missouri2028PolicyForecast, Missouri2028TaxForecast, MissouriFundingBasis,
-    _estimate_missouri_2028_tax, estimate_missouri_2027_tax,
+    Missouri2027TaxForecast, Missouri2028PolicyForecast, Missouri2028TaxForecast, Missouri2029PolicyForecast,
+    Missouri2029TaxForecast, MissouriFundingBasis, _estimate_missouri_indexed_tax, estimate_missouri_2027_tax,
 )
 from .tax import TaxInputs, TaxResult, TaxTables
 
@@ -104,7 +104,7 @@ class MissouriOwnerFundingQuote:
     owner_income: tuple[MissouriOwner, ...]
     federal: TaxResult
     eligible_federal_income_tax: float
-    missouri: Missouri2027TaxForecast | Missouri2028TaxForecast
+    missouri: Missouri2027TaxForecast | Missouri2028TaxForecast | Missouri2029TaxForecast
     federal_payroll_tax: float
     enhanced_senior_deduction: Decimal = Decimal(0)
 
@@ -193,7 +193,7 @@ def _quote_missouri_forecast_owner_draws(
     draws: tuple[MissouriOwnerDraw, ...],
 ) -> MissouriOwnerFundingQuote:
     """Price an owner draw with the admitted state and federal basis for its own year."""
-    if not isinstance(basis, (MissouriBracketForecast, Missouri2028PolicyForecast)):
+    if not isinstance(basis, (MissouriBracketForecast, Missouri2028PolicyForecast, Missouri2029PolicyForecast)):
         raise ValueError('Supply a dated Missouri forecast.')
     if filing not in ('Single', 'MFJ'):
         raise ValueError('Missouri funding requires Single or MFJ.')
@@ -219,7 +219,7 @@ def _quote_missouri_forecast_owner_draws(
     federal, allocated = _price_classified_owner_income(
         basis.year, filing, tables, income, owners,
         traditional_draw=fsum(draw.withdrawal for draw in draws), conversion=0, realized_gain=0,
-        federal_index=float(basis.federal_index) if isinstance(basis, Missouri2028PolicyForecast) else 1,
+        federal_index=1 if isinstance(basis, MissouriBracketForecast) else float(basis.federal_index),
         enhanced_senior_deduction=float(enhanced),
     )
     # Missouri §143.171 uses federal Chapter 1 income tax for this no-credit case.
@@ -227,5 +227,5 @@ def _quote_missouri_forecast_owner_draws(
     primary, *spouse = allocated
     missouri = (estimate_missouri_2027_tax(basis, filing, primary, eligible, *spouse)
                 if isinstance(basis, MissouriBracketForecast)
-                else _estimate_missouri_2028_tax(basis, filing, primary, eligible, *spouse))
+                else _estimate_missouri_indexed_tax(basis, filing, primary, eligible, *spouse))
     return MissouriOwnerFundingQuote(draws, allocated, federal, eligible, missouri, income.payroll_tax, enhanced)

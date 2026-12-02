@@ -6,7 +6,9 @@ from filing_profile import PROFILE_ROW as WORKBOOK_HOUSEHOLD_PROFILE_ROW
 from irmaa_history import HISTORY
 import oregon_state_details
 import state_catalog
-from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_PREVIEW_INPUT_ROWS, WORKBOOK_JURISDICTION_ROW
+from state_policy import (
+    CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_BROKERAGE_FACTS_ROW, KANSAS_PREVIEW_INPUT_ROWS, WORKBOOK_JURISDICTION_ROW,
+)
 
 X = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
 
@@ -114,7 +116,7 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
           with_state_catalog: bool = False, with_oregon_preview: bool = False,
           with_oregon_marketplace: bool = False, with_kansas_preview: bool = False,
           with_oregon_state_details: bool = False, oregon_hours_only: bool = False,
-          with_oregon_ira_credit: bool = False) -> None:
+          with_oregon_ira_credit: bool = False, with_kansas_brokerage: bool = False) -> None:
     """Attach the input rules for this worksheet and authored policy schema."""
     rules = RULES.get(name)
     if name == oregon_state_details.SHEET:
@@ -162,6 +164,8 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
             (_rows(residence), 'list', None, '"Yes,No"', None, 'Choose Yes or No.', False),
             _minimum(_rows(exempt_retirement), 0, 'Enter Kansas-exempt retirement income of 0 or more.'),
         )
+    if name == 'Inputs' and with_kansas_brokerage:
+        rules = (*rules, (_rows(KANSAS_BROKERAGE_FACTS_ROW), 'list', None, '"Yes,No"', None, 'Choose Yes or No.', False))
     if name == 'Inputs' and with_oregon_preview and not with_oregon_state_details:
         primary_wages, primary_hours, spouse_wages, spouse_hours = state_catalog.OREGON_PAYROLL_ROWS
         rules = (
