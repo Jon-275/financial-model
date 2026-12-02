@@ -7,13 +7,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
 
-from openpyxl import load_workbook
+from openpyxl import Workbook as AuthorWorkbook, load_workbook
 
 import input_order
 from model_plan import _arguments
 from native_capture_acceptance import same
 from oregon_ordered_reader import read_catalog_retirement_guard_facts
-from oregon_retirement_credit_admission import MESSAGE, STATUS_CELL, RetirementCreditAdmission, credit_excluded
+from oregon_retirement_credit_admission import MESSAGE, STATUS_CELL, RetirementCreditAdmission, credit_excluded, worksheet_check
 from package_macro import package_macro
 from state_catalog import ORDERED_RETIREMENT_GUARD_SCHEMA
 from state_filing_preview_acceptance import BASE_INPUTS
@@ -53,6 +53,10 @@ class OregonRetirementCreditWorksheetTests(TestCase):
         self.assertTrue(credit_excluded(empty))
         self.assertFalse(credit_excluded(replace(empty, employee_deferral=500)))
         self.assertFalse(credit_excluded(replace(empty, employer_deposit=500)))
+        self.assertFalse(credit_excluded(replace(empty, employer_deposit=500, wages=0)))
+        self.assertFalse(credit_excluded(replace(empty, employer_deposit=500, wage_growth=-1)))
+        self.assertTrue(credit_excluded(replace(empty, employee_deferral=500, wages=0)))
+        self.assertTrue(credit_excluded(replace(empty, employee_deferral=500, wage_growth=-1)))
         self.assertTrue(credit_excluded(replace(empty, employer_deposit=500, retirement_age=63)))
 
     def test_wage_floor_requires_exact_amount_and_available_cash_year(self) -> None:
@@ -64,6 +68,39 @@ class OregonRetirementCreditWorksheetTests(TestCase):
                 self.assertFalse(credit_excluded(replace(one_year, joint=joint, wages=ceiling-.01)))
                 self.assertFalse(credit_excluded(replace(one_year, joint=joint, wages=ceiling, employee_deferral=1)))
         self.assertFalse(credit_excluded(replace(one_year, wages=99_000, retirement_age=105)))
+
+    @skipUnless(SOFFICE, 'LibreOffice is needed for Oregon credit owner checks')
+    def test_worksheet_requires_a_valid_owner_for_the_selected_profile(self) -> None:
+        """Check the real formula without letting other workbook input gates hide a bad owner."""
+        baseline = {'B8': 62, 'B9': 0, 'B10': 63, 'B12': 0, 'B13': 0, 'B26': 50_000,
+                    'B32': 0, 'B33': 0, 'B97': 1, 'B136': 'OR', 'B137': 'Single'}
+        cases = {
+            'single-young': ({'B8': 55}, True), 'single-eligible': ({}, False),
+            'single-spouse': ({'B97': 2}, False), 'single-zero': ({'B97': 0}, False),
+            'single-blank': ({'B97': None}, False), 'empty-bad-owner': ({'B26': 0, 'B97': 2}, False),
+            'joint-young-owner': ({'B137': 'Joint', 'B97': 2, 'B9': 55}, True),
+            'joint-bad-age': ({'B137': 'Joint', 'B97': 2, 'B9': None}, False),
+            'joint-fractional-age': ({'B137': 'Joint', 'B97': 2, 'B9': 55.1}, False),
+            'joint-text-owner': ({'B137': 'Joint', 'B97': '2', 'B9': 55}, False),
+            'employer-no-wages': ({'B26': 0, 'B33': 500, 'B10': 64}, False),
+            'employer-no-growth': ({'B26': 0, 'B33': 500, 'B10': 64, 'B12': 18_000, 'B13': -1}, False),
+            'employer-no-work-year': ({'B26': 0, 'B33': 500}, True),
+            'employee-no-wages': ({'B26': 0, 'B32': 500, 'B10': 64}, True),
+            'california-unaffected': ({'B136': 'CA', 'B97': 2}, True),
+        }
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'owner.xlsx'
+            authored = AuthorWorkbook()
+            authored.active.title = 'Inputs'
+            authored.create_sheet('State Details')[STATUS_CELL] = worksheet_check()
+            authored.save(source)
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                paths = {name: workers.submit(calculate, source, root, name, {'Inputs': baseline | edits}, compact=False)
+                         for name, (edits, _value) in cases.items()}
+                for name, (_, expected) in cases.items():
+                    with self.subTest(case=name), Workbook(paths[name].result()) as saved:
+                        self.assertIs(saved['State Details'][STATUS_CELL].value, expected)
 
     def assert_matched_annual_values(self, expected: Path, actual: Path) -> None:
         """Compare the calculated base and selected trial without report summaries."""
