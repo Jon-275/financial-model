@@ -1,14 +1,19 @@
 """Author the guarded, macro-free Kansas annual settlement preview."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from types import ModuleType
 
 import funding_search
+import investment_results
+import kansas_market_receipt
 import tax_policy
 from example_inputs import BASE_SCENARIO
 from input_record import SECOND_ROW
 from state_policy import (
-    KANSAS_CANDIDATE_POLICY, KANSAS_PREVIEW_INPUT_ROWS, KANSAS_PREVIEW_SCHEMA,
+    KANSAS_CANDIDATE_POLICY, KANSAS_DATED_PREVIEW_SCHEMA, KANSAS_HORIZON_PREVIEW_SCHEMA, KANSAS_PLANNING_POLICY,
+    KANSAS_PREVIEW_INPUT_ROWS, KANSAS_PREVIEW_SCHEMA, KANSAS_RECEIPT_PREVIEW_SCHEMA, KANSAS_STRESS_PREVIEW_SCHEMA,
+    KANSAS_TRIAL_PREVIEW_SCHEMA, KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA,
     WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_ROW,
     WORKBOOK_STATE_POLICY_SCHEMA_CELL, WORKBOOK_STATE_POLICY_SELECTOR_FORMULA,
 )
@@ -16,8 +21,13 @@ from state_policy import (
 RESIDENCE, EXEMPT_RETIREMENT = KANSAS_PREVIEW_INPUT_ROWS
 VERSION = 'B275'
 UNAVAILABLE = 'Market risk and trials are unavailable in the Kansas annual preview.'
+SAVED_UNAVAILABLE = 'Saved market results are unavailable in the Kansas trial preview.'
 STATE = f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
 BASIS = 'Inputs!$B$51=Inputs!$B$25'
+PLANNING_YEARS = {6: 2027, 7: 2028}
+FIRST_CASH_ROW = 6
+MAX_AGE = kansas_market_receipt.MAX_AGE
+TRIAL_BASIS_COLUMNS = {'CI': 'CL', 'CJ': 'CM'}
 
 
 def facts() -> tax_policy.KansasWorksheetInputs:
@@ -31,7 +41,49 @@ def facts() -> tax_policy.KansasWorksheetInputs:
     )
 
 
-def _scope(prior: str) -> str:
+def planning_facts(*, annual_end: int | None = None,
+                   with_market_receipt: bool = False, native: bool = False) -> dict[int, tax_policy.KansasWorksheetInputs]:
+    """Bind the exemption to the same year and income window as the taxable pension."""
+    base = facts()
+    dates = ({row: 2027 + row - FIRST_CASH_ROW for row in range(FIRST_CASH_ROW, annual_end + 1)}
+             if annual_end is not None else PLANNING_YEARS)
+    return {
+        row: replace(base, planning_year=year, with_state_columns=annual_end is not None,
+                     policy_ref=kansas_market_receipt.policy_ref if with_market_receipt else None,
+                     clear_dormant_check=native,
+                     exempt_retirement=f'IF(AND(Projection!$C${row}>=Inputs!$B$87,'
+                     f'Projection!$C${row}<=Inputs!$B$88),Inputs!$B${EXEMPT_RETIREMENT}*Projection!$G${row},0)')
+        for row, year in dates.items()
+    }
+
+
+def _brokerage_ok(end_age: str, *, prefix: str = '') -> str:
+    """Require a cost-matched cash sleeve for every active employment phase."""
+    working, retirement = (','.join(f'{investment_results.reference(row)}=0' for row in rows)
+                           for rows in ((17, 63, 65), (18, 64, 66)))
+    return (f'AND({prefix}B25={prefix}B51,OR({prefix}B8+1>={prefix}B10,AND({working})),'
+            f'OR({end_age}<{prefix}B10,AND({retirement})))')
+
+
+def horizon_age_check(end_age: str) -> str:
+    """Require a cash year, no survivor transition and both filers within the stress scope."""
+    return (f'AND({end_age}>Inputs!B8,{end_age}<={MAX_AGE},OR(Inputs!B137="Single",'
+            f'AND(Inputs!B54>={end_age},Inputs!B9+{end_age}-Inputs!B8<={MAX_AGE})))')
+
+
+def _social_security_scope() -> str:
+    """Accept a literal annual retirement benefit with an eligible delayed claim."""
+    benefit, claim = (f'INDEX(D{row}:F{row},1,B4)' for row in (44, 45))
+    benefit_formulas, claim_formulas = (
+        ','.join(f'_xlfn.ISFORMULA({column}{row})' for column in 'DEF') for row in (44, 45)
+    )
+    return (f'AND(COUNT({benefit})=1,B44>=0,NOT(CHOOSE(B4,{benefit_formulas})),'
+            f'IF(B44=0,TRUE(),AND(COUNT({claim})=1,NOT(CHOOSE(B4,{claim_formulas})),'
+            'B45=INT(B45),B45>=62,B45<=70,B45>MAX(B8,B10),'
+            'OR(EXACT(B137,"Single"),B9+B45-B8>=62))))')
+
+
+def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False, social_security: bool = False) -> str:
     """Withhold the annual workbook row until its declared cash facts qualify."""
     selected = f'INDEX(D{EXEMPT_RETIREMENT}:F{EXEMPT_RETIREMENT},1,B4)'
     active_year_income = 'IF(AND(B53>=B87,B53<=B88),B52,0)'
@@ -39,20 +91,42 @@ def _scope(prior: str) -> str:
     residence_formula = ','.join(f'_xlfn.ISFORMULA({col}{RESIDENCE})' for col in 'DEF')
     exemption_formula = ','.join(f'_xlfn.ISFORMULA({col}{EXEMPT_RETIREMENT})' for col in 'DEF')
     version = f'Tax_Tables!$B${VERSION[1:]}'
-    zero = ','.join(f'B{row}=0' for row in (13, 14, 27, *range(31, 36), 44, 46, 47, 101, 116, 117, 127, 128))
+    zero_rows = (13, 27, *range(31, 36), 44, 46, 47, 101, 116, 117, 127, 128)
+    income_rule = 'Use ordinary wages or taxable retirement with no Social Security, ACA, account contributions or loss carry'
+    if social_security:
+        zero_rows = tuple(row for row in zero_rows if row != 44)
+        income_rule = 'Use ordinary wages or retirement income without ACA, account contributions or loss carry'
+    zero = ','.join(f'B{row}=0' for row in (zero_rows if dated else sorted((*zero_rows, 14))))
+    policy = KANSAS_PLANNING_POLICY if dated else KANSAS_CANDIDATE_POLICY
+    timing = ('AND(B130=2026,B53=B8+2,Tax_Tables!$B$219=1)' if dated else
+              'AND(B130=2026,B53=B8+1,Tax_Tables!$B$219=1)')
+    period = 'two cash years' if dated else 'one cash year'
+    spouse_end = 'B9+2' if dated else 'B9+1'
+    brokerage = 'AND(B25=B51,OR(B25=0,IF(B53<B10,AND(B63=0,B65=0),AND(B64=0,B66=0))))'
+    if dated:
+        brokerage = _brokerage_ok('B53')
+        active_year_income = 'IF(AND(B53>=B87,B8+1<=B88),B52,0)'
+    owner_ages = f'AND(B53<B67,B53<=71,OR(B137="Single",AND({spouse_end}<=71,{spouse_end}<B67,B54>=B53)),B68=0)'
+    owner_rule = 'Kansas preview excludes required distributions, SEPP and survivor years'
+    if full_horizon:
+        timing = f'AND(B130=2026,B53>B8,B53<={MAX_AGE},Tax_Tables!$B$219=1)'
+        period = f'cash years through age {MAX_AGE}'
+        owner_ages = f'AND(OR(B137="Single",AND(B9+B53-B8<={MAX_AGE},B54>=B53)),B68=0)'
+        owner_rule = f'Keep both ages within {MAX_AGE} and use a plan without SEPP or survivor years'
     checks = (
         (f'AND(EXACT(B136,"KS"),NOT(CHOOSE(B4,{state_formula})),'
-         f'EXACT({version},"{KANSAS_CANDIDATE_POLICY.version}"),NOT(_xlfn.ISFORMULA({version})))',
+         f'EXACT({version},"{policy.version}"),NOT(_xlfn.ISFORMULA({version})))',
          'Select KS and use the approved Kansas tax table'),
-        ('AND(B130=2026,B53=B8+1,Tax_Tables!$B$219=1)',
-         'Use opening year 2026 and one cash year'),
+        (timing, f'Use opening year 2026 and {period}'),
         (f'AND(EXACT(B{RESIDENCE},"Yes"),NOT(CHOOSE(B4,{residence_formula})))',
          'Confirm full-year Kansas residence'),
-        ('AND(B53<B67,B53<=71,OR(B137="Single",AND(B9+1<=71,B9+1<B67,B54>=B53)),B68=0)',
-         'Kansas preview excludes required distributions, SEPP and survivor years'),
-        (f'AND({zero})',
-         'Use ordinary wages or taxable retirement with no Social Security, ACA, account contributions or loss carry'),
-        ('AND(B25=B51,OR(B25=0,IF(B53<B10,AND(B63=0,B65=0),AND(B64=0,B66=0))))',
+        *((('OR(B137="Single",COUNT(INDEX(D9:F9,1,B4))=1)', 'Enter your spouse’s age for a Joint plan'),)
+          if dated else ()),
+        (owner_ages, owner_rule),
+        (f'AND({zero})', income_rule),
+        *(((_social_security_scope(), 'Enter annual retirement benefits starting after retirement at age 62 to 70'),)
+          if social_security else ()),
+        (brokerage,
          'Use brokerage at cost basis with zero investment income'),
         (f'AND(COUNT({selected})=1,NOT(CHOOSE(B4,{exemption_formula})),B{EXEMPT_RETIREMENT}>=0,'
          f'B{EXEMPT_RETIREMENT}<={active_year_income},'
@@ -64,7 +138,7 @@ def _scope(prior: str) -> str:
     return f'=IFERROR({prior},"Check Kansas tax inputs")'
 
 
-def _examples(put: Callable[..., None]) -> None:
+def _examples(put: Callable[..., None], *, dated: bool = False, full_horizon: bool = False) -> None:
     """Seed three fictional cases in the diagnostic package."""
     common = {8: 62, 9: 60, 10: 64, 11: 1, 12: 50_000, 13: 0, 14: 0, 25: 0, 26: 0, 27: 0,
               30: 0, 31: 0, 32: 0, 33: 0, 34: 0, 35: 0, 36: 40_000, 37: 0, 42: 0, 43: 0,
@@ -78,20 +152,52 @@ def _examples(put: Callable[..., None]) -> None:
     put('Inputs', 'B4', 1, 'input')
     for column, (name, changes) in zip('DEF', examples, strict=True):
         put('Inputs', f'{column}7', name, 'input')
-        for address, value in (BASE_SCENARIO | common | changes).items():
+        example = BASE_SCENARIO | common | changes
+        if dated:
+            example[53] += 1
+        if full_horizon:
+            example.update({26: 500_000, 37: 35_000, 52: max(example[52], 45_000), 53: MAX_AGE})
+        for address, value in example.items():
             put('Inputs', f'{column}{address}', value)
+    if dated:
+        put('Inputs', 'B131', 0)
+        for column in 'BCDE':
+            for row in range(6, 11):
+                put('Asset_Allocation', f'{column}{row}', 0)
 
 
-def configure(m: ModuleType) -> None:
+def _summary_assumptions(put: Callable[..., None]) -> None:
+    """Keep the residence and pension classification visible on the report."""
+    put('Summary', f'B{SECOND_ROW + 5}', '=IF(Inputs!$B$70=0,"Review the Kansas tax inputs.",'
+        f'"Full-year Kansas residence • "&Inputs!$B${RESIDENCE}&"   |   Kansas-exempt retirement • "&'
+        f'TEXT(Inputs!$B${EXEMPT_RETIREMENT},"$#,##0.00"))', 'report_caption')
+
+
+def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False,
+              with_live_trial: bool = False, with_market_receipt: bool = False,
+              with_standard_stresses: bool = False, social_security: bool = False) -> None:
     """Bind the diagnostic input and report scope to the selected Kansas quote."""
     put = m.put
+    schema = KANSAS_DATED_PREVIEW_SCHEMA if dated else KANSAS_PREVIEW_SCHEMA
+    policy = KANSAS_PLANNING_POLICY if dated else KANSAS_CANDIDATE_POLICY
+    years = '2027 and 2028' if dated else '2027'
+    if full_horizon:
+        schema, years = KANSAS_HORIZON_PREVIEW_SCHEMA, '2027 and the forecast years'
+    if with_live_trial:
+        schema = KANSAS_TRIAL_PREVIEW_SCHEMA
+    if with_market_receipt:
+        schema = KANSAS_STRESS_PREVIEW_SCHEMA if with_standard_stresses else KANSAS_RECEIPT_PREVIEW_SCHEMA
     for row, label, default, note in (
         (WORKBOOK_JURISDICTION_ROW, WORKBOOK_JURISDICTION_LABEL, 'KS',
-         'Kansas only in this one-year preview.'),
+         ('Kansas only in this projection.' if full_horizon else
+          'Kansas only in this two-year preview.' if dated else 'Kansas only in this one-year preview.')),
         (RESIDENCE, 'Full-year Kansas residence', 'Yes',
-         'Select Yes only if every filer lived in Kansas for all of 2027.'),
+         ('Confirm Kansas residence throughout the plan for every filer.' if full_horizon else
+          'Confirm Kansas residence for every filer throughout both years.' if dated else
+          'Select Yes only if every filer lived in Kansas for all of 2027.')),
         (EXEMPT_RETIREMENT, 'Kansas-exempt taxable retirement income', 0,
-         'Included in federal taxable retirement income. Enter eligible Kansas-exempt benefits, such as KPERS.'),
+         ('Use opening-year dollars for benefits included in taxable retirement income.' if dated else
+          'Included in federal taxable retirement income. Enter eligible Kansas-exempt benefits, such as KPERS.')),
     ):
         put('Inputs', f'A{row}', label, 'label')
         active = (WORKBOOK_STATE_POLICY_SELECTOR_FORMULA if row == WORKBOOK_JURISDICTION_ROW
@@ -100,50 +206,137 @@ def configure(m: ModuleType) -> None:
         for column in 'DEF':
             put('Inputs', f'{column}{row}', default, 'input' if row != EXEMPT_RETIREMENT else 'decimal_input')
         put('Inputs', f'G{row}', note, 'note')
-    _examples(put)
-    put('Inputs', 'B129', _scope(m.cells['Inputs']['B129'].removeprefix('=')), 'note')
+    _examples(put, dated=dated, full_horizon=full_horizon)
+    prior = m.cells['Inputs']['B129'].removeprefix('=')
+    if with_market_receipt:
+        prior = f'IF({kansas_market_receipt.SHEET}!$B$3,{prior},"Restore the Kansas policy figures")'
+    put('Inputs', 'B129', _scope(prior, dated=dated, full_horizon=full_horizon, social_security=social_security), 'note')
+    if social_security:
+        put('Inputs', 'A44', 'Social Security retirement benefit', 'label')
+        put('Inputs', 'G44', 'Use the annual benefit in today’s dollars, before Medicare or tax withholding.', 'note')
+        put('Inputs', 'G45', 'Use the primary age in the first full benefit year. Joint uses one start year.', 'note')
     put('Inputs', 'G129', 'This preview uses the standard deduction and assumes no dependents or credits.', 'note')
     put('Inputs', 'G52', 'Enter the full taxable cash retirement income, including any Kansas-exempt portion.', 'note')
     put('Inputs', 'A2', 'Choose a scenario in B4. Review Kansas and the household filing profile in rows 136–137.', 'report_body')
-    put('Inputs', 'A3', '=IF(B70=0,\'Planning Metrics\'!$B$25,"Open Projection to review the 2027 cash year.")',
+    input_tip = 'Open Projection to review both cash years.' if dated else 'Open Projection to review the 2027 cash year.'
+    if full_horizon:
+        input_tip = 'Open Projection to see the state tax basis for each cash year.'
+    put('Inputs', 'A3', f'=IF(B70=0,\'Planning Metrics\'!$B$25,"{input_tip}")',
         'report_caption')
     put('Tax_Tables', 'A266', 'State tax workbook schema', 'note')
-    put('Tax_Tables', WORKBOOK_STATE_POLICY_SCHEMA_CELL, KANSAS_PREVIEW_SCHEMA, 'note')
+    put('Tax_Tables', WORKBOOK_STATE_POLICY_SCHEMA_CELL, schema, 'note')
     put('Tax_Tables', 'A275', 'Kansas state tax policy version', 'note')
-    put('Tax_Tables', VERSION, KANSAS_CANDIDATE_POLICY.version, 'note')
-    put('Tax_Tables', 'D275', KANSAS_CANDIDATE_POLICY.income_source, 'note')
-    put('Tax_Tables', 'A2', 'The preview uses federal and Kansas schedules for 2027. See row 275 for the Kansas source.',
-        'report_caption')
+    put('Tax_Tables', VERSION, policy.version, 'note')
+    put('Tax_Tables', 'D275', policy.income_source, 'note')
+    table_note = ('Kansas uses published 2027 amounts. The 2028 forecast holds those amounts and rates unchanged.' if dated else
+                  'The preview uses federal and Kansas schedules for 2027. See row 275 for the Kansas source.')
+    if full_horizon:
+        table_note = 'Kansas uses published 2027 amounts. Later forecasts hold those amounts and rates unchanged.'
+    put('Tax_Tables', 'A2', table_note, 'report_caption')
     put('Projection', 'AS4', 'Kansas taxable income', 'header')
     put('Projection', 'AT4', 'Kansas income tax', 'header')
-    put('Projection', 'AU6', m.active(6, '0'))
-    cols = funding_search.columns(tax_policy, kansas_2027=True)
-    for col, key in (('AS', 'KansasTaxable'), ('AT', 'KansasIncomeTax')):
-        put('Projection', f'{col}6', m.active(6, m.fd(cols[key], m.group(6)+m.STEPS-1)))
-    put('Summary', 'B6', '=IF(Inputs!$B$70=0,"Kansas annual preview • 2027",'
-        '"Kansas • 2027 • "&IF(Inputs!$B$137="Single","Single","Married filing jointly"))', 'report_caption')
-    put('Summary', f'B{SECOND_ROW + 5}', '=IF(Inputs!$B$70=0,"Review the Kansas tax inputs.",'
-        f'"Full-year Kansas residence • "&Inputs!$B${RESIDENCE}&"   |   Kansas-exempt retirement • "&'
-        f'TEXT(Inputs!$B${EXEMPT_RETIREMENT},"$#,##0.00"))', 'report_caption')
+    cols = funding_search.columns(tax_policy, kansas_2027=not full_horizon)
+    rows = range(FIRST_CASH_ROW, m.END + 1) if full_horizon else PLANNING_YEARS if dated else (FIRST_CASH_ROW,)
+    for row in rows:
+        put('Projection', f'AU{row}', m.active(row, '0'))
+        if not full_horizon:
+            for col, key in (('AS', 'KansasTaxable'), ('AT', 'KansasIncomeTax')):
+                put('Projection', f'{col}{row}', m.active(row, m.fd(cols[key], m.group(row)+m.STEPS-1)))
+    if dated:
+        put('Projection', 'CI4', 'Kansas tax basis', 'header')
+        put('Projection', 'CJ4', 'Kansas tax source year', 'header')
+        for row in rows:
+            basis = (f'IF(B{row}={policy.published_income_year},"Published","Nominal forecast")' if full_horizon else
+                     '"Published"' if PLANNING_YEARS[row] == policy.published_income_year else '"Nominal forecast"')
+            put('Projection', f'CI{row}', m.active(row, f'IF(ISNUMBER(AT{row}),{basis},"")'), 'note')
+            put('Projection', f'CJ{row}', m.active(row, f'IF(ISNUMBER(AT{row}),{policy.published_income_year},"")'), 'whole')
+            for col, withheld in (('M', '""'), ('N', '""'), ('AM', '"Review"')):
+                address = f'{col}{row}'
+                settled = m.cells['Cash_Flow'][address].removeprefix('=')
+                put('Cash_Flow', address, m.active(row, f'IF(ISNUMBER(Projection!AT{row}),{settled},{withheld})'))
+    scope = '2027 published • 2028 forecast' if dated else '2027'
+    if full_horizon:
+        scope = '2027 published • Later years use the Kansas nominal forecast'
+    put('Summary', 'B6', f'=IF(Inputs!$B$70=0,"Kansas annual preview • {scope}",'
+        f'"Kansas • {scope} • "&IF(Inputs!$B$137="Single","Single","Married filing jointly"))', 'report_caption')
+    _summary_assumptions(put)
     for cell, value in {
         'B3': 'Kansas annual preview',
-        'B5': 'Review one 2027 cash year for a fictional Kansas household.',
+        'B5': ('Review published 2027 figures and later forecasts through the plan’s final year.' if full_horizon else
+               'Review 2027 and a 2028 forecast for a fictional Kansas household.' if dated else
+               'Review one 2027 cash year for a fictional Kansas household.'),
         'B8': 'Open Summary and Projection to review the Single wage example.',
         'B10': 'Try the Joint pension example',
         'B11': 'Choose scenario 2 in Inputs B4 to see how Kansas-exempt retirement income affects state tax.',
         'B14': 'Review annual cash and tax',
-        'B15': 'Use Projection and Cash_Flow to see the income, tax and withdrawals for 2027.',
+        'B15': f'Use Projection and Cash_Flow to see the income, tax and withdrawals for {years}.',
         'B19': 'Keep the .xlsx format. The preview calculates the annual case without macros.',
     }.items():
         put('README', cell, value)
     put('Summary', 'F13', 'Unavailable in the Kansas annual preview.', 'report_caption')
-    put('Summary', 'C38', 'Federal and Kansas income tax, plus modeled federal payroll tax.', 'note')
+    if social_security:
+        put('Summary', 'C38', 'The Kansas estimate subtracts the Social Security included in federal income.', 'note')
+    else:
+        put('Summary', 'C38', 'Federal and Kansas income tax, plus modeled federal payroll tax.', 'note')
     put('Income_Targeting', 'A2', 'Roth conversion comparisons are unavailable in the Kansas annual preview.')
     put('Income_Targeting', 'A3', '')
     put('Income_Targeting', 'B6', '=0')
     put('Income_Targeting', 'B7', 'Unavailable in Kansas preview')
-    put('Trial_Inputs', 'B70', '=0', 'whole')
-    put('Market_Paths', 'AL3', UNAVAILABLE, 'report_caption')
-    put('Market_Paths', 'AL4', UNAVAILABLE, 'report_caption')
-    put('Risk_Data', 'Z1', 'invalid')
-    put('Risk_Data', 'Z2', KANSAS_PREVIEW_SCHEMA)
+    if not with_live_trial:
+        put('Trial_Inputs', 'B70', '=0', 'whole')
+        put('Market_Paths', 'AL3', UNAVAILABLE, 'report_caption')
+        put('Market_Paths', 'AL4', UNAVAILABLE, 'report_caption')
+        put('Risk_Data', 'Z1', 'invalid')
+        put('Risk_Data', 'Z2', schema)
+
+
+def configure_live_trial(m: ModuleType, inspection: str, *, with_market_receipt: bool = False,
+                         standard_codes: str | None = None, native: bool = False,
+                         variable_cpi: bool = False) -> None:
+    """Guard the inspected paths and keep their results out of the saved batch."""
+    put = m.put
+    end = '$F$3'
+    selector = ('OR(B3=0,B3=1,B3=2201,B3=2204)', 'Choose trial 1, 2201 or 2204 to inspect')
+    volatility = ('AND(COUNT(Risk_Settings!$B$31:$B$32)=2,Risk_Settings!$B$31=0,Risk_Settings!$B$32=0)',
+                  'Use zero market variation and turn off variable inflation')
+    scenario = KANSAS_RECEIPT_PREVIEW_SCHEMA if with_market_receipt else KANSAS_TRIAL_PREVIEW_SCHEMA
+    if standard_codes is not None:
+        selector = (f'AND(ISNUMBER(B3),B3=INT(B3),{standard_codes})', 'Enter a listed trial number')
+        volatility = (kansas_market_receipt.FIXED_INFLATION, 'Turn off variable inflation for Kansas trials')
+        scenario = KANSAS_STRESS_PREVIEW_SCHEMA
+    if variable_cpi:
+        if not with_market_receipt or standard_codes is None:
+            raise ValueError('Variable CPI requires the standard trial compiler and policy receipt.')
+        volatility = (kansas_market_receipt.CPI_MODE, 'Enter 0 or 1 for variable inflation')
+        scenario = KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA
+    checks = (
+        selector, volatility,
+        (f'AND(EXACT(Trial_Inputs!$B$136,"KS"),EXACT(Trial_Inputs!$B${RESIDENCE},"Yes"),'
+         f'ISNUMBER(Trial_Inputs!$B${EXEMPT_RETIREMENT}),'
+         f'Trial_Inputs!$B${EXEMPT_RETIREMENT}=Inputs!$B${EXEMPT_RETIREMENT})', 'Check Kansas facts for this trial'),
+        (horizon_age_check(end), 'Check ages and survivor settings for this Kansas trial'),
+        (_brokerage_ok(end, prefix='Inputs!'), 'Use brokerage at cost basis with zero investment income'),
+    )
+    gate = inspection.removeprefix('=')
+    for condition, reason in reversed(checks):
+        gate = f'IF({condition},{gate},"{reason}")'
+    put('Market_Paths', 'AL4', f'=IFERROR(IF(Inputs!B129="OK",{gate},Inputs!B129),"Check Kansas trial inputs")',
+        'report_caption')
+    if not native:
+        put('Market_Paths', 'AL3', SAVED_UNAVAILABLE, 'report_caption')
+        put('Market_Paths', 'BB3', '', 'note')
+        put('Risk_Data', 'Z1', 'invalid')
+        put('Risk_Data', 'Z2', scenario)
+    if standard_codes is None:
+        put('Risk_Settings', 'B31', 0)
+        put('Risk_Trials', 'A2', 'Use 1 for expected returns, 2201 for 4% inflation, or 2204 to age 105.', 'report_caption')
+    else:
+        put('Risk_Trials', 'A2', 'Choose a paired trial or a stress in 2001–2013, 2101–2113 or 2201–2207.', 'report_caption')
+        put('Risk_Trials', 'A4', 'Brokerage stays at cost in every trial. Random paths use fixed inflation.', 'report_caption')
+        put('Market_Paths', 'AA5', 'Cash brokerage return at cost', 'header')
+    if variable_cpi:
+        put('Risk_Trials', 'A4', 'Brokerage stays at cost. Use Risk_Settings B32 to vary inflation in paired paths.',
+            'report_caption')
+    if not native:
+        put('Risk Results', 'B3', SAVED_UNAVAILABLE, 'report_caption')
+    _summary_assumptions(put)

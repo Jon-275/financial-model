@@ -32,7 +32,7 @@ In a `Joint` scenario, the workbook uses single-filer rules starting the year af
 
 **Tax_Tables** lists published rates and the years they apply. The model estimates later amounts where applicable. The calculation includes federal income tax, payroll tax, the alternative minimum tax and the net investment income tax. The active state selection determines the state tax estimate. The federal estimate includes the additional standard deduction at age 65. See the [annual tax review](annual-tax-review.md) for sources and updates. For higher-income Medicare enrollees, the workbook calculates the income surcharge using income from two years earlier. A Roth conversion can raise future Medicare costs.
 
-The household filing profile sets the opening federal filing logic. `Joint` starts with Married Filing Jointly. `Single` starts with one person’s tax, income and account rules. For a detailed Medicare estimate, enter the applicable past return income, tax year and filed status. The opening profile and those past returns are stored separately. [Medicare return inputs](input-reference.md#tax-filing-and-shared-settings)
+The household filing profile sets the opening federal filing logic. `Joint` starts with Married Filing Jointly. `Single` starts with one person’s tax, income and account rules. For a detailed Medicare estimate, enter the applicable past return income, tax year and filed status. The opening profile and those past returns are stored separately. [Medicare return inputs](input-reference.md#detailed-healthcare-and-medicare-returns)
 
 The Marketplace estimate uses published 2026 and 2027 contribution percentages and keeps the 2027 percentages for later years. Income for the credit includes items such as traditional withdrawals, Roth conversions, investment gains and tax-exempt interest. A gain can raise that income even when its federal tax rate is zero.
 
@@ -42,7 +42,7 @@ The direct Roth IRA calculation uses published 2026 and 2027 amounts and estimat
 
 The model treats qualified dividends and capital gains as ordinary income for California tax. It excludes Social Security from California taxable income, adds back HSA contributions, and applies the California exemption credit to tax. It includes the additional state tax on taxable income over $1 million and lists published disability insurance rates on **Tax_Tables**.
 
-For full-year Florida residents, the model sets state individual income tax and employee state payroll tax to zero. Federal taxes and the federal capital loss carryforward still apply. The California carryforward has no effect in a Florida scenario.
+For full-year Florida and Texas residents, the model sets state individual income tax and employee state payroll tax to zero. Federal taxes and the federal capital loss carryforward still apply. The California carryforward applies only to California scenarios. Each state has its own policy identifier in the saved results.
 
 Payroll taxes use wages by earner. Confirm the wage split in row 126. The model tracks federal and California capital losses separately. Enter each unused loss from prior returns as a positive amount in rows 127–128.
 
@@ -103,7 +103,7 @@ Inspect the factor and return parameters on **Market_Paths** beside the annual t
 
 ## Market returns and inflation
 
-The base plan and market trials use each account’s investment mix, including the HSA, and the fee on **Inputs**. Enter expected returns before inflation. The change in buying power is `(1 + return after fees) / (1 + inflation) - 1`. The annual raise on **Inputs** already includes inflation.
+The base plan and market trials use each account’s investment mix, including the HSA, and the fee under **Investment and cost assumptions** on **Plan Inputs**. Enter expected returns before inflation. The change in buying power is `(1 + return after fees) / (1 + inflation) - 1`. Enter annual wage growth including inflation.
 
 The **Investment return convention** on **Risk_Settings** selects compound growth or a simple annual average. The model lets returns on different assets move together. It uses a lognormal distribution and keeps expected returns, volatility and correlations fixed throughout the plan. Only the listed stress tests impose a particular sequence of losses. The model does not replay historical crises.
 
