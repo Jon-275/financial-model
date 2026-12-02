@@ -127,3 +127,27 @@ Use the archived Oregon trial revision `f4ccde2` for the first five cases and `4
 For Missouri, use archived revision `2ba7fb7` and the fictional `single-source.xlsx` from the approved 2031 worksheet inspection. Set `PLANNER_MISSOURI_AGED_HORIZON_DONORS` to its directory and run `PYTHONPATH=tools:tests python -m unittest test_risk_missouri_later_single test_risk_missouri_later_cash_workbook`. Use the tests' $125,000 IRA case and the changed 2037 budget. Recalculate, save and reopen the two workbooks. The worksheet test's saved verifier compares both halves of each carried cash amount, the current owner draw and the subsequent balance.
 
 These inspections support the [remaining release matrix](state-expansion-plan.md#native-mac-regression-on-one-workbook-build). Windows remains unverified.
+
+### Oregon sampled paths and Missouri cash after depletion
+
+Mac Excel and Calc matched the Oregon Joint handoff from two Marketplace years to Medicare. The funded case used both enrollees' Medicare costs and applied $659.11 in Oregon retirement-income credit. Withholding the spouse's Medicare confirmation cleared the 2029 result. Later Single and Joint inspections applied the actual sampled IRA return after the withdrawal. A brokerage allocation with investment volatility withheld the result because those inspections assume brokerage cash held at cost.
+
+The independent Oregon calculation then reconciled 1,000 fixed and flexible pairs for each profile through age 105. The flexible paths compared each opening account balance with the same year's fixed plan. They cut eligible living expenses while preserving medical costs, later required IRA withdrawals and separate unpaid tax and bills. This comparison used the fictional combined-credit assumptions and the sampled market path for each pair.
+
+Mac Excel recalculated Missouri Single's 37 linked retirement years and Joint's 36 linked years. Both shared the same dated payment logic across the first depleted opening in 2055. The reopened workbooks had no formula errors. The age-105 closing arrears were $89,086.41 for Single and $139,140.54 for Joint. A change to the first depleted year's living budget withheld that year and later amounts in both workbooks. A separate sampled Single cash inspection reconciled $75,883.95 of available cash at full approved access in 2045 and retained the $7,149.82 required withdrawal.
+
+| Reopened Mac Excel inspection | SHA-256 |
+| --- | --- |
+| Oregon Joint funded Medicare | `6a9d268bd6c4425279b1181e69a8c67bc8dc3194b593acacc70155f7f0cb9c92` |
+| Oregon Joint missing Medicare confirmation | `b9f715d65ff1f2219cbe9bb090a0e7e8c223b13a575bb17689ae89f41c67435e` |
+| Oregon Single with sampled IRA returns | `3f7430efa1a09cb1cb7404857f381beb4296b5b560e10197fb4b83b475f32948` |
+| Oregon Joint with sampled IRA returns | `533199600ab0195712163d0b01c45e8888ca53c49dc25c6ddf4998bc3252614b` |
+| Missouri Single through age 105 | `ccc421d68acbfa344f75996e8588f32a6c17f55fd01dbede46397fa777f45d58` |
+| Missouri Single changed 2055 budget | `b922f9697b0e8fda8ae04e2528966b78e9ee69e83cc98b3d3f41f4c3177db57e` |
+| Missouri Joint through age 105 | `0061fbc5c5f719a28641b2852dcf7c77e9edea956a72e097bfdc33b1d4dc22d2` |
+| Missouri Joint changed 2055 budget | `cf97f67ce72bbf233f1d5afaf8c2a0b9151921ecbb7b09b0f9b702ae9effac1e` |
+| Missouri Single 2045 cash range | `40115aeb8df798e5d602153210345999fc2c8d0c7b306172c4eb90bbf8f4677f` |
+
+Use archived Oregon revisions `382306c` and `7c618cd` with `--test-ordered-oregon-sampled-cpi-medicare` and the fictional cases in `test_risk_oregon_sampled_cpi_medicare`. Use `test_risk_oregon_sampled_medicare_horizon` at `2eda466` for the independent spending comparison. For Missouri, use `test_risk_missouri_later_cash_workbook` at `ea80907` with the approved fictional Single and Joint source workbooks. Continue each dated scenario through age 105, then edit the first depleted year's budget. The saved verifier compares owner balances, withdrawals and both parts of each carried payment amount. Revision `be38f4e` covers the wider split-cash range.
+
+The [same-build release matrix](state-expansion-plan.md#native-mac-regression-on-one-workbook-build) remains open. Windows remains unverified.

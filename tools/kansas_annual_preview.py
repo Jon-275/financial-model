@@ -71,7 +71,19 @@ def horizon_age_check(end_age: str) -> str:
             f'AND(Inputs!B54>={end_age},Inputs!B9+{end_age}-Inputs!B8<={MAX_AGE})))')
 
 
-def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False) -> str:
+def _social_security_scope() -> str:
+    """Accept a literal annual retirement benefit with an eligible delayed claim."""
+    benefit, claim = (f'INDEX(D{row}:F{row},1,B4)' for row in (44, 45))
+    benefit_formulas, claim_formulas = (
+        ','.join(f'_xlfn.ISFORMULA({column}{row})' for column in 'DEF') for row in (44, 45)
+    )
+    return (f'AND(COUNT({benefit})=1,B44>=0,NOT(CHOOSE(B4,{benefit_formulas})),'
+            f'IF(B44=0,TRUE(),AND(COUNT({claim})=1,NOT(CHOOSE(B4,{claim_formulas})),'
+            'B45=INT(B45),B45>=62,B45<=70,B45>MAX(B8,B10),'
+            'OR(EXACT(B137,"Single"),B9+B45-B8>=62))))')
+
+
+def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False, social_security: bool = False) -> str:
     """Withhold the annual workbook row until its declared cash facts qualify."""
     selected = f'INDEX(D{EXEMPT_RETIREMENT}:F{EXEMPT_RETIREMENT},1,B4)'
     active_year_income = 'IF(AND(B53>=B87,B53<=B88),B52,0)'
@@ -80,6 +92,10 @@ def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False) -> st
     exemption_formula = ','.join(f'_xlfn.ISFORMULA({col}{EXEMPT_RETIREMENT})' for col in 'DEF')
     version = f'Tax_Tables!$B${VERSION[1:]}'
     zero_rows = (13, 27, *range(31, 36), 44, 46, 47, 101, 116, 117, 127, 128)
+    income_rule = 'Use ordinary wages or taxable retirement with no Social Security, ACA, account contributions or loss carry'
+    if social_security:
+        zero_rows = tuple(row for row in zero_rows if row != 44)
+        income_rule = 'Use ordinary wages or retirement income without ACA, account contributions or loss carry'
     zero = ','.join(f'B{row}=0' for row in (zero_rows if dated else sorted((*zero_rows, 14))))
     policy = KANSAS_PLANNING_POLICY if dated else KANSAS_CANDIDATE_POLICY
     timing = ('AND(B130=2026,B53=B8+2,Tax_Tables!$B$219=1)' if dated else
@@ -107,8 +123,9 @@ def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False) -> st
         *((('OR(B137="Single",COUNT(INDEX(D9:F9,1,B4))=1)', 'Enter your spouse’s age for a Joint plan'),)
           if dated else ()),
         (owner_ages, owner_rule),
-        (f'AND({zero})',
-         'Use ordinary wages or taxable retirement with no Social Security, ACA, account contributions or loss carry'),
+        (f'AND({zero})', income_rule),
+        *(((_social_security_scope(), 'Enter annual retirement benefits starting after retirement at age 62 to 70'),)
+          if social_security else ()),
         (brokerage,
          'Use brokerage at cost basis with zero investment income'),
         (f'AND(COUNT({selected})=1,NOT(CHOOSE(B4,{exemption_formula})),B{EXEMPT_RETIREMENT}>=0,'
@@ -158,7 +175,7 @@ def _summary_assumptions(put: Callable[..., None]) -> None:
 
 def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False,
               with_live_trial: bool = False, with_market_receipt: bool = False,
-              with_standard_stresses: bool = False) -> None:
+              with_standard_stresses: bool = False, social_security: bool = False) -> None:
     """Bind the diagnostic input and report scope to the selected Kansas quote."""
     put = m.put
     schema = KANSAS_DATED_PREVIEW_SCHEMA if dated else KANSAS_PREVIEW_SCHEMA
@@ -193,7 +210,11 @@ def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False,
     prior = m.cells['Inputs']['B129'].removeprefix('=')
     if with_market_receipt:
         prior = f'IF({kansas_market_receipt.SHEET}!$B$3,{prior},"Restore the Kansas policy figures")'
-    put('Inputs', 'B129', _scope(prior, dated=dated, full_horizon=full_horizon), 'note')
+    put('Inputs', 'B129', _scope(prior, dated=dated, full_horizon=full_horizon, social_security=social_security), 'note')
+    if social_security:
+        put('Inputs', 'A44', 'Social Security retirement benefit', 'label')
+        put('Inputs', 'G44', 'Use the annual benefit in today’s dollars, before Medicare or tax withholding.', 'note')
+        put('Inputs', 'G45', 'Use the primary age in the first full benefit year. Joint uses one start year.', 'note')
     put('Inputs', 'G129', 'This preview uses the standard deduction and assumes no dependents or credits.', 'note')
     put('Inputs', 'G52', 'Enter the full taxable cash retirement income, including any Kansas-exempt portion.', 'note')
     put('Inputs', 'A2', 'Choose a scenario in B4. Review Kansas and the household filing profile in rows 136–137.', 'report_body')
@@ -253,7 +274,10 @@ def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False,
     }.items():
         put('README', cell, value)
     put('Summary', 'F13', 'Unavailable in the Kansas annual preview.', 'report_caption')
-    put('Summary', 'C38', 'Federal and Kansas income tax, plus modeled federal payroll tax.', 'note')
+    if social_security:
+        put('Summary', 'C38', 'The Kansas estimate subtracts the Social Security included in federal income.', 'note')
+    else:
+        put('Summary', 'C38', 'Federal and Kansas income tax, plus modeled federal payroll tax.', 'note')
     put('Income_Targeting', 'A2', 'Roth conversion comparisons are unavailable in the Kansas annual preview.')
     put('Income_Targeting', 'A3', '')
     put('Income_Targeting', 'B6', '=0')
