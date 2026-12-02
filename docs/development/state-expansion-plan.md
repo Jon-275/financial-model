@@ -351,6 +351,18 @@ The private five-state workbook adds Kansas to **Plan Inputs** and keeps its res
 
 Calc matched both Kansas profiles against the independent tax, withdrawal and cash settlement. The missing Kansas fact withheld all corresponding annual cash results. California, Florida, Texas and Oregon retained their existing annual and live trial values with invalid dormant Kansas inputs. The released v1.5.0 and private shared v8 compiler plans also matched their archived builds byte for byte. The full Kansas native evidence stays with the dedicated candidate. [Kansas Mac evidence](https://github.com/Jon-275/financial-model/pull/187)
 
+Mac Excel 16.115.26112215 recalculated, saved and reopened the five annual-preview fixtures on November 30, 2026. The independent Kansas quote matched both annual settlements. Windows remains unverified.
+
+| Case | Outcome | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- | --- |
+| Kansas Single | Matched published and forecast cash years | `0ea2d95faa9aa144c144b12c2fa8c8ba645b4c5c8a3b96f516f8a4116c9887c4` | `652fc948e53370d2e7bd5ad3bb620cc5ca4b0a8799bc1430832ca2c8c94682c4` |
+| Kansas Joint | Matched published and forecast cash years | `5c488d46e2440cb77cf7cc0e86aad0107a8448ba458bc871b7c662e6fd349327` | `252a7fd8da32cf8d8de61f8265ae1c674b6046d157b84049f30cb0e488b51fde` |
+| Kansas, missing exempt retirement amount | Withheld the annual settlement | `5c78bac3219b0c33b928a71c6209e838e1363538d476f2f36b80351a55d9d776` | `aeb11586b2c7430ec5155ef7d9fe4b94b5107dc53995c43243517094c231d399` |
+| Texas, invalid dormant Kansas inputs | Preserved the base calculation and trial | `499185d8eb85cf327c65d6b500db4df49248ce202602f126b76ed643450776ab` | `6ce1b3228cf0d864ca73a47416e5b82f9bf6298da770cb23af36b55d6bcbd8ad` |
+| Oregon, invalid dormant Kansas inputs | Preserved the base calculation and trial | `6cd34c5ca536ef1dab01d098966ce0f472464274bd1b7046dc2b5238dcdfd8b4` | `9a79f5eed9850b69d9a200e718b077c3cde6c87b1db106d85d8f35ae5b0bf37a` |
+
+The next private shared preview adds Kansas trial inspection with fixed inflation. Calc independently matched a Single inflation stress, a Joint paired path, and Single required distributions through age 105. The preview withheld Kansas variable inflation and kept the Florida variable path available. Saved market results remain unavailable.
+
 ## Build in this order
 
 1. **State contract and Texas.** Define a new version for the expanded policy catalog. Resolve exact scenario codes to approved policies. Carry the selected code, policy version and filing profile through annual funding, the independent calculation, trial controls, saved results and reporting. Preserve the readers and runtime rules for published workbook formats. Verify Texas against Florida with identical assumptions and prove the state change makes the previous market run stale.
