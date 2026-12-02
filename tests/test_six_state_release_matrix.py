@@ -1,5 +1,6 @@
 """Check that partial or mismatched runs cannot qualify the six-state release."""
 
+from json import dumps, loads
 from pathlib import Path
 from sys import executable
 from tempfile import TemporaryDirectory
@@ -9,6 +10,7 @@ from zipfile import ZipFile
 from lxml import etree
 from openpyxl import Workbook as DraftWorkbook
 
+from materialize_six_state_release_spec import materialize, portable_spec
 from prepare_report_print import freeze_saved_print_cells, report_tax_scope
 from six_state_release_matrix import (
     CASES, EDITOR_SHEETS, checked_matrix, digest, equal_package, independent_result, observations, run_comparison,
@@ -25,6 +27,34 @@ def specification() -> dict:
 
 
 class SixStateMatrixEvidenceTests(TestCase):
+    def test_materializes_archived_inputs_and_commands(self) -> None:
+        """Substitute command paths while keeping every qualified input literal."""
+        archived = portable_spec()
+        paths = {
+            'python': '/archive/python',
+            'audit_worktree': '/archive/audit checkout',
+            'neighbor_comparator': '/archive/compare_six_state_release_case.py',
+            'oregon_reference': '/archive/oregon',
+            'missouri_sources': '/archive/missouri',
+            'missouri_python': '/archive/missouri/../python',
+        }
+        result = materialize(archived, paths)
+        spec = loads(result)
+        validate_spec(spec)
+        self.assertEqual(result, (dumps(spec, indent=2) + '\n').encode())
+        self.assertEqual(spec['candidate_sha256'], archived['candidate_sha256'])
+        self.assertEqual(spec['seed'], archived['seed'])
+        for name in CASES:
+            with self.subTest(case=name):
+                original, rebuilt = archived['cases'][name], spec['cases'][name]
+                self.assertEqual(rebuilt['slot'], original['slot'])
+                self.assertEqual(rebuilt.get('overrides'), original.get('overrides'))
+                self.assertIn('{saved}', rebuilt['verify'])
+                self.assertNotIn('$', ''.join(rebuilt['verify']))
+        self.assertIn(paths['missouri_python'], spec['cases']['mo-single']['verify'])
+        self.assertIn(paths['neighbor_comparator'], spec['cases']['ks-single']['verify'])
+        self.assertIn(paths['oregon_reference'], spec['cases']['or-joint']['verify'])
+
     def test_requires_all_twelve_and_literal_slots(self) -> None:
         """Reject a missing profile or a Boolean masquerading as a scenario."""
         spec = specification()

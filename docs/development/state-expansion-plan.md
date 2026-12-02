@@ -34,7 +34,7 @@ The candidate reserves scenarios 1 and 2 for the prepared Missouri Single and Jo
 | Missouri Single | 534.299 s | 769, 879, 84 | 593,781 fields | `39fe22d6d59a8ba8b9cfce1394bba0d4b175a085b68d9854563c887a95d585c8` |
 | Missouri Joint | 1,355.030 s | 831, 494, 638 | 593,781 fields | `2d587c1cbead083d8210f3540684a5b6a72fa6ae47534f39899d129d94ad2f85` |
 
-The native Excel Summary printed all six pages with 324 saved Summary cells and the Texas Single footers. The matching tagged PDF passed all 324 Summary cells and 244 chart values. The workbook, report and previews are ready for the protected release checks. [Exact workbook, PDF and case hashes](six-state-mac-release-evidence.json)
+The native Excel Summary printed all six pages with 324 saved Summary cells and the Texas Single footers. The matching tagged PDF passed all 324 Summary cells and 244 chart values. The workbook, report and previews are ready for the protected release checks. [Exact workbook, PDF and case hashes](six-state-mac-release-evidence.json) · [Repeat the candidate matrix](six-state-mac-release-replay.md)
 
 ### November 30 development evidence
 
