@@ -46,7 +46,7 @@ def facts() -> tax_policy.KansasWorksheetInputs:
 
 def _nonnegative_gain(market: str, basis: str) -> str:
     """Require numeric nonnegative values and an opening account without an embedded loss."""
-    return f'AND(COUNT({market},{basis})=2,MIN({market},{basis})>=0,GESTEP({market},{basis})=1)'
+    return f'IF(COUNT({market},{basis})=2,AND(MIN({market},{basis})>=0,GESTEP({market},{basis})=1),FALSE())'
 
 
 def _signed_basis(market: str, basis: str) -> str:
@@ -114,7 +114,8 @@ def _brokerage_checks(brokerage: Brokerage) -> tuple[tuple[str, str], ...]:
         total = f'({dividends}+{interest})'
         in_range = (f'GESTEP(-1,{net})=0' if brokerage == 'signed'
                     else f'OR(AND({total}=0,{net}=0),GESTEP({total},{net})=0)')
-        return f'AND(COUNT({net},{dividends},{interest})=3,MIN({dividends},{interest})>=0,{in_range})'
+        return (f'IF(COUNT({net},{dividends},{interest})=3,'
+                f'AND(MIN({dividends},{interest})>=0,{in_range}),FALSE())')
 
     basis_check = ((_signed_basis('B25', 'B51'), 'Enter a positive brokerage balance when adjusted basis remains')
                    if brokerage == 'signed' else
