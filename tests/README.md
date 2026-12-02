@@ -752,6 +752,14 @@ Use `--test-ordered-five-state-invested-settlement` to check the selected Kansas
 
 Use `--test-ordered-five-state-invested-native` to author the disposable native qualification workbook, then package it with `--ordered-five-state-invested-preflight`. Only this pairing admits the protected Kansas confirmation, typed household receipt and saved ranked-path tax evidence. A changed formula in the selected annual cash and tax check prevents packaging. The four-state native and dated Marketplace build commands still use their existing runners.
 
+To independently compare saved results from the protected private Kansas workbook, use the fictional fixture inputs in `shared_kansas_invested_acceptance.py` and run either filing profile with the number of pairs captured.
+
+```sh
+PYTHONPATH=tools:tests python3 tests/shared_kansas_invested_acceptance.py single /path/to/fictional-mac-save.xlsm --pairs 1000
+```
+
+The checker verifies the installed writer and exact receipt formulas before comparing the paired trials, all 33 stresses, and the ranked funding and tax histories. Earlier development saves were verified with the receipt rules at `a42d0ff546a4b1fda33c62c33f8cf3b4589993a7`. The current checker requires the strengthened receipt formula, including the pension amount and timing and Joint age checks.
+
 The independent comparison uses fictional Single and Joint households and checks each active year. The two extended fixtures reach age 105. In the Single fixture the first required distribution and Medicare income surcharge occur at ages 73 and 69. In the Joint fixture the traditional account belongs to the spouse, so the first required distribution occurs when the primary filer is 75. The first Medicare income surcharge occurs when the primary filer is 71.
 
 ```sh

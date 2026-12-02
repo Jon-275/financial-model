@@ -91,23 +91,31 @@ def check_annual(unit: TestCase, book: Workbook, tables: TaxTables, inputs: dict
     check_settlement(unit, book, tables, inputs)
 
 
-def check_settlement(unit: TestCase, book: Workbook, tables: TaxTables, inputs: dict, *,
-                     path: MarketPath | None = None, policy: Guardrail | None = None,
-                     baseline: tuple[float, ...] = (), threshold_witness: bool = True,
-                     stress: StressCosts | None = None) -> tuple[float, ...]:
-    """Reprice the same fictional lifecycle with independent annual or sampled returns."""
+class SettlementYear(NamedTuple):
+    """Independent cash, tax and basis for one projected year."""
+
+    opening: dict[str, float]
+    projection: dict[str, float]
+    cash: dict[str, float]
+    market: dict[str, float]
+    health: dict[str, float]
+    before_draw: float
+
+
+def settlement_years(tables: TaxTables, inputs: dict, *, path: MarketPath | None = None,
+                     policy: Guardrail | None = None, baseline: tuple[float, ...] = (),
+                     stress: StressCosts | None = None) -> tuple[SettlementYear, ...]:
+    """Reprice the fictional lifecycle without reading an Excel workbook."""
     balance, basis, traditional, carry = (inputs[key] for key in ('D25', 'D51', 'D26', 'D127'))
     single = inputs['D137'] == 'Single'
     filing = 'Single' if single else 'MFJ'
-    threshold = 25_000 if single else 44_000
-    prefix = 'Trial_' if path else ''
-    projection, cash_ledger = book[f'{prefix}Projection'], book[f'{prefix}Cash_Flow']
     unpaid, price, benefit_index = 0., 1., 0.
     earlier_agi: list[float] = []
-    closing = [balance + traditional]
+    output: list[SettlementYear] = []
     horizon = len(path.inflation) if path else inputs['D53'] - inputs['D8']
     for step in range(1, horizon + 1):
-        row, year, age = 5 + step, 2026 + step, inputs['D8'] + step
+        year, age = 2026 + step, inputs['D8'] + step
+        opening = {'BC': balance, 'BD': basis, 'BW': carry}
         spouse = 0 if single else inputs['D9'] + step
         cpi = path.inflation[step - 1] if path else inputs['D14']
         first_cpi = path.inflation[0] if path else cpi
@@ -156,39 +164,58 @@ def check_settlement(unit: TestCase, book: Workbook, tables: TaxTables, inputs: 
         balance = (remaining + deposit) * (1 + taxable_return) * (1 - FEE)
         basis = basis - removed + deposit + remaining * (INTEREST + DIVIDENDS) if balance else 0.
         traditional = (traditional - ira) * (1 + traditional_return) * (1 - FEE)
-        closing.append(balance + traditional)
-        for col, value in {'B': year, 'C': age, 'D': spouse, 'S': rmd, 'V': sale, 'W': ira, 'AE': gain, 'N': benefit, 'AH': provisional,
-                           'AI': inclusion, 'AK': agi, 'AS': taxable, 'AT': kansas, 'BC': balance,
-                           'BD': basis, 'BE': traditional, 'BV': capital, 'BW': carry, 'CE': removed,
-                           'CF': deposit + remaining * (INTEREST + DIVIDENDS) if balance else 0}.items():
-            unit.assertAlmostEqual(projection[f'{col}{row}'].value, value, delta=.011, msg=f'{prefix}Projection!{col}{row}')
+        projection = {
+            'B': year, 'C': age, 'D': spouse, 'H': price, 'S': rmd, 'V': sale, 'W': ira,
+            'AE': gain, 'N': benefit, 'AH': provisional, 'AI': inclusion, 'AK': agi, 'AS': taxable,
+            'AT': kansas, 'AV': settled.tax.total_tax, 'BC': balance, 'BD': basis, 'BE': traditional,
+            'BH': balance + traditional, 'BV': capital, 'BW': carry, 'CE': removed,
+            'CF': deposit + remaining * (INTEREST + DIVIDENDS) if balance else 0,
+        }
         cash_numbers = {'C': pension + benefit, 'M': settled.tax.total_tax, 'Q': unpaid, 'Y': pension + benefit + sale + ira}
+        if not stress:
+            cash_numbers['P'] = spending
+        market_numbers = {'A': year, 'F': cpi, 'G': price, 'J': price, 'AE': cut,
+                          'AA': (1 + taxable_return) * (1 - FEE) - 1,
+                          'AB': (1 + traditional_return) * (1 - FEE) - 1}
+        output.append(SettlementYear(opening, projection, cash_numbers, market_numbers,
+                                     {'L': surcharge, 'AH': reserve}, before_draw))
+    return tuple(output)
+
+
+def check_settlement(unit: TestCase, book: Workbook, tables: TaxTables, inputs: dict, *,
+                     path: MarketPath | None = None, policy: Guardrail | None = None,
+                     baseline: tuple[float, ...] = (), threshold_witness: bool = True,
+                     stress: StressCosts | None = None) -> tuple[float, ...]:
+    """Reprice the same fictional lifecycle with independent annual or sampled returns."""
+    prefix = 'Trial_' if path else ''
+    forecast = settlement_years(tables, inputs, path=path, policy=policy, baseline=baseline, stress=stress)
+    field_sheets = {'projection': f'{prefix}Projection', 'cash': f'{prefix}Cash_Flow'}
+    threshold = 25_000 if inputs['D137'] == 'Single' else 44_000
+    for row, year in enumerate(forecast, 6):
+        for fields, sheet in field_sheets.items():
+            for col, number in getattr(year, fields).items():
+                unit.assertAlmostEqual(book[sheet][f'{col}{row}'].value, number, delta=.011, msg=f'{sheet}!{col}{row}')
         if stress:
             costs = book[f'{prefix}Healthcare']
-            unit.assertAlmostEqual(costs[f'L{row}'].value, surcharge, delta=.011, msg=f'{prefix}Healthcare!L{row}')
+            unit.assertAlmostEqual(costs[f'L{row}'].value, year.health['L'], delta=.011, msg=f'{prefix}Healthcare!L{row}')
             if path:
-                unit.assertAlmostEqual(costs[f'AH{row}'].value, reserve, delta=.011, msg=f'{prefix}Healthcare!AH{row}')
-        else:
-            cash_numbers['P'] = spending
-        for col, value in cash_numbers.items():
-            unit.assertAlmostEqual(cash_ledger[f'{col}{row}'].value, value, delta=.011, msg=f'{prefix}Cash_Flow!{col}{row}')
+                unit.assertAlmostEqual(costs[f'AH{row}'].value, year.health['AH'], delta=.011, msg=f'{prefix}Healthcare!AH{row}')
         if path:
-            market_index = row + 1
-            for col, value in {'A': year, 'F': cpi, 'G': price, 'J': price, 'AE': cut,
-                               'AA': (1 + taxable_return) * (1 - FEE) - 1,
-                               'AB': (1 + traditional_return) * (1 - FEE) - 1}.items():
-                unit.assertAlmostEqual(book['Market_Paths'][f'{col}{market_index}'].value, value,
-                                       delta=.011 if col == 'AE' else 1e-10, msg=f'Market_Paths!{col}{market_index}')
-        if step == 1:
-            unit.assertLess(gain, 0)
-            unit.assertGreater(carry, 0)
-        if threshold_witness and age == inputs['D45']:
-            unit.assertLess(before_draw, threshold)
-            unit.assertGreater(provisional, threshold)
-            unit.assertLess(capital, gain)
-            unit.assertGreater(kansas, 0)
-            unit.assertEqual(ira, 0)
-    return tuple(closing)
+            for col, number in year.market.items():
+                ref = f'{col}{row+1}'
+                unit.assertAlmostEqual(book['Market_Paths'][ref].value, number, delta=.011 if col == 'AE' else 1e-10,
+                                       msg=f'Market_Paths!{ref}')
+        price = year.projection
+        if row == 6:
+            unit.assertLess(price['AE'], 0)
+            unit.assertGreater(price['BW'], 0)
+        if threshold_witness and price['C'] == inputs['D45']:
+            unit.assertLess(year.before_draw, threshold)
+            unit.assertGreater(price['AH'], threshold)
+            unit.assertLess(price['BV'], price['AE'])
+            unit.assertGreater(price['AT'], 0)
+            unit.assertEqual(price['W'], 0)
+    return (inputs['D25'] + inputs['D26'], *(year.projection['BH'] for year in forecast))
 
 
 class StressCosts(NamedTuple):
