@@ -20,7 +20,8 @@ from risk_engine.kansas_tax import (
     KANSAS_JOINT_AMOUNTS, KANSAS_LOWER_RATE, KANSAS_SINGLE_AMOUNTS, KANSAS_UPPER_RATE,
 )
 from state_policy import (
-    CALIFORNIA_POLICY, KANSAS_CANDIDATE_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_JURISDICTION_ERROR,
+    CALIFORNIA_POLICY, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY,
+    WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_JURISDICTION_ERROR,
     FLORIDA_POLICY, MULTI_STATE_WORKBOOK_SCHEMA, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
     WORKBOOK_FLORIDA_POLICY_VERSION_LABEL,
     WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_NOTE, WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_SCHEMA,
@@ -67,14 +68,23 @@ class KansasWorksheetInputs:
     us_obligation_interest: str
     non_kansas_municipal_interest: str
     kpers_contributions: str
+    planning_year: int | None = None
+    with_state_columns: bool = False
+    policy_ref: Callable[[str], str] | None = None
+    clear_dormant_check: bool = False
 
 
 def kansas_candidate_scope(p: Callable[[str], str], federal_loss: str, california_loss: str,
                            facts: KansasWorksheetInputs) -> str:
     """Check tax year, filing and classified facts before any Kansas funding quote."""
     filing, age, spouse, year, index = (p(field) for field in ('F', 'C', 'D', 'B', 'H'))
-    policy = KANSAS_CANDIDATE_POLICY
+    policy, fiscal_year, exponent = KANSAS_CANDIDATE_POLICY, KANSAS_CANDIDATE_POLICY.published_income_year, ''
+    if facts.planning_year is not None:
+        policy = KANSAS_PLANNING_POLICY
+        fiscal_year = facts.planning_year
+        exponent = f'^{fiscal_year - 2026}'
     inflation, published = 'Inputs!$B$14', 'Tax_Tables!$B$219'
+    expected_index = f'(1+{inflation}){exponent}'
     ordinary = f'({p("I")}-{p("J")}-{p("K")}+{p("O")})'
     positive_or_zero = (
         facts.exempt_retirement, facts.us_obligation_interest, facts.non_kansas_municipal_interest,
@@ -87,8 +97,9 @@ def kansas_candidate_scope(p: Callable[[str], str], federal_loss: str, californi
     checks = (
         f'EXACT({facts.jurisdiction},"{policy.jurisdiction}")',
         f'EXACT({facts.policy_version},"{policy.version}")',
-        f'{year}={policy.published_income_year}', f'{published}=1', f'{inflation}>-1', f'{index}>0',
-        f'ABS({index}-(1+{inflation}))<=0.000000000001*MAX({index},1+{inflation})',
+        f'{year}={fiscal_year}', f'{published}=1', f'{inflation}>-1', f'{index}>0',
+        (f'ABS({index}-{expected_index})<=0.000000000001*MAX({index},{expected_index})'
+         if exponent else f'ABS({index}-(1+{inflation}))<=0.000000000001*MAX({index},1+{inflation})'),
         f'OR(AND(EXACT({filing},"Single"),{spouse}=0),EXACT({filing},"MFJ"))',
         f'{age}=INT({age})', f'{spouse}=INT({spouse})', f'{california_loss}=0', f'{p("AU")}=0',
         *(f'ISLOGICAL({value})' for value in attestations),
@@ -107,20 +118,29 @@ def _kansas_candidate_formulas(p: Callable[[str], str], single: str,
                                facts: KansasWorksheetInputs) -> dict[str, str]:
     """Use the signed federal AGI and the shared Kansas 2027 schedule."""
     solo, joint = KANSAS_SINGLE_AMOUNTS, KANSAS_JOINT_AMOUNTS
+    def figure(key: str, value: int | float) -> str:
+        """Use the authorized policy table only in the receipt workbook."""
+        return facts.policy_ref(key) if facts.policy_ref is not None else str(value)
+
     aged = f'--({p("C")}>=65)'
-    taxable = p('KansasTaxable')
-    threshold = f'IF({single},{solo.lower_band_limit},{joint.lower_band_limit})'
+    taxable = p('AS' if facts.with_state_columns else 'KansasTaxable')
+    threshold = f'IF({single},{figure("single_band", solo.lower_band_limit)},{figure("joint_band", joint.lower_band_limit)})'
     agi = (f'{p("AK")}-{p("AI")}-{facts.exempt_retirement}-{facts.us_obligation_interest}'
            f'+{facts.non_kansas_municipal_interest}+{facts.kpers_contributions}')
+    deduction = (f'IF({single},{figure("single_deduction", solo.standard_deduction)}+{figure("single_age", solo.age_addition)}*{aged},'
+                 f'{figure("joint_deduction", joint.standard_deduction)}+{figure("joint_age", joint.age_addition)}*'
+                 f'({aged}+--({p("D")}>=65)))')
+    exemption = f'IF({single},{figure("single_exemption", solo.personal_exemption)},{figure("joint_exemption", joint.personal_exemption)})'
+    tax = (f'{figure("lower_rate", KANSAS_LOWER_RATE)}*MIN({taxable},{threshold})'
+           f'+{figure("upper_rate", KANSAS_UPPER_RATE)}*MAX(0,{taxable}-{threshold})')
+    if facts.with_state_columns:
+        return {'AS': f'MAX(0,{agi}-{deduction}-{exemption})', 'AT': tax}
     return {
         'KansasAgi': agi,
-        'KansasStandardDeduction':
-            f'IF({single},{solo.standard_deduction}+{solo.age_addition}*{aged},'
-            f'{joint.standard_deduction}+{joint.age_addition}*({aged}+--({p("D")}>=65)))',
-        'KansasPersonalExemption': f'IF({single},{solo.personal_exemption},{joint.personal_exemption})',
+        'KansasStandardDeduction': deduction,
+        'KansasPersonalExemption': exemption,
         'KansasTaxable': f'MAX(0,{p("KansasAgi")}-{p("KansasStandardDeduction")}-{p("KansasPersonalExemption")})',
-        'KansasIncomeTax': (f'{KANSAS_LOWER_RATE}*MIN({taxable},{threshold})'
-                            f'+{KANSAS_UPPER_RATE}*MAX(0,{taxable}-{threshold})'),
+        'KansasIncomeTax': tax,
     }
 
 LOSS_LIMIT = 'Tax_Tables!$B$190'
@@ -288,7 +308,8 @@ def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bo
         for field in ('AS', 'AT', 'CaCapitalIncome', 'ClosingCaLoss', 'CaAgi', 'CaExemptionCredit'):
             formulas[field] = '0'
         formulas.update(_kansas_candidate_formulas(p, single, kansas_2027))
-        formulas['AV'] = f'SUM({ordinary_tax},{p("AO")},{p("AP")},{p("AQ")},{p("AR")},{p("KansasIncomeTax")})'
+        state_tax = p('AT' if kansas_2027.with_state_columns else 'KansasIncomeTax')
+        formulas['AV'] = f'SUM({ordinary_tax},{p("AO")},{p("AP")},{p("AQ")},{p("AR")},{state_tax})'
     elif with_multi_state_policy:
         # These are California-only lines, including tax on every proposed draw.
         for field in ('AS', 'AT', 'CaCapitalIncome', 'ClosingCaLoss', 'CaAgi', 'CaExemptionCredit'):
