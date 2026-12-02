@@ -396,7 +396,7 @@ def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
                            with_multi_state_policy: bool = False,
                            with_state_filing: bool = False, with_state_catalog: bool = False,
                            with_oregon_preview: bool = False, with_oregon_settlement: bool = False,
-                           with_oregon_full_horizon: bool = False) -> None:
+                           with_oregon_full_horizon: bool = False, with_shared_kansas: bool = False) -> None:
     """Show the selected state policy and table provenance on the report."""
     with_multi_state_policy = with_multi_state_policy or with_state_filing
     jurisdiction = f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
@@ -432,6 +432,12 @@ def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
             caption = f'IF({oregon},"{oregon_caption}",{caption})'
             coverage = f'IF({oregon},"US federal and Oregon taxes",{coverage})'
             states.append(oregon)
+        if with_shared_kansas:
+            kansas = f'EXACT({jurisdiction},"KS")'
+            version = f'IF({kansas},Tax_Tables!$B$275,{version})'
+            caption = f'IF({kansas},"Kansas 2027 published and later nominal forecasts",{caption})'
+            coverage = f'IF({kansas},"US federal and Kansas taxes",{coverage})'
+            states.append(kansas)
         report_ok = f'AND(Report_Data!$Q$2>0,OR({",".join(states)}))'
         put(SUMMARY, 'B6', f'=IF({report_ok},"Retire at age "&Inputs!$B$10&" • Plan through age "'
             f'&Inputs!$B$53&" • "&{coverage}&" • Prepared "&TEXT(TODAY(),"mmm d, yyyy"),'
@@ -457,6 +463,8 @@ def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
         table = f'IF({federal_only},"Federal tables",IF({mode}=1,"Published California tables","Baseline tax tables"))'
         if with_oregon_preview:
             table = f'IF({oregon},"Oregon income forecast",{table})'
+        if with_shared_kansas:
+            table = f'IF({kansas},"Kansas 2027 published and later nominal forecasts",{table})'
         put(APPENDIX, 'B4', f'=IF({FUTURE_VIEW},"Future dollars","Today’s dollars")'
             f'&IF({ready}," • "&{table},"")&". Opening balances first. Tax due includes carryover."', 'report_caption')
         risk_scope = f'"Opening year "&TEXT(Inputs!$B$130,"0")&" • "&{short_scope}'

@@ -559,6 +559,25 @@ spending. The first draw is $50,000. Raise spending to $44,908.93 and check
 that the first draw changes to $50,021.16 and the 2028 access drops to
 $19,978.84. Both years use the same active retirement budget.
 
+### Verify the third Missouri cash year
+
+Use an ordered source whose plan covers 2029 and keeps both owners in the
+reviewed age range. Name both the federal index and the confirmed access for
+2029. The third year uses certified withdrawal intervals.
+
+```sh
+python3 tools/missouri_ordered_two_years.py scratch/mo-source.xlsm scratch/mo-three-year.xlsx \
+  --confirmed-facts scratch/mo-facts.json --october-2025-cpi 324.800 \
+  --2028-federal-index 1.024 --2028-access-limit 70000 \
+  --2029-federal-index 1.050 --2029-access-limit 70000
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_third_year
+```
+
+In **Missouri 2029**, check that the opening figures match the 2028 closing.
+For the working Joint test, the $40,000 wage produces $514 of federal income
+tax after applying the $34,860 forecast standard deduction. Read the 2029
+index in **State Details** and verify the live spending and state switches.
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.
@@ -933,6 +952,23 @@ and trial.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_search
 ```
 
+### Settle the Oregon year and review closing amounts
+
+Build with `--test-oregon-combined-credit-settlement` for the same 2027 and
+projected 2028 scope. On **Oregon Funding Search**, enter current expenses
+including the eligible premiums, opening unpaid expenses, and the full
+opening IRA balance as well as the available portion. Use **Oregon Annual
+Settlement** to inspect the tax and expenses paid, closing unpaid amounts,
+and the next opening brokerage balance, tax basis and IRA balance.
+
+The fixture replays both years and checks the 2027 closing amounts against
+the 2028 opening facts. The Oregon base projection and market trial remain
+inactive in this private workbook.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_settlement
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use
@@ -960,6 +996,37 @@ records both pair counts for Single and Joint. The candidate remains private
 pending broader release verification. Windows remains unverified.
 
 ## Share an updated workbook
+
+### Qualify the six-state Mac release
+
+Use one exact, reviewed `.xlsm` with fictional inputs for all 12 state and filing cases. Supply its SHA-256, the common seed and a spec with the cases `ca-single` through `mo-joint`. Each case needs a scenario `slot` from 1 to 3, a `verify` command array and any case-specific literal editor `overrides`. The tool replaces the `{saved}`, `{input}` and `{bundle}` arguments with the audited paths. Use a reviewed independent verifier that reports its actual comparison counts as the last line of JSON with keys `outcomes`, `ranked_histories` and `compared_fields`.
+
+```sh
+PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py stage "$candidate" "$spec" "$bundle"
+PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py ready "$bundle" tx-single
+```
+
+For every case, open its pinned disposable input in isolated Mac Excel, run 1,000 pairs and all 33 stresses, save, close and reopen. Record the selected scenario, state, filing, pair count, seed, current and complete status, outcome count and three ranked IDs as one value per line in `before.txt` and `reopened.txt`. Save the reopened copy as `reopened.xlsm` and record the exact input and saved SHA-256, Excel build and elapsed macro seconds as `input_sha256`, `saved_sha256`, `excel_build` and `seconds` in `native.json`. The audit checks the staged build, reopened values, trial IDs, VBA source, rankings, and independent financial comparison.
+
+```sh
+PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py audit "$bundle" tx-single
+```
+
+After every case passes, use a qualified example to create the public workbook. Prepare and inspect the native Summary print and the tagged PDF from that same workbook. For a tagged Calc export, use the example and bundle with both existing print commands. The print projection uses the verified saved Summary and chart data. Compare all six pages with the matched workbook and inspect the pages visually before publishing.
+
+```sh
+PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py report-workbook "$bundle" tx-single "$workbook"
+python3 tests/prepare_report_print.py "$workbook" "$scratch/summary.xlsx" \
+  --fictional-footer --calc-export --six-state-evidence "$bundle" tx-single
+# Export the tagged Calc PDF with the options described below.
+python3 tests/prepare_example_pdf.py "$workbook" "$scratch/summary.pdf" "$pdf" \
+  --six-state-evidence "$bundle" tx-single
+PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py assemble "$bundle" "$workbook" "$pdf" --example tx-single
+```
+
+Use the SHA-256 values in `release-evidence.json` for the exact artifact pair in the [release workflow](../docs/publishing.md#workbook-releases). Windows remains unverified.
+
+### Audit an updated workbook
 
 Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the ordered state catalog runner and calculate both release checksums.
 
