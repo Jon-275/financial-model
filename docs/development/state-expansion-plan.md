@@ -207,7 +207,7 @@ To repeat the comparison, start with the reviewed formula workbook and use one s
 
 Release qualification still requires 12 saved and independently reconciled runs from the final six-state workbook. Oregon needs both credits in native saved trials for Single and Joint, including the transition to Medicare and the longer cash horizon. Missouri needs native saved trials for Single and Joint with dated taxes, healthcare and owner-level withdrawals across the full plan. Check the native and tagged Summary PDFs against the final saved workbook before publishing. Windows remains unverified. [Current downloads](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0)
 
-The [Oregon and Missouri calculation checks](state-expansion-desktop-inspections.md#december-1-oregon-and-missouri-calculation-checks) record the checked cash handoffs separately from the native matrix.
+The [Oregon and Missouri calculation checks](state-expansion-desktop-inspections.md#december-1-oregon-and-missouri-calculation-checks) record the checked cash handoffs. The [later Single inspections](state-expansion-desktop-inspections.md#oregon-medicare-and-missouri-single-retirement-checks) cover funded and depleted Oregon Medicare years and Missouri's first two required IRA withdrawals.
 
 ## State rules and source checks
 

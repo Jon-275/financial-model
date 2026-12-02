@@ -103,3 +103,27 @@ For Missouri, use development revision `7feef44` and run `PYTHONPATH=tools:tests
 For those six linked years, run `test_risk_missouri_later_cash_workbook` at development revision `c78e50c`. Use its $400,000 fictional opening IRA, 0% inflation and 1% annual IRA return from 2034. The fixture uses the planned $2,000 living budget and a separate lower 2038 budget so the required withdrawal determines the transaction. Recalculate and reopen both workbooks. Compare the spouse account and the required withdrawal in both distribution years, and use the saved verifier to check the edited year and later outputs.
 
 The [release matrix](state-expansion-plan.md#native-mac-regression-on-one-workbook-build) tracks the remaining saved-market and publication checks. Windows remains unverified.
+
+### Oregon Medicare and Missouri Single retirement checks
+
+Mac Excel 16.115.26112215 and Calc agreed with the independent Oregon cash calculation for a fictional Single household. The same sampled path used two Marketplace years and then Medicare in 2029. One case drew $23,318.34 from the IRA and retained $11,123.83. A second drew the exact $14,442.169007852624 remaining in the account, applied $312.96 of Oregon retirement-income credit and carried $7,425.79 of unpaid bills. The depleted case carried the earlier unpaid bills into 2029. Missing Medicare confirmation and an IRA outside the reviewed range withheld the 2029 amounts. Two additional paths used deflation and two equal rates set by the inflation cap. The saved market report stayed unavailable in all seven workbooks.
+
+Mac Excel and Calc matched eight linked Missouri Single cash years from 2032 through 2039, using the same owner's prior closing IRA to calculate required withdrawals of $3,671.57 and $3,656.08. Editing the 2037 living budget withheld that year and the two dependent years. Single inputs kept the spouse fields blank. The independent reference separately followed the same fictional plan through age 105 and reconciled cash and unpaid bills after depletion. Missouri amounts for 2027 and later use a forecast.
+
+| Reopened Mac Excel inspection | SHA-256 |
+| --- | --- |
+| Oregon Single funded Medicare | `2cc0bda2a93b7c0d7a02ab32680c0588557930b80d669a0cb29335d5edcf221e` |
+| Oregon Single Medicare IRA liquidation | `5b433260b4926f311c83caf369f67a23478d6fdbd7bc4758de6ee4458a1aba81` |
+| Oregon Single Medicare after IRA depletion | `54cc2013dac3de667fe250cf5b6313fc16194bae400b8bc3a3abf9c0d2149f86` |
+| Oregon Single Medicare missing confirmation | `1fe7d47f5d58ea0536e19f3199e59ed8607a8fdbcaf9ed6ae05f1162b94b484c` |
+| Oregon Single Medicare IRA above reviewed range | `27486d7d299075f9074a8a2c883b05f7cef32c84882ff25329dace91fca4b850` |
+| Oregon Single with two deflation years | `17b9fffe727b8dc5585ec58e8e47f197831df02f2c8a898601c4766450db9d11` |
+| Oregon Single with two rates at the inflation cap | `ef4e54de181ab9d1b7eb130661e3294403e85b5c5d48763046907912f5f7cc2d` |
+| Missouri Single eight linked years | `ccbf2d965b66aa91885bffb7484d5ce880dd280ca2db60e68a1df2641b610402` |
+| Missouri Single changed 2037 budget | `b3d31fe27358059bdab27a1eb0125c1045e8b36788ec5d076d62cd748500dbed` |
+
+Use the archived Oregon trial revision `f4ccde2` for the first five cases and `48a675b` for the final two. Build with `--test-ordered-oregon-sampled-cpi-medicare`. The `test_risk_oregon_sampled_cpi_medicare` suite defines the fictional inputs. It compares the saved trial withdrawal, tax, medical cost, prior-year IRA and current closing balances. It also checks that the preview cannot publish market results.
+
+For Missouri, use archived revision `2ba7fb7` and the fictional `single-source.xlsx` from the approved 2031 worksheet inspection. Set `PLANNER_MISSOURI_AGED_HORIZON_DONORS` to its directory and run `PYTHONPATH=tools:tests python -m unittest test_risk_missouri_later_single test_risk_missouri_later_cash_workbook`. Use the tests' $125,000 IRA case and the changed 2037 budget. Recalculate, save and reopen the two workbooks. The worksheet test's saved verifier compares both halves of each carried cash amount, the current owner draw and the subsequent balance.
+
+These inspections support the [remaining release matrix](state-expansion-plan.md#native-mac-regression-on-one-workbook-build). Windows remains unverified.
