@@ -727,6 +727,10 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author the dedicated variable-CPI candidate for desktop batch verification.')
     states.add_argument('--test-kansas-social-security', action='store_true',
                         help='Inspect new Social Security claims after retirement in a macro-free Kansas workbook.')
+    states.add_argument('--test-kansas-positive-brokerage', action='store_true',
+                        help='Inspect taxable brokerage income and gains in a macro-free Kansas projection.')
+    states.add_argument('--test-kansas-signed-brokerage', action='store_true',
+                        help='Inspect long-term gains, losses and carryovers in a macro-free Kansas projection.')
     states.add_argument('--test-oregon-annual-preview', action='store_true',
                         help='Author an Oregon annual preview with no saved market runs.')
     states.add_argument('--test-oregon-dated-context', action='store_true',
@@ -802,7 +806,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_kansas_live_trial or options.test_kansas_market_receipt
             or options.test_kansas_standard_stresses or options.test_kansas_native_market
             or options.test_kansas_variable_cpi or options.test_kansas_native_variable_cpi
-            or options.test_kansas_social_security) and old_filing_mode:
+            or options.test_kansas_social_security or options.test_kansas_positive_brokerage
+            or options.test_kansas_signed_brokerage) and old_filing_mode:
         parser.error('Select the combined state and filing mode on its own.')
     return options
 
@@ -859,7 +864,12 @@ def main() -> None:
     with_kansas_receipt = options.test_kansas_market_receipt or with_kansas_stresses
     with_kansas_trial = options.test_kansas_live_trial or with_kansas_receipt
     trial_diagnostic = options.test_single_native_profile or with_history or with_kansas_trial
-    with_kansas_full_horizon = options.test_kansas_full_horizon or with_kansas_trial
+    kansas_brokerage: kansas_annual_preview.Brokerage | None = None
+    if options.test_kansas_signed_brokerage:
+        kansas_brokerage = 'signed'
+    elif options.test_kansas_positive_brokerage:
+        kansas_brokerage = 'positive'
+    with_kansas_full_horizon = options.test_kansas_full_horizon or with_kansas_trial or kansas_brokerage is not None
     with_kansas_dated = options.test_kansas_dated_settlement or with_kansas_full_horizon
     with_kansas_preview = options.test_kansas_annual_preview or with_kansas_dated
     diagnostic = options.test_single_filing_profile or trial_diagnostic or with_kansas_preview
@@ -875,7 +885,8 @@ def main() -> None:
     cash_ledger(with_oregon_preview=legacy_oregon, oregon_years=oregon_years)
     roth()
     kansas_years = (kansas_annual_preview.planning_facts(annual_end=END if with_kansas_full_horizon else None,
-                                                        with_market_receipt=with_kansas_receipt, native=with_kansas_native)
+                                                        with_market_receipt=with_kansas_receipt, native=with_kansas_native,
+                                                        brokerage=kansas_brokerage)
                     if with_kansas_dated
                     else {6: kansas_annual_preview.facts()} if with_kansas_preview else None)
     funding(wb, with_multi_state_policy=with_multi_state_policy, with_oregon_preview=legacy_oregon,
@@ -1024,7 +1035,8 @@ def main() -> None:
         if with_kansas_native:
             kansas_market_workbook.configure(m, kansas_display, variable_cpi=with_kansas_variable_cpi)
     elif with_kansas_preview:
-        kansas_annual_preview.configure(m, dated=with_kansas_dated, full_horizon=with_kansas_full_horizon)
+        kansas_annual_preview.configure(m, dated=with_kansas_dated, full_horizon=with_kansas_full_horizon,
+                                        brokerage=kansas_brokerage)
     extra_sheets = []
     if ordered_inputs:
         standalone_oregon = options.test_oregon_ordered_native_market
