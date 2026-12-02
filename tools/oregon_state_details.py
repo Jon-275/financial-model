@@ -7,7 +7,7 @@ from openpyxl.utils.cell import absolute_coordinate
 
 from state_catalog import (
     ORDERED_MARKETPLACE_NATIVE_EDITOR, ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_NATIVE_EDITOR, ORDERED_PREVIEW_EDITOR,
-    ORDERED_RETIREMENT_GUARD_EDITOR,
+    ORDERED_RETIREMENT_GUARD_EDITOR, ORDERED_IRA_CREDIT_PREVIEW_EDITOR,
 )
 
 SHEET = 'State Details'
@@ -16,9 +16,11 @@ MARKET_PREFLIGHT_VERSION = 'ordered-oregon-market-preflight-v1'
 PREFLIGHT_SCHEMA = 'retirement-risk-oregon-ordered-preflight-v1'
 NATIVE_VERSION = 'ordered-oregon-native-market-v1'
 MARKETPLACE_VERSIONS = (VERSION, ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_RETIREMENT_GUARD_EDITOR)
-DIAGNOSTIC_VERSIONS = (*MARKETPLACE_VERSIONS, MARKET_PREFLIGHT_VERSION, ORDERED_PREVIEW_EDITOR)
+DIAGNOSTIC_VERSIONS = (*MARKETPLACE_VERSIONS, MARKET_PREFLIGHT_VERSION, ORDERED_PREVIEW_EDITOR,
+                       ORDERED_IRA_CREDIT_PREVIEW_EDITOR)
 VERSIONS = (*DIAGNOSTIC_VERSIONS, NATIVE_VERSION, ORDERED_NATIVE_EDITOR, ORDERED_MARKETPLACE_NATIVE_EDITOR)
-PAYROLL_VERSIONS = (MARKET_PREFLIGHT_VERSION, NATIVE_VERSION, ORDERED_PREVIEW_EDITOR, ORDERED_NATIVE_EDITOR)
+PAYROLL_VERSIONS = (MARKET_PREFLIGHT_VERSION, NATIVE_VERSION, ORDERED_PREVIEW_EDITOR, ORDERED_NATIVE_EDITOR,
+                    ORDERED_IRA_CREDIT_PREVIEW_EDITOR)
 HOURS = {2027: (143, 144), 2028: (145, 146)}
 COVERAGE = {2027: (160, 161), 2028: (162, 163)}
 POLICY_CHECK = 'H2'
@@ -41,7 +43,15 @@ ENTRIES = tuple(
     for index, (year, members) in enumerate(calendar.items())
     for member, (adult, canonical) in enumerate(zip(('Primary', 'Spouse'), members, strict=True))
 )
-BY_CANONICAL = {entry.canonical: entry for entry in ENTRIES}
+IRA_CREDIT_ROWS = (164, 165, 166, 167)
+IRA_CREDIT_ENTRIES = tuple(
+    Entry(canonical, 17 + index, 2027, adult, label)
+    for index, (canonical, adult, label) in enumerate(zip(
+        IRA_CREDIT_ROWS, ('Household', 'Primary', 'Spouse', 'Household'),
+        ('Qualified IRA', 'Year-end age', 'Year-end age', 'Other income'), strict=True,
+    ))
+)
+BY_CANONICAL = {entry.canonical: entry for entry in (*ENTRIES, *IRA_CREDIT_ENTRIES)}
 WORKER_ENTRIES = tuple(entry for entry in ENTRIES if entry.label == 'Assessable hours')
 
 
@@ -75,6 +85,10 @@ def configure(put: Callable[[str, str, object, str | None], None], *, hours_only
     """Author the editor and its immutable field identities."""
     entries = WORKER_ENTRIES if hours_only else ENTRIES
     version = version or (MARKET_PREFLIGHT_VERSION if hours_only else VERSION)
+    ira_credit = version == ORDERED_IRA_CREDIT_PREVIEW_EDITOR
+    if ira_credit:
+        entries = (*entries, *IRA_CREDIT_ENTRIES)
+        put(SHEET, 'A16', 'Oregon retirement-income credit', 'detail_band')
     if (hours_only and version not in PAYROLL_VERSIONS) or (not hours_only and version not in (*MARKETPLACE_VERSIONS, ORDERED_MARKETPLACE_NATIVE_EDITOR)):
         raise ValueError('Use State Details with the matching ordered editor.')
     put(SHEET, 'A1', 'Oregon state details', 'report_title')
@@ -93,6 +107,13 @@ def configure(put: Callable[[str, str, object, str | None], None], *, hours_only
             put(SHEET, f'{column}{row}', '', 'input')
         note = ('Enter 1 only if eligible all year across modeled incomes, or 0 for no credit.'
                 if entry.label == 'Marketplace eligibility' else 'Enter Oregon assessable hours for a job with wages.')
+        if entry in IRA_CREDIT_ENTRIES:
+            note = {
+                164: 'Enter 1 if every traditional payout is from one fully taxable qualifying IRA.',
+                165: 'Enter age on December 31, 2027.',
+                166: 'Enter age on December 31, 2027. Leave blank for Single.',
+                167: 'For other income, enter 1 if it is fully taxable nonpension cash.',
+            }[entry.canonical]
         put(SHEET, f'G{row}', note, 'report_caption')
         put('Inputs', f'B{entry.canonical}', selector(entry.canonical), 'input_active')
         raw = selected(entry.canonical, sheet=SHEET)

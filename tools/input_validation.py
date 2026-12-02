@@ -113,7 +113,8 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
           with_multi_state_policy: bool = False, with_state_filing: bool = False,
           with_state_catalog: bool = False, with_oregon_preview: bool = False,
           with_oregon_marketplace: bool = False, with_kansas_preview: bool = False,
-          with_oregon_state_details: bool = False, oregon_hours_only: bool = False) -> None:
+          with_oregon_state_details: bool = False, oregon_hours_only: bool = False,
+          with_oregon_ira_credit: bool = False) -> None:
     """Attach the input rules for this worksheet and authored policy schema."""
     rules = RULES.get(name)
     if name == oregon_state_details.SHEET:
@@ -122,6 +123,14 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
         rules = (
             _between(_rows(*hours), 0, 8784, 'Enter assessable hours from 0 to 8,784.', optional=True),
         )
+        if with_oregon_ira_credit:
+            confirmation, primary, spouse, ordinary = (entry.visible for entry in oregon_state_details.IRA_CREDIT_ENTRIES)
+            rules += (
+                _between(_rows(confirmation, ordinary), 0, 1, 'Enter the requested confirmation.',
+                         whole=True, optional=True),
+                _between(_rows(primary, spouse), 0, 120, 'Enter the whole year-end age.',
+                         whole=True, optional=True),
+            )
         if not oregon_hours_only:
             rules = (_between(_rows(*coverage), 0, 1, 'Enter 0 or 1 for this adult and year.',
                               whole=True, optional=True), *rules)
