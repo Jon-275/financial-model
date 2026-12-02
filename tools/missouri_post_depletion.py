@@ -13,11 +13,12 @@ from openpyxl import load_workbook
 from missouri_2032_joint import Missouri2032JointFacts, Missouri2032JointSettlement, settle_missouri_2032_joint
 from missouri_age65_binding import SHARED_LAYOUT
 from missouri_market_path import MissouriMarketCase, MissouriMarketYear
-from missouri_retirement_medical import MissouriRetirementMedical, _whole_cash
+from missouri_market_source import _workbook_bytes
+from missouri_retirement_medical import MissouriRetirementMedical, _whole_cash, require_zero_irmaa_source
 from ordered_input_reader import OrderedInputWorkbook
 from risk_engine.missouri_annual import MissouriAnnualOpening, MissouriOpeningOwner, pay_missouri_cash
 from risk_engine.missouri_exact_cash import CashAmount
-from risk_engine.missouri_ordered_inputs import _expenses
+from risk_engine.missouri_ordered_inputs import _expenses, _integer, _literal
 from risk_engine.missouri_tax_forecast import Missouri2032JointPolicy
 
 
@@ -114,15 +115,24 @@ def _settle_year(opening: MissouriAnnualOpening, facts: MissouriDepletedYear, pr
                                     prior_tax, prior_bills, current_bills, closing)
 
 
-def _source_expenses(source: Path, case: MissouriMarketCase, years: tuple[MissouriDepletedYear, ...]
-                     ) -> tuple[Decimal, ...]:
-    """Bind future one-time expenses to the same original workbook bytes."""
-    payload = source.read_bytes()
+def _source_expenses(
+    source: Path, case: MissouriMarketCase, years: tuple[int, ...], *,
+    zero_irmaa: bool = False, retirement_age: int | None = None,
+) -> tuple[Decimal, ...]:
+    """Bind future expenses, the selected retirement age and the exact Medicare table."""
+    payload = _workbook_bytes(source)
     if sha256(payload).hexdigest() != case.identity.source_sha256:
         raise ValueError('Use the unchanged reviewed workbook for future dated expenses.')
     with BytesIO(payload) as data, closing(load_workbook(data, read_only=True, keep_links=False)) as book:
+        if zero_irmaa:
+            require_zero_irmaa_source(book['Tax_Tables'])
         editor = OrderedInputWorkbook(book, expected_layout=SHARED_LAYOUT).inputs
-        return tuple(_expenses(editor, year=row.year) for row in years)
+        if retirement_age is not None:
+            column = 'DEF'[case.identity.scenario_number - 1]
+            actual = _integer(_literal(editor, f'{column}10', 'Retirement age'), 'Retirement age', 0, 125)
+            if actual != retirement_age:
+                raise ValueError('Start the continuation at the authenticated retirement age.')
+        return tuple(_expenses(editor, year=year) for year in years)
 
 
 def continue_missouri_depleted_joint(
@@ -143,7 +153,7 @@ def continue_missouri_depleted_joint(
     opening = prefix.annual.next_opening
     if any(owner.balance != 0 for owner in opening.owners):
         raise ValueError('Both owned traditional balances must be exactly zero at the 2032 close.')
-    expenses = _source_expenses(source, case, years)
+    expenses = _source_expenses(source, case, tuple(row.year for row in years))
     magi = {
         2031: Decimal(str(prefix.history.years[-1].settlement.funding.quote.federal.agi)),
         2032: Decimal(str(prefix.annual.funding.quote.federal.agi)),
