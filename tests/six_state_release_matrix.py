@@ -377,16 +377,30 @@ def report_match(example: Path, workbook: Path) -> None:
             raise ValueError('The release workbook changed its cell styles or locks.')
         left, right = sheet_parts(before), sheet_parts(after)
         for name in EDITOR_SHEETS:
-            if editor_controls(before, left[name]) != editor_controls(after, right[name]):
+            left_controls, left_styles = editor_controls(before, left[name])
+            right_controls, right_styles = editor_controls(after, right[name])
+            if left_controls != right_controls:
                 raise ValueError(f'The release workbook changed the protection or validation on {name}.')
+            if left_styles != right_styles:
+                raise ValueError(f'The release workbook changed the style assignments on {name}.')
 
 
-def editor_controls(archive: ZipFile, part: str) -> tuple[bytes, ...]:
-    """Read worksheet locks and dropdown definitions through harmless XML repacking."""
+def editor_controls(archive: ZipFile, part: str) -> tuple[tuple[bytes, ...], dict[str, tuple]]:
+    """Read editor protection, dropdowns, and style references including blank cells."""
     root = etree.fromstring(archive.read(part))
-    controls = {'sheetProtection', 'dataValidations'}
-    return tuple(etree.tostring(node, method='c14n', exclusive=True)
-                 for node in root if etree.QName(node).localname in controls)
+    control_elements = {q('sheetProtection'), q('dataValidations')}
+    controls = tuple(etree.tostring(node, method='c14n', exclusive=True)
+                     for node in root if node.tag in control_elements)
+    data = root.find(q('sheetData'))
+    styles = {
+        'cells': tuple((cell.get('r'), cell.get('s'))
+                       for cell in data.iter(q('c')) if 's' in cell.attrib),
+        'rows': tuple((row.get('r'), row.get('s'), row.get('customFormat'))
+                      for row in data.iter(q('row')) if 's' in row.attrib),
+        'columns': tuple((col.get('min'), col.get('max'), col.get('style'))
+                         for col in root.iter(q('col')) if 'style' in col.attrib),
+    }
+    return controls, styles
 
 
 def checked_matrix(bundle: Path) -> tuple[dict, list[dict]]:

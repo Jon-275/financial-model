@@ -9,6 +9,7 @@ from zipfile import ZipFile
 
 from lxml import etree
 from openpyxl import Workbook as DraftWorkbook
+from openpyxl.styles import Protection
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from prepare_report_print import freeze_saved_print_cells, report_tax_scope
@@ -16,7 +17,7 @@ from six_state_release_matrix import (
     CASES, EDITOR_SHEETS, checked_matrix, digest, equal_package, independent_result, observations, report_match, run_comparison,
     validate_spec, verify_workbook_contents, worksheet_formulas, write_json,
 )
-from xlsx_read import MAIN, q
+from xlsx_read import MAIN, q, sheet_parts
 
 
 def specification() -> dict:
@@ -152,6 +153,8 @@ class SixStateMatrixEvidenceTests(TestCase):
         plan = draft['Plan Inputs']
         plan['B4'], plan['D9'], plan['D10'], plan['E9'], plan['E10'] = 3, 'MO', 'Single', 'MO', 'Joint'
         plan.protection.sheet = True
+        for address in ('D9', 'B5'):
+            plan[address].protection = Protection(locked=False)
         choices = DataValidation(type='list', formula1='"MO"')
         choices.add('D9:E9')
         plan.add_data_validation(choices)
@@ -166,6 +169,20 @@ class SixStateMatrixEvidenceTests(TestCase):
             draft.save(example)
             draft.save(released)
             report_match(example, released)
+
+            for address in ('D9', 'B5'):
+                with self.subTest(locked=address), ZipFile(example) as original:
+                    part = sheet_parts(original)['Plan Inputs']
+                    sheet = etree.fromstring(original.read(part))
+                    cell = sheet.find(f".//{q('c')}[@r='{address}']")
+                    self.assertNotEqual(cell.get('s'), '0')
+                    cell.set('s', '0')
+                    with ZipFile(released, 'w') as changed:
+                        for member in original.infolist():
+                            payload = etree.tostring(sheet) if member.filename == part else original.read(member)
+                            changed.writestr(member, payload)
+                    with self.assertRaisesRegex(ValueError, 'changed the style assignments on Plan Inputs'):
+                        report_match(example, released)
 
             plan['E10'] = 'Single'
             draft.save(released)
