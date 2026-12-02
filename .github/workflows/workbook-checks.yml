@@ -31,6 +31,8 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.12'
+      - name: Restore the exact v1.5.0 compatibility fixture
+        run: bash .github/scripts/restore-ordered-workbook.sh
       - name: Test Gemini review outcomes
         run: node --test tests/gemini_review.test.mjs
       - name: Test workbook content privacy
@@ -52,6 +54,10 @@ jobs:
         run: python -c 'import os; from package_macro import verify_released_project; verify_released_project(os.environ["RISK_TEST_WORKBOOK"])'
       - name: Verify the calculation order against workbook formulas
         run: python tests/native_order_acceptance.py "$RISK_TEST_WORKBOOK"
+      - name: Verify the active workbook matches the public PDF
+        run: python tests/example_pdf_acceptance.py "$RISK_TEST_WORKBOOK" docs/examples/retirement-plan-example.pdf
+      - name: Verify calculation order in the v1.5.0 compatibility fixture
+        run: python tests/native_order_acceptance.py "$LEGACY_V150_WORKBOOK"
       - name: Fetch the pinned workbook for v4 compatibility cases
         run: git fetch --no-tags --depth=1 origin a09b444cd62cff1906f77b86ec8584b6504ffb18
       - name: Run financial, report and runner tests
@@ -130,6 +136,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_kansas_live_trial.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_market_receipt.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_standard_stresses.py'
+          python -m unittest discover -s tests -p 'test_risk_shared_kansas_catalog.py'
           python -m unittest discover -s tests -p 'test_native_kansas_market.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_variable_cpi.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_social_security.py'

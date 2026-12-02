@@ -10,6 +10,7 @@ import oregon_combined_credit_path
 import oregon_combined_credit_quote
 import oregon_combined_credit_search
 import oregon_state_details
+import state_catalog
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
 from irmaa_history import HISTORY_CHECK_ROW, HISTORY_ENTRY_ROWS
 from plan_report import DOLLAR_VIEW_CELL
@@ -29,7 +30,7 @@ def _grid(columns, rows):
 
 
 def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = False,
-                 with_oregon_ira_credit: bool = False) -> set[str]:
+                 with_oregon_ira_credit: bool = False, with_shared_kansas: bool = False) -> set[str]:
     """Return the editable coordinates for a worksheet in this package mode."""
     if name in (oregon_combined_credit_quote.SHEET, oregon_combined_credit_path.QUOTE):
         entries = set(oregon_combined_credit_quote.INPUTS)
@@ -53,7 +54,10 @@ def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = Fals
         fields = oregon_state_details.WORKER_ENTRIES if oregon_hours_only else oregon_state_details.ENTRIES
         if with_oregon_ira_credit:
             fields = (*fields, *oregon_state_details.IRA_CREDIT_ENTRIES)
-        return _grid('DEF', (entry.visible for entry in fields))
+        rows = [entry.visible for entry in fields]
+        if with_shared_kansas:
+            rows.extend(state_catalog.KANSAS_ENTRY_ROWS)
+        return _grid('DEF', rows)
     if name == 'Inputs':
         selector = root.findtext(f'.//{X}c[@r="B4"]/{X}f')
         if selector == input_order.relay('B4')[1:]:
@@ -132,11 +136,12 @@ class WorksheetProtection:
         return self.variants[source]
 
     def apply(self, name: str, root: ET._Element, *, oregon_hours_only: bool = False,
-              with_oregon_ira_credit: bool = False) -> None:
+              with_oregon_ira_credit: bool = False, with_shared_kansas: bool = False) -> None:
         """Unlock only approved literal fields and enable sheet protection."""
         data = root.find(X + 'sheetData')
         entries = _entry_cells(name, root, oregon_hours_only=oregon_hours_only,
-                               with_oregon_ira_credit=with_oregon_ira_credit)
+                               with_oregon_ira_credit=with_oregon_ira_credit,
+                               with_shared_kansas=with_shared_kansas)
         if entries:
             # Excel treats a merged entry as one field. Unlock every component, including blank cells.
             for merge in root.iter(X + 'mergeCell'):
