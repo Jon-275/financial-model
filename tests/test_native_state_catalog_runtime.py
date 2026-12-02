@@ -6,6 +6,7 @@ import unittest
 
 import model_plan
 import native_capture
+import package_macro
 import state_catalog
 from filing_risk_identity import FilingRiskIdentity
 from risk_engine.scenario import (
@@ -27,6 +28,19 @@ class StateCatalogRuntimeTests(unittest.TestCase):
                          '--test-single-native-candidate'):
             with self.subTest(existing=existing), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 model_plan._arguments([runtime, existing, *paths])
+
+    def test_ordered_catalog_uses_an_explicit_writer_and_the_v6_runner(self) -> None:
+        """Keep layout selection separate from the catalog and legacy receipts."""
+        paths = ['baseline.xlsx', 'plan.json']
+        ordered = '--test-ordered-state-catalog-runtime'
+        with redirect_stderr(StringIO()):
+            self.assertTrue(model_plan._arguments([ordered, *paths]).test_ordered_state_catalog_runtime)
+            with self.assertRaises(SystemExit):
+                model_plan._arguments([ordered, '--test-state-catalog-runtime', *paths])
+        source = package_macro._runner_source(False, None, state_catalog_preflight=True, ordered=True)
+        self.assertIn('"retirement-risk-native-v6"', source)
+        self.assertIn('Private Function OrderedEntry(', source)
+        self.assertIn('Choose scenario 1, 2 or 3 on Plan Inputs.', source)
 
     def test_catalog_context_uses_ordered_literal_references(self) -> None:
         """Bind the selected policy and all catalog versions without changing v5."""
