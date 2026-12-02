@@ -15,6 +15,7 @@ import workbook_layout
 import workbook_metadata
 import input_order
 import oregon_combined_credit_quote
+import oregon_combined_credit_search
 import oregon_state_details
 import input_validation
 import ordered_input_layout
@@ -101,6 +102,13 @@ def main():
             style_ids['quote_amount_input'] = str(len(xfs))
             xfs.append(style)
             xfs.set('count', str(len(xfs)))
+            if oregon_combined_credit_search.SHEET in plan['cells']:
+                style = deepcopy(xfs[int(style_ids['money'])])
+                style.set('numFmtId', identifier)
+                style.set('applyNumberFormat', '1')
+                style_ids['quote_amount'] = str(len(xfs))
+                xfs.append(style)
+                xfs.set('count', str(len(xfs)))
         protection = WorksheetProtection(style_root)
         overlay = {}
         revised_sst = []
@@ -262,6 +270,10 @@ def main():
                 report_layout._rows(root, 49, 22, {1: 34, 2: 29, 21: 36, 30: 30})
                 data.find(x('row') + '[@r="3"]').set('hidden', '1')
                 report_layout._merges(root, ['A1:C1', 'A2:C2', 'A4:C4', 'B5:C5', 'A14:C14', 'A25:C25', 'A32:C32'])
+            if n == oregon_combined_credit_search.SHEET:
+                report_layout._columns(root, (46, 35, 66))
+                report_layout._rows(root, 19, 24, {1: 34, 2: 34})
+                report_layout._merges(root, ['A1:C1', 'A2:C2', 'A4:C4', 'B5:C5', 'A13:C13'])
             if input_order.SHEET in plan['cells']:
                 ordered_input_layout.retarget_links(root)
             protection.apply(n, root, oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit)
