@@ -35,6 +35,7 @@ import roth_contributions
 import workbook_layout
 import workbook_guide
 import native_risk
+import oregon_combined_credit_quote
 import oregon_dated_settlement
 import oregon_marketplace_worksheet
 import oregon_ira_credit_worksheet
@@ -743,6 +744,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author a guarded 2027–2028 Oregon workbook and expected-return trial.')
     states.add_argument('--test-oregon-dated-marketplace', action='store_true',
                         help='Author a disposable Oregon Marketplace worksheet for 2027 and 2028.')
+    states.add_argument('--test-oregon-combined-credit-quote', action='store_true',
+                        help='Price both Oregon credits at a supplied IRA withdrawal, without funding results.')
     states.add_argument('--test-oregon-ordered-marketplace', action='store_true',
                         help='Use Plan Inputs and State Details for dated Oregon Marketplace estimates.')
     states.add_argument('--test-oregon-ordered-market-preflight', action='store_true',
@@ -792,6 +795,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_kansas_annual_preview
             or options.test_oregon_annual_preview or options.test_oregon_dated_context
             or options.test_oregon_dated_settlement or options.test_oregon_dated_marketplace
+            or options.test_oregon_combined_credit_quote
             or options.test_oregon_ordered_marketplace
             or options.test_oregon_ordered_market_preflight
             or options.test_oregon_ordered_native_market
@@ -844,7 +848,9 @@ def main() -> None:
                       state_catalog.ORDERED_PREVIEW_EDITOR if shared_preflight else None)
     with_marketplace = (options.test_oregon_dated_marketplace or options.test_oregon_ordered_marketplace
                         or marketplace_preflight or marketplace_native)
-    with_oregon_settlement = options.test_oregon_dated_settlement or with_oregon_full_horizon or with_marketplace
+    combined_credit_quote = options.test_oregon_combined_credit_quote
+    with_oregon_settlement = (options.test_oregon_dated_settlement or with_oregon_full_horizon or with_marketplace
+                              or combined_credit_quote)
     with_oregon_preview = legacy_oregon or with_oregon_settlement
     catalog_runtime = options.test_state_catalog_runtime or options.test_ordered_state_catalog_runtime
     ordered_runtime = options.test_ordered_inputs_runtime or options.test_ordered_state_catalog_runtime
@@ -1014,6 +1020,8 @@ def main() -> None:
                              with_oregon_preview=with_oregon_preview, with_oregon_settlement=with_oregon_settlement,
                              with_oregon_full_horizon=with_oregon_full_horizon)
     workbook_layout.write_scenarios(put)
+    if combined_credit_quote:
+        oregon_combined_credit_quote.configure(m, oregon_years)
     if with_kansas_invested:
         if kansas_years is None:
             raise ValueError('Invested Kansas trials require a dated cash plan.')

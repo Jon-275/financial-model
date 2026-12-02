@@ -110,20 +110,20 @@ def _dollars(value: object, label: str) -> Decimal:
     return amount
 
 
-def _expenses(editor: OrderedInputs) -> Decimal:
-    """Sum the literal one-time expenses in 2027, using the common table."""
+def _expenses(editor: OrderedInputs, *, year: int = 2027) -> Decimal:
+    """Sum the literal one-time expenses for the selected cash year."""
     if any(_literal(editor, address, 'One-time expense') not in (None, '') for address in ('B83', 'C83')):
         raise ValueError('Move expenses into the current One-time expenses table on Plan Inputs.')
     due = Decimal(0)
     for row in range(75, 83):
         label = _literal(editor, f'A{row}', 'One-time expense label')
-        year = _literal(editor, f'B{row}', 'One-time expense year')
+        year_entry = _literal(editor, f'B{row}', 'One-time expense year')
         cost = _literal(editor, f'C{row}', 'One-time expense cost')
-        if label in (None, '') and year in (None, '') and cost in (None, ''):
+        if label in (None, '') and year_entry in (None, '') and cost in (None, ''):
             continue
-        dated = _integer(year, 'One-time expense year', 1900, 9999)
+        dated = _integer(year_entry, 'One-time expense year', 1900, 9999)
         amount = _dollars(cost, 'One-time expense cost')
-        if dated == 2027:
+        if dated == year:
             due += amount
     return due
 

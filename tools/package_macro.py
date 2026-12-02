@@ -14,6 +14,7 @@ from pyopenvba.vba import decompress
 
 import input_order
 from oregon_state_details import PREFLIGHT_SCHEMA as OREGON_ORDERED_PREFLIGHT_SCHEMA
+from oregon_combined_credit_quote import SCHEMA as OREGON_COMBINED_QUOTE_SCHEMA, SHEET as OREGON_COMBINED_QUOTE_SHEET
 from ordered_input_runner import runner_source as ordered_runner_source
 from filing_native_candidate import verify_filing_candidate
 from filing_policy_runner import filing_policy_runner_source, reject_filing_runner_layout
@@ -207,6 +208,9 @@ def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: boo
     """Keep completed and partial schema markers with their own runner."""
     from risk_engine.scenario import workbook_has_multi_state_policy, workbook_has_state_catalog, workbook_has_state_filing
 
+    if ('Risk_Data' in workbook.sheetnames
+            and workbook['Risk_Data']['Z2'].value == OREGON_COMBINED_QUOTE_SCHEMA):
+        raise ValueError('The Oregon combined credit quote is macro-free.')
     if (('Tax_Tables' in workbook.sheetnames
          and workbook['Tax_Tables'][WORKBOOK_STATE_POLICY_SCHEMA_CELL].value in KANSAS_PREVIEW_SCHEMAS)
             or ('Risk_Data' in workbook.sheetnames and workbook['Risk_Data']['Z2'].value in KANSAS_PREVIEW_SCHEMAS)):
@@ -267,6 +271,8 @@ def package_macro(
     with ZipFile(source) as original:
         book = etree.fromstring(original.read('xl/workbook.xml'))
         _reject_mfs_diagnostic(book)
+    if book.find(f"{{*}}sheets/{{*}}sheet[@name='{OREGON_COMBINED_QUOTE_SHEET}']") is not None:
+        raise ValueError('The Oregon combined credit quote is macro-free.')
     ordered = book.find(f"{{*}}sheets/{{*}}sheet[@name='{input_order.SHEET}']") is not None
     source_text = _runner_source(state_policy_preflight, test_runner_source, filing_candidate=filing_candidate,
                                  multi_state_preflight=multi_state_preflight, state_filing_preflight=state_filing_preflight,

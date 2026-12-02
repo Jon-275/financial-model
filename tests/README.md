@@ -405,6 +405,48 @@ settlement covers the first cash year before investment returns. [Scope and inpu
 PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_inputs
 ```
 
+### Verify the ordered Missouri review
+
+Use a disposable ordered `mo-source.xlsm` fixture with the literal Missouri
+scenario. Save the matching confirmed facts as JSON. A fictional Single
+example uses `year_end_ages: [62]`, `accessible_traditional: "1000"` and
+sets `full_year_missouri_resident`, `standard_deduction` and
+`cash_and_tax_scope_confirmed` to `true`. The test fixture supplies an
+opening pre-tax balance of $5,000 and $525 of bills for 2027.
+
+```sh
+python3 tools/missouri_ordered_review.py scratch/mo-source.xlsm scratch/mo-review.xlsx \
+  --confirmed-facts scratch/mo-facts.json --october-2025-cpi 324.800
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_review
+```
+
+Read **Input check** on **Missouri 2027**. On **Plan Inputs**, change **State
+tax jurisdiction** in the selected scenario to **FL**. Both tabs should show
+the action to select **MO**, and the cash results should clear. Restore **MO**
+and check the recorded owner balances and cash. **Prepared Evidence** shows
+the source workbook checksum and closing comparison. Rebuild from the source
+when the case changes. [Scope and evidence](../docs/development/model-contracts.md#missouri-ordered-workbook-review)
+
+### Verify the live two-year Missouri review
+
+Use a disposable ordered source with the 2027 and 2028 cash years in scope.
+Keep the same confirmed facts file format. Both access limits must be at or
+below $25. The 2028 index must keep the federal chart thresholds in cents.
+
+```sh
+python3 tools/missouri_ordered_two_years.py scratch/mo-source.xlsm scratch/mo-two-year.xlsx \
+  --confirmed-facts scratch/mo-facts.json --october-2025-cpi 324.800 \
+  --2028-federal-index 1.024 --2028-access-limit 25
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_two_years
+```
+
+In the Single test, the source has $20 in the opening pre-tax account, $10 of
+2027 access, $10 of annual retirement spending and a $5 one-time expense in
+2027. Change retirement spending to $7 on **Plan Inputs**. Check that the
+2027 closing carries $2 of unpaid bills into 2028. The 2028 draw should be $9
+and leave $1 in the account. Check the dated inputs on **State Details**,
+then select **FL** and **MO** and verify that both years clear and return.
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.
@@ -746,6 +788,24 @@ Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_ira_credit_work
 to verify the independently priced Single, Joint, and Oregon bracket
 boundary results. See the [retirement-income credit contract](oregon-retirement-income-credit-contract.md)
 for the funding proof and remaining native work.
+
+### Quote both Oregon credits on a proposed withdrawal
+
+Use `--test-oregon-combined-credit-quote` in the usual three build commands
+and keep the output as an `.xlsx`. Open **Oregon Credit Quote**, enter a
+fictional Single or Joint household and the actual IRA withdrawal, and
+confirm which adults qualify for full-year Marketplace coverage. A Joint
+case needs both ages and a coverage answer for each adult. Enter 2028
+inflation in whole basis points. For example, 250 means 2.50%. Enter money
+with up to four decimal places.
+
+The worksheet shows the credits and income taxes for that withdrawal.
+Oregon plan and trial results are withheld in this mode. Use the independent
+annual reference to check each quote. [Oregon retirement-income credit contract](oregon-retirement-income-credit-contract.md)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_quote
+```
 
 ### Build the native Oregon Marketplace candidate
 

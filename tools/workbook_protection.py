@@ -6,6 +6,7 @@ from lxml import etree as ET
 from openpyxl.utils.cell import get_column_letter, range_boundaries
 
 import input_order
+import oregon_combined_credit_quote
 import oregon_state_details
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
 from irmaa_history import HISTORY_CHECK_ROW, HISTORY_ENTRY_ROWS
@@ -28,6 +29,8 @@ def _grid(columns, rows):
 def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = False,
                  with_oregon_ira_credit: bool = False) -> set[str]:
     """Return the editable coordinates for a worksheet in this package mode."""
+    if name == oregon_combined_credit_quote.SHEET:
+        return set(oregon_combined_credit_quote.INPUTS)
     if name == input_order.SHEET:
         return set(input_order.ENTRIES.values())
     if name == oregon_state_details.SHEET:

@@ -423,6 +423,24 @@ Confirm actual 2027 year-end ages, full-year Missouri residence and the standard
 
 The tests read disposable copies of the actual ordered package. They check Single spending plus a dated expense, Joint wage attribution and payroll, and a retired Joint draw from the spouse's account. The rejected cases include missing owner or wage share, a fractional-cent split, changes to the workbook links or federal table, date mismatches and unsupported inputs. [Verify the ordered reader](../../tests/README.md#verify-the-missouri-ordered-reader)
 
+#### Missouri ordered workbook review
+
+The macro-free review copies the ordered **Plan Inputs** positions from a disposable source and reprices the selected 2027 draw on **Missouri 2027**. Use the prepared scenario and select **MO** on **Plan Inputs**. Both tabs show the current review status. Choosing another state or scenario withholds the financial results. Returning to the prepared selection restores the result when the captured facts and the worksheet calculation match. Rebuild from the source plan after changing a reviewed assumption. [Rebuild and verify](../../tests/README.md#verify-the-ordered-missouri-review)
+
+The review reads wages, spending and the opening pre-tax account from the captured ordered cells. It allocates wages and the opening balance to the relevant owners. The workbook calculates federal payroll from those wages, carries six decimal places in dollars and independently applies the forecast Missouri chart and published federal income schedule. **Prepared Evidence** records the source workbook SHA-256, source layout and scenario, assumptions and independent closing comparisons. The portable workbook covers ages 60 to 64 and the existing $75,000 cash and obligation limits. The outcome closes the 2027 cash year before account returns. [Review builder](../../tools/missouri_ordered_review.py)
+
+Calc verified four cases from the ordered workbook, including a Single $525 draw, working Joint payroll of $3,060, a $1,000 draw from a spouse-owned account, and $1,270.053765 of federal payroll. It withheld results across nine state, selector, assumption, chart and selected-draw edits, including text pasted into wages. Restoring MO restored the saved result. The native release workflow and multi-year trials require separate qualification. Windows remains unverified. [Calc cases](../../tests/test_risk_missouri_ordered_review.py)
+
+#### Missouri live ordered two-year review
+
+The separate macro-free review recalculates the 2027 and 2028 Single or Joint cash years from **Plan Inputs**. Select **MO** in the prepared scenario. The active spending budgets can change in the workbook. The captured wage, owner, policy and other facts require a rebuild after a change. One-time expenses retain their reviewed dates. **State Details** shows which schedules are published or forecast, the source checksum, the 2028 federal index and the confirmed access limits. [Build and check](../../tests/README.md#verify-the-live-two-year-missouri-review)
+
+Each year checks every cent up to $25 of available retirement funds. The 2028 opening takes the 2027 calculated owner ages, balances, cash, unpaid tax and unpaid bills without rounding that carry. The second year can draw up to the smaller of the confirmed limit and the same owner's remaining balance. Both years require ages 60 to 64, ordinary income, and the existing $75,000 cash and obligation limits. They use zero inflation for wages and bills and show the accounts before investment returns. [Review builder](../../tools/missouri_ordered_two_years.py)
+
+The 2027 federal income schedule is published. Missouri uses its explicit 2027 chart forecast based on 2026 rates and the October 2025 CPI-U assumption. The 2028 forecast holds the state chart nominally and applies the recorded federal index to the published 2027 federal amounts. The worksheet requires whole-cent indexed thresholds. Federal employee payroll rates carry into 2028. The $75,000 cash limit keeps wages below the 2027 Social Security wage cap. [Federal schedule](https://www.irs.gov/irb/2026-48_IRB) · [Missouri chart basis](https://dor.mo.gov/forms/MO-1040ES_2026.pdf) · [SSA wage cap](https://www.ssa.gov/oact/cola/cbb.html)
+
+Calc matched three starting cases to the independent model. In Single, changing the retirement budget from $10 to $7 lowered unpaid 2027 bills from $5 to $2. The 2028 draw fell from $10 to $9 and left $1 in that account. The retiring Joint case carried $0.005 cash and withdrew $15 only from the spouse's account. The working Joint case exercised the 2028 indexed federal income schedule. Calc also withheld both years for a state switch or an invalid owner, budget or forecast edit. Windows remains unverified. [Calc evidence](../../tests/test_risk_missouri_ordered_two_years.py)
+
 #### Missouri proposed-draw worksheet
 
 The macro-free developer worksheet accepts literal 2027 inputs for the guarded ordinary-income Single and Joint cases. Each participating owner is 60 to 64 in the cash year. Enter their opening balance, penalty-free access and proposed draw. If the second owner draws, the first owner must use their full accessible amount. The entry check also requires a full-year resident confirmation and the standard-deduction scope. The worksheet applies the sourced federal schedule and an explicitly supplied Missouri chart forecast. [Build and check the worksheet](../../tests/README.md#verify-the-missouri-proposed-draw-worksheet)
@@ -457,6 +475,28 @@ The prepared workbook supports practical balances in the guarded 2027 case. The 
 2. At start, snapshot the verified active assumptions, relevant Excel settings, protection, inspection selection and last complete batch. Reject re-entry. Stage outcomes under the run identity and provide progress at safe yield points. Verify trial IDs, counts, current assumptions, annual closings, representative path identities and report values before committing the complete set. Rank the fixed random trials by ending real balance ascending, first shortfall age ascending with missing last, largest unpaid balance descending, and trial ID ascending. Use the existing nearest-rank positions near the 10th, 50th and 90th percentiles. Compute annual percentile bands across paths and present representative ledgers as complete individual paths. [Runner](../../tools/vba/RunMarketRisk.bas) · [Capture schema](../../tools/native_capture.py)
 3. Derive visibility from the outcome and signature. New or edited inputs yield missing or stale results. Invalid inputs direct users to their settings. An incomplete saved batch directs users to rerun. During a run, show progress in place of a current batch. On success, expose only a complete and matching batch. On cancel or error, restore workbook state and Excel settings, retain the prior batch for inspection, and mark the attempted run cancelled or failed. Retry starts from a fresh snapshot. A previously complete batch can be current again when matching inputs are restored and no blocking execution state remains. [Result status](../../tools/native_results.py) · [Restoration acceptance](../../tests/native_excel_acceptance.py)
 4. Keep Explore at 100 pairs, Final at 1,000, and retain the current custom range. Use a single validated count and seed, complete all stresses in each mode, and label completed mode/count in Summary and PDF. Keep default and stress results auditable when changing view. Users can continue to inspect and refresh saved workbooks in their original version. [Risk guide](../risk-analysis.md)
+
+#### Mac Excel review workbook evidence
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional cases on November 30, 2026. It matched the Single withdrawal and remaining balance, working Joint payroll and closing tax reserve, the spouse-only retirement withdrawal, and fractional payroll. Selecting FL in the Single workbook withheld the calculated result and showed “Choose MO on Plan Inputs.” Restoring MO recovered the same result. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| mo-single | `c1805981cbb6f9496e590a88bed3160f160afe8350477b9ae91cbe7705f70abd` | `3323b7e8da87c55eaf8e8b21ab17f56fcf0b052c0fa6f237ab5dc4bd3f43eca1` |
+| mo-working-joint | `3536f4a7928d3432d5b22e52dfe0931a9c2ed18a9f36e3c672e65b82f561813d` | `6add23c1880ea179453b1b5826f250554e6c8230489706b7d5d163801cff0257` |
+| mo-spouse-owner | `a3095979cebf50203fef0394ef001e1311391b03e8719b277e20fa759fd1269e` | `997bbcd5ff9f700e5f3ee6507f9ab5212c348a6404f148c369ec6d8220a8376f` |
+| mo-fractional-payroll | `2b825933b7348551035833401af7459dda6eecee813ceed0eba637914abebfb9` | `30a5ae9b2f272623be3635987cea21e544a5dd27bca7aa4338f033f8cbbfef12` |
+
+#### Mac Excel live two-year evidence
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened the three fictional cases and one spending edit on November 30, 2026. The Single budget change from $10 to $7 reduced the 2027 unpaid bills from $5 to $2. The 2028 draw changed from $10 to $9 and left $1 in the same account. The retiring Joint case carried $0.005 and used $15 from the spouse’s account. The working Joint case matched the $3,731.2708 indexed federal charge. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| mo-single-live | `81a261048847734dde0c25e38026da3d9555e68901003a6c045013d0be2c4aed` | `d51c723cfa1e6f6242e44e9c311f40551bddbd1f4ed6a8c2398190a7e2d4aa6b` |
+| mo-retiring-joint | `ff2ce5bf489d16753b3ab537eade5d4be9dc2ab55e1c334f94515b8bc454be4b` | `bf79589a5ab79e9830c21f399d22f1c48ad2cb28c6b860d8a3d82636c5cee3a0` |
+| mo-working-joint | `c45f9a65d22d1e9b814f35962948cd74151308b74a3b4d737172eabd9666af13` | `e8f64325d1aac261f0e0405220f332224d2db2a1bbac3af15947c2c41e818f1a` |
+| mo-single-spending-edit | `81a261048847734dde0c25e38026da3d9555e68901003a6c045013d0be2c4aed` | `2ddcf12594ce14d782884ab5973fccc0e7b869a696f3c9d21df64b312c27b0e0` |
 
 ### Quantitative test strategy
 
