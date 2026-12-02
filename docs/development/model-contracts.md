@@ -441,6 +441,16 @@ The 2027 federal income schedule is published. Missouri uses its explicit 2027 c
 
 Calc matched three starting cases to the independent model. In Single, changing the retirement budget from $10 to $7 lowered unpaid 2027 bills from $5 to $2. The 2028 draw fell from $10 to $9 and left $1 in that account. The retiring Joint case carried $0.005 cash and withdrew $15 only from the spouse's account. The working Joint case exercised the 2028 indexed federal income schedule. Calc also withheld both years for a state switch or an invalid owner, budget or forecast edit. Windows remains unverified. [Calc evidence](../../tests/test_risk_missouri_ordered_two_years.py)
 
+#### Missouri live ordered withdrawals at larger balances
+
+The `--large-range` review uses the same two dated settlements, active budget edits and account carry. It supports confirmed withdrawals up to $75,000 while keeping the same cash, income, obligation and ordinary-income limits. A working year has zero access. A retired year uses one confirmed traditional account owner. The 2028 search also limits access to that owner's actual remaining 2027 balance. The original $25 exhaustive review remains available. [Build and verify](../../tests/README.md#verify-the-larger-live-missouri-range)
+
+The independent search supplies the tax intervals for each year's entire authorized range. Spending and carried cash change the margin by a fixed amount within each interval. This preserves the interval proof and leaves the tax thresholds fixed. The review isolates one cent on either side of a boundary. The smallest tax or income change needed to reach the next interior cent exceeds floating-point error at the admitted balances. For positive draws, all income belongs to the one retirement account owner. [Certificate and search](../../tools/missouri_ordered_intervals.py)
+
+The worksheet quotes the eligible endpoint of each interval after applying the current account limit. Within an interval, cash rises with the draw. The combined quoted tax also stays flat or rises. In the growing private-retirement deduction range, any decrease in Missouri tax is smaller than the increase in federal tax. This lets the endpoint check bound tax due across the interval. The worksheet bisects the earliest interval that covers the bills. When every endpoint is short, it selects the earliest endpoint with the smallest unpaid amount. Changes to the forecast, owner or captured interval bounds withhold results.
+
+Calc verified an exact $50,000 Single draw followed by a drop in the cash margin at the next cent. Raising spending by $0.01 selected $50,021.16 and left $19,978.84 accessible to the next year. With the first-year amount capped just beyond the threshold, the review selected $50,000 as the least unpaid draw. It also repriced an edited Joint budget with a spouse-only withdrawal above $35,000. The $70,000 Single fixture uses 59 worksheet tax quote rows per year for a range with up to 7,000,001 possible draws. The larger search matched the exhaustive worksheet at small balances after a live edit. [Calc and independent cash comparisons](../../tests/test_risk_missouri_ordered_large_range.py)
+
 #### Missouri proposed-draw worksheet
 
 The macro-free developer worksheet accepts literal 2027 inputs for the guarded ordinary-income Single and Joint cases. Each participating owner is 60 to 64 in the cash year. Enter their opening balance, penalty-free access and proposed draw. If the second owner draws, the first owner must use their full accessible amount. The entry check also requires a full-year resident confirmation and the standard-deduction scope. The worksheet applies the sourced federal schedule and an explicitly supplied Missouri chart forecast. [Build and check the worksheet](../../tests/README.md#verify-the-missouri-proposed-draw-worksheet)
@@ -497,6 +507,17 @@ Mac Excel 16.115.26112215 recalculated, saved and reopened the three fictional c
 | mo-retiring-joint | `ff2ce5bf489d16753b3ab537eade5d4be9dc2ab55e1c334f94515b8bc454be4b` | `bf79589a5ab79e9830c21f399d22f1c48ad2cb28c6b860d8a3d82636c5cee3a0` |
 | mo-working-joint | `c45f9a65d22d1e9b814f35962948cd74151308b74a3b4d737172eabd9666af13` | `e8f64325d1aac261f0e0405220f332224d2db2a1bbac3af15947c2c41e818f1a` |
 | mo-single-spending-edit | `81a261048847734dde0c25e38026da3d9555e68901003a6c045013d0be2c4aed` | `2ddcf12594ce14d782884ab5973fccc0e7b869a696f3c9d21df64b312c27b0e0` |
+
+#### Mac Excel checks for larger live withdrawals
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened three fictional cases and one spending edit on November 30, 2026. A one-cent rise in the Single budget changed the selected 2027 draw from $50,000 to $50,021.16 and reduced the 2028 opening account to $19,978.84. The capped case retained $0.005 unpaid. In the Joint case, the spouse drew $35,111.47 and kept $34,888.53. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| mo-large-single | `96ab7ebdfeb6140e9128e206c79f22c265b4820e6636442e7a74b810036a97fc` | `a3a197f8f9cd8ce92afc8e4701313ce60f079ac545c5419649d4d86c48434e0e` |
+| mo-large-joint | `0fd0c373a1b3bbaa540a79887d8554e4073470ec8de2aa3b4dba0a058e64f84c` | `6e84d038a93c0d4cda7547ce422623402b0da82969a24f32c17e2c58dd8e0d56` |
+| mo-large-least-unpaid | `56b9e26907b25599391ed634ae70fc0d09fb4b251a88f6a84bd7515cf3c4773d` | `78b2cf9c75b771e1823cee4037f0842ceb8c583f9273755c56cde77ea2edfb66` |
+| mo-large-single-cliff | `96ab7ebdfeb6140e9128e206c79f22c265b4820e6636442e7a74b810036a97fc` | `2cc102bd58bedc5b300277d9556c68cfe5ad6fd654ef8ed1adf6731d3912685e` |
 
 ### Quantitative test strategy
 
