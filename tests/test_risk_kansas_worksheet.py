@@ -18,7 +18,7 @@ import healthcare
 from oregon_dated_settlement import Year as OregonYear
 from risk_engine.funding import FundingInputs, FundingResult, solve_funding
 from risk_engine.tax import KansasTaxInputs, TaxTables
-from state_policy import KANSAS_CANDIDATE_POLICY
+from state_policy import KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY
 import tax_policy
 from test_risk_kansas_candidate import WAGES
 from workbook_recalc import recalculate
@@ -75,7 +75,8 @@ class FixtureAuthor:
 
 def make_fixture(path: Path, tables: dict[str, float], *, filing: str, age: int, spouse: int,
                  income: KansasTaxInputs, cash: FundingInputs, wages: float, exact: bool = False,
-                 year: int = 2027, edits: dict[str, object] | None = None) -> dict[str, str]:
+                 year: int = 2027, edits: dict[str, object] | None = None,
+                 shared: bool = False, kansas_mode: tax_policy.KansasWorksheetInputs | None = MODE) -> dict[str, str]:
     """Compile the candidate into the same funding rows used by the planner."""
     model = FixtureAuthor()
     model.cells['Tax_Tables'].update(tables)
@@ -127,9 +128,12 @@ def make_fixture(path: Path, tables: dict[str, float], *, filing: str, age: int,
         'ca_loss': 'Projection!$BY$5',
     }
     request = str(cash.requested_conversion) if exact else None
-    funding_search.headers(model, 'Funding_Calc', tax_policy, kansas_2027=True)
+    funding_search.headers(model, 'Funding_Calc', tax_policy,
+                           kansas_2027=kansas_mode is not None and not kansas_mode.with_state_columns,
+                           with_oregon_preview=shared)
     end, columns = funding_search.emit(
-        model, 'Funding_Calc', 2, context, request, tax_policy, healthcare, kansas_2027=MODE,
+        model, 'Funding_Calc', 2, context, request, tax_policy, healthcare, kansas_2027=kansas_mode,
+        with_multi_state_policy=shared,
     )
     model.save(path)
     return {key: funding_search.detail_address(f'{column}{end}') for key, column in columns.items()}
@@ -159,6 +163,62 @@ class KansasWorksheetTests(unittest.TestCase):
             with self.subTest(other_mode=other_mode), self.assertRaisesRegex(ValueError, 'separate worksheet mode'):
                 funding_search.emit(None, 'Funding_Calc', 2, {}, None, tax_policy, healthcare,
                                     kansas_2027=MODE, **other_mode)
+
+    @unittest.skipUnless(SOFFICE, 'LibreOffice Calc is unavailable')
+    def test_calc_uses_dated_kansas_only_for_the_selected_state(self) -> None:
+        """Exercise actual shared withdrawal and tax formulas with active and dormant facts."""
+        cash = FundingInputs(
+            cash_income=50000, required_spending=42000, hsa_paid=0, opening_tax_payable=500,
+            taxable_available=8000, traditional_available=0, roth_available=0, mandatory=0,
+            headroom=0, opening_traditional=0, basis_ratio=1, requested_conversion=0,
+            order=1, conversion_allowed=False,
+        )
+        wages = replace(WAGES, payroll_tax=3825)
+        policy = replace(MODE, planning_year=2027, with_state_columns=True)
+        tables = TaxTables.from_cells(self.cells, state_policy=KANSAS_PLANNING_POLICY)
+        result = solve_funding(tables.for_year(2027, .02, 1.02, 'Single', 45, 0), wages, cash)
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / 'saved'
+            output.mkdir()
+
+            def calculate(label: str, state: str, mode: tax_policy.KansasWorksheetInputs | None,
+                          resident: bool | None) -> tuple[Path, dict[str, str]]:
+                """Price the same cash facts with a distinct package and profile."""
+                path = root / f'{label}.xlsx'
+                addresses = make_fixture(path, self.cells, filing='Single', age=45, spouse=0, income=wages,
+                                         cash=cash, wages=50000, shared=True, kansas_mode=mode, edits={
+                                             'B136': state, 'B137': KANSAS_PLANNING_POLICY.version, 'B138': resident,
+                                         })
+                return recalculate(path, output, root / f'{label}-profile', str(SOFFICE), 45), addresses
+
+            scope = funding_search.detail_address(f'{funding_search.SHARED_KANSAS_SCOPE_COLUMN}2')
+            path, addresses = calculate('kansas', 'KS', policy, True)
+            with Workbook(path) as saved:
+                funding = saved['Funding_Calc']
+                self.assertEqual(funding[scope].value, tax_policy.KANSAS_READY)
+                self.assertAlmostEqual(funding[addresses['AT']].value, result.tax.state_income_tax, places=6)
+                self.assertAlmostEqual(funding[addresses['AV']].value, result.tax.total_tax, places=6)
+                self.assertAlmostEqual(funding[addresses['V']].value, result.taxable_draw, places=6)
+                self.assertEqual(funding[addresses['ClosingCaLoss']].value, 0)
+
+            path, addresses = calculate('kansas-incomplete', 'KS', policy, None)
+            with Workbook(path) as saved:
+                funding = saved['Funding_Calc']
+                self.assertEqual(funding[scope].value, tax_policy.KANSAS_NEEDS_FACTS)
+                for field in ('AT', 'AV', 'FundingStatus'):
+                    self.assertIn(funding[addresses[field]].value, ('', None))
+
+            for state in ('CA', 'FL', 'TX'):
+                with self.subTest(state=state):
+                    base, original = calculate(f'{state}-existing', state, None, None)
+                    path, addresses = calculate(f'{state}-dormant', state, policy, None)
+                    with Workbook(base) as expected, Workbook(path) as saved:
+                        self.assertIn(saved['Funding_Calc'][scope].value, ('', None))
+                        for field in ('V', 'W', 'AS', 'AT', 'AV', 'FundingMargin', 'FundingStatus', 'ClosingCaLoss'):
+                            self.assertEqual(saved['Funding_Calc'][addresses[field]].value,
+                                             expected['Funding_Calc'][original[field]].value)
 
     @unittest.skipUnless(SOFFICE, 'LibreOffice Calc is unavailable')
     def test_calc_blocks_unsupported_state_year_and_missing_facts(self) -> None:
