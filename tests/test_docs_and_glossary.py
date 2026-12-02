@@ -4,6 +4,8 @@ from pathlib import Path
 import re
 import unittest
 
+from xlsx_read import Workbook
+
 
 ROOT = Path(__file__).resolve().parents[1]
 USER_DOCS = (
@@ -24,7 +26,7 @@ ALL_DOCS = USER_DOCS + (
     'docs/annual-tax-review.md',
     'docs/macro-runner.md',
     'docs/publishing.md',
-)
+) + tuple(path.relative_to(ROOT).as_posix() for path in sorted((ROOT / 'docs/development').glob('*.md')))
 # Spreadsheet column letters and hardware size units that are not financial acronyms.
 NON_ACRONYM_TOKENS = {
     'AE', 'AH', 'AI', 'AM', 'AR', 'AW', 'BD', 'CE', 'CF',
@@ -104,6 +106,39 @@ class TestDocsAndGlossary(unittest.TestCase):
             {},
             f'Define missing acronyms in docs/glossary.md: {missing}',
         )
+
+    def test_market_risk_guide_matches_the_published_example(self) -> None:
+        """Keep risk example counts and balances tied to the shipped workbook."""
+        guide = (ROOT / 'docs/risk-analysis.md').read_text(encoding='utf-8')
+        with Workbook(ROOT / 'workbook/retirement-model.xlsm') as book:
+            risk = book['Risk_Data']
+            paths = risk['BB5'].value
+            fixed_paid = round(risk['BB8'].value * paths)
+            cuts = risk['BB10'].value
+            chart = book['Report_Data']
+            end_age = risk['BB4'].value
+            end_row, = (row for row in range(2, chart.max_row + 1) if chart[f'A{row}'].value == end_age)
+            chart_median = chart[f'AH{end_row}'].value
+            path_median = book['Summary']['E72'].value
+        for example in (
+            f'{fixed_paid:,} of {paths:,} random fixed-spending paths',
+            f'{cuts:,} of {paths:,} flexible paths',
+            f'${chart_median:,.0f}** at age {end_age}',
+            f'${path_median:,.0f}',
+        ):
+            with self.subTest(example=example):
+                self.assertIn(example, guide)
+
+    def test_current_walkthroughs_use_the_ordered_input_sheet(self) -> None:
+        """Send readers to the editable worksheet used in the current release."""
+        for filename, section in (
+            ('docs/risk-analysis.md', '# Market risk'),
+            ('tests/README.md', '## Verify a changed workbook in Excel'),
+        ):
+            with self.subTest(filename=filename):
+                text = (ROOT / filename).read_text(encoding='utf-8')
+                first_paragraph = text.split(section + '\n\n', 1)[1].split('\n\n', 1)[0]
+                self.assertIn('**Plan Inputs**', first_paragraph)
 
     def test_user_hub_keeps_maintainer_roadmaps_in_tests_readme(self):
         hub = (ROOT / 'docs/README.md').read_text(encoding='utf-8')

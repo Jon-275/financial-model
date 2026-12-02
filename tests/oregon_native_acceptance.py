@@ -17,6 +17,7 @@ from openpyxl import load_workbook
 from openpyxl.utils.cell import column_index_from_string, get_column_letter, range_boundaries
 from lxml import etree
 
+import input_order
 from filing_profile import PROFILE_ROW
 from funding_search import ROWS as FUNDING_ROWS_PER_YEAR
 from multi_state_native_acceptance import _completed_batch, check_hidden_risk_results
@@ -25,19 +26,36 @@ from native_capture_acceptance import same
 from native_excel_acceptance import check_reuse_note, positions, same_saved_value
 from native_filing_desktop_acceptance import CAPTURE_RANGES
 from native_results import ENGINE
-from oregon_dated_settlement import DATED_SCHEDULE, HOURS_ROWS, configure, full_horizon_calendar
+from oregon_dated_settlement import (
+    DATED_SCHEDULE, HOURS_ROWS, MARKETPLACE_BASIS, MARKETPLACE_BASIS_ADDRESS, configure, full_horizon_calendar,
+)
 from oregon_market_receipt import SHEET as RECEIPT_SHEET, SCHEMA as RECEIPT_SCHEMA
-from oregon_market_runner import CONTEXT_PREFIX, POLICY_VERSION, POLICY_VERSION_CELL, SCHEMA, require_oregon_market_layout
+from ordered_input_reader import OrderedInputWorkbook
+from oregon_market_runner import (
+    CONTEXT_PREFIX, ORDERED_CONTEXT_PREFIX, ORDERED_SCHEMA, POLICY_VERSION, POLICY_VERSION_CELL, SCHEMA,
+    require_oregon_market_layout,
+)
+from oregon_ordered_reader import (
+    read_catalog_marketplace_facts, read_catalog_marketplace_native_facts, read_ordered_market_facts,
+)
+import oregon_state_details as details
 from package_macro import CFB, ExcelFile, MODULE, _runner_source
+from shared_catalog_runner import require_layout as require_shared_layout
 from risk_engine.annual import reconcile
 from risk_engine.oregon_funding import OregonWageInputs, quote_oregon_wage_cash
+from risk_engine.oregon_marketplace import OregonMarketplaceCoverage
 from risk_engine.oregon_projection import OregonProjectionModel, OregonProjectionYear
 from risk_engine.scenario import (
     SCENARIO_INPUT_ROWS, Scenario, YearSnapshot, _allocation, _cell, _grid, _inputs, _matches, _MODEL_RANGES, _MODEL_TEXT,
     _number, _risk_inputs, _tax_tables, _validate_year,
 )
 from risk_engine.tax import TaxTables
-from state_catalog import OREGON_POLICY, OREGON_VERSION_CELL, OREGON_WORKBOOK_SCHEMA
+from state_catalog import (
+    OREGON_POLICY, OREGON_VERSION_CELL, OREGON_WORKBOOK_SCHEMA, ORDERED_NATIVE_CONTEXT as SHARED_CONTEXT,
+    ORDERED_MARKETPLACE_NATIVE_CONTEXT, ORDERED_MARKETPLACE_NATIVE_EDITOR, ORDERED_MARKETPLACE_NATIVE_SCHEMA,
+    ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_MARKETPLACE_PREVIEW_SCHEMA,
+    ORDERED_NATIVE_EDITOR as SHARED_EDITOR, ORDERED_NATIVE_SCHEMA as SHARED_SCHEMA,
+)
 from state_policy import FLORIDA_POLICY, WORKBOOK_STATE_POLICY_SCHEMA_CELL
 from xlsx_read import Workbook, col_letter
 import native_capture as trials
@@ -55,6 +73,9 @@ class Source:
     binary: bytes
     raw_inputs: dict[str, object]
     raw_tax: dict[str, object]
+    ordered_editor_literals: tuple[int | float | str | None, ...] = ()
+    coverage: tuple[OregonMarketplaceCoverage | None, ...] = ()
+    editor: str = ''
 
 
 def typed(value: bool | str | int | float | None) -> str | int | float:
@@ -75,20 +96,28 @@ def exact(actual: object, expected: object) -> bool:
     return type(actual) is type(expected) and actual == expected
 
 
-def desktop_vba(text: str) -> tuple[str, ...]:
-    """Normalize only member casing rewritten by Excel, outside strings."""
+def desktop_vba(text: str, *, ordered: bool = False, shared: bool = False) -> tuple[str, ...]:
+    """Normalize only casing Excel rewrites in reviewed members and built-ins."""
     split = re.compile(r'("(?:[^"\n]|"")*")')
-    cases = re.compile(r'\.(?:count|hasformula|column|name|areas)\b|\bleft(?=\$\()', re.IGNORECASE)
+    members = 'count|hasformula|column|name|areas'
+    if ordered:
+        members += '|rows|address'
+    builtins = 'left|right' if shared else 'left'
+    cases = re.compile(rf'\.(?:{members})\b|\b(?:{builtins})(?=\$\()', re.IGNORECASE)
     return tuple(''.join(token if i % 2 else cases.sub(lambda match: match[0].lower(), token)
                          for i, token in enumerate(split.split(line))) for line in text.splitlines())
 
 
-def verify_saved_runner(binary: bytes) -> None:
+def verify_saved_runner(binary: bytes, *, shared: bool = False, marketplace: bool = False) -> None:
     """Check the Mac evidence archive without imposing pristine build metadata."""
     with ZipFile(BytesIO(binary)) as archive:
         layout = etree.fromstring(archive.read('xl/workbook.xml'))
         with closing(load_workbook(BytesIO(binary), read_only=True, keep_links=False)) as raw:
-            require_oregon_market_layout(raw, layout)
+            ordered = input_order.SHEET in raw.sheetnames
+            if shared or marketplace:
+                require_shared_layout(raw, layout, marketplace=marketplace)
+            else:
+                require_oregon_market_layout(raw, layout, ordered=ordered)
         payload = CFB.from_bytes(archive.read('xl/vbaProject.bin'))
     expected = {MODULE, 'ThisWorkbook', *(f'Sheet{i}' for i in range(1, len(layout.find('{*}sheets')) + 1))}
     streams = set(payload.list_streams_at(('VBA',)))
@@ -106,8 +135,11 @@ def verify_saved_runner(binary: bytes) -> None:
             modules, forms, refs = saved.vba_modules(), saved.forms(), saved.references()
     if set(modules) != expected or forms:
         raise ValueError('The Excel-saved VBA archive contains unexpected code or forms.')
-    reviewed = _runner_source(False, None, oregon_market_preflight=True)
-    if desktop_vba(modules.pop(MODULE)) != desktop_vba(reviewed):
+    reviewed = _runner_source(False, None, oregon_market_preflight=not (shared or marketplace),
+                              ordered_catalog_preflight=shared, ordered_catalog_marketplace=marketplace,
+                              ordered=ordered)
+    normalization = {'ordered': ordered, 'shared': shared or marketplace}
+    if desktop_vba(modules.pop(MODULE), **normalization) != desktop_vba(reviewed, **normalization):
         raise ValueError('The Excel-saved VBA source differs from the reviewed Oregon runner.')
     if any(line.strip() and not line.startswith('Attribute VB_')
            for source in modules.values() for line in source.splitlines()):
@@ -186,47 +218,79 @@ def annual_rows(cached: object, inputs: dict, expenses: dict[int, float], tax: d
     return tuple(snapshots)
 
 
-def read_source(binary: bytes) -> Source:
+def read_source(binary: bytes, *, shared: bool = False, marketplace: bool = False,
+                marketplace_native: bool = False) -> Source:
     """Read actual raw and cached annual facts from the same immutable v7 data."""
     digest = sha256(binary).hexdigest()
     with (closing(load_workbook(BytesIO(binary), read_only=True, keep_links=False)) as raw,
           closing(load_workbook(BytesIO(binary), read_only=True, data_only=True, keep_links=False)) as cached):
+        ordered = input_order.SHEET in raw.sheetnames
+        has_coverage = marketplace or marketplace_native
+        editor = ''
+        if has_coverage:
+            read_facts = read_catalog_marketplace_native_facts if marketplace_native else read_catalog_marketplace_facts
+            facts = read_facts(raw, cached)
+            editor = ORDERED_MARKETPLACE_NATIVE_EDITOR if marketplace_native else ORDERED_MARKETPLACE_PREVIEW_EDITOR
+            input_source = OrderedInputWorkbook(raw, versions=(editor,))
+        elif ordered:
+            facts = read_ordered_market_facts(raw, cached, shared=shared)
+            editor = SHARED_EDITOR if shared else details.NATIVE_VERSION
+            input_source = OrderedInputWorkbook(raw, versions=(editor,))
+        else:
+            input_source = raw
+        schema = (ORDERED_MARKETPLACE_NATIVE_SCHEMA if marketplace_native else
+                  ORDERED_MARKETPLACE_PREVIEW_SCHEMA if marketplace else SHARED_SCHEMA if shared else
+                  ORDERED_SCHEMA if ordered else SCHEMA)
+        policy_marker = () if marketplace else (('Tax_Tables', POLICY_VERSION_CELL, POLICY_VERSION),)
         for name, address, expected in (
-            ('Risk_Data', 'Z2', SCHEMA), ('Risk_Data', 'Z4', ENGINE),
+            ('Risk_Data', 'Z2', schema),
+            ('Risk_Data', 'Z4', ENGINE),
             ('Tax_Tables', WORKBOOK_STATE_POLICY_SCHEMA_CELL, OREGON_WORKBOOK_SCHEMA),
-            ('Tax_Tables', OREGON_VERSION_CELL, OREGON_POLICY.version), ('Tax_Tables', POLICY_VERSION_CELL, POLICY_VERSION),
+            ('Tax_Tables', OREGON_VERSION_CELL, OREGON_POLICY.version), *policy_marker,
             ('Projection', 'CF4', 'Basis added to retained investments'),
             ('Inputs', 'A13', 'Annual wage growth'), ('Inputs', 'B136', 'OR'), ('Inputs', 'B147', 'OK'),
         ):
             if cached[name][address].value != expected:
                 raise ValueError(f'Expected qualified v7 Oregon input or schema at {name}!{address}.')
-        selected, inputs, expenses = _inputs(raw, cached, with_state_filing=True, california_loss_applies=False)
+        selected, inputs, expenses = _inputs(input_source, cached, with_state_filing=True, california_loss_applies=False)
         col = get_column_letter(selected + 3)
-        if raw['Inputs'][f'{col}136'].value != 'OR' or cached[RECEIPT_SHEET]['B2'].value is not True:
+        raw_plan = input_source['Inputs']
+        if raw_plan[f'{col}136'].value != 'OR' or cached[RECEIPT_SHEET]['B2'].value is not True:
             raise ValueError('The selected Oregon input or extended policy coverage is not ready.')
         if type(inputs[70]) not in (int, float) or inputs[70] != inputs[53]-inputs[8]+1:
             raise ValueError('Inputs!B70 does not match the selected horizon.')
-        hours = []
-        for row in (entry for group in HOURS_ROWS.values() for entry in group):
-            address = f'{col}{row}'
-            value = _cell(raw['Inputs'][address], f'Inputs!{address}')
-            actual = 0 if value is None else _number(value, f'Inputs!{address}')
-            _matches(cached['Inputs'][f'B{row}'].value, actual, f'Inputs!B{row}')
-            if not 0 <= actual <= 8784:
-                raise ValueError(f'Inputs!{address} is outside the payroll hour range.')
-            hours.append(actual)
+        worker_rows = tuple(entry for group in HOURS_ROWS.values() for entry in group)
+        if ordered:
+            hours = tuple(value for pair in facts.hours for value in pair)
+            entries = details.WORKER_ENTRIES + (details.ENTRIES[:4] if has_coverage else ())
+            editor_literals = tuple(raw[details.SHEET][f'{col}{entry.visible}'].value for entry in entries)
+            if marketplace_native:
+                editor_literals += (raw[DATED_SCHEDULE][MARKETPLACE_BASIS_ADDRESS].value,)
+        else:
+            amounts = []
+            for row in worker_rows:
+                address = f'{col}{row}'
+                value = _cell(raw_plan[address], f'Inputs!{address}')
+                actual = 0 if value is None else _number(value, f'Inputs!{address}')
+                _matches(cached['Inputs'][f'B{row}'].value, actual, f'Inputs!B{row}')
+                if not 0 <= actual <= 8784:
+                    raise ValueError(f'Inputs!{address} is outside the payroll hour range.')
+                amounts.append(actual)
+            hours = tuple(amounts)
+            editor_literals = ()
         allocation = _allocation(raw, inputs)
         sequence, stresses, return_basis = _risk_inputs(raw)
         tax, raw_tax = _tax_tables(raw, cached)
-        exact_rows = (*SCENARIO_INPUT_ROWS, 136, PROFILE_ROW, 138, 139, 140, 141, 143, 144, 145, 146)
+        exact_rows = (*SCENARIO_INPUT_ROWS, 136, PROFILE_ROW, 138, 139, 140, 141, *(() if ordered else worker_rows))
         input_cells = [f'{col}{row}' for row in exact_rows if row != 53] + ['B4', 'B130', 'B131', 'B132']
-        raw_inputs = {address: raw['Inputs'][address].value for address in input_cells}
-        opening, *years = annual_rows(cached, inputs, expenses, tax, tuple(hours))
+        raw_inputs = {address: raw_plan[address].value for address in input_cells}
+        opening, *years = annual_rows(cached, inputs, expenses, tax, hours)
         result = Scenario(selected, inputs, tax, allocation, sequence, stresses, return_basis,
                           opening.projection, opening.cash, opening.health, opening.roth, tuple(years),
                           digest, digest, retained_investment_basis=True, state_policy=OREGON_POLICY,
                           state_filing=True)
-        return Source(result, settings(raw, cached, inputs[14]), expenses, tuple(hours), binary, raw_inputs, raw_tax)
+        return Source(result, settings(raw, cached, inputs[14]), expenses, hours, binary, raw_inputs, raw_tax,
+                      editor_literals, facts.coverage if has_coverage else (), editor=editor)
 
 
 def matched_ledger(left: dict, right: dict, location: str) -> None:
@@ -243,8 +307,9 @@ def model(source: Source, extended: Source | None) -> OregonProjectionModel:
     years = base.years
     if extended is not None:
         stress = extended.scenario
-        if (extended.settings, extended.expenses, extended.hours) != (source.settings, source.expenses, source.hours):
-            raise ValueError('Risk settings, employee hours or expenses differ in the stress copy.')
+        if ((extended.settings, extended.expenses, extended.hours, extended.ordered_editor_literals, extended.coverage)
+                != (source.settings, source.expenses, source.hours, source.ordered_editor_literals, source.coverage)):
+            raise ValueError('Risk settings, employee hours, Marketplace coverage or expenses differ in the stress copy.')
         for name in ('raw_inputs', 'raw_tax'):
             left, right = getattr(source, name), getattr(extended, name)
             if left.keys() != right.keys() or any(not same_saved_value(left[k], right[k]) for k in left):
@@ -263,9 +328,11 @@ def model(source: Source, extended: Source | None) -> OregonProjectionModel:
     stress_age = min(105, int(base.inputs[8]) + len(years))
     if extended is not None and stress_age != 105:
         raise ValueError('The extended copy needs recalculated rows through age 105.')
+    coverage_by_year = {coverage.year: coverage for coverage in source.coverage if coverage is not None}
     facts = tuple(OregonProjectionYear(
         year=row.year, primary_hours=source.hours[2*(row.year-2027)] if row.projection['BT'] else 0,
-        spouse_hours=source.hours[2*(row.year-2027)+1] if row.projection['BU'] else 0, aca_eligible=False,
+        spouse_hours=source.hours[2*(row.year-2027)+1] if row.projection['BU'] else 0,
+        aca_eligible=row.year in coverage_by_year, marketplace_coverage=coverage_by_year.get(row.year),
         primary_deferral_share=1.0 if base.inputs[97] == 1 else 0.0,
     ) for row in years)
     return OregonProjectionModel(replace(base, years=years), full_horizon_calendar(), facts,
@@ -283,7 +350,7 @@ def receipt_bounds(binary: bytes) -> tuple[tuple[int, int, int, int], tuple[int,
                  for name in ('OregonLiveReceipt', 'OregonSavedReceipt'))
 
 
-def compare_receipt(book: Workbook, binary: bytes, source: Source, *, complete: bool) -> int:
+def compare_receipt(book: Workbook, binary: bytes, source: Source, *, complete: bool, shared: bool = False) -> int:
     """Rebuild the live and saved typed receipts from the exact annual policy literals."""
     base = source.scenario
     sheet = book[RECEIPT_SHEET]
@@ -311,6 +378,9 @@ def compare_receipt(book: Workbook, binary: bytes, source: Source, *, complete: 
     base_last, stress_last = opened+end-age, opened+105-age
     header = ('t'+RECEIPT_SCHEMA, base.selected, typed(base.inputs[PROFILE_ROW]), 'tOR', opened, age, end,
               base_last, stress_last)
+    if source.ordered_editor_literals:
+        editor = source.editor or (SHARED_EDITOR if shared else details.NATIVE_VERSION)
+        header += (typed(editor), *(typed(value) for value in source.ordered_editor_literals))
     checked = 0
     for row in range(first, last+1):
         year = opened + row-first
@@ -437,23 +507,31 @@ def main() -> None:
     parser.add_argument('--stress-source', type=Path)
     parser.add_argument('--pairs', type=int)
     parser.add_argument('--prepare', action='store_true')
+    layout = parser.add_mutually_exclusive_group()
+    layout.add_argument('--ordered-catalog', action='store_true')
+    layout.add_argument('--marketplace-preflight', action='store_true')
+    layout.add_argument('--ordered-catalog-marketplace', action='store_true')
     parser.add_argument('--stale-copy', type=Path, action='append', default=[])
     args = parser.parse_args()
+    if args.marketplace_preflight and not args.prepare:
+        parser.error('Use --prepare for the macro-free Marketplace preflight.')
     binary = args.saved.read_bytes()
     if not args.prepare:
-        verify_saved_runner(binary)
-    source = read_source(binary)
-    stress = read_source(args.stress_source.read_bytes()) if args.stress_source else None
+        verify_saved_runner(binary, shared=args.ordered_catalog, marketplace=args.ordered_catalog_marketplace)
+    mode = {'shared': args.ordered_catalog, 'marketplace': args.marketplace_preflight,
+            'marketplace_native': args.ordered_catalog_marketplace}
+    source = read_source(binary, **mode)
+    stress = read_source(args.stress_source.read_bytes(), **mode) if args.stress_source else None
     pairs = source.settings.count
     if args.pairs is not None and pairs != args.pairs:
         parser.error('The native workbook has a different requested pair count.')
     if stress is not None:
         with Workbook(BytesIO(stress.binary)) as book:
-            count = compare_receipt(book, stress.binary, stress, complete=False)
+            count = compare_receipt(book, stress.binary, stress, complete=False, shared=args.ordered_catalog)
             print(f'PASS {count:,} independently reconstructed stress-source receipt fields.', flush=True)
     with Workbook(BytesIO(source.binary)) as book:
         inactive_funding(book)
-        count = compare_receipt(book, source.binary, source, complete=not args.prepare)
+        count = compare_receipt(book, source.binary, source, complete=not args.prepare, shared=args.ordered_catalog)
         print(f'PASS {count:,} independently reconstructed typed receipt fields.', flush=True)
         base = model(source, None)
         print('PASS annual reconciliation', reconcile(base, base.run(base.baseline_returns, audit=True)), flush=True)
@@ -463,10 +541,18 @@ def main() -> None:
             return
         if reference._market_periods[-1].age != 105:
             parser.error('Provide a recalculated --stress-source with the active plan extended to age 105.')
-        batch = _completed_batch(BytesIO(source.binary), schema=SCHEMA)
-        if not batch.context.startswith(CONTEXT_PREFIX) or not batch.context.endswith(
-                f't{full_horizon_calendar().identity}|'):
-            raise ValueError('The native context lacks the v7 calendar fingerprint.')
+        schema, prefix = (ORDERED_SCHEMA, ORDERED_CONTEXT_PREFIX) if source.ordered_editor_literals else (SCHEMA, CONTEXT_PREFIX)
+        if args.ordered_catalog_marketplace:
+            schema, prefix = ORDERED_MARKETPLACE_NATIVE_SCHEMA, ORDERED_MARKETPLACE_NATIVE_CONTEXT
+        elif args.ordered_catalog:
+            schema, prefix = SHARED_SCHEMA, SHARED_CONTEXT
+        batch = _completed_batch(BytesIO(source.binary), schema=schema)
+        calendar = f't{full_horizon_calendar().identity}|'
+        shared = args.ordered_catalog or args.ordered_catalog_marketplace
+        calendar_matches = calendar in batch.context if shared else batch.context.endswith(calendar)
+        basis_matches = not args.ordered_catalog_marketplace or f't{MARKETPLACE_BASIS}|' in batch.context
+        if not batch.context.startswith(prefix) or not calendar_matches or not basis_matches:
+            raise ValueError('The native context lacks the expected policy calendar or forecast basis.')
         completed = book['Risk_Data']['Z7'].value
         captures = build_captures(reference, source.settings, int(source.scenario.inputs[53]), batch.context,
                                   completed, progress=lambda message: print(message, flush=True))
