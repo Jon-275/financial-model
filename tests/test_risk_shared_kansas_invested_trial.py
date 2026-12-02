@@ -91,7 +91,8 @@ def check_withheld(unit: TestCase, book: Workbook, reason: str, row: int, *, sca
     unit.assertEqual(book['Risk_Trials']['C7'].value, 0)
     unit.assertIn(reason, book['Risk_Trials']['B7'].value)
     unit.assertIsNone(book['Risk_Trials']['H7'].value)
-    for affected in range(row, 10):
+    through = max(10, 5 + book['Trial_Inputs']['B70'].value)
+    for affected in range(row, through):
         unit.assertIsNone(book['Trial_Projection'][f'AT{affected}'].value)
     if scan:
         for sheet in ('Trial_Projection', 'Trial_Cash_Flow', 'Trial_Checks', 'Trial_Roth_Access',

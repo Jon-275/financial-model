@@ -744,6 +744,30 @@ Excel for Mac opened, recalculated, saved and reopened all three fixtures from a
 | Joint, pair 1002 | `3f68e5cd99fcdb2d37eba159d70a9c37a84d79b33fbc4cd8159db0d30cbce594` | `8d710decbcf3f99934d421fdf3bdb21db16546297d5edf316536844deb1acc5f` |
 | Edited loss carry | `e69cbc7cc03c4888a56038a21786fae154e46a044dc072b9b5fd8b115dd0f78e` | `a73ad32f866e51b2202769cc7526bf8379ebdf7814be14a8083122d8f7a14f82` |
 
+## Inspect the shared invested Kansas stress cases
+
+Build a private `.xlsx` with `--test-ordered-five-state-invested-stresses`. Use the same Kansas household and brokerage confirmations, then choose a listed pair or stress on **Risk_Trials**. This mode uses the same cash and tax checks as the seeded preview and adds the standard early market loss, inflation, longevity, lower return and medical reserve cases. Saved market batches stay unavailable.
+
+The independent comparison uses fictional Single and Joint households and checks each active year. The two extended fixtures reach age 105. In the Single fixture the first required distribution and Medicare income surcharge occur at ages 73 and 69. In the Joint fixture the traditional account belongs to the spouse, so the first required distribution occurs when the primary filer is 75. The first Medicare income surcharge occurs when the primary filer is 71.
+
+```sh
+PYTHONPATH=tools:tests SHARED_KANSAS_STRESS_MATRIX=all python3 -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_stresses.py'
+PYTHONPATH=tools:tests python3 tests/test_risk_shared_kansas_invested_stresses.py long-single-2204 /path/to/single.xlsx --stage /path/to/authored.xlsx
+PYTHONPATH=tools:tests python3 tests/test_risk_shared_kansas_invested_stresses.py long-single-2204 /path/to/single-save.xlsx
+```
+
+Use `long-joint-2205` for the Joint check and `wrong-stress-carry` to verify that an edited carry stops the affected year and the rest of the trial without spreadsheet errors.
+
+Calc matched all 33 selectors for each profile and both extended fixtures, covering 558 trial years. The four rejected cases and the California, Florida, Texas and Oregon regression comparisons also passed.
+
+Excel for Mac recalculated, saved and reopened three cases from an earlier development build on November 30, 2026. Both active cases matched the independent comparison in all 41 years. The changed carry withheld every later trial result with no formula errors across the seven trial calculation sheets.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single lifespan to 105 | `1195ae669714355b97658143c0a41f13214fd4438d1cea7bc8f6a9d0578616df` | `1e1178471f6e86bc29c1df3355d09bd061286b9a7007d8a1f2f945bec7709c42` |
+| Joint lower return and higher inflation to 105 | `acc1b277252bb0150a9cc5a75ce3528d0b0e054f6133a0bb08c53b16cbf78fdb` | `d86ed9635d91c2e91903270137b3d9e7c325a55c1510b14cb13da2cb089ea4aa` |
+| Edited loss carry | `e6cd791d0f9c6c102283746dccd28b7123d598a218265c5b84e487bc96fab0d4` | `dbb80fde77fd119bbd46c9f4a45828411bed9a9d68a6b278ee7d9f638ff04111` |
+
 ## Build the private shared native candidate
 
 Build into a scratch directory and keep the generated package out of the public download.

@@ -67,7 +67,8 @@ def _period_matches(year: str, observed: str, source: str, basis: str, expected_
 
 def configure(model: ModuleType, *, stress_end_age: str | None = None, native: bool = False,
               variable_cpi: bool = False, social_security: bool = False, shared: bool = False,
-              invested_annual: bool = False, invested_trial: bool = False) -> None:
+              invested_annual: bool = False, invested_trial: bool = False,
+              invested_stresses: bool = False) -> None:
     """Bind the complete receipt to the applicable worksheet identity."""
     if native and stress_end_age is None:
         raise ValueError('A native Kansas receipt requires the full standard trial calendar.')
@@ -79,6 +80,8 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
         raise ValueError('Use one invested diagnostic in the macro-free shared preview.')
     if social_security and (native or shared or not variable_cpi):
         raise ValueError('Use Social Security in the separate annual and trial preview.')
+    if invested_stresses and not invested_trial:
+        raise ValueError('Invested Kansas stresses require the private shared trial diagnostic.')
     variable_native = native and variable_cpi
     typed_cpi = variable_native or shared
     receipt_version = SHARED_RECEIPT if shared else VARIABLE_NATIVE_RECEIPT if variable_native else SCHEMA
@@ -86,6 +89,8 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
         receipt_version = 'kansas-invested-annual-diagnostic-v1'
     if invested_trial:
         receipt_version = 'kansas-invested-trial-diagnostic-v1'
+    if invested_stresses:
+        receipt_version = 'kansas-invested-stress-diagnostic-v1'
     if social_security:
         receipt_version = SOCIAL_SECURITY_RECEIPT
     shift = int(typed_cpi or social_security)

@@ -19,8 +19,9 @@ _OPEN_CHECK = 'CO'
 _PATH_INPUTS = frozenset(('A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'N', 'CG', 'CH'))
 
 
-def configure_selector(model: ModuleType, inspection: str, standard_codes: str) -> None:
-    """Admit a matched, seeded Kansas pair before allowing its annual model to run."""
+def configure_selector(model: ModuleType, inspection: str, standard_codes: str, *,
+                       with_standard_stresses: bool = False) -> None:
+    """Admit the scoped Kansas selector before allowing its annual model to run."""
     model.put('Trial_Inputs', f'A{KANSAS_BASIS_ROW}', f'=Inputs!A{KANSAS_BASIS_ROW}', 'label')
     model.put('Trial_Inputs', f'B{KANSAS_BASIS_ROW}', f'=Inputs!B{KANSAS_BASIS_ROW}', 'input_active')
     fields = (25, 44, 51, 127, KANSAS_CANONICAL_ROWS[1])
@@ -35,9 +36,12 @@ def configure_selector(model: ModuleType, inspection: str, standard_codes: str) 
         f'IF(Inputs!$B$44=0,TRUE(),AND(ISNUMBER({trial_claim}),_xlfn.ISFORMULA({trial_claim}),'
         f'{trial_claim}={source_claim})))'
     )
+    selection = (f'AND(ISNUMBER(B3),B3=INT(B3),{standard_codes})' if with_standard_stresses
+                 else f'AND(ISNUMBER(B3),B3=INT(B3),B3>=0,B3<=2000,{standard_codes})')
+    selector_message = '"Choose a listed Kansas trial"' if with_standard_stresses else '"Choose a seeded Kansas pair"'
     checks = (
         ('EXACT(Inputs!B129,"OK")', 'Inputs!B129'),
-        (f'AND(ISNUMBER(B3),B3=INT(B3),B3>=0,B3<=2000,{standard_codes})', '"Choose a seeded Kansas pair"'),
+        (selection, selector_message),
         (CPI_MODE, '"Choose fixed or variable inflation"'),
         (facts, '"Check Kansas basis, benefit and claim age"'),
         (annual.horizon_age_check('$F$3'), '"Check ages and survivor settings for this Kansas trial"'),
@@ -139,12 +143,13 @@ def configure_years(model: ModuleType, years: dict[int, KansasWorksheetInputs],
                 _guarded(model, sheet, address, row)
 
 
-def configure_display(model: ModuleType) -> None:
+def configure_display(model: ModuleType, *, with_standard_stresses: bool = False) -> None:
     """Withhold the captured balance and shortfall until the selected path verifies."""
     sheet = 'Risk_Trials'
     cells = model.cells[sheet]
     previous_status = cells['B7'][1:]
-    status = ('IF(B3=0,"Choose a seeded Kansas pair",IF(C7=1,"OK",IF(Market_Paths!J3<>"OK",'
+    prompt = 'Choose a listed Kansas trial' if with_standard_stresses else 'Choose a seeded Kansas pair'
+    status = (f'IF(B3=0,"{prompt}",IF(C7=1,"OK",IF(Market_Paths!J3<>"OK",'
               'Market_Paths!J3,"Check the trial return, benefit, basis or loss carry")))')
     model.put(sheet, 'B7', f'=IF({_ACTIVE},{status},{previous_status})', 'report_caption')
     for address, value in tuple(cells.items()):

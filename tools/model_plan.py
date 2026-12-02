@@ -776,6 +776,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Review invested Kansas annual cash in the private shared workbook.')
     states.add_argument('--test-ordered-five-state-invested-trial', action='store_true',
                         help='Inspect a seeded invested Kansas pair in the private shared workbook.')
+    states.add_argument('--test-ordered-five-state-invested-stresses', action='store_true',
+                        help='Inspect seeded pairs and standard Kansas stresses in the private shared workbook.')
     states.add_argument('--test-ordered-state-catalog-native', action='store_true',
                         help='Author the private four-state ordered desktop candidate.')
     states.add_argument('--test-oregon-market-receipt', action='store_true',
@@ -825,6 +827,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_ordered_state_catalog_marketplace_preflight
             or options.test_ordered_five_state_invested_annual
             or options.test_ordered_five_state_invested_trial
+            or options.test_ordered_five_state_invested_stresses
             or options.test_ordered_state_catalog_marketplace_native
             or options.test_oregon_market_receipt
             or options.test_oregon_full_horizon or options.test_oregon_native_market
@@ -854,7 +857,8 @@ def main() -> None:
     ordered_native = options.test_oregon_ordered_native_market or shared_native
     ira_credit_preview = options.test_ordered_state_catalog_ira_credit_preview
     retirement_credit_guard = options.test_ordered_state_catalog_retirement_credit_guard
-    invested_kansas_trial = options.test_ordered_five_state_invested_trial
+    invested_kansas_stresses = options.test_ordered_five_state_invested_stresses
+    invested_kansas_trial = options.test_ordered_five_state_invested_trial or invested_kansas_stresses
     invested_kansas_annual = options.test_ordered_five_state_invested_annual or invested_kansas_trial
     shared_kansas_receipt = options.test_ordered_five_state_receipt_preflight or invested_kansas_annual
     shared_kansas_marketplace = options.test_ordered_five_state_marketplace_trials or shared_kansas_receipt
@@ -1048,7 +1052,10 @@ def main() -> None:
     if shared_kansas:
         if invested_kansas_trial:
             inspection = native_risk.filing_inspection_formula(with_state_policy=True, with_irmaa_history=True)
-            kansas_shared_invested_trial.configure_selector(m, inspection, native_risk.listed_trial_codes('B3', with_diagnostic=False))
+            kansas_shared_invested_trial.configure_selector(
+                m, inspection, native_risk.listed_trial_codes('B3', with_diagnostic=False),
+                with_standard_stresses=invested_kansas_stresses,
+            )
         elif shared_kansas_live and not invested_kansas_annual:
             inspection = native_risk.filing_inspection_formula(with_state_policy=True, with_irmaa_history=True)
             kansas_annual_preview.configure_shared_trial(
@@ -1071,7 +1078,7 @@ def main() -> None:
             end_age = native_risk.trial_end_age(native_risk.CONTROL, 'Inputs!$B$53')
             kansas_market_receipt.configure(m, stress_end_age=end_age, variable_cpi=True, shared=True,
                                             invested_annual=invested_kansas_annual and not invested_kansas_trial,
-                                            invested_trial=invested_kansas_trial)
+                                            invested_trial=invested_kansas_trial, invested_stresses=invested_kansas_stresses)
             valid = cells['Risk_Trials']['C7'][1:]
             active = f'EXACT(Inputs!$B$136,"KS")'
             check = f'OR(NOT({active}),IFERROR({kansas_market_receipt.SHEET}!$B$5,FALSE()))'
@@ -1079,8 +1086,9 @@ def main() -> None:
             schema = (state_catalog.KANSAS_INVESTED_ANNUAL_SCHEMA if invested_kansas_annual
                       else state_catalog.KANSAS_RECEIPT_SCHEMA)
         if invested_kansas_trial:
-            schema = state_catalog.KANSAS_INVESTED_TRIAL_SCHEMA
-            kansas_shared_invested_trial.configure_display(m)
+            schema = (state_catalog.KANSAS_INVESTED_STRESS_SCHEMA if invested_kansas_stresses
+                      else state_catalog.KANSAS_INVESTED_TRIAL_SCHEMA)
+            kansas_shared_invested_trial.configure_display(m, with_standard_stresses=invested_kansas_stresses)
         put('Risk_Data', 'Z2', schema, 'note')
     if options.test_oregon_dated_context:
         forecast = OregonIndexedIncomeForecast(year=2028, observed_through_year=2026,
@@ -1183,6 +1191,8 @@ def main() -> None:
                     details_note = 'For Kansas, confirm the brokerage tax facts and review the annual projection.'
                 if invested_kansas_trial:
                     details_note = 'For Kansas, confirm the brokerage tax facts, then inspect one seeded pair.'
+                if invested_kansas_stresses:
+                    details_note = 'For Kansas, confirm the brokerage tax facts, then inspect one listed trial.'
                 put('README', 'B15', 'For Oregon or Kansas, enter state facts on State Details. ' + details_note)
             elif marketplace_preflight or marketplace_native:
                 put('README', 'B11', 'Choose CA, FL, TX or OR on Plan Inputs. Oregon uses dated coverage through 2028.')

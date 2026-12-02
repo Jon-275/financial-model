@@ -124,6 +124,7 @@ def main():
         with_shared_kansas = state_schema == state_catalog.KANSAS_WORKBOOK_SCHEMA
         with_kansas_invested_annual = plan['cells'].get('Risk_Data', {}).get('Z2') in (
             state_catalog.KANSAS_INVESTED_ANNUAL_SCHEMA, state_catalog.KANSAS_INVESTED_TRIAL_SCHEMA,
+            state_catalog.KANSAS_INVESTED_STRESS_SCHEMA,
         )
         if with_kansas_invested_annual:
             for sheet, cells in plan['cells'].items():
