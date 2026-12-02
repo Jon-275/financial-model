@@ -21,6 +21,7 @@ CLIFF_PROBES = 27
 GRID = POINTS + CLIFF_PROBES
 ITERATIONS = 49
 ROWS = 2 * GRID + 1 + ITERATIONS + 1
+SHARED_KANSAS_SCOPE_COLUMN = 'DA'
 
 BASE_COLUMNS = {'V':'E','W':'F','Y':'G','AA':'H','AE':'I','AD':'J','AH':'K','AI':'L','AJ':'M','AK':'N',
                 'AM':'O','AN':'P','AO':'Q','AP':'R','AQ':'S','AS':'T','AT':'U','AV':'V',
@@ -100,8 +101,10 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
          oregon_year: oregon_dated_settlement.Year | None = None, kansas_2027=None,
          oregon_combined: 'Selection | None' = None):
     kansas = kansas_2027 is not None
+    shared_kansas = (kansas and with_multi_state_policy
+                     and kansas_2027.with_state_columns and kansas_2027.planning_year is not None)
     if kansas:
-        if with_multi_state_policy or with_oregon_preview or oregon_year is not None:
+        if not shared_kansas and (with_multi_state_policy or with_oregon_preview or oregon_year is not None):
             raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
         if first != 2 and kansas_2027.planning_year is None:
             raise ValueError('The Kansas worksheet candidate supports one funding year.')
@@ -114,14 +117,21 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
     if kansas:
         scope = tax.kansas_candidate_scope(p, c['fed_loss'], c['ca_loss'], kansas_2027)
         cell = tax.KANSAS_CHECK_CELL
-        if kansas_2027.planning_year is not None:
+        if shared_kansas:
+            cell = f'${SHARED_KANSAS_SCOPE_COLUMN}${first}'
+        elif kansas_2027.planning_year is not None:
             column, _ = coordinate_from_string(cell.replace('$', ''))
             cell = f'${column}${first}'
-        status = f'IF({scope},"{tax.KANSAS_READY}","{tax.KANSAS_NEEDS_FACTS}")'
-        if kansas_2027.clear_dormant_check:
-            status = f'IF({base_enabled},{status},"")'
-        m.put(sheet, detail_address(cell.replace('$', '')), '=' + status, 'note')
-        base_enabled = f'AND({base_enabled},EXACT({cell},"{tax.KANSAS_READY}"))'
+        ready = f'IF({scope},"{tax.KANSAS_READY}","{tax.KANSAS_NEEDS_FACTS}")'
+        qualified = f'EXACT({cell},"{tax.KANSAS_READY}")'
+        if shared_kansas:
+            state = f'EXACT({kansas_2027.jurisdiction},"KS")'
+            ready = f'IF({state},{ready},"")'
+            qualified = f'IF({state},{qualified},TRUE())'
+        elif kansas_2027.clear_dormant_check:
+            ready = f'IF({base_enabled},{ready},"")'
+        m.put(sheet, detail_address(cell.replace('$', '')), '=' + ready, 'note')
+        base_enabled = f'AND({base_enabled},{qualified})'
     oregon = oregon_workbook.ACTIVE if with_oregon_preview else None
     state = oregon_workbook.ACTIVE if oregon_year is not None else oregon
     enabled = f'AND({base_enabled},NOT({state}))' if state else base_enabled
