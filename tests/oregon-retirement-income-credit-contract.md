@@ -178,3 +178,39 @@ Mac Excel 16.115.26112215 recalculated, saved and reopened seven fictional cases
 | joint-fractional-shortfall | `07cc88f33b9f370e9809e20f9c5187f6ef0b39ce550fb98d28ab0eb3ec290c16` | `3c9c06027941499e4ee6fce2a75e80c1b91662f9be3dcd498677e98c5bb9b9d8` |
 | single-cutoff-funded | `aa6a425001daab78b23e735372e18e6e44474c730266278036ff64905318a15f` | `507bb9f2401638d96249cc4f6f0169e8d006165998b38053006638533a851eab` |
 | uncertain-sign | `ec36668172184c2f2690ef5db32f88f8e5042d6a2340f2ad96b8fe3d3e5da606` | `6bd4dbdaf972139a13e57501ca4d9f36472ed1c1120bb64c2ede50b473c38ba0` |
+
+## Settle a certified Oregon year
+
+The annual settlement pays combined current and carried tax first, followed
+by older unpaid expenses and current expenses. Eligible premium payments
+belong in current expenses. The Marketplace credit enters cash once and the
+Oregon retirement-income credit reduces state tax once. Residual cash is
+deposited into the at-cost brokerage account. Closing basis equals the
+remaining opening basis plus that deposit, and closing IRA includes any
+balance that was unavailable to withdraw. The worksheet reconciles unpaid
+amounts and residual cash with the certified funding margin.
+
+The 2027 view uses the published federal figures and Marketplace rules and
+the Oregon nominal estimate based on the February 2026 Legislative Revenue
+Office schedule. The 2028 view projects federal thresholds using the entered
+inflation, carries forward the 2027 contribution rates and uses the indexed
+Oregon schedule with a CPI-U assumption of 330.
+[IRS federal amounts](https://www.irs.gov/pub/irs-drop/rp-26-35.pdf)
+· [IRS contribution rates](https://www.irs.gov/pub/irs-drop/rp-26-26.pdf)
+· [HHS guideline](https://www.federalregister.gov/d/2026-00755)
+· [Oregon Legislative Revenue Office](https://www.oregonlegislature.gov/lro/Documents/Basic%20Facts%202026.pdf#page=21)
+
+Closing amounts retain the calculation's precision. The next year's
+input form still requires literal amounts with up to four decimal places.
+The witness carries values representable in that input domain. Enter the carried amounts in the next year’s workbook.
+
+### Mac Excel annual settlement checks
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional cases on November 30, 2026. The independent replay matched the 2027 closing obligations and the 2028 opening facts, tax-first payment, the fractional brokerage basis, and the inaccessible IRA balance. An opening IRA amount above the owned balance withheld all settlement values. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| 2027-spending-carry | `4062acffa2e0ad1259534e3cfc915a9ec42a0bdc1edca50bca8529a44926518a` | `49b960703d5b073aab4b1f467b8255ff2bbc15793b4d05a07405c4cd140baa31` |
+| 2028-opening-rollover | `1afc1c64829d9aed412c33e98d464a5ed1722834ac5ef3db114d232f5a58e169` | `2ec6e649dbc9c6d6d5e28b17b2a57a920009502f29c346d3eee3d0f748975af6` |
+| 2028-tax-limited | `59e61bc214791d50dea721a592e8271cb9a579289eb2d9c7d44e5a2be34747ba` | `6780950dcf4606010707da6b8dab2887ac7629dda9fc9b93b76328706faaeb9e` |
+| opening-ira-refusal | `caed381b2191b21f6de963b3820b8f5dbc06db2db5ab09ede95bee27ab0f7fa9` | `7e3293a2db7ef98fdc5f826bb2163586bb447b494e9b4693b28349b77e52e8a8` |
