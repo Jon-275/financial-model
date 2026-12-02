@@ -20,18 +20,16 @@ Rebuild after changing the source or template. The builder uses the fictional `w
 ```sh
 mkdir -p scratch
 build_dir=$(mktemp -d scratch/build.XXXXXXXX)
-bash tools/build_model.sh --ordered-inputs-candidate workbook/build-template.xlsx "$build_dir/retirement-model.xlsm"
+bash tools/build_model.sh --ordered-state-catalog-candidate workbook/build-template.xlsx "$build_dir/retirement-model.xlsm"
 ```
 
-The ordered build produces an audited Florida Single example with 1,000 paired paths. Use `--state-filing-candidate` to reproduce the v1.3.0 layout. The second and third examples are California Joint. Use the runnable release candidate to compare all four choices in Calc.
+The ordered state catalog build produces an audited Texas Single example with 1,000 paired paths. The other two examples are California Joint. Use the release candidate to compare all six state and filing combinations in Calc. The `--ordered-inputs-candidate` mode builds the CA/FL v1.4.0 layout, and `--state-filing-candidate` builds the v1.3.0 layout.
 
 ```sh
 PYTHONPATH=tools python3 tests/state_filing_preview_acceptance.py "$build_dir/retirement-model.xlsm" --runtime
 ```
 
-The Texas annual preview is a calculation workbook without a macro. Use it to compare Joint and Single
-plans in California, Florida and Texas and to inspect individual trials. Saved market results require
-separate qualification. Build it and a matching CA/FL preview from the same fictional template.
+The earlier Texas annual preview is a calculation workbook without a macro. Use it to reproduce the annual and live-trial comparison against the earlier CA/FL preview. Build both from the same fictional template.
 
 ```sh
 for mode in state-filing-preview texas-annual-preview; do
@@ -48,11 +46,169 @@ For the archived California v2 format, use `--california-candidate`. The tracked
 
 To build a Florida v4 candidate, follow the [state-policy build and comparison](../docs/development/model-contracts.md#florida-native-qualification). Use the full Florida fictional inputs for the release example.
 
+## Verify dated Kansas annual settlement
+
+Use `--test-kansas-dated-settlement` with `model_plan.py` for the macro-free workbook. It starts with opening balances in 2026 and two cash years. For 2027, it uses the published state amounts. For 2028, it holds the 2027 Kansas amounts and rates. Federal amounts continue to follow the workbook’s inflation assumptions.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_dated_settlement.py'
+```
+
+Calc and Mac Excel matched the withdrawals, tax, closing balances and unpaid spending to the independent calculation for Single and Joint. The preview covers full-year residency, ordinary wages, cash retirement income and brokerage held at cost with no income. It keeps trial inspection and saved market results unavailable. Windows remains unverified. [Mac saves](../docs/development/state-expansion-plan.md#dated-kansas-annual-workbook-verification)
+
+The Single example carried $16,967.31 of unpaid spending from 2027 into 2028. Its 2028 traditional withdrawal of $36,457.53 covered the carried amount and current bills. In the Joint example, the spouse reached 65 in 2028. The model applied the second age-based deduction, calculated $1,904.16 of Kansas tax, and drew $2,154.55 from the traditional account.
+
+## Verify the Kansas full horizon
+
+Build with `--test-kansas-full-horizon` to use a continuous plan with 2026 opening balances. The preview holds Kansas 2027 amounts and rates for all later years. **Projection** shows each cash year’s basis and its source year. The plan uses the existing required distribution rules for the owner of the traditional account. It keeps both filers within age 105 and withholds trial inspection and market runs.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_full_horizon.py'
+```
+
+Calc and Mac Excel matched 43 Single and 37 Joint cash years to the independent calculation. The Joint fixture places the traditional account under the spouse. In that plan, required distributions start when the spouse reaches 73. The worksheets withheld results for a plan ending at 106. Windows remains unverified. [Mac saves](../docs/development/state-expansion-plan.md#dated-kansas-annual-workbook-verification)
+
+## Verify Kansas live trials
+
+Build the macro-free preview with `--test-kansas-live-trial`. Set market variation to `0` and turn off variable inflation on `Risk_Settings`. Enter `1` for expected returns, `2201` for 4% annual inflation, or `2204` for a horizon through age 105 in `Risk_Trials!B3`. Inspect `Trial_Projection` for the tax and source year and `Trial_Cash_Flow` for the settlement.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_live_trial.py'
+```
+
+Calc and Mac Excel matched the base plan and the three admitted trials to the independent calculation. The preview withholds trials outside the supported selection, settings or brokerage facts. Saved market runs stay unavailable. Windows remains unverified.
+
+## Verify the Kansas policy receipt
+
+Use `--test-kansas-market-receipt` for the macro-free diagnostic. `Kansas_Market_Receipt` records the protected Kansas tax figures, selected residence, total and exempt pension amounts, and pension start and end ages. It records the spouse’s age for Joint plans. It also checks base and inspected trial years against the fiscal calendar through the longest eligible stress.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_market_receipt.py'
+```
+
+The Calc test copies the current receipt into a disposable workbook. Edits to an inactive scenario or the unused spouse age on a Single plan leave the receipt current. Joint spouse age and each pension fact make it stale when changed. A copy missing the new household row is stale. Altering a protected tax figure invalidates the receipt and withholds annual and trial results. Saved market batches remain unavailable.
+
+On November 30, 2026, Excel for Mac 16.115.26112215 saved and reopened three fictional copies from source `97daec109f7e5c52a0d8a5262fc62165190187f6`. The independent comparison checked annual and trial tax, required distributions and policy years through 2030. A separate Calc save matched each result. Windows remains unverified.
+
+| Receipt | Source workbook SHA-256 | Mac save SHA-256 |
+| --- | --- | --- |
+| Matching | `c47a8076575a67ffd9a207bb86ccaa934aa7d95cf47d79bb70387a0779d5c2a1` | `e7934c9e2a391c5cb60833e096781e014a5487b080ac619e0dc848317a48792c` |
+| Stale after active pension edit | `d33ef5c10d48194daf2b1387cf1da9701efd7c60212b69b86660fe53e37a86e4` | `ef904f4ab6cd8aa827f30049c267d9087c1f3522106c1e520a2c81f150623cc0` |
+| Invalid after a tax figure edit | `c12ea2bd640a493fec347c151e6fd70ef8ab8b04441675c90806969698a9fa68` | `593f6bd2f71e4933c473aa76974847510d8404de6802897a23e47c32bbdbc0c6` |
+
+## Verify Kansas market stresses
+
+Build with `--test-kansas-standard-stresses` for the macro-free preview. Choose a paired trial or a standard stress in **Risk_Trials**. The taxable brokerage stays at cost in every scenario. Traditional, Roth and HSA returns use the regular market assumptions. Keep **Vary annual inflation?** at `0` for paired paths. Named inflation stresses still use 4% or 5%.
+
+```sh
+KANSAS_STRESS_MATRIX=all PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_standard_stresses.py'
+```
+
+The comparison checks the 33 standard stresses, paired paths and the Kansas fiscal-year receipt against independent market and tax calculations. Omit `KANSAS_STRESS_MATRIX=all` for the representative checks used by CI. Calc matched 131 active cash years across all 33 standard stresses, one paired path and an additional Joint case. Five invalid setups withheld their trials. Saved batches remain unavailable in the preview. Windows remains unverified.
+
+On November 30, 2026, Excel for Mac 16.115.26112215 recalculated, saved and reopened five full-size fictional copies from `b4e28a2767403b0ebcf46e0a2b751757e22b2d7a`. The independent comparison verified the 3-year seeded market draw, 3-year flexible equity stress, 10-year Joint stress through age 105, 3-year medical-reserve stress and refusal of variable inflation. Both Excel and Calc kept saved batches disabled.
+
+| Fictional copy | Source workbook SHA-256 | Mac save SHA-256 |
+| --- | --- | --- |
+| Seeded market draw | `df37a9fbfc7ef88d92290f0c5a48b1fc3644ef307772395c6d9a7f30674e3990` | `e45c5a2e71ce01672307fbfb78f432708646a775675b78f0e11b6bce54b10cac` |
+| Flexible equity stress | `0ae66806291ce739b2c9b7c01f113c803b3334d49f116da4349a9ececb0a28dc` | `3dd42b0c058cad9719b6607ca07710291a172caebb580f1801685796855c2da2` |
+| Joint combined stress | `cb38c18c14dd71a3c3f8c72eb9c1b3b08b2e32f83bda86289f15e31db781b3c3` | `db8b49b70b9329ce70759c68cd66087e9fc7b1f9ada1c61d1dfd8ad08163e8f9` |
+| Medical reserve stress | `5ffd2aeb4976a67ba6f056c9aa171e724ea3fab4f9788c9d5ac80f58ba2e516b` | `bdedb345e60f53baa2ea1bc1b068ff8e981fa75d38bd03d66a995e9885a2289d` |
+| Variable inflation withheld | `a3da6247cbe1090d40569e3eb7f5d71c2f62795879166c26864d0efb8f17eb33` | `4d0aff2c5ba595ad89cf6cd3758d0a70391bc0aa6845f0282dd45af724764fb8` |
+
+## Verify Kansas variable inflation
+
+Build with `--test-kansas-variable-cpi` to inspect paired returns and annual inflation in a macro-free workbook. Set **Vary annual inflation?** to `1` on **Risk_Settings**, then choose a paired trial. Each tax year uses the previous year’s index multiplied by one plus that year’s inflation rate. The federal table starts from the path’s first annual rate. After 2027, Kansas holds its published amounts and rates in nominal dollars.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_variable_cpi.py'
+```
+
+Calc matched 19 active cash years across variable Single and Joint paths, an ordinary fixed-inflation pair, and a named fixed stress through age 105. Changing a linked index without changing the annual rate withholds the affected settlement and invalidates the trial receipt. The preview keeps saved market batches unavailable. Windows remains unverified.
+
+## Verify Kansas retirement benefits
+
+Build with `--test-kansas-social-security` for the macro-free preview. Enter the annual retirement benefit before Medicare premiums or tax withholding and the primary person’s age in the first full benefit year. The model admits a new claim at ages 62–70 after retirement and after opening. Joint uses one combined benefit and one start year, when both filers are at least 62. [Social Security Administration retirement guidance](https://www.ssa.gov/retirement/plan-for-retirement)
+
+The cash plan receives the whole modeled benefit after the start age. Federal inclusion uses that year’s income and withdrawals. Kansas subtracts the part included in federal adjusted gross income. The preview uses the existing published 2027 Kansas tax figures and nominal forecast for later years. [IRS Publication 915, Worksheet 1](https://www.irs.gov/publications/p915) · [Kansas Schedule S, line A10](https://www.ksrevenue.gov/incomebook25.html) · [Kansas 2024 Senate Bill 1, section 18](https://kslegislature.gov/li_2024s/b2023_24/measures/documents/sb1_enrolled.pdf)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_social_security.py'
+```
+
+Calc matched 24 cash years across the annual plans and paired trials for Single and Joint. Both variable trial cases include traditional withdrawals after the benefit begins. The check also covers a fixed-inflation case with benefits below the federal inclusion threshold and rejected claim ages. The preview keeps saved market batches unavailable. Windows remains unverified.
+
+### Kansas Social Security Mac checks
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional cases on November 30, 2026. The independent comparison matched annual and trial cash and confirmed that Kansas excludes federally taxable Social Security. An under-age Joint claim withheld the base and trial. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single with taxable benefits and traditional withdrawals | `39cdd2cc528b88df76efd2dc6c655e37700a077fbfacf8e5417fafea0b5c4065` | `ff0cc562935535093e1e390ecd7d9f5b7ebaf16dae69b5a5a82b3eea2a031064` |
+| Joint with taxable benefits and flexible spending | `d3e4a92ef31f99a6a564d9315653d15566c65dc959a6f816e4fbe3ece1c4e3c6` | `60cef8bb72960222e1507f0b5763eba7b7c4034c5ff9b28adfd7ee93a7ef28a7` |
+| Single with cash benefits below federal thresholds | `5a5c7c4896d06c899561507e7d7c62108f953bda2c18fdee15285ce40fad46fd` | `14d04111ea392d343c1c2d6f5e617d8b1d4b7fc9f3842de2ad486a1ccb71de5b` |
+| Joint younger than the supported claim age, results withheld | `ba3d7cd96b4057c93e9e43fec6f83534874bf7088921e073b80c5cf61f4dab3c` | `ea856374465763985afb3a6aa6377a9e21cacfc1b32df31db37d5a3d49e09446` |
+
+## Qualify Kansas native market batches
+
+Build the separate development workbook with `model_plan.py --test-kansas-native-market` and the normal author and package tools. Install the source runner with `package_macro.py --kansas-market-preflight`. The workbook checks the complete age-105 stress scope before running a batch. Each capture checks the dated Kansas policy and the financial assumptions. The report requires a complete matching batch. Brokerage stays at cost and paired paths use fixed inflation.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_native_kansas_market.py'
+PYTHONPATH=tools:tests python3 tests/kansas_native_acceptance.py single /path/to/fictional-mac-save.xlsm
+PYTHONPATH=tools:tests python3 tests/kansas_native_acceptance.py joint /path/to/fictional-mac-save.xlsm --pairs 1000
+```
+
+Use the fictional inputs in `tests/kansas_native_acceptance.py`. The comparator covers both members of each pair, all 33 stresses, the ranked funding records, the typed receipt and the retained state after a valid pension revision or a failed publication. The Calc rehearsal matched 1,106 fields across 37 captures and three ranked paths, then confirmed that a pension edit made the report stale while retaining the saved values.
+
+Excel for Mac 16.115.26112215 saved and reopened both two-pair workbooks. Each matched 37 captures, three ranked paths and 1,106 independent fields. The full benchmark changes the pair count to 1,000 and uses the same household facts, seed and market assumptions. Both 1,000-pair saves matched 2,033 captures, 53,002 independent fields and all three ranked ledgers. The receipt remained matching after reopening each workbook. Windows remains unverified.
+
+| Profile and pairs | VBA elapsed | Source SHA-256 | Mac save SHA-256 |
+| --- | ---: | --- | --- |
+| Single, 2 | 6.359 s | `a931a678f5b3c9d0b6e37eb0330b9558f0f1221169fb5632a753b19580f90eca` | `590cde397678947fc00114c54ceaac3457b3876ef483cac7104c74462e6f9612` |
+| Joint, 2 | 4.876 s | `d2cef87a228b34231568c9f087803b952a522a4e4a06ede53af5d4ec37bb1e8f` | `90a1f361beff6541d5f9984b5432d1a489e78d19dd194fd0cc69d5f2075c3e35` |
+| Single, 1,000 | 169.609 s | `38c928b34e406ffe2a64ef8c6b0cb7524e34ec60ac0a10bb377cf54aae47c474` | `2f4589b84d79c96e4aad0e3c155466bf3a495bfb922f0139abeee2722259310f` |
+| Joint, 1,000 | 180.046 s | `28d17b42e1986de00de8378c8b1601b3bee7e5f49e03ebb500eb65879fbdda95` | `d0bf97dd11d3c0cd843d0bc3b9c019056487c3b71c2199c454156168a7a2ac72` |
+
+### Kansas variable-inflation Mac checks
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional scenarios on November 30, 2026. The checked formulas follow each year of the selected path. Saved market output is disabled in this preview. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single variable market path, matched annual prices and Kansas tax | `801a157b1788ad5583d1db135e837ec8f2dc3a08c1bd8490f33d3a0598be7da2` | `cfb86da27edc2b3010a157a8bff7ffe897a700bf771439b991a7ef8d34e96d2d` |
+| Joint variable path, matched flexible spending and funding | `6a977e52b81bc27aab6fa03cb160cd294eb1d12f098b98f688c937690adbc324` | `f71e185eb1235b9e00c6d68e8d825c5a0bc0132ecec91382fc5c3e0334f220e0` |
+| Joint named stress, held fixed inflation | `9d82e3631ff5f15ee8e3fc598fe92914ab3cc969bee1d575687a3b43e30fb2ef` | `ee74367c58edb6e45b8cfc6538c7dceb0c2598c8da82f0a0364d4b2fcfd618f4` |
+| Inconsistent index, withheld tax and cash for that year | `f593ba8ce90fc89344b08b2ca3866624a4f30edc861a875c6eeebae0c082f03e` | `d82d8a0a73c814e3cf79f55ef2b1f759e6e1de64e778bde542485613189302f4` |
+
+## Qualify Kansas variable-inflation native batches
+
+Build with `--test-kansas-native-variable-cpi` and package with `--kansas-variable-cpi-preflight`. This candidate has its own workbook and runner identifiers. Its policy receipt records the CPI setting, deviation, persistence and bounds. Every captured year must pass the dated funding check before the runner can publish the batch.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_native_kansas_variable_cpi.py'
+PYTHONPATH=tools:tests python3 tests/kansas_native_acceptance.py single /path/to/fictional-save.xlsm --pairs 5 --variable-cpi
+```
+
+Use `joint` for the matching Joint fixture. Calc verified the active variable Single and Joint settlements and withheld the cash result and capture after a linked index was corrupted. Packaging rejected both a changed market index and a substituted funding check. A change to the CPI deviation made the typed receipt stale while preserving the saved values. Mac Excel 16.115.26112215 saved and reopened both variable-inflation batches on November 30, 2026. Each matched 43 captures, all 33 stresses, three ranked ledgers and 1,262 independently priced fields. The receipt remained matching. Windows remains unverified.
+
+| Profile | VBA elapsed | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | ---: | --- | --- |
+| Single | 5.782 s | `d1200b82e158575e12a6ebddaa74e03d196657f8e04855991a8d22855cf1e7a9` | `6299d79cd083c5ca14af24f03623c9502574b9ad385ee7de0c9d6e5270f740c0` |
+| Joint | 5.948 s | `6c2c9a2a6f89d32adb2d5ec09a84e1de31fa570750263c84ec1914f5efcbff2a` | `f2ac2c620bddf612e97d338f0856b7be0b759760de58accac70c710e8e7afd31` |
+
+On December 1, Mac Excel reran both filing profiles with the added household receipt fields for spouse age and pension. Each 1,000-pair run saved and reopened with all 33 stresses, 2,033 total outcomes, three ranked funding ledgers and 53,002 independently priced values. The reopened receipt matched. Removing the final household link caused the package check to refuse the workbook.
+
+| Profile and pairs | VBA elapsed | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | ---: | --- | --- |
+| Single, 1,000 | 216.646 s | `407d367c09e0cd3a4d050672c10448531d98a5e6d2af3d9fe9d00da81dbaec4e` | `b28c7c6f87ac8c4ffbece43e339eb14cf95eb55106f0cbaa4e8f8cc53f56e613` |
+| Joint, 1,000 | 234.816 s | `606c07537506e5f465c003170406df1e9d2cdb12a63caa7f11e17f2698180244` | `1f796df56a1f093a83b59a44549e665e7683ab053ef2baec758d8f23f88bcd98` |
+
 ## Verify ordered inputs
 
-Build the base-plan preview from the fictional template. The published
-workbook and native runner keep their current layout until release
-qualification.
+Build the macro-free preview from the fictional template to test the layout and
+base projection. Use the [ordered workbook build](#build-the-workbook) for
+native runner checks.
 
 ```sh
 mkdir -p scratch
@@ -68,6 +224,118 @@ opening year, state and filing dropdowns and ages. Add the worked expense,
 switch scenarios, save a disposable copy, and inspect the result in Summary
 and the 2032 projection row.
 
+## Verify the Missouri proposed-draw worksheet
+
+Build a disposable macro-free worksheet with an explicit assumption for the missing October 2025 CPI-U. Open **Missouri 2027** to enter a fictional Single or Joint case and a proposed withdrawal. Keep the opening state, amounts and ages in scope. Read **Input check**, then **Cash direction** and the dated closing balances. The **MO Calculation** sheet contains the forecast chart and the tax and payment formulas.
+
+```sh
+mkdir -p scratch
+python3 tools/missouri_worksheet.py scratch/missouri-2027.xlsx --october-2025-cpi 324.800
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_missouri_worksheet.py'
+```
+
+The worksheet prices an entered draw. Use the independent Python search to select a draw. The Calc check reconciles tax, owner allocations, cash direction and the 2028 opening, including exact payment and fractional carry. Directly entering 2028 or a formula in an input withholds the quote. [Scope and sources](../docs/development/model-contracts.md#missouri-proposed-draw-worksheet)
+
+### Verify automatic Missouri draws
+
+Pass `--automatic-draw` to build the internal mode for up to $25 of combined accessible balances. Enter the actual balances and first draw owner on **Missouri 2027**. Read **Selected draw**, **Cash direction**, and **Draw selection**. **MO Draw Search** shows the tested cents and their margins.
+
+```sh
+python3 tools/missouri_worksheet.py scratch/missouri-automatic.xlsx --october-2025-cpi 324.800 --automatic-draw
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_missouri_worksheet.py'
+```
+
+The Calc check compares the selected draw and dated opening with the independent exhaustive search. It exercises the first funded result, the least unpaid result, both draw orders, the final cent at the scope limit, and a draw formula overwritten by hand. [Selection rules and follow-up](../docs/development/model-contracts.md#missouri-automatic-workbook-draws)
+
+### Verify prepared Missouri draws at larger balances
+
+Use the scoped Python interval search to prepare a portable workbook at larger accessible balances. Save these fictional inputs as `scratch/missouri-interval-case.json` from the repository root. The example puts $20,000 of accessible retirement savings behind a Single case with a federal deduction cliff. [Worksheet input labels](#verify-the-missouri-proposed-draw-worksheet)
+
+```json
+{"B11": 49999.98, "B12": 35000, "B13": 20000, "B16": 0, "B17": 0, "B18": 0, "B19": 0, "B20": 44908.93}
+```
+
+```sh
+mkdir -p scratch
+python3 tools/missouri_interval_worksheet.py scratch/missouri-interval.xlsx \
+  --case-json scratch/missouri-interval-case.json \
+  --federal-workbook workbook/retirement-model.xlsm --october-2025-cpi 324.800
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_missouri_interval_worksheet.py'
+```
+
+Read **Prepared owner draw**, **Cash direction** and the 2028 opening on **Missouri 2027**. **MO Interval Receipt** records the input snapshot, the margins of the visited intervals, and the preceding cent where applicable. Rebuild from the case JSON after an edit. The Calc check reprices the prepared draw and withholds results if the facts or owner or tax closing do not reconcile. [Limits and evidence](../docs/development/model-contracts.md#missouri-prepared-interval-workbook)
+
+### Verify the two-year Missouri workbook
+
+Save this fictional case as `scratch/missouri-two-year-case.json`. The first
+year supplies the opening facts. The second supplies current wages, bills,
+scope confirmation, each owning account's accessible balance, payroll tax, and
+first draw owner.
+
+```json
+{
+  "2027": {
+    "B4": 2027, "B5": "Joint", "B6": 1, "B7": 1, "B10": 61, "C10": 61,
+    "B11": 10000, "C11": 5000, "B12": 1000, "C12": 2000,
+    "B13": 100, "C13": 50, "B16": 500, "B17": 0, "B18": 0, "B19": 0, "B20": 20000
+  },
+  "2028": {
+    "B6": 1, "B7": 1, "B11": 22000, "C11": 12000,
+    "B13": 900, "C13": 1950, "B16": 700, "B20": 30000
+  }
+}
+```
+
+```sh
+mkdir -p scratch
+python3 tools/missouri_two_year_worksheet.py scratch/missouri-two-year.xlsx \
+  --case-json scratch/missouri-two-year-case.json --federal-workbook workbook/retirement-model.xlsm \
+  --october-2025-cpi 324.800 --2028-federal-index 1.024
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_two_year_worksheet
+```
+
+Check **Input check** on each year and open **Prepared Evidence**. The Joint
+case carries $5,350 of bills from 2027. In 2028, it draws $900 and $1,378.37
+from the two accounts, pays the old bills, and records $571.63 in the second
+account at the 2029 opening. Rebuild from the source JSON to edit the case.
+The 2028 closing is the last calculated year. [Scope and verification](../docs/development/model-contracts.md#missouri-two-year-prepared-workbook)
+
+Run the separate Python age-65 settlement and phaseout tests with `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_senior_owner`. [Senior scope and sources](../docs/development/model-contracts.md#missouri-senior-owner-settlement)
+
+### Verify the Missouri ordered reader
+
+The Python tests use disposable copies of the tracked ordered workbook. The
+fixtures include the literal Missouri label, an explicit 2027 forecast and
+reviewed owner-specific facts. They verify the chosen scenario's spending,
+payroll, wage shares and sole traditional account owner. The independent
+settlement covers the first cash year before investment returns. [Scope and inputs](../docs/development/model-contracts.md#missouri-ordered-workbook-reader)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_inputs
+```
+
+### Verify the ordered Missouri review
+
+Use a disposable ordered `mo-source.xlsm` fixture with the literal Missouri
+scenario. Save the matching confirmed facts as JSON. A fictional Single
+example uses `year_end_ages: [62]`, `accessible_traditional: "1000"` and
+sets `full_year_missouri_resident`, `standard_deduction` and
+`cash_and_tax_scope_confirmed` to `true`. The test fixture supplies an
+opening pre-tax balance of $5,000 and $525 of bills for 2027.
+
+```sh
+python3 tools/missouri_ordered_review.py scratch/mo-source.xlsm scratch/mo-review.xlsx \
+  --confirmed-facts scratch/mo-facts.json --october-2025-cpi 324.800
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_review
+```
+
+Read **Input check** on **Missouri 2027**. On **Plan Inputs**, change **State
+tax jurisdiction** in the selected scenario to **FL**. Both tabs should show
+the action to select **MO**, and the cash results should clear. Restore **MO**
+and check the recorded owner balances and cash. **Prepared Evidence** shows
+the source workbook checksum and closing comparison. Rebuild from the source
+when the case changes. [Scope and evidence](../docs/development/model-contracts.md#missouri-ordered-workbook-review)
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.
@@ -82,7 +350,7 @@ The v4 compatibility tests load the workbook from the pinned v1.2.0 release comm
 
 GitHub recalculates sample plans in LibreOffice and compares them with expected results. A failure lists the command and case. Follow the separate annual review for tax changes. [Workbook checks workflow](../.github/workflows/workbook-checks.yml) · [Annual tax review](../docs/annual-tax-review.md)
 
-Open a pull request into `main`. **Workbook checks**, **Greptile Review** and **Gemini Review** must pass on the latest commit. Address every open review thread before merging. [Branch rules](https://github.com/Jon-275/financial-model/rules/27295551)
+Open a pull request into `main`. **Workbook checks**, **Greptile Review**, **Gemini Review** and **drift / Repository drift check** must pass on the latest commit. Address every open review thread before merging. [Branch rules](https://github.com/Jon-275/financial-model/rules)
 
 ## Use dev-loop during development
 
@@ -99,13 +367,13 @@ devloop changelog check
 3. After committing, run `devloop size --base origin/main`, or use the predecessor ref for a stacked pull request. The pilot uses an 800-line budget. A workbook or PDF is binary and counts as zero lines, so describe the changes and link the validation evidence in the pull request.
 4. Wait for reviewers on the current commit. Reply to findings with `accepted:` or `rejected:` and explain the fix or decision. Batch fixes into one push per review round.
 
-The [pilot workflow](../.github/workflows/devloop.yml) reports instruction drift, PR size and changelog validation. Treat its results as advisory during the pilot. Use `devloop sync` after editing `devloop.toml` or a project skill, then commit the generated updates with the source change. Keep `.githooks` enabled for the workbook privacy check. Before preparing a release, use `devloop changelog build --dry-run` to preview the notes.
+The separate [repository drift check](../.github/workflows/drift-check.yml) is required. The [hygiene workflow](../.github/workflows/devloop.yml) reports drift, PR size and changelog validation. Use `devloop sync` after editing `devloop.toml` or a project skill, then commit the generated updates with the source change. Keep `.githooks` enabled for the workbook privacy check. Before preparing a release, use `devloop changelog build --dry-run` to preview the notes.
 
 Use the normal repository identity for commits. Keep coding-tool attribution out of commit metadata, messages and pull request descriptions. The repository setting disables automatic commit trailers.
 
 ## Verify a changed workbook in Excel
 
-1. Open a test copy in **desktop Excel for Mac** without a repair prompt. Go from **Start Here** to **Inputs**. Change an input and the end age. Check that **Summary** updates, **Annual Detail** ends at that age and old market results become out of date.
+1. Open a test copy in **desktop Excel for Mac** without a repair prompt. Go from **Start Here** to **Plan Inputs**. Change an input and **Plan through age**. Check that **Summary** updates, **Annual Detail** ends at that age and old market results become out of date.
 2. Review **Asset_Allocation** and **Risk_Settings**, then choose **Run market risk** on **Summary**. Test **Cancel**, rerun and save when the status says **Risk results are current**. If market calculations changed, compare saved results with an independent reference using the same fictional inputs and seed. [Market result comparison](native_excel_acceptance.py)
 3. Switch dollar views on **Summary**. Preview all six pages on Letter and A4, including both decision records. Record the Excel version, checks performed and checks still open in the pull request. [Print instructions](../docs/model-guide.md#print-your-plan)
 
@@ -535,15 +803,15 @@ pending broader release verification. Windows remains unverified.
 
 ## Share an updated workbook
 
-Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the combined state and filing runner and calculate both release checksums.
+Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the ordered state catalog runner and calculate both release checksums.
 
 ```sh
-python3 -S -B tools/check_workbook_commit.py --state-filing-candidate "$workbook"
+python3 -S -B tools/check_workbook_commit.py --state-catalog-candidate "$workbook"
 PYTHONPATH=tools python3 - "$workbook" <<'PY'
 import sys
 from package_macro import verify_project
 
-verify_project(sys.argv[1], state_filing_preflight=True)
+verify_project(sys.argv[1], state_catalog_preflight=True)
 PY
 ```
 
@@ -560,23 +828,25 @@ python3 tests/example_pdf_acceptance.py "$workbook" docs/examples/retirement-pla
 
 Use the completed fictional workbook as `workbook` and the source checkout that produced it. The temporary print workbook keeps the saved preparation date with only **Summary** visible. For Calc, the projection verifies and encodes duplicate saved assumption records. It uses the cached chart values and sets sparse age labels on the temporary chart. LibreOffice exports the projection offline with tagged content. The final pass preserves the page streams, adds section bookmarks, headings, column headers and a chart description, and checks the printed values, age labels and vectors against the saved workbook.
 
-Save the desired **Dollar view** on **Summary** before preparing a Calc export. Calc export uses the saved chart values in that view. Use the **Annual Detail** and dollar-view override options for native Excel previews that can recalculate the chart.
+Save the desired **Dollar view** on **Summary** before preparing a Calc export. Calc export uses the saved chart values in that view. For the Texas example, set `mac_capture` to the separate, reconciled 1,000-pair Texas Single workbook saved by Mac Excel. Use the **Annual Detail** and dollar-view override options for native Excel previews that can recalculate the chart.
 
 ```sh
 scratch=$(mktemp -d)
 profile=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).as_uri())' "$scratch/calc")
-python3 tests/prepare_report_print.py "$workbook" "$scratch/summary.xlsx" --fictional-footer --calc-export
+python3 tests/prepare_report_print.py "$workbook" "$scratch/summary.xlsx" \
+  --fictional-footer --calc-export --state-catalog-desktop "$mac_capture"
 soffice "-env:UserInstallation=$profile" --headless \
   --convert-to 'pdf:calc_pdf_Export:{"UseTaggedPDF":{"type":"boolean","value":"true"},"ExportBookmarks":{"type":"boolean","value":"true"}}' \
   --outdir "$scratch" "$scratch/summary.xlsx"
-python3 tests/prepare_example_pdf.py "$workbook" "$scratch/summary.pdf" "$scratch/retirement-plan-example.pdf"
+python3 tests/prepare_example_pdf.py "$workbook" "$scratch/summary.pdf" "$scratch/retirement-plan-example.pdf" \
+  --state-catalog-desktop "$mac_capture"
 ```
 
 Inspect all six pages and the reading order. Use the verified PDF to generate the website previews. Keep the workbook and PDF hashes together in the release record. Verify native Excel display, printing and save and reopen separately. [Report preview commands](../docs/publishing.md#report-previews)
 
-For the current release, add `--state-filing-candidate` to both Python print commands. For the Florida v4 sample, add `--florida-candidate`. For a California v2 candidate, use `--california-candidate` in the print and workbook audit commands and `state_policy_preflight=True` in the VBA verifier.
+Use one matching candidate option for each file. For the v1.4.0 report, the print and workbook audit option is `--state-filing-candidate` and the VBA option is `state_filing_preflight=True`. For the Florida v4 report the print option is `--florida-candidate`. For a California v2 candidate, use `--california-candidate` in the print and workbook audit commands and `state_policy_preflight=True` in the VBA verifier.
 
-For the guarded Single report, set `workbook` to the [verified Single Mac save](../docs/development/filing-status-plan.md#mac-1000-pair-run). Add `--single-reference "$expected"` to both Python print commands, where `expected` is the matched independent JSON. The commands check both file hashes and the completed batch before using the saved report values.
+For the guarded Single report, set `workbook` to the [verified Single Mac save](../docs/development/filing-status-plan.md#mac-1000-pair-run). Use `--single-reference "$expected"` as the candidate option in both Python print commands. Set `expected` to the matched independent JSON. The commands check both file hashes and the completed batch before using the saved report values.
 
 ## Verify the one-year separate-return case
 
