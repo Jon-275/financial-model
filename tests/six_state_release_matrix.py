@@ -1,6 +1,7 @@
 """Stage, audit and assemble the native Mac evidence for a six-state release."""
 
 from argparse import ArgumentParser
+from decimal import Decimal, ROUND_DOWN
 from json import loads
 from math import isfinite
 from pathlib import Path
@@ -204,16 +205,31 @@ def worksheet_formulas(archive: ZipFile, part: str) -> dict[str, tuple[str, str 
 
 
 def formula_tokens(formula: str) -> tuple[tuple[str, str, str], ...]:
-    """Use Excel's saved numeric precision and optional sheet quotes without changing text."""
+    """Allow Excel's optional sheet quotes while preserving text literals."""
     result = []
     for token in Tokenizer('=' + formula).items:
         value = token.value
-        if token.type == 'OPERAND' and token.subtype == 'NUMBER':
-            value = format(float(value), '.15g')
-        elif token.type == 'OPERAND' and token.subtype == 'RANGE':
+        if token.type == 'OPERAND' and token.subtype == 'RANGE':
             value = SIMPLE_SHEET.sub(r'\1', value)
         result.append((token.type, token.subtype, value))
     return tuple(result)
+
+
+def same_formula(before: str, after: str) -> bool:
+    """Allow Mac Excel's observed rounding or truncation of long numeric literals."""
+    first, second = formula_tokens(before), formula_tokens(after)
+    if len(first) != len(second):
+        return False
+    for a, b in zip(first, second, strict=True):
+        if a == b:
+            continue
+        if a[:2] != ('OPERAND', 'NUMBER') or b[:2] != a[:2]:
+            return False
+        original, saved = Decimal(a[2]), Decimal(b[2])
+        precision = Decimal(1).scaleb(original.adjusted() - 14)
+        if original.quantize(precision, rounding=ROUND_DOWN) != saved and not same_saved_value(float(original), float(saved)):
+            return False
+    return True
 
 
 def verify_workbook_contents(source: Path, saved: Path) -> None:
@@ -229,7 +245,7 @@ def verify_workbook_contents(source: Path, saved: Path) -> None:
                 a, b = original.get(address), reopened.get(address)
                 if a == b:
                     continue
-                if a is None or b is None or a[:2] != b[:2] or formula_tokens(a[2]) != formula_tokens(b[2]):
+                if a is None or b is None or a[:2] != b[:2] or not same_formula(a[2], b[2]):
                     raise ValueError(f'The reopened workbook changed the formula at {name}!{address}.')
     with Workbook(source) as before, Workbook(saved) as after:
         for name in (*EDITOR_SHEETS, 'Risk_Trials'):

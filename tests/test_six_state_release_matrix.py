@@ -67,11 +67,11 @@ class SixStateMatrixEvidenceTests(TestCase):
         for name in (*EDITOR_SHEETS, 'Risk_Trials', 'Projection'):
             draft.create_sheet(name)
         draft['Plan Inputs']['D25'] = 50
-        draft['Projection']['B7'] = "='Tax_Tables'!B7+1e-8+0.028000000000000001"
+        draft['Projection']['B7'] = "='Tax_Tables'!B7+1e-8+0.028000000000000001+0.074999999999999997"
         with TemporaryDirectory() as directory:
             staged, reopened = (Path(directory) / f'{name}.xlsx' for name in ('staged', 'reopened'))
             draft.save(staged)
-            draft['Projection']['B7'] = '=Tax_Tables!B7+0.00000001+0.028'
+            draft['Projection']['B7'] = '=Tax_Tables!B7+0.00000001+0.028+0.0749999999999999'
             draft['Risk_Settings']['A44'] = 'Updated market paths'
             draft.save(reopened)
             verify_workbook_contents(staged, reopened)
@@ -80,7 +80,7 @@ class SixStateMatrixEvidenceTests(TestCase):
             with self.assertRaisesRegex(ValueError, 'Plan Inputs!D25'):
                 verify_workbook_contents(staged, reopened)
             draft['Plan Inputs']['D25'] = 50
-            draft['Projection']['B7'] = '=Tax_Tables!B7-0.00000001+0.028'
+            draft['Projection']['B7'] = '=Tax_Tables!B7-0.00000001+0.028+0.0749999999999999'
             draft.save(reopened)
             with self.assertRaisesRegex(ValueError, 'Projection!B7'):
                 verify_workbook_contents(staged, reopened)
