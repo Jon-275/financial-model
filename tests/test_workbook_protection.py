@@ -8,6 +8,7 @@ from openpyxl.utils.cell import get_column_letter, range_boundaries
 import input_validation
 from example_inputs import example_cells
 from workbook_protection import WorksheetProtection, X, _entry_cells
+from workbook_protection_acceptance import _RETIRED_REFERENCE
 
 
 def addresses(ref):
@@ -17,6 +18,15 @@ def addresses(ref):
 
 
 class ProtectionTests(unittest.TestCase):
+    def test_retired_rows_are_specific_to_calculation_sheets(self) -> None:
+        """The visible editor may reuse a row that is retired on a calculation sheet."""
+        for formula in ("'Plan Inputs'!$B$23", "'Archive Trial_Inputs'!B17", 'Inputs!B170'):
+            with self.subTest(formula=formula):
+                self.assertIsNone(_RETIRED_REFERENCE.search(formula))
+        for formula in ('SUM(Inputs!B17)', "'Inputs'!$B$23", "'Trial_Inputs'!$B$134", 'Trial_Inputs!B66'):
+            with self.subTest(formula=formula):
+                self.assertIsNotNone(_RETIRED_REFERENCE.search(formula))
+
     def test_optional_named_styles_do_not_affect_cell_protection(self):
         styles = ET.fromstring(f'<styleSheet xmlns="{X[1:-1]}"><cellXfs count="1">'
                                '<xf><protection locked="0" hidden="1"/></xf></cellXfs></styleSheet>')
