@@ -14,6 +14,7 @@ from xlsx_read import Workbook, q, sheet_parts
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from check_workbook_commit import audit_sample_workbook
+import input_order
 from prepare_native_cache import prepare_cache_copy
 
 
@@ -50,12 +51,17 @@ def verify_catalog_report(source: Path, desktop: Path) -> str:
     with Workbook(source) as book:
         audit_fixture(book, state_filing_candidate=True)
         inputs = book['Inputs']
-        for address, expected in {'B4': 1, 'B136': 'TX', 'B137': 'Single', 'D136': 'TX', 'D137': 'Single'}.items():
-            cell = inputs[address]
-            if cell.value != expected or (address in ('B4', 'D136', 'D137') and cell.formula is not None):
+        ordered = input_order.SHEET in book.parts
+        for address, expected in {'B4': 1, 'B136': 'TX', 'B137': 'Single'}.items():
+            if inputs[address].value != expected:
                 raise ValueError(f'Inputs!{address} must match the fictional Texas Single example.')
-        if any(inputs[f'{column}{row}'].value not in (None, '') for column in 'DEF' for row in range(138, 142)):
-            raise ValueError('The fictional Texas example uses blank dated return history.')
+        literals = {'B4': 1, 'D136': 'TX', 'D137': 'Single',
+                    **{f'{column}{row}': None for column in 'DEF' for row in range(138, 142)}}
+        for address, expected in literals.items():
+            sheet, field = input_order.literal_location(address, ordered=ordered)
+            cell = book[sheet][field]
+            if cell.formula is not None or cell.value not in ((None, '') if expected is None else (expected,)):
+                raise ValueError(f'{sheet}!{field} must match the fictional Texas Single example.')
     batch = compare_current(source, desktop, state='TX', profile='Single', pairs=1000, catalog=True)
     if batch.seed != 2026:
         raise ValueError('Use the matched fictional Texas market seed.')
