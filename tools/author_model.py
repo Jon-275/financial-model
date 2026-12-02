@@ -42,6 +42,11 @@ def author(plan, destination):
         E.SubElement(types, f'{{{T}}}Override', PartName='/' + part,
                      ContentType='application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml')
         root = E.Element(f'{{{X}}}worksheet', nsmap={None: X, 'r': R})
+        widths = plan.get('column_widths', {}).get(name)
+        if widths:
+            columns = E.SubElement(root, f'{{{X}}}cols')
+            for column, width in enumerate(widths, 1):
+                E.SubElement(columns, f'{{{X}}}col', min=str(column), max=str(column), width=str(width), customWidth='1')
         data = E.SubElement(root, f'{{{X}}}sheetData')
         rows = defaultdict(list)
         for address, value in plan['cells'].get(name, {}).items():
@@ -63,6 +68,13 @@ def author(plan, destination):
                     E.SubElement(cell, f'{{{X}}}v').text = str(int(value))
                 elif value is not None:
                     E.SubElement(cell, f'{{{X}}}v').text = str(value)
+        choices = plan.get('list_validations', {}).get(name, ())
+        if choices:
+            validations = E.SubElement(root, f'{{{X}}}dataValidations', count=str(len(choices)))
+            for addresses, options in choices:
+                rule = E.SubElement(validations, f'{{{X}}}dataValidation',
+                                    type='list', sqref=addresses, showErrorMessage='1', errorStyle='stop')
+                E.SubElement(rule, f'{{{X}}}formula1').text = '"' + ','.join(options) + '"'
         if name == 'Summary' and 'Report_Data' in plan['order']:
             E.SubElement(root, f'{{{X}}}drawing', attrib={f'{{{R}}}id': 'rId1'})
             sheet_rels = E.Element(f'{{{P}}}Relationships', nsmap={None: P})
