@@ -4,7 +4,7 @@ Add four full-year resident state options alongside California and Florida. Keep
 
 ## Published workbook and pilot
 
-The public workbook offers California, Florida and Texas for Single and Joint households. Choose the state in **Household and plan dates** on **Plan Inputs**. Kansas, Missouri and Oregon are still in development. Windows remains unverified. [Current release](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0)
+The public workbook offers California, Florida and Texas for Single and Joint households. Choose the state in **Household and plan dates** on **Plan Inputs**. Kansas, Missouri and Oregon are still in development. Windows remains unverified. [Current release](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0) · [Latest Mac matrix](#native-mac-regression-on-one-workbook-build)
 
 | State | What has been tested | What is still needed |
 | --- | --- | --- |
@@ -180,6 +180,34 @@ A separate market-only Excel inspection matched all 258 random words and 43 date
 Native Oregon market runs still need variable inflation and the wider Medicare and later-year rules for both filing choices with both credits. Missouri still needs the long market runs with taxable income, required withdrawals and dated healthcare across both filing choices. The selected workbook inspections leave native batch publication closed for these cases.
 
 Publish only after the final six-state workbook and matching PDF pass the full native matrix. Windows remains unverified.
+
+#### Native Mac regression on one workbook build
+
+Mac Excel 16.115.26112215 saved and reopened eight fictional cases from one development build, covering Single and Joint in California, Florida, Kansas and Texas. Each case used seed 2026, 1,000 paired paths and all 33 standard stresses. The independent calculation matched all 2,033 outcomes and the three ranked funding histories for each case. Kansas also matched 12 dated tax years for each profile. Oregon’s saved tax receipt stayed inactive in all eight cases. The common formula workbook SHA-256 was `ab42f3a6e899d5c42c1e8d24d018da2cf1000cddc0abe72cd4d0debbea544db8`, and the reviewed runner revision was `c658c770f338d507bba91cd54d1e82c8c2e7b723`.
+
+| State | Filing | Mac Excel run | Independent comparison | Reopened SHA-256 |
+| --- | --- | ---: | --- | --- |
+| California | Single | 254.208 s | 49,061 outcome fields and 582 ranked funding fields | `3e82ef94849aa172bdd239700fe2b6d6ecb0d27cc2795404ca40a41cda0b4ba1` |
+| California | Joint | 248.220 s | 49,023 outcome fields and 582 ranked funding fields | `13cc13fceec66828774bcb9da057d365b010c1125bee374a1c889c766eef8aad` |
+| Florida | Single | 225.508 s | 49,023 outcome fields and 582 ranked funding fields | `97419e1633ec825c941f968362efcca4fc14c72c22c79f72324cfd6b53516379` |
+| Florida | Joint | 235.696 s | 49,023 outcome fields and 582 ranked funding fields | `d13bfe635c813f9fb9db06163a80d60bc34bd170cfb43d820975b889edf9d857` |
+| Texas | Single | 240.868 s | 49,023 outcome fields and 582 ranked funding fields | `cd0257eb5eeb43999c31017fa4a2100060515a6ba324a3b0a26441499a343719` |
+| Texas | Joint | 221.396 s | 49,023 outcome fields and 582 ranked funding fields | `2a53117e50572f720de2cc6ff99fd4e66e5c7151115284e070efa72ec1e1a401` |
+| Kansas | Single | 357.001 s | 87,739 outcome fields and 12 ranked tax years | `abe77ef064b006c0e815b4cf978c3817dbf8c7252b64eac39f841ffee64836fd` |
+| Kansas | Joint | 361.709 s | 87,775 outcome fields and 12 ranked tax years | `2d25d908ce8ffda55ac4d921cbec9f72bb4efe510df34f8074433376219dab08` |
+
+The two archived Oregon ordinary-income cases used the same formula workbook and runner. Both saved and reopened 2,033 outcomes. Each matched 4,214 annual fields, 579,405 outcome fields, 14,376 ranked funding fields and 16,380 tax receipt fields. These cases used brokerage held at cost and ordinary income. They leave the broader combined-credit cases open.
+
+| Oregon ordinary-income case | Mac Excel run | Reopened SHA-256 |
+| --- | ---: | --- |
+| Single | 234.609 s | `96f471f6b38883385b5d44c45c010f835e80098bd259d94de1dbd3c101782fb9` |
+| Joint | 239.328 s | `817596b6299685604339a9085bbf829befe9ec316ee1e09688017cd2d3853647` |
+
+To repeat the comparison, start with the reviewed formula workbook and use one separate fictional copy per profile. Select the state and filing status in **Plan Inputs**, set seed 2026 and 1,000 pairs, and keep all 33 standard stresses. Recalculate, run, save, then reopen in Mac Excel. Compare the reopened outcomes and ranked paths with the independent calculation. Check the selected state’s policy receipt and confirm the inactive state receipts are empty. The [desktop inspection guide](state-expansion-desktop-inspections.md) records the approved Oregon and Missouri source assumptions.
+
+Release qualification still requires 12 saved and independently reconciled runs from the final six-state workbook. Oregon needs both credits in native saved trials for Single and Joint, including the transition to Medicare and the longer cash horizon. Missouri needs native saved trials for Single and Joint with dated taxes, healthcare and owner-level withdrawals across the full plan. Check the native and tagged Summary PDFs against the final saved workbook before publishing. Windows remains unverified. [Current downloads](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0)
+
+The [Oregon and Missouri calculation checks](state-expansion-desktop-inspections.md#december-1-oregon-and-missouri-calculation-checks) record the checked cash handoffs separately from the native matrix.
 
 ## State rules and source checks
 
