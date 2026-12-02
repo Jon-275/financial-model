@@ -30,7 +30,8 @@ import state_catalog
 import state_filing
 from filing_risk_identity import WORKBOOK_FILING_SCHEMA_CELL
 from state_policy import (
-    KANSAS_MARKET_WORKBOOK_SCHEMAS, KANSAS_PREVIEW_SCHEMAS, MULTI_STATE_WORKBOOK_SCHEMA,
+    KANSAS_BROKERAGE_PREVIEW_SCHEMAS, KANSAS_MARKET_WORKBOOK_SCHEMAS, KANSAS_PREVIEW_SCHEMAS,
+    MULTI_STATE_WORKBOOK_SCHEMA,
     WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_SCHEMA_CELL,
 )
 from openpyxl.formula.translate import Translator
@@ -130,6 +131,7 @@ def main():
         with_state_policy = f'B{WORKBOOK_JURISDICTION_ROW}' in plan['cells'].get('Inputs', {})
         state_schema = plan['cells'].get('Tax_Tables', {}).get(WORKBOOK_STATE_POLICY_SCHEMA_CELL)
         with_kansas_preview = state_schema in (*KANSAS_PREVIEW_SCHEMAS, *KANSAS_MARKET_WORKBOOK_SCHEMAS)
+        with_kansas_brokerage = state_schema in KANSAS_BROKERAGE_PREVIEW_SCHEMAS
         with_oregon_preview = state_schema == state_catalog.OREGON_WORKBOOK_SCHEMA
         editor = plan['cells']['Inputs'].get(input_order.MARKER)
         ordered_oregon = editor in oregon_state_details.VERSIONS
@@ -246,7 +248,8 @@ def main():
                                 print_tax_scope='US federal and Kansas taxes.' if with_kansas_preview else None,
                                 with_state_policy=with_state_policy, with_multi_state_policy=with_multi_state_policy,
                                 with_state_filing=with_state_filing, with_oregon_preview=with_oregon_preview,
-                                with_oregon_marketplace=with_oregon_marketplace)
+                                with_oregon_marketplace=with_oregon_marketplace,
+                                with_kansas_brokerage=with_kansas_brokerage)
             native_layout.apply(n, root, style_ids, number_formats, active_fill)
             decision_layout.apply(n, root, style_ids, number_formats, baseline_strings)
             input_validation.apply(n, root, with_state_policy=with_state_policy,
@@ -257,7 +260,8 @@ def main():
                                    with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview,
                                    with_oregon_marketplace=with_oregon_marketplace,
                                    with_kansas_preview=with_kansas_preview, with_oregon_state_details=ordered_oregon,
-                                   oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit)
+                                   oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit,
+                                   with_kansas_brokerage=with_kansas_brokerage)
             if n == input_order.SHEET:
                 model_inputs = E.fromstring(changes[sp['Inputs']])
                 ordered_input_layout.apply(root, model_inputs, style_ids, number_formats, active_fill,
