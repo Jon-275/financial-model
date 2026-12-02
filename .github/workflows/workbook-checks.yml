@@ -137,7 +137,6 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_kansas_live_trial.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_market_receipt.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_standard_stresses.py'
-          python -m unittest discover -s tests -p 'test_risk_shared_kansas_catalog.py'
           python -m unittest discover -s tests -p 'test_native_kansas_market.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_variable_cpi.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_social_security.py'
@@ -164,6 +163,26 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_kansas_signed_brokerage.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_invested_live_trial.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_invested_stresses.py'
+
+  kansas_shared_calc:
+    name: Shared Kansas calculations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Verify shared annual cash and fixed trials in Calc
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_shared_kansas_catalog.py'
+          python -m unittest discover -s tests -p 'test_risk_shared_kansas_live.py'
 
   oregon_calc:
     name: Oregon workbook calculations
@@ -319,7 +338,7 @@ jobs:
   workbook:
     # Keep this check name stable for the main branch ruleset.
     name: Workbook checks
-    needs: [structure_and_reports, kansas_calc, kansas_invested_calc, oregon_calc, oregon_ordered_and_annual, inputs_and_healthcare, one_time_expenses, scenarios]
+    needs: [structure_and_reports, kansas_calc, kansas_invested_calc, kansas_shared_calc, oregon_calc, oregon_ordered_and_annual, inputs_and_healthcare, one_time_expenses, scenarios]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -329,6 +348,7 @@ jobs:
           STRUCTURE: ${{ needs.structure_and_reports.result }}
           KANSAS: ${{ needs.kansas_calc.result }}
           KANSAS_INVESTED: ${{ needs.kansas_invested_calc.result }}
+          KANSAS_SHARED: ${{ needs.kansas_shared_calc.result }}
           OREGON: ${{ needs.oregon_calc.result }}
           OREGON_ORDERED: ${{ needs.oregon_ordered_and_annual.result }}
           INPUTS: ${{ needs.inputs_and_healthcare.result }}
@@ -336,12 +356,14 @@ jobs:
           SCENARIOS: ${{ needs.scenarios.result }}
         run: |
           printf '%s\n' "Structure and reports: $STRUCTURE" "Kansas calculations: $KANSAS" \
-            "Kansas invested calculations: $KANSAS_INVESTED" "Oregon calculations: $OREGON" \
+            "Kansas invested calculations: $KANSAS_INVESTED" "Shared Kansas calculations: $KANSAS_SHARED" \
+            "Oregon calculations: $OREGON" \
             "Oregon ordered and annual calculations: $OREGON_ORDERED" \
             "Inputs and healthcare: $INPUTS" \
             "One-time expenses: $EXPENSES" "Representative scenarios: $SCENARIOS"
           if [[ "$STRUCTURE" != success || "$KANSAS" != success || "$KANSAS_INVESTED" != success ||
-                "$OREGON" != success || "$OREGON_ORDERED" != success || "$INPUTS" != success ||
+                "$KANSAS_SHARED" != success || "$OREGON" != success ||
+                "$OREGON_ORDERED" != success || "$INPUTS" != success ||
                 "$EXPENSES" != success || "$SCENARIOS" != success ]]; then
             echo '::error::Every workbook job must succeed.'
             exit 1
