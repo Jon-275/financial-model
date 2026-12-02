@@ -187,6 +187,10 @@ These worksheets support the [release matrix](state-expansion-plan.md#native-mac
 
 On December 2, 2026, Excel for Mac 16.115.26112215 recalculated, saved and reopened two fictional selected paths. Both ran through age 105. The independent check compared 410 fields per filing choice across 41 Medicare years. It used each workbook's dated inputs and applied the federal and Oregon tax rules, healthcare costs and IRA withdrawals. It also checked the cash carried to the next year.
 
+To rebuild the two paths, use archived compiler revision `918aef2` and the `--test-ordered-oregon-sampled-cpi-medicare` build in `test_risk_oregon_sampled_cpi_medicare`. Start from that test's `single-return` and `joint-return` fixtures. In scenario 2, set the end age to 105, opening IRA to $43,500, annual living costs to $500 and primary Medicare premium to $500. Set primary other medical costs and out-of-pocket costs to zero. For Joint, set the spouse Medicare premium to $500 and spouse other medical costs to zero as well. Use trial 4, seed 2026 and the fixture's inflation and asset assumptions.
+
+Recalculate, save and reopen the copies in Mac Excel. Run `python tests/oregon_age105_acceptance.py ORACLE_CHECKOUT REOPENED_SINGLE.xlsx REOPENED_JOINT.xlsx` from the ledger checkout. Use the archived independent calculation at `fdca318` for `ORACLE_CHECKOUT`. The command checks ten numeric fields in each row and rejects an incomplete horizon or a cash row with an error.
+
 | Filing choice | First required IRA withdrawal | IRA at age 105 | Source SHA-256 | Reopened SHA-256 |
 | --- | ---: | ---: | --- | --- |
 | Single | $1,289.02 | $1,242.05 | `8b882d6c8123925997ad304791c389a9d559d722031cf68694eb96d02d66dd04` | `b1d1db2eab15f534ac733be3aaa98cc571b70a381cb9c1055c696c125528ce03` |
