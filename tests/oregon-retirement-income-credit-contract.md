@@ -49,8 +49,8 @@ Use `solve_oregon_ira_credit_funding` with one confirmed owner of a fully
 taxable qualifying IRA and each adult's December 31 age. Supply fully
 taxable nonpension household income before the draw. The solver applies the
 credit to current Oregon liability only and preserves any opening unpaid
-tax. Its scope covers at-cost brokerage cash. It refuses ACA coverage,
-Social Security and Tier 1 benefits, other pension types, HSA or Roth
+tax. Its scope covers at-cost brokerage cash. It refuses Social Security
+and Tier 1 benefits, other pension types, HSA or Roth
 flows, capital gains or losses, and other income adjustments.
 
 The solver prices the actual IRA payout, including mandatory funds. The
@@ -77,3 +77,39 @@ the best remaining shortfall even though a larger draw is available.
 Worksheet and native verification for the credit-aware cash path remain
 separate. The guarded worksheet continues to withhold cases that may need
 the credit.
+
+## Verify both credits in the same annual quote
+
+Pass `marketplace_coverage` to opt into the dated combined reference. Supply
+confirmed full-year eligibility for the covered adults and matching actual
+eligible premiums and benchmark premiums. Include incurred premiums in
+required spending. For 2028 only, also supply
+`first_year_inflation`. The 2028 forecast applies that inflation to the
+published guideline from the preceding coverage year and carries forward
+the published 2027 contribution table. The inputs must agree with the
+tax year, filing status, and covered adults. [IRS Rev. Proc. 2026-26](https://www.irs.gov/pub/irs-drop/rp-26-26.pdf)
+· [2026 HHS poverty guidelines](https://www.federalregister.gov/d/2026-00755)
+
+For each draw the reference prices the Marketplace credit first. That
+amount enters cash and reduces the federal liability eligible for Oregon's
+federal tax subtraction. The retirement-income credit then reduces the
+remaining current Oregon tax up to that liability. The upper Marketplace
+cutoff is inclusive. The reference calculates eligibility and the income
+band from decimal income, drawing amounts and poverty guidelines before
+converting the tax quote to the reference engine's numeric representation.
+[Oregon DOR federal tax subtraction worksheet](https://www.oregon.gov/obtp/Documents/2025%20OR%2017.pdf#page=71)
+
+The verified federal ordinary and AMT slope plus the Marketplace contribution
+slope and maximum retirement-credit loss must stay at or below 0.89. At
+the highest Oregon rate of 0.099, each additional cash dollar still increases
+margin by at least 0.011 between jumps. The search checks both sides of the
+Marketplace cutoffs and the Oregon chart, exemption and subtraction jumps.
+It also checks actual account endpoints with fractional cents. The two
+retirement-income phaseout limits are continuous under the guarded facts.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_funding
+```
+
+The combined reference qualifies annual Single and Joint quotes only. It
+leaves all existing worksheets, native batches and public artifacts intact.
