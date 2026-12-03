@@ -522,8 +522,52 @@ expenses, cash, tax and bill obligations, and the 2032 opening.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_horizon
 ```
 
-The cases exercise the private Python adapter that supplies inputs to a
-future live workbook compiler. [Fictional calendar and expected values](fixtures/missouri_ordered_horizon.json) · [Scope and evidence](../docs/development/model-contracts.md#missouri-private-ordered-forecast-calendar)
+The cases exercise the private Python adapter that supplies dated controls
+and independent results to the live workbook compiler. [Fictional calendar and expected values](fixtures/missouri_ordered_horizon.json) · [Scope and evidence](../docs/development/model-contracts.md#missouri-private-ordered-forecast-calendar)
+
+### Verify the private live Missouri workbook
+
+Use a disposable ordered source and the confirmed owner facts. Pass the
+fictional forecast calendar for 2028 through 2031. Limit the source to the
+reviewed Single or Joint case with owner ages 60 to 64 in every cash year.
+
+```sh
+python3 tools/missouri_ordered_horizon_workbook.py scratch/mo-source.xlsm scratch/mo-private-live.xlsx \
+  --confirmed-facts scratch/mo-facts.json --forecast-calendar tests/fixtures/missouri_ordered_horizon.json
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_horizon_workbook
+```
+
+On **Plan Inputs**, change the active spending budget and check the annual
+tabs in sequence. In **Missouri 2031**, verify the opening against the 2030
+closing and compare the selected draw, tax and 2032 opening with the fixture.
+**State Details** shows the confirmed access limit and the dated federal
+index. Setting **State tax jurisdiction** to FL withholds the results.
+[Private scope and evidence](../docs/development/model-contracts.md#missouri-private-live-forecast-workbook)
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional
+workbooks on November 30, 2026. The independent comparison matched all
+20 cash years, including the dated tax index, exact owner draws and
+balances, and carried cash and unpaid bills. The no-access case withheld
+the 2030 withdrawal and carried the outstanding bills into 2031. Windows
+remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single | `b7c8481d948fe99d3ee34b094c0c4eeff74a4df2ee964600d09edbad2e2485aa` | `ae2393860a57c54b609872b55bd341391b2a4e9f91c96126e6ebc5f766a4d599` |
+| Joint | `40d4fd65366d234abd69f8568fe95b7c982d34865b019b278d38d8b0d8b91649` | `ddfba7ef767947b8f00a43033be5b78a6e7368e532fee2c77d688a9dbdb90e9c` |
+| Single with no 2030 IRA access | `4549f915dd16ef067df787ef8530e7fc5f40e2cddd3601544b2b18e7cb2a8f93` | `5ff2c1092073e9c711711a92b657e0797be18731cff072d9d8a346ea79cea979` |
+| Joint working through 2031 | `1732bebcff3ea50d88061576d88564a4622bc281cf0ec62ccfcc66f61f1e1608` | `9d8ce04b074ecc1b3c01b1974d1f0811fa87dd6bc9f43eb7168e015628259327` |
+
+The linked-input check compares the formula result with the reviewed
+calculation. Mac Excel kept the original $16,100 draw and $10,300 in
+2031 unpaid bills after reopening the corrected Single workbook. A
+separate copy with the 2030 spending formula set to zero withheld the
+2030 and 2031 settlements and left 2029 ready. Calc matched both cases.
+
+| Linked-spending check | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Reviewed spending | `c0349740af7935f3934add824a18e5a82d35729b8e8a839d1caee6a223a20b31` | `d400c46946d8c6df1ac1a56aef0a4c816db0d9771959a27f17567b3467e6bcb0` |
+| Replaced 2030 spending formula | `a28c31e9538262f3d70a221ed64b361eac4f10695df3ebaa1c709b1e2b60cc69` | `9b11406c8ef910207d9316191e43f55d586485b47f3c0782aa68e2743b80caf4` |
 
 ## Check a change
 
