@@ -94,7 +94,9 @@ class OregonRationalMarginTests(TestCase):
     def test_prior_year_outside_the_oracle_keeps_its_carry_unproved(self) -> None:
         """Keep a later tax calculation from certifying unsupported opening cash."""
         first, second = self.plan.dated_cash
-        first = replace(first, ordinary=Decimal('20000'), required_spending=Decimal('16000'))
+        # Income above the AMT exemption is outside the exact ordinary-tax
+        # comparison even when the following year is inside its supported range.
+        first = replace(first, ordinary=Decimal(160000), required_spending=Decimal(128000))
         changed = replace(self.plan, dated_cash=(first, second))
         market = self.fixture.observe(changed, 387)
         first_row, second_row = self.fixture.settle(changed, market)
