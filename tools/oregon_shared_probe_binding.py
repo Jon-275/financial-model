@@ -22,6 +22,13 @@ def _fixed(value: str, decimals: int) -> str:
     return _same(value, f'ROUND({value},{decimals})')
 
 
+def scaled_units(units: str, factor: str) -> str:
+    """Return a proved integer amount after scaling within the exact range."""
+    product = f'({units}*{factor})'
+    return (f'IFERROR(IF(AND(ISNUMBER({units}),{units}>=0,{units}<={MAX_AMOUNT*SCALE},'
+            f'MOD({product},{SCALE})=0),{product}/{SCALE},""),"")')
+
+
 def _facts(
     year: Year, live: Callable[[str], str], signed: Callable[[int], str], receipt_ready: str,
     opening_spouse_age: str | None,

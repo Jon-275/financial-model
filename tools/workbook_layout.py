@@ -4,6 +4,7 @@ from lxml import etree
 
 from example_inputs import example_cells
 import input_order
+import oregon_combined_credit_bound
 import oregon_combined_credit_path
 import oregon_combined_credit_quote
 import oregon_combined_credit_search
@@ -129,7 +130,7 @@ def _update_sheet_titles(app, names):
         offset += size
 
 
-def apply_tab_order(workbook, app=None, *, private_oregon_trial: bool = False):
+def apply_tab_order(workbook, app=None, *, private_oregon_trial: bool = False, private_oregon_annual: bool = False):
     """Reorder tabs and preserve worksheet IDs and relationships."""
     sheets = workbook.find(_MAIN + 'sheets')
     original = [sheet.get('name') for sheet in sheets]
@@ -156,6 +157,9 @@ def apply_tab_order(workbook, app=None, *, private_oregon_trial: bool = False):
             if (name.startswith(('Trial_', 'Oregon Trial 20'))
                     or name in ('Market_Paths', 'Random_Numbers', 'Funding_Path_Data')):
                 by_name[name].set('state', 'hidden')
+    if private_oregon_annual:
+        for name in (oregon_combined_credit_bound.SHEET, 'Oregon Shared 2027', 'Oregon Shared 2028'):
+            by_name[name].set('state', 'hidden')
     starts = (oregon_combined_credit_settlement.SHEET, oregon_combined_credit_search.SHEET,
               oregon_combined_credit_quote.SHEET, 'README', 'Start Here', ordered[0])
     start = str(next(indices[name] for name in starts if name in indices))

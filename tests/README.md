@@ -1537,6 +1537,24 @@ trial inspection rules and saved-batch limits apply.
 PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_marketplace_upper
 ```
 
+Use `--test-ordered-oregon-kansas-live-annual` for a private annual preview
+with the existing Kansas invested cash calculations. Enter Kansas residency,
+exempt retirement income and brokerage confirmation on State Details rows
+17–19. Enter the Oregon IRA and owner-age confirmations on rows 22–25.
+Oregon reads the selected Plan Inputs and separate 2027 and 2028 coverage
+confirmations each time it calculates.
+
+The Oregon preview covers retired Single and Joint households with one
+traditional IRA, cash held at cost, zero returns and yield, matching
+general and medical inflation, and no one-time costs. It withholds an
+annual result when the withdrawal falls outside the verified funding
+intervals. The 2028 policy values are forecasts. Saved market runs are
+unavailable in this preview.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_live_annual
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use

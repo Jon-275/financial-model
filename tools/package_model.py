@@ -135,7 +135,9 @@ def main():
         with_kansas_preview = state_schema in (*KANSAS_PREVIEW_SCHEMAS, *KANSAS_MARKET_WORKBOOK_SCHEMAS)
         with_kansas_brokerage = state_schema in (*KANSAS_BROKERAGE_PREVIEW_SCHEMAS, KANSAS_INVESTED_NATIVE_WORKBOOK_SCHEMA)
         with_shared_kansas = state_schema == state_catalog.KANSAS_WORKBOOK_SCHEMA
-        with_kansas_invested_annual = plan['cells'].get('Risk_Data', {}).get('Z2') in (
+        risk_schema = plan['cells'].get('Risk_Data', {}).get('Z2')
+        private_oregon_annual = risk_schema == state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA
+        with_kansas_invested_annual = private_oregon_annual or risk_schema in (
             state_catalog.KANSAS_INVESTED_ANNUAL_SCHEMA, state_catalog.KANSAS_INVESTED_TRIAL_SCHEMA,
             state_catalog.KANSAS_INVESTED_STRESS_SCHEMA, state_catalog.KANSAS_INVESTED_SETTLEMENT_SCHEMA,
             state_catalog.ORDERED_FIVE_STATE_INVESTED_NATIVE_SCHEMA,
@@ -150,12 +152,13 @@ def main():
         ordered_oregon = editor in oregon_state_details.VERSIONS
         oregon_hours_only = editor in oregon_state_details.PAYROLL_VERSIONS
         with_oregon_ira_credit = editor in oregon_state_details.IRA_EDITOR_VERSIONS
-        bound_oregon_credit = plan['cells'].get('Risk_Data', {}).get('Z2') in (
+        bound_oregon_credit = risk_schema in (
             state_catalog.ORDERED_COMBINED_CREDIT_BOUND_SCHEMA, state_catalog.ORDERED_COMBINED_CREDIT_LIVE_SPENDING_SCHEMA,
             state_catalog.ORDERED_SHARED_COMBINED_CREDIT_SCHEMA,
             state_catalog.ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA,
             state_catalog.ORDERED_SHARED_CREDIT_TRIAL_SCHEMA,
             state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
+            state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA,
         )
         with_oregon_marketplace = with_oregon_preview and all(
             f'B{row}' in plan['cells']['Inputs'] for row in state_catalog.OREGON_MARKETPLACE_INPUT_ROWS
@@ -282,7 +285,7 @@ def main():
                                    with_kansas_preview=with_kansas_preview, with_oregon_state_details=ordered_oregon,
                                    oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit,
                                    with_kansas_brokerage=with_kansas_brokerage, with_shared_kansas=with_shared_kansas,
-                                   with_kansas_invested_annual=with_kansas_invested_annual)
+                                   with_kansas_invested_annual=with_kansas_invested_annual, oregon_ira_editor=editor)
             if n == input_order.SHEET:
                 model_inputs = E.fromstring(changes[sp['Inputs']])
                 ordered_input_layout.apply(root, model_inputs, style_ids, number_formats, active_fill,
@@ -291,12 +294,15 @@ def main():
                 report_layout._columns(root, (12, 15, 25, 16, 16, 16, 45, 2, 2))
                 for column in root.find(x('cols'))[7:]:
                     column.set('hidden', '1')
-                last = (20 if with_oregon_ira_credit else state_catalog.KANSAS_BASIS_ENTRY
+                last = (oregon_state_details.ira_entries(editor)[-1].visible
+                        if with_oregon_ira_credit else state_catalog.KANSAS_BASIS_ENTRY
                         if with_kansas_invested_annual else 18 if with_shared_kansas else 15)
                 report_layout._rows(root, last, 29, {1: 37, 2: 33, 5: 30, 10: 32})
                 scope_rows = ('A6:G6', 'A7:G7') if oregon_hours_only else ()
                 if with_oregon_ira_credit or with_shared_kansas:
                     scope_rows += ('A16:G16',)
+                if private_oregon_annual:
+                    scope_rows += ('A21:G21',)
                 report_layout._merges(root, ['A2:G2', 'A3:C3', 'D3:G3', *scope_rows, 'A10:G10', 'A11:G11'])
                 report_layout._link(root, {'A3': f"'{input_order.SHEET}'!A7"})
             if n in (oregon_combined_credit_quote.SHEET, oregon_combined_credit_path.QUOTE):
@@ -326,15 +332,16 @@ def main():
             protection.apply(n, root, oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit,
                              with_shared_kansas=with_shared_kansas,
                              with_kansas_invested_annual=with_kansas_invested_annual,
-                             bound_oregon_credit=bound_oregon_credit)
+                             bound_oregon_credit=bound_oregon_credit, oregon_ira_editor=editor)
             workbook_metadata.clear_revision_ids(root)
             changes[part]=pack(root); print(n,len(edits),flush=True)
         changes['xl/styles.xml'] = pack(style_root)
         app = read(src, 'docProps/app.xml')
-        private_oregon_trial = plan['cells'].get('Risk_Data', {}).get('Z2') in (
+        private_oregon_trial = risk_schema in (
             state_catalog.ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
         )
-        workbook_layout.apply_tab_order(wb, app, private_oregon_trial=private_oregon_trial)
+        workbook_layout.apply_tab_order(wb, app, private_oregon_trial=private_oregon_trial,
+                                        private_oregon_annual=private_oregon_annual)
         report_layout.install_print_names(wb)
         install_dashboard(src, authored, wb, changes, sp['Summary'], ap['Summary'])
         native_package.install(wb, changes, plan.get('native_names', {}),

@@ -1,5 +1,6 @@
 """Reconcile real ordered forms and the independent combined credit path."""
 
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass
@@ -96,8 +97,8 @@ class OregonOrderedCombinedIntakeTests(TestCase):
         self.assertTrue(options.test_ordered_state_catalog_combined_credit_intake)
         self.assertFalse(options.test_ordered_state_catalog_marketplace_native)
 
-    def reconcile(self, work: Workbook, sample: Sample) -> None:
-        """Independently price the literal budgets and preserve every carried liability and balance."""
+    def expected_years(self, sample: Sample) -> Iterator[dict[int, str | float]]:
+        """Independently price the fixture and carry its actual liabilities and balances."""
         joint = sample.filing == 'Joint'
         filing = 'MFJ' if joint else 'Single'
         basis, ira = map(money,(sample.brokerage,sample.ira))
@@ -132,12 +133,21 @@ class OregonOrderedCombinedIntakeTests(TestCase):
             prior_cost = prior_cost-old_paid+money(expenses)-bills_paid
             basis += residual-money(draw.taxable_draw)
             ira -= money(draw.traditional_draw)
-            settled = work[path.SETTLEMENT if elapsed else settlement.SHEET]
-            self.assertEqual(settled['B5'].value,'Funded' if draw.funded else 'Unfunded')
-            self.assertEqual(settled['B6'].value,year)
-            for row,value in ((13,draw.tax.premium_credit),(14,result.retirement_credit.credit),(17,paid_tax),
-                (19,old_paid),(20,expenses),(21,bills_paid),(22,prior_tax),(23,prior_cost),(32,basis),(35,ira)):
-                self.assertAlmostEqual(settled[f'B{row}'].value,float(value),places=6,msg=f'{year} B{row}')
+            amounts = {row:float(value) for row,value in (
+                (6,year),(13,draw.tax.premium_credit),(14,result.retirement_credit.credit),(15,draw.tax.tax_due),
+                (17,paid_tax),(19,old_paid),(20,expenses),(21,bills_paid),(22,prior_tax),(23,prior_cost),
+                (30,draw.taxable_draw),(32,basis),(34,draw.traditional_draw),(35,ira),
+            )}
+            yield {5:'Funded' if draw.funded else 'Unfunded',**amounts}
+
+    def reconcile(self, work: Workbook, sample: Sample) -> None:
+        """Compare the independent figures against each staged worksheet settlement."""
+        for sheet, amounts in zip((settlement.SHEET,path.SETTLEMENT),self.expected_years(sample),strict=True):
+            settled = work[sheet]
+            self.assertEqual(settled['B5'].value,amounts[5])
+            self.assertEqual(settled['B6'].value,amounts[6])
+            for row in (13,14,17,19,20,21,22,23,32,35):
+                self.assertAlmostEqual(settled[f'B{row}'].value,float(amounts[row]),places=6,msg=f'{sheet} B{row}')
 
     @skipUnless(SOFFICE, 'LibreOffice verifies the mapped Oregon output')
     def test_real_ordered_inputs_qualify_and_map_into_both_financial_years(self) -> None:

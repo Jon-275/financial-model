@@ -99,11 +99,9 @@ def _dollars(value: object, label: str) -> Decimal:
     return amount
 
 
-def _check_policy(raw: Workbook) -> None:
-    """Bind the approved federal input table and the dated Oregon amounts."""
-    _validate_full_calendar(raw)
-    _validate_marketplace_policy(raw)
-    wanted = {'B219': 1, 'B82': .5, 'B83': .26, 'B84': .28}
+def federal_inputs() -> dict[str, int | float | str]:
+    """Return the federal literals and rate formulas reviewed for this scope."""
+    wanted: dict[str, int | float | str] = {'B219': 1, 'B82': .5, 'B83': .26, 'B84': .28}
     wanted.update({f'B{row}': SCALARS[row][1] for row in range(231, 240)})
     for base in (6, 144):
         cumulative = Decimal(0)
@@ -112,6 +110,14 @@ def _check_policy(raw: Workbook) -> None:
             wanted[f'B{row}'] = float(cumulative)
             wanted[f'D{row}'] = f'=B{row}' if row == base else f'=B{row}-B{row-1}'
             wanted[f'E{row}'] = floor
+    return wanted
+
+
+def _check_policy(raw: Workbook) -> None:
+    """Bind the approved federal input table and the dated Oregon amounts."""
+    _validate_full_calendar(raw)
+    _validate_marketplace_policy(raw)
+    wanted = federal_inputs()
     table = raw['Tax_Tables']
     values = {cell.coordinate:cell.value for row in table.iter_rows(min_row=1,max_row=239,max_col=5)
               for cell in row if hasattr(cell,'coordinate') and cell.coordinate in wanted}

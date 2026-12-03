@@ -74,9 +74,9 @@ def check_refusal(unit: TestCase, book: Workbook, reason: str) -> None:
     unit.assertIsNone(book['Projection']['AT6'].value)
 
 
-def check_annual(unit: TestCase, book: Workbook, tables: TaxTables, inputs: dict) -> None:
+def check_annual(unit: TestCase, book: Workbook, tables: TaxTables, inputs: dict, *, schema: str = SCHEMA) -> None:
     """Independently settle each year and verify the signed federal/Kansas handoff."""
-    unit.assertEqual(book['Risk_Data']['Z2'].value, SCHEMA)
+    unit.assertEqual(book['Risk_Data']['Z2'].value, schema)
     unit.assertEqual(book['Market_Paths']['AL3'].value, ORDERED_PREVIEW_MARKET_DISABLED)
     unit.assertEqual(book['Risk_Data']['Z1'].value, 'invalid')
     unit.assertEqual(book['Inputs']['B129'].value, 'OK')
