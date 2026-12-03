@@ -37,6 +37,7 @@ import workbook_layout
 import workbook_guide
 import native_risk
 import oregon_combined_credit_quote
+import oregon_combined_credit_path
 import oregon_combined_credit_search
 import oregon_combined_credit_settlement
 import oregon_dated_settlement
@@ -759,6 +760,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Verify automatic annual funding with both Oregon credits.')
     states.add_argument('--test-oregon-combined-credit-settlement', action='store_true',
                         help='Settle both Oregon credits and carry closing balances for one dated year.')
+    states.add_argument('--test-oregon-combined-credit-path', action='store_true',
+                        help='Link the 2027 Oregon combined-credit settlement to projected 2028.')
     states.add_argument('--test-oregon-ordered-marketplace', action='store_true',
                         help='Use Plan Inputs and State Details for dated Oregon Marketplace estimates.')
     states.add_argument('--test-oregon-ordered-market-preflight', action='store_true',
@@ -817,6 +820,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_oregon_combined_credit_quote
             or options.test_oregon_combined_credit_funding
             or options.test_oregon_combined_credit_settlement
+            or options.test_oregon_combined_credit_path
             or options.test_oregon_ordered_marketplace
             or options.test_oregon_ordered_market_preflight
             or options.test_oregon_ordered_native_market
@@ -883,8 +887,9 @@ def main() -> None:
     combined_credit_settlement = options.test_oregon_combined_credit_settlement
     combined_credit_funding = options.test_oregon_combined_credit_funding or combined_credit_settlement
     combined_credit_quote = options.test_oregon_combined_credit_quote or combined_credit_funding
+    combined_credit_path = options.test_oregon_combined_credit_path
     with_oregon_settlement = (options.test_oregon_dated_settlement or with_oregon_full_horizon or with_marketplace
-                              or combined_credit_quote)
+                              or combined_credit_quote or combined_credit_path)
     with_oregon_preview = legacy_oregon or with_oregon_settlement
     catalog_runtime = options.test_state_catalog_runtime or options.test_ordered_state_catalog_runtime
     ordered_runtime = options.test_ordered_inputs_runtime or options.test_ordered_state_catalog_runtime
@@ -1088,6 +1093,8 @@ def main() -> None:
         oregon_combined_credit_search.configure(m, oregon_years, settlement=combined_credit_settlement)
     if combined_credit_settlement:
         oregon_combined_credit_settlement.configure(m)
+    if combined_credit_path:
+        oregon_combined_credit_path.configure(m, oregon_years)
     if with_kansas_invested:
         if kansas_years is None:
             raise ValueError('Invested Kansas trials require a dated cash plan.')

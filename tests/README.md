@@ -1075,6 +1075,24 @@ inactive in this private workbook.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_settlement
 ```
 
+### Link Oregon's 2027 settlement to projected 2028
+
+Build with `--test-oregon-combined-credit-path`. Enter the household in the
+2027 quote. Enter the new year's income, expenses, coverage, inflation,
+and IRA access limit in the dated 2028 sheets. The second year uses the
+same filing and IRA owner, advances each age by one, and links unpaid tax,
+unpaid expenses, brokerage basis, and IRA directly from the 2027 close.
+The settlement labels identify the policy basis for each year.
+
+Review both settlements. The 2028 result is withheld when the 2027 inputs
+are invalid or the carried brokerage value is too close to a cent or tax
+boundary to certify the selection. The normal Oregon projection and native
+market runner are outside this path.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_path
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use
