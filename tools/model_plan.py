@@ -1205,7 +1205,7 @@ def main() -> None:
     if shared_oregon_combined:
         assert ordinary_oregon_scope is not None
         oregon_shared_combined_route.scope(m, ordinary_oregon_scope)
-        oregon_shared_combined_route.settlement(m, wb)
+        oregon_shared_combined_route.settlement(m, wb, schema=state_catalog.ORDERED_SHARED_COMBINED_CREDIT_SCHEMA)
         put('Risk_Data', 'Z2', state_catalog.ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, 'note')
     if with_kansas_invested:
         if kansas_years is None:

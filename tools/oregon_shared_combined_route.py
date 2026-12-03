@@ -143,20 +143,25 @@ def scope(model: ModuleType, ordinary_scope: str) -> None:
               '"Check Oregon combined-credit inputs")', 'note')
 
 
-def settlement(model: ModuleType, baseline: ModuleType) -> None:
+def settlement(model: ModuleType, baseline: ModuleType, *, schema: str | None = None) -> None:
     """Keep the common settlement coherent when any dated selection is withheld."""
     model.put('Cash_Flow','AX4','Oregon retirement-income credit','header')
+    outputs = (
+        ('Cash_Flow', ('C','M','N','O','P','Q','R','S','T','U','V','Y','Z','AC','AD','AE','AF','AG',
+                       'AH','AI','AJ','AK','AL','AS','AT','AU','AV','AW')),
+        ('Projection', ('M','Q','Z','BB','BC','BD','BE','BH','BJ','BN','BO','BR')),
+    )
+    if schema == ORDERED_SHARED_COMBINED_CREDIT_SCHEMA:
+        # The ACA premium credit already checks for a numeric cash settlement.
+        # The other MAGI and net-cost formulas need the same selection boundary.
+        outputs += (('Healthcare', ('S','AC','AD','AF')), ('Projection', ('BL','BM')))
     for year in (FIRST_YEAR,LAST_YEAR):
         selection = Selection(year)
         row = FIRST_ROW + year - FIRST_YEAR
         valid = f'OR(NOT({ACTIVE}),{selection.ready()})'
         # These amounts depend on the chosen candidate and must not expose
         # zero or a partial ordinary ledger when a combined proof refuses.
-        for sheet, columns in (
-            ('Cash_Flow', ('C','M','N','O','P','Q','R','S','T','U','V','Y','Z','AC','AD','AE','AF','AG',
-                           'AH','AI','AJ','AK','AL','AS','AT','AU','AV','AW')),
-            ('Projection', ('M','Q','Z','BB','BC','BD','BE','BH','BJ','BN','BO','BR')),
-        ):
+        for sheet, columns in outputs:
             for column in columns:
                 address = f'{column}{row}'
                 original = model.cells[sheet].get(address) or baseline[sheet][address].value
