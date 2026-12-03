@@ -8,17 +8,17 @@ import oregon_combined_credit_bound as bound
 import oregon_combined_credit_path as path
 import oregon_combined_credit_quote as quote
 import oregon_combined_credit_search as search
+import oregon_shared_marketplace_cutoff as cutoff
 import oregon_shared_wide_prefix as wide
+from funding_search import ROWS, detail_address
 from input_order import ENTRIES, SHEET as PLAN_INPUTS
 from oregon_dated_settlement import Year
 from oregon_shared_exhaustive_search import FIRST, LAST, _column
-from state_catalog import ORDERED_SHARED_COMBINED_CREDIT_SCHEMA
+from state_catalog import ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA
 
 FIRST_YEAR, LAST_YEAR = 2027, 2028
 FIRST_ROW = 6
 READY = f"EXACT('{bound.SHEET}'!$B$2,\"Current\")"
-SCHEMA = (f'AND(NOT(_xlfn.ISFORMULA(Risk_Data!$Z$2)),'
-          f'EXACT(Risk_Data!$Z$2,"{ORDERED_SHARED_COMBINED_CREDIT_SCHEMA}"))')
 STATE = 'EXACT(Inputs!$B$136,"OR")'
 # The older ordinary scope still validates account order, ages and withdrawals.
 _ORDINARY_CELL = f"'{bound.SHEET}'!$B$4"
@@ -26,6 +26,12 @@ ORDINARY = f'AND(_xlfn.ISFORMULA({_ORDINARY_CELL}),ISLOGICAL({_ORDINARY_CELL}),{
 ACTIVE = f'AND({STATE},NOT({ORDINARY}))'
 _CASH_TOLERANCE = '0.00000002'
 _CASH = Callable[[str], str]
+_EARLY_PREVIEWS = (ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA)
+
+
+def _schema_check(schema: str) -> str:
+    """Check this exact ordered private workbook identity."""
+    return f'AND(NOT(_xlfn.ISFORMULA(Risk_Data!$Z$2)),EXACT(Risk_Data!$Z$2,"{schema}"))'
 
 
 def _ref(sheet: str, row: int) -> str:
@@ -83,6 +89,7 @@ class Selection:
 def select(
     model: ModuleType, year: Year, years: dict[int, Year], *,
     p: _CASH, prior: _CASH, cash: _CASH, health: _CASH, active: str,
+    schema: str = ORDERED_SHARED_COMBINED_CREDIT_SCHEMA,
 ) -> Selection:
     """Build the certified selection from actual pre-selection annual inputs."""
     selection = Selection(year.year)
@@ -105,7 +112,7 @@ def select(
         'carry_verified': 'FALSE()' if first else Selection(FIRST_YEAR).ready(),
     }
     worksheet_checks = [
-        ACTIVE, active, READY, SCHEMA,
+        ACTIVE, active, READY, _schema_check(schema),
         f'OR(EXACT({p("E")},"Bridge"),EXACT({p("E")},"Pre-Medicare"))',
         f'{cash("E")}=0', f'{cash("J")}=0',
         f'Asset_Allocation!$C$99=0', f'Asset_Allocation!$C$100=0',
@@ -122,12 +129,19 @@ def select(
     model.put(selection.sheet, 'A3', basis, 'report_caption')
     model.put(selection.sheet, 'B13', f'=IFERROR(AND({",".join(worksheet_checks)}),FALSE())')
     model.MODULES.append(selection.sheet)
-    wide.configure(model,selection.sheet,year,years,live=facts.__getitem__,signed=signed,receipt_ready='$B$13',
-                   opening_spouse_age=None if first else _ref(quote.SHEET,19))
+    compiler = cutoff.configure if schema == ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA else wide.configure
+    compiler(model,selection.sheet,year,years,live=facts.__getitem__,signed=signed,receipt_ready='$B$13',
+             opening_spouse_age=None if first else _ref(quote.SHEET,19))
+    if schema in _EARLY_PREVIEWS:
+        # These controls read the opening capacity or the quote inputs before a candidate exists.
+        gate = READY if first else f'AND({READY},{prior_ready()})'
+        for address, fallback in (('T2','""'), ('V2','""'), (f'C{wide.BROKER}','FALSE()')):
+            if original := model.cells[selection.sheet].get(address):
+                model.put(selection.sheet,address,f'=IF({gate},{original[1:]},{fallback})')
     return selection
 
 
-def scope(model: ModuleType, ordinary_scope: str) -> None:
+def scope(model: ModuleType, ordinary_scope: str, *, schema: str = ORDERED_SHARED_COMBINED_CREDIT_SCHEMA) -> None:
     """Admit current raw combined facts before any annual formula is evaluated."""
     checks = []
     for row in (26,32,33):
@@ -138,7 +152,7 @@ def scope(model: ModuleType, ordinary_scope: str) -> None:
     model.put(bound.SHEET,'A4','No opening IRA or contributions','label')
     model.put(bound.SHEET,'B4',f'=IFERROR(AND({",".join(checks)}),FALSE())')
     model.put('Inputs', 'B147',
-              f'=IFERROR(IF({ACTIVE},IF({SCHEMA},IF({READY},"OK",\'{bound.SHEET}\'!$B$2),'
+              f'=IFERROR(IF({ACTIVE},IF({_schema_check(schema)},IF({READY},"OK",\'{bound.SHEET}\'!$B$2),'
               f'"Restore the Oregon workbook version"),{ordinary_scope[1:]}),'
               '"Check Oregon combined-credit inputs")', 'note')
 
@@ -151,10 +165,15 @@ def settlement(model: ModuleType, baseline: ModuleType, *, schema: str | None = 
                        'AH','AI','AJ','AK','AL','AS','AT','AU','AV','AW')),
         ('Projection', ('M','Q','Z','BB','BC','BD','BE','BH','BJ','BN','BO','BR')),
     )
-    if schema == ORDERED_SHARED_COMBINED_CREDIT_SCHEMA:
-        # The ACA premium credit already checks for a numeric cash settlement.
-        # The other MAGI and net-cost formulas need the same selection boundary.
-        outputs += (('Healthcare', ('S','AC','AD','AF')), ('Projection', ('BL','BM')))
+    early_preview = schema in _EARLY_PREVIEWS
+    if early_preview:
+        # These are closing amounts or calculations that need a settled withdrawal.
+        # The Roth access inputs through T still have to be usable during selection.
+        outputs += (
+            ('Cash_Flow', ('W',)), ('Projection', ('BF','BI','BL','BM','CF')),
+            ('Healthcare', ('S','AC','AD','AF')),
+            ('Roth_Access', 'U V W X Y Z AA AB AC AD AE AF AG AH AI AJ AK AL AM AN AO AP'.split()),
+        )
     for year in (FIRST_YEAR,LAST_YEAR):
         selection = Selection(year)
         row = FIRST_ROW + year - FIRST_YEAR
@@ -175,8 +194,56 @@ def settlement(model: ModuleType, baseline: ModuleType, *, schema: str | None = 
         old_check = model.cells['Cash_Flow'][check][1:]
         model.put('Cash_Flow',check,model.active(row,f'IF({valid},{old_check},"Review")'))
         model.put('Cash_Flow',f'AX{row}',f'=IF(AND({ACTIVE},{selection.ready()}),{selection.work(8)},"")','cents')
+    if early_preview:
+        _withhold_second_opening(model, baseline)
+        gate_private_search(model)
+        _withhold_preview_trial_selection(model)
     trial_status = model.cells['Risk_Trials']['C7'][1:]
     model.put('Risk_Trials','C7',f'=IF({ACTIVE},0,{trial_status})')
+
+
+def prior_ready() -> str:
+    """Require a certified first settlement and a numeric closing IRA balance."""
+    return f'OR(NOT({ACTIVE}),AND({Selection(FIRST_YEAR).ready()},ISNUMBER(Projection!$BE${FIRST_ROW})))'
+
+
+def _withhold_second_opening(model: ModuleType, baseline: ModuleType) -> None:
+    """Stop opening arithmetic when the prior certified closing balance is absent."""
+    prior = prior_ready()
+    row = FIRST_ROW + 1
+    for sheet, columns in (
+        ('Cash_Flow', ('J','K','AA')),
+        ('Projection', ('U','X','AC','AF')),
+        ('Roth_Access', 'DEFGHIJKLMNOPQRST'),
+    ):
+        for column in columns:
+            address = f'{column}{row}'
+            original = model.cells[sheet].get(address) or baseline[sheet][address].value
+            assert isinstance(original,str) and original.startswith('='), (sheet,address)
+            model.put(sheet,address,f'=IF({prior},{original[1:]},"")')
+
+
+def gate_private_search(model: ModuleType) -> None:
+    """Keep unsigned or unrolled auxiliary search banks dormant."""
+    for sheet, ready in (
+        (search.BANK,READY),
+        (path.BANK,f'AND({READY},OR(EXACT(\'{path.settlement.SHEET}\'!$B$5,"Funded"),'
+                   f'EXACT(\'{path.settlement.SHEET}\'!$B$5,"Unfunded")))'),
+    ):
+        for address, original in tuple(model.cells[sheet].items()):
+            if isinstance(original,str) and original.startswith('='):
+                model.put(sheet,address,f'=IF({ready},{original[1:]},"")')
+
+
+def _withhold_preview_trial_selection(model: ModuleType) -> None:
+    """Do not feed an annual selected request into the disabled trial grid."""
+    sheet = 'Trial_Funding_Calc'
+    for row in (FIRST_ROW, FIRST_ROW+1):
+        final = model.group(row) + ROWS - 1
+        for column in 'ABCD':
+            address = detail_address(f'{column}{final}')
+            original = model.cells[sheet][address]
+            model.put(sheet,address,f'=IF({ACTIVE},"",{original[1:]})')
 
 
 def editor_status(model: ModuleType) -> None:

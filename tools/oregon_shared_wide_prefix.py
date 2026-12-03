@@ -57,11 +57,11 @@ def _negative(cell: str) -> str:
     return f'IF(ISNUMBER({cell}),NOT(GESTEP({cell},-{EPSILON})),FALSE())'
 
 
-def _regimes(year: Year) -> str:
+def _regimes(year: Year, start: int = FIRST, stop: int = PREFIX) -> str:
     """Prove that the whole prefix stays on one side of each modeled jump."""
-    low, high = _at(FIRST,34), _at(PREFIX,34)
-    fpl = _at(FIRST,35)
-    joint = f'EXACT({_at(FIRST,16)},"Joint")'
+    low, high = _at(start,34), _at(stop,34)
+    fpl = _at(start,35)
+    joint = f'EXACT({_at(start,16)},"Joint")'
     fiscal = tuple(_federal_agi_boundaries(flag) for flag in (False, True))
 
     def same_side(left: str, right: str, edge: str, *, inclusive: bool) -> str:
@@ -71,7 +71,7 @@ def _regimes(year: Year) -> str:
         return f'GESTEP({edge},{left})=GESTEP({edge},{right})'
 
     checks = [
-        _same(fpl, _at(PREFIX,35)), f'{fpl}>0', f'GESTEP({high},{low})',
+        _same(fpl, _at(stop,35)), f'{fpl}>0', f'GESTEP({high},{low})',
         *(same_side(f'100*{low}',f'100*{high}',f'{int(Decimal(edge)*100)}*{fpl}',inclusive=edge!='4')
           for edge in CASH_BREAKS),
     ]
@@ -82,7 +82,7 @@ def _regimes(year: Year) -> str:
     # Federal liability is nondecreasing and ACA is nonincreasing inside
     # the matched regimes. Their capped difference has slope below one.
     # State taxable income is therefore nondecreasing between these quotes.
-    taxable_start, taxable_end = _at(FIRST,45), _at(PREFIX,45)
+    taxable_start, taxable_end = _at(start,45), _at(stop,45)
     checks.append(f'GESTEP({taxable_end},{taxable_start})')
     for offset in range(3):
         edge = f'IF({joint},{year.schedule(f"A{27+offset}")},{year.schedule(f"A{21+offset}")})'
@@ -90,6 +90,28 @@ def _regimes(year: Year) -> str:
     rates = ','.join(year.schedule(f'D{row}') for row in (*range(21,25),*range(27,31)))
     checks.extend((f'COUNT({rates})=8',f'MIN({rates})>=0',f'MAX({rates})<={_STATE_RATE}'))
     return f'AND({",".join(checks)})'
+
+
+def _narrow(
+    put: Callable[[str, str], None], candidate: Callable[..., None], *, lower: str, upper: str,
+) -> None:
+    """Narrow the certified bracket to one cent and quote its predecessor."""
+    for row in range(BISECTION,ROOT):
+        previous = row-1
+        prior = '$T$8' if row == BISECTION else f'P{previous}'
+        low, high = (lower,upper) if row == BISECTION else (f'N{previous}',f'O{previous}')
+        put(f'K{row}', f'IF({prior},{low},"")')
+        put(f'L{row}', f'IF({prior},{high},"")')
+        put(f'M{row}', f'IF({prior},INT((K{row}+L{row})/2),"")')
+        candidate(row, kind='cent', request=f'M{row}/100', reachable=f'AND({prior},K{row}<L{row})')
+        up, down = _positive(f'G{row}'), _negative(f'G{row}')
+        put(f'P{row}', f'IF({prior},IF(C{row},AND(F{row},OR({up},{down})),TRUE()),FALSE())')
+        put(f'N{row}', f'IF(P{row},IF({down},M{row}+1,K{row}),"")')
+        put(f'O{row}', f'IF(P{row},IF({up},M{row},L{row}),"")')
+    final = ROOT-1
+    put('T9', f'IF(P{final},AND(ISNUMBER(N{final}),N{final}=O{final}),FALSE())')
+    candidate(ROOT, kind='cent', request=f'N{final}/100', reachable=f'AND($T$9,N{final}<{upper})')
+    candidate(PRIOR, kind='cent', request=f'(N{final}-1)/100', reachable=f'AND($T$9,N{final}>{lower})')
 
 
 def configure(
@@ -143,22 +165,7 @@ def configure(
     put('T8', f'AND(T7,{_positive(end_margin)})')
     candidate(BROKER, kind='brokerage', request=broker_end,
               reachable=f'AND($T$8,{brokerage}>0,{broker_end}<$T$2)')
-    for row in range(BISECTION,ROOT):
-        previous = row-1
-        prior = '$T$8' if row == BISECTION else f'P{previous}'
-        low, high = ('$B$3','$T$4') if row == BISECTION else (f'N{previous}',f'O{previous}')
-        put(f'K{row}', f'IF({prior},{low},"")')
-        put(f'L{row}', f'IF({prior},{high},"")')
-        put(f'M{row}', f'IF({prior},INT((K{row}+L{row})/2),"")')
-        candidate(row, kind='cent', request=f'M{row}/100', reachable=f'AND({prior},K{row}<L{row})')
-        up, down = _positive(f'G{row}'), _negative(f'G{row}')
-        put(f'P{row}', f'IF({prior},IF(C{row},AND(F{row},OR({up},{down})),TRUE()),FALSE())')
-        put(f'N{row}', f'IF(P{row},IF({down},M{row}+1,K{row}),"")')
-        put(f'O{row}', f'IF(P{row},IF({up},M{row},L{row}),"")')
-    final = ROOT-1
-    put('T9', f'IF(P{final},AND(ISNUMBER(N{final}),N{final}=O{final}),FALSE())')
-    candidate(ROOT, kind='cent', request=f'N{final}/100', reachable=f'AND($T$9,N{final}<$T$4)')
-    candidate(PRIOR, kind='cent', request=f'(N{final}-1)/100', reachable=f'AND($T$9,N{final}>$B$3)')
+    _narrow(put,candidate,lower='$B$3',upper='$T$4')
     proof = (
         f'AND(T9,IF(C{ROOT},AND(F{ROOT},{_positive(f"G{ROOT}")}),TRUE()),'
         f'IF(C{PRIOR},AND(F{PRIOR},{_negative(f"G{PRIOR}")}),TRUE()),'
