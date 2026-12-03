@@ -11,7 +11,10 @@ from .funding import FundingInputs
 from .oregon_calendar import OregonPolicyCalendar
 from .oregon_funding import OregonCandidatePricer
 from .oregon_guarded_search import _MAX_DOLLARS
-from .oregon_ira_credit_funding import OregonIraCreditFundingResult, OregonIraFundingFacts, solve_oregon_ira_credit_funding
+from .oregon_ira_credit_funding import (
+    OregonIraCreditFundingResult, OregonIraExactCash, OregonIraExactMarketplace, OregonIraFundingFacts,
+    solve_oregon_ira_credit_funding,
+)
 from .oregon_marketplace import OregonMarketplaceCoverage, _PUBLISHED_GUIDELINE
 from .oregon_retirement_income_credit import OregonRetirementIncomeCreditQuote
 from .oregon_signed_funding import OregonSignedFundingResult
@@ -75,6 +78,17 @@ class FlexibleOregonPath:
 
 
 @dataclass(frozen=True, slots=True)
+class OregonSampledCpi:
+    """Record the separate annual indices and exact credit used on the sampled path."""
+
+    rate: Fraction
+    price_index: Fraction
+    federal_index: Fraction
+    marketplace_guideline: Fraction
+    premium_credit: Fraction
+
+
+@dataclass(frozen=True, slots=True)
 class SettledMarketYear:
     """Keep the dated quote and exact cash carry from its decimal amounts."""
 
@@ -85,6 +99,7 @@ class SettledMarketYear:
     unpaid_tax: Fraction
     unpaid_spending: Fraction
     living_cut: Fraction
+    sampled_cpi: OregonSampledCpi | None = None
 
     @property
     def funding(self) -> OregonSignedFundingResult:
@@ -126,6 +141,13 @@ def _quote_amount(value: Fraction, label: str) -> float:
     return numeric
 
 
+def _observed_cpi(value: float) -> Fraction:
+    """Preserve the observed binary64 rate, allowing deflation above -100%."""
+    if type(value) not in (int, float) or not isfinite(value) or not -1 < value <= 1:
+        raise ValueError('Oregon sampled inflation is outside the guarded range.')
+    return Fraction(value)
+
+
 def _household(plan: CombinedOregonPath) -> None:
     """Check retirement ages, filing and the single IRA owner for both years."""
     joint=plan.filing=='MFJ'
@@ -141,16 +163,15 @@ def _household(plan: CombinedOregonPath) -> None:
 
 def settle_oregon_path(
     plan: CombinedOregonPath, market: tuple[MarketYear,...], *, tables: TaxTables, calendar: OregonPolicyCalendar,
-    sampled_ira: bool = False, flex: FlexibleOregonPath | None = None,
+    sampled_ira: bool = False, flex: FlexibleOregonPath | None = None, sampled_cpi: bool = False,
 ) -> tuple[SettledMarketYear, ...]:
     """Roll both verified years or raise without returning a partial path.
 
-    This reference covers the combined IRA and Marketplace quote with fixed
-    CPI and medical inflation at the same rate. The actual IRA returns can
-    differ by year. Brokerage stays at cost and there are no other accounts
-    or income sources. Sampled IRA mode preserves the supplied binary64
-    observations exactly. A flexible path changes current living costs only
-    after comparing verified prior balances.
+    The combined IRA and Marketplace quote applies the same CPI to bills and
+    premiums. The default uses fixed CPI. Sampled CPI and IRA modes preserve
+    their binary64 observations exactly when selected. Brokerage stays at cost
+    and there are no other accounts or income sources. A flexible path changes
+    current living costs only after comparing verified prior balances.
     """
     if not isinstance(plan,CombinedOregonPath) or not isinstance(calendar,OregonPolicyCalendar):
         raise ValueError('Use a confirmed Oregon cash plan and fiscal calendar.')
@@ -167,8 +188,10 @@ def settle_oregon_path(
     published=tables._cells.get('B219')
     if type(published) not in (int,float) or published!=1:
         raise ValueError('Restore the published federal tax tables.')
-    cpi=tuple(_rate(step.inflation,'inflation',0) for step in market)
-    if cpi[0]!=cpi[1]:
+    if type(sampled_cpi) is not bool:
+        raise ValueError('Choose fixed or sampled inflation explicitly.')
+    cpi=tuple(_observed_cpi(step.inflation) if sampled_cpi else _rate(step.inflation,'inflation',0) for step in market)
+    if not sampled_cpi and cpi[0]!=cpi[1]:
         raise ValueError('The guarded Oregon path requires fixed CPI in both cash years.')
     if type(sampled_ira) is not bool:
         raise ValueError('Choose a fixed-rate or sampled Oregon IRA path explicitly.')
@@ -195,6 +218,12 @@ def settle_oregon_path(
     unpaid_tax=unpaid_spending=Fraction(0)
     settled=[]
     tax_index=Fraction(1)
+    exact_tax_lineage = True
+
+    def quote_amount(value: Fraction, label: str) -> float:
+        """Widen the tax representation only when the cash search also receives exact inputs."""
+        return float(value) if sampled_cpi else _quote_amount(value, label)
+
     for elapsed,(item,step,ira_return) in enumerate(zip(plan.dated_cash,market,returns,strict=True),1):
         tax_index*=1+cpi[elapsed-1]
         ordinary,expenses,actual,benchmark=(
@@ -208,45 +237,68 @@ def settle_oregon_path(
         guideline=Fraction(_PUBLISHED_GUIDELINE[plan.filing])*(1+cpi[0] if elapsed==2 else 1)
         primary=plan.primary_opening_age+elapsed
         spouse=plan.spouse_opening_age+elapsed if plan.spouse_opening_age is not None else None
-        year_tax=tables.for_year(step.year,float(cpi[0]),float(tax_index),plan.filing,primary,spouse or 0)
+        federal_index = tax_index / (1 + cpi[0])
+        # Published 2027 federal tables are already indexed through 2027.
+        # Give the federal-only builder the remaining exact factor cast once.
+        year_tax = (tables.for_year(step.year, 0, float(federal_index), plan.filing, primary, spouse or 0)
+                    if sampled_cpi else
+                    tables.for_year(step.year, float(cpi[0]), float(tax_index), plan.filing, primary, spouse or 0))
         policy=calendar.for_year(step.year,federal_tax=year_tax)
-        income=_quote_amount(ordinary,'ordinary cash')
-        aca=tuple(_quote_amount(value,label) for value,label in (
+        income=quote_amount(ordinary,'ordinary cash')
+        aca=tuple(quote_amount(value,label) for value,label in (
             (actual,'eligible premium'),(benchmark,'benchmark premium'),(guideline,'poverty guideline'),
         ))
         pricer=OregonCandidatePricer(year=step.year,filing_status=plan.filing,federal_tax=year_tax,income=TaxInputs(income),
             primary_age=primary,spouse_age=spouse,income_forecast=policy.income_forecast,
             aca_actual=aca[0],aca_benchmark=aca[1],aca_fpl=aca[2])
-        taxable_available=_quote_amount(brokerage,'carried brokerage')
-        traditional_available=float(ira) if sampled_ira else _quote_amount(ira,'carried IRA')
-        cash=FundingInputs(cash_income=income,required_spending=_quote_amount(expenses+unpaid_spending,'required spending'),
-            hsa_paid=0,opening_tax_payable=_quote_amount(unpaid_tax,'carried tax'),taxable_available=taxable_available,
+        taxable_available=quote_amount(brokerage,'carried brokerage')
+        traditional_available=float(ira) if sampled_ira else quote_amount(ira,'carried IRA')
+        spending_due=expenses+unpaid_spending
+        cash=FundingInputs(cash_income=income,required_spending=quote_amount(spending_due,'required spending'),
+            hsa_paid=0,opening_tax_payable=quote_amount(unpaid_tax,'carried tax'),taxable_available=taxable_available,
             traditional_available=traditional_available,roth_available=0,mandatory=0,headroom=0,
             opening_traditional=traditional_available,basis_ratio=1,requested_conversion=0,order=1,
             conversion_allowed=False,aca_actual=aca[0],aca_benchmark=aca[1],aca_fpl=aca[2])
         owner=OregonIraFundingFacts(traditional_owner=plan.ira_owner,primary_year_end_age=primary,
                                     spouse_year_end_age=spouse,nonpension_household_income=income)
-        result=solve_oregon_ira_credit_funding(pricer,cash,owner,marketplace_coverage=item.coverage,
-                                                first_year_inflation=float(cpi[0]) if elapsed==2 else None,
-                                                exact_traditional_capacity=ira if sampled_ira else None)
+        prior_cpi = cpi[0] if elapsed == 2 else None
+        # A later exact tax cannot recover uncertainty in carried prior cash.
+        exact_federal_index = federal_index if exact_tax_lineage else None
+        result=solve_oregon_ira_credit_funding(
+            pricer, cash, owner, marketplace_coverage=item.coverage,
+            first_year_inflation=float(prior_cpi) if prior_cpi is not None else None,
+            exact_traditional_capacity=ira if sampled_ira or sampled_cpi else None,
+            exact_cash=OregonIraExactCash(brokerage, spending_due, unpaid_tax) if sampled_cpi else None,
+            exact_marketplace=OregonIraExactMarketplace(ordinary, actual, benchmark, prior_cpi, exact_federal_index)
+            if sampled_cpi else None,
+        )
         selected=result.funding
-        # The search reports binary floats. Reconstruct exact account draws
-        # from its chosen cent or from the known economic endpoint.
-        request=Fraction(str(selected.requested_draw))
-        if selected.taxable_draw==taxable_available and selected.traditional_draw==traditional_available:
-            drawn_broker,drawn_ira=brokerage,ira
+        sampled = None
+        if sampled_cpi:
+            credit = result.exact_premium_credit
+            if credit is None:
+                raise ArithmeticError('The sampled Oregon quote is missing its exact Marketplace credit.')
+            drawn_broker, drawn_ira = result.exact_brokerage_draw, result.exact_traditional_draw
+            sampled = OregonSampledCpi(cpi[elapsed - 1], tax_index, federal_index, guideline, credit)
         else:
-            drawn_broker=min(brokerage,request)
-            drawn_ira=min(ira,max(Fraction(0),request-drawn_broker))
-        if (float(drawn_broker),float(drawn_ira))!=(selected.taxable_draw,selected.traditional_draw):
-            raise ValueError('The selected Oregon draw does not match its exact account allocation.')
-        available=ordinary+drawn_broker+drawn_ira+Fraction(str(selected.tax.premium_credit))
-        tax_due=unpaid_tax+Fraction(str(selected.tax.tax_due))
+            # Preserve the existing decimal quote reconstruction at both endpoints.
+            request=Fraction(str(selected.requested_draw))
+            if selected.taxable_draw==taxable_available and selected.traditional_draw==traditional_available:
+                drawn_broker,drawn_ira=brokerage,ira
+            else:
+                drawn_broker=min(brokerage,request)
+                drawn_ira=min(ira,max(Fraction(0),request-drawn_broker))
+            if (float(drawn_broker),float(drawn_ira))!=(selected.taxable_draw,selected.traditional_draw):
+                raise ValueError('The selected Oregon draw does not match its exact account allocation.')
+            credit=Fraction(str(selected.tax.premium_credit))
+        available=ordinary+drawn_broker+drawn_ira+credit
+        current_tax = Fraction(str(selected.tax.tax_due)) if result.exact_tax_due is None else result.exact_tax_due
+        exact_tax_lineage = result.exact_tax_due is not None
+        tax_due=unpaid_tax+current_tax
         tax_paid=min(tax_due,available)
-        spending_due=unpaid_spending+expenses
         spending_paid=min(spending_due,available-tax_paid)
         brokerage=brokerage-drawn_broker+available-tax_paid-spending_paid
         ira=(ira-drawn_ira)*(1+ira_return)
         unpaid_tax,unpaid_spending=tax_due-tax_paid,spending_due-spending_paid
-        settled.append(SettledMarketYear(step.year,result,brokerage,ira,unpaid_tax,unpaid_spending,living_cut))
+        settled.append(SettledMarketYear(step.year,result,brokerage,ira,unpaid_tax,unpaid_spending,living_cut,sampled))
     return tuple(settled)

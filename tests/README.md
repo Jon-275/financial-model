@@ -240,6 +240,74 @@ Mac Excel 16.115.26112215 recalculated, saved and reopened the five fictional ca
 | joint-2207 | `729c82d89b70731fb78b17d9ee93da89737abfe1c831b12b1c3b4233ea175a8e` | `0d63fc48a9ee847a2e62a00bc36326908bec635886272b34a4323c44151f789e` |
 | single-full-horizon-2204 | `b94557bc4ab922d84aecd42e0702fa21262f53410af4e409c23f8bee6f88a042` | `288705466489a32b4ca9a600524c68b2c80a453cbcad6f534ddd9ab9e0788660` |
 
+## Verify Kansas Social Security and invested brokerage together
+
+Build the private annual workbook with `--test-kansas-invested-social-security`. In **Inputs**, confirm the brokerage tax facts and enter the full annual retirement benefit and claim age. This preview uses one start year for a Joint household. A claim starts after retirement at a whole age from 62 to 70. Both Joint filers must reach 62 by that first benefit year.
+
+**Projection** shows the realized gain or loss, federal loss carryover, taxable benefit and Kansas income tax. A taxable sale can change how much of the benefit enters federal adjusted gross income. The Kansas calculation subtracts that included amount, while **Cash_Flow** uses the full benefit to pay bills. [IRS Publication 915, Worksheet 1](https://www.irs.gov/publications/p915) · [IRS Schedule D instructions](https://www.irs.gov/instructions/i1040sd) · [K.S.A. 79-32,117 as amended by 2026 SB 300, section 2](https://www.sos.ks.gov/publications/sessionlaws/2026/Chapter-154-SB-300.html)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_invested_social_security.py'
+PYTHONPATH=tools:tests python3 tests/test_risk_kansas_invested_social_security.py single /path/to/single.xlsx --stage /path/to/combined.xlsx
+PYTHONPATH=tools:tests python3 tests/test_risk_kansas_invested_social_security.py single /path/to/single-save.xlsx
+```
+
+Use `joint` for the Joint fixture or `before-retirement` to check a withheld settlement. The fixtures are fictional. The checker follows each cash year from the loss through a later gain, then checks the federal inclusion, Kansas subtraction and annual cash against independent calculations. Trial inspection and saved markets use separate workbook qualification.
+
+Calc matched eight cash years. At age 67, the Single sale moved provisional income from $20,016.43 to $26,391.88, putting $695.94 of the benefit into federal income. The Joint sale moved provisional income from $42,209.31 to $45,392.40 and brought the federally taxable benefit to $7,183.54. Kansas subtracted the full federal inclusion in both cases. Unsupported claim ages or mismatched federal and Kansas basis withheld the annual settlement.
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened the two profiles and the early-claim case on November 30, 2026. The independent reference matched eight cash years, including the federal benefit inclusion, Kansas subtraction, brokerage basis and signed loss carryover. Excel withheld settlement when benefits were scheduled before retirement. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| single | `e23688eeac338542d7e1ba9fb8a3dc6d9ef7161e26c17ecdccd8d68b9cfe8028` | `9308001c3af1bc42b47fd6deb7c1a3a6815349c106d8366a2c77d74b2b77bf71` |
+| joint | `c55032404019022226f208a6b2a7af0520ce64c37e03a552594542c446c3cd2d` | `f96fe3429e89403132d2d998dd0ebe54f08f84ac928f93e37ecaebbe42738c7a` |
+| before-retirement | `db18b76fc87ec5d713dcafe8cdb2b6d2ce586f8190bff3a814103e1cf13011e5` | `54af7c4cc71431cb0290f60d81dfb2a3e9a93f00aa396c8a0f2d246aec83921c` |
+
+## Verify Kansas invested benefit trials
+
+Build with `--test-kansas-invested-benefit-trials`. Confirm the brokerage tax facts, benefit amount and first full benefit age for the active household. On **Risk_Trials**, enter a seeded fixed or flexible pair or one of the 33 standard stresses. The early-loss codes are 2001–2013 for fixed spending and 2101–2113 for flexible spending. Codes 2201–2207 cover inflation, longer lives, combined shocks and medical spending. Row 7 shows the settlement status. **Trial_Projection** shows the selected brokerage sale, loss carry, federal benefit inclusion and Kansas state tax.
+
+The selected path uses its own price index to start the benefit and retains the highest benefit price index reached since the claim. The worksheet checks that each trial keeps the admitted benefit and claim age and uses the preceding year's settled loss. An incorrect price, benefit or carry withholds that year and later results. This private workbook inspects one live path at a time.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_invested_benefit_trials.py'
+KANSAS_INVESTED_BENEFIT_STRESS_MATRIX=all PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_kansas_invested_benefit_trials.py'
+PYTHONPATH=tools:tests python3 tests/test_risk_kansas_invested_benefit_trials.py joint-seeded /path/to/joint.xlsx --stage /path/to/authored.xlsx
+PYTHONPATH=tools:tests python3 tests/test_risk_kansas_invested_benefit_trials.py joint-seeded /path/to/joint-save.xlsx
+```
+
+Calc matched all 33 standard stresses for both profiles and the separate seeded and long-horizon cases. It compared 586 trial cash years against the independent reference. At age 69 the Single longevity case applied a $1,267.93 Medicare surcharge using the age-67 return, then took its first required distribution at age 73. The combined Joint stress applied its first surcharge at primary age 71 and took the first required distribution from the spouse at age 73, when the primary filer was 75. Both paths retained benefits through age 105.
+
+In the seeded Single case a $19,623.61 gain used $2,425.08 of carried loss, and $11,180.21 of the benefit entered federal income. In the seeded Joint case the corresponding amounts were $8,079.99, $679.10 and $11,890.64. Kansas subtracted the federal benefit inclusion in both cases. In the deflation case the gross benefit stayed at $13,833.38 after the price index fell. Eight cases withheld results for invalid selectors, age or claim facts, a worthless security, or a changed benefit link, index or loss carry.
+
+In the first live preview, Mac Excel 16.115.26112215 saved and reopened both seeded profiles, the
+deflation case and the altered benefit index on November 30, 2026. The
+independent comparison matched the federal benefit inclusion, Kansas tax,
+brokerage basis and loss carry. Excel withheld the affected trial year
+when the benefit index did not match. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single seeded | `e3c57ac01a1ee15dd4f432a7966ad413500544e3aa8a0c8c19cb0848cbd753c2` | `dcc4d0b25651e07b60d93fe5252274821a4065a5016f7b04e0ba86f96522f3a8` |
+| Joint seeded flexible | `215a5338b539b10034b82010d72cd62451d4829e21e95137387c0829da27bdd1` | `43a4e6a07d04c29dc97e7a258e35bd742a772fe602df3c0a745ab54210583256` |
+| Single deflation | `3d0fb57a7a929e8bcec10f02397e46eb231530412968e51016461d38d4a11ed9` | `cf515eaccb8c1974e5cf1476c640e9bd9dad0f12886fc8b9c3a2d382ea7f2fcc` |
+| Altered benefit index | `2b720dc05355b0e7a7d69580dbe8005e6380e9f35f2c94e01451b782688d5066` | `0bb675f723c3d5a10eb843224b8146e83ad6acce35fb7cac923e73c492242aac` |
+
+Mac Excel 16.115.26112215 also saved and reopened four standard-stress
+fixtures. The independent calculation matched 41 cash years for Single
+and 41 for Joint, including the benefits, Medicare surcharges and owner
+distributions through age 105. An out-of-range spouse age and a worthless
+brokerage investment withheld their trial results. Windows remains
+unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single longevity and Medicare | `53a3c0e46718cf7c615c418d666cd5216e2f69eabd74abc327e8fb3c084aa7fe` | `e10d386f1e8fe8c7e78d8f73dde0887d6c73c0302293b975e1f4c53ad55b2e20` |
+| Joint long combined stress | `bc870aae3904af902d03abd4fe615798fd3ee171e10ae7ca6416dc6dbb2cdea3` | `6eff1d292bc4022447fa3c7e03aafcc098977c56d2b3668ddbea5016bcf600e9` |
+| Spouse age outside stress scope | `a60cc41b1f4f463a6a78ce572f1a8d77590eab9ee80955590338c17acc572c4c` | `2865378a4f682326c83c3b59b3c6e42ed8c6aff6db6b73feed633fd1f453a86a` |
+| Worthless brokerage investment | `086aac85e29096a65795d4c9ae232259b0b4cb3baf999b254e228cb3cecaaa29` | `1c1398ae88cd74861ba15b0bb7920dd0ba89e4a8d08c205ec1c12a8f425d62d5` |
+
 ## Qualify the private Kansas invested native workbook
 
 Build with `--test-kansas-invested-native` and use `--kansas-invested-preflight` with `package_macro.py`. The revised receipt records the selected literal brokerage classification, opening market value, adjusted basis and federal carryover. Each capture must match its fiscal years, closing brokerage balance, released and reinvested basis, realized gain or loss and selected federal carryover.
@@ -505,36 +573,15 @@ check the case with access ending at $50,000.01.
 
 ### Verify the shared Missouri age-65 donor
 
-Use `build_missouri_shared_age65_donor` with the macro-free five-state
-receipt preflight after staging one literal Missouri scenario. Supply the
-same dated owner and healthcare confirmations as the live builder. Keep
-the raw source and donor together for the private mount and pass the
-exact SHA-256 of the donor. The mount requires the original bytes of both files.
-
-```sh
-PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_shared_age65_donor
-```
-
-The generated binding lists the captured physical entries. Verify it
-checks the opening year and scenario, and omits only the 2028 retirement
-spending field from the fixed facts in the reviewed Joint transition.
-Single has no editable spending exception. [Donor scope](../docs/development/model-contracts.md#missouri-shared-age-65-donor)
+Build from a staged, macro-free five-state receipt workbook. Keep the original source and donor with the exact donor SHA-256 for mounting. Joint can edit confirmed retirement spending. Single keeps its captured budget.
 
 ### Verify the Missouri 2029 senior continuation
 
-Use `build_missouri_shared_2029_age65_donor` with the staged shared workbook,
-the original 2027 and 2028 facts, and separate confirmed 2029 ages and
-owner healthcare. Choose an explicit 2029 index from the published 2027
-schedule and confirm the available access limit. An exact source and donor
-pair is required for the 2029 mount.
+Provide the original 2027–28 facts, confirmed 2029 ages and healthcare, a whole-cent indexed 2027 federal schedule and the 2029 access limit. The Calc tests check both donors, the linked 2028 close and refusal of altered evidence. [Continuation scope](../docs/development/model-contracts.md#missouri-2029-senior-continuation)
 
 ```sh
-PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_2029_age65
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_shared_age65_donor test_risk_missouri_2029_age65
 ```
-
-The tests check the live 2028 withdrawal and actual next owner balance,
-the aged standard deduction, the expired federal enhancement, and 2029
-tax and bill payments. [Continuation scope](../docs/development/model-contracts.md#missouri-2029-senior-continuation)
 
 ### Verify the Missouri aged forecast through 2031
 
@@ -979,6 +1026,32 @@ This candidate uses the ordinary-income and cash-brokerage scope of the
 existing Oregon native build. The shared state catalog and full release
 qualification are still in development.
 
+## Verify the shared invested Kansas annual preview
+
+Build with `--test-ordered-five-state-invested-annual` and keep the file as an `.xlsx`. On **Plan Inputs**, choose Kansas, then use the same scenario column on **State Details** to confirm full-year residence, exempt retirement income and brokerage tax facts. The brokerage confirmation covers long-term gains and losses, fully taxable yields, and matching federal and Kansas tax basis and loss history. Enter the annual Social Security benefit and its first full year if applicable.
+
+**Projection** shows the brokerage sale, signed gain or loss, remaining federal loss, federal benefit inclusion and Kansas tax. **Cash_Flow** shows the separate tax and cash settlement. Kansas uses the published 2027 tax figures and holds them in nominal dollars for later years. This preview covers the Kansas annual plan and preserves the existing annual and inspected paths for California, Florida, Texas and Oregon.
+
+Each Kansas cash year checks that the brokerage value and adjusted basis rolled forward from the selected sale and that the federal loss matches the selected prior funding calculation. A broken opening stops that year and later settlements. The package checks the length of authored formulas against Excel's limit. [Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_annual.py'
+PYTHONPATH=tools:tests python3 tests/test_risk_shared_kansas_invested_annual.py single /path/to/single.xlsx --stage /path/to/authored.xlsx
+PYTHONPATH=tools:tests python3 tests/test_risk_shared_kansas_invested_annual.py single /path/to/single-save.xlsx
+```
+
+The Kansas scope check sits in a separate formula so the existing tax checks stay within Excel's limit.
+
+Calc matched eight annual Kansas years. At age 67 the brokerage sales increased the federally taxable benefit to $695.94 for Single and $7,183.54 for Joint. Kansas subtracted those amounts and calculated $278.12 and $409.84 of state tax, respectively. A changed retained basis or loss carry withheld the affected year and the years that followed. California, Florida, Texas and Oregon kept the same annual and inspected cash values with the Kansas confirmation set to No.
+
+An earlier development build was checked in Excel for Mac on November 30, 2026. Both fictional filing profiles matched the independent annual comparison. A literal No to the brokerage confirmation withheld the Kansas annual and inspected results.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single | `21720fb4d9c08c7b1b2f2bf642c690fd1186a51788cd6ccb278043563b5f4671` | `57e067302ad7b68decb546b8feaa2331288346f409478758832c2ef3dad199aa` |
+| Joint | `45cd554d323c3039047fc7668ff316d419f67f5768634a5ae2db41cf0fe7c9aa` | `ad019f054cf252350a65a4de23ac255f7ab446aca9a7547d9ac6620ef4fa45ed` |
+| Unconfirmed brokerage basis | `733d5100fead378a465377c796fe5784d35164cf63f9416db9082a0a3aa26a48` | `053251f22cddac1846a36be77f2442951ad839779417795b3b167a67ae364cea` |
+
 ## Build the private shared native candidate
 
 Build into a scratch directory and keep the generated package out of the public download.
@@ -1093,6 +1166,54 @@ inactive in this private workbook.
 ```sh
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_settlement
 ```
+
+### Link Oregon's 2027 settlement to projected 2028
+
+Build with `--test-oregon-combined-credit-path`. Enter the household in the
+2027 quote. Enter the new year's income, expenses, coverage, inflation,
+and IRA access limit in the dated 2028 sheets. The second year uses the
+same filing and IRA owner, advances each age by one, and links unpaid tax,
+unpaid expenses, brokerage basis, and IRA directly from the 2027 close.
+The settlement labels identify the policy basis for each year.
+
+Review both settlements. The 2028 result is withheld when the 2027 inputs
+are invalid or the carried brokerage value is too close to a cent or tax
+boundary to certify the selection. The normal Oregon projection and native
+market runner are outside this path.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_path
+```
+
+### Verify Oregon’s ordered intake for the two-year credit path
+
+Build with `--test-ordered-state-catalog-combined-credit-intake`. Use **Plan
+Inputs** for the selected scenario, opening balances and recurring costs.
+Use **State Details** for the two Marketplace years, qualifying IRA, and
+owner ages. `oregon_combined_ordered_intake.read_intake` validates these
+physical inputs. Its `path_overrides()` maps the accepted facts to the
+private two-year workbook and leaves the 2028 opening links in place.
+
+The intake covers 2027 and projected 2028 under the retired, ordinary-income,
+at-cost brokerage and qualifying IRA assumptions in the financial contract.
+The disposable source workbook keeps the ordinary Oregon projection withheld.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_ordered_intake
+```
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened three fictional
+mapped workbooks on November 30, 2026. The independent comparison matched
+both credit calculations, the selected draw, and the linked settlement in
+2027 and 2028. The second Single case and the Joint case used positive
+Oregon IRA and federal Marketplace credits in both years. Windows remains
+unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single | `c9d5bcfebb5e0083cef8e72d022d5fe05d2d80f99ead4da3a0e8fd70efbc5c6e` | `177c82fbf83bd85d3bf974a066ce2e5779e854dab614588278fb8039206e04e2` |
+| Single with an IRA credit | `491001f0e6fc4f7bffb1c4f22243b99c81068c0c7b2ccbca9356bb025fdad472` | `eaea804d8c74e7180092629af8d1f83d8d6672599461175349404f47c71211f6` |
+| Joint | `e96edc98b8eb6c59ebfab0ce945129013f4224ace7e96a75bfef1a5974065f5d` | `6264445b89035161603d101608938bdb684ee91130aae3e95066139598f70a11` |
 
 ### Build the native Oregon Marketplace candidate
 
