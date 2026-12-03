@@ -66,8 +66,11 @@ IRA_CREDIT_ENTRIES = tuple(
     ))
 )
 _SHARED_IRA_ENTRIES = tuple(replace(entry, visible=22 + index) for index, entry in enumerate(IRA_CREDIT_ENTRIES))
-MEDICARE_ENTRY = Entry(168, 27, 2029, 'Primary', 'Full-year Medicare')
-BY_CANONICAL = {entry.canonical: entry for entry in (*ENTRIES, *IRA_CREDIT_ENTRIES, MEDICARE_ENTRY)}
+MEDICARE_ENTRY = Entry(168,27,2029,'Primary','Full-year Medicare')
+SPOUSE_MEDICARE_ENTRY = Entry(169,28,2029,'Spouse','Full-year Medicare')
+BY_CANONICAL = {
+    entry.canonical: entry for entry in (*ENTRIES, *IRA_CREDIT_ENTRIES, MEDICARE_ENTRY, SPOUSE_MEDICARE_ENTRY)
+}
 WORKER_ENTRIES = tuple(entry for entry in ENTRIES if entry.label == 'Assessable hours')
 
 
@@ -76,9 +79,11 @@ def ira_entries(version: str | None = None) -> tuple[Entry, ...]:
     return _SHARED_IRA_ENTRIES if version in _SHARED_IRA_EDITORS else IRA_CREDIT_ENTRIES
 
 
-def continuation_entries(version: str | None = None) -> tuple[Entry, ...]:
-    """Add the dated coverage choice only to the Medicare continuation editor."""
-    return (MEDICARE_ENTRY,) if version in (ORDERED_SHARED_OR_KS_MEDICARE_EDITOR, ORDERED_OREGON_COMMON_MEDICARE_EDITOR) else ()
+def continuation_entries(version: str | None) -> tuple[Entry, ...]:
+    """Add the appropriate dated coverage choices to the Medicare editor."""
+    if version == ORDERED_OREGON_COMMON_MEDICARE_EDITOR:
+        return MEDICARE_ENTRY, SPOUSE_MEDICARE_ENTRY
+    return (MEDICARE_ENTRY,) if version == ORDERED_SHARED_OR_KS_MEDICARE_EDITOR else ()
 
 
 def reference(address: str) -> str:
@@ -148,6 +153,8 @@ def configure(put: Callable[[str, str, object, str | None], None], *, hours_only
             note = COMBINED_TAX_CONFIRMATION
         if entry == MEDICARE_ENTRY:
             note = 'Enter 1 for a full year of Medicare with no Marketplace coverage.'
+        if entry == SPOUSE_MEDICARE_ENTRY:
+            note = 'Enter 1 for a full year of Medicare. Leave blank for Single.'
         put(SHEET, f'G{row}', note, 'report_caption')
         put('Inputs', f'B{entry.canonical}', selector(entry.canonical, visible=row), 'input_active')
         raw = selected(entry.canonical, sheet=SHEET, visible=row)

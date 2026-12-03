@@ -96,14 +96,15 @@ def _household(editor: str, *, medicare: bool = False) -> tuple[str, ...]:
     )
 
 
-def _retirement_allocation() -> tuple[str, ...]:
-    """Check zero returns and taxable yields on the selected retirement assets."""
+def _retirement_allocation(*, sampled_ira: bool = False) -> tuple[str, ...]:
+    """Check zero returns and taxable yields on the assets this household actually holds."""
     first = asset_profile_start(1)
     last = asset_profile_start(3) + len(ASSET_ROWS) - 1
     stride = asset_profile_start(2) - first
     sheet = 'Asset_Allocation!'
     checks = []
-    for sleeve, fields in (('B', 'BDE'), ('C', 'B')):
+    taxable_fields = 'BCDE' if sampled_ira else 'BDE'
+    for sleeve, fields in (('B', taxable_fields), ('C', 'B')):
         weights = []
         for index, asset in enumerate(ASSET_ROWS, 1):
             weight = f'INDEX({sheet}${sleeve}${first}:${sleeve}${last},{index}+{stride}*({_INPUT}16-1))'
@@ -115,7 +116,7 @@ def _retirement_allocation() -> tuple[str, ...]:
     return tuple(checks)
 
 
-def _source_checks(editor: str) -> tuple[str, ...]:
+def _source_checks(editor: str, *, sampled_ira: bool = False) -> tuple[str, ...]:
     """Prove deterministic income, cash held at cost, and exact opening prices."""
     med = _entry(132,shared=True)
     expenses = (f"'{input_order.SHEET}'!$A${input_order.EXPENSE_FIRST}:"
@@ -127,7 +128,7 @@ def _source_checks(editor: str) -> tuple[str, ...]:
         amounts.append(f'IF({_JOINT},{check},TRUE())' if row in _SPOUSE_CASH else check)
     selected_scope = (ORDERED_SHARED_OR_KS_TRIAL_EDITOR, ORDERED_OREGON_SAMPLED_CPI_EDITOR,
                       ORDERED_OREGON_AUTOMATIC_CPI_EDITOR)
-    allocations = (_retirement_allocation() if editor in selected_scope else
+    allocations = (_retirement_allocation(sampled_ira=sampled_ira) if sampled_ira or editor in selected_scope else
                    tuple(_exact_number(f'Asset_Allocation!${column}${row}',0) for column in 'BDE' for row in ASSET_ROWS))
     return (
         *(_whole(row,0,0) for row in _ZERO_ROWS),
@@ -179,19 +180,28 @@ def _policies(years: dict[int, Year], *, through: int = LAST_YEAR) -> tuple[str,
     return tuple(checks)
 
 
-def _medicare_inputs() -> tuple[str, ...]:
-    """Admit a confirmed Single household with literal age-65 Medicare costs."""
-    amounts = []
-    for row in (108,110):
+def _medicare_inputs(*, allow_joint: bool = False) -> tuple[str, ...]:
+    """Admit each confirmed age-65 enrollee and literal Medicare premium."""
+    def amount(row: int, lower: str) -> str:
+        """Keep the dated input literal within the verified cash scope."""
         value = _INPUT + str(row)
-        lower = '>0' if row == 108 else '>=0'
-        amounts.append(f'AND({_linked(row)},{_fixed(value,4)},{value}{lower},{value}<={MAX_AMOUNT})')
-    coverage = details.MEDICARE_ENTRY.canonical
+        return f'AND({_linked(row)},{_fixed(value,4)},{value}{lower},{value}<={MAX_AMOUNT})'
+
+    def confirmed(row: int) -> str:
+        """Require the selected adult's actual coverage confirmation."""
+        return f'AND({details.literal(row)},{_INPUT}{row}=1)'
+
+    spouse_row = details.SPOUSE_MEDICARE_ENTRY.canonical
+    household = f'EXACT({_INPUT}137,"Single")'
+    if allow_joint:
+        married = (_whole(9,62,62),_whole(105,65,65),confirmed(spouse_row),amount(109,'>0'),amount(111,'>=0'))
+        household = f'IF({_JOINT},AND({",".join(married)}),ISBLANK({_state(spouse_row)}))'
     return (
-        f'EXACT({_INPUT}137,"Single")', _whole(8,62,62), _whole(104,65,65),
-        f'AND({details.literal(coverage)},{_INPUT}{coverage}=1)',
+        household, _whole(8,62,62), _whole(104,65,65), confirmed(details.MEDICARE_ENTRY.canonical),
+        # The first continuation keeps nonpension cash in the earlier
+        # Marketplace years and makes the Medicare-year quote IRA-only.
         f'{_INPUT}88<=64',
-        *amounts,
+        amount(108,'>0'), amount(110,'>=0'),
     )
 
 
@@ -243,7 +253,10 @@ def _quote(model: ModuleType, year: int, ready: str) -> list[str]:
     return checks
 
 
-def configure(model: ModuleType, years: dict[int, Year], *, editor: str = EDITOR, medicare: bool = False) -> None:
+def configure(
+    model: ModuleType, years: dict[int, Year], *, editor: str = EDITOR, medicare: bool = False,
+    sampled_medicare: bool = False,
+) -> None:
     """Route live typed facts without any staged or refresh-dependent worksheet."""
     model.MODULES.append(SHEET)
     put = model.put
@@ -251,14 +264,18 @@ def configure(model: ModuleType, years: dict[int, Year], *, editor: str = EDITOR
     put(SHEET,'A2','Confirm both years on Plan Inputs and State Details.','report_caption')
     checks = (
         ('Check Oregon household and IRA owner',_household(editor,medicare=medicare)),
-        ('Use zero returns, at-cost cash and the same general and medical inflation',_source_checks(editor)),
+        (('Use at-cost brokerage cash, zero expected returns and matching general and medical inflation'
+          if sampled_medicare else 'Use zero returns, at-cost cash and the same general and medical inflation'),
+         _source_checks(editor, sampled_ira=sampled_medicare)),
         ('Confirm both years of Marketplace coverage and leave retired hours blank or zero',_coverage()),
         ('Restore the 2027 policy and later forecast tables' if medicare else
          'Restore the 2027 policy and 2028 forecast tables',
          _policies(years,through=MEDICARE_YEAR if medicare else LAST_YEAR)),
     )
     if medicare:
-        checks = (*checks, ('Confirm 2029 Medicare costs and earlier nonpension income',_medicare_inputs()))
+        label = ('Confirm 2029 Medicare for each adult and enter nonpension income in the earlier years'
+                 if sampled_medicare else 'Confirm 2029 Medicare costs and earlier nonpension income')
+        checks = (*checks, (label, _medicare_inputs(allow_joint=sampled_medicare)))
     valid = []
     counter = 52
     for row, (label, conditions) in enumerate(checks,8):

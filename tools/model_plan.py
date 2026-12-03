@@ -834,7 +834,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
     states.add_argument('--test-ordered-oregon-sampled-cpi-common', action='store_true',
                         help='Inspect certified Oregon sampled inflation in the common trial ledgers.')
     states.add_argument('--test-ordered-oregon-sampled-cpi-medicare', action='store_true',
-                        help='Inspect the sampled Oregon Medicare year after exact IRA depletion.')
+                        help='Inspect sampled Oregon Medicare cash for supported Single and Joint households.')
     states.add_argument('--test-ordered-state-catalog-retirement-credit-guard', action='store_true',
                         help='Withhold potentially eligible Oregon retirement-income credit scenarios.')
     states.add_argument('--test-ordered-state-catalog-marketplace-native', action='store_true',
@@ -1297,14 +1297,16 @@ def main() -> None:
         oregon_shared_combined_route.settlement(m, wb, schema=shared_oregon_combined)
         if shared_live_annual:
             assert oregon_years is not None and payroll_editor is not None
-            oregon_shared_live_annual.configure(m, oregon_years, editor=payroll_editor, medicare=shared_medicare)
+            oregon_shared_live_annual.configure(
+                m, oregon_years, editor=payroll_editor, medicare=shared_medicare, sampled_medicare=sampled_medicare,
+            )
             if shared_medicare:
                 final = group(8) + STEPS - 1
-                status = funding_search.detail_column('Z')
-                credit = funding_search.detail_column(oregon_ira_credit_worksheet.CREDIT_COLUMN)
-                oregon_shared_combined_route.settle_medicare(
-                    m, wb, status=f'Funding_Calc!${status}${final}', credit=f'Funding_Calc!${credit}${final}',
-                )
+                status_address = funding_search.detail_column('Z')
+                credit_address = funding_search.detail_column(oregon_ira_credit_worksheet.CREDIT_COLUMN)
+                oregon_shared_combined_route.settle_medicare(m,wb,status=f'Funding_Calc!${status_address}${final}',
+                                                           credit=f'Funding_Calc!${credit_address}${final}',
+                                                           joint_medicare=sampled_medicare)
             else:
                 oregon_shared_combined_route.withhold_incomplete(m, wb, scope='annual')
             if sampled_oregon_cpi:

@@ -342,11 +342,16 @@ def withhold_incomplete(
                       f'=IF(AND({prior_ready()},{prior_ready(trial=True)}),{market[address][1:]},"")')
 
 
-def settle_medicare(model: ModuleType, baseline: Workbook, *, status: str, credit: str) -> None:
-    """Admit actual Medicare cash after both earlier Oregon years close."""
+def settle_medicare(
+    model: ModuleType, baseline: Workbook, *, status: str, credit: str, joint_medicare: bool = False,
+) -> None:
+    """Admit only actual Medicare cash after both earlier plans have closed."""
     previous = prior_ready(LAST_YEAR)
+    spouse = 'Healthcare!$X$8=0'
+    if joint_medicare:
+        spouse = f'IF(EXACT(Inputs!$B$137,"Joint"),AND(Healthcare!$X$8=1,EXACT(Healthcare!$E$8,"Medicare")),{spouse})'
     clinical = ('AND(Healthcare!$A$8=2029,EXACT(Healthcare!$D$8,"Medicare"),Healthcare!$W$8=1,'
-                'Healthcare!$X$8=0,COUNT(Healthcare!$L$8:$P$8)=5,'
+                f'{spouse},COUNT(Healthcare!$L$8:$P$8)=5,'
                 'Healthcare!$M$8=0,Healthcare!$N$8=0,Healthcare!$O$8=0,Healthcare!$P$8>0)')
     model.put(bound.SHEET,'A3','2029 Medicare year','label')
     model.put(bound.SHEET,'B3',f'=IF({ACTIVE},IF({previous},IF({clinical},'

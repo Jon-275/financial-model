@@ -142,7 +142,7 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
                               whole=True, optional=True), *rules)
         continuation = oregon_state_details.continuation_entries(oregon_ira_editor)
         if continuation:
-            rules = (*rules, _between(_rows(continuation[0].visible), 0, 1, 'Enter the Medicare confirmation.',
+            rules = (*rules, _between(_rows(*(entry.visible for entry in continuation)), 0, 1, 'Enter the Medicare confirmation.',
                                      whole=True, optional=True))
         if with_shared_kansas:
             residence, exemption = state_catalog.KANSAS_ENTRY_ROWS
