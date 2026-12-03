@@ -245,6 +245,7 @@ class OregonCombinedCreditPathTests(TestCase):
                         bank = book[path.BANK]
                         self.assertEqual((bank['B5'].value, bank['P1'].value), (400, 6))
             with Workbook(results['invalid-prior']) as invalid_book:
+                self.assertIsNone(invalid_book[SETTLEMENT]['E10'].value)
                 self.assertEqual(invalid_book[path.SETTLEMENT]['B5'].value,'Settle 2027 before using 2028')
                 for row in (12, 22, 32, 35):
                     self.assertIsNone(invalid_book[path.SETTLEMENT][f'B{row}'].value)
