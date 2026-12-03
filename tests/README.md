@@ -583,6 +583,26 @@ Provide the original 2027–28 facts, confirmed 2029 ages and healthcare, a whol
 PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_shared_age65_donor test_risk_missouri_2029_age65
 ```
 
+### Verify the Missouri aged forecast through 2031
+
+Use `build_missouri_shared_aged_horizon_donor` with the exact shared
+source and confirmed 2027 through 2029 facts. Add ordered 2030 and 2031
+`MissouriAgedYearInputs` with a cumulative index from the published 2027
+federal schedule, confirmed tax ages, owner healthcare, and the access
+limit for each year.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_aged_horizon
+```
+
+The shared donor Calc check also reconciles Single and Joint through the
+2032 opening. It checks the selected draw, tax and bills each year and withholds
+the affected cash years after a changed balance, detached link or missing receipt.
+
+Check that the owner balance from each close sets the next year's access.
+Compare separate cash and obligations, the zero temporary deduction, and
+the dated expenses. [Forecast scope](../docs/development/model-contracts.md#missouri-aged-forecast-through-2031)
+
 ### Verify the Missouri ordered reader
 
 The Python tests use disposable copies of the tracked ordered workbook. The

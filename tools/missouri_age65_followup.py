@@ -17,8 +17,9 @@ from missouri_two_year_worksheet import _validate_width
 from missouri_worksheet import _LIMIT, _calculation_cells
 from ordered_input_reader import OrderedInputWorkbook
 from risk_engine.missouri_annual import MissouriAnnualSettlement
-from risk_engine.missouri_ordered_inputs import _expenses, _integer, _literal, _tables
-from risk_engine.missouri_tax_forecast import Missouri2029PolicyForecast
+from risk_engine.missouri_ordered_inputs import MissouriOrdered2027Settlement, _expenses, _integer, _literal, _tables
+from risk_engine.missouri_tax_forecast import Missouri2029PolicyForecast, MissouriAgedYearPolicy, MissouriIndexedForecast
+from risk_engine.tax import TaxTables
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -87,19 +88,30 @@ def settle_missouri_age65_followup(
         selected = previous.settle(previous_bills)
         annual, _ = _later_reference(
             ordered, first, forecast, access_2029, prior=selected, senior_owners=seniors,
-            additional_healthcare=healthcare, confirmed_2029_ages=facts.year_end_ages, other_bills=retirement_spending,
+            additional_healthcare=healthcare, confirmed_ages=facts.year_end_ages, other_bills=retirement_spending,
         )
         dated_expense = _expenses(ordered.inputs, year=2029)
-        capacity = min(access_2029, first.settlement.opening.owners[first.traditional_owner - 1].balance)
-        cents = int(capacity.scaleb(2))
-        pricing = _ordered_interval_pricing(
-            forecast, _tables(ordered['Tax_Tables']), annual, cents, confirmed_senior_owners=seniors,
+        cents, spans = certify_aged_access(
+            first, annual, forecast, _tables(ordered['Tax_Tables']), access_2029, seniors,
         )
-        maximum_tax = max(pricing.quote(hi).cash_tax_due for _, hi in pricing.spans)
+    return MissouriAge65Followup(selected, annual, cents, spans, dated_expense)
+
+
+def certify_aged_access(
+    first: MissouriOrdered2027Settlement, annual: MissouriAnnualSettlement, policy: MissouriIndexedForecast,
+    tables: TaxTables, access: Decimal, seniors: tuple[int, ...],
+) -> tuple[int, tuple[Span, ...]]:
+    """Verify cash width and certify enough of the original balance for live reselection."""
+    owner = first.traditional_owner - 1
+    capacity = min(access, first.settlement.opening.owners[owner].balance)
+    cents = int(capacity.scaleb(2))
+    pricing = _ordered_interval_pricing(policy, tables, annual, cents, confirmed_senior_owners=seniors)
     opening = annual.opening
-    actual_access = min(opening.owners[first.traditional_owner - 1].balance, access_2029)
+    actual_access = min(opening.owners[owner].balance, access)
+    reachable = int(actual_access.scaleb(2)) if isinstance(policy, MissouriAgedYearPolicy) else cents
+    maximum_tax = max(pricing.quote(min(hi, reachable)).cash_tax_due for lo, hi in pricing.spans if lo <= reachable)
     _validate_width(annual)
     if max(opening.cash + Decimal(annual.ordinary_income_cents).scaleb(-2) + actual_access,
            opening.tax_payable + opening.bills_payable + Decimal(annual.bills_due_cents).scaleb(-2) + maximum_tax) > _LIMIT:
-        raise ValueError('Keep all eligible 2029 cash and obligations within $75,000.')
-    return MissouriAge65Followup(selected, annual, cents, pricing.spans, dated_expense)
+        raise ValueError(f'Keep all eligible {policy.year} cash and obligations within $75,000.')
+    return cents, pricing.spans
