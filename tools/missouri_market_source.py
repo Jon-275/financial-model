@@ -31,6 +31,7 @@ class _MarketSettings:
     ages: tuple[int, ...]
     retirement: int
     baseline: tuple[AccountReturns, ...]
+    retirement_baseline: AccountReturns
     return_basis: int
     inflation: float
     inflation_sd: float
@@ -105,5 +106,5 @@ def require_market_source_inputs(book: Workbook, case: MissouriMarketCase) -> _M
     entries = tuple((physical, editor[logical].data_type, _literal(editor, logical, 'Shared Plan Inputs entry'))
                     for logical, physical in input_order.ENTRIES.items()
                     if logical.startswith((col, 'B')) or 75 <= int(logical[1:]) <= 82)
-    return _MarketSettings(inputs, ages, retirement, tuple(base[age >= retirement] for age in ages),
+    return _MarketSettings(inputs, ages, retirement, tuple(base[age >= retirement] for age in ages), base[1],
                            return_basis, inflation, sd, persistence, lower, upper, available, entries)
