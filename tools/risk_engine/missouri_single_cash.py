@@ -56,7 +56,7 @@ def settle_missouri_2027_single_cash(
 def _settle_missouri_single_cash(
     basis: MissouriFundingBasis, tables: TaxTables, income: MissouriFundingInputs,
     owner: MissouriOwnerDraw, *, cash_before_draw_cents: int, bills_due_cents: int,
-    cash_adjustment: Decimal = Decimal(0), capture_intervals: bool = False,
+    cash_adjustment: Decimal = Decimal(0), capture_intervals: bool = False, minimum_draw_cents: int = 0,
 ) -> Missouri2027CashSettlement:
     """Find the first funded or earliest best-margin cent under the dated forecast.
 
@@ -85,6 +85,8 @@ def _settle_missouri_single_cash(
                          'and any fixed payroll tax within that income.')
     ordinary = Decimal(str(income.ordinary_income))
     capacity = int(Decimal(str(owner.accessible_balance)).scaleb(2))
+    if type(minimum_draw_cents) is not int or not 0 <= minimum_draw_cents <= capacity:
+        raise ValueError('The required draw exceeds the owner’s accessible whole cents.')
     if ordinary + Decimal(capacity).scaleb(-2) > MAX_AGI:
         raise ValueError(f'The Missouri Single search has a maximum of ${MAX_AGI:,} of income plus accessible draws.')
     if ordinary != ordinary.quantize(Decimal('.01')):
@@ -107,7 +109,7 @@ def _settle_missouri_single_cash(
     evidence: list[CashIntervalEvidence] = []
     selected, chosen_margin = select_cash_cent(
         _cash_spans(chart, income.ordinary_income, capacity, quote), margin,
-        evidence=evidence if capture_intervals else None,
+        evidence=evidence if capture_intervals else None, minimum_cents=minimum_draw_cents,
     )
     return Missouri2027CashSettlement(
         1, cash_before_draw_cents, bills_due_cents, (selected,), chosen_margin, quote.cache_info().misses,

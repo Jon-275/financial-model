@@ -20,7 +20,7 @@ from missouri_worksheet import _calculation_cells, _FINE, _LIMIT
 from ordered_input_reader import OrderedInputWorkbook
 from risk_engine.missouri_annual import MissouriAnnualSettlement
 from risk_engine.missouri_bracket_forecast import MissouriBracketForecast
-from risk_engine.missouri_ordered_inputs import MissouriOrdered2027Facts, _settle, _tables
+from risk_engine.missouri_ordered_inputs import MissouriOrdered2027Facts, MissouriOrdered2027Settlement, _settle, _tables
 from risk_engine.missouri_tax_forecast import MissouriForecastCalendar
 
 
@@ -52,6 +52,8 @@ class MissouriOrderedHorizon:
     state_chart: MissouriBracketForecast
     physical_entries: Mapping[str, object]
     years: tuple[MissouriOrderedHorizonYear, ...]
+    initial: MissouriOrdered2027Settlement
+    editor_cells: Mapping[str, object]
 
 
 def _confirmed_limits(
@@ -113,4 +115,5 @@ def prepare_missouri_ordered_horizon(
             ))
     return MissouriOrderedHorizon(
         first.source_sha256, first.layout_version, first.scenario_number, first.traditional_owner, chart, entries, tuple(rows),
+        first, MappingProxyType(copied),
     )
