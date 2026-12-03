@@ -60,6 +60,7 @@ def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = Fals
         fields = oregon_state_details.WORKER_ENTRIES if oregon_hours_only else oregon_state_details.ENTRIES
         if with_oregon_ira_credit:
             fields = (*fields, *oregon_state_details.ira_entries(oregon_ira_editor))
+        fields = (*fields, *oregon_state_details.continuation_entries(oregon_ira_editor))
         rows = [entry.visible for entry in fields]
         if with_shared_kansas:
             rows.extend(state_catalog.KANSAS_ENTRY_ROWS)

@@ -1571,6 +1571,17 @@ reconcile. This workbook does not save market batches.
 PYTHONPATH=tools:tests python -m unittest test_risk_oregon_live_trial
 ```
 
+Use `--test-ordered-oregon-kansas-live-medicare` for a private Single
+projection that opens at age 62 and reaches age 65 in 2029. Confirm full
+Medicare coverage on State Details and enter the Medicare costs on Plan
+Inputs. The 2029 projection carries forward the earlier cash, IRA balance
+and unpaid costs. It requires no Marketplace coverage or Medicare surcharge
+in that year. This is a macro-free annual preview.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_live_medicare_2029
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use

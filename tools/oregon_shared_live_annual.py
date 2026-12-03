@@ -16,6 +16,7 @@ from risk_engine.scenario import ASSET_ROWS, asset_profile_start
 from state_catalog import ORDERED_SHARED_OR_KS_LIVE_EDITOR as EDITOR, ORDERED_SHARED_OR_KS_TRIAL_EDITOR
 
 FIRST_YEAR, LAST_YEAR = 2027, 2028
+MEDICARE_YEAR = 2029
 _INPUT = 'Inputs!$B$'
 _JOINT = f'EXACT({_INPUT}137,"Joint")'
 _COMMON_CASH = (25, 26, 37, 51, 52, 106, 112, 114, 118, 119, 120)
@@ -66,12 +67,13 @@ def signed(year: int, row: int) -> str:
     return f"'{SHEET}'!${column}${row}"
 
 
-def _household(editor: str) -> tuple[str, ...]:
+def _household(editor: str, *, medicare: bool = False) -> tuple[str, ...]:
     """Confirm the exact two-year retired household and payout owner."""
     p, s = _INPUT + '8', _INPUT + '9'
     raw_state, raw_filing = _entry(136), _entry(137)
     title = details.reference(f'G{_IRA_ROWS[164]}')
     identity = details.reference(details.POLICY_CHECK)
+    end = f'{p}+3' if medicare else f'{p}+2'
     return (
         f'AND({_whole(4,1,3,shared=True)},EXACT({raw_state},"OR"),'
         f'NOT(_xlfn.ISFORMULA({raw_state})),_xlfn.ISFORMULA({_INPUT}136))',
@@ -81,7 +83,7 @@ def _household(editor: str) -> tuple[str, ...]:
         f'_xlfn.ISFORMULA({identity}),{identity},EXACT({title},"{details.COMBINED_TAX_CONFIRMATION}"),'
         f'NOT(_xlfn.ISFORMULA({title})))',
         _whole(130,2026,2026,shared=True), _whole(8,18,62),
-        _whole(10,18,f'{p}+1'), _whole(53,f'{p}+2',f'{p}+2'),
+        _whole(10,18,f'{p}+1'), _whole(53,end,end),
         f'IF({_JOINT},AND({_whole(9,18,62)},{_whole(54,f"{p}+2",999)}),TRUE())',
         _whole(97,1,f'IF({_JOINT},2,1)'),
         f'AND({_ira_literal(164)},{_INPUT}164=1,{_ira_literal(167)},{_INPUT}167=1)',
@@ -158,10 +160,10 @@ def _coverage() -> tuple[str, ...]:
     return tuple(checks)
 
 
-def _policies(years: dict[int, Year]) -> tuple[str, ...]:
+def _policies(years: dict[int, Year], *, through: int = LAST_YEAR) -> tuple[str, ...]:
     """Check the active dated records and the published federal worksheet inputs."""
     checks = [f'AND(_xlfn.ISFORMULA({cell}),{cell})' for cell in (
-        *(years[year].schedule('verified') for year in (FIRST_YEAR,LAST_YEAR)),
+        *(years[year].schedule('verified') for year in range(FIRST_YEAR,through+1)),
         *(f'{DATED_SCHEDULE}!{cell}' for cell in MARKETPLACE_POLICY_CELLS),
     )]
     for address, value in federal_inputs().items():
@@ -170,6 +172,22 @@ def _policies(years: dict[int, Year]) -> tuple[str, ...]:
                  else _exact_number(cell,value))
         checks.append(check)
     return tuple(checks)
+
+
+def _medicare_inputs() -> tuple[str, ...]:
+    """Admit a confirmed Single household with literal age-65 Medicare costs."""
+    amounts = []
+    for row in (108,110):
+        value = _INPUT + str(row)
+        lower = '>0' if row == 108 else '>=0'
+        amounts.append(f'AND({_linked(row)},{_fixed(value,4)},{value}{lower},{value}<={MAX_AMOUNT})')
+    coverage = details.MEDICARE_ENTRY.canonical
+    return (
+        f'EXACT({_INPUT}137,"Single")', _whole(8,62,62), _whole(104,65,65),
+        f'AND({details.literal(coverage)},{_INPUT}{coverage}=1)',
+        f'{_INPUT}88<=64',
+        *amounts,
+    )
 
 
 def opening_units(year: int, row: int) -> str:
@@ -220,18 +238,22 @@ def _quote(model: ModuleType, year: int, ready: str) -> list[str]:
     return checks
 
 
-def configure(model: ModuleType, years: dict[int, Year], *, editor: str = EDITOR) -> None:
+def configure(model: ModuleType, years: dict[int, Year], *, editor: str = EDITOR, medicare: bool = False) -> None:
     """Route live typed facts without any staged or refresh-dependent worksheet."""
     model.MODULES.append(SHEET)
     put = model.put
     put(SHEET,'A1','Oregon annual inputs','report_title')
     put(SHEET,'A2','Confirm both years on Plan Inputs and State Details.','report_caption')
     checks = (
-        ('Check Oregon household and IRA owner',_household(editor)),
+        ('Check Oregon household and IRA owner',_household(editor,medicare=medicare)),
         ('Use zero returns, at-cost cash and the same general and medical inflation',_source_checks(editor)),
         ('Confirm both years of Marketplace coverage and leave retired hours blank or zero',_coverage()),
-        ('Restore the 2027 policy and 2028 forecast tables',_policies(years)),
+        ('Restore the 2027 policy and later forecast tables' if medicare else
+         'Restore the 2027 policy and 2028 forecast tables',
+         _policies(years,through=MEDICARE_YEAR if medicare else LAST_YEAR)),
     )
+    if medicare:
+        checks = (*checks, ('Confirm 2029 Medicare costs and earlier nonpension income',_medicare_inputs()))
     valid = []
     counter = 52
     for row, (label, conditions) in enumerate(checks,8):

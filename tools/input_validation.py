@@ -140,6 +140,10 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
         if not oregon_hours_only:
             rules = (_between(_rows(*coverage), 0, 1, 'Enter 0 or 1 for this adult and year.',
                               whole=True, optional=True), *rules)
+        continuation = oregon_state_details.continuation_entries(oregon_ira_editor)
+        if continuation:
+            rules = (*rules, _between(_rows(continuation[0].visible), 0, 1, 'Enter the Medicare confirmation.',
+                                     whole=True, optional=True))
         if with_shared_kansas:
             residence, exemption = state_catalog.KANSAS_ENTRY_ROWS
             rules = (*rules, (_rows(residence), 'list', None, '"Yes,No"', None, 'Choose Yes or No.', True),
