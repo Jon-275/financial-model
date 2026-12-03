@@ -95,7 +95,7 @@ def _regimes(year: Year) -> str:
 def configure(
     model: ModuleType, sheet: str, year: Year, years: dict[int, Year], *,
     live: Callable[[str], str], signed: Callable[[int], str], receipt_ready: str,
-    prefix_rank: str | None = None,
+    prefix_rank: str | None = None, opening_spouse_age: str | None = None,
 ) -> None:
     """Select the first funded request inside one proved monotone prefix.
 
@@ -114,7 +114,7 @@ def configure(
         model.put(sheet, cell, f'={expression}')
 
     candidate = partial(_candidate, model, sheet, year=year, years=years,
-                        live=live, signed=signed, receipt_ready=receipt_ready)
+                        live=live, signed=signed, receipt_ready=receipt_ready, opening_spouse_age=opening_spouse_age)
     for cell, expression in _extent(live,bounded=False).items():
         put(cell,expression)
     put('T2', nominal)

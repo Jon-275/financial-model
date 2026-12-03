@@ -5,12 +5,16 @@ then refine to a cent. Every evaluated draw has its own tax and ACA credit.
 """
 import re
 from types import ModuleType
+from typing import TYPE_CHECKING
 
 import oregon_dated_settlement
 import oregon_ira_credit_worksheet
 import oregon_workbook
 from openpyxl.formula.tokenizer import Tokenizer
 from openpyxl.utils.cell import column_index_from_string, coordinate_from_string, get_column_letter as L
+
+if TYPE_CHECKING:
+    from oregon_shared_combined_route import Selection
 
 POINTS = 9
 CLIFF_PROBES = 27
@@ -95,7 +99,7 @@ def account_draws(request: str, *, mandatory: str, brokerage: str, traditional: 
 
 def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, with_oregon_preview=False,
          oregon_year: oregon_dated_settlement.Year | None = None, kansas_2027=None,
-         candidate_cells: list[str] | None = None):
+         oregon_combined: 'Selection | None' = None, candidate_cells: list[str] | None = None):
     kansas = kansas_2027 is not None
     shared_kansas = (kansas and with_multi_state_policy
                      and kansas_2027.with_state_columns and kansas_2027.planning_year is not None)
@@ -156,15 +160,25 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
     short_draw=L(scratch_start+2)
     overrides = {}
     scores = {}
+    combined_selection = {}
     if oregon_year is not None:
+        ordinary_enabled = (f'AND({base_enabled},NOT({oregon_combined.active()}))'
+                            if oregon_combined else base_enabled)
         overrides, scores = oregon_dated_settlement.search_fields(
             oregon_year, first, GRID, control, final, p=p, cash=cash, health=h, prior_tax_index=prev('H'),
-            active=base_enabled,
+            active=ordinary_enabled,
             lower=scratch, best=best, short=short_draw,
         )
+    if oregon_combined:
+        for letter in 'ABC':
+            combined_selection[f'{letter}{final}'] = f'IF({oregon_combined.ready()},{oregon_combined.value(7)},"")'
+        combined_selection[f'D{final}'] = f'IF({oregon_combined.ready()},0,"")'
+        combined_selection[f'Z{final}'] = f'IF({base_enabled},{oregon_combined.value(6)},"")'
     def put(addr,value):
         if addr in overrides:
             value = f'IF({state},{overrides[addr]},{value})'
+        if oregon_combined and addr in combined_selection:
+            value = f'IF({oregon_combined.active()},{combined_selection[addr]},{value})'
         address = detail_address(addr)
         m.put(sheet, address, m.source_cache.localize(sheet, _detail_formula(value)))
         if candidate_cells is not None:
@@ -322,6 +336,9 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
     if oregon:
         for key, source in oregon_workbook.SELECTED_QUOTE.items():
             formulas[key] = f'IF({oregon},{source},{formulas[key]})'
+    if oregon_combined:
+        for key, source in oregon_combined.fields().items():
+            formulas[key] = f'IF(AND(ROW()={final},{oregon_combined.active()}),{source},{formulas[key]})'
     for key,formula in formulas.items():
         assert key in col,(key,formula)
         shared(col[key],first,final,on(probe,formula.lstrip('=')))

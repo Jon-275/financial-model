@@ -36,7 +36,7 @@ def _at(row: int, key: Cell) -> str:
 def _candidate(
     model: ModuleType, sheet: str, row: int, year: Year, years: dict[int, Year], *,
     kind: str, request: str, reachable: str, live: Callable[[str], str],
-    signed: Callable[[int], str], receipt_ready: str,
+    signed: Callable[[int], str], receipt_ready: str, opening_spouse_age: str | None = None,
 ) -> None:
     """Price one actual shared account allocation and its spendable cash."""
     mandatory, ira, broker = (live(key) for key in ('mandatory','ira','brokerage'))
@@ -63,6 +63,7 @@ def _candidate(
     binding = bind_candidate(
         year, years, ref, live=lambda key: addresses[key] if key in addresses else live(key),
         signed=signed, receipt_ready=f'AND(ISLOGICAL({receipt_ready}),{receipt_ready},C{row})',
+        opening_spouse_age=opening_spouse_age,
     )
     for key, expression in binding.items():
         formula(ref(key), f'IF(C{row},{expression},"")')
