@@ -275,7 +275,12 @@ The fictional release starts with 2026 opening balances and first models cash fl
 | Missouri two-year forecast | Python prices Single and Joint through 2028 with a nominal Missouri chart forecast and an explicit federal index. Calc and Mac Excel repriced the prepared draws and verified the 2027 closing links to 2028. Hand calculations and per-cent tests confirm owner draws, liability and payment. [Two-year reference](model-contracts.md#missouri-two-year-forecast) · [Mac evidence](#missouri-two-year-workbook-mac-evidence) | Qualify added ages and sources of income, then test live reselection, longer projections and market trials. |
 | Missouri senior owner settlement | The guarded independent 2027–2028 calculation prices the federal deduction and its phaseout separately from Missouri's aged standard deduction. Tests reconcile Single and Joint cash, the age-65 transition and both owner orders near deduction thresholds. [Senior evidence](model-contracts.md#missouri-senior-owner-settlement) | Carry the confirmed owner facts to the worksheet, qualify lower-income Single, broader income and ages, then verify the projection and market runs. |
 | Missouri ordered age-65 transition | The private reader settles the first 2028 senior year from the actual 2027 close. Working Single and retiring Joint tests verify confirmed owner healthcare, tax, withdrawal and obligation carry. [Transition evidence](model-contracts.md#missouri-ordered-age-65-transition) | Qualify Medicare coverage and prior-return inputs, the low-income Single retirement search, and post-2028 senior years. |
-| Missouri prepared age-65 worksheet | Calc reprices the prepared Single and Joint draws and reconciles both deduction amounts, dated healthcare and the 2029 opening. Edited eligibility or carry withholds the results. [Worksheet evidence](model-contracts.md#missouri-prepared-age-65-worksheet) | Qualify this private mode in Mac Excel and certify the live age-65 draw selection before workbook admission. |
+| Missouri prepared age-65 worksheet | Calc and Mac Excel repriced the prepared Single and Joint draws and reconciled both deductions, dated healthcare and the 2029 opening. Edited facts withhold the results. [Worksheet evidence](model-contracts.md#missouri-prepared-age-65-worksheet) · [Mac saves](../../tests/README.md#verify-the-prepared-missouri-age-65-worksheet) | Carry the live certificate to a separate worksheet mode before workbook admission. |
+| Missouri 2028 age-65 draw certificate | The private Python search reuses certified intervals for changes in spending on both sides of the $50,000 Missouri deduction cliff. It preserves the named owner, dated healthcare and actual 2029 opening. [Certificate evidence](model-contracts.md#missouri-2028-age-65-draw-certificate) | Use the live worksheet for a separate two-year check. |
+| Missouri live age-65 worksheet | Calc reconciled the live 2028 withdrawal, taxes, cash, IRA balances and unpaid bills after changes in other spending. Changed eligibility or healthcare withholds the result. [Worksheet evidence](model-contracts.md#missouri-2028-live-age-65-worksheet) | Mac Excel matched four saved cases. Qualify the dated age-65 continuation and state switches in the shared workbook before public admission. [Mac evidence](#missouri-live-age-65-mac-evidence) |
+| Missouri shared age-65 donor | The compiler binds the 2027 close and 2028 senior case to the exact macro-free staged workbook. Retirement spending can change in the reviewed Joint transition. Working Single uses fixed spending. [Donor scope](model-contracts.md#missouri-shared-age-65-donor) | Use the matching private mount and verify the dated selection, state switches and Mac Excel saves. |
+| Missouri 2029 senior continuation | The dated solver uses the reselected 2028 closing records and separately confirmed 2029 healthcare. The ordinary aged deduction continues after the temporary federal deduction expires. A separate donor links the named access, policy and source to the 2029 cash year. [Continuation scope](model-contracts.md#missouri-2029-senior-continuation) | Calc and Mac Excel matched the shared 2029 package. Qualify later dated age and policy coverage and the native market path. [Mac evidence](#missouri-2029-shared-mac-evidence) |
+| Missouri aged forecast through 2031 | The independent solver carries the confirmed 2029 close through 2030 and 2031 with dated healthcare, verified owner access and explicit forecast indices. The 2032 opening preserves each owner balance and obligation. [Dated scope and native gates](model-contracts.md#missouri-aged-forecast-through-2031) | Calc and Mac Excel matched the six shared cases. Qualify per-trial owner and fiscal inputs before native market runs. [Mac evidence](#missouri-aged-horizon-mac-evidence) |
 | Missouri ordered workbook reader | The Python adapter reads an explicitly dated 2027 case from disposable shared workbook copies. It checks the selected wage split and the named traditional owner. Both Joint wage amounts, federal payroll, spouse draws and Single one-time expenses reconcile. [Ordered input and settlement evidence](model-contracts.md#missouri-ordered-workbook-reader) | Add supported owner and annual policy facts to the workbook controls and formula calculation. Then extend the relevant owner accounts, cash years and native market results. |
 | Missouri ordered workbook review | Calc recalculated prepared Single and Joint cases from the copied **Plan Inputs**. The state dropdown withheld results on FL and restored them on MO when the inputs matched. Changes to the income split, owner, other inputs or tax chart also withheld results. [Ordered review evidence](model-contracts.md#missouri-ordered-workbook-review) | Verify the prepared review in Mac Excel. Extend case reselection, later years, income and owner coverage before native market and release checks. |
 | Missouri live ordered two-year review | Mac Excel and Calc recalculated 2027 and 2028 for Single and Joint as spending changed, with the second year using actual closing cash, owner balance and unpaid bills from the first year. The prepared review supports draws up to $25 per year. [Workbook evidence](model-contracts.md#missouri-live-ordered-two-year-review) | Extend the live worksheet to the larger draws, owner changes and longer paths needed for native market qualification. |
@@ -394,6 +399,8 @@ The next private shared preview adds Kansas trial inspection with fixed inflatio
 ### Shared Kansas and Oregon trial preview
 
 The private ordered workbook can inspect Oregon Marketplace cases and Kansas trial paths with variable inflation. The Kansas trial verifies each year's CPI against the previous cumulative index and the selected market path before it prices funding. A corrupt index leaves the affected cash amount blank and withholds the whole trial result. Calc matched the independent Kansas and Oregon prices. It also kept Florida separate when both sets of unused state facts were invalid. This preview keeps saved market results disabled.
+
+The next private build adds separate Kansas and Oregon policy receipts to the shared preview. Calc checks the active Kansas policy figures and cash years, rejects altered figures and a stale exemption receipt, and keeps Oregon available when the unused Kansas figures are invalid. Matching a fiscal receipt does not enable saved market results.
 
 ## Build in this order
 
@@ -558,3 +565,40 @@ Mac Excel 16.115.26112215 recalculated, saved and reopened the four exact prepar
 | Single with carried tax | Paid $0.001 of deferred tax before current bills | `4c176e195edd795d67eac81f47c2bce760cad6cf7c9b0e1ef922aff76220f414` | `2cbdd76a268d91aa1a92d8acd6bae78b9febfda604fccccca6ed384d4834e805` |
 
 After refreshing against `4e316b70`, Mac Excel repeated the Single and Joint saves on December 1. The Joint 2028 result paid the carried $5,350 and retained $571.63 in the second owner's traditional account. The Single check preserved $0.017136 of unpaid bills and left the spouse result blank. The reopened hashes were `c9f6b8703b27540b37fa2c0103e7bdda4927d040f00a98361efad8c8ba0c83a6` for Joint and `05e0c94bae7d6d3303b42ba1494b5ed911ac79924dff2994cbfebd275c11ccd1` for Single. Both passed the workbook error scan.
+
+### Missouri live age-65 Mac evidence
+
+On December 1, 2026, Excel for Mac 16.115.26112215 recalculated, saved and reopened these fictional two-year worksheets. The independent calculation matched the selected spouse draw, tax, outstanding bills and the 2029 opening. The bad healthcare link withheld the 2028 figures while keeping the verified 2027 result. Windows remains unverified.
+
+| Case | Verified result | Source SHA-256 | Mac save SHA-256 |
+| --- | --- | --- | --- |
+| Before the threshold | $49,999.99 spouse draw, funded | `91fe48b5fe0ffbc95f346ca27b082e9593c0bb51c44d9ab675459f319119f299` | `60db925b7c0a2e33f63438c010555f62a5755a12ae6b520e002900123391803c` |
+| After a one-cent spending increase | $50,004.55 spouse draw, funded | `b4c65269720754483a49b56697d2321a384aea97665aec08a69d5ebe3eb62ae4` | `05982240021f03b2d32ecb5f5ae76bb74330cb6eeac4a037f220d1f55346de90` |
+| Limited access | $50,000 spouse draw, $0.00048 unpaid | `0f18da0bed86f2f68bbe771b05aa44fd0a88b69e19225037300f3b5995fd84fb` | `2740d5415e3172a38021951a27438bf314e984b68664385f6226440acd3ebb83` |
+| Omitted healthcare | 2028 figures withheld | `59e1016135cb134dfcd2d0d99a614290a33d35aa1606968dee7c766b7a85affb` | `5247fc7b6e1032c199300e8cf1600b30b1c6cc40b7a24467416121fb43cf8bf5` |
+
+### Missouri 2029 shared Mac evidence
+
+On December 1, 2026, Excel for Mac 16.115.26112215 saved and reopened six fictional shared cases. Two Joint cases and working Single matched the year-end owner balances, unpaid costs and the 2030 opening. Broken prior cash, an inconsistent opening and missing dated evidence withheld the 2029 figures. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened SHA-256 |
+| --- | --- | --- |
+| before-cliff | `110e1fb6aa3a04bbf7b7eaef3ef7767a3a36627ed93c844c01b6f51d55b0d4f1` | `7cdfedc9a4f109ea63b5d523381b90c889c846ce76ca79726d81c849d85543be` |
+| after-cliff | `a1a12bb91748220bab0b10592691d55eebf03a69b42512d34db44443966b4600` | `ee90c594c7275b14bd5b1ef4c8f4ad419fc17466a5b0ce043249ef21753bde5e` |
+| working-single | `db1ff9b5676afac6f51e5ed84f44c8dfe81238c3b98673a762987c245c052f11` | `e57a904b3d748c839ee0d1c2151cb8cc25f58285e9008e3f91c5379a1c4276bd` |
+| broken-opening | `8c182939958759c5c5206b9fca44e9309baf84b3b9ed6b04cd35e0092f42e0e8` | `94bccc01cf59894526fa84510a8e14911bdb0672aa97238d7f4386fe5dc91af5` |
+| damaged-prior-close | `ffae9ec41dc33b49e041b13df23c511667154bc285bbffa17521f043be66162e` | `aeb32e9c9b22d7a92484f59b7bf882b3956a73157363ce1a91e4298b38f86264` |
+| missing-receipt | `7ee3a89edcb0722d8a8d0bd41f537cd1179bfb2f4b9ac74e4c2e76b09fc0aacd` | `5946a3fec50149e401e2d0ec83bf339018b435624bcc4e27c9b0f83cdf2343fa` |
+
+### Missouri aged horizon Mac evidence
+
+Excel for Mac 16.115.26112215 saved and reopened six fictional cases on December 1, 2026. Two Joint and one working Single case matched the independent year-end balances, unpaid amounts and 2032 opening. An altered 2029 owner amount, a broken prior-year link and missing 2031 evidence withheld the affected results. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened SHA-256 |
+| --- | --- | --- |
+| before-cliff | `33de546d2f5e02f79445593d0973aa8964a985d0983315f90a94c1e775aeac54` | `53bcd071956f6661815f6ef9fa5c29f375b3f43b2e4a737df66f69bc512ae69e` |
+| after-cliff | `0b91ffa3a5517b1a0772f3f5bb067b6bb4f6759afee6ca49b3f8efed600c14fb` | `a28515777e69a3b442e84e22e9d6cd16c14e80d2b65b5c9636a5e3ae5780528e` |
+| working-single | `4075e387f2f9e777ecf7f9595b8d46f525dfb191d17b689f1089cebaa881d119` | `85e4034ab82e1ab552ddab595d1b3f16293da67ed382ecbdd6d3af1bfaf4083a` |
+| damaged-2029-owner | `39a6c50382067b4708ddb4ac133f51efc9d1729363fa566783ef2337fc1feabe` | `2ec6572cc9d7650f36f55eafc04f78acf718acff2fa966532b516044cbe4ff97` |
+| wrong-predecessor | `a336fe6c479f5cfc9c6ec272a6947f7f8df3cfc830ca3c9ec220393b2fba1e8b` | `3230498144b90d635fa9f275db69ecd22f44cb31bb80afae8d3a82d3cad01f32` |
+| missing-2031-receipt | `f13f61cba4b63d0ff7f663652dd56317f41a443417384d396125137731b172c7` | `b70eb47a10cab508eea47054f038fb5e61f7e8cb85f30609f7a46e4da2e9219f` |

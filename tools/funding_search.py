@@ -99,7 +99,7 @@ def account_draws(request: str, *, mandatory: str, brokerage: str, traditional: 
 
 def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, with_oregon_preview=False,
          oregon_year: oregon_dated_settlement.Year | None = None, kansas_2027=None,
-         oregon_combined: 'Selection | None' = None):
+         oregon_combined: 'Selection | None' = None, candidate_cells: list[str] | None = None):
     kansas = kansas_2027 is not None
     shared_kansas = (kansas and with_multi_state_policy
                      and kansas_2027.with_state_columns and kansas_2027.planning_year is not None)
@@ -179,7 +179,10 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
             value = f'IF({state},{overrides[addr]},{value})'
         if oregon_combined and addr in combined_selection:
             value = f'IF({oregon_combined.active()},{combined_selection[addr]},{value})'
-        m.put(sheet, detail_address(addr), m.source_cache.localize(sheet, _detail_formula(value)))
+        address = detail_address(addr)
+        m.put(sheet, address, m.source_cache.localize(sheet, _detail_formula(value)))
+        if candidate_cells is not None:
+            candidate_cells.append(address)
     def on(guard,formula): return f'IF({guard},{formula},"")'
     def at(letter,t): return f'${letter}${t}'
     def shared(letter,lo,hi,formula):
