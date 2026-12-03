@@ -43,6 +43,7 @@ async function run({
   responseText = JSON.stringify({ findings }),
   initialSha = sha,
   latestSha = sha,
+  changeAfterRequests = 0,
   manual = false,
   workflowRun,
   signalJobState = 'success',
@@ -108,7 +109,8 @@ async function run({
         },
         get: async ({ pull_number }) => {
           assert.equal(pull_number, pr.number);
-          return { data: { ...pr, head: { ...pr.head, sha: reads++ ? latestSha : initialSha } } };
+          const current = reads++ > 0 && results.sent.length >= changeAfterRequests ? latestSha : initialSha;
+          return { data: { ...pr, head: { ...pr.head, sha: current } } };
         },
         listFiles: async () => files,
         createReview: async args => {
@@ -313,7 +315,8 @@ test('an incomplete or unavailable review fails instead of passing', async () =>
 });
 
 test('an older review cannot post approval after the PR head changes', async () => {
-  const runResult = await run({ latestSha: 'new commit' });
+  const runResult = await run({ latestSha: 'new commit', changeAfterRequests: 1 });
+  assert.equal(runResult.sent.length, 1);
   assert.equal(runResult.statuses[1].state, 'error');
   assert.equal(runResult.reviews.length, 0);
 });
@@ -551,6 +554,15 @@ test('an aborted fetch after a successful batch fails the check and never posts 
   assert.equal(result.statuses[1].state, 'failure');
   assert.match(result.errors[0], /request timed out/);
   assert.equal(result.reviews.length, 0);
+});
+
+test('a new head stops an older review between requests without sending a second batch or retry', async () => {
+  for (const reply of [cleanBatchReply, () => ({ text: JSON.stringify({ findings: [] }) })]) {
+    const result = await run({ files: largeFiles, reply, latestSha: 'new commit', changeAfterRequests: 1 });
+    assert.equal(result.sent.length, 1);
+    assert.equal(result.statuses[1].state, 'error');
+    assert.equal(result.reviews.length, 0);
+  }
 });
 
 test('expiration of the shared deadline between batches fails before another request is sent', async t => {

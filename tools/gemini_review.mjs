@@ -11,6 +11,8 @@ const reviewLimitMs = 25 * 60_000;
 const severities = ['critical', 'high', 'medium', 'low'];
 const stringFields = ['path', 'issue', 'evidence', 'fix'];
 
+class StaleReviewError extends Error {}
+
 const responseSchema = {
   type: 'object',
   properties: {
@@ -119,7 +121,7 @@ function noteProblem(note) {
   return '';
 }
 
-async function reviewBatches(apiKey, batches, allPaths, fetchApi, core) {
+async function reviewBatches(apiKey, batches, allPaths, fetchApi, core, confirmCurrent) {
   const findings = [];
   let integrationPasses = 0;
   const deadline = Date.now() + reviewLimitMs;
@@ -134,10 +136,12 @@ async function reviewBatches(apiKey, batches, allPaths, fetchApi, core) {
       let result;
       try {
         const options = { overview, integration, deadline };
+        await confirmCurrent();
         result = await requestReview(apiKey, input.text, input.paths, fetchApi, options);
         const problem = overview && noteProblem(result.note);
         if (problem) {
           core.info(`Retrying the cross-file note for batch ${index + 1}/${inputs.length} (${problem}).`);
+          await confirmCurrent();
           const retry = await requestReview(apiKey, input.text, input.paths, fetchApi, { ...options, repairNote: true });
           const remainingProblem = noteProblem(retry.note);
           if (remainingProblem) throw new Error('Gemini returned an unusable cross-file note twice: ' + remainingProblem + '.');
@@ -327,6 +331,12 @@ export async function reviewPullRequest({ github, context, core, apiKey, fetchAp
   const publish = (state, description) => github.rest.repos.createCommitStatus({
     ...repo, sha, context: checkName, state, description, target_url: runUrl,
   });
+  const confirmCurrent = async () => {
+    const { data: latest } = await github.rest.pulls.get(pull);
+    if (latest.head.sha !== sha || latest.base.sha !== pr.base.sha || latest.state !== 'open' || latest.draft || latest.base.ref !== 'main') {
+      throw new StaleReviewError('The pull request changed before the review finished.');
+    }
+  };
   await publish('pending', 'Gemini is reviewing this commit.');
 
   try {
@@ -336,12 +346,8 @@ export async function reviewPullRequest({ github, context, core, apiKey, fetchAp
       throw new Error('The GEMINI_API_KEY repository secret is missing.');
     }
 
-    const { findings, integrationPasses } = await reviewBatches(apiKey, batches, paths, fetchApi, core);
-    const { data: latest } = await github.rest.pulls.get(pull);
-    if (latest.head.sha !== sha || latest.base.sha !== pr.base.sha || latest.state !== 'open' || latest.draft || latest.base.ref !== 'main') {
-      await publish('error', 'The pull request changed before the review finished.');
-      return;
-    }
+    const { findings, integrationPasses } = await reviewBatches(apiKey, batches, paths, fetchApi, core, confirmCurrent);
+    await confirmCurrent();
     if (!batches.length) {
       await publish('success', 'No reviewable source or workflow changes.');
       return;
@@ -352,6 +358,10 @@ export async function reviewPullRequest({ github, context, core, apiKey, fetchAp
     const { state, title } = await publishReview(github, pull, sha, findings, paths, coverage);
     await publish(state, title);
   } catch (error) {
+    if (error instanceof StaleReviewError) {
+      await publish('error', error.message);
+      return;
+    }
     // Log a safe message and fail the required check, including on incomplete reviews.
     const summary = error.message.replaceAll('@', '@\u200b').slice(0, 1_000);
     await publish('failure', 'Gemini review could not complete. See the workflow log.');
