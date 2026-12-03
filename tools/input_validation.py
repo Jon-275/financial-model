@@ -117,7 +117,8 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
           with_oregon_marketplace: bool = False, with_kansas_preview: bool = False,
           with_oregon_state_details: bool = False, oregon_hours_only: bool = False,
           with_oregon_ira_credit: bool = False, with_kansas_brokerage: bool = False,
-          with_shared_kansas: bool = False, with_kansas_invested_annual: bool = False) -> None:
+          with_shared_kansas: bool = False, with_kansas_invested_annual: bool = False,
+          oregon_ira_editor: str | None = None) -> None:
     """Attach the input rules for this worksheet and authored policy schema."""
     rules = RULES.get(name)
     if name == oregon_state_details.SHEET:
@@ -127,7 +128,9 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
             _between(_rows(*hours), 0, 8784, 'Enter assessable hours from 0 to 8,784.', optional=True),
         )
         if with_oregon_ira_credit:
-            confirmation, primary, spouse, ordinary = (entry.visible for entry in oregon_state_details.IRA_CREDIT_ENTRIES)
+            confirmation, primary, spouse, ordinary = (
+                entry.visible for entry in oregon_state_details.ira_entries(oregon_ira_editor)
+            )
             rules += (
                 _between(_rows(confirmation, ordinary), 0, 1, 'Enter the requested confirmation.',
                          whole=True, optional=True),
