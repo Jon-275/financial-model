@@ -4,7 +4,7 @@ Add four full-year resident state options alongside California and Florida. Keep
 
 ## Published workbook and pilot
 
-The public workbook offers California, Florida and Texas for Single and Joint households. Choose the state in **Household and plan dates** on **Plan Inputs**. Kansas, Missouri and Oregon are still in development. Windows remains unverified. [Current release](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0) · [Latest Mac matrix](#native-mac-regression-on-one-workbook-build)
+The public workbook offers California, Florida and Texas for Single and Joint households. Choose the state in **Household and plan dates** on **Plan Inputs**. Kansas, Missouri and Oregon are still in development. Windows remains unverified. [Current release](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0) · [Latest Mac matrix](#complete-mac-candidate-matrix)
 
 | State | What has been tested | What is still needed |
 | --- | --- | --- |
@@ -12,6 +12,29 @@ The public workbook offers California, Florida and Texas for Single and Joint ho
 | Oregon | Mac Excel replayed both native profiles under the previously verified Marketplace scope. The two-year worksheet matched the retirement-income and Marketplace credits together, including the 133% cutoff, a 4% inflation trial and an early IRA loss. [Native runner](https://github.com/Jon-275/financial-model/pull/177) · [Cutoff search](https://github.com/Jon-275/financial-model/pull/242) · [Trial inspection](https://github.com/Jon-275/financial-model/pull/248) | Extend credit and tax coverage, and qualify saved results with those calculations in the shared workbook. |
 | Kansas | The corrected fiscal receipt merged. Mac Excel saved and reopened 1,000 pairs and 33 stresses for both profiles with invested brokerage and Social Security in a private shared native workbook. An altered final-year tax withheld the audited case in Mac Excel. [Receipt fix](https://github.com/Jon-275/financial-model/pull/175) · [Latest Mac evidence](#later-mac-checks) · [Social Security checks](../../tests/README.md#kansas-social-security-mac-checks) | Merge the shared runner and settlement changes through protected review, then recheck the exact six-state package. |
 | Missouri | The owner-level annual calculation merged. The independent 2028 forecast carries each owner’s remaining balance, cash and unpaid obligations from 2027. Mac Excel matched Single and Joint forecasts through 2031. The independent market calculation covers the same years and prices the current withdrawal before applying the investment return to the remaining balance. A separate live ordered workbook matched 2027–2029 in Mac Excel and Calc. [Annual calculation](https://github.com/Jon-275/financial-model/pull/184) · [Two-year forecast](model-contracts.md#missouri-two-year-forecast) · [Dated owner forecast](https://github.com/Jon-275/financial-model/pull/241) · [Market path](https://github.com/Jon-275/financial-model/pull/245) · [Third cash year](model-contracts.md#missouri-live-ordered-third-cash-year) | Complete the shared live and saved market calculations. Review the official 2027 state schedule when available. |
+
+### Complete Mac candidate matrix
+
+On December 2, 2026, Excel for Mac 16.115.26112215 saved and reopened all twelve fictional cases from candidate `9fa7f687741f6cef8cda1f2ba5370ee39b467402b3c9901af1be55ea754b3c18`. Each case used seed 2026, 1,000 paired paths and 33 standard stresses. Independent checks matched all 24,396 outcomes and the three ranked funding histories for each case.
+
+The candidate reserves scenarios 1 and 2 for the prepared Missouri Single and Joint market examples. Scenario 3 opens to Texas Single and also supports the verified California, Florida, Kansas and Oregon cases. The public release remains v1.5.0 while the source changes go through protected review. Windows remains unverified.
+
+| Case | Excel run | Ranked trial IDs | Independent comparison | Reopened workbook SHA-256 |
+| --- | ---: | --- | --- | --- |
+| California Single | 1,449.660 s | 547, 895, 150 | 276,633 fields and 6,966 ranked funding fields | `801b3d39d24152133b55e67b419815cb29eb3f1593adf23b26a045088eb509e9` |
+| California Joint | 789.548 s | 465, 895, 109 | 276,576 fields and 6,966 ranked funding fields | `4f5309d688eaeb422cdaa0dcfe367ec01b16f00006916b051b2bb9ad7a288d5a` |
+| Florida Single | 1,020.622 s | 478, 682, 603 | 276,576 fields and 6,966 ranked funding fields | `3654e3083a2e9ab74f65c5ab778130d4026cb31343e4c3a5bf2a88aa8050eb6f` |
+| Florida Joint | 916.294 s | 395, 484, 517 | 276,576 fields and 6,966 ranked funding fields | `1dcdafd7ed3243b6496e0fb8efcfd772975c73064883bd3106e45f6b3592e3b2` |
+| Texas Single | 1,337.166 s | 478, 682, 603 | 276,576 fields and 6,966 ranked funding fields | `2732f7df820452a139cc10aeeb75a8f1b9c24656192e90ec2aef4c197fc0ee1b` |
+| Texas Joint | 964.699 s | 395, 484, 517 | 276,576 fields and 6,966 ranked funding fields | `03ea51974d73527688f62b7d4dd1e7280a3e19a6e81992ff5b48ad95511a8602` |
+| Kansas Single | 1,498.078 s | 587, 872, 448 | 87,739 fields and 12 ranked tax years | `9d516cad62a2943d520ed2b03289e94c274cff7bc73943956064a2c4f0b031f3` |
+| Kansas Joint | 652.693 s | 919, 445, 567 | 87,775 fields and 12 ranked tax years | `755cbf7fcf91fda5f1f5a233f2fb61541d8491f84720fa0e47aa8bf14c56dd3f` |
+| Oregon Single | 791.730 s | 345, 19, 692 | 593,782 fields | `669b575f37812114b357dd13ef506f57ac7cc7bab7415644a1f3e2b5341458a2` |
+| Oregon Joint | 987.523 s | 189, 928, 373 | 593,782 fields | `cbaae819ff0d16461374f761c121df2b9afb43c48dd3eb3eac03eadd204c5237` |
+| Missouri Single | 534.299 s | 769, 879, 84 | 593,781 fields | `39fe22d6d59a8ba8b9cfce1394bba0d4b175a085b68d9854563c887a95d585c8` |
+| Missouri Joint | 1,355.030 s | 831, 494, 638 | 593,781 fields | `2d587c1cbead083d8210f3540684a5b6a72fa6ae47534f39899d129d94ad2f85` |
+
+The native Excel Summary printed all six pages with 324 saved Summary cells and the Texas Single footers. The matching tagged PDF passed all 324 Summary cells and 244 chart values. The workbook, report and previews are ready for the protected release checks. [Exact workbook, PDF and case hashes](six-state-mac-release-evidence.json) · [Repeat the candidate matrix](six-state-mac-release-replay.md)
 
 ### November 30 development evidence
 
@@ -223,7 +246,7 @@ The two archived Oregon ordinary-income cases used the same formula workbook and
 
 To repeat the comparison, start with the reviewed formula workbook and use one separate fictional copy per profile. Select the state and filing status in **Plan Inputs**, set seed 2026 and 1,000 pairs, and keep all 33 standard stresses. Recalculate, run, save, then reopen in Mac Excel. Compare the reopened outcomes and ranked paths with the independent calculation. Check the selected state’s policy receipt and confirm the inactive state receipts are empty. The [desktop inspection guide](state-expansion-desktop-inspections.md) records the approved Oregon and Missouri source assumptions.
 
-Release qualification still requires 12 saved and independently reconciled runs from the final six-state workbook. Oregon needs both credits in native saved trials for Single and Joint, including the transition to Medicare and the longer cash horizon. Missouri needs native saved trials for Single and Joint with dated taxes, healthcare and owner-level withdrawals across the full plan. Check the native and tagged Summary PDFs against the final saved workbook before publishing. Windows remains unverified. [Current downloads](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0)
+This earlier workbook needed a newer candidate for the twelve-case release matrix. Oregon needs both credits in native saved trials for Single and Joint, including the transition to Medicare and the longer cash horizon. Missouri needs native saved trials for Single and Joint with dated taxes, healthcare and owner-level withdrawals across the full plan. Check the native and tagged Summary PDFs against the final saved workbook before publishing. Windows remains unverified. [Current downloads](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0)
 
 The [Oregon and Missouri calculation checks](state-expansion-desktop-inspections.md#december-1-oregon-and-missouri-calculation-checks) record the checked cash handoffs. The [later Single inspections](state-expansion-desktop-inspections.md#oregon-medicare-and-missouri-single-retirement-checks) cover funded and depleted Oregon Medicare years and Missouri's first two required IRA withdrawals.
 
@@ -256,6 +279,7 @@ The fictional release starts with 2026 opening balances and first models cash fl
 | Missouri live ordered two-year review | Mac Excel and Calc recalculated 2027 and 2028 for Single and Joint as spending changed, with the second year using actual closing cash, owner balance and unpaid bills from the first year. The prepared review supports draws up to $25 per year. [Workbook evidence](model-contracts.md#missouri-live-ordered-two-year-review) | Extend the live worksheet to the larger draws, owner changes and longer paths needed for native market qualification. |
 | Missouri live withdrawal range | Mac Excel and Calc verified both dated searches with certified intervals, including larger Single and spouse-owned Joint draws, live spending edits and the remaining 2028 account limit. [Workbook evidence](model-contracts.md#missouri-live-ordered-withdrawals-at-larger-balances) | Extend income, owner and later-year coverage before the native market checks. |
 | Missouri third cash year | Mac Excel and Calc verified the 2029 cumulative federal forecast, nominal Missouri chart, live budgets and carried owner balances, cash and obligations. Both two-year modes kept their workbook contents on the same inputs. [Third-year evidence](model-contracts.md#missouri-live-ordered-third-cash-year) | Qualify the later projection years, broader income, owners and native market reports. |
+| Missouri private forecast calendar | Five-year Single and Joint checks verify explicit federal indices, the held state chart, each owner's balance and separate cash, tax and bill obligations through 2031. Each year supplies the compiler with a certified draw range and the actual independent opening and close. [Calendar evidence](model-contracts.md#missouri-private-ordered-forecast-calendar) | Compile and verify live later-year formulas. Qualify broader ages, owner and income sources, official state updates, and native market reports before release. |
 | Oregon income and payroll estimates | Separate 2026 tax schedules preserve the department’s estimate and the newer legislative figures. The first 2027 income candidate carries forward the legislative figures as a forecast. Employee payroll uses published 2027 rates. [PR #122](https://github.com/Jon-275/financial-model/pull/122) · `b41a39a` | Verify later rule years and forecast assumptions. |
 | Kansas 2026 and 2027 income tax quote | The independent Single and Joint estimates use year-specific rules, including published rules for the first cash year in 2027. [PR #123](https://github.com/Jon-275/financial-model/pull/123) · `cd68170` | Connect the estimates and forecast to the full workbook and trials. |
 | Texas annual and live-trial preview | The guarded workbook offers CA, FL and TX. Calc matched Texas and Florida under the same assumptions for Joint and Single, matched the California v5 results, and checked Roth conversion funding. [PR #124](https://github.com/Jon-275/financial-model/pull/124) · `0e10cd2` | Qualify saved market runs and the exact release workbook, report and guides. |
@@ -345,6 +369,24 @@ On December 1, Mac Excel reran all four cases from the protected-main integratio
 | 2028 bracket edge, best shortfall | `1d97e59c43b01f7d50bf3cf57ffdf4c021b9b42c4f9857243362da219d72f74b` | `77d6e8116766dfbfcbd9f7bf3253f891743d6755c03f6ce01439430f35d6548e` |
 
 A local integration rehearsal combined the planned tax, worksheet, runner and report changes. The combined set passed 267 risk tests, 175 native tests, the report and documentation checks, and the Kansas, Oregon and separate-return Calc fixtures. The Texas Calc comparison also matched Florida and legacy California and exercised two Roth conversion amounts.
+
+### Shared Kansas annual preview
+
+The private five-state workbook adds Kansas to **Plan Inputs** and keeps its residence and exempt retirement inputs on **State Details**. It uses published 2027 Kansas amounts and clearly labels later years as nominal forecasts. It shows annual Kansas results for Single and Joint. Kansas trial inspection and saved market results remain unavailable in this preview.
+
+Calc matched both Kansas profiles against the independent tax, withdrawal and cash settlement. The missing Kansas fact withheld all corresponding annual cash results. California, Florida, Texas and Oregon retained their existing annual and live trial values with invalid dormant Kansas inputs. The released v1.5.0 and private shared v8 compiler plans also matched their archived builds byte for byte. The full Kansas native evidence stays with the dedicated candidate. [Kansas Mac evidence](https://github.com/Jon-275/financial-model/pull/187)
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened the five annual-preview fixtures on November 30, 2026. The independent Kansas quote matched both annual settlements. Windows remains unverified.
+
+| Case | Outcome | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- | --- |
+| Kansas Single | Matched published and forecast cash years | `0ea2d95faa9aa144c144b12c2fa8c8ba645b4c5c8a3b96f516f8a4116c9887c4` | `652fc948e53370d2e7bd5ad3bb620cc5ca4b0a8799bc1430832ca2c8c94682c4` |
+| Kansas Joint | Matched published and forecast cash years | `5c488d46e2440cb77cf7cc0e86aad0107a8448ba458bc871b7c662e6fd349327` | `252a7fd8da32cf8d8de61f8265ae1c674b6046d157b84049f30cb0e488b51fde` |
+| Kansas, missing exempt retirement amount | Withheld the annual settlement | `5c78bac3219b0c33b928a71c6209e838e1363538d476f2f36b80351a55d9d776` | `aeb11586b2c7430ec5155ef7d9fe4b94b5107dc53995c43243517094c231d399` |
+| Texas, invalid dormant Kansas inputs | Preserved the base calculation and trial | `499185d8eb85cf327c65d6b500db4df49248ce202602f126b76ed643450776ab` | `6ce1b3228cf0d864ca73a47416e5b82f9bf6298da770cb23af36b55d6bcbd8ad` |
+| Oregon, invalid dormant Kansas inputs | Preserved the base calculation and trial | `6cd34c5ca536ef1dab01d098966ce0f472464274bd1b7046dc2b5238dcdfd8b4` | `9a79f5eed9850b69d9a200e718b077c3cde6c87b1db106d85d8f35ae5b0bf37a` |
+
+The next private shared preview adds Kansas trial inspection with fixed inflation. Calc independently matched a Single inflation stress, a Joint paired path, and Single required distributions through age 105. The preview withheld Kansas variable inflation and kept the Florida variable path available. Saved market results remain unavailable.
 
 ## Build in this order
 

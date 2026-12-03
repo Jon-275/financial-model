@@ -204,10 +204,10 @@ def check_unchanged(prior: Workbook, later: Workbook, status: str, *, pairs: int
                         f'{name}!{address} changed in the retained batch.')
 
 
-def check_runner(saved: Path, *, variable_cpi: bool = False) -> None:
+def check_runner(saved: Path, *, variable_cpi: bool = False, invested: bool = False) -> None:
     """Verify the saved file still has the reviewed code despite Excel metadata changes."""
     base = (dated.ROOT / 'tools/vba/RunMarketRisk.bas').read_text()
-    expected = kansas_market_runner_source(base, variable_cpi=variable_cpi)
+    expected = kansas_market_runner_source(base, variable_cpi=variable_cpi, invested=invested)
     with ZipFile(saved) as archive:
         sheet_count = len(fromstring(archive.read('xl/workbook.xml')).findall('{*}sheets/{*}sheet'))
     with ExcelFile(saved) as package:
