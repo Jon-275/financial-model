@@ -222,7 +222,7 @@ def settlement(model: ModuleType, baseline: ModuleType, *, schema: str | None = 
 
 
 def prior_ready(*, trial: bool = False) -> str:
-    """Require a certified first settlement and a numeric closing IRA balance."""
+    """Keep other routes open and require a certified close for combined Oregon."""
     first = Selection(FIRST_YEAR,trial=trial)
     sheet = 'Trial_Projection' if trial else 'Projection'
     return f'OR(NOT({ACTIVE}),AND({first.ready()},ISNUMBER({sheet}!$BE${FIRST_ROW})))'

@@ -174,9 +174,11 @@ def _bind(model: ModuleType, selections: tuple[route.Selection,route.Selection])
         reviewed = f'IF({closed},{existing},"Review")'
         model.put('Trial_Cash_Flow',cell,
                   f'=IF(AND({route.STATE},Trial_Inputs!$B$70=3),{reviewed},{existing})')
+    # Only combined Oregon needs a certified close before computing the next cut.
+    next_opening_ready = route.prior_ready(trial=True)
     for cell in ('AH8','AI8'):
         existing = model.cells['Market_Paths'][cell][1:]
-        model.put('Market_Paths',cell,f'=IF({route.prior_ready(trial=True)},{existing},"")')
+        model.put('Market_Paths',cell,f'=IF({next_opening_ready},{existing},"")')
 
 
 def _report(model: ModuleType, selections: tuple[route.Selection,route.Selection]) -> None:
@@ -189,9 +191,11 @@ def _report(model: ModuleType, selections: tuple[route.Selection,route.Selection
     existing = model.cells['Risk_Trials']['C7'][1:]
     model.put('Risk_Trials','C7',f'=IF({route.STATE},IFERROR(--AND({",".join(checks)}),0),{existing})','whole')
     active = f'OR(NOT({route.STATE}),{_VALID})'
+    # Keep both numeric validity flags (0 or 1) while withholding refused cash values.
+    validity_flag = 'C7'
     for sheet in ('Risk_Trials','Funding_Path_Data'):
         for cell, value in tuple(model.cells[sheet].items()):
-            if cell != 'C7' and coordinate_from_string(cell)[1] == 7 and isinstance(value,str) and value.startswith('='):
+            if cell != validity_flag and coordinate_from_string(cell)[1] == 7 and isinstance(value,str) and value.startswith('='):
                 model.put(sheet,cell,f'=IF({active},{value[1:]},"")')
     model.MODULES.append(DETAIL)
     model.put(DETAIL,'A1','Oregon trial cash flow','report_title')
