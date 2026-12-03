@@ -1,15 +1,15 @@
 """Author the versioned State Details editor for the dated Oregon diagnostic."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from openpyxl.utils.cell import absolute_coordinate
 
 from state_catalog import (
-    KANSAS_EDITOR, KANSAS_MARKETPLACE_EDITOR, ORDERED_MARKETPLACE_NATIVE_EDITOR,
-    ORDERED_FIVE_STATE_INVESTED_NATIVE_EDITOR,
-    ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_NATIVE_EDITOR, ORDERED_PREVIEW_EDITOR,
-    ORDERED_RETIREMENT_GUARD_EDITOR, ORDERED_IRA_CREDIT_PREVIEW_EDITOR, ORDERED_COMBINED_CREDIT_EDITOR,
+    KANSAS_EDITOR, KANSAS_MARKETPLACE_EDITOR, ORDERED_COMBINED_CREDIT_EDITOR,
+    ORDERED_FIVE_STATE_INVESTED_NATIVE_EDITOR, ORDERED_IRA_CREDIT_PREVIEW_EDITOR, ORDERED_MARKETPLACE_NATIVE_EDITOR,
+    ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_NATIVE_EDITOR, ORDERED_PREVIEW_EDITOR, ORDERED_RETIREMENT_GUARD_EDITOR,
+    ORDERED_SHARED_OR_KS_LIVE_EDITOR,
 )
 
 SHEET = 'State Details'
@@ -18,8 +18,8 @@ MARKET_PREFLIGHT_VERSION = 'ordered-oregon-market-preflight-v1'
 PREFLIGHT_SCHEMA = 'retirement-risk-oregon-ordered-preflight-v1'
 NATIVE_VERSION = 'ordered-oregon-native-market-v1'
 MARKETPLACE_VERSIONS = (VERSION, ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_RETIREMENT_GUARD_EDITOR,
-                        KANSAS_MARKETPLACE_EDITOR, ORDERED_COMBINED_CREDIT_EDITOR)
-IRA_EDITOR_VERSIONS = (ORDERED_IRA_CREDIT_PREVIEW_EDITOR, ORDERED_COMBINED_CREDIT_EDITOR)
+                        KANSAS_MARKETPLACE_EDITOR, ORDERED_COMBINED_CREDIT_EDITOR, ORDERED_SHARED_OR_KS_LIVE_EDITOR)
+IRA_EDITOR_VERSIONS = (ORDERED_IRA_CREDIT_PREVIEW_EDITOR, ORDERED_COMBINED_CREDIT_EDITOR, ORDERED_SHARED_OR_KS_LIVE_EDITOR)
 DIAGNOSTIC_VERSIONS = (*MARKETPLACE_VERSIONS, MARKET_PREFLIGHT_VERSION, ORDERED_PREVIEW_EDITOR,
                        ORDERED_IRA_CREDIT_PREVIEW_EDITOR, KANSAS_EDITOR)
 NATIVE_MARKETPLACE_VERSIONS = (ORDERED_MARKETPLACE_NATIVE_EDITOR, ORDERED_FIVE_STATE_INVESTED_NATIVE_EDITOR)
@@ -58,8 +58,14 @@ IRA_CREDIT_ENTRIES = tuple(
         ('Qualified IRA', 'Year-end age', 'Year-end age', 'Other income'), strict=True,
     ))
 )
+_SHARED_IRA_ENTRIES = tuple(replace(entry, visible=22 + index) for index, entry in enumerate(IRA_CREDIT_ENTRIES))
 BY_CANONICAL = {entry.canonical: entry for entry in (*ENTRIES, *IRA_CREDIT_ENTRIES)}
 WORKER_ENTRIES = tuple(entry for entry in ENTRIES if entry.label == 'Assessable hours')
+
+
+def ira_entries(version: str | None = None) -> tuple[Entry, ...]:
+    """Locate the Oregon IRA inputs for this State Details editor."""
+    return _SHARED_IRA_ENTRIES if version == ORDERED_SHARED_OR_KS_LIVE_EDITOR else IRA_CREDIT_ENTRIES
 
 
 def reference(address: str) -> str:
@@ -67,23 +73,23 @@ def reference(address: str) -> str:
     return f"'{SHEET}'!{absolute_coordinate(address)}"
 
 
-def selected(row: int, *, sheet: str = 'Inputs') -> str:
+def selected(row: int, *, sheet: str = 'Inputs', visible: int | None = None) -> str:
     """Read the physical scenario input, including a genuinely blank cell."""
-    visible = BY_CANONICAL[row].visible
+    visible = BY_CANONICAL[row].visible if visible is None else visible
     start = f'$D${visible}' if sheet == SHEET else reference(f'D{visible}')
     scenario = '$B$4' if sheet == 'Inputs' else 'Inputs!$B$4'
     return f'INDEX({start}:$F${visible},1,{scenario})'
 
 
-def selector(row: int) -> str:
+def selector(row: int, *, visible: int | None = None) -> str:
     """Give formulas a canonical numeric zero only when the editor is blank."""
-    raw = selected(row)
+    raw = selected(row, visible=visible)
     return f'=IF(ISBLANK({raw}),0,{raw})'
 
 
-def literal(row: int) -> str:
+def literal(row: int, *, visible: int | None = None) -> str:
     """Require a numeric raw entry and its matching canonical selection."""
-    verified = reference(f'I{BY_CANONICAL[row].visible}')
+    verified = reference(f'I{BY_CANONICAL[row].visible if visible is None else visible}')
     return f'AND(_xlfn.ISFORMULA({verified}),{verified})'
 
 
@@ -92,10 +98,10 @@ def configure(put: Callable[[str, str, object, str | None], None], *, hours_only
     """Author the editor and its immutable field identities."""
     entries = WORKER_ENTRIES if hours_only else ENTRIES
     version = version or (MARKET_PREFLIGHT_VERSION if hours_only else VERSION)
-    ira_credit = version in IRA_EDITOR_VERSIONS
-    if ira_credit:
-        entries = (*entries, *IRA_CREDIT_ENTRIES)
-        put(SHEET, 'A16', 'Oregon retirement-income credit', 'detail_band')
+    iras = ira_entries(version) if version in IRA_EDITOR_VERSIONS else ()
+    if iras:
+        entries = (*entries, *iras)
+        put(SHEET, f'A{iras[0].visible - 1}', 'Oregon retirement-income credit', 'detail_band')
     if (hours_only and version not in PAYROLL_VERSIONS) or (not hours_only and version not in (*MARKETPLACE_VERSIONS, *NATIVE_MARKETPLACE_VERSIONS)):
         raise ValueError('Use State Details with the matching ordered editor.')
     put(SHEET, 'A1', 'Oregon state details', 'report_title')
@@ -114,18 +120,18 @@ def configure(put: Callable[[str, str, object, str | None], None], *, hours_only
             put(SHEET, f'{column}{row}', '', 'input')
         note = ('Enter 1 only if eligible all year across modeled incomes, or 0 for no credit.'
                 if entry.label == 'Marketplace eligibility' else 'Enter Oregon assessable hours for a job with wages.')
-        if entry in IRA_CREDIT_ENTRIES:
+        if entry in iras:
             note = {
                 164: 'Enter 1 if every traditional payout is from one fully taxable qualifying IRA.',
                 165: 'Enter age on December 31, 2027.',
                 166: 'Enter age on December 31, 2027. Leave blank for Single.',
                 167: 'For other income, enter 1 if it is fully taxable nonpension cash.',
             }[entry.canonical]
-        if version == ORDERED_COMBINED_CREDIT_EDITOR and entry.canonical == 164:
+        if version in (ORDERED_COMBINED_CREDIT_EDITOR, ORDERED_SHARED_OR_KS_LIVE_EDITOR) and entry.canonical == 164:
             note = COMBINED_TAX_CONFIRMATION
         put(SHEET, f'G{row}', note, 'report_caption')
-        put('Inputs', f'B{entry.canonical}', selector(entry.canonical), 'input_active')
-        raw = selected(entry.canonical, sheet=SHEET)
+        put('Inputs', f'B{entry.canonical}', selector(entry.canonical, visible=row), 'input_active')
+        raw = selected(entry.canonical, sheet=SHEET, visible=row)
         active = f'Inputs!$B${entry.canonical}'
         put(SHEET, f'I{row}', f'=IFERROR(AND(NOT(ISBLANK({raw})),ISNUMBER({raw}),'
             f'NOT(_xlfn.ISFORMULA({raw})),_xlfn.ISFORMULA({active}),{active}={raw}),FALSE())', None)

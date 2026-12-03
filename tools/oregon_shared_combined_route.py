@@ -11,6 +11,7 @@ import oregon_combined_credit_bound as bound
 import oregon_combined_credit_path as path
 import oregon_combined_credit_quote as quote
 import oregon_combined_credit_search as search
+import oregon_shared_live_annual as live_annual
 import oregon_shared_marketplace_cutoff as cutoff
 import oregon_shared_wide_prefix as wide
 from funding_search import ROWS, detail_address
@@ -20,6 +21,7 @@ from oregon_shared_exhaustive_search import FIRST, LAST, _column
 from state_catalog import (
     ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA,
     ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
+    ORDERED_SHARED_OR_KS_LIVE_SCHEMA,
 )
 
 FIRST_YEAR, LAST_YEAR = 2027, 2028
@@ -56,6 +58,7 @@ class Selection:
 
     year: int
     trial: bool = False
+    period_enabled: str | None = None
 
     @property
     def sheet(self) -> str:
@@ -77,7 +80,7 @@ class Selection:
 
     def active(self) -> str:
         """Select the combined route only for a potentially eligible Oregon plan."""
-        return ACTIVE
+        return f'AND({ACTIVE},{self.period_enabled})' if self.period_enabled else ACTIVE
 
     def fields(self) -> dict[str, str]:
         """Use the same certified tax, draws and margin in every common consumer."""
@@ -99,16 +102,17 @@ def select(
     schema: str = ORDERED_SHARED_COMBINED_CREDIT_SCHEMA,
 ) -> Selection:
     """Build the certified selection from actual pre-selection annual inputs."""
-    selection = Selection(year.year)
+    runtime = schema == ORDERED_SHARED_OR_KS_LIVE_SCHEMA
+    selection = Selection(year.year, period_enabled=active if runtime else None)
     first = year.year == FIRST_YEAR
     quote_sheet = quote.SHEET if first else path.QUOTE
     search_sheet = search.SHEET if first else path.SEARCH
 
     def signed(row: int) -> str:
         """Read the current verified dated amount or household fact."""
-        return _ref(quote_sheet, row)
+        return live_annual.signed(year.year, row) if runtime else _ref(quote_sheet, row)
 
-    expenses = _ref(search_sheet, 15)
+    expenses = signed(30) if runtime else _ref(search_sheet, 15)
     facts = {
         'year': p('B'), 'filing': p('F'), 'inflation_bps': f'ROUND(Inputs!$B$14*{quote.SCALE},0)' if not first else '0',
         'primary_age': p('C'), 'spouse_age': p('D'), 'owner': 'Inputs!$B$97',
@@ -130,18 +134,21 @@ def select(
     if not first:
         worksheet_checks.append(Selection(FIRST_YEAR).ready())
     model.put(selection.sheet, 'A1', f'Oregon {year.year} shared withdrawal check', 'report_title')
-    model.put(selection.sheet, 'A2', 'Use the matching confirmed household and cash amounts.', 'report_caption')
+    source = 'Uses current Plan Inputs and State Details.' if runtime else 'Use the matching confirmed household and cash amounts.'
+    model.put(selection.sheet, 'A2', source, 'report_caption')
     basis = ('Published 2027 federal schedule and 2027 indexed Oregon estimate' if first else
              '2028 forecast using prior-year inflation and the Oregon CPI assumption')
     model.put(selection.sheet, 'A3', basis, 'report_caption')
     model.put(selection.sheet, 'B13', f'=IFERROR(AND({",".join(worksheet_checks)}),FALSE())')
     model.MODULES.append(selection.sheet)
-    cutoff_modes = (ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA, ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, ORDERED_SHARED_CREDIT_UPPER_SCHEMA)
-    compiler = (partial(cutoff.configure,include_upper=schema==ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
-                        guard_unavailable=schema==ORDERED_SHARED_CREDIT_TRIAL_SCHEMA)
+    cutoff_modes = (ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA, ORDERED_SHARED_CREDIT_TRIAL_SCHEMA,
+                    ORDERED_SHARED_CREDIT_UPPER_SCHEMA, ORDERED_SHARED_OR_KS_LIVE_SCHEMA)
+    compiler = (partial(cutoff.configure, include_upper=runtime or schema==ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
+                        guard_unavailable=schema==ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, gate_unready=runtime)
                 if schema in cutoff_modes else wide.configure)
+    opening_spouse = live_annual.signed(FIRST_YEAR,19) if runtime else _ref(quote.SHEET,19)
     compiler(model,selection.sheet,year,years,live=facts.__getitem__,signed=signed,receipt_ready='$B$13',
-             opening_spouse_age=None if first else _ref(quote.SHEET,19))
+             opening_spouse_age=None if first else opening_spouse)
     if schema in _EARLY_PREVIEWS:
         # These controls read the opening capacity or the quote inputs before a candidate exists.
         gate = READY if first else f'AND({READY},{prior_ready()})'
@@ -269,7 +276,7 @@ def editor_status(model: ModuleType) -> None:
               f'=IF(AND({ACTIVE},Inputs!$B$70=3),{status},{original})')
 
 
-def withhold_incomplete(model: ModuleType, baseline: Workbook) -> None:
+def withhold_incomplete(model: ModuleType, baseline: Workbook, *, include_trials: bool = True) -> None:
     """Stop unaudited downstream stages before they can consume missing amounts."""
     outputs = {
         'Cash_Flow': 'C M N O P Q R S T U V W Y Z AC AD AE AF AG AH AI AJ AK AL AS AT AU AV AW',
@@ -278,7 +285,7 @@ def withhold_incomplete(model: ModuleType, baseline: Workbook) -> None:
         'Healthcare': 'S AC AD AF',
         'Checks': 'C D E F G H K L M N O P Q R S T U V W X Y',
     }
-    for trial in (False,True):
+    for trial in ((False, True) if include_trials else (False,)):
         combined_prefix = 'Trial_' if trial else ''
         previous = prior_ready(trial=trial)
         for name, fields in outputs.items():
@@ -308,7 +315,8 @@ def withhold_incomplete(model: ModuleType, baseline: Workbook) -> None:
         metrics = model.cells['Planning Metrics']
         model.put('Planning Metrics',address,
                   f'=IF(OR(NOT({ACTIVE}),Report_Data!$Q$2>0),{metrics[address][1:]},"")')
-    for address in ('AH8','AI8'):
-        market = model.cells['Market_Paths']
-        model.put('Market_Paths',address,
-                  f'=IF(AND({prior_ready()},{prior_ready(trial=True)}),{market[address][1:]},"")')
+    if include_trials:
+        for address in ('AH8','AI8'):
+            market = model.cells['Market_Paths']
+            model.put('Market_Paths',address,
+                      f'=IF(AND({prior_ready()},{prior_ready(trial=True)}),{market[address][1:]},"")')

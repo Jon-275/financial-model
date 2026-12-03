@@ -52,6 +52,7 @@ import oregon_workbook
 import oregon_market_receipt
 import oregon_market_workbook
 import oregon_shared_combined_route
+import oregon_shared_live_annual
 import oregon_shared_market_trial
 import oregon_year_context
 from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
@@ -429,6 +430,7 @@ def funding(wb: Workbook, *, with_multi_state_policy: bool = False, with_oregon_
         year = 2027 + r - 6
         if year == 2028 and shared_oregon_combined in (
             state_catalog.ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
+            state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA,
         ):
             context['stage_guard'] = oregon_shared_combined_route.prior_ready()
         combined = None
@@ -807,11 +809,13 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
     states.add_argument('--test-ordered-state-catalog-shared-combined-credit', action='store_true',
                         help='Author the private two-year Oregon combined-credit common cash projection.')
     states.add_argument('--test-ordered-state-catalog-shared-combined-credit-133', action='store_true',
-                        help='Author the private Oregon shared cash projection with the 133% Marketplace cutoff.')
+                        help='Author the private Oregon shared cash projection with the 133%% Marketplace cutoff.')
     states.add_argument('--test-ordered-state-catalog-shared-combined-credit-trial', action='store_true',
                         help='Inspect the guarded Oregon two-year combined-credit stress trials.')
     states.add_argument('--test-ordered-state-catalog-shared-combined-credit-upper', action='store_true',
-                        help='Inspect Oregon shared annual and trial cash across the 400% Marketplace cutoff.')
+                        help='Inspect Oregon shared annual and trial cash across the 400%% Marketplace cutoff.')
+    states.add_argument('--test-ordered-oregon-kansas-live-annual', action='store_true',
+                        help='Calculate live Oregon and Kansas annual cash in one private workbook.')
     states.add_argument('--test-ordered-state-catalog-retirement-credit-guard', action='store_true',
                         help='Withhold potentially eligible Oregon retirement-income credit scenarios.')
     states.add_argument('--test-ordered-state-catalog-marketplace-native', action='store_true',
@@ -888,6 +892,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_ordered_state_catalog_shared_combined_credit_133
             or options.test_ordered_state_catalog_shared_combined_credit_trial
             or options.test_ordered_state_catalog_shared_combined_credit_upper
+            or options.test_ordered_oregon_kansas_live_annual
             or options.test_ordered_state_catalog_retirement_credit_guard
             or options.test_ordered_state_catalog_marketplace_preflight
             or options.test_ordered_five_state_invested_annual
@@ -927,22 +932,25 @@ def main() -> None:
     shared_native = options.test_ordered_state_catalog_native or marketplace_native
     ordered_native = options.test_oregon_ordered_native_market or shared_native
     ira_credit_preview = options.test_ordered_state_catalog_ira_credit_preview
+    shared_live_annual = options.test_ordered_oregon_kansas_live_annual
     upper_marketplace = options.test_ordered_state_catalog_shared_combined_credit_upper
     market_trial = options.test_ordered_state_catalog_shared_combined_credit_trial or upper_marketplace
     shared_oregon_combined = (
+        state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA if shared_live_annual else
         state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA if upper_marketplace else
         state_catalog.ORDERED_SHARED_CREDIT_TRIAL_SCHEMA if options.test_ordered_state_catalog_shared_combined_credit_trial else
         state_catalog.ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA if options.test_ordered_state_catalog_shared_combined_credit_133 else
         state_catalog.ORDERED_SHARED_COMBINED_CREDIT_SCHEMA if options.test_ordered_state_catalog_shared_combined_credit else None
     )
-    live_oregon_spending = options.test_ordered_state_catalog_combined_credit_live_spending or shared_oregon_combined is not None
+    live_oregon_spending = (options.test_ordered_state_catalog_combined_credit_live_spending
+                           or shared_oregon_combined is not None and not shared_live_annual)
     combined_credit_bound = options.test_ordered_state_catalog_combined_credit_bound or live_oregon_spending
-    combined_credit_intake = options.test_ordered_state_catalog_combined_credit_intake or combined_credit_bound
+    combined_credit_intake = options.test_ordered_state_catalog_combined_credit_intake or combined_credit_bound or shared_live_annual
     retirement_credit_guard = options.test_ordered_state_catalog_retirement_credit_guard
     invested_kansas_settlement = options.test_ordered_five_state_invested_settlement or invested_kansas_native
     invested_kansas_stresses = options.test_ordered_five_state_invested_stresses or invested_kansas_settlement
     invested_kansas_trial = options.test_ordered_five_state_invested_trial or invested_kansas_stresses
-    invested_kansas_annual = options.test_ordered_five_state_invested_annual or invested_kansas_trial
+    invested_kansas_annual = options.test_ordered_five_state_invested_annual or invested_kansas_trial or shared_live_annual
     shared_kansas_receipt = options.test_ordered_five_state_receipt_preflight or invested_kansas_annual
     shared_kansas_marketplace = options.test_ordered_five_state_marketplace_trials or shared_kansas_receipt
     shared_kansas_live = options.test_ordered_five_state_trials or shared_kansas_marketplace
@@ -957,6 +965,7 @@ def main() -> None:
                       state_catalog.ORDERED_MARKETPLACE_NATIVE_EDITOR if marketplace_native else
                       state_catalog.ORDERED_NATIVE_EDITOR if shared_native else
                       oregon_state_details.NATIVE_VERSION if ordered_native else
+                      state_catalog.ORDERED_SHARED_OR_KS_LIVE_EDITOR if shared_live_annual else
                       state_catalog.ORDERED_COMBINED_CREDIT_EDITOR if combined_credit_intake else
                       state_catalog.ORDERED_IRA_CREDIT_PREVIEW_EDITOR if ira_credit_preview else
                       state_catalog.ORDERED_RETIREMENT_GUARD_EDITOR if retirement_credit_guard else
@@ -1238,6 +1247,15 @@ def main() -> None:
         assert ordinary_oregon_scope is not None
         oregon_shared_combined_route.scope(m, ordinary_oregon_scope, schema=shared_oregon_combined)
         oregon_shared_combined_route.settlement(m, wb, schema=shared_oregon_combined)
+        if shared_live_annual:
+            assert oregon_years is not None
+            oregon_shared_live_annual.configure(m, oregon_years)
+            oregon_shared_combined_route.withhold_incomplete(m, wb, include_trials=False)
+            trial_rows = cells['Trial_Inputs']['B70'][1:]
+            put('Trial_Inputs', 'B70', f'=IF({oregon_shared_combined_route.STATE},0,{trial_rows})', 'whole')
+            status = cells['Market_Paths']['AL4'][1:]
+            put('Market_Paths', 'AL4',
+                f'=IF({oregon_shared_combined_route.STATE},"Oregon trial inspection is unavailable",{status})')
         put('Risk_Data', 'Z2', shared_oregon_combined, 'note')
         if market_trial:
             assert oregon_years is not None
@@ -1349,6 +1367,9 @@ def main() -> None:
                 elif invested_kansas_stresses:
                     details_note = 'For Kansas, confirm the brokerage tax facts, then inspect one listed trial.'
                 put('README', 'B15', 'For Oregon or Kansas, enter state facts on State Details. ' + details_note)
+                if shared_live_annual:
+                    put('README', 'B15',
+                        'Confirm Oregon or Kansas facts on State Details, then review Cash Flow. Market risk is unavailable.')
             elif marketplace_preflight or marketplace_native:
                 put('README', 'B11', 'Choose CA, FL, TX or OR on Plan Inputs. Oregon uses dated coverage through 2028.')
             elif shared_preflight or shared_native:

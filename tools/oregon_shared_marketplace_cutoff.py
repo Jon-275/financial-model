@@ -19,6 +19,7 @@ def configure(
     model: ModuleType, sheet: str, year: Year, years: dict[int, Year], *,
     live: Callable[[str], str], signed: Callable[[int], str], receipt_ready: str,
     opening_spouse_age: str | None = None, include_upper: bool = False, guard_unavailable: bool = False,
+    gate_unready: bool = False,
 ) -> None:
     """Find the earliest funded request or prove the best full-domain shortfall."""
     margin_floor()
@@ -31,6 +32,9 @@ def configure(
 
     def put(cell: str, expression: str) -> None:
         """Write one interval control or selected result."""
+        if gate_unready:
+            inactive = '"Confirm Oregon credit inputs"' if cell == 'B6' else '""'
+            expression = f'IF({receipt_ready},{expression},{inactive})'
         model.put(sheet, cell, f'={expression}')
 
     def beyond(income: str) -> str:
@@ -46,9 +50,17 @@ def configure(
         """Require both a reachable candidate and a verified independent quote."""
         return f'AND(C{row},F{row})'
 
-    candidate = partial(_candidate, model, sheet, year=year, years=years,
-                        live=live, signed=signed, receipt_ready=receipt_ready,
-                        opening_spouse_age=opening_spouse_age)
+    price = partial(_candidate, model, sheet, year=year, years=years,
+                    live=live, signed=signed, receipt_ready=receipt_ready, opening_spouse_age=opening_spouse_age)
+
+    def candidate(row: int, *, kind: str, request: str, reachable: str) -> None:
+        """Skip account formulas when no verified route is active."""
+        if gate_unready:
+            reachable = f'IF({receipt_ready},{reachable},FALSE())'
+            if kind.startswith('='):
+                kind = f'=IF({receipt_ready},{kind[1:]},"")'
+        price(row, kind=kind, request=request, reachable=reachable)
+
     for cell, expression in _extent(live,bounded=False).items():
         put(cell,expression)
     candidate(FIRST, kind='zero', request='0', reachable='$B$5')
