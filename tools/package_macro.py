@@ -212,7 +212,9 @@ def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: boo
     from risk_engine.scenario import workbook_has_multi_state_policy, workbook_has_state_catalog, workbook_has_state_filing
 
     if ('Risk_Data' in workbook.sheetnames
-            and workbook['Risk_Data']['Z2'].value == state_catalog.ORDERED_COMBINED_CREDIT_SCHEMA):
+            and workbook['Risk_Data']['Z2'].value in (
+                state_catalog.ORDERED_COMBINED_CREDIT_SCHEMA, state_catalog.ORDERED_COMBINED_CREDIT_BOUND_SCHEMA,
+                state_catalog.ORDERED_COMBINED_CREDIT_LIVE_SPENDING_SCHEMA)):
         raise ValueError('The ordered Oregon combined-credit intake is macro-free.')
     if ('Risk_Data' in workbook.sheetnames
             and workbook['Risk_Data']['Z2'].value == OREGON_COMBINED_QUOTE_SCHEMA):
@@ -238,7 +240,9 @@ def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: boo
     if (('Risk_Data' in workbook.sheetnames and workbook['Risk_Data']['Z2'].value
          in (state_catalog.ORDERED_PREVIEW_SCHEMA, state_catalog.KANSAS_RISK_SCHEMA,
              state_catalog.KANSAS_TRIAL_SCHEMA, state_catalog.KANSAS_MARKETPLACE_TRIAL_SCHEMA,
-             state_catalog.KANSAS_RECEIPT_SCHEMA, state_catalog.KANSAS_INVESTED_ANNUAL_SCHEMA))
+             state_catalog.KANSAS_RECEIPT_SCHEMA, state_catalog.KANSAS_INVESTED_ANNUAL_SCHEMA,
+             state_catalog.KANSAS_INVESTED_TRIAL_SCHEMA, state_catalog.KANSAS_INVESTED_STRESS_SCHEMA,
+             state_catalog.KANSAS_INVESTED_SETTLEMENT_SCHEMA))
             or ('Tax_Tables' in workbook.sheetnames and
                 workbook['Tax_Tables'][WORKBOOK_STATE_POLICY_SCHEMA_CELL].value == state_catalog.KANSAS_WORKBOOK_SCHEMA)):
         raise ValueError('The ordered state catalog preflight is macro-free.')

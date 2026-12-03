@@ -76,6 +76,18 @@ class OregonSampledMedicareTests(TestCase):
             continue_with_positive_ira(self.plan, self.market, replace(costs, coverage_months=8),
                                        sampled=True, **self.options)
 
+    def test_large_sampled_gain_preserves_the_exact_post_withdrawal_balance(self) -> None:
+        """Keep a finite gain above 100% and reject a loss below total depletion."""
+        plan = replace(self.plan, opening_brokerage=Decimal('70000'), opening_ira=Decimal('100000'))
+        costs = OregonMedicareCash(12, Decimal('6000'), Decimal('2100'), Decimal('100'))
+        gain = replace(self.market[2], returns=(0., 1.125, 0., 0.))
+        result = continue_with_positive_ira(plan, (*self.market[:2], gain), costs, sampled=True, **self.options)
+        self.assertEqual(result.annual.closing_ira,
+                         (result.history[-1].closing_ira - result.traditional_draw) * Fraction('2.125'))
+        loss = replace(self.market[2], returns=(0., -1.125, 0., 0.))
+        with self.assertRaisesRegex(ValueError, 'at least -100%'):
+            continue_with_positive_ira(plan, (*self.market[:2], loss), costs, sampled=True, **self.options)
+
     def test_sampled_value_too_close_to_a_cent_withholds_the_cash_decision(self) -> None:
         """Refuse a 2029 margin that a binary64 quote cannot separate from zero."""
         plan = replace(self.plan, opening_brokerage=Decimal('10000'))

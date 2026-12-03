@@ -595,6 +595,10 @@ limit for each year.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_aged_horizon
 ```
 
+The shared donor Calc check also reconciles Single and Joint through the
+2032 opening. It checks the selected draw, tax and bills each year and withholds
+the affected cash years after a changed balance, detached link or missing receipt.
+
 Check that the owner balance from each close sets the next year's access.
 Compare separate cash and obligations, the zero temporary deduction, and
 the dated expenses. [Forecast scope](../docs/development/model-contracts.md#missouri-aged-forecast-through-2031)
@@ -1074,6 +1078,56 @@ An earlier development build was checked in Excel for Mac on November 30, 2026. 
 | Joint | `45cd554d323c3039047fc7668ff316d419f67f5768634a5ae2db41cf0fe7c9aa` | `ad019f054cf252350a65a4de23ac255f7ab446aca9a7547d9ac6620ef4fa45ed` |
 | Unconfirmed brokerage basis | `733d5100fead378a465377c796fe5784d35164cf63f9416db9082a0a3aa26a48` | `053251f22cddac1846a36be77f2442951ad839779417795b3b167a67ae364cea` |
 
+## Inspect a shared invested Kansas trial
+
+Build with `--test-ordered-five-state-invested-trial` and keep the workbook as an `.xlsx`. Use the same Kansas annual confirmations and select a seeded fixed or flexible pair on **Risk_Trials**. Both fixed and variable inflation are available. The inspected cash ledger uses that path's brokerage return and benefit price index. Each later year checks its opening basis and loss against the prior settlement before running the cash and tax calculations.
+
+At age 67, the fictional Single and Joint pairs carried forward $2,425.08 and $679.10 of federal loss before realizing the next gain. Calc and the independent comparison matched taxable benefits of $11,180.21 and $11,890.64 and Kansas tax of $1,077.23 and $691.14. The package check keeps formulas within Excel's length limit. One local funding check per year preserves the shared formula groups.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_trial.py'
+PYTHONPATH=tools:tests python3 tests/test_risk_shared_kansas_invested_trial.py single /path/to/single.xlsx --stage /path/to/authored.xlsx
+PYTHONPATH=tools:tests python3 tests/test_risk_shared_kansas_invested_trial.py single /path/to/single-save.xlsx
+```
+
+The checker also accepts `joint`, `flexible`, `fixed-cpi` and `bad-carry`. Standard stress selectors and saved batches remain unavailable in this private Kansas mode.
+
+The first edited-carry fixture exposed errors because annual cash formulas still ran after the affected trial year lost its settled opening. The opening check now stops the affected year and later dependent work. The checker verifies the prior annual plan still calculates and scans the detailed trial sheets for spreadsheet errors.
+
+Excel for Mac opened, recalculated, saved and reopened all three fixtures from an earlier development build on November 30, 2026. Both selected trials matched the independent calculation. The edited carry withheld trial tax and closing balance with no errors in the seven trial calculation sheets.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single, pair 2 | `953d27dfb555618e93f78c68295a0399305df09f716ff350d37d627a0cb5bcc9` | `0a5cf97227c620ca17635d2ff23dd529c0c576fbb2ca9e964ef22ad267cd92ca` |
+| Joint, pair 1002 | `3f68e5cd99fcdb2d37eba159d70a9c37a84d79b33fbc4cd8159db0d30cbce594` | `8d710decbcf3f99934d421fdf3bdb21db16546297d5edf316536844deb1acc5f` |
+| Edited loss carry | `e69cbc7cc03c4888a56038a21786fae154e46a044dc072b9b5fd8b115dd0f78e` | `a73ad32f866e51b2202769cc7526bf8379ebdf7814be14a8083122d8f7a14f82` |
+
+## Inspect the shared invested Kansas stress cases
+
+Build a private `.xlsx` with `--test-ordered-five-state-invested-stresses`. Use the same Kansas household and brokerage confirmations, then choose a listed pair or stress on **Risk_Trials**. This mode uses the same cash and tax checks as the seeded preview and adds the standard early market loss, inflation, longevity, lower return and medical reserve cases. Saved market batches stay unavailable.
+
+Use `--test-ordered-five-state-invested-settlement` to check the selected Kansas cash and tax before the trial can be captured. It checks the selected candidate, the benefit included in federal income, the released and retained brokerage basis, and the signed loss carried forward. The last year must pass the same checks as every earlier year. A failed year withholds the inspected result. This mode still uses a macro-free workbook.
+
+The independent comparison uses fictional Single and Joint households and checks each active year. The two extended fixtures reach age 105. In the Single fixture the first required distribution and Medicare income surcharge occur at ages 73 and 69. In the Joint fixture the traditional account belongs to the spouse, so the first required distribution occurs when the primary filer is 75. The first Medicare income surcharge occurs when the primary filer is 71.
+
+```sh
+PYTHONPATH=tools:tests SHARED_KANSAS_STRESS_MATRIX=all python3 -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_stresses.py'
+PYTHONPATH=tools:tests python3 tests/test_risk_shared_kansas_invested_stresses.py long-single-2204 /path/to/single.xlsx --stage /path/to/authored.xlsx
+PYTHONPATH=tools:tests python3 tests/test_risk_shared_kansas_invested_stresses.py long-single-2204 /path/to/single-save.xlsx
+```
+
+Use `long-joint-2205` for the Joint check and `wrong-stress-carry` to verify that an edited carry stops the affected year and the rest of the trial without spreadsheet errors.
+
+Calc matched all 33 selectors for each profile and both extended fixtures, covering 558 trial years. The four rejected cases and the California, Florida, Texas and Oregon regression comparisons also passed.
+
+Excel for Mac recalculated, saved and reopened three cases from an earlier development build on November 30, 2026. Both active cases matched the independent comparison in all 41 years. The changed carry withheld every later trial result with no formula errors across the seven trial calculation sheets.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single lifespan to 105 | `1195ae669714355b97658143c0a41f13214fd4438d1cea7bc8f6a9d0578616df` | `1e1178471f6e86bc29c1df3355d09bd061286b9a7007d8a1f2f945bec7709c42` |
+| Joint lower return and higher inflation to 105 | `acc1b277252bb0150a9cc5a75ce3528d0b0e054f6133a0bb08c53b16cbf78fdb` | `d86ed9635d91c2e91903270137b3d9e7c325a55c1510b14cb13da2cb089ea4aa` |
+| Edited loss carry | `e6cd791d0f9c6c102283746dccd28b7123d598a218265c5b84e487bc96fab0d4` | `dbb80fde77fd119bbd46c9f4a45828411bed9a9d68a6b278ee7d9f638ff04111` |
+
 ## Build the private shared native candidate
 
 Build into a scratch directory and keep the generated package out of the public download.
@@ -1236,6 +1290,102 @@ unverified.
 | Single | `c9d5bcfebb5e0083cef8e72d022d5fe05d2d80f99ead4da3a0e8fd70efbc5c6e` | `177c82fbf83bd85d3bf974a066ce2e5779e854dab614588278fb8039206e04e2` |
 | Single with an IRA credit | `491001f0e6fc4f7bffb1c4f22243b99c81068c0c7b2ccbca9356bb025fdad472` | `eaea804d8c74e7180092629af8d1f83d8d6672599461175349404f47c71211f6` |
 | Joint | `e96edc98b8eb6c59ebfab0ce945129013f4224ace7e96a75bfef1a5974065f5d` | `6264445b89035161603d101608938bdb684ee91130aae3e95066139598f70a11` |
+
+### Refresh a bound Oregon combined-credit workbook
+
+Build with `--test-ordered-state-catalog-combined-credit-bound` and save
+the fictional inputs in **Plan Inputs** and **State Details**. The ordered
+intake checks the selected scenario and the shared assumptions. The refresh
+writes an independent copy with the existing two-year settlement and an
+assumption record. Open the new file and use **Oregon Annual Settlement**
+and **Oregon Annual Settlement 2028**.
+
+```sh
+python tools/oregon_combined_credit_bound.py entered.xlsx refreshed.xlsx
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_combined_credit_bound
+```
+
+After a scoped input changes, recalculation withholds both settlements until
+the next successful refresh. Edits to a different scenario's Plan Inputs or
+State Details leave the selected case current. The record also covers shared
+one-time expenses, asset inputs and published policy assumptions. The
+workbook uses the same limited two-year, retired-household scope and remains
+macro-free. The refreshed file uses automatic recalculation.
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened three fictional
+files on November 30, 2026. The independent checker matched both annual
+settlements for Single and Joint, including positive federal Marketplace
+and Oregon IRA credits in each year. Changing 2028 coverage withheld both
+settlements and showed **Refresh Oregon credit inputs** after reopening.
+Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single | `abfd4e689ceecf0ba96aad55ab4c292cc66736523c1e5e16b6fd925ea25127b2` | `c754a75f0b4f5fe089fb93698d9d28592aaa5354640b8cc440b328e8c8b8c004` |
+| Joint | `acad5446173fa89f7d693f5cc52bbde369bd12391572dbf80c7c99fefb13e978` | `9ef076787bf59ac7b579aacc6587740dcfe2e1fc797a301536aa999bf167e913` |
+| Changed coverage | `c0dd7ad54e5e5f2b894e9abacb6f2537ceffba603b4dcd03d5f2d3404ae5e6f3` | `e4777cc3a6400355e1a4a568523fbebbfe9a62b6366826acabd82385e31dddf4` |
+
+### Recalculate Oregon retirement spending from Plan Inputs
+
+Build with `--test-ordered-state-catalog-combined-credit-live-spending`
+and refresh the first confirmed workbook using the command above. Edit
+**Retirement spending** in the selected Plan Inputs scenario. The two
+settlements reprice from the whole-dollar change. Opening balances, other
+income, owner, dates, coverage and all other scoped facts still use the
+verified assumption record.
+
+The 2027 and 2028 expenses must each fit $0.0001 units and remain within
+the $10 million annual quote range. For example, with 1% inflation, a
+$1 increase adds $1.01 in 2027 and $1.0201 in 2028. With 2.5% inflation,
+a $1 change would add $1.050625 in 2028 and the workbook withholds both
+years. The existing funding and settlement checks still apply to the
+revised cash flows.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_combined_credit_live_spending
+```
+
+Mac Excel 16.115.26112215 edited the selected **Retirement spending**
+cell in three fictional workbooks on November 30, 2026. The Single
+$7 increase and Joint $11 decrease repriced their two settlements
+without a refresh and reconciled after saving and reopening. A $1
+increase at 2.5% inflation withheld both years after reopening.
+Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single live edit | `364b83b3ad577770b82316dabc035022f52e0ac3edcb7b661a8cfd0691b8927e` | `5df9f88e7181912025b59b4fcaff109c9a6937a1660aa356995dd7a52dedea5a` |
+| Joint live edit | `92914ce690b0d2e482041f5b5d513d3adff684757949e90c74c91d1a9834ef54` | `e555d21ac4f78e86d16a6738e3a43e14fe7227c8bb71b331c53ffbbcc3b6dc70` |
+| Precision refusal | `c6eb90eb971f59079dd3c37ce07155ba9f8f53c492026c040372896c049a2476` | `f5d77fa0d47d3220a9a3978592f4f3cecea01f2fb5361325c3963bdfbb224a7b` |
+
+### Verify combined credits in the shared annual engine
+
+The independent annual engine accepts `OregonProjectionYear.ira_facts`
+for both 2027 and projected 2028. This route checks dated Marketplace
+coverage and qualified IRA ownership before pricing both credits at each
+candidate withdrawal. It settles the chosen draw through the common annual
+cash ledger. The cases cover both filing choices and unpaid spending carry
+after account exhaustion.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_shared_oregon_combined_annual
+```
+
+### Compare shared Oregon candidate quotes and cutoff probes
+
+Run the following Calc test to check the shared funding grid's cutoff
+neighbors and each supplied combined quote against the independent
+reference. The quote accepts confirmed ordinary income and the actual
+IRA payout in $0.0001 units. Fractional carry retains its full value.
+The quote withholds uncertain statutory comparisons near discontinuities.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_candidate_quote
+```
+
+This test covers an individual probe and its account allocation. A shared
+funding search must use the validated quote for every evaluated request
+and independently reconcile the selected draw and unpaid amounts.
 
 ### Build the native Oregon Marketplace candidate
 

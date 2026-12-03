@@ -1,11 +1,15 @@
 """Verify the private shared Kansas annual brokerage boundaries."""
 
+from __future__ import annotations
+
 from argparse import ArgumentParser
+from bisect import bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import NamedTuple
 from unittest import TestCase, skipUnless
 from zipfile import ZipFile
 
@@ -15,6 +19,8 @@ from kansas_native_acceptance import references
 from model_plan import _arguments
 from package_macro import package_macro
 from risk_engine.funding import FundingInputs, solve_funding
+from risk_engine.native_paths import MarketPath
+from risk_engine.paths import Guardrail
 from risk_engine.scenario import ScenarioError, load_scenario
 from risk_engine.tax import KansasTaxInputs, TaxTables
 from state_catalog import KANSAS_INVESTED_SCOPE_CELL, ORDERED_PREVIEW_MARKET_DISABLED
@@ -82,18 +88,38 @@ def check_annual(unit: TestCase, book: Workbook, tables: TaxTables, inputs: dict
     unit.assertEqual(book['Oregon_Market_Receipt']['B3'].value, 'inactive')
     unit.assertTrue(book['Kansas_Market_Receipt']['B3'].value)
     unit.assertFalse(book['Kansas_Market_Receipt']['B5'].value)
+    check_settlement(unit, book, tables, inputs)
+
+
+def check_settlement(unit: TestCase, book: Workbook, tables: TaxTables, inputs: dict, *,
+                     path: MarketPath | None = None, policy: Guardrail | None = None,
+                     baseline: tuple[float, ...] = (), threshold_witness: bool = True,
+                     stress: StressCosts | None = None) -> tuple[float, ...]:
+    """Reprice the same fictional lifecycle with independent annual or sampled returns."""
     balance, basis, traditional, carry = (inputs[key] for key in ('D25', 'D51', 'D26', 'D127'))
     single = inputs['D137'] == 'Single'
     filing = 'Single' if single else 'MFJ'
     threshold = 25_000 if single else 44_000
-    projection, cash_ledger = book['Projection'], book['Cash_Flow']
-    unpaid = 0.
-    for step in range(1, 5):
+    prefix = 'Trial_' if path else ''
+    projection, cash_ledger = book[f'{prefix}Projection'], book[f'{prefix}Cash_Flow']
+    unpaid, price, benefit_index = 0., 1., 0.
+    earlier_agi: list[float] = []
+    closing = [balance + traditional]
+    horizon = len(path.inflation) if path else inputs['D53'] - inputs['D8']
+    for step in range(1, horizon + 1):
         row, year, age = 5 + step, 2026 + step, inputs['D8'] + step
         spouse = 0 if single else inputs['D9'] + step
-        price = (1 + inputs['D14']) ** step
-        benefit = inputs['D44'] * price if age >= inputs['D45'] else 0.
-        pension, spending = inputs['D52'] * price, inputs['D37'] * price
+        cpi = path.inflation[step - 1] if path else inputs['D14']
+        first_cpi = path.inflation[0] if path else cpi
+        taxable_return, traditional_return = path.returns[step - 1][:2] if path else (RETURN, .7 * RETURN + .3 * .03)
+        price *= 1 + cpi
+        if age >= inputs['D45']:
+            benefit_index = max(benefit_index, price)
+        benefit = inputs['D44'] * benefit_index
+        pension = inputs['D52'] * price if inputs['D87'] <= age <= inputs['D88'] else 0.
+        spending = inputs['D37'] * price
+        cut = policy.reduction(True, balance + traditional, baseline[step - 1], spending) if policy else 0.
+        spending -= cut
         interest, dividends = balance * INTEREST, balance * DIVIDENDS
         facts = KansasTaxInputs(
             ordinary_income=pension, social_security=benefit, investment_interest=interest, qualified_dividends=dividends,
@@ -102,9 +128,11 @@ def check_annual(unit: TestCase, book: Workbook, tables: TaxTables, inputs: dict
             federal_taxable_us_obligation_interest=0, federal_exempt_non_kansas_municipal_interest=0,
             federal_excluded_kpers_contributions=0,
         )
-        fiscal = tables.for_year(year, inputs['D14'], price, filing, age, spouse)
+        fiscal = tables.for_year(year, first_cpi, price, filing, age, spouse)
         ratio = basis / balance if balance else 0.
-        cash = FundingInputs(pension + benefit, spending + unpaid, 0, 0, balance, traditional, 0, 0, 0,
+        history = earlier_agi[step-3] if step >= 3 else 0.
+        rmd, surcharge, reserve = stress.amounts(inputs, step, age, spouse, price, traditional, history) if stress else (0., 0., 0.)
+        cash = FundingInputs(pension + benefit, spending + unpaid + surcharge + reserve, 0, 0, balance, traditional, 0, rmd, 0,
                              traditional, ratio, 0, 1, False)
         settled = solve_funding(fiscal, facts, cash)
         sale, ira = settled.taxable_draw, settled.traditional_draw
@@ -116,6 +144,7 @@ def check_annual(unit: TestCase, book: Workbook, tables: TaxTables, inputs: dict
         inclusion = min(.85 * benefit, .85 * max(0., provisional-high)
                         + min(.5 * benefit, .5 * max(0., min(high, provisional)-low)))
         agi = provisional - benefit/2 + inclusion
+        earlier_agi.append(agi)
         used = min(max(0., -capital), max(0., agi-fiscal.federal_deduction+max(0., -capital)))
         carry = max(0., carry-gain-used)
         deduction = 12_765 + 850 * (age >= 65) if single else 26_560 + 700 * ((age >= 65) + (spouse >= 65))
@@ -124,25 +153,64 @@ def check_annual(unit: TestCase, book: Workbook, tables: TaxTables, inputs: dict
         kansas = .052 * min(taxable, band) + .0558 * max(0., taxable-band)
         deposit, unpaid = max(0., settled.margin), max(0., -settled.margin)
         remaining = balance - sale
-        balance = (remaining + deposit) * (1 + RETURN) * (1 - FEE)
+        balance = (remaining + deposit) * (1 + taxable_return) * (1 - FEE)
         basis = basis - removed + deposit + remaining * (INTEREST + DIVIDENDS) if balance else 0.
-        traditional = (traditional - ira) * (1 + .7 * RETURN + .3 * .03) * (1 - FEE)
-        for col, value in {'B': year, 'V': sale, 'W': ira, 'AE': gain, 'N': benefit, 'AH': provisional,
+        traditional = (traditional - ira) * (1 + traditional_return) * (1 - FEE)
+        closing.append(balance + traditional)
+        for col, value in {'B': year, 'C': age, 'D': spouse, 'S': rmd, 'V': sale, 'W': ira, 'AE': gain, 'N': benefit, 'AH': provisional,
                            'AI': inclusion, 'AK': agi, 'AS': taxable, 'AT': kansas, 'BC': balance,
-                           'BD': basis, 'BE': traditional, 'BV': capital, 'BW': carry}.items():
-            unit.assertAlmostEqual(projection[f'{col}{row}'].value, value, delta=.011, msg=f'Projection!{col}{row}')
-        for col, value in {'C': pension + benefit, 'M': settled.tax.total_tax, 'P': spending,
-                           'Q': unpaid, 'Y': pension + benefit + sale + ira}.items():
-            unit.assertAlmostEqual(cash_ledger[f'{col}{row}'].value, value, delta=.011, msg=f'Cash_Flow!{col}{row}')
+                           'BD': basis, 'BE': traditional, 'BV': capital, 'BW': carry, 'CE': removed,
+                           'CF': deposit + remaining * (INTEREST + DIVIDENDS) if balance else 0}.items():
+            unit.assertAlmostEqual(projection[f'{col}{row}'].value, value, delta=.011, msg=f'{prefix}Projection!{col}{row}')
+        cash_numbers = {'C': pension + benefit, 'M': settled.tax.total_tax, 'Q': unpaid, 'Y': pension + benefit + sale + ira}
+        if stress:
+            costs = book[f'{prefix}Healthcare']
+            unit.assertAlmostEqual(costs[f'L{row}'].value, surcharge, delta=.011, msg=f'{prefix}Healthcare!L{row}')
+            if path:
+                unit.assertAlmostEqual(costs[f'AH{row}'].value, reserve, delta=.011, msg=f'{prefix}Healthcare!AH{row}')
+        else:
+            cash_numbers['P'] = spending
+        for col, value in cash_numbers.items():
+            unit.assertAlmostEqual(cash_ledger[f'{col}{row}'].value, value, delta=.011, msg=f'{prefix}Cash_Flow!{col}{row}')
+        if path:
+            market_index = row + 1
+            for col, value in {'A': year, 'F': cpi, 'G': price, 'J': price, 'AE': cut,
+                               'AA': (1 + taxable_return) * (1 - FEE) - 1,
+                               'AB': (1 + traditional_return) * (1 - FEE) - 1}.items():
+                unit.assertAlmostEqual(book['Market_Paths'][f'{col}{market_index}'].value, value,
+                                       delta=.011 if col == 'AE' else 1e-10, msg=f'Market_Paths!{col}{market_index}')
         if step == 1:
             unit.assertLess(gain, 0)
             unit.assertGreater(carry, 0)
-        if age == inputs['D45']:
+        if threshold_witness and age == inputs['D45']:
             unit.assertLess(before_draw, threshold)
             unit.assertGreater(provisional, threshold)
             unit.assertLess(capital, gain)
             unit.assertGreater(kansas, 0)
             unit.assertEqual(ira, 0)
+    return tuple(closing)
+
+
+class StressCosts(NamedTuple):
+    """Independent #226 assumptions for RMD, legacy Medicare and stressed medical bills."""
+
+    code: int
+    divisors: dict[int, float]
+    single_floors: tuple[float, ...]
+    joint_floors: tuple[float, ...]
+    charges: tuple[float, ...]
+
+    def amounts(self, inputs: dict, step: int, age: int, spouse: int, price: float,
+                traditional: float, prior_magi: float) -> tuple[float, float, float]:
+        """Price the RMD owner, lookback brackets and any additional medical reserve."""
+        owner = spouse if inputs['D97'] == 2 else age
+        rmd = traditional / self.divisors[owner] if owner >= max(72, inputs['D67']) else 0.
+        floors = self.single_floors if inputs['D137'] == 'Single' else self.joint_floors
+        tier = max(0, bisect_right(floors, prior_magi / price) - 1)
+        surcharge = self.charges[tier] * price * (int(age >= 65) + int(spouse >= 65))
+        medical_limit = {2206: 18_000, 2207: 25_000}.get(self.code, 0)
+        reserve = max(0., medical_limit * (1 + inputs['B132']) ** step - surcharge)
+        return rmd, surcharge, reserve
 
 
 class SharedKansasInvestedAnnualTests(TestCase):

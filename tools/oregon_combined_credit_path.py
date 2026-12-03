@@ -15,16 +15,16 @@ BANK = f'{search.BANK} 2028'
 SETTLEMENT = f'{settlement.SHEET} 2028'
 
 
-def configure(model: ModuleType, years: dict[int, Year]) -> None:
+def configure(model: ModuleType, years: dict[int, Year], *, schema: str = SCHEMA, live_spending: bool = False) -> None:
     """Bind both years to one workbook schema, household, and opening state."""
     quote.configure(model, years, funding_sheet=search.SHEET, fixed_year=2027)
-    search.configure(model, years, settlement=True)
-    settlement.configure(model, schema=SCHEMA, fixed_year=2027)
+    search.configure(model, years, settlement=True, live_spending=live_spending)
+    settlement.configure(model, schema=schema, fixed_year=2027)
     quote.configure(model, years, sheet=QUOTE, funding_sheet=SEARCH, fixed_year=2028, prior_quote=quote.SHEET)
     search.configure(model, years, settlement=True, sheet=SEARCH, bank_name=BANK,
-                     quote_sheet=QUOTE, prior=settlement.SHEET)
+                     quote_sheet=QUOTE, prior=settlement.SHEET, live_spending=live_spending)
     settlement.configure(model, sheet=SETTLEMENT, search_sheet=SEARCH, quote_sheet=QUOTE,
-                         schema=SCHEMA, fixed_year=2028)
+                         schema=schema, fixed_year=2028)
     for sheet, year in ((settlement.SHEET, 2027), (SETTLEMENT, 2028)):
         model.put(sheet, 'A1', f'Oregon annual settlement • {year}', 'report_title')
     for sheet, year in ((search.SHEET, 2027), (SEARCH, 2028)):

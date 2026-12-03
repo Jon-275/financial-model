@@ -108,8 +108,8 @@ def _retired_ira_return(current: MarketYear, *, sampled: bool) -> Fraction:
             or any(type(rate) not in (int, float) or not isfinite(rate) for rate in current.returns)
             or any(current.returns[i] != 0 for i in (0, 2, 3))):
         raise ValueError('Require at-cost Oregon brokerage cash and no other funded investment accounts.')
-    if sampled and not -1 <= current.returns[1] <= 1:
-        raise ValueError(f'Use an Oregon {current.year} IRA return from -100% to 100%.')
+    if sampled and current.returns[1] < -1:
+        raise ValueError(f'Use an Oregon {current.year} IRA return of at least -100%.')
     return Fraction(current.returns[1]) if sampled else _rate(current.returns[1], f'{current.year} IRA return', -1)
 
 

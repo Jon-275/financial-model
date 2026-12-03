@@ -45,10 +45,10 @@ def _whole(address: str, lower: int, upper: int, *, linked: bool = False) -> str
     return f'AND({_literal(address, linked=linked)},{address}>={lower},{address}<={upper},{address}=INT({address}))'
 
 
-def _money(address: str, positive: bool = False) -> str:
+def _money(address: str, positive: bool = False, *, linked: bool = False) -> str:
     """Refuse extra precision before mapping a decimal dollar amount to exact units."""
     threshold = '>' if positive else '>='
-    return (f'AND({_literal(address)},{address}{threshold}0,{address}<={MAX_AMOUNT},'
+    return (f'AND({_literal(address, linked=linked)},{address}{threshold}0,{address}<={MAX_AMOUNT},'
             f'GESTEP({address},ROUND({address},4)),GESTEP(ROUND({address},4),{address}))')
 
 

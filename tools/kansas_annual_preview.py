@@ -62,7 +62,7 @@ def _signed_basis(market: str, basis: str) -> str:
 def planning_facts(*, annual_end: int | None = None, with_market_receipt: bool = False,
                    native: bool = False, brokerage: Brokerage | None = None,
                    rows: tuple[int, int] = KANSAS_PREVIEW_INPUT_ROWS,
-                   invested: bool = False) -> dict[int, tax_policy.KansasWorksheetInputs]:
+                   invested: bool = False, trial: bool = False) -> dict[int, tax_policy.KansasWorksheetInputs]:
     """Bind the exemption to the same year and income window as the taxable pension."""
     base = facts(rows)
     basis_check = _signed_basis if brokerage == 'signed' else _nonnegative_gain
@@ -96,12 +96,12 @@ def planning_facts(*, annual_end: int | None = None, with_market_receipt: bool =
             planned[row] = replace(
                 facts_for_year, matching_capital_basis=_signed_basis(f'Projection!$BC${prior}', f'Projection!$BD${prior}'),
                 supported_items=(f'AND({facts_for_year.supported_items},COUNT({loss},{source})=2,'
-                                 f'{loss}={source}{settled},{_basis_handoff(prior)})'),
+                                 f'{loss}={source}{settled},{basis_handoff(prior, trial=trial)})'),
             )
     return planned
 
 
-def _basis_handoff(prior: int) -> str:
+def basis_handoff(prior: int, *, trial: bool = False) -> str:
     """Reconcile the next opening to the actual selected prior-year sale and cash."""
     def previous(column: str) -> str:
         """Read one amount from the already settled projection row."""
@@ -114,6 +114,8 @@ def _basis_handoff(prior: int) -> str:
     sell, deposit, released, reinvested = map(previous, ('V', 'BB', 'CE', 'CF'))
     working, retired = (investment_results.reference(row) for row in (17, 18))
     net = f'IF({previous("E")}="Working",{working},{retired})'
+    if trial:
+        net = f'Market_Paths!$AA${prior+1}'
     remain = f'MAX(0,{opened_value}-{sell})'
     close_balance = f'MAX(0,{opened_value}-{sell}+{deposit})*(1+{net})'
     release = f'IF({sell}>={opened_value},{opened_basis},MIN({opened_basis},{sell}*({opened_basis}/{opened_value})))'

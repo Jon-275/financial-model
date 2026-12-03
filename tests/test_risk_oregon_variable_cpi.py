@@ -141,14 +141,13 @@ class OregonVariableCpiTests(TestCase):
                 self.assertEqual(past.funding.tax.premium_credit, 0)
                 self.assertGreater(past.unpaid_spending, at.unpaid_spending)
 
-    def test_uncertified_state_and_cash_boundaries_refuse_the_whole_path(self) -> None:
-        """Keep state discontinuities and a near-zero aggregate margin from rounding silently."""
+    def test_uncertified_state_boundaries_refuse_the_whole_path(self) -> None:
+        """Withhold a path when the binary quote can choose the wrong state bracket."""
         first = MarketYear(2027, 2. ** -60, (0., 0., 0., 0.))
         second = MarketYear(2028, .01, (0., 0., 0., 0.))
         for plan, message in (
             (self.closed_cash('100000', '21000'), 'state AGI cliff'),
             (self.closed_cash('7460', '21000'), 'rounded state chart cliff'),
-            (self.closed_cash('21000', '21000', spending='31107.125'), 'funding margin'),
         ):
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 self.settle(plan, (first, second))
@@ -156,3 +155,18 @@ class OregonVariableCpiTests(TestCase):
         short = self.settle(self.closed_cash('21000', '21000', spending='31107.135'), (first, second))
         self.assertTrue(covered[0].funding.funded)
         self.assertFalse(short[0].funding.funded)
+
+    def test_exact_cash_margin_distinguishes_the_adjacent_inflation_values(self) -> None:
+        """Use the correct funding sign even when the displayed tax amounts are identical."""
+        second = MarketYear(2028, .01, (0., 0., 0., 0.))
+        plan = self.closed_cash('21000', '21000', spending='31107.125')
+        quotes = []
+        for observed in (-(2. ** -60), 0., 2. ** -60):
+            first = MarketYear(2027, observed, (0., 0., 0., 0.))
+            result = self.settle(plan, (first, second))[0]
+            expected = -Fraction('2496.125') * Fraction(observed)
+            self.assertIsNotNone(result.quote.exact_tax_due)
+            self.assertEqual(result.funding.funded, expected >= 0)
+            self.assertEqual(result.unpaid_spending, max(Fraction(0), -expected))
+            quotes.append(result.funding.tax)
+        self.assertEqual(quotes, [quotes[0]] * 3)

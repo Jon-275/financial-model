@@ -175,12 +175,12 @@ def _year(
                  (members[0],members[1] if joint else None))
 
 
-def read_ordered_combined(raw: Workbook) -> OregonCombinedIntake:
+def read_ordered_combined(raw: Workbook, *, schema: str = SCHEMA) -> OregonCombinedIntake:
     """Use the visible selected facts without trusting a workbook’s cached results."""
     required = {'Inputs', 'Risk_Data', PLAN_INPUTS, details.SHEET, DATED_SCHEDULE, 'Asset_Allocation', 'Tax_Tables'}
     if not required.issubset(raw.sheetnames):
         raise ValueError('Expected the complete ordered Oregon combined-credit intake.')
-    form = _verified_form(raw,EDITOR,SCHEMA,(*details.ENTRIES,*details.IRA_CREDIT_ENTRIES))
+    form = _verified_form(raw,EDITOR,schema,(*details.ENTRIES,*details.IRA_CREDIT_ENTRIES))
     if raw[details.SHEET]['G17'].value != details.COMBINED_TAX_CONFIRMATION:
         raise ValueError('Restore the Oregon residency, deduction and IRA confirmation in State Details.')
     selected = _whole(form['B4'].value,'scenario number',1,3)
