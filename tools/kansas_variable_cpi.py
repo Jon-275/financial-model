@@ -35,9 +35,9 @@ def funding_check_address(row: int, *, shared: bool = False) -> str:
     return detail_address(f'{column}{2 + (row - FIRST_CASH_ROW) * FUNDING_ROWS}')
 
 
-def fiscal_ready(row: int) -> str:
+def fiscal_ready(row: int, *, shared: bool = False) -> str:
     """Read the actual trial-year funding check for the native receipt."""
-    return f'EXACT(Trial_Funding_Calc!{funding_check_address(row)},"{KANSAS_READY}")'
+    return f'EXACT(Trial_Funding_Calc!{funding_check_address(row, shared=shared)},"{KANSAS_READY}")'
 
 
 def trial_scope(row: int, facts: KansasWorksheetInputs, *, shared: bool = False) -> str:
