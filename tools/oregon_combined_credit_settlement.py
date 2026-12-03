@@ -5,7 +5,8 @@ from types import ModuleType
 from openpyxl.utils.cell import coordinate_from_string
 
 from oregon_combined_credit_quote import SHEET as QUOTE
-from oregon_combined_credit_search import EPSILON, SCALE, SHEET as SEARCH
+from oregon_combined_credit_search import EPSILON, EXACT_CARRY_UNITS, SCALE, SHEET as SEARCH
+from published_tax import SCALARS
 
 
 SHEET = 'Oregon Annual Settlement'
@@ -86,6 +87,19 @@ def configure(model: ModuleType, *, sheet: str = SHEET, search_sheet: str = SEAR
         put(f'E{row}', f'=IF({ready},{expression},"")')
         style = 'whole' if row in (6, 28) else 'report_caption' if row in (7, 8, 9) else 'settlement_amount'
         put(f'B{row}', f'=IF(OR(B5="Funded",B5="Unfunded"),E{row},"")', style)
+    if fixed_year == 2027:
+        # Below the poverty line, standard deductions and AMT exemption, both
+        # credits and current tax are exactly zero. A positive settlement pays
+        # all prior obligations. The brokerage draw cancels against the deposit,
+        # so only independently validated four-decimal amounts determine carry.
+        magi = f'{quote}B34'
+        amt = f'IF(EXACT({quote}B16,"Joint"),{SCALARS[235][1]},{SCALARS[236][1]})'
+        units = {row: f'ROUND({search}B{row}*{SCALE},0)' for row in (8, 14, 15, 16, 17, 20)}
+        closing = f'{units[17]}+{units[14]}+{units[8]}-{units[16]}-{units[20]}-{units[15]}'
+        proved = (f'AND(B5="Funded",B24>0,B22=0,B23=0,{magi}<{quote}B35,'
+                  f'{magi}<=MIN({quote}B37,{quote}B44,{amt})*{SCALE},'
+                  f'ABS(({closing})/{SCALE}-B32)<{EPSILON})')
+        put(EXACT_CARRY_UNITS, f'=IF({proved},{closing},"")', 'whole')
     carry_note = ('The 2028 opening amounts link directly to these closing amounts.' if fixed_year == 2027 else
                   'These figures are the closing balances of the two-year estimate.' if fixed_year == 2028 else
                   'Use these closing values as the next year’s opening facts when they fit that year’s input precision.')
