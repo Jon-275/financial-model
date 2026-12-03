@@ -437,7 +437,9 @@ In this private macro-free workbook, edit **Other current bills** on **Missouri 
 
 Calc reconciled the first funded draw on both sides of the $50,000 cliff and the least unpaid case when access ended one cent above it. It also matched a working Single case and a retiring Joint case with two newly eligible owners. Results were withheld for changed eligibility or healthcare, a changed interval boundary, detached cash or healthcare links, malformed spending, and changed selected tax or draw. [Live worksheet tests](../../tests/test_risk_missouri_age65_live_worksheet.py)
 
-The shared workbook still uses its existing private Missouri mode. Shared admission needs a dated age-65 continuation and negative state-switch checks. Live age-65 Mac Excel saves, Medicare calculations, lower-income retired Single, later senior years, markets and public admission remain open. Windows remains unverified.
+Mac Excel saved and reopened four fictional live age-65 worksheets. Three checks matched the spouse draw and 2029 opening. The omitted healthcare case withheld the 2028 results. [Mac evidence](state-expansion-plan.md#missouri-live-age-65-mac-evidence)
+
+The shared workbook still needs a dated age-65 continuation and state-switch checks. Medicare calculations, lower-income retired Single, later senior years, market trials and public release remain open. Windows remains unverified.
 
 #### Missouri shared age-65 donor
 
