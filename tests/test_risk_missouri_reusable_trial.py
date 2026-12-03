@@ -5,21 +5,26 @@ from decimal import Decimal
 from hashlib import sha256
 from os import environ
 from pathlib import Path
+from shutil import which
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
+
+from openpyxl import Workbook as WorkbookAuthor
 
 from missouri_market_path import (
     MissouriMarketCase, MissouriMarketPath, MissouriMarketYear, price_missouri_market_path,
 )
-from missouri_reusable_trial import NAMED, NAMED_LEDGER, REUSABLE, author_missouri_reusable_trial1
-from missouri_trial1_proof import CONTEXT, LEDGER, RECEIPT, _rate
+from missouri_reusable_trial import NAMED, NAMED_LEDGER, REUSABLE, _price_receipt, author_missouri_reusable_trial1
+from missouri_trial1_proof import CONTEXT, LEDGER, RECEIPT, _formula_identity, _rate
 from missouri_worksheet import _FINE
 from test_risk_missouri_fixed_batch import prepare_case
+from workbook_recalc import recalculate
 from xlsx_read import Workbook, scan_errors
 
 
 _SOURCES = environ.get('PLANNER_MISSOURI_REUSABLE_TRIAL_DONORS')
 _SAVES = environ.get('PLANNER_MISSOURI_REUSABLE_TRIAL_SAVES')
+_CALC = environ.get('SOFFICE_BIN') or which('soffice')
 
 
 def actual_path(book: Workbook, case: MissouriMarketCase) -> MissouriMarketPath:
@@ -29,6 +34,58 @@ def actual_path(book: Workbook, case: MissouriMarketCase) -> MissouriMarketPath:
         MissouriMarketYear(market[f'A{row}'].value, _rate(market[f'AB{row}'].value), _rate(market[f'F{row}'].value))
         for row in range(7, 12)
     ))
+
+
+@skipUnless(_CALC, 'LibreOffice recalculates the receipt formulas')
+class MissouriReusablePriceTests(TestCase):
+    def test_price_requires_current_cpi_and_authored_formula(self) -> None:
+        """Recalculate the dated price from base one and refuse stale or equivalent replacements."""
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            author = WorkbookAuthor()
+            market = author.active
+            market.title = 'Market_Paths'
+            market['F7'], market['F8'] = .02, .03
+            for label, override in (
+                ('intact', {}),
+                ('frozen', {'D12': 1, 'D13': 1}),
+                ('same value', {'D13': '=D12*(1+ROUND(Market_Paths!F8,12))'}),
+                ('altered anchor', {'D12': '=IF(B5,2*(1+ROUND(Market_Paths!F7,12)),0)'}),
+            ):
+                receipt = author.create_sheet(label)
+                receipt['B5'] = True
+                for row in (12, 13):
+                    price, check = _price_receipt(row)
+                    receipt[f'D{row}'] = override.get(f'D{row}', price)
+                    receipt[f'J{row}'] = f'=IFERROR({check},FALSE())'
+                receipt['B9'] = '=AND(J12:J13)'
+                receipt['A1'] = '=IF(B9,D13,"")'
+            coverage = author.create_sheet('scalar')
+            coverage['D1'] = 'IF(1=1,1,0)'
+            for row, body in enumerate(('IF(1=1,1,0)', '@IF(1=1,1,0)', '@IF(1=1,1,2)'), 1):
+                coverage[f'A{row}'] = '=' + body
+                coverage[f'B{row}'] = f'=_xlfn.FORMULATEXT(A{row})'
+                check = _formula_identity(f'A{row}', '$D$1', leading_scalar_if=True)
+                coverage[f'C{row}'] = f'=IFERROR({check},FALSE())'
+            source = root / 'price.xlsx'
+            author.save(source)
+            author.close()
+            output = root / 'saved'
+            output.mkdir()
+            with Workbook(recalculate(source, output, root / 'profile', str(_CALC), 120)) as book:
+                for label, checks in (('intact', (True, True)), ('frozen', (False, False)),
+                                      ('same value', (True, False)), ('altered anchor', (False, True))):
+                    with self.subTest(label=label):
+                        receipt = book[label]
+                        self.assertEqual(tuple(receipt[f'J{row}'].value for row in (12, 13)), checks)
+                        self.assertIs(receipt['B9'].value, all(checks))
+                        if all(checks):
+                            self.assertEqual(Decimal(str(receipt['A1'].value)), Decimal('1.0506'))
+                        else:
+                            self.assertIsNone(receipt['A1'].value)
+                self.assertEqual(book['scalar']['B2'].value, '=@IF(1=1,1,0)')
+                self.assertEqual(tuple(book['scalar'][f'C{row}'].value for row in range(1, 4)),
+                                 (True, True, False))
 
 
 @skipUnless(_SOURCES, 'Supply the staged source and aged donor workbook pairs')
@@ -84,6 +141,9 @@ class MissouriReusableTrialSourceTests(TestCase):
                     self.assertIn(f"'MO Trial {year} Calc'!C7='MO Trial {year} Search'!E4",
                                   receipt[f'I{row}'].formula)
                     self.assertIn(f"'MO Trial {year} Calc'!B9=IF(", receipt[f'J{row}'].formula)
+                    price, price_check = _price_receipt(row)
+                    self.assertEqual(receipt[f'D{row}'].formula, price[1:])
+                    self.assertIn(price_check, receipt[f'J{row}'].formula)
                     if year > 2027:
                         self.assertEqual(entry['C12'].formula, f"'MO Trial {year - 1} Calc'!C80/100")
                         self.assertIn(f"'{RECEIPT}'!I{row - 1}", calculation['B2'].formula)

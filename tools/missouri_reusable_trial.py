@@ -71,8 +71,18 @@ def _reconcile_settlement(case: MissouriMarketCase, index: int, checked: str) ->
     return f'=IFERROR(AND({",".join(checks)}),FALSE())'
 
 
+def _price_receipt(row: int) -> tuple[str, str]:
+    """Author the price and verify its current market recurrence independently."""
+    previous = '1' if row == 12 else f'D{row - 1}'
+    price = f'{previous}*(1+ROUND(Market_Paths!F{row - 5},12))'
+    expression = f'IF(B5,{price},0)'
+    current = f'D{row}'
+    identity = _formula_identity(current, f'"{expression.upper()}"', sheets=('MARKET_PATHS',))
+    return f'={expression}', f'AND(ISNUMBER({current}),{current}={price},{identity})'
+
+
 def _year(
-    case: MissouriMarketCase, base: MissouriMarketClose, index: int,
+    case: MissouriMarketCase, base: MissouriMarketClose, index: int, price_check: str,
 ) -> tuple[dict[str, dict[str, object]], str, str]:
     """Bind the fiscal literals and reselect a draw against the actual prior-year carry."""
     year = base.rates.year
@@ -109,7 +119,7 @@ def _year(
         'I6': f'=IF({ready},{tax}+{bills}+ROUND({ref}B20*100,0)*{_PER_CENT},0)',
     })
     first_calc = _calculation_cells(bracket)
-    facts = []
+    facts = [price_check]
     for cell in _BASIS_CELLS:
         indexed = bool(index and cell in _INDEXED_FEDERAL)
         expected = (int((Decimal(first_calc[cell]) * federal_index).to_integral_value(rounding=ROUND_HALF_UP))
@@ -193,6 +203,7 @@ def author_missouri_reusable_trial1(
                f'EXACT({context}B4,"{version}"),{context}B6={case.identity.scenario_number},EXACT({context}B7,"{profile}"),'
                f'EXACT(B2,"{digest}"),EXACT(B3,"{aged_digest}"),EXACT(B4,"{version}"),'
                f'{selector},Market_Paths!D3=6,Market_Paths!J3="OK",E12:E16,K12:K16,'
+               f'ISNUMBER(Market_Paths!F6),Market_Paths!F6=Inputs!$B$14,'
                f'{_formula_identity("Market_Paths!F6", "S12")}),FALSE())'),
         'A8': 'Largest fixed trial' if named else 'Selector', 'B8': limit,
         'A9': 'All years reconcile', 'B9': '=AND(B5,I12:I16)',
@@ -232,9 +243,9 @@ def author_missouri_reusable_trial1(
             _formula_identity(f'Market_Paths!{src}{source_row}', f'{dest}{row}', leading_scalar_if=src in ('V', 'W'))
             for dest, src in zip('LMNOPQR', _SAMPLED_INPUTS, strict=True)
         )
-        previous = '1' if not index else f'D{row - 1}'
+        price, price_check = _price_receipt(row)
         data.update({
-            f'A{row}': year, f'D{row}': f'=IF(B5,{previous}*(1+ROUND({cpi},12)),0)',
+            f'A{row}': year, f'D{row}': price,
             f'E{row}': (f'=IFERROR(AND(COUNT({",".join(refs)})=3,{refs[0]}={year},A{row}={year},'
                         f'{cpi}>-1,{cpi}<=1,ROUND({cpi},12)>-1,{ira}>=-1,{ira}<=1,{structure}),FALSE())'),
             **{f'{col}{row}': formulas[f'{src}{source_row}']
@@ -243,7 +254,7 @@ def author_missouri_reusable_trial1(
             **{f'{dest}{row}': formulas[f'{src}{source_row}']
                for dest, src in zip('LMNOPQR', _SAMPLED_INPUTS, strict=True)},
         })
-        annual, data[f'I{row}'], data[f'J{row}'] = _year(case, item, index)
+        annual, data[f'I{row}'], data[f'J{row}'] = _year(case, item, index, price_check)
         if named:
             entry, calc = _sheet_names(year)
             annual[entry]['A1'] = f'Missouri fixed trial · {year} cash assumptions'
