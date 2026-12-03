@@ -136,7 +136,10 @@ def main():
         with_kansas_brokerage = state_schema in (*KANSAS_BROKERAGE_PREVIEW_SCHEMAS, KANSAS_INVESTED_NATIVE_WORKBOOK_SCHEMA)
         with_shared_kansas = state_schema == state_catalog.KANSAS_WORKBOOK_SCHEMA
         risk_schema = plan['cells'].get('Risk_Data', {}).get('Z2')
-        private_oregon_annual = risk_schema == state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA
+        private_oregon_annual = risk_schema in (
+            state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA,
+            state_catalog.ORDERED_SHARED_OR_KS_TRIAL_SCHEMA,
+        )
         with_kansas_invested_annual = private_oregon_annual or risk_schema in (
             state_catalog.KANSAS_INVESTED_ANNUAL_SCHEMA, state_catalog.KANSAS_INVESTED_TRIAL_SCHEMA,
             state_catalog.KANSAS_INVESTED_STRESS_SCHEMA, state_catalog.KANSAS_INVESTED_SETTLEMENT_SCHEMA,
@@ -159,6 +162,7 @@ def main():
             state_catalog.ORDERED_SHARED_CREDIT_TRIAL_SCHEMA,
             state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
             state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA,
+            state_catalog.ORDERED_SHARED_OR_KS_TRIAL_SCHEMA,
         )
         with_oregon_marketplace = with_oregon_preview and all(
             f'B{row}' in plan['cells']['Inputs'] for row in state_catalog.OREGON_MARKETPLACE_INPUT_ROWS

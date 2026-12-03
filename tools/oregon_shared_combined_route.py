@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from types import ModuleType
+from typing import Literal
 from openpyxl.utils.cell import coordinate_from_string
 from openpyxl.workbook.workbook import Workbook
 
@@ -21,11 +22,12 @@ from oregon_shared_exhaustive_search import FIRST, LAST, _column
 from state_catalog import (
     ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA,
     ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
-    ORDERED_SHARED_OR_KS_LIVE_SCHEMA,
+    ORDERED_SHARED_OR_KS_LIVE_SCHEMA, ORDERED_SHARED_OR_KS_TRIAL_SCHEMA,
 )
 
 FIRST_YEAR, LAST_YEAR = 2027, 2028
 FIRST_ROW = 6
+LIVE_SCHEMAS = (ORDERED_SHARED_OR_KS_LIVE_SCHEMA, ORDERED_SHARED_OR_KS_TRIAL_SCHEMA)
 READY = f"EXACT('{bound.SHEET}'!$B$2,\"Current\")"
 STATE = 'EXACT(Inputs!$B$136,"OR")'
 # The older ordinary scope still validates account order, ages and withdrawals.
@@ -102,7 +104,7 @@ def select(
     schema: str = ORDERED_SHARED_COMBINED_CREDIT_SCHEMA,
 ) -> Selection:
     """Build the certified selection from actual pre-selection annual inputs."""
-    runtime = schema == ORDERED_SHARED_OR_KS_LIVE_SCHEMA
+    runtime = schema in LIVE_SCHEMAS
     selection = Selection(year.year, period_enabled=active if runtime else None)
     first = year.year == FIRST_YEAR
     quote_sheet = quote.SHEET if first else path.QUOTE
@@ -142,7 +144,7 @@ def select(
     model.put(selection.sheet, 'B13', f'=IFERROR(AND({",".join(worksheet_checks)}),FALSE())')
     model.MODULES.append(selection.sheet)
     cutoff_modes = (ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA, ORDERED_SHARED_CREDIT_TRIAL_SCHEMA,
-                    ORDERED_SHARED_CREDIT_UPPER_SCHEMA, ORDERED_SHARED_OR_KS_LIVE_SCHEMA)
+                    ORDERED_SHARED_CREDIT_UPPER_SCHEMA, *LIVE_SCHEMAS)
     compiler = (partial(cutoff.configure, include_upper=runtime or schema==ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
                         guard_unavailable=schema==ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, gate_unready=runtime)
                 if schema in cutoff_modes else wide.configure)
@@ -276,7 +278,9 @@ def editor_status(model: ModuleType) -> None:
               f'=IF(AND({ACTIVE},Inputs!$B$70=3),{status},{original})')
 
 
-def withhold_incomplete(model: ModuleType, baseline: Workbook, *, include_trials: bool = True) -> None:
+def withhold_incomplete(
+    model: ModuleType, baseline: Workbook, *, scope: Literal['annual', 'historical', 'live trial'] = 'historical',
+) -> None:
     """Stop unaudited downstream stages before they can consume missing amounts."""
     outputs = {
         'Cash_Flow': 'C M N O P Q R S T U V W Y Z AC AD AE AF AG AH AI AJ AK AL AS AT AU AV AW',
@@ -285,7 +289,9 @@ def withhold_incomplete(model: ModuleType, baseline: Workbook, *, include_trials
         'Healthcare': 'S AC AD AF',
         'Checks': 'C D E F G H K L M N O P Q R S T U V W X Y',
     }
-    for trial in ((False, True) if include_trials else (False,)):
+    closing_outputs = {'Projection': ('BH','BI','BJ','BN','BQ','BS'), 'Checks': ('O','X','Y')}
+    stages = {'annual': (False,), 'historical': (False, True), 'live trial': (True,)}
+    for trial in stages[scope]:
         combined_prefix = 'Trial_' if trial else ''
         previous = prior_ready(trial=trial)
         for name, fields in outputs.items():
@@ -301,21 +307,24 @@ def withhold_incomplete(model: ModuleType, baseline: Workbook, *, include_trials
                 for address, original in dated.items():
                     column = coordinate_from_string(address)[0]
                     guard = current if column in fields.split() else None
+                    if scope == 'live trial' and row == FIRST_ROW and column in closing_outputs.get(name, ()):
+                        guard = previous
                     if row == 7:
                         guard = previous if guard is None else f'AND({previous},{guard})'
                     if guard is not None:
                         model.put(sheet,address,f'=IF({guard},{original[1:]},"")')
-            if name == 'Cash_Flow' and trial:
+            if name == 'Cash_Flow' and trial and scope == 'historical':
                 for row, year in ((6,FIRST_YEAR),(7,LAST_YEAR)):
                     check = f'AM{row}'
                     original = model.cells[sheet][check][1:]
                     ready = Selection(year,trial=True).ready()
                     model.put(sheet,check,f'=IF(OR(NOT({ACTIVE}),{ready}),{original},"Review")')
-    for address in ('B41','B47'):
-        metrics = model.cells['Planning Metrics']
-        model.put('Planning Metrics',address,
-                  f'=IF(OR(NOT({ACTIVE}),Report_Data!$Q$2>0),{metrics[address][1:]},"")')
-    if include_trials:
+    if scope != 'live trial':
+        for address in ('B41','B47'):
+            metrics = model.cells['Planning Metrics']
+            model.put('Planning Metrics',address,
+                      f'=IF(OR(NOT({ACTIVE}),Report_Data!$Q$2>0),{metrics[address][1:]},"")')
+    if scope == 'historical':
         for address in ('AH8','AI8'):
             market = model.cells['Market_Paths']
             model.put('Market_Paths',address,
