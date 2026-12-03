@@ -16,6 +16,7 @@ from example_inputs import BASE_SCENARIO
 from input_record import SECOND_ROW
 from state_policy import (
     KANSAS_BROKERAGE_FACTS_ROW, KANSAS_CANDIDATE_POLICY, KANSAS_DATED_PREVIEW_SCHEMA, KANSAS_HORIZON_PREVIEW_SCHEMA,
+    KANSAS_INVESTED_SOCIAL_SECURITY_PREVIEW_SCHEMA,
     KANSAS_PLANNING_POLICY, KANSAS_POSITIVE_BROKERAGE_PREVIEW_SCHEMA,
     KANSAS_PREVIEW_INPUT_ROWS, KANSAS_PREVIEW_SCHEMA, KANSAS_RECEIPT_PREVIEW_SCHEMA, KANSAS_STRESS_PREVIEW_SCHEMA,
     KANSAS_SIGNED_BROKERAGE_PREVIEW_SCHEMA, KANSAS_TRIAL_PREVIEW_SCHEMA, KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA,
@@ -239,7 +240,9 @@ def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False, socia
         income_rule = 'Use ordinary wages or retirement income without ACA, account contributions or loss carry'
     if brokerage == 'signed':
         zero_rows = tuple(row for row in zero_rows if row not in (127, 128))
-        income_rule = 'Use ordinary wages or taxable retirement without Social Security, ACA or account contributions'
+        income_rule = ('Use wages, retirement income and eligible benefits without ACA or account contributions'
+                       if social_security else
+                       'Use ordinary wages or taxable retirement without Social Security, ACA or account contributions')
     if invested:
         zero_rows = tuple(row for row in zero_rows if row not in (44, 127))
         income_rule = 'Use wages, retirement and eligible benefits without ACA or account contributions'
@@ -494,6 +497,8 @@ def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False,
         put('Inputs', f'G{row}', note, 'note')
         if brokerage == 'signed':
             put('Inputs', 'G127', 'Enter unused long-term loss from the previous return, or zero.', 'note')
+            if social_security:
+                schema = KANSAS_INVESTED_SOCIAL_SECURITY_PREVIEW_SCHEMA
     prior = m.cells['Inputs']['B129'].removeprefix('=')
     if with_market_receipt:
         prior = f'IF({kansas_market_receipt.SHEET}!$B$3,{prior},"Restore the Kansas policy figures")'
@@ -566,6 +571,8 @@ def configure(m: ModuleType, *, dated: bool = False, full_horizon: bool = False,
         detail = ('Projection shows gains, losses and federal loss carryover. Cash_Flow shows the effect on cash.'
                   if brokerage == 'signed' else
                   'Projection shows brokerage gains, taxable yields and basis. Cash_Flow shows which withdrawals pay bills.')
+        if social_security:
+            detail = 'Projection shows taxable benefits, gains, losses and loss carryover. Cash_Flow shows each settlement.'
         put('README', 'B15', detail)
     put('Summary', 'F13', 'Unavailable in the Kansas annual preview.', 'report_caption')
     if social_security:
