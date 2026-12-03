@@ -525,7 +525,7 @@ The separate macro-free compiler builds one settlement tab per confirmed cash ye
 
 Calc repriced all five cash years in four fictional cases. Owner age, draw cents, access, and closing balances match the independent settlement exactly. Taxes, payments and carried cash and debts match within $0.00000001. Changing the Single retirement budget from $16,000 to $15,800 recomputed all five years and lowered its 2031 unpaid bills to $9,300. Changing the state, filing profile, 2030 access, 2031 year or index, or entering a fraction of a cent in a budget withholds results. An overwritten 2030 opening formula withholds 2030 and 2031. Restoring Missouri after switching to Florida restores the matching results. [Calc comparison](../../tests/test_risk_missouri_ordered_horizon_workbook.py)
 
-The two prior two-year modes and the third-year mode produced the same workbook package contents on matched inputs. Mac Excel remains open for the private live workbook. Broader ages and income, official state updates, market runs and public release require their own verification.
+The two prior two-year modes and the third-year mode produced the same workbook package contents on matched inputs. Mac Excel saved and reopened four fictional private live workbooks and verified all 20 cash years. Broader ages and income, official state updates, market runs and public release require their own verification. Windows remains unverified. [Saved Mac checks](../../tests/README.md#verify-the-private-live-missouri-workbook)
 
 #### Missouri proposed-draw worksheet
 
