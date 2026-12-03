@@ -279,15 +279,19 @@ def _withhold_preview_trial_selection(model: ModuleType) -> None:
             model.put(sheet,address,f'=IF({ACTIVE},"",{original[1:]})')
 
 
-def editor_status(model: ModuleType, *, medicare: bool = False, extended: bool = False) -> None:
+def editor_status(model: ModuleType, *, medicare: bool = False, extended: bool = False,
+                  allow_marketplace_only: bool = False) -> None:
     """Explain a failed selected year without revealing an ordinary estimate."""
     original = model.cells[PLAN_INPUTS]['A3'][1:]
-    status = f'IF({MEDICARE_ENABLED},{original},"2029: "&{MEDICARE_STATUS})' if medicare else original
+    ready = (f'OR(NOT({live_annual.CONTINUATION}),{MEDICARE_ENABLED})'
+             if allow_marketplace_only else MEDICARE_ENABLED)
+    status = f'IF({ready},{original},"2029: "&{MEDICARE_STATUS})' if medicare else original
     for year in (LAST_YEAR,FIRST_YEAR):
         selection = Selection(year)
         status = f'IF({selection.ready()},{status},"{year}: "&{selection.value(6)})'
     periods = 4 if medicare else 3
-    on_scope = (f'AND(Inputs!$B$70>=4,Inputs!$B$70<={OREGON_SAMPLED_PERIODS})'
+    first = 3 if allow_marketplace_only else 4
+    on_scope = (f'AND(Inputs!$B$70>={first},Inputs!$B$70<={OREGON_SAMPLED_PERIODS})'
                 if extended else f'Inputs!$B$70={periods}')
     model.put(PLAN_INPUTS,'A3',f'=IF(AND({ACTIVE},{on_scope}),{status},{original})')
 
@@ -354,7 +358,7 @@ def withhold_incomplete(
 
 def settle_medicare(
     model: ModuleType, baseline: Workbook, *, status: str, credit: str, joint_medicare: bool = False,
-    later_medicare: Mapping[int, tuple[str, str]] | None = None,
+    later_medicare: Mapping[int, tuple[str, str]] | None = None, allow_marketplace_only: bool = False,
 ) -> None:
     """Admit only actual Medicare cash after both earlier plans have closed."""
     previous = prior_ready(LAST_YEAR)
@@ -365,7 +369,8 @@ def settle_medicare(
                 f'{spouse},COUNT(Healthcare!$L$8:$P$8)=5,'
                 'Healthcare!$M$8=0,Healthcare!$N$8=0,Healthcare!$O$8=0,Healthcare!$P$8>0)')
     model.put(bound.SHEET,'A3','2029 Medicare year','label')
-    model.put(bound.SHEET,'B3',f'=IF({ACTIVE},IF({previous},IF({clinical},'
+    continuing = f'AND({ACTIVE},{live_annual.CONTINUATION})' if allow_marketplace_only else ACTIVE
+    model.put(bound.SHEET,'B3',f'=IF({continuing},IF({previous},IF({clinical},'
               'IF(Healthcare!$L$8=0,"Current","Review the Medicare surcharge"),'
               '"Confirm 2029 Medicare without Marketplace coverage"),"Close both earlier Oregon years"),"")')
     priced = f'AND({MEDICARE_ENABLED},OR(EXACT({status},"Funded"),EXACT({status},"Unfunded")))'

@@ -54,7 +54,7 @@ def _charge_checks() -> tuple[str, ...]:
 
 def _candidate(
     model: ModuleType, previous: route.Selection, policy: Year, *,
-    sampled_prior: tuple[str, str], ira_checks: tuple[str, ...],
+    sampled_prior: tuple[str, str], ira_checks: tuple[str, ...], explicit_ira_decision: bool = False,
 ) -> None:
     """Price exact carried obligations and settle the first proved brokerage request."""
     put = model.put
@@ -114,6 +114,9 @@ def _candidate(
         *(_MATCH(f'Market_Paths!${column}$9','B4') for column in 'GIJ'),
         _MATCH('Trial_Projection!$AW$8','B5'),_MATCH('Trial_Cash_Flow!$D$8','SUM(B8,B5,B6)'),
     )
+    if explicit_ira_decision:
+        # The positive IRA search owns this decision in the approved release template.
+        pricing = (*pricing,'TRUE()')
     checks = f'AND({",".join((*medical, *pricing))})'
     problem = '"Check the 2029 Medicare prices, surcharge or cash boundary"'
     depletion = '"Confirm a supported IRA balance and both prior trial years"'

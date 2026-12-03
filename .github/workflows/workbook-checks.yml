@@ -377,6 +377,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_shared_cash_kansas_settlement.py'
           python -m unittest discover -s tests -p 'test_risk_shared_cash_native_source.py'
           python -m unittest discover -s tests -p 'test_private_six_state_stable_source.py'
+          python -m unittest discover -s tests -p 'test_risk_six_state_retirement_source.py'
 
   oregon_sampled_market_calc:
     name: Oregon sampled-market calculations

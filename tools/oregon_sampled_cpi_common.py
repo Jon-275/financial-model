@@ -114,6 +114,7 @@ def capture_check_formula(final: int) -> str:
 def configure(
     model: ModuleType, baseline: Workbook, *,
     medicare: Year | None = None, later_medicare: Mapping[int, Year] | None = None,
+    retirement_release: bool = False,
 ) -> None:
     """Populate the common ledger while capture and native packaging remain closed."""
     selections = (_bank(model, _PERIODS[0]), _bank(model, _PERIODS[1]))
@@ -130,6 +131,7 @@ def configure(
         return_check = ira_observation('Market_Paths!$AB$9')
         oregon_trial_medicare_positive.configure(
             model, selections[-1], medicare, return_check=return_check, sampled_prior=(active.value(9), zero),
+            explicit_ira_decision=retirement_release, preview_labels=not retirement_release,
         )
         ready = oregon_trial_medicare_positive.PRICED
     later = None if later_medicare is None else oregon_later_medicare.configure(model, later_medicare, trial=True)
@@ -139,5 +141,6 @@ def configure(
         model.put(AUTOMATIC_SHEET, CAPTURE_CELL, capture_check_formula(final))
         capture_ready = f"'{AUTOMATIC_SHEET}'!{absolute_coordinate(CAPTURE_CELL)}"
         guard_capture_sources(model, capture_ready)
-        report_trial_detail(model, ready=capture_ready)
+        if not retirement_release:
+            report_trial_detail(model, ready=capture_ready)
     withhold_incomplete(model, baseline, scope='live trial', medicare_ready=ready, later_medicare=later)
