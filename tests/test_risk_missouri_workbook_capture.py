@@ -18,6 +18,7 @@ import input_order
 from missouri_age65_followup_workbook import build_missouri_shared_aged_horizon_donor
 from missouri_fixed_batch import (
     MissouriFixedTrialControls, _named_dated_basis, expected_missouri_fixed_trial, prepare_missouri_fixed_batch,
+    read_missouri_fixed_trial_witness,
 )
 from missouri_market_trials import (
     MissouriMarketTrials, expected_missouri_market_trial, prepare_missouri_market_trials, verify_missouri_market_trials,
@@ -285,3 +286,7 @@ class MissouriWorkbookCaptureTests(TestCase):
             write_values(checked, altered, {'MO Trial 2031 Calc': {'B57': 36}})
             with self.assertRaisesRegex(ValueError, '2031 fiscal basis'):
                 read_missouri_workbook_capture(altered, self.fixed, anchor_id=17)
+            direct = read_missouri_fixed_trial_witness(self.saved, self.fixed._fixed, trial_id=17)
+            self.assertEqual(direct, expected_missouri_fixed_trial(self.fixed._fixed, 17))
+            with self.assertRaisesRegex(ValueError, '2031 fiscal basis'):
+                read_missouri_fixed_trial_witness(altered, self.fixed._fixed, trial_id=17)

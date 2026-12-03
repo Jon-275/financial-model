@@ -393,7 +393,7 @@ def _read_missouri_fixed_trial_witness(
                       or tuple(raw[tab]['B3'].value for tab in ('Market_Paths', 'Random_Numbers')) != NAMED_SELECTOR_LINKS
                       or any(raw[NAMED_LEDGER][f'L{row}'].value != NAMED_LEDGER_CODE for row in range(9, 14))):
             raise ValueError('The named fixed trial uses a different selector formula or approved limit.')
-        if require_named:
+        if named:
             _named_dated_basis(raw, case)
         captured = []
         last_word_row = 4 + _WORDS_PER_YEAR * len(_YEARS)
