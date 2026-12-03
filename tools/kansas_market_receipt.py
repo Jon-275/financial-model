@@ -17,7 +17,7 @@ from state_policy import (
 SHEET = 'Kansas_Market_Receipt'
 SCHEMA = 'kansas-market-receipt-v1'
 VARIABLE_NATIVE_RECEIPT = 'kansas-market-receipt-v2'
-SHARED_RECEIPT = 'kansas-market-receipt-shared-v1'
+SHARED_RECEIPT = 'kansas-market-receipt-shared-v2'
 INVESTED_NATIVE_RECEIPT = 'kansas-market-receipt-v3'
 SOCIAL_SECURITY_RECEIPT = 'kansas-market-receipt-social-security-preview-v1'
 POLICY_CHECK = 'B3'
@@ -144,8 +144,7 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
     shift = int(typed_cpi or social_security) + int(invested)
     first_year_row = _FIRST_YEAR + shift
     last_year_row = _LAST_YEAR + shift
-    # Keep the reviewed shared range distinct from the standalone household row.
-    receipt_end = last_year_row if shared else _HOUSEHOLD_ROW + shift
+    receipt_end = _HOUSEHOLD_ROW + shift
     model.MODULES.append(SHEET)
 
     def put(address: str, value: str | int | float, style: str = 'report_caption') -> None:
@@ -241,15 +240,22 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
         put(f'{_LIVE[index % len(_LIVE)]}{_FIRST_HEADER + index // len(_LIVE)}',
             '=' + (f'IF({is_active},{typed},"")' if shared else typed))
 
-    if not shared:
+    spouse_fact = f'IF({joint},{typed_formula(spouse)},"b")'
+    if shared:
+        put(f'A{receipt_end}', 'Household pension facts', 'label')
+        for column, fact in zip(_LIVE, (spouse_fact, *map(typed_formula, (total_pension, pension_start, pension_end))),
+                                strict=True):
+            put(f'{column}{receipt_end}', f'=IF({is_active},{fact},"")', 'note')
+    else:
         put(f'A{receipt_end}', 'Household tax facts', 'label')
-        put(f'E{receipt_end}', f'=IF({joint},{typed_formula(spouse)},"b")', 'whole')
+        put(f'E{receipt_end}', '=' + spouse_fact, 'whole')
         for column, ref, style in (('F', total_pension, 'cents'), ('G', pension_start, 'whole'), ('H', pension_end, 'whole')):
             put(f'{column}{receipt_end}', '=' + typed_formula(ref), style)
 
     for row in range(_FIRST_HEADER, receipt_end + 1):
         fields = (literal_match(f'{left}{row}', f'{right}{row}') for left, right in zip(_LIVE, _SAVED, strict=True))
-        put(f'D{row}', '=IFERROR(AND(' + ','.join(fields) + '),FALSE())')
+        style = 'note' if shared and row == receipt_end else 'report_caption'
+        put(f'D{row}', '=IFERROR(AND(' + ','.join(fields) + '),FALSE())', style)
         if not first_year_row <= row <= last_year_row:
             continue
         step = row - first_year_row + 1

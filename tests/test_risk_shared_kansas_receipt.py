@@ -72,13 +72,17 @@ class SharedKansasReceiptTests(TestCase):
                         self.assertEqual(book['Risk_Trials']['C7'].value, 1)
 
             names = loads((source.parent / 'plan.json').read_text(encoding='utf-8'))['native_names'][receipt.SHEET]
-            self.assertEqual(names['KansasLiveReceipt'], '$E$9:$H$121')
-            self.assertEqual(names['KansasSavedReceipt'], '$J$9:$M$121')
+            self.assertEqual(names['KansasLiveReceipt'], '$E$9:$H$122')
+            self.assertEqual(names['KansasSavedReceipt'], '$J$9:$M$122')
             with Workbook(saved['kansas']) as baseline:
                 previous = {receipt.SHEET: receipt_fields(baseline, names)}
                 original_tax = baseline['Projection']['AT6'].value
             changed = kansas_facts | {'State Details': {'D17': 'Yes', 'D18': kansas.JOINT['D149'] + 250}}
-            variants = (('same-facts', kansas_facts, 'matching'), ('changed-exemption', changed, 'stale'))
+            variants = [('same-facts', kansas_facts, 'matching'), ('changed-exemption', changed, 'stale')]
+            for name, address, value in (('spouse-age', 'D9', 92), ('total-pension', 'D52', 29_000),
+                                         ('pension-start', 'D87', 97), ('pension-end', 'D88', 100)):
+                inputs = {**kansas_facts['Inputs'], address: value}
+                variants.append((name, kansas_facts | {'Inputs': inputs}, 'stale'))
             with ThreadPoolExecutor(max_workers=2) as pool:
                 copies = [pool.submit(calculate, source, root, name, values | previous, compact=False)
                           for name, values, _ in variants]
@@ -90,5 +94,5 @@ class SharedKansasReceiptTests(TestCase):
                         self.assertEqual(book['Risk_Trials']['C7'].value, 1)
                         self.assertEqual(book['Market_Paths']['AL3'].value, ORDERED_PREVIEW_MARKET_DISABLED)
                         self.assertNotEqual(book['Risk_Data']['Z1'].value, 'current')
-                        if status == 'stale':
+                        if name == 'changed-exemption':
                             self.assertLess(book['Projection']['AT6'].value, original_tax)
