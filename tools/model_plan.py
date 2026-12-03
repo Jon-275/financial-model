@@ -25,6 +25,7 @@ import start_here
 import funding_search
 import kansas_annual_preview
 import kansas_invested_live
+import kansas_invested_native
 import kansas_invested_settlement
 import kansas_market_receipt
 import kansas_shared_invested_trial
@@ -743,6 +744,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Inspect a seeded Kansas path with invested brokerage and long-term loss carry.')
     states.add_argument('--test-kansas-invested-stresses', action='store_true',
                         help='Inspect standard stress paths with invested Kansas brokerage and signed losses.')
+    states.add_argument('--test-kansas-invested-native', action='store_true',
+                        help='Author the private invested Kansas workbook for native qualification.')
     states.add_argument('--test-oregon-annual-preview', action='store_true',
                         help='Author an Oregon annual preview with no saved market runs.')
     states.add_argument('--test-oregon-dated-context', action='store_true',
@@ -853,7 +856,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_kansas_variable_cpi or options.test_kansas_native_variable_cpi
             or options.test_kansas_social_security or options.test_kansas_positive_brokerage
             or options.test_kansas_signed_brokerage or options.test_kansas_invested_live_trial
-            or options.test_kansas_invested_stresses) and old_filing_mode:
+            or options.test_kansas_invested_stresses or options.test_kansas_invested_native) and old_filing_mode:
         parser.error('Select the combined state and filing mode on its own.')
     return options
 
@@ -922,8 +925,10 @@ def main() -> None:
     with_kansas_variable_cpi = (options.test_kansas_variable_cpi or options.test_kansas_native_variable_cpi
                                 or with_kansas_social_security)
     with_kansas_stresses = options.test_kansas_standard_stresses or with_kansas_native or with_kansas_variable_cpi
-    with_kansas_receipt = options.test_kansas_market_receipt or with_kansas_stresses
-    with_kansas_invested = options.test_kansas_invested_live_trial or options.test_kansas_invested_stresses
+    with_kansas_invested_native = options.test_kansas_invested_native
+    with_kansas_receipt = options.test_kansas_market_receipt or with_kansas_stresses or with_kansas_invested_native
+    with_kansas_invested = (options.test_kansas_invested_live_trial or options.test_kansas_invested_stresses
+                            or with_kansas_invested_native)
     with_kansas_trial = options.test_kansas_live_trial or with_kansas_receipt or with_kansas_invested
     trial_diagnostic = options.test_single_native_profile or with_history or with_kansas_trial
     kansas_brokerage: kansas_annual_preview.Brokerage | None = None
@@ -951,7 +956,8 @@ def main() -> None:
                                                         invested=invested_kansas_annual)
                     if shared_kansas else
                     kansas_annual_preview.planning_facts(annual_end=END if with_kansas_full_horizon else None,
-                                                        with_market_receipt=with_kansas_receipt, native=with_kansas_native,
+                                                        with_market_receipt=with_kansas_receipt,
+                                                        native=with_kansas_native or with_kansas_invested_native,
                                                         brokerage=kansas_brokerage)
                     if with_kansas_dated
                     else {6: kansas_annual_preview.facts()} if with_kansas_preview else None)
@@ -1041,7 +1047,8 @@ def main() -> None:
     if with_marketplace:
         oregon_marketplace_worksheet.bind_healthcare(m, ordered=ordered_oregon)
     kansas_display = ({(sheet, address): cells[sheet][address]
-                       for sheet, address in kansas_market_workbook.DISPLAY_FIELDS} if with_kansas_native else {})
+                       for sheet, address in kansas_market_workbook.DISPLAY_FIELDS}
+                      if with_kansas_native or with_kansas_invested_native else {})
     if with_kansas_trial:
         kansas_annual_preview.configure(m, dated=True, full_horizon=True, with_live_trial=True,
                                         with_market_receipt=with_kansas_receipt,
@@ -1155,8 +1162,11 @@ def main() -> None:
         kansas_invested_live.configure(
             m, kansas_years, native_risk.filing_inspection_formula(with_state_policy=False, with_irmaa_history=False),
             standard_selector=native_risk.listed_trial_codes('B3', with_diagnostic=False)
-            if options.test_kansas_invested_stresses else None,
+            if options.test_kansas_invested_stresses or with_kansas_invested_native else None,
+            native=with_kansas_invested_native,
         )
+        if with_kansas_invested_native:
+            kansas_invested_native.configure(m, kansas_display)
     elif with_kansas_trial:
         kansas_annual_preview.configure_live_trial(
             m, native_risk.filing_inspection_formula(with_state_policy=False, with_irmaa_history=False),

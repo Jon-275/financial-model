@@ -49,31 +49,29 @@ _FRAGMENT = Path(__file__).with_name('vba') / 'RunnerSharedInvestedKansas.fragme
 
 
 def configure_receipt(model: ModuleType | SimpleNamespace) -> None:
-    """Append active household and opening facts after the unchanged fiscal calendar."""
+    """Append benefits and brokerage facts after the shared household row."""
     names, cells = model.native_names[SHEET], model.cells[SHEET]
     if (names.get('KansasLiveReceipt'), names.get('KansasSavedReceipt'), cells.get('H1')) != (
-        '$E$9:$H$121', '$J$9:$M$121', _PREVIEW_RECEIPT,
+        '$E$9:$H$122', '$J$9:$M$122', _PREVIEW_RECEIPT,
     ):
         raise ValueError('Build the shared invested settlement receipt before the native extension.')
-    if cells['B3'].count(_PREVIEW_RECEIPT) != 1 or cells['B6'].count('$J$9:$M$121') != 1:
+    if cells['B3'].count(_PREVIEW_RECEIPT) != 1 or cells['B6'].count('$J$9:$M$122') != 1:
         raise ValueError('The shared Kansas selected receipt checks have changed.')
-    if cells['B6'].count('D9:D121') != 1 or any(f'{column}{row}' in cells for row in range(122, 125)
+    if cells['B6'].count('D9:D122') != 1 or any(f'{column}{row}' in cells for row in range(123, 125)
                                                 for column in 'ADEFGH'):
         raise ValueError('The Kansas household extension overlaps the fiscal receipt.')
     model.put(SHEET, 'H1', RECEIPT_VERSION, 'note')
     model.put(SHEET, 'B3', cells['B3'].replace(_PREVIEW_RECEIPT, RECEIPT_VERSION), 'report_caption')
-    model.put(SHEET, 'B6', cells['B6'].replace('$J$9:$M$121', SAVED_RECEIPT).replace('D9:D121', 'D9:D124'),
+    model.put(SHEET, 'B6', cells['B6'].replace('$J$9:$M$122', SAVED_RECEIPT).replace('D9:D122', 'D9:D124'),
               'report_caption')
-    refs = tuple('Inputs!$B$' + str(row) for row in (*_FACT_ROWS, KANSAS_BASIS_ROW))
-    spouse, pension, start, end, benefit, claim, balance, basis, loss, confirmation = refs
-    joint = 'EXACT(Inputs!$B$137,"Joint")'
+    refs = tuple('Inputs!$B$' + str(row) for row in (*_FACT_ROWS[4:], KANSAS_BASIS_ROW))
+    benefit, claim, balance, basis, loss, confirmation = refs
     rows = (
-        ('Household pension facts', (f'IF({joint},{typed_formula(spouse)},"b")', *map(typed_formula, (pension, start, end)))),
         ('Benefits and brokerage', (typed_formula(benefit), f'IF({benefit}>0,{typed_formula(claim)},"b")',
                                     *map(typed_formula, (balance, basis)))),
         ('Federal loss and confirmed basis', tuple(map(typed_formula, (loss, confirmation)))),
     )
-    for row, (label, fields) in enumerate(rows, 122):
+    for row, (label, fields) in enumerate(rows, 123):
         model.put(SHEET, f'A{row}', label, 'label')
         for col, formula in zip('EFGH', fields):
             model.put(SHEET, f'{col}{row}', f'=IF({_ACTIVE},{formula},"")', 'note')
