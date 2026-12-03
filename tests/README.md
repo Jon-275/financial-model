@@ -595,6 +595,10 @@ limit for each year.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_aged_horizon
 ```
 
+The shared donor Calc check also reconciles Single and Joint through the
+2032 opening. It checks the selected draw, tax and bills each year and withholds
+the affected cash years after a changed balance, detached link or missing receipt.
+
 Check that the owner balance from each close sets the next year's access.
 Compare separate cash and obligations, the zero temporary deduction, and
 the dated expenses. [Forecast scope](../docs/development/model-contracts.md#missouri-aged-forecast-through-2031)
