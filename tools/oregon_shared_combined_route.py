@@ -22,13 +22,15 @@ from oregon_shared_exhaustive_search import FIRST, LAST, _column
 from state_catalog import (
     ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA,
     ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
-    ORDERED_SHARED_OR_KS_LIVE_SCHEMA, ORDERED_SHARED_OR_KS_TRIAL_SCHEMA,
+    ORDERED_SHARED_OR_KS_LIVE_SCHEMA, ORDERED_SHARED_OR_KS_TRIAL_SCHEMA, ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA,
 )
 
 FIRST_YEAR, LAST_YEAR = 2027, 2028
 FIRST_ROW = 6
-LIVE_SCHEMAS = (ORDERED_SHARED_OR_KS_LIVE_SCHEMA, ORDERED_SHARED_OR_KS_TRIAL_SCHEMA)
+LIVE_SCHEMAS = (ORDERED_SHARED_OR_KS_LIVE_SCHEMA, ORDERED_SHARED_OR_KS_TRIAL_SCHEMA, ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA)
 READY = f"EXACT('{bound.SHEET}'!$B$2,\"Current\")"
+MEDICARE_STATUS = f"'{bound.SHEET}'!$B$3"
+MEDICARE_ENABLED = f'EXACT({MEDICARE_STATUS},"Current")'
 STATE = 'EXACT(Inputs!$B$136,"OR")'
 # The older ordinary scope still validates account order, ages and withdrawals.
 _ORDINARY_CELL = f"'{bound.SHEET}'!$B$4"
@@ -221,11 +223,12 @@ def settlement(model: ModuleType, baseline: ModuleType, *, schema: str | None = 
     model.put('Risk_Trials','C7',f'=IF({ACTIVE},0,{trial_status})')
 
 
-def prior_ready(*, trial: bool = False) -> str:
-    """Require a certified first settlement and a numeric closing IRA balance."""
-    first = Selection(FIRST_YEAR,trial=trial)
+def prior_ready(year: int = FIRST_YEAR, *, trial: bool = False) -> str:
+    """Start a later settlement only when the preceding certificate closed."""
+    selection = Selection(year,trial=trial)
     sheet = 'Trial_Projection' if trial else 'Projection'
-    return f'OR(NOT({ACTIVE}),AND({first.ready()},ISNUMBER({sheet}!$BE${FIRST_ROW})))'
+    row = FIRST_ROW + year - FIRST_YEAR
+    return f'OR(NOT({ACTIVE}),AND({selection.ready()},ISNUMBER({sheet}!$BE${row})))'
 
 
 def _withhold_second_opening(model: ModuleType, baseline: ModuleType) -> None:
@@ -267,19 +270,20 @@ def _withhold_preview_trial_selection(model: ModuleType) -> None:
             model.put(sheet,address,f'=IF({ACTIVE},"",{original[1:]})')
 
 
-def editor_status(model: ModuleType) -> None:
+def editor_status(model: ModuleType, *, medicare: bool = False) -> None:
     """Explain a failed selected year without revealing an ordinary estimate."""
     original = model.cells[PLAN_INPUTS]['A3'][1:]
-    status = original
+    status = f'IF({MEDICARE_ENABLED},{original},"2029: "&{MEDICARE_STATUS})' if medicare else original
     for year in (LAST_YEAR,FIRST_YEAR):
         selection = Selection(year)
         status = f'IF({selection.ready()},{status},"{year}: "&{selection.value(6)})'
-    model.put(PLAN_INPUTS,'A3',
-              f'=IF(AND({ACTIVE},Inputs!$B$70=3),{status},{original})')
+    periods = 4 if medicare else 3
+    model.put(PLAN_INPUTS,'A3',f'=IF(AND({ACTIVE},Inputs!$B$70={periods}),{status},{original})')
 
 
 def withhold_incomplete(
     model: ModuleType, baseline: Workbook, *, scope: Literal['annual', 'historical', 'live trial'] = 'historical',
+    medicare_ready: str | None = None,
 ) -> None:
     """Stop unaudited downstream stages before they can consume missing amounts."""
     outputs = {
@@ -294,23 +298,26 @@ def withhold_incomplete(
     for trial in stages[scope]:
         combined_prefix = 'Trial_' if trial else ''
         previous = prior_ready(trial=trial)
+        periods = [(6,Selection(FIRST_YEAR,trial=trial).ready(),None), (7,Selection(LAST_YEAR,trial=trial).ready(),previous)]
+        if medicare_ready is not None and not trial:
+            periods.append((8,medicare_ready,prior_ready(LAST_YEAR)))
         for name, fields in outputs.items():
             sheet = combined_prefix + name
-            for row, year in ((6,FIRST_YEAR),(7,LAST_YEAR)):
+            for row, ready, preceding in periods:
                 authored = model.cells[sheet]
                 existing = ({cell.coordinate:cell.value for items in baseline[sheet].iter_rows(min_row=row,max_row=row)
                              for cell in items if cell.value is not None} if sheet in baseline.sheetnames else {})
                 dated = {address:value for address,value in (existing|authored).items()
                          if coordinate_from_string(address)[1] == row
                          and isinstance(value,str) and value.startswith('=')}
-                current = f'OR(NOT({ACTIVE}),{Selection(year,trial=trial).ready()})'
+                current = f'OR(NOT({ACTIVE}),{ready})'
                 for address, original in dated.items():
                     column = coordinate_from_string(address)[0]
                     guard = current if column in fields.split() else None
                     if scope == 'live trial' and row == FIRST_ROW and column in closing_outputs.get(name, ()):
                         guard = previous
-                    if row == 7:
-                        guard = previous if guard is None else f'AND({previous},{guard})'
+                    if preceding is not None:
+                        guard = preceding if guard is None else f'AND({preceding},{guard})'
                     if guard is not None:
                         model.put(sheet,address,f'=IF({guard},{original[1:]},"")')
             if name == 'Cash_Flow' and trial and scope == 'historical':
@@ -329,3 +336,21 @@ def withhold_incomplete(
             market = model.cells['Market_Paths']
             model.put('Market_Paths',address,
                       f'=IF(AND({prior_ready()},{prior_ready(trial=True)}),{market[address][1:]},"")')
+
+
+def settle_medicare(model: ModuleType, baseline: Workbook, *, status: str, credit: str) -> None:
+    """Admit actual Medicare cash after both earlier Oregon years close."""
+    previous = prior_ready(LAST_YEAR)
+    clinical = ('AND(Healthcare!$A$8=2029,EXACT(Healthcare!$D$8,"Medicare"),Healthcare!$W$8=1,'
+                'Healthcare!$X$8=0,COUNT(Healthcare!$L$8:$P$8)=5,'
+                'Healthcare!$M$8=0,Healthcare!$N$8=0,Healthcare!$O$8=0,Healthcare!$P$8>0)')
+    model.put(bound.SHEET,'A3','2029 Medicare year','label')
+    model.put(bound.SHEET,'B3',f'=IF({ACTIVE},IF({previous},IF({clinical},'
+              'IF(Healthcare!$L$8=0,"Current","Review the Medicare surcharge"),'
+              '"Confirm 2029 Medicare without Marketplace coverage"),"Close both earlier Oregon years"),"")')
+    priced = f'AND({MEDICARE_ENABLED},OR(EXACT({status},"Funded"),EXACT({status},"Unfunded")))'
+    valid = f'OR(NOT({ACTIVE}),{priced})'
+    reconciliation = model.cells['Cash_Flow']['AM8'][1:]
+    model.put('Cash_Flow','AM8',model.active(8,f'IF({valid},{reconciliation},"Review")'))
+    model.put('Cash_Flow','AX8',f'=IF(AND({ACTIVE},{priced}),{credit},"")','cents')
+    withhold_incomplete(model,baseline,scope='annual',medicare_ready=priced)

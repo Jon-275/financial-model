@@ -1,5 +1,6 @@
 """Compile the annual funding and Roth worksheet formulas from the horizon baseline."""
 import argparse
+from dataclasses import replace
 from decimal import Decimal
 from collections import defaultdict
 from collections.abc import Callable, Sequence
@@ -414,7 +415,7 @@ def funding(wb: Workbook, *, with_multi_state_policy: bool = False, with_oregon_
                   'Oregon tax before credit', 'Oregon exemption credit')
         for column, label in zip(oregon_dated_settlement.QUOTE_COLUMNS.values(), labels, strict=True):
             put(s, f'{funding_search.detail_column(column)}1', label, 'header')
-        if oregon_years[2027].ira_credit:
+        if oregon_years[2027].ira_credit or shared_oregon_combined == state_catalog.ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA:
             column = funding_search.detail_column(oregon_ira_credit_worksheet.CREDIT_COLUMN)
             put(s, f'{column}1', 'Oregon retirement-income credit', 'header')
         for label, column in oregon_dated_settlement.SCORE_COLUMNS.items():
@@ -434,6 +435,9 @@ def funding(wb: Workbook, *, with_multi_state_policy: bool = False, with_oregon_
             *oregon_shared_combined_route.LIVE_SCHEMAS,
         ):
             context['stage_guard'] = oregon_shared_combined_route.prior_ready()
+        if shared_oregon_combined == state_catalog.ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA and year == 2029:
+            context['stage_guard'] = (f'OR(NOT({oregon_shared_combined_route.ACTIVE}),'
+                                      f'{oregon_shared_combined_route.MEDICARE_ENABLED})')
         combined = None
         if shared_oregon_combined is not None and oregon_years is not None and year <= oregon_shared_combined_route.LAST_YEAR:
             combined = oregon_shared_combined_route.select(
@@ -819,6 +823,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Calculate live Oregon and Kansas annual cash in one private workbook.')
     states.add_argument('--test-ordered-oregon-kansas-live-trial', action='store_true',
                         help='Inspect three guarded two-year Oregon trials in the shared workbook.')
+    states.add_argument('--test-ordered-oregon-kansas-live-medicare', action='store_true',
+                        help='Add a guarded 2029 Oregon Medicare cash year for Single households.')
     states.add_argument('--test-ordered-state-catalog-retirement-credit-guard', action='store_true',
                         help='Withhold potentially eligible Oregon retirement-income credit scenarios.')
     states.add_argument('--test-ordered-state-catalog-marketplace-native', action='store_true',
@@ -897,6 +903,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_ordered_state_catalog_shared_combined_credit_upper
             or options.test_ordered_oregon_kansas_live_annual
             or options.test_ordered_oregon_kansas_live_trial
+            or options.test_ordered_oregon_kansas_live_medicare
             or options.test_ordered_state_catalog_retirement_credit_guard
             or options.test_ordered_state_catalog_marketplace_preflight
             or options.test_ordered_five_state_invested_annual
@@ -937,10 +944,12 @@ def main() -> None:
     ordered_native = options.test_oregon_ordered_native_market or shared_native
     ira_credit_preview = options.test_ordered_state_catalog_ira_credit_preview
     shared_live_trial = options.test_ordered_oregon_kansas_live_trial
-    shared_live_annual = options.test_ordered_oregon_kansas_live_annual or shared_live_trial
+    shared_medicare = options.test_ordered_oregon_kansas_live_medicare
+    shared_live_annual = options.test_ordered_oregon_kansas_live_annual or shared_live_trial or shared_medicare
     upper_marketplace = options.test_ordered_state_catalog_shared_combined_credit_upper
     market_trial = options.test_ordered_state_catalog_shared_combined_credit_trial or upper_marketplace
     shared_oregon_combined = (
+        state_catalog.ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA if shared_medicare else
         state_catalog.ORDERED_SHARED_OR_KS_TRIAL_SCHEMA if shared_live_trial else
         state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA if shared_live_annual else
         state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA if upper_marketplace else
@@ -971,6 +980,7 @@ def main() -> None:
                       state_catalog.ORDERED_MARKETPLACE_NATIVE_EDITOR if marketplace_native else
                       state_catalog.ORDERED_NATIVE_EDITOR if shared_native else
                       oregon_state_details.NATIVE_VERSION if ordered_native else
+                      state_catalog.ORDERED_SHARED_OR_KS_MEDICARE_EDITOR if shared_medicare else
                       state_catalog.ORDERED_SHARED_OR_KS_TRIAL_EDITOR if shared_live_trial else
                       state_catalog.ORDERED_SHARED_OR_KS_LIVE_EDITOR if shared_live_annual else
                       state_catalog.ORDERED_COMBINED_CREDIT_EDITOR if combined_credit_intake else
@@ -1028,6 +1038,10 @@ def main() -> None:
                                                     with_marketplace=with_marketplace, ordered=ordered_oregon,
                                                     payroll_editor=payroll_editor)
                     if with_oregon_settlement else None)
+    if shared_medicare:
+        assert oregon_years is not None
+        year = oregon_shared_live_annual.MEDICARE_YEAR
+        oregon_years[year] = replace(oregon_years[year],ira_credit=True)
     ordinary_oregon_scope = cells['Inputs'].get('B147')
     if legacy_oregon:
         oregon_workbook.configure(m)
@@ -1256,8 +1270,16 @@ def main() -> None:
         oregon_shared_combined_route.settlement(m, wb, schema=shared_oregon_combined)
         if shared_live_annual:
             assert oregon_years is not None and payroll_editor is not None
-            oregon_shared_live_annual.configure(m, oregon_years, editor=payroll_editor)
-            oregon_shared_combined_route.withhold_incomplete(m, wb, scope='annual')
+            oregon_shared_live_annual.configure(m, oregon_years, editor=payroll_editor, medicare=shared_medicare)
+            if shared_medicare:
+                final = group(8) + STEPS - 1
+                status = funding_search.detail_column('Z')
+                credit = funding_search.detail_column(oregon_ira_credit_worksheet.CREDIT_COLUMN)
+                oregon_shared_combined_route.settle_medicare(
+                    m, wb, status=f'Funding_Calc!${status}${final}', credit=f'Funding_Calc!${credit}${final}',
+                )
+            else:
+                oregon_shared_combined_route.withhold_incomplete(m, wb, scope='annual')
             if shared_live_trial:
                 oregon_shared_live_trial.configure(m, wb, oregon_years)
             else:
@@ -1318,7 +1340,7 @@ def main() -> None:
         input_order.configure(put, cells['Inputs'], lambda address: wb['Inputs'][address].value,
                               native=ordered_runtime or ordered_native)
         if shared_oregon_combined:
-            oregon_shared_combined_route.editor_status(m)
+            oregon_shared_combined_route.editor_status(m,medicare=shared_medicare)
         for address, value in cells['Market_Paths'].items():
             if isinstance(value, str) and 'ISFORMULA(Inputs!' in value:
                 put('Market_Paths', address, input_order.entry_checks(value))

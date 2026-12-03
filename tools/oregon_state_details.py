@@ -10,6 +10,7 @@ from state_catalog import (
     ORDERED_FIVE_STATE_INVESTED_NATIVE_EDITOR, ORDERED_IRA_CREDIT_PREVIEW_EDITOR, ORDERED_MARKETPLACE_NATIVE_EDITOR,
     ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_NATIVE_EDITOR, ORDERED_PREVIEW_EDITOR, ORDERED_RETIREMENT_GUARD_EDITOR,
     ORDERED_SHARED_OR_KS_LIVE_EDITOR, ORDERED_SHARED_OR_KS_TRIAL_EDITOR,
+    ORDERED_SHARED_OR_KS_MEDICARE_EDITOR,
 )
 
 SHEET = 'State Details'
@@ -17,7 +18,8 @@ VERSION = 'ordered-oregon-marketplace-v1'
 MARKET_PREFLIGHT_VERSION = 'ordered-oregon-market-preflight-v1'
 PREFLIGHT_SCHEMA = 'retirement-risk-oregon-ordered-preflight-v1'
 NATIVE_VERSION = 'ordered-oregon-native-market-v1'
-_SHARED_IRA_EDITORS = (ORDERED_SHARED_OR_KS_LIVE_EDITOR, ORDERED_SHARED_OR_KS_TRIAL_EDITOR)
+_SHARED_IRA_EDITORS = (ORDERED_SHARED_OR_KS_LIVE_EDITOR, ORDERED_SHARED_OR_KS_TRIAL_EDITOR,
+                       ORDERED_SHARED_OR_KS_MEDICARE_EDITOR)
 MARKETPLACE_VERSIONS = (VERSION, ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_RETIREMENT_GUARD_EDITOR,
                         KANSAS_MARKETPLACE_EDITOR, ORDERED_COMBINED_CREDIT_EDITOR, *_SHARED_IRA_EDITORS)
 IRA_EDITOR_VERSIONS = (ORDERED_IRA_CREDIT_PREVIEW_EDITOR, ORDERED_COMBINED_CREDIT_EDITOR, *_SHARED_IRA_EDITORS)
@@ -60,13 +62,19 @@ IRA_CREDIT_ENTRIES = tuple(
     ))
 )
 _SHARED_IRA_ENTRIES = tuple(replace(entry, visible=22 + index) for index, entry in enumerate(IRA_CREDIT_ENTRIES))
-BY_CANONICAL = {entry.canonical: entry for entry in (*ENTRIES, *IRA_CREDIT_ENTRIES)}
+MEDICARE_ENTRY = Entry(168, 27, 2029, 'Primary', 'Full-year Medicare')
+BY_CANONICAL = {entry.canonical: entry for entry in (*ENTRIES, *IRA_CREDIT_ENTRIES, MEDICARE_ENTRY)}
 WORKER_ENTRIES = tuple(entry for entry in ENTRIES if entry.label == 'Assessable hours')
 
 
 def ira_entries(version: str | None = None) -> tuple[Entry, ...]:
     """Locate the Oregon IRA inputs for this State Details editor."""
     return _SHARED_IRA_ENTRIES if version in _SHARED_IRA_EDITORS else IRA_CREDIT_ENTRIES
+
+
+def continuation_entries(version: str | None = None) -> tuple[Entry, ...]:
+    """Add the dated coverage choice only to the Medicare continuation editor."""
+    return (MEDICARE_ENTRY,) if version == ORDERED_SHARED_OR_KS_MEDICARE_EDITOR else ()
 
 
 def reference(address: str) -> str:
@@ -103,6 +111,10 @@ def configure(put: Callable[[str, str, object, str | None], None], *, hours_only
     if iras:
         entries = (*entries, *iras)
         put(SHEET, f'A{iras[0].visible - 1}', 'Oregon retirement-income credit', 'detail_band')
+    continuation = continuation_entries(version)
+    if continuation:
+        entries = (*entries, *continuation)
+        put(SHEET, f'A{MEDICARE_ENTRY.visible-1}', 'Oregon Medicare year', 'detail_band')
     if (hours_only and version not in PAYROLL_VERSIONS) or (not hours_only and version not in (*MARKETPLACE_VERSIONS, *NATIVE_MARKETPLACE_VERSIONS)):
         raise ValueError('Use State Details with the matching ordered editor.')
     put(SHEET, 'A1', 'Oregon state details', 'report_title')
@@ -130,6 +142,8 @@ def configure(put: Callable[[str, str, object, str | None], None], *, hours_only
             }[entry.canonical]
         if version in (ORDERED_COMBINED_CREDIT_EDITOR, *_SHARED_IRA_EDITORS) and entry.canonical == 164:
             note = COMBINED_TAX_CONFIRMATION
+        if entry == MEDICARE_ENTRY:
+            note = 'Enter 1 for a full year of Medicare with no Marketplace coverage.'
         put(SHEET, f'G{row}', note, 'report_caption')
         put('Inputs', f'B{entry.canonical}', selector(entry.canonical, visible=row), 'input_active')
         raw = selected(entry.canonical, sheet=SHEET, visible=row)

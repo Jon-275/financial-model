@@ -139,6 +139,7 @@ def main():
         private_oregon_annual = risk_schema in (
             state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA,
             state_catalog.ORDERED_SHARED_OR_KS_TRIAL_SCHEMA,
+            state_catalog.ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA,
         )
         with_kansas_invested_annual = private_oregon_annual or risk_schema in (
             state_catalog.KANSAS_INVESTED_ANNUAL_SCHEMA, state_catalog.KANSAS_INVESTED_TRIAL_SCHEMA,
@@ -163,6 +164,7 @@ def main():
             state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
             state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA,
             state_catalog.ORDERED_SHARED_OR_KS_TRIAL_SCHEMA,
+            state_catalog.ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA,
         )
         with_oregon_marketplace = with_oregon_preview and all(
             f'B{row}' in plan['cells']['Inputs'] for row in state_catalog.OREGON_MARKETPLACE_INPUT_ROWS
@@ -301,12 +303,20 @@ def main():
                 last = (oregon_state_details.ira_entries(editor)[-1].visible
                         if with_oregon_ira_credit else state_catalog.KANSAS_BASIS_ENTRY
                         if with_kansas_invested_annual else 18 if with_shared_kansas else 15)
-                report_layout._rows(root, last, 29, {1: 37, 2: 33, 5: 30, 10: 32})
+                heights = {1: 37, 2: 33, 5: 30, 10: 32}
+                continuation = oregon_state_details.continuation_entries(editor)
+                if continuation:
+                    last = continuation[-1].visible
+                    heights[last] = 41
+                report_layout._rows(root, last, 29, heights)
                 scope_rows = ('A6:G6', 'A7:G7') if oregon_hours_only else ()
                 if with_oregon_ira_credit or with_shared_kansas:
                     scope_rows += ('A16:G16',)
                 if private_oregon_annual:
                     scope_rows += ('A21:G21',)
+                if continuation:
+                    heading = continuation[0].visible - 1
+                    scope_rows += (f'A{heading}:G{heading}',)
                 report_layout._merges(root, ['A2:G2', 'A3:C3', 'D3:G3', *scope_rows, 'A10:G10', 'A11:G11'])
                 report_layout._link(root, {'A3': f"'{input_order.SHEET}'!A7"})
             if n in (oregon_combined_credit_quote.SHEET, oregon_combined_credit_path.QUOTE):
