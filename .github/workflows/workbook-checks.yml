@@ -349,9 +349,10 @@ jobs:
         run: python -m pip install -r tools/requirements.txt
       - name: Install LibreOffice Calc
         run: bash .github/scripts/install-calc.sh
-      - name: Reconcile Oregon annual cash from the live editor
+      - name: Reconcile Oregon annual and selected-trial cash from the live editor
         run: |
           python -m unittest discover -s tests -p 'test_risk_oregon_live_annual.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_live_trial.py'
 
   oregon_ordered_and_annual:
     name: Oregon ordered and annual calculations

@@ -160,6 +160,9 @@ def apply_tab_order(workbook, app=None, *, private_oregon_trial: bool = False, p
     if private_oregon_annual:
         for name in (oregon_combined_credit_bound.SHEET, 'Oregon Shared 2027', 'Oregon Shared 2028'):
             by_name[name].set('state', 'hidden')
+        for name in ('Oregon Trial 2027', 'Oregon Trial 2028'):
+            if name in indices:
+                by_name[name].set('state', 'hidden')
     starts = (oregon_combined_credit_settlement.SHEET, oregon_combined_credit_search.SHEET,
               oregon_combined_credit_quote.SHEET, 'README', 'Start Here', ordered[0])
     start = str(next(indices[name] for name in starts if name in indices))
