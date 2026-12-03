@@ -31,7 +31,9 @@ from risk_engine.missouri_funding import MissouriFundingInputs
 from risk_engine.missouri_ordered_inputs import (
     MissouriOrdered2027Facts, MissouriOrdered2027Settlement, _dollars, _expenses, _integer, _literal, _number, _settle, _tables,
 )
-from risk_engine.missouri_tax_forecast import Missouri2028PolicyForecast, Missouri2029PolicyForecast, MissouriIndexedForecast
+from risk_engine.missouri_tax_forecast import (
+    Missouri2028PolicyForecast, Missouri2029PolicyForecast, MissouriAgedYearPolicy, MissouriIndexedForecast,
+)
 from risk_engine.missouri_two_years import MissouriDatedOrdinaryInputs, MissouriDatedOwnerFacts, _owner_proposals
 from state_policy import WORKBOOK_JURISDICTION_ROW
 
@@ -47,6 +49,7 @@ def _later_reference(
     ordered: OrderedInputWorkbook, first: MissouriOrdered2027Settlement, forecast: MissouriIndexedForecast,
     access_cap: Decimal, *, prior: MissouriAnnualSettlement | None = None,
     senior_owners: tuple[int, ...] = (), additional_healthcare: Decimal = Decimal(0),
+    confirmed_ages: tuple[int, ...] = (), other_bills: Decimal | None = None,
 ) -> tuple[MissouriAnnualSettlement, tuple[str, ...]]:
     """Independently price a forecast from the previous year's actual handoff."""
     previous = first.settlement if prior is None else prior
@@ -58,7 +61,14 @@ def _later_reference(
         return _literal(editor, f'{col}{row}', label)
 
     ages = tuple(owner.age + 1 for owner in opening.owners)
-    if senior_owners:
+    if confirmed_ages:
+        aged = tuple(owner.owner_number for owner, age in zip(opening.owners, ages, strict=True) if age >= 65)
+        limit = 68 if isinstance(forecast, MissouriAgedYearPolicy) else 66
+        if (not isinstance(forecast, (Missouri2029PolicyForecast, MissouriAgedYearPolicy))
+                or previous.opening.year != forecast.year - 1 or ages != confirmed_ages
+                or not aged or aged != senior_owners or max(ages) > limit):
+            raise ValueError(f'Confirm the actual {forecast.year} tax ages and carry the selected {forecast.year - 1} close.')
+    elif senior_owners:
         turning_65 = tuple(owner.owner_number for owner in opening.owners if owner.age == 64)
         if (not isinstance(forecast, Missouri2028PolicyForecast) or prior is not None
                 or max(ages) != 65 or turning_65 != senior_owners):
@@ -67,6 +77,8 @@ def _later_reference(
         raise ValueError('The ordered review requires owner ages 60 to 64 in every modeled year.')
     elif additional_healthcare:
         raise ValueError('Supply separate healthcare costs only with the approved 2028 age-65 transition.')
+    if other_bills is not None and not confirmed_ages:
+        raise ValueError('Supply a different budget only for the separately confirmed aged continuation.')
     _integer(field(53, 'Plan through age'), 'Plan through age', ages[0], 125)
     rmd_age = _integer(field(67, 'Required distribution age'), 'Required distribution age', 1, 125)
     if ages[first.traditional_owner - 1] >= rmd_age:
@@ -81,8 +93,9 @@ def _later_reference(
     # The 2027 SSA per-earner cap exceeds the $75,000 cash limit by itself.
     payroll = wages * Decimal('.0765')
     current_budget = 36 if working else 37
-    bills = (_dollars(field(current_budget, 'Active spending budget'), 'Active spending budget')
-             + _expenses(editor, year=forecast.year) + additional_healthcare)
+    scheduled = (_dollars(field(current_budget, 'Active spending budget'), 'Active spending budget')
+                 if other_bills is None else other_bills)
+    bills = scheduled + _expenses(editor, year=forecast.year) + additional_healthcare
     owners = tuple(MissouriDatedOwnerFacts(
         owner_number=owner.owner_number,
         accessible_balance=min(owner.balance, access_cap) if owner.owner_number == first.traditional_owner and not working
