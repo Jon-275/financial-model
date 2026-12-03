@@ -1,0 +1,1 @@
+Add a private Kansas annual workbook for Social Security and invested brokerage with matching tax basis and loss history. Verify the federal inclusion threshold, Kansas subtraction and cash settlement in fictional Single and Joint plans.
