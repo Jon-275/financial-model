@@ -157,10 +157,15 @@ def settlement(model: ModuleType, baseline: ModuleType, *, schema: str | None = 
                        'AH','AI','AJ','AK','AL','AS','AT','AU','AV','AW')),
         ('Projection', ('M','Q','Z','BB','BC','BD','BE','BH','BJ','BN','BO','BR')),
     )
-    if schema == ORDERED_SHARED_COMBINED_CREDIT_SCHEMA:
-        # The ACA premium credit already checks for a numeric cash settlement.
-        # The other MAGI and net-cost formulas need the same selection boundary.
-        outputs += (('Healthcare', ('S','AC','AD','AF')), ('Projection', ('BL','BM')))
+    early_preview = schema in (ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA)
+    if early_preview:
+        # These are closing amounts or calculations that need a settled withdrawal.
+        # The Roth access inputs through T still have to be usable during selection.
+        outputs += (
+            ('Cash_Flow', ('W',)), ('Projection', ('BF','BI','BL','BM','CF')),
+            ('Healthcare', ('S','AC','AD','AF')),
+            ('Roth_Access', 'U V W X Y Z AA AB AC AD AE AF AG AH AI AJ AK AL AM AN AO AP'.split()),
+        )
     for year in (FIRST_YEAR,LAST_YEAR):
         selection = Selection(year)
         row = FIRST_ROW + year - FIRST_YEAR
@@ -181,8 +186,26 @@ def settlement(model: ModuleType, baseline: ModuleType, *, schema: str | None = 
         old_check = model.cells['Cash_Flow'][check][1:]
         model.put('Cash_Flow',check,model.active(row,f'IF({valid},{old_check},"Review")'))
         model.put('Cash_Flow',f'AX{row}',f'=IF(AND({ACTIVE},{selection.ready()}),{selection.work(8)},"")','cents')
+    if early_preview:
+        _withhold_second_opening(model, baseline)
     trial_status = model.cells['Risk_Trials']['C7'][1:]
     model.put('Risk_Trials','C7',f'=IF({ACTIVE},0,{trial_status})')
+
+
+def _withhold_second_opening(model: ModuleType, baseline: ModuleType) -> None:
+    """Stop opening arithmetic when the prior certified closing balance is absent."""
+    prior = f'OR(NOT({ACTIVE}),AND({Selection(FIRST_YEAR).ready()},ISNUMBER(Projection!$BE${FIRST_ROW})))'
+    row = FIRST_ROW + 1
+    for sheet, columns in (
+        ('Cash_Flow', ('J','K','AA')),
+        ('Projection', ('U','X','AC','AF')),
+        ('Roth_Access', 'DEFGHIJKLMNOPQRST'),
+    ):
+        for column in columns:
+            address = f'{column}{row}'
+            original = model.cells[sheet].get(address) or baseline[sheet][address].value
+            assert isinstance(original,str) and original.startswith('='), (sheet,address)
+            model.put(sheet,address,f'=IF({prior},{original[1:]},"")')
 
 
 def editor_status(model: ModuleType) -> None:
