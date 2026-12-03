@@ -228,9 +228,11 @@ When the first year has an unrounded brokerage deposit, the second year
 checks that the corresponding account endpoints and reachable tax cuts
 are comfortably away from whole-cent request ranks. This protects the
 first funded cent, the best shortfall and the inclusive ACA cutoff against
-uncertainty in that fractional balance. A known exact-account endpoint is
-still quoted independently. Invalid years and unproved comparisons withhold
-the affected settlement and its carry.
+uncertainty in that fractional balance. When 2027 income proves that both
+income tax and Marketplace credit are zero, the ledger can reconstruct the
+closing brokerage from its exact cash inputs. The next year can then price
+whole-cent endpoints and cutoff crossings directly. Invalid years and
+unproved comparisons withhold the affected settlement and its carry.
 
 ### Mac Excel checks for linked settlements
 
