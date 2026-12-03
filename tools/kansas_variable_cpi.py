@@ -4,8 +4,8 @@ from types import ModuleType
 
 from openpyxl.utils.cell import coordinate_from_string
 
-from funding_search import ROWS as FUNDING_ROWS, detail_address
-from kansas_annual_preview import FIRST_CASH_ROW
+from funding_search import ROWS as FUNDING_ROWS, SHARED_KANSAS_SCOPE_COLUMN, detail_address
+from kansas_annual_preview import FIRST_CASH_ROW, STATE
 from native_risk import _rename
 from state_policy import KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA, WORKBOOK_STATE_POLICY_SCHEMA_CELL
 from tax_policy import KANSAS_CHECK_CELL, KANSAS_NEEDS_FACTS, KANSAS_READY, KansasWorksheetInputs, kansas_candidate_scope
@@ -29,9 +29,9 @@ def index_proof(row: int, fixed_check: str) -> str:
     return f'IF({VARIABLE_PATH},{checks},{fixed_check})'
 
 
-def funding_check_address(row: int) -> str:
+def funding_check_address(row: int, *, shared: bool = False) -> str:
     """Find the dated guard inside the existing funding-row layout."""
-    column, _ = coordinate_from_string(KANSAS_CHECK_CELL.replace('$', ''))
+    column = SHARED_KANSAS_SCOPE_COLUMN if shared else coordinate_from_string(KANSAS_CHECK_CELL.replace('$', ''))[0]
     return detail_address(f'{column}{2 + (row - FIRST_CASH_ROW) * FUNDING_ROWS}')
 
 
@@ -40,7 +40,7 @@ def fiscal_ready(row: int) -> str:
     return f'EXACT(Trial_Funding_Calc!{funding_check_address(row)},"{KANSAS_READY}")'
 
 
-def trial_scope(row: int, facts: KansasWorksheetInputs) -> str:
+def trial_scope(row: int, facts: KansasWorksheetInputs, *, shared: bool = False) -> str:
     """Write the guarded cumulative scope for one cloned funding year."""
     def projection(column: str) -> str:
         """Refer to the fiscal row used by the funding compiler."""
@@ -51,6 +51,8 @@ def trial_scope(row: int, facts: KansasWorksheetInputs) -> str:
         index_check=lambda ordinary: index_proof(row, ordinary),
     )
     status = f'IF(NOT({row}-4>Inputs!$B$70),IF({scope},"{KANSAS_READY}","{KANSAS_NEEDS_FACTS}"),"")'
+    if shared:
+        status = f'IF(EXACT({STATE},"KS"),{status},"")'
     return _rename('=' + status)
 
 
@@ -59,3 +61,14 @@ def configure_trial_checks(model: ModuleType, years: dict[int, KansasWorksheetIn
     model.put('Tax_Tables', WORKBOOK_STATE_POLICY_SCHEMA_CELL, KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA, 'note')
     for row, facts in years.items():
         model.put('Trial_Funding_Calc', funding_check_address(row), trial_scope(row, facts), 'note')
+
+
+def configure_shared_trial_checks(model: ModuleType, years: dict[int, KansasWorksheetInputs], last_row: int) -> None:
+    """Reprice each active Kansas trial and reject a partial inspected ledger."""
+    for row, facts in years.items():
+        address = funding_check_address(row, shared=True)
+        model.put('Trial_Funding_Calc', address, trial_scope(row, facts, shared=True), 'note')
+    count = f'COUNT(Trial_Projection!$AT${FIRST_CASH_ROW}:$AT${last_row})'
+    complete = f'OR(NOT(EXACT({STATE},"KS")),{count}=MAX(0,Trial_Inputs!$B$70-1))'
+    original = model.cells['Risk_Trials']['C7'][1:]
+    model.put('Risk_Trials', 'C7', f'=IF({complete},{original},0)', 'whole')
