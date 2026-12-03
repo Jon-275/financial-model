@@ -2,13 +2,16 @@
 
 from dataclasses import replace
 from decimal import Decimal
+from fractions import Fraction
 from math import ceil, floor
 from unittest import TestCase
 
 from risk_engine.funding import FundingInputs
 from risk_engine.oregon_funding import OregonCandidatePricer
 from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
-from risk_engine.oregon_ira_credit_funding import OregonIraFundingFacts, solve_oregon_ira_credit_funding
+from risk_engine.oregon_ira_credit_funding import (
+    OregonIraExactCash, OregonIraFundingFacts, solve_oregon_ira_credit_funding,
+)
 from risk_engine.oregon_signed_funding import solve_oregon_signed_funding
 from risk_engine.tax import TaxInputs
 import test_risk_oregon_signed_funding as signed_tests
@@ -143,6 +146,28 @@ class OregonIraCreditFundingTests(TestCase):
         self.assertAlmostEqual(result.retirement_credit.credit, 180.00081, places=8)
         self.assertEqual(result.funding.basis_removed, .017)
         self.assertFalse(result.funding.funded)
+
+    def test_exact_non_marketplace_obligation_changes_first_funded_cent(self) -> None:
+        """Do not lose a carried amount below one binary64 quote increment."""
+        cash = FundingInputs(
+            cash_income=0, required_spending=1, hsa_paid=0, opening_tax_payable=0,
+            taxable_available=1, traditional_available=1, roth_available=0, mandatory=0, headroom=0,
+            opening_traditional=1, basis_ratio=1, requested_conversion=0, order=1, conversion_allowed=False,
+        )
+        pricer = self.fixture.pricer(TaxInputs(0), cash)
+        self.assertEqual(solve_oregon_ira_credit_funding(pricer, cash, self.facts).funding.requested_draw, 1)
+        exact = OregonIraExactCash(Fraction(1), Fraction('1.000000000000000001'), Fraction(0))
+        quoted = solve_oregon_ira_credit_funding(
+            pricer, cash, self.facts, exact_traditional_capacity=Fraction(1), exact_cash=exact,
+        )
+        self.assertTrue(quoted.funding.funded)
+        self.assertEqual(quoted.exact_brokerage_draw, 1)
+        self.assertEqual(quoted.exact_traditional_draw, Fraction('.01'))
+        with self.assertRaisesRegex(ValueError, 'matching taxable-first'):
+            solve_oregon_ira_credit_funding(
+                pricer, cash, self.facts, exact_traditional_capacity=Fraction(1),
+                exact_cash=replace(exact, required_spending=Fraction('1.01')),
+            )
 
     def test_year_end_owner_age_and_expiration_preserve_prior_tax_when_ineligible(self) -> None:
         """Keep the credit attached to the actual owner's age and apply the statutory sunset."""
