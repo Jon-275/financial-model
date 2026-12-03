@@ -73,26 +73,27 @@ def _runner_source(state_policy_preflight: bool, test_runner_source: str | None,
                    filing_candidate: bool = False, multi_state_preflight: bool = False,
                    state_filing_preflight: bool = False, state_catalog_preflight: bool = False,
                    oregon_market_preflight: bool = False, kansas_market_preflight: bool = False,
-                   kansas_variable_cpi_preflight: bool = False,
+                   kansas_variable_cpi_preflight: bool = False, kansas_invested_preflight: bool = False,
                    ordered_catalog_preflight: bool = False, ordered_catalog_marketplace: bool = False,
                    ordered: bool = False) -> str:
     """Select one audited source without changing the published default."""
+    kansas_modes = (kansas_market_preflight, kansas_variable_cpi_preflight, kansas_invested_preflight)
     if ordered_catalog_preflight or ordered_catalog_marketplace:
         if (not ordered or state_policy_preflight or multi_state_preflight or state_filing_preflight
-                or state_catalog_preflight or oregon_market_preflight or kansas_market_preflight
-                or kansas_variable_cpi_preflight
+                or state_catalog_preflight or oregon_market_preflight or any(kansas_modes)
                 or filing_candidate or test_runner_source is not None
                 or (ordered_catalog_preflight and ordered_catalog_marketplace)):
             raise ValueError('Select the private ordered catalog preflight on its own.')
         return shared_runner_source(SOURCE.read_text(encoding='ascii'), marketplace=ordered_catalog_marketplace)
     if ordered and not (state_filing_preflight or state_catalog_preflight or oregon_market_preflight):
         raise ValueError('The ordered input layout requires the combined filing or state catalog preflight.')
-    if kansas_market_preflight or kansas_variable_cpi_preflight:
-        if ((kansas_market_preflight and kansas_variable_cpi_preflight)
+    if any(kansas_modes):
+        if (sum(kansas_modes) != 1
                 or state_policy_preflight or multi_state_preflight or state_filing_preflight or state_catalog_preflight
                 or oregon_market_preflight or filing_candidate or test_runner_source is not None):
             raise ValueError('Select the Kansas market preflight on its own.')
-        return kansas_market_runner_source(SOURCE.read_text(encoding='ascii'), variable_cpi=kansas_variable_cpi_preflight)
+        return kansas_market_runner_source(SOURCE.read_text(encoding='ascii'), variable_cpi=kansas_variable_cpi_preflight,
+                                           invested=kansas_invested_preflight)
     if oregon_market_preflight:
         if (state_policy_preflight or multi_state_preflight or state_filing_preflight or state_catalog_preflight
                 or filing_candidate or test_runner_source is not None):
@@ -129,7 +130,7 @@ def verify_project(
     path: str | Path, *, state_policy_preflight: bool = False, test_runner_source: str | None = None,
     filing_candidate: bool = False, multi_state_preflight: bool = False, state_filing_preflight: bool = False,
     state_catalog_preflight: bool = False, oregon_market_preflight: bool = False, kansas_market_preflight: bool = False,
-    kansas_variable_cpi_preflight: bool = False,
+    kansas_variable_cpi_preflight: bool = False, kansas_invested_preflight: bool = False,
     ordered_catalog_preflight: bool = False, ordered_catalog_marketplace: bool = False,
 ) -> None:
     """Require the selected runner, empty document modules and approved references."""
@@ -142,6 +143,7 @@ def verify_project(
             multi_state_preflight=multi_state_preflight, state_filing_preflight=state_filing_preflight,
             state_catalog_preflight=state_catalog_preflight, oregon_market_preflight=oregon_market_preflight,
             kansas_market_preflight=kansas_market_preflight, kansas_variable_cpi_preflight=kansas_variable_cpi_preflight,
+            kansas_invested_preflight=kansas_invested_preflight,
             ordered_catalog_preflight=ordered_catalog_preflight, ordered_catalog_marketplace=ordered_catalog_marketplace,
             ordered=ordered,
         )
@@ -154,8 +156,9 @@ def verify_project(
                     require_shared_layout(raw, book, marketplace=ordered_catalog_marketplace)
                 elif oregon_market_preflight:
                     require_oregon_market_layout(raw, book, ordered=ordered)
-                elif kansas_market_preflight or kansas_variable_cpi_preflight:
-                    require_kansas_market_layout(raw, book, variable_cpi=kansas_variable_cpi_preflight)
+                elif kansas_market_preflight or kansas_variable_cpi_preflight or kansas_invested_preflight:
+                    require_kansas_market_layout(raw, book, variable_cpi=kansas_variable_cpi_preflight,
+                                                 invested=kansas_invested_preflight)
                 else:
                     _require_compatible_layout(raw, multi_state_preflight=multi_state_preflight,
                                                state_filing_preflight=state_filing_preflight,
@@ -187,7 +190,7 @@ def verify_project(
                 source_name = 'state catalog preflight'
             if oregon_market_preflight:
                 source_name = 'Oregon market preflight'
-            if kansas_market_preflight or kansas_variable_cpi_preflight:
+            if kansas_market_preflight or kansas_variable_cpi_preflight or kansas_invested_preflight:
                 source_name = 'Kansas market preflight'
             raise ValueError(f'The embedded runner differs from its {source_name} source.')
         audit_vba_declarations(runner)
@@ -265,7 +268,7 @@ def package_macro(
     source: str | Path, destination: str | Path, *, state_policy_preflight: bool = False, test_runner_source: str | None = None,
     filing_candidate: bool = False, multi_state_preflight: bool = False, state_filing_preflight: bool = False,
     state_catalog_preflight: bool = False, oregon_market_preflight: bool = False, kansas_market_preflight: bool = False,
-    kansas_variable_cpi_preflight: bool = False,
+    kansas_variable_cpi_preflight: bool = False, kansas_invested_preflight: bool = False,
     ordered_catalog_preflight: bool = False, ordered_catalog_marketplace: bool = False,
 ) -> None:
     """Package the default released runner or an explicitly selected candidate."""
@@ -286,6 +289,7 @@ def package_macro(
                                  oregon_market_preflight=oregon_market_preflight,
                                  kansas_market_preflight=kansas_market_preflight,
                                  kansas_variable_cpi_preflight=kansas_variable_cpi_preflight,
+                                 kansas_invested_preflight=kansas_invested_preflight,
                                  ordered_catalog_preflight=ordered_catalog_preflight,
                                  ordered_catalog_marketplace=ordered_catalog_marketplace, ordered=ordered)
     if filing_candidate:
@@ -297,8 +301,9 @@ def package_macro(
                 require_shared_layout(draft, book, marketplace=ordered_catalog_marketplace)
             elif oregon_market_preflight:
                 require_oregon_market_layout(draft, book, ordered=ordered)
-            elif kansas_market_preflight or kansas_variable_cpi_preflight:
-                require_kansas_market_layout(draft, book, variable_cpi=kansas_variable_cpi_preflight)
+            elif kansas_market_preflight or kansas_variable_cpi_preflight or kansas_invested_preflight:
+                require_kansas_market_layout(draft, book, variable_cpi=kansas_variable_cpi_preflight,
+                                             invested=kansas_invested_preflight)
             else:
                 _require_compatible_layout(draft, multi_state_preflight=multi_state_preflight,
                                            state_filing_preflight=state_filing_preflight,
@@ -339,6 +344,7 @@ def package_macro(
                        state_filing_preflight=state_filing_preflight, state_catalog_preflight=state_catalog_preflight,
                        oregon_market_preflight=oregon_market_preflight, kansas_market_preflight=kansas_market_preflight,
                        kansas_variable_cpi_preflight=kansas_variable_cpi_preflight,
+                       kansas_invested_preflight=kansas_invested_preflight,
                        ordered_catalog_preflight=ordered_catalog_preflight,
                        ordered_catalog_marketplace=ordered_catalog_marketplace)
         # One filesystem operation publishes the complete file and refuses to overwrite another run.
@@ -364,6 +370,8 @@ if __name__ == '__main__':
                            help='Package the Kansas native market runner for desktop qualification.')
     preflight.add_argument('--kansas-variable-cpi-preflight', action='store_true',
                            help='Package the Kansas variable-inflation candidate for desktop qualification.')
+    preflight.add_argument('--kansas-invested-preflight', action='store_true',
+                           help='Package the private invested Kansas candidate for desktop qualification.')
     preflight.add_argument('--ordered-catalog-preflight', action='store_true',
                            help='Package the private four-state ordered desktop runner.')
     preflight.add_argument('--ordered-catalog-marketplace', action='store_true',
@@ -374,5 +382,6 @@ if __name__ == '__main__':
                   state_catalog_preflight=args.state_catalog_preflight,
                   oregon_market_preflight=args.oregon_market_preflight, kansas_market_preflight=args.kansas_market_preflight,
                   kansas_variable_cpi_preflight=args.kansas_variable_cpi_preflight,
+                  kansas_invested_preflight=args.kansas_invested_preflight,
                   ordered_catalog_preflight=args.ordered_catalog_preflight,
                   ordered_catalog_marketplace=args.ordered_catalog_marketplace)
