@@ -1036,6 +1036,30 @@ An earlier development build was checked in Excel for Mac on November 30, 2026. 
 | Joint | `45cd554d323c3039047fc7668ff316d419f67f5768634a5ae2db41cf0fe7c9aa` | `ad019f054cf252350a65a4de23ac255f7ab446aca9a7547d9ac6620ef4fa45ed` |
 | Unconfirmed brokerage basis | `733d5100fead378a465377c796fe5784d35164cf63f9416db9082a0a3aa26a48` | `053251f22cddac1846a36be77f2442951ad839779417795b3b167a67ae364cea` |
 
+## Inspect a shared invested Kansas trial
+
+Build with `--test-ordered-five-state-invested-trial` and keep the workbook as an `.xlsx`. Use the same Kansas annual confirmations and select a seeded fixed or flexible pair on **Risk_Trials**. Both fixed and variable inflation are available. The inspected cash ledger uses that path's brokerage return and benefit price index. Each later year checks its opening basis and loss against the prior settlement before running the cash and tax calculations.
+
+At age 67, the fictional Single and Joint pairs carried forward $2,425.08 and $679.10 of federal loss before realizing the next gain. Calc and the independent comparison matched taxable benefits of $11,180.21 and $11,890.64 and Kansas tax of $1,077.23 and $691.14. The package check keeps formulas within Excel's length limit. One local funding check per year preserves the shared formula groups.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_trial.py'
+PYTHONPATH=tools:tests python3 tests/test_risk_shared_kansas_invested_trial.py single /path/to/single.xlsx --stage /path/to/authored.xlsx
+PYTHONPATH=tools:tests python3 tests/test_risk_shared_kansas_invested_trial.py single /path/to/single-save.xlsx
+```
+
+The checker also accepts `joint`, `flexible`, `fixed-cpi` and `bad-carry`. Standard stress selectors and saved batches remain unavailable in this private Kansas mode.
+
+The first edited-carry fixture exposed errors because annual cash formulas still ran after the affected trial year lost its settled opening. The opening check now stops the affected year and later dependent work. The checker verifies the prior annual plan still calculates and scans the detailed trial sheets for spreadsheet errors.
+
+Excel for Mac opened, recalculated, saved and reopened all three fixtures from an earlier development build on November 30, 2026. Both selected trials matched the independent calculation. The edited carry withheld trial tax and closing balance with no errors in the seven trial calculation sheets.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single, pair 2 | `953d27dfb555618e93f78c68295a0399305df09f716ff350d37d627a0cb5bcc9` | `0a5cf97227c620ca17635d2ff23dd529c0c576fbb2ca9e964ef22ad267cd92ca` |
+| Joint, pair 1002 | `3f68e5cd99fcdb2d37eba159d70a9c37a84d79b33fbc4cd8159db0d30cbce594` | `8d710decbcf3f99934d421fdf3bdb21db16546297d5edf316536844deb1acc5f` |
+| Edited loss carry | `e69cbc7cc03c4888a56038a21786fae154e46a044dc072b9b5fd8b115dd0f78e` | `a73ad32f866e51b2202769cc7526bf8379ebdf7814be14a8083122d8f7a14f82` |
+
 ## Build the private shared native candidate
 
 Build into a scratch directory and keep the generated package out of the public download.

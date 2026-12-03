@@ -46,6 +46,7 @@ KANSAS_MARKETPLACE_TRIAL_SCHEMA = 'retirement-risk-ordered-five-state-marketplac
 KANSAS_MARKETPLACE_EDITOR = 'ordered-five-state-marketplace-trials-v1'
 KANSAS_RECEIPT_SCHEMA = 'retirement-risk-ordered-five-state-receipt-preview-v1'
 KANSAS_INVESTED_ANNUAL_SCHEMA = 'retirement-risk-ordered-kansas-invested-annual-preview-v1'
+KANSAS_INVESTED_TRIAL_SCHEMA = 'retirement-risk-ordered-kansas-invested-trial-preview-v1'
 KANSAS_EDITOR = 'ordered-five-state-preflight-v1'
 KANSAS_CATALOG = 'state-policy-catalog-five-state-preview-v1'
 KANSAS_CANONICAL_ROWS = (156, 157)
