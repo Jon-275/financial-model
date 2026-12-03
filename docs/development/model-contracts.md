@@ -509,9 +509,19 @@ The private two-year workbook reprices the reviewed Joint case in connected work
 
 The private worksheet extends the retained Joint IRA from the verified 2033 close through the first two required withdrawals. The required draw formula uses the previous worksheet’s actual closing owner balance in cents and the checked divisor in tenths. Editing a prior-year input or replacing the required draw formula with a number withholds that year and every dependent close. The linked price carries the reviewed annual inflation. The cash calculation uses the exact-cent living and one-time costs priced from that forecast. Changing the price formula, the recorded costs, or how the worksheet adds them withholds the affected close. The same split-cash worksheet can continue after depletion. The dated tax search retains its narrower certified range, while the unpaid cash ledger uses the wider split amounts. [Worksheet checks](../../tests/test_risk_missouri_later_cash_workbook.py)
 
+#### Missouri named market donor
+
+The macro-free donor verifies the source, dated facts and active filing before it authors the cash worksheets. It binds the selected market and random-number rows to the common input selector and preserves the original formulas. The fiscal sheets reselect withdrawals from the preceding year’s actual owner balance. The same donor structure supports all 1,000 selected fixed trial positions; it can withhold the whole inspection when a date, formula or cash row fails. [Donor authoring checks](../../tests/test_risk_missouri_reusable_trial.py)
+
+The private named worksheet checks each year’s price from the prior price and current inflation, starting at 1. It also checks the authored price formula. Replacing the price with a saved value or a different formula withholds the ledger.
+
 #### Authenticated Missouri fixed market inputs
 
 The fixed market provider binds the workbook and aged donor, active state and filing, selected owner, seed, and the original market formulas before pricing a named path. A saved reusable inspection must report the same rates and random words as the independently sampled tape. The focused receipt accepts up to 25 named checks. The verified sampler covers all 1,000 enabled selector positions used by the larger paired analysis. [Fixed input checks](../../tests/test_risk_missouri_fixed_batch.py)
+
+#### Missouri paired inputs through age 105
+
+The paired market provider uses the same authenticated rates and random words on each fixed and flexible pair. It binds the spending rule, chosen stress IDs and reviewed gross medical costs to that request. All 33 standard stresses have a separately typed retirement tape. The tests regenerate all 1,000 random streams through primary age 105 and verify that each checked extension retains its original market rows. [Paired market checks](../../tests/test_risk_missouri_market_trials.py)
 
 #### Missouri two-year prepared workbook
 
