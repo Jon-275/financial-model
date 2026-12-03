@@ -56,6 +56,7 @@ class Settlement(NamedTuple):
     closing_portfolio: float
     medical: float
     surcharge: float
+    unpaid: float
 
 
 class LegacyMedicare(NamedTuple):
@@ -163,7 +164,7 @@ def reference(tables: TaxTables, inputs: dict, code: int, settings: dict, baseli
              'BC': balance, 'BD': basis, 'BE': tradition, 'BH': balance + tradition,
              'BV': capital, 'BW': carry, 'BY': 0., 'CE': removed, 'CF': reinvested},
             {'A': year, 'F': cpi, 'G': price, 'J': price, 'AA': market_net, 'AB': ira_net, 'AE': cut},
-            balance + tradition, medical, surcharge,
+            balance + tradition, medical, surcharge, unpaid,
         ))
     return output
 
