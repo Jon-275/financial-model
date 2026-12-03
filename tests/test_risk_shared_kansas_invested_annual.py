@@ -194,7 +194,8 @@ class SharedKansasInvestedAnnualTests(TestCase):
                                 'Risk_Trials': {'B3': 1}} for state in ('CA', 'FL', 'TX')}
             inactive['OR'] = oregon.fixture('Single')
             tables, _ = references()
-            with ThreadPoolExecutor(max_workers=4) as pool:
+            # Each case opens a full workbook in Calc, so bound concurrent copies.
+            with ThreadPoolExecutor(max_workers=2) as pool:
                 valid = {name: pool.submit(calculate, candidate, root, name, fixture(inputs), compact=False)
                          for name, inputs in ACCEPTED.items()}
                 denied = {name: pool.submit(calculate, candidate, root, name, edits, compact=False)
