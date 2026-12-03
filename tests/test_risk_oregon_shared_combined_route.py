@@ -33,7 +33,7 @@ class SharedCombinedRouteTests(TestCase):
         """Inspect saved calculation errors, including in dependent worksheets."""
         errors = [(name, cell.coordinate, cell.value) for name in actual.parts
                   for _, cells in actual.iter_sheet_rows(name) for cell in cells.values() if cell.data_type == 'e']
-        self.assertFalse(errors, f'{len(errors)} calculation errors: {errors[:20]}')
+        self.assertEqual(len(errors), 0, f'First calculation errors: {errors[:20]}')
 
     def reconcile(self, actual: Workbook, sample: Sample, *, trial_active: bool = False) -> None:
         """Compare final common values to both independently priced annual settlements."""

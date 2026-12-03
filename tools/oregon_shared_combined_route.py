@@ -31,6 +31,7 @@ ORDINARY = f'AND(_xlfn.ISFORMULA({_ORDINARY_CELL}),ISLOGICAL({_ORDINARY_CELL}),{
 ACTIVE = f'AND({STATE},NOT({ORDINARY}))'
 _CASH_TOLERANCE = '0.00000002'
 _CASH = Callable[[str], str]
+_EARLY_PREVIEWS = (ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA)
 
 
 def _schema_check(schema: str) -> str:
@@ -139,6 +140,12 @@ def select(
                 if schema in cutoff_modes else wide.configure)
     compiler(model,selection.sheet,year,years,live=facts.__getitem__,signed=signed,receipt_ready='$B$13',
              opening_spouse_age=None if first else _ref(quote.SHEET,19))
+    if schema in _EARLY_PREVIEWS:
+        # These controls read the opening capacity or the quote inputs before a candidate exists.
+        gate = READY if first else f'AND({READY},{prior_ready()})'
+        for address, fallback in (('T2','""'), ('V2','""'), (f'C{wide.BROKER}','FALSE()')):
+            if original := model.cells[selection.sheet].get(address):
+                model.put(selection.sheet,address,f'=IF({gate},{original[1:]},{fallback})')
     return selection
 
 
@@ -166,7 +173,7 @@ def settlement(model: ModuleType, baseline: ModuleType, *, schema: str | None = 
                        'AH','AI','AJ','AK','AL','AS','AT','AU','AV','AW')),
         ('Projection', ('M','Q','Z','BB','BC','BD','BE','BH','BJ','BN','BO','BR')),
     )
-    early_preview = schema in (ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA)
+    early_preview = schema in _EARLY_PREVIEWS
     if early_preview:
         # These are closing amounts or calculations that need a settled withdrawal.
         # The Roth access inputs through T still have to be usable during selection.
@@ -197,13 +204,21 @@ def settlement(model: ModuleType, baseline: ModuleType, *, schema: str | None = 
         model.put('Cash_Flow',f'AX{row}',f'=IF(AND({ACTIVE},{selection.ready()}),{selection.work(8)},"")','cents')
     if early_preview:
         _withhold_second_opening(model, baseline)
+        gate_private_search(model)
     trial_status = model.cells['Risk_Trials']['C7'][1:]
     model.put('Risk_Trials','C7',f'=IF({ACTIVE},0,{trial_status})')
 
 
+def prior_ready(*, trial: bool = False) -> str:
+    """Require a certified first settlement and a numeric closing IRA balance."""
+    first = Selection(FIRST_YEAR,trial=trial)
+    sheet = 'Trial_Projection' if trial else 'Projection'
+    return f'OR(NOT({ACTIVE}),AND({first.ready()},ISNUMBER({sheet}!$BE${FIRST_ROW})))'
+
+
 def _withhold_second_opening(model: ModuleType, baseline: ModuleType) -> None:
     """Stop opening arithmetic when the prior certified closing balance is absent."""
-    prior = f'OR(NOT({ACTIVE}),AND({Selection(FIRST_YEAR).ready()},ISNUMBER(Projection!$BE${FIRST_ROW})))'
+    prior = prior_ready()
     row = FIRST_ROW + 1
     for sheet, columns in (
         ('Cash_Flow', ('J','K','AA')),
@@ -217,6 +232,18 @@ def _withhold_second_opening(model: ModuleType, baseline: ModuleType) -> None:
             model.put(sheet,address,f'=IF({prior},{original[1:]},"")')
 
 
+def gate_private_search(model: ModuleType) -> None:
+    """Keep unsigned or unrolled auxiliary search banks dormant."""
+    for sheet, ready in (
+        (search.BANK,READY),
+        (path.BANK,f'AND({READY},OR(EXACT(\'{path.settlement.SHEET}\'!$B$5,"Funded"),'
+                   f'EXACT(\'{path.settlement.SHEET}\'!$B$5,"Unfunded")))'),
+    ):
+        for address, original in tuple(model.cells[sheet].items()):
+            if isinstance(original,str) and original.startswith('='):
+                model.put(sheet,address,f'=IF({ready},{original[1:]},"")')
+
+
 def editor_status(model: ModuleType) -> None:
     """Explain a failed selected year without revealing an ordinary estimate."""
     original = model.cells[PLAN_INPUTS]['A3'][1:]
@@ -226,13 +253,6 @@ def editor_status(model: ModuleType) -> None:
         status = f'IF({selection.ready()},{status},"{year}: "&{selection.value(6)})'
     model.put(PLAN_INPUTS,'A3',
               f'=IF(AND({ACTIVE},Inputs!$B$70=3),{status},{original})')
-
-
-def prior_ready(*, trial: bool = False) -> str:
-    """Start the second settlement only when the first closed successfully."""
-    first = Selection(FIRST_YEAR,trial=trial)
-    sheet = 'Trial_Projection' if trial else 'Projection'
-    return f'OR(NOT({ACTIVE}),AND({first.ready()},ISNUMBER({sheet}!$BE$6)))'
 
 
 def withhold_incomplete(model: ModuleType, baseline: Workbook) -> None:
@@ -278,15 +298,3 @@ def withhold_incomplete(model: ModuleType, baseline: Workbook) -> None:
         market = model.cells['Market_Paths']
         model.put('Market_Paths',address,
                   f'=IF(AND({prior_ready()},{prior_ready(trial=True)}),{market[address][1:]},"")')
-
-
-def gate_private_search(model: ModuleType) -> None:
-    """Keep unsigned or unrolled auxiliary search banks dormant."""
-    for sheet, ready in (
-        (search.BANK,READY),
-        (path.BANK,f'AND({READY},OR(EXACT(\'{path.settlement.SHEET}\'!$B$5,"Funded"),'
-                   f'EXACT(\'{path.settlement.SHEET}\'!$B$5,"Unfunded")))'),
-    ):
-        for address, original in tuple(model.cells[sheet].items()):
-            if isinstance(original,str) and original.startswith('='):
-                model.put(sheet,address,f'=IF({ready},{original[1:]},"")')
