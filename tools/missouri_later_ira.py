@@ -55,6 +55,7 @@ class MissouriLaterCashYear:
     rates: MissouriMarketYear
     price_index: Decimal
     lookback_magi: Decimal
+    dated_expenses: Decimal
     distribution: MissouriRequiredDistribution
     opening: MissouriAnnualOpening
     closing: MissouriAnnualOpening
@@ -146,6 +147,6 @@ def continue_missouri_later_ira(
                 )
                 _, closing = pay_missouri_cash(opening, prepayment, zero, bills)
                 magi[year] = zero
-            results.append(MissouriLaterCashYear(row.rates, price, lookback, minimum, opening, closing, taxable))
+            results.append(MissouriLaterCashYear(row.rates, price, lookback, expense, minimum, opening, closing, taxable))
             opening = closing
     return tuple(results)
