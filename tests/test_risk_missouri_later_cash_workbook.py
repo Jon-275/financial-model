@@ -1,5 +1,7 @@
 """Reconcile the workbook's first required withdrawal from the actual prior close."""
 
+from dataclasses import replace
+from decimal import Decimal
 from os import environ
 from pathlib import Path
 from shutil import which
@@ -72,6 +74,78 @@ class MissouriLaterCashWorkbookTests(TestCase):
             self.assertIsNone(expected[-1].taxable_settlement)
             self.assertGreater(expected[-1].closing.bills_payable, 75_000)
             saved = recalculate(raw, root / 'saved', root / 'profile', SOFFICE, 90)
+            verify_later_cash(saved, expected)
+
+    def test_price_link_carries_ten_percent_inflation_through_age_105(self) -> None:
+        """Reconcile the complete dated path and require the independently rounded cent."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, case, prefix, future = prepare_later_path(root)
+            years = tuple(replace(row, rates=replace(row.rates, inflation=Decimal('.1'))) for row in future)
+            years = (replace(years[0], living_budget=Decimal('2000.05')), *years[1:])
+            raw = root / 'missouri-ten-percent.xlsx'
+            expected = author_missouri_later_cash(source, case, prefix, years, raw)
+            saved = recalculate(raw, root / 'saved', root / 'profile', SOFFICE, 90)
+            verify_later_cash(saved, expected)
+            self.assertEqual(expected[-1].closing.owners[0].age, 105)
+            first_year = expected[0].rates.year
+            inputs, _, _, cash = _names(first_year)
+            medical = sum(person.cash_cost.dollars for person in years[0].medical)
+            cents = 220_006 + int(medical.scaleb(2))
+            with Workbook(saved) as workbook:
+                self.assertEqual(workbook[cash]['B18'].value, cents)
+                original_price = workbook[inputs]['B28'].value
+
+            short = root / 'missouri-price-guards.xlsx'
+            author_missouri_later_cash(source, case, prefix, years[:2], short)
+            for address, edit in (
+                ('B28', lambda formula: formula + '+0'),
+                ('B34', lambda _: 0.11),
+                ('B20', lambda formula: formula + '-0.01'),
+                ('F24', lambda cents: f'={cents}'),
+                ('F25', lambda cents: cents + 1),
+            ):
+                with self.subTest(address=address):
+                    tampered = root / f'missouri-inflation-edited-{address}.xlsx'
+                    book = load_workbook(short)
+                    try:
+                        book[inputs][address] = edit(book[inputs][address].value)
+                        book.save(tampered)
+                    finally:
+                        book.close()
+                    saved = recalculate(tampered, root / 'saved', root / 'profile', SOFFICE, 90)
+                    verify_later_cash(saved, expected[:2], withheld_after=first_year - 1)
+                    with Workbook(saved) as workbook:
+                        if address == 'B28':
+                            self.assertEqual(workbook[inputs]['B28'].value, original_price)
+                        if address == 'B20':
+                            self.assertEqual(workbook[cash]['B18'].value, cents - 1)
+                        if address == 'F24':
+                            self.assertEqual(workbook[cash]['B18'].value, cents)
+                        if address == 'F25':
+                            self.assertEqual(workbook[cash]['B18'].value, cents + 1)
+
+    def test_price_rounding_uses_the_exact_cent_below_a_half_cent(self) -> None:
+        """Exercise a twelve-decimal rate that places a real long-horizon bill near a half cent."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, case, prefix, future = prepare_later_path(root)
+            years = tuple(replace(row, rates=replace(row.rates, inflation=Decimal('.1'))) for row in future)
+            last = replace(years[-1], rates=replace(years[-1].rates, inflation=Decimal('.099999960395')),
+                           living_budget=Decimal('2005.77'))
+            raw = root / 'missouri-inflation-boundary.xlsx'
+            expected = author_missouri_later_cash(source, case, prefix, (*years[:-1], last), raw)
+            living_cents = last.living_budget * expected[-1].price_index * 100
+            self.assertGreater(living_cents, Decimal('6200372.49999999'))
+            self.assertLess(living_cents, Decimal('6200372.5'))
+            medical = sum(person.cash_cost.dollars for person in last.medical)
+            verified_cents = 6_200_372 + int(medical.scaleb(2))
+            saved = recalculate(raw, root / 'saved', root / 'profile', SOFFICE, 90)
+            year = expected[-1].rates.year
+            inputs, _, _, cash = _names(year)
+            with Workbook(saved) as workbook:
+                self.assertEqual(workbook[inputs]['F24'].value, 6_200_372)
+                self.assertEqual(workbook[cash]['B18'].value, verified_cents)
             verify_later_cash(saved, expected)
 
     def test_first_required_withdrawal_and_stale_prior_balance(self) -> None:

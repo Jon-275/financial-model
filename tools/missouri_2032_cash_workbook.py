@@ -82,10 +82,18 @@ def cash_2032_sheets(
     return _joint_cash_sheets(inputs, tables, (CASE, TAX, SEARCH, CASH))
 
 
+def _authored_formula(reference: str, expression: str, *sheets: str) -> str:
+    """Verify the authored structure after normalizing workbook formula display."""
+    expected = expression[1:].replace(' ', '').replace("'", '').replace('"', '""').upper()
+    normalized_sheets = tuple(sheet.replace(' ', '').upper() for sheet in sheets)
+    return _formula_identity(reference, f'"{expected}"', sheets=normalized_sheets)
+
+
 def _joint_cash_sheets(
     inputs: _JointCashInputs, tables: TaxTables, sheets: tuple[str, str, str, str], *,
     evidence: dict[str, str | int | float] | None = None, input_links: dict[str, str] | None = None,
     prior_cash_links: dict[str, str] | None = None, prior_ready: str | None = None,
+    prior_sheets: tuple[str, ...] = (), indexed_bills: tuple[int, int] | None = None,
 ) -> dict[str, dict[str, object]]:
     """Compile tax brackets, guarded withdrawal search and exact split payments."""
     case_sheet, tax_sheet, search_sheet, cash_sheet = sheets
@@ -128,11 +136,28 @@ def _joint_cash_sheets(
         if cell in input_links else
         _guard(f'{ref}{cell}', value) if isinstance(value, (str, int))
         else f'AND(NOT(_xlfn.ISFORMULA({ref}{cell})),ISNUMBER({ref}{cell}),{ref}{cell}={value})'
-        for cell, value in approved.items()
+        for cell, value in approved.items() if indexed_bills is None or cell != 'B28'
     )
+    current_bills = '=SUM(ROUND(B24*B28,0),ROUND(B25*B28,0),B26,-B27)/100'
+    paid_bills = f'=ROUND({ref}B20*100,0)'
+    if indexed_bills is not None:
+        living, dated = indexed_bills
+        if living + dated + entry['B26'] - entry['B27'] != annual.bills_due_cents:
+            raise ValueError(f'The {year} indexed expense cents do not match the reviewed bills.')
+        entry.update({'E24': 'Indexed living costs in cents', 'F24': living,
+                      'E25': 'Indexed one-time costs in cents', 'F25': dated})
+        current_bills = '=SUM(F24,F25,B26,-B27)/100'
+        fixed_bills = (
+            f'ISNUMBER({ref}B28)', f'{ref}B28>0', _authored_formula(f'{ref}B28', input_links['B28'], *prior_sheets),
+            _guard(f'{ref}F24', living), _guard(f'{ref}F25', dated),
+            _authored_formula(f'{ref}B20', current_bills, case_sheet),
+            _authored_formula(f'{cash}B18', paid_bills, case_sheet),
+            f'ISNUMBER({cash}B18)', f'{cash}B18={annual.bills_due_cents}',
+        )
+        identity += ',' + ','.join(fixed_bills)
     entry.update(dollars)
     entry.update(input_links)
-    entry.update({'B20': '=SUM(ROUND(B24*B28,0),ROUND(B25*B28,0),B26,-B27)/100'})
+    entry['B20'] = current_bills
 
     calc = _calculation_cells(policy.state_chart, case_sheet=case_sheet)
     tax_inputs = {cell: calc[cell] for cell in _INDEXED_FEDERAL}
@@ -146,12 +171,10 @@ def _joint_cash_sheets(
     calc['A1'] = f'{year} Missouri and federal cash taxes, forecast'
     # Only check schedule inputs here. Derived taxes depend on the Ready result.
     checks = []
-    local_sheet = case_sheet.replace(' ', '').upper()
     for address in (*_BASIS_CELLS, 'B9', 'B72'):
         value = calc[address]
         if isinstance(value, str) and value.startswith('='):
-            expected = value[1:].replace(' ', '').replace("'", '').replace('"', '""').upper()
-            checks.append(_formula_identity(address, f'"{expected}"', sheets=(local_sheet,)))
+            checks.append(_authored_formula(address, value, case_sheet))
         else:
             checks.append(_guard(address, value))
     for basis_row, start in enumerate(range(0, len(checks), 12), 4):
@@ -190,7 +213,7 @@ def _joint_cash_sheets(
         'A1': f'{year} payment order and closing cash',
         'B2': f'=IFERROR(IF(AND({draw}Z3,{tax}B26={draw}J4),"Ready","Withheld"),"Withheld")',
         'B12': 0, 'C12': 0, 'B13': f'=INDEX({ref}B31:C31,1,{ref}B7)',
-        'B15': f'={draw}B4', 'C15': 0, 'B18': f'=ROUND({ref}B20*100,0)', 'C18': 0,
+        'B15': f'={draw}B4', 'C15': 0, 'B18': paid_bills, 'C18': 0,
         'B19': f'=INT({tax}B13/100)', 'C19': f'=MOD({tax}B13,100)*10000000',
         'B20': f'=INT(SUM({tax}B25:C25)/{FINE_PER_CENT})',
         'C20': f'=MOD(SUM({tax}B25:C25),{FINE_PER_CENT})', 'B21': 0, 'C21': 0,
@@ -204,7 +227,7 @@ def _joint_cash_sheets(
 def linked_cash_sheets(
     inputs: _JointCashInputs, tables: TaxTables, sheets: tuple[str, str, str, str], *,
     prior_sheets: tuple[str, str], evidence: dict[str, str | int | float],
-    current_links: dict[str, str] | None = None,
+    current_links: dict[str, str] | None = None, indexed_bills: tuple[int, int] | None = None,
 ) -> dict[str, dict[str, object]]:
     """Carry one year's actual owner balance, price and obligations into the next year."""
     prior_input, prior_cash = (f"'{name}'!" for name in prior_sheets)
@@ -212,8 +235,9 @@ def linked_cash_sheets(
     prior_ready = f'EXACT({prior_cash}B2,"Ready")'
     return _joint_cash_sheets(
         inputs, tables, sheets, evidence=evidence, prior_ready=prior_ready,
-        input_links={f'{owner}31': f'=IF({prior_ready},{prior_cash}B45,0)',
-                     'B28': f'=IF({prior_ready},{prior_input}B28*(1+B34),0)', **(current_links or {})},
+        prior_sheets=prior_sheets, indexed_bills=indexed_bills,
+        input_links={**(current_links or {}), f'{owner}31': f'=IF({prior_ready},{prior_cash}B45,0)',
+                     'B28': f'=IF({prior_ready},{prior_input}B28*(1+B34),0)'},
         prior_cash_links={f'{col}{current}': f'=IF({prior_ready},{prior_cash}{col}{previous},0)'
                           for current, previous in ((11, 40), (16, 43), (17, 44)) for col in 'BC'},
     )

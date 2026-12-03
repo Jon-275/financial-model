@@ -507,7 +507,7 @@ The private two-year workbook reprices the reviewed Joint case in connected work
 
 #### Linked Missouri required withdrawals
 
-The private worksheet extends the retained Joint IRA from the verified 2033 close through the first two required withdrawals. The required draw formula uses the previous worksheet’s actual closing owner balance in cents and the checked divisor in tenths. Editing a prior-year input or replacing the required draw formula with a number withholds that year and every dependent close. The same split-cash worksheet can continue after depletion. The dated tax search retains its narrower certified range, while the unpaid cash ledger uses the wider split amounts. [Worksheet checks](../../tests/test_risk_missouri_later_cash_workbook.py)
+The private worksheet extends the retained Joint IRA from the verified 2033 close through the first two required withdrawals. The required draw formula uses the previous worksheet’s actual closing owner balance in cents and the checked divisor in tenths. Editing a prior-year input or replacing the required draw formula with a number withholds that year and every dependent close. The linked price carries the reviewed annual inflation. The cash calculation uses the exact-cent living and one-time costs priced from that forecast. Changing the price formula, the recorded costs, or how the worksheet adds them withholds the affected close. The same split-cash worksheet can continue after depletion. The dated tax search retains its narrower certified range, while the unpaid cash ledger uses the wider split amounts. [Worksheet checks](../../tests/test_risk_missouri_later_cash_workbook.py)
 
 #### Missouri two-year prepared workbook
 

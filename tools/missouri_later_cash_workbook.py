@@ -1,13 +1,14 @@
 """Compile a connected Missouri Joint workbook through required withdrawals and depletion."""
 
 from decimal import Decimal, localcontext
+from fractions import Fraction
 from pathlib import Path
 
 from author_model import author
 from missouri_2032_cash_workbook import _JointCashInputs, linked_cash_sheets
 from missouri_2033_cash_workbook import CASE, CASH, cash_2033_sheets
 from missouri_2033_joint import Missouri2033JointSettlement
-from missouri_later_ira import MissouriLaterCashInputs, MissouriLaterCashYear, continue_missouri_later_ira
+from missouri_later_ira import MissouriLaterCashInputs, MissouriLaterCashYear, _indexed, continue_missouri_later_ira
 from missouri_market_path import MissouriMarketCase, _Period, _fund_path_year
 
 
@@ -54,6 +55,9 @@ def author_missouri_later_cash(
             checked.lookback_magi, Decimal(0), float(format(checked.price_index, '.15g')),
             float(row.rates.traditional_return),
         )
+        # Round the reviewed nominal expenses before Excel converts the price to binary.
+        price = Fraction(checked.price_index)
+        indexed_bills = _indexed(row.living_budget, price).cents, _indexed(checked.dated_expenses, price).cents
         sheets.update(linked_cash_sheets(
             checked_input, case._tables, layout, prior_sheets=prior_sheets,
             evidence={
@@ -64,6 +68,7 @@ def author_missouri_later_cash(
                 'A38': 'Traditional owner age at year end', 'B38': distribution.age,
             },
             current_links={'B36': f'=IF(B37>0,QUOTIENT({owner}31*10+B37-1,B37),0)'},
+            indexed_bills=indexed_bills,
         ))
         prior_sheets = (layout[0], layout[3])
     author({'order': list(sheets), 'cells': sheets}, output)
