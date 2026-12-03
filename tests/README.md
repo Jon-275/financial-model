@@ -635,6 +635,14 @@ PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_2032_joint
 
 [Model contract](../docs/development/model-contracts.md#private-missouri-2032-joint-continuation)
 
+### Verify the private Missouri 2033 Joint continuation
+
+Use the same `zero-source.xlsx` fixture as the private 2032 check. This replay continues the unshocked owner balance and verifies 2033 tax, dated costs, Medicare lookback and the source's required withdrawal age.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_2033_joint
+```
+
 ### Verify the Missouri ordered reader
 
 The Python tests use disposable copies of the tracked ordered workbook. The

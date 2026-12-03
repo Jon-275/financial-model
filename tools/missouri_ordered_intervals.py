@@ -44,6 +44,9 @@ def _ordered_interval_pricing(
     ordinary = Decimal(annual.ordinary_income_cents).scaleb(-2)
     if type(capacity) is not int or capacity < 0 or annual.ordinary_income_cents + capacity > _LIMIT * 100:
         raise ValueError('Income plus certified access must fit the $75,000 cash limit.')
+    lower = annual.minimum_draw_cents
+    if not 0 <= lower <= capacity:
+        raise ValueError('The certified range must include the required draw.')
     if (capacity and annual.ordinary_income_cents
             or any(owner.accessible_balance and owner.owner_number != funding.first_owner for owner in funding.quote.draws)):
         raise ValueError('The certified ordered range requires one eligible retirement account and no wages while drawing.')
@@ -71,10 +74,10 @@ def _ordered_interval_pricing(
     # Isolate one cent on either side of an independent cut. Within this scope
     # a binary tie in state taxable income or rounded owner share can move a
     # cut by at most one cent relative to the worksheet's exact integer calculation.
-    cuts = {0, capacity + 1}
+    cuts = {lower, capacity + 1}
     for lo, hi in spans:
         cuts.update(cut for bound in (lo, hi) for cut in (bound - 1, bound, bound + 1)
-                    if 0 <= cut <= capacity + 1)
+                    if lower <= cut <= capacity + 1)
     spans = tuple((lo, hi - 1) for lo, hi in pairwise(sorted(cuts)))
     return _OrderedIntervalPricing(spans, quote)
 
@@ -87,6 +90,7 @@ def interval_search_cells(
     first = _FIRST_CANDIDATE_ROW
     last = first + len(spans) - 1
     capacity = spans[-1][1]
+    minimum = spans[0][0]
     case, basis = f"'{case_sheet}'!", f"'{calculation_sheet}'!"
     cells = _search_cells(case_sheet=case_sheet, calculation_sheet=calculation_sheet, max_cents=0)
     lower, upper = f'U{first}:U{last}', f'A{first}:A{last}'
@@ -95,7 +99,7 @@ def interval_search_cells(
     cells.update({
         'A1': 'Certified withdrawal intervals',
         'A2': 'Quote each eligible interval end. Search within the first interval that covers the bills.',
-        'B3': f'=IF({basis}B2<>"Ready",{basis}B2,IF(OR(B6<0,B6>{capacity}),"Access exceeds the certified range",'
+        'B3': f'=IF({basis}B2<>"Ready",{basis}B2,IF(OR(B6<{minimum},B6>{capacity}),"Access exceeds the certified range",'
               f'IF(MAX(R{first}:R{last})+I6>{_LIMIT * _FINE},"Keep obligations within $75,000","Ready")))',
         'B4': f'=IF(B3<>"Ready","",IF(H4>0,U{final},INDEX({upper},I4)))',
         'H4': f'=IF(B3="Ready",IFERROR(MATCH(1,{funded},0),0),0)',
@@ -154,7 +158,7 @@ def _split_margins(
               f'OR(H4=0,COUNT(S{last + 1}:S{final - 1})={final - last - 1}))')
     cells.update({
         'B3': (
-            f'=IFERROR(IF({basis}B2<>"Ready",{basis}B2,IF(OR(B6<0,B6>V{last}),"Access exceeds the certified range",'
+            f'=IFERROR(IF({basis}B2<>"Ready",{basis}B2,IF(OR(B6<U{first},B6>V{last}),"Access exceeds the certified range",'
             f'IF(AND({checks}),"Ready","Review exact cash and obligations"))),"Review exact cash and obligations")'
         ),
         'H5': 'Opening cash, floor cents and remainder', 'H6': '', 'H7': '',

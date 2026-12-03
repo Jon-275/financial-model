@@ -227,6 +227,20 @@ def _fund_path_year(
     return annual
 
 
+def _close_market_year(
+    annual: MissouriAnnualSettlement, rates: MissouriMarketYear, price: Decimal, traditional_owner: int,
+) -> MissouriMarketClose:
+    """Apply the dated return only to the balance left after funding the year."""
+    owners = tuple(
+        replace(owner, balance=_cents(owner.balance * (1 + rates.traditional_return)))
+        if owner.owner_number == traditional_owner else owner
+        for owner in annual.next_opening.owners
+    )
+    if any(owner.balance > _BALANCE_LIMIT for owner in owners):
+        raise ValueError(f'The Missouri {rates.year} path exceeds the reviewed $1 million closing IRA balance.')
+    return MissouriMarketClose(rates, price, annual, replace(annual.next_opening, owners=owners))
+
+
 def price_missouri_market_path(case: MissouriMarketCase, path: MissouriMarketPath) -> MissouriMarketResult:
     """Price a complete scoped path, crediting returns after the year's cash settlement."""
     if not isinstance(case, MissouriMarketCase) or not isinstance(path, MissouriMarketPath) or path.identity != case.identity:
@@ -237,13 +251,7 @@ def price_missouri_market_path(case: MissouriMarketCase, path: MissouriMarketPat
         for period, rates in zip(case._periods, path.years, strict=True):
             price *= 1 + rates.inflation
             annual = _fund_path_year(case, opening, period, price)
-            owners = tuple(
-                replace(owner, balance=_cents(owner.balance * (1 + rates.traditional_return)))
-                if owner.owner_number == case.traditional_owner else owner
-                for owner in annual.next_opening.owners
-            )
-            if any(owner.balance > _BALANCE_LIMIT for owner in owners):
-                raise ValueError(f'The Missouri {rates.year} path exceeds the reviewed $1 million closing IRA balance.')
-            opening = replace(annual.next_opening, owners=owners)
-            results.append(MissouriMarketClose(rates, price, annual, opening))
+            result = _close_market_year(annual, rates, price, case.traditional_owner)
+            opening = result.closing
+            results.append(result)
     return MissouriMarketResult(case.identity, tuple(results))
