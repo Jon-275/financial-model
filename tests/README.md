@@ -603,6 +603,23 @@ Check that the owner balance from each close sets the next year's access.
 Compare separate cash and obligations, the zero temporary deduction, and
 the dated expenses. [Forecast scope](../docs/development/model-contracts.md#missouri-aged-forecast-through-2031)
 
+### Verify the independent Missouri market path
+
+Prepare the reviewed source case once with `prepare_missouri_market_case`.
+Use its case identity and ordered `MissouriMarketYear` rows for 2027
+through 2031. Pass that path to `price_missouri_market_path` and
+compare each year’s pre-return cash settlement and post-return owner close.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_market_path
+```
+
+Set `PLANNER_MISSOURI_AGED_HORIZON_DONORS` to the directory with the
+reviewed `joint-source.xlsx` to include the real shared Plan Inputs
+source in the check. The cases cover a zero-rate comparison, a depletion
+loss after funding, inflation, fixed access, and an out-of-scope path
+refusal. [Bridge scope](../docs/development/model-contracts.md#independent-missouri-five-year-market-path)
+
 ### Verify the Missouri ordered reader
 
 The Python tests use disposable copies of the tracked ordered workbook. The
@@ -1085,6 +1102,16 @@ Excel for Mac opened, recalculated, saved and reopened all three fixtures from a
 Build a private `.xlsx` with `--test-ordered-five-state-invested-stresses`. Use the same Kansas household and brokerage confirmations, then choose a listed pair or stress on **Risk_Trials**. This mode uses the same cash and tax checks as the seeded preview and adds the standard early market loss, inflation, longevity, lower return and medical reserve cases. Saved market batches stay unavailable.
 
 Use `--test-ordered-five-state-invested-settlement` to check the selected Kansas cash and tax before the trial can be captured. It checks the selected candidate, the benefit included in federal income, the released and retained brokerage basis, and the signed loss carried forward. The last year must pass the same checks as every earlier year. A failed year withholds the inspected result. This mode still uses a macro-free workbook.
+
+Use `--test-ordered-five-state-invested-native` to author the disposable native qualification workbook, then package it with `--ordered-five-state-invested-preflight`. Only this pairing admits the protected Kansas confirmation, typed household receipt and saved ranked-path tax evidence. A changed formula in the selected annual cash and tax check prevents packaging. The four-state native and dated Marketplace build commands still use their existing runners.
+
+To independently compare saved results from the protected private Kansas workbook, use the fictional fixture inputs in `shared_kansas_invested_acceptance.py` and run either filing profile with the number of pairs captured.
+
+```sh
+PYTHONPATH=tools:tests python3 tests/shared_kansas_invested_acceptance.py single /path/to/fictional-mac-save.xlsm --pairs 1000
+```
+
+The checker verifies the installed writer and exact receipt formulas before comparing the paired trials, all 33 stresses, and the ranked funding and tax histories. Earlier development saves were verified with the receipt rules at `a42d0ff546a4b1fda33c62c33f8cf3b4589993a7`. The current checker requires the strengthened receipt formula, including the pension amount and timing and Joint age checks.
 
 The independent comparison uses fictional Single and Joint households and checks each active year. The two extended fixtures reach age 105. In the Single fixture the first required distribution and Medicare income surcharge occur at ages 73 and 69. In the Joint fixture the traditional account belongs to the spouse, so the first required distribution occurs when the primary filer is 75. The first Medicare income surcharge occurs when the primary filer is 71.
 

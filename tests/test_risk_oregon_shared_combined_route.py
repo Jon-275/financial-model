@@ -40,8 +40,14 @@ class SharedCombinedRouteTests(TestCase):
         for row, name in enumerate((FIRST,SECOND),6):
             project = actual['Projection']
             ledger = actual['Cash_Flow']
+            health = actual['Healthcare']
             selected = actual[Selection(2027 + row - 6).sheet]
             annual = actual[name]
+            agi, benefits, taxable, exempt = (project[f'{column}{row}'].value for column in ('AK','N','AI','AG'))
+            magi = agi + max(0, benefits - taxable) + exempt
+            poverty = health[f'O{row}'].value
+            report_ratio = magi / (actual['Inputs']['B62'].value * project[f'G{row}'].value) * 4
+            net = max(0, health[f'P{row}'].value - annual['B13'].value)
             self.assertEqual(ledger[f'L{row}'].value,annual['B5'].value)
             self.assertEqual(ledger[f'AM{row}'].value,'OK')
             final = group(row)+ROWS-1
@@ -54,7 +60,10 @@ class SharedCombinedRouteTests(TestCase):
                 (ledger, 'N', annual['B17'].value), (ledger, 'O', annual['B22'].value),
                 (ledger, 'Q', annual['B23'].value), (ledger, 'AS', annual['B19'].value),
                 (ledger, 'AT', annual['B21'].value), (ledger, 'AC', annual['B13'].value),
-                (ledger, 'AX', annual['B14'].value), (actual['Healthcare'], 'R', annual['B13'].value),
+                (ledger, 'AX', annual['B14'].value), (health, 'R', annual['B13'].value),
+                (project, 'BL', magi), (project, 'BM', report_ratio),
+                (health, 'AC', magi), (health, 'AD', magi / poverty if poverty else 0),
+                (health, 'S', net), (health, 'AF', max(0, net - health[f'AE{row}'].value)),
             ):
                 self.assertAlmostEqual(sheet[f'{column}{row}'].value,expected,places=6,msg=f'{name} {column}')
 
@@ -95,10 +104,21 @@ class SharedCombinedRouteTests(TestCase):
                     for row in (6,7):
                         for sheet, column in (('Projection','W'), ('Cash_Flow','AC'), ('Cash_Flow','AX')):
                             self.assertIn(actual[sheet][f'{column}{row}'].value,('',None))
+                        self.assertIn(actual[Selection(2027+row-6).sheet]['B14'].value,('',None),name)
+                        for column in ('R','S','AC','AD','AF'):
+                            self.assertIn(actual['Healthcare'][f'{column}{row}'].value,('',None),(name,column,row))
+                        for column in ('BL','BM'):
+                            self.assertIn(actual['Projection'][f'{column}{row}'].value,('',None),(name,column,row))
+                        if name == 'crosses-cutoff':
+                            for column in ('M','N','O','P'):
+                                self.assertGreater(actual['Healthcare'][f'{column}{row}'].value,0)
+                            self.assertEqual(actual['Healthcare'][f'T{row}'].value,'OK')
                     self.assertEqual(actual['Report_Data']['Q2'].value,0)
                     if name == 'stale-owner':
+                        self.assertEqual(actual[RECEIPT]['B2'].value,STALE)
                         self.assertEqual(actual['Inputs']['B147'].value,STALE)
                     else:
+                        self.assertEqual(actual[RECEIPT]['B2'].value,'Current')
                         self.assertEqual(actual['Inputs']['B147'].value,'OK')
                         self.assertTrue(actual[input_order.SHEET]['A3'].value.startswith('2027: Prefix crosses'))
                         self.assertEqual(actual['Cash_Flow']['AM6'].value,'Review')
@@ -122,7 +142,8 @@ class SharedCombinedRouteTests(TestCase):
                 self.assertEqual(after['Inputs']['B147'].value,'OK')
                 self.assertEqual(after['Cash_Flow']['L7'].value,'Funded')
                 for row in (6,7):
-                    for sheet, columns in (('Projection',('V','W','AV','BC','BE')), ('Cash_Flow',('L','M','AC','AM'))):
+                    for sheet, columns in (('Projection',('V','W','AV','BC','BE','BL','BM')), ('Cash_Flow',('L','M','AC','AM')),
+                                           ('Healthcare',('R','S','AC','AD','AF'))):
                         for column in columns:
                             address = f'{column}{row}'
                             self.assertEqual(before[sheet][address].value,after[sheet][address].value,(sheet,address))
