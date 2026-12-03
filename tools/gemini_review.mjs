@@ -11,6 +11,8 @@ const reviewLimitMs = 25 * 60_000;
 const severities = ['critical', 'high', 'medium', 'low'];
 const stringFields = ['path', 'issue', 'evidence', 'fix'];
 
+class StaleReviewError extends Error {}
+
 const responseSchema = {
   type: 'object',
   properties: {
@@ -119,7 +121,7 @@ function noteProblem(note) {
   return '';
 }
 
-async function reviewBatches(apiKey, batches, allPaths, fetchApi, core) {
+async function reviewBatches(apiKey, batches, allPaths, fetchApi, core, confirmCurrent) {
   const findings = [];
   let integrationPasses = 0;
   const deadline = Date.now() + reviewLimitMs;
@@ -134,10 +136,12 @@ async function reviewBatches(apiKey, batches, allPaths, fetchApi, core) {
       let result;
       try {
         const options = { overview, integration, deadline };
+        await confirmCurrent();
         result = await requestReview(apiKey, input.text, input.paths, fetchApi, options);
         const problem = overview && noteProblem(result.note);
         if (problem) {
           core.info(`Retrying the cross-file note for batch ${index + 1}/${inputs.length} (${problem}).`);
+          await confirmCurrent();
           const retry = await requestReview(apiKey, input.text, input.paths, fetchApi, { ...options, repairNote: true });
           const remainingProblem = noteProblem(retry.note);
           if (remainingProblem) throw new Error('Gemini returned an unusable cross-file note twice: ' + remainingProblem + '.');
@@ -262,17 +266,62 @@ async function publishReview(github, pull, sha, findings, paths, coverage) {
   return { state: blocking ? 'failure' : 'success', title };
 }
 
-export async function reviewPullRequest({ github, context, core, apiKey, fetchApi = fetch }) {
+async function reviewTarget(github, context, core) {
   const event = context.payload;
+  const run = event.workflow_run;
+  if (run) {
+    const headRepo = run.head_repository;
+    const repository = `${context.repo.owner}/${context.repo.repo}`;
+    if (run.event !== 'pull_request' || run.conclusion !== 'success' ||
+        run.repository?.full_name?.toLowerCase() !== repository.toLowerCase() ||
+        !Number.isSafeInteger(run.id) || run.id < 1 ||
+        !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1 ||
+        !headRepo?.owner?.login || !headRepo.id || !run.head_branch || !/^[a-f0-9]{40}$/.test(run.head_sha)) {
+      core.notice('The run must be a successful review request from this repository.');
+      return;
+    }
+    const { data: workflow } = await github.rest.actions.getWorkflow({
+      ...context.repo, workflow_id: 'gemini-review-request.yml',
+    });
+    if (workflow.id !== run.workflow_id) {
+      core.notice('The run must match the registered review request workflow.');
+      return;
+    }
+    const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+      ...context.repo, run_id: run.id, attempt_number: run.run_attempt, per_page: 100,
+    });
+    if (!jobs.some(job => job.name === 'Request review for the current pull request' && job.conclusion === 'success')) {
+      core.notice('The request job must have completed successfully.');
+      return;
+    }
+    const candidates = await github.paginate(github.rest.pulls.list, {
+      ...context.repo, state: 'open', base: 'main', head: `${headRepo.owner.login}:${run.head_branch}`, per_page: 100,
+    });
+    const matches = candidates.filter(pr => !pr.draft && pr.head.sha === run.head_sha &&
+      pr.head.ref === run.head_branch && pr.head.repo?.id === headRepo.id);
+    if (matches.length !== 1) {
+      core.notice('The review request must match exactly one current ready pull request.');
+      return;
+    }
+    return { number: matches[0].number, expectedHead: run.head_sha };
+  }
+
   const number = Number(event.pull_request?.number ?? event.inputs?.['pull-request']);
   if (!Number.isSafeInteger(number) || number < 1) {
     throw new Error('Supply a valid pull request number.');
   }
+  return { number, expectedHead: event.pull_request?.head?.sha };
+}
+
+export async function reviewPullRequest({ github, context, core, apiKey, fetchApi = fetch }) {
+  const target = await reviewTarget(github, context, core);
+  if (!target) return;
+  const { number, expectedHead } = target;
   const repo = context.repo;
   const pull = { ...repo, pull_number: number };
   const { data: pr } = await github.rest.pulls.get(pull);
   if (pr.state !== 'open' || pr.draft || pr.base.ref !== 'main' ||
-      (event.pull_request && event.pull_request.head.sha !== pr.head.sha)) {
+      (expectedHead && expectedHead !== pr.head.sha)) {
     core.notice('The reviewed commit must be the current head of a ready pull request to main.');
     return;
   }
@@ -282,6 +331,12 @@ export async function reviewPullRequest({ github, context, core, apiKey, fetchAp
   const publish = (state, description) => github.rest.repos.createCommitStatus({
     ...repo, sha, context: checkName, state, description, target_url: runUrl,
   });
+  const confirmCurrent = async () => {
+    const { data: latest } = await github.rest.pulls.get(pull);
+    if (latest.head.sha !== sha || latest.base.sha !== pr.base.sha || latest.state !== 'open' || latest.draft || latest.base.ref !== 'main') {
+      throw new StaleReviewError('The pull request changed before the review finished.');
+    }
+  };
   await publish('pending', 'Gemini is reviewing this commit.');
 
   try {
@@ -291,12 +346,8 @@ export async function reviewPullRequest({ github, context, core, apiKey, fetchAp
       throw new Error('The GEMINI_API_KEY repository secret is missing.');
     }
 
-    const { findings, integrationPasses } = await reviewBatches(apiKey, batches, paths, fetchApi, core);
-    const { data: latest } = await github.rest.pulls.get(pull);
-    if (latest.head.sha !== sha || latest.base.sha !== pr.base.sha || latest.state !== 'open' || latest.draft || latest.base.ref !== 'main') {
-      await publish('error', 'The pull request changed before the review finished.');
-      return;
-    }
+    const { findings, integrationPasses } = await reviewBatches(apiKey, batches, paths, fetchApi, core, confirmCurrent);
+    await confirmCurrent();
     if (!batches.length) {
       await publish('success', 'No reviewable source or workflow changes.');
       return;
@@ -307,6 +358,10 @@ export async function reviewPullRequest({ github, context, core, apiKey, fetchAp
     const { state, title } = await publishReview(github, pull, sha, findings, paths, coverage);
     await publish(state, title);
   } catch (error) {
+    if (error instanceof StaleReviewError) {
+      await publish('error', error.message);
+      return;
+    }
     // Log a safe message and fail the required check, including on incomplete reviews.
     const summary = error.message.replaceAll('@', '@\u200b').slice(0, 1_000);
     await publish('failure', 'Gemini review could not complete. See the workflow log.');

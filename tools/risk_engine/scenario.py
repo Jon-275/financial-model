@@ -186,7 +186,8 @@ def _cell(cell, location: str) -> Cell:
 def workbook_has_state_catalog(raw: Workbook) -> bool:
     """Recognize the catalog even when some of its markers are missing."""
     if 'Risk_Data' in raw.sheetnames and raw['Risk_Data']['Z2'].value in (
-            state_catalog.PREVIEW_SCHEMA, state_catalog.NATIVE_SCHEMA, state_catalog.OREGON_PREVIEW_SCHEMA):
+            state_catalog.PREVIEW_SCHEMA, state_catalog.NATIVE_SCHEMA, state_catalog.OREGON_PREVIEW_SCHEMA,
+            state_catalog.KANSAS_RISK_SCHEMA, state_catalog.KANSAS_TRIAL_SCHEMA):
         return True
     if 'Market_Paths' in raw.sheetnames:
         market = raw['Market_Paths']
@@ -199,7 +200,8 @@ def workbook_has_state_catalog(raw: Workbook) -> bool:
     if 'Tax_Tables' in raw.sheetnames:
         tables = raw['Tax_Tables']
         return (tables[WORKBOOK_STATE_POLICY_SCHEMA_CELL].value in (
-                    state_catalog.WORKBOOK_SCHEMA, state_catalog.OREGON_WORKBOOK_SCHEMA)
+                    state_catalog.WORKBOOK_SCHEMA, state_catalog.OREGON_WORKBOOK_SCHEMA,
+                    state_catalog.KANSAS_WORKBOOK_SCHEMA)
                 or any(isinstance(value, str) and tables[cell].value == value
                        for cell, value in (*state_catalog.MARKERS, *state_catalog.OREGON_MARKERS)))
     return False

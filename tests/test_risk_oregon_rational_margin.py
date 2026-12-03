@@ -5,8 +5,10 @@ from decimal import Decimal
 from fractions import Fraction
 from unittest import TestCase
 
-from risk_engine.oregon_actual_paths import DatedCash, settle_oregon_path
-from risk_engine.tax import TaxTables
+from risk_engine.oregon_actual_paths import DatedCash, MarketYear, settle_oregon_path
+from risk_engine.oregon_funding import OregonCandidatePricer
+from risk_engine.oregon_rational_margin import OregonExactMarginTax, bind_sampled_margin_tax
+from risk_engine.tax import TaxInputs, TaxTables
 import test_risk_oregon_variable_cpi as fixtures
 
 
@@ -90,6 +92,73 @@ class OregonRationalMarginTests(TestCase):
         with self.assertRaisesRegex(ValueError, '2027 sampled inflation cannot certify the funding margin'):
             settle_oregon_path(self.plan, market, tables=modified, calendar=self.fixture.fixture.calendar,
                                sampled_cpi=True, sampled_ira=True)
+
+    def test_exact_medicare_quote_includes_either_senior_standard_deduction(self) -> None:
+        """Match either senior's deduction in the broader proof and guard Marketplace entry."""
+        tables = self.fixture.fixture.tables
+        under_65 = tables.for_year(2027, 0, 1, 'MFJ', 64, 64)
+        for primary, spouse in ((65, 64), (64, 65)):
+            with self.subTest(primary=primary, spouse=spouse):
+                pricer = OregonCandidatePricer(
+                    year=2027, filing_status='MFJ', federal_tax=tables.for_year(2027, 0, 1, 'MFJ', primary, spouse),
+                    income=TaxInputs(40_000), primary_age=primary, spouse_age=spouse,
+                    aca_actual=680, aca_benchmark=12_000, aca_fpl=21_640,
+                )
+                displayed = pricer.price(traditional_draw=0, conversion=0, realized_gain=0)
+                self.assertEqual(displayed.oregon.standard_deduction, 6820)
+                bind = bind_sampled_margin_tax(pricer, Fraction(1), owner_eligible=True)
+                self.assertIsNotNone(bind)
+                exact = bind(Fraction(40_000), Fraction(0), Fraction(680), displayed)
+                self.assertEqual(exact.taxable_income, 40_000 - 6820)
+                self.assertAlmostEqual(float(exact.liability), displayed.tax_due, places=8)
+                with self.assertRaisesRegex(ValueError, 'matching the household age deductions'):
+                    replace(pricer, federal_tax=under_65)
+
+        outside = replace(self.plan, spouse_opening_age=63)
+        with self.assertRaisesRegex(ValueError, 'before Medicare'):
+            self.fixture.settle(outside, self.fixture.observe(outside))
+
+    def test_exact_aca_offset_survives_binary64_subtraction_noise(self) -> None:
+        """The admitted sampled cash route can prove zero Oregon subtraction."""
+        dated = replace(self.plan.dated_cash[0], ordinary=Decimal('40000.01'), required_spending=Decimal(37000),
+                        actual_covered_premium=Decimal('680.001'), benchmark_premium=Decimal(12000))
+        plan = replace(self.plan, opening_brokerage=Decimal(0), opening_ira=Decimal(0),
+                       dated_cash=(dated, self.plan.dated_cash[1]))
+        cpi = -(2. ** -60)
+        price = 1 + Fraction(cpi)
+        magi = Fraction(dated.ordinary) * price
+        aca = Fraction(dated.actual_covered_premium) * price
+        federal = (magi - 33200) / 10
+        state = 1357 + (magi - 5820 - 22800) * Fraction('.0875') - 526
+        self.assertGreater(aca, federal)
+        market = (MarketYear(2027, cpi, (0., 0., 0., 0.)), MarketYear(2028, .01, (0., 0., 0., 0.)))
+        first, _ = self.fixture.settle(plan, market)
+        self.assertGreater(first.funding.tax.oregon.federal_tax_subtraction, 0)
+        self.assertEqual(first.quote.exact_premium_credit, aca)
+        self.assertEqual(first.quote.exact_tax_due, federal + state)
+        self.assertTrue(first.funding.funded)
+        self.assertEqual(first.closing_brokerage, magi + aca - Fraction(dated.required_spending) * price - federal - state)
+
+        tables = self.fixture.fixture.tables
+        pricer = OregonCandidatePricer(
+            year=2027, filing_status='MFJ', federal_tax=tables.for_year(2027, 0, 1, 'MFJ', 61, 62),
+            income=TaxInputs(float(magi)), primary_age=61, spouse_age=62,
+            aca_actual=float(aca), aca_benchmark=12_000, aca_fpl=21_640,
+        )
+        bind = bind_sampled_margin_tax(pricer, Fraction(1), owner_eligible=True)
+        self.assertIsNotNone(bind)
+        displayed = first.funding.tax
+        # The broader proof distinguishes a genuinely positive subtraction
+        # from equality even when the displayed quote is the same.
+        taxable = magi - 5820
+        self.assertEqual(bind(magi, Fraction(0), federal, displayed), OregonExactMarginTax(federal + state, taxable))
+        difference = aca - federal
+        self.assertEqual(bind(magi, Fraction(0), federal - difference, displayed),
+                         OregonExactMarginTax(federal + state - difference * Fraction('.0875'), taxable - difference))
+        unreviewed = replace(displayed, oregon=replace(displayed.oregon, federal_tax_subtraction=.01,
+                                                      income_tax=displayed.oregon.income_tax - .000875))
+        with self.assertRaisesRegex(ValueError, 'differs from the reviewed quote'):
+            bind(magi, Fraction(0), aca, unreviewed)
 
     def test_prior_year_outside_the_oracle_keeps_its_carry_unproved(self) -> None:
         """Keep a later tax calculation from certifying unsupported opening cash."""
