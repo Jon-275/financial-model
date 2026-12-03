@@ -573,36 +573,15 @@ check the case with access ending at $50,000.01.
 
 ### Verify the shared Missouri age-65 donor
 
-Use `build_missouri_shared_age65_donor` with the macro-free five-state
-receipt preflight after staging one literal Missouri scenario. Supply the
-same dated owner and healthcare confirmations as the live builder. Keep
-the raw source and donor together for the private mount and pass the
-exact SHA-256 of the donor. The mount requires the original bytes of both files.
-
-```sh
-PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_shared_age65_donor
-```
-
-The generated binding lists the captured physical entries. Verify it
-checks the opening year and scenario, and omits only the 2028 retirement
-spending field from the fixed facts in the reviewed Joint transition.
-Single has no editable spending exception. [Donor scope](../docs/development/model-contracts.md#missouri-shared-age-65-donor)
+Build from a staged, macro-free five-state receipt workbook. Keep the original source and donor with the exact donor SHA-256 for mounting. Joint can edit confirmed retirement spending. Single keeps its captured budget.
 
 ### Verify the Missouri 2029 senior continuation
 
-Use `build_missouri_shared_2029_age65_donor` with the staged shared workbook,
-the original 2027 and 2028 facts, and separate confirmed 2029 ages and
-owner healthcare. Choose an explicit 2029 index from the published 2027
-schedule and confirm the available access limit. An exact source and donor
-pair is required for the 2029 mount.
+Provide the original 2027–28 facts, confirmed 2029 ages and healthcare, a whole-cent indexed 2027 federal schedule and the 2029 access limit. The Calc tests check both donors, the linked 2028 close and refusal of altered evidence. [Continuation scope](../docs/development/model-contracts.md#missouri-2029-senior-continuation)
 
 ```sh
-PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_2029_age65
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_shared_age65_donor test_risk_missouri_2029_age65
 ```
-
-The tests check the live 2028 withdrawal and actual next owner balance,
-the aged standard deduction, the expired federal enhancement, and 2029
-tax and bill payments. [Continuation scope](../docs/development/model-contracts.md#missouri-2029-senior-continuation)
 
 ### Verify the Missouri ordered reader
 

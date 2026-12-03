@@ -91,6 +91,7 @@ def _current_sheets(
     controls = {f'{case}{cell}': (str(value), False) for cell, value in fixed.items()}
     controls.update({f'{case}{cell}': (source, True) for cell, source in links.items()})
     controls.update(_prior_close_controls())
+    # The admitted index leaves the published federal basis in whole cents.
     for address in _BASIS_CELLS:
         expected = original_2027[address]
         indexed = address in _INDEXED_FEDERAL
