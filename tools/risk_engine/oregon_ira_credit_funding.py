@@ -5,6 +5,7 @@ from fractions import Fraction
 
 from .funding import FundingInputs
 from .oregon_funding import OregonCandidatePricer, OregonFundingTax, quote_oregon_candidate
+from .oregon_guarded_search import _MAX_DOLLARS
 from .oregon_marketplace import OregonMarketplaceCoverage, _credit_at_exact_income
 from .oregon_retirement_income_credit import (
     OregonPensionOwner, OregonRetirementIncomeCreditInputs, OregonRetirementIncomeCreditQuote,
@@ -57,6 +58,7 @@ def _validated_ages(pricer: OregonCandidatePricer, facts: OregonIraFundingFacts)
 def solve_oregon_ira_credit_funding(
     pricer: OregonCandidatePricer, cash: FundingInputs, facts: OregonIraFundingFacts,
     *, marketplace_coverage: OregonMarketplaceCoverage | None = None, first_year_inflation: float | None = None,
+    exact_traditional_capacity: Fraction | None = None,
 ) -> OregonIraCreditFundingResult:
     """Find the first funded cent or exact endpoint, or the earliest best shortfall.
 
@@ -68,7 +70,9 @@ def solve_oregon_ira_credit_funding(
     in required spending. Social Security (including Tier 1), HSA, Roth
     and income adjustments are excluded.
     The credit reduces current Oregon liability only. Opening unpaid tax
-    remains in the cash calculation.
+    remains in the cash calculation. An exact IRA capacity may accompany
+    its numeric quote value for a taxable-first path without mandatory or
+    preferred draws. The search preserves the exact terminal balance.
     """
     if (not isinstance(pricer, OregonCandidatePricer) or not isinstance(cash, FundingInputs)
             or not isinstance(facts, OregonIraFundingFacts)):
@@ -94,6 +98,17 @@ def solve_oregon_ira_credit_funding(
         if any(type(value) not in (int, float) or value != 0 for value in values):
             raise ValueError(f'Oregon IRA credit funding excludes {label}.')
     plan = _draw_plan(pricer, cash, cash.opening_brokerage_basis, covered)
+    if exact_traditional_capacity is not None:
+        # The ordinary quote still prices floats, while the search must use
+        # the actual amount available at its fractional terminal endpoint.
+        if (not isinstance(exact_traditional_capacity,Fraction)
+                or not 0 <= exact_traditional_capacity <= _MAX_DOLLARS
+                or float(exact_traditional_capacity) != cash.traditional_available
+                or cash.opening_traditional != cash.traditional_available
+                or cash.order != 1 or plan.mandatory or plan.preferred
+                or ordinary+plan.brokerage+exact_traditional_capacity > _MAX_DOLLARS):
+            raise ValueError('The exact Oregon IRA capacity must match the guarded taxable-first opening.')
+        plan = replace(plan,traditional=exact_traditional_capacity)
     basis_matches = (cash.opening_brokerage_basis is None or
                      _dollars(cash.opening_brokerage_basis, 'opening brokerage basis') == plan.brokerage)
     if _dollars(cash.basis_ratio, 'basis ratio') != 1 or not basis_matches:
