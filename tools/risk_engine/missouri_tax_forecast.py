@@ -142,6 +142,17 @@ class Missouri2033JointPolicy(MissouriIndexedYearPolicy):
         self._require_basis(Decimal('1.20'))
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MissouriLaterJointPolicy(MissouriIndexedYearPolicy):
+    """Price the continuing Joint household from 2034 to primary age 105."""
+
+    def __post_init__(self) -> None:
+        """Use a dated forecast with enough room for long-run cumulative inflation."""
+        self._require_basis(Decimal(8))
+        if not 2034 <= self.year <= 2069:
+            raise ValueError('Supply a Missouri Joint forecast from 2034 through 2069.')
+
+
 @dataclass(frozen=True, slots=True)
 class MissouriIndexedYearTaxForecast:
     """Keep the actual cash year and the underlying dated assumptions with the quote."""
@@ -168,7 +179,10 @@ class MissouriForecastCalendar:
             raise ValueError('Supply an explicit 2027 Missouri chart forecast.')
         if (not isinstance(self.forecast_years, tuple) or not self.forecast_years
                 or any(not isinstance(policy, MissouriIndexedYearPolicy)
-                       or isinstance(policy, (MissouriAgedYearPolicy, Missouri2032JointPolicy, Missouri2033JointPolicy))
+                       or isinstance(policy, (
+                           MissouriAgedYearPolicy, Missouri2032JointPolicy, Missouri2033JointPolicy,
+                           MissouriLaterJointPolicy,
+                       ))
                        for policy in self.forecast_years)):
             raise ValueError('Supply explicit future year policies for the Missouri forecast calendar.')
         prior = Decimal(1)
@@ -188,6 +202,8 @@ MissouriFundingBasis = MissouriBracketForecast | MissouriIndexedForecast
 
 def _reviewed_senior_max_age(basis: MissouriFundingBasis) -> int:
     """Keep each later owner age tied to its separately dated forecast."""
+    if isinstance(basis, MissouriLaterJointPolicy):
+        return basis.year - 1963
     if isinstance(basis, Missouri2033JointPolicy):
         return 70
     if isinstance(basis, Missouri2032JointPolicy):
