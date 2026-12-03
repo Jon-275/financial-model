@@ -21,6 +21,8 @@ def bind_joint_margin_tax(
     one fully taxable IRA, dated ACA eligibility and no other income or
     deduction sources. Verify the published federal inputs used in this
     first-bracket proof. Require the reviewed state forecast in 2028.
+    The pricer matches the federal senior count to both household ages.
+    A zero count therefore excludes Oregon's age-based additional deduction.
     """
     year, fed = pricer.year, pricer.federal_tax
     if (pricer.filing_status != 'MFJ' or year not in (2027, 2028)
@@ -69,8 +71,10 @@ def bind_joint_margin_tax(
                 or retirement_credit > gross - exemptions):
             return None
         state = gross - exemptions - retirement_credit
+        # The exact ACA comparison proves zero subtraction. Converting federal
+        # tax and ACA separately can leave a small positive amount in the quote.
         if (displayed.oregon.standard_deduction != deduction or displayed.oregon.exemption_credit != exemptions
-                or displayed.oregon.federal_tax_subtraction != 0
+                or not 0 <= displayed.oregon.federal_tax_subtraction <= _OREGON_PRECISION_BUFFER
                 or abs(Fraction(displayed.federal.total_tax) - federal) > _OREGON_PRECISION_BUFFER
                 or abs(Fraction(displayed.oregon.income_tax) - state) > _OREGON_PRECISION_BUFFER):
             raise ValueError(f'Oregon {year} rational margin tax does not reconcile to the reviewed quote.')
