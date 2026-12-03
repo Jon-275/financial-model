@@ -1,5 +1,7 @@
 """Check that partial or mismatched runs cannot qualify the six-state release."""
 
+from contextlib import redirect_stderr
+from io import StringIO
 from json import dumps, loads
 from pathlib import Path
 from sys import executable
@@ -13,7 +15,8 @@ from openpyxl import Workbook as DraftWorkbook
 from openpyxl.styles import Protection
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from materialize_six_state_release_spec import materialize, portable_spec
+from materialize_six_state_release_spec import PATHS, TEMPLATE, materialize, portable_spec
+from materialize_six_state_release_spec import main as materialize_cli
 from prepare_report_print import freeze_saved_print_cells, report_tax_scope
 from six_state_release_matrix import (
     CASES, EDITOR_SHEETS, checked_matrix, digest, equal_package, independent_result, observations, report_match, run_comparison,
@@ -57,6 +60,50 @@ class SixStateMatrixEvidenceTests(TestCase):
         self.assertIn(paths['missouri_python'], spec['cases']['mo-single']['verify'])
         self.assertIn(paths['neighbor_comparator'], spec['cases']['ks-single']['verify'])
         self.assertIn(paths['oregon_reference'], spec['cases']['or-joint']['verify'])
+
+    def test_materializes_corrected_candidate_without_replacing_archived_inputs(self) -> None:
+        """Select the corrected spec and keep the complete historical replay intact."""
+        baseline = portable_spec()
+        reviewed = 'c8affba89dce940e055c4b2169e385c2cd3aa1c6f412e54c5bcc03d49700c177'
+        self.assertNotEqual(reviewed, baseline['candidate_sha256'])
+        self.assertNotRegex(TEMPLATE.read_text(), r'/Users/|/private/var/|file://')
+        paths = {key: f'/reference archive/{key}' for key in PATHS}
+        args = [arg for key, value in paths.items() for arg in ('--' + key.replace('_', '-'), value)]
+        with TemporaryDirectory() as folder:
+            output = Path(folder) / 'corrected.json'
+            with patch('sys.argv', ['materialize', str(output), '--candidate-sha256', reviewed, *args]):
+                materialize_cli()
+            self.assertEqual(output.read_bytes(), materialize(baseline, paths, candidate_sha256=reviewed))
+            restored = loads(output.read_bytes())
+        validate_spec(restored)
+        self.assertEqual(restored['candidate_sha256'], reviewed)
+        self.assertEqual(restored, {**loads(materialize(baseline, paths)), 'candidate_sha256': reviewed})
+
+    def test_materializer_rejects_unreviewable_candidate_hash(self) -> None:
+        paths = {key: '/archive/path' for key in PATHS}
+        for candidate in ('', 'a' * 63, 'F' * 64):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(ValueError, 'reviewed candidate SHA-256'):
+                materialize(portable_spec(), paths, candidate_sha256=candidate)
+
+    def test_materializer_cli_leaves_output_untouched_for_invalid_candidate(self) -> None:
+        """Reject a malformed override before creating or replacing an output file."""
+        paths = [argument for name in PATHS for argument in ('--' + name.replace('_', '-'), '/archive/path')]
+        with TemporaryDirectory() as directory:
+            existing = Path(directory) / 'existing.json'
+            missing = Path(directory) / 'missing.json'
+            original = b'previous qualification spec'
+            existing.write_bytes(original)
+            for candidate in ('', 'a' * 63, 'F' * 64):
+                for output in (existing, missing):
+                    argv = ['materialize', str(output), '--candidate-sha256', candidate, *paths]
+                    errors = StringIO()
+                    with (self.subTest(candidate=candidate, output=output.name),
+                          patch('sys.argv', argv), redirect_stderr(errors), self.assertRaises(SystemExit) as exit_code):
+                        materialize_cli()
+                    self.assertEqual(exit_code.exception.code, 2)
+                    self.assertIn('reviewed candidate SHA-256', errors.getvalue())
+                    self.assertEqual(existing.read_bytes(), original)
+                    self.assertFalse(missing.exists())
 
     def test_requires_all_twelve_and_literal_slots(self) -> None:
         """Reject a missing profile or a Boolean masquerading as a scenario."""

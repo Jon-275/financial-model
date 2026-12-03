@@ -36,6 +36,10 @@ The candidate reserves scenarios 1 and 2 for the prepared Missouri Single and Jo
 
 The native Excel Summary printed all six pages with 324 saved Summary cells and the Texas Single footers. The matching tagged PDF passed all 324 Summary cells and 244 chart values. The workbook, report and previews are ready for the protected release checks. [Exact workbook, PDF and case hashes](six-state-mac-release-evidence.json) · [Repeat the candidate matrix](six-state-mac-release-replay.md)
 
+### Corrected Mac candidate matrix
+
+The corrected candidate checks Oregon's indexed amounts before evaluating the four-decimal price limits. Its Mac qualification uses the same twelve fictional cases and independent comparisons. The [corrected replay guide](six-state-mac-release-corrected-replay.md) identifies the new candidate, source and portable inputs. The December 2 matrix above records the earlier workbook.
+
 ### November 30 development evidence
 
 The release workbook still offers California, Florida and Texas. The evidence below is for fictional development workbooks.
