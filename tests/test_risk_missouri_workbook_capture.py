@@ -1,5 +1,7 @@
 """Exercise the Missouri same-file audit table in disposable saved workbook copies."""
 
+from contextlib import closing
+from dataclasses import replace
 from decimal import Decimal
 from hashlib import sha256
 from io import BytesIO
@@ -10,17 +12,26 @@ from unittest import TestCase, skipUnless
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from lxml import etree as ET
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
-from missouri_fixed_batch import MissouriFixedTrialControls, prepare_missouri_fixed_batch
+import input_order
+from missouri_age65_followup_workbook import build_missouri_shared_aged_horizon_donor
+from missouri_fixed_batch import (
+    MissouriFixedTrialControls, _named_dated_basis, expected_missouri_fixed_trial, prepare_missouri_fixed_batch,
+)
 from missouri_market_trials import (
     MissouriMarketTrials, expected_missouri_market_trial, prepare_missouri_market_trials, verify_missouri_market_trials,
 )
+from missouri_reusable_trial import author_missouri_reusable_trial1
+from missouri_trial1_inspection import _append_sheets
 from missouri_workbook_capture import (
-    BODY_COLUMNS, HEADER_COLUMNS, SCHEMA, SHEET, read_missouri_workbook_capture, workbook_capture_rows,
+    BODY_COLUMNS, HEADER_COLUMNS, SCHEMA, SHEET, _audit_capture_body, _read_rows,
+    read_missouri_workbook_capture, workbook_capture_rows,
 )
 from package_model import CT, PKG, R, pack, paths, q, read, x
+import test_risk_missouri_aged_horizon as aged_examples
 from test_risk_missouri_reusable_trial import prepare_case
+from test_risk_ordered_state_catalog_preflight import build
 from xlsx_values import write_values
 
 
@@ -64,6 +75,92 @@ def _changed_row(rows: tuple[tuple[object, ...], ...], index: int, column: int, 
     """Change only one literal in a copied candidate table."""
     target = rows[index]
     return (*rows[:index], (*target[:column], value, *target[column + 1:]), *rows[index + 1:])
+
+
+def fictional_named_request(root: Path, *, controls: MissouriFixedTrialControls) -> tuple[Path, Path, MissouriMarketTrials]:
+    """Build a fresh, approved fictional Joint source and exact dated donor using the checked-in compiler."""
+    shared = build(root / 'compiled', '--test-ordered-five-state-receipt-preflight')
+    source, aged = root / 'joint-source.xlsx', root / 'joint-aged.xlsx'
+    values = {
+        **aged_examples.JOINT_INPUTS, 'E37': 47_000,
+        'A75': 'Fictional roof repair', 'B75': 2028, 'C75': 100.01,
+        'A76': 'Fictional kitchen repair', 'B76': 2029, 'C76': 125.55,
+        'A77': 'Fictional 2030 repair', 'B77': 2030, 'C77': 432.10,
+        'A78': 'Fictional 2031 repair', 'B78': 2031, 'C78': 789.01,
+    }
+    write_values(shared, source, {input_order.SHEET: input_order.fixture_entries(values)})
+    examples = aged_examples.MissouriAgedHorizonTests
+    examples.setUpClass()
+    sample, facts = examples.ex, examples.cases
+    build_missouri_shared_aged_horizon_donor(
+        source, aged, facts.policy, sample.joint_2027, sample.joint_2028, facts.joint_2029, examples.joint_years,
+        access_2028=Decimal(60_000), access_2029=Decimal(55_000),
+    )
+    case = prepare_case(source)
+    fixed = prepare_missouri_fixed_batch(
+        source, aged, case, (17, 69), controls, approved_aged_sha256=sha256(aged.read_bytes()).hexdigest(),
+    )
+    return source, aged, prepare_missouri_market_trials(source, fixed)
+
+
+class MissouriCaptureBodyTests(TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        """Share one build of the checked-in fictional source and aligned dated donor."""
+        temporary = TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        controls = MissouriFixedTrialControls(2028, Decimal(1), True)
+        cls.root = Path(temporary.name)
+        cls.source, cls.aged, cls.request = fictional_named_request(cls.root, controls=controls)
+
+    def test_generated_workbook_body_checks_types_anchor_and_late_money(self) -> None:
+        """Reconcile re-read literals against the approved dated case with no external fixtures."""
+        root, source, request = self.root, self.source, self.request
+        anchor = expected_missouri_fixed_trial(request._fixed, 69)
+        witnesses = tuple(expected_missouri_market_trial(request, code) for code in request.trial_ids)
+        verified = verify_missouri_market_trials(request, witnesses)
+        rows = workbook_capture_rows(request, verified, anchor_id=69)
+        candidate = root / 'complete.xlsx'
+        _add_capture(source, candidate, rows)
+        body = _read_rows(candidate.read_bytes(), len(rows) - 4)[4:]
+        self.assertEqual(_audit_capture_body(request, anchor, body), verified)
+        first = expected_missouri_fixed_trial(request._fixed, 17)
+        with self.assertRaisesRegex(ValueError, 'named fixed workbook anchor'):
+            _audit_capture_body(request, replace(anchor, words=first.words), body)
+        closing = BODY_COLUMNS.index('Closing bills due')
+        for name, edited, message in (
+            ('boolean', _changed_row(rows, 4, 0, True), 'finite numeric and text literals'),
+            ('formula', _changed_row(rows, 4, 0, '=17'), 'literal values'),
+            ('changed-close', _changed_row(rows, len(rows) - 1, closing, rows[-1][closing] + Decimal('.01')),
+             'Closing bills due'),
+        ):
+            with self.subTest(name=name):
+                changed = root / f'{name}.xlsx'
+                _add_capture(source, changed, edited)
+                with self.assertRaisesRegex(ValueError, message):
+                    body = _read_rows(changed.read_bytes(), len(rows) - 4)[4:]
+                    _audit_capture_body(request, anchor, body)
+
+
+    def test_authored_dated_schedule_rejects_a_changed_tax_chart(self) -> None:
+        """Bind the actual authored source and fiscal charts before opening an archived save."""
+        donor = self.root / 'named-donor.xlsx'
+        case = self.request._fixed._case
+        author_missouri_reusable_trial1(case, self.source, self.aged, donor, named=True)
+        mounted = self.root / 'trusted-chart.xlsx'
+        with ZipFile(self.source) as source, ZipFile(donor) as dated, ZipFile(mounted, 'x') as output:
+            additions = _append_sheets(source, dated, paths(dated))
+            for part in source.namelist():
+                output.writestr(part, additions.pop(part) if part in additions else source.read(part))
+            for part, data in additions.items():
+                output.writestr(part, data)
+        with closing(load_workbook(mounted, read_only=True, keep_links=False)) as saved:
+            _named_dated_basis(saved, case)
+        altered = self.root / 'changed-chart.xlsx'
+        write_values(mounted, altered, {'MO Trial 2031 Calc': {'B57': 36}})
+        with closing(load_workbook(altered, read_only=True, keep_links=False)) as saved:
+            with self.assertRaisesRegex(ValueError, '2031 fiscal basis'):
+                _named_dated_basis(saved, case)
 
 
 @skipUnless(_SOURCES and _SAVES, 'Supply the exact shared fiction and Calc or Mac named saves')

@@ -221,18 +221,13 @@ def _capture_witness(
     return MissouriMarketTrialWitness(request.snapshot_sha256, code, random_id, tuple(words), path)
 
 
-def read_missouri_workbook_capture(
-    saved: Path, request: MissouriMarketTrials, *, anchor_id: int,
-) -> MissouriWorkbookCapture:
-    """Reconcile a single macro-free save of the named route and full captured economics."""
-    payload = _workbook_bytes(saved)
-    expected = _header(request, anchor_id)
-    rows = _read_rows(payload, len(request.trial_ids) * len(_YEARS))
-    if (not _check_row(rows[0], HEADER_COLUMNS) or not _check_row(rows[1], expected)
-            or not _check_row(rows[3], BODY_COLUMNS)):
-        raise ValueError('The Missouri capture header differs from the completed approved request.')
-    anchor = _read_missouri_fixed_trial_witness(payload, request._fixed, trial_id=anchor_id, require_named=True)
-    annual = rows[4:]
+def _audit_capture_body(
+    request: MissouriMarketTrials,
+    anchor: MissouriFixedTrialWitness,
+    annual: tuple[tuple[_Cell, ...], ...],
+) -> MissouriMarketTrialsReceipt:
+    """Reprice recorded paths and cash from the typed body and the verified anchor."""
+    anchor_id = anchor.trial_id
     size = len(_YEARS)
     witnesses = tuple(_capture_witness(request, code, annual[index * size:(index + 1) * size])
                       for index, code in enumerate(request.trial_ids))
@@ -247,4 +242,19 @@ def read_missouri_workbook_capture(
                 raise ValueError(
                     f'Missouri capture trial {wanted[0]}, year {wanted[2]} differs at {BODY_COLUMNS[column]}.'
                 )
+    return receipt
+
+
+def read_missouri_workbook_capture(
+    saved: Path, request: MissouriMarketTrials, *, anchor_id: int,
+) -> MissouriWorkbookCapture:
+    """Reconcile a single macro-free save of the named route and full captured economics."""
+    payload = _workbook_bytes(saved)
+    expected = _header(request, anchor_id)
+    rows = _read_rows(payload, len(request.trial_ids) * len(_YEARS))
+    if (not _check_row(rows[0], HEADER_COLUMNS) or not _check_row(rows[1], expected)
+            or not _check_row(rows[3], BODY_COLUMNS)):
+        raise ValueError('The Missouri capture header differs from the completed approved request.')
+    anchor = _read_missouri_fixed_trial_witness(payload, request._fixed, trial_id=anchor_id, require_named=True)
+    receipt = _audit_capture_body(request, anchor, rows[4:])
     return MissouriWorkbookCapture(sha256(payload).hexdigest(), anchor, receipt)
