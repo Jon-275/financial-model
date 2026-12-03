@@ -613,7 +613,9 @@ Use `prepare_missouri_market_case` and pass its identity and ordered 2027–2031
 
 Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_trial1_proof test_risk_missouri_trial1_inspection`.
 
-Call `author_missouri_trial1` with the prepared case, exact staged source, aged donor, recalculated fixed selector 1 calibration, and a new output path. The output is a sealed donor. It uses the market path and context already present in the calibration.
+Call `author_missouri_trial1` with the prepared case, exact staged source, aged donor, recalculated fixed selector 1 calibration, and a new output path. The author checks the original market and random-draw formulas, independently regenerates the selected rates and draws, and seals the donor only when the calibration agrees.
+
+Set `PLANNER_MISSOURI_FIXED_CALIBRATION` to the retained recalculated selector 1 calibration and `PLANNER_MISSOURI_REUSABLE_TRIAL_DONORS` to its matching fictional source directory to include the real authoring check in `test_risk_missouri_fixed_batch`.
 
 With the four SHA-256 values from the approved build record, mount the donor into the same saved Calc calibration.
 
