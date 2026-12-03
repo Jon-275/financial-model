@@ -5,20 +5,29 @@ from dataclasses import replace
 from decimal import Decimal
 from fractions import Fraction
 from inspect import signature
-from math import prod
+from math import ceil, prod
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
 
 from model_plan import _arguments
-from oregon_sampled_cpi_comparison import _observations
+from oregon_dated_settlement import DATED_SCHEDULE, MARKETPLACE_BASIS_ADDRESS
+from oregon_market_runner import RECEIPT_SHEET
+from oregon_sampled_cpi_common import CAPTURE_CELL
+from oregon_sampled_cpi_comparison import BATCH_INPUTS_CELL, _observations
 from oregon_shared_live_trial import DETAIL
 from oregon_trial_medicare import SHEET as MEDICARE
 from oregon_trial_medicare_positive import configure as configure_positive_medicare
 from package_macro import package_macro
+from risk_engine.funding import FundingInputs
 from risk_engine.oregon_actual_paths import MarketYear
 from risk_engine.oregon_depleted_medicare import OregonMedicareCash
+from risk_engine.oregon_funding import OregonCandidatePricer
+from risk_engine.oregon_ira_credit_funding import (
+    OregonIraExactCash, OregonIraFundingFacts, solve_oregon_ira_credit_funding,
+)
 from risk_engine.oregon_positive_ira_medicare import continue_with_positive_ira
+from risk_engine.tax import TaxInputs
 from test_risk_kansas_variable_cpi import tamper_formula
 from test_risk_oregon_sampled_cpi_common import SHEET, fixture, kansas, oregon
 from test_risk_oregon_sampled_cpi_comparison import assert_readable_preview
@@ -59,8 +68,8 @@ def sampled_medicare_fixture(label: str) -> dict[str, dict]:
         return entries
     entries = fixture('shortfall' if label in ('depleted', 'missing-coverage') else 'single')
     entries['Inputs'].update(E53=65, E108=1800, E110=300)
-    if label in FUNDED or label in ('over-cap', 'brokerage-risk'):
-        entries['Inputs']['E26'] = 62000 if label == 'over-cap' else 35000
+    if label in FUNDED or label == 'brokerage-risk':
+        entries['Inputs']['E26'] = 35000
     if label in ('deflation', 'clamped'):
         entries['Inputs']['E52'] = 21800
     if label == 'deflation':
@@ -70,6 +79,17 @@ def sampled_medicare_fixture(label: str) -> dict[str, dict]:
     if label in ('single-return', 'brokerage-risk'):
         _add_sampled_ira(entries, .12, brokerage_risk=label == 'brokerage-risk')
     entries['State Details']['E27'] = int(label != 'missing-coverage')
+    return entries
+
+
+def qualification_trial(profile: str, selector: int, *, premium: float = 500) -> dict[str, dict]:
+    """Select one outcome from the full seeded Oregon qualification intake."""
+    entries = sampled_medicare_fixture(f'{profile}-return')
+    entries['Inputs'].update(E53=98, E26=43500, E37=500, E108=premium, E110=0, E112=0)
+    if profile == 'joint':
+        entries['Inputs'].update(E109=500, E111=0, E113=0)
+    entries['Risk_Settings'].update(B29=1000, B30=2026, B36=.05)
+    entries['Risk_Trials']['B3'] = selector
     return entries
 
 
@@ -104,6 +124,252 @@ class OregonCommonSampledMedicareTests(TestCase):
                     flexible = oregon.calculate(workbook, root, f'{label}-flexible', entries, compact=False)
                     with Workbook(fixed) as original, Workbook(flexible) as adverse:
                         self.verify_paired_spending(original, adverse, budget)
+
+    @skipUnless(oregon.SOFFICE, 'Calc verifies the second Oregon Medicare year')
+    def test_sampled_medicare_continues_through_second_year(self) -> None:
+        """Use actual 2029 closing assets and exact dated 2030 tax brackets."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = oregon.build(root / 'build', OPTION)
+            cases = (('single-return', 35000, False), ('single-return', 52500, True), ('joint-return', 48000, False))
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                files = []
+                for label, opening, funded in cases:
+                    entries = sampled_medicare_fixture(label)
+                    entries['Inputs'].update(E53=66, E26=opening)
+                    saved = executor.submit(oregon.calculate, source, root, f'{label}-{opening}', entries, compact=False)
+                    files.append((label, opening, funded, saved))
+                entries = sampled_medicare_fixture('single-return')
+                entries['Inputs'].update(E53=66)
+                entries['Oregon_Dated_Schedule'] = {'A5': 2040}
+                changed = executor.submit(oregon.calculate, source, root, 'changed-schedule', entries, compact=False)
+                for label, opening, funded, saved in files:
+                    with self.subTest(label=label, opening=opening), Workbook(saved.result()) as book:
+                        self.verify_second_medicare(book, funded)
+            with Workbook(changed.result()) as book:
+                scan_errors(book)
+                self.assertEqual(book[MEDICARE]['B21'].value, 'Current')
+                self.assertFalse(book['Oregon Medicare 2030']['B3'].value)
+                self.assertIsNone(book['Trial_Projection']['BE9'].value)
+                self.assertFalse(book[SHEET][CAPTURE_CELL].value)
+                self.assertIn(book['Risk_Trials']['G7'].value, ('', None))
+                self.assertEqual(book['Risk_Trials']['C7'].value, 0)
+
+    @skipUnless(oregon.SOFFICE, 'Calc verifies the reviewed Oregon Medicare IRA draw')
+    def test_seeded_grown_ira_bounds_the_draw_and_not_the_balance(self) -> None:
+        """Admit the qualification seed's sixth trial and withhold an unreviewed liquidation."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = oregon.build(root / 'build', OPTION)
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                jobs = {}
+                for name, premium in (('brokerage-funded', 500), ('over-limit-liquidation', 120000)):
+                    entries = qualification_trial('single', 6, premium=premium)
+                    jobs[name] = executor.submit(oregon.calculate, source, root, name, entries, compact=False)
+                for name, job in jobs.items():
+                    with self.subTest(name=name), Workbook(job.result()) as book:
+                        scan_errors(book)
+                        trial = book[MEDICARE]
+                        self.assertIs(book[SHEET]['H4'].value, True)
+                        self.assertIs(book[SHEET]['P4'].value, True)
+                        self.assertIs(trial['B22'].value, True)
+                        opening = trial['B23'].value
+                        self.assertAlmostEqual(opening, 53100.4460859831, places=6)
+                        if name == 'brokerage-funded':
+                            self.assertEqual(trial['C27'].value, 0)
+                            self.assertEqual(trial['D27'].value, 0)
+                            self.assertIs(trial['B40'].value, True)
+                            self.assertIs(trial['B20'].value, True)
+                            self.assertEqual(book['Trial_Projection']['W8'].value, 0)
+                            self.assertEqual(book['Trial_Projection']['B41'].value, 2062)
+                        else:
+                            self.assertEqual(trial['C27'].value, opening)
+                            self.assertIs(trial['B40'].value, False)
+                            self.assertIs(trial['B20'].value, False)
+                            self.assertIsNone(book['Trial_Projection']['W8'].value)
+
+    @skipUnless(oregon.SOFFICE, 'Calc verifies cent ordering in the Oregon Medicare proof')
+    def test_brokerage_only_adjacent_cent_uses_verified_cash_signs(self) -> None:
+        """Accept both exact cent cases and withhold one inside calculation roundoff."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = oregon.build(root / 'build', OPTION)
+            cases = (
+                ('single-134', 'single', 134, True),
+                ('joint-805', 'joint', 805, True),
+                ('ambiguous-cent', 'single', 134, False),
+            )
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                jobs = {}
+                for name, profile, selector, admitted in cases:
+                    entries = qualification_trial(profile, selector)
+                    if not admitted:
+                        # $10,000 indexed at the intake's 1% for three years is
+                        # $10,303.01. The formula has no independently separated sign.
+                        entries['Inputs']['E108'] = 9500
+                        entries['Risk_Settings'].update(B35=.01, B36=.01)
+                    jobs[name] = admitted, executor.submit(oregon.calculate, source, root, name, entries, compact=False)
+                for name, (admitted, job) in jobs.items():
+                    with self.subTest(name=name), Workbook(job.result()) as book:
+                        scan_errors(book)
+                        trial = book[MEDICARE]
+                        self.assertIs(trial['B22'].value, True)
+                        self.assertEqual([trial[cell].value for cell in ('C27', 'D27', 'C37', 'D37')], [0, 0, 0, 0])
+                        nearest = min(abs(trial[cell].value) for cell in ('C38', 'D38'))
+                        self.assertLess(nearest, .00001)
+                        self.assertEqual(nearest > .00000002, admitted)
+                        self.assertIs(trial['B40'].value, admitted)
+                        self.assertIs(trial['B20'].value, admitted)
+                        self.assertEqual(book['Trial_Projection']['B41'].value, 2062 if admitted else None)
+    @skipUnless(oregon.SOFFICE, 'Calc verifies the batch inputs before any trial is selected')
+    def test_batch_inputs_are_checked_without_a_selected_trial(self) -> None:
+        """Check the entered batch inputs without exposing trial cash."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = oregon.build(root / 'build', OPTION)
+            with Workbook(source) as authored:
+                header = '\n'.join(cell.formula or '' for cell in authored[RECEIPT_SHEET].rows[6].values())
+                for row in (22, 23, 24, 25, 27, 28):
+                    self.assertIn(f"'State Details'!$D${row}:$F${row}", header)
+                self.assertIn(f'{DATED_SCHEDULE}!${MARKETPLACE_BASIS_ADDRESS[0]}${MARKETPLACE_BASIS_ADDRESS[1:]}', header)
+            cases = {
+                'valid-inputs': ({}, True),
+                'invalid-seed': ({'Risk_Settings': {'B30': -1}}, False),
+                'invalid-basis': ({DATED_SCHEDULE: {MARKETPLACE_BASIS_ADDRESS: 'Unreviewed data'}}, False),
+            }
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                jobs = {}
+                for label, (changes, ready) in cases.items():
+                    entries = sampled_medicare_fixture('single-return')
+                    entries['Inputs'].update(E53=66)
+                    entries['Risk_Trials']['B3'] = 0
+                    for sheet, values in changes.items():
+                        entries.setdefault(sheet, {}).update(values)
+                    jobs[label] = ready, executor.submit(oregon.calculate, source, root, label, entries, compact=False)
+                for label, (ready, result) in jobs.items():
+                    with self.subTest(label=label), Workbook(result.result()) as book:
+                        scan_errors(book)
+                        self.assertIs(book[SHEET][BATCH_INPUTS_CELL].value, ready)
+                        self.assertFalse(book[SHEET][CAPTURE_CELL].value)
+                        self.assertEqual(book['Trial_Inputs']['B70'].value, 0)
+                        self.assertEqual(book['Risk_Trials']['C7'].value, 0)
+                        self.assertIn(book['Risk_Trials']['G7'].value, ('', None))
+
+    @skipUnless(oregon.SOFFICE, 'Calc verifies the complete Oregon Medicare path')
+    def test_oregon_age_105_and_first_required_distribution(self) -> None:
+        """Carry the same cash and ownership from Medicare enrollment to age 105."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = oregon.build(root / 'build', OPTION)
+            entries = sampled_medicare_fixture('single-return')
+            entries['Inputs'].update(E53=105, E26=43500, E37=500, E108=500, E110=0, E112=0)
+            saved = oregon.calculate(source, root, 'age105', entries, compact=False)
+            with Workbook(saved) as book:
+                scan_errors(book)
+                self.assertEqual(book[MEDICARE]['B21'].value, 'Current')
+                self.assertEqual(book['Trial_Inputs']['B70'].value, 44)
+                self.assertTrue(book[SHEET][BATCH_INPUTS_CELL].value)
+                self.assertTrue(book[SHEET][CAPTURE_CELL].value)
+                self.assertEqual(book['Risk_Trials']['C7'].value, 0)
+                projection, cash = book['Trial_Projection'], book['Trial_Cash_Flow']
+                self.assertEqual(projection['B48'].value, 2069)
+                for row in range(9, 49):
+                    self.assertEqual(cash[f'AM{row}'].value, 'OK')
+                    self.assertAlmostEqual(cash[f'I{row}'].value, projection[f'BE{row - 1}'].value, places=8)
+                year_75 = 18
+                self.assertGreater(projection[f'BE{year_75 - 1}'].value, 0)
+                previous = Fraction(str(projection[f'BE{year_75 - 1}'].value))
+                minimum = min(previous, Fraction(ceil(previous * 1000 / 246), 100))
+                self.assertEqual(projection[f'T{year_75}'].value, float(minimum))
+                self.assertEqual(cash[f'AX{year_75}'].value, 0)
+
+    @skipUnless(oregon.SOFFICE, 'Calc verifies the named Oregon market paths')
+    def test_named_oregon_market_paths_use_actual_retirement_cash(self) -> None:
+        """Carry the reviewed draw, longevity and medical rules across the standard selector families."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = oregon.build(root / 'build', OPTION)
+            selectors = (2001, 2101, 2201, 2202, 2203, 2204, 2205, 2206, 2207)
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                jobs = {}
+                for code in selectors:
+                    entries = sampled_medicare_fixture('single-return')
+                    entries['Inputs'].update(E53=66, E26=43500, E37=500, E108=500, E110=0, E112=0)
+                    entries['Risk_Settings'].update(B14=-.2, B5=2, B6=.99, B7=.2, B8=.2)
+                    entries['Risk_Trials']['B3'] = code
+                    jobs[code] = executor.submit(oregon.calculate, source, root, f'stress-{code}', entries, compact=False)
+                pair_tape = {}
+                for code, job in jobs.items():
+                    with self.subTest(code=code), Workbook(job.result()) as book:
+                        scan_errors(book)
+                        self.assertEqual(book[MEDICARE]['B21'].value, 'Current')
+                        self.assertTrue(book[SHEET][CAPTURE_CELL].value)
+                        periods = {2203: 39, 2204: 44, 2205: 44}.get(code, 5)
+                        self.assertEqual(book['Trial_Inputs']['B70'].value, periods)
+                        self.assertEqual(book['Risk_Trials']['C7'].value, 0)
+                        projection, cash, paths = (book[name] for name in
+                                                   ('Trial_Projection', 'Trial_Cash_Flow', 'Market_Paths'))
+                        self.assertEqual(cash[f'AM{periods+4}'].value, 'OK')
+                        if code in (2001, 2101):
+                            pair_tape[code] = tuple(paths[f'AB{row}'].value for row in range(7, 11))
+                            self.assertEqual(paths['AE8'].value > 0, code == 2101)
+                        if code in (2201, 2202, 2205):
+                            self.assertAlmostEqual(paths['F7'].value, .04 if code == 2201 else .05)
+                        if code in (2206, 2207):
+                            floor = 18000 if code == 2206 else 25000
+                            for row in range(6, 10):
+                                self.assertAlmostEqual(book['Trial_Healthcare'][f'P{row}'].value,
+                                                       floor * paths[f'I{row+1}'].value, places=7)
+                                self.assertAlmostEqual(projection[f'AW{row}'].value,
+                                                       500 * paths[f'G{row+1}'].value, places=7)
+                self.assertEqual(pair_tape[2001], pair_tape[2101])
+
+    def verify_second_medicare(self, book: Workbook, funded: bool) -> None:
+        """Independently solve and reconcile the actual sampled 2030 closing cash."""
+        scan_errors(book)
+        self.assertEqual(book['Trial_Inputs']['B70'].value, 5)
+        self.assertEqual(book[MEDICARE]['B21'].value, 'Current')
+        self.assertEqual(book['Oregon Medicare 2030']['B2'].value, 'Current')
+        self.assertEqual(book['Risk_Trials']['C7'].value, 0)
+        p, cash, health, market = (book[sheet] for sheet in
+                                   ('Trial_Projection', 'Trial_Cash_Flow', 'Trial_Healthcare', 'Market_Paths'))
+        self.assertEqual(p['B9'].value, 2030)
+        for start, close in (('F9', 'O8'), ('AR9', 'Q8')):
+            self.assertAlmostEqual(cash[start].value, cash[close].value, places=8)
+        for start, close in (('H9', 'BC8'), ('I9', 'BE8')):
+            self.assertAlmostEqual(cash[start].value, p[close].value, places=8)
+        self.assertAlmostEqual(health['Y9'].value, p['AK7'].value, places=8)
+        reference = Reference()
+        reference.setUpClass()
+        filing = p['F9'].value
+        spouse = 66 if filing == 'MFJ' else 0
+        federal = reference.fixture.tables.for_year(2030, market['F7'].value, p['H9'].value, filing, 66, spouse)
+        dated = reference.fixture.calendar.for_year(2030, federal_tax=federal)
+        pricer = OregonCandidatePricer(
+            year=2030, filing_status=filing, federal_tax=federal, income=TaxInputs(0), primary_age=66,
+            spouse_age=spouse or None, aca_actual=0, aca_benchmark=0, aca_fpl=0, income_forecast=dated.income_forecast,
+        )
+        brokerage, traditional, tax, bills = (Fraction(str(cash[ref].value)) for ref in ('H9','I9','F9','D9'))
+        inputs = FundingInputs(
+            cash_income=0, required_spending=float(bills), hsa_paid=0, opening_tax_payable=float(tax),
+            taxable_available=float(brokerage), traditional_available=float(traditional), roth_available=0,
+            mandatory=0, headroom=0, opening_traditional=float(traditional), basis_ratio=1,
+            requested_conversion=0, order=1, conversion_allowed=False,
+        )
+        quote = solve_oregon_ira_credit_funding(
+            pricer, inputs, OregonIraFundingFacts(
+                traditional_owner=book['Trial_Inputs']['B97'].value, primary_year_end_age=66,
+                spouse_year_end_age=spouse or None, nonpension_household_income=0,
+            ), exact_traditional_capacity=traditional, exact_cash=OregonIraExactCash(brokerage, bills, tax),
+        )
+        self.assertEqual(quote.funding.funded, funded)
+        self.assertEqual(cash['L9'].value, 'Funded' if funded else 'Unfunded')
+        for actual, expected in (
+            (p['V9'].value, quote.exact_brokerage_draw), (p['W9'].value, quote.exact_traditional_draw),
+            (p['AV9'].value, quote.funding.tax.tax_due), (cash['AX9'].value, quote.retirement_credit.credit),
+            (p['BE9'].value, (traditional - quote.exact_traditional_draw) * (1 + market['AB10'].value)),
+        ):
+            self.assertAlmostEqual(actual, float(expected), places=7)
 
     def verify_paired_spending(self, fixed: Workbook, flexible: Workbook, living_budget: int) -> None:
         """Reconcile shared prices, untreated medical costs, and the actual policy choice."""
@@ -295,7 +561,7 @@ class OregonCommonSampledMedicareTests(TestCase):
                 self.assertEqual(detail['E27'].value, 'IRA withdrawal')
             with self.assertRaisesRegex(ValueError, 'macro-free'):
                 package_macro(workbook, root / 'refused.xlsm', state_filing_preflight=True)
-            labels = ('depleted', 'positive', *FUNDED, 'missing-coverage', 'over-cap',
+            labels = ('depleted', 'positive', *FUNDED, 'missing-coverage',
                       *JOINT_CASES, 'joint-missing', 'brokerage-risk')
             selections = {label: sampled_medicare_fixture(label) for label in labels}
             selections['kansas'] = kansas.fixture(kansas.SINGLE)

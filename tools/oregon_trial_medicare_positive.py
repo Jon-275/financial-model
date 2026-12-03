@@ -21,7 +21,7 @@ from risk_engine.oregon_retirement_income_credit import _CREDIT_RATE
 
 
 PRICED = _ref('B40')
-_MAX_IRA = 50_000
+_MAX_REVIEWED_IRA_DRAW = 50_000
 _FIRST, _LAST = 2 + 2 * ROWS, 1 + 3 * ROWS
 _FILING = 'Trial_Projection!$F$8'
 _JOINT = f'EXACT({_FILING},"MFJ")'
@@ -47,9 +47,9 @@ def _verify_schedule(model: ModuleType, policy: Year) -> None:
         state_rates = tuple(figure(f'D{row}') for row in range(first, first + 3))
         top_rate = sum(federal_rates)+max(state_rates)+Decimal(str(_CREDIT_RATE))
         if (any(rate < 0 for rate in (*state_rates,*federal_rates)) or top_rate >= 1
-                or _MAX_IRA >= min(figure(f'A{first + 2}'), figure(exemption),
+                or _MAX_REVIEWED_IRA_DRAW >= min(figure(f'A{first + 2}'), figure(exemption),
                                    *(figure(f'{tiers}{row}') for row in range(13,18)))
-                or _MAX_IRA >= Decimal(str(SCALARS[federal_amt][1]))):
+                or _MAX_REVIEWED_IRA_DRAW >= Decimal(str(SCALARS[federal_amt][1]))):
             raise ValueError('The 2029 Oregon trial requires bounded marginal rates below unproved tax thresholds.')
     # Federal ordinary tax and its capped subtraction are continuous in
     # this domain. A dollar of IRA can add at most top_rate to the combined
@@ -120,14 +120,24 @@ def _search_proof(model: ModuleType, policy: Year) -> None:
     _quote(model,policy,'D',prior)
     cap = _same('C25','B9+B23')
     approved = f'OR({_fixed("C25",2)},{_same("C25","B9")},{cap})'
-    funded = f'AND(C38>{_DECISION_GAP},ISNUMBER(D38),D38<-{_DECISION_GAP})'
+    predecessor = 'AND(ISNUMBER(D27),D27>=0,D27<=C27)'
+    priced_margin = f'AND(C38>{_DECISION_GAP},ISNUMBER(D38),D38<-{_DECISION_GAP})'
+    # A brokerage-only pair with no current tax has no tax approximation.
+    # Compare each actual request against the same billed cash, beyond roundoff.
+    roundoff = route._CASH_TOLERANCE
+    direct_cash = (f'AND(COUNT(C25,D25,B10,C27,D27,C37,D37)=7,C27=0,D27=0,C37=0,D37=0,'
+                   f'C25-B10>{roundoff},B10-D25>{roundoff})')
+    funded = f'AND({predecessor},OR({priced_margin},{direct_cash}))'
     short = f'AND(C38<-{_DECISION_GAP},{cap})'
     amounts = {'V':'C26','W':'C27','AK':'C27','AT':'(C35-C36)','AV':'C37','FundingMargin':'C38','PremiumCredit':'0'}
     matches = tuple(_MATCH(_funding_ref(key),amount) for key,amount in amounts.items())
     status = f'EXACT({_funding_ref("FundingStatus")},IF(C38>0,"Funded","Unfunded"))'
     credit = _MATCH(_funding_ref(CREDIT_COLUMN),'C36')
     amt = f'IF({_JOINT},{SCALARS[235][1]},{SCALARS[236][1]})*B24'
-    checks = (READY,_MATCH('Trial_Projection!$AL$8',_STANDARD),f'B23<{amt}',
+    # Only IRA cash within the reviewed tax range enters the proof. A shortfall
+    # must quote full liquidation, so it still requires the entire IRA in range.
+    draw_in_range = f'AND(ISNUMBER(C27),C27>=0,C27<={_MAX_REVIEWED_IRA_DRAW},C27<{amt})'
+    checks = (READY,_MATCH('Trial_Projection!$AL$8',_STANDARD),draw_in_range,
               'ISNUMBER(C25)','C25>=0','C25<=B9+B23',approved,f'OR({funded},{short})',status,credit,*matches)
     put(SHEET,'B40',f'=IFERROR(AND({",".join(checks)}),FALSE())')
 
@@ -199,7 +209,7 @@ def configure(
     ira = 'Trial_Cash_Flow!$I$8'
     owner = 'Trial_Inputs!$B$97'
     owner_check = f'OR({_same(owner,"1")},AND({_JOINT},{_same(owner,"2")}))'
-    checks = (route.MEDICARE_ENABLED,_same(ira,'Trial_Projection!$BE$7'),f'{ira}<={_MAX_IRA}',
+    checks = (route.MEDICARE_ENABLED,_same(ira,'Trial_Projection!$BE$7'),
               _same('Trial_Inputs!$B$48','1'),owner_check,return_check)
     _candidate(model,previous,policy,ira_checks=checks,sampled_prior=sampled_prior)
     _guard_funding(model)

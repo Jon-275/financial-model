@@ -7,6 +7,8 @@ from openpyxl.utils.cell import coordinate_from_string
 from oregon_dated_settlement import Year
 import oregon_shared_combined_route as route
 from oregon_shared_probe_binding import _same
+from oregon_sampled_cpi_comparison import medical_floor
+from state_catalog import OREGON_SAMPLED_PERIODS
 
 
 SHEET = 'Oregon Trial Medicare'
@@ -74,7 +76,8 @@ def _candidate(
     cut_check = f'AND(ISNUMBER({cut}),{cut}>=0)'
     cash_checks = ('E', 'J', 'AB')
     pre = (
-        route.ACTIVE, 'Market_Paths!$J$3="OK"', 'Trial_Inputs!$B$70=4', previous.ready(),
+        route.ACTIVE, 'Market_Paths!$J$3="OK"',
+        f'AND(Trial_Inputs!$B$70>=4,Trial_Inputs!$B$70<={OREGON_SAMPLED_PERIODS})', previous.ready(),
         'COUNTIF(Trial_Cash_Flow!$AM$5:$AM$7,"OK")=3', balance, 'Trial_Projection!$B$8=2029',
         'Trial_Projection!$C$8=65', filing,
         f'AND(_xlfn.ISFORMULA({schedule}),{schedule})',
@@ -91,7 +94,8 @@ def _candidate(
     put(SHEET,'B5',f'=IF(B22,{spending},"")')
     base_medical = 'SUM(Inputs!$B$108,Inputs!$B$110,Inputs!$B$112,Inputs!$B$114)'
     base_medical += f'+IF({joint},SUM(Inputs!$B$109,Inputs!$B$111,Inputs!$B$113,Inputs!$B$115),0)'
-    put(SHEET,'B6',f'=IF(B22,({base_medical})*B4,"")')
+    gross = f'MAX(({base_medical})*B4,{medical_floor("Market_Paths!$I$9")})'
+    put(SHEET,'B6',f'=IF(B22,{gross},"")')
     put(SHEET,'B7','=IF(B22,Trial_Cash_Flow!$F$8,"")')
     put(SHEET,'B8','=IF(B22,Trial_Cash_Flow!$AR$8,"")')
     put(SHEET,'B9','=IF(B22,Trial_Cash_Flow!$H$8,"")')
