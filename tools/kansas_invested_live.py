@@ -11,7 +11,8 @@ import tax_policy
 from kansas_annual_preview import FIRST_CASH_ROW, SAVED_UNAVAILABLE, horizon_age_check
 from kansas_market_receipt import CPI_MODE
 from state_policy import (
-    KANSAS_BROKERAGE_FACTS_ROW, KANSAS_INVESTED_LIVE_PREVIEW_SCHEMA, KANSAS_INVESTED_STRESS_PREVIEW_SCHEMA,
+    KANSAS_BROKERAGE_FACTS_ROW, KANSAS_INVESTED_BENEFIT_TRIAL_SCHEMA,
+    KANSAS_INVESTED_LIVE_PREVIEW_SCHEMA, KANSAS_INVESTED_STRESS_PREVIEW_SCHEMA,
     KANSAS_PREVIEW_INPUT_ROWS,
     WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_SCHEMA_CELL,
 )
@@ -22,6 +23,12 @@ _FINANCIAL_PROJECTION_COLUMNS = (
     'V', 'W', 'Y', 'AE', 'AS', 'AT', 'AV', 'BB', 'BC', 'BD', 'BE', 'BF', 'BG', 'BH', 'BN', 'BV', 'BW', 'BY', 'CE', 'CF',
 )
 _TRIAL_STATUS = 'Market_Paths!$AL$7'
+_INVALID_PATH = '"Review the trial year, return or loss carryover"'
+SETTLEMENT_STATUS = ('=IFERROR(IF(J3<>"OK",J3,IF(B3=0,"Choose a paired trial",'
+                     'IF(AND(Trial_Inputs!B70>1,COUNT(Trial_Projection!$AT$6:$AT$130)=Trial_Inputs!B70-1,'
+                     'COUNTIF(Trial_Cash_Flow!$AM$5:$AM$130,"OK")=Trial_Inputs!B70,'
+                     'COUNTIF(Trial_Healthcare!$T$6:$T$130,"Missing*")+COUNTIF(Trial_Healthcare!$T$6:$T$130,"Confirm*")=0),'
+                     f'"OK",{_INVALID_PATH}))),{_INVALID_PATH})')
 
 
 def _market_row_check(row: int) -> str:
@@ -41,22 +48,50 @@ def _market_row_check(row: int) -> str:
     )
 
 
-def _prior_carry_check(model: ModuleType, row: int, closing_column: str) -> str:
+def _prior_carry_check(row: int) -> str:
     """Match the carried federal loss to the prior selected trial funding candidate."""
     # trial_scope remaps both the consumed balance and its source to the trial sheets.
     prior = f'Projection!$BW${row-1}'
+    actual_column = funding_search.detail_column(funding_search.columns(tax_policy)['ClosingFedLoss'])
     source = ('Inputs!$B$127' if row == FIRST_CASH_ROW
-              else model.fd(closing_column, model.group(row - 1) + model.STEPS - 1))
+              else f'Funding_Calc!${actual_column}${1 + (row-6)*funding_search.ROWS}')
     return f'AND(COUNT({prior},{source})=2,{prior}={source})'
 
 
-def configure(model: ModuleType, years: dict[int, KansasWorksheetInputs], inspection: str, *,
-              standard_selector: str | None = None) -> None:
-    """Verify each selected Kansas trial row and expose results only for a complete path."""
-    put = model.put
+def _benefit_inputs() -> str:
+    """Require the same literal-confirmed benefit and claim age in the cloned Inputs."""
+    benefit, trial_benefit = 'Inputs!$B$44', 'Trial_Inputs!$B$44'
+    claim, trial_claim = 'Inputs!$B$45', 'Trial_Inputs!$B$45'
+    return (f'AND(ISNUMBER({trial_benefit}),_xlfn.ISFORMULA({trial_benefit}),'
+            f'{trial_benefit}={benefit},IF({benefit}=0,TRUE(),'
+            f'AND(ISNUMBER({trial_claim}),_xlfn.ISFORMULA({trial_claim}),{trial_claim}={claim})))')
+
+
+def _benefit_year(row: int) -> str:
+    """Check the selected CPI path and the benefit's post-claim high-water mark.
+
+    The enclosing trial_scope compiler maps the logical references to trial sheets.
+    """
+    age, price, index, amount = (f'Projection!${column}${row}' for column in ('C', 'G', 'CG', 'N'))
+    claim, benefit = 'Inputs!$B$45', 'Inputs!$B$44'
+    prior, market = f'Projection!$CG${row-1}', f'Market_Paths!$G${row+1}'
+    linked = f'Market_Paths!$AG${row+1}'
+    expected = f'IF({age}<={claim},{market},MAX({prior},{market}))'
+    return (
+        f'AND(_xlfn.ISFORMULA({amount}),ISNUMBER({amount}),'
+        f'IF({benefit}=0,{amount}=0,'
+        f'AND({age}=Inputs!$B$8+{row-5},COUNT({index},{price},{linked})=3,'
+        f'{price}={market},{index}={linked},_xlfn.ISFORMULA({index}),'
+        f'IF({age}>{claim},ISNUMBER({prior}),TRUE()),'
+        f'ABS({index}-{expected})<=0.000000000001*MAX({index},{expected}),'
+        f'ABS({amount}-IF({age}>={claim},{benefit}*{index},0))'
+        f'<=0.000000000001*MAX(1,{amount},{benefit}*{index}))))'
+    )
+
+
+def inspection_formula(inspection: str, standard_selector: str | None = None, *, social_security: bool = False) -> str:
+    """Require matched opening facts before the trial starts calculating."""
     facts_row = KANSAS_BROKERAGE_FACTS_ROW
-    put('Trial_Inputs', f'A{facts_row}', f'=Inputs!A{facts_row}', 'label')
-    put('Trial_Inputs', f'B{facts_row}', f'=Inputs!B{facts_row}', 'input_active')
     residence, exempt_pension = KANSAS_PREVIEW_INPUT_ROWS
     numeric_facts = (25, 51, 127, exempt_pension)
     linked_facts = ','.join(f'Trial_Inputs!$B${row}=Inputs!$B${row}' for row in numeric_facts)
@@ -68,48 +103,67 @@ def configure(model: ModuleType, years: dict[int, KansasWorksheetInputs], inspec
                f'COUNT({numeric})={len(numeric_facts)},{linked_facts})')
     selector = 'AND(ISNUMBER(B3),B3=INT(B3),B3>=0,B3<=2000)'
     selection_tip = 'Choose a seeded fixed or flexible pair'
-    schema = KANSAS_INVESTED_LIVE_PREVIEW_SCHEMA
     if standard_selector is not None:
         selector = f'AND(ISNUMBER(B3),B3=INT(B3),{standard_selector})'
         selection_tip = 'Choose a listed seeded pair or standard stress'
-        schema = KANSAS_INVESTED_STRESS_PREVIEW_SCHEMA
     checks = (
         ('EXACT(Inputs!B129,"OK")', 'Inputs!B129'),
         (selector, f'"{selection_tip}"'),
         (CPI_MODE, '"Choose fixed or variable inflation"'),
         (matched, '"Check Kansas brokerage tax facts"'),
+        *(((_benefit_inputs(), '"Check Kansas trial benefit and claim age"'),) if social_security else ()),
         (horizon_age_check('$F$3'), '"Check the ages and survivor settings"'),
     )
     gate = inspection.removeprefix('=')
     for condition, message in reversed(checks):
         gate = f'IF({condition},{gate},{message})'
-    put('Market_Paths', 'AL4', f'=IFERROR({gate},"Check Kansas trial inputs")', 'report_caption')
-    put('Market_Paths', 'AL3', SAVED_UNAVAILABLE, 'report_caption')
-    put('Market_Paths', 'BB3', '', 'note')
+    return f'=IFERROR({gate},"Check Kansas trial inputs")'
 
-    put('Tax_Tables', WORKBOOK_STATE_POLICY_SCHEMA_CELL, schema, 'note')
-    put('Risk_Data', 'Z1', 'invalid')
-    put('Risk_Data', 'Z2', schema, 'note')
-    closing_column = funding_search.columns(tax_policy)['ClosingFedLoss']
+
+def fiscal_scope(row: int, facts: KansasWorksheetInputs, *, social_security: bool = False) -> str:
+    """Verify the active market row and its exact consumed prior loss before settlement."""
+    carry = _prior_carry_check(row)
+    checks = (facts.supported_items, _market_row_check(row), carry)
+    if social_security:
+        checks += (_benefit_year(row),)
+    guard = replace(facts, supported_items=f'AND({",".join(checks)})')
+    return kansas_variable_cpi.trial_scope(row, guard)
+
+
+def configure(model: ModuleType, years: dict[int, KansasWorksheetInputs], inspection: str, *,
+              standard_selector: str | None = None, native: bool = False, social_security: bool = False) -> None:
+    """Verify each selected Kansas trial row and expose results only for a complete path."""
+    put = model.put
+    facts_row = KANSAS_BROKERAGE_FACTS_ROW
+    put('Trial_Inputs', f'A{facts_row}', f'=Inputs!A{facts_row}', 'label')
+    put('Trial_Inputs', f'B{facts_row}', f'=Inputs!B{facts_row}', 'input_active')
+    if social_security and (native or standard_selector is None):
+        raise ValueError('Use the dedicated macro-free benefit trial with the standard selector.')
+    put('Market_Paths', 'AL4', inspection_formula(inspection, standard_selector, social_security=social_security), 'report_caption')
+    if not native:
+        schema = (KANSAS_INVESTED_STRESS_PREVIEW_SCHEMA if standard_selector is not None
+                  else KANSAS_INVESTED_LIVE_PREVIEW_SCHEMA)
+        if social_security:
+            schema = KANSAS_INVESTED_BENEFIT_TRIAL_SCHEMA
+        put('Market_Paths', 'AL3', SAVED_UNAVAILABLE, 'report_caption')
+        put('Market_Paths', 'BB3', '', 'note')
+        put('Tax_Tables', WORKBOOK_STATE_POLICY_SCHEMA_CELL, schema, 'note')
+        put('Risk_Data', 'Z1', 'invalid')
+        put('Risk_Data', 'Z2', schema, 'note')
+    columns = _FINANCIAL_PROJECTION_COLUMNS + (('AH', 'AI', 'AK') if social_security else ())
     for row, facts in years.items():
-        carry = _prior_carry_check(model, row, closing_column)
-        guard = replace(facts, supported_items=f'AND({facts.supported_items},{_market_row_check(row)},{carry})')
         address = kansas_variable_cpi.funding_check_address(row)
-        put('Trial_Funding_Calc', address, kansas_variable_cpi.trial_scope(row, guard), 'note')
+        put('Trial_Funding_Calc', address, fiscal_scope(row, facts, social_security=social_security), 'note')
         ready = kansas_variable_cpi.fiscal_ready(row)
-        for column in _FINANCIAL_PROJECTION_COLUMNS:
+        for column in columns:
             field = f'{column}{row}'
             value = model.cells['Trial_Projection'][field].removeprefix('=')
             put('Trial_Projection', field, f'=IF({ready},{value},"")')
 
     put('Market_Paths', 'AK7', 'Trial settlement', 'label')
-    invalid_path = '"Review the trial year, return or loss carryover"'
-    put('Market_Paths', 'AL7', '=IFERROR(IF(J3<>"OK",J3,IF(B3=0,"Choose a paired trial",'
-        'IF(AND(Trial_Inputs!B70>1,COUNT(Trial_Projection!$AT$6:$AT$130)=Trial_Inputs!B70-1,'
-        'COUNTIF(Trial_Cash_Flow!$AM$5:$AM$130,"OK")=Trial_Inputs!B70,'
-        'COUNTIF(Trial_Healthcare!$T$6:$T$130,"Missing*")+COUNTIF(Trial_Healthcare!$T$6:$T$130,"Confirm*")=0),'
-        f'"OK",{invalid_path}))),{invalid_path})',
-        'report_caption')
+    put('Market_Paths', 'AL7', SETTLEMENT_STATUS, 'report_caption')
+    if native:
+        return
     for address, value in tuple(model.cells['Risk_Trials'].items()):
         _, row = coordinate_from_string(address)
         if row == 7 and address not in ('A7', 'B7', 'C7') and isinstance(value, str) and value.startswith('='):

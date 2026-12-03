@@ -415,7 +415,7 @@ In the working Single case, $74.275 of prior bills carries into 2028. The $1,200
 
 #### Missouri prepared age-65 worksheet
 
-The private macro-free worksheet reprices the two selected draws from the ordered transition. It checks the calculated 2027 close against the 2028 opening and adds each confirmed 2028 healthcare amount once to the other current bills. **Missouri 2028** shows the confirmed costs and senior eligibility by owner, the regular standard deduction with its indexed age amount, and the separate federal deduction. The prepared receipt compares both sets of formula results with the independent settlement. [Build and verify](../../tests/README.md#verify-the-prepared-missouri-age-65-worksheet)
+The private macro-free worksheet reprices the two selected draws from the ordered transition. It checks the calculated 2027 close against the 2028 opening and adds each confirmed 2028 healthcare amount once to the other current bills. **Missouri 2028** shows the confirmed costs and senior eligibility by owner, the regular standard deduction with its indexed age amount, and the separate federal deduction. The prepared receipt checks both years and the three displayed deduction and AMT amounts against the independent settlement. Both indexed age amounts must fit whole cents. [Build and verify](../../tests/README.md#verify-the-prepared-missouri-age-65-worksheet)
 
 Missouri uses the indexed regular federal standard deduction. The separate $6,000 per eligible owner reduces regular federal taxable income. The AMT calculation starts from ordinary AGI before either deduction and then applies the indexed exemption. The $75,000 cash limit keeps the prepared case at or below the first federal senior phaseout threshold. The 2028 Missouri chart remains a forecast. [2027 federal source](https://www.irs.gov/irb/2026-48_irb) · [Federal senior deduction](https://uscode.house.gov/us/usc/t26/s151/) · [Federal AMT form lines 1a–2a](https://www.irs.gov/pub/irs-prior/f6251--2025.pdf) · [Missouri standard deduction](https://revisor.mo.gov/main/OneSection.aspx?section=143.131)
 
@@ -437,7 +437,9 @@ In this private macro-free workbook, edit **Other current bills** on **Missouri 
 
 Calc reconciled the first funded draw on both sides of the $50,000 cliff and the least unpaid case when access ended one cent above it. It also matched a working Single case and a retiring Joint case with two newly eligible owners. Results were withheld for changed eligibility or healthcare, a changed interval boundary, detached cash or healthcare links, malformed spending, and changed selected tax or draw. [Live worksheet tests](../../tests/test_risk_missouri_age65_live_worksheet.py)
 
-The shared workbook still uses its existing private Missouri mode. Shared admission needs a dated age-65 continuation and negative state-switch checks. Live age-65 Mac Excel saves, Medicare calculations, lower-income retired Single, later senior years, markets and public admission remain open. Windows remains unverified.
+Mac Excel saved and reopened four fictional live age-65 worksheets. Three checks matched the spouse draw and 2029 opening. The omitted healthcare case withheld the 2028 results. [Mac evidence](state-expansion-plan.md#missouri-live-age-65-mac-evidence)
+
+The shared workbook still needs a dated age-65 continuation and state-switch checks. Medicare calculations, lower-income retired Single, later senior years, market trials and public release remain open. Windows remains unverified.
 
 #### Missouri shared age-65 donor
 
@@ -543,7 +545,7 @@ The separate macro-free compiler builds one settlement tab per confirmed cash ye
 
 Calc repriced all five cash years in four fictional cases. Owner age, draw cents, access, and closing balances match the independent settlement exactly. Taxes, payments and carried cash and debts match within $0.00000001. Changing the Single retirement budget from $16,000 to $15,800 recomputed all five years and lowered its 2031 unpaid bills to $9,300. Changing the state, filing profile, 2030 access, 2031 year or index, or entering a fraction of a cent in a budget withholds results. An overwritten 2030 opening formula withholds 2030 and 2031. Restoring Missouri after switching to Florida restores the matching results. [Calc comparison](../../tests/test_risk_missouri_ordered_horizon_workbook.py)
 
-The two prior two-year modes and the third-year mode produced the same workbook package contents on matched inputs. Mac Excel remains open for the private live workbook. Broader ages and income, official state updates, market runs and public release require their own verification.
+The two prior two-year modes and the third-year mode produced the same workbook package contents on matched inputs. Mac Excel saved and reopened four fictional private live workbooks and verified all 20 cash years. Broader ages and income, official state updates, market runs and public release require their own verification. Windows remains unverified. [Saved Mac checks](../../tests/README.md#verify-the-private-live-missouri-workbook)
 
 #### Missouri proposed-draw worksheet
 

@@ -8,6 +8,7 @@ from openpyxl import Workbook as TestBook
 from openpyxl.utils import get_column_letter
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from state_catalog import ORDERED_OREGON_COMMON_MEDICARE_SCHEMA
 from workbook_recalc import recalculate
 from xlsx_read import Workbook
 
@@ -47,6 +48,8 @@ def add_case(test, source, case, *, ira=True, depleted=False, rates=()):
         get(name)[address] = '=' + formula
 
     inputs = get(INPUT)
+    if 'Inputs' in test.sheetnames:
+        inputs['B136'] = test['Inputs']['B136'].value
     inputs['B70'], inputs['B28'], inputs['B90'] = len(ACTIVE), 1 if ira else 2, .25
     for address, value in {'B25': 400, 'B26': 800, 'B27': 1200, 'B31': 160, 'B51': 200}.items():
         inputs[address] = 0 if depleted else value
@@ -71,24 +74,34 @@ def calculate(test, folder, label, office):
     return recalculate(source, out, folder / (label + '-profile'), office, 90)
 
 
-def test_book():
+def test_book(*, shared_retirement: bool = False) -> TestBook:
+    """Provide the state route and sheet references used by the copied formulas."""
     test = TestBook()
     test.remove(test.active)
+    if shared_retirement:
+        # Use the general Texas branch. The other sheets are referenced in
+        # route checks but do not supply the test's synthetic account flows.
+        test.create_sheet('Inputs')['B136'] = 'TX'
+        for name in ('Missouri Retirement Receipt', 'Oregon Credit Inputs', 'Oregon Trial 2027',
+                     'Oregon Trial 2028', 'Oregon Trial Medicare', 'Oregon Medicare 2030', 'Trial_Funding_Calc'):
+            test.create_sheet(name)
     return test
 
 
 def verify(workbook, office):
     with TemporaryDirectory() as temp, Workbook(workbook) as original:
         folder = Path(temp)
+        shared_retirement = ('Risk_Data' in original.parts
+                             and original['Risk_Data']['Z2'].value == ORDERED_OREGON_COMMON_MEDICARE_SCHEMA)
         # One prior trial returns to the same closing amount after a temporary market change.
         # The other finishes with a different balance. Both tails are frozen below.
-        old = test_book()
+        old = test_book(shared_retirement=shared_retirement)
         add_case(old, original, 'returns', rates=((7, .25), (8, -.2)))
         add_case(old, original, 'gains', rates=((7, .25),))
         prior_path = calculate(old, folder, 'prior', office)
         old.close()
 
-        current = test_book()
+        current = test_book(shared_retirement=shared_retirement)
         clean = ('ira', 'workplace', 'flat', 'zero')
         add_case(current, original, 'ira', rates=((7, .25), (9, -.2)))
         add_case(current, original, 'workplace', ira=False, rates=((7, .25),))

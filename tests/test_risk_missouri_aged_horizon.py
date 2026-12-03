@@ -13,6 +13,13 @@ import test_risk_missouri_2029_age65 as earlier_cases
 from test_risk_missouri_ordered_age65 import JOINT, SINGLE
 
 
+JOINT_INPUTS = {
+    **JOINT, 'E26': 185_000, 'E53': 67, 'A75': '2030 repair', 'B75': 2030, 'C75': 432.10,
+    'A76': '2031 repair', 'B76': 2031, 'C76': 789.01,
+}
+SINGLE_INPUTS = {**SINGLE, 'D10': 69, 'D53': 68}
+
+
 class MissouriAgedHorizonTests(TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -28,15 +35,15 @@ class MissouriAgedHorizonTests(TestCase):
             (2030, '1.074', (66, 67), (Decimal('1300.01'), Decimal('1799.99'))),
             (2031, '1.100', (67, 68), (Decimal('1500.02'), Decimal('1749.98'))),
         ))
+        cls.single_2029 = replace(cls.cases.joint_2029, year_end_ages=(66,), healthcare_by_owner=(Decimal('1499.99'),))
+        cls.single_years = tuple(replace(row, year_end_ages=(67 + i,), healthcare_by_owner=(Decimal(1600 + i * 200),),
+                                         access=Decimal(0)) for i, row in enumerate(cls.joint_years))
 
     def test_joint_carries_each_actual_owner_reserve_and_expense_into_later_years(self) -> None:
         """Spend through the owned account and carry the remaining unpaid cash obligation exactly."""
         with TemporaryDirectory() as directory:
             source = Path(directory) / 'joint.xlsm'
-            self.ex.seeds().write(source, {
-                **JOINT, 'E26': 185_000, 'E53': 67, 'A75': '2030 repair', 'B75': 2030, 'C75': 432.10,
-                'A76': '2031 repair', 'B76': 2031, 'C76': 789.01,
-            })
+            self.ex.seeds().write(source, JOINT_INPUTS)
             prior = prepare_missouri_age65_draw_certificate(
                 source, self.ex.forecast, self.ex.joint_2027, self.ex.joint_2028, access_2028=Decimal(60_000),
             )
@@ -70,10 +77,8 @@ class MissouriAgedHorizonTests(TestCase):
         """Verify distinct deductions, fractional arrears and unsupported facts."""
         with TemporaryDirectory() as directory:
             source = Path(directory) / 'single.xlsm'
-            self.ex.seeds().write(source, {**SINGLE, 'D10': 69, 'D53': 68})
-            latest = replace(self.cases.joint_2029, year_end_ages=(66,), healthcare_by_owner=(Decimal('1499.99'),))
-            years = tuple(replace(item, year_end_ages=(67 + i,), healthcare_by_owner=(Decimal(1600 + i * 200),),
-                                  access=Decimal(0)) for i, item in enumerate(self.joint_years))
+            self.ex.seeds().write(source, SINGLE_INPUTS)
+            latest, years = self.single_2029, self.single_years
             prior = prepare_missouri_age65_draw_certificate(
                 source, self.ex.forecast, self.ex.single_2027, self.ex.single_2028, access_2028=Decimal(0),
             )

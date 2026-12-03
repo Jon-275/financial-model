@@ -41,7 +41,7 @@ def _receipt(
 
 
 def _prior_close_controls(year: int) -> dict[str, tuple[str, bool]]:
-    """Reconcile the preceding raw close against its selected draw and payment priorities."""
+    """Check the preceding cash close, payment priorities, and both closing owner balances."""
     preceding, opening = year - 1, year - 2
     source_calc = CALC if opening == 2027 else f'MO {opening} Calculation'
     case, previous, calc, search = (
@@ -54,7 +54,8 @@ def _prior_close_controls(year: int) -> dict[str, tuple[str, bool]]:
         'B34': f'MAX(0,{search}K4)',
         'B35': f'MAX(0,({due_tax})-({available}))',
         'C35': f'MAX(0,({due_bills})-MAX(0,({available})-({due_tax})))',
-        **{f'{col}39': f'ROUND(({case}{col}12-{case}{col}14)*100,0)' for col in 'BC'},
+        'B39': f'ROUND(({case}B12-{case}B14)*100,0)',
+        'C39': f'ROUND(({case}C12-{case}C14)*100,0)',
     }
     return {f'{calc}{address}': (expression, True) for address, expression in expected.items()}
 
@@ -98,6 +99,7 @@ def _current_sheets(
     controls = {f'{case}{cell}': (str(value), False) for cell, value in fixed.items()}
     controls.update({f'{case}{cell}': (source, True) for cell, source in links.items()})
     controls.update(_prior_close_controls(year))
+    # The admitted index leaves the published federal basis in whole cents.
     for address in _BASIS_CELLS:
         expected = original_2027[address]
         indexed = address in _INDEXED_FEDERAL

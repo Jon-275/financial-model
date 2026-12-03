@@ -90,7 +90,8 @@ def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool 
                   with_single_native_profile: bool = False, with_irmaa_history: bool = False,
                   with_oregon_preview: bool = False, with_oregon_settlement: bool = False,
                   with_oregon_marketplace: bool = False, with_oregon_state_details: bool = False,
-                  with_oregon_ira_credit: bool = False, with_kansas_trial: bool = False) -> None:
+                  with_oregon_ira_credit: bool = False, with_kansas_trial: bool = False,
+                  with_shared_kansas_trial: bool = False) -> None:
     """Instantiate the compiled financial formulas; do not maintain a second policy."""
     for source, target in MODEL_SHEETS.items():
         if source == 'Inputs':
@@ -109,6 +110,8 @@ def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool 
                 rows = (*rows, *oregon_state_details.IRA_CREDIT_ROWS)
             if with_kansas_trial:
                 rows = (*rows, WORKBOOK_JURISDICTION_ROW, *KANSAS_PREVIEW_INPUT_ROWS)
+            if with_shared_kansas_trial:
+                rows = (*rows, *state_catalog.KANSAS_CANONICAL_ROWS)
             for row in rows:
                 if row in investment_results.RETIRED_ROWS:
                     continue
@@ -135,7 +138,7 @@ def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool 
             if (with_oregon_preview and source == 'Funding_Calc' and isinstance(value, str)
                     and value.startswith(f"='{oregon_workbook.SHEET}'!")):
                 value = '=""'
-            if with_kansas_trial and source == 'Projection':
+            if (with_kansas_trial or with_shared_kansas_trial) and source == 'Projection':
                 column = address.rstrip('0123456789')
                 address = f'{TRIAL_BASIS_COLUMNS.get(column, column)}{row}'
             m.put(target,address,_rename(value),style)
@@ -193,7 +196,8 @@ def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
                           with_filing_identity: bool = False, with_filing_candidate: bool = False,
                           with_multi_state_pilot: bool = False, with_state_filing_preview: bool = False,
                           with_state_filing_runtime: bool = False, with_state_catalog: bool = False,
-                          with_oregon_full_horizon: bool = False, with_kansas_stresses: bool = False) -> None:
+                          with_oregon_full_horizon: bool = False, with_kansas_stresses: bool = False,
+                          with_shared_kansas_trial: bool = False, with_invested_kansas_trial: bool = False) -> None:
     """Author the selected trial calendar and the applicable input checks."""
     put = lambda a,v,s=None:m.put(MARKET,a,v,s)
     put('A1','Market path and annual prices','detail_title')
@@ -313,6 +317,8 @@ def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
             result = f'IF(AND({random},Risk_Settings!$B$31=0),{nominal},{sample})'
             if account == 0 and with_oregon_full_horizon:
                 result = f'IF({oregon_workbook.ACTIVE},0,{result})'
+            if account == 0 and with_shared_kansas_trial and not with_invested_kansas_trial:
+                result = f'IF(EXACT(Inputs!$B$136,"KS"),0,{result})'
             if account == 0 and with_kansas_stresses:
                 result = '0'
             emit(L(27+account),result,'percent_active')
@@ -473,7 +479,8 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
               with_oregon_settlement: bool = False, with_oregon_full_horizon: bool = False,
               with_oregon_marketplace: bool = False, with_oregon_state_details: bool = False,
               with_oregon_ira_credit: bool = False, with_kansas_trial: bool = False,
-              with_kansas_stresses: bool = False, with_kansas_native: bool = False) -> None:
+              with_kansas_stresses: bool = False, with_kansas_native: bool = False,
+              with_shared_kansas_trial: bool = False, with_invested_kansas_trial: bool = False) -> None:
     """Build the trial ledger while retaining the release guard in verification mode."""
     if with_filing_identity and not (with_state_policy and with_single_native_profile and with_irmaa_history):
         raise ValueError('Native filing identity requires the guarded California diagnostic with dated Medicare history.')
@@ -499,20 +506,26 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
         raise ValueError('Use the separate Kansas household trial preview.')
     if with_kansas_stresses and not with_kansas_trial:
         raise ValueError('Kansas stresses require the separate Kansas household trial preview.')
+    if with_invested_kansas_trial and not with_shared_kansas_trial:
+        raise ValueError('Use the macro-free shared Kansas inspection.')
     if with_kansas_native and not with_kansas_stresses:
         raise ValueError('Native Kansas requires the qualified standard stress workbook.')
+    if with_shared_kansas_trial and not (with_oregon_full_horizon and with_state_filing_preview and not with_kansas_trial):
+        raise ValueError('Shared Kansas trials require the guarded ordered catalog.')
     _settings(m)
     _clone_annual(m, baseline, with_state_policy=with_state_policy,
                   with_single_native_profile=with_single_native_profile, with_irmaa_history=with_irmaa_history,
                   with_oregon_preview=with_oregon_preview, with_oregon_settlement=with_oregon_settlement,
                   with_oregon_marketplace=with_oregon_marketplace, with_oregon_state_details=with_oregon_state_details,
-                  with_oregon_ira_credit=with_oregon_ira_credit, with_kansas_trial=with_kansas_trial)
+                  with_oregon_ira_credit=with_oregon_ira_credit, with_kansas_trial=with_kansas_trial,
+                  with_shared_kansas_trial=with_shared_kansas_trial)
     _calendar_and_returns(m, with_state_policy=with_state_policy, with_single_native_profile=with_single_native_profile,
                           with_irmaa_history=with_irmaa_history, with_filing_identity=with_filing_identity,
                           with_filing_candidate=with_filing_candidate, with_multi_state_pilot=with_multi_state_pilot,
                           with_state_filing_preview=with_state_filing_preview,
                           with_state_filing_runtime=with_state_filing_runtime, with_state_catalog=with_state_catalog,
-                          with_oregon_full_horizon=with_oregon_full_horizon, with_kansas_stresses=with_kansas_stresses)
+                          with_oregon_full_horizon=with_oregon_full_horizon, with_kansas_stresses=with_kansas_stresses,
+                          with_shared_kansas_trial=with_shared_kansas_trial, with_invested_kansas_trial=with_invested_kansas_trial)
     if with_oregon_preview:
         m.put(MARKET, 'AL3', state_catalog.OREGON_MARKET_DISABLED, 'report_caption')
         original = filing_inspection_formula(with_state_policy=with_state_policy,

@@ -6,8 +6,10 @@ from unittest import TestCase
 
 import test_risk_missouri_2027_funding as funding_cases
 from risk_engine.missouri_annual import (
-    MissouriAnnualOpening, MissouriAnnualSettlement, MissouriOpeningOwner, settle_missouri_2027_annual,
+    MissouriAnnualOpening, MissouriAnnualSettlement, MissouriOpeningOwner, pay_missouri_cash,
+    _settle_missouri_annual, settle_missouri_2027_annual,
 )
+from risk_engine.missouri_cash_intervals import CashIntervalEvidence, select_cash_cent
 from risk_engine.missouri_cash_oracle import settle_missouri_2027_cash
 
 
@@ -37,6 +39,79 @@ class MissouriAnnualTests(TestCase):
         for source, draw, next_owner in zip(opening.owners, owner_draws, later.owners, strict=True):
             self.assertEqual((next_owner.owner_number, next_owner.age), (source.owner_number, source.age + 1))
             self.assertEqual(source.balance, draw + next_owner.balance)
+
+    def test_exact_cash_payment_preserves_partial_prior_bills_after_owner_advance(self) -> None:
+        """Keep prior bills ahead of current bills and carry exact fractions."""
+        opening = MissouriAnnualOpening(
+            year=2027, filing='Single', owners=(MissouriOpeningOwner(1, 61, Decimal('10000')),),
+            cash=Decimal('.50'), tax_payable=Decimal('1.123'), bills_payable=Decimal('3.831'),
+        )
+        prepayment = MissouriAnnualOpening(
+            year=2028, filing='Single', owners=(MissouriOpeningOwner(1, 62, Decimal('9990.25')),),
+            cash=Decimal('5.678'),
+        )
+        paid, close = pay_missouri_cash(opening, prepayment, Decimal('2.25'), Decimal('4.12'))
+        self.assertEqual(paid, (Decimal('1.123'), Decimal('2.25'), Decimal('2.305'), Decimal(0)))
+        self.assertEqual((close.cash, close.tax_payable, close.bills_payable),
+                         (Decimal(0), Decimal(0), Decimal('5.646')))
+        self.assertEqual((close.year, close.filing, close.owners),
+                         (prepayment.year, prepayment.filing, prepayment.owners))
+
+    def test_confirmed_single_draw_floor_precedes_optional_search(self) -> None:
+        """Price the supplied whole-cent floor and keep an up-to-date account balance."""
+        opening = MissouriAnnualOpening(
+            year=2027, filing='Single', owners=(MissouriOpeningOwner(1, 61, Decimal('10000')),),
+        )
+        case = (self.funding.brackets, self.funding.tables, opening,
+                self.funding.income(16_602, .10), (self.funding.owner(16_602, accessible=.02),))
+        unchanged = settle_missouri_2027_annual(*case, first_owner=1, bills_due_cents=1_660_170)
+        annual = _settle_missouri_annual(
+            *case, first_owner=1, bills_due_cents=1_660_170, minimum_draw_cents=1, capture_intervals=True,
+        )
+        self.assertEqual(unchanged.funding.owner_draw_cents, (0,))
+        self.assertEqual(annual.funding.owner_draw_cents, (1,))
+        self.assertEqual(annual.minimum_draw_cents, 1)
+        self.assertEqual(annual.funding.intervals[0].first_cent, 1)
+        self.assertEqual(annual.next_opening.owners[0].balance, Decimal('9999.99'))
+        self.assert_closed(annual)
+        for invalid in (3, -1, True):
+            with self.subTest(minimum=invalid), self.assertRaisesRegex(ValueError, 'accessible whole cents'):
+                _settle_missouri_annual(
+                    *case, first_owner=1, bills_due_cents=1_660_170, minimum_draw_cents=invalid,
+                )
+
+    def test_draw_search_clips_interval_evidence_to_the_confirmed_floor(self) -> None:
+        """Skip inaccessible cents and find the first funded point across intervals."""
+        margins = {4: '-2', 5: '-1', 6: '-.30', 7: '.01', 8: '.50'}
+        evidence: list[CashIntervalEvidence] = []
+        result = select_cash_cent(
+            ((0, 3), (3, 6), (6, 9)), lambda cents: Decimal(margins[cents]),
+            minimum_cents=4, evidence=evidence,
+        )
+        self.assertEqual(result, (7, Decimal('.01')))
+        self.assertEqual(tuple((span.first_cent, span.last_cent) for span in evidence), ((4, 5), (6, 8)))
+
+    def test_joint_draw_floor_keeps_the_actual_owner(self) -> None:
+        """Price the second owner's required cash and reject a second active account."""
+        opening = MissouriAnnualOpening(
+            year=2027, filing='MFJ',
+            owners=(MissouriOpeningOwner(1, 61, Decimal('10000')), MissouriOpeningOwner(2, 61, Decimal('12000'))),
+        )
+        first = self.funding.owner(16_602, accessible=0)
+        second = self.funding.owner(16_600, opening=12_000, accessible=.02, owner_number=2)
+        case = self.funding.brackets, self.funding.tables, opening, self.funding.income(33_202, .10)
+        settlement = _settle_missouri_annual(
+            *case, (first, second), first_owner=2, bills_due_cents=3_320_170, minimum_draw_cents=2,
+        )
+        self.assertEqual(settlement.funding.owner_draw_cents, (0, 2))
+        self.assertEqual(tuple(owner.balance for owner in settlement.next_opening.owners),
+                         (Decimal('10000'), Decimal('11999.98')))
+        self.assert_closed(settlement)
+        with self.assertRaisesRegex(ValueError, 'one traditional account owner'):
+            _settle_missouri_annual(
+                *case, (replace(first, accessible_balance=.01), second), first_owner=2,
+                bills_due_cents=3_320_170, minimum_draw_cents=2,
+            )
 
     def test_single_exact_payment_consumes_precise_prior_carry(self) -> None:
         """Two taxable dollars plus payroll cost exactly thirty cents."""

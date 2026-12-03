@@ -26,6 +26,7 @@ from risk_engine.oregon_projection import OregonProjectionYear
 from risk_engine.scenario import _allocation
 from state_catalog import ORDERED_NATIVE_EDITOR, ORDERED_NATIVE_SCHEMA, ORDERED_PREVIEW_EDITOR, ORDERED_PREVIEW_SCHEMA
 from state_catalog import (
+    KANSAS_MARKETPLACE_EDITOR, KANSAS_MARKETPLACE_TRIAL_SCHEMA,
     ORDERED_MARKETPLACE_NATIVE_EDITOR, ORDERED_MARKETPLACE_NATIVE_SCHEMA, ORDERED_MARKETPLACE_PREVIEW_EDITOR,
     ORDERED_MARKETPLACE_PREVIEW_SCHEMA, ORDERED_RETIREMENT_GUARD_EDITOR, ORDERED_RETIREMENT_GUARD_SCHEMA, OREGON_PREVIEW_SCHEMA,
     ORDERED_IRA_CREDIT_PREVIEW_EDITOR, ORDERED_IRA_CREDIT_PREVIEW_SCHEMA,
@@ -407,10 +408,12 @@ def read_catalog_oregon_facts(raw: Workbook, cached: Workbook | None) -> OregonM
     return _read_market_preflight(raw, cached, ORDERED_PREVIEW_EDITOR, ORDERED_PREVIEW_SCHEMA)
 
 
-def read_catalog_marketplace_facts(raw: Workbook, cached: Workbook | None) -> OregonMarketPreflight:
+def read_catalog_marketplace_facts(raw: Workbook, cached: Workbook | None, *,
+                                   with_kansas: bool = False) -> OregonMarketPreflight:
     """Check actual active and stress inputs for the shared Marketplace preview."""
-    return _read_market_preflight(raw, cached, ORDERED_MARKETPLACE_PREVIEW_EDITOR,
-                                  ORDERED_MARKETPLACE_PREVIEW_SCHEMA, marketplace=True)
+    editor, schema = ((KANSAS_MARKETPLACE_EDITOR, KANSAS_MARKETPLACE_TRIAL_SCHEMA) if with_kansas else
+                      (ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_MARKETPLACE_PREVIEW_SCHEMA))
+    return _read_market_preflight(raw, cached, editor, schema, marketplace=True)
 
 
 def read_catalog_marketplace_native_facts(raw: Workbook, cached: Workbook | None) -> OregonMarketPreflight:

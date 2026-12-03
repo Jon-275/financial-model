@@ -18,6 +18,7 @@ from openpyxl.utils.cell import column_index_from_string, get_column_letter, ran
 from lxml import etree
 
 import input_order
+import state_catalog
 from filing_profile import PROFILE_ROW
 from funding_search import ROWS as FUNDING_ROWS_PER_YEAR
 from multi_state_native_acceptance import _completed_batch, check_hidden_risk_results
@@ -219,7 +220,7 @@ def annual_rows(cached: object, inputs: dict, expenses: dict[int, float], tax: d
 
 
 def read_source(binary: bytes, *, shared: bool = False, marketplace: bool = False,
-                marketplace_native: bool = False) -> Source:
+                marketplace_native: bool = False, with_kansas: bool = False) -> Source:
     """Read actual raw and cached annual facts from the same immutable v7 data."""
     digest = sha256(binary).hexdigest()
     with (closing(load_workbook(BytesIO(binary), read_only=True, keep_links=False)) as raw,
@@ -227,10 +228,15 @@ def read_source(binary: bytes, *, shared: bool = False, marketplace: bool = Fals
         ordered = input_order.SHEET in raw.sheetnames
         has_coverage = marketplace or marketplace_native
         editor = ''
+        if with_kansas and (not marketplace or marketplace_native):
+            raise ValueError('Use the macro-free shared Marketplace preview for Kansas catalog checks.')
         if has_coverage:
-            read_facts = read_catalog_marketplace_native_facts if marketplace_native else read_catalog_marketplace_facts
-            facts = read_facts(raw, cached)
-            editor = ORDERED_MARKETPLACE_NATIVE_EDITOR if marketplace_native else ORDERED_MARKETPLACE_PREVIEW_EDITOR
+            if marketplace_native:
+                facts = read_catalog_marketplace_native_facts(raw, cached)
+                editor = ORDERED_MARKETPLACE_NATIVE_EDITOR
+            else:
+                facts = read_catalog_marketplace_facts(raw, cached, with_kansas=with_kansas)
+                editor = state_catalog.KANSAS_MARKETPLACE_EDITOR if with_kansas else ORDERED_MARKETPLACE_PREVIEW_EDITOR
             input_source = OrderedInputWorkbook(raw, versions=(editor,))
         elif ordered:
             facts = read_ordered_market_facts(raw, cached, shared=shared)
@@ -238,14 +244,16 @@ def read_source(binary: bytes, *, shared: bool = False, marketplace: bool = Fals
             input_source = OrderedInputWorkbook(raw, versions=(editor,))
         else:
             input_source = raw
-        schema = (ORDERED_MARKETPLACE_NATIVE_SCHEMA if marketplace_native else
+        schema = (state_catalog.KANSAS_MARKETPLACE_TRIAL_SCHEMA if with_kansas else
+                  ORDERED_MARKETPLACE_NATIVE_SCHEMA if marketplace_native else
                   ORDERED_MARKETPLACE_PREVIEW_SCHEMA if marketplace else SHARED_SCHEMA if shared else
                   ORDERED_SCHEMA if ordered else SCHEMA)
         policy_marker = () if marketplace else (('Tax_Tables', POLICY_VERSION_CELL, POLICY_VERSION),)
         for name, address, expected in (
             ('Risk_Data', 'Z2', schema),
             ('Risk_Data', 'Z4', ENGINE),
-            ('Tax_Tables', WORKBOOK_STATE_POLICY_SCHEMA_CELL, OREGON_WORKBOOK_SCHEMA),
+            ('Tax_Tables', WORKBOOK_STATE_POLICY_SCHEMA_CELL,
+             state_catalog.KANSAS_WORKBOOK_SCHEMA if with_kansas else OREGON_WORKBOOK_SCHEMA),
             ('Tax_Tables', OREGON_VERSION_CELL, OREGON_POLICY.version), *policy_marker,
             ('Projection', 'CF4', 'Basis added to retained investments'),
             ('Inputs', 'A13', 'Annual wage growth'), ('Inputs', 'B136', 'OR'), ('Inputs', 'B147', 'OK'),
