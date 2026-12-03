@@ -355,6 +355,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_oregon_live_annual.py'
           python -m unittest discover -s tests -p 'test_risk_oregon_live_trial.py'
           python -m unittest discover -s tests -p 'test_risk_oregon_live_medicare_2029.py'
+          python -m unittest discover -s tests -p 'test_risk_shared_cash_kansas_settlement.py'
 
   oregon_sampled_market_calc:
     name: Oregon sampled-market calculations

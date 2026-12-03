@@ -147,7 +147,7 @@ def main():
         private_oregon_annual = risk_schema in (
             state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA,
             state_catalog.ORDERED_SHARED_OR_KS_TRIAL_SCHEMA,
-            state_catalog.ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA,
+            *state_catalog.ORDERED_OR_KS_MEDICARE_SCHEMAS,
             state_catalog.ORDERED_OREGON_SAMPLED_CPI_SCHEMA,
             state_catalog.ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA,
             state_catalog.ORDERED_OREGON_COMMON_CPI_SCHEMA,
@@ -176,7 +176,7 @@ def main():
             state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
             state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA,
             state_catalog.ORDERED_SHARED_OR_KS_TRIAL_SCHEMA,
-            state_catalog.ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA,
+            *state_catalog.ORDERED_OR_KS_MEDICARE_SCHEMAS,
             state_catalog.ORDERED_OREGON_SAMPLED_CPI_SCHEMA,
             state_catalog.ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA,
             state_catalog.ORDERED_OREGON_COMMON_CPI_SCHEMA,

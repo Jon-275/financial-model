@@ -121,7 +121,7 @@ def _equity(sleeve: str) -> str:
     return f'SUM(INDEX({block},1+{profile}):INDEX({block},2+{profile}))'
 
 
-def _admit(model: ModuleType) -> None:
+def _admit(model: ModuleType, schema: str) -> None:
     """Use the Oregon guard only for Oregon and keep every other inspection route."""
     covered = (f'Inputs!$B${row}=Trial_Inputs!$B${row}' for row in (160,161,162,163))
     duration = 'Risk_Settings!$B$5'
@@ -130,7 +130,7 @@ def _admit(model: ModuleType) -> None:
             f'{_same(_equity("B"),"0")},{_same(_equity("C"),"1")}),TRUE())')
     choice = ','.join(_same(_CONTROL,str(code)) for code in (1,2001,2201))
     checks = (
-        route.ACTIVE,route.READY,route._schema_check(SCHEMA),_literal(_CONTROL),f'OR({choice})',
+        route.ACTIVE,route.READY,route._schema_check(schema),_literal(_CONTROL),f'OR({choice})',
         'Inputs!$B$129="OK"','Inputs!$B$130=2026','Inputs!$B$70=3','Inputs!$B$53=Inputs!$B$8+2',
         route.Selection(2027).ready(),route.Selection(2028).ready(),
         *(_literal(f'Risk_Settings!$B${row}') for row in (29,31,32)),
@@ -140,6 +140,11 @@ def _admit(model: ModuleType) -> None:
     paths = model.cells['Market_Paths']
     original = paths['AL4'][1:]
     check = f'IFERROR(IF(AND({",".join(checks)}),"OK","{_FAILURE}"),"{_FAILURE}")'
+    if schema != SCHEMA:
+        # Keep the combined Oregon and Kansas selector under Excel's formula limit.
+        bank = route.Selection(route.FIRST_YEAR, trial=True).sheet
+        model.put(bank, 'J4', f'={check}')
+        check = f"'{bank}'!$J$4"
     model.put('Market_Paths','AL4',f'=IF({route.STATE},{check},{original})','report_caption')
     model.put('Market_Paths','J3',f'=IF({route.STATE},AL4,{paths["J3"][1:]})','report_caption')
     instructions = 'Enter 1, 2001 or 2201 and review Oregon Trial Detail.'
@@ -232,9 +237,9 @@ def guard_capture_sources(model: ModuleType, ready: str) -> None:
             model.put(DETAIL,f'{column}{row}',f'=IF({ready},{sheet}!{field}{source},"")',style)
 
 
-def configure(model: ModuleType, baseline: Workbook, years: dict[int,Year]) -> None:
+def configure(model: ModuleType, baseline: Workbook, years: dict[int,Year], *, schema: str = SCHEMA) -> None:
     """Use the exact trial certificates and keep all saved and other-state gates."""
-    _admit(model)
+    _admit(model, schema)
     selections = (_bank(model,years[2027],years,6),_bank(model,years[2028],years,7))
     _bind(model,selections)
     route.withhold_incomplete(model,baseline,scope='live trial')
