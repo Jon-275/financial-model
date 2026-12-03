@@ -29,6 +29,12 @@ SINGLE_REGION = replace(SINGLE, yearly=(
 
 @skipUnless(SOFFICE, 'LibreOffice verifies the shared settlement')
 class SharedCombinedRouteTests(TestCase):
+    def check_no_calculation_errors(self, actual: Workbook) -> None:
+        """Inspect saved calculation errors, including in dependent worksheets."""
+        errors = [(name, cell.coordinate, cell.value) for name in actual.parts
+                  for _, cells in actual.iter_sheet_rows(name) for cell in cells.values() if cell.data_type == 'e']
+        self.assertFalse(errors, f'{len(errors)} calculation errors: {errors[:20]}')
+
     def reconcile(self, actual: Workbook, sample: Sample, *, trial_active: bool = False) -> None:
         """Compare final common values to both independently priced annual settlements."""
         checker = fixtures.OregonOrderedCombinedIntakeTests()
@@ -109,6 +115,10 @@ class SharedCombinedRouteTests(TestCase):
                             self.assertIn(actual['Healthcare'][f'{column}{row}'].value,('',None),(name,column,row))
                         for column in ('BL','BM'):
                             self.assertIn(actual['Projection'][f'{column}{row}'].value,('',None),(name,column,row))
+                        for sheet, columns in (('Cash_Flow', ('W',)), ('Projection', ('BF','BI','CF')),
+                                               ('Roth_Access', ('AM','AP'))):
+                            for column in columns:
+                                self.assertIn(actual[sheet][f'{column}{row}'].value,('',None),(name,sheet,column,row))
                         if name == 'crosses-cutoff':
                             for column in ('M','N','O','P'):
                                 self.assertGreater(actual['Healthcare'][f'{column}{row}'].value,0)
@@ -122,6 +132,7 @@ class SharedCombinedRouteTests(TestCase):
                         self.assertEqual(actual['Inputs']['B147'].value,'OK')
                         self.assertTrue(actual[input_order.SHEET]['A3'].value.startswith('2027: Prefix crosses'))
                         self.assertEqual(actual['Cash_Flow']['AM6'].value,'Review')
+                    self.check_no_calculation_errors(actual)
 
             with ThreadPoolExecutor(max_workers=2) as workers:
                 list(workers.map(verify,cases))

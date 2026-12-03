@@ -146,7 +146,39 @@ class SharedMarketplaceCutoffTests(TestCase):
                     shared.SharedCombinedRouteTests().reconcile(actual,sample)
                     self.check_selected_region(actual,name)
 
+            def verify_refusal(case: tuple[str, dict, int]) -> None:
+                """Withhold a failed close without losing a valid opening or quoted premiums."""
+                name, edits, first_missing = case
+                inputs = SINGLE.source_edits()
+                inputs['Inputs'].update({'E26': 60_000, **edits})
+                raw, signed = (root / f'{name}-{stage}.xlsx' for stage in ('entered','confirmed'))
+                prepare_xlsx(source,raw,inputs)
+                refresh(raw,signed)
+                with Workbook(calculate(signed,root,name,{})) as actual:
+                    self.assertEqual(actual['Oregon Credit Inputs']['B2'].value,'Current')
+                    self.assertEqual(actual['Inputs']['B147'].value,'OK')
+                    if first_missing == 7:
+                        self.assertEqual(actual['Oregon Shared 2027']['B6'].value,'Funded')
+                        self.assertAlmostEqual(actual['Projection']['BI6'].value,12_000)
+                        self.assertAlmostEqual(actual['Healthcare']['S6'].value,558.015,places=6)
+                        self.assertEqual(actual['Roth_Access']['T7'].value,0)
+                    else:
+                        self.assertIn(actual['Roth_Access']['T7'].value,('',None))
+                    for row in range(first_missing,8):
+                        self.assertIn(actual[f'Oregon Shared {2027+row-6}']['B14'].value,('',None))
+                        for tab, columns in (('Cash_Flow', ('W',)), ('Projection', ('BF','BI','BL','BM','CF')),
+                                             ('Roth_Access', ('AM','AP')), ('Healthcare', ('R','S','AC','AD','AF'))):
+                            for col in columns:
+                                self.assertIn(actual[tab][f'{col}{row}'].value,('',None),(name,tab,col,row))
+                        self.assertGreater(actual['Healthcare'][f'P{row}'].value,0)
+                        self.assertEqual(actual['Healthcare'][f'T{row}'].value,'OK')
+                        self.assertEqual(actual['Cash_Flow'][f'AM{row}'].value,'Review')
+                    shared.SharedCombinedRouteTests().check_no_calculation_errors(actual)
+
             with ThreadPoolExecutor(max_workers=2) as workers:
+                tuple(workers.map(verify_refusal,(
+                    ('first-cutoff',{'E37': 75_000},6), ('second-cutoff',{'C75': 75_000},7),
+                )))
                 tuple(workers.map(verify,(
                     ('funded-left',{},SINGLE),
                     ('funded-right',{'Inputs': {'E37': 19_200}},SINGLE_AFTER_CUTOFF),
