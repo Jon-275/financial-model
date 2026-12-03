@@ -199,7 +199,8 @@ def _interval(bank: _Bank, low: str, high: str) -> tuple[int, str]:
     return selected, certified
 
 
-def _configure_controls(bank: _Bank, years: dict[int, Year], joint: str, *, settlement: bool = False) -> None:
+def _configure_controls(bank: _Bank, years: dict[int, Year], joint: str, *, settlement: bool = False,
+                        live_spending: bool = False) -> None:
     """Bind exact balances and establish that each chart predicate crosses only once."""
     bank.put('B3', f'ROUND({bank.quoted(22)}*{SCALE},0)')
     brokerage = f'ROUND({bank.cash("$B$17")}*{SCALE},0)'
@@ -226,7 +227,7 @@ def _configure_controls(bank: _Bank, years: dict[int, Year], joint: str, *, sett
     bank.put('B10', f'INT(B9/{CENT})+1')
     bank.put('B11', f'IF({joint},{_PUBLISHED_GUIDELINE["MFJ"]},{_PUBLISHED_GUIDELINE["Single"]})*({SCALE}+{bank.quoted(17)})')
     bank.put('B12', _adapt(bank.program[44], bank.quoted))
-    facts = ','.join(quote._money(bank.cash(address)) for address in INPUTS)
+    facts = ','.join(quote._money(bank.cash(address), linked=live_spending and address == 'B15') for address in INPUTS)
     if settlement:
         opening_ira = bank.cash('$B$21')
         current_expenses = bank.cash('$B$15')
@@ -234,9 +235,10 @@ def _configure_controls(bank: _Bank, years: dict[int, Year], joint: str, *, sett
                   f'B6<=ROUND({opening_ira}*{SCALE},0),'
                   f'ROUND({current_expenses}*{SCALE},0)>=ROUND({bank.quoted(28)}*{SCALE},0)')
     if bank.prior:
-        literal_cash = (bank.cash(address) for address in ('B14', 'B15', 'B18', 'B19'))
+        literal_cash = ('B14', 'B15', 'B18', 'B19')
         carried_cash = (bank.cash(address) for address in ('B16', 'B17', 'B20', 'B21'))
-        facts = ','.join([*(quote._money(address) for address in literal_cash),
+        facts = ','.join([*(quote._money(bank.cash(address), linked=live_spending and address == 'B15')
+                            for address in literal_cash),
                           *(f'AND(ISNUMBER({address}),{address}>=0,{address}<={quote.MAX_AMOUNT})'
                             for address in carried_cash),
                           f'ROUND({current_expenses}*{SCALE},0)>=ROUND({bank.quoted(28)}*{SCALE},0)'])
@@ -280,14 +282,14 @@ def _choose(bank: _Bank, selected: list[int], certificates: list[str]) -> None:
 
 def configure(model: ModuleType, years: dict[int, Year], *, settlement: bool = False,
               sheet: str = SHEET, bank_name: str = BANK, quote_sheet: str = quote.SHEET,
-              prior: str | None = None) -> None:
+              prior: str | None = None, live_spending: bool = False) -> None:
     """Add the automatic search, auditable probe bank and selected quote."""
     if prior and not settlement:
         raise ValueError('Carrying a prior Oregon cash ledger requires settlement mode.')
     model.MODULES.extend((sheet, bank_name))
     bank = _Bank(model, years, sheet=sheet, bank=bank_name, quote_sheet=quote_sheet, prior=prior)
     joint = f'EXACT({bank.quoted(16)},"Joint")'
-    _configure_controls(bank, years, joint, settlement=settlement)
+    _configure_controls(bank, years, joint, settlement=settlement, live_spending=live_spending)
     points = _jumps(bank, years, joint)
     if prior:
         endpoint_checks = [f'ABS(({end})/{CENT}-ROUND(({end})/{CENT},0))>2*{EPSILON}*100'

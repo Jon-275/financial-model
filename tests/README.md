@@ -1187,6 +1187,73 @@ unverified.
 | Single with an IRA credit | `491001f0e6fc4f7bffb1c4f22243b99c81068c0c7b2ccbca9356bb025fdad472` | `eaea804d8c74e7180092629af8d1f83d8d6672599461175349404f47c71211f6` |
 | Joint | `e96edc98b8eb6c59ebfab0ce945129013f4224ace7e96a75bfef1a5974065f5d` | `6264445b89035161603d101608938bdb684ee91130aae3e95066139598f70a11` |
 
+### Refresh a bound Oregon combined-credit workbook
+
+Build with `--test-ordered-state-catalog-combined-credit-bound` and save
+the fictional inputs in **Plan Inputs** and **State Details**. The ordered
+intake checks the selected scenario and the shared assumptions. The refresh
+writes an independent copy with the existing two-year settlement and an
+assumption record. Open the new file and use **Oregon Annual Settlement**
+and **Oregon Annual Settlement 2028**.
+
+```sh
+python tools/oregon_combined_credit_bound.py entered.xlsx refreshed.xlsx
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_combined_credit_bound
+```
+
+After a scoped input changes, recalculation withholds both settlements until
+the next successful refresh. Edits to a different scenario's Plan Inputs or
+State Details leave the selected case current. The record also covers shared
+one-time expenses, asset inputs and published policy assumptions. The
+workbook uses the same limited two-year, retired-household scope and remains
+macro-free. The refreshed file uses automatic recalculation.
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened three fictional
+files on November 30, 2026. The independent checker matched both annual
+settlements for Single and Joint, including positive federal Marketplace
+and Oregon IRA credits in each year. Changing 2028 coverage withheld both
+settlements and showed **Refresh Oregon credit inputs** after reopening.
+Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single | `abfd4e689ceecf0ba96aad55ab4c292cc66736523c1e5e16b6fd925ea25127b2` | `c754a75f0b4f5fe089fb93698d9d28592aaa5354640b8cc440b328e8c8b8c004` |
+| Joint | `acad5446173fa89f7d693f5cc52bbde369bd12391572dbf80c7c99fefb13e978` | `9ef076787bf59ac7b579aacc6587740dcfe2e1fc797a301536aa999bf167e913` |
+| Changed coverage | `c0dd7ad54e5e5f2b894e9abacb6f2537ceffba603b4dcd03d5f2d3404ae5e6f3` | `e4777cc3a6400355e1a4a568523fbebbfe9a62b6366826acabd82385e31dddf4` |
+
+### Recalculate Oregon retirement spending from Plan Inputs
+
+Build with `--test-ordered-state-catalog-combined-credit-live-spending`
+and refresh the first confirmed workbook using the command above. Edit
+**Retirement spending** in the selected Plan Inputs scenario. The two
+settlements reprice from the whole-dollar change. Opening balances, other
+income, owner, dates, coverage and all other scoped facts still use the
+verified assumption record.
+
+The 2027 and 2028 expenses must each fit $0.0001 units and remain within
+the $10 million annual quote range. For example, with 1% inflation, a
+$1 increase adds $1.01 in 2027 and $1.0201 in 2028. With 2.5% inflation,
+a $1 change would add $1.050625 in 2028 and the workbook withholds both
+years. The existing funding and settlement checks still apply to the
+revised cash flows.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_combined_credit_live_spending
+```
+
+Mac Excel 16.115.26112215 edited the selected **Retirement spending**
+cell in three fictional workbooks on November 30, 2026. The Single
+$7 increase and Joint $11 decrease repriced their two settlements
+without a refresh and reconciled after saving and reopening. A $1
+increase at 2.5% inflation withheld both years after reopening.
+Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single live edit | `364b83b3ad577770b82316dabc035022f52e0ac3edcb7b661a8cfd0691b8927e` | `5df9f88e7181912025b59b4fcaff109c9a6937a1660aa356995dd7a52dedea5a` |
+| Joint live edit | `92914ce690b0d2e482041f5b5d513d3adff684757949e90c74c91d1a9834ef54` | `e555d21ac4f78e86d16a6738e3a43e14fe7227c8bb71b331c53ffbbcc3b6dc70` |
+| Precision refusal | `c6eb90eb971f59079dd3c37ce07155ba9f8f53c492026c040372896c049a2476` | `f5d77fa0d47d3220a9a3978592f4f3cecea01f2fb5361325c3963bdfbb224a7b` |
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use
