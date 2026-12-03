@@ -98,6 +98,7 @@ class OrderedOregonKansasLiveTests(TestCase):
             upper, upper_expected = oregon_case(replace(oregon.SINGLE,ira=65_000),52_000,income=31_000)
             upper['Risk_Trials'] = {'B3':1}
             missing = joint | {'State Details':joint['State Details'] | {'E24':None,'E19':62}}
+            imprecise = single | {'Inputs': single['Inputs'] | {'E52': 21_000.0001}}
             ks = kansas.fixture(kansas.SINGLE)
             ks['State Details'].update(D22=0,D23=100,D24=100,D25=0)
             cases = (
@@ -106,6 +107,7 @@ class OrderedOregonKansasLiveTests(TestCase):
                 ('or-spending',edited,edited_expected),
                 ('or-upper',upper,upper_expected),
                 ('or-age-alias',missing,None),
+                ('or-indexed-precision',imprecise,None),
                 ('ks-cash',ks,None),
                 ('ks-classification',kansas.fixture(kansas.SINGLE,'No'),None),
             )
@@ -125,6 +127,17 @@ class OrderedOregonKansasLiveTests(TestCase):
                         elif name == 'or-age-alias':
                             self.assertNotEqual(book[SHEET]['B2'].value,'Current')
                             self.assertEqual(book['Report_Data']['Q2'].value,0)
+                            self.assertIsNone(book['Projection']['W6'].value)
+                        elif name == 'or-indexed-precision':
+                            inputs = book[SHEET]
+                            self.assertEqual([inputs[f'B{row}'].value for row in range(8, 12)], [True] * 4)
+                            self.assertIsNone(inputs['B22'].value)
+                            self.assertIsNone(inputs['C22'].value)
+                            self.assertEqual(
+                                inputs['B2'].value,
+                                'Use confirmed prices that are exact to four decimals in both years',
+                            )
+                            self.assertEqual(book['Report_Data']['Q2'].value, 0)
                             self.assertIsNone(book['Projection']['W6'].value)
                         elif name == 'ks-cash':
                             self.assertEqual(book['Inputs']['B159'].value,'OK')

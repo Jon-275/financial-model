@@ -187,8 +187,9 @@ def _quote(model: ModuleType, year: int, ready: str) -> list[str]:
         priced = first if offset == 1 else second
         model.put(SHEET,f'{column}{row}',f'=IF(ISNUMBER({priced}),{priced}/{SCALE},"")')
         checks.append(f'AND(ISNUMBER({priced}),{priced}<={MAX_AMOUNT*SCALE})')
-    checks.extend((f'{column}28>0',f'{column}29>0',
-                   f'{column}22+{_INPUT}25+{_INPUT}26<={MAX_AMOUNT}'))
+    checks.extend(f'IF(ISNUMBER({column}{row}),{column}{row}>0,FALSE())' for row in (28, 29))
+    combined_income = f'{column}22+{_INPUT}25+{_INPUT}26'
+    checks.append(f'IF(ISNUMBER({column}22),{combined_income}<={MAX_AMOUNT},FALSE())')
     return checks
 
 
