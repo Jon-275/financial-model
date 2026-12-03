@@ -1,5 +1,7 @@
 """Check that partial or mismatched runs cannot qualify the six-state release."""
 
+from contextlib import redirect_stderr
+from io import StringIO
 from json import dumps, loads
 from pathlib import Path
 from sys import executable
@@ -82,6 +84,26 @@ class SixStateMatrixEvidenceTests(TestCase):
         for candidate in ('', 'a' * 63, 'F' * 64):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(ValueError, 'reviewed candidate SHA-256'):
                 materialize(portable_spec(), paths, candidate_sha256=candidate)
+
+    def test_materializer_cli_leaves_output_untouched_for_invalid_candidate(self) -> None:
+        """Reject a malformed override before creating or replacing an output file."""
+        paths = [argument for name in PATHS for argument in ('--' + name.replace('_', '-'), '/archive/path')]
+        with TemporaryDirectory() as directory:
+            existing = Path(directory) / 'existing.json'
+            missing = Path(directory) / 'missing.json'
+            original = b'previous qualification spec'
+            existing.write_bytes(original)
+            for candidate in ('', 'a' * 63, 'F' * 64):
+                for output in (existing, missing):
+                    argv = ['materialize', str(output), '--candidate-sha256', candidate, *paths]
+                    errors = StringIO()
+                    with (self.subTest(candidate=candidate, output=output.name),
+                          patch('sys.argv', argv), redirect_stderr(errors), self.assertRaises(SystemExit) as exit_code):
+                        materialize_cli()
+                    self.assertEqual(exit_code.exception.code, 2)
+                    self.assertIn('reviewed candidate SHA-256', errors.getvalue())
+                    self.assertEqual(existing.read_bytes(), original)
+                    self.assertFalse(missing.exists())
 
     def test_requires_all_twelve_and_literal_slots(self) -> None:
         """Reject a missing profile or a Boolean masquerading as a scenario."""

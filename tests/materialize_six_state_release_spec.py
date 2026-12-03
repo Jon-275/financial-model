@@ -37,6 +37,7 @@ def materialize(template: dict[str, Any], paths: dict[str, str], *,
         name: {**case, 'verify': [Template(arg).substitute(paths) for arg in case['verify']]}
         for name, case in template['cases'].items()
     }
+    # The shared spec validator checks the candidate SHA-256 before any output is encoded.
     validate_spec(spec)
     return (dumps(spec, indent=2) + '\n').encode('utf-8')
 
