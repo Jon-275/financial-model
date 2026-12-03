@@ -52,17 +52,20 @@ def band_spans(start: int, stop: int, band_at: Callable[[int], int]) -> Iterator
 
 def select_cash_cent(
     spans: Iterable[tuple[int, int]], margin: Callable[[int], Decimal], *,
-    evidence: list[CashIntervalEvidence] | None = None,
+    evidence: list[CashIntervalEvidence] | None = None, minimum_cents: int = 0,
 ) -> tuple[int, Decimal]:
     """Find first funding or best cash across ordered spans with rising margins."""
-    selected = 0
+    selected = minimum_cents
     best = margin(selected)
     if best >= 0:
         if evidence is not None:
-            evidence.append(CashIntervalEvidence(0, 0, best, best))
+            evidence.append(CashIntervalEvidence(selected, selected, best, best))
         return selected, best
     for start, stop in spans:
         endpoint = stop - 1
+        if endpoint < minimum_cents:
+            continue
+        start = max(start, minimum_cents)
         cash = margin(endpoint)
         if evidence is not None:
             evidence.append(CashIntervalEvidence(start, endpoint, margin(start), cash))

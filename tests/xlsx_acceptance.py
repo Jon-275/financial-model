@@ -21,6 +21,7 @@ from xlsx_read import Workbook, address_parts, q, scan_errors, sheet_parts
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from prepare_native_cache import prepare_cache_copy
 from state_catalog import NATIVE_SCHEMA as STATE_CATALOG_NATIVE_SCHEMA
+from state_catalog import ORDERED_OREGON_COMMON_MEDICARE_SCHEMA as RETIREMENT_SCHEMA
 from state_filing import NATIVE_SCHEMA as STATE_FILING_NATIVE_SCHEMA
 from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY, MULTI_STATE_NATIVE_SCHEMA, WORKBOOK_JURISDICTION_ROW
 import input_order
@@ -237,7 +238,7 @@ def select_fixture_state(workbook: Path, overrides: dict, jurisdiction: str) -> 
         raise ValueError('Choose a supported fixture state.')
     with Workbook(workbook) as book:
         schema = book['Risk_Data']['Z2'].value if 'Risk_Data' in book.parts else None
-        if schema == MULTI_STATE_NATIVE_SCHEMA or schema in _FIXTURE_PROFILE_SCHEMAS:
+        if schema in (MULTI_STATE_NATIVE_SCHEMA, RETIREMENT_SCHEMA, *_FIXTURE_PROFILE_SCHEMAS):
             inputs = overrides.setdefault('Inputs', {})
             selected = inputs.get('B4', book['Inputs']['B4'].value)
             if type(selected) is not int or not 1 <= selected <= 3:
@@ -248,6 +249,24 @@ def select_fixture_state(workbook: Path, overrides: dict, jurisdiction: str) -> 
         raise ValueError('This workbook does not support the fixture state.')
 
 
+def use_editable_scenario(overrides: dict[str, dict[str, object]]) -> None:
+    """Place the historical fixture’s selected inputs in the shared editable scenario."""
+    inputs = overrides.setdefault('Inputs', {})
+    selected = inputs.get('B4', 1)
+    if type(selected) is not int or not 1 <= selected <= 3:
+        raise ValueError('Choose a valid historical fixture scenario.')
+    logical = 'DEF'[selected - 1]
+    entries = {address: value for address, value in inputs.items()
+               if address not in input_order.ENTRIES or address[0] not in 'DEF'}
+    for address, value in inputs.items():
+        if address in input_order.ENTRIES and address[0] == logical:
+            entries['F' + address[1:]] = value
+    entries['B4'] = 3
+    entries.setdefault('F136', 'TX' if selected == 1 else 'CA')
+    entries.setdefault('F137', 'Joint')
+    overrides['Inputs'] = entries
+
+
 def run_case(args: argparse.Namespace, case: dict, shared: dict, row_rules: dict,
              *, verify_result: Callable[[Path], None] | None = None) -> str:
     """Recalculate one temporary fixture and verify its saved results before cleanup."""
@@ -255,14 +274,16 @@ def run_case(args: argparse.Namespace, case: dict, shared: dict, row_rules: dict
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
         raise ValueError(f"Unsafe fixture name {name!r}")
     with Workbook(args.workbook) as book:
-        combined = 'Risk_Data' in book.parts and book['Risk_Data']['Z2'].value in _FIXTURE_PROFILE_SCHEMAS
+        schema = book['Risk_Data']['Z2'].value if 'Risk_Data' in book.parts else None
     with tempfile.TemporaryDirectory(dir=args.scratch, prefix=f"{name}-") as scratch:
         run_dir = Path(scratch).resolve()
         source = run_dir / args.workbook.name
         target = run_dir / "recalculated"
         target.mkdir()
         overrides = {sheet: {**shared.get(sheet, {}), **case.get("overrides", {}).get(sheet, {})} for sheet in shared.keys() | case.get("overrides", {}).keys()}
-        if combined:
+        if schema == RETIREMENT_SCHEMA:
+            use_editable_scenario(overrides)
+        elif schema in _FIXTURE_PROFILE_SCHEMAS:
             inputs = overrides.setdefault('Inputs', {})
             for column in 'DEF':
                 inputs.setdefault(f'{column}137', 'Joint')
@@ -292,6 +313,7 @@ def scenario_source(source: Path, directory: Path) -> Path:
         if 'Funding_Path_Data' not in book.parts:
             return source
         results = book['Risk_Data']
+        schema = results['Z2'].value
         context = results['Z8'].value
         count = results['Z10'].value
         if results['Z6'].value != 'complete':
@@ -301,6 +323,13 @@ def scenario_source(source: Path, directory: Path) -> Path:
         if type(count) is not int or not 1 <= count <= 1000:
             raise ValueError('A completed workbook has an invalid path count.')
     encoded = directory / source.name
+    if schema == RETIREMENT_SCHEMA:
+        from native_capture_acceptance import prepare_trial_copy
+
+        # These cases check the base plan after editing inputs. The saved
+        # public market batch has its own exact, separate release audit.
+        prepare_trial_copy(source, encoded)
+        return encoded
     checked = prepare_cache_copy(source, encoded, count, context)
     print(f'Verified {checked:,} saved assumption records before calculating financial fixtures.', flush=True)
     return encoded
