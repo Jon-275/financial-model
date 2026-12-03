@@ -14,7 +14,7 @@ from .missouri_owner_handoff import MissouriIncomeByOwner, _price_classified_own
 from .missouri_tax import MissouriOwner, _PRIVATE_PENSION_SINGLE_LIMIT
 from .missouri_tax_forecast import (
     Missouri2027TaxForecast, Missouri2028PolicyForecast, Missouri2028TaxForecast, Missouri2029PolicyForecast,
-    Missouri2032JointPolicy, Missouri2033JointPolicy,
+    Missouri2032JointPolicy, Missouri2033JointPolicy, MissouriLaterJointPolicy,
     Missouri2029TaxForecast, MissouriAgedYearPolicy, MissouriFundingBasis, MissouriIndexedYearPolicy, MissouriIndexedYearTaxForecast,
     _estimate_missouri_indexed_tax, _reviewed_senior_max_age, estimate_missouri_2027_tax,
 )
@@ -154,7 +154,8 @@ def _senior_deduction(
     """Price §151(d)(5)(C) only for explicitly confirmed dated ordinary-income owners."""
     senior = tuple(draw.owner_number for draw in draws if draw.income.age >= 65)
     maximum_age = _reviewed_senior_max_age(basis)
-    aged = isinstance(basis, (MissouriAgedYearPolicy, Missouri2032JointPolicy, Missouri2033JointPolicy))
+    aged = isinstance(basis, (MissouriAgedYearPolicy, Missouri2032JointPolicy, Missouri2033JointPolicy,
+                             MissouriLaterJointPolicy))
     if aged and not senior:
         raise ValueError('The aged continuation requires at least one confirmed owner aged 65 or older.')
     if not senior and not income.confirmed_senior_owners:
@@ -222,8 +223,14 @@ def _quote_missouri_forecast_owner_draws(
         filing != 'MFJ' or tuple(draw.income.age for draw in draws) != (69, 70) or income.ordinary_income
     ):
         raise ValueError('The 2033 continuing case requires retired Joint owners aged 69 and 70 with no other income.')
+    if isinstance(basis, MissouriLaterJointPolicy) and (
+        filing != 'MFJ' or tuple(draw.income.age for draw in draws) != (basis.year - 1964, basis.year - 1963)
+        or income.ordinary_income
+    ):
+        raise ValueError('The later Missouri forecast requires the same two retired owners and no other income.')
     if (isinstance(basis, MissouriIndexedYearPolicy)
-            and not isinstance(basis, (MissouriAgedYearPolicy, Missouri2032JointPolicy, Missouri2033JointPolicy))
+            and not isinstance(basis, (MissouriAgedYearPolicy, Missouri2032JointPolicy, Missouri2033JointPolicy,
+                                       MissouriLaterJointPolicy))
             and any(not 60 <= draw.income.age <= 64 for draw in draws)):
         raise ValueError('The Missouri indexed horizon requires owner ages 60 to 64.')
     if not isinstance(tables, TaxTables) or tables.state_policy != FLORIDA_POLICY:

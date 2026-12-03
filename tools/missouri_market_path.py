@@ -194,7 +194,8 @@ def _cents(value: Decimal) -> Decimal:
 
 
 def _fund_path_year(
-    case: MissouriMarketCase, opening: MissouriAnnualOpening, period: _Period, price: Decimal,
+    case: MissouriMarketCase, opening: MissouriAnnualOpening, period: _Period, price: Decimal, *,
+    minimum_draw_cents: int = 0,
 ) -> MissouriAnnualSettlement:
     """Reprice the scheduled cash and verify the reachable funding range."""
     access = min(opening.owners[case.traditional_owner - 1].balance, period.access)
@@ -217,7 +218,7 @@ def _fund_path_year(
     )
     annual = _settle_missouri_annual(
         period.policy, case._tables, opening, income, draws, first_owner=case.traditional_owner,
-        bills_due_cents=int(bills.scaleb(2)),
+        bills_due_cents=int(bills.scaleb(2)), minimum_draw_cents=minimum_draw_cents,
     )
     pricing = _ordered_interval_pricing(
         period.policy, case._tables, annual, int(access.scaleb(2)), confirmed_senior_owners=senior,
