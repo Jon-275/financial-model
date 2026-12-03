@@ -224,7 +224,7 @@ def settlement(model: ModuleType, baseline: ModuleType, *, schema: str | None = 
 
 
 def prior_ready(year: int = FIRST_YEAR, *, trial: bool = False) -> str:
-    """Start a later settlement only when the preceding certificate closed."""
+    """Keep other routes open and require a certified close for combined Oregon."""
     selection = Selection(year,trial=trial)
     sheet = 'Trial_Projection' if trial else 'Projection'
     row = FIRST_ROW + year - FIRST_YEAR

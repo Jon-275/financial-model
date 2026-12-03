@@ -74,11 +74,14 @@ def _raw_path_formulas(payload: bytes) -> dict[str, str]:
             for address, expression in raw.items()}
 
 
-def _formula_identity(reference: str, stored: str, *, scalar_index: bool = False) -> str:
+def _formula_identity(
+    reference: str, stored: str, *, scalar_index: bool = False,
+    sheets: tuple[str, ...] = ('INPUTS', 'RISK_SETTINGS', 'ASSET_ALLOCATION'),
+) -> str:
     """Match original formula structure independently of common displayed separators."""
     actual = f'MID(_xlfn.FORMULATEXT({reference}),2,8192)'
     canonical = f'UPPER(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE({actual}," ",""),";",","),"\'",""))'
-    for sheet in ('INPUTS', 'RISK_SETTINGS', 'ASSET_ALLOCATION'):
+    for sheet in sheets:
         canonical = f'SUBSTITUTE({canonical},"${sheet}.","{sheet}!")'
     if scalar_index:
         # Excel displays implicit intersection for the shared return's scalar INDEX lookups.

@@ -497,6 +497,14 @@ The independent retained-IRA path starts from the actual 2032 Joint closing cash
 
 The required withdrawal check binds the chosen owner's birth year, filing, source workbook and literal Uniform Lifetime Table to the dated cash path. The owner’s actual prior nominal closing IRA balance determines the minimum. Round up to the first whole cent that covers it. The cash search starts at that cent and withholds a result if actual access is insufficient. The approved scope covers an owned IRA using the Uniform Lifetime Table. [Withdrawal checks](../../tests/test_risk_missouri_required_distribution.py)
 
+#### Later Missouri Joint IRA and cash carry
+
+The fixed-spending path starts from the verified 2033 Joint close and checks the exact source and preceding ledger before it advances. Each year reprices the available IRA withdrawal, applies the required minimum to the same owner’s prior nominal balance, and applies that year’s investment return after the draw. The path uses each year's own dated tax index, medical costs and two-year income lookback. After the IRA is depleted, it still pays bills from remaining cash and carries unpaid tax and unpaid bills separately through primary age 105. [Later cash path](../../tools/missouri_later_ira.py)
+
+#### Linked Missouri 2032 and 2033 cash worksheets
+
+The private two-year workbook reprices the reviewed Joint case in connected worksheets. The 2033 opening IRA, cash and unpaid amounts come from the guarded 2032 closing cells. If the audited 2032 inputs or tax evidence change, the 2033 sheet withholds the draw and closing balance. The workbook ties both years to the same fictional source and tax tables. [Worksheet checks](../../tests/test_risk_missouri_2033_cash_workbook.py)
+
 #### Missouri two-year prepared workbook
 
 The macro-free workbook reprices the prepared Single or Joint draws independently. Open **Missouri 2027** for the first settlement, then **Missouri 2028** for the opening and second settlement. The 2028 sheet links the year, filing profile, owner ages, both private balances, cash, unpaid tax and unpaid bills to the 2027 calculation. The linked cash and obligations retain the settlement's $0.00000000001 units. The final closing records the 2029 opening. [Rebuild and verify](../../tests/README.md#verify-the-two-year-missouri-workbook)

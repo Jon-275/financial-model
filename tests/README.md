@@ -643,6 +643,14 @@ Use the same `zero-source.xlsx` fixture as the private 2032 check. This replay c
 PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_2033_joint
 ```
 
+### Verify the later private Missouri Joint IRA path
+
+Use the retained fictional workbook source from the 2033 check. The test settles 2034 through 2069 and checks the first required withdrawal, the second annual divisor, after-withdrawal investment returns, and the cash ledger through depletion.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_later_ira test_risk_missouri_required_distribution
+```
+
 ### Verify the Missouri ordered reader
 
 The Python tests use disposable copies of the tracked ordered workbook. The
