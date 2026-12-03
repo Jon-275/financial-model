@@ -571,6 +571,18 @@ owner balances with the independent annual settlement. The tests also
 check the case with access ending at $50,000.01.
 [Scope and evidence](../docs/development/model-contracts.md#missouri-2028-live-age-65-worksheet)
 
+### Verify the shared Missouri age-65 donor
+
+Build from a staged, macro-free five-state receipt workbook. Keep the original source and donor with the exact donor SHA-256 for mounting. Joint can edit confirmed retirement spending. Single keeps its captured budget.
+
+### Verify the Missouri 2029 senior continuation
+
+Provide the original 2027–28 facts, confirmed 2029 ages and healthcare, a whole-cent indexed 2027 federal schedule and the 2029 access limit. The Calc tests check both donors, the linked 2028 close and refusal of altered evidence. [Continuation scope](../docs/development/model-contracts.md#missouri-2029-senior-continuation)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_shared_age65_donor test_risk_missouri_2029_age65
+```
+
 ### Verify the Missouri ordered reader
 
 The Python tests use disposable copies of the tracked ordered workbook. The

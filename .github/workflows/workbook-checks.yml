@@ -98,7 +98,9 @@ jobs:
       - name: Reconcile guarded Missouri proposed draws and dated openings in Calc
         run: python -m unittest discover -s tests -p 'test_risk_missouri_worksheet.py'
       - name: Reprice prepared Missouri interval selections in Calc
-        run: python -m unittest discover -s tests -p 'test_risk_missouri_interval_worksheet.py'
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_missouri_interval_worksheet.py'
+          python -m unittest discover -s tests -p 'test_risk_missouri_shared_age65_donor.py'
       - name: Verify survivor income and medical costs
         run: |
           python tests/survivor_floor_acceptance.py "$RISK_TEST_WORKBOOK"

@@ -66,10 +66,12 @@ class MissouriAge65DrawCertificate:
 
 def prepare_missouri_age65_draw_certificate(
     source: str | Path, forecast: Missouri2028PolicyForecast, facts_2027: MissouriOrdered2027Facts,
-    facts_2028: Missouri2028Age65Facts, *, access_2028: Decimal,
+    facts_2028: Missouri2028Age65Facts, *, access_2028: Decimal, expected_layout: str | None = None,
 ) -> MissouriAge65DrawCertificate:
     """Certify a fixed 2028 opening and eligible owner facts for repeatable budget changes."""
-    review = settle_missouri_ordered_age65(source, forecast, facts_2027, facts_2028, access_2028=access_2028)
+    review = settle_missouri_ordered_age65(
+        source, forecast, facts_2027, facts_2028, access_2028=access_2028, expected_layout=expected_layout,
+    )
     annual = review.second
     opening, funding = annual.opening, annual.funding
     owners = review.facts_2028.owners

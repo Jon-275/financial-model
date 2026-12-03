@@ -156,8 +156,8 @@ def _senior_deduction(
         return Decimal(0)
     if senior != income.confirmed_senior_owners:
         raise ValueError('Use ages 60 to 64, or explicitly confirm each eligible senior owner aged 65 to 66.')
-    if year not in (2027, 2028) or any(not 60 <= draw.income.age <= 66 for draw in draws):
-        raise ValueError('Missouri senior funding supports 2027 and 2028 owner ages 60 to 66.')
+    if year not in (2027, 2028, 2029) or any(not 60 <= draw.income.age <= 66 for draw in draws):
+        raise ValueError('Missouri senior funding supports 2027 through 2029 owner ages 60 to 66.')
     if (any((income.qualified_dividends, income.investment_interest, income.social_security, income.hsa_contribution))
             or income.payroll_tax > income.ordinary_income):
         raise ValueError('Missouri senior funding requires ordinary income only and any fixed payroll tax within that income.')
@@ -169,6 +169,8 @@ def _senior_deduction(
     agi = Decimal(str(income.ordinary_income)) + sum(Decimal(str(draw.withdrawal)) for draw in draws)
     if agi > MAX_AGI:
         raise ValueError(f'Missouri senior funding supports up to ${MAX_AGI:,} of income plus draws.')
+    if year == 2029:
+        return Decimal(0)
     threshold = 75_000 if filing == 'Single' else 150_000
     per_owner = max(Decimal(0), 6_000 - Decimal('.06') * max(Decimal(0), agi - threshold))
     return len(senior) * per_owner

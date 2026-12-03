@@ -47,6 +47,7 @@ def _later_reference(
     ordered: OrderedInputWorkbook, first: MissouriOrdered2027Settlement, forecast: MissouriIndexedForecast,
     access_cap: Decimal, *, prior: MissouriAnnualSettlement | None = None,
     senior_owners: tuple[int, ...] = (), additional_healthcare: Decimal = Decimal(0),
+    confirmed_2029_ages: tuple[int, ...] = (), other_bills: Decimal | None = None,
 ) -> tuple[MissouriAnnualSettlement, tuple[str, ...]]:
     """Independently price a forecast from the previous year's actual handoff."""
     previous = first.settlement if prior is None else prior
@@ -58,7 +59,12 @@ def _later_reference(
         return _literal(editor, f'{col}{row}', label)
 
     ages = tuple(owner.age + 1 for owner in opening.owners)
-    if senior_owners:
+    if confirmed_2029_ages:
+        aged = tuple(owner.owner_number for owner, age in zip(opening.owners, ages, strict=True) if age >= 65)
+        if (not isinstance(forecast, Missouri2029PolicyForecast) or previous.opening.year != 2028
+                or ages != confirmed_2029_ages or not aged or aged != senior_owners or max(ages) > 66):
+            raise ValueError('Confirm the actual 2029 tax ages and carry the selected 2028 close.')
+    elif senior_owners:
         turning_65 = tuple(owner.owner_number for owner in opening.owners if owner.age == 64)
         if (not isinstance(forecast, Missouri2028PolicyForecast) or prior is not None
                 or max(ages) != 65 or turning_65 != senior_owners):
@@ -67,6 +73,8 @@ def _later_reference(
         raise ValueError('The ordered review requires owner ages 60 to 64 in every modeled year.')
     elif additional_healthcare:
         raise ValueError('Supply separate healthcare costs only with the approved 2028 age-65 transition.')
+    if other_bills is not None and not confirmed_2029_ages:
+        raise ValueError('Supply a different budget only for the separately confirmed 2029 continuation.')
     _integer(field(53, 'Plan through age'), 'Plan through age', ages[0], 125)
     rmd_age = _integer(field(67, 'Required distribution age'), 'Required distribution age', 1, 125)
     if ages[first.traditional_owner - 1] >= rmd_age:
@@ -81,8 +89,9 @@ def _later_reference(
     # The 2027 SSA per-earner cap exceeds the $75,000 cash limit by itself.
     payroll = wages * Decimal('.0765')
     current_budget = 36 if working else 37
-    bills = (_dollars(field(current_budget, 'Active spending budget'), 'Active spending budget')
-             + _expenses(editor, year=forecast.year) + additional_healthcare)
+    scheduled = (_dollars(field(current_budget, 'Active spending budget'), 'Active spending budget')
+                 if other_bills is None else other_bills)
+    bills = scheduled + _expenses(editor, year=forecast.year) + additional_healthcare
     owners = tuple(MissouriDatedOwnerFacts(
         owner_number=owner.owner_number,
         accessible_balance=min(owner.balance, access_cap) if owner.owner_number == first.traditional_owner and not working

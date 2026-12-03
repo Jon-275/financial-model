@@ -77,7 +77,7 @@ class MissouriOrderedAge65Transition:
 
 def settle_missouri_ordered_age65(
     source: str | Path, forecast: Missouri2028PolicyForecast, facts_2027: MissouriOrdered2027Facts,
-    facts_2028: Missouri2028Age65Facts, *, access_2028: Decimal,
+    facts_2028: Missouri2028Age65Facts, *, access_2028: Decimal, expected_layout: str | None = None,
 ) -> MissouriOrderedAge65Transition:
     """Carry the exact 2027 close into the first confirmed senior year before returns."""
     if not isinstance(forecast, Missouri2028PolicyForecast):
@@ -96,7 +96,7 @@ def settle_missouri_ordered_age65(
     _require_federal_cent_floors(_calculation_cells(chart), (forecast,))
     payload = Path(source).read_bytes()
     with BytesIO(payload) as data, closing(load_workbook(data, read_only=True, keep_links=False)) as workbook:
-        ordered = OrderedInputWorkbook(workbook)
+        ordered = OrderedInputWorkbook(workbook, expected_layout=expected_layout)
         first = _settle(ordered, sha256(payload).hexdigest(), chart, facts_2027)
         _validate_width(first.settlement)
         cost = sum((owner.cash_cost for owner in facts_2028.owners), Decimal(0))

@@ -4,6 +4,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from author_model import author
+from missouri_age65_binding import BINDING, read_shared_age65_layout, shared_age65_binding, shared_budget_guard, shared_other_bills
 from missouri_age65_intervals import MissouriAge65DrawCertificate, prepare_missouri_age65_draw_certificate
 from missouri_ordered_age65 import Missouri2028Age65Facts, MissouriOrderedAge65Transition, settle_missouri_ordered_age65
 from missouri_ordered_intervals import interval_search_cells
@@ -37,7 +38,9 @@ def _later_facts(review: MissouriOrderedAge65Transition) -> dict[str, object]:
     return values
 
 
-def _senior_tax_cells(review: MissouriOrderedAge65Transition, *, live: bool = False) -> dict[str, object]:
+def _senior_tax_cells(
+    review: MissouriOrderedAge65Transition, *, live: bool = False, binding: dict[str, object] | None = None,
+) -> dict[str, object]:
     """Price the regular aged deduction and a separate nominal federal deduction."""
     case = f"'{CASE_2028}'!"
     joint = f'{case}B5="Joint"'
@@ -76,7 +79,13 @@ def _senior_tax_cells(review: MissouriOrderedAge65Transition, *, live: bool = Fa
             cells[address] = f'=IFERROR(ROUND(\'{CALC}\'!{address}*{case}B15,0),0)'
         cells['B72'] = f'={aged}*B73'
         budget = f'{case}B41'
-        budget_check = (f'AND(ISNUMBER({budget}),NOT(_xlfn.ISFORMULA({budget})),{budget}>=0,{budget}<={_LIMIT},'
+        source_check = f'NOT(_xlfn.ISFORMULA({budget}))'
+        if binding is not None:
+            address = '' if binding['B6'] == 'Fixed' else str(binding['B6'])
+            expected = shared_other_bills(address, Decimal(str(binding['B7'])), Decimal(str(binding['B11'])))
+            source_check = (f'AND(_xlfn.ISFORMULA({budget}),_xlfn.ISFORMULA({case}B20),'
+                            f'{shared_budget_guard(address)},{budget}=({expected}))')
+        budget_check = (f'AND(ISNUMBER({budget}),{source_check},{budget}>=0,{budget}<={_LIMIT},'
                         f'{budget}=ROUND({budget},2),{case}B20=ROUND(SUM({case}B39:C39,{budget}),2))')
         cells['B2'] = (
             f'=IFERROR(IF(NOT(\'{RECEIPT}\'!B5),"Review confirmed facts and the 2027 closing",'
@@ -116,20 +125,44 @@ def build_missouri_age65_live_worksheet(
     facts_2028: Missouri2028Age65Facts, *, access_2028: Decimal,
 ) -> MissouriAge65DrawCertificate:
     """Compile a certified live spending review while holding the confirmed facts fixed."""
+    return _compile_live_age65(source, output, forecast, facts_2027, facts_2028, access_2028=access_2028)
+
+
+def build_missouri_shared_age65_donor(
+    source: Path, output: Path, forecast: Missouri2028PolicyForecast, facts_2027: MissouriOrdered2027Facts,
+    facts_2028: Missouri2028Age65Facts, *, access_2028: Decimal,
+) -> MissouriAge65DrawCertificate:
+    """Compile a raw two-year donor from the staged shared source without modifying it."""
+    layout = read_shared_age65_layout(source)
+    return _compile_live_age65(
+        source, output, forecast, facts_2027, facts_2028, access_2028=access_2028, shared_layout=layout,
+    )
+
+
+def _compile_live_age65(
+    source: Path, output: Path, forecast: Missouri2028PolicyForecast, facts_2027: MissouriOrdered2027Facts,
+    facts_2028: Missouri2028Age65Facts, *, access_2028: Decimal, shared_layout: str | None = None,
+) -> MissouriAge65DrawCertificate:
+    """Verify the selected opening case before authoring the standalone or shared formulas."""
     if output.suffix != '.xlsx' or output.exists() or output.resolve() == source.resolve():
         raise ValueError('Use a separate new .xlsx for the live age-65 review.')
-    certificate = prepare_missouri_age65_draw_certificate(source, forecast, facts_2027, facts_2028, access_2028=access_2028)
+    certificate = prepare_missouri_age65_draw_certificate(
+        source, forecast, facts_2027, facts_2028, access_2028=access_2028, expected_layout=shared_layout,
+    )
     other_bills = Decimal(certificate.review.second.bills_due_cents - certificate.healthcare_cents).scaleb(-2)
     initial = certificate.settle(other_bills)
     prepared = certificate.review.second
     if initial.funding.owner_draw_cents != prepared.funding.owner_draw_cents or initial.next_opening != prepared.next_opening:
         raise ValueError('The live draw and closing must match the prepared opening case.')
-    _write_age65_worksheet(output, certificate.review, certificate=certificate)
+    binding = shared_age65_binding(source, certificate.review) if shared_layout else None
+    _write_age65_worksheet(output, certificate.review, certificate=certificate, binding=binding)
     return certificate
 
 
 def _write_age65_worksheet(
     output: Path, review: MissouriOrderedAge65Transition, *, certificate: MissouriAge65DrawCertificate | None = None,
+    binding: dict[str, object] | None = None,
+    appended: dict[str, dict[str, object]] | None = None,
 ) -> None:
     """Share the dated workbook layout and keep separate admission rules for each mode."""
     forecast = review.policy
@@ -147,7 +180,7 @@ def _write_age65_worksheet(
     indexed_aged_cents = {cell: Decimal(first_calculation[cell]) * forecast.federal_index for cell in ('B71', 'C71')}
     if any(amount != amount.to_integral_value() for amount in indexed_aged_cents.values()):
         raise ValueError('The 2028 federal index must leave both aged deductions in whole cents.')
-    later_calculation = _senior_tax_cells(review, live=live)
+    later_calculation = _senior_tax_cells(review, live=live, binding=binding)
     first_values, later_values = _expected_case(review.first), _later_facts(review)
     links = {cell: f"='{CALC}'!{address}" for cell, address in _LINKED_OPENING.items()}
     links.update({'B5': f"='{CASE}'!B5", 'C10': f'=IF(B5="Joint",\'{CALC}\'!C38,0)', 'B20': '=ROUND(SUM(B39:C39,B41),2)'})
@@ -239,4 +272,17 @@ def _write_age65_worksheet(
             receipt[f'C{row}'] = f'=IF(\'{CASE_2028}\'!B22="Ready",\'{AGE65_SEARCH}\'!B7,"")' if row == 10 else None
         sheets[AGE65_SEARCH] = search_cells
     widths = {CASE: (47, 39, 20, 91), CASE_2028: (47, 54, 20, 91), RECEIPT: (55, 71, 24)}
+    if binding is not None:
+        first_calculation['B2'] = (f'=IF(\'{BINDING}\'!B3,({first_calculation["B2"][1:]}),'
+                                   '"Restore reviewed Plan Inputs")')
+        after['B41'] = f"='{BINDING}'!D4"
+        after['A2'] = ('Change retirement spending for the reviewed scenario on Plan Inputs.' if binding['B6'] != 'Fixed'
+                       else 'This working Single case uses the reviewed spending on Plan Inputs.')
+        after['D41'] = 'Includes reviewed one-time expenses. The separate healthcare costs are shown above.'
+        sheets[BINDING] = binding
+        widths[BINDING] = (49, 72, 20, 65)
+    if appended is not None:
+        sheets.update(appended)
+        for name in appended:
+            widths[name] = (52, 68, 20, 85)
     author({'order': list(sheets), 'cells': sheets, 'column_widths': widths}, output)
