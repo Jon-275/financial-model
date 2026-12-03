@@ -486,6 +486,53 @@ The 2028 closing is the last calculated year. [Scope and verification](../docs/d
 
 Run the separate Python age-65 settlement and phaseout tests with `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_senior_owner`. [Senior scope and sources](../docs/development/model-contracts.md#missouri-senior-owner-settlement)
 
+### Verify the ordered Missouri age-65 transition
+
+Run the age-65 adapter against ordered fictional Single and Joint inputs.
+Each owner has a separate confirmed 2028 healthcare cash amount and a
+confirmed federal senior deduction status. The test checks the exact 2027
+close, dated 2028 taxes and selected draw, and the 2029 opening.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_age65
+```
+
+The adapter uses the provided healthcare cash amounts. Medicare coverage,
+premiums and income-related surcharges need separate qualification.
+[Scope and sources](../docs/development/model-contracts.md#missouri-ordered-age-65-transition)
+
+### Verify the prepared Missouri age-65 worksheet
+
+Run the Calc reconciliation with the same ordered, fictional confirmed facts.
+The Python builder is `build_missouri_age65_worksheet` in
+`tools/missouri_age65_worksheet.py`. It writes a separate macro-free workbook
+from the prepared transition and leaves the source intact.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_age65_worksheet
+```
+
+Check the 2027 closing and linked 2028 opening. On **Missouri 2028**, verify
+the separate owner healthcare costs, the ordinary aged standard deduction
+and the federal senior deduction. **Prepared Evidence** compares the
+formula results with the independent settlement. A changed formula or
+eligibility confirmation should withhold the case.
+[Scope and evidence](../docs/development/model-contracts.md#missouri-prepared-age-65-worksheet)
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened four
+fictional workbooks on November 30, 2026. Working Single and retiring
+Joint matched both cash years, the separate senior deduction,
+healthcare spending and the confirmed owner draws. A missing
+healthcare amount and a changed eligibility fact each withheld both
+years after reopening. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Working Single | `b64b20a2063d5959922fe1bdd19e3d2e84e7811733bfc80cb4c57d9ed1048e73` | `1c7f12fba785db8e1770e5aee44def47e0b9f77035e9c8e8cde0358a2a01890e` |
+| Retiring Joint | `59385d5a4bc86573d69e370460365c5ed0697f0b528b6ddbf52ad500419d5a43` | `10ba84a5a1349ad0659ece353726468063eaac70f24ef15925c94daabf711741` |
+| Omitted healthcare | `3a63bd81ae8e9a7636c4539187b2b172f2437828a0b0a3451ef261a7b18ae0ef` | `511d89c08f4e478002f3efcea0d74efccb0b7a4881cef7804b05f53a2ebefd7c` |
+| Changed eligibility | `64ab48992185e4bbc6383833c5395f9b046930b603aa404ab2f1f5e7403962ce` | `5bc5c7143086c6b06f6e0251f994823bd8c9aa1bd4779983b1bd60b03d6169df` |
+
 ### Verify the Missouri ordered reader
 
 The Python tests use disposable copies of the tracked ordered workbook. The
