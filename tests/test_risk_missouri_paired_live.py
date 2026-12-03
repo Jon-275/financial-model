@@ -9,13 +9,16 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
 
 from missouri_fixed_batch import MissouriFixedTrialControls, prepare_missouri_fixed_batch
-from missouri_market_trials import prepare_missouri_market_trials
+from missouri_market_trials import _baseline_reserves, prepare_missouri_market_trials
 from missouri_paired_live import (
-    CAPTURE_FIRST, VERSION, _threshold_cents, read_missouri_paired_live, stage_missouri_paired_live,
+    CAPTURE_FIRST, VERSION, _budgets, _capture_formulas, _threshold_cents,
+    read_missouri_paired_live, stage_missouri_paired_live,
 )
-from missouri_reusable_trial import NAMED, NAMED_LEDGER
+from missouri_reusable_trial import NAMED, NAMED_LEDGER, author_missouri_reusable_trial1
 from missouri_trial1_proof import RECEIPT
+from missouri_workbook_capture import BODY_COLUMNS
 from test_risk_missouri_reusable_trial import prepare_case
+from test_risk_missouri_workbook_capture import fictional_named_request
 from xlsx_read import Workbook
 
 
@@ -36,6 +39,36 @@ class MissouriPairedThresholdTests(TestCase):
         self.assertEqual(rounded, 8_000_001)
         self.assertLess(8_000_000, rounded)
         self.assertFalse(8_000_001 < rounded)
+
+
+    def test_fresh_named_budget_preserves_price_proof_and_binds_the_paired_cut(self) -> None:
+        """Check the budget handoff using a donor compiled from the approved fictional source."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, aged, request = fictional_named_request(
+                root, controls=MissouriFixedTrialControls(2028, Decimal(1), True),
+            )
+            named = root / 'guarded.xlsx'
+            author_missouri_reusable_trial1(request._fixed._case, source, aged, named, named=True)
+            opening = _baseline_reserves(request)
+            with Workbook(named) as original:
+                for index, reserve in enumerate(opening):
+                    year = 2027 + index
+                    point = 12 + index
+                    with self.subTest(year=year):
+                        entries = original[f'MO Trial {year} Inputs']
+                        budget = '=' + entries['B20'].formula
+                        source_guard = '=' + original[RECEIPT][f'J{point}'].formula
+                        changes, paired_guard = _budgets(request, reserve, index, budget, source_guard, ())
+                        self.assertIn(f'ISNUMBER(D{point})', paired_guard)
+                        self.assertIn(f'FORMULATEXT(D{point})', paired_guard)
+                        self.assertEqual(changes['B20'].replace('-B21/100', ''), budget)
+                        self.assertIn(f"B21={changes['B21'][1:]}", paired_guard)
+                        capture = dict(zip(BODY_COLUMNS, _capture_formulas(request, index), strict=True))
+                        self.assertEqual(capture['Living cost cut cents'],
+                                         f'=IF(\'{RECEIPT}\'!B9,\'MO Trial {year} Inputs\'!B21,"")')
+                        with self.assertRaisesRegex(ValueError, 'different annual expenses formula'):
+                            _budgets(request, reserve, index, budget + '+0', source_guard, ())
 
 
 @skipUnless(_SOURCES and _RAW, 'Supply the approved raw shared source, aged donor, and raw named workbook')
