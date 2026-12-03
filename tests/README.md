@@ -1557,6 +1557,20 @@ unavailable in this preview.
 PYTHONPATH=tools:tests python -m unittest test_risk_oregon_live_annual
 ```
 
+Use `--test-ordered-oregon-kansas-live-trial` to inspect two years of Oregon
+trial cash from the same editor. Confirm both Oregon years. On Risk Settings,
+set market and inflation variation to zero. On Risk Trials, choose 1 for the
+base path, 2201 for 4% inflation, or 2001 for a first-year equity loss in an
+equity-only traditional account. Open Oregon Trial Detail to see the draw,
+cash costs, taxes and credits in each trial year's dollars.
+
+Both years appear only after the inputs, cash and closing IRA balance
+reconcile. This workbook does not save market batches.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_live_trial
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use

@@ -9,7 +9,7 @@ from state_catalog import (
     KANSAS_EDITOR, KANSAS_MARKETPLACE_EDITOR, ORDERED_COMBINED_CREDIT_EDITOR,
     ORDERED_FIVE_STATE_INVESTED_NATIVE_EDITOR, ORDERED_IRA_CREDIT_PREVIEW_EDITOR, ORDERED_MARKETPLACE_NATIVE_EDITOR,
     ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_NATIVE_EDITOR, ORDERED_PREVIEW_EDITOR, ORDERED_RETIREMENT_GUARD_EDITOR,
-    ORDERED_SHARED_OR_KS_LIVE_EDITOR,
+    ORDERED_SHARED_OR_KS_LIVE_EDITOR, ORDERED_SHARED_OR_KS_TRIAL_EDITOR,
 )
 
 SHEET = 'State Details'
@@ -17,9 +17,10 @@ VERSION = 'ordered-oregon-marketplace-v1'
 MARKET_PREFLIGHT_VERSION = 'ordered-oregon-market-preflight-v1'
 PREFLIGHT_SCHEMA = 'retirement-risk-oregon-ordered-preflight-v1'
 NATIVE_VERSION = 'ordered-oregon-native-market-v1'
+_SHARED_IRA_EDITORS = (ORDERED_SHARED_OR_KS_LIVE_EDITOR, ORDERED_SHARED_OR_KS_TRIAL_EDITOR)
 MARKETPLACE_VERSIONS = (VERSION, ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_RETIREMENT_GUARD_EDITOR,
-                        KANSAS_MARKETPLACE_EDITOR, ORDERED_COMBINED_CREDIT_EDITOR, ORDERED_SHARED_OR_KS_LIVE_EDITOR)
-IRA_EDITOR_VERSIONS = (ORDERED_IRA_CREDIT_PREVIEW_EDITOR, ORDERED_COMBINED_CREDIT_EDITOR, ORDERED_SHARED_OR_KS_LIVE_EDITOR)
+                        KANSAS_MARKETPLACE_EDITOR, ORDERED_COMBINED_CREDIT_EDITOR, *_SHARED_IRA_EDITORS)
+IRA_EDITOR_VERSIONS = (ORDERED_IRA_CREDIT_PREVIEW_EDITOR, ORDERED_COMBINED_CREDIT_EDITOR, *_SHARED_IRA_EDITORS)
 DIAGNOSTIC_VERSIONS = (*MARKETPLACE_VERSIONS, MARKET_PREFLIGHT_VERSION, ORDERED_PREVIEW_EDITOR,
                        ORDERED_IRA_CREDIT_PREVIEW_EDITOR, KANSAS_EDITOR)
 NATIVE_MARKETPLACE_VERSIONS = (ORDERED_MARKETPLACE_NATIVE_EDITOR, ORDERED_FIVE_STATE_INVESTED_NATIVE_EDITOR)
@@ -65,7 +66,7 @@ WORKER_ENTRIES = tuple(entry for entry in ENTRIES if entry.label == 'Assessable 
 
 def ira_entries(version: str | None = None) -> tuple[Entry, ...]:
     """Locate the Oregon IRA inputs for this State Details editor."""
-    return _SHARED_IRA_ENTRIES if version == ORDERED_SHARED_OR_KS_LIVE_EDITOR else IRA_CREDIT_ENTRIES
+    return _SHARED_IRA_ENTRIES if version in _SHARED_IRA_EDITORS else IRA_CREDIT_ENTRIES
 
 
 def reference(address: str) -> str:
@@ -127,7 +128,7 @@ def configure(put: Callable[[str, str, object, str | None], None], *, hours_only
                 166: 'Enter age on December 31, 2027. Leave blank for Single.',
                 167: 'For other income, enter 1 if it is fully taxable nonpension cash.',
             }[entry.canonical]
-        if version in (ORDERED_COMBINED_CREDIT_EDITOR, ORDERED_SHARED_OR_KS_LIVE_EDITOR) and entry.canonical == 164:
+        if version in (ORDERED_COMBINED_CREDIT_EDITOR, *_SHARED_IRA_EDITORS) and entry.canonical == 164:
             note = COMBINED_TAX_CONFIRMATION
         put(SHEET, f'G{row}', note, 'report_caption')
         put('Inputs', f'B{entry.canonical}', selector(entry.canonical, visible=row), 'input_active')
