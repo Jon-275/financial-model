@@ -205,6 +205,26 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_shared_kansas_catalog.py'
           python -m unittest discover -s tests -p 'test_risk_shared_kansas_live.py'
           python -m unittest discover -s tests -p 'test_risk_shared_kansas_marketplace.py'
+          python -m unittest discover -s tests -p 'test_risk_shared_kansas_receipt.py'
+
+  kansas_shared_invested_calc:
+    name: Shared Kansas invested calculations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile shared Kansas invested brokerage in Calc
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_annual.py'
 
   oregon_calc:
     name: Oregon workbook calculations
@@ -404,6 +424,7 @@ jobs:
       - kansas_market_calc
       - kansas_invested_calc
       - kansas_shared_calc
+      - kansas_shared_invested_calc
       - oregon_calc
       - oregon_live_cash_calc
       - oregon_ordered_and_annual
@@ -422,6 +443,7 @@ jobs:
           KANSAS_MARKET: ${{ needs.kansas_market_calc.result }}
           KANSAS_INVESTED: ${{ needs.kansas_invested_calc.result }}
           KANSAS_SHARED: ${{ needs.kansas_shared_calc.result }}
+          KANSAS_SHARED_INVESTED: ${{ needs.kansas_shared_invested_calc.result }}
           OREGON: ${{ needs.oregon_calc.result }}
           OREGON_LIVE_CASH: ${{ needs.oregon_live_cash_calc.result }}
           OREGON_ORDERED: ${{ needs.oregon_ordered_and_annual.result }}
@@ -433,16 +455,16 @@ jobs:
           printf '%s\n' "Structure and reports: $STRUCTURE" "Kansas calculations: $KANSAS" \
             "Kansas market stresses and native trials: $KANSAS_MARKET" \
             "Kansas invested calculations: $KANSAS_INVESTED" "Shared Kansas calculations: $KANSAS_SHARED" \
-            "Oregon calculations: $OREGON" \
+            "Shared Kansas invested calculations: $KANSAS_SHARED_INVESTED" "Oregon calculations: $OREGON" \
             "Oregon live cash and confirmed inputs: $OREGON_LIVE_CASH" \
             "Oregon ordered and annual calculations: $OREGON_ORDERED" \
             "Inputs and healthcare: $INPUTS" "Input validation: $INPUT_VALIDATION" \
             "One-time expenses: $EXPENSES" "Representative scenarios: $SCENARIOS"
           if [[ "$STRUCTURE" != success || "$KANSAS" != success || "$KANSAS_MARKET" != success ||
                 "$KANSAS_INVESTED" != success ||
-                "$KANSAS_SHARED" != success || "$OREGON" != success ||
-                "$OREGON_LIVE_CASH" != success || "$OREGON_ORDERED" != success ||
-                "$INPUTS" != success || "$INPUT_VALIDATION" != success ||
+                "$KANSAS_SHARED" != success || "$KANSAS_SHARED_INVESTED" != success ||
+                "$OREGON" != success || "$OREGON_LIVE_CASH" != success ||
+                "$OREGON_ORDERED" != success || "$INPUTS" != success || "$INPUT_VALIDATION" != success ||
                 "$EXPENSES" != success || "$SCENARIOS" != success ]]; then
             echo '::error::Every workbook job must succeed.'
             exit 1

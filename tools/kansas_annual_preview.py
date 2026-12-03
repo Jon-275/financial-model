@@ -6,6 +6,7 @@ from types import ModuleType
 from typing import Literal
 
 import funding_search
+import input_order
 import investment_results
 import kansas_market_receipt
 import oregon_state_details
@@ -60,14 +61,15 @@ def _signed_basis(market: str, basis: str) -> str:
 
 def planning_facts(*, annual_end: int | None = None, with_market_receipt: bool = False,
                    native: bool = False, brokerage: Brokerage | None = None,
-                   rows: tuple[int, int] = KANSAS_PREVIEW_INPUT_ROWS) -> dict[int, tax_policy.KansasWorksheetInputs]:
+                   rows: tuple[int, int] = KANSAS_PREVIEW_INPUT_ROWS,
+                   invested: bool = False) -> dict[int, tax_policy.KansasWorksheetInputs]:
     """Bind the exemption to the same year and income window as the taxable pension."""
     base = facts(rows)
     basis_check = _signed_basis if brokerage == 'signed' else _nonnegative_gain
     dates = ({row: 2027 + row - FIRST_CASH_ROW for row in range(FIRST_CASH_ROW, annual_end + 1)}
              if annual_end is not None else PLANNING_YEARS)
     # Projection row 4 contains labels. Row 5 loads the opening balance and basis.
-    return {
+    planned = {
         row: replace(base, planning_year=year, with_state_columns=annual_end is not None,
                      policy_ref=kansas_market_receipt.policy_ref if with_market_receipt else None,
                      clear_dormant_check=native,
@@ -81,6 +83,74 @@ def planning_facts(*, annual_end: int | None = None, with_market_receipt: bool =
                      f'Projection!$C${row}<=Inputs!$B$88),{base.exempt_retirement}*Projection!$G${row},0)')
         for row, year in dates.items()
     }
+    if invested:
+        if rows != state_catalog.KANSAS_CANONICAL_ROWS or annual_end is None or native:
+            raise ValueError('Use the shared annual Kansas forecast for signed brokerage.')
+        carry_column = funding_search.detail_column(funding_search.columns(tax_policy)['ClosingFedLoss'])
+        for row, facts_for_year in planned.items():
+            prior = row - 1
+            loss = f'Projection!$BW${prior}'
+            source = ('Inputs!$B$127' if row == FIRST_CASH_ROW
+                      else f'Funding_Calc!${carry_column}${1 + (row - FIRST_CASH_ROW) * funding_search.ROWS}')
+            settled = '' if row == FIRST_CASH_ROW else f',ISNUMBER(Projection!$AT${prior})'
+            planned[row] = replace(
+                facts_for_year, matching_capital_basis=_signed_basis(f'Projection!$BC${prior}', f'Projection!$BD${prior}'),
+                supported_items=(f'AND({facts_for_year.supported_items},COUNT({loss},{source})=2,'
+                                 f'{loss}={source}{settled},{_basis_handoff(prior)})'),
+            )
+    return planned
+
+
+def _basis_handoff(prior: int) -> str:
+    """Reconcile the next opening to the actual selected prior-year sale and cash."""
+    def previous(column: str) -> str:
+        """Read one amount from the already settled projection row."""
+        return f'Projection!${column}${prior}'
+
+    balance, basis = previous('BC'), previous('BD')
+    if prior == FIRST_CASH_ROW - 1:
+        return f'AND({balance}=Inputs!$B$25,{basis}=Inputs!$B$51)'
+    opened_value, opened_basis = (f'Projection!${column}${prior-1}' for column in ('BC', 'BD'))
+    sell, deposit, released, reinvested = map(previous, ('V', 'BB', 'CE', 'CF'))
+    working, retired = (investment_results.reference(row) for row in (17, 18))
+    net = f'IF({previous("E")}="Working",{working},{retired})'
+    remain = f'MAX(0,{opened_value}-{sell})'
+    close_balance = f'MAX(0,{opened_value}-{sell}+{deposit})*(1+{net})'
+    release = f'IF({sell}>={opened_value},{opened_basis},MIN({opened_basis},{sell}*({opened_basis}/{opened_value})))'
+    cash_yield = f'IF({opened_value}>0,({previous("AF")}+{previous("AC")})*({remain}/{opened_value}),0)'
+    added = f'IF({balance}>0,{deposit}+{cash_yield},0)'
+    close_basis = f'IF({balance}>0,MAX(0,{opened_basis}-{released})+{reinvested},0)'
+    pairs = ((balance, close_balance), (released, release), (reinvested, added), (basis, close_basis))
+    return ('AND(' + ','.join(f'AND(ISNUMBER({value}),ABS({value}-({expected}))'
+                             f'<=0.000000000001*MAX(1,{value},{expected}))' for value, expected in pairs) + ')')
+
+
+def _invested_checks() -> tuple[tuple[str, str], ...]:
+    """Validate the selected physical classification and supportable investment and claim facts."""
+    basis = state_catalog.KANSAS_BASIS_ROW
+    benefit, claim, carry = (f'INDEX(D{row}:F{row},1,B4)' for row in (44, 45, 127))
+    literal_benefit, literal_claim, literal_carry = (
+        'NOT(CHOOSE(B4,' + ','.join(f'_xlfn.ISFORMULA({col}{row})' for col in 'DEF') + '))'
+        for row in (44, 45, 127)
+    )
+    def phase(rows: tuple[int, int, int]) -> str:
+        """Require valid net return and nonnegative yields in an active investment phase."""
+        net, dividends, interest = (investment_results.reference(row) for row in rows)
+        return f'AND(COUNT({net},{dividends},{interest})=3,MIN({dividends},{interest})>=0,GESTEP(-1,{net})=0)'
+
+    benefit_scope = (f'AND(COUNT({benefit})=1,B44>=0,{literal_benefit},'
+                     f'IF(B44=0,TRUE(),AND(COUNT({claim})=1,{literal_claim},B45=INT(B45),'
+                     'B45>=62,B45<=70,B45>MAX(B8,B10),OR(EXACT(B137,"Single"),B9+B45-B8>=62))))')
+    limit = tax_policy.LOSS_LIMIT
+    return (
+        (f'AND(EXACT(B{basis},"Yes"),{_shared_literal(basis)})', 'Confirm the Kansas brokerage tax facts on State Details'),
+        (_signed_basis('B25', 'B51'), 'Enter a positive brokerage balance when adjusted basis remains'),
+        (f'AND(OR(B8+1>=B10,{phase((17, 63, 65))}),OR(B53<B10,{phase((18, 64, 66))}))',
+         'Use nonnegative yields and a net brokerage return above -100%'),
+        (f'AND(COUNT({carry})=1,{literal_carry},B127>=0,ISNUMBER({limit}),'
+         f'NOT(_xlfn.ISFORMULA({limit})),{limit}=3000)', 'Verify the federal loss carry and published deduction limit'),
+        (benefit_scope, 'Enter annual retirement benefits starting after retirement at age 62 to 70'),
+    )
 
 
 def _brokerage_ok(end_age: str, *, prefix: str = '') -> str:
@@ -150,7 +220,7 @@ def _signed_carry_checks() -> tuple[tuple[str, str], ...]:
 
 
 def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False, social_security: bool = False,
-           brokerage: Brokerage | None = None, shared: bool = False) -> str:
+           brokerage: Brokerage | None = None, shared: bool = False, invested: bool = False) -> str:
     """Withhold the annual workbook row until its declared cash facts qualify."""
     residence, exempt = state_catalog.KANSAS_CANONICAL_ROWS if shared else KANSAS_PREVIEW_INPUT_ROWS
     selected = _shared_entry(exempt) if shared else f'INDEX(D{exempt}:F{exempt},1,B4)'
@@ -173,6 +243,9 @@ def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False, socia
         income_rule = ('Use wages, retirement income and eligible benefits without ACA or account contributions'
                        if social_security else
                        'Use ordinary wages or taxable retirement without Social Security, ACA or account contributions')
+    if invested:
+        zero_rows = tuple(row for row in zero_rows if row not in (44, 127))
+        income_rule = 'Use wages, retirement and eligible benefits without ACA or account contributions'
     zero = ','.join(f'B{row}=0' for row in (zero_rows if dated else sorted((*zero_rows, 14))))
     policy = KANSAS_PLANNING_POLICY if dated else KANSAS_CANDIDATE_POLICY
     timing = ('AND(B130=2026,B53=B8+2,Tax_Tables!$B$219=1)' if dated else
@@ -203,7 +276,7 @@ def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False, socia
         (f'AND({zero})', income_rule),
         *(((_social_security_scope(), 'Enter annual retirement benefits starting after retirement at age 62 to 70'),)
           if social_security else ()),
-        *(_brokerage_checks(brokerage) if brokerage is not None
+        *(_invested_checks() if invested else _brokerage_checks(brokerage) if brokerage is not None
           else ((cash_brokerage, 'Use brokerage at cost basis with zero investment income'),)),
         *(_signed_carry_checks() if brokerage == 'signed' else ()),
         (f'AND(COUNT({selected})=1,{exemption_literal},B{exempt}>=0,'
@@ -217,6 +290,8 @@ def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False, socia
 
 
 def _shared_entry_row(canonical: int) -> int:
+    if canonical == state_catalog.KANSAS_BASIS_ROW:
+        return state_catalog.KANSAS_BASIS_ENTRY
     return state_catalog.KANSAS_ENTRY_ROWS[state_catalog.KANSAS_CANONICAL_ROWS.index(canonical)]
 
 
@@ -236,7 +311,7 @@ def _shared_literal(canonical: int) -> str:
             f'B{canonical}={raw})')
 
 
-def configure_shared(m: ModuleType) -> None:
+def configure_shared(m: ModuleType, *, invested: bool = False) -> None:
     """Add Kansas facts and an active-state gate without changing neighboring policies."""
     put = m.put
     sheet = oregon_state_details.SHEET
@@ -250,8 +325,13 @@ def configure_shared(m: ModuleType) -> None:
         ('Exempt retirement income', 'Enter the part of taxable cash retirement income that Kansas exempts.',
          'decimal_input'),
     )
-    for canonical, visible, (label, note, style) in zip(state_catalog.KANSAS_CANONICAL_ROWS,
-                                                         state_catalog.KANSAS_ENTRY_ROWS, entries, strict=True):
+    rows = state_catalog.KANSAS_CANONICAL_ROWS
+    if invested:
+        rows += (state_catalog.KANSAS_BASIS_ROW,)
+        entries += (('Confirm brokerage tax facts',
+                     'Confirm long-term gains and losses, taxable yields, and matching tax basis and loss history.', 'input'),)
+    for canonical, (label, note, style) in zip(rows, entries, strict=True):
+        visible = _shared_entry_row(canonical)
         raw = _shared_entry(canonical)
         put(sheet, f'C{visible}', label, 'label')
         for column in 'DEF':
@@ -259,8 +339,16 @@ def configure_shared(m: ModuleType) -> None:
         put(sheet, f'G{visible}', note, 'report_caption')
         put('Inputs', f'B{canonical}', f'=IF(ISBLANK({raw}),"",{raw})', 'input_active')
     prior = m.cells['Inputs']['B129'][1:]
-    scope = _scope(prior, dated=True, full_horizon=True, shared=True)[1:]
-    put('Inputs', 'B129', f'=IF(EXACT(B136,"KS"),{scope},{prior})', 'note')
+    if invested:
+        status = state_catalog.KANSAS_INVESTED_SCOPE_CELL
+        scope = input_order.entry_checks(_scope('"OK"', dated=True, full_horizon=True, shared=True, invested=True)[1:])
+        put('Inputs', status, f'=IF(EXACT(B136,"KS"),{scope},"")', 'note')
+        check = f'IF(AND(_xlfn.ISFORMULA({status}),ISTEXT({status})),{status},"Check Kansas annual inputs")'
+        ready = f'IF(EXACT(B136,"KS"),EXACT({check},"OK"),TRUE())'
+        put('Inputs', 'B129', f'=IF({ready},{prior},{check})', 'note')
+    else:
+        scope = _scope(prior, dated=True, full_horizon=True, shared=True)[1:]
+        put('Inputs', 'B129', f'=IF(EXACT(B136,"KS"),{scope},{prior})', 'note')
     put('Tax_Tables', 'A275', 'Kansas state tax policy version', 'label')
     put('Tax_Tables', VERSION, KANSAS_PLANNING_POLICY.version, 'note')
     put('Tax_Tables', 'D275', KANSAS_PLANNING_POLICY.income_source, 'note')
