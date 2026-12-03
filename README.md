@@ -53,4 +53,6 @@ Follow the tabs from left to right:
 
 For development, see the [build and test guide](tests/README.md) and the [state expansion pilot](docs/development/state-expansion-plan.md#published-workbook-and-pilot). [Tax data review](docs/annual-tax-review.md) · [Website and release maintenance](docs/publishing.md) · [Releases](https://github.com/Jon-275/financial-model/releases)
 
+The [shared plan contract](contracts/README.md) documents the allocation handoff and fictional parity fixtures.
+
 The original workbook, source code and documentation use the [Apache 2.0 license](LICENSE).

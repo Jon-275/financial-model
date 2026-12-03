@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 1,
+  "status": "qualification-candidate",
+  "excelBuild": "16.115.26112215",
+  "coreEvidenceRevision": "55ef183df67b3d4c8e96f3ebe6a6ca3b09218291",
+  "coreEvidenceSha256": "18acfa7f2618625ec0622e25b9aa0343f64120fd6660eb08c4441acab3c4b40c",
+  "candidateWorkbookSha256": "9fa7f687741f6cef8cda1f2ba5370ee39b467402b3c9901af1be55ea754b3c18",
+  "archivedSpecSha256": "9e16bbe749d44802a80e584b0ea8e8183ce51c15bf3818d4f07e1b99c766de14",
+  "cases": [
+    {
+      "id": "tx-single",
+      "state": "TX",
+      "profile": "Single",
+      "scenarioSlot": 3,
+      "seed": 2026,
+      "pairs": 1000,
+      "stresses": 33,
+      "outcomes": 2033,
+      "rankedFixedTrialIds": [
+        478,
+        682,
+        603
+      ],
+      "independentComparison": {
+        "compared_fields": 276576,
+        "outcomes": 2033,
+        "ranked_fields": 6966,
+        "ranked_histories": 3
+      },
+      "inputSha256": "7f3b41e82228175ce4d984380b454a29c1571e6299645bfedaa0b45eed058d6d",
+      "excelSha256": "2732f7df820452a139cc10aeeb75a8f1b9c24656192e90ec2aef4c197fc0ee1b",
+      "independentAuditSha256": "d1f443805832ac65815ff7c6ac6b4a769ac9a4cc2a739c70ee9a310ed67346be"
+    },
+    {
+      "id": "tx-joint",
+      "state": "TX",
+      "profile": "Joint",
+      "scenarioSlot": 3,
+      "seed": 2026,
+      "pairs": 1000,
+      "stresses": 33,
+      "outcomes": 2033,
+      "rankedFixedTrialIds": [
+        395,
+        484,
+        517
+      ],
+      "independentComparison": {
+        "compared_fields": 276576,
+        "outcomes": 2033,
+        "ranked_fields": 6966,
+        "ranked_histories": 3
+      },
+      "inputSha256": "7acdf7c4c5d1bde08d0c25ce8af9f821ebf5c804051d7d72c91df9e307291cf5",
+      "excelSha256": "03ea51974d73527688f62b7d4dd1e7280a3e19a6e81992ff5b48ad95511a8602",
+      "independentAuditSha256": "d1f443805832ac65815ff7c6ac6b4a769ac9a4cc2a739c70ee9a310ed67346be"
+    },
+    {
+      "id": "ks-single",
+      "state": "KS",
+      "profile": "Single",
+      "scenarioSlot": 3,
+      "seed": 2026,
+      "pairs": 1000,
+      "stresses": 33,
+      "outcomes": 2033,
+      "rankedFixedTrialIds": [
+        587,
+        872,
+        448
+      ],
+      "independentComparison": {
+        "compared_fields": 87739,
+        "outcomes": 2033,
+        "ranked_histories": 3,
+        "ranked_tax_years": 12
+      },
+      "inputSha256": "72538ca26962a0c752526148e4df2ec772454894bfcf3d47478af3943e7afe37",
+      "excelSha256": "9d516cad62a2943d520ed2b03289e94c274cff7bc73943956064a2c4f0b031f3",
+      "independentAuditSha256": "668c16e08a86a0fb1b103f80e8a8bd170a4c2058a8927ac380280b5f54339eb7"
+    },
+    {
+      "id": "ks-joint",
+      "state": "KS",
+      "profile": "Joint",
+      "scenarioSlot": 3,
+      "seed": 2026,
+      "pairs": 1000,
+      "stresses": 33,
+      "outcomes": 2033,
+      "rankedFixedTrialIds": [
+        919,
+        445,
+        567
+      ],
+      "independentComparison": {
+        "compared_fields": 87775,
+        "outcomes": 2033,
+        "ranked_histories": 3,
+        "ranked_tax_years": 12
+      },
+      "inputSha256": "b2f3257f71db8b8b91a03462d857275242897be612e3a1f66d7729e35d806f79",
+      "excelSha256": "755cbf7fcf91fda5f1f5a233f2fb61541d8491f84720fa0e47aa8bf14c56dd3f",
+      "independentAuditSha256": "afb7cc30c4dadd74ae05df9ba7415705dc3479440fa498e7fe10c144a7e62bc9"
+    },
+    {
+      "id": "mo-single",
+      "state": "MO",
+      "profile": "Single",
+      "scenarioSlot": 1,
+      "seed": 2026,
+      "pairs": 1000,
+      "stresses": 33,
+      "outcomes": 2033,
+      "rankedFixedTrialIds": [
+        769,
+        879,
+        84
+      ],
+      "independentComparison": {
+        "compared_fields": 593781,
+        "outcomes": 2033,
+        "ranked_histories": 3
+      },
+      "inputSha256": "e8077dd89bb3d565d871223ce0d6796e17b7d7f4f8e7ae278b253f797791cd5b",
+      "excelSha256": "39fe22d6d59a8ba8b9cfce1394bba0d4b175a085b68d9854563c887a95d585c8",
+      "independentAuditSha256": "8fa45bd4e0ec7d75706444f8fdebb2acfe974a90158e3fbd3ac748ecb9de1a48"
+    },
+    {
+      "id": "mo-joint",
+      "state": "MO",
+      "profile": "Joint",
+      "scenarioSlot": 2,
+      "seed": 2026,
+      "pairs": 1000,
+      "stresses": 33,
+      "outcomes": 2033,
+      "rankedFixedTrialIds": [
+        831,
+        494,
+        638
+      ],
+      "independentComparison": {
+        "compared_fields": 593781,
+        "outcomes": 2033,
+        "ranked_histories": 3
+      },
+      "inputSha256": "e0a64e27c084a749c9eb62f7c04a707776387047bc04c9463e85af12c107a68b",
+      "excelSha256": "2d587c1cbead083d8210f3540684a5b6a72fa6ae47534f39899d129d94ad2f85",
+      "independentAuditSha256": "8fa45bd4e0ec7d75706444f8fdebb2acfe974a90158e3fbd3ac748ecb9de1a48"
+    }
+  ]
+}

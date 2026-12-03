@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:financial-model:plan:1",
+  "title": "Retirement plan handoff",
+  "description": "A calculated plan snapshot for allocation. Projection inputs, run evidence and optimizer requests use separate contracts.",
+  "type": "object",
+  "required": ["schemaVersion", "scenarioId", "asOf", "source", "jurisdiction", "currency", "openingYear", "retirementYear", "accounts", "allocationProfiles", "annualFunding"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "scenarioId": { "$ref": "#/$defs/id" },
+    "asOf": { "type": "string", "format": "date" },
+    "source": {
+      "type": "object",
+      "required": ["modelVersion", "snapshotId", "policyVersion"],
+      "additionalProperties": false,
+      "properties": {
+        "modelVersion": { "$ref": "#/$defs/id" },
+        "snapshotId": { "$ref": "#/$defs/id" },
+        "policyVersion": { "$ref": "#/$defs/id" }
+      }
+    },
+    "jurisdiction": {
+      "type": "object",
+      "required": ["country", "region"],
+      "additionalProperties": false,
+      "properties": {
+        "country": { "enum": ["US", "GB", "CA"] },
+        "region": { "type": "string", "pattern": "^[A-Z]{2,3}$" }
+      }
+    },
+    "currency": { "enum": ["USD", "GBP", "CAD"] },
+    "openingYear": { "$ref": "#/$defs/year" },
+    "retirementYear": { "$ref": "#/$defs/year" },
+    "accounts": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "$ref": "#/$defs/id" },
+      "additionalProperties": { "$ref": "#/$defs/account" }
+    },
+    "allocationProfiles": {
+      "type": "object",
+      "required": ["working", "retirement"],
+      "additionalProperties": false,
+      "properties": {
+        "working": { "$ref": "#/$defs/profile" },
+        "retirement": { "$ref": "#/$defs/profile" }
+      }
+    },
+    "annualFunding": {
+      "description": "Planned account flows for each calendar year in nominal minor units for that year.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/funding" }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "jurisdiction": { "type": "object", "properties": { "country": { "const": "US" } } } } },
+      "then": { "properties": { "currency": { "const": "USD" } } }
+    },
+    {
+      "if": { "properties": { "jurisdiction": { "type": "object", "properties": { "country": { "const": "GB" } } } } },
+      "then": { "properties": { "currency": { "const": "GBP" } } }
+    },
+    {
+      "if": { "properties": { "jurisdiction": { "type": "object", "properties": { "country": { "const": "CA" } } } } },
+      "then": { "properties": { "currency": { "const": "CAD" } } }
+    }
+  ],
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$" },
+    "year": { "type": "integer", "minimum": 1900, "maximum": 9999 },
+    "amountMinor": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "account": {
+      "type": "object",
+      "required": ["wrapper", "openingBalanceMinor"],
+      "additionalProperties": false,
+      "properties": {
+        "wrapper": { "enum": ["taxable", "us-pretax", "us-roth", "us-hsa", "gb-sipp", "gb-isa", "ca-rrsp", "ca-rrif", "ca-tfsa"] },
+        "openingBalanceMinor": { "$ref": "#/$defs/amountMinor" }
+      }
+    },
+    "profile": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "$ref": "#/$defs/id" },
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "propertyNames": { "$ref": "#/$defs/id" },
+        "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 10000 }
+      }
+    },
+    "funding": {
+      "type": "object",
+      "required": ["year", "accountId", "contributionsMinor", "withdrawalsMinor"],
+      "additionalProperties": false,
+      "properties": {
+        "year": { "$ref": "#/$defs/year" },
+        "accountId": { "$ref": "#/$defs/id" },
+        "contributionsMinor": { "$ref": "#/$defs/amountMinor" },
+        "withdrawalsMinor": { "$ref": "#/$defs/amountMinor" }
+      }
+    }
+  }
+}
