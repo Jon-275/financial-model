@@ -241,7 +241,8 @@ def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: boo
          in (state_catalog.ORDERED_PREVIEW_SCHEMA, state_catalog.KANSAS_RISK_SCHEMA,
              state_catalog.KANSAS_TRIAL_SCHEMA, state_catalog.KANSAS_MARKETPLACE_TRIAL_SCHEMA,
              state_catalog.KANSAS_RECEIPT_SCHEMA, state_catalog.KANSAS_INVESTED_ANNUAL_SCHEMA,
-             state_catalog.KANSAS_INVESTED_TRIAL_SCHEMA))
+             state_catalog.KANSAS_INVESTED_TRIAL_SCHEMA, state_catalog.KANSAS_INVESTED_STRESS_SCHEMA,
+             state_catalog.KANSAS_INVESTED_SETTLEMENT_SCHEMA))
             or ('Tax_Tables' in workbook.sheetnames and
                 workbook['Tax_Tables'][WORKBOOK_STATE_POLICY_SCHEMA_CELL].value == state_catalog.KANSAS_WORKBOOK_SCHEMA)):
         raise ValueError('The ordered state catalog preflight is macro-free.')
