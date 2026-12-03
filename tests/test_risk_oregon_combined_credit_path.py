@@ -1,5 +1,6 @@
 """Reconcile both years of the private Oregon path against direct decimal replay."""
 
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass, replace
@@ -14,9 +15,10 @@ from openpyxl import load_workbook
 
 from model_plan import _arguments
 import oregon_combined_credit_path as path
-from oregon_combined_credit_quote import SHEET as QUOTE
-from oregon_combined_credit_search import SHEET as SEARCH
+from oregon_combined_credit_quote import SHEET as QUOTE, configure as configure_quote
+from oregon_combined_credit_search import SHEET as SEARCH, configure as configure_search
 import oregon_combined_credit_settlement as settlement
+from oregon_dated_settlement import Year
 import test_risk_oregon_combined_credit_quote as quotes
 from test_risk_oregon_combined_credit_search import Cash, decimal
 import test_risk_oregon_combined_credit_settlement as annual
@@ -108,6 +110,19 @@ class OregonCombinedCreditPathTests(TestCase):
         options = _arguments((OPTION, 'template.xlsx', 'plan.json'))
         self.assertTrue(options.test_oregon_combined_credit_path)
         self.assertFalse(options.test_oregon_combined_credit_settlement)
+
+    def test_prior_year_requires_funding_and_settlement(self) -> None:
+        """Reject incomplete carry modes before adding their worksheets."""
+        years = {year: Year(year, defaultdict(lambda: 'A')) for year in (2027, 2028)}
+        for configure, option, message in (
+            (configure_quote, 'prior_quote', 'requires a funding sheet'),
+            (configure_search, 'prior', 'requires settlement mode'),
+        ):
+            with self.subTest(option=option):
+                model = SimpleNamespace(MODULES=[], put=lambda *args: None)
+                with self.assertRaisesRegex(ValueError, message):
+                    configure(model, years, **{option: 'First cash year'})
+                self.assertEqual(model.MODULES, [])
 
     @skipUnless(SOFFICE, 'LibreOffice is needed to check settlement schema gates')
     def test_independent_settlement_schemas_use_their_own_cells(self) -> None:

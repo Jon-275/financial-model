@@ -1,0 +1,384 @@
+{
+  "candidate_sha256": "9fa7f687741f6cef8cda1f2ba5370ee39b467402b3c9901af1be55ea754b3c18",
+  "cases": [
+    {
+      "artifact_sha256": {
+        "before.txt": "b1f3f3365733eee3973fdd6bed4b3334702635d463378845cf40ca1d019c7a0f",
+        "financial-audit.txt": "00740999cfcd3207d8c4b411e75579b1d3874513dd2932b1d40bc8b5dc009a02",
+        "input.xlsm": "f9bebea20b3f1ef061676f7770bf546a3323bb071d0a3e4d7c6d0b641503284e",
+        "native.json": "3c181ad7d0176130290bd7d713c72bd98bd491c0e27c6c14cbccb4280174e707",
+        "reopened.txt": "b1f3f3365733eee3973fdd6bed4b3334702635d463378845cf40ca1d019c7a0f",
+        "reopened.xlsm": "801b3d39d24152133b55e67b419815cb29eb3f1593adf23b26a045088eb509e9"
+      },
+      "candidate_sha256": "9fa7f687741f6cef8cda1f2ba5370ee39b467402b3c9901af1be55ea754b3c18",
+      "case": "ca-single",
+      "excel_build": "16.115.26112215",
+      "independent": {
+        "compared_fields": 276633,
+        "outcomes": 2033,
+        "ranked_fields": 6966,
+        "ranked_histories": 3
+      },
+      "outcomes": 2033,
+      "pairs": 1000,
+      "ranked_ids": [
+        547,
+        895,
+        150
+      ],
+      "seconds": 1449.6596307083964,
+      "seed": 2026,
+      "slot": 3,
+      "spec_sha256": "9e16bbe749d44802a80e584b0ea8e8183ce51c15bf3818d4f07e1b99c766de14",
+      "stresses": 33
+    },
+    {
+      "artifact_sha256": {
+        "before.txt": "1e1e1158efcc0292929a5225bc9dba563710027e9eb51d36c3b68551037c4dff",
+        "financial-audit.txt": "d1f443805832ac65815ff7c6ac6b4a769ac9a4cc2a739c70ee9a310ed67346be",
+        "input.xlsm": "9aebcd71072fc613edceae18578ec3d9202146e7a54dba897e4f8f4a074a1ee3",
+        "native.json": "8ee317ac071c77477b06fe3dfa01f2b11180798ee876202413f0b833a4af0096",
+        "reopened.txt": "1e1e1158efcc0292929a5225bc9dba563710027e9eb51d36c3b68551037c4dff",
+        "reopened.xlsm": "4f5309d688eaeb422cdaa0dcfe367ec01b16f00006916b051b2bb9ad7a288d5a"
+      },
+      "candidate_sha256": "9fa7f687741f6cef8cda1f2ba5370ee39b467402b3c9901af1be55ea754b3c18",
+      "case": "ca-joint",
+      "excel_build": "16.115.26112215",
+      "independent": {
+        "compared_fields": 276576,
+        "outcomes": 2033,
+        "ranked_fields": 6966,
+        "ranked_histories": 3
+      },
+      "outcomes": 2033,
+      "pairs": 1000,
+      "ranked_ids": [
+        465,
+        895,
+        109
+      ],
+      "seconds": 789.547941124998,
+      "seed": 2026,
+      "slot": 3,
+      "spec_sha256": "9e16bbe749d44802a80e584b0ea8e8183ce51c15bf3818d4f07e1b99c766de14",
+      "stresses": 33
+    },
+    {
+      "artifact_sha256": {
+        "before.txt": "ef884faa86722ea4bba83e9450733dedca78276474e59e822f39fae6d5b5d184",
+        "financial-audit.txt": "d1f443805832ac65815ff7c6ac6b4a769ac9a4cc2a739c70ee9a310ed67346be",
+        "input.xlsm": "444b1af599ccdae903fbb831fd3ba3ae17820f54431801145dba2b558ad7e518",
+        "native.json": "ce657a383fa3cff6f44f6740ed024c184c13908aca0626d5bc2f7f9b9c7b947a",
+        "reopened.txt": "ef884faa86722ea4bba83e9450733dedca78276474e59e822f39fae6d5b5d184",
+        "reopened.xlsm": "3654e3083a2e9ab74f65c5ab778130d4026cb31343e4c3a5bf2a88aa8050eb6f"
+      },
+      "candidate_sha256": "9fa7f687741f6cef8cda1f2ba5370ee39b467402b3c9901af1be55ea754b3c18",
+      "case": "fl-single",
+      "excel_build": "16.115.26112215",
+      "independent": {
+        "compared_fields": 276576,
+        "outcomes": 2033,
+        "ranked_fields": 6966,
+        "ranked_histories": 3
+      },
+      "outcomes": 2033,
+      "pairs": 1000,
+      "ranked_ids": [
+        478,
+        682,
+        603
+      ],
+      "seconds": 1020.62223454169,
+      "seed": 2026,
+      "slot": 3,
+      "spec_sha256": "9e16bbe749d44802a80e584b0ea8e8183ce51c15bf3818d4f07e1b99c766de14",
+      "stresses": 33
+    },
+    {
+      "artifact_sha256": {
+        "before.txt": "4c189906d7740092efe24674c7ab2449462b5ab614935b538c7707cd423c5105",
+        "financial-audit.txt": "d1f443805832ac65815ff7c6ac6b4a769ac9a4cc2a739c70ee9a310ed67346be",
+        "input.xlsm": "6af76baa6bbca0deaa2c5f792b926d5ccef9c91379e09989e1c4e367e21f923c",
+        "native.json": "d83f0ba6dcd3f162d75465c7e1e7d8aa21e53cb3da2c8afe6177cee068417c86",
+        "reopened.txt": "4c189906d7740092efe24674c7ab2449462b5ab614935b538c7707cd423c5105",
+        "reopened.xlsm": "1dcdafd7ed3243b6496e0fb8efcfd772975c73064883bd3106e45f6b3592e3b2"
+      },
+      "candidate_sha256": "9fa7f687741f6cef8cda1f2ba5370ee39b467402b3c9901af1be55ea754b3c18",
+      "case": "fl-joint",
+      "excel_build": "16.115.26112215",
+      "independent": {
+        "compared_fields": 276576,
+        "outcomes": 2033,
+        "ranked_fields": 6966,
+        "ranked_histories": 3
+      },
+      "outcomes": 2033,
+      "pairs": 1000,
+      "ranked_ids": [
+        395,
+        484,
+        517
+      ],
+      "seconds": 916.2943558749976,
+      "seed": 2026,
+      "slot": 3,
+      "spec_sha256": "9e16bbe749d44802a80e584b0ea8e8183ce51c15bf3818d4f07e1b99c766de14",
+      "stresses": 33
+    },
+    {
+      "artifact_sha256": {
+        "before.txt": "30a4be0ec41c2b632717fd7f2d9e16b7c01288a480a55cb2260f166d6304df50",
+        "financial-audit.txt": "d1f443805832ac65815ff7c6ac6b4a769ac9a4cc2a739c70ee9a310ed67346be",
+        "input.xlsm": "7f3b41e82228175ce4d984380b454a29c1571e6299645bfedaa0b45eed058d6d",
+        "native.json": "2d648e7179440e8888db3b0a94ef74bc172335472d1e7d1f95461d66955869bc",
+        "reopened.txt": "30a4be0ec41c2b632717fd7f2d9e16b7c01288a480a55cb2260f166d6304df50",
+        "reopened.xlsm": "2732f7df820452a139cc10aeeb75a8f1b9c24656192e90ec2aef4c197fc0ee1b"
+      },
+      "candidate_sha256": "9fa7f687741f6cef8cda1f2ba5370ee39b467402b3c9901af1be55ea754b3c18",
+      "case": "tx-single",
+      "excel_build": "16.115.26112215",
+      "independent": {
+        "compared_fields": 276576,
+        "outcomes": 2033,
+        "ranked_fields": 6966,
+        "ranked_histories": 3
+      },
+      "outcomes": 2033,
+      "pairs": 1000,
+      "ranked_ids": [
+        478,
+        682,
+        603
+      ],
+      "seconds": 1337.1656974583166,
+      "seed": 2026,
+      "slot": 3,
+      "spec_sha256": "9e16bbe749d44802a80e584b0ea8e8183ce51c15bf3818d4f07e1b99c766de14",
+      "stresses": 33
+    },
+    {
+      "artifact_sha256": {
+        "before.txt": "fd7e01d57bf3373d08579f3014f57a3fbdf75f54477355b8c6e936482a24efcd",
+        "financial-audit.txt": "d1f443805832ac65815ff7c6ac6b4a769ac9a4cc2a739c70ee9a310ed67346be",
+        "input.xlsm": "7acdf7c4c5d1bde08d0c25ce8af9f821ebf5c804051d7d72c91df9e307291cf5",
+        "native.json": "9ac6b58f3d734f8582370e586fd706f441e2801bba5ffcd01d7d2955f6d696f6",
+        "reopened.txt": "fd7e01d57bf3373d08579f3014f57a3fbdf75f54477355b8c6e936482a24efcd",
+        "reopened.xlsm": "03ea51974d73527688f62b7d4dd1e7280a3e19a6e81992ff5b48ad95511a8602"
+      },
+      "candidate_sha256": "9fa7f687741f6cef8cda1f2ba5370ee39b467402b3c9901af1be55ea754b3c18",
+      "case": "tx-joint",
+      "excel_build": "16.115.26112215",
+      "independent": {
+        "compared_fields": 276576,
+        "outcomes": 2033,
+        "ranked_fields": 6966,
+        "ranked_histories": 3
+      },
+      "outcomes": 2033,
+      "pairs": 1000,
+      "ranked_ids": [
+        395,
+        484,
+        517
+      ],
+      "seconds": 964.6987913333578,
+      "seed": 2026,
+      "slot": 3,
+      "spec_sha256": "9e16bbe749d44802a80e584b0ea8e8183ce51c15bf3818d4f07e1b99c766de14",
+      "stresses": 33
+    },
+    {
+      "artifact_sha256": {
+        "before.txt": "9c5ab286fabbea8cb28dd435d834586432d361fb72d0efc8cdfd20e920333500",
+        "financial-audit.txt": "668c16e08a86a0fb1b103f80e8a8bd170a4c2058a8927ac380280b5f54339eb7",
+        "input.xlsm": "72538ca26962a0c752526148e4df2ec772454894bfcf3d47478af3943e7afe37",
+        "native.json": "173ee64c572bbdeb79c57de2009d8252ff4e266248a5fe9dfe7bb3a08b27844e",
+        "reopened.txt": "9c5ab286fabbea8cb28dd435d834586432d361fb72d0efc8cdfd20e920333500",
+        "reopened.xlsm": "9d516cad62a2943d520ed2b03289e94c274cff7bc73943956064a2c4f0b031f3"
+      },
+      "candidate_sha256": "9fa7f687741f6cef8cda1f2ba5370ee39b467402b3c9901af1be55ea754b3c18",
+      "case": "ks-single",
+      "excel_build": "16.115.26112215",
+      "independent": {
+        "compared_fields": 87739,
+        "outcomes": 2033,
+        "ranked_histories": 3,
+        "ranked_tax_years": 12
+      },
+      "outcomes": 2033,
+      "pairs": 1000,
+      "ranked_ids": [
+        587,
+        872,
+        448
+      ],
+      "seconds": 1498.0783739583567,
+      "seed": 2026,
+      "slot": 3,
+      "spec_sha256": "9e16bbe749d44802a80e584b0ea8e8183ce51c15bf3818d4f07e1b99c766de14",
+      "stresses": 33
+    },
+    {
+      "artifact_sha256": {
+        "before.txt": "6f292beef1a8b4138a338eedda31803647751f169b150746cf5fcd2dee2ec03d",
+        "financial-audit.txt": "afb7cc30c4dadd74ae05df9ba7415705dc3479440fa498e7fe10c144a7e62bc9",
+        "input.xlsm": "b2f3257f71db8b8b91a03462d857275242897be612e3a1f66d7729e35d806f79",
+        "native.json": "7444a3819097add92900072a8a8e12a29a84393e88e065e6a18f9b6fbeb479a7",
+        "reopened.txt": "6f292beef1a8b4138a338eedda31803647751f169b150746cf5fcd2dee2ec03d",
+        "reopened.xlsm": "755cbf7fcf91fda5f1f5a233f2fb61541d8491f84720fa0e47aa8bf14c56dd3f"
+      },
+      "candidate_sha256": "9fa7f687741f6cef8cda1f2ba5370ee39b467402b3c9901af1be55ea754b3c18",
+      "case": "ks-joint",
+      "excel_build": "16.115.26112215",
+      "independent": {
+        "compared_fields": 87775,
+        "outcomes": 2033,
+        "ranked_histories": 3,
+        "ranked_tax_years": 12
+      },
+      "outcomes": 2033,
+      "pairs": 1000,
+      "ranked_ids": [
+        919,
+        445,
+        567
+      ],
+      "seconds": 652.6927958750166,
+      "seed": 2026,
+      "slot": 3,
+      "spec_sha256": "9e16bbe749d44802a80e584b0ea8e8183ce51c15bf3818d4f07e1b99c766de14",
+      "stresses": 33
+    },
+    {
+      "artifact_sha256": {
+        "before.txt": "2cf47841e51cc0b172e2056b4da53deb1fe4685cb8e126141d50735e5fd1388a",
+        "financial-audit.txt": "13a2bde1f49c03c6fd229e28f4201bb272f7591430ab7e4d6caf2022c953c7e0",
+        "input.xlsm": "233d0f7b5f4e737727b679864f6aa0e361d721049472dd5d884e90e50910a043",
+        "native.json": "10c65c54c55c43cd1105e31e45764dc1b1251c1a37377193cc065ad2dec05b09",
+        "reopened.txt": "2cf47841e51cc0b172e2056b4da53deb1fe4685cb8e126141d50735e5fd1388a",
+        "reopened.xlsm": "669b575f37812114b357dd13ef506f57ac7cc7bab7415644a1f3e2b5341458a2"
+      },
+      "candidate_sha256": "9fa7f687741f6cef8cda1f2ba5370ee39b467402b3c9901af1be55ea754b3c18",
+      "case": "or-single",
+      "excel_build": "16.115.26112215",
+      "independent": {
+        "compared_fields": 593782,
+        "oregon_reference": "fdca318c40a203efe759b52d83ab7bf698203946",
+        "outcomes": 2033,
+        "ranked_histories": 3,
+        "saved_sha256": "669b575f37812114b357dd13ef506f57ac7cc7bab7415644a1f3e2b5341458a2"
+      },
+      "outcomes": 2033,
+      "pairs": 1000,
+      "ranked_ids": [
+        345,
+        19,
+        692
+      ],
+      "seconds": 791.7301610833965,
+      "seed": 2026,
+      "slot": 3,
+      "spec_sha256": "9e16bbe749d44802a80e584b0ea8e8183ce51c15bf3818d4f07e1b99c766de14",
+      "stresses": 33
+    },
+    {
+      "artifact_sha256": {
+        "before.txt": "3c8421d24e0d724e6e3374633c94fdc74679459d6b9f9314fc2e4635783adfbb",
+        "financial-audit.txt": "372808859081b0123f590933ca9f704a96d14fbe1a6a9ca9a742d22926a5c681",
+        "input.xlsm": "09be0a25cfd69d75d04f4e4bf6f1bc2a85eea43f5dc938b0b27cc011ac348722",
+        "native.json": "ea7ffde272e9f04bfb2f4cbd9e4e89868fcb67e486953c98bf0271bbe6973dba",
+        "reopened.txt": "3c8421d24e0d724e6e3374633c94fdc74679459d6b9f9314fc2e4635783adfbb",
+        "reopened.xlsm": "cbaae819ff0d16461374f761c121df2b9afb43c48dd3eb3eac03eadd204c5237"
+      },
+      "candidate_sha256": "9fa7f687741f6cef8cda1f2ba5370ee39b467402b3c9901af1be55ea754b3c18",
+      "case": "or-joint",
+      "excel_build": "16.115.26112215",
+      "independent": {
+        "compared_fields": 593782,
+        "oregon_reference": "fdca318c40a203efe759b52d83ab7bf698203946",
+        "outcomes": 2033,
+        "ranked_histories": 3,
+        "saved_sha256": "cbaae819ff0d16461374f761c121df2b9afb43c48dd3eb3eac03eadd204c5237"
+      },
+      "outcomes": 2033,
+      "pairs": 1000,
+      "ranked_ids": [
+        189,
+        928,
+        373
+      ],
+      "seconds": 987.5231515415944,
+      "seed": 2026,
+      "slot": 3,
+      "spec_sha256": "9e16bbe749d44802a80e584b0ea8e8183ce51c15bf3818d4f07e1b99c766de14",
+      "stresses": 33
+    },
+    {
+      "artifact_sha256": {
+        "before.txt": "cbad2592e133a105ccb3ccac23501336393ac497de7b9a8f8b02fef3f23c896c",
+        "financial-audit.txt": "8fa45bd4e0ec7d75706444f8fdebb2acfe974a90158e3fbd3ac748ecb9de1a48",
+        "input.xlsm": "e8077dd89bb3d565d871223ce0d6796e17b7d7f4f8e7ae278b253f797791cd5b",
+        "native.json": "d81d4d8336bbee41ac76f01c5cdec0a2c5b07e3a1d3b09d88ff2797030aa5c00",
+        "reopened.txt": "cbad2592e133a105ccb3ccac23501336393ac497de7b9a8f8b02fef3f23c896c",
+        "reopened.xlsm": "39fe22d6d59a8ba8b9cfce1394bba0d4b175a085b68d9854563c887a95d585c8"
+      },
+      "candidate_sha256": "9fa7f687741f6cef8cda1f2ba5370ee39b467402b3c9901af1be55ea754b3c18",
+      "case": "mo-single",
+      "excel_build": "16.115.26112215",
+      "independent": {
+        "compared_fields": 593781,
+        "outcomes": 2033,
+        "ranked_histories": 3
+      },
+      "outcomes": 2033,
+      "pairs": 1000,
+      "ranked_ids": [
+        769,
+        879,
+        84
+      ],
+      "seconds": 534.2988730833167,
+      "seed": 2026,
+      "slot": 1,
+      "spec_sha256": "9e16bbe749d44802a80e584b0ea8e8183ce51c15bf3818d4f07e1b99c766de14",
+      "stresses": 33
+    },
+    {
+      "artifact_sha256": {
+        "before.txt": "3fc0fe013286822defab863951b83cd3f176250d8e7e75e6305b79959fa2dd43",
+        "financial-audit.txt": "8fa45bd4e0ec7d75706444f8fdebb2acfe974a90158e3fbd3ac748ecb9de1a48",
+        "input.xlsm": "e0a64e27c084a749c9eb62f7c04a707776387047bc04c9463e85af12c107a68b",
+        "native.json": "a39c8a6bad9acbd58b22fa153f1dc9e0bc67cf4239144aaff4d14363d0451864",
+        "reopened.txt": "3fc0fe013286822defab863951b83cd3f176250d8e7e75e6305b79959fa2dd43",
+        "reopened.xlsm": "2d587c1cbead083d8210f3540684a5b6a72fa6ae47534f39899d129d94ad2f85"
+      },
+      "candidate_sha256": "9fa7f687741f6cef8cda1f2ba5370ee39b467402b3c9901af1be55ea754b3c18",
+      "case": "mo-joint",
+      "excel_build": "16.115.26112215",
+      "independent": {
+        "compared_fields": 593781,
+        "outcomes": 2033,
+        "ranked_histories": 3
+      },
+      "outcomes": 2033,
+      "pairs": 1000,
+      "ranked_ids": [
+        831,
+        494,
+        638
+      ],
+      "seconds": 1355.0297606666572,
+      "seed": 2026,
+      "slot": 2,
+      "spec_sha256": "9e16bbe749d44802a80e584b0ea8e8183ce51c15bf3818d4f07e1b99c766de14",
+      "stresses": 33
+    }
+  ],
+  "example": "tx-single",
+  "mac_excel_build": "16.115.26112215",
+  "pdf_sha256": "dbe122d13f9ed62ac5b014b40a294feecee5f45e5e96b9bf001277958a4e26d8",
+  "reconciled_runs": 12,
+  "schema": "SixStateReleaseEvidence/v1",
+  "windows": "unverified",
+  "workbook_sha256": "6907ce8aeaee288d1605a01f2e9df2e46e052b73b21b99ea6ed911385e69e1fe"
+}

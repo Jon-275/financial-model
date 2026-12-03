@@ -37,9 +37,9 @@ SCHEMA = 'SixStateReleaseEvidence/v1'
 PAIRS = 1000
 STRESSES = 33
 OUTCOMES = 2 * PAIRS + STRESSES
-PUBLISHED_REPORT_SHEETS = ('Inputs', 'Summary', 'Report_Data')
 EDITOR_SHEETS = ('Plan Inputs', 'Inputs', 'State Details', 'Asset_Allocation', 'Risk_Settings',
                  'Income_Targeting', 'Summary', 'Tax_Tables')
+PUBLISHED_REPORT_SHEETS = (*EDITOR_SHEETS, 'Report_Data')
 SIMPLE_SHEET = re.compile(r"^'([A-Za-z_][A-Za-z0-9_.]*)'(?=!)")
 METADATA_PARTS = ('xl/workbook.xml', 'docProps/app.xml', '[Content_Types].xml', 'xl/_rels/workbook.xml.rels')
 
@@ -372,6 +372,35 @@ def report_match(example: Path, workbook: Path) -> None:
         for sheet in PUBLISHED_REPORT_SHEETS:
             if before[sheet].rows != after[sheet].rows:
                 raise ValueError(f'The release workbook changed {sheet} from the qualified example.')
+    with ZipFile(example) as before, ZipFile(workbook) as after:
+        if before.read('xl/styles.xml') != after.read('xl/styles.xml'):
+            raise ValueError('The release workbook changed its cell styles or locks.')
+        left, right = sheet_parts(before), sheet_parts(after)
+        for name in EDITOR_SHEETS:
+            left_controls, left_styles = editor_controls(before, left[name])
+            right_controls, right_styles = editor_controls(after, right[name])
+            if left_controls != right_controls:
+                raise ValueError(f'The release workbook changed the protection or validation on {name}.')
+            if left_styles != right_styles:
+                raise ValueError(f'The release workbook changed the style assignments on {name}.')
+
+
+def editor_controls(archive: ZipFile, part: str) -> tuple[tuple[bytes, ...], dict[str, tuple]]:
+    """Read editor protection, dropdowns, and style references including blank cells."""
+    root = etree.fromstring(archive.read(part))
+    control_elements = {q('sheetProtection'), q('dataValidations')}
+    controls = tuple(etree.tostring(node, method='c14n', exclusive=True)
+                     for node in root if node.tag in control_elements)
+    data = root.find(q('sheetData'))
+    styles = {
+        'cells': tuple((cell.get('r'), cell.get('s'))
+                       for cell in data.iter(q('c')) if 's' in cell.attrib),
+        'rows': tuple((row.get('r'), row.get('s'), row.get('customFormat'))
+                      for row in data.iter(q('row')) if 's' in row.attrib),
+        'columns': tuple((col.get('min'), col.get('max'), col.get('style'))
+                         for col in root.iter(q('col')) if 'style' in col.attrib),
+    }
+    return controls, styles
 
 
 def checked_matrix(bundle: Path) -> tuple[dict, list[dict]]:
