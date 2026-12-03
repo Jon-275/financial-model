@@ -26,7 +26,7 @@ jobs:
         (github.event.workflow_run.event == 'pull_request' &&
          github.event.workflow_run.conclusion == 'success'))
     concurrency:
-      group: gemini-review-${{ github.event.workflow_run.pull_requests[0].number || inputs['pull-request'] || github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_sha || 'manual' }}
+      group: gemini-review-${{ github.event.workflow_run.head_repository.id || inputs['pull-request'] }}-${{ github.event.workflow_run.head_sha || 'manual' }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30

@@ -270,6 +270,8 @@ async function reviewTarget(github, context, core) {
     const repository = `${context.repo.owner}/${context.repo.repo}`;
     if (run.event !== 'pull_request' || run.conclusion !== 'success' ||
         run.repository?.full_name?.toLowerCase() !== repository.toLowerCase() ||
+        !Number.isSafeInteger(run.id) || run.id < 1 ||
+        !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1 ||
         !headRepo?.owner?.login || !headRepo.id || !run.head_branch || !/^[a-f0-9]{40}$/.test(run.head_sha)) {
       core.notice('The run must be a successful review request from this repository.');
       return;
@@ -279,6 +281,13 @@ async function reviewTarget(github, context, core) {
     });
     if (workflow.id !== run.workflow_id) {
       core.notice('The run must match the registered review request workflow.');
+      return;
+    }
+    const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+      ...context.repo, run_id: run.id, attempt_number: run.run_attempt, per_page: 100,
+    });
+    if (!jobs.some(job => job.name === 'Request review for the current pull request' && job.conclusion === 'success')) {
+      core.notice('The request job must have completed successfully.');
       return;
     }
     const candidates = await github.paginate(github.rest.pulls.list, {

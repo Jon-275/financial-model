@@ -7,6 +7,8 @@ const sha = '1234567'.padEnd(40, '0');
 const reviewRequest = {
   event: 'pull_request',
   conclusion: 'success',
+  id: 51,
+  run_attempt: 2,
   workflow_id: 456,
   repository: { full_name: 'owner/model' },
   head_repository: { id: 123, owner: { login: 'contributor' } },
@@ -43,6 +45,7 @@ async function run({
   latestSha = sha,
   manual = false,
   workflowRun,
+  signalJobState = 'success',
   listedPulls,
   expectTarget = true,
   earlierThreads = [],
@@ -90,6 +93,10 @@ async function run({
         getWorkflow: async args => {
           assert.deepEqual(args, { owner: 'owner', repo: 'model', workflow_id: 'gemini-review-request.yml' });
           return { data: { id: reviewRequest.workflow_id } };
+        },
+        listJobsForWorkflowRunAttempt: async args => {
+          assert.deepEqual(args, { owner: 'owner', repo: 'model', run_id: 51, attempt_number: 2, per_page: 100 });
+          return [{ name: 'Request review for the current pull request', conclusion: signalJobState }];
         },
       },
       pulls: {
@@ -171,9 +178,12 @@ test('unrelated workflow metadata cannot dispatch a privileged review', async ()
     { event: 'workflow_dispatch' },
     { repository: { full_name: 'other/model' } },
     { head_sha: 'invalid' },
+    { id: 0 },
+    { run_attempt: 0 },
   ]) {
     await run({ workflowRun, expectTarget: false });
   }
+  await run({ workflowRun: {}, signalJobState: 'skipped', expectTarget: false });
 });
 
 test('a clean code review posts one review on the exact commit', async () => {
