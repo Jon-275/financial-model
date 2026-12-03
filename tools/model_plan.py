@@ -828,6 +828,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Inspect three guarded two-year Oregon trials in the shared workbook.')
     states.add_argument('--test-ordered-six-state-native-source', action='store_true',
                         help='Prepare the guarded six-state source with empty native capture targets.')
+    states.add_argument('--test-ordered-six-state-stable-return-source', action='store_true',
+                        help='Prepare the private six-state capture source with stable return parameters.')
     states.add_argument('--test-ordered-oregon-kansas-cash-settlement', action='store_true',
                         help='Review Oregon and Kansas cash and selected trials in one private workbook.')
     states.add_argument('--test-ordered-oregon-kansas-live-medicare', action='store_true',
@@ -925,6 +927,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_ordered_oregon_sampled_cpi_common
             or options.test_ordered_oregon_sampled_cpi_medicare
             or options.test_ordered_six_state_native_source
+            or options.test_ordered_six_state_stable_return_source
             or options.test_ordered_state_catalog_retirement_credit_guard
             or options.test_ordered_state_catalog_marketplace_preflight
             or options.test_ordered_five_state_invested_annual
@@ -964,7 +967,8 @@ def main() -> None:
     shared_native = options.test_ordered_state_catalog_native or marketplace_native
     ordered_native = options.test_oregon_ordered_native_market or shared_native
     ira_credit_preview = options.test_ordered_state_catalog_ira_credit_preview
-    native_source = options.test_ordered_six_state_native_source
+    stable_parameters = options.test_ordered_six_state_stable_return_source
+    native_source = options.test_ordered_six_state_native_source or stable_parameters
     cash_settlement = options.test_ordered_oregon_kansas_cash_settlement or native_source
     shared_live_trial = options.test_ordered_oregon_kansas_live_trial or cash_settlement
     sampled_medicare = options.test_ordered_oregon_sampled_cpi_medicare
@@ -1481,7 +1485,7 @@ def main() -> None:
     if native_source:
         from shared_cash_native_source import configure as configure_native_source
 
-        configure_native_source(m, wb)
+        configure_native_source(m, wb, stable_parameters=stable_parameters)
     order = workbook_layout.sheet_order(
         [s for s in wb.sheetnames if s not in risk_cleanup.LEGACY_SHEETS] + MODULES + extra_sheets,
     )

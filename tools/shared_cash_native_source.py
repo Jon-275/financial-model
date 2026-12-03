@@ -22,6 +22,7 @@ import native_capture as capture
 import native_funding_paths as paths_capture
 from native_results import ENGINE, VALID_CAPTURE_COUNT_FORMULA, _status
 import native_risk
+import native_return_precision as precision
 from ordered_input_reader import OrderedInputs
 from oregon_dated_settlement import DATED_SCHEDULE, configure as configure_oregon_schedule
 from oregon_market_runner import RECEIPT_SHEET
@@ -61,16 +62,27 @@ AL3 = (
 )
 
 
-def _context(put: Callable[[str, object, str], None], tax_value: Callable[[str], object]) -> None:
+def batch_gate(*, stable_parameters: bool = False) -> str:
+    """Require the stable calibration marker only in its explicit authoring mode."""
+    if not stable_parameters:
+        return AL3
+    marker = precision.MARKER_CELL
+    return (f'=IF(AND(NOT(_xlfn.ISFORMULA({marker})),EXACT({marker},"{precision.MARKER}")),'
+            f'{AL3[1:]},"Restore the reviewed return parameters.")')
+
+
+def _context(put: Callable[[str, object, str], None], tax_value: Callable[[str], object], *,
+             stable_parameters: bool = False) -> None:
     """Reuse the complete typed field list under the independent private identity."""
     former = f'="{ORDERED_FIVE_STATE_INVESTED_NATIVE_CONTEXT}"'
+    prefix = precision.CONTEXT_PREFIX if stable_parameters else CONTEXT_PREFIX
 
     def typed(address: str, value: str, style: str) -> None:
         """Install the typed expression with the same physical entry checks as the editor."""
         if address == 'BB3':
             if not value.startswith(former):
                 raise ValueError('The private source requires the full typed state context.')
-            value = f'="{CONTEXT_PREFIX}"' + value[len(former):]
+            value = f'="{prefix}"' + value[len(former):]
         if 'ISFORMULA(Inputs!' in value:
             value = input_order.entry_checks(value)
         put(address, value, style)
@@ -99,7 +111,7 @@ def _signatures(put: Callable[[str, str, object, str], None]) -> None:
             put(sheet,f'{column}7','='+capture.CONTEXT,'report_caption')
 
 
-def configure(model: ModuleType, baseline: Workbook) -> None:
+def configure(model: ModuleType, baseline: Workbook, *, stable_parameters: bool = False) -> None:
     """Prepare capture data and state gates without adding controls or a writer."""
     def tax_value(address: str) -> object:
         """Use the final authored tax field or its original template value."""
@@ -109,10 +121,13 @@ def configure(model: ModuleType, baseline: Workbook) -> None:
     if model.cells['Risk_Data'].get('Z2') != SCHEMA:
         raise ValueError('Build the matching private cash calculations before the native source.')
     configure_receipt(model)
-    _context(lambda address,value,style: model.put(capture.MARKET,address,value,style),tax_value)
+    _context(lambda address,value,style: model.put(capture.MARKET,address,value,style),tax_value,
+             stable_parameters=stable_parameters)
     _result_formulas(lambda address,value,style: model.put('Risk_Data',address,value,style))
     _signatures(model.put)
-    model.put(capture.MARKET,'AL3',AL3,'report_caption')
+    model.put(capture.MARKET,'AL3',batch_gate(stable_parameters=stable_parameters),'report_caption')
+    if stable_parameters:
+        precision.configure(model)
     model.put(input_order.SHEET,input_order.MARKER,SOURCE_EDITOR,'note')
     model.put('Risk_Data','AA4',SOURCE_ONLY,'report_caption')
 
@@ -226,7 +241,7 @@ def _require_selected_inputs(workbook: Workbook) -> None:
         raise ValueError('Choose a reviewed literal state and filing profile.')
 
 
-def _require_formulas(workbook: Workbook, xml: _Element) -> None:
+def _require_formulas(workbook: Workbook, xml: _Element, *, stable_parameters: bool = False) -> None:
     """Verify the private markers, state gate, typed context and capture formulas."""
     state_choice = 'INDEX($D$136:$F$136,1,$B$4)'
     facts = (*KANSAS_CANONICAL_ROWS,KANSAS_BASIS_ROW)
@@ -246,8 +261,12 @@ def _require_formulas(workbook: Workbook, xml: _Element) -> None:
     tax = {f'{col}{row}': value for row, values in enumerate(
         workbook['Tax_Tables'].iter_rows(max_row=TAX_TABLE_LAST_ROW,max_col=8,values_only=True),1)
         for col,value in zip('ABCDEFGH',values,strict=True)}
-    market: dict[str,object] = {'AL3':AL3}
-    _context(lambda address,value,_style: market.update({address:value}),tax.get)
+    market: dict[str,object] = {'AL3':batch_gate(stable_parameters=stable_parameters)}
+    _context(lambda address,value,_style: market.update({address:value}),tax.get,stable_parameters=stable_parameters)
+    if stable_parameters:
+        market.update(precision.authored_cells())
+    elif workbook[capture.MARKET][precision.MARKER_CELL].value is not None:
+        raise ValueError('Choose the matching stable return source and writer on purpose.')
     _require_cells(workbook,capture.MARKET,market)
     for sheet,checks in _market_checks().items():
         _require_cells(workbook,sheet,checks)
@@ -264,15 +283,15 @@ def _require_formulas(workbook: Workbook, xml: _Element) -> None:
     _require_selected_inputs(workbook)
 
 
-def require_source(source: Path) -> str:
+def require_source(source: Path, *, stable_parameters: bool = False) -> str:
     """Require an unmounted, unpopulated private authoring package."""
     if source.suffix != '.xlsx':
         raise ValueError('Use the original macro-free six-state native source.')
     payload = source.read_bytes()
-    return require_source_bytes(payload)
+    return require_source_bytes(payload,stable_parameters=stable_parameters)
 
 
-def require_source_bytes(payload: bytes) -> str:
+def require_source_bytes(payload: bytes, *, stable_parameters: bool = False) -> str:
     """Validate the original source bytes before installing any native writer."""
     with ZipFile(BytesIO(payload)) as archive:
         names = archive.namelist()
@@ -294,5 +313,5 @@ def require_source_bytes(payload: bytes) -> str:
             raise ValueError('The private native source is missing a required worksheet.')
         require_empty_saved_targets(archive)
         with closing(load_workbook(BytesIO(payload),read_only=True,keep_links=False)) as workbook:
-            _require_formulas(workbook,xml)
+            _require_formulas(workbook,xml,stable_parameters=stable_parameters)
     return SOURCE_EDITOR
