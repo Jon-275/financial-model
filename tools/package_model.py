@@ -138,6 +138,7 @@ def main():
         with_kansas_invested_annual = plan['cells'].get('Risk_Data', {}).get('Z2') in (
             state_catalog.KANSAS_INVESTED_ANNUAL_SCHEMA, state_catalog.KANSAS_INVESTED_TRIAL_SCHEMA,
             state_catalog.KANSAS_INVESTED_STRESS_SCHEMA, state_catalog.KANSAS_INVESTED_SETTLEMENT_SCHEMA,
+            state_catalog.ORDERED_FIVE_STATE_INVESTED_NATIVE_SCHEMA,
         )
         if with_kansas_invested_annual:
             for sheet, cells in plan['cells'].items():
@@ -151,6 +152,8 @@ def main():
         with_oregon_ira_credit = editor in oregon_state_details.IRA_EDITOR_VERSIONS
         bound_oregon_credit = plan['cells'].get('Risk_Data', {}).get('Z2') in (
             state_catalog.ORDERED_COMBINED_CREDIT_BOUND_SCHEMA, state_catalog.ORDERED_COMBINED_CREDIT_LIVE_SPENDING_SCHEMA,
+            state_catalog.ORDERED_SHARED_COMBINED_CREDIT_SCHEMA,
+            state_catalog.ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA,
         )
         with_oregon_marketplace = with_oregon_preview and all(
             f'B{row}' in plan['cells']['Inputs'] for row in state_catalog.OREGON_MARKETPLACE_INPUT_ROWS

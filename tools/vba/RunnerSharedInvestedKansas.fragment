@@ -1,0 +1,150 @@
+Private Function ReadKansasReviewedFacts(ByVal book As Workbook) As Variant
+    Dim inputs As Worksheet, details As Worksheet, profile As Variant, confirmed As Variant
+    Dim rowsToRead As Variant, values As Variant, selected As Long, field As Long, checkedAge As Long
+    Set inputs = book.Worksheets("Inputs")
+    Set details = book.Worksheets("State Details")
+    selected = WholeNumber(OrderedEntry(inputs, inputs.Range("B4")).Value2, 1, 3, _
+        "Choose scenario 1, 2 or 3 on Plan Inputs.")
+    profile = OrderedEntry(inputs, inputs.Cells(137, selected + 3)).Value2
+    If Not SameStateText(profile, "Single") And Not SameStateText(profile, "Joint") Then _
+        RaiseRunError "Choose Single or Joint for Kansas."
+    rowsToRead = FACT_ROWS
+    ReDim values(0 To UBound(rowsToRead) + 1)
+    For field = LBound(rowsToRead) To UBound(rowsToRead)
+        Select Case CLng(rowsToRead(field))
+            Case 9
+                If SameStateText(profile, "Joint") Then
+                    values(field) = ReadKansasReviewedNumber(inputs, 9, selected)
+                    checkedAge = WholeNumber(values(field), 0, KANSAS_REVIEW_CASH_YEARS - 1, _
+                        "Enter a whole spouse age for Kansas.")
+                End If
+            Case 45
+                If values(field - 1) > 0# Then
+                    values(field) = ReadKansasReviewedNumber(inputs, 45, selected)
+                    checkedAge = WholeNumber(values(field), 62, 70, "Enter a whole Kansas benefit claim age from 62 to 70.")
+                End If
+            Case Else
+                values(field) = ReadKansasReviewedNumber(inputs, CLng(rowsToRead(field)), selected)
+        End Select
+    Next field
+    checkedAge = WholeNumber(values(2), 0, 125, "Enter the Kansas pension start age.")
+    checkedAge = WholeNumber(values(3), checkedAge, 125, "Enter the Kansas pension end age.")
+    If values(6) = 0# And values(7) <> 0# Then RaiseRunError "Enter a brokerage balance for the confirmed Kansas basis."
+    With details.Cells(KANSAS_BASIS_ENTRY_ROW, selected + 3)
+        If .HasFormula Then RaiseRunError "Confirm the Kansas brokerage basis on State Details."
+        confirmed = .Value2
+    End With
+    RequireText confirmed, "Yes", "Confirm the Kansas brokerage basis on State Details."
+    values(UBound(values)) = confirmed
+    ReadKansasReviewedFacts = values
+End Function
+
+Private Function ReadKansasReviewedNumber(ByVal inputs As Worksheet, ByVal logicalRow As Long, ByVal selected As Long) As Variant
+    Dim value As Variant
+    value = OrderedEntry(inputs, inputs.Cells(logicalRow, selected + 3)).Value2
+    If Not IsNumericInput(value) Then RaiseRunError "Enter a literal Kansas tax fact on Plan Inputs."
+    If CDbl(value) < 0# Then RaiseRunError "Kansas tax facts cannot be negative."
+    ReadKansasReviewedNumber = value
+End Function
+
+Private Sub RequireKansasReviewedFacts(ByVal book As Workbook)
+    Dim inputs As Worksheet, current As Variant, rowsToRead As Variant, field As Long
+    Const FAILURE As String = "The reviewed Kansas pension, benefits or brokerage facts changed during the run."
+    If Not IsArray(mKansasReviewedFacts) Then RaiseRunError "The Kansas run has no reviewed household facts."
+    Set inputs = book.Worksheets("Inputs")
+    current = ReadKansasReviewedFacts(book)
+    rowsToRead = FACT_ROWS
+    For field = LBound(rowsToRead) To UBound(rowsToRead)
+        If Not SameKansasReceiptField(current(field), mKansasReviewedFacts(field)) Then RaiseRunError FAILURE
+        If Not IsEmpty(current(field)) Then
+            With inputs.Cells(CLng(rowsToRead(field)), 2)
+                If Not .HasFormula Then RaiseRunError FAILURE
+                If Not SameKansasReceiptField(.Value2, current(field)) Then RaiseRunError FAILURE
+            End With
+        End If
+    Next field
+    With inputs.Cells(KANSAS_BASIS_RELAY_ROW, 2)
+        If Not .HasFormula Then RaiseRunError FAILURE
+        If Not SameKansasReceiptField(.Value2, current(UBound(current))) Then RaiseRunError FAILURE
+    End With
+End Sub
+
+Private Function ValidateKansasAuditRange(ByVal receipt As Worksheet) As Range
+    Dim target As Range
+    RequireStateLiteral receipt.Range("H1"), KANSAS_REVIEW_RECEIPT, "Use the matching Kansas reviewed policy receipt."
+    Set target = LocalRange(receipt, KANSAS_REVIEW_NAME)
+    If Not target.Parent Is receipt Then RaiseRunError "The Kansas ranked tax paths must use the policy receipt worksheet."
+    If target.Areas.Count <> 1 Then RaiseRunError "The Kansas ranked tax path range changed."
+    RequireText target.Address, KANSAS_REVIEW_RANGE, "The Kansas ranked tax path range changed."
+    RequireNoFormulas target
+    Set ValidateKansasAuditRange = target
+End Function
+
+Private Sub StageKansasTaxPath(ByVal book As Workbook, ByVal code As Long, ByVal rankSlot As Long, _
+                               ByRef previousCodes As Variant, ByRef batch As Variant)
+    Dim projection As Worksheet, cashYears As Long, openingYear As Long, period As Long, offset As Long
+    Dim values As Variant, openingColumns As Variant, closingColumns As Variant, field As Variant, target As Long
+    If rankSlot < 1 Or rankSlot > 3 Then RaiseRunError "The Kansas ranked tax path has an invalid assignment."
+    If Not SameKansasReceiptField(book.Worksheets("Risk_Trials").Range("B3").Value2, CDbl(code)) Then _
+        RaiseRunError "The inspected Kansas tax path is not the selected ranked trial."
+    RequireKansasTrialYears book
+    For period = 1 To rankSlot - 1
+        If SameKansasReceiptField(CDbl(previousCodes(period, 1)), CDbl(code)) Then Exit Sub
+    Next period
+    cashYears = WholeNumber(book.Worksheets("Trial_Inputs").Range("B70").Value2, 2, KANSAS_REVIEW_CASH_YEARS + 1, _
+        "The reviewed Kansas cash horizon is invalid.") - 1
+    Set projection = book.Worksheets("Trial_Projection")
+    values = projection.Range("B5:CP" & CStr(5 + cashYears)).Value2
+    openingYear = WholeNumber(book.Worksheets("Inputs").Range("B130").Value2, 2026, 2026, _
+        "The reviewed Kansas tax dates must use opening year 2026.")
+    If Not FilingBlank(projection.Range("CP" & CStr(6 + cashYears)).Value2) Then _
+        RaiseRunError "The reviewed Kansas cash horizon has a result beyond its final year."
+    openingColumns = OPENING_COLUMNS
+    closingColumns = CLOSING_COLUMNS
+    offset = (rankSlot - 1) * KANSAS_REVIEW_CASH_YEARS
+    For period = 1 To cashYears
+        RequireKansasBoolean values(period + 1, KANSAS_CHECK_INDEX), "A Kansas ranked tax year has no verified settlement."
+        If Not IsNumericInput(values(period + 1, 1)) Then RaiseRunError "A Kansas ranked tax year is missing."
+        If CDbl(values(period + 1, 1)) <> openingYear + period Then RaiseRunError "A Kansas ranked tax year is out of order."
+        batch(offset + period, 1) = CDbl(code)
+        batch(offset + period, 2) = values(period + 1, 1)
+        target = 3
+        For Each field In openingColumns
+            batch(offset + period, target) = KansasAuditNumber(values(period, CLng(field)))
+            target = target + 1
+        Next field
+        For Each field In closingColumns
+            batch(offset + period, target) = KansasAuditNumber(values(period + 1, CLng(field)))
+            target = target + 1
+        Next field
+    Next period
+End Sub
+
+Private Function KansasAuditNumber(ByVal value As Variant) As Double
+    If Not IsNumericInput(value) Then RaiseRunError "A confirmed Kansas tax path field is missing."
+    KansasAuditNumber = CDbl(value)
+End Function
+
+Private Sub RequireKansasTaxPathReadback(ByVal target As Range, ByRef expected As Variant)
+    Dim actual As Variant, field As Long, period As Long
+    RequireNoFormulas target
+    actual = target.Value2
+    If Not IsArray(actual) Or Not IsArray(expected) Then RaiseRunError "The Kansas tax path array was not published."
+    If UBound(actual, 1) <> UBound(expected, 1) Or UBound(actual, 2) <> UBound(expected, 2) Then _
+        RaiseRunError "The published Kansas tax path size differs from the reviewed batch."
+    For period = 1 To UBound(actual, 1)
+        For field = 1 To UBound(actual, 2)
+            If Not SameKansasReceiptField(actual(period, field), expected(period, field)) Then _
+                RaiseRunError "A saved Kansas tax path field differs from the reviewed batch."
+        Next field
+    Next period
+End Sub
+
+Private Function RestoreKansasTaxPaths(ByVal target As Range, ByRef previous As Variant) As String
+    On Error GoTo Failed
+    target.Value2 = previous
+    RequireKansasTaxPathReadback target, previous
+    Exit Function
+Failed:
+    RestoreKansasTaxPaths = "The prior Kansas ranked tax paths could not be restored."
+End Function

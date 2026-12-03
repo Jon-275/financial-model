@@ -270,7 +270,7 @@ def _read_market_preflight(raw: Workbook, cached: Workbook | None, version: str,
         entries = (*entries, *details.IRA_CREDIT_ENTRIES)
     form = _verified_form(raw, version, schema, entries)
     _validate_full_calendar(raw)
-    native_marketplace = marketplace and version == ORDERED_MARKETPLACE_NATIVE_EDITOR
+    native_marketplace = marketplace and version in details.NATIVE_MARKETPLACE_VERSIONS
     if native_marketplace and raw[DATED_SCHEDULE][MARKETPLACE_BASIS_ADDRESS].value != MARKETPLACE_BASIS:
         raise ValueError('Restore the Oregon Marketplace forecast basis.')
     selected = _whole(form['B4'].value, 'scenario number', 1, 3)
