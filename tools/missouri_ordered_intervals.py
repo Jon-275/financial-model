@@ -173,7 +173,8 @@ def _split_margins(
     choice = f'IF(H4>0,U{final},INDEX(A{first}:A{last},I4))'
     eligible = (f'SUMPRODUCT(--(U{first}:U{last}<=A{first}:A{last}))' if live_minimum else
                 f'COUNTIF(U{first}:U{last},"<="&B6)')
-    quoted = (f'AND(B3="Ready",I4>0,COUNT({cents})={eligible},'
+    live_bounds = f'IF(I4>0,AND(ISNUMBER({choice}),{choice}>=J6,{choice}<=B6),FALSE()),' if live_minimum else ''
+    quoted = (f'AND(B3="Ready",I4>0,{live_bounds}COUNT({cents})={eligible},'
               f'OR(H4=0,COUNT(S{last + 1}:S{final - 1})={final - last - 1}))')
     cells.update({
         'B3': (

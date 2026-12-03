@@ -199,8 +199,12 @@ def _joint_cash_sheets(
     span_rows = sorted(int(cell[1:]) for cell in span_inputs if cell.startswith('V'))
     for row in span_rows:
         columns = ('AB', 'V') if required is not None else ('U', 'V')
-        bounds = ','.join(_guard(f'{col}{row}', span_inputs[f'{col}{row}']) for col in columns)
-        search[f'AA{row}'] = f'=AND({bounds})'
+        bounds = [_guard(f'{col}{row}', span_inputs[f'{col}{row}']) for col in columns]
+        lower = f'U{row}'
+        if required is not None:
+            bound = f'AND({_authored_formula(lower, search[lower])},{lower}=MAX($J$6,AB{row}))'
+            bounds.append(f'IFERROR({bound},FALSE())')
+        search[f'AA{row}'] = f'=AND({",".join(bounds)})'
     anchors = f'AND({draw}AA{span_rows[0]}:AA{span_rows[-1]}),AND(M4:M{basis_row})'
     carry: dict[str, int] = {}
     for row, amount in ((11, opening.cash), (16, opening.tax_payable), (17, opening.bills_payable)):

@@ -179,13 +179,16 @@ class MissouriLaterCashWorkbookTests(TestCase):
             verify_later_cash(saved, expected, withheld_after=2036)
             first = next(row for row in expected if row.distribution.minimum_draw_cents)
             self.assertEqual(first.rates.year, 2038)
-            inputs, taxes, _, _ = _names(first.rates.year)
-            for sheet, address, edit in (
+            inputs, taxes, draw, _ = _names(first.rates.year)
+            for index, (sheet, address, edit) in enumerate((
                 (inputs, 'B36', lambda _: first.distribution.minimum_draw_cents),
                 (taxes, 'A48', lambda value: value + '+0'),
-            ):
-                with self.subTest(sheet=sheet, address=address):
-                    tampered = root / f'missouri-later-ira-{address}.xlsx'
+                (draw, 'U11', lambda _: '=AB11'),
+                (draw, 'U11', lambda value: value + '+0'),
+                (draw, 'U69', lambda _: 300_000),
+            )):
+                with self.subTest(sheet=sheet, address=address, case=index):
+                    tampered = root / f'missouri-later-ira-{index}-{address}.xlsx'
                     book = load_workbook(raw)
                     try:
                         book[sheet][address] = edit(book[sheet][address].value)
