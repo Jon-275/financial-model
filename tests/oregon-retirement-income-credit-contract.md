@@ -260,8 +260,9 @@ Only confirmed members contribute to the credit and determine the benchmark.
 
 Recurring ordinary cash and retirement spending follow general inflation.
 Healthcare follows its separate inflation field or uses general inflation
-when that field is blank. Dated one-time expenses enter their own year in
-nominal dollars. The adapter requires exact amounts in the destination's
+when that field is blank. Enter one-time expenses in opening-year dollars.
+The model adjusts each amount for general inflation in the year you select.
+The adapter requires exact amounts in the destination's
 four-decimal input domain. The 2028 opening facts come from the prior year's
 settlement. The adapter keeps those formulas in place.
 
