@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 from pathlib import Path
+from re import DOTALL, MULTILINE, subn
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import TestCase
@@ -20,7 +21,7 @@ from package_macro import SOURCE
 from shared_catalog_runner import runner_source as v10_source
 from shared_kansas_invested_runner import (
     AUDIT_NAME, AUDIT_RANGE, AUDIT_WIDTH, CASH_YEARS, CONTEXT, EDITOR, LIVE_RECEIPT, RECEIPT_VERSION,
-    SAVED_RECEIPT, SCHEMA, configure_receipt, runner_source, verify_receipt_layout,
+    SAVED_RECEIPT, configure_receipt, runner_source, verify_receipt_layout,
 )
 
 
@@ -37,33 +38,71 @@ Public Sub ChangeKansasPension()
 End Sub
 
 Public Function WriteRankedKansasPaths() As String
-    Dim target As Range, choices As Variant, batch As Variant, prior As Variant
+    Dim target As Range, choices As Variant, batch As Variant
     Set target = ValidateKansasAuditRange(ThisWorkbook.Worksheets("{SHEET}"))
     ReDim choices(1 To 3, 1 To 1)
     ReDim batch(1 To 3 * KANSAS_REVIEW_CASH_YEARS, 1 To KANSAS_REVIEW_WIDTH)
     StageKansasTaxPath ThisWorkbook, 7, 1, choices, batch
     choices(1, 1) = 7
     StageKansasTaxPath ThisWorkbook, 7, 2, choices, batch
-    prior = target.Value2
     target.Value2 = batch
-    If ThisWorkbook.Worksheets("{SHEET}").Range("B1").Value2 = "damage" Then
-        target.Cells(1, 7).Value2 = "damaged"
-        On Error GoTo DamagedPath
-    End If
+    If target.Parent.Range("B1").Value2 = "damage" Then target.Cells(1, 7).Value2 = "damaged"
     RequireKansasTaxPathReadback target, batch
     If Not IsEmpty(target.Cells(KANSAS_REVIEW_CASH_YEARS + 1, 1).Value2) Then _
         RaiseRunError "Repeated ranks should not duplicate stored tax years."
     WriteRankedKansasPaths = CStr(target.Cells(1, 1).Value2) & "|" & CStr(target.Cells(2, 2).Value2) & "|" & _
         CStr(target.Cells(1, 7).Value2)
-    If Len(RestoreKansasTaxPaths(target, prior)) <> 0 Then RaiseRunError "Failed to restore the exact tax path."
-    RequireKansasTaxPathReadback target, prior
-    Exit Function
-DamagedPath:
-    WriteRankedKansasPaths = Err.Description
-    If Len(RestoreKansasTaxPaths(target, prior)) <> 0 Then RaiseRunError "Failed to restore after a damaged tax path."
-    RequireKansasTaxPathReadback target, prior
 End Function
 '''
+
+SAVED_AREAS = {'Risk_Trials': ('B3', 'E8:K42', 'A8:A42'), 'Risk_Data': ('B8:G10', 'A8:A10', 'Z7:Z8', 'Z10:Z11'),
+               SHEET: ('E9:F10', AUDIT_RANGE)}
+
+
+def recovery_fixture(workbook: Workbook, *, capture_failure: bool) -> None:
+    """Add a small prior batch and a gate that fails only once all replacement outputs are written."""
+    values = {
+        'Inputs': {'B136': 'KS', 'B137': 'Joint', 'B156': 'Yes', 'B157': 100},
+        'State Details': {'D17': 'Yes', 'D18': 100},
+        'Risk_Trials': {'E7': CONTEXT, 'F7': 1, 'J7': 0, 'K7': CONTEXT, 'L7': CONTEXT, 'M7': 1, 'Q7': CONTEXT},
+        'Risk_Settings': {'B29': 1, 'B30': 2026}, 'Market_Paths': {'AL3': 'OK', 'BB3': CONTEXT},
+        'Risk_Data': {'Z1': '=IF(Z6="complete","current","stale")', 'Z4': 'Excel 1.0', 'Z6': 'complete'},
+        SHEET: {'H9': 'new receipt', 'B4': True, 'B5': "='Risk_Trials'!B3<>1" if capture_failure else True,
+                'B7': '''=NOT(AND('Risk_Trials'!F8=1,'Risk_Trials'!A8=1,Risk_Data!C8=1,Risk_Data!A8=1,E9="new receipt",S9=1))'''},
+    }
+    for sheet, cells in values.items():
+        target = workbook[sheet] if sheet in workbook.sheetnames else workbook.create_sheet(sheet)
+        for address, value in cells.items():
+            target[address] = value
+    for owner, target, names in (
+        ('Risk_Trials', 'Risk_Trials', {'RiskTrialCurrent': 'E7:K7', 'RiskTrialResults': 'E8:K42',
+                                      'RiskTrialIDs': 'A8:A42', 'RiskPathCurrent': 'L7:Q7'}),
+        ('Risk_Trials', 'Risk_Data', {'RiskPathResults': 'B8:G10', 'RiskPathTrials': 'A8:A10'}),
+        (SHEET, SHEET, {'KansasSavedReceipt': 'E9:F10', 'KansasLiveReceipt': 'H9:I10',
+                        'KansasReceiptCoverage': 'B4', 'KansasReceiptMatches': 'B7'}),
+    ):
+        for name, address in names.items():
+            workbook[owner].defined_names.add(DefinedName(name, attr_text=f"'{target}'!{address}"))
+    for sheet, areas in SAVED_AREAS.items():
+        for area in areas:
+            if area != 'B3':
+                workbook[sheet][area][0][0].value = f'prior {area}'
+
+
+def transaction_source(source: str) -> str:
+    """Keep the transaction intact and supply fixture-specific calculation and policy results."""
+    # The headless interpreter stores enum-backed settings as numbers and has no UI event pump.
+    for enum in ('XlCalculation', 'XlEnableCancelKey', 'XlMousePointer'):
+        source = source.replace(f' As {enum}\n', ' As Long\n')
+    for name, body in {'ReadWorkbookStatePolicy': 'ReadWorkbookStatePolicy = "KS"',
+                       'ReadWorkbookFilingIdentity': 'ReadWorkbookFilingIdentity = "MFJ"',
+                       'RequireStatePolicyContext': '', 'RequireFilingRiskContext': '',
+                       'ValidateRanges': '', 'CaptureBalancesAgree': 'CaptureBalancesAgree = True'}.items():
+        source, count = subn(rf'^(Private (?:Function|Sub) {name}\([^\n]+\n).*?^(End (?:Function|Sub))$',
+                             lambda match: f'{match[1]}    {body}\n{match[2]}', source, flags=MULTILINE | DOTALL)
+        if count != 1:
+            raise ValueError(f'The test harness needs one {name} routine.')
+    return subn(r'^ +DoEvents\n', '', source, flags=MULTILINE)[0]
 
 
 def receipt_model() -> SimpleNamespace:
@@ -78,7 +117,8 @@ def receipt_model() -> SimpleNamespace:
     return model
 
 
-def source_fixture(directory: Path, profile: str, edits: dict[tuple[str, str], object]) -> Path:
+def source_fixture(directory: Path, profile: str, edits: dict[tuple[str, str], object], *,
+                   capture_failure: bool | None = None) -> Path:
     """Write a small workbook with exact physical input and native audit seams."""
     workbook = Workbook()
     inputs = workbook.active
@@ -115,6 +155,8 @@ def source_fixture(directory: Path, profile: str, edits: dict[tuple[str, str], o
         for col in ('BC', 'BD', 'BW', 'V', 'AE', 'CE', 'CF', 'BV', 'N', 'AI', 'AS', 'AT', 'AV'):
             projection[f'{col}{row}'] = row if col != 'AE' else -38
     projection['CP6'] = projection['CP7'] = True
+    if capture_failure is not None:
+        recovery_fixture(workbook, capture_failure=capture_failure)
     for (sheet, address), value in edits.items():
         workbook[sheet][address] = value
     path = directory / 'review.xlsx'
@@ -126,10 +168,8 @@ class SharedKansasInvestedTransactionTests(TestCase):
     def test_old_runner_and_new_identifiers_are_separate(self) -> None:
         """Preserve the exact v10 generator while changing all v11 identities together."""
         original = SOURCE.read_text(encoding='ascii')
-        old = v10_source(original, marketplace=True, kansas=True)
-        self.assertEqual(sha256(old.encode('ascii')).hexdigest(),
-                         'e9fa4ca09e764e3b70c9cc5c2d45e5697b27c6b7e6fa92ce2697e76df9ae1ace')
         for options, expected in (
+            ({'marketplace': True, 'kansas': True}, 'e9fa4ca09e764e3b70c9cc5c2d45e5697b27c6b7e6fa92ce2697e76df9ae1ace'),
             ({}, '3f57268314dafa620d18a551bd54c2742d4d959aea0b72aff52c6d6c5c538bc3'),
             ({'marketplace': True}, 'c92972376b569d3fc426ba5e9a519effd75fada5f1d69453f26cad057e0cf985'),
         ):
@@ -137,10 +177,6 @@ class SharedKansasInvestedTransactionTests(TestCase):
         reviewed = runner_source(original)
         self.assertEqual(sha256(reviewed.encode('ascii')).hexdigest(),
                          'e259e8ddc30251a9bbc1880666e7121b46fe2096868157b3b75580a739397593')
-        for marker in (SCHEMA, CONTEXT, EDITOR, RECEIPT_VERSION, AUDIT_NAME):
-            self.assertIn(marker, reviewed)
-            self.assertNotIn(marker, old)
-        self.assertNotIn('retirement-risk-native-v10-ordered-five-state', reviewed)
 
     def test_capture_and_publication_order(self) -> None:
         """Back up, write, verify and roll back the Kansas rows with the existing batch."""
@@ -149,32 +185,17 @@ class SharedKansasInvestedTransactionTests(TestCase):
         self.assertLess(run.index('mKansasReviewedFacts = ReadKansasReviewedFacts(book)'), run.index('SaveExcelState'))
         self.assertLess(run.index('ValidateKansasAuditRange(receipt)'), run.index('runBegan = True'))
         self.assertIn('If pairedRow > 0 And Not useKansas Then', run)
-        self.assertLess(run.index('captured = CaptureTrial(book, selector, pathCurrent'),
-                        run.index('StageKansasTaxPath book, code'))
-        self.assertLess(run.index('RestoreInspection book, selector, previousSelector'),
-                        run.index('oldKansasTaxPaths = savedKansasTaxPaths.Value2'))
-        self.assertLess(run.index('oldKansasTaxPaths = savedKansasTaxPaths.Value2'), run.index('publishing = True'))
-        self.assertLess(run.index('savedKansasTaxPaths.Value2 = kansasTaxPaths'),
-                        run.index('RequireKansasTaxPathReadback savedKansasTaxPaths'))
         self.assertLess(run.index('RequireKansasTaxPathReadback savedKansasTaxPaths'),
                         run.index('results.Range("Z6:Z11").Value2 = metadata'))
-        self.assertLess(run.index('If publishing Then'), run.index('RestoreKansasTaxPaths(savedKansasTaxPaths'))
         self.assertLess(run.index('RestoreKansasTaxPaths(savedKansasTaxPaths'), run.index('RestoreProtection(receipt'))
         capture = source.split('Private Function CaptureTrial(', 1)[1].split('End Function', 1)[0]
         self.assertLess(capture.index('FinishTrialCalculation'), capture.index('RequireKansasTrialYears book'))
         self.assertLess(capture.index('RequireKansasTrialYears book'), capture.index('source.Calculate'))
         self.assertEqual(source.count('RequireSharedCaptureIdentity book, context'), 3)
 
-    def test_ranked_evidence_has_a_small_fixed_shape(self) -> None:
-        """Reserve only room for three ranked paths and their cash years."""
-        self.assertEqual((CASH_YEARS, AUDIT_WIDTH, AUDIT_RANGE), (105, 18, '$S$9:$AJ$323'))
-        source = runner_source(SOURCE.read_text(encoding='ascii'))
-        self.assertIn('If SameKansasReceiptField(CDbl(previousCodes(period, 1)), CDbl(code)) Then Exit Sub', source)
-        self.assertIn('RequireKansasBoolean values(period + 1, KANSAS_CHECK_INDEX)', source)
-        self.assertIn('If CDbl(values(period + 1, 1)) <> openingYear + period Then', source)
-
     def test_receipt_appends_qualified_facts_and_rejects_aliased_publication_targets(self) -> None:
         """Keep fiscal coordinates and refuse a substituted or pre-filled native output."""
+        self.assertEqual((CASH_YEARS, AUDIT_WIDTH, AUDIT_RANGE), (105, 18, '$S$9:$AJ$323'))
         model = receipt_model()
         earlier = model.cells[SHEET].copy()
         configure_receipt(model)
@@ -211,6 +232,18 @@ class SharedKansasInvestedTransactionTests(TestCase):
             with self.assertRaisesRegex(ValueError, 'displaced or duplicate policy receipt range'):
                 verify_receipt_layout(workbook, xml)
 
+    def run_exercise(self, profile: str, edits: dict[tuple[str, str], object], procedure: str,
+                     error: str | None, expected: str | None = None) -> None:
+        """Run one focused receipt or ranked-path check without the full transaction setup."""
+        with TemporaryDirectory() as directory:
+            app = ExcelApplication.open(source_fixture(Path(directory), profile, edits), with_vba=False)
+            app.add_module(runner_source(SOURCE.read_text(encoding='ascii')) + EXERCISE, name='MarketRiskRunner')
+            if error is not None:
+                with self.assertRaisesRegex(VBARuntimeError, error):
+                    app.run(procedure)
+            else:
+                self.assertEqual(app.run(procedure), expected)
+
     def test_interpreter_validates_selected_literal_and_effective_facts(self) -> None:
         """Retain fractional numeric facts while ignoring dormant Single entries."""
         cases = (
@@ -222,40 +255,39 @@ class SharedKansasInvestedTransactionTests(TestCase):
             ('text-basis', 'Single', {('Plan Inputs', input_order.ENTRIES['D51']): '195000'}, 'ReviewKansas', 'literal'),
             ('calculated-confirmation', 'Joint', {('State Details', 'D19'): '="Yes"'}, 'ReviewKansas', 'State Details'),
         )
-        source = runner_source(SOURCE.read_text(encoding='ascii')) + EXERCISE
         for name, profile, edits, procedure, error in cases:
-            with self.subTest(name=name), TemporaryDirectory() as directory:
-                app = ExcelApplication.open(source_fixture(Path(directory), profile, edits), with_vba=False)
-                app.add_module(source, name='MarketRiskRunner')
-                if error is None:
-                    app.run(procedure)
-                else:
-                    with self.assertRaisesRegex(VBARuntimeError, error):
-                        app.run(procedure)
+            with self.subTest(name=name):
+                self.run_exercise(profile, edits, procedure, error)
 
-    def test_interpreter_stages_only_verified_ranked_paths_and_restores_literals(self) -> None:
-        """Exercise the typed annual vector and restoration under a local VBA interpreter."""
+    def test_interpreter_stages_only_verified_ranked_paths(self) -> None:
+        """Exercise the typed annual vector under a local VBA interpreter."""
         cases = (
             ('matching', {}, None),
+            ('damaged-readback', {(SHEET, 'B1'): 'damage'}, 'differs from the reviewed batch'),
             ('false-proof', {('Trial_Projection', 'CP6'): False}, 'no verified settlement'),
             ('text-proof', {('Trial_Projection', 'CP6'): 'TRUE'}, 'no verified settlement'),
             ('wrong-year', {('Trial_Projection', 'B7'): 2030}, 'out of order'),
             ('extra-year', {('Trial_Projection', 'CP8'): True}, 'beyond its final year'),
             ('wrong-selector', {('Risk_Trials', 'B3'): 2}, 'not the selected'),
         )
-        source = runner_source(SOURCE.read_text(encoding='ascii')) + EXERCISE
         for name, edits, error in cases:
-            with self.subTest(name=name), TemporaryDirectory() as directory:
-                app = ExcelApplication.open(source_fixture(Path(directory), 'Joint', edits), with_vba=False)
-                app.add_module(source, name='MarketRiskRunner')
-                if error is None:
-                    self.assertEqual(app.run('WriteRankedKansasPaths'), '7|2028|-38')
-                else:
-                    with self.assertRaisesRegex(VBARuntimeError, error):
-                        app.run('WriteRankedKansasPaths')
+            with self.subTest(name=name):
+                self.run_exercise('Joint', edits, 'WriteRankedKansasPaths', error, '7|2028|-38')
 
-        with TemporaryDirectory() as directory:
-            app = ExcelApplication.open(source_fixture(Path(directory), 'Joint', {(SHEET, 'B1'): 'damage'}),
-                                        with_vba=False)
-            app.add_module(source, name='MarketRiskRunner')
-            self.assertIn('differs from the reviewed batch', app.run('WriteRankedKansasPaths'))
+    def test_run_recovers_prior_batch_after_capture_or_publication_failure(self) -> None:
+        """Run the real transaction and require exact recovery of every prior output."""
+        source = transaction_source(runner_source(SOURCE.read_text(encoding='ascii')))
+        ranges = [f'ThisWorkbook.Worksheets("{sheet}").Range("{area}").Value2'
+                  for sheet, areas in SAVED_AREAS.items() for area in areas]
+        for capture, error in ((True, "The trial's tax years do not match the Kansas policy calendar."),
+                               (False, 'The shared batch does not match the Kansas policy receipt.')):
+            with self.subTest(capture=capture), TemporaryDirectory() as directory:
+                book = source_fixture(Path(directory), 'Joint', {}, capture_failure=capture)
+                app = ExcelApplication.open(book, with_vba=False)
+                app.add_module(source, name='MarketRiskRunner')
+                prior = [app.evaluate(expression) for expression in ranges]
+                app.run('RunMarketRisk')
+                self.assertEqual([dialog[1] for dialog in app.dialogs], ['Run stopped: ' + error])
+                self.assertEqual([app.evaluate(expression) for expression in ranges], prior)
+                self.assertEqual(app.evaluate('ThisWorkbook.Worksheets("Risk_Data").Range("Z6").Value2'), 'failed')
+                self.assertEqual(app.evaluate('ThisWorkbook.Worksheets("Risk_Data").Range("Z1").Value2'), 'stale')

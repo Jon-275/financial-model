@@ -64,6 +64,20 @@ REFUSED = {
 }
 
 
+def stress_cases(profile: str | None, *, full: bool = False) -> tuple[str, ...]:
+    """Select one complete CI filing profile or the existing local workload."""
+    if profile not in (None, 'single', 'joint'):
+        raise ValueError('Choose a single or joint Kansas stress profile.')
+    filing = profile.title() if profile is not None else None
+    accepted = (
+        name for name, (inputs, code) in (*LONG.items(), *STANDARD.items())
+        if (filing is None or inputs['D137'] == filing)
+        and (full or filing is not None or name in LONG or code in REPRESENTATIVE)
+    )
+    refused = (name for name, case in REFUSED.items() if filing is None or case.inputs['D137'] == filing)
+    return (*accepted, *refused)
+
+
 def stress_path(inputs: dict, code: int, settings: dict) -> MarketPath:
     """Reproduce the named early loss, inflation or longevity shock from #226."""
     end = max(inputs['D53'], {2203: 100, 2204: 105, 2205: 105}.get(code, 0))
@@ -157,16 +171,30 @@ class SharedKansasInvestedStressTests(TestCase):
             with self.subTest(mode=other), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 _arguments([FLAG, other, *paths])
 
+    def test_stress_worksets_cover_every_selector(self) -> None:
+        """Partition all standard, extended and refused cases between the two CI jobs."""
+        codes = (*range(2001, 2014), *range(2101, 2114), *range(2201, 2208))
+        single = ('long-single-2204', *(f'single-{code}' for code in codes),
+                  'unlisted', 'worthless-sleeve', 'wrong-stress-carry')
+        joint = ('long-joint-2205', *(f'joint-{code}' for code in codes), 'spouse-over-stress-age')
+        self.assertEqual(stress_cases('single'), single)
+        self.assertEqual(stress_cases('joint'), joint)
+        self.assertCountEqual(stress_cases(None, full=True), (*single, *joint))
+        self.assertEqual(stress_cases(None), (*LONG, *(name for name, (_, code) in STANDARD.items()
+                                                      if code in REPRESENTATIVE), *REFUSED))
+        with self.assertRaisesRegex(ValueError, 'Kansas stress profile'):
+            stress_cases('singl')
+
     @skipUnless(SOFFICE, 'LibreOffice Calc is required for the common Kansas stress catalog')
     def test_shared_standard_stresses(self) -> None:
-        """Exercise both profiles, closed inputs and the existing neighboring state guard."""
-        selected = [name for name, (_, code) in STANDARD.items()
-                    if environ.get('SHARED_KANSAS_STRESS_MATRIX') == 'all' or code in REPRESENTATIVE]
+        """Exercise the requested profiles, closed inputs and neighboring-state guard."""
+        profile = environ.get('SHARED_KANSAS_STRESS_PROFILE')
+        all_cases = stress_cases(profile, full=environ.get('SHARED_KANSAS_STRESS_MATRIX') == 'all')
         tables, costs = oracle()
         with TemporaryDirectory() as directory:
             folder = Path(directory)
             candidate = build(folder / 'candidate', FLAG)
-            earlier = build(folder / 'seeded', trial.FLAG)
+            earlier = build(folder / 'seeded', trial.FLAG) if profile != 'single' else None
             with ZipFile(candidate) as package:
                 self.assertNotIn('xl/vbaProject.bin', package.namelist())
             with self.assertRaisesRegex(ScenarioError, 'ordered|catalog'):
@@ -177,7 +205,6 @@ class SharedKansasInvestedStressTests(TestCase):
                 with self.assertRaisesRegex(ValueError, expected):
                     package_macro(candidate, folder/'rejected.xlsm', **options)
             self.assertFalse((folder/'rejected.xlsm').exists())
-            refusals = (*REFUSED,)
 
             def recalc(name: str) -> Path:
                 """Use a fresh profile and avoid sharing the writable starting file."""
@@ -191,15 +218,14 @@ class SharedKansasInvestedStressTests(TestCase):
             inactive = {state: {'Inputs': {**BASE_INPUTS, 'D136': state, 'D137': 'Single', 'D11': 1},
                                 'Risk_Trials': {'B3': 1}} for state in ('CA', 'FL', 'TX')}
             inactive['OR'] = oregon.fixture('Single')
-            workers = int(environ.get('SHARED_KANSAS_STRESS_WORKERS', '4'))
+            workers = int(environ.get('SHARED_KANSAS_STRESS_WORKERS', '2'))
             with ThreadPoolExecutor(workers) as pool:
-                all_cases = (*LONG, *selected, *refusals)
                 active = {name: pool.submit(recalc, name) for name in all_cases}
                 neighbors = {
                     state: (pool.submit(calculate, earlier, folder, f'{state}-before', edits, compact=False),
                             pool.submit(calculate, candidate, folder, f'{state}-after', edits, compact=False))
                     for state, edits in inactive.items()
-                }
+                } if earlier is not None else {}
                 years = 0
                 for name, pending in active.items():
                     with self.subTest(name=name), Workbook(pending.result()) as book:
@@ -212,7 +238,8 @@ class SharedKansasInvestedStressTests(TestCase):
                     with self.subTest(state=state):
                         neighbors_oracle.SharedKansasCatalogTests.check_neighbor(self, before.result(), after.result())
             self.assertGreater(years, 82)
-            print(f'Reconciled {len(selected) + len(LONG)} Kansas standard stress cases across {years} fiscal years.',
+            accepted_count = sum(name not in REFUSED for name in all_cases)
+            print(f'Reconciled {accepted_count} Kansas stress cases across {years} fiscal years.',
                   flush=True)
 
 

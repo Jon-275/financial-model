@@ -7,7 +7,7 @@ from unittest import TestCase
 
 from risk_engine.oregon_actual_paths import DatedCash, MarketYear, settle_oregon_path
 from risk_engine.oregon_funding import OregonCandidatePricer
-from risk_engine.oregon_rational_margin import bind_joint_margin_tax
+from risk_engine.oregon_rational_margin import OregonExactMarginTax, bind_sampled_margin_tax
 from risk_engine.tax import TaxInputs, TaxTables
 import test_risk_oregon_variable_cpi as fixtures
 
@@ -93,8 +93,8 @@ class OregonRationalMarginTests(TestCase):
             settle_oregon_path(self.plan, market, tables=modified, calendar=self.fixture.fixture.calendar,
                                sampled_cpi=True, sampled_ira=True)
 
-    def test_senior_standard_deduction_is_outside_the_joint_proof(self) -> None:
-        """Bind the federal senior count to both ages before pricing Oregon."""
+    def test_exact_medicare_quote_includes_either_senior_standard_deduction(self) -> None:
+        """Match either senior's deduction in the broader proof and guard Marketplace entry."""
         tables = self.fixture.fixture.tables
         under_65 = tables.for_year(2027, 0, 1, 'MFJ', 64, 64)
         for primary, spouse in ((65, 64), (64, 65)):
@@ -104,9 +104,13 @@ class OregonRationalMarginTests(TestCase):
                     income=TaxInputs(40_000), primary_age=primary, spouse_age=spouse,
                     aca_actual=680, aca_benchmark=12_000, aca_fpl=21_640,
                 )
-                self.assertEqual(pricer.price(traditional_draw=0, conversion=0, realized_gain=0).oregon.standard_deduction,
-                                 6820)
-                self.assertIsNone(bind_joint_margin_tax(pricer, Fraction(1), owner_eligible=True))
+                displayed = pricer.price(traditional_draw=0, conversion=0, realized_gain=0)
+                self.assertEqual(displayed.oregon.standard_deduction, 6820)
+                bind = bind_sampled_margin_tax(pricer, Fraction(1), owner_eligible=True)
+                self.assertIsNotNone(bind)
+                exact = bind(Fraction(40_000), Fraction(0), Fraction(680), displayed)
+                self.assertEqual(exact.taxable_income, 40_000 - 6820)
+                self.assertAlmostEqual(float(exact.liability), displayed.tax_due, places=8)
                 with self.assertRaisesRegex(ValueError, 'matching the household age deductions'):
                     replace(pricer, federal_tax=under_65)
 
@@ -141,18 +145,27 @@ class OregonRationalMarginTests(TestCase):
             income=TaxInputs(float(magi)), primary_age=61, spouse_age=62,
             aca_actual=float(aca), aca_benchmark=12_000, aca_fpl=21_640,
         )
-        bind = bind_joint_margin_tax(pricer, Fraction(1), owner_eligible=True)
+        bind = bind_sampled_margin_tax(pricer, Fraction(1), owner_eligible=True)
         self.assertIsNotNone(bind)
         displayed = first.funding.tax
-        self.assertIsNone(bind(magi, Fraction(0), federal, displayed))
-        unreviewed = replace(displayed, oregon=replace(displayed.oregon, federal_tax_subtraction=.01))
-        with self.assertRaisesRegex(ValueError, 'does not reconcile'):
+        # The broader proof distinguishes a genuinely positive subtraction
+        # from equality even when the displayed quote is the same.
+        taxable = magi - 5820
+        self.assertEqual(bind(magi, Fraction(0), federal, displayed), OregonExactMarginTax(federal + state, taxable))
+        difference = aca - federal
+        self.assertEqual(bind(magi, Fraction(0), federal - difference, displayed),
+                         OregonExactMarginTax(federal + state - difference * Fraction('.0875'), taxable - difference))
+        unreviewed = replace(displayed, oregon=replace(displayed.oregon, federal_tax_subtraction=.01,
+                                                      income_tax=displayed.oregon.income_tax - .000875))
+        with self.assertRaisesRegex(ValueError, 'differs from the reviewed quote'):
             bind(magi, Fraction(0), aca, unreviewed)
 
     def test_prior_year_outside_the_oracle_keeps_its_carry_unproved(self) -> None:
         """Keep a later tax calculation from certifying unsupported opening cash."""
         first, second = self.plan.dated_cash
-        first = replace(first, ordinary=Decimal('20000'), required_spending=Decimal('16000'))
+        # Income above the AMT exemption is outside the exact ordinary-tax
+        # comparison even when the following year is inside its supported range.
+        first = replace(first, ordinary=Decimal(160000), required_spending=Decimal(128000))
         changed = replace(self.plan, dated_cash=(first, second))
         market = self.fixture.observe(changed, 387)
         first_row, second_row = self.fixture.settle(changed, market)

@@ -1,7 +1,7 @@
 """Bind Oregon's dated policy and employee facts to annual and trial settlement."""
 
 from dataclasses import dataclass, replace
-from math import isclose
+from math import isclose, isfinite
 
 from filing_profile import PROFILE_ROW
 from state_catalog import OREGON_POLICY
@@ -11,6 +11,7 @@ from .funding import FundingInputs
 from .native_annual import NativeAnnualModel
 from .oregon_calendar import OregonPolicyCalendar
 from .oregon_funding import OregonCandidatePricer, OregonWageInputs, quote_oregon_wage_cash
+from .oregon_ira_credit_funding import OregonIraFundingFacts, solve_oregon_ira_credit_funding
 from .oregon_marketplace import OregonMarketplaceCoverage
 from .oregon_signed_funding import solve_oregon_signed_funding
 from .oregon_tax import _amount
@@ -28,6 +29,7 @@ class OregonProjectionYear:
     aca_eligible: bool
     primary_deferral_share: float = 1.0
     marketplace_coverage: OregonMarketplaceCoverage | None = None
+    ira_facts: OregonIraFundingFacts | None = None
 
     def __post_init__(self) -> None:
         """Require finite employee inputs and an explicit eligibility decision."""
@@ -44,6 +46,8 @@ class OregonProjectionYear:
         if coverage is not None and (not isinstance(coverage, OregonMarketplaceCoverage)
                                      or coverage.year != self.year or not self.aca_eligible):
             raise ValueError('Confirmed Oregon Marketplace coverage must match the eligible projection year.')
+        if self.ira_facts is not None and (not isinstance(self.ira_facts, OregonIraFundingFacts) or coverage is None):
+            raise ValueError('The combined Oregon IRA route requires explicit owner facts and dated Marketplace coverage.')
 
 
 class OregonProjectionModel(NativeAnnualModel):
@@ -118,12 +122,63 @@ class OregonProjectionModel(NativeAnnualModel):
         self.cash_brokerage = cash_brokerage
         self._first_oregon_year = first_year
         self._oregon_years = annual_facts
+        self._combined_inflation = self._combined_scope(
+            scenario, annual_facts, opening_year, opening_age, end_age, cash_brokerage,
+        )
         super().__init__(scenario)
         self._oregon_stress_periods = self.periods
         selected = end_age - opening_age
         self.periods = self.periods[:selected]
         self.ages = self.ages[:selected]
         self.baseline_returns = self.baseline_returns[:selected]
+
+    @staticmethod
+    def _combined_scope(
+        scenario: Scenario, facts: tuple[OregonProjectionYear, ...], opening_year: int,
+        opening_age: int, end_age: int, cash_brokerage: bool,
+    ) -> float | None:
+        """Admit only the independently verified 2027 and 2028 retired cash path."""
+        if not any(item.ira_facts is not None for item in facts):
+            return None
+        if (opening_year != 2026 or end_age != opening_age + 2 or len(facts) != 2
+                or any(item.ira_facts is None for item in facts)):
+            raise ValueError('Confirm both dated Oregon IRA years. The combined route covers only 2027 and 2028.')
+        if not cash_brokerage:
+            raise ValueError('Use the at-cost brokerage cash sleeve with combined Oregon credits.')
+        inputs = scenario.inputs
+        inflation = inputs.get(14)
+        if (type(inflation) not in (int, float) or not isfinite(inflation) or not 0 <= inflation <= 1):
+            raise ValueError('The combined Oregon route requires supported fixed inflation.')
+        joint = inputs[PROFILE_ROW] == 'Joint'
+        spouse_opening = int(inputs[9]) if joint else None
+        if (not 18 <= opening_age <= 62 or (joint and not 18 <= spouse_opening <= 62)
+                or inputs[10] > opening_age+1 or inputs.get(101) != 1
+                or (inputs.get(52, 0) and inputs.get(86) != 1)):
+            raise ValueError('Use a retired pre-Medicare household and fully taxable ordinary cash for both Oregon years.')
+        for index in ((104, 105) if joint else (104,)):
+            age = opening_age if index == 104 else spouse_opening
+            if type(inputs.get(index)) not in (int, float) or inputs[index] <= age+2:
+                raise ValueError('The combined Oregon route excludes Medicare in either year.')
+        if any(inputs.get(row) != 0 for row in (12, 27, 31, 32, 33, 34, 35, 38, 44, 46, 47, 68, 127, 131)):
+            raise ValueError('Use the combined Oregon route without payroll, transfers, HSA, Roth or other nonordinary cash.')
+        if inputs.get(48) != 1 or any(scenario.opening_projection.get(key) != 0 for key in ('BG', 'BW', 'BY')):
+            raise ValueError('Use taxable-first Oregon funding without an opening HSA or loss carryover.')
+        if any(scenario.opening_roth.get(key) != 0 for key in ('AC', 'AD', 'AE', 'AF', 'AG', 'AH', 'AI', 'AJ', 'AK', 'AL')):
+            raise ValueError('The combined Oregon route excludes an opening Roth account.')
+        for elapsed, dated in enumerate(facts, 1):
+            ira = dated.ira_facts
+            assert ira is not None
+            expected_spouse = spouse_opening + elapsed if spouse_opening is not None else None
+            if type(ira.traditional_owner) is not int or ira.traditional_owner != inputs[97]:
+                raise ValueError(f'Match the confirmed Oregon IRA owner for {dated.year}.')
+            if (type(ira.primary_year_end_age) is not int or ira.primary_year_end_age != opening_age+elapsed
+                    or ira.spouse_year_end_age != expected_spouse
+                    or (joint and type(ira.spouse_year_end_age) is not int)):
+                raise ValueError(f'Match the confirmed Oregon December 31 ages for {dated.year}.')
+            age = ira.primary_year_end_age if ira.traditional_owner == 1 else ira.spouse_year_end_age
+            if age is None or age < 60:
+                raise ValueError('Use a qualifying Oregon IRA owner aged 60 or older in both years.')
+        return float(inflation)
 
     def _tax_tables(self, scenario: Scenario) -> TaxTables:
         """Use federal rules before adding the state income tax and payroll."""
@@ -194,6 +249,17 @@ class OregonProjectionModel(NativeAnnualModel):
         if period.social_security or period.exempt:
             raise ValueError(f'Oregon projections currently exclude Social Security and tax-exempt interest for {year}.')
         facts = self._oregon_years[year - self._first_oregon_year]
+        if facts.ira_facts is not None:
+            elapsed = year - self._first_oregon_year + 1
+            if (self.inputs[14] != self._combined_inflation
+                    or not isclose(period.cpi, (1 + self._combined_inflation) ** elapsed, rel_tol=1e-12)):
+                raise ValueError('The combined Oregon route requires fixed inflation in both years.')
+            ordinary = facts.ira_facts.nonpension_household_income
+            if (type(ordinary) not in (int, float) or not isfinite(ordinary)
+                    or ordinary < 0 or ordinary != period.other_income
+                    or period.working or any((period.payroll, period.sdi, period.wages,
+                                             period.deferral, period.match, period.hsa_contribution))):
+                raise ValueError(f'Match the confirmed Oregon ordinary cash and retired facts for {year}.')
         schedule = self.oregon_calendar.for_year(year, federal_tax=period.year_tax)
         primary = _amount(period.sheet.projection['BT'], 'Oregon primary gross wages')
         spouse = _amount(period.sheet.projection['BU'], 'Oregon spouse gross wages')
@@ -251,10 +317,20 @@ class OregonProjectionModel(NativeAnnualModel):
             income_forecast=schedule.income_forecast,
             aca_actual=cash.aca_actual, aca_benchmark=cash.aca_benchmark, aca_fpl=cash.aca_fpl,
         )
-        candidate = solve_oregon_signed_funding(
-            pricer, replace(cash, conversion_allowed=False), aca_eligible=facts.aca_eligible,
-            opening_brokerage_basis=cash.opening_brokerage_basis,
-        )
+        cash = replace(cash, conversion_allowed=False)
+        if facts.ira_facts is None:
+            candidate = solve_oregon_signed_funding(
+                pricer, cash, aca_eligible=facts.aca_eligible, opening_brokerage_basis=cash.opening_brokerage_basis,
+            )
+        else:
+            # The common ledger records a zero ratio when the cash sleeve is
+            # empty. Its checked at-cost cash policy still has a par basis.
+            if not cash.taxable_available:
+                cash = replace(cash, basis_ratio=1.)
+            candidate = solve_oregon_ira_credit_funding(
+                pricer, cash, facts.ira_facts, marketplace_coverage=facts.marketplace_coverage,
+                first_year_inflation=self._combined_inflation if year == 2028 else None,
+            ).funding
         quote = candidate.tax
         return _CashSettlement(
             (candidate.taxable_draw, candidate.traditional_draw, candidate.roth_draw),
@@ -267,6 +343,8 @@ class OregonProjectionModel(NativeAnnualModel):
         self, state: State, period: Period, rates: tuple[float, float, float, float], cut: float, audit: bool,
     ) -> YearResult:
         """Use zero cash-brokerage returns when the workbook declares that policy."""
+        if self._combined_inflation is not None and (any(rates) or cut or self.medical_floor):
+            raise ValueError('The combined Oregon route requires zero-return cash settlement without stress adjustments.')
         if self.cash_brokerage:
             if state.basis != state.taxable:
                 raise ValueError(f'Oregon cash brokerage basis drifted in tax year {period.sheet.year}.')

@@ -117,10 +117,10 @@ def verify_saved_runner(binary: bytes, *, shared: bool = False, marketplace: boo
         with closing(load_workbook(BytesIO(binary), read_only=True, keep_links=False)) as raw:
             ordered = input_order.SHEET in raw.sheetnames
             if invested_kansas:
-                from shared_kansas_invested_runner import verify_receipt_layout
                 if not ordered:
                     raise ValueError('The invested Kansas save requires ordered inputs.')
-                verify_receipt_layout(raw, layout, require_empty_output=False)
+                require_shared_layout(raw, layout, marketplace=True, kansas_invested=True,
+                                      require_empty_output=False)
             elif shared or marketplace:
                 require_shared_layout(raw, layout, marketplace=marketplace)
             else:

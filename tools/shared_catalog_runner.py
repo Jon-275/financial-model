@@ -224,7 +224,7 @@ def _require_cells(workbook: Workbook, sheet: str, expected: dict[str, object]) 
 
 
 def require_layout(workbook: Workbook, xml: _Element, *, marketplace: bool = False,
-                   kansas_invested: bool = False) -> None:
+                   kansas_invested: bool = False, require_empty_output: bool = True) -> None:
     """Bind the private writer to the exact state layout and freshness rules."""
     from filing_native_candidate import CAPTURE_VALID_FORMULA
     from native_risk import MODEL_SHEETS, NATIVE_SHEETS
@@ -277,7 +277,7 @@ def require_layout(workbook: Workbook, xml: _Element, *, marketplace: bool = Fal
         _require_cells(workbook, 'Inputs', {f'B{row}': shared_fact_relay(row) for row in rows})
         configure_settlement(authored, 4 + ANNUAL_CAPACITY)
         _require_cells(workbook, 'Trial_Projection', authored.cells['Trial_Projection'])
-        verify_receipt_layout(workbook, xml)
+        verify_receipt_layout(workbook, xml, require_empty_output=require_empty_output)
     tax = {f'{get_column_letter(column)}{row}': value
            for row, values in enumerate(workbook['Tax_Tables'].iter_rows(
                max_row=TAX_TABLE_LAST_ROW, max_col=8, values_only=True), 1)

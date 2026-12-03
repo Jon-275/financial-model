@@ -106,6 +106,17 @@ class MissouriIndexedYearPolicy:
 
 
 @dataclass(frozen=True, slots=True)
+class MissouriAgedYearPolicy(MissouriIndexedYearPolicy):
+    """Opt into the restricted 2030 and 2031 aged continuation."""
+
+    def __post_init__(self) -> None:
+        """Keep the indexed source and check the separately reviewed cash years."""
+        MissouriIndexedYearPolicy.__post_init__(self)
+        if self.year not in (2030, 2031):
+            raise ValueError('The aged forecast extension requires 2030 or 2031.')
+
+
+@dataclass(frozen=True, slots=True)
 class MissouriIndexedYearTaxForecast:
     """Keep the actual cash year and the underlying dated assumptions with the quote."""
 
@@ -130,7 +141,8 @@ class MissouriForecastCalendar:
         if not isinstance(self.state_chart, MissouriBracketForecast):
             raise ValueError('Supply an explicit 2027 Missouri chart forecast.')
         if (not isinstance(self.forecast_years, tuple) or not self.forecast_years
-                or any(not isinstance(policy, MissouriIndexedYearPolicy) for policy in self.forecast_years)):
+                or any(not isinstance(policy, MissouriIndexedYearPolicy) or isinstance(policy, MissouriAgedYearPolicy)
+                       for policy in self.forecast_years)):
             raise ValueError('Supply explicit future year policies for the Missouri forecast calendar.')
         prior = Decimal(1)
         for year, policy in enumerate(self.forecast_years, 2028):
