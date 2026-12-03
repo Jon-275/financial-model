@@ -164,6 +164,8 @@ def formulas(years: dict[int, Year]) -> dict[int, tuple[str, str]]:
 def configure(model: ModuleType, years: dict[int, Year], *, funding_sheet: str | None = None,
               sheet: str = SHEET, fixed_year: int | None = None, prior_quote: str | None = None) -> None:
     """Write the fixed-draw quote or expose the search's selected quote."""
+    if prior_quote and not funding_sheet:
+        raise ValueError('An Oregon quote carried from the prior year requires a funding sheet.')
     for year in (2027, 2028):
         if years[year].year != year:
             raise ValueError('The Oregon credit quote requires both exact annual schedules.')

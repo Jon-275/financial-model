@@ -6,8 +6,10 @@ from pathlib import Path
 from subprocess import run
 from sys import executable
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 
+from kansas_annual_preview import configure_live_trial
 from kansas_native_acceptance import ALLOCATION, CASES, dated
 from model_plan import _arguments
 from package_macro import _runner_source, package_macro, verify_project
@@ -22,6 +24,18 @@ SCHEMA = 'retirement-risk-native-ks-v2'
 
 
 class KansasVariableNativeTests(unittest.TestCase):
+    def test_standalone_native_compiler_emits_the_trial_guards(self) -> None:
+        """Keep the standalone native editor wired to its own fields and horizon."""
+        cells = {}
+        author = SimpleNamespace(put=lambda sheet, address, value, style=None: cells.update({(sheet, address): value}))
+        configure_live_trial(author, '="OK"', with_market_receipt=True, standard_codes='OR(B3=0,B3=1)',
+                             native=True, variable_cpi=True)
+        inspection = cells['Market_Paths', 'AL4']
+        for guard in ('$F$3>Inputs!B8', 'Trial_Inputs!$B$149=Inputs!$B$149',
+                      'Inputs!B25=Inputs!B51', 'Risk_Settings!$B$32=1'):
+            self.assertIn(guard, inspection)
+        self.assertNotIn(('Market_Paths', 'AL3'), cells)
+
     def test_variable_runtime_uses_separate_workbook_and_runner_mode(self) -> None:
         """Guard against pairing the variable candidate with a fixed or preview build."""
         files = ['source.xlsx', 'plan.json']

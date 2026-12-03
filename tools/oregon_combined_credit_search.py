@@ -277,6 +277,8 @@ def configure(model: ModuleType, years: dict[int, Year], *, settlement: bool = F
               sheet: str = SHEET, bank_name: str = BANK, quote_sheet: str = quote.SHEET,
               prior: str | None = None, live_spending: bool = False) -> None:
     """Add the automatic search, auditable probe bank and selected quote."""
+    if prior and not settlement:
+        raise ValueError('Carrying a prior Oregon cash ledger requires settlement mode.')
     model.MODULES.extend((sheet, bank_name))
     bank = _Bank(model, years, sheet=sheet, bank=bank_name, quote_sheet=quote_sheet, prior=prior)
     joint = f'EXACT({bank.quoted(16)},"Joint")'
