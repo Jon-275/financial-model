@@ -110,7 +110,13 @@ class MacroPublicationTests(unittest.TestCase):
             with self.subTest(mode='duplicated worksheet document module'):
                 review.sheet_properties.codeName = 'Sheet1'
                 book.save(path)
-                with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, 'document codenames'):
+                with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, 'document link for Review'):
+                    _vba_codenames(archive)
+            with self.subTest(mode='swapped worksheet document modules'):
+                sheet.sheet_properties.codeName = 'Sheet2'
+                review.sheet_properties.codeName = 'Sheet1'
+                book.save(path)
+                with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, 'document link for Plan'):
                     _vba_codenames(archive)
             with self.subTest(mode='unbound workbook document module'):
                 book.code_name = None

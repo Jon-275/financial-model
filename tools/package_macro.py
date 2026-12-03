@@ -287,18 +287,20 @@ def _vba_codenames(archive: ZipFile) -> dict[str, str]:
     properties = book.find(X + 'workbookPr')
     if properties is None or properties.get('codeName') != 'ThisWorkbook':
         raise ValueError('The six-state workbook has an unexpected VBA workbook codename.')
+    sheets = book.find(X + 'sheets')
+    parts = sheet_parts(archive)
+    if sheets is None or not len(sheets) or len(parts) != len(sheets):
+        raise ValueError('The approved workbook must have one VBA link for each calculation sheet.')
     codenames = {'': 'ThisWorkbook'}
-    for name, part in sheet_parts(archive).items():
+    for position, (name, part) in enumerate(parts.items(), 1):
         with archive.open(part) as stream:
             children = etree.iterparse(stream, events=('start',), tag=X + 'sheetPr',
                                        resolve_entities=False, load_dtd=False, no_network=True)
             node = next(children, (None, None))[1]
         codename = node.get('codeName') if node is not None else None
-        if not codename:
-            raise ValueError(f'{name} is missing its VBA sheet codename.')
+        if codename != f'Sheet{position}':
+            raise ValueError(f'The retirement workbook lost the VBA document link for {name}.')
         codenames[name] = codename
-    if set(codenames.values()) != {'ThisWorkbook', *(f'Sheet{i}' for i in range(1, len(codenames)))}:
-        raise ValueError('The six-state workbook has unexpected VBA document codenames.')
     return codenames
 
 
