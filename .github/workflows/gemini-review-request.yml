@@ -1,0 +1,17 @@
+name: Request Gemini review
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+
+permissions: {}
+
+jobs:
+  request:
+    if: ${{ !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base.ref) }}
+    name: Request review for the current pull request
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: printf '%s\n' 'Review requested.'
