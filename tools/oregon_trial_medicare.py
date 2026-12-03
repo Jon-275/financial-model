@@ -155,6 +155,7 @@ def _settled(model: ModuleType) -> None:
     cash, projection = 'Trial_Cash_Flow!', 'Trial_Projection!'
     old = model.cells['Trial_Cash_Flow']['AM8'][1:]
     model.put('Trial_Cash_Flow','AM8',f'=IF({route.STATE},IF({READY},{old},"Review"),{old})')
+    # AX is the preview's Oregon retirement-income credit column, blank for other states.
     model.put('Trial_Cash_Flow','AX8',f'=IF(AND({route.STATE},{READY}),0,"")','cents')
     amounts = {
         projection+'V8':'B11', projection+'W8':'0',projection+'BE8':'0',projection+'BC8':'B17',
@@ -163,7 +164,7 @@ def _settled(model: ModuleType) -> None:
     }
     checks = ','.join(_MATCH(cell,amount) for cell,amount in amounts.items())
     model.put(SHEET,'B20',f'=IFERROR(IF({READY},AND({cash}AM8="OK",EXACT({cash}L8,B12),{checks}),FALSE()),FALSE())')
-    model.put(SHEET,'B21',f'=IF({route.STATE},IF({READY},"Check the 2029 cash reconciliation",B2),"")')
+    model.put(SHEET,'B21',f'=IF({route.STATE},IF(B20,"Current",IF({READY},"Check the 2029 cash reconciliation",B2)),"")')
 
 
 def configure(

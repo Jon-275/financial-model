@@ -199,7 +199,7 @@ def _report(model: ModuleType, selections: tuple[route.Selection,route.Selection
 
 
 def guard_capture_sources(model: ModuleType, ready: str) -> None:
-    """Evaluate the current Oregon capture fields only from settled cash."""
+    """Show the current Oregon trace only when the caller's cash proof is ready."""
     active = f'OR(NOT({route.STATE}),{ready})'
     # Keep both numeric validity flags (0 or 1) while withholding refused cash values.
     validity_flag = 'C7'
@@ -212,7 +212,7 @@ def guard_capture_sources(model: ModuleType, ready: str) -> None:
     model.put(DETAIL,'A2','Cash uses each trial year’s prices. Saved market results are unavailable.','report_caption')
     model.put(DETAIL,'A3','Status','label')
     reason = 'Check trial prices, exact IRA carry or withdrawal boundaries'
-    model.put(DETAIL,'B3',f'=IF({route.STATE},IF({_VALID},"Ready",IF({_POSTED},"{reason}",Market_Paths!$J$3)),"Choose Oregon")',
+    model.put(DETAIL,'B3',f'=IF({route.STATE},IF({ready},"Ready",IF({_POSTED},"{reason}",Market_Paths!$J$3)),"Choose Oregon")',
               'report_caption')
     columns = (
         ('Year','Trial_Projection','B'),('Inflation','Market_Paths','F'),('IRA return','Market_Paths','AB'),
@@ -229,7 +229,7 @@ def guard_capture_sources(model: ModuleType, ready: str) -> None:
         for row in (6,7):
             source = row+1 if sheet=='Market_Paths' else row
             style = 'whole' if column=='A' else 'percent_active' if column in 'BC' else 'label' if column=='D' else 'cents'
-            model.put(DETAIL,f'{column}{row}',f'=IF({_VALID},{sheet}!{field}{source},"")',style)
+            model.put(DETAIL,f'{column}{row}',f'=IF({ready},{sheet}!{field}{source},"")',style)
 
 
 def configure(model: ModuleType, baseline: Workbook, years: dict[int,Year]) -> None:

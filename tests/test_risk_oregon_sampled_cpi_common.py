@@ -8,9 +8,9 @@ from unittest import TestCase, skipUnless
 from funding_search import ROWS
 from model_plan import _arguments
 from package_macro import package_macro
-from test_risk_oregon_sampled_cpi_automatic import (
-    SHEET, OregonAutomaticSampledCpiTests as _Independent, fixture, kansas, oregon,
-)
+import test_risk_oregon_sampled_cpi_automatic as automatic
+from test_risk_oregon_sampled_cpi_automatic import SHEET, fixture, kansas, oregon
+from test_risk_oregon_sampled_cpi_comparison import assert_readable_preview
 from xlsx_read import Workbook, scan_errors
 
 
@@ -26,7 +26,7 @@ class OregonSampledCpiCommonTests(TestCase):
 
     def reconcile(self, book: Workbook, label: str) -> None:
         """Match the real fiscal and payment cells to the independently verified view."""
-        _Independent().reconcile(book,label,common=True)
+        automatic.OregonAutomaticSampledCpiTests().reconcile(book,label,common=True)
         self.assertEqual(book['Summary']['K22'].value,'Market risk is unavailable in this preview.')
         self.assertEqual(book['Trial_Inputs']['B137'].value,'Joint' if label=='joint' else 'Single')
         self.assertEqual(book['Trial_Inputs']['B97'].value,2 if label=='joint' else 1)
@@ -60,7 +60,7 @@ class OregonSampledCpiCommonTests(TestCase):
 
     def withheld(self, book: Workbook) -> None:
         """Drop both ledgers and the selected view without a fresh Oregon scope."""
-        _Independent().withheld(book)
+        automatic.OregonAutomaticSampledCpiTests().withheld(book)
         self.assertEqual(book['Trial_Inputs']['B70'].value,0)
         for row in (6,7):
             for key in ('V','W','AV','BC','BD','BE'):
@@ -72,6 +72,7 @@ class OregonSampledCpiCommonTests(TestCase):
         with TemporaryDirectory(prefix='oregon-common-cpi-') as directory:
             root=Path(directory)
             source=oregon.build(root/'build',OPTION)
+            assert_readable_preview(self, source, SHEET)
             with self.assertRaisesRegex(ValueError,'macro-free'):
                 package_macro(source,root/'refused.xlsm',state_filing_preflight=True)
             cases={label:fixture(label) for label in ('single','joint','fractional','cash-funded','shortfall')}

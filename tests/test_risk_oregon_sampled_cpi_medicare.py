@@ -10,10 +10,13 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
 
 from model_plan import _arguments
+from oregon_shared_live_trial import DETAIL
 from oregon_trial_medicare import SHEET as MEDICARE
 from package_macro import package_macro
 from risk_engine.oregon_actual_paths import MarketYear
+from test_risk_kansas_variable_cpi import tamper_formula
 from test_risk_oregon_sampled_cpi_common import SHEET, fixture, kansas, oregon
+from test_risk_oregon_sampled_cpi_comparison import assert_readable_preview
 from test_risk_oregon_variable_cpi import OregonVariableCpiTests as Reference
 from xlsx_read import Workbook, scan_errors
 
@@ -55,17 +58,25 @@ class OregonCommonSampledMedicareTests(TestCase):
         bills = history[-1].unpaid_spending + (19000 + 2200) * price
         self.assertEqual(workbook[SHEET]['B3'].value, 'Ready')
         self.assertTrue(workbook[MEDICARE]['B20'].value)
+        self.assertEqual(workbook[MEDICARE]['B21'].value, 'Current')
         self.assertEqual(workbook['Trial_Inputs']['B70'].value, 4)
         self.assertEqual(workbook['Trial_Cash_Flow']['L8'].value, 'Unfunded')
         self.assertEqual(workbook['Trial_Cash_Flow']['AM8'].value, 'OK')
         self.assertEqual(workbook['Trial_Healthcare']['D8'].value, 'Medicare')
         self.assertEqual(workbook['Risk_Trials']['C7'].value, 0)
+        self.assertEqual(workbook['Funding_Path_Data']['C7'].value, 0)
         self.assertNotEqual(workbook['Market_Paths']['AL3'].value, 'OK')
+        self.assertEqual(workbook[DETAIL]['B3'].value, 'Ready')
+        for row, year in ((6, 2027), (7, 2028)):
+            self.assertEqual(workbook[DETAIL][f'A{row}'].value, year)
+            self.assertEqual(workbook[DETAIL][f'D{row}'].value, workbook['Trial_Cash_Flow'][f'L{row}'].value)
+            self.assertEqual(workbook[DETAIL][f'E{row}'].value, workbook['Trial_Projection'][f'V{row}'].value)
         amounts = {
             (MEDICARE, 'B4'): price,
             ('Trial_Projection', 'V8'): 0,
             ('Trial_Projection', 'W8'): 0,
             ('Trial_Projection', 'BE8'): 0,
+            ('Trial_Cash_Flow', 'AX8'): 0,
             ('Trial_Cash_Flow', 'AR8'): history[-1].unpaid_spending,
             ('Trial_Cash_Flow', 'Q8'): bills,
             ('Trial_Healthcare', 'P8'): medical,
@@ -79,12 +90,17 @@ class OregonCommonSampledMedicareTests(TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             workbook = oregon.build(root / 'build', OPTION)
+            assert_readable_preview(self, workbook, SHEET)
             with self.assertRaisesRegex(ValueError, 'macro-free'):
                 package_macro(workbook, root / 'refused.xlsm', state_filing_preflight=True)
             selections = {label: sampled_medicare_fixture(label) for label in ('depleted', 'positive', 'missing-coverage')}
             selections['kansas'] = kansas.fixture(kansas.SINGLE)
+            selections['bad-reconciliation'] = sampled_medicare_fixture('depleted')
+            corrupted = root / 'corrupted.xlsx'
+            tamper_formula(workbook, corrupted, 'Trial_Cash_Flow', 'AX8', '1')
             with ThreadPoolExecutor(max_workers=2) as pool:
-                jobs = {label: pool.submit(oregon.calculate, workbook, root, label, edits, compact=False)
+                jobs = {label: pool.submit(oregon.calculate, corrupted if label == 'bad-reconciliation' else workbook,
+                                           root, label, edits, compact=False)
                         for label, edits in selections.items()}
                 for label, job in jobs.items():
                     with self.subTest(label=label), Workbook(job.result()) as saved:
@@ -98,7 +114,15 @@ class OregonCommonSampledMedicareTests(TestCase):
                         elif label == 'kansas':
                             tables, _ = kansas.references()
                             kansas.check_settlement(self, saved, tables, kansas.SINGLE)
+                            self.assertIsNone(saved['Trial_Cash_Flow']['AX8'].value)
                         else:
                             self.assertFalse(saved[MEDICARE]['B20'].value)
-                            self.assertIsNone(saved['Trial_Projection']['V8'].value)
+                            if label == 'bad-reconciliation':
+                                self.assertEqual(saved[MEDICARE]['B2'].value, 'Current')
+                                self.assertEqual(saved[MEDICARE]['B21'].value, 'Check the 2029 cash reconciliation')
+                            else:
+                                self.assertIsNone(saved['Trial_Projection']['V8'].value)
                             self.assertEqual(saved['Risk_Trials']['C7'].value, 0)
+                            self.assertNotEqual(saved[DETAIL]['B3'].value, 'Ready')
+                            self.assertIsNone(saved[DETAIL]['E6'].value)
+                            self.assertIsNone(saved[DETAIL]['E7'].value)

@@ -140,6 +140,8 @@ def main():
         sampled_preview = {
             state_catalog.ORDERED_OREGON_SAMPLED_CPI_SCHEMA: oregon_sampled_cpi_comparison.SHEET,
             state_catalog.ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA: oregon_sampled_cpi_comparison.AUTOMATIC_SHEET,
+            state_catalog.ORDERED_OREGON_COMMON_CPI_SCHEMA: oregon_sampled_cpi_comparison.AUTOMATIC_SHEET,
+            state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA: oregon_sampled_cpi_comparison.AUTOMATIC_SHEET,
         }.get(risk_schema)
         private_oregon_annual = risk_schema in (
             state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA,
