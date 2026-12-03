@@ -356,6 +356,26 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_oregon_live_trial.py'
           python -m unittest discover -s tests -p 'test_risk_oregon_live_medicare_2029.py'
 
+  oregon_sampled_market_calc:
+    name: Oregon sampled-market calculations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile selected CPI and the guarded withdrawal search
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_comparison.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_automatic.py'
+
   oregon_ordered_and_annual:
     name: Oregon ordered and annual calculations
     runs-on: ubuntu-24.04
@@ -515,6 +535,7 @@ jobs:
       - oregon_live_cash_calc
       - oregon_shared_cash_calc
       - oregon_live_editor_calc
+      - oregon_sampled_market_calc
       - oregon_ordered_and_annual
       - inputs_and_healthcare
       - input_validation
@@ -538,6 +559,7 @@ jobs:
           OREGON_LIVE_CASH: ${{ needs.oregon_live_cash_calc.result }}
           OREGON_SHARED_CASH: ${{ needs.oregon_shared_cash_calc.result }}
           OREGON_LIVE_EDITOR: ${{ needs.oregon_live_editor_calc.result }}
+          OREGON_SAMPLED_MARKET: ${{ needs.oregon_sampled_market_calc.result }}
           OREGON_ORDERED: ${{ needs.oregon_ordered_and_annual.result }}
           INPUTS: ${{ needs.inputs_and_healthcare.result }}
           INPUT_VALIDATION: ${{ needs.input_validation.result }}
@@ -553,6 +575,7 @@ jobs:
             "Oregon live cash and confirmed inputs: $OREGON_LIVE_CASH" \
             "Oregon shared withdrawal and cash flow calculations: $OREGON_SHARED_CASH" \
             "Oregon live editor calculations: $OREGON_LIVE_EDITOR" \
+            "Oregon sampled-market calculations: $OREGON_SAMPLED_MARKET" \
             "Oregon ordered and annual calculations: $OREGON_ORDERED" \
             "Inputs and healthcare: $INPUTS" "Input validation: $INPUT_VALIDATION" \
             "One-time expenses: $EXPENSES" "Representative scenarios: $SCENARIOS"
@@ -561,7 +584,8 @@ jobs:
                 "$KANSAS_SHARED" != success || "$KANSAS_SHARED_INVESTED" != success ||
                 "$KANSAS_SHARED_STRESS" != success || "$KANSAS_SHARED_JOINT_STRESS" != success ||
                 "$OREGON" != success || "$OREGON_LIVE_CASH" != success || "$OREGON_SHARED_CASH" != success ||
-                "$OREGON_LIVE_EDITOR" != success || "$OREGON_ORDERED" != success ||
+                "$OREGON_LIVE_EDITOR" != success || "$OREGON_SAMPLED_MARKET" != success ||
+                "$OREGON_ORDERED" != success ||
                 "$INPUTS" != success || "$INPUT_VALIDATION" != success ||
                 "$EXPENSES" != success || "$SCENARIOS" != success ]]; then
             echo '::error::Every workbook job must succeed.'

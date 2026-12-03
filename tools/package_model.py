@@ -18,6 +18,7 @@ import oregon_combined_credit_path
 import oregon_combined_credit_quote
 import oregon_combined_credit_search
 import oregon_combined_credit_settlement
+import oregon_sampled_cpi_comparison
 import oregon_state_details
 import input_validation
 import ordered_input_layout
@@ -136,10 +137,16 @@ def main():
         with_kansas_brokerage = state_schema in (*KANSAS_BROKERAGE_PREVIEW_SCHEMAS, KANSAS_INVESTED_NATIVE_WORKBOOK_SCHEMA)
         with_shared_kansas = state_schema == state_catalog.KANSAS_WORKBOOK_SCHEMA
         risk_schema = plan['cells'].get('Risk_Data', {}).get('Z2')
+        sampled_preview = {
+            state_catalog.ORDERED_OREGON_SAMPLED_CPI_SCHEMA: oregon_sampled_cpi_comparison.SHEET,
+            state_catalog.ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA: oregon_sampled_cpi_comparison.AUTOMATIC_SHEET,
+        }.get(risk_schema)
         private_oregon_annual = risk_schema in (
             state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA,
             state_catalog.ORDERED_SHARED_OR_KS_TRIAL_SCHEMA,
             state_catalog.ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA,
+            state_catalog.ORDERED_OREGON_SAMPLED_CPI_SCHEMA,
+            state_catalog.ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA,
         )
         with_kansas_invested_annual = private_oregon_annual or risk_schema in (
             state_catalog.KANSAS_INVESTED_ANNUAL_SCHEMA, state_catalog.KANSAS_INVESTED_TRIAL_SCHEMA,
@@ -165,6 +172,8 @@ def main():
             state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA,
             state_catalog.ORDERED_SHARED_OR_KS_TRIAL_SCHEMA,
             state_catalog.ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA,
+            state_catalog.ORDERED_OREGON_SAMPLED_CPI_SCHEMA,
+            state_catalog.ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA,
         )
         with_oregon_marketplace = with_oregon_preview and all(
             f'B{row}' in plan['cells']['Inputs'] for row in state_catalog.OREGON_MARKETPLACE_INPUT_ROWS
@@ -196,6 +205,8 @@ def main():
                 for col in range(1,max(column_index_from_string(coordinate_from_string(a)[0]) for a in edits)+1):
                     w=10 if col<=2 and n not in {'Funding_Calc','Targeting_Calc'} else (27 if n=='Checks' and col==9 or n=='Cash_Flow' and col==12 or n=='Healthcare' and col==20 else 19)
                     if n == 'Risk_Settings' and col <= 3: w = (35, 16, 67)[col - 1]
+                    if n == sampled_preview and col <= 3:
+                        w = (40, 24, 24)[col - 1]
                     E.SubElement(cols,x('col'),min=str(col),max=str(col),width=str(w),customWidth='1')
                     if n == 'Cash_Flow' and 30 <= col <= 39:
                         cols[-1].set('hidden', '1')

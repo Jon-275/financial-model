@@ -1582,6 +1582,17 @@ in that year. This is a macro-free annual preview.
 PYTHONPATH=tools:tests python -m unittest test_risk_oregon_live_medicare_2029
 ```
 
+Use `--test-ordered-oregon-sampled-cpi-comparison` to check two proposed
+withdrawals in whole cents against the selected two-year inflation path.
+Use `--test-ordered-oregon-sampled-cpi-automatic` to find the first funded
+request within the verified range. Both private modes require zero market
+variation and separate observed inflation for both Marketplace years.
+The existing annual results remain separate from the sampled figures.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_sampled_cpi_comparison test_risk_oregon_sampled_cpi_automatic
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use

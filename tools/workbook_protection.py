@@ -9,6 +9,7 @@ import input_order
 import oregon_combined_credit_path
 import oregon_combined_credit_quote
 import oregon_combined_credit_search
+import oregon_sampled_cpi_comparison
 import oregon_state_details
 import state_catalog
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
@@ -56,6 +57,8 @@ def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = Fals
         return entries
     if name == input_order.SHEET:
         return set(input_order.ENTRIES.values())
+    if name == oregon_sampled_cpi_comparison.SHEET:
+        return set(oregon_sampled_cpi_comparison.ENTRIES)
     if name == oregon_state_details.SHEET:
         fields = oregon_state_details.WORKER_ENTRIES if oregon_hours_only else oregon_state_details.ENTRIES
         if with_oregon_ira_credit:
