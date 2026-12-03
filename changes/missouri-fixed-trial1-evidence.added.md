@@ -1,1 +1,1 @@
-Reprice actual common Missouri fixed trial 1 and verify all five years before displaying the ledger.
+Mount the sealed Missouri fixed-trial evidence into its approved private calibration and verify all five cash years before displaying the ledger.

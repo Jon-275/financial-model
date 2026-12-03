@@ -213,7 +213,7 @@ def _build_ledger(case: MissouriMarketCase) -> dict[str, object]:
 def author_missouri_trial1(
     case: MissouriMarketCase, source: Path, aged: Path, calibrated: Path, output: Path,
 ) -> MissouriMarketResult:
-    """Author the sealed path and exact spreadsheet comparison from the shared source."""
+    """Author the sealed donor for the approved private fixed-trial inspection mount."""
     if output.suffix != '.xlsx' or output.exists():
         raise ValueError('Use a separate new macro-free .xlsx for fixed trial evidence.')
     payload = source.read_bytes()

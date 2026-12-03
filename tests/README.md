@@ -607,9 +607,19 @@ Use `prepare_missouri_market_case` and pass its identity and ordered 2027–2031
 
 ### Verify the Missouri fixed trial 1 evidence compiler
 
-Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_trial1_proof`.
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_trial1_proof test_risk_missouri_trial1_inspection`.
 
-Call `author_missouri_trial1` with the prepared case, exact staged source, aged donor, recalculated fixed selector 1 copy, and a new output path. The recalculated copy must retain both source digests and five checked cash years. The mount shows the ledger after every formula and annual amount agrees. [Evidence scope](../docs/development/model-contracts.md#independent-evidence-for-missouri-fixed-trial-1)
+Call `author_missouri_trial1` with the prepared case, exact staged source, aged donor, recalculated fixed selector 1 calibration, and a new output path. The output is a sealed donor. It uses the market path and context already present in the calibration.
+
+With the four SHA-256 values from the approved build record, mount the donor into the same saved Calc calibration.
+
+```sh
+python3 tools/missouri_trial1_inspection.py calibration.xlsx trial-donor.xlsx inspection.xlsx \
+  --calibration-sha256 "$CALIBRATION_SHA256" --trial-sha256 "$TRIAL_DONOR_SHA256" \
+  --source-sha256 "$SHARED_SOURCE_SHA256" --aged-sha256 "$AGED_DONOR_SHA256"
+```
+
+Open and recalculate `inspection.xlsx` in Calc. **Missouri Fixed Trial 1** shows 2027–2031 once all five market and cash checks pass. Changed source controls, market expressions or annual amounts withhold every row. [Evidence scope](../docs/development/model-contracts.md#independent-evidence-for-missouri-fixed-trial-1)
 
 ### Verify the Missouri ordered reader
 
