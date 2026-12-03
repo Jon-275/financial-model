@@ -128,8 +128,10 @@ def configure(
     prefix_units = _at(PREFIX,'request_units')
     put('T4', f'IF(ISNUMBER({prefix_units}),MAX(B3,-INT(-{prefix_units}/{CENT})),"")')
     candidate(FIRST, kind='zero', request='0', reachable='$B$5')
-    put('T5', _positive(f'G{FIRST}'))
-    put('T6', _negative(f'G{FIRST}'))
+    extent = 'IFERROR(AND(ISLOGICAL(B5),B5),FALSE())'
+    zero_quote = f'{extent},ISLOGICAL(F{FIRST}),F{FIRST}'
+    put('T5', f'IFERROR(AND({zero_quote},{_positive(f"G{FIRST}")}),FALSE())')
+    put('T6', f'IFERROR(AND({zero_quote},{_negative(f"G{FIRST}")}),FALSE())')
     candidate(PREFIX, kind='capacity' if prefix_rank is None else 'cent', request='$T$2',
               reachable='AND($T$3,$T$6)')
     broker_rank = f'({broker_end}*100)'
@@ -174,7 +176,7 @@ def configure(
     )
     put('B14', f'IF(T5,{FIRST},IF(T10,{first_success},{full_short}))')
     selected = f'INDEX(G{FIRST}:G{LAST},B14-{FIRST}+1)'
-    refusal = ('IF(OR(NOT(B5),AND(T6,NOT(T3))),"Extent has an unverified cash or request boundary",'
+    refusal = (f'IF(OR(NOT({extent}),AND(T6,NOT(T3))),"Extent has an unverified cash or request boundary",'
                'IF(NOT(T6),"Selection has an unverified zero quote or margin",'
                'IF(NOT(T7),"Prefix crosses an unverified tax or account cutoff",'
                f'IF({_negative(end_margin)},"Prefix ends before a verified funded request",'

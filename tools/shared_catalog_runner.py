@@ -26,16 +26,21 @@ from oregon_market_workbook import _bind_receipt
 from oregon_ordered_reader import _validate_marketplace_policy
 from risk_engine.scenario import TAX_TABLE_LAST_ROW
 from state_policy import WORKBOOK_STATE_POLICY_SCHEMA_CELL
+from state_market_runner import FRAGMENT as RECEIPT_TRANSACTION
 from state_policy_runner import PROTECT_OUTPUTS, state_policy_runner_source
 from vba_declarations import audit_vba_declarations
 
 
-def runner_source(source: str, *, marketplace: bool = False) -> str:
-    """Combine catalog admission with Oregon-only receipt capture and rollback."""
-    editor = state_catalog.ORDERED_MARKETPLACE_NATIVE_EDITOR if marketplace else state_catalog.ORDERED_NATIVE_EDITOR
-    prefix = state_catalog.ORDERED_MARKETPLACE_NATIVE_CONTEXT if marketplace else state_catalog.ORDERED_NATIVE_CONTEXT
+def runner_source(source: str, *, marketplace: bool = False, kansas: bool = False) -> str:
+    """Combine catalog admission with selected-state receipt capture and rollback."""
+    if kansas and not marketplace:
+        raise ValueError('The shared Kansas runner requires the dated Marketplace catalog.')
+    editor = (state_catalog.ORDERED_FIVE_STATE_NATIVE_EDITOR if kansas else
+              state_catalog.ORDERED_MARKETPLACE_NATIVE_EDITOR if marketplace else state_catalog.ORDERED_NATIVE_EDITOR)
+    prefix = (state_catalog.ORDERED_FIVE_STATE_NATIVE_CONTEXT if kansas else
+              state_catalog.ORDERED_MARKETPLACE_NATIVE_CONTEXT if marketplace else state_catalog.ORDERED_NATIVE_CONTEXT)
     source = ordered_source(state_policy_runner_source(
-        source, with_state_catalog=True, shared_catalog=True, marketplace=marketplace,
+        source, with_state_catalog=True, shared_catalog=True, marketplace=marketplace, kansas=kansas,
     ), version=editor)
     shared_state = ('Private mSharedState As String\nPrivate mSharedFiling As String\n'
                     'Private mOregonReceipt As Variant\n'
@@ -142,8 +147,64 @@ End Sub
         source += ('\nPrivate Function MarketplacePlanRows() As Variant\n'
                    f'    MarketplacePlanRows = Array({rows})\nEnd Function\n')
         source += '\n' + FRAGMENT.with_name('RunnerMarketplaceOregon.fragment').read_text(encoding='ascii')
+    if kansas:
+        source = _include_kansas_receipt(source, prefix)
     audit_vba_declarations(source)
     return source
+
+
+def _include_kansas_receipt(source: str, prefix: str) -> str:
+    """Extend the existing selected-receipt transaction without writing a dormant sheet."""
+    edits = (
+        ('Private mOregonReceipt As Variant\n', 'Private mOregonReceipt As Variant\n'
+         'Private mKansasReceipt As Variant\n'
+         f'Private Const KANSAS_CONTEXT_PREFIX As String = "{prefix}"\n', 1),
+        ('    Dim rawCoverage As Variant\n',
+         '    Dim rawCoverage As Variant, rawKansas As Variant, useKansas As Boolean\n', 1),
+        ('    mOregonReceipt = Empty\n', '    mOregonReceipt = Empty\n    mKansasReceipt = Empty\n', 2),
+        ('    useOregon = SameStateText(jurisdiction, "OR")\n',
+         '    useOregon = SameStateText(jurisdiction, "OR")\n'
+         '    useKansas = SameStateText(jurisdiction, "KS")\n'
+         '    If useKansas Then\n        rawKansas = ReadOrderedKansasFacts(book)\n'
+         '        Set receipt = book.Worksheets("Kansas_Market_Receipt")\n'
+         '        Set savedReceipt = LocalRange(receipt, "KansasSavedReceipt")\n'
+         '        RequireNoFormulas savedReceipt\n    End If\n', 1),
+        ('        BeginOregonReceipt book, savedReceipt, context\n    End If\n',
+         '        BeginOregonReceipt book, savedReceipt, context\n    End If\n'
+         '    If useKansas Then\n        RequireOrderedKansasRelay book, rawKansas\n'
+         '        BeginKansasReceipt book, savedReceipt, context\n    End If\n', 1),
+        ('If useOregon Then PrepareProtection receipt,', 'If useOregon Or useKansas Then PrepareProtection receipt,', 1),
+        ('    selectorRestored = True\n',
+         '    selectorRestored = True\n    If useKansas Then RequireOrderedKansasRelay book, rawKansas\n', 1),
+        ('If useOregon Then oldReceipt = savedReceipt.Value2', 'If useOregon Or useKansas Then oldReceipt = savedReceipt.Value2', 1),
+        ('    If useOregon Then savedReceipt.Value2 = mOregonReceipt\n',
+         '    If useOregon Then savedReceipt.Value2 = mOregonReceipt\n'
+         '    If useKansas Then savedReceipt.Value2 = mKansasReceipt\n', 1),
+        ('        "The shared batch does not match the Oregon policy receipt."\n',
+         '        "The shared batch does not match the Oregon policy receipt."\n'
+         '    If useKansas Then RequireKansasBoolean LocalRange(receipt, "KansasReceiptMatches").Value2, _\n'
+         '        "The shared batch does not match the Kansas policy receipt."\n', 1),
+        ('        If useOregon Then AddNote cleanupText, RestoreOregonReceipt(savedReceipt, oldReceipt)\n',
+         '        If useOregon Then AddNote cleanupText, RestoreOregonReceipt(savedReceipt, oldReceipt)\n'
+         '        If useKansas Then AddNote cleanupText, RestoreKansasReceipt(savedReceipt, oldReceipt)\n', 1),
+        ('        If SameStateText(mSharedState, "OR") Then RequireOregonTrialYears book\n',
+         '        If SameStateText(mSharedState, "OR") Then RequireOregonTrialYears book\n'
+         '        If SameStateText(mSharedState, "KS") Then RequireKansasTrialYears book\n', 1),
+        ('    If SameStateText(book.Worksheets("Inputs").Range("B136").Value2, "OR") Then RequireOregonTrialYears book\n',
+         '    If SameStateText(book.Worksheets("Inputs").Range("B136").Value2, "OR") Then RequireOregonTrialYears book\n'
+         '    If SameStateText(book.Worksheets("Inputs").Range("B136").Value2, "KS") Then RequireKansasTrialYears book\n', 1),
+        ('    If SameStateText(mSharedState, "OR") Then RequireOregonReceipt book\n',
+         '    If SameStateText(mSharedState, "OR") Then RequireOregonReceipt book\n'
+         '    If SameStateText(mSharedState, "KS") Then RequireKansasReceipt book\n', 1),
+    )
+    for before, after, count in edits:
+        if source.count(before) != count:
+            raise ValueError(f'The shared Kansas runner anchor changed at {before.strip().splitlines()[0]}.')
+        source = source.replace(before, after)
+    fragment = RECEIPT_TRANSACTION.read_text(encoding='ascii')
+    fragment = fragment.replace('"OR"', '"KS"').replace('Oregon', 'Kansas').replace('OREGON_', 'KANSAS_')
+    ordered = RECEIPT_TRANSACTION.with_name('RunnerOrderedKansas.fragment').read_text(encoding='ascii')
+    return source + '\n' + fragment + '\n' + ordered
 
 
 def _require_cells(workbook: Workbook, sheet: str, expected: dict[str, object]) -> None:

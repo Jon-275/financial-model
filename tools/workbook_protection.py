@@ -30,8 +30,8 @@ def _grid(columns, rows):
 
 
 def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = False,
-                 with_oregon_ira_credit: bool = False, bound_oregon_credit: bool = False,
-                 with_shared_kansas: bool = False) -> set[str]:
+                 with_oregon_ira_credit: bool = False, with_shared_kansas: bool = False,
+                 with_kansas_invested_annual: bool = False, bound_oregon_credit: bool = False) -> set[str]:
     """Return the editable coordinates for a worksheet in this package mode."""
     if name in (oregon_combined_credit_quote.SHEET, oregon_combined_credit_path.QUOTE):
         if bound_oregon_credit:
@@ -62,6 +62,8 @@ def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = Fals
         rows = [entry.visible for entry in fields]
         if with_shared_kansas:
             rows.extend(state_catalog.KANSAS_ENTRY_ROWS)
+        if with_kansas_invested_annual:
+            rows.append(state_catalog.KANSAS_BASIS_ENTRY)
         return _grid('DEF', rows)
     if name == 'Inputs':
         selector = root.findtext(f'.//{X}c[@r="B4"]/{X}f')
@@ -141,13 +143,15 @@ class WorksheetProtection:
         return self.variants[source]
 
     def apply(self, name: str, root: ET._Element, *, oregon_hours_only: bool = False,
-              with_oregon_ira_credit: bool = False, bound_oregon_credit: bool = False,
-              with_shared_kansas: bool = False) -> None:
+              with_oregon_ira_credit: bool = False, with_shared_kansas: bool = False,
+              with_kansas_invested_annual: bool = False, bound_oregon_credit: bool = False) -> None:
         """Unlock only approved literal fields and enable sheet protection."""
         data = root.find(X + 'sheetData')
         entries = _entry_cells(name, root, oregon_hours_only=oregon_hours_only,
-                               with_oregon_ira_credit=with_oregon_ira_credit, bound_oregon_credit=bound_oregon_credit,
-                               with_shared_kansas=with_shared_kansas)
+                               with_oregon_ira_credit=with_oregon_ira_credit,
+                               with_shared_kansas=with_shared_kansas,
+                               with_kansas_invested_annual=with_kansas_invested_annual,
+                               bound_oregon_credit=bound_oregon_credit)
         if entries:
             # Excel treats a merged entry as one field. Unlock every component, including blank cells.
             for merge in root.iter(X + 'mergeCell'):

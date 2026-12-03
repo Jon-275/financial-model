@@ -16,7 +16,7 @@ from .missouri_funding import (
     MissouriOwnerFundingQuote, MissouriFundingInputs, MissouriOwnerDraw, _quote_missouri_forecast_owner_draws,
 )
 from .missouri_tax import _FEDERAL_DEDUCTION_BOUNDS, _PRIVATE_PENSION_CAP, _PRIVATE_PENSION_SINGLE_LIMIT
-from .missouri_tax_forecast import MissouriFundingBasis
+from .missouri_tax_forecast import MissouriAgedYearPolicy, MissouriFundingBasis
 from .tax import TaxTables
 
 
@@ -75,8 +75,9 @@ def _settle_missouri_single_cash(
     if not isinstance(income, MissouriFundingInputs) or not isinstance(owner, MissouriOwnerDraw):
         raise ValueError('Supply the classified Missouri Single income and actual owner balances.')
     person = owner.income
-    if not 60 <= person.age <= 66 or person.blind or person.social_security_disability:
-        raise ValueError('The Missouri Single search requires an unblinded owner aged 60 to 66 without disability benefits.')
+    maximum_age = 68 if isinstance(basis, MissouriAgedYearPolicy) else 66
+    if not 60 <= person.age <= maximum_age or person.blind or person.social_security_disability:
+        raise ValueError(f'The Missouri Single search requires an unblinded owner aged 60 to {maximum_age} without disability benefits.')
     if (owner.withdrawal or person.qualified_private_pension or income.qualified_dividends
             or income.investment_interest or income.social_security or income.hsa_contribution
             or income.payroll_tax > income.ordinary_income
