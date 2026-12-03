@@ -578,6 +578,21 @@ For the working Joint test, the $40,000 wage produces $514 of federal income
 tax after applying the $34,860 forecast standard deduction. Read the 2029
 index in **State Details** and verify the live spending and state switches.
 
+### Verify the private Missouri forecast calendar
+
+Run the Single and Joint ordered-reader checks for 2027 through 2031. The
+fictional cases name the 2027 federal source year, cumulative indices for
+2028 through 2031, the held Missouri chart assumption and each year's access
+limit. The tests check owner-specific draw and balance, dating of one-time
+expenses, cash, tax and bill obligations, and the 2032 opening.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_horizon
+```
+
+The cases exercise the private Python adapter that supplies inputs to a
+future live workbook compiler. [Fictional calendar and expected values](fixtures/missouri_ordered_horizon.json) · [Scope and evidence](../docs/development/model-contracts.md#missouri-private-ordered-forecast-calendar)
+
 ## Check a change
 
 Set `workbook` to the tracked file or the new build you want to check.

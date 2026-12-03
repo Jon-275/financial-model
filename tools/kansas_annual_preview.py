@@ -288,6 +288,35 @@ def guard_shared_trial(m: ModuleType) -> None:
           f'Inputs!B129),{prior})', 'report_caption')
 
 
+def _trial_scope(residence: int, exempt: int, exact_facts_message: str) -> tuple[tuple[str, str], ...]:
+    """Screen the same classification, owner ages and brokerage for either editor."""
+    end = '$F$3'
+    return (
+        (f'AND(EXACT(Trial_Inputs!$B$136,"KS"),EXACT(Trial_Inputs!$B${residence},"Yes"),'
+         f'ISNUMBER(Trial_Inputs!$B${exempt}),'
+         f'Trial_Inputs!$B${exempt}=Inputs!$B${exempt})',
+         exact_facts_message),
+        (horizon_age_check(end), 'Check ages and survivor settings for this Kansas trial'),
+        (_brokerage_ok(end, prefix='Inputs!'), 'Use brokerage at cost basis with zero investment income'),
+    )
+
+
+def configure_shared_trial(m: ModuleType, inspection: str, standard_codes: str) -> None:
+    """Admit only Kansas trials whose live annual quote uses the existing Kansas facts."""
+    checks = (
+        (f'AND(ISNUMBER(B3),B3=INT(B3),{standard_codes})', 'Choose a listed Kansas trial'),
+        (kansas_market_receipt.FIXED_INFLATION, 'Turn off variable inflation for Kansas trials'),
+        *_trial_scope(*state_catalog.KANSAS_CANONICAL_ROWS, 'Check the Kansas residence and exempt retirement amounts'),
+    )
+    qualified = inspection[1:]
+    for condition, reason in reversed(checks):
+        qualified = f'IF({condition},{qualified},"{reason}")'
+    prior = m.cells['Market_Paths']['AL4'][1:]
+    m.put('Market_Paths', 'AL4',
+          f'=IF(EXACT({STATE},"KS"),IFERROR(IF(Inputs!B129="OK",{qualified},Inputs!B129),'
+          f'"Check Kansas trial inputs"),{prior})', 'report_caption')
+
+
 def _examples(put: Callable[..., None], *, dated: bool = False, full_horizon: bool = False) -> None:
     """Seed three fictional cases in the diagnostic package."""
     common = {8: 62, 9: 60, 10: 64, 11: 1, 12: 50_000, 13: 0, 14: 0, 25: 0, 26: 0, 27: 0,
@@ -471,7 +500,6 @@ def configure_live_trial(m: ModuleType, inspection: str, *, with_market_receipt:
                          variable_cpi: bool = False) -> None:
     """Guard the inspected paths and keep their results out of the saved batch."""
     put = m.put
-    end = '$F$3'
     selector = ('OR(B3=0,B3=1,B3=2201,B3=2204)', 'Choose trial 1, 2201 or 2204 to inspect')
     volatility = ('AND(COUNT(Risk_Settings!$B$31:$B$32)=2,Risk_Settings!$B$31=0,Risk_Settings!$B$32=0)',
                   'Use zero market variation and turn off variable inflation')
@@ -485,14 +513,7 @@ def configure_live_trial(m: ModuleType, inspection: str, *, with_market_receipt:
             raise ValueError('Variable CPI requires the standard trial compiler and policy receipt.')
         volatility = (kansas_market_receipt.CPI_MODE, 'Enter 0 or 1 for variable inflation')
         scenario = KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA
-    checks = (
-        selector, volatility,
-        (f'AND(EXACT(Trial_Inputs!$B$136,"KS"),EXACT(Trial_Inputs!$B${RESIDENCE},"Yes"),'
-         f'ISNUMBER(Trial_Inputs!$B${EXEMPT_RETIREMENT}),'
-         f'Trial_Inputs!$B${EXEMPT_RETIREMENT}=Inputs!$B${EXEMPT_RETIREMENT})', 'Check Kansas facts for this trial'),
-        (horizon_age_check(end), 'Check ages and survivor settings for this Kansas trial'),
-        (_brokerage_ok(end, prefix='Inputs!'), 'Use brokerage at cost basis with zero investment income'),
-    )
+    checks = (selector, volatility, *_trial_scope(RESIDENCE, EXEMPT_RETIREMENT, 'Check Kansas facts for this trial'))
     gate = inspection.removeprefix('=')
     for condition, reason in reversed(checks):
         gate = f'IF({condition},{gate},"{reason}")'

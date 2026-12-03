@@ -52,7 +52,7 @@ def _later_reference(
     col = 'DEF'[first.scenario_number - 1]
 
     def field(row: int, label: str) -> object:
-        """Read the same selected scenario's literal for the second year."""
+        """Read the same selected scenario's literal for the current forecast year."""
         return _literal(editor, f'{col}{row}', label)
 
     ages = tuple(owner.age + 1 for owner in opening.owners)
@@ -95,6 +95,16 @@ def _later_reference(
     )
     first_budget = 36 if ages[0] - 1 < retirement_age else 37
     return later, tuple(f'{col}{row}' for row in sorted({first_budget, current_budget}))
+
+
+def _require_federal_cent_floors(source_chart: Mapping[str, object], forecasts: tuple[MissouriIndexedForecast, ...]) -> None:
+    """Require that every indexed federal threshold fits the worksheet's whole-cent units."""
+    for policy in forecasts:
+        index = policy.federal_index
+        if index != index.quantize(Decimal('.001')) or any(
+            Decimal(source_chart[cell]) * index % 1 for cell in _INDEXED_FEDERAL
+        ):
+            raise ValueError(f'The {policy.year} federal index must use at most three decimals and leave all floors in whole cents.')
 
 
 def _source_details(
@@ -319,12 +329,7 @@ def _build_ordered_horizon(
         raise ValueError('The Missouri chart exceeds the workbook integer precision.')
     source_chart = _calculation_cells(chart)
     forecasts = (forecast,) if third is None else (forecast, third)
-    for policy in forecasts:
-        index = policy.federal_index
-        if index != index.quantize(Decimal('.001')) or any(
-            Decimal(source_chart[cell]) * index % 1 for cell in _INDEXED_FEDERAL
-        ):
-            raise ValueError(f'The {policy.year} federal index must use at most three decimals and leave all floors in whole cents.')
+    _require_federal_cent_floors(source_chart, forecasts)
     payload = source.read_bytes()
     certified = None
     with BytesIO(payload) as content, closing(load_workbook(content, read_only=True, keep_links=False)) as workbook:
