@@ -68,7 +68,10 @@ def _benefit_inputs() -> str:
 
 
 def _benefit_year(row: int) -> str:
-    """Check the selected year's price and the benefit's own post-claim high-water mark."""
+    """Check the selected CPI path and the benefit's post-claim high-water mark.
+
+    The enclosing trial_scope compiler maps the logical references to trial sheets.
+    """
     age, price, index, amount = (f'Projection!${column}${row}' for column in ('C', 'G', 'CG', 'N'))
     claim, benefit = 'Inputs!$B$45', 'Inputs!$B$44'
     prior, market = f'Projection!$CG${row-1}', f'Market_Paths!$G${row+1}'

@@ -92,6 +92,13 @@ def _seeded_market(inputs: dict, code: int, settings: dict) -> MarketPath:
                              persistence=settings['B34'], lower=settings['B35'], upper=settings['B36'])
 
 
+def kansas_standard_deduction(age: float, spouse: float, *, single: bool) -> int:
+    """Calculate the Kansas standard deduction from the ages in this tax year."""
+    if single:
+        return 12_765 + 850 * (age >= 65)
+    return 26_560 + 700 * ((age >= 65) + (spouse >= 65))
+
+
 def reference(tables: TaxTables, inputs: dict, code: int, settings: dict, baseline: list[Settlement] | None = None,
               *, path: MarketPath | None = None, divisors: dict[int, float] | None = None,
               medicare: LegacyMedicare | None = None) -> list[Settlement]:
@@ -156,8 +163,8 @@ def reference(tables: TaxTables, inputs: dict, code: int, settings: dict, baseli
         claimed = max(0., -capital)
         used_loss = min(claimed, max(0., agi - fiscal.federal_deduction + claimed))
         carry = max(0., -schedule_d - used_loss)
-        age_extra = 850 * (age >= 65) if single else 700 * ((age >= 65) + (spouse >= 65))
-        taxable = max(0., agi - inclusion - exempt - age_extra - (12_765 if single else 26_560))
+        deduction = kansas_standard_deduction(age, spouse, single=single)
+        taxable = max(0., agi - inclusion - exempt - deduction)
         band = 23_000 if single else 46_000
         state_tax = .052 * min(taxable, band) + .0558 * max(0., taxable - band)
         deposit = max(0., settled.margin)

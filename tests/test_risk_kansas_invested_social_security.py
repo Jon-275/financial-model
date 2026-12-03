@@ -16,7 +16,9 @@ from package_macro import package_macro
 from risk_engine.scenario import ScenarioError, load_scenario
 from risk_engine.tax import TaxTables
 from test_risk_kansas_dated_settlement import ROOT, SOFFICE
-from test_risk_kansas_invested_live_trial import INVESTMENTS, JOINT, RISK, SINGLE, reference, stage
+from test_risk_kansas_invested_live_trial import (
+    INVESTMENTS, JOINT, RISK, SINGLE, kansas_standard_deduction, reference, stage,
+)
 from test_risk_kansas_social_security import published_inclusion
 from workbook_recalc import recalculate
 from xlsx_read import Workbook
@@ -101,11 +103,14 @@ def check_case(unit: unittest.TestCase, book: Workbook, tax: TaxTables, name: st
     unit.assertGreater(claim['AH'], threshold)
     unit.assertGreater(claim['AI'], published_inclusion(claim['N'], without_sale, single=single))
     unit.assertGreater(claim['AT'], 0)
-    # Both observed state taxable bases stay positive, so the deduction is visible dollar for dollar.
-    age_deduction = 850 if single else 1_400
-    deduction = (12_765 if single else 26_560) + age_deduction
-    state_base, fed_agi, included = (projection[f'{col}8'].value for col in ('AS', 'AK', 'AI'))
-    unit.assertAlmostEqual(fed_agi - deduction - state_base, included, delta=.011)
+    # Row 5 is the opening balance. The Joint spouse turns 65 in row 8, the third tax year.
+    if not single:
+        unit.assertEqual((projection['D7'].value, projection['D8'].value), (64, 65))
+    for row, year in ((7, carry_year), (8, claim)):
+        deduction = kansas_standard_deduction(year['C'], year['D'], single=single)
+        state_base, fed_agi, included = (projection[f'{col}{row}'].value for col in ('AS', 'AK', 'AI'))
+        unit.assertGreater(state_base, 0)
+        unit.assertAlmostEqual(fed_agi - deduction - state_base, included, delta=.011)
 
 
 class KansasInvestedSocialSecurityTests(unittest.TestCase):

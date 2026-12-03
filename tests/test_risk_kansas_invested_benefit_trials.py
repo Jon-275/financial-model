@@ -10,12 +10,13 @@ from tempfile import TemporaryDirectory
 from typing import NamedTuple
 import unittest
 
+from kansas_variable_cpi import funding_check_address
 from model_plan import _arguments
 from package_macro import package_macro
 from risk_engine.scenario import ScenarioError, load_scenario
 from risk_engine.tax import TaxTables
 from test_risk_kansas_dated_settlement import SOFFICE
-from test_risk_kansas_invested_live_trial import LegacyMedicare, reference, stage
+from test_risk_kansas_invested_live_trial import LegacyMedicare, kansas_standard_deduction, reference, stage
 from test_risk_kansas_invested_social_security import CASES as ANNUAL_FIXTURES, build
 from test_risk_kansas_invested_stresses import STRESS_SETTINGS, stress_references, stressed_market
 from test_risk_kansas_social_security import published_inclusion
@@ -147,7 +148,9 @@ def check_trial(unit: unittest.TestCase, book: Workbook, name: str, tables: TaxT
         unit.assertGreater(claim['AI'], published_inclusion(claim['N'], without_sale, single=single))
         unit.assertGreater(claim['AE'], claim['BV'])
         unit.assertEqual(claim['W'], 0)
-        deduction = 13_615 if single else 27_960
+        if not single:
+            unit.assertEqual((projection['D7'].value, projection['D8'].value), (64, 65))
+        deduction = kansas_standard_deduction(claim['C'], claim['D'], single=single)
         unit.assertAlmostEqual(projection['AK8'].value - projection['AS8'].value - deduction,
                                projection['AI8'].value, delta=.011)
     if name == 'single-deflation':
@@ -179,6 +182,15 @@ class KansasInvestedBenefitTrialTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             folder = Path(directory)
             workbook = build(folder, flag=FLAG)
+            with Workbook(workbook) as authored:
+                # Read the packaged guard after trial_scope rewrites the logical sheet references.
+                guard = authored['Trial_Funding_Calc'][funding_check_address(8)].formula
+                self.assertIsInstance(guard, str)
+                for operand in ('Trial_Projection!$C$8', 'Trial_Projection!$G$8', 'Trial_Projection!$N$8',
+                                'Trial_Projection!$CG$7', 'Trial_Projection!$CG$8', 'Trial_Inputs!$B$8',
+                                'Trial_Inputs!$B$44', 'Trial_Inputs!$B$45', 'Market_Paths!$G$9', 'Market_Paths!$AG$9'):
+                    self.assertIn(operand, guard)
+                self.assertNotRegex(guard, r'(?<!\w)(Projection|Inputs)!')
             with self.assertRaisesRegex(ScenarioError, 'Kansas annual preview'):
                 load_scenario(workbook)
             with self.assertRaisesRegex(ValueError, 'macro-free'):
