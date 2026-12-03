@@ -238,7 +238,8 @@ def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: boo
             and workbook['Risk_Data']['Z2'].value == OREGON_ORDERED_PREFLIGHT_SCHEMA):
         raise ValueError('The ordered Oregon market preflight is macro-free.')
     if (('Risk_Data' in workbook.sheetnames and workbook['Risk_Data']['Z2'].value
-         in (state_catalog.ORDERED_PREVIEW_SCHEMA, state_catalog.KANSAS_RISK_SCHEMA, state_catalog.KANSAS_TRIAL_SCHEMA))
+         in (state_catalog.ORDERED_PREVIEW_SCHEMA, state_catalog.KANSAS_RISK_SCHEMA,
+             state_catalog.KANSAS_TRIAL_SCHEMA, state_catalog.KANSAS_MARKETPLACE_TRIAL_SCHEMA))
             or ('Tax_Tables' in workbook.sheetnames and
                 workbook['Tax_Tables'][WORKBOOK_STATE_POLICY_SCHEMA_CELL].value == state_catalog.KANSAS_WORKBOOK_SCHEMA)):
         raise ValueError('The ordered state catalog preflight is macro-free.')

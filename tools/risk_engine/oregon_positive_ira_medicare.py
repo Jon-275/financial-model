@@ -1,0 +1,112 @@
+"""Independently settle a guarded Oregon Medicare year with a remaining traditional IRA."""
+
+from dataclasses import dataclass
+from fractions import Fraction
+
+from .funding import FundingInputs
+from .oregon_actual_paths import CombinedOregonPath, MarketYear, SettledMarketYear, settle_oregon_path
+from .oregon_calendar import OregonPolicyCalendar
+from .oregon_depleted_medicare import OregonMedicareCash, _medicare_inputs, _medicare_pricer
+from .oregon_ira_credit_funding import (
+    OregonIraCreditFundingResult, OregonIraExactCash, OregonIraFundingFacts, solve_oregon_ira_credit_funding,
+)
+from .oregon_retirement_income_credit import OregonRetirementIncomeCreditQuote
+from .oregon_signed_funding import OregonSignedFundingResult
+from .tax import TaxTables
+
+
+@dataclass(frozen=True, slots=True)
+class OregonPositiveIraMedicareSettlement:
+    """Keep the 2029 funding, payments and account closing balances."""
+
+    quote: OregonIraCreditFundingResult
+    tax_paid: Fraction
+    spending_paid: Fraction
+    closing_brokerage: Fraction
+    closing_ira: Fraction
+    unpaid_tax: Fraction
+    unpaid_spending: Fraction
+
+    @property
+    def funding(self) -> OregonSignedFundingResult:
+        """Expose the selected candidate and its federal and Oregon tax."""
+        return self.quote.funding
+
+    @property
+    def retirement_credit(self) -> OregonRetirementIncomeCreditQuote:
+        """Expose the credit after capping it at Oregon liability."""
+        return self.quote.retirement_credit
+
+    @property
+    def closing_basis(self) -> Fraction:
+        """Brokerage stays entirely in cash at cost."""
+        return self.closing_brokerage
+
+
+@dataclass(frozen=True, slots=True)
+class OregonPositiveIraMedicareContinuation:
+    """Record both preceding returns and the amounts used in the age-65 settlement."""
+
+    history: tuple[SettledMarketYear, ...]
+    lookback_magi: Fraction
+    price: Fraction
+    medical: Fraction
+    current_spending: Fraction
+    annual: OregonPositiveIraMedicareSettlement
+
+    @property
+    def brokerage_draw(self) -> Fraction:
+        """Return the selected brokerage draw before file or quote rounding."""
+        return self.annual.quote.exact_brokerage_draw
+
+    @property
+    def traditional_draw(self) -> Fraction:
+        """Return the selected traditional draw before file or quote rounding."""
+        return self.annual.quote.exact_traditional_draw
+
+
+def continue_with_positive_ira(
+    plan: CombinedOregonPath, market: tuple[MarketYear, ...], costs: OregonMedicareCash, *,
+    tables: TaxTables, calendar: OregonPolicyCalendar,
+) -> OregonPositiveIraMedicareContinuation:
+    """Settle age 65 for the same retired Single Oregon resident.
+
+    Supply the existing 2027 and 2028 Marketplace years and a whole-basis-point
+    2029 market row. Confirm full-year Medicare, at-cost cash, one qualifying
+    IRA and no other 2029 income or account activity. The 2027 return must
+    support zero IRMAA. Treat the supplied medical and living costs as
+    opening-year dollars and apply the IRA return after the selected draws.
+    """
+    living, medical_opening, ira_return = _medicare_inputs(plan, market, costs)
+    history = settle_oregon_path(plan, market[:2], tables=tables, calendar=calendar)
+    previous = history[-1]
+    if previous.closing_ira <= 0:
+        raise ValueError('Use a verified 2028 close with a positive traditional IRA balance.')
+    pricer, price, lookback = _medicare_pricer(market, history, tables, calendar)
+    medical = medical_opening * price
+    current_spending = living * price + medical
+    spending_due = previous.unpaid_spending + current_spending
+    cash = FundingInputs(
+        cash_income=0, required_spending=float(spending_due), hsa_paid=0,
+        opening_tax_payable=float(previous.unpaid_tax), taxable_available=float(previous.closing_brokerage),
+        traditional_available=float(previous.closing_ira), roth_available=0, mandatory=0, headroom=0,
+        opening_traditional=float(previous.closing_ira), basis_ratio=1, requested_conversion=0,
+        order=1, conversion_allowed=False,
+    )
+    facts = OregonIraFundingFacts(traditional_owner=plan.ira_owner, primary_year_end_age=65,
+                                  nonpension_household_income=0)
+    exact_cash = OregonIraExactCash(previous.closing_brokerage, spending_due, previous.unpaid_tax)
+    quote = solve_oregon_ira_credit_funding(
+        pricer, cash, facts, exact_traditional_capacity=previous.closing_ira, exact_cash=exact_cash,
+    )
+    brokerage_draw, ira_draw = quote.exact_brokerage_draw, quote.exact_traditional_draw
+    available = brokerage_draw + ira_draw
+    tax_due = previous.unpaid_tax + Fraction(str(quote.funding.tax.tax_due))
+    tax_paid = min(available, tax_due)
+    spending_paid = min(available - tax_paid, spending_due)
+    closing_cash = previous.closing_brokerage - brokerage_draw + available - tax_paid - spending_paid
+    closing_ira = (previous.closing_ira - ira_draw) * (1 + ira_return)
+    annual = OregonPositiveIraMedicareSettlement(
+        quote, tax_paid, spending_paid, closing_cash, closing_ira, tax_due - tax_paid, spending_due - spending_paid,
+    )
+    return OregonPositiveIraMedicareContinuation(history, lookback, price, medical, current_spending, annual)

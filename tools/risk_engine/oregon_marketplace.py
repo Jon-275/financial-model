@@ -88,11 +88,16 @@ class OregonMarketplaceCoverage:
 
 def _credit_at_exact_income(magi: Fraction, fpl: Fraction, actual: Fraction, benchmark: Fraction) -> float:
     """Price qualified premiums with the same exact inequalities used by the search."""
+    return float(_exact_credit(magi, fpl, actual, benchmark))
+
+
+def _exact_credit(magi: Fraction, fpl: Fraction, actual: Fraction, benchmark: Fraction) -> Fraction:
+    """Retain the eligible credit as a fraction for guarded sampled cash."""
     ratio = magi / fpl
     if ratio < 1 or ratio > 4:
-        return 0.
+        return Fraction(0)
     for start, end, low, high in _EXACT_BANDS:
         if ratio < end or end == 4:
             rate = low + (ratio - start) * (high - low) / (end - start)
-            return float(min(actual, max(Fraction(0), benchmark - magi * rate)))
+            return min(actual, max(Fraction(0), benchmark - magi * rate))
     raise ArithmeticError('Oregon Marketplace credit could not price the reviewed income band.')
