@@ -79,6 +79,10 @@ class SharedOregonLiveTrialTests(TestCase):
         with TemporaryDirectory(prefix='oregon-kansas-live-trial-') as directory:
             root = Path(directory)
             source = oregon.build(root/'mode',OPTION)
+            with Workbook(source) as authored:
+                for cell in ('AH8','AI8'):
+                    formula = authored['Market_Paths'][cell].formula or ''
+                    self.assertTrue(formula.startswith('IF(IF(EXACT(Inputs!$B$136,"OR"),'),cell)
             with self.assertRaisesRegex(ValueError,'macro-free'):
                 package_macro(source,root/'refused.xlsm',state_filing_preflight=True)
             single, first = entered(oregon.SINGLE,19_000,1)

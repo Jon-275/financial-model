@@ -174,8 +174,8 @@ def _bind(model: ModuleType, selections: tuple[route.Selection,route.Selection])
         reviewed = f'IF({closed},{existing},"Review")'
         model.put('Trial_Cash_Flow',cell,
                   f'=IF(AND({route.STATE},Trial_Inputs!$B$70=3),{reviewed},{existing})')
-    # Only combined Oregon needs a certified close before computing the next cut.
-    next_opening_ready = route.prior_ready(trial=True)
+    # Keep Oregon readiness out of every neighboring calculation.
+    next_opening_ready = f'IF({route.STATE},{route.prior_ready(trial=True)},TRUE())'
     for cell in ('AH8','AI8'):
         existing = model.cells['Market_Paths'][cell][1:]
         model.put('Market_Paths',cell,f'=IF({next_opening_ready},{existing},"")')
