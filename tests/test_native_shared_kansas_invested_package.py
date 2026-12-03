@@ -4,12 +4,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
+from kansas_market_receipt import SHEET
 from model_plan import _arguments
 from oregon_native_acceptance import verify_saved_runner
 from package_macro import _runner_source, package_macro, verify_project
 from risk_engine.scenario import ScenarioError, load_scenario
 from test_risk_ordered_state_catalog_preflight import build
 from test_risk_oregon_ordered_marketplace import edit_state_cell
+from xlsx_values import write_values
 
 
 FLAG = '--test-ordered-five-state-invested-native'
@@ -42,6 +44,15 @@ class SharedKansasInvestedPackageTests(TestCase):
             package_macro(source, package, **MODE)
             verify_project(package, **MODE)
             verify_saved_runner(package.read_bytes(), invested_kansas=True)
+            saved = folder / 'saved-results-copy.xlsm'
+            write_values(package, saved, {SHEET: {'J9': 2027, 'S9': 1}})
+            verify_saved_runner(saved.read_bytes(), invested_kansas=True)
+            with self.assertRaisesRegex(ValueError, 'Kansas_Market_Receipt!J9'):
+                verify_project(saved, **MODE)
+            changed_save = folder / 'changed-save.xlsm'
+            edit_state_cell(saved, changed_save, 'CP6', formula='TRUE()', sheet='Trial_Projection')
+            with self.assertRaisesRegex(ValueError, 'Trial_Projection!CP6'):
+                verify_saved_runner(changed_save.read_bytes(), invested_kansas=True)
             changed_receipt = folder / 'changed-receipt.xlsm'
             edit_state_cell(package, changed_receipt, 'B4', formula='TRUE()', sheet='Kansas_Market_Receipt')
             with self.assertRaisesRegex(ValueError, 'Kansas_Market_Receipt!B4'):
