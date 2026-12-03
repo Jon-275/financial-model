@@ -16,6 +16,7 @@ from missouri_fixed_batch import (
 from missouri_age65_binding import read_shared_age65_layout
 from missouri_age65_intervals import prepare_missouri_age65_draw_certificate
 from missouri_market_path import MissouriMarketCase, prepare_missouri_market_case
+from missouri_trial1_proof import author_missouri_trial1
 from test_risk_missouri_2032_joint import prepare_case as prepare_joint
 import test_risk_missouri_aged_horizon as dated_examples
 from xlsx_values import write_values
@@ -24,15 +25,18 @@ from package_model import pack, paths, read, x
 
 _SOURCES = environ.get('PLANNER_MISSOURI_REUSABLE_TRIAL_DONORS')
 _SAVES = environ.get('PLANNER_MISSOURI_REUSABLE_TRIAL_SAVES')
+_CALIBRATION = environ.get('PLANNER_MISSOURI_FIXED_CALIBRATION')
 
 
-def _change_rng_cache(source: Path, output: Path, address: str, value: int) -> None:
-    """Replace one cached number while preserving its original workbook formula."""
+def _change_saved_cell(
+    source: Path, output: Path, sheet: str, address: str, element: str, value: str | int,
+) -> None:
+    """Change one OOXML formula or cache and keep the other workbook evidence intact."""
     with ZipFile(source) as archive, ZipFile(output, 'x', ZIP_DEFLATED, compresslevel=5) as changed:
-        part = paths(archive)['Random_Numbers']
+        part = paths(archive)[sheet]
         target = read(archive, part)
         cell = next(cell for cell in target.iter(x('c')) if cell.get('r') == address)
-        cell.find(x('v')).text = str(value)
+        cell.find(x(element)).text = str(value)
         for name in archive.namelist():
             changed.writestr(name, pack(target) if name == part else archive.read(name))
 
@@ -148,7 +152,7 @@ class MissouriFixedBatchTests(TestCase):
                                         approved_aged_sha256=self.approved_aged)
 
     def test_authenticated_market_source_can_replay_all_enabled_pairs(self) -> None:
-        """Verify the full selector range with the same market identities as a named request."""
+        """Check every selector and reconcile two physical workbook recordings from the range."""
         controls = MissouriFixedTrialControls(2028, Decimal(1), True)
         batch = prepare_missouri_fixed_batch(self.source, self.aged, self.case, (1, 1000), controls,
                                               approved_aged_sha256=self.approved_aged)
@@ -160,9 +164,30 @@ class MissouriFixedBatchTests(TestCase):
             self.assertEqual(len(words), 30)
             self.assertEqual(tuple(row.year for row in rates), years)
             first_words.add(words[0])
-            if trial in batch.trial_ids:
-                named = expected_missouri_fixed_trial(batch, trial)
-                self.assertEqual((words, rates), (named.words, named.path.years))
+            if trial == 69:
+                # Cached Calc save variable-69.xlsx, SHA-256 baa0f70d52c4ae260479d7be611a2c7f2016edc67467f5de4c31a5bbea3390cf.
+                self.assertEqual(words, (
+                    685108010, 2096712966, 611395920, 3046110196, 2927563572, 1476560891,
+                    1038423299, 863306991, 2064013025, 1815805293, 3048117573, 2476760613,
+                    3068052891, 378554277, 4110594202, 2080010233, 1381165747, 950431498,
+                    1454816567, 3574634406, 1595631682, 2477821452, 896583792, 3094147497,
+                    3227631619, 2246764069, 1861770891, 1736083764, 2477555893, 25973236,
+                ))
+                observed = (('-.188596747663', '.009455122849'), ('.061451166782', '-.000256541670'),
+                            ('.068033259661', '.019122017196'), ('.015729189748', '-.013036919730'),
+                            ('-.084910288199', '-.006000820303'))
+                self.assertEqual(tuple((row.traditional_return, row.inflation) for row in rates),
+                                 tuple(tuple(map(Decimal, year)) for year in observed))
+        # Cached Calc save fixed-1000.xlsx, SHA-256 f635ad2dab94de2bec9d6b48d4c909353f7751a9af19f6984beabcc27e10fa95.
+        words, rates = _sample_rates(market, self.controls, 1000, years, market.ages, market.baseline)
+        self.assertEqual(words, (
+            2752515693, 342619434, 261333661, 1047676113, 928717578, 361575993,
+            318740840, 3171778229, 1448480184, 3860276260, 722249165, 1103610358,
+            3679550639, 3569617782, 260428159, 2733756075, 69966854, 2533261840,
+            4143364388, 2314180655, 695845244, 533472778, 3535843906, 1365304724,
+            2653150989, 2442136033, 2763705000, 630163663, 199940861, 2247023667,
+        ))
+        self.assertEqual(tuple((row.traditional_return, row.inflation) for row in rates), ((0, 0),) * 5)
         self.assertEqual(len(first_words), 1000)
         with self.assertRaisesRegex(ValueError, 'reviewed workbook pair count'):
             _sample_rates(market, controls, 1001, years, market.ages, market.baseline)
@@ -215,11 +240,40 @@ class MissouriFixedBatchTests(TestCase):
             write_values(source, matrix, {'Asset_Allocation': {'C6': 0.05}})
             with self.assertRaisesRegex(ValueError, 'approved fixed trial'):
                 read_missouri_fixed_trial_witness(matrix, batch)
-            _change_rng_cache(source, word, 'H5', (approved.words[0] + 1) % 2**32)
+            _change_saved_cell(source, word, 'Random_Numbers', 'H5', 'v', (approved.words[0] + 1) % 2**32)
             wrong = read_missouri_fixed_trial_witness(word, batch)
             self.assertEqual(wrong.path, approved.path)
             with self.assertRaisesRegex(ValueError, 'random word'):
                 verify_missouri_fixed_batch(batch, (wrong,))
-            _change_rng_cache(source, position, 'C5', 2)
+            _change_saved_cell(source, position, 'Random_Numbers', 'C5', 'v', 2)
             with self.assertRaisesRegex(ValueError, 'fiscal draw order'):
                 read_missouri_fixed_trial_witness(position, batch)
+
+            for address in ('I5', 'Z5'):
+                with self.subTest(random_formula=address):
+                    changed = Path(folder) / f'changed-{address}.xlsx'
+                    _change_saved_cell(source, changed, 'Random_Numbers', address, 'f', '0.99')
+                    with self.assertRaisesRegex(ValueError, 'random number formulas'):
+                        read_missouri_fixed_trial_witness(changed, batch)
+
+    @skipUnless(_CALIBRATION, 'Supply the real recalculated fixed selector-one authoring calibration')
+    def test_normal_author_verifies_rates_and_rng_before_writing_the_donor(self) -> None:
+        """Use the documented calibration entry point with real source, donor and caches."""
+        calibrated = Path(str(_CALIBRATION))
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            sealed = root / 'approved.xlsx'
+            result = author_missouri_trial1(self.case, self.source, self.aged, calibrated, sealed)
+            self.assertEqual(result.years[-1].closing.owners[self.case.traditional_owner - 1].balance, Decimal('40603.33'))
+            self.assertTrue(sealed.is_file())
+            for sheet, address, element, value, message in (
+                ('Market_Paths', 'AB7', 'v', '0.01', 'annual return and inflation rates differ'),
+                ('Random_Numbers', 'I5', 'f', '0.99', 'random number formulas'),
+            ):
+                with self.subTest(sheet=sheet, address=address):
+                    changed = root / f'changed-{address}.xlsx'
+                    refused = root / 'refused.xlsx'
+                    _change_saved_cell(calibrated, changed, sheet, address, element, value)
+                    with self.assertRaisesRegex(ValueError, message):
+                        author_missouri_trial1(self.case, self.source, self.aged, changed, refused)
+                    self.assertFalse(refused.exists())

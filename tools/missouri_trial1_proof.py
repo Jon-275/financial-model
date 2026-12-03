@@ -12,7 +12,6 @@ from openpyxl import load_workbook
 from author_model import author
 from missouri_market_path import (
     MissouriMarketCase, MissouriMarketClose, MissouriMarketPath, MissouriMarketResult, MissouriMarketYear,
-    price_missouri_market_path,
 )
 from missouri_worksheet import _FINE, _INDEXED_FEDERAL, _calculation_cells
 from package_model import paths, read, x
@@ -229,8 +228,9 @@ def author_missouri_trial1(
     if digest != case.identity.source_sha256:
         raise ValueError('Use the exact approved shared source bytes for the trial evidence.')
     formulas = _raw_path_formulas(payload)
-    path = read_common_missouri_trial1(case, calibrated, aged_digest)
-    result = price_missouri_market_path(case, path)
+    from missouri_fixed_batch import verify_missouri_fixed_calibration
+
+    result = verify_missouri_fixed_calibration(case, source, aged, calibrated, approved_aged_sha256=aged_digest)
     data: dict[str, object] = {
         'A1': 'Independent Missouri fixed path proof', 'A2': 'Shared source SHA-256', 'B2': digest,
         'A3': 'Aged donor SHA-256', 'B3': aged_digest, 'A4': 'Inspection stage', 'B4': INSPECTION,

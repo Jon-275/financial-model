@@ -3,12 +3,15 @@
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from decimal import Decimal
+from functools import lru_cache
 from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
+from zipfile import ZipFile
 
 from openpyxl import load_workbook
+from openpyxl.utils.cell import get_column_letter
 
 import input_order
 from missouri_age65_binding import BINDING, BINDING_VERSION, SHARED_LAYOUT
@@ -19,8 +22,9 @@ from missouri_market_path import (
 from missouri_market_source import (
     _MarketSettings, _NATIVE_ID_LIMIT, _typed_numeric, _workbook_bytes, require_market_source_inputs,
 )
-from missouri_trial1_proof import CONTEXT, RECEIPT, REUSABLE, _SAMPLED_INPUTS, _rate, _raw_path_formulas
-from native_random import MASK, next_word, seed_state
+from missouri_trial1_proof import CALIBRATION, CONTEXT, RECEIPT, REUSABLE, _SAMPLED_INPUTS, _rate, _raw_path_formulas
+from native_random import MASK, configure as configure_random, next_word, seed_state
+from package_model import paths, read, x
 from risk_engine.missouri_ordered_inputs import _tables
 from risk_engine.native_paths import NativeReturnModel
 from risk_engine.paths import AccountReturns
@@ -104,6 +108,35 @@ def _approved_donor(payload: bytes, case: MissouriMarketCase) -> None:
             raise ValueError('Use the dated Missouri aged donor that matches the approved shared source.')
 
 
+@lru_cache(maxsize=1)
+def _fixed_rng_cells() -> dict[str, tuple[str, str]]:
+    """Pin selector one's seed cells and the five years of executed random formulas."""
+    addresses = {'B3', 'T5', *(f'{get_column_letter(col)}5' for col in range(21, 45))}
+    addresses.update(f'{col}{row}' for col in 'ABCDEFGHIJKLMNOP' for row in range(5, 5 + _WORDS_PER_YEAR * len(_YEARS)))
+    expected = {}
+
+    def collect(_sheet: str, address: str, value: str | int, _style: str | None) -> None:
+        if address in addresses:
+            expected[address] = ('formula', value[1:]) if isinstance(value, str) else ('n', str(value))
+
+    configure_random(collect)
+    return expected
+
+
+def _require_fixed_rng(payload: bytes) -> None:
+    """Reject changed seed, transition and uniform formulas even with their old caches."""
+    expected = _fixed_rng_cells()
+    with ZipFile(BytesIO(payload)) as archive:
+        rng = read(archive, paths(archive)['Random_Numbers'])
+        cells = [(cell.get('r'), cell) for cell in rng.iter(x('c')) if cell.get('r') in expected]
+    actual = {}
+    for address, cell in cells:
+        expression = cell.findtext(x('f'))
+        actual[address] = ('formula', expression) if expression is not None else (cell.get('t', 'n'), cell.findtext(x('v')))
+    if len(cells) != len(expected) or actual != expected:
+        raise ValueError('Use the reviewed Missouri fixed-trial random number formulas.')
+
+
 def prepare_missouri_fixed_batch(
     source: Path, aged: Path, case: MissouriMarketCase, trial_ids: tuple[int, ...], controls: MissouriFixedTrialControls,
     *, approved_aged_sha256: str,
@@ -129,6 +162,7 @@ def prepare_missouri_fixed_batch(
                                           case.traditional_owner, case._periods) != identity.assumptions_sha256):
         raise ValueError('Use the exact approved Missouri dated fiscal and owner facts.')
     _approved_donor(donor, case)
+    _require_fixed_rng(raw)
     with closing(load_workbook(BytesIO(raw), read_only=True, keep_links=False)) as source_book:
         market = require_market_source_inputs(source_book, case)
         if case._tables != _tables(source_book['Tax_Tables']):
@@ -212,20 +246,44 @@ def read_missouri_fixed_trial_witness(saved: Path, batch: MissouriFixedBatch) ->
     """Read the existing reusable selector 1 only from a complete guarded desktop save."""
     if 1 not in batch.trial_ids:
         raise ValueError('The reviewed workbook supports only an approved fixed trial 1 witness.')
-    payload = _workbook_bytes(saved)
+    return _read_fixed_witness(_workbook_bytes(saved), batch, REUSABLE)
+
+
+def verify_missouri_fixed_calibration(
+    case: MissouriMarketCase, source: Path, aged: Path, calibrated: Path, *, approved_aged_sha256: str,
+) -> MissouriMarketResult:
+    """Verify the documented selector-one calibration before authoring an inspection donor."""
+    payload = _workbook_bytes(calibrated)
+    with closing(load_workbook(BytesIO(payload), read_only=True, keep_links=False)) as raw:
+        risk = raw['Risk_Settings']
+        seed, variation, inflation = (_typed_numeric(risk, f'B{row}') for row in range(30, 33))
+    if type(inflation) is not int or inflation not in (0, 1):
+        raise ValueError('Use a literal zero or one for the Missouri calibration inflation switch.')
+    controls = MissouriFixedTrialControls(seed, Decimal(str(variation)), bool(inflation))
+    batch = prepare_missouri_fixed_batch(source, aged, case, (1,), controls, approved_aged_sha256=approved_aged_sha256)
+    witness = _read_fixed_witness(payload, batch, CALIBRATION)
+    return verify_missouri_fixed_batch(batch, (witness,)).trials[0].result
+
+
+def _read_fixed_witness(payload: bytes, batch: MissouriFixedBatch, stage: str) -> MissouriFixedTrialWitness:
+    """Read the physical formulas and typed caches in either supported selector-one stage."""
     if dict(batch._shape) != _raw_path_formulas(payload, columns=_PATH_COLUMNS, opening=('F6',)):
         raise ValueError('The saved common date and rate formulas differ from the approved fixed trial.')
+    _require_fixed_rng(payload)
     case, controls = batch._case, batch.controls
     with (closing(load_workbook(BytesIO(payload), read_only=True, keep_links=False)) as raw,
           closing(load_workbook(BytesIO(payload), read_only=True, data_only=True, keep_links=False)) as book):
-        status, market = book[RECEIPT], book['Market_Paths']
+        context, market = book[CONTEXT], book['Market_Paths']
+        status = context if stage == CALIBRATION else book[RECEIPT]
         risk, rng = book['Risk_Settings'], book['Random_Numbers']
         expected_settings = {'B30': controls.seed, 'B31': controls.volatility, 'B32': int(controls.vary_inflation)}
         expected_status = {'B2': case.identity.source_sha256, 'B3': batch.aged_sha256,
-                           'B4': REUSABLE, 'B8': 1}
+                           'B4': stage, 'B8': 1}
         if (any(status[cell].value != value for cell, value in expected_status.items())
-                or status['B5'].value is not True or status['B9'].value is not True
-                or book[CONTEXT]['B5'].value is not True or book['Risk_Data']['Z2'].value != REUSABLE
+                or status['B5'].value is not True or (stage == REUSABLE and status['B9'].value is not True)
+                or context['B5'].value is not True or book['Risk_Data']['Z2'].value != stage
+                or context['B6'].value != case.identity.scenario_number
+                or context['B7'].value != ('Single' if case.identity.filing == 'Single' else 'Joint')
                 or book['Risk_Data']['Z6'].value is not None or book['Risk_Trials']['C7'].value != 0
                 or book['Trial_Inputs']['B70'].value != 0 or book['Inputs']['B70'].value != 0
                 or _typed_numeric(raw['Risk_Trials'], 'B3') != 1
