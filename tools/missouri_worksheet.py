@@ -145,8 +145,9 @@ def _input_check(
     money = [f'ROUND(SUM({case}B11:C11,{case}B13:C13)*100,0)<=20000000', f'{ref["B16"]}<=SUM({case}B11:C11)']
     if opening_sheet:
         opening = f"'{opening_sheet}'!"
+        cash_row = draw_row if age65_review else 14
         money += [
-            f'{opening}B34+ROUND(SUM({case}B11:C11,{case}B14:C14)*100,0)*{_PER_CENT}<={_LIMIT * _FINE}',
+            f'{opening}B34+ROUND(SUM({case}B11:C11,{case}B{cash_row}:C{cash_row})*100,0)*{_PER_CENT}<={_LIMIT * _FINE}',
             f'{opening}B35+{opening}C35+ROUND({case}B20*100,0)*{_PER_CENT}<={_LIMIT * _FINE}',
         ]
     else:
@@ -309,21 +310,25 @@ def _calculation_cells(
     return cells
 
 
-def _candidate_cells(row: int, case: str, basis: str, candidate: str) -> dict[str, object]:
+def _candidate_cells(
+    row: int, case: str, basis: str, candidate: str, *, age65_review: bool = False,
+) -> dict[str, object]:
     """Price the draw cents in column A using the common integer tax formulas."""
     filing = f'{case}B5="Joint"'
     slices = ','.join(_federal_slice(filing, f'F{row}', band, basis) for band in range(47, 54))
+    federal_base = f'E{row}-{basis}$B$9-{basis}$B$72' if age65_review else f'E{row}-IF({filing},{basis}$B$42,{basis}$C$42)'
+    state_base = f'E{row}-{basis}$B$9' if age65_review else f'F{row}'
     return {
         f'B{row}': f'=IF({candidate},IF({case}B7=1,MIN(A{row},$E$6),MAX(0,A{row}-$F$6)),0)',
         f'C{row}': f'=IF({candidate},A{row}-B{row},0)',
         f'D{row}': f'=$C$6+B{row}',
         f'E{row}': f'=D{row}+$D$6+C{row}',
-        f'F{row}': f'=MAX(0,E{row}-IF({filing},{basis}$B$42,{basis}$C$42))',
+        f'F{row}': f'=MAX(0,{federal_base})',
         f'G{row}': f'=MAX(SUM({slices}),MAX(0,E{row}-IF({filing},{basis}$B$43,{basis}$C$43))*26)',
         f'H{row}': f'=MIN(IF({filing},10000,5000)*1000000,G{row}*{_deduction_tier(f"E{row}", basis)})',
         f'I{row}': f'=MAX(0,MIN({basis}$B$45,B{row})+MIN({basis}$B$45,C{row})'
                    f'-MAX(0,E{row}-IF({filing},{basis}$B$44,{basis}$C$44)))',
-        f'J{row}': f'=MAX(0,(F{row}-I{row})*10000-H{row})',
+        f'J{row}': f'=MAX(0,({state_base}-I{row})*10000-H{row})',
         f'K{row}': '=' + _primary_share(filing, f'D{row}', f'E{row}'),
         f'L{row}': f'=J{row}*K{row}',
         f'M{row}': f'=J{row}*(100-K{row})',

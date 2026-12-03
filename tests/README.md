@@ -533,6 +533,44 @@ years after reopening. Windows remains unverified.
 | Omitted healthcare | `3a63bd81ae8e9a7636c4539187b2b172f2437828a0b0a3451ef261a7b18ae0ef` | `511d89c08f4e478002f3efcea0d74efccb0b7a4881cef7804b05f53a2ebefd7c` |
 | Changed eligibility | `64ab48992185e4bbc6383833c5395f9b046930b603aa404ab2f1f5e7403962ce` | `5bc5c7143086c6b06f6e0251f994823bd8c9aa1bd4779983b1bd60b03d6169df` |
 
+### Verify the Missouri age-65 draw certificate
+
+Use the private `prepare_missouri_age65_draw_certificate` reader with the
+confirmed 2027 and 2028 facts. Call the certificate’s `settle` method with
+2028 spending outside the separately confirmed owner healthcare costs.
+The same certificate reprices different spending without rereading the
+workbook or changing the opening.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_age65_intervals
+```
+
+The tests check the first funded and least unpaid cents around $50,000,
+and refuse unconfirmed eligibility, a different policy year, unsupported
+Single retirement or amounts outside the cash limit.
+[Scope and evidence](../docs/development/model-contracts.md#missouri-2028-age-65-draw-certificate)
+
+### Verify the live Missouri age-65 worksheet
+
+Call `build_missouri_age65_live_worksheet` with the same source, forecast,
+2027 and 2028 owner confirmations, and access limit as the prepared
+builder. The private workbook takes spending edits in **Missouri 2028**
+under **Other current bills** (`B41`). Confirmed healthcare stays in
+`B39:C39`. The sheet withholds results if eligibility, healthcare or
+the checked links change.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_age65_live_worksheet
+```
+
+With the fictional Joint fixture, change **Other current bills** from
+$46,699.77 to $46,699.78. The selected spouse draw (`C14`) rises from
+$49,999.99 to $50,004.55. Check the selection message in `B45`, then
+compare taxes paid, bills paid, both unpaid amounts, and the closing
+owner balances with the independent annual settlement. The tests also
+check the case with access ending at $50,000.01.
+[Scope and evidence](../docs/development/model-contracts.md#missouri-2028-live-age-65-worksheet)
+
 ### Verify the Missouri ordered reader
 
 The Python tests use disposable copies of the tracked ordered workbook. The
