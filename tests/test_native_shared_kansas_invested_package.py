@@ -1,8 +1,12 @@
 """Pair the shared Kansas invested compiler with its reviewed native runner."""
 
+from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from lxml import etree
 
 from kansas_market_receipt import SHEET
 from model_plan import _arguments
@@ -11,7 +15,7 @@ from package_macro import _runner_source, package_macro, verify_project
 from risk_engine.scenario import ScenarioError, load_scenario
 from test_risk_ordered_state_catalog_preflight import build
 from test_risk_oregon_ordered_marketplace import edit_state_cell
-from xlsx_values import write_values
+from xlsx_values import X, sheet_parts, write_values
 
 
 FLAG = '--test-ordered-five-state-invested-native'
@@ -31,7 +35,7 @@ class SharedKansasInvestedPackageTests(TestCase):
             _runner_source(False, None, ordered=True, ordered_catalog_marketplace=True, **MODE)
 
     def test_exact_package_rejects_an_invested_guard_change(self) -> None:
-        """Reject an output that would silently admit the wrong state tax."""
+        """Reject altered state calculations or worksheet VBA bindings."""
         with TemporaryDirectory(prefix='shared-invested-kansas-') as directory:
             folder = Path(directory)
             source = build(folder / 'native', FLAG)
@@ -44,6 +48,21 @@ class SharedKansasInvestedPackageTests(TestCase):
             package_macro(source, package, **MODE)
             verify_project(package, **MODE)
             verify_saved_runner(package.read_bytes(), invested_kansas=True)
+            swapped = folder / 'swapped-document-modules.xlsm'
+            with ZipFile(package) as original, ZipFile(swapped, 'x', ZIP_DEFLATED) as changed:
+                first, second = islice(sheet_parts(original).values(), 2)
+                replacements = {first: 'Sheet2', second: 'Sheet1'}
+                for part in original.namelist():
+                    data = original.read(part)
+                    if part in replacements:
+                        sheet = etree.fromstring(data)
+                        sheet.find(X + 'sheetPr').set('codeName', replacements[part])
+                        data = etree.tostring(sheet)
+                    changed.writestr(part, data)
+            with self.subTest(verifier='packaged'), self.assertRaisesRegex(ValueError, 'VBA document link'):
+                verify_project(swapped, **MODE)
+            with self.subTest(verifier='saved'), self.assertRaisesRegex(ValueError, 'VBA document link'):
+                verify_saved_runner(swapped.read_bytes(), invested_kansas=True)
             saved = folder / 'saved-results-copy.xlsm'
             write_values(package, saved, {SHEET: {'J9': 2027, 'S9': 1}})
             verify_saved_runner(saved.read_bytes(), invested_kansas=True)

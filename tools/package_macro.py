@@ -145,7 +145,7 @@ def verify_project(
     ordered_catalog_preflight: bool = False, ordered_catalog_marketplace: bool = False,
     ordered_five_state_invested_preflight: bool = False,
 ) -> None:
-    """Require the selected runner, empty document modules and approved references."""
+    """Require the selected runner, exact document links, empty modules and approved references."""
     with ZipFile(path) as archive:
         book = etree.fromstring(archive.read('xl/workbook.xml'))
         _reject_mfs_diagnostic(book)
@@ -183,8 +183,7 @@ def verify_project(
         elif state_policy_preflight or multi_state_preflight or state_filing_preflight:
             verify_pairing(Path(path), with_multi_state_runtime=multi_state_preflight,
                            with_state_filing_runtime=state_filing_preflight)
-        sheets = book.find('{*}sheets')
-        expected = {MODULE, 'ThisWorkbook', *(f'Sheet{i}' for i in range(1, len(sheets) + 1))}
+        expected = {MODULE, *_vba_codenames(archive).values()}
         audit_project_metadata(archive.read('xl/vbaProject.bin'), expected)
     with ExcelFile(path) as workbook:
         modules = workbook.vba_modules()
@@ -286,7 +285,7 @@ def _vba_codenames(archive: ZipFile) -> dict[str, str]:
     book = etree.fromstring(archive.read('xl/workbook.xml'))
     properties = book.find(X + 'workbookPr')
     if properties is None or properties.get('codeName') != 'ThisWorkbook':
-        raise ValueError('The six-state workbook has an unexpected VBA workbook codename.')
+        raise ValueError('The workbook has an unexpected VBA workbook codename.')
     sheets = book.find(X + 'sheets')
     parts = sheet_parts(archive)
     if sheets is None or not len(sheets) or len(parts) != len(sheets):
@@ -299,7 +298,7 @@ def _vba_codenames(archive: ZipFile) -> dict[str, str]:
             node = next(children, (None, None))[1]
         codename = node.get('codeName') if node is not None else None
         if codename != f'Sheet{position}':
-            raise ValueError(f'The retirement workbook lost the VBA document link for {name}.')
+            raise ValueError(f'The workbook lost the VBA document link for {name}.')
         codenames[name] = codename
     return codenames
 
