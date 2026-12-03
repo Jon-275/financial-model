@@ -129,6 +129,9 @@ def _close_controls(annual: MissouriAnnualSettlement, calc: str) -> list[tuple[s
 def _proof_cells(
     chart: Mapping[str, object], index: Decimal, first_values: Mapping[str, object], later_values: Mapping[str, object],
     first: MissouriAnnualSettlement, later: MissouriAnnualSettlement,
+    *, reviewed_basis: tuple[tuple[str, object, bool, float], ...] = (),
+    reviewed_results: tuple[tuple[str, object, bool, float], ...] = (),
+    reviewed_displays: tuple[tuple[str, object, bool, float], ...] = (),
 ) -> dict[str, object]:
     """Bind both years' captured data and chart cells to independently computed settlement."""
     cells: dict[str, object] = {
@@ -149,13 +152,21 @@ def _proof_cells(
         *((f"'{CALC}'!{cell}", chart[cell], False, 0) for cell in _BASIS_CELLS),
         *((f"'{CALC_2028}'!{cell}", int(Decimal(chart[cell]) * index) if cell in _INDEXED_FEDERAL else chart[cell],
            cell in _INDEXED_FEDERAL, 0) for cell in _BASIS_CELLS),
+        *reviewed_basis,
     ]
     opening = [(f"'{CASE_2028}'!{cell}", value, True, 1e-8 if cell in ('B17', 'B18', 'B19') else 0)
                for cell, value in _opening_cells(later).items()]
     closing = [(ref, value, True, tolerance)
                for ref, value, tolerance in (*_close_controls(first, CALC), *_close_controls(later, CALC_2028))]
+    closing.extend(reviewed_results)
     row = 13
-    for group, column in ((controls, 'B3'), (opening, 'B4'), (closing, 'B5')):
+    settlement = 'B11' if reviewed_displays else 'B5'
+    groups = [(controls, 'B3'), (opening, 'B4'), (closing, settlement)]
+    if reviewed_displays:
+        # Display cells need the underlying settlement before their values can be checked.
+        cells['A11'] = 'Underlying settlement matches'
+        groups.append((reviewed_displays, 'B5'))
+    for group, column in groups:
         start = row
         for ref, expected, formula, tolerance in group:
             source = ref.split('/', 1)[0]
@@ -170,7 +181,9 @@ def _proof_cells(
                           f'C{row}': f'=IFERROR(AND({cell_type},{match}),FALSE())'})
             row += 1
         cells[column] = f'=AND(C{start}:C{row - 1})'
-    cells['B5'] = '=AND(B3,B4,' + cells['B5'][1:] + ')'
+    cells[settlement] = '=AND(B3,B4,' + cells[settlement][1:] + ')'
+    if reviewed_displays:
+        cells['B5'] = '=AND(B11,' + cells['B5'][1:] + ')'
     return cells
 
 
