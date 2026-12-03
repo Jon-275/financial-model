@@ -131,6 +131,17 @@ class Missouri2032JointPolicy(MissouriIndexedYearPolicy):
         self._require_basis(Decimal('1.20'))
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Missouri2033JointPolicy(MissouriIndexedYearPolicy):
+    """Opt in to the Joint age-69/70 taxable IRA settlement for 2033."""
+
+    year: int = field(default=2033, init=False)
+
+    def __post_init__(self) -> None:
+        """Bind this year to the same published sources and bounded cumulative index."""
+        self._require_basis(Decimal('1.20'))
+
+
 @dataclass(frozen=True, slots=True)
 class MissouriIndexedYearTaxForecast:
     """Keep the actual cash year and the underlying dated assumptions with the quote."""
@@ -157,7 +168,7 @@ class MissouriForecastCalendar:
             raise ValueError('Supply an explicit 2027 Missouri chart forecast.')
         if (not isinstance(self.forecast_years, tuple) or not self.forecast_years
                 or any(not isinstance(policy, MissouriIndexedYearPolicy)
-                       or isinstance(policy, (MissouriAgedYearPolicy, Missouri2032JointPolicy))
+                       or isinstance(policy, (MissouriAgedYearPolicy, Missouri2032JointPolicy, Missouri2033JointPolicy))
                        for policy in self.forecast_years)):
             raise ValueError('Supply explicit future year policies for the Missouri forecast calendar.')
         prior = Decimal(1)
@@ -176,7 +187,9 @@ MissouriFundingBasis = MissouriBracketForecast | MissouriIndexedForecast
 
 
 def _reviewed_senior_max_age(basis: MissouriFundingBasis) -> int:
-    """Preserve the ages of existing quotes and admit one separate age-69 forecast."""
+    """Keep each later owner age tied to its separately dated forecast."""
+    if isinstance(basis, Missouri2033JointPolicy):
+        return 70
     if isinstance(basis, Missouri2032JointPolicy):
         return 69
     return 68 if isinstance(basis, MissouriAgedYearPolicy) else 66
