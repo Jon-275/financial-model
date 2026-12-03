@@ -1,15 +1,20 @@
 """Generate the guarded Kansas native market runner."""
 
 from kansas_market_workbook import CONTEXT_PREFIX, SCHEMA, VARIABLE_CONTEXT_PREFIX
-from state_policy import KANSAS_VARIABLE_CPI_NATIVE_SCHEMA
+from state_policy import KANSAS_INVESTED_NATIVE_SCHEMA, KANSAS_VARIABLE_CPI_NATIVE_SCHEMA
 from state_market_runner import state_market_runner_source
 from vba_declarations import audit_vba_declarations
 
 
-def kansas_market_runner_source(source: str, *, variable_cpi: bool = False) -> str:
+def kansas_market_runner_source(source: str, *, variable_cpi: bool = False, invested: bool = False) -> str:
     """Run Kansas retries and restoration with full calculation and verify dormant fiscal checks."""
     schema = KANSAS_VARIABLE_CPI_NATIVE_SCHEMA if variable_cpi else SCHEMA
     prefix = VARIABLE_CONTEXT_PREFIX if variable_cpi else CONTEXT_PREFIX
+    if invested:
+        if variable_cpi:
+            raise ValueError('Use the separate Kansas invested runner identity.')
+        from kansas_invested_native import CONTEXT_PREFIX as INVESTED_CONTEXT
+        schema, prefix = KANSAS_INVESTED_NATIVE_SCHEMA, INVESTED_CONTEXT
     source = state_market_runner_source(source, state='Kansas', code='KS', schema=schema, context_prefix=prefix)
     changes = (
         ('    Application.Calculate\n    marketCheck =',
@@ -37,5 +42,10 @@ def kansas_market_runner_source(source: str, *, variable_cpi: bool = False) -> s
         if source.count(before) != 1:
             raise ValueError(f'Unexpected Kansas calculation anchor {before.strip()!r}.')
         source = source.replace(before, after, 1)
+    if invested:
+        original = "The trial's tax years do not match the Kansas policy calendar."
+        if source.count(original) != 1:
+            raise ValueError('The invested Kansas runner needs the selected receipt check.')
+        source = source.replace(original, 'The tax years or invested brokerage settlement did not reconcile.', 1)
     audit_vba_declarations(source)
     return source
