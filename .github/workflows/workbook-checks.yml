@@ -163,6 +163,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_kansas_signed_brokerage.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_invested_live_trial.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_invested_stresses.py'
+          python -m unittest discover -s tests -p 'test_native_kansas_invested_receipt.py'
 
   kansas_shared_calc:
     name: Shared Kansas calculations
