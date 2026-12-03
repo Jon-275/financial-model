@@ -8,12 +8,38 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
 
 import input_order
-from missouri_2033_joint import settle_missouri_2033_joint
+from missouri_2033_joint import Missouri2033JointSettlement, settle_missouri_2033_joint
 from missouri_later_ira import MissouriLaterCashInputs, continue_missouri_later_ira
-from missouri_market_path import MissouriMarketClose, MissouriMarketYear
+from missouri_market_path import MissouriMarketCase, MissouriMarketClose, MissouriMarketYear
 from risk_engine.missouri_tax_forecast import Missouri2033JointPolicy, MissouriLaterJointPolicy
 import test_risk_missouri_2033_joint as fixtures
 from xlsx_values import write_values
+
+
+def prepare_later_path(
+    root: Path,
+) -> tuple[Path, MissouriMarketCase, Missouri2033JointSettlement, tuple[MissouriLaterCashInputs, ...]]:
+    """Prepare the approved longer fictional source with an actual retained IRA."""
+    source = root / 'retained-long-horizon.xlsx'
+    write_values(Path(str(fixtures._SOURCES)) / 'zero-source.xlsx', source,
+                 {input_order.SHEET: {input_order.ENTRIES['E26']: 400_000}})
+    case = fixtures.prepare_case(source)
+    history, earlier, facts32 = fixtures.expectations(case, living=D('10000'))
+    later = Missouri2033JointPolicy(
+        state_chart=earlier.state_chart, federal_source_year=2027, federal_index=D('1.14'),
+    )
+    magi = D(str(history.years[-1].settlement.funding.quote.federal.agi))
+    prefix = settle_missouri_2033_joint(source, case, earlier, facts32, later, fixtures.dated(magi, D('50000')))
+    inputs = tuple(MissouriLaterCashInputs(
+        rates=MissouriMarketYear(year, D(0), D('.01')),
+        policy=MissouriLaterJointPolicy(state_chart=later.state_chart, year=year, federal_source_year=2027,
+                                        federal_index=D('1.14')),
+        medical=(tuple(replace(row, premium=D(500), other_healthcare=D(1000)) for row in fixtures.medical(year))
+                 if year == 2038 else fixtures.medical(year)),
+        living_budget=D(0 if year == 2038 else 2000), requested_access=D(60000),
+        no_new_income_or_accounts=True,
+    ) for year in range(2034, 2070))
+    return source, case, prefix, inputs
 
 
 @skipUnless(fixtures._SOURCES, 'Use the reviewed fictional Missouri source and donor')
@@ -22,25 +48,7 @@ class MissouriLaterIraTests(TestCase):
         """Check the primary and spouse dates, qualified tax quote and later signed cash."""
         with TemporaryDirectory() as folder:
             root = Path(folder)
-            source = root / 'retained-long-horizon.xlsx'
-            write_values(Path(str(fixtures._SOURCES)) / 'zero-source.xlsx', source,
-                         {input_order.SHEET: {input_order.ENTRIES['E26']: 400_000}})
-            case = fixtures.prepare_case(source)
-            history, earlier, facts32 = fixtures.expectations(case, living=D('10000'))
-            later = Missouri2033JointPolicy(
-                state_chart=earlier.state_chart, federal_source_year=2027, federal_index=D('1.14'),
-            )
-            magi = D(str(history.years[-1].settlement.funding.quote.federal.agi))
-            prefix = settle_missouri_2033_joint(source, case, earlier, facts32, later, fixtures.dated(magi, D('50000')))
-            inputs = tuple(MissouriLaterCashInputs(
-                rates=MissouriMarketYear(year, D(0), D('.01')),
-                policy=MissouriLaterJointPolicy(state_chart=later.state_chart, year=year, federal_source_year=2027,
-                                                federal_index=D('1.14')),
-                medical=(tuple(replace(row, premium=D(500), other_healthcare=D(1000)) for row in fixtures.medical(year))
-                         if year == 2038 else fixtures.medical(year)),
-                living_budget=D(0 if year == 2038 else 2000), requested_access=D(60000),
-                no_new_income_or_accounts=True,
-            ) for year in range(2034, 2070))
+            source, case, prefix, inputs = prepare_later_path(root)
             results = continue_missouri_later_ira(source, case, prefix, inputs)
             before, first, after = results[3:6]
             self.assertEqual(before.rates.year, 2037)

@@ -14,10 +14,11 @@ from missouri_age65_binding import SHARED_LAYOUT, read_shared_age65_layout
 from missouri_age65_followup import Missouri2029Age65Facts
 from missouri_age65_intervals import MissouriAge65DrawCertificate
 from missouri_aged_horizon import MissouriAgedYearInputs, settle_missouri_aged_horizon
-from missouri_ordered_intervals import _ordered_interval_pricing
+from missouri_ordered_intervals import _OrderedIntervalPricing, _ordered_interval_pricing
 from missouri_worksheet import _LIMIT
 from ordered_input_reader import OrderedInputWorkbook
 from risk_engine.missouri_annual import MissouriAnnualOpening, MissouriAnnualSettlement, _settle_missouri_annual
+from risk_engine.missouri_cash_intervals import MAX_CASH_CENTS
 from risk_engine.missouri_funding import MissouriFundingInputs, MissouriOwnerDraw
 from risk_engine.missouri_ordered_inputs import _expenses, _integer, _literal, _tables
 from risk_engine.missouri_owner_handoff import MissouriIncomeByOwner
@@ -195,7 +196,7 @@ def _cents(value: Decimal) -> Decimal:
 
 def _fund_path_year(
     case: MissouriMarketCase, opening: MissouriAnnualOpening, period: _Period, price: Decimal, *,
-    minimum_draw_cents: int = 0,
+    minimum_draw_cents: int = 0, require_worksheet_width: bool = True,
 ) -> MissouriAnnualSettlement:
     """Reprice the scheduled cash and verify the reachable funding range."""
     access = min(opening.owners[case.traditional_owner - 1].balance, period.access)
@@ -203,7 +204,7 @@ def _fund_path_year(
     wages = sum(period.wages, Decimal(0))
     obligations = opening.tax_payable + opening.bills_payable + bills
     scope_error = f'The Missouri {opening.year} path exceeds the reviewed $75,000 cash or obligation width.'
-    if max(opening.cash + wages + access, obligations) > _LIMIT:
+    if require_worksheet_width and max(opening.cash + wages + access, obligations) > _LIMIT:
         raise ValueError(scope_error)
     draws = tuple(MissouriOwnerDraw(
         owner_number=owner.owner_number, opening_balance=float(owner.balance),
@@ -220,12 +221,28 @@ def _fund_path_year(
         period.policy, case._tables, opening, income, draws, first_owner=case.traditional_owner,
         bills_due_cents=int(bills.scaleb(2)), minimum_draw_cents=minimum_draw_cents,
     )
-    pricing = _ordered_interval_pricing(
-        period.policy, case._tables, annual, int(access.scaleb(2)), confirmed_senior_owners=senior,
-    )
-    if max(pricing.quote(hi).cash_tax_due for _, hi in pricing.spans) + obligations > _LIMIT:
-        raise ValueError(scope_error)
+    if require_worksheet_width:
+        _worksheet_path_pricing(period.policy, case._tables, annual, int(access.scaleb(2)), seniors=senior)
     return annual
+
+
+def _worksheet_path_pricing(
+    policy: MissouriFundingBasis, tables: TaxTables, annual: MissouriAnnualSettlement, access_cents: int, *,
+    seniors: tuple[int, ...], split_cash: bool = False,
+) -> _OrderedIntervalPricing:
+    """Prove all authorized workbook values fit its integer arithmetic."""
+    opening = annual.opening
+    available = opening.cash + Decimal(annual.ordinary_income_cents + access_cents).scaleb(-2)
+    due = opening.tax_payable + opening.bills_payable + Decimal(annual.bills_due_cents).scaleb(-2)
+    width = MAX_CASH_CENTS // 100 if split_cash else _LIMIT
+    problem = f'The Missouri {opening.year} path exceeds the reviewed ${width:,} cash or obligation width.'
+    if max(available, due) > width:
+        raise ValueError(problem)
+    pricing = _ordered_interval_pricing(policy, tables, annual, access_cents, confirmed_senior_owners=seniors)
+    largest_tax = max(pricing.quote(hi).cash_tax_due for _, hi in pricing.spans)
+    if largest_tax > _LIMIT or largest_tax + due > width:
+        raise ValueError(problem)
+    return pricing
 
 
 def _close_market_year(
