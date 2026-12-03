@@ -65,8 +65,8 @@ def _header(request: MissouriMarketTrials, anchor_id: int) -> tuple[_Field, ...]
     """Summarize the already approved case as literals writable through a VBA array."""
     fixed = request._fixed
     identity, controls = fixed._case.identity, fixed.controls
-    if type(anchor_id) is not int or anchor_id not in fixed.trial_ids:
-        raise ValueError('Use an approved fixed ID as the Missouri capture anchor.')
+    if type(anchor_id) is not int or anchor_id not in fixed.trial_ids or anchor_id not in request.trial_ids:
+        raise ValueError('Use an approved fixed ID in the capture request as the Missouri anchor.')
     profile = 'Joint' if identity.filing == 'MFJ' else identity.filing
     return (
         SCHEMA, 'Complete', request.snapshot_sha256, fixed.snapshot_sha256, identity.source_sha256,
@@ -232,8 +232,8 @@ def _audit_capture_body(
     witnesses = tuple(_capture_witness(request, code, annual[index * size:(index + 1) * size])
                       for index, code in enumerate(request.trial_ids))
     receipt = verify_missouri_market_trials(request, witnesses)
-    anchored = next(witness for witness in witnesses if witness.trial_id == anchor_id)
-    if (anchored.trial_id, anchored.words, anchored.path) != (anchor.trial_id, anchor.words, anchor.path):
+    anchored = next((witness for witness in witnesses if witness.trial_id == anchor_id), None)
+    if anchored is None or (anchored.words, anchored.path) != (anchor.words, anchor.path):
         raise ValueError('The Missouri capture does not match the named fixed workbook anchor.')
     for actual, wanted in zip(annual, workbook_capture_rows(request, receipt, anchor_id=anchor_id)[4:], strict=True):
         for column in range(_WORDS.stop, len(BODY_COLUMNS)):

@@ -30,6 +30,7 @@ from missouri_workbook_capture import (
     BODY_COLUMNS, HEADER_COLUMNS, SCHEMA, SHEET, _audit_capture_body, _read_rows,
     read_missouri_workbook_capture, workbook_capture_rows,
 )
+from native_capture import CAPACITY
 from package_model import CT, PKG, R, pack, paths, q, read, x
 import test_risk_missouri_aged_horizon as aged_examples
 from test_risk_missouri_reusable_trial import prepare_case
@@ -122,6 +123,15 @@ class MissouriCaptureBodyTests(TestCase):
         witnesses = tuple(expected_missouri_market_trial(request, code) for code in request.trial_ids)
         verified = verify_missouri_market_trials(request, witnesses)
         rows = workbook_capture_rows(request, verified, anchor_id=69)
+        without_anchor = replace(request, trial_ids=tuple(code for code in request.trial_ids if code != 69))
+        partial = replace(verified, trials=tuple(trial for trial in verified.trials if trial.trial_id != 69))
+        with self.assertRaisesRegex(ValueError, 'approved fixed ID in the capture request'):
+            workbook_capture_rows(without_anchor, partial, anchor_id=69)
+        with self.assertRaisesRegex(ValueError, 'fixed trial IDs'):
+            prepare_missouri_fixed_batch(
+                source, self.aged, request._fixed._case, (CAPACITY + 1,), request._fixed.controls,
+                approved_aged_sha256=request._fixed.aged_sha256,
+            )
         candidate = root / 'complete.xlsx'
         _add_capture(source, candidate, rows)
         body = _read_rows(candidate.read_bytes(), len(rows) - 4)[4:]
