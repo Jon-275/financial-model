@@ -1,6 +1,7 @@
 """Bind combined-credit Oregon cash to the shared native transaction."""
 
 from collections import defaultdict
+from pathlib import Path
 from types import SimpleNamespace
 
 from lxml.etree import _Element
@@ -19,6 +20,7 @@ from shared_catalog_runner import _require_cells
 from state_catalog import ORDERED_OREGON_COMMON_MEDICARE_EDITOR as EDITOR
 from state_catalog import ORDERED_OREGON_COMMON_MEDICARE_SCHEMA as SCHEMA
 from state_catalog import OREGON_SAMPLED_PERIODS
+from vba_declarations import audit_vba_declarations
 
 
 BATCH_REF = f"'{AUTOMATIC_SHEET}'!{absolute_coordinate(BATCH_INPUTS_CELL)}"
@@ -29,6 +31,7 @@ BATCH_GUARD = (f'IFERROR(AND(_xlfn.ISFORMULA({BATCH_REF}),ISLOGICAL({BATCH_REF})
                'Risk_Settings!$B$36<=0.05,EXACT(Market_Paths!$AL$6,"OK")),FALSE())')
 _LAST_LEDGER_ROW = 4 + OREGON_SAMPLED_PERIODS
 _FIELDS = (*details.ira_entries(EDITOR), *details.continuation_entries(EDITOR))
+_FRAGMENT = Path(__file__).with_name('vba') / 'RunnerCombinedOregon.fragment'
 
 
 def capture_formula(original: str) -> str:
@@ -69,3 +72,91 @@ def verify_contract(workbook: Workbook, xml: _Element, *, capture: str | None = 
     _require_receipt_names(xml, str(workbook.sheetnames.index(RECEIPT_SHEET)), ordered=True)
     if capture is not None:
         _require_cells(workbook, 'Risk_Trials', {'C7': capture})
+
+
+def _replace(source: str, before: str, after: str) -> str:
+    """Replace one audited transaction anchor and refuse unknown variants."""
+    if source.count(before) != 1:
+        raise ValueError(f'The combined Oregon writer anchor changed at {before.strip()!r}.')
+    return source.replace(before, after)
+
+
+def _constant(name: str, formula: str) -> str:
+    """Emit a VBA formula literal using Excel's canonical future-function name."""
+    plain = formula.replace('_xlfn.ISFORMULA(', 'ISFORMULA(')
+    parts = (plain[start:start + 140] for start in range(0, len(plain), 140))
+    literals = ' & _\n'.join('    "' + part.replace('"', '""') + '"' for part in parts)
+    return f'Private Const {name} As String = _\n{literals}\n'
+
+
+def audit_runner(source: str) -> None:
+    """Require recalculation, a current receipt, and atomic publication in that order."""
+    routines = {
+        'Private Function CaptureTrial(': (
+            'FinishTrialCalculation', 'RequireOregonTrialYears book',
+            'RequireCombinedOregonCapture book, code', 'source.Calculate',
+        ),
+        'Private Sub RunPrivateQualifiedMarketRisk()': (
+            'rawCombinedOregon = ReadCombinedOregonFacts(book)', 'RequireCombinedOregonBatch book',
+            'RequireCombinedOregonRelays book, rawCombinedOregon',
+            'BeginOregonReceipt book, savedReceipt, context',
+            'If useOregon Then canCheckCuts = False',
+            'RequireCombinedOregonUnchanged book, rawCombinedOregon',
+            'oldReceipt = savedReceipt.Value2', 'publishing = True',
+            'If useOregon Then savedReceipt.Value2 = mOregonReceipt',
+            '"OregonReceiptMatches"', 'completed = True', 'If publishing Then',
+            'RestoreOregonReceipt(savedReceipt, oldReceipt)',
+        ),
+    }
+    for declaration, operations in routines.items():
+        _, separator, following = source.partition(declaration)
+        if not separator:
+            raise ValueError(f'The combined Oregon writer is missing {declaration}')
+        body = following.split('End Function' if 'Function ' in declaration else 'End Sub', 1)[0]
+        position = 0
+        for operation in operations:
+            position = body.find(operation, position)
+            if position < 0:
+                raise ValueError(f'The combined Oregon transaction changed at {operation}.')
+            position += len(operation)
+
+
+def adapt_runner(source: str) -> str:
+    """Require a reviewed Oregon snapshot and independent capture for each path."""
+    marker = next((line for line in source.splitlines()
+                   if line.startswith('Private Const ORDERED_OREGON_VERSION As String = ')), '')
+    if not marker:
+        raise ValueError('The shared writer has no ordered Oregon reader.')
+    old = '        If SameStateText(mSharedState, "OR") Then RequireOregonTrialYears book\n'
+    checks = (
+        (marker + '\n', f'Private Const ORDERED_OREGON_VERSION As String = "{EDITOR}"\n'
+         + _constant('COMBINED_OREGON_BATCH_FORMULA', batch_input_formula())
+         + _constant('COMBINED_OREGON_CAPTURE_FORMULA', capture_check_formula(_LAST_LEDGER_ROW))),
+        ('    Dim rawCoverage As Variant, ', '    Dim rawCombinedOregon As Variant\n    Dim rawCoverage As Variant, '),
+        ('        rawCoverage = ReadOrderedMarketplaceCoverage(book)\n',
+         '        rawCoverage = ReadOrderedMarketplaceCoverage(book)\n'
+         '        rawCombinedOregon = ReadCombinedOregonFacts(book)\n'),
+        ('        RequireOrderedMarketplaceRelay book, rawCoverage\n',
+         '        RequireOrderedMarketplaceRelay book, rawCoverage\n'
+         '        RequireCombinedOregonBatch book\n'
+         '        RequireCombinedOregonRelays book, rawCombinedOregon\n'),
+        ('        RequireOrderedMarketplaceUnchanged book, rawCoverage\n',
+         '        RequireOrderedMarketplaceUnchanged book, rawCoverage\n'
+         '        RequireCombinedOregonUnchanged book, rawCombinedOregon\n'),
+        ('    If VarType(proofFormulas) = vbBoolean Then canCheckCuts = proofFormulas\n',
+         '    If VarType(proofFormulas) = vbBoolean Then canCheckCuts = proofFormulas\n'
+         '    If useOregon Then canCheckCuts = False\n'),
+        (old, old + '        If SameStateText(mSharedState, "OR") Then RequireCombinedOregonCapture book, code\n'),
+    )
+    for before, after in checks:
+        source = _replace(source, before, after)
+    layout = ', _\n        '.join(
+        f'Array({entry.canonical}, {entry.visible}, {entry.year}, "{entry.adult}", "{entry.label}")'
+        for entry in _FIELDS
+    )
+    source += '\n' + _FRAGMENT.read_text(encoding='ascii')
+    source += ('\nPrivate Function CombinedOregonDetailRows() As Variant\n'
+               f'    CombinedOregonDetailRows = Array({layout})\nEnd Function\n')
+    audit_vba_declarations(source)
+    audit_runner(source)
+    return source

@@ -1,0 +1,90 @@
+Private Sub RequireCombinedOregonBatch(ByVal book As Workbook)
+    RequireCombinedOregonFormula book.Worksheets("Oregon CPI Funding").Range("H50"), _
+        COMBINED_OREGON_BATCH_FORMULA, "Check the Oregon market inputs."
+    If Not LocalRange(book.Worksheets("Oregon_Market_Receipt"), "OregonReceiptCoverage").HasFormula Then _
+        RaiseRunError "Restore the Oregon fiscal calendar check."
+End Sub
+
+Private Sub RequireCombinedOregonCapture(ByVal book As Workbook, ByVal code As Long)
+    RequireCombinedOregonFormula book.Worksheets("Oregon CPI Funding").Range("H49"), _
+        COMBINED_OREGON_CAPTURE_FORMULA, "Oregon trial " & CStr(code) & " did not verify its annual cash and coverage."
+End Sub
+
+Private Sub RequireCombinedOregonFormula(ByVal check As Range, ByVal expected As String, ByVal message As String)
+    If Not check.HasFormula Then RaiseRunError message
+    RequireText Replace(check.Formula, "_xlfn.ISFORMULA(", "ISFORMULA("), expected, message
+    RequireOregonBoolean check.Value2, message
+End Sub
+
+Private Function ReadCombinedOregonFacts(ByVal book As Workbook) As Variant
+    Dim inputs As Worksheet, editor As Worksheet, entry As Range
+    Dim fields As Variant, field As Variant, facts() As Variant, literal As Variant
+    Dim index As Long, selected As Long, row As Long, canonical As Long, fiscalYear As Long
+    Dim joint As Boolean, spouseField As Boolean, optionalField As Boolean
+    Dim minimum As Long, maximum As Long
+    Set inputs = book.Worksheets("Inputs")
+    Set editor = book.Worksheets("State Details")
+    selected = WholeNumber(OrderedOregonEntry(inputs, "B4").Value2, 1, 3, "Choose a scenario on Plan Inputs.")
+    joint = SameStateText(OrderedOregonEntry(inputs, Chr$(67 + selected) & "137").Value2, "Joint")
+    fields = CombinedOregonDetailRows()
+    ReDim facts(LBound(fields) To UBound(fields))
+    For index = LBound(fields) To UBound(fields)
+        field = fields(index)
+        canonical = CLng(field(0))
+        row = CLng(field(1))
+        fiscalYear = CLng(field(2))
+        Set entry = editor.Cells(row, 1)
+        If entry.HasFormula Then RaiseRunError "Restore the dated Oregon credit and Medicare facts."
+        If WholeNumber(entry.Value2, fiscalYear, fiscalYear, "Restore the dated Oregon credit and Medicare facts.") <> fiscalYear Then _
+            RaiseRunError "Restore the dated Oregon credit and Medicare facts."
+        RequireOrderedOregonText editor.Cells(row, 2), CStr(field(3))
+        RequireOrderedOregonText editor.Cells(row, 3), CStr(field(4))
+        With inputs.Cells(canonical, 2)
+            If Not .HasFormula Then RaiseRunError "Restore the Oregon credit and Medicare input link."
+            RequireText .Formula, OrderedOregonHoursFormula(row), "Restore the Oregon credit and Medicare input link."
+        End With
+        Set entry = editor.Cells(row, selected + 3)
+        If entry.HasFormula Then RaiseRunError "Use literal credit and Medicare facts on State Details."
+        literal = entry.Value2
+        spouseField = (canonical = 166 Or canonical = 169)
+        optionalField = (canonical = 167 Or (spouseField And Not joint))
+        minimum = 0
+        maximum = 1
+        If canonical = 164 Or canonical = 168 Or (canonical = 169 And joint) Then minimum = 1
+        If canonical = 165 Or (canonical = 166 And joint) Then maximum = 120
+        If spouseField And Not joint Then maximum = 0
+        If IsEmpty(literal) And optionalField Then
+            facts(index) = "b"
+        Else
+            facts(index) = CDbl(WholeNumber(literal, minimum, maximum, "Check the Oregon credit and Medicare facts."))
+        End If
+    Next index
+    ReadCombinedOregonFacts = facts
+End Function
+
+Private Sub RequireCombinedOregonRelays(ByVal book As Workbook, ByRef facts As Variant)
+    Dim inputs As Worksheet, receipt As Worksheet, fields As Variant, field As Variant, current As Variant
+    Dim index As Long
+    Set inputs = book.Worksheets("Inputs")
+    Set receipt = book.Worksheets("Oregon_Market_Receipt")
+    fields = CombinedOregonDetailRows()
+    For index = LBound(facts) To UBound(facts)
+        field = fields(index)
+        current = facts(index)
+        If Not SameOregonReceiptField(receipt.Cells(6, 24 + index).Value2, current) Then _
+            RaiseRunError "Recalculate the typed Oregon credit and Medicare receipt."
+        If VarType(current) = vbString Then current = 0#
+        If Not SameOregonReceiptField(inputs.Cells(CLng(field(0)), 2).Value2, current) Then _
+            RaiseRunError "Recalculate the dated Oregon credit and Medicare inputs."
+    Next index
+End Sub
+
+Private Sub RequireCombinedOregonUnchanged(ByVal book As Workbook, ByRef facts As Variant)
+    Dim current As Variant, index As Long
+    current = ReadCombinedOregonFacts(book)
+    For index = LBound(facts) To UBound(facts)
+        If Not SameOregonReceiptField(current(index), facts(index)) Then _
+            RaiseRunError "The Oregon credit or Medicare assumptions changed during the run."
+    Next index
+    RequireCombinedOregonRelays book, facts
+End Sub
