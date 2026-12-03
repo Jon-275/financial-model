@@ -148,9 +148,11 @@ def _constant_path(
 
 
 def expected_missouri_market_trial(request: MissouriMarketTrials, trial_id: int) -> MissouriMarketTrialWitness:
-    """Reproduce exact shared RNG ordering or the source's named deterministic stress."""
+    """Reproduce the approved five-year paired or named trial witness."""
     if type(trial_id) is not int or trial_id not in request.trial_ids:
         raise ValueError('Name one of the approved Missouri paired or stress trial IDs.')
+    if trial_id in _LONGEVITY:
+        raise ValueError(f'Missouri trial {trial_id} requires the full retirement horizon; use the retirement stress tape.')
     market = request._fixed._market
     if trial_id <= 2 * _NATIVE_ID_LIMIT:
         random_id = (trial_id - 1) % _NATIVE_ID_LIMIT + 1

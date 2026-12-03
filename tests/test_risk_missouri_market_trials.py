@@ -18,7 +18,7 @@ from missouri_fixed_batch import (
 from missouri_market_trials import (
     _living_cut, _medical_reserves, expected_missouri_market_trial, expected_missouri_retirement_stress,
     prepare_missouri_market_trials,
-    verify_missouri_market_trials,
+    verify_missouri_market_trial, verify_missouri_market_trials,
 )
 from risk_engine.paths import Guardrail
 import test_risk_missouri_aged_horizon as dated_examples
@@ -193,6 +193,21 @@ class MissouriMarketTrialTests(TestCase):
         self.assertLess(paths[2205][-1].traditional_return, paths[2204][-1].traditional_return)
         with self.assertRaisesRegex(ValueError, '33 standard'):
             expected_missouri_retirement_stress(request, 2208, 98)
+
+    def test_five_year_verification_refuses_longevity_even_with_retirement_requested(self) -> None:
+        """Forbid a complete receipt for a truncated longevity stress."""
+        for code in (2203, 2204, 2205):
+            request = prepare_missouri_market_trials(self.source, self.fixed, (code,), retirement=True)
+            fixed, flexible = (expected_missouri_market_trial(request, trial) for trial in (1, 1001))
+            retirement = expected_missouri_retirement_stress(request, code, 98)
+            prefix = replace(fixed, trial_id=code, random_trial_id=None, words=(),
+                             path=replace(fixed.path, years=retirement[:len(fixed.path.years)]))
+            with self.subTest(code=code, operation='witness'), self.assertRaisesRegex(ValueError, 'full retirement horizon'):
+                expected_missouri_market_trial(request, code)
+            with self.subTest(code=code, operation='single'), self.assertRaisesRegex(ValueError, 'full retirement horizon'):
+                verify_missouri_market_trial(request, prefix)
+            with self.subTest(code=code, operation='batch'), self.assertRaisesRegex(ValueError, 'full retirement horizon'):
+                verify_missouri_market_trials(request, (fixed, flexible, prefix))
 
     def test_full_sampled_pool_extends_the_authenticated_tapes_through_age_105(self) -> None:
         """Exercise all 1,000 available rate streams and all 33 standard stress definitions."""
