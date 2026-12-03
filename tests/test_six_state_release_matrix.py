@@ -1,20 +1,25 @@
 """Check that partial or mismatched runs cannot qualify the six-state release."""
 
+from json import dumps, loads
 from pathlib import Path
 from sys import executable
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from lxml import etree
 from openpyxl import Workbook as DraftWorkbook
+from openpyxl.styles import Protection
+from openpyxl.worksheet.datavalidation import DataValidation
 
+from materialize_six_state_release_spec import materialize, portable_spec
 from prepare_report_print import freeze_saved_print_cells, report_tax_scope
 from six_state_release_matrix import (
-    CASES, EDITOR_SHEETS, checked_matrix, digest, equal_package, independent_result, observations, run_comparison,
+    CASES, EDITOR_SHEETS, checked_matrix, digest, equal_package, independent_result, observations, report_match, run_comparison,
     validate_spec, verify_workbook_contents, worksheet_formulas, write_json,
 )
-from xlsx_read import MAIN, q
+from xlsx_read import MAIN, q, sheet_parts
 
 
 def specification() -> dict:
@@ -25,6 +30,34 @@ def specification() -> dict:
 
 
 class SixStateMatrixEvidenceTests(TestCase):
+    def test_materializes_archived_inputs_and_commands(self) -> None:
+        """Substitute command paths while keeping every qualified input literal."""
+        archived = portable_spec()
+        paths = {
+            'python': '/archive/python',
+            'audit_worktree': '/archive/audit checkout',
+            'neighbor_comparator': '/archive/compare_six_state_release_case.py',
+            'oregon_reference': '/archive/oregon',
+            'missouri_sources': '/archive/missouri',
+            'missouri_python': '/archive/missouri/../python',
+        }
+        result = materialize(archived, paths)
+        spec = loads(result)
+        validate_spec(spec)
+        self.assertEqual(result, (dumps(spec, indent=2) + '\n').encode())
+        self.assertEqual(spec['candidate_sha256'], archived['candidate_sha256'])
+        self.assertEqual(spec['seed'], archived['seed'])
+        for name in CASES:
+            with self.subTest(case=name):
+                original, rebuilt = archived['cases'][name], spec['cases'][name]
+                self.assertEqual(rebuilt['slot'], original['slot'])
+                self.assertEqual(rebuilt.get('overrides'), original.get('overrides'))
+                self.assertIn('{saved}', rebuilt['verify'])
+                self.assertNotIn('$', ''.join(rebuilt['verify']))
+        self.assertIn(paths['missouri_python'], spec['cases']['mo-single']['verify'])
+        self.assertIn(paths['neighbor_comparator'], spec['cases']['ks-single']['verify'])
+        self.assertIn(paths['oregon_reference'], spec['cases']['or-joint']['verify'])
+
     def test_requires_all_twelve_and_literal_slots(self) -> None:
         """Reject a missing profile or a Boolean masquerading as a scenario."""
         spec = specification()
@@ -140,6 +173,63 @@ class SixStateMatrixEvidenceTests(TestCase):
             write_json(bundle / 'spec.json', spec)
             with self.assertRaisesRegex(ValueError, 'Missing audited case ca-single'):
                 checked_matrix(bundle)
+
+    def test_report_preserves_inactive_missouri_presets_and_selection_controls(self) -> None:
+        """A Texas report leaves both editable Missouri scenario presets and their controls intact."""
+        draft = DraftWorkbook()
+        draft.remove(draft.active)
+        for name in (*EDITOR_SHEETS, 'Report_Data'):
+            draft.create_sheet(name)
+        plan = draft['Plan Inputs']
+        plan['B4'], plan['D9'], plan['D10'], plan['E9'], plan['E10'] = 3, 'MO', 'Single', 'MO', 'Joint'
+        plan.protection.sheet = True
+        for address in ('D9', 'B5'):
+            plan[address].protection = Protection(locked=False)
+        choices = DataValidation(type='list', formula1='"MO"')
+        choices.add('D9:E9')
+        plan.add_data_validation(choices)
+        with (
+            TemporaryDirectory() as directory,
+            patch('six_state_release_matrix.audit_package'),
+            patch('six_state_release_matrix.check_native_package'),
+            patch('six_state_release_matrix.vba_identity', return_value='same runner'),
+            patch('six_state_release_matrix.risk_snapshot_digest', return_value='same Texas results'),
+        ):
+            example, released = (Path(directory) / f'{name}.xlsx' for name in ('example', 'released'))
+            draft.save(example)
+            draft.save(released)
+            report_match(example, released)
+
+            for address in ('D9', 'B5'):
+                with self.subTest(locked=address), ZipFile(example) as original:
+                    part = sheet_parts(original)['Plan Inputs']
+                    sheet = etree.fromstring(original.read(part))
+                    cell = sheet.find(f".//{q('c')}[@r='{address}']")
+                    self.assertNotEqual(cell.get('s'), '0')
+                    cell.set('s', '0')
+                    with ZipFile(released, 'w') as changed:
+                        for member in original.infolist():
+                            payload = etree.tostring(sheet) if member.filename == part else original.read(member)
+                            changed.writestr(member, payload)
+                    with self.assertRaisesRegex(ValueError, 'changed the style assignments on Plan Inputs'):
+                        report_match(example, released)
+
+            plan['E10'] = 'Single'
+            draft.save(released)
+            with self.assertRaisesRegex(ValueError, 'changed Plan Inputs'):
+                report_match(example, released)
+            plan['E10'] = 'Joint'
+
+            plan.protection.sheet = False
+            draft.save(released)
+            with self.assertRaisesRegex(ValueError, 'changed the protection or validation on Plan Inputs'):
+                report_match(example, released)
+            plan.protection.sheet = True
+
+            choices.formula1 = '"CA,MO"'
+            draft.save(released)
+            with self.assertRaisesRegex(ValueError, 'changed the protection or validation on Plan Inputs'):
+                report_match(example, released)
 
     def test_comparison_failure_keeps_diagnostic_and_allows_retry(self) -> None:
         """A failed independent command cannot install the successful audit transcript."""

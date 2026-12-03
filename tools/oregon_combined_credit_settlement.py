@@ -1,0 +1,75 @@
+"""Settle one Oregon year from its certified combined-credit withdrawal."""
+
+from types import ModuleType
+
+from oregon_combined_credit_quote import SHEET as QUOTE
+from oregon_combined_credit_search import EPSILON, SCALE, SHEET as SEARCH
+
+
+SHEET = 'Oregon Annual Settlement'
+SCHEMA = 'oregon-combined-credit-settlement-v1'
+
+
+def configure(model: ModuleType) -> None:
+    """Publish tax-first expenses and the next calendar's at-cost carrying balances."""
+    model.MODULES.append(SHEET)
+    search = f"'{SEARCH}'!"
+    quote = f"'{QUOTE}'!"
+    ready = f'OR(EXACT({search}B5,"Funded"),EXACT({search}B5,"Unfunded"))'
+
+    def put(address: str, value: str, style: str = 'report_caption') -> None:
+        """Write one settlement figure or label to its owned worksheet."""
+        model.put(SHEET, address, value, style)
+
+    put('A1', 'Oregon annual settlement', 'report_title')
+    put('A2', 'Enter the household and cash facts on Oregon Credit Quote and Oregon Funding Search.')
+    put('A3', 'Open funding inputs', 'report_link')
+    put('C3', 'Open household inputs', 'report_link')
+    put('A4', 'Result and tax basis', 'detail_band')
+    put('A5', 'Readiness', 'label')
+    reconciled = (f'AND(EXACT(Risk_Data!$Z$2,"{SCHEMA}"),NOT(_xlfn.ISFORMULA(Risk_Data!$Z$2)),'
+                  f'EXACT({quote}B5,"OK"),ISNUMBER({quote}B11),'
+                  f'E12>=0,E17>=0,E19>=0,E21>=0,E22>=0,E23>=0,E24>=0,E31>=0,E32=E31,E35>=0,'
+                  f'ABS(E24-E25-{search}B9)<{EPSILON})')
+    put('B5', f'=IFERROR(IF({ready},IF({reconciled},{search}B5,"Check the settlement reconciliation"),'
+              f'{search}B5),"Check the settlement reconciliation")')
+    put('A11', 'Cash and expenses', 'detail_band')
+    put('A27', 'Carry to the next opening year', 'detail_band')
+    rows = {
+        6: ('Cash year', f'{quote}B15'),
+        7: ('Federal income schedule', 'IF(E6=2027,"Published 2027 federal schedule","2028 forecast from published 2027 federal schedule")'),
+        8: ('Marketplace credit schedule', 'IF(E6=2027,"2027 coverage with published rates and the 2026 HHS guideline",'
+            '"2028 forecast with prior-year inflation and 2027 contribution rates")'),
+        9: ('Oregon income schedule', 'IF(E6=2027,"2027 nominal estimate using the 2026 Legislative Revenue Office basis",'
+            '"2028 CPI-U forecast (330 assumed) with unchanged Oregon rates")'),
+        12: ('Cash available', f'{search}B14+{search}B7+{search}B8+E13'),
+        13: ('Marketplace credit received as cash', f'{quote}B7'),
+        14: ('Oregon retirement credit applied to tax', f'{quote}B8'),
+        15: ('Current federal and Oregon income tax', f'{quote}B11'),
+        16: ('Opening unpaid tax', f'{search}B16'),
+        17: ('Tax paid', 'MIN(E12,E15+E16)'),
+        18: ('Opening unpaid expenses', f'{search}B20'),
+        19: ('Prior expenses paid', 'MIN(E18,E12-E17)'),
+        20: ('Current expenses due', f'{search}B15'),
+        21: ('Current expenses paid', 'MIN(E20,MAX(0,E12-E17-E19))'),
+        22: ('Closing unpaid tax', 'MAX(0,E15+E16-E17)'),
+        23: ('Closing unpaid expenses', 'MAX(0,E18-E19)+MAX(0,E20-E21)'),
+        24: ('Residual cash deposited into brokerage', 'MAX(0,E12-E17-E19-E21)'),
+        25: ('Total unpaid tax and expenses', 'E22+E23'),
+        28: ('Next opening year', 'E6+1'),
+        29: ('Opening brokerage basis', f'{search}B17'),
+        30: ('Brokerage basis used', f'{search}B7'),
+        31: ('Closing brokerage balance', f'(ROUND({search}B17*{SCALE},0)-ROUND({search}B7*{SCALE},0))/{SCALE}+E24'),
+        32: ('Closing brokerage tax basis', f'(ROUND(E29*{SCALE},0)-ROUND(E30*{SCALE},0))/{SCALE}+E24'),
+        33: ('Full opening IRA balance', f'{search}B21'),
+        34: ('IRA withdrawal', f'{search}B8'),
+        35: ('Closing full IRA balance', f'(ROUND(E33*{SCALE},0)-ROUND(E34*{SCALE},0))/{SCALE}'),
+    }
+    for row, (label, expression) in rows.items():
+        put(f'A{row}', label, 'label')
+        put(f'E{row}', f'=IF({ready},{expression},"")')
+        style = 'whole' if row in (6, 28) else 'report_caption' if row in (7, 8, 9) else 'settlement_amount'
+        put(f'B{row}', f'=IF(OR(B5="Funded",B5="Unfunded"),E{row},"")', style)
+    put('A37', 'Use these closing values as the next year’s opening facts when they fit that year’s input precision.')
+    model.put('Risk_Data', 'Z2', SCHEMA, 'note')
+    model.put('README', 'B15', 'Open Oregon Annual Settlement for the tax, expenses and closing balances.', 'report_caption')
