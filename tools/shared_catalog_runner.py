@@ -9,6 +9,9 @@ from openpyxl import Workbook
 from openpyxl.utils.cell import get_column_letter
 
 import input_order
+import kansas_market_receipt
+from kansas_annual_preview import shared_fact_relay
+from kansas_variable_cpi import shared_cash_capture
 from native_capture import ANNUAL_CAPACITY, CONTEXT, SIGNATURE, write_context
 from native_funding_paths import DATA_SHEET, SIGNATURE as PATH_SIGNATURE
 from native_results import ENGINE, VALID_CAPTURE_COUNT_FORMULA, _status
@@ -220,27 +223,33 @@ def _require_cells(workbook: Workbook, sheet: str, expected: dict[str, object]) 
         raise ValueError(f'{sheet}!{next(iter(pending))} is missing from the shared workbook contract.')
 
 
-def require_layout(workbook: Workbook, xml: _Element, *, marketplace: bool = False) -> None:
-    """Bind the private writer to the exact four-state layout and freshness rules."""
+def require_layout(workbook: Workbook, xml: _Element, *, marketplace: bool = False,
+                   kansas_invested: bool = False, require_empty_output: bool = True) -> None:
+    """Bind the private writer to the exact state layout and freshness rules."""
     from filing_native_candidate import CAPTURE_VALID_FORMULA
     from native_risk import MODEL_SHEETS, NATIVE_SHEETS
 
     required = {'Inputs', input_order.SHEET, 'State Details', 'Projection', 'Tax_Tables', 'Risk_Data',
                 'Risk_Settings', 'Market_Paths', DATED_SCHEDULE, RECEIPT_SHEET, DATA_SHEET,
                 *MODEL_SHEETS.values(), *NATIVE_SHEETS}
+    if kansas_invested:
+        required.add(kansas_market_receipt.SHEET)
     if not required.issubset(workbook.sheetnames):
         raise ValueError('The shared native candidate is missing a required worksheet.')
     results = workbook['Risk_Data']
-    schema = state_catalog.ORDERED_MARKETPLACE_NATIVE_SCHEMA if marketplace else state_catalog.ORDERED_NATIVE_SCHEMA
-    editor = state_catalog.ORDERED_MARKETPLACE_NATIVE_EDITOR if marketplace else state_catalog.ORDERED_NATIVE_EDITOR
+    schema = (state_catalog.ORDERED_FIVE_STATE_INVESTED_NATIVE_SCHEMA if kansas_invested else
+              state_catalog.ORDERED_MARKETPLACE_NATIVE_SCHEMA if marketplace else state_catalog.ORDERED_NATIVE_SCHEMA)
+    editor = (state_catalog.ORDERED_FIVE_STATE_INVESTED_NATIVE_EDITOR if kansas_invested else
+              state_catalog.ORDERED_MARKETPLACE_NATIVE_EDITOR if marketplace else state_catalog.ORDERED_NATIVE_EDITOR)
     if results['Z2'].value != schema or results['Z4'].value != ENGINE:
         raise ValueError('Use the matching private shared native workbook and engine.')
     _require_ordered_editor(workbook, version=editor, shared=True, marketplace=marketplace)
     if marketplace:
         _validate_marketplace_policy(workbook)
     OrderedInputs(workbook['Inputs'], workbook[input_order.SHEET])
-    table = dict(state_catalog.OREGON_MARKERS)
-    table.update({WORKBOOK_STATE_POLICY_SCHEMA_CELL: state_catalog.OREGON_WORKBOOK_SCHEMA,
+    table = dict(state_catalog.ORDERED_FIVE_STATE_NATIVE_MARKERS if kansas_invested else state_catalog.OREGON_MARKERS)
+    workbook_schema = state_catalog.KANSAS_WORKBOOK_SCHEMA if kansas_invested else state_catalog.OREGON_WORKBOOK_SCHEMA
+    table.update({WORKBOOK_STATE_POLICY_SCHEMA_CELL: workbook_schema,
                   POLICY_VERSION_CELL: POLICY_VERSION})
     _require_cells(workbook, 'Tax_Tables', table)
     _require_receipt_names(xml, str(workbook.sheetnames.index(RECEIPT_SHEET)), ordered=True)
@@ -260,21 +269,36 @@ def require_layout(workbook: Workbook, xml: _Element, *, marketplace: bool = Fal
     for sheet in (DATED_SCHEDULE, RECEIPT_SHEET):
         _require_cells(workbook, sheet, authored.cells[sheet])
     _require_cells(workbook, 'Inputs', {'B147': authored.cells['Inputs']['B147']})
+    if kansas_invested:
+        from kansas_invested_settlement import configure as configure_settlement
+        from shared_kansas_invested_runner import verify_receipt_layout
+
+        rows = (*state_catalog.KANSAS_CANONICAL_ROWS, state_catalog.KANSAS_BASIS_ROW)
+        _require_cells(workbook, 'Inputs', {f'B{row}': shared_fact_relay(row) for row in rows})
+        configure_settlement(authored, 4 + ANNUAL_CAPACITY)
+        _require_cells(workbook, 'Trial_Projection', authored.cells['Trial_Projection'])
+        verify_receipt_layout(workbook, xml, require_empty_output=require_empty_output)
     tax = {f'{get_column_letter(column)}{row}': value
            for row, values in enumerate(workbook['Tax_Tables'].iter_rows(
                max_row=TAX_TABLE_LAST_ROW, max_col=8, values_only=True), 1)
            for column, value in enumerate(values, 1)}
-    market: dict[str, object] = {'AL3': state_catalog.ORDERED_NATIVE_BATCH_GATE}
+    gate = state_catalog.ORDERED_FIVE_STATE_NATIVE_BATCH_GATE if kansas_invested else state_catalog.ORDERED_NATIVE_BATCH_GATE
+    market: dict[str, object] = {'AL3': gate}
     write_context(lambda address, value, _: market.update({address: value}), tax.get, with_state_policy=True,
-                  with_state_filing_runtime=True, with_state_catalog=True, shared_catalog=True, marketplace=marketplace)
+                  with_state_filing_runtime=True, with_state_catalog=True, shared_catalog=True, marketplace=marketplace,
+                  kansas=kansas_invested, kansas_invested=kansas_invested)
     _require_cells(workbook, 'Market_Paths', market)
     status: dict[str, object] = {'AB3': VALID_CAPTURE_COUNT_FORMULA}
     _status(lambda address, value, _: status.update({
         address: receipt_freshness(value, shared=True) if address == 'Z1' else value,
     }))
+    capture = receipt_inspection(CAPTURE_VALID_FORMULA, shared=True)
+    if kansas_invested:
+        status['Z1'] = kansas_market_receipt.shared_freshness(status['Z1'])
+        capture = kansas_market_receipt.shared_capture(shared_cash_capture(capture, 4 + ANNUAL_CAPACITY))
     _require_cells(workbook, 'Risk_Data', status)
     _require_cells(workbook, 'Risk_Trials', {
-        'B7': f'={CONTEXT}', 'C7': receipt_inspection(CAPTURE_VALID_FORMULA, shared=True), f'{SIGNATURE}7': f'={CONTEXT}',
+        'B7': f'={CONTEXT}', 'C7': capture, f'{SIGNATURE}7': f'={CONTEXT}',
     })
     _require_cells(workbook, DATA_SHEET, {
         'B7': f'={CONTEXT}', 'C7': '=Risk_Trials!$C$7', f'{PATH_SIGNATURE}7': f'={CONTEXT}',
