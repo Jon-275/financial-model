@@ -106,14 +106,15 @@ def continue_with_positive_ira(
 
 def _settle_medicare_cash(
     pricer: OregonCandidatePricer, previous: OregonMedicareBalances, current_spending: Fraction,
-    ira_return: Fraction, *, sampled: bool, traditional_owner: int = 1,
+    ira_return: Fraction, *, sampled: bool, traditional_owner: int = 1, mandatory: Fraction | None = None,
+    exact_federal_index: Fraction | None = None,
 ) -> OregonPositiveIraMedicareSettlement:
     """Apply the verified taxable-first quote and preserve the separate cash amounts."""
     spending_due = previous.unpaid_spending + current_spending
     cash = FundingInputs(
         cash_income=0, required_spending=float(spending_due), hsa_paid=0,
         opening_tax_payable=float(previous.unpaid_tax), taxable_available=float(previous.brokerage),
-        traditional_available=float(previous.ira), roth_available=0, mandatory=0, headroom=0,
+        traditional_available=float(previous.ira), roth_available=0, mandatory=float(mandatory or 0), headroom=0,
         opening_traditional=float(previous.ira), basis_ratio=1, requested_conversion=0,
         order=1, conversion_allowed=False,
     )
@@ -122,11 +123,13 @@ def _settle_medicare_cash(
     exact_cash = OregonIraExactCash(previous.brokerage, spending_due, previous.unpaid_tax)
     quote = solve_oregon_ira_credit_funding(
         pricer, cash, facts, exact_traditional_capacity=previous.ira, exact_cash=exact_cash,
-        require_separated_margin=sampled and previous.ira > 0,
+        require_separated_margin=sampled and (previous.ira > 0 or mandatory is not None), exact_mandatory=mandatory,
+        exact_federal_index=exact_federal_index,
     )
     brokerage_draw, ira_draw = quote.exact_brokerage_draw, quote.exact_traditional_draw
     available = brokerage_draw + ira_draw
-    tax_due = previous.unpaid_tax + Fraction(str(quote.funding.tax.tax_due))
+    current_tax = quote.exact_tax_due if quote.exact_tax_due is not None else Fraction(str(quote.funding.tax.tax_due))
+    tax_due = previous.unpaid_tax + current_tax
     tax_paid = min(available, tax_due)
     spending_paid = min(available - tax_paid, spending_due)
     closing_cash = previous.brokerage - brokerage_draw + available - tax_paid - spending_paid
