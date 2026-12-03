@@ -7,11 +7,13 @@ from functools import lru_cache
 from hashlib import sha256
 from io import BytesIO
 import json
+from math import isfinite
 from pathlib import Path
 from zipfile import ZipFile
 
 from openpyxl import load_workbook
 from openpyxl.utils.cell import get_column_letter
+from openpyxl.workbook.workbook import Workbook
 
 import input_order
 from missouri_age65_binding import BINDING, BINDING_VERSION, SHARED_LAYOUT
@@ -22,9 +24,15 @@ from missouri_market_path import (
 from missouri_market_source import (
     _MarketSettings, _NATIVE_ID_LIMIT, _typed_numeric, _workbook_bytes, require_market_source_inputs,
 )
-from missouri_trial1_proof import CALIBRATION, CONTEXT, RECEIPT, REUSABLE, _SAMPLED_INPUTS, _rate, _raw_path_formulas
+from missouri_trial1_proof import (
+    CALIBRATION, CONTEXT, NAMED, NAMED_LEDGER, NAMED_LEDGER_CODE, NAMED_RECEIPT_CODE, NAMED_SELECTOR_LINKS, RECEIPT,
+    REUSABLE, _SAMPLED_INPUTS, _rate, _raw_path_formulas, _sheet_names,
+)
+from missouri_two_year_worksheet import _BASIS_CELLS
+from missouri_worksheet import _FINE, _INDEXED_FEDERAL, _calculation_cells
 from native_random import MASK, configure as configure_random, next_word, seed_state
 from package_model import paths, read, x
+from risk_engine.missouri_bracket_forecast import MissouriBracketForecast
 from risk_engine.missouri_ordered_inputs import _tables
 from risk_engine.native_paths import NativeReturnModel
 from risk_engine.paths import AccountReturns
@@ -242,11 +250,113 @@ def verify_missouri_fixed_batch(
     return MissouriFixedBatchReceipt(batch.snapshot_sha256, tuple(staged))
 
 
-def read_missouri_fixed_trial_witness(saved: Path, batch: MissouriFixedBatch) -> MissouriFixedTrialWitness:
-    """Read the existing reusable selector 1 only from a complete guarded desktop save."""
-    if 1 not in batch.trial_ids:
-        raise ValueError('The reviewed workbook supports only an approved fixed trial 1 witness.')
-    return _read_fixed_witness(_workbook_bytes(saved), batch, REUSABLE)
+def _matches_money(actual: object, expected: Decimal | float | int, scale: int = 1) -> bool:
+    """Compare cached dollars with an independently priced nominal amount."""
+    return (type(actual) in (int, float) and isfinite(actual)
+            and abs(Decimal(str(actual)) / scale - Decimal(str(expected))) <= Decimal('0.00000001'))
+
+
+def _named_settlement(book: Workbook, batch: MissouriFixedBatch, witness: MissouriFixedTrialWitness) -> None:
+    """Reprice every saved year and check the visible and internal owner and payment fields."""
+    expected = expected_missouri_fixed_trial(batch, witness.trial_id)
+    if witness.words != expected.words:
+        raise ValueError('The saved Missouri fixed trial random words differ from the requested ID and seed.')
+    if witness.path != expected.path:
+        raise ValueError('The saved Missouri fixed trial rates or dates differ from the requested ID.')
+    try:
+        checked = price_missouri_market_path(batch._case, expected.path)
+    except (ValueError, OverflowError) as error:
+        raise ValueError(f'The approved fixed trial settlement is outside the cash scope: {error}') from error
+    ledger, receipt = book[NAMED_LEDGER], book[RECEIPT]
+    owner = batch._case.traditional_owner - 1
+    for row, year in enumerate(checked.years, 9):
+        cash, closing = year.settlement, year.closing
+        wanted = (year.rates.inflation, year.rates.traditional_return, cash.opening.owners[owner].balance,
+                  Decimal(cash.funding.owner_draw_cents[owner]).scaleb(-2), cash.funding.quote.cash_tax_due,
+                  cash.prior_bills_paid + cash.current_bills_paid,
+                  closing.owners[owner].balance, closing.cash, closing.tax_payable, closing.bills_payable)
+        if (any(receipt[f'{column}{row + 3}'].value is not True for column in 'EIJK')
+                or _typed_numeric(ledger, f'A{row}') != year.rates.year
+                or _typed_numeric(ledger, f'L{row}') != witness.trial_id
+                or any(not _matches_money(ledger[f'{col}{row}'].value, value)
+                       for col, value in zip('BCDEFGHIJK', wanted, strict=True))):
+            raise ValueError(f'The saved fixed trial settlement differs in the {year.rates.year} ledger.')
+        _, calc_name = _sheet_names(year.rates.year)
+        calc = book[calc_name]
+        for col, index in zip('BC'[:len(closing.owners)], range(len(closing.owners)), strict=True):
+            amounts = (int(cash.opening.owners[index].balance.scaleb(2)), cash.funding.owner_draw_cents[index],
+                       int(closing.owners[index].balance.scaleb(2)))
+            if any(_typed_numeric(calc, f'{col}{pos}') != amount for pos, amount in zip((6, 7, 80), amounts, strict=True)):
+                raise ValueError(f'The saved fixed trial settlement has a changed {year.rates.year} owner amount.')
+        paid_and_carried = (('B26', cash.funding.quote.cash_tax_due), ('B30', cash.prior_tax_paid),
+                            ('B31', cash.current_tax_paid), ('B32', cash.prior_bills_paid), ('B33', cash.current_bills_paid),
+                            ('B34', closing.cash), ('B35', closing.tax_payable), ('C35', closing.bills_payable))
+        if any(not _matches_money(calc[cell].value, number, _FINE) for cell, number in paid_and_carried):
+            raise ValueError(f'The saved fixed trial settlement has a changed {year.rates.year} cash amount.')
+
+
+def _named_dated_basis(raw: Workbook, case: MissouriMarketCase) -> None:
+    """Bind the common federal source and the actual five saved forecast charts."""
+    if _tables(raw['Tax_Tables']) != case._tables:
+        raise ValueError('The saved Missouri federal chart differs from its approved source.')
+    _, first_sheet = _sheet_names(_YEARS[0])
+    for year, period in zip(_YEARS, case._periods, strict=True):
+        policy = period.policy
+        chart = policy if isinstance(policy, MissouriBracketForecast) else policy.state_chart
+        authored = _calculation_cells(chart)
+        expected: dict[str, object] = {address: authored[address] for address in _BASIS_CELLS}
+        if not isinstance(policy, MissouriBracketForecast):
+            # Both desktop engines may drop trailing zeros from the authored index literal.
+            forms = (policy.federal_index, policy.federal_index.normalize())
+            expected.update({address: tuple(f"=ROUND('{first_sheet}'!{address}*{index:f},0)" for index in forms)
+                             for address in _INDEXED_FEDERAL})
+        _, calc_name = _sheet_names(year)
+        cells = {
+            cell.coordinate: cell for row in raw[calc_name].iter_rows(max_row=61, max_col=7)
+            for cell in row if cell.value is not None
+        }
+        for address, value in expected.items():
+            cell = cells.get(address)
+            kind, values = ('f', value) if isinstance(value, tuple) else ('n', (value,))
+            if cell is None or cell.data_type != kind or cell.value not in values:
+                raise ValueError(f'The named Missouri fixed trial has a changed {year} fiscal basis at {address}.')
+
+
+def _named_annual_inputs(raw: Workbook, case: MissouriMarketCase) -> None:
+    """Check the dated source facts without relying on cached readiness or cash totals."""
+    profile = 'Single' if case.identity.filing == 'Single' else 'Joint'
+    for year, period in zip(_YEARS, case._periods, strict=True):
+        entry, _ = _sheet_names(year)
+        expected: dict[str, str | int | Decimal] = {
+            'B4': year, 'B5': profile, 'B7': case.traditional_owner, 'B16': period.payroll,
+        }
+        for index, column in enumerate('BC'):
+            owns = index < len(period.year_end_ages)
+            age = period.year_end_ages[index] if owns else 0
+            expected.update({
+                f'{column}10': age - 1 if owns else 0, f'{column}11': period.wages[index] if owns else 0,
+                f'{column}39': period.healthcare[index] if owns else 0, f'{column}40': int(age >= 65),
+            })
+        cells = {
+            cell.coordinate: cell for row in raw[entry].iter_rows(max_row=40, max_col=3)
+            for cell in row if cell.value is not None
+        }
+        for address, value in expected.items():
+            cell = cells.get(address)
+            kind = 's' if isinstance(value, str) else 'n'
+            if (cell is None or cell.data_type != kind
+                    or not (_matches_money(cell.value, value) if isinstance(value, Decimal) else cell.value == value)):
+                raise ValueError(f'The named Missouri fixed trial has a changed {year} annual input at {address}.')
+
+
+
+def read_missouri_fixed_trial_witness(
+    saved: Path, batch: MissouriFixedBatch, *, trial_id: int = 1,
+) -> MissouriFixedTrialWitness:
+    """Read the explicitly requested fixed ID from a complete guarded desktop save."""
+    if type(trial_id) is not int or trial_id not in batch.trial_ids:
+        raise ValueError('Select one approved fixed trial ID for the saved witness.')
+    return _read_missouri_fixed_trial_witness(_workbook_bytes(saved), batch, trial_id=trial_id)
 
 
 def verify_missouri_fixed_calibration(
@@ -261,12 +371,16 @@ def verify_missouri_fixed_calibration(
         raise ValueError('Use a literal zero or one for the Missouri calibration inflation switch.')
     controls = MissouriFixedTrialControls(seed, Decimal(str(variation)), bool(inflation))
     batch = prepare_missouri_fixed_batch(source, aged, case, (1,), controls, approved_aged_sha256=approved_aged_sha256)
-    witness = _read_fixed_witness(payload, batch, CALIBRATION)
+    witness = _read_missouri_fixed_trial_witness(payload, batch, trial_id=1, calibration=True)
     return verify_missouri_fixed_batch(batch, (witness,)).trials[0].result
 
 
-def _read_fixed_witness(payload: bytes, batch: MissouriFixedBatch, stage: str) -> MissouriFixedTrialWitness:
-    """Read the physical formulas and typed caches in either supported selector-one stage."""
+def _read_missouri_fixed_trial_witness(
+    payload: bytes, batch: MissouriFixedBatch, *, trial_id: int, require_named: bool = False, calibration: bool = False,
+) -> MissouriFixedTrialWitness:
+    """Verify the physical formulas and typed caches in a supported macro-free stage."""
+    if type(trial_id) is not int or trial_id not in batch.trial_ids:
+        raise ValueError('Select one approved fixed trial ID for the saved witness.')
     if dict(batch._shape) != _raw_path_formulas(payload, columns=_PATH_COLUMNS, opening=('F6',)):
         raise ValueError('The saved common date and rate formulas differ from the approved fixed trial.')
     _require_fixed_rng(payload)
@@ -274,21 +388,27 @@ def _read_fixed_witness(payload: bytes, batch: MissouriFixedBatch, stage: str) -
     with (closing(load_workbook(BytesIO(payload), read_only=True, keep_links=False)) as raw,
           closing(load_workbook(BytesIO(payload), read_only=True, data_only=True, keep_links=False)) as book):
         context, market = book[CONTEXT], book['Market_Paths']
-        status = context if stage == CALIBRATION else book[RECEIPT]
+        status = context if calibration else book[RECEIPT]
+        stage = status['B4'].value
+        named = not calibration and stage == NAMED
+        if not named and (require_named or stage != (CALIBRATION if calibration else REUSABLE) or trial_id != 1):
+            raise ValueError('Use the approved fixed trial format and request an ID that it supports.')
+        limit = batch._market.available if named else 1
         risk, rng = book['Risk_Settings'], book['Random_Numbers']
         expected_settings = {'B30': controls.seed, 'B31': controls.volatility, 'B32': int(controls.vary_inflation)}
         expected_status = {'B2': case.identity.source_sha256, 'B3': batch.aged_sha256, 'B4': stage}
         inactive_caches = (('Risk_Trials', 'C7'), ('Trial_Inputs', 'B70'), ('Inputs', 'B70'))
         if (any(status[cell].value != value for cell, value in expected_status.items())
-                or _typed_numeric(status, 'B8') != 1
-                or status['B5'].value is not True or (stage == REUSABLE and status['B9'].value is not True)
+                or _typed_numeric(status, 'B8') != limit
+                or status['B5'].value is not True or (not calibration and status['B9'].value is not True)
                 or context['B5'].value is not True or book['Risk_Data']['Z2'].value != stage
                 or _typed_numeric(context, 'B6') != case.identity.scenario_number
                 or context['B7'].value != ('Single' if case.identity.filing == 'Single' else 'Joint')
                 or book['Risk_Data']['Z6'].value is not None
                 or any(_typed_numeric(book[sheet], cell) != 0 for sheet, cell in inactive_caches)
-                or _typed_numeric(raw['Risk_Trials'], 'B3') != 1
-                or _typed_numeric(market, 'B3') != 1 or _typed_numeric(rng, 'B3') != 1
+                or _typed_numeric(raw['Risk_Trials'], 'B3') != trial_id
+                or _typed_numeric(book['Risk_Trials'], 'B3') != trial_id
+                or _typed_numeric(market, 'B3') != trial_id or _typed_numeric(rng, 'B3') != trial_id
                 or _typed_numeric(market, 'D3') != len(_YEARS) + 1 or market['J3'].value != 'OK'
                 or _typed_numeric(market, 'A6') != _YEARS[0] - 1
                 or _typed_numeric(raw[input_order.SHEET], 'B4') != case.identity.scenario_number
@@ -296,6 +416,14 @@ def _read_fixed_witness(payload: bytes, batch: MissouriFixedBatch, stage: str) -
                 or any(Decimal(str(_typed_numeric(raw['Risk_Settings'], cell))) != value
                        or Decimal(str(_typed_numeric(risk, cell))) != value for cell, value in expected_settings.items())):
             raise ValueError('Use a complete reviewed save of the approved fixed trial and market controls.')
+        if named and (_typed_numeric(status, 'B10') != trial_id or raw[RECEIPT]['B10'].value != NAMED_RECEIPT_CODE
+                      or _typed_numeric(raw[CONTEXT], 'B8') != limit
+                      or tuple(raw[tab]['B3'].value for tab in ('Market_Paths', 'Random_Numbers')) != NAMED_SELECTOR_LINKS
+                      or any(raw[NAMED_LEDGER][f'L{row}'].value != NAMED_LEDGER_CODE for row in range(9, 14))):
+            raise ValueError('The named fixed trial uses a different selector formula or approved limit.')
+        if named:
+            _named_dated_basis(raw, case)
+            _named_annual_inputs(raw, case)
         captured = []
         last_word_row = 4 + _WORDS_PER_YEAR * len(_YEARS)
         for index, row in enumerate(rng.iter_rows(min_row=5, max_row=last_word_row, max_col=8, values_only=True)):
@@ -310,4 +438,8 @@ def _read_fixed_witness(payload: bytes, batch: MissouriFixedBatch, stage: str) -
             raise ValueError('The approved fixed trial save lacks a complete random stream.')
         rates = tuple(MissouriMarketYear(row[0], _rate(row[27]), _rate(row[5]))
                       for row in market.iter_rows(min_row=7, max_row=11, max_col=28, values_only=True))
-    return MissouriFixedTrialWitness(batch.snapshot_sha256, 1, tuple(captured), MissouriMarketPath(case.identity, rates))
+        witness = MissouriFixedTrialWitness(batch.snapshot_sha256, trial_id, tuple(captured),
+                                             MissouriMarketPath(case.identity, rates))
+        if named:
+            _named_settlement(book, batch, witness)
+    return witness

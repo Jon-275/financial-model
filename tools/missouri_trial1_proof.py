@@ -14,6 +14,7 @@ from missouri_market_path import (
     MissouriMarketCase, MissouriMarketClose, MissouriMarketPath, MissouriMarketResult, MissouriMarketYear,
 )
 from missouri_worksheet import _FINE, _INDEXED_FEDERAL, _calculation_cells
+from native_capture import CAPACITY
 from package_model import paths, read, x
 from published_tax import FEDERAL_STANDARD_DEDUCTIONS_2027
 from risk_engine.missouri_bracket_forecast import MissouriBracketForecast
@@ -29,6 +30,17 @@ _GRID = Decimal('.000000000001')
 _ROW_COUNT = 5
 REUSABLE = 'private-mo-reusable-fixed-trial-v1'
 _SAMPLED_INPUTS = ('D', 'E', 'V', 'W', 'X', 'Y', 'Z')
+
+
+NAMED = 'private-mo-named-fixed-trial-v1'
+NAMED_LEDGER = 'Missouri Fixed Trial'
+NAMED_SELECTOR = 'Risk_Trials!$B$3'
+NAMED_RECEIPT_CODE = f'=IF(B5,{NAMED_SELECTOR},0)'
+NAMED_LEDGER_CODE = f'=IF(\'{RECEIPT}\'!B9,{NAMED_SELECTOR},"")'
+NAMED_SELECTOR_LINKS = (
+    f'={NAMED_SELECTOR}',
+    f'=IF(AND(Risk_Trials!B3>=1,Risk_Trials!B3<={2 * CAPACITY}),MOD(Risk_Trials!B3-1,{CAPACITY})+1,1)',
+)
 
 
 def _rate(value: object) -> Decimal:
