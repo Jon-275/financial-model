@@ -94,6 +94,10 @@ class MissouriIndexedYearPolicy:
 
     def __post_init__(self) -> None:
         """Check the original state and federal sources and bounded federal index."""
+        self._require_basis(Decimal('1.10'))
+
+    def _require_basis(self, upper_index: Decimal) -> None:
+        """Check the named source years and the interval allowed by this proof."""
         if not isinstance(self.state_chart, MissouriBracketForecast):
             raise ValueError('Supply the named 2027 Missouri chart forecast for the nominal state basis.')
         if type(self.year) is not int or self.year < 2028:
@@ -101,8 +105,8 @@ class MissouriIndexedYearPolicy:
         if type(self.federal_source_year) is not int or self.federal_source_year != 2027:
             raise ValueError('The cumulative federal index requires the published 2027 source year.')
         index = self.federal_index
-        if not isinstance(index, Decimal) or not index.is_finite() or not 1 <= index <= Decimal('1.10'):
-            raise ValueError('Supply a cumulative Decimal federal index from 1.00 to 1.10.')
+        if not isinstance(index, Decimal) or not index.is_finite() or not 1 <= index <= upper_index:
+            raise ValueError(f'Supply a cumulative Decimal federal index from 1.00 to {upper_index}.')
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +118,17 @@ class MissouriAgedYearPolicy(MissouriIndexedYearPolicy):
         MissouriIndexedYearPolicy.__post_init__(self)
         if self.year not in (2030, 2031):
             raise ValueError('The aged forecast extension requires 2030 or 2031.')
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Missouri2032JointPolicy(MissouriIndexedYearPolicy):
+    """Name the separate forecast for the continuing retirement case at ages 68 and 69."""
+
+    year: int = field(default=2032, init=False)
+
+    def __post_init__(self) -> None:
+        """Keep the original published federal source and a reviewed 2032 index."""
+        self._require_basis(Decimal('1.20'))
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,7 +156,8 @@ class MissouriForecastCalendar:
         if not isinstance(self.state_chart, MissouriBracketForecast):
             raise ValueError('Supply an explicit 2027 Missouri chart forecast.')
         if (not isinstance(self.forecast_years, tuple) or not self.forecast_years
-                or any(not isinstance(policy, MissouriIndexedYearPolicy) or isinstance(policy, MissouriAgedYearPolicy)
+                or any(not isinstance(policy, MissouriIndexedYearPolicy)
+                       or isinstance(policy, (MissouriAgedYearPolicy, Missouri2032JointPolicy))
                        for policy in self.forecast_years)):
             raise ValueError('Supply explicit future year policies for the Missouri forecast calendar.')
         prior = Decimal(1)
@@ -157,6 +173,13 @@ class MissouriForecastCalendar:
 
 MissouriIndexedForecast = Missouri2028PolicyForecast | Missouri2029PolicyForecast | MissouriIndexedYearPolicy
 MissouriFundingBasis = MissouriBracketForecast | MissouriIndexedForecast
+
+
+def _reviewed_senior_max_age(basis: MissouriFundingBasis) -> int:
+    """Preserve the ages of existing quotes and admit one separate age-69 forecast."""
+    if isinstance(basis, Missouri2032JointPolicy):
+        return 69
+    return 68 if isinstance(basis, MissouriAgedYearPolicy) else 66
 
 
 def _forecast_tax(

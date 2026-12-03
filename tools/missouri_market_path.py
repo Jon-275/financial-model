@@ -124,6 +124,18 @@ class MissouriMarketResult:
                      if row.closing.tax_payable + row.closing.bills_payable >= _CENT), None)
 
 
+def _market_assumptions_digest(
+    source: str, scenario: int, filing: str, owner: int, periods: tuple[_Period, ...],
+) -> str:
+    """Bind the exact preparation facts independently of any sampled path."""
+    key = json.dumps(
+        {'source': source, 'scenario': scenario, 'filing': filing,
+         'owner': owner, 'periods': [asdict(period) for period in periods]},
+        sort_keys=True, separators=(',', ':'), default=str,
+    )
+    return sha256(key.encode()).hexdigest()
+
+
 def prepare_missouri_market_case(
     source: Path, approved: MissouriAge65DrawCertificate, forecast_2029: Missouri2029PolicyForecast,
     facts_2029: Missouri2029Age65Facts, dated: tuple[MissouriAgedYearInputs, ...], *, access_2029: Decimal,
@@ -169,14 +181,11 @@ def prepare_missouri_market_case(
                 tuple(Decimal(str(draw.income.federal_ordinary_before_social_security)) for draw in quote.draws),
                 Decimal(str(quote.federal_payroll_tax)), base_spending, dated_cost, health, limit,
             ))
-    key = json.dumps(
-        {'source': first.source_sha256, 'scenario': first.scenario_number, 'filing': initial.filing,
-         'owner': owner, 'periods': [asdict(period) for period in periods]},
-        sort_keys=True, separators=(',', ':'), default=str,
-    )
+    dated_periods = tuple(periods)
     identity = MissouriMarketIdentity(first.source_sha256, first.scenario_number, initial.filing,
-                                      sha256(key.encode()).hexdigest())
-    return MissouriMarketCase(identity, initial, owner, tuple(periods), tables)
+                                      _market_assumptions_digest(first.source_sha256, first.scenario_number,
+                                                                 initial.filing, owner, dated_periods))
+    return MissouriMarketCase(identity, initial, owner, dated_periods, tables)
 
 
 def _cents(value: Decimal) -> Decimal:
