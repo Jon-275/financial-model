@@ -123,6 +123,7 @@ def solve_oregon_ira_credit_funding(
     exact_traditional_capacity: Fraction | None = None,
     exact_cash: OregonIraExactCash | None = None,
     exact_marketplace: OregonIraExactMarketplace | None = None,
+    require_separated_margin: bool = False,
 ) -> OregonIraCreditFundingResult:
     """Find the first funded cent or exact endpoint, or the earliest best shortfall.
 
@@ -140,10 +141,15 @@ def solve_oregon_ira_credit_funding(
     Exact cash preserves brokerage and obligations through the search.
     With Marketplace coverage, supply exact cash together with the observed
     Marketplace amounts and prior year's inflation for the projected cutoff.
+    A sampled pre-distribution Medicare case requires separated state and cash comparisons.
     """
     if (not isinstance(pricer, OregonCandidatePricer) or not isinstance(cash, FundingInputs)
             or not isinstance(facts, OregonIraFundingFacts)):
         raise ValueError('Oregon IRA funding requires an annual pricer, funding inputs and explicit IRA owner facts.')
+    if (type(require_separated_margin) is not bool or require_separated_margin and
+            (exact_cash is None or not 65 <= pricer.primary_age <= 74 or pricer.year != 1964 + pricer.primary_age
+             or marketplace_coverage is not None or pricer.filing_status == 'MFJ' and pricer.spouse_age != pricer.primary_age)):
+        raise ValueError('Use the separate sampled cash check for the reviewed Medicare ages 65 through 74.')
     primary_age, spouse_age = _validated_ages(pricer, facts)
     ordinary = _dollars(facts.nonpension_household_income, 'nonpension household income')
     if ordinary != _dollars(pricer.income.ordinary_income, 'ordinary income'):
@@ -242,6 +248,8 @@ def solve_oregon_ira_credit_funding(
         if guideline is None:
             before = pricer.price(traditional_draw=distribution, conversion=0, realized_gain=0)
             household_income = before.federal.agi
+            if require_separated_margin:
+                _require_certified_state_chart(traditional, household_income, before, thresholds, chart_edges)
         else:
             # Confirmed ordinary cash and the fully taxable IRA draw are all
             # MAGI. Compute the inclusive eligibility tests before float tax.
@@ -286,6 +294,7 @@ def solve_oregon_ira_credit_funding(
         exact_aca_credit=premium if exact_marketplace is not None else None,
         exact_tax=(bind_joint_margin_tax(pricer, exact_marketplace.federal_index, owner_eligible=age_eligible)
                    if exact_marketplace is not None else None),
+        require_separated_margin=require_separated_margin,
     )
     brokerage, traditional, _ = selected.draws
     _, retirement_credit = price(traditional)
