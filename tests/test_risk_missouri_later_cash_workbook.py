@@ -148,6 +148,22 @@ class MissouriLaterCashWorkbookTests(TestCase):
                 self.assertEqual(workbook[cash]['B18'].value, verified_cents)
             verify_later_cash(saved, expected)
 
+    def test_linked_owner_and_required_draw_are_live_formula_inputs(self) -> None:
+        """Inspect the selected worksheet using the actual retained fictional source."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, case, prefix, rows = prepare_later_path(root)
+            raw = root / 'missouri-live-bounds.xlsx'
+            expected = author_missouri_later_cash(source, case, prefix, rows[:6], raw)
+            first_rmd = next(row for row in expected if row.distribution.minimum_draw_cents)
+            inputs, _, draw, _ = _names(first_rmd.rates.year)
+            with Workbook(raw) as authored:
+                self.assertIn('Missouri 2037 Cash', authored[inputs]['C31'].formula or '')
+                self.assertEqual(authored[inputs]['C32'].formula, 'MIN(C31,$B$39)')
+                self.assertEqual(authored[inputs]['B39'].value, 6_000_000)
+                self.assertIn('QUOTIENT(C31*10+B37-1,B37)', authored[inputs]['B36'].formula or '')
+                self.assertEqual(authored[draw]['J6'].formula, f"'{inputs}'!B36")
+
     def test_first_required_withdrawal_and_stale_prior_balance(self) -> None:
         """Check six new connected years, then withhold the first edited year and dependents."""
         with TemporaryDirectory() as directory:
@@ -163,13 +179,16 @@ class MissouriLaterCashWorkbookTests(TestCase):
             verify_later_cash(saved, expected, withheld_after=2036)
             first = next(row for row in expected if row.distribution.minimum_draw_cents)
             self.assertEqual(first.rates.year, 2038)
-            inputs, taxes, _, _ = _names(first.rates.year)
-            for sheet, address, edit in (
+            inputs, taxes, draw, _ = _names(first.rates.year)
+            for index, (sheet, address, edit) in enumerate((
                 (inputs, 'B36', lambda _: first.distribution.minimum_draw_cents),
                 (taxes, 'A48', lambda value: value + '+0'),
-            ):
-                with self.subTest(sheet=sheet, address=address):
-                    tampered = root / f'missouri-later-ira-{address}.xlsx'
+                (draw, 'U11', lambda _: '=AB11'),
+                (draw, 'U11', lambda value: value + '+0'),
+                (draw, 'U69', lambda _: 300_000),
+            )):
+                with self.subTest(sheet=sheet, address=address, case=index):
+                    tampered = root / f'missouri-later-ira-{index}-{address}.xlsx'
                     book = load_workbook(raw)
                     try:
                         book[sheet][address] = edit(book[sheet][address].value)

@@ -1,7 +1,7 @@
 """Author a guarded Excel tax and cash inspection of the reviewed Missouri 2032 close."""
 
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from hashlib import sha256
 from io import BytesIO
@@ -14,10 +14,10 @@ from missouri_2032_joint import Missouri2032JointSettlement
 from missouri_market_path import _worksheet_path_pricing
 from missouri_market_source import _workbook_bytes
 from missouri_exact_cash_workbook import _guard, _normalize, cash_payment_cells
-from missouri_ordered_intervals import interval_search_cells
+from missouri_ordered_intervals import _ordered_interval_pricing, interval_search_cells
 from missouri_trial1_proof import _formula_identity
 from missouri_two_year_worksheet import _BASIS_CELLS
-from missouri_worksheet import _INDEXED_FEDERAL, _calculation_cells
+from missouri_worksheet import _INDEXED_FEDERAL, _LIMIT, _calculation_cells
 from published_tax import FEDERAL_STANDARD_DEDUCTIONS_2027
 from risk_engine.missouri_annual import MissouriAnnualSettlement
 from risk_engine.missouri_exact_cash import CashAmount, FINE_PER_CENT, _DOLLAR_UNIT
@@ -105,7 +105,16 @@ def _joint_cash_sheets(
     balance = opening.owners[owner - 1].balance
     access = int(min(balance, inputs.requested_access).scaleb(2))
     spans = _worksheet_path_pricing(policy, tables, annual, access, seniors=(1, 2), split_cash=True).spans
-    search, span_inputs = interval_search_cells(case_sheet, tax_sheet, spans, age65_review=True, split_obligations=True)
+    required = None
+    if 'B36' in input_links:
+        # Precompute the dated chart breaks, then clip them to the live owner access and required draw.
+        ceiling = min(int(inputs.requested_access.scaleb(2)), _LIMIT * 100)
+        spans = _ordered_interval_pricing(
+            policy, tables, replace(annual, minimum_draw_cents=0), ceiling, confirmed_senior_owners=(1, 2),
+        ).spans
+        required = f"'{case_sheet}'!B36"
+    search, span_inputs = interval_search_cells(case_sheet, tax_sheet, spans, age65_review=True,
+                                               split_obligations=True, minimum_cents=required)
 
     entry: dict[str, object] = {
         'A1': f'Private Missouri Joint {year} continuation', 'A2': 'Original source SHA-256', 'B2': inputs.source_digest,
@@ -127,6 +136,10 @@ def _joint_cash_sheets(
         entry[f'{col}31'] = int(member.balance.scaleb(2))
         entry[f'{col}32'] = access if member.owner_number == owner else 0
         dollars.update({f'{col}12': f'={col}31/100', f'{col}13': f'={col}32/100'})
+    if required is not None:
+        owner_column = 'BC'[owner - 1]
+        entry.update({'A39': 'Reviewed withdrawal limit in cents', 'B39': ceiling})
+        input_links = {**input_links, f'{owner_column}32': f'=MIN({owner_column}31,$B$39)'}
     ref, tax, draw, cash = (f"'{name}'!" for name in sheets)
     approved = {cell: value for cell, value in entry.items() if cell[0] in 'BC'}
     identity = ','.join(
@@ -183,10 +196,15 @@ def _joint_cash_sheets(
     for row in range(27, 37):
         for col in 'ABC':
             calc.pop(f'{col}{row}', None)
-    span_rows = sorted({int(cell[1:]) for cell in span_inputs})
+    span_rows = sorted(int(cell[1:]) for cell in span_inputs if cell.startswith('V'))
     for row in span_rows:
-        bounds = ','.join(_guard(f'{col}{row}', span_inputs[f'{col}{row}']) for col in 'UV')
-        search[f'AA{row}'] = f'=AND({bounds})'
+        columns = ('AB', 'V') if required is not None else ('U', 'V')
+        bounds = [_guard(f'{col}{row}', span_inputs[f'{col}{row}']) for col in columns]
+        lower = f'U{row}'
+        if required is not None:
+            bound = f'AND({_authored_formula(lower, search[lower])},{lower}=MAX($J$6,AB{row}))'
+            bounds.append(f'IFERROR({bound},FALSE())')
+        search[f'AA{row}'] = f'=AND({",".join(bounds)})'
     anchors = f'AND({draw}AA{span_rows[0]}:AA{span_rows[-1]}),AND(M4:M{basis_row})'
     carry: dict[str, int] = {}
     for row, amount in ((11, opening.cash), (16, opening.tax_payable), (17, opening.bills_payable)):
