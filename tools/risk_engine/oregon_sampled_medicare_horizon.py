@@ -4,11 +4,16 @@ from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
 from math import ceil
+from types import MappingProxyType
 
-from .oregon_actual_paths import CombinedOregonPath, MarketYear, SettledMarketYear, _observed_cpi, _opening, settle_oregon_path
+from .oregon_actual_paths import (
+    CombinedOregonPath, FlexibleOregonPath, MarketYear, OregonHealthPricing, SettledMarketYear, _living_reduction,
+    _observed_cpi, _opening, settle_oregon_path,
+)
 from .oregon_calendar import OregonPolicyCalendar
 from .oregon_depleted_medicare import OregonMedicareCash, _dated_pricer, _medical_costs, _require_zero_surcharge, _retired_ira_return
 from .oregon_positive_ira_medicare import OregonMedicareBalances, OregonPositiveIraMedicareSettlement, _settle_medicare_cash
+from .paths import Guardrail
 from .tax import TaxTables
 
 
@@ -61,6 +66,7 @@ class OregonSampledMedicareYear:
     mandatory: Fraction
     opening: OregonMedicareBalances
     settlement: OregonPositiveIraMedicareSettlement
+    living_cut: Fraction = Fraction(0)
 
     @property
     def closing(self) -> OregonMedicareBalances:
@@ -77,6 +83,48 @@ class OregonSampledMedicareHorizon:
     filing: str
     marketplace: tuple[SettledMarketYear, ...]
     medicare: tuple[OregonSampledMedicareYear, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _FlexibleMedicarePlan:
+    """Pin the household, expenses and exact fixed-plan openings for every trial."""
+
+    household: CombinedOregonPath
+    costs: tuple[OregonMedicareCashYear, ...]
+    tables: TaxTables
+    calendar: OregonPolicyCalendar
+    confirm_owned_ira: bool
+    marketplace: FlexibleOregonPath
+    medicare_openings: tuple[Fraction, ...]
+    health: OregonHealthPricing | None
+
+
+def prepare_flexible_medicare_plan(
+    plan: CombinedOregonPath, baseline: tuple[MarketYear, ...], costs: tuple[OregonMedicareCashYear, ...], *,
+    guardrail: Guardrail, marketplace_living: tuple[Decimal, Decimal],
+    tables: TaxTables, calendar: OregonPolicyCalendar, confirm_owned_ira: bool = False,
+    health: OregonHealthPricing | None = None,
+) -> _FlexibleMedicarePlan:
+    """Price one fixed baseline and reuse its opening balances across sampled paths."""
+    if (not isinstance(tables, TaxTables) or not isinstance(guardrail, Guardrail)
+            or any(type(value) not in (int, float)
+                   for value in (guardrail.trigger, guardrail.cut, guardrail.flexible_share))
+            or type(marketplace_living) is not tuple or len(marketplace_living) != 2):
+        raise ValueError('Supply the reviewed Oregon tables, living budgets and flexible spending settings.')
+    fiscal_tables = TaxTables(MappingProxyType(dict(tables._cells)), tables.state_policy)
+    planned = continue_sampled_medicare_horizon(
+        plan, baseline, costs, tables=fiscal_tables, calendar=calendar, confirm_owned_ira=confirm_owned_ira, health=health,
+    )
+    start = Fraction(plan.opening_brokerage) + Fraction(plan.opening_ira)
+    first = planned.marketplace[0]
+    other = (Decimal(0), Decimal(0)) if health is None else health.marketplace_other_healthcare
+    for item, amount, medical in zip(plan.dated_cash, marketplace_living, other, strict=True):
+        living = _opening(amount, 'Marketplace living costs')
+        if living > Fraction(item.required_spending) - Fraction(item.actual_covered_premium) - Fraction(medical):
+            raise ValueError('Exclude Marketplace premiums from the flexible living budget.')
+    earlier = FlexibleOregonPath(guardrail, marketplace_living, (start, first.closing_brokerage + first.closing_ira))
+    openings = tuple(row.opening.brokerage + row.opening.ira for row in planned.medicare)
+    return _FlexibleMedicarePlan(plan, costs, fiscal_tables, calendar, confirm_owned_ira, earlier, openings, health)
 
 
 def _household_costs(year: OregonMedicareCashYear, filing: str) -> tuple[Fraction, Fraction]:
@@ -112,6 +160,7 @@ def _mandatory_amount(age: int, prior_close: Fraction) -> Fraction:
 def continue_sampled_medicare_horizon(
     plan: CombinedOregonPath, market: tuple[MarketYear, ...], costs: tuple[OregonMedicareCashYear, ...], *,
     tables: TaxTables, calendar: OregonPolicyCalendar, confirm_owned_ira: bool = False,
+    flexible: _FlexibleMedicarePlan | None = None, health: OregonHealthPricing | None = None,
 ) -> OregonSampledMedicareHorizon:
     """Settle 2027 onward with dated low-MAGI Medicare.
 
@@ -136,7 +185,16 @@ def continue_sampled_medicare_horizon(
     calendar.require_coverage(years[0], years[-1])
     if len(costs) > 10:
         _verify_required_distribution_table(tables)
-    history = settle_oregon_path(plan, market[:2], tables=tables, calendar=calendar, sampled_cpi=True, sampled_ira=True)
+    flex = None
+    if flexible is not None:
+        if (not isinstance(flexible, _FlexibleMedicarePlan) or flexible.household != plan or flexible.costs != costs
+                or flexible.tables != tables or flexible.calendar != calendar
+                or flexible.confirm_owned_ira != confirm_owned_ira or flexible.health != health):
+            raise ValueError('Use the fixed Oregon comparison for the same household, budgets and fiscal policy.')
+        flex = flexible.marketplace
+    history = settle_oregon_path(
+        plan, market[:2], tables=tables, calendar=calendar, sampled_cpi=True, sampled_ira=True, flex=flex, health=health,
+    )
     first_path, previous_path = history[0].sampled_cpi, history[-1].sampled_cpi
     if first_path is None or previous_path is None:
         raise ValueError('Retain the actual sampled Marketplace prices for the Medicare carry.')
@@ -151,7 +209,7 @@ def continue_sampled_medicare_horizon(
     opening = OregonMedicareBalances(prior.closing_brokerage, prior.closing_ira, prior.unpaid_tax, prior.unpaid_spending)
     exact_tax_lineage = prior.quote.exact_tax_due is not None
     rows = []
-    for observation, year in zip(market[2:], costs, strict=True):
+    for index, (observation, year) in enumerate(zip(market[2:], costs, strict=True)):
         living, healthcare = _household_costs(year, plan.filing)
         ira_return = _retired_ira_return(observation, sampled=True)
         price *= 1 + _observed_cpi(observation.inflation)
@@ -162,15 +220,20 @@ def continue_sampled_medicare_horizon(
         spouse_age = age if plan.filing == 'MFJ' else None
         pricer = _dated_pricer(year.year, age, tables, calendar, 0., float(federal_factor),
                                filing=plan.filing, spouse_age=spouse_age)
-        medical = healthcare * price
-        spending = living * price + medical
+        medical = (healthcare * price if health is None else
+                   max(healthcare, Fraction(health.minimum_healthcare)) * health.index(index + 3, price))
+        living *= price
+        cut = Fraction(0) if flexible is None else _living_reduction(
+            flexible.marketplace.guardrail, opening.brokerage + opening.ira, flexible.medicare_openings[index], living,
+        )
+        spending = living - cut + medical
         mandatory = _mandatory_amount(age, opening.ira) if age >= 75 else None
         settled = _settle_medicare_cash(pricer, opening, spending, ira_return, sampled=True,
                                         traditional_owner=plan.ira_owner, mandatory=mandatory,
                                         exact_federal_index=federal_factor if exact_tax_lineage else None)
         exact_tax_lineage = settled.quote.exact_tax_due is not None
         row = OregonSampledMedicareYear(observation, age, lookback, price, federal_factor, medical, spending,
-                                       mandatory or Fraction(0), opening, settled)
+                                       mandatory or Fraction(0), opening, settled, cut)
         rows.append(row)
         magi[year.year] = settled.quote.exact_traditional_draw
         opening = row.closing
