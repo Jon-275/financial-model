@@ -23,6 +23,11 @@ from .oregon_tax import OregonIncomeBasis, _amount, _federal_agi_boundaries, _in
 from .tax import YearTax
 
 
+# The established chart guard allows $0.000002 at the $10m income limit.
+# Continue to separate certified signs from this band after exact cash and ACA pricing.
+_OREGON_PRECISION_BUFFER = Fraction(2, 1_000_000)
+
+
 @dataclass(frozen=True, slots=True)
 class OregonSignedFundingResult:
     """Selected actual draws, basis, tax quote and unrounded cash settlement."""
@@ -81,6 +86,7 @@ class _Quote:
     gain: Fraction
     tax: OregonFundingTax
     margin: Fraction
+    exact_tax_due: Fraction | None
 
 
 def _dollars(value: object, label: str) -> Fraction:
@@ -196,7 +202,7 @@ def _near_par_chart_ranks(
     # at the domain scale. A quote two error bounds below or above the edge
     # certifies all earlier or later ranks by mathematical monotonicity,
     # even if the quotes within the band are not themselves monotone.
-    buffer = 2e-6
+    buffer = float(_OREGON_PRECISION_BUFFER)
     before = _first_true(lo, hi, lambda rank: offset(rank) >= -buffer)
     if before is None or offset(lo) > buffer:
         return None
@@ -287,8 +293,12 @@ def solve_oregon_signed_funding(
 def _solve_quoted_funding(
     pricer: OregonCandidatePricer, plan: _DrawPlan, price: Callable[[Fraction, Fraction], OregonFundingTax], *,
     exact_ordinary_fpl: Fraction | None = None,
-) -> tuple[OregonSignedFundingResult, Fraction]:
-    """Search after the slope check and retain the exact selected IRA amount."""
+    exact_ordinary: Fraction | None = None,
+    exact_aca_credit: Callable[[Fraction], Fraction] | None = None,
+    exact_tax: Callable[[Fraction, Fraction, Fraction, OregonFundingTax], Fraction | None] | None = None,
+    require_separated_margin: bool = False,
+) -> tuple[OregonSignedFundingResult, _Quote]:
+    """Search after the slope check and retain the exact selected cash quote."""
     joint = pricer.filing_status == 'MFJ'
     forecast = pricer.income_forecast
     chart = ((forecast.joint_chart if joint else forecast.single_chart) if forecast else
@@ -299,21 +309,25 @@ def _solve_quoted_funding(
     # In every cash-producing phase, apart from captured jumps, one dollar
     # yields at least $1 - .89 - .099 if income rises and at least $1 if it
     # falls. Use exact cash and the existing binary64 tax quote as supplied.
+    ordinary = Fraction(str(pricer.income.ordinary_income)) if exact_ordinary is None else exact_ordinary
+
     @cache
     def quote(request: Fraction) -> _Quote:
         """Apply the exact balances and price the resulting candidate."""
         brokerage, traditional, roth = plan.draws(request)
         gain = brokerage * plan.gain_share
         tax = price(traditional, gain)
-        margin = (plan.fixed_cash + brokerage + traditional + roth
-                  + Fraction(str(tax.premium_credit)) - Fraction(str(tax.tax_due)))
-        return _Quote((brokerage, traditional, roth), gain, tax, margin)
+        credit = Fraction(str(tax.premium_credit)) if exact_aca_credit is None else exact_aca_credit(traditional)
+        exact = exact_tax(ordinary + traditional, traditional, credit, tax) if exact_tax is not None else None
+        liability = Fraction(str(tax.tax_due)) if exact is None else exact
+        margin = plan.fixed_cash + brokerage + traditional + roth + credit - liability
+        if (exact_aca_credit is not None or require_separated_margin) and exact is None and abs(margin) <= _OREGON_PRECISION_BUFFER:
+            raise ValueError(f'Oregon {pricer.year} sampled inflation cannot certify the funding margin at tax precision.')
+        return _Quote((brokerage, traditional, roth), gain, tax, margin, exact)
 
     def rank_tax(rank: int) -> OregonFundingTax:
         """Quote the account and tax state of a whole-cent request."""
         return quote(Fraction(rank, 100)).tax
-
-    ordinary = Fraction(str(pricer.income.ordinary_income))
 
     def rank_ordinary_magi(rank: int) -> Fraction:
         """Read exact MAGI for the confirmed ordinary-income at-cost path."""
@@ -358,4 +372,4 @@ def _solve_quoted_funding(
         float(chosen), float(brokerage), float(traditional), float(roth), float(selected.gain),
         float(brokerage - selected.gain), selected.tax, float(selected.margin), selected.margin >= 0,
     )
-    return result, traditional
+    return result, selected

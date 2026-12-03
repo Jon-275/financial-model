@@ -214,3 +214,54 @@ Mac Excel 16.115.26112215 recalculated, saved and reopened four fictional cases 
 | 2028-opening-rollover | `1afc1c64829d9aed412c33e98d464a5ed1722834ac5ef3db114d232f5a58e169` | `2ec6e649dbc9c6d6d5e28b17b2a57a920009502f29c346d3eee3d0f748975af6` |
 | 2028-tax-limited | `59e61bc214791d50dea721a592e8271cb9a579289eb2d9c7d44e5a2be34747ba` | `6780950dcf4606010707da6b8dab2887ac7629dda9fc9b93b76328706faaeb9e` |
 | opening-ira-refusal | `caed381b2191b21f6de963b3820b8f5dbc06db2db5ab09ede95bee27ab0f7fa9` | `7e3293a2db7ef98fdc5f826bb2163586bb447b494e9b4693b28349b77e52e8a8` |
+
+## Link the two dated settlements
+
+The separate two-year mode links the prior closing unpaid tax, unpaid
+expenses, brokerage basis, and full IRA balance into the next opening.
+The second year consumes unrounded cash balances and obligations. The
+opening IRA uses exact $0.0001 units from the first year's certified
+draw. The next IRA access limit is capped at that opening holding. The
+2028 tax quote uses the selected income from the same funding calculation.
+
+When the first year has an unrounded brokerage deposit, the second year
+checks that the corresponding account endpoints and reachable tax cuts
+are comfortably away from whole-cent request ranks. This protects the
+first funded cent, the best shortfall and the inclusive ACA cutoff against
+uncertainty in that fractional balance. When 2027 income proves that both
+income tax and Marketplace credit are zero, the ledger can reconstruct the
+closing brokerage from its exact cash inputs. The next year can then price
+whole-cent endpoints and cutoff crossings directly. Invalid years and
+unproved comparisons withhold the affected settlement and its carry.
+
+### Mac Excel checks for linked settlements
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened five fictional workbooks on November 30, 2026. The independent replay matched the brokerage deposit, the Joint unpaid tax, and the exact cash carried into the next year near a Marketplace cutoff. Excel withheld 2028 if 2027 had not settled or the opening carry was too close to a funding boundary. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| single-brokerage | `98a6d480551624ef24724ad6b04e5833fd84e3815a4eb084b57189cd9eeefddb` | `f995bc51b6bcbaf61139b3cac4c1351623feb5f965188f3aa6ca23d382da9875` |
+| joint-arrears | `b4739963c8cec857c5b4feeb850bb5f7becf0e0ba71372b5c712013b19534051` | `61865a51c6160b211128d198ea8f9938a5c5a435ecd298259515f421946bb079` |
+| single-cutoff | `7eb97d701e2d897fecd12a0bf969cdbd393bbef5da8de557e977606c20f30d88` | `94589304237c62267b666d9b7a89cb0f3701603aad2ce793b851bc0baf0e404c` |
+| invalid-prior | `59c59be660562aaca591224c27c77890ab5daa74794136f258da31d3ae9c65a8` | `fdc479554d50c3408bf5765121435840687baa0adedb1c88a25d6ff9f335cd62` |
+| ambiguous-cutoff | `6ef5eb2441979b7df6a5e4088791a2befe2a7b51a48aec6c7365cc46c714c2ba` | `8141227a95eb7b4a20d3e0520c8c2ea550263e349003840fa318c7f7d9661189` |
+
+## Admit a shared ordered workbook
+
+The combined intake reads the selected physical **Plan Inputs** and **State
+Details** cells from its versioned macro-free workbook. It verifies the
+field links and dates, the federal and Oregon schedules, owner and ages,
+and the selected investment assumptions. Its two years cover already-retired
+households before Medicare. The tax confirmation covers full-year Oregon
+residency and standard deductions in both years. The path excludes payroll, Social Security, loss carryover,
+conversions, HSA or Roth. Both years need a confirmed Marketplace adult.
+Gross healthcare includes enrolled premiums and out-of-pocket amounts.
+Only confirmed members contribute to the credit and determine the benchmark.
+
+Recurring ordinary cash and retirement spending follow general inflation.
+Healthcare follows its separate inflation field or uses general inflation
+when that field is blank. Enter one-time expenses in opening-year dollars.
+The model adjusts each amount for general inflation in the year you select.
+The adapter requires exact amounts in the destination's
+four-decimal input domain. The 2028 opening facts come from the prior year's
+settlement. The adapter keeps those formulas in place.

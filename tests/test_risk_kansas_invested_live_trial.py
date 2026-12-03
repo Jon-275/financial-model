@@ -22,6 +22,7 @@ from risk_engine.tax import KansasTaxInputs, TaxTables
 from test_risk_kansas_dated_settlement import ROOT, SOFFICE
 from test_risk_kansas_positive_brokerage import ALLOCATION, DIVIDENDS, FEE, INTEREST
 from test_risk_kansas_signed_brokerage import RETIRED_JOINT, RETIRED_SINGLE
+from test_risk_kansas_social_security import published_inclusion
 from test_risk_kansas_standard_stresses import IDENTITY, MEANS, MIX, SETTINGS, VOLATILITIES
 from test_risk_kansas_variable_cpi import tamper_formula
 from workbook_recalc import recalculate
@@ -91,12 +92,19 @@ def _seeded_market(inputs: dict, code: int, settings: dict) -> MarketPath:
                              persistence=settings['B34'], lower=settings['B35'], upper=settings['B36'])
 
 
+def kansas_standard_deduction(age: float, spouse: float, *, single: bool) -> int:
+    """Calculate the Kansas standard deduction from the ages in this tax year."""
+    if single:
+        return 12_765 + 850 * (age >= 65)
+    return 26_560 + 700 * ((age >= 65) + (spouse >= 65))
+
+
 def reference(tables: TaxTables, inputs: dict, code: int, settings: dict, baseline: list[Settlement] | None = None,
               *, path: MarketPath | None = None, divisors: dict[int, float] | None = None,
               medicare: LegacyMedicare | None = None) -> list[Settlement]:
     """Reprice market returns, invested basis and Schedule D carry without reading Excel."""
     path = path or _seeded_market(inputs, code, settings)
-    price, unpaid = 1., 0.
+    price, unpaid, benefit_index = 1., 0., 0.
     medical_floor = {2206: 18_000, 2207: 25_000}.get(code, 0)
     flexible = 1001 <= code <= 2000 or 2101 <= code <= 2113
     balance, basis, tradition, carry = (inputs[key] for key in ('D25', 'D51', 'D26', 'D127'))
@@ -110,12 +118,16 @@ def reference(tables: TaxTables, inputs: dict, code: int, settings: dict, baseli
         pension, exempt = ((inputs['D52'] * price, inputs['D149'] * price)
                            if inputs['D87'] <= age <= inputs['D88'] else (0., 0.))
         budget = inputs['D37'] * price
+        benefit = 0.
+        if inputs['D44'] and age >= inputs['D45']:
+            benefit_index = max(benefit_index, price)
+            benefit = inputs['D44'] * benefit_index
         lookback = output[step - 3].projection['AK'] if step >= 3 else 0.
         surcharge = medicare.surcharge(magi=lookback, index=price, single=single, age=age, spouse=spouse) if medicare else 0.
         medical = max(0., medical_floor * (1 + inputs['B132']) ** step - surcharge)
         interest, dividends = balance * INTEREST, balance * DIVIDENDS
         assumptions = KansasTaxInputs(
-            ordinary_income=pension, investment_interest=interest, qualified_dividends=dividends,
+            ordinary_income=pension, social_security=benefit, investment_interest=interest, qualified_dividends=dividends,
             opening_federal_loss=carry, full_year_kansas_resident=True, standard_deduction=True,
             matches_federal_capital_basis=True, unsupported_items=(),
             federal_taxable_kansas_exempt_retirement=exempt, federal_taxable_us_obligation_interest=0,
@@ -135,7 +147,7 @@ def reference(tables: TaxTables, inputs: dict, code: int, settings: dict, baseli
             if divisors is None:
                 raise ValueError('The fictional retired owner needs an approved RMD divisor.')
             rmd = tradition / divisors[owner_age]
-        cash = FundingInputs(pension, budget - cut + medical + surcharge + unpaid, 0, 0, balance, tradition, 0,
+        cash = FundingInputs(pension + benefit, budget - cut + medical + surcharge + unpaid, 0, 0, balance, tradition, 0,
                              rmd, 0, tradition, ratio, 0, 1, False)
         settled = solve_funding(fiscal, assumptions, cash)
         unpaid = max(0., -settled.margin)
@@ -144,12 +156,15 @@ def reference(tables: TaxTables, inputs: dict, code: int, settings: dict, baseli
         gain = draw - removed
         schedule_d = gain - carry
         capital = max(-3000., schedule_d)
-        agi = pension + settled.traditional_draw + interest + dividends + capital
+        prior_income = pension + interest + dividends
+        provisional = prior_income + settled.traditional_draw + capital
+        inclusion = published_inclusion(benefit, provisional, single=single) if benefit else 0.
+        agi = provisional + inclusion
         claimed = max(0., -capital)
         used_loss = min(claimed, max(0., agi - fiscal.federal_deduction + claimed))
         carry = max(0., -schedule_d - used_loss)
-        age_extra = 850 * (age >= 65) if single else 700 * ((age >= 65) + (spouse >= 65))
-        taxable = max(0., agi - exempt - age_extra - (12_765 if single else 26_560))
+        deduction = kansas_standard_deduction(age, spouse, single=single)
+        taxable = max(0., agi - inclusion - exempt - deduction)
         band = 23_000 if single else 46_000
         state_tax = .052 * min(taxable, band) + .0558 * max(0., taxable - band)
         deposit = max(0., settled.margin)
@@ -158,9 +173,9 @@ def reference(tables: TaxTables, inputs: dict, code: int, settings: dict, baseli
         basis = basis - removed + reinvested if balance > 0 else 0.
         tradition = (tradition - settled.traditional_draw) * (1 + ira_net)
         output.append(Settlement(
-            {'B': year, 'C': age, 'D': spouse, 'H': price, 'S': rmd, 'V': draw,
-             'W': settled.traditional_draw, 'AC': interest,
-             'AE': gain, 'AF': dividends, 'AK': agi, 'AS': taxable, 'AT': state_tax, 'AV': settled.tax.total_tax,
+            {'B': year, 'C': age, 'D': spouse, 'H': price, 'N': benefit, 'O': pension, 'S': rmd,
+             'V': draw, 'W': settled.traditional_draw, 'AC': interest, 'AE': gain, 'AF': dividends,
+             'AH': provisional + benefit/2, 'AI': inclusion, 'AK': agi, 'AS': taxable, 'AT': state_tax, 'AV': settled.tax.total_tax,
              'BC': balance, 'BD': basis, 'BE': tradition, 'BH': balance + tradition,
              'BV': capital, 'BW': carry, 'BY': 0., 'CE': removed, 'CF': reinvested},
             {'A': year, 'F': cpi, 'G': price, 'J': price, 'AA': market_net, 'AB': ira_net, 'AE': cut},

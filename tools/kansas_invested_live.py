@@ -11,7 +11,8 @@ import tax_policy
 from kansas_annual_preview import FIRST_CASH_ROW, SAVED_UNAVAILABLE, horizon_age_check
 from kansas_market_receipt import CPI_MODE
 from state_policy import (
-    KANSAS_BROKERAGE_FACTS_ROW, KANSAS_INVESTED_LIVE_PREVIEW_SCHEMA, KANSAS_INVESTED_STRESS_PREVIEW_SCHEMA,
+    KANSAS_BROKERAGE_FACTS_ROW, KANSAS_INVESTED_BENEFIT_TRIAL_SCHEMA,
+    KANSAS_INVESTED_LIVE_PREVIEW_SCHEMA, KANSAS_INVESTED_STRESS_PREVIEW_SCHEMA,
     KANSAS_PREVIEW_INPUT_ROWS,
     WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_SCHEMA_CELL,
 )
@@ -57,7 +58,38 @@ def _prior_carry_check(row: int) -> str:
     return f'AND(COUNT({prior},{source})=2,{prior}={source})'
 
 
-def inspection_formula(inspection: str, standard_selector: str | None = None) -> str:
+def _benefit_inputs() -> str:
+    """Require the same literal-confirmed benefit and claim age in the cloned Inputs."""
+    benefit, trial_benefit = 'Inputs!$B$44', 'Trial_Inputs!$B$44'
+    claim, trial_claim = 'Inputs!$B$45', 'Trial_Inputs!$B$45'
+    return (f'AND(ISNUMBER({trial_benefit}),_xlfn.ISFORMULA({trial_benefit}),'
+            f'{trial_benefit}={benefit},IF({benefit}=0,TRUE(),'
+            f'AND(ISNUMBER({trial_claim}),_xlfn.ISFORMULA({trial_claim}),{trial_claim}={claim})))')
+
+
+def _benefit_year(row: int) -> str:
+    """Check the selected CPI path and the benefit's post-claim high-water mark.
+
+    The enclosing trial_scope compiler maps the logical references to trial sheets.
+    """
+    age, price, index, amount = (f'Projection!${column}${row}' for column in ('C', 'G', 'CG', 'N'))
+    claim, benefit = 'Inputs!$B$45', 'Inputs!$B$44'
+    prior, market = f'Projection!$CG${row-1}', f'Market_Paths!$G${row+1}'
+    linked = f'Market_Paths!$AG${row+1}'
+    expected = f'IF({age}<={claim},{market},MAX({prior},{market}))'
+    return (
+        f'AND(_xlfn.ISFORMULA({amount}),ISNUMBER({amount}),'
+        f'IF({benefit}=0,{amount}=0,'
+        f'AND({age}=Inputs!$B$8+{row-5},COUNT({index},{price},{linked})=3,'
+        f'{price}={market},{index}={linked},_xlfn.ISFORMULA({index}),'
+        f'IF({age}>{claim},ISNUMBER({prior}),TRUE()),'
+        f'ABS({index}-{expected})<=0.000000000001*MAX({index},{expected}),'
+        f'ABS({amount}-IF({age}>={claim},{benefit}*{index},0))'
+        f'<=0.000000000001*MAX(1,{amount},{benefit}*{index}))))'
+    )
+
+
+def inspection_formula(inspection: str, standard_selector: str | None = None, *, social_security: bool = False) -> str:
     """Require matched opening facts before the trial starts calculating."""
     facts_row = KANSAS_BROKERAGE_FACTS_ROW
     residence, exempt_pension = KANSAS_PREVIEW_INPUT_ROWS
@@ -79,6 +111,7 @@ def inspection_formula(inspection: str, standard_selector: str | None = None) ->
         (selector, f'"{selection_tip}"'),
         (CPI_MODE, '"Choose fixed or variable inflation"'),
         (matched, '"Check Kansas brokerage tax facts"'),
+        *(((_benefit_inputs(), '"Check Kansas trial benefit and claim age"'),) if social_security else ()),
         (horizon_age_check('$F$3'), '"Check the ages and survivor settings"'),
     )
     gate = inspection.removeprefix('=')
@@ -87,34 +120,42 @@ def inspection_formula(inspection: str, standard_selector: str | None = None) ->
     return f'=IFERROR({gate},"Check Kansas trial inputs")'
 
 
-def fiscal_scope(row: int, facts: KansasWorksheetInputs) -> str:
+def fiscal_scope(row: int, facts: KansasWorksheetInputs, *, social_security: bool = False) -> str:
     """Verify the active market row and its exact consumed prior loss before settlement."""
     carry = _prior_carry_check(row)
-    guard = replace(facts, supported_items=f'AND({facts.supported_items},{_market_row_check(row)},{carry})')
+    checks = (facts.supported_items, _market_row_check(row), carry)
+    if social_security:
+        checks += (_benefit_year(row),)
+    guard = replace(facts, supported_items=f'AND({",".join(checks)})')
     return kansas_variable_cpi.trial_scope(row, guard)
 
 
 def configure(model: ModuleType, years: dict[int, KansasWorksheetInputs], inspection: str, *,
-              standard_selector: str | None = None, native: bool = False) -> None:
+              standard_selector: str | None = None, native: bool = False, social_security: bool = False) -> None:
     """Verify each selected Kansas trial row and expose results only for a complete path."""
     put = model.put
     facts_row = KANSAS_BROKERAGE_FACTS_ROW
     put('Trial_Inputs', f'A{facts_row}', f'=Inputs!A{facts_row}', 'label')
     put('Trial_Inputs', f'B{facts_row}', f'=Inputs!B{facts_row}', 'input_active')
-    put('Market_Paths', 'AL4', inspection_formula(inspection, standard_selector), 'report_caption')
+    if social_security and (native or standard_selector is None):
+        raise ValueError('Use the dedicated macro-free benefit trial with the standard selector.')
+    put('Market_Paths', 'AL4', inspection_formula(inspection, standard_selector, social_security=social_security), 'report_caption')
     if not native:
         schema = (KANSAS_INVESTED_STRESS_PREVIEW_SCHEMA if standard_selector is not None
                   else KANSAS_INVESTED_LIVE_PREVIEW_SCHEMA)
+        if social_security:
+            schema = KANSAS_INVESTED_BENEFIT_TRIAL_SCHEMA
         put('Market_Paths', 'AL3', SAVED_UNAVAILABLE, 'report_caption')
         put('Market_Paths', 'BB3', '', 'note')
         put('Tax_Tables', WORKBOOK_STATE_POLICY_SCHEMA_CELL, schema, 'note')
         put('Risk_Data', 'Z1', 'invalid')
         put('Risk_Data', 'Z2', schema, 'note')
+    columns = _FINANCIAL_PROJECTION_COLUMNS + (('AH', 'AI', 'AK') if social_security else ())
     for row, facts in years.items():
         address = kansas_variable_cpi.funding_check_address(row)
-        put('Trial_Funding_Calc', address, fiscal_scope(row, facts), 'note')
+        put('Trial_Funding_Calc', address, fiscal_scope(row, facts, social_security=social_security), 'note')
         ready = kansas_variable_cpi.fiscal_ready(row)
-        for column in _FINANCIAL_PROJECTION_COLUMNS:
+        for column in columns:
             field = f'{column}{row}'
             value = model.cells['Trial_Projection'][field].removeprefix('=')
             put('Trial_Projection', field, f'=IF({ready},{value},"")')

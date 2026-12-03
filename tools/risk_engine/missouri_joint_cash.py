@@ -74,7 +74,7 @@ def _settle_missouri_joint_cash(
     basis: MissouriFundingBasis, tables: TaxTables, income: MissouriFundingInputs,
     owners: tuple[MissouriOwnerDraw, MissouriOwnerDraw], *, first_owner: int,
     cash_before_draw_cents: int, bills_due_cents: int,
-    cash_adjustment: Decimal = Decimal(0), capture_intervals: bool = False,
+    cash_adjustment: Decimal = Decimal(0), capture_intervals: bool = False, minimum_draw_cents: int = 0,
 ) -> Missouri2027CashSettlement:
     """Find the first funded or earliest best-margin cent for a restricted Joint plan.
 
@@ -116,6 +116,10 @@ def _settle_missouri_joint_cash(
     opening = _quote_missouri_forecast_owner_draws(basis, 'MFJ', tables, income, owners)
     chart = basis if isinstance(basis, MissouriBracketForecast) else basis.state_chart
     first_limit = limits[first_owner - 1]
+    if type(minimum_draw_cents) is not int or not 0 <= minimum_draw_cents <= first_limit:
+        raise ValueError('The required draw exceeds the first owner’s accessible whole cents.')
+    if minimum_draw_cents and limits[2 - first_owner]:
+        raise ValueError('The required draw search uses one traditional account owner.')
 
     def draws(cents: int) -> tuple[int, int]:
         """Keep the owner-specific cent counts in the original filer order."""
@@ -138,6 +142,7 @@ def _settle_missouri_joint_cash(
     evidence: list[CashIntervalEvidence] = []
     selected, selected_margin = select_cash_cent(
         _joint_spans(chart, first_limit, capacity, quote), margin, evidence=evidence if capture_intervals else None,
+        minimum_cents=minimum_draw_cents,
     )
     return Missouri2027CashSettlement(
         first_owner, cash_before_draw_cents, bills_due_cents, draws(selected), selected_margin,

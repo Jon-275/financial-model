@@ -398,6 +398,12 @@ Mac Excel 16.115.26112215 recalculated, saved and reopened the five annual-previ
 
 The next private shared preview adds Kansas trial inspection with fixed inflation. Calc independently matched a Single inflation stress, a Joint paired path, and Single required distributions through age 105. The preview withheld Kansas variable inflation and kept the Florida variable path available. Saved market results remain unavailable.
 
+### Shared Kansas and Oregon trial preview
+
+The private ordered workbook can inspect Oregon Marketplace cases and Kansas trial paths with variable inflation. The Kansas trial verifies each year's CPI against the previous cumulative index and the selected market path before it prices funding. A corrupt index leaves the affected cash amount blank and withholds the whole trial result. Calc matched the independent Kansas and Oregon prices. It also kept Florida separate when both sets of unused state facts were invalid. This preview keeps saved market results disabled.
+
+The next private build adds separate Kansas and Oregon policy receipts to the shared preview. Calc checks the active Kansas policy figures and cash years, rejects altered figures and a stale exemption receipt, and keeps Oregon available when the unused Kansas figures are invalid. Matching a fiscal receipt does not enable saved market results.
+
 ## Build in this order
 
 1. **State contract and Texas.** Define a new version for the expanded policy catalog. Resolve exact scenario codes to approved policies. Carry the selected code, policy version and filing profile through annual funding, the independent calculation, trial controls, saved results and reporting. Preserve the readers and runtime rules for published workbook formats. Verify Texas against Florida with identical assumptions and prove the state change makes the previous market run stale.
