@@ -11,7 +11,9 @@ from model_plan import _arguments
 from package_macro import package_macro
 from risk_engine.oregon_actual_paths import MarketYear
 from state_catalog import ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA
-from test_risk_oregon_sampled_cpi_comparison import SHEET as PROPOSALS, fixture as comparison_fixture
+from test_risk_oregon_sampled_cpi_comparison import (
+    SHEET as PROPOSALS, assert_readable_preview, fixture as comparison_fixture,
+)
 from test_risk_oregon_live_trial import kansas, oregon
 from test_risk_oregon_variable_cpi import OregonVariableCpiTests as _Reference
 from xlsx_read import Workbook, scan_errors
@@ -99,6 +101,7 @@ class OregonAutomaticSampledCpiTests(TestCase):
         with TemporaryDirectory(prefix='oregon-automatic-cpi-') as folder:
             root=Path(folder)
             source=oregon.build(root/'build',OPTION)
+            assert_readable_preview(self,source,SHEET)
             with self.assertRaisesRegex(ValueError,'macro-free'):
                 package_macro(source,root/'refused.xlsm',state_filing_preflight=True)
             cases={label:fixture(label) for label in ('single','joint','fractional')}

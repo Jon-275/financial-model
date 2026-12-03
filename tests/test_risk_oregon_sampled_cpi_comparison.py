@@ -6,6 +6,8 @@ from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 from model_plan import _arguments
 from package_macro import package_macro
@@ -13,12 +15,20 @@ from risk_engine.oregon_actual_paths import MarketYear
 from state_catalog import ORDERED_OREGON_SAMPLED_CPI_SCHEMA
 from test_risk_oregon_live_trial import entered, kansas, oregon
 from test_risk_oregon_variable_cpi import OregonVariableCpiTests as _Reference
-from xlsx_read import Workbook, scan_errors
+from xlsx_read import Workbook, q, scan_errors, sheet_parts
 
 
 OPTION = '--test-ordered-oregon-sampled-cpi-comparison'
 SHEET = 'Oregon CPI Comparison'
 CASES = {'single': ('Single',19000,(32579,33206)), 'joint': ('MFJ',31250,(386227,181612))}
+
+
+def assert_readable_preview(unit: TestCase, source: Path, sheet: str) -> None:
+    """Reserve space for the result labels and both precise year columns."""
+    with ZipFile(source) as archive:
+        worksheet = ElementTree.fromstring(archive.read(sheet_parts(archive)[sheet]))
+    columns = {node.get('min'): node.get('width') for node in worksheet.iter(q('col'))}
+    unit.assertEqual(tuple(columns.get(column) for column in ('1','2','3')),('40','24','24'))
 
 
 def fixture(label: str) -> dict:
@@ -97,6 +107,7 @@ class OregonSampledCpiComparisonTests(TestCase):
         with TemporaryDirectory(prefix='oregon-sampled-cpi-') as directory:
             root=Path(directory)
             source=oregon.build(root/'build',OPTION)
+            assert_readable_preview(self,source,SHEET)
             with self.assertRaisesRegex(ValueError,'macro-free'):
                 package_macro(source,root/'refused.xlsm',state_filing_preflight=True)
             samples={label:fixture(label) for label in CASES}
