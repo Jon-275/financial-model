@@ -1365,6 +1365,17 @@ This test covers an individual probe and its account allocation. A shared
 funding search must use the validated quote for every evaluated request
 and independently reconcile the selected draw and unpaid amounts.
 
+The candidate binding test uses the common account formulas and matches
+each candidate's dated year, filing, owner, coverage and ordinary income
+to the verified facts. It checks the inclusive cutoff and its neighboring
+requests, exact account endpoints, and fractional brokerage carried from
+an earlier year. A separate check blocks a region when any required quote
+or its reachability proof is unresolved.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_probe_binding
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use
