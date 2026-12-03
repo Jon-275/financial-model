@@ -1,9 +1,11 @@
 """Exercise the fixed-trial mount and its exact evidence binding."""
 
 from hashlib import sha256
+from os import link
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from lxml import etree as E
@@ -47,6 +49,28 @@ class MissouriTrial1InspectionTests(TestCase):
             with self.assertRaisesRegex(ValueError, 'recalculated calibration'):
                 mount_missouri_trial1_inspection(draft, trial, mounted,
                                                 **(hashes | {'calibration_sha256': sha256(draft.read_bytes()).hexdigest()}))
+            write = ZipFile.writestr
+
+            def fail_late(book: ZipFile, part: str, payload: bytes) -> None:
+                """Interrupt the final worksheet copy after earlier parts have been written."""
+                if part == f'xl/worksheets/moFixedTrial1{len(TRIAL_SHEETS) - 1}.xml':
+                    raise OSError('interrupted ZIP write')
+                write(book, part, payload)
+
+            with patch.object(ZipFile, 'writestr', fail_late), self.assertRaisesRegex(OSError, 'interrupted ZIP write'):
+                mount_missouri_trial1_inspection(calibration, trial, mounted, **hashes)
+            self.assertFalse(mounted.exists())
+
+            def concurrent_write(staged: Path, destination: Path) -> None:
+                """Create a competing destination immediately before the atomic installation."""
+                self.assertTrue(staged.is_file())
+                destination.write_bytes(b'other build')
+                link(staged, destination)
+
+            with patch('missouri_trial1_inspection.link', concurrent_write), self.assertRaises(FileExistsError):
+                mount_missouri_trial1_inspection(calibration, trial, mounted, **hashes)
+            self.assertEqual(mounted.read_bytes(), b'other build')
+            mounted.unlink()
             mount_missouri_trial1_inspection(calibration, trial, mounted, **hashes)
             with Workbook(mounted) as book, ZipFile(calibration) as original, ZipFile(mounted) as joined:
                 self.assertEqual(book[CONTEXT]['B4'].value, INSPECTION)

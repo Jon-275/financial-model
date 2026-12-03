@@ -3,8 +3,10 @@
 import argparse
 from hashlib import sha256
 from io import BytesIO
+from os import link
 from pathlib import Path
 from re import fullmatch
+from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from lxml import etree as E
@@ -136,11 +138,14 @@ def mount_missouri_trial1_inspection(
             _promote(_cell(sheet, address))
         changes = _append_sheets(base, donor, incoming)
         changes.update({existing[CONTEXT]: pack(context), existing['Risk_Data']: pack(risk)})
-        with ZipFile(output, 'x', ZIP_DEFLATED, compresslevel=5) as joined:
-            for part in base.namelist():
-                joined.writestr(part, changes.pop(part) if part in changes else base.read(part))
-            for part, payload in changes.items():
-                joined.writestr(part, payload)
+        with TemporaryDirectory(dir=output.parent, prefix='.mo-trial1-') as directory:
+            staged = Path(directory) / 'inspection.xlsx'
+            with ZipFile(staged, 'x', ZIP_DEFLATED, compresslevel=5) as joined:
+                for part in base.namelist():
+                    joined.writestr(part, changes.pop(part) if part in changes else base.read(part))
+                for part, payload in changes.items():
+                    joined.writestr(part, payload)
+            link(staged, output)
 
 
 def main() -> None:
