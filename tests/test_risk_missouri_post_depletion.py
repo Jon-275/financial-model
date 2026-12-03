@@ -6,7 +6,7 @@ from fractions import Fraction
 from os import environ
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import TestCase, skipUnless
+from unittest import TestCase
 
 import input_order
 from missouri_2032_joint import settle_missouri_2032_joint
@@ -16,7 +16,9 @@ from missouri_post_depletion import (
 from missouri_retirement_medical import MissouriRetirementMedical
 from risk_engine.missouri_annual import MissouriAnnualOpening, MissouriOpeningOwner
 from test_risk_missouri_2032_joint import expectations, prepare_case
-import test_risk_missouri_market_trials as trials
+from test_risk_missouri_aged_horizon import JOINT_INPUTS
+from test_risk_ordered_state_catalog_preflight import build
+from xlsx_values import write_values
 
 
 _SOURCES = environ.get('PLANNER_MISSOURI_REUSABLE_TRIAL_DONORS')
@@ -68,12 +70,26 @@ class MissouriDepletedYearTest(TestCase):
         self.assertEqual(result.closing.cash, D(0))
 
 
-@skipUnless(_SOURCES, 'Needs the established fictional Missouri 2032 prefix fixture')
 class MissouriPostDepletionTest(TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Use the real prepared source rather than assemble an artificial closing balance."""
-        cls.source = Path(str(_SOURCES)) / 'zero-source.xlsx'
+        if _SOURCES:
+            cls.source = Path(_SOURCES) / 'zero-source.xlsx'
+        else:
+            temporary = TemporaryDirectory()
+            cls.addClassCleanup(temporary.cleanup)
+            root = Path(temporary.name)
+            base = build(root / 'source', '--test-ordered-five-state-receipt-preflight')
+            cls.source = root / 'zero-source.xlsx'
+            plans = {
+                **JOINT_INPUTS,
+                'A75': 'Fictional roof repair', 'B75': 2028, 'C75': 100.01,
+                'A76': 'Fictional kitchen repair', 'B76': 2029, 'C76': 125.55,
+                'A77': 'Fictional 2030 repair', 'B77': 2030, 'C77': 432.10,
+                'A78': 'Fictional 2031 repair', 'B78': 2031, 'C78': 789.01,
+            }
+            write_values(base, cls.source, {input_order.SHEET: input_order.fixture_entries(plans)})
         cls.case = prepare_case(cls.source)
         _, cls.policy, cls.facts = expectations(cls.case)
         cls.prefix = settle_missouri_2032_joint(cls.source, cls.case, cls.policy, cls.facts)
@@ -126,15 +142,13 @@ class MissouriPostDepletionTest(TestCase):
 
     def test_dated_expense_comes_from_the_exact_source_once(self) -> None:
         """Price a workbook-scheduled cost only in its cash year and before the close."""
-        cohort = trials.MissouriMarketTrialTests()
-        cohort.setUpClass()
         with TemporaryDirectory() as folder:
-            source, fixed = cohort._custom_snapshot(Path(folder), {input_order.SHEET: {
-                input_order.ENTRIES['A82']: 'Fictional repair',
-                input_order.ENTRIES['B82']: 2033, input_order.ENTRIES['C82']: 125.55,
-            }}, cohort.fixed.controls)
-            _, policy, facts = expectations(fixed._case)
+            source = Path(folder) / 'future-repair.xlsx'
+            expense = {'A82': 'Fictional repair', 'B82': 2033, 'C82': 125.55}
+            write_values(self.source, source, {input_order.SHEET: input_order.fixture_entries(expense)})
+            case = prepare_case(source)
+            _, policy, facts = expectations(case)
             years = self.build_years(100, D('.05'))
-            result = continue_missouri_depleted_joint(source, fixed._case, policy, facts, years, end_age=100)
+            result = continue_missouri_depleted_joint(source, case, policy, facts, years, end_age=100)
         self.assertEqual(result.years[0].dated_expenses.dollars, D('131.83'))
         self.assertTrue(all(row.dated_expenses.dollars == 0 for row in result.years[1:]))
