@@ -7,6 +7,7 @@ from .funding import FundingInputs
 from .oregon_actual_paths import CombinedOregonPath, MarketYear, SettledMarketYear, settle_oregon_path
 from .oregon_calendar import OregonPolicyCalendar
 from .oregon_depleted_medicare import OregonMedicareCash, _medicare_inputs, _medicare_pricer
+from .oregon_funding import OregonCandidatePricer
 from .oregon_ira_credit_funding import (
     OregonIraCreditFundingResult, OregonIraExactCash, OregonIraFundingFacts, solve_oregon_ira_credit_funding,
 )
@@ -65,48 +66,71 @@ class OregonPositiveIraMedicareContinuation:
         return self.annual.quote.exact_traditional_draw
 
 
+@dataclass(frozen=True, slots=True)
+class OregonMedicareBalances:
+    """Carry at-cost brokerage cash, IRA principal and obligations independently."""
+
+    brokerage: Fraction
+    ira: Fraction
+    unpaid_tax: Fraction
+    unpaid_spending: Fraction
+
+
 def continue_with_positive_ira(
     plan: CombinedOregonPath, market: tuple[MarketYear, ...], costs: OregonMedicareCash, *,
-    tables: TaxTables, calendar: OregonPolicyCalendar,
+    tables: TaxTables, calendar: OregonPolicyCalendar, sampled: bool = False,
 ) -> OregonPositiveIraMedicareContinuation:
     """Settle age 65 for the same retired Single Oregon resident.
 
-    Supply the existing 2027 and 2028 Marketplace years and a whole-basis-point
-    2029 market row. Confirm full-year Medicare, at-cost cash, one qualifying
-    IRA and no other 2029 income or account activity. The 2027 return must
-    support zero IRMAA. Treat the supplied medical and living costs as
+    Supply the existing 2027 and 2028 Marketplace years and a 2029 market
+    row. Opt into actual binary64 observations with sampled. Confirm full-year
+    Medicare, at-cost cash, one qualifying IRA and no other 2029 income or
+    account activity. The 2027 return must support zero IRMAA. Treat the
+    supplied medical and living costs as
     opening-year dollars and apply the IRA return after the selected draws.
     """
-    living, medical_opening, ira_return = _medicare_inputs(plan, market, costs)
-    history = settle_oregon_path(plan, market[:2], tables=tables, calendar=calendar)
+    living, medical_opening, ira_return = _medicare_inputs(plan, market, costs, sampled=sampled)
+    history = settle_oregon_path(plan, market[:2], tables=tables, calendar=calendar,
+                                 sampled_cpi=sampled, sampled_ira=sampled)
     previous = history[-1]
     if previous.closing_ira <= 0:
         raise ValueError('Use a verified 2028 close with a positive traditional IRA balance.')
-    pricer, price, lookback = _medicare_pricer(market, history, tables, calendar)
+    pricer, price, lookback = _medicare_pricer(market, history, tables, calendar, plan=plan if sampled else None)
     medical = medical_opening * price
     current_spending = living * price + medical
+    balances = OregonMedicareBalances(previous.closing_brokerage, previous.closing_ira,
+                                       previous.unpaid_tax, previous.unpaid_spending)
+    annual = _settle_medicare_cash(pricer, balances, current_spending, ira_return, sampled=sampled)
+    return OregonPositiveIraMedicareContinuation(history, lookback, price, medical, current_spending, annual)
+
+
+def _settle_medicare_cash(
+    pricer: OregonCandidatePricer, previous: OregonMedicareBalances, current_spending: Fraction,
+    ira_return: Fraction, *, sampled: bool, traditional_owner: int = 1,
+) -> OregonPositiveIraMedicareSettlement:
+    """Apply the verified taxable-first quote and preserve the separate cash amounts."""
     spending_due = previous.unpaid_spending + current_spending
     cash = FundingInputs(
         cash_income=0, required_spending=float(spending_due), hsa_paid=0,
-        opening_tax_payable=float(previous.unpaid_tax), taxable_available=float(previous.closing_brokerage),
-        traditional_available=float(previous.closing_ira), roth_available=0, mandatory=0, headroom=0,
-        opening_traditional=float(previous.closing_ira), basis_ratio=1, requested_conversion=0,
+        opening_tax_payable=float(previous.unpaid_tax), taxable_available=float(previous.brokerage),
+        traditional_available=float(previous.ira), roth_available=0, mandatory=0, headroom=0,
+        opening_traditional=float(previous.ira), basis_ratio=1, requested_conversion=0,
         order=1, conversion_allowed=False,
     )
-    facts = OregonIraFundingFacts(traditional_owner=plan.ira_owner, primary_year_end_age=65,
-                                  nonpension_household_income=0)
-    exact_cash = OregonIraExactCash(previous.closing_brokerage, spending_due, previous.unpaid_tax)
+    facts = OregonIraFundingFacts(traditional_owner=traditional_owner, primary_year_end_age=pricer.primary_age,
+                                  spouse_year_end_age=pricer.spouse_age, nonpension_household_income=0)
+    exact_cash = OregonIraExactCash(previous.brokerage, spending_due, previous.unpaid_tax)
     quote = solve_oregon_ira_credit_funding(
-        pricer, cash, facts, exact_traditional_capacity=previous.closing_ira, exact_cash=exact_cash,
+        pricer, cash, facts, exact_traditional_capacity=previous.ira, exact_cash=exact_cash,
+        require_separated_margin=sampled and previous.ira > 0,
     )
     brokerage_draw, ira_draw = quote.exact_brokerage_draw, quote.exact_traditional_draw
     available = brokerage_draw + ira_draw
     tax_due = previous.unpaid_tax + Fraction(str(quote.funding.tax.tax_due))
     tax_paid = min(available, tax_due)
     spending_paid = min(available - tax_paid, spending_due)
-    closing_cash = previous.closing_brokerage - brokerage_draw + available - tax_paid - spending_paid
-    closing_ira = (previous.closing_ira - ira_draw) * (1 + ira_return)
-    annual = OregonPositiveIraMedicareSettlement(
+    closing_cash = previous.brokerage - brokerage_draw + available - tax_paid - spending_paid
+    closing_ira = (previous.ira - ira_draw) * (1 + ira_return)
+    return OregonPositiveIraMedicareSettlement(
         quote, tax_paid, spending_paid, closing_cash, closing_ira, tax_due - tax_paid, spending_due - spending_paid,
     )
-    return OregonPositiveIraMedicareContinuation(history, lookback, price, medical, current_spending, annual)

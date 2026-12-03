@@ -296,6 +296,7 @@ def _solve_quoted_funding(
     exact_ordinary: Fraction | None = None,
     exact_aca_credit: Callable[[Fraction], Fraction] | None = None,
     exact_tax: Callable[[Fraction, Fraction, Fraction, OregonFundingTax], Fraction | None] | None = None,
+    require_separated_margin: bool = False,
 ) -> tuple[OregonSignedFundingResult, _Quote]:
     """Search after the slope check and retain the exact selected cash quote."""
     joint = pricer.filing_status == 'MFJ'
@@ -320,7 +321,7 @@ def _solve_quoted_funding(
         exact = exact_tax(ordinary + traditional, traditional, credit, tax) if exact_tax is not None else None
         liability = Fraction(str(tax.tax_due)) if exact is None else exact
         margin = plan.fixed_cash + brokerage + traditional + roth + credit - liability
-        if exact_aca_credit is not None and exact is None and abs(margin) <= _OREGON_PRECISION_BUFFER:
+        if (exact_aca_credit is not None or require_separated_margin) and exact is None and abs(margin) <= _OREGON_PRECISION_BUFFER:
             raise ValueError(f'Oregon {pricer.year} sampled inflation cannot certify the funding margin at tax precision.')
         return _Quote((brokerage, traditional, roth), gain, tax, margin, exact)
 
