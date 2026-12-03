@@ -13,7 +13,10 @@ from oregon_marketplace_worksheet import _exact_number
 from oregon_shared_probe_binding import _fixed, _same, scaled_units
 import oregon_state_details as details
 from risk_engine.scenario import ASSET_ROWS, asset_profile_start
-from state_catalog import ORDERED_SHARED_OR_KS_LIVE_EDITOR as EDITOR, ORDERED_SHARED_OR_KS_TRIAL_EDITOR
+from state_catalog import (
+    ORDERED_OREGON_AUTOMATIC_CPI_EDITOR, ORDERED_OREGON_SAMPLED_CPI_EDITOR,
+    ORDERED_SHARED_OR_KS_LIVE_EDITOR as EDITOR, ORDERED_SHARED_OR_KS_TRIAL_EDITOR,
+)
 
 FIRST_YEAR, LAST_YEAR = 2027, 2028
 MEDICARE_YEAR = 2029
@@ -122,7 +125,9 @@ def _source_checks(editor: str) -> tuple[str, ...]:
         value = _INPUT + str(row)
         check = f'AND({_linked(row)},{_fixed(value,4)},{value}>=0,{value}<={MAX_AMOUNT})'
         amounts.append(f'IF({_JOINT},{check},TRUE())' if row in _SPOUSE_CASH else check)
-    allocations = (_retirement_allocation() if editor == ORDERED_SHARED_OR_KS_TRIAL_EDITOR else
+    selected_scope = (ORDERED_SHARED_OR_KS_TRIAL_EDITOR, ORDERED_OREGON_SAMPLED_CPI_EDITOR,
+                      ORDERED_OREGON_AUTOMATIC_CPI_EDITOR)
+    allocations = (_retirement_allocation() if editor in selected_scope else
                    tuple(_exact_number(f'Asset_Allocation!${column}${row}',0) for column in 'BDE' for row in ASSET_ROWS))
     return (
         *(_whole(row,0,0) for row in _ZERO_ROWS),
