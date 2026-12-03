@@ -1,9 +1,9 @@
 name: Gemini 4 Hydrogen PR Review
 
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, reopened, synchronize, ready_for_review, edited]
+  workflow_run:
+    workflows: [Request Gemini review]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pull-request:
@@ -12,6 +12,7 @@ on:
         required: true
 
 permissions:
+  actions: read
   contents: read
   pull-requests: write
   statuses: write
@@ -19,10 +20,14 @@ permissions:
 jobs:
   review:
     name: Run Gemini reviewer
-    if: github.ref == 'refs/heads/main' && (github.event.action != 'edited' || github.event.changes.base.ref)
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event.workflow_run.event == 'pull_request' &&
+         github.event.workflow_run.conclusion == 'success'))
     concurrency:
-      group: gemini-review-${{ github.event.pull_request.number || inputs['pull-request'] }}
-      cancel-in-progress: true
+      group: gemini-review-${{ github.event.workflow_run.pull_requests[0].number || inputs['pull-request'] || github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_sha || 'manual' }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

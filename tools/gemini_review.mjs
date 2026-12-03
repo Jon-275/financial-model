@@ -262,17 +262,53 @@ async function publishReview(github, pull, sha, findings, paths, coverage) {
   return { state: blocking ? 'failure' : 'success', title };
 }
 
-export async function reviewPullRequest({ github, context, core, apiKey, fetchApi = fetch }) {
+async function reviewTarget(github, context, core) {
   const event = context.payload;
+  const run = event.workflow_run;
+  if (run) {
+    const headRepo = run.head_repository;
+    const repository = `${context.repo.owner}/${context.repo.repo}`;
+    if (run.event !== 'pull_request' || run.conclusion !== 'success' ||
+        run.repository?.full_name?.toLowerCase() !== repository.toLowerCase() ||
+        !headRepo?.owner?.login || !headRepo.id || !run.head_branch || !/^[a-f0-9]{40}$/.test(run.head_sha)) {
+      core.notice('The run must be a successful review request from this repository.');
+      return;
+    }
+    const { data: workflow } = await github.rest.actions.getWorkflow({
+      ...context.repo, workflow_id: 'gemini-review-request.yml',
+    });
+    if (workflow.id !== run.workflow_id) {
+      core.notice('The run must match the registered review request workflow.');
+      return;
+    }
+    const candidates = await github.paginate(github.rest.pulls.list, {
+      ...context.repo, state: 'open', base: 'main', head: `${headRepo.owner.login}:${run.head_branch}`, per_page: 100,
+    });
+    const matches = candidates.filter(pr => !pr.draft && pr.head.sha === run.head_sha &&
+      pr.head.ref === run.head_branch && pr.head.repo?.id === headRepo.id);
+    if (matches.length !== 1) {
+      core.notice('The review request must match exactly one current ready pull request.');
+      return;
+    }
+    return { number: matches[0].number, expectedHead: run.head_sha };
+  }
+
   const number = Number(event.pull_request?.number ?? event.inputs?.['pull-request']);
   if (!Number.isSafeInteger(number) || number < 1) {
     throw new Error('Supply a valid pull request number.');
   }
+  return { number, expectedHead: event.pull_request?.head?.sha };
+}
+
+export async function reviewPullRequest({ github, context, core, apiKey, fetchApi = fetch }) {
+  const target = await reviewTarget(github, context, core);
+  if (!target) return;
+  const { number, expectedHead } = target;
   const repo = context.repo;
   const pull = { ...repo, pull_number: number };
   const { data: pr } = await github.rest.pulls.get(pull);
   if (pr.state !== 'open' || pr.draft || pr.base.ref !== 'main' ||
-      (event.pull_request && event.pull_request.head.sha !== pr.head.sha)) {
+      (expectedHead && expectedHead !== pr.head.sha)) {
     core.notice('The reviewed commit must be the current head of a ready pull request to main.');
     return;
   }

@@ -4,6 +4,16 @@ import { reviewPullRequest } from '../tools/gemini_review.mjs';
 import { collectBatches, patchLimit } from '../tools/gemini_review_batches.mjs';
 
 const sha = '1234567'.padEnd(40, '0');
+const reviewRequest = {
+  event: 'pull_request',
+  conclusion: 'success',
+  workflow_id: 456,
+  repository: { full_name: 'owner/model' },
+  head_repository: { id: 123, owner: { login: 'contributor' } },
+  head_branch: 'tax/worksheet',
+  head_sha: sha,
+  pull_requests: [],
+};
 const source = {
   filename: 'tools/model.py',
   status: 'modified',
@@ -29,8 +39,12 @@ async function run({
   httpStatus = 200,
   finishReason = 'STOP',
   responseText = JSON.stringify({ findings }),
+  initialSha = sha,
   latestSha = sha,
   manual = false,
+  workflowRun,
+  listedPulls,
+  expectTarget = true,
   earlierThreads = [],
   threadPages = [earlierThreads],
   threadError = false,
@@ -45,10 +59,11 @@ async function run({
     draft: false,
     changed_files: changedFiles,
     base: { ref: 'main' },
-    head: { sha, repo: { fork: true } },
+    head: { sha, ref: 'tax/worksheet', repo: { id: 123, fork: true } },
   };
   const context = {
-    payload: manual ? { inputs: { 'pull-request': '17' } } : { pull_request: pr },
+    payload: workflowRun ? { workflow_run: { ...reviewRequest, ...workflowRun } }
+      : manual ? { inputs: { 'pull-request': '17' } } : { pull_request: pr },
     repo: { owner: 'owner', repo: 'model' },
     serverUrl: 'https://github.com',
     runId: 39,
@@ -71,10 +86,22 @@ async function run({
       } } } };
     },
     rest: {
+      actions: {
+        getWorkflow: async args => {
+          assert.deepEqual(args, { owner: 'owner', repo: 'model', workflow_id: 'gemini-review-request.yml' });
+          return { data: { id: reviewRequest.workflow_id } };
+        },
+      },
       pulls: {
+        list: async args => {
+          assert.deepEqual(args, {
+            owner: 'owner', repo: 'model', state: 'open', base: 'main', head: 'contributor:tax/worksheet', per_page: 100,
+          });
+          return listedPulls ? listedPulls(pr) : [pr];
+        },
         get: async ({ pull_number }) => {
           assert.equal(pull_number, pr.number);
-          return { data: { ...pr, head: { ...pr.head, sha: reads++ ? latestSha : sha } } };
+          return { data: { ...pr, head: { ...pr.head, sha: reads++ ? latestSha : initialSha } } };
         },
         listFiles: async () => files,
         createReview: async args => {
@@ -105,6 +132,12 @@ async function run({
     github, context, apiKey, fetchApi,
     core: { notice() {}, info: message => { results.logs.push(message); afterLog?.(); }, setFailed: message => results.errors.push(message) },
   });
+  if (!expectTarget) {
+    assert.deepEqual(results.statuses, []);
+    assert.deepEqual(results.reviews, []);
+    assert.deepEqual(results.sent, []);
+    return results;
+  }
   assert.equal(results.statuses.length, 2);
   assert.equal(results.statuses[0].state, 'pending');
   for (const status of results.statuses) {
@@ -114,6 +147,34 @@ async function run({
   }
   return results;
 }
+
+test('a successful fork review request resolves the actual pull even without associations', async () => {
+  const result = await run({ workflowRun: {} });
+  assert.equal(result.statuses.at(-1).state, 'success');
+  assert.equal(result.reviews[0].pull_number, 17);
+});
+
+test('a stale or ambiguous request produces no status, review, or external call', async () => {
+  await run({ workflowRun: { head_sha: 'a'.repeat(40) }, expectTarget: false });
+  await run({ workflowRun: {}, initialSha: 'a'.repeat(40), expectTarget: false });
+  await run({ workflowRun: {}, listedPulls: pr => [pr, { ...pr, number: 18 }], expectTarget: false });
+  await run({ workflowRun: {}, listedPulls: pr => [{ ...pr, draft: true }], expectTarget: false });
+  await run({
+    workflowRun: {}, listedPulls: pr => [{ ...pr, head: { ...pr.head, repo: { id: 999 } } }], expectTarget: false,
+  });
+});
+
+test('unrelated workflow metadata cannot dispatch a privileged review', async () => {
+  for (const workflowRun of [
+    { workflow_id: 789 },
+    { conclusion: 'failure' },
+    { event: 'workflow_dispatch' },
+    { repository: { full_name: 'other/model' } },
+    { head_sha: 'invalid' },
+  ]) {
+    await run({ workflowRun, expectTarget: false });
+  }
+});
 
 test('a clean code review posts one review on the exact commit', async () => {
   const runResult = await run();
