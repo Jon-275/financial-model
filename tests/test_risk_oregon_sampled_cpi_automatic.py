@@ -26,6 +26,8 @@ CASES = {
     'joint': ('joint','250.0375',750,(3862.27,1816.12)),
     'fractional': ('single','277.145',0,(277.145,332.06)),
     'edited': ('single','100.0125',1,(327.08,333.38)),
+    'cash-funded': ('single', '100.0125', -1000, (0, 0)),
+    'shortfall': ('single', '100.0125', 0, (300.0125, 0)),
 }
 
 
@@ -36,6 +38,8 @@ def fixture(label: str) -> dict:
     edits.pop(PROPOSALS)
     edits['Inputs'].update(E25=float(brokerage),E51=float(brokerage),
                            E37=(19000 if profile=='single' else 30500)+spend_delta)
+    if label == 'shortfall':
+        edits['Inputs']['E26'] = 200
     return edits
 
 
@@ -46,7 +50,7 @@ class OregonAutomaticSampledCpiTests(TestCase):
         self.assertTrue(options.test_ordered_oregon_sampled_cpi_automatic)
         self.assertFalse(options.test_ordered_oregon_sampled_cpi_comparison)
 
-    def reconcile(self, book: Workbook, label: str) -> None:
+    def reconcile(self, book: Workbook, label: str, *, common: bool = False) -> None:
         """Check the independently selected amount, both credits and actual account carry."""
         profile, brokerage, spend_delta, requests = CASES[label]
         filing='Single' if profile=='single' else 'MFJ'
@@ -56,6 +60,8 @@ class OregonAutomaticSampledCpiTests(TestCase):
         plan=replace(plan,opening_brokerage=Decimal(brokerage),
                      dated_cash=tuple(replace(row,required_spending=row.required_spending+Decimal(spend_delta))
                                       for row in plan.dated_cash))
+        if label == 'shortfall':
+            plan = replace(plan, opening_ira=Decimal(200))
         paths=book['Market_Paths']
         market=tuple(MarketYear(year,paths[f'F{row}'].value,
                                 tuple(paths[f'{key}{row}'].value for key in ('AA','AB','AC','AD')))
@@ -65,8 +71,9 @@ class OregonAutomaticSampledCpiTests(TestCase):
         self.assertIsNone(book[SHEET]['B5'].value)
         self.assertIsNone(book[SHEET]['C5'].value)
         self.assertEqual(book['Risk_Trials']['C7'].value,0)
-        self.assertEqual(book['Trial_Inputs']['B70'].value,0)
-        self.assertIsNone(book['Trial_Projection']['W7'].value)
+        self.assertEqual(book['Trial_Inputs']['B70'].value,3 if common else 0)
+        if not common:
+            self.assertIsNone(book['Trial_Projection']['W7'].value)
         self.assertNotEqual(paths['AL3'].value,'OK')
         for col,result,request in zip('BC',expected,requests,strict=True):
             funding, price = result.funding,result.sampled_cpi
@@ -83,10 +90,23 @@ class OregonAutomaticSampledCpiTests(TestCase):
             for row,amount in amounts.items():
                 self.assertAlmostEqual(book[SHEET][f'{col}{row}'].value,float(amount),places=7,
                                        msg=f'{label} {col}{row}')
-            self.assertLess(book[SHEET][f'{col}24'].value,-.00001)
+            prior_margin = book[SHEET][f'{col}24'].value
+            status = 'Funded' if funding.funded else 'Unfunded'
+            self.assertEqual(book[SHEET][f'{col}39'].value, status)
+            if request or not funding.funded:
+                self.assertLess(prior_margin, -.00001)
+            else:
+                self.assertGreater(prior_margin, .00001)
+                self.assertEqual(prior_margin, book[SHEET][f'{col}25'].value)
         if label=='fractional':
             self.assertEqual(book[SHEET]['B17'].value,277.145)
             self.assertEqual(book[SHEET]['B18'].value,0)
+        if label == 'shortfall':
+            for column in 'BC':
+                self.assertEqual(book[SHEET][f'{column}27'].value, 0)
+            self.assertGreater(expected[0].unpaid_spending, 0)
+            self.assertGreater(expected[1].unpaid_spending, expected[0].unpaid_spending)
+            self.assertEqual(book[SHEET]['B31'].value, book[SHEET]['C38'].value)
 
     def withheld(self, book: Workbook) -> None:
         """Keep both results blank when the bounded proof cannot certify them."""
@@ -104,10 +124,9 @@ class OregonAutomaticSampledCpiTests(TestCase):
             assert_readable_preview(self,source,SHEET)
             with self.assertRaisesRegex(ValueError,'macro-free'):
                 package_macro(source,root/'refused.xlsm',state_filing_preflight=True)
-            cases={label:fixture(label) for label in ('single','joint','fractional')}
-            for label,row,value in (('capacity','E26',200),('crossing','E52',20800)):
-                cases[label]=fixture('single')
-                cases[label]['Inputs'][row]=value
+            cases={label:fixture(label) for label in ('single','joint','fractional','cash-funded','shortfall')}
+            cases['crossing'] = fixture('single')
+            cases['crossing']['Inputs']['E52'] = 20800
             cases['neighbor']=kansas.fixture(kansas.SINGLE)
             with ThreadPoolExecutor(max_workers=2) as pool:
                 tasks={label:pool.submit(oregon.calculate,source,root,label,changes,compact=False)

@@ -147,6 +147,8 @@ def main():
             state_catalog.ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA,
             state_catalog.ORDERED_OREGON_SAMPLED_CPI_SCHEMA,
             state_catalog.ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA,
+            state_catalog.ORDERED_OREGON_COMMON_CPI_SCHEMA,
+            state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA,
         )
         with_kansas_invested_annual = private_oregon_annual or risk_schema in (
             state_catalog.KANSAS_INVESTED_ANNUAL_SCHEMA, state_catalog.KANSAS_INVESTED_TRIAL_SCHEMA,
@@ -174,6 +176,8 @@ def main():
             state_catalog.ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA,
             state_catalog.ORDERED_OREGON_SAMPLED_CPI_SCHEMA,
             state_catalog.ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA,
+            state_catalog.ORDERED_OREGON_COMMON_CPI_SCHEMA,
+            state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA,
         )
         with_oregon_marketplace = with_oregon_preview and all(
             f'B{row}' in plan['cells']['Inputs'] for row in state_catalog.OREGON_MARKETPLACE_INPUT_ROWS

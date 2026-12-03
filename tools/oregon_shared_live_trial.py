@@ -147,8 +147,8 @@ def _admit(model: ModuleType) -> None:
     model.put('Risk_Trials','A2',f'=IF({route.STATE},"{instructions}","{original}")','report_caption')
 
 
-def _bind(model: ModuleType, selections: tuple[route.Selection,route.Selection]) -> None:
-    """Point cloned funding at its own banks and apply return after the withdrawal."""
+def bind_funding_sources(model: ModuleType, selections: tuple[route.Selection, route.Selection]) -> None:
+    """Point cloned funding formula references at the trial-specific banks."""
     for cell, expression in tuple(model.cells['Trial_Funding_Calc'].items()):
         if not isinstance(expression,str) or not expression.startswith('='):
             continue
@@ -157,6 +157,11 @@ def _bind(model: ModuleType, selections: tuple[route.Selection,route.Selection])
             bound = bound.replace(f"'{route.Selection(selected.year).sheet}'!",f"'{selected.sheet}'!")
         if bound != expression:
             model.put('Trial_Funding_Calc',cell,bound)
+
+
+def _bind(model: ModuleType, selections: tuple[route.Selection, route.Selection]) -> None:
+    """Apply the selected return to the balance after withdrawal."""
+    bind_funding_sources(model, selections)
     first = selections[0]
     net = f'(ROUND(BE5*{SCALE},0)-ROUND(W6*{SCALE},0))'
     normalized = route._matches('(BE5-W6)',f'{net}/{SCALE}')
@@ -190,7 +195,12 @@ def _report(model: ModuleType, selections: tuple[route.Selection,route.Selection
     )
     existing = model.cells['Risk_Trials']['C7'][1:]
     model.put('Risk_Trials','C7',f'=IF({route.STATE},IFERROR(--AND({",".join(checks)}),0),{existing})','whole')
-    active = f'OR(NOT({route.STATE}),{_VALID})'
+    guard_capture_sources(model, _VALID)
+
+
+def guard_capture_sources(model: ModuleType, ready: str) -> None:
+    """Evaluate the current Oregon capture fields only from settled cash."""
+    active = f'OR(NOT({route.STATE}),{ready})'
     # Keep both numeric validity flags (0 or 1) while withholding refused cash values.
     validity_flag = 'C7'
     for sheet in ('Risk_Trials','Funding_Path_Data'):
