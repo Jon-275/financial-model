@@ -1,6 +1,7 @@
 """Build the desktop workbook's VBA project from its reviewed text source."""
 
 from argparse import ArgumentParser
+from io import BytesIO
 from os import link
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -34,12 +35,11 @@ from state_policy import (
 )
 from state_policy_runner import state_policy_runner_source, verify_pairing
 from vba_declarations import audit_vba_declarations
+from vba_installation import MACRO_TYPE, WORKBOOK_TYPE, verify_installation_tree
 
 
 SOURCE = Path(__file__).resolve().parent / 'vba' / 'RunMarketRisk.bas'
 MODULE = 'MarketRiskRunner'
-WORKBOOK_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml'
-MACRO_TYPE = 'application/vnd.ms-excel.sheet.macroEnabled.main+xml'
 MFS_DIAGNOSTIC_SHEETS = {'mfs diagnostic', 'mfs inputs', 'mfs returns', 'mfs audit'}
 MFS_DIAGNOSTIC_MARKER = '_mfs_diagnostic_v1'
 
@@ -294,7 +294,8 @@ def package_macro(
         raise ValueError('Use an .xlsx calculation workbook and a new .xlsm destination.')
     if destination.exists():
         raise FileExistsError(destination)
-    with ZipFile(source) as original:
+    source_archive = BytesIO(source.read_bytes()) if ordered_five_state_invested_preflight else source
+    with ZipFile(source_archive) as original:
         book = etree.fromstring(original.read('xl/workbook.xml'))
         _reject_mfs_diagnostic(book)
     if book.find(f"{{*}}sheets/{{*}}sheet[@name='{OREGON_COMBINED_QUOTE_SHEET}']") is not None:
@@ -314,7 +315,7 @@ def package_macro(
     if filing_candidate:
         verify_filing_candidate(source)
     else:
-        draft = load_workbook(source, read_only=True, keep_links=False)
+        draft = load_workbook(source_archive, read_only=True, keep_links=False)
         try:
             if ordered_catalog_preflight or ordered_catalog_marketplace or ordered_five_state_invested_preflight:
                 require_shared_layout(draft, book, marketplace=ordered_catalog_marketplace or ordered_five_state_invested_preflight,
@@ -342,7 +343,7 @@ def package_macro(
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=destination.parent) as directory:
         build = Path(directory) / 'retirement-model.xlsm'
-        with ZipFile(source) as original, ZipFile(build, 'x', ZIP_DEFLATED, compresslevel=5) as output:
+        with ZipFile(source_archive) as original, ZipFile(build, 'x', ZIP_DEFLATED, compresslevel=5) as output:
             if 'xl/vbaProject.bin' in original.namelist():
                 raise ValueError('Expected a calculation workbook without an embedded project.')
             for part in original.namelist():
@@ -368,6 +369,9 @@ def package_macro(
                        ordered_catalog_preflight=ordered_catalog_preflight,
                        ordered_catalog_marketplace=ordered_catalog_marketplace,
                        ordered_five_state_invested_preflight=ordered_five_state_invested_preflight)
+        if ordered_five_state_invested_preflight:
+            with ZipFile(source_archive) as original, ZipFile(build) as installed:
+                verify_installation_tree(original, installed)
         # One filesystem operation publishes the complete file and refuses to overwrite another run.
         link(build, destination)
 

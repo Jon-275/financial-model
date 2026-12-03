@@ -605,20 +605,25 @@ the dated expenses. [Forecast scope](../docs/development/model-contracts.md#miss
 
 ### Verify the independent Missouri market path
 
-Prepare the reviewed source case once with `prepare_missouri_market_case`.
-Use its case identity and ordered `MissouriMarketYear` rows for 2027
-through 2031. Pass that path to `price_missouri_market_path` and
-compare each year’s pre-return cash settlement and post-return owner close.
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_market_path`. Set `PLANNER_MISSOURI_AGED_HORIZON_DONORS` to the folder with the reviewed `joint-source.xlsx` to include the real shared inputs.
+
+Use `prepare_missouri_market_case` and pass its identity and ordered 2027–2031 `MissouriMarketYear` rows to `price_missouri_market_path`. Compare the cash settlement before returns and the owner balance after returns for every year. [Path scope and cases](../docs/development/model-contracts.md#independent-missouri-five-year-market-path)
+
+### Verify the Missouri fixed trial 1 evidence compiler
+
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_trial1_proof test_risk_missouri_trial1_inspection`.
+
+Call `author_missouri_trial1` with the prepared case, exact staged source, aged donor, recalculated fixed selector 1 calibration, and a new output path. The output is a sealed donor. It uses the market path and context already present in the calibration.
+
+With the four SHA-256 values from the approved build record, mount the donor into the same saved Calc calibration.
 
 ```sh
-PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_market_path
+python3 tools/missouri_trial1_inspection.py calibration.xlsx trial-donor.xlsx inspection.xlsx \
+  --calibration-sha256 "$CALIBRATION_SHA256" --trial-sha256 "$TRIAL_DONOR_SHA256" \
+  --source-sha256 "$SHARED_SOURCE_SHA256" --aged-sha256 "$AGED_DONOR_SHA256"
 ```
 
-Set `PLANNER_MISSOURI_AGED_HORIZON_DONORS` to the directory with the
-reviewed `joint-source.xlsx` to include the real shared Plan Inputs
-source in the check. The cases cover a zero-rate comparison, a depletion
-loss after funding, inflation, fixed access, and an out-of-scope path
-refusal. [Bridge scope](../docs/development/model-contracts.md#independent-missouri-five-year-market-path)
+Open and recalculate `inspection.xlsx` in Calc. **Missouri Fixed Trial 1** shows 2027–2031 once all five market and cash checks pass. Changed source controls, market expressions or annual amounts withhold every row. [Evidence scope](../docs/development/model-contracts.md#independent-evidence-for-missouri-fixed-trial-1)
 
 ### Verify the Missouri ordered reader
 
