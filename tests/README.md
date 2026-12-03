@@ -533,6 +533,76 @@ years after reopening. Windows remains unverified.
 | Omitted healthcare | `3a63bd81ae8e9a7636c4539187b2b172f2437828a0b0a3451ef261a7b18ae0ef` | `511d89c08f4e478002f3efcea0d74efccb0b7a4881cef7804b05f53a2ebefd7c` |
 | Changed eligibility | `64ab48992185e4bbc6383833c5395f9b046930b603aa404ab2f1f5e7403962ce` | `5bc5c7143086c6b06f6e0251f994823bd8c9aa1bd4779983b1bd60b03d6169df` |
 
+### Verify the Missouri age-65 draw certificate
+
+Use the private `prepare_missouri_age65_draw_certificate` reader with the
+confirmed 2027 and 2028 facts. Call the certificate’s `settle` method with
+2028 spending outside the separately confirmed owner healthcare costs.
+The same certificate reprices different spending without rereading the
+workbook or changing the opening.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_age65_intervals
+```
+
+The tests check the first funded and least unpaid cents around $50,000,
+and refuse unconfirmed eligibility, a different policy year, unsupported
+Single retirement or amounts outside the cash limit.
+[Scope and evidence](../docs/development/model-contracts.md#missouri-2028-age-65-draw-certificate)
+
+### Verify the live Missouri age-65 worksheet
+
+Call `build_missouri_age65_live_worksheet` with the same source, forecast,
+2027 and 2028 owner confirmations, and access limit as the prepared
+builder. The private workbook takes spending edits in **Missouri 2028**
+under **Other current bills** (`B41`). Confirmed healthcare stays in
+`B39:C39`. The sheet withholds results if eligibility, healthcare or
+the checked links change.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_age65_live_worksheet
+```
+
+With the fictional Joint fixture, change **Other current bills** from
+$46,699.77 to $46,699.78. The selected spouse draw (`C14`) rises from
+$49,999.99 to $50,004.55. Check the selection message in `B45`, then
+compare taxes paid, bills paid, both unpaid amounts, and the closing
+owner balances with the independent annual settlement. The tests also
+check the case with access ending at $50,000.01.
+[Scope and evidence](../docs/development/model-contracts.md#missouri-2028-live-age-65-worksheet)
+
+### Verify the shared Missouri age-65 donor
+
+Build from a staged, macro-free five-state receipt workbook. Keep the original source and donor with the exact donor SHA-256 for mounting. Joint can edit confirmed retirement spending. Single keeps its captured budget.
+
+### Verify the Missouri 2029 senior continuation
+
+Provide the original 2027–28 facts, confirmed 2029 ages and healthcare, a whole-cent indexed 2027 federal schedule and the 2029 access limit. The Calc tests check both donors, the linked 2028 close and refusal of altered evidence. [Continuation scope](../docs/development/model-contracts.md#missouri-2029-senior-continuation)
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_shared_age65_donor test_risk_missouri_2029_age65
+```
+
+### Verify the Missouri aged forecast through 2031
+
+Use `build_missouri_shared_aged_horizon_donor` with the exact shared
+source and confirmed 2027 through 2029 facts. Add ordered 2030 and 2031
+`MissouriAgedYearInputs` with a cumulative index from the published 2027
+federal schedule, confirmed tax ages, owner healthcare, and the access
+limit for each year.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_aged_horizon
+```
+
+The shared donor Calc check also reconciles Single and Joint through the
+2032 opening. It checks the selected draw, tax and bills each year and withholds
+the affected cash years after a changed balance, detached link or missing receipt.
+
+Check that the owner balance from each close sets the next year's access.
+Compare separate cash and obligations, the zero temporary deduction, and
+the dated expenses. [Forecast scope](../docs/development/model-contracts.md#missouri-aged-forecast-through-2031)
+
 ### Verify the Missouri ordered reader
 
 The Python tests use disposable copies of the tracked ordered workbook. The
@@ -1159,6 +1229,161 @@ inactive in this private workbook.
 
 ```sh
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_settlement
+```
+
+### Link Oregon's 2027 settlement to projected 2028
+
+Build with `--test-oregon-combined-credit-path`. Enter the household in the
+2027 quote. Enter the new year's income, expenses, coverage, inflation,
+and IRA access limit in the dated 2028 sheets. The second year uses the
+same filing and IRA owner, advances each age by one, and links unpaid tax,
+unpaid expenses, brokerage basis, and IRA directly from the 2027 close.
+The settlement labels identify the policy basis for each year.
+
+Review both settlements. The 2028 result is withheld when the 2027 inputs
+are invalid or the carried brokerage value is too close to a cent or tax
+boundary to certify the selection. The normal Oregon projection and native
+market runner are outside this path.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_path
+```
+
+### Verify Oregon’s ordered intake for the two-year credit path
+
+Build with `--test-ordered-state-catalog-combined-credit-intake`. Use **Plan
+Inputs** for the selected scenario, opening balances and recurring costs.
+Use **State Details** for the two Marketplace years, qualifying IRA, and
+owner ages. `oregon_combined_ordered_intake.read_intake` validates these
+physical inputs. Its `path_overrides()` maps the accepted facts to the
+private two-year workbook and leaves the 2028 opening links in place.
+
+The intake covers 2027 and projected 2028 under the retired, ordinary-income,
+at-cost brokerage and qualifying IRA assumptions in the financial contract.
+The disposable source workbook keeps the ordinary Oregon projection withheld.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_ordered_intake
+```
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened three fictional
+mapped workbooks on November 30, 2026. The independent comparison matched
+both credit calculations, the selected draw, and the linked settlement in
+2027 and 2028. The second Single case and the Joint case used positive
+Oregon IRA and federal Marketplace credits in both years. Windows remains
+unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single | `c9d5bcfebb5e0083cef8e72d022d5fe05d2d80f99ead4da3a0e8fd70efbc5c6e` | `177c82fbf83bd85d3bf974a066ce2e5779e854dab614588278fb8039206e04e2` |
+| Single with an IRA credit | `491001f0e6fc4f7bffb1c4f22243b99c81068c0c7b2ccbca9356bb025fdad472` | `eaea804d8c74e7180092629af8d1f83d8d6672599461175349404f47c71211f6` |
+| Joint | `e96edc98b8eb6c59ebfab0ce945129013f4224ace7e96a75bfef1a5974065f5d` | `6264445b89035161603d101608938bdb684ee91130aae3e95066139598f70a11` |
+
+### Refresh a bound Oregon combined-credit workbook
+
+Build with `--test-ordered-state-catalog-combined-credit-bound` and save
+the fictional inputs in **Plan Inputs** and **State Details**. The ordered
+intake checks the selected scenario and the shared assumptions. The refresh
+writes an independent copy with the existing two-year settlement and an
+assumption record. Open the new file and use **Oregon Annual Settlement**
+and **Oregon Annual Settlement 2028**.
+
+```sh
+python tools/oregon_combined_credit_bound.py entered.xlsx refreshed.xlsx
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_combined_credit_bound
+```
+
+After a scoped input changes, recalculation withholds both settlements until
+the next successful refresh. Edits to a different scenario's Plan Inputs or
+State Details leave the selected case current. The record also covers shared
+one-time expenses, asset inputs and published policy assumptions. The
+workbook uses the same limited two-year, retired-household scope and remains
+macro-free. The refreshed file uses automatic recalculation.
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened three fictional
+files on November 30, 2026. The independent checker matched both annual
+settlements for Single and Joint, including positive federal Marketplace
+and Oregon IRA credits in each year. Changing 2028 coverage withheld both
+settlements and showed **Refresh Oregon credit inputs** after reopening.
+Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single | `abfd4e689ceecf0ba96aad55ab4c292cc66736523c1e5e16b6fd925ea25127b2` | `c754a75f0b4f5fe089fb93698d9d28592aaa5354640b8cc440b328e8c8b8c004` |
+| Joint | `acad5446173fa89f7d693f5cc52bbde369bd12391572dbf80c7c99fefb13e978` | `9ef076787bf59ac7b579aacc6587740dcfe2e1fc797a301536aa999bf167e913` |
+| Changed coverage | `c0dd7ad54e5e5f2b894e9abacb6f2537ceffba603b4dcd03d5f2d3404ae5e6f3` | `e4777cc3a6400355e1a4a568523fbebbfe9a62b6366826acabd82385e31dddf4` |
+
+### Recalculate Oregon retirement spending from Plan Inputs
+
+Build with `--test-ordered-state-catalog-combined-credit-live-spending`
+and refresh the first confirmed workbook using the command above. Edit
+**Retirement spending** in the selected Plan Inputs scenario. The two
+settlements reprice from the whole-dollar change. Opening balances, other
+income, owner, dates, coverage and all other scoped facts still use the
+verified assumption record.
+
+The 2027 and 2028 expenses must each fit $0.0001 units and remain within
+the $10 million annual quote range. For example, with 1% inflation, a
+$1 increase adds $1.01 in 2027 and $1.0201 in 2028. With 2.5% inflation,
+a $1 change would add $1.050625 in 2028 and the workbook withholds both
+years. The existing funding and settlement checks still apply to the
+revised cash flows.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_combined_credit_live_spending
+```
+
+Mac Excel 16.115.26112215 edited the selected **Retirement spending**
+cell in three fictional workbooks on November 30, 2026. The Single
+$7 increase and Joint $11 decrease repriced their two settlements
+without a refresh and reconciled after saving and reopening. A $1
+increase at 2.5% inflation withheld both years after reopening.
+Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single live edit | `364b83b3ad577770b82316dabc035022f52e0ac3edcb7b661a8cfd0691b8927e` | `5df9f88e7181912025b59b4fcaff109c9a6937a1660aa356995dd7a52dedea5a` |
+| Joint live edit | `92914ce690b0d2e482041f5b5d513d3adff684757949e90c74c91d1a9834ef54` | `e555d21ac4f78e86d16a6738e3a43e14fe7227c8bb71b331c53ffbbcc3b6dc70` |
+| Precision refusal | `c6eb90eb971f59079dd3c37ce07155ba9f8f53c492026c040372896c049a2476` | `f5d77fa0d47d3220a9a3978592f4f3cecea01f2fb5361325c3963bdfbb224a7b` |
+
+### Verify combined credits in the shared annual engine
+
+The independent annual engine accepts `OregonProjectionYear.ira_facts`
+for both 2027 and projected 2028. This route checks dated Marketplace
+coverage and qualified IRA ownership before pricing both credits at each
+candidate withdrawal. It settles the chosen draw through the common annual
+cash ledger. The cases cover both filing choices and unpaid spending carry
+after account exhaustion.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_shared_oregon_combined_annual
+```
+
+### Compare shared Oregon candidate quotes and cutoff probes
+
+Run the following Calc test to check the shared funding grid's cutoff
+neighbors and each supplied combined quote against the independent
+reference. The quote accepts confirmed ordinary income and the actual
+IRA payout in $0.0001 units. Fractional carry retains its full value.
+The quote withholds uncertain statutory comparisons near discontinuities.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_candidate_quote
+```
+
+This test covers an individual probe and its account allocation. A shared
+funding search must use the validated quote for every evaluated request
+and independently reconcile the selected draw and unpaid amounts.
+
+The candidate binding test uses the common account formulas and matches
+each candidate's dated year, filing, owner, coverage and ordinary income
+to the verified facts. It checks the inclusive cutoff and its neighboring
+requests, exact account endpoints, and fractional brokerage carried from
+an earlier year. A separate check blocks a region when any required quote
+or its reachability proof is unresolved.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_probe_binding
 ```
 
 ### Build the native Oregon Marketplace candidate

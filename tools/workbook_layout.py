@@ -4,6 +4,7 @@ from lxml import etree
 
 from example_inputs import example_cells
 import input_order
+import oregon_combined_credit_path
 import oregon_combined_credit_quote
 import oregon_combined_credit_search
 import oregon_combined_credit_settlement
@@ -16,7 +17,8 @@ _PROPS = '{http://schemas.openxmlformats.org/officeDocument/2006/extended-proper
 _VT = '{http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes}'
 _TAB_ORDER = (
     'Start Here', oregon_combined_credit_settlement.SHEET, oregon_combined_credit_search.SHEET,
-    oregon_combined_credit_quote.SHEET, input_order.SHEET,
+    oregon_combined_credit_quote.SHEET, oregon_combined_credit_path.SETTLEMENT, oregon_combined_credit_path.SEARCH,
+    oregon_combined_credit_path.QUOTE, input_order.SHEET,
     oregon_state_details.SHEET, 'Inputs',
     'Summary', *DECISION_TABS, INDEX,
     *(name for _, schedules in DETAIL_GROUPS for name, _, _ in schedules),
@@ -146,8 +148,9 @@ def apply_tab_order(workbook, app=None):
     if input_order.SHEET in indices:
         by_name['Inputs'].set('state', 'hidden')
 
-    if oregon_combined_credit_search.BANK in indices:
-        by_name[oregon_combined_credit_search.BANK].set('state', 'hidden')
+    for bank in (oregon_combined_credit_search.BANK, oregon_combined_credit_path.BANK):
+        if bank in indices:
+            by_name[bank].set('state', 'hidden')
     starts = (oregon_combined_credit_settlement.SHEET, oregon_combined_credit_search.SHEET,
               oregon_combined_credit_quote.SHEET, 'README', 'Start Here', ordered[0])
     start = str(next(indices[name] for name in starts if name in indices))

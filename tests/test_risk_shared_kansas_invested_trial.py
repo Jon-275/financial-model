@@ -174,7 +174,7 @@ class SharedKansasInvestedTrialTests(TestCase):
                 tamper_formula(raw, changed, sheet, address, value)
                 return recalculate(changed, saved, root/f'{name}-profile', str(SOFFICE), 360)
 
-            with ThreadPoolExecutor(max_workers=4) as pool:
+            with ThreadPoolExecutor(max_workers=2) as pool:
                 valid = {name: pool.submit(calculate, candidate, root, name, fixture(inputs, code, mode), compact=False)
                          for name, (inputs, code, mode, _) in CASES.items()}
                 denied = {name: pool.submit(calculate, candidate, root, name,

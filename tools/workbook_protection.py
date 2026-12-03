@@ -6,6 +6,7 @@ from lxml import etree as ET
 from openpyxl.utils.cell import get_column_letter, range_boundaries
 
 import input_order
+import oregon_combined_credit_path
 import oregon_combined_credit_quote
 import oregon_combined_credit_search
 import oregon_state_details
@@ -30,17 +31,27 @@ def _grid(columns, rows):
 
 def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = False,
                  with_oregon_ira_credit: bool = False, with_shared_kansas: bool = False,
-                 with_kansas_invested_annual: bool = False) -> set[str]:
+                 with_kansas_invested_annual: bool = False, bound_oregon_credit: bool = False) -> set[str]:
     """Return the editable coordinates for a worksheet in this package mode."""
-    if name == oregon_combined_credit_quote.SHEET:
+    if name in (oregon_combined_credit_quote.SHEET, oregon_combined_credit_path.QUOTE):
+        if bound_oregon_credit:
+            return set()
         entries = set(oregon_combined_credit_quote.INPUTS)
         if root.find(f'.//{X}c[@r="B23"]/{X}f') is not None:
             entries.remove('B23')
+        if root.find(f'.//{X}c[@r="B15"]/{X}v') is not None:
+            entries.remove('B15')
+        if name == oregon_combined_credit_path.QUOTE:
+            entries.difference_update(('B16', 'B18', 'B19', 'B20'))
         return entries
-    if name == oregon_combined_credit_search.SHEET:
+    if name in (oregon_combined_credit_search.SHEET, oregon_combined_credit_path.SEARCH):
+        if bound_oregon_credit:
+            return set()
         entries = set(oregon_combined_credit_search.INPUTS)
         if root.find(f'.//{X}c[@r="B21"]') is not None:
             entries.update(oregon_combined_credit_search.SETTLEMENT_INPUTS)
+        if name == oregon_combined_credit_path.SEARCH:
+            entries.difference_update(('B16', 'B17', 'B20', 'B21'))
         return entries
     if name == input_order.SHEET:
         return set(input_order.ENTRIES.values())
@@ -133,13 +144,14 @@ class WorksheetProtection:
 
     def apply(self, name: str, root: ET._Element, *, oregon_hours_only: bool = False,
               with_oregon_ira_credit: bool = False, with_shared_kansas: bool = False,
-              with_kansas_invested_annual: bool = False) -> None:
+              with_kansas_invested_annual: bool = False, bound_oregon_credit: bool = False) -> None:
         """Unlock only approved literal fields and enable sheet protection."""
         data = root.find(X + 'sheetData')
         entries = _entry_cells(name, root, oregon_hours_only=oregon_hours_only,
                                with_oregon_ira_credit=with_oregon_ira_credit,
                                with_shared_kansas=with_shared_kansas,
-                               with_kansas_invested_annual=with_kansas_invested_annual)
+                               with_kansas_invested_annual=with_kansas_invested_annual,
+                               bound_oregon_credit=bound_oregon_credit)
         if entries:
             # Excel treats a merged entry as one field. Unlock every component, including blank cells.
             for merge in root.iter(X + 'mergeCell'):

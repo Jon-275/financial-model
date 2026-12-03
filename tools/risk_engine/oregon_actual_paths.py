@@ -58,6 +58,31 @@ class MarketYear:
     returns: AccountReturns
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OregonHealthPricing:
+    """Keep the standard healthcare stress separate from CPI and eligible ACA premiums."""
+
+    baseline_inflation: Decimal
+    medical_inflation: Decimal
+    minimum_healthcare: Decimal
+    marketplace_other_healthcare: tuple[Decimal, Decimal]
+
+    def __post_init__(self) -> None:
+        """Bind the reviewed medical costs and price rates before any annual quotes."""
+        if any(not isinstance(rate, Decimal) or not rate.is_finite() or not -1 < rate <= 1
+               for rate in (self.baseline_inflation, self.medical_inflation)):
+            raise ValueError('Use finite Oregon medical and baseline rates above -100% and at most 100%.')
+        if type(self.marketplace_other_healthcare) is not tuple or len(self.marketplace_other_healthcare) != 2:
+            raise ValueError('Confirm nonpremium healthcare costs for both Oregon Marketplace years.')
+        _opening(self.minimum_healthcare, 'healthcare floor')
+        for amount in self.marketplace_other_healthcare:
+            _opening(amount, 'other Marketplace healthcare')
+
+    def index(self, elapsed: int, cash_index: Fraction) -> Fraction:
+        """Follow the common annual medical index when sampled CPI diverges from its base."""
+        return cash_index * ((1 + Fraction(self.medical_inflation)) / (1 + Fraction(self.baseline_inflation))) ** elapsed
+
+
 @dataclass(frozen=True, slots=True)
 class FlexibleOregonPath:
     """Supply the approved fixed comparison openings and 2026 living costs."""
@@ -71,10 +96,15 @@ class FlexibleOregonPath:
         living = _opening(self.living_cost[elapsed],'flexible living cost')*index
         if living > living_limit:
             raise ValueError('The Oregon spending cut cannot include healthcare or prior liabilities.')
-        trigger, cut, share = (Fraction(str(rate)) for rate in (
-            self.guardrail.trigger,self.guardrail.cut,self.guardrail.flexible_share,
-        ))
-        return living*cut*share if opening < trigger*self.planned_openings[elapsed] else Fraction(0)
+        return _living_reduction(self.guardrail, opening, self.planned_openings[elapsed], living)
+
+
+def _living_reduction(guardrail: Guardrail, opening: Fraction, planned: Fraction, living: Fraction) -> Fraction:
+    """Use the exact opening reserve and preserve everything outside the eligible living budget."""
+    trigger, cut, share = (Fraction(str(rate)) for rate in (
+        guardrail.trigger, guardrail.cut, guardrail.flexible_share,
+    ))
+    return living * cut * share if opening < trigger * planned else Fraction(0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,11 +194,13 @@ def _household(plan: CombinedOregonPath) -> None:
 def settle_oregon_path(
     plan: CombinedOregonPath, market: tuple[MarketYear,...], *, tables: TaxTables, calendar: OregonPolicyCalendar,
     sampled_ira: bool = False, flex: FlexibleOregonPath | None = None, sampled_cpi: bool = False,
+    health: OregonHealthPricing | None = None,
 ) -> tuple[SettledMarketYear, ...]:
     """Roll both verified years or raise without returning a partial path.
 
-    The combined IRA and Marketplace quote applies the same CPI to bills and
-    premiums. The default uses fixed CPI. Sampled CPI and IRA modes preserve
+    The default applies the same fixed CPI to bills and premiums. An explicit
+    healthcare basis can reprice premiums and apply a separate gross healthcare
+    floor. Sampled CPI and IRA modes preserve
     their binary64 observations exactly when selected. Brokerage stays at cost
     and there are no other accounts or income sources. A flexible path changes
     current living costs only after comparing verified prior balances.
@@ -195,6 +227,8 @@ def settle_oregon_path(
         raise ValueError('The guarded Oregon path requires fixed CPI in both cash years.')
     if type(sampled_ira) is not bool:
         raise ValueError('Choose a fixed-rate or sampled Oregon IRA path explicitly.')
+    if health is not None and (not isinstance(health, OregonHealthPricing) or not sampled_cpi):
+        raise ValueError('Use the dated Oregon healthcare basis with the actual rate path.')
     returns=[]
     for step in market:
         if len(step.returns)!=4 or any(type(value) not in (int,float) or not isfinite(value) for value in step.returns):
@@ -232,7 +266,19 @@ def settle_oregon_path(
         )
         if not 0<actual<=expenses or benchmark<=0:
             raise ValueError('Include the confirmed Marketplace premium in Oregon spending.')
-        living_cut=flex.reduction(elapsed-1,brokerage+ira,tax_index,expenses-actual) if flex else Fraction(0)
+        living_limit = expenses - actual
+        if health is not None:
+            other = Fraction(health.marketplace_other_healthcare[elapsed - 1]) * tax_index
+            if other > living_limit:
+                raise ValueError('Oregon Marketplace medical costs must be included once in the required spending.')
+            living_limit -= other
+            healthcare_index = health.index(elapsed, tax_index)
+            ratio = healthcare_index / tax_index
+            actual *= ratio
+            benchmark *= ratio
+            required_healthcare = max(actual + other * ratio, Fraction(health.minimum_healthcare) * healthcare_index)
+            expenses = living_limit + required_healthcare
+        living_cut=flex.reduction(elapsed-1,brokerage+ira,tax_index,living_limit) if flex else Fraction(0)
         expenses -= living_cut
         guideline=Fraction(_PUBLISHED_GUIDELINE[plan.filing])*(1+cpi[0] if elapsed==2 else 1)
         primary=plan.primary_opening_age+elapsed

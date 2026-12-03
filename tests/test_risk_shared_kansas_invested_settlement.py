@@ -59,7 +59,7 @@ class KansasInvestedSettlementTests(TestCase):
                 saved.mkdir()
                 return recalculate(fixture, saved, out / 'profile', str(SOFFICE), 360)
 
-            with ThreadPoolExecutor(max_workers=3) as worker:
+            with ThreadPoolExecutor(max_workers=2) as worker:
                 checks = {name: worker.submit(run_case, name) for name in cases}
                 for name, result in checks.items():
                     with self.subTest(case=name), Workbook(result.result()) as book:

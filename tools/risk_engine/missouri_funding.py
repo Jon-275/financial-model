@@ -14,7 +14,7 @@ from .missouri_owner_handoff import MissouriIncomeByOwner, _price_classified_own
 from .missouri_tax import MissouriOwner, _PRIVATE_PENSION_SINGLE_LIMIT
 from .missouri_tax_forecast import (
     Missouri2027TaxForecast, Missouri2028PolicyForecast, Missouri2028TaxForecast, Missouri2029PolicyForecast,
-    Missouri2029TaxForecast, MissouriFundingBasis, MissouriIndexedYearPolicy, MissouriIndexedYearTaxForecast,
+    Missouri2029TaxForecast, MissouriAgedYearPolicy, MissouriFundingBasis, MissouriIndexedYearPolicy, MissouriIndexedYearTaxForecast,
     _estimate_missouri_indexed_tax, estimate_missouri_2027_tax,
 )
 from .tax import TaxInputs, TaxResult, TaxTables
@@ -148,16 +148,21 @@ Missouri2027OwnerFundingQuote = MissouriOwnerFundingQuote
 
 
 def _senior_deduction(
-    year: int, filing: str, income: MissouriFundingInputs, draws: tuple[MissouriOwnerDraw, ...],
+    basis: MissouriFundingBasis, filing: str, income: MissouriFundingInputs, draws: tuple[MissouriOwnerDraw, ...],
 ) -> Decimal:
     """Price §151(d)(5)(C) only for explicitly confirmed dated ordinary-income owners."""
     senior = tuple(draw.owner_number for draw in draws if draw.income.age >= 65)
+    maximum_age = 68 if isinstance(basis, MissouriAgedYearPolicy) else 66
+    if isinstance(basis, MissouriAgedYearPolicy) and not senior:
+        raise ValueError('The aged continuation requires at least one confirmed owner aged 65 or older.')
     if not senior and not income.confirmed_senior_owners:
         return Decimal(0)
     if senior != income.confirmed_senior_owners:
-        raise ValueError('Use ages 60 to 64, or explicitly confirm each eligible senior owner aged 65 to 66.')
-    if year not in (2027, 2028) or any(not 60 <= draw.income.age <= 66 for draw in draws):
-        raise ValueError('Missouri senior funding supports 2027 and 2028 owner ages 60 to 66.')
+        raise ValueError(f'Use ages 60 to 64, or explicitly confirm each eligible senior owner aged 65 to {maximum_age}.')
+    year = basis.year
+    if (year not in (2027, 2028, 2029) and not isinstance(basis, MissouriAgedYearPolicy)
+            or any(not 60 <= draw.income.age <= maximum_age for draw in draws)):
+        raise ValueError(f'The Missouri {year} ordinary-income funding basis allows ages 60 to {maximum_age}.')
     if (any((income.qualified_dividends, income.investment_interest, income.social_security, income.hsa_contribution))
             or income.payroll_tax > income.ordinary_income):
         raise ValueError('Missouri senior funding requires ordinary income only and any fixed payroll tax within that income.')
@@ -169,6 +174,8 @@ def _senior_deduction(
     agi = Decimal(str(income.ordinary_income)) + sum(Decimal(str(draw.withdrawal)) for draw in draws)
     if agi > MAX_AGI:
         raise ValueError(f'Missouri senior funding supports up to ${MAX_AGI:,} of income plus draws.')
+    if year >= 2029:
+        return Decimal(0)
     threshold = 75_000 if filing == 'Single' else 150_000
     per_owner = max(Decimal(0), 6_000 - Decimal('.06') * max(Decimal(0), agi - threshold))
     return len(senior) * per_owner
@@ -205,7 +212,9 @@ def _quote_missouri_forecast_owner_draws(
         raise ValueError('Supply one actual draw record for each Missouri owner in filer order.')
     if not isinstance(income, MissouriFundingInputs):
         raise ValueError('Supply the restricted Missouri funding income and eligibility facts.')
-    if isinstance(basis, MissouriIndexedYearPolicy) and any(not 60 <= draw.income.age <= 64 for draw in draws):
+    if isinstance(basis, MissouriIndexedYearPolicy) and not isinstance(basis, MissouriAgedYearPolicy) and any(
+        not 60 <= draw.income.age <= 64 for draw in draws
+    ):
         raise ValueError('The Missouri indexed horizon requires owner ages 60 to 64.')
     if not isinstance(tables, TaxTables) or tables.state_policy != FLORIDA_POLICY:
         raise ValueError('Missouri funding requires federal-only tax tables.')
@@ -214,7 +223,7 @@ def _quote_missouri_forecast_owner_draws(
         if type(actual) not in (int, float) or actual != value:
             raise ValueError(f'Missouri funding requires the published 2027 federal value at Tax_Tables!{address}.')
 
-    enhanced = _senior_deduction(basis.year, filing, income, draws)
+    enhanced = _senior_deduction(basis, filing, income, draws)
     owners = tuple(replace(
         draw.income,
         federal_ordinary_before_social_security=draw.income.federal_ordinary_before_social_security + draw.withdrawal,
