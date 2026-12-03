@@ -191,7 +191,7 @@ class SharedKansasInvestedStressTests(TestCase):
             inactive = {state: {'Inputs': {**BASE_INPUTS, 'D136': state, 'D137': 'Single', 'D11': 1},
                                 'Risk_Trials': {'B3': 1}} for state in ('CA', 'FL', 'TX')}
             inactive['OR'] = oregon.fixture('Single')
-            workers = int(environ.get('SHARED_KANSAS_STRESS_WORKERS', '4'))
+            workers = int(environ.get('SHARED_KANSAS_STRESS_WORKERS', '2'))
             with ThreadPoolExecutor(workers) as pool:
                 all_cases = (*LONG, *selected, *refusals)
                 active = {name: pool.submit(recalc, name) for name in all_cases}
