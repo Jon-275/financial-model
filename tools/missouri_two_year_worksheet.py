@@ -131,6 +131,7 @@ def _proof_cells(
     first: MissouriAnnualSettlement, later: MissouriAnnualSettlement,
     *, reviewed_basis: tuple[tuple[str, object, bool, float], ...] = (),
     reviewed_results: tuple[tuple[str, object, bool, float], ...] = (),
+    reviewed_displays: tuple[tuple[str, object, bool, float], ...] = (),
     check_later_closing: bool = True,
 ) -> dict[str, object]:
     """Bind both years' captured data and chart cells to independently computed settlement."""
@@ -162,7 +163,13 @@ def _proof_cells(
     closing = [(ref, value, True, tolerance) for ref, value, tolerance in closes]
     closing.extend(reviewed_results)
     row = 13
-    for group, column in ((controls, 'B3'), (opening, 'B4'), (closing, 'B5')):
+    settlement = 'B11' if reviewed_displays else 'B5'
+    groups = [(controls, 'B3'), (opening, 'B4'), (closing, settlement)]
+    if reviewed_displays:
+        # Display cells need the underlying settlement before their values can be checked.
+        cells['A11'] = 'Underlying settlement matches'
+        groups.append((reviewed_displays, 'B5'))
+    for group, column in groups:
         start = row
         for ref, expected, formula, tolerance in group:
             source = ref.split('/', 1)[0]
@@ -177,7 +184,9 @@ def _proof_cells(
                           f'C{row}': f'=IFERROR(AND({cell_type},{match}),FALSE())'})
             row += 1
         cells[column] = f'=AND(C{start}:C{row - 1})'
-    cells['B5'] = '=AND(B3,B4,' + cells['B5'][1:] + ')'
+    cells[settlement] = '=AND(B3,B4,' + cells[settlement][1:] + ')'
+    if reviewed_displays:
+        cells['B5'] = '=AND(B11,' + cells['B5'][1:] + ')'
     return cells
 
 
