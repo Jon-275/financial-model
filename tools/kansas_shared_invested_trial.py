@@ -8,6 +8,7 @@ from openpyxl.utils.cell import coordinate_from_string
 import kansas_annual_preview as annual
 import kansas_variable_cpi
 from kansas_market_receipt import CPI_MODE
+from native_capture import SIGNATURE
 from native_risk import _rename
 from state_catalog import KANSAS_BASIS_ROW, KANSAS_CANONICAL_ROWS
 from tax_policy import KansasWorksheetInputs
@@ -143,16 +144,18 @@ def configure_years(model: ModuleType, years: dict[int, KansasWorksheetInputs],
                 _guarded(model, sheet, address, row)
 
 
-def configure_display(model: ModuleType, *, with_standard_stresses: bool = False) -> None:
+def configure_display(model: ModuleType, *, with_standard_stresses: bool = False, native: bool = False) -> None:
     """Withhold the captured balance and shortfall until the selected path verifies."""
     sheet = 'Risk_Trials'
     cells = model.cells[sheet]
-    previous_status = cells['B7'][1:]
-    prompt = 'Choose a listed Kansas trial' if with_standard_stresses else 'Choose a seeded Kansas pair'
-    status = (f'IF(B3=0,"{prompt}",IF(C7=1,"OK",IF(Market_Paths!J3<>"OK",'
-              'Market_Paths!J3,"Check the trial return, benefit, basis or loss carry")))')
-    model.put(sheet, 'B7', f'=IF({_ACTIVE},{status},{previous_status})', 'report_caption')
+    if not native:
+        previous_status = cells['B7'][1:]
+        prompt = 'Choose a listed Kansas trial' if with_standard_stresses else 'Choose a seeded Kansas pair'
+        status = (f'IF(B3=0,"{prompt}",IF(C7=1,"OK",IF(Market_Paths!J3<>"OK",'
+                  'Market_Paths!J3,"Check the trial return, benefit, basis or loss carry")))')
+        model.put(sheet, 'B7', f'=IF({_ACTIVE},{status},{previous_status})', 'report_caption')
+    fixed = ('A', 'B', 'C', SIGNATURE) if native else ('A', 'B', 'C')
     for address, value in tuple(cells.items()):
         col, row = coordinate_from_string(address)
-        if row == 7 and col not in ('A', 'B', 'C') and isinstance(value, str) and value.startswith('='):
+        if row == 7 and col not in fixed and isinstance(value, str) and value.startswith('='):
             model.put(sheet, address, f'=IF(IF({_ACTIVE},$C$7=1,TRUE()),{value[1:]},"")')
