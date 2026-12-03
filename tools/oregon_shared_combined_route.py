@@ -10,6 +10,7 @@ import oregon_combined_credit_quote as quote
 import oregon_combined_credit_search as search
 import oregon_shared_marketplace_cutoff as cutoff
 import oregon_shared_wide_prefix as wide
+from funding_search import ROWS, detail_address
 from input_order import ENTRIES, SHEET as PLAN_INPUTS
 from oregon_dated_settlement import Year
 from oregon_shared_exhaustive_search import FIRST, LAST, _column
@@ -196,6 +197,7 @@ def settlement(model: ModuleType, baseline: ModuleType, *, schema: str | None = 
     if early_preview:
         _withhold_second_opening(model, baseline)
         gate_private_search(model)
+        _withhold_preview_trial_selection(model)
     trial_status = model.cells['Risk_Trials']['C7'][1:]
     model.put('Risk_Trials','C7',f'=IF({ACTIVE},0,{trial_status})')
 
@@ -231,6 +233,17 @@ def gate_private_search(model: ModuleType) -> None:
         for address, original in tuple(model.cells[sheet].items()):
             if isinstance(original,str) and original.startswith('='):
                 model.put(sheet,address,f'=IF({ready},{original[1:]},"")')
+
+
+def _withhold_preview_trial_selection(model: ModuleType) -> None:
+    """Do not feed an annual selected request into the disabled trial grid."""
+    sheet = 'Trial_Funding_Calc'
+    for row in (FIRST_ROW, FIRST_ROW+1):
+        final = model.group(row) + ROWS - 1
+        for column in 'ABCD':
+            address = detail_address(f'{column}{final}')
+            original = model.cells[sheet][address]
+            model.put(sheet,address,f'=IF({ACTIVE},"",{original[1:]})')
 
 
 def editor_status(model: ModuleType) -> None:
