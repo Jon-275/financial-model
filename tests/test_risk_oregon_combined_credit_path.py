@@ -105,6 +105,25 @@ class OregonCombinedCreditPathTests(TestCase):
         self.assertEqual(next_quote['B7'], 0)
         return replace(case, second=replace(opening, cash=cash))
 
+    def exact_cent_carry(self) -> PathCase:
+        """Build a four-cent carry and a reachable whole-cent ACA crossing."""
+        first_cash = Cash(replace(quotes.SINGLE, ordinary=4_000), decimal(0), decimal(2),
+                          spending=decimal(12_000), income=decimal('12000.04'), prior_tax=decimal(0))
+        first = annual.AnnualCase(first_cash, decimal(0), decimal(2))
+        _, closing = self.checker.reference_settlement(first)
+        self.assertEqual((closing[13], closing[15], closing[32]), (0, 0, decimal('.04')))
+        following = replace(quotes.SINGLE, year=2028, primary=64, inflation=250, ordinary=16_358.98)
+        second_cash = Cash(following, decimal(0), decimal('.08'), brokerage=closing[32],
+                           spending=decimal('12500.025'), income=decimal(12_000), prior_tax=decimal(0))
+        before = self.checker.reference.candidate(second_cash, decimal('.05'))
+        after = self.checker.reference.candidate(second_cash, decimal('.06'))
+        self.assertEqual(before[3]['B7'], 0)
+        self.assertLess(before[0], 0)
+        self.assertGreater(min(after[3]['B7'], after[0]), 0)
+        second = annual.AnnualCase(second_cash, decimal(0), closing[35])
+        self.assertEqual(self.checker.reference_settlement(second)[0], decimal('.06'))
+        return PathCase(first, second)
+
     def test_authoring_flag_is_separate(self) -> None:
         """Require the two-year identity to be explicit."""
         options = _arguments((OPTION, 'template.xlsx', 'plan.json'))
@@ -194,6 +213,7 @@ class OregonCombinedCreditPathTests(TestCase):
         """Verify funding, carried precision and invalidation with the exact Excel graph."""
         cases = self.fixtures()
         cases['single-cutoff'] = self.cutoff(cases['single-brokerage'])
+        cases['exact-cent-carry'] = self.exact_cent_carry()
         with TemporaryDirectory(prefix='oregon-credit-path-') as directory:
             root = Path(directory)
             authored = build(root/'draft', OPTION)
@@ -220,6 +240,10 @@ class OregonCombinedCreditPathTests(TestCase):
             for name, case in cases.items():
                 with self.subTest(name=name), Workbook(results[name]) as book:
                     self.compare(book,case)
+                    if name == 'exact-cent-carry':
+                        self.assertEqual(book[SETTLEMENT]['E10'].value, 400)
+                        bank = book[path.BANK]
+                        self.assertEqual((bank['B5'].value, bank['P1'].value), (400, 6))
             with Workbook(results['invalid-prior']) as invalid_book:
                 self.assertEqual(invalid_book[path.SETTLEMENT]['B5'].value,'Settle 2027 before using 2028')
                 for row in (12, 22, 32, 35):
@@ -227,6 +251,7 @@ class OregonCombinedCreditPathTests(TestCase):
             with Workbook(results['ambiguous-cent']) as ambiguous:
                 self.assertEqual(ambiguous[SETTLEMENT]['B5'].value,'Funded')
                 self.assertAlmostEqual(ambiguous[SETTLEMENT]['B32'].value,.0400025,places=8)
+                self.assertIsNone(ambiguous[SETTLEMENT]['E10'].value)
                 self.assertIn('Opening carry is too close', ambiguous[path.SETTLEMENT]['B5'].value)
                 self.assertIsNone(ambiguous[path.SETTLEMENT]['B35'].value)
             with Workbook(results['aliased-calendar']) as alias:
