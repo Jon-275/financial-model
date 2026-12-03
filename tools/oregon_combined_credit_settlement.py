@@ -1,5 +1,6 @@
 """Settle one Oregon year from its certified combined-credit withdrawal."""
 
+from fractions import Fraction
 from types import ModuleType
 
 from openpyxl.utils.cell import coordinate_from_string
@@ -7,10 +8,20 @@ from openpyxl.utils.cell import coordinate_from_string
 from oregon_combined_credit_quote import SHEET as QUOTE
 from oregon_combined_credit_search import EPSILON, EXACT_CARRY_UNITS, SCALE, SHEET as SEARCH
 from published_tax import SCALARS
+from risk_engine.oregon_tax import OregonIncomeBasis, _INCOME_SCHEDULES, _income_chart
 
 
 SHEET = 'Oregon Annual Settlement'
 SCHEMA = 'oregon-combined-credit-settlement-v1'
+
+
+def _exempt_first_bracket(joint: bool) -> int:
+    """Return the 2027 taxable ceiling where the exemption proves zero state tax."""
+    basis = OregonIncomeBasis.LEGISLATIVE_REVENUE_2026
+    upper, base, lower, rate = _income_chart(joint, basis)[0]
+    exemption = _INCOME_SCHEDULES[basis].exemption_credit * (2 if joint else 1)
+    maximum_tax = base + (upper - lower) * Fraction(str(rate))
+    return int(upper) if max(base, maximum_tax) <= exemption else 0
 
 
 def configure(model: ModuleType, *, sheet: str = SHEET, search_sheet: str = SEARCH, quote_sheet: str = QUOTE,
@@ -88,16 +99,18 @@ def configure(model: ModuleType, *, sheet: str = SHEET, search_sheet: str = SEAR
         style = 'whole' if row in (6, 28) else 'report_caption' if row in (7, 8, 9) else 'settlement_amount'
         put(f'B{row}', f'=IF(OR(B5="Funded",B5="Unfunded"),E{row},"")', style)
     if fixed_year == 2027:
-        # Below the poverty line, standard deductions and AMT exemption, both
-        # credits and current tax are exactly zero. A positive settlement pays
-        # all prior obligations. The brokerage draw cancels against the deposit,
-        # so only independently validated four-decimal amounts determine carry.
+        # In this restricted region the poverty line proves zero Marketplace
+        # credit, and the deductions, Oregon exemption and AMT bound prove zero
+        # tax. A positive settlement pays all obligations. The brokerage draw
+        # cancels against the deposit, leaving only exact four-decimal amounts.
         magi = f'{quote}B34'
-        amt = f'IF(EXACT({quote}B16,"Joint"),{SCALARS[235][1]},{SCALARS[236][1]})'
+        joint = f'EXACT({quote}B16,"Joint")'
+        amt = f'IF({joint},{SCALARS[235][1]},{SCALARS[236][1]})'
+        exempt = f'IF({joint},{_exempt_first_bracket(True)},{_exempt_first_bracket(False)})'
         units = {row: f'ROUND({search}B{row}*{SCALE},0)' for row in (8, 14, 15, 16, 17, 20)}
         closing = f'{units[17]}+{units[14]}+{units[8]}-{units[16]}-{units[20]}-{units[15]}'
         proved = (f'AND(B5="Funded",B24>0,B22=0,B23=0,{magi}<{quote}B35,'
-                  f'{magi}<=MIN({quote}B37,{quote}B44,{amt})*{SCALE},'
+                  f'{magi}<=MIN({quote}B37,{quote}B44+{exempt},{amt})*{SCALE},'
                   f'ABS(({closing})/{SCALE}-B32)<{EPSILON})')
         put(EXACT_CARRY_UNITS, f'=IF({proved},{closing},"")', 'whole')
     carry_note = ('The 2028 opening amounts link directly to these closing amounts.' if fixed_year == 2027 else
