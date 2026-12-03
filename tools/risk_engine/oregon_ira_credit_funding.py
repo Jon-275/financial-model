@@ -1,5 +1,6 @@
 """Price retirement-income credits at each candidate in an at-cost IRA plan."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from sys import float_info
@@ -8,7 +9,7 @@ from .funding import FundingInputs
 from .oregon_funding import OregonCandidatePricer, OregonFundingTax, quote_oregon_candidate
 from .oregon_guarded_search import _MAX_DOLLARS
 from .oregon_marketplace import OregonMarketplaceCoverage, _PUBLISHED_GUIDELINE, _credit_at_exact_income, _exact_credit
-from .oregon_rational_margin import bind_joint_margin_tax
+from .oregon_rational_margin import bind_sampled_margin_tax
 from .oregon_retirement_income_credit import (
     OregonPensionOwner, OregonRetirementIncomeCreditInputs, OregonRetirementIncomeCreditQuote,
     _CREDIT_OWNER_AGE, _CREDIT_RATE, _LAST_CREDIT_YEAR, estimate_oregon_retirement_income_credit,
@@ -106,6 +107,7 @@ def _marketplace_amounts(
 def _require_certified_state_chart(
     magi: Fraction, household_income: float, before: OregonFundingTax,
     state_agi_thresholds: tuple[int, tuple[int, ...]], chart_edges: tuple[float, ...],
+    exact_taxable: Callable[[], Fraction | None],
 ) -> None:
     """Decline a state tax discontinuity that can depend on binary64 representation."""
     exemption, caps = state_agi_thresholds
@@ -113,8 +115,11 @@ def _require_certified_state_chart(
             or any((magi >= edge) != (household_income >= edge) for edge in caps)):
         raise ValueError(f'Oregon {before.oregon.year} sampled inflation cannot certify the state AGI cliff at tax precision.')
     taxable = before.oregon.taxable_income
-    if any(abs(taxable - edge) <= float(_OREGON_PRECISION_BUFFER) for edge in chart_edges):
-        raise ValueError(f'Oregon {before.oregon.year} sampled inflation cannot certify the rounded state chart cliff.')
+    nearby = tuple(edge for edge in chart_edges if abs(taxable - edge) <= float(_OREGON_PRECISION_BUFFER))
+    if nearby:
+        exact = exact_taxable()
+        if exact is None or any((exact > edge) != (taxable > edge) for edge in nearby):
+            raise ValueError(f'Oregon {before.oregon.year} sampled inflation cannot certify the rounded state chart cliff.')
 
 
 def solve_oregon_ira_credit_funding(
@@ -123,6 +128,8 @@ def solve_oregon_ira_credit_funding(
     exact_traditional_capacity: Fraction | None = None,
     exact_cash: OregonIraExactCash | None = None,
     exact_marketplace: OregonIraExactMarketplace | None = None,
+    require_separated_margin: bool = False, exact_mandatory: Fraction | None = None,
+    exact_federal_index: Fraction | None = None,
 ) -> OregonIraCreditFundingResult:
     """Find the first funded cent or exact endpoint, or the earliest best shortfall.
 
@@ -135,15 +142,31 @@ def solve_oregon_ira_credit_funding(
     and income adjustments are excluded.
     The credit reduces current Oregon liability only. Opening unpaid tax
     remains in the cash calculation. An exact IRA capacity may accompany
-    its numeric quote value for a taxable-first path without mandatory or
-    preferred draws. The search preserves the exact terminal balance.
+    its numeric quote value for a taxable-first path without preferred draws.
+    In a reviewed Medicare distribution year, the exact mandatory amount
+    comes from the prior nominal IRA close. The search preserves the exact
+    terminal balance.
     Exact cash preserves brokerage and obligations through the search.
     With Marketplace coverage, supply exact cash together with the observed
     Marketplace amounts and prior year's inflation for the projected cutoff.
+    A sampled Medicare case requires separated state and cash comparisons.
+    Supply its exact cumulative federal factor to reprice a near-cent quote.
     """
     if (not isinstance(pricer, OregonCandidatePricer) or not isinstance(cash, FundingInputs)
             or not isinstance(facts, OregonIraFundingFacts)):
         raise ValueError('Oregon IRA funding requires an annual pricer, funding inputs and explicit IRA owner facts.')
+    last_reviewed_age = 105 if exact_mandatory is not None else 74
+    if (type(require_separated_margin) is not bool or require_separated_margin and
+            (exact_cash is None or not 65 <= pricer.primary_age <= last_reviewed_age or pricer.year != 1964 + pricer.primary_age
+             or marketplace_coverage is not None or pricer.filing_status == 'MFJ' and pricer.spouse_age != pricer.primary_age)):
+        raise ValueError(f'Use the separate sampled cash check for the reviewed Medicare ages 65 through {last_reviewed_age}.')
+    if exact_mandatory is not None and (
+        not isinstance(exact_mandatory, Fraction) or not isinstance(exact_traditional_capacity, Fraction)
+        or not 0 <= exact_mandatory <= exact_traditional_capacity <= _MAX_DOLLARS
+        or not 75 <= pricer.primary_age <= 105 or not require_separated_margin
+        or float(exact_mandatory) != cash.mandatory
+    ):
+        raise ValueError('Use the exact required withdrawal for the reviewed Oregon owned IRA and Medicare year.')
     primary_age, spouse_age = _validated_ages(pricer, facts)
     ordinary = _dollars(facts.nonpension_household_income, 'nonpension household income')
     if ordinary != _dollars(pricer.income.ordinary_income, 'ordinary income'):
@@ -176,10 +199,10 @@ def solve_oregon_ira_credit_funding(
                 or not 0 <= exact_traditional_capacity <= _MAX_DOLLARS
                 or float(exact_traditional_capacity) != cash.traditional_available
                 or cash.opening_traditional != cash.traditional_available
-                or cash.order != 1 or plan.mandatory or plan.preferred
+                or cash.order != 1 or plan.preferred or (plan.mandatory and exact_mandatory is None)
                 or ordinary+plan.brokerage+exact_traditional_capacity > _MAX_DOLLARS):
             raise ValueError('The exact Oregon IRA capacity must match the guarded taxable-first opening.')
-        plan = replace(plan,traditional=exact_traditional_capacity)
+        plan = replace(plan, traditional=exact_traditional_capacity, mandatory=exact_mandatory or Fraction(0))
     basis_matches = (cash.opening_brokerage_basis is None or
                      _dollars(cash.opening_brokerage_basis, 'opening brokerage basis') == plan.brokerage)
     if _dollars(cash.basis_ratio, 'basis ratio') != 1 or not basis_matches:
@@ -229,6 +252,8 @@ def solve_oregon_ira_credit_funding(
     chart = ((forecast.joint_chart if joint else forecast.single_chart) if forecast else
              _income_chart(joint, OregonIncomeBasis.LEGISLATIVE_REVENUE_2026))
     chart_edges = tuple(edge for edge, *_ in chart if edge < float_info.max)
+    index = exact_marketplace.federal_index if exact_marketplace is not None else exact_federal_index
+    exact_price = bind_sampled_margin_tax(pricer, index, owner_eligible=age_eligible)
 
     def premium(traditional: Fraction) -> Fraction:
         """Compute the selected credit and all search candidates with the same exact inputs."""
@@ -239,13 +264,14 @@ def solve_oregon_ira_credit_funding(
     def price(traditional: Fraction) -> tuple[OregonFundingTax, OregonRetirementIncomeCreditQuote]:
         """Apply the statutory credit exactly once to the actual distribution."""
         distribution = float(traditional)
+        magi = ordinary + traditional
+        exact_premium = Fraction(0)
         if guideline is None:
             before = pricer.price(traditional_draw=distribution, conversion=0, realized_gain=0)
             household_income = before.federal.agi
         else:
             # Confirmed ordinary cash and the fully taxable IRA draw are all
             # MAGI. Compute the inclusive eligibility tests before float tax.
-            magi = ordinary + traditional
             household_income = float(magi)
             if exact_marketplace is None:
                 federal = replace(pricer.federal_tax.evaluate(pricer.income, distribution, 0, 0),
@@ -254,15 +280,14 @@ def solve_oregon_ira_credit_funding(
             else:
                 # Cast total income once. Per-account casts can shift a state AGI crossing.
                 federal = pricer.federal_tax.evaluate(replace(pricer.income, ordinary_income=household_income), 0, 0, 0)
-                allowable_credit = float(premium(traditional))
+                exact_premium = premium(traditional)
+                allowable_credit = float(exact_premium)
             before = quote_oregon_candidate(
                 pricer.year, pricer.filing_status, federal,
                 allowable_aca_credit=allowable_credit,
                 primary_age=pricer.primary_age, spouse_age=pricer.spouse_age,
                 federal_payroll_tax=pricer.income.payroll_tax, income_forecast=pricer.income_forecast,
             )
-            if exact_marketplace is not None:
-                _require_certified_state_chart(magi, household_income, before, thresholds, chart_edges)
         primary = OregonPensionOwner(age=primary_age, taxable_pension=distribution if facts.traditional_owner == 1 else 0.)
         spouse = None if spouse_age is None else OregonPensionOwner(
             age=spouse_age, taxable_pension=distribution if facts.traditional_owner == 2 else 0.,
@@ -274,18 +299,30 @@ def solve_oregon_ira_credit_funding(
             ),
         )
         tax = replace(before, oregon=replace(before.oregon, income_tax=credit.income_tax_after_credit))
+        if require_separated_margin or exact_marketplace is not None:
+            def exact_chart_coordinate() -> Fraction | None:
+                """Certify a nearby chart cut without changing its displayed side."""
+                quote = exact_price(magi, traditional, exact_premium, tax) if exact_price is not None else None
+                return quote.taxable_income if quote is not None else None
+
+            _require_certified_state_chart(magi, household_income, tax, thresholds, chart_edges, exact_chart_coordinate)
         return tax, credit
 
     def funding_price(traditional: Fraction, _gain: Fraction) -> OregonFundingTax:
         """Adapt the at-cost quote to the shared funding search."""
         return price(traditional)[0]
 
+    def exact_liability(magi: Fraction, traditional: Fraction, credit: Fraction, tax: OregonFundingTax) -> Fraction | None:
+        """Retain the exact liability only where the separate quote reconciles."""
+        quote = exact_price(magi, traditional, credit, tax) if exact_price is not None else None
+        return quote.liability if quote is not None else None
+
     funding, selected = _solve_quoted_funding(
         pricer, plan, funding_price, exact_ordinary_fpl=guideline,
         exact_ordinary=ordinary if exact_marketplace is not None else None,
         exact_aca_credit=premium if exact_marketplace is not None else None,
-        exact_tax=(bind_joint_margin_tax(pricer, exact_marketplace.federal_index, owner_eligible=age_eligible)
-                   if exact_marketplace is not None else None),
+        exact_tax=exact_liability if exact_price is not None else None,
+        require_separated_margin=require_separated_margin,
     )
     brokerage, traditional, _ = selected.draws
     _, retirement_credit = price(traditional)

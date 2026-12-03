@@ -98,7 +98,9 @@ jobs:
       - name: Reconcile guarded Missouri proposed draws and dated openings in Calc
         run: python -m unittest discover -s tests -p 'test_risk_missouri_worksheet.py'
       - name: Reprice prepared Missouri interval selections in Calc
-        run: python -m unittest discover -s tests -p 'test_risk_missouri_interval_worksheet.py'
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_missouri_interval_worksheet.py'
+          python -m unittest discover -s tests -p 'test_risk_missouri_shared_age65_donor.py'
       - name: Verify survivor income and medical costs
         run: |
           python tests/survivor_floor_acceptance.py "$RISK_TEST_WORKBOOK"
@@ -268,8 +270,30 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_quote.py'
           python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_search.py'
           python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_settlement.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_path.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_combined_ordered_intake.py'
       - name: Reconcile the dated Oregon Marketplace worksheet in Calc
         run: python -m unittest discover -s tests -p 'test_risk_oregon_dated_marketplace.py'
+
+  oregon_live_cash_calc:
+    name: Oregon live cash and confirmed inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile confirmed inputs and live Oregon spending in Calc
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_bound.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_live_spending.py'
 
   oregon_ordered_and_annual:
     name: Oregon ordered and annual calculations
@@ -417,7 +441,21 @@ jobs:
   workbook:
     # Keep this check name stable for the main branch ruleset.
     name: Workbook checks
-    needs: [structure_and_reports, kansas_calc, kansas_market_calc, kansas_invested_calc, kansas_shared_calc, kansas_shared_invested_calc, kansas_shared_stress_calc, oregon_calc, oregon_ordered_and_annual, inputs_and_healthcare, input_validation, one_time_expenses, scenarios]
+    needs:
+      - structure_and_reports
+      - kansas_calc
+      - kansas_market_calc
+      - kansas_invested_calc
+      - kansas_shared_calc
+      - kansas_shared_invested_calc
+      - kansas_shared_stress_calc
+      - oregon_calc
+      - oregon_live_cash_calc
+      - oregon_ordered_and_annual
+      - inputs_and_healthcare
+      - input_validation
+      - one_time_expenses
+      - scenarios
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -432,6 +470,7 @@ jobs:
           KANSAS_SHARED_INVESTED: ${{ needs.kansas_shared_invested_calc.result }}
           KANSAS_SHARED_STRESS: ${{ needs.kansas_shared_stress_calc.result }}
           OREGON: ${{ needs.oregon_calc.result }}
+          OREGON_LIVE_CASH: ${{ needs.oregon_live_cash_calc.result }}
           OREGON_ORDERED: ${{ needs.oregon_ordered_and_annual.result }}
           INPUTS: ${{ needs.inputs_and_healthcare.result }}
           INPUT_VALIDATION: ${{ needs.input_validation.result }}
@@ -443,13 +482,14 @@ jobs:
             "Kansas invested calculations: $KANSAS_INVESTED" "Shared Kansas calculations: $KANSAS_SHARED" \
             "Shared Kansas invested calculations: $KANSAS_SHARED_INVESTED" \
             "Shared Kansas invested stresses: $KANSAS_SHARED_STRESS" "Oregon calculations: $OREGON" \
+            "Oregon live cash and confirmed inputs: $OREGON_LIVE_CASH" \
             "Oregon ordered and annual calculations: $OREGON_ORDERED" \
             "Inputs and healthcare: $INPUTS" "Input validation: $INPUT_VALIDATION" \
             "One-time expenses: $EXPENSES" "Representative scenarios: $SCENARIOS"
           if [[ "$STRUCTURE" != success || "$KANSAS" != success || "$KANSAS_MARKET" != success ||
                 "$KANSAS_INVESTED" != success ||
                 "$KANSAS_SHARED" != success || "$KANSAS_SHARED_INVESTED" != success ||
-                "$KANSAS_SHARED_STRESS" != success || "$OREGON" != success ||
+                "$KANSAS_SHARED_STRESS" != success || "$OREGON" != success || "$OREGON_LIVE_CASH" != success ||
                 "$OREGON_ORDERED" != success || "$INPUTS" != success || "$INPUT_VALIDATION" != success ||
                 "$EXPENSES" != success || "$SCENARIOS" != success ]]; then
             echo '::error::Every workbook job must succeed.'

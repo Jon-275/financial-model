@@ -39,6 +39,9 @@ import workbook_layout
 import workbook_guide
 import native_risk
 import oregon_combined_credit_quote
+import oregon_combined_credit_path
+import oregon_combined_credit_bound
+import oregon_combined_ordered_intake
 import oregon_combined_credit_search
 import oregon_combined_credit_settlement
 import oregon_dated_settlement
@@ -764,6 +767,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Verify automatic annual funding with both Oregon credits.')
     states.add_argument('--test-oregon-combined-credit-settlement', action='store_true',
                         help='Settle both Oregon credits and carry closing balances for one dated year.')
+    states.add_argument('--test-oregon-combined-credit-path', action='store_true',
+                        help='Link the 2027 Oregon combined-credit settlement to projected 2028.')
     states.add_argument('--test-oregon-ordered-marketplace', action='store_true',
                         help='Use Plan Inputs and State Details for dated Oregon Marketplace estimates.')
     states.add_argument('--test-oregon-ordered-market-preflight', action='store_true',
@@ -776,6 +781,12 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Inspect dated Oregon Marketplace paths in the shared macro-free workbook.')
     states.add_argument('--test-ordered-state-catalog-ira-credit-preview', action='store_true',
                         help='Inspect Oregon taxable IRA withdrawals with the retirement-income credit.')
+    states.add_argument('--test-ordered-state-catalog-combined-credit-intake', action='store_true',
+                        help='Check ordered Oregon facts for the private two-year credit path.')
+    states.add_argument('--test-ordered-state-catalog-combined-credit-bound', action='store_true',
+                        help='Bind the private two-year Oregon credit path to ordered assumptions.')
+    states.add_argument('--test-ordered-state-catalog-combined-credit-live-spending', action='store_true',
+                        help='Recalculate private Oregon spending from the selected ordered form.')
     states.add_argument('--test-ordered-state-catalog-retirement-credit-guard', action='store_true',
                         help='Withhold potentially eligible Oregon retirement-income credit scenarios.')
     states.add_argument('--test-ordered-state-catalog-marketplace-native', action='store_true',
@@ -832,6 +843,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_oregon_combined_credit_quote
             or options.test_oregon_combined_credit_funding
             or options.test_oregon_combined_credit_settlement
+            or options.test_oregon_combined_credit_path
             or options.test_oregon_ordered_marketplace
             or options.test_oregon_ordered_market_preflight
             or options.test_oregon_ordered_native_market
@@ -842,6 +854,9 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_ordered_five_state_receipt_preflight
             or options.test_ordered_state_catalog_native
             or options.test_ordered_state_catalog_ira_credit_preview
+            or options.test_ordered_state_catalog_combined_credit_intake
+            or options.test_ordered_state_catalog_combined_credit_bound
+            or options.test_ordered_state_catalog_combined_credit_live_spending
             or options.test_ordered_state_catalog_retirement_credit_guard
             or options.test_ordered_state_catalog_marketplace_preflight
             or options.test_ordered_five_state_invested_annual
@@ -879,6 +894,9 @@ def main() -> None:
     shared_native = options.test_ordered_state_catalog_native or marketplace_native
     ordered_native = options.test_oregon_ordered_native_market or shared_native
     ira_credit_preview = options.test_ordered_state_catalog_ira_credit_preview
+    live_oregon_spending = options.test_ordered_state_catalog_combined_credit_live_spending
+    combined_credit_bound = options.test_ordered_state_catalog_combined_credit_bound or live_oregon_spending
+    combined_credit_intake = options.test_ordered_state_catalog_combined_credit_intake or combined_credit_bound
     retirement_credit_guard = options.test_ordered_state_catalog_retirement_credit_guard
     invested_kansas_settlement = options.test_ordered_five_state_invested_settlement
     invested_kansas_stresses = options.test_ordered_five_state_invested_stresses or invested_kansas_settlement
@@ -889,7 +907,7 @@ def main() -> None:
     shared_kansas_live = options.test_ordered_five_state_trials or shared_kansas_marketplace
     shared_kansas = options.test_ordered_five_state_preflight or shared_kansas_live
     marketplace_preflight = (options.test_ordered_state_catalog_marketplace_preflight
-                             or retirement_credit_guard or shared_kansas_marketplace)
+                             or retirement_credit_guard or shared_kansas_marketplace or combined_credit_intake)
     shared_preflight = options.test_ordered_state_catalog_preflight or marketplace_preflight or ira_credit_preview or shared_kansas
     native_oregon = options.test_oregon_native_market or ordered_native
     with_oregon_full_horizon = options.test_oregon_full_horizon or native_oregon or preflight or shared_preflight
@@ -897,6 +915,7 @@ def main() -> None:
     payroll_editor = (state_catalog.ORDERED_MARKETPLACE_NATIVE_EDITOR if marketplace_native else
                       state_catalog.ORDERED_NATIVE_EDITOR if shared_native else
                       oregon_state_details.NATIVE_VERSION if ordered_native else
+                      state_catalog.ORDERED_COMBINED_CREDIT_EDITOR if combined_credit_intake else
                       state_catalog.ORDERED_IRA_CREDIT_PREVIEW_EDITOR if ira_credit_preview else
                       state_catalog.ORDERED_RETIREMENT_GUARD_EDITOR if retirement_credit_guard else
                       state_catalog.KANSAS_MARKETPLACE_EDITOR if shared_kansas_marketplace else
@@ -908,8 +927,9 @@ def main() -> None:
     combined_credit_settlement = options.test_oregon_combined_credit_settlement
     combined_credit_funding = options.test_oregon_combined_credit_funding or combined_credit_settlement
     combined_credit_quote = options.test_oregon_combined_credit_quote or combined_credit_funding
+    combined_credit_path = options.test_oregon_combined_credit_path or combined_credit_bound
     with_oregon_settlement = (options.test_oregon_dated_settlement or with_oregon_full_horizon or with_marketplace
-                              or combined_credit_quote)
+                              or combined_credit_quote or combined_credit_path)
     with_oregon_preview = legacy_oregon or with_oregon_settlement
     catalog_runtime = options.test_state_catalog_runtime or options.test_ordered_state_catalog_runtime
     ordered_runtime = options.test_ordered_inputs_runtime or options.test_ordered_state_catalog_runtime
@@ -1128,6 +1148,8 @@ def main() -> None:
                 schema = state_catalog.KANSAS_INVESTED_SETTLEMENT_SCHEMA
             kansas_shared_invested_trial.configure_display(m, with_standard_stresses=invested_kansas_stresses)
         put('Risk_Data', 'Z2', schema, 'note')
+    if combined_credit_intake:
+        oregon_combined_ordered_intake.configure(m)
     if options.test_oregon_dated_context:
         forecast = OregonIndexedIncomeForecast(year=2028, observed_through_year=2026,
                                               cpi_u_average=Decimal('330'))
@@ -1154,6 +1176,14 @@ def main() -> None:
         oregon_combined_credit_search.configure(m, oregon_years, settlement=combined_credit_settlement)
     if combined_credit_settlement:
         oregon_combined_credit_settlement.configure(m)
+    if combined_credit_path:
+        combined_schema = (
+            oregon_combined_credit_bound.LIVE_SCHEMA if live_oregon_spending else
+            oregon_combined_credit_bound.SCHEMA if combined_credit_bound else oregon_combined_credit_path.SCHEMA
+        )
+        oregon_combined_credit_path.configure(m, oregon_years, schema=combined_schema, live_spending=live_oregon_spending)
+    if combined_credit_bound:
+        oregon_combined_credit_bound.configure(m, live_spending=live_oregon_spending)
     if with_kansas_invested:
         if kansas_years is None:
             raise ValueError('Invested Kansas trials require a dated cash plan.')
@@ -1225,6 +1255,12 @@ def main() -> None:
                 instructions = 'Enter Oregon worker hours on State Details before reviewing the plan and running market risk.'
             elif ira_credit_preview:
                 instructions = 'For Oregon, confirm IRA treatment and year-end ages on State Details.'
+            elif combined_credit_intake and not combined_credit_bound:
+                instructions = 'Enter Oregon facts on Plan Inputs and State Details for the independent two-year intake.'
+            elif live_oregon_spending:
+                instructions = 'After the first refresh, edit whole-dollar retirement spending on Plan Inputs and review both Oregon settlements.'
+            elif combined_credit_bound:
+                instructions = 'Enter Oregon facts on Plan Inputs and State Details. Refresh the ordered inputs, then open Oregon Annual Settlement.'
             elif marketplace_preflight:
                 instructions = 'For Oregon, enter dated coverage and worker hours on State Details before inspecting a path.'
             elif preflight or shared_preflight:

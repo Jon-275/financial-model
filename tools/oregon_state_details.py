@@ -8,7 +8,7 @@ from openpyxl.utils.cell import absolute_coordinate
 from state_catalog import (
     KANSAS_EDITOR, KANSAS_MARKETPLACE_EDITOR, ORDERED_MARKETPLACE_NATIVE_EDITOR,
     ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_NATIVE_EDITOR, ORDERED_PREVIEW_EDITOR,
-    ORDERED_RETIREMENT_GUARD_EDITOR, ORDERED_IRA_CREDIT_PREVIEW_EDITOR,
+    ORDERED_RETIREMENT_GUARD_EDITOR, ORDERED_IRA_CREDIT_PREVIEW_EDITOR, ORDERED_COMBINED_CREDIT_EDITOR,
 )
 
 SHEET = 'State Details'
@@ -17,7 +17,8 @@ MARKET_PREFLIGHT_VERSION = 'ordered-oregon-market-preflight-v1'
 PREFLIGHT_SCHEMA = 'retirement-risk-oregon-ordered-preflight-v1'
 NATIVE_VERSION = 'ordered-oregon-native-market-v1'
 MARKETPLACE_VERSIONS = (VERSION, ORDERED_MARKETPLACE_PREVIEW_EDITOR, ORDERED_RETIREMENT_GUARD_EDITOR,
-                        KANSAS_MARKETPLACE_EDITOR)
+                        KANSAS_MARKETPLACE_EDITOR, ORDERED_COMBINED_CREDIT_EDITOR)
+IRA_EDITOR_VERSIONS = (ORDERED_IRA_CREDIT_PREVIEW_EDITOR, ORDERED_COMBINED_CREDIT_EDITOR)
 DIAGNOSTIC_VERSIONS = (*MARKETPLACE_VERSIONS, MARKET_PREFLIGHT_VERSION, ORDERED_PREVIEW_EDITOR,
                        ORDERED_IRA_CREDIT_PREVIEW_EDITOR, KANSAS_EDITOR)
 VERSIONS = (*DIAGNOSTIC_VERSIONS, NATIVE_VERSION, ORDERED_NATIVE_EDITOR, ORDERED_MARKETPLACE_NATIVE_EDITOR)
@@ -26,6 +27,8 @@ PAYROLL_VERSIONS = (MARKET_PREFLIGHT_VERSION, NATIVE_VERSION, ORDERED_PREVIEW_ED
 HOURS = {2027: (143, 144), 2028: (145, 146)}
 COVERAGE = {2027: (160, 161), 2028: (162, 163)}
 POLICY_CHECK = 'H2'
+COMBINED_TAX_CONFIRMATION = ('Enter 1 for full-year Oregon residency and standard deductions in both years, '
+                             'with all payouts from one fully taxable qualifying IRA.')
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +90,7 @@ def configure(put: Callable[[str, str, object, str | None], None], *, hours_only
     """Author the editor and its immutable field identities."""
     entries = WORKER_ENTRIES if hours_only else ENTRIES
     version = version or (MARKET_PREFLIGHT_VERSION if hours_only else VERSION)
-    ira_credit = version == ORDERED_IRA_CREDIT_PREVIEW_EDITOR
+    ira_credit = version in IRA_EDITOR_VERSIONS
     if ira_credit:
         entries = (*entries, *IRA_CREDIT_ENTRIES)
         put(SHEET, 'A16', 'Oregon retirement-income credit', 'detail_band')
@@ -116,6 +119,8 @@ def configure(put: Callable[[str, str, object, str | None], None], *, hours_only
                 166: 'Enter age on December 31, 2027. Leave blank for Single.',
                 167: 'For other income, enter 1 if it is fully taxable nonpension cash.',
             }[entry.canonical]
+        if version == ORDERED_COMBINED_CREDIT_EDITOR and entry.canonical == 164:
+            note = COMBINED_TAX_CONFIRMATION
         put(SHEET, f'G{row}', note, 'report_caption')
         put('Inputs', f'B{entry.canonical}', selector(entry.canonical), 'input_active')
         raw = selected(entry.canonical, sheet=SHEET)

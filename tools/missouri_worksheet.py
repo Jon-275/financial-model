@@ -104,6 +104,7 @@ def _case_cells(
 
 def _input_check(
     *, automatic: bool = False, case_sheet: str = CASE, opening_sheet: str | None = None, age65_review: bool = False,
+    followup: bool = False,
 ) -> str:
     """Check entries, dated carry links and conservative integer limits before pricing."""
     case = f"'{case_sheet}'!"
@@ -112,9 +113,11 @@ def _input_check(
     linked = set(_LINKED_OPENING) | {'B5'} if opening_sheet else set()
     if opening_sheet and age65_review:
         linked.add('B20')
-    highest_age = 64 if opening_sheet and age65_review else 63
+    if followup:
+        linked.update(('B13', 'C13'))
+    highest_age = 65 if followup else 64 if opening_sheet and age65_review else 63
     checks += [f'NOT(_xlfn.ISFORMULA({value}))' for cell, value in ref.items() if cell not in linked]
-    year = 2028 if opening_sheet else 2027
+    year = 2029 if followup else 2028 if opening_sheet else 2027
     if opening_sheet:
         checks += [f'_xlfn.ISFORMULA({ref[cell]})' for cell in sorted(linked)]
         checks += [f'AND(ISNUMBER({case}B15),NOT(_xlfn.ISFORMULA({case}B15)),{case}B15>=1,{case}B15<=1.1,'
@@ -145,8 +148,9 @@ def _input_check(
     money = [f'ROUND(SUM({case}B11:C11,{case}B13:C13)*100,0)<=20000000', f'{ref["B16"]}<=SUM({case}B11:C11)']
     if opening_sheet:
         opening = f"'{opening_sheet}'!"
+        cash_row = draw_row if age65_review else 14
         money += [
-            f'{opening}B34+ROUND(SUM({case}B11:C11,{case}B14:C14)*100,0)*{_PER_CENT}<={_LIMIT * _FINE}',
+            f'{opening}B34+ROUND(SUM({case}B11:C11,{case}B{cash_row}:C{cash_row})*100,0)*{_PER_CENT}<={_LIMIT * _FINE}',
             f'{opening}B35+{opening}C35+ROUND({case}B20*100,0)*{_PER_CENT}<={_LIMIT * _FINE}',
         ]
     else:
@@ -193,6 +197,7 @@ def _state_tax(taxable: str, bracket: str, basis: str = '') -> str:
 def _calculation_cells(
     brackets: MissouriBracketForecast, *, automatic: bool = False,
     case_sheet: str = CASE, opening_sheet: str | None = None, search_sheet: str = SEARCH, age65_review: bool = False,
+    followup: bool = False,
 ) -> dict[str, object]:
     """Build integer tax and payment formulas under sourced input bounds."""
     case = f"'{case_sheet}'!"
@@ -202,7 +207,7 @@ def _calculation_cells(
     cells: dict[str, object] = {
         'A1': '2027 tax and cash calculation',
         'A2': 'Entry guard', 'B2': _input_check(automatic=automatic, case_sheet=case_sheet, opening_sheet=opening_sheet,
-                                               age65_review=age65_review),
+                                               age65_review=age65_review, followup=followup),
         'A3': 'Money labels show the precision used internally. Final cash uses units of $0.00000000001.',
         'A5': 'Ordinary income and draw (cents)',
         'A6': 'Opening private balance (cents)', 'A7': 'Proposed owner draw (cents)',
@@ -309,21 +314,25 @@ def _calculation_cells(
     return cells
 
 
-def _candidate_cells(row: int, case: str, basis: str, candidate: str) -> dict[str, object]:
+def _candidate_cells(
+    row: int, case: str, basis: str, candidate: str, *, age65_review: bool = False,
+) -> dict[str, object]:
     """Price the draw cents in column A using the common integer tax formulas."""
     filing = f'{case}B5="Joint"'
     slices = ','.join(_federal_slice(filing, f'F{row}', band, basis) for band in range(47, 54))
+    federal_base = f'E{row}-{basis}$B$9-{basis}$B$72' if age65_review else f'E{row}-IF({filing},{basis}$B$42,{basis}$C$42)'
+    state_base = f'E{row}-{basis}$B$9' if age65_review else f'F{row}'
     return {
         f'B{row}': f'=IF({candidate},IF({case}B7=1,MIN(A{row},$E$6),MAX(0,A{row}-$F$6)),0)',
         f'C{row}': f'=IF({candidate},A{row}-B{row},0)',
         f'D{row}': f'=$C$6+B{row}',
         f'E{row}': f'=D{row}+$D$6+C{row}',
-        f'F{row}': f'=MAX(0,E{row}-IF({filing},{basis}$B$42,{basis}$C$42))',
+        f'F{row}': f'=MAX(0,{federal_base})',
         f'G{row}': f'=MAX(SUM({slices}),MAX(0,E{row}-IF({filing},{basis}$B$43,{basis}$C$43))*26)',
         f'H{row}': f'=MIN(IF({filing},10000,5000)*1000000,G{row}*{_deduction_tier(f"E{row}", basis)})',
         f'I{row}': f'=MAX(0,MIN({basis}$B$45,B{row})+MIN({basis}$B$45,C{row})'
                    f'-MAX(0,E{row}-IF({filing},{basis}$B$44,{basis}$C$44)))',
-        f'J{row}': f'=MAX(0,(F{row}-I{row})*10000-H{row})',
+        f'J{row}': f'=MAX(0,({state_base}-I{row})*10000-H{row})',
         f'K{row}': '=' + _primary_share(filing, f'D{row}', f'E{row}'),
         f'L{row}': f'=J{row}*K{row}',
         f'M{row}': f'=J{row}*(100-K{row})',
