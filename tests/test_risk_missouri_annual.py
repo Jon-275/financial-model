@@ -6,7 +6,8 @@ from unittest import TestCase
 
 import test_risk_missouri_2027_funding as funding_cases
 from risk_engine.missouri_annual import (
-    MissouriAnnualOpening, MissouriAnnualSettlement, MissouriOpeningOwner, settle_missouri_2027_annual,
+    MissouriAnnualOpening, MissouriAnnualSettlement, MissouriOpeningOwner, pay_missouri_cash,
+    settle_missouri_2027_annual,
 )
 from risk_engine.missouri_cash_oracle import settle_missouri_2027_cash
 
@@ -37,6 +38,23 @@ class MissouriAnnualTests(TestCase):
         for source, draw, next_owner in zip(opening.owners, owner_draws, later.owners, strict=True):
             self.assertEqual((next_owner.owner_number, next_owner.age), (source.owner_number, source.age + 1))
             self.assertEqual(source.balance, draw + next_owner.balance)
+
+    def test_exact_cash_payment_preserves_partial_prior_bills_after_owner_advance(self) -> None:
+        """Keep prior bills ahead of current bills and carry exact fractions."""
+        opening = MissouriAnnualOpening(
+            year=2027, filing='Single', owners=(MissouriOpeningOwner(1, 61, Decimal('10000')),),
+            cash=Decimal('.50'), tax_payable=Decimal('1.123'), bills_payable=Decimal('3.831'),
+        )
+        prepayment = MissouriAnnualOpening(
+            year=2028, filing='Single', owners=(MissouriOpeningOwner(1, 62, Decimal('9990.25')),),
+            cash=Decimal('5.678'),
+        )
+        paid, close = pay_missouri_cash(opening, prepayment, Decimal('2.25'), Decimal('4.12'))
+        self.assertEqual(paid, (Decimal('1.123'), Decimal('2.25'), Decimal('2.305'), Decimal(0)))
+        self.assertEqual((close.cash, close.tax_payable, close.bills_payable),
+                         (Decimal(0), Decimal(0), Decimal('5.646')))
+        self.assertEqual((close.year, close.filing, close.owners),
+                         (prepayment.year, prepayment.filing, prepayment.owners))
 
     def test_single_exact_payment_consumes_precise_prior_carry(self) -> None:
         """Two taxable dollars plus payroll cost exactly thirty cents."""
