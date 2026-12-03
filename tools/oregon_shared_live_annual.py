@@ -12,8 +12,8 @@ from oregon_dated_settlement import DATED_SCHEDULE, MARKETPLACE_POLICY_CELLS, Ye
 from oregon_marketplace_worksheet import _exact_number
 from oregon_shared_probe_binding import _fixed, _same, scaled_units
 import oregon_state_details as details
-from risk_engine.scenario import ASSET_ROWS
-from state_catalog import ORDERED_SHARED_OR_KS_LIVE_EDITOR as EDITOR
+from risk_engine.scenario import ASSET_ROWS, asset_profile_start
+from state_catalog import ORDERED_SHARED_OR_KS_LIVE_EDITOR as EDITOR, ORDERED_SHARED_OR_KS_TRIAL_EDITOR
 
 FIRST_YEAR, LAST_YEAR = 2027, 2028
 _INPUT = 'Inputs!$B$'
@@ -66,7 +66,7 @@ def signed(year: int, row: int) -> str:
     return f"'{SHEET}'!${column}${row}"
 
 
-def _household() -> tuple[str, ...]:
+def _household(editor: str) -> tuple[str, ...]:
     """Confirm the exact two-year retired household and payout owner."""
     p, s = _INPUT + '8', _INPUT + '9'
     raw_state, raw_filing = _entry(136), _entry(137)
@@ -77,7 +77,7 @@ def _household() -> tuple[str, ...]:
         f'NOT(_xlfn.ISFORMULA({raw_state})),_xlfn.ISFORMULA({_INPUT}136))',
         f'AND(NOT(_xlfn.ISFORMULA({raw_filing})),_xlfn.ISFORMULA({_INPUT}137),'
         f'EXACT({raw_filing},{_INPUT}137),OR(EXACT({_INPUT}137,"Single"),{_JOINT}))',
-        f'AND(EXACT(Inputs!$J$1,"{EDITOR}"),NOT(_xlfn.ISFORMULA(Inputs!$J$1)),'
+        f'AND(EXACT(Inputs!$J$1,"{editor}"),NOT(_xlfn.ISFORMULA(Inputs!$J$1)),'
         f'_xlfn.ISFORMULA({identity}),{identity},EXACT({title},"{details.COMBINED_TAX_CONFIRMATION}"),'
         f'NOT(_xlfn.ISFORMULA({title})))',
         _whole(130,2026,2026,shared=True), _whole(8,18,62),
@@ -91,7 +91,26 @@ def _household() -> tuple[str, ...]:
     )
 
 
-def _source_checks() -> tuple[str, ...]:
+def _retirement_allocation() -> tuple[str, ...]:
+    """Check zero returns and taxable yields on the selected retirement assets."""
+    first = asset_profile_start(1)
+    last = asset_profile_start(3) + len(ASSET_ROWS) - 1
+    stride = asset_profile_start(2) - first
+    sheet = 'Asset_Allocation!'
+    checks = []
+    for sleeve, fields in (('B', 'BDE'), ('C', 'B')):
+        weights = []
+        for index, asset in enumerate(ASSET_ROWS, 1):
+            weight = f'INDEX({sheet}${sleeve}${first}:${sleeve}${last},{index}+{stride}*({_INPUT}16-1))'
+            weights.append(weight)
+            zero = ','.join(_exact_number(f'{sheet}${column}${asset}',0) for column in fields)
+            checks.append(f'AND({_literal(weight)},{weight}>=0,{weight}<=1,IF({weight}=0,TRUE(),AND({zero})))')
+        checks.append(f'ABS(SUM({",".join(weights)})-1)<=0.000000001')
+    checks.extend(_same(f'{sheet}$C${row}','0') for row in (99,100,104,105))
+    return tuple(checks)
+
+
+def _source_checks(editor: str) -> tuple[str, ...]:
     """Prove deterministic income, cash held at cost, and exact opening prices."""
     med = _entry(132,shared=True)
     expenses = (f"'{input_order.SHEET}'!$A${input_order.EXPENSE_FIRST}:"
@@ -101,6 +120,8 @@ def _source_checks() -> tuple[str, ...]:
         value = _INPUT + str(row)
         check = f'AND({_linked(row)},{_fixed(value,4)},{value}>=0,{value}<={MAX_AMOUNT})'
         amounts.append(f'IF({_JOINT},{check},TRUE())' if row in _SPOUSE_CASH else check)
+    allocations = (_retirement_allocation() if editor == ORDERED_SHARED_OR_KS_TRIAL_EDITOR else
+                   tuple(_exact_number(f'Asset_Allocation!${column}${row}',0) for column in 'BDE' for row in ASSET_ROWS))
     return (
         *(_whole(row,0,0) for row in _ZERO_ROWS),
         _whole(16,1,3),_whole(48,1,1),_whole(86,1,1),_whole(101,1,1),
@@ -111,7 +132,7 @@ def _source_checks() -> tuple[str, ...]:
         f'COUNTA({expenses})=0',
         f'AND({_same(_INPUT+"25",_INPUT+"51")},{_INPUT}26>0)',
         *amounts,
-        *(_exact_number(f'Asset_Allocation!${column}${row}',0) for column in 'BDE' for row in ASSET_ROWS),
+        *allocations,
     )
 
 
@@ -149,6 +170,12 @@ def _policies(years: dict[int, Year]) -> tuple[str, ...]:
                  else _exact_number(cell,value))
         checks.append(check)
     return tuple(checks)
+
+
+def opening_units(year: int, row: int) -> str:
+    """Give a trial the authored address of a verified opening-year amount."""
+    column = get_column_letter(4 + 3 * (year-FIRST_YEAR))
+    return f"'{SHEET}'!${column}${row}"
 
 
 def _quote(model: ModuleType, year: int, ready: str) -> list[str]:
@@ -193,15 +220,15 @@ def _quote(model: ModuleType, year: int, ready: str) -> list[str]:
     return checks
 
 
-def configure(model: ModuleType, years: dict[int, Year]) -> None:
+def configure(model: ModuleType, years: dict[int, Year], *, editor: str = EDITOR) -> None:
     """Route live typed facts without any staged or refresh-dependent worksheet."""
     model.MODULES.append(SHEET)
     put = model.put
     put(SHEET,'A1','Oregon annual inputs','report_title')
     put(SHEET,'A2','Confirm both years on Plan Inputs and State Details.','report_caption')
     checks = (
-        ('Check Oregon household and IRA owner',_household()),
-        ('Use zero returns, at-cost cash and the same general and medical inflation',_source_checks()),
+        ('Check Oregon household and IRA owner',_household(editor)),
+        ('Use zero returns, at-cost cash and the same general and medical inflation',_source_checks(editor)),
         ('Confirm both years of Marketplace coverage and leave retired hours blank or zero',_coverage()),
         ('Restore the 2027 policy and 2028 forecast tables',_policies(years)),
     )
