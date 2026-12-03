@@ -2,7 +2,10 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from types import ModuleType
+from openpyxl.utils.cell import coordinate_from_string
+from openpyxl.workbook.workbook import Workbook
 
 import oregon_combined_credit_bound as bound
 import oregon_combined_credit_path as path
@@ -14,7 +17,10 @@ from funding_search import ROWS, detail_address
 from input_order import ENTRIES, SHEET as PLAN_INPUTS
 from oregon_dated_settlement import Year
 from oregon_shared_exhaustive_search import FIRST, LAST, _column
-from state_catalog import ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA
+from state_catalog import (
+    ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA,
+    ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
+)
 
 FIRST_YEAR, LAST_YEAR = 2027, 2028
 FIRST_ROW = 6
@@ -49,11 +55,12 @@ class Selection:
     """Link a supported dated quote to the final common funding row."""
 
     year: int
+    trial: bool = False
 
     @property
     def sheet(self) -> str:
         """Name the internal bank associated with this exact calendar year."""
-        return f'Oregon Shared {self.year}'
+        return f'Oregon {"Trial" if self.trial else "Shared"} {self.year}'
 
     def value(self, row: int) -> str:
         """Address a bank output without changing the shared column geometry."""
@@ -129,7 +136,10 @@ def select(
     model.put(selection.sheet, 'A3', basis, 'report_caption')
     model.put(selection.sheet, 'B13', f'=IFERROR(AND({",".join(worksheet_checks)}),FALSE())')
     model.MODULES.append(selection.sheet)
-    compiler = cutoff.configure if schema == ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA else wide.configure
+    cutoff_modes = (ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA, ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, ORDERED_SHARED_CREDIT_UPPER_SCHEMA)
+    compiler = (partial(cutoff.configure,include_upper=schema==ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
+                        guard_unavailable=schema==ORDERED_SHARED_CREDIT_TRIAL_SCHEMA)
+                if schema in cutoff_modes else wide.configure)
     compiler(model,selection.sheet,year,years,live=facts.__getitem__,signed=signed,receipt_ready='$B$13',
              opening_spouse_age=None if first else _ref(quote.SHEET,19))
     if schema in _EARLY_PREVIEWS:
@@ -202,9 +212,11 @@ def settlement(model: ModuleType, baseline: ModuleType, *, schema: str | None = 
     model.put('Risk_Trials','C7',f'=IF({ACTIVE},0,{trial_status})')
 
 
-def prior_ready() -> str:
+def prior_ready(*, trial: bool = False) -> str:
     """Require a certified first settlement and a numeric closing IRA balance."""
-    return f'OR(NOT({ACTIVE}),AND({Selection(FIRST_YEAR).ready()},ISNUMBER(Projection!$BE${FIRST_ROW})))'
+    first = Selection(FIRST_YEAR,trial=trial)
+    sheet = 'Trial_Projection' if trial else 'Projection'
+    return f'OR(NOT({ACTIVE}),AND({first.ready()},ISNUMBER({sheet}!$BE${FIRST_ROW})))'
 
 
 def _withhold_second_opening(model: ModuleType, baseline: ModuleType) -> None:
@@ -255,3 +267,48 @@ def editor_status(model: ModuleType) -> None:
         status = f'IF({selection.ready()},{status},"{year}: "&{selection.value(6)})'
     model.put(PLAN_INPUTS,'A3',
               f'=IF(AND({ACTIVE},Inputs!$B$70=3),{status},{original})')
+
+
+def withhold_incomplete(model: ModuleType, baseline: Workbook) -> None:
+    """Stop unaudited downstream stages before they can consume missing amounts."""
+    outputs = {
+        'Cash_Flow': 'C M N O P Q R S T U V W Y Z AC AD AE AF AG AH AI AJ AK AL AS AT AU AV AW',
+        'Projection': 'M Q Z BB BC BD BE BF BH BI BJ BL BM BN BO BQ BR BS CE CF CI CJ',
+        'Roth_Access': 'U V W X Y Z AA AB AC AD AE AF AG AH AI AJ AK AL AM AN AO AP',
+        'Healthcare': 'S AC AD AF',
+        'Checks': 'C D E F G H K L M N O P Q R S T U V W X Y',
+    }
+    for trial in (False,True):
+        combined_prefix = 'Trial_' if trial else ''
+        previous = prior_ready(trial=trial)
+        for name, fields in outputs.items():
+            sheet = combined_prefix + name
+            for row, year in ((6,FIRST_YEAR),(7,LAST_YEAR)):
+                authored = model.cells[sheet]
+                existing = ({cell.coordinate:cell.value for items in baseline[sheet].iter_rows(min_row=row,max_row=row)
+                             for cell in items if cell.value is not None} if sheet in baseline.sheetnames else {})
+                dated = {address:value for address,value in (existing|authored).items()
+                         if coordinate_from_string(address)[1] == row
+                         and isinstance(value,str) and value.startswith('=')}
+                current = f'OR(NOT({ACTIVE}),{Selection(year,trial=trial).ready()})'
+                for address, original in dated.items():
+                    column = coordinate_from_string(address)[0]
+                    guard = current if column in fields.split() else None
+                    if row == 7:
+                        guard = previous if guard is None else f'AND({previous},{guard})'
+                    if guard is not None:
+                        model.put(sheet,address,f'=IF({guard},{original[1:]},"")')
+            if name == 'Cash_Flow' and trial:
+                for row, year in ((6,FIRST_YEAR),(7,LAST_YEAR)):
+                    check = f'AM{row}'
+                    original = model.cells[sheet][check][1:]
+                    ready = Selection(year,trial=True).ready()
+                    model.put(sheet,check,f'=IF(OR(NOT({ACTIVE}),{ready}),{original},"Review")')
+    for address in ('B41','B47'):
+        metrics = model.cells['Planning Metrics']
+        model.put('Planning Metrics',address,
+                  f'=IF(OR(NOT({ACTIVE}),Report_Data!$Q$2>0),{metrics[address][1:]},"")')
+    for address in ('AH8','AI8'):
+        market = model.cells['Market_Paths']
+        model.put('Market_Paths',address,
+                  f'=IF(AND({prior_ready()},{prior_ready(trial=True)}),{market[address][1:]},"")')

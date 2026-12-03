@@ -1,4 +1,4 @@
-"""Certify two consecutive withdrawal regions across Oregon's 133% Marketplace cutoff."""
+"""Certify consecutive Oregon Marketplace withdrawal regions."""
 
 from collections.abc import Callable
 from functools import partial
@@ -18,7 +18,7 @@ RIGHT_FIRST, CAPACITY = PRIOR + 1, PRIOR + 2
 def configure(
     model: ModuleType, sheet: str, year: Year, years: dict[int, Year], *,
     live: Callable[[str], str], signed: Callable[[int], str], receipt_ready: str,
-    opening_spouse_age: str | None = None,
+    opening_spouse_age: str | None = None, include_upper: bool = False, guard_unavailable: bool = False,
 ) -> None:
     """Find the earliest funded request or prove the best full-domain shortfall."""
     margin_floor()
@@ -33,9 +33,14 @@ def configure(
         """Write one interval control or selected result."""
         model.put(sheet, cell, f'={expression}')
 
+    def beyond(income: str) -> str:
+        """Test the actual signed MAGI against the chosen cutoff's right side."""
+        step = f'GESTEP(100*{income},$V$2)'
+        return f'IF($V$1=400,NOT(GESTEP($V$2,100*{income})),{step})' if include_upper else step
+
     def high_side(row: int) -> str:
-        """Test the official closed side against the actual candidate's MAGI."""
-        return f'GESTEP(100*{_at(row,34)},$V$2)'
+        """Resolve the right-side test for one priced candidate."""
+        return beyond(_at(row,34))
 
     def valid(row: int) -> str:
         """Require both a reachable candidate and a verified independent quote."""
@@ -53,16 +58,27 @@ def configure(
     # MAGI and account quantities use integer $0.0001 units unless the prior
     # settled brokerage residual is fractional. Never round a fractional edge.
     ordinary, available_ira, brokerage = tuple(_at(FIRST,key) for key in ('ordinary_units','ira_limit','bank_units'))
-    put('V2', f'133*{_at(FIRST,35)}')
-    put('V3', f'IF(T6,AND(NOT({high_side(FIRST)}),GESTEP(100*({ordinary}+{available_ira}),V2)),FALSE())')
+    fpl, opening = _at(FIRST,35), _at(FIRST,34)
+    if include_upper:
+        # Do not skip the earlier jump if the actual opening MAGI is below 133%.
+        put('V1',f'IF({valid(FIRST)},IF(GESTEP(100*{opening},133*{fpl}),400,133),133)')
+    guard_unavailable = guard_unavailable or include_upper
+    threshold = f'V1*{fpl}' if include_upper else f'133*{fpl}'
+    put('V2', f'IF({valid(FIRST)},{threshold},"")' if guard_unavailable else threshold)
+    maximum = f'({ordinary}+{available_ira})'
+    crosses_end = beyond(maximum) if include_upper else f'GESTEP(100*{maximum},V2)'
+    put('V3', f'IF(T6,AND(NOT({high_side(FIRST)}),{crosses_end}),FALSE())')
     put('V4', f'IF(V3,(V2-100*{ordinary}+100*{brokerage})/(100*{CENT}),"")')
-    put('V5', 'IF(V3,-INT(-V4),"")')
+    # Equality is within the upper band at 133% and on the eligible side at 400%.
+    rank = 'IF(V1=400,INT(V4)+1,-INT(-V4))' if include_upper else '-INT(-V4)'
+    put('V5', f'IF(V3,{rank},"")')
     # The exact brokerage endpoint belongs to the left interval. If it lies
     # in the skipped cent gap, this certificate cannot cover all left payouts.
     shape = (f'AND(V5-1>=B3,GESTEP((V5-1)/100,{broker_end}),GESTEP(B2,(V5-1)*{CENT}),'
              f'OR({fixed},ABS(V4-ROUND(V4,0))>2*{EPSILON}*100))')
     put('V6', f'IFERROR(AND(T6,{full_shape},IF(V3,{shape},TRUE())),FALSE())')
-    put('T2', f'IF(V3,(V5-1)/100,{cap})')
+    limit = f'IF(V3,(V5-1)/100,{cap})'
+    put('T2', f'IF(V6,{limit},"")' if guard_unavailable else limit)
     candidate(PREFIX, kind='=IF($V$3,"cent","capacity")', request='$T$2', reachable='$V$6')
     left_margin = f'G{PREFIX}'
     left_units = _at(PREFIX,'request_units')
@@ -74,8 +90,9 @@ def configure(
     put('T7', f'IFERROR(AND(V6,{valid(PREFIX)},{left_membership},{separated},{_regimes(year)}),FALSE())')
     put('V7', f'AND(T7,{_positive(left_margin)})')
     put('V8', f'AND(V3,T7,{_negative(left_margin)})')
-    candidate(BROKER,kind='brokerage',request=broker_end,
-              reachable=f'AND($V$7,{broker}>0,{broker_end}<$T$2)')
+    brokerage_reachable = (f'IF($V$7,AND({broker}>0,{broker_end}<$T$2),FALSE())'
+                           if guard_unavailable else f'AND($V$7,{broker}>0,{broker_end}<$T$2)')
+    candidate(BROKER,kind='brokerage',request=broker_end,reachable=brokerage_reachable)
 
     first_right = f'V5*{CENT}'
     candidate(RIGHT_FIRST, kind='cent', request='$V$5/100',
