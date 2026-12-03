@@ -322,6 +322,34 @@ def _named_dated_basis(raw: Workbook, case: MissouriMarketCase) -> None:
                 raise ValueError(f'The named Missouri fixed trial has a changed {year} fiscal basis at {address}.')
 
 
+def _named_annual_inputs(raw: Workbook, case: MissouriMarketCase) -> None:
+    """Check the dated source facts without relying on cached readiness or cash totals."""
+    profile = 'Single' if case.identity.filing == 'Single' else 'Joint'
+    for year, period in zip(_YEARS, case._periods, strict=True):
+        entry, _ = _sheet_names(year)
+        expected: dict[str, str | int | Decimal] = {
+            'B4': year, 'B5': profile, 'B7': case.traditional_owner, 'B16': period.payroll,
+        }
+        for index, column in enumerate('BC'):
+            owns = index < len(period.year_end_ages)
+            age = period.year_end_ages[index] if owns else 0
+            expected.update({
+                f'{column}10': age - 1 if owns else 0, f'{column}11': period.wages[index] if owns else 0,
+                f'{column}39': period.healthcare[index] if owns else 0, f'{column}40': int(age >= 65),
+            })
+        cells = {
+            cell.coordinate: cell for row in raw[entry].iter_rows(max_row=40, max_col=3)
+            for cell in row if cell.value is not None
+        }
+        for address, value in expected.items():
+            cell = cells.get(address)
+            kind = 's' if isinstance(value, str) else 'n'
+            if (cell is None or cell.data_type != kind
+                    or not (_matches_money(cell.value, value) if isinstance(value, Decimal) else cell.value == value)):
+                raise ValueError(f'The named Missouri fixed trial has a changed {year} annual input at {address}.')
+
+
+
 def read_missouri_fixed_trial_witness(
     saved: Path, batch: MissouriFixedBatch, *, trial_id: int = 1,
 ) -> MissouriFixedTrialWitness:
@@ -395,6 +423,7 @@ def _read_missouri_fixed_trial_witness(
             raise ValueError('The named fixed trial uses a different selector formula or approved limit.')
         if named:
             _named_dated_basis(raw, case)
+            _named_annual_inputs(raw, case)
         captured = []
         last_word_row = 4 + _WORDS_PER_YEAR * len(_YEARS)
         for index, row in enumerate(rng.iter_rows(min_row=5, max_row=last_word_row, max_col=8, values_only=True)):

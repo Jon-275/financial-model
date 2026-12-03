@@ -17,7 +17,8 @@ from openpyxl import Workbook, load_workbook
 import input_order
 from missouri_age65_followup_workbook import build_missouri_shared_aged_horizon_donor
 from missouri_fixed_batch import (
-    MissouriFixedTrialControls, _named_dated_basis, expected_missouri_fixed_trial, prepare_missouri_fixed_batch,
+    MissouriFixedTrialControls, _named_annual_inputs, _named_dated_basis,
+    expected_missouri_fixed_trial, prepare_missouri_fixed_batch,
     read_missouri_fixed_trial_witness,
 )
 from missouri_market_trials import (
@@ -143,7 +144,7 @@ class MissouriCaptureBodyTests(TestCase):
                     _audit_capture_body(request, anchor, body)
 
 
-    def test_authored_dated_schedule_rejects_a_changed_tax_chart(self) -> None:
+    def test_authored_dated_schedule_checks_tax_and_annual_inputs(self) -> None:
         """Bind the actual authored source and fiscal charts before opening an archived save."""
         donor = self.root / 'named-donor.xlsx'
         case = self.request._fixed._case
@@ -157,11 +158,18 @@ class MissouriCaptureBodyTests(TestCase):
                 output.writestr(part, data)
         with closing(load_workbook(mounted, read_only=True, keep_links=False)) as saved:
             _named_dated_basis(saved, case)
-        altered = self.root / 'changed-chart.xlsx'
-        write_values(mounted, altered, {'MO Trial 2031 Calc': {'B57': 36}})
-        with closing(load_workbook(altered, read_only=True, keep_links=False)) as saved:
-            with self.assertRaisesRegex(ValueError, '2031 fiscal basis'):
-                _named_dated_basis(saved, case)
+            _named_annual_inputs(saved, case)
+        for check, sheet, address, value, reason in (
+            (_named_dated_basis, 'MO Trial 2031 Calc', 'B57', 36, '2031 fiscal basis'),
+            (_named_annual_inputs, 'MO Trial 2031 Inputs', 'B11', 1, '2031 annual input at B11'),
+            (_named_annual_inputs, 'MO Trial 2031 Inputs', 'B10', '66', '2031 annual input at B10'),
+        ):
+            with self.subTest(address=address):
+                altered = self.root / f'changed-{address}.xlsx'
+                write_values(mounted, altered, {sheet: {address: value}})
+                with closing(load_workbook(altered, read_only=True, keep_links=False)) as saved:
+                    with self.assertRaisesRegex(ValueError, reason):
+                        check(saved, case)
 
 
 @skipUnless(_SOURCES and _SAVES, 'Supply the exact shared fiction and Calc or Mac named saves')
@@ -290,3 +298,15 @@ class MissouriWorkbookCaptureTests(TestCase):
             self.assertEqual(direct, expected_missouri_fixed_trial(self.fixed._fixed, 17))
             with self.assertRaisesRegex(ValueError, '2031 fiscal basis'):
                 read_missouri_fixed_trial_witness(altered, self.fixed._fixed, trial_id=17)
+
+    def test_rejects_changed_annual_facts_with_original_cached_totals(self) -> None:
+        """Recheck the annual source facts before trusting the saved Ready and cash caches."""
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            checked, _ = self._stage(self.saved, self.fixed, 17, folder)
+            for address, value in (('B11', 1), ('C39', 1750), ('B10', 65), ('B5', 'Single')):
+                with self.subTest(address=address):
+                    altered = folder / f'annual-{address}.xlsx'
+                    write_values(checked, altered, {'MO Trial 2031 Inputs': {address: value}})
+                    with self.assertRaisesRegex(ValueError, f'2031 annual input at {address}'):
+                        read_missouri_workbook_capture(altered, self.fixed, anchor_id=17)
