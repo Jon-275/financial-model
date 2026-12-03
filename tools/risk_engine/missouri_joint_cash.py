@@ -18,7 +18,7 @@ from .missouri_funding import (
 from .missouri_tax import (
     _FEDERAL_DEDUCTION_BOUNDS, _PRIVATE_PENSION_CAP, _PRIVATE_PENSION_COMBINED_LIMIT, _primary_income_percent,
 )
-from .missouri_tax_forecast import MissouriAgedYearPolicy, MissouriFundingBasis
+from .missouri_tax_forecast import MissouriFundingBasis, _reviewed_senior_max_age
 from .tax import TaxTables
 
 
@@ -79,7 +79,7 @@ def _settle_missouri_joint_cash(
     """Find the first funded or earliest best-margin cent for a restricted Joint plan.
 
     Supply both owners' ordinary income without separate pensions, disability
-    or blindness claims. Ages must be 60 to 66, with confirmation for ages 65 to 66.
+    or blindness claims. Confirm each senior within the dated basis's permitted ages.
     Total income plus accessible
     draws may reach $200,000. Cash and bills may each reach $1 million. Use
     the specified first owner's accessible whole cents before the other owner's.
@@ -96,7 +96,7 @@ def _settle_missouri_joint_cash(
             or tuple(owner.owner_number for owner in owners) != (1, 2)
             or type(first_owner) is not int or first_owner not in (1, 2)):
         raise ValueError('Supply Missouri Joint owners 1 and 2 in filer order and choose the first owner explicitly.')
-    maximum_age = 68 if isinstance(basis, MissouriAgedYearPolicy) else 66
+    maximum_age = _reviewed_senior_max_age(basis)
     if any(not 60 <= owner.income.age <= maximum_age or owner.income.blind or owner.income.social_security_disability
            for owner in owners):
         raise ValueError(f'The Missouri Joint search requires both owners to be 60 to {maximum_age} without blindness or disability.')

@@ -855,7 +855,7 @@ def asset_profile_start(number: int) -> int:
     return 26 + 9 * (number - 1)
 
 
-def _allocation(raw, inputs) -> Allocation:
+def _allocation(raw, inputs, *, reconcile_yields: bool = True) -> Allocation:
     sheet = raw['Asset_Allocation']
     rows = _grid(sheet, ASSET_ROWS.start, ASSET_ROWS.stop - 1, 5) | _grid(
         sheet, CORRELATION_HEADER_ROW, CORRELATION_ROWS.stop - 1, 6)
@@ -915,8 +915,9 @@ def _allocation(raw, inputs) -> Allocation:
             gross = math.fsum(x * y for x, y in zip(weight, means))
             net = (1 + gross) * (1 - inputs.get(131, 0)) - 1
             _matches(inputs[row], net, rate_location(row))
-        for row, yields in ((qualified_row, qualified), (ordinary_row, ordinary)):
-            _matches(inputs[row], math.fsum(x * y for x, y in zip(weights[0], yields)), rate_location(row))
+        if reconcile_yields:
+            for row, yields in ((qualified_row, qualified), (ordinary_row, ordinary)):
+                _matches(inputs[row], math.fsum(x * y for x, y in zip(weights[0], yields)), rate_location(row))
     return Allocation(names, means, vols, ordinary, qualified, corr, working, retirement)
 
 
