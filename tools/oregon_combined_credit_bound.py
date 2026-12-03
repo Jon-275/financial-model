@@ -27,6 +27,7 @@ from risk_engine.scenario import ASSET_ROWS, asset_profile_start
 from state_catalog import (
     ORDERED_COMBINED_CREDIT_BOUND_SCHEMA as SCHEMA,
     ORDERED_COMBINED_CREDIT_LIVE_SPENDING_SCHEMA as LIVE_SCHEMA,
+    ORDERED_SHARED_COMBINED_CREDIT_SCHEMA as SHARED_SCHEMA,
 )
 from workbook_recalc import clear_formula_results
 
@@ -230,8 +231,8 @@ def refresh(source: Path, destination: Path) -> None:
                 raise ValueError('Use the macro-free ordered Oregon workbook.')
             with closing(load_workbook(handle, read_only=True, keep_links=False)) as raw:
                 schema = raw['Risk_Data']['Z2'].value if 'Risk_Data' in raw.sheetnames else None
-                live_spending = schema == LIVE_SCHEMA
-                facts = intake.read_ordered_combined(raw, schema=LIVE_SCHEMA if live_spending else SCHEMA)
+                live_spending = schema in (LIVE_SCHEMA, SHARED_SCHEMA)
+                facts = intake.read_ordered_combined(raw, schema=schema if live_spending else SCHEMA)
                 if SHEET not in raw.sheetnames or any(sheet not in raw.sheetnames for sheet in _MAPPED):
                     raise ValueError('Expected the matching bound Oregon ledger.')
                 mapped = facts.path_overrides()

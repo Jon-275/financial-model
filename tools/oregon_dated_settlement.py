@@ -18,7 +18,7 @@ import oregon_retirement_credit_admission as retirement_credit
 from published_tax import indexed
 from risk_engine.oregon_calendar import OregonCalendarYear, OregonPolicyCalendar
 from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
-from state_catalog import ORDERED_IRA_CREDIT_PREVIEW_EDITOR, ORDERED_MARKETPLACE_NATIVE_EDITOR, ORDERED_RETIREMENT_GUARD_EDITOR
+from state_catalog import ORDERED_IRA_CREDIT_PREVIEW_EDITOR, ORDERED_RETIREMENT_GUARD_EDITOR
 
 
 FIRST_YEAR = 2027
@@ -167,7 +167,7 @@ def configure(model: ModuleType, *, full_horizon: bool = False, with_marketplace
         marketplace.configure_inputs(model, ordered=ordered, editor=payroll_editor,
                                      policy_cells=MARKETPLACE_POLICY_CELLS if full_horizon else
                                      (marketplace.GUIDELINE_CHECK, marketplace.CONTRIBUTION_CHECK))
-        if payroll_editor == ORDERED_MARKETPLACE_NATIVE_EDITOR:
+        if payroll_editor in details.NATIVE_MARKETPLACE_VERSIONS:
             model.put(DATED_SCHEDULE, 'A' + MARKETPLACE_BASIS_ADDRESS[1:], 'Marketplace policy basis', 'header')
             model.put(DATED_SCHEDULE, MARKETPLACE_BASIS_ADDRESS, MARKETPLACE_BASIS, 'note')
     elif ordered:
@@ -178,7 +178,7 @@ def configure(model: ModuleType, *, full_horizon: bool = False, with_marketplace
     if credit_guard:
         model.put(details.SHEET, retirement_credit.STATUS_CELL, retirement_credit.worksheet_check(), None)
     model.put('Inputs', SCOPE_CELL, scope_formula(
-        years, full_horizon=full_horizon, market_basis=payroll_editor == ORDERED_MARKETPLACE_NATIVE_EDITOR,
+        years, full_horizon=full_horizon, market_basis=payroll_editor in details.NATIVE_MARKETPLACE_VERSIONS,
         credit_guard=credit_guard,
     ), 'note')
     return years
