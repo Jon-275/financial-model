@@ -8,7 +8,7 @@ from market_receipt_cells import literal_match, typed_formula
 import state_catalog
 from risk_engine.kansas_tax import KANSAS_JOINT_AMOUNTS, KANSAS_LOWER_RATE, KANSAS_SINGLE_AMOUNTS, KANSAS_UPPER_RATE
 from state_policy import (
-    KANSAS_MARKET_WORKBOOK_SCHEMA, KANSAS_PLANNING_POLICY, KANSAS_PREVIEW_INPUT_ROWS,
+    KANSAS_BROKERAGE_FACTS_ROW, KANSAS_INVESTED_NATIVE_WORKBOOK_SCHEMA, KANSAS_MARKET_WORKBOOK_SCHEMA, KANSAS_PLANNING_POLICY, KANSAS_PREVIEW_INPUT_ROWS,
     KANSAS_RECEIPT_PREVIEW_SCHEMA, KANSAS_STRESS_PREVIEW_SCHEMA, KANSAS_VARIABLE_CPI_PREVIEW_SCHEMA,
     KANSAS_SOCIAL_SECURITY_PREVIEW_SCHEMA, KANSAS_VARIABLE_CPI_WORKBOOK_SCHEMA,
 )
@@ -18,6 +18,7 @@ SHEET = 'Kansas_Market_Receipt'
 SCHEMA = 'kansas-market-receipt-v1'
 VARIABLE_NATIVE_RECEIPT = 'kansas-market-receipt-v2'
 SHARED_RECEIPT = 'kansas-market-receipt-shared-v1'
+INVESTED_NATIVE_RECEIPT = 'kansas-market-receipt-v3'
 SOCIAL_SECURITY_RECEIPT = 'kansas-market-receipt-social-security-preview-v1'
 POLICY_CHECK = 'B3'
 MAX_AGE = 105
@@ -26,6 +27,8 @@ SOURCE_YEAR = OPENING_YEAR + 1
 FORECAST_BASIS = 'Hold the published 2027 Kansas amounts and rates'
 FIXED_INFLATION = 'AND(ISNUMBER(Risk_Settings!$B$32),Risk_Settings!$B$32=0)'
 CPI_MODE = 'AND(ISNUMBER(Risk_Settings!$B$32),OR(Risk_Settings!$B$32=0,Risk_Settings!$B$32=1))'
+INVESTED_FACTS = (KANSAS_BROKERAGE_FACTS_ROW, 25, 51, 127)
+INVESTED_LABEL = 'invested brokerage with matched basis'
 _FIRST_HEADER = 9
 _FIRST_YEAR = 16
 _LAST_YEAR = _FIRST_YEAR + MAX_AGE - 1
@@ -65,9 +68,57 @@ def _period_matches(year: str, observed: str, source: str, basis: str, expected_
             f'ISNUMBER({source}),{source}={absolute_coordinate(_SOURCE)},EXACT({basis},{expected_basis}))')
 
 
+def invested_literal_facts() -> str:
+    """Require the protected effective classification and numerics to match the selected literals."""
+    chosen = 'Inputs!$B$4'
+    checks = []
+    for row in INVESTED_FACTS:
+        raw = f'INDEX(Inputs!$D${row}:$F${row},1,{chosen})'
+        effective = f'Inputs!$B${row}'
+        authored = ','.join(f'_xlfn.ISFORMULA(Inputs!${column}${row})' for column in 'DEF')
+        exact = (f'AND(EXACT({raw},"Yes"),EXACT({effective},"Yes"))' if row == KANSAS_BROKERAGE_FACTS_ROW
+                 else f'AND(COUNT({raw},{effective})=2,{raw}>=0,ABS({raw}-{effective})=0)')
+        checks.append(f'AND(NOT(CHOOSE({chosen},{authored})),{exact})')
+    return 'AND(' + ','.join(checks) + ')'
+
+
+def invested_settlement(row: int) -> str:
+    """Verify the settled brokerage and selected ending carry before a trial may be captured."""
+    from funding_search import ROWS, columns, detail_column
+    import tax_policy
+
+    def projection(column: str, year_row: int = row) -> str:
+        """Point to the fiscal ledger rather than a saved chart or trial result."""
+        return f'Trial_Projection!${column}${year_row}'
+
+    def close(actual: str, expected: str) -> str:
+        """Reconcile equivalent arithmetic without rounding the source amounts."""
+        return f'ABS({actual}-({expected}))<=0.000000000001*MAX(1,ABS({actual}),ABS({expected}))'
+
+    opening, basis = (projection(column, row - 1) for column in ('BC', 'BD'))
+    draw, proceeds, interest, dividends, deposit, closing, retained_basis, carry, ca_loss, removed, added = (
+        projection(column) for column in ('V', 'AE', 'AC', 'AF', 'BB', 'BC', 'BD', 'BW', 'BY', 'CE', 'CF'))
+    rate = f'Market_Paths!$AA${row+1}'
+    funding_column = detail_column(columns(tax_policy)['ClosingFedLoss'])
+    funding = f'Trial_Funding_Calc!${funding_column}${1 + (row-5)*ROWS}'
+    inputs = (opening, basis, draw, proceeds, interest, dividends, deposit, closing, retained_basis,
+              carry, ca_loss, removed, added, rate, funding)
+    remainder = f'MAX(0,{opening}-{draw})'
+    return ('AND(' + ','.join((
+        f'COUNT({",".join(inputs)})={len(inputs)}',
+        f'MIN({opening},{basis},{draw},{deposit},{closing},{retained_basis},{carry},{removed},{added})>=0',
+        f'{ca_loss}=0', f'ABS({carry}-{funding})=0',
+        close(removed, f'IF({draw}>={opening},{basis},{draw}*({basis}/{opening}))'),
+        close(proceeds, f'{draw}-{removed}'),
+        close(closing, f'MAX(0,{opening}-{draw}+{deposit})*(1+{rate})'),
+        close(added, f'IF({closing}>0,{deposit}+IF({opening}>0,({interest}+{dividends})*({remainder}/{opening}),0),0)'),
+        close(retained_basis, f'IF({closing}>0,MAX(0,{basis}-{removed})+{added},0)'),
+    )) + ')')
+
+
 def configure(model: ModuleType, *, stress_end_age: str | None = None, native: bool = False,
               variable_cpi: bool = False, social_security: bool = False, shared: bool = False,
-              invested_annual: bool = False, invested_trial: bool = False) -> None:
+              invested_annual: bool = False, invested_trial: bool = False, invested: bool = False) -> None:
     """Bind the complete receipt to the applicable worksheet identity."""
     if native and stress_end_age is None:
         raise ValueError('A native Kansas receipt requires the full standard trial calendar.')
@@ -79,6 +130,8 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
         raise ValueError('Use one invested diagnostic in the macro-free shared preview.')
     if social_security and (native or shared or not variable_cpi):
         raise ValueError('Use Social Security in the separate annual and trial preview.')
+    if invested and not (native and variable_cpi):
+        raise ValueError('Invested Kansas receipts require their dedicated native trial workbook.')
     variable_native = native and variable_cpi
     typed_cpi = variable_native or shared
     receipt_version = SHARED_RECEIPT if shared else VARIABLE_NATIVE_RECEIPT if variable_native else SCHEMA
@@ -88,7 +141,9 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
         receipt_version = 'kansas-invested-trial-diagnostic-v1'
     if social_security:
         receipt_version = SOCIAL_SECURITY_RECEIPT
-    shift = int(typed_cpi or social_security)
+    if invested:
+        receipt_version = INVESTED_NATIVE_RECEIPT
+    shift = int(typed_cpi or social_security) + int(invested)
     first_year_row = _FIRST_YEAR + shift
     last_year_row = _LAST_YEAR + shift
     # Keep the reviewed shared range distinct from the standalone household row.
@@ -127,6 +182,10 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
         schema = state_catalog.KANSAS_WORKBOOK_SCHEMA
     if invested_annual:
         code_ok = 'FALSE()'
+    if invested:
+        schema = KANSAS_INVESTED_NATIVE_WORKBOOK_SCHEMA
+        fixed += f',{invested_literal_facts()}'
+        code_ok = f'AND({code_ok},OR({trial_code}=0,EXACT(Market_Paths!$AL$7,"OK")))'
     live = f'$E${_FIRST_HEADER}:$H${receipt_end}'
     saved = f'$J${_FIRST_HEADER}:$M${receipt_end}'
 
@@ -173,12 +232,16 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
         brokerage = 'invested brokerage annual forecast' if invested_annual else 'cash brokerage at cost'
         if invested_trial:
             brokerage = 'invested brokerage and signed federal loss'
+        if invested:
+            brokerage = INVESTED_LABEL
         refs += (f'"{brokerage}"', 'Risk_Settings!$B$32')
     if typed_cpi:
         from kansas_variable_cpi import fiscal_ready
         refs += tuple(f'Risk_Settings!$B${row}' for row in range(33, 37))
     if social_security:
         refs += ('Inputs!$B$44', 'Inputs!$B$45')
+    if invested:
+        refs += tuple(f'Inputs!$B${row}' for row in INVESTED_FACTS)
     for index, ref in enumerate(refs):
         typed = typed_formula(ref)
         put(f'{_LIVE[index % len(_LIVE)]}{_FIRST_HEADER + index // len(_LIVE)}',
@@ -215,6 +278,8 @@ def configure(model: ModuleType, *, stress_end_age: str | None = None, native: b
                                 f'Trial_Projection!$CL${projection_row}', expected_basis)
         if typed_cpi:
             trial = f'AND({trial},{fiscal_ready(projection_row, shared=shared)})'
+        if invested:
+            trial = f'AND({trial},{invested_settlement(projection_row)})'
         put(f'B{row}', f'=IFERROR(IF(AND(ISNUMBER({year}),{year}<={base_end}),{base},{base_year}=""),FALSE())')
         put(f'C{row}', f'=IFERROR(IF({step}<{trial_rows},AND({trial},ISNUMBER({market_year}),{market_year}={year}),'
             f'AND({trial_year}="",{market_year}="")),FALSE())')
