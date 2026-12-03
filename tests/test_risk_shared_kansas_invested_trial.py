@@ -141,7 +141,7 @@ class SharedKansasInvestedTrialTests(TestCase):
                 with self.assertRaisesRegex(ValueError, expected):
                     package_macro(candidate, root/'refused.xlsm', **options)
             self.assertFalse((root/'refused.xlsm').exists())
-            receipt_ranges = {'KansasLiveReceipt': '$E$9:$H$121', 'KansasSavedReceipt': '$J$9:$M$121'}
+            receipt_ranges = {'KansasLiveReceipt': '$E$9:$H$122', 'KansasSavedReceipt': '$J$9:$M$122'}
             for path in (candidate, previous):
                 names = loads(path.with_name('plan.json').read_text())['native_names']['Kansas_Market_Receipt']
                 for name, expected in receipt_ranges.items():
