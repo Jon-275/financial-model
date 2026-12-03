@@ -119,10 +119,34 @@ def _settle_missouri_annual(
             capture_intervals=capture_intervals,
         )
 
+    return _close_missouri_annual(opening, funding, ordinary.scaleb(-2))
+
+
+def _close_missouri_annual(
+    opening: MissouriAnnualOpening, funding: MissouriCashSettlement, ordinary_cash: Decimal,
+) -> MissouriAnnualSettlement:
+    """Close the dated opening from a verified selection and its cash quote."""
+    ordinary_cents, bills_due_cents = funding.cash_before_draw_cents, funding.bills_due_cents
     draws = tuple(Decimal(cents).scaleb(-2) for cents in funding.owner_draw_cents)
     current_tax = funding.quote.cash_tax_due
     current_bills = Decimal(bills_due_cents).scaleb(-2)
-    available = opening.cash + ordinary.scaleb(-2) + sum(draws)
+    next_opening = MissouriAnnualOpening(
+        year=opening.year + 1, filing=opening.filing,
+        owners=tuple(MissouriOpeningOwner(owner.owner_number, owner.age + 1, owner.balance - draw)
+                     for owner, draw in zip(opening.owners, draws, strict=True)),
+        cash=opening.cash + ordinary_cash + sum(draws),
+    )
+    paid, next_opening = pay_missouri_cash(opening, next_opening, current_tax, current_bills)
+    return MissouriAnnualSettlement(
+        opening, ordinary_cents, bills_due_cents, funding, *paid, next_opening,
+    )
+
+
+def pay_missouri_cash(
+    opening: MissouriAnnualOpening, prepayment: MissouriAnnualOpening, current_tax: Decimal, current_bills: Decimal,
+) -> tuple[tuple[Decimal, Decimal, Decimal, Decimal], MissouriAnnualOpening]:
+    """Pay prior tax, current tax, prior bills and current bills in exact dollars."""
+    available = prepayment.cash
     prior_tax_paid = min(available, opening.tax_payable)
     available -= prior_tax_paid
     current_tax_paid = min(available, current_tax)
@@ -130,15 +154,10 @@ def _settle_missouri_annual(
     prior_bills_paid = min(available, opening.bills_payable)
     available -= prior_bills_paid
     current_bills_paid = min(available, current_bills)
-    next_opening = MissouriAnnualOpening(
-        year=opening.year + 1, filing=opening.filing,
-        owners=tuple(MissouriOpeningOwner(owner.owner_number, owner.age + 1, owner.balance - draw)
-                     for owner, draw in zip(opening.owners, draws, strict=True)),
+    close = MissouriAnnualOpening(
+        year=prepayment.year, filing=prepayment.filing, owners=prepayment.owners,
         cash=available - current_bills_paid,
         tax_payable=(opening.tax_payable - prior_tax_paid) + (current_tax - current_tax_paid),
         bills_payable=(opening.bills_payable - prior_bills_paid) + (current_bills - current_bills_paid),
     )
-    return MissouriAnnualSettlement(
-        opening, ordinary_cents, bills_due_cents, funding, prior_tax_paid, current_tax_paid, prior_bills_paid,
-        current_bills_paid, next_opening,
-    )
+    return (prior_tax_paid, current_tax_paid, prior_bills_paid, current_bills_paid), close
