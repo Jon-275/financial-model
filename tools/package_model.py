@@ -154,6 +154,8 @@ def main():
             state_catalog.ORDERED_COMBINED_CREDIT_BOUND_SCHEMA, state_catalog.ORDERED_COMBINED_CREDIT_LIVE_SPENDING_SCHEMA,
             state_catalog.ORDERED_SHARED_COMBINED_CREDIT_SCHEMA,
             state_catalog.ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA,
+            state_catalog.ORDERED_SHARED_CREDIT_TRIAL_SCHEMA,
+            state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
         )
         with_oregon_marketplace = with_oregon_preview and all(
             f'B{row}' in plan['cells']['Inputs'] for row in state_catalog.OREGON_MARKETPLACE_INPUT_ROWS
@@ -329,7 +331,10 @@ def main():
             changes[part]=pack(root); print(n,len(edits),flush=True)
         changes['xl/styles.xml'] = pack(style_root)
         app = read(src, 'docProps/app.xml')
-        workbook_layout.apply_tab_order(wb, app)
+        private_oregon_trial = plan['cells'].get('Risk_Data', {}).get('Z2') in (
+            state_catalog.ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
+        )
+        workbook_layout.apply_tab_order(wb, app, private_oregon_trial=private_oregon_trial)
         report_layout.install_print_names(wb)
         install_dashboard(src, authored, wb, changes, sp['Summary'], ap['Summary'])
         native_package.install(wb, changes, plan.get('native_names', {}),

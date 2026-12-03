@@ -179,6 +179,8 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
             value = f'IF({state},{overrides[addr]},{value})'
         if oregon_combined and addr in combined_selection:
             value = f'IF({oregon_combined.active()},{combined_selection[addr]},{value})'
+        if stage_guard := c.get('stage_guard'):
+            value = f'IF({stage_guard},{value},"")'
         address = detail_address(addr)
         m.put(sheet, address, m.source_cache.localize(sheet, _detail_formula(value)))
         if candidate_cells is not None:

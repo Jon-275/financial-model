@@ -1502,6 +1502,33 @@ Excel for Mac 16.115.26112215 saved and reopened three fictional shared cases on
 | funded-right | `223a68f23a349310f78a8f7969fab40cededfec0480773ccef7f3f8b8a1147d9` | `e5fbeac00f21ec17614e5308a552f0c59a5adf4e897af6b880d7ae45f90afb37` |
 | full-shortfall | `d9d1fd9e6668488fb2521f434dbcffee77793939088dd82b82714e74135a0101` | `b78ef3c8580020f63e02af7d705e50b01b4bbea56232a3096f88d5b666d053a4` |
 
+The private `--test-ordered-state-catalog-shared-combined-credit-trial`
+workbook lets you inspect both confirmed Oregon years on **Oregon Trial
+Detail**. Refresh the ordered facts first. On **Risk_Settings**, set market
+variation and variable inflation to zero. Enter 1 for the base path,
+2201 for 4% inflation with matching starting medical and general rates,
+or 2001 for a first-year equity loss. The latter uses a one-year loss
+and an equity-only traditional account. Both adverse paths require the
+dated prices and first-year IRA closing balance to fit the model's precision.
+The workbook shows both years only after the selected trial reconciles.
+Saved batches are unavailable. Windows is unverified.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_market_trial
+```
+
+Use `--test-ordered-state-catalog-shared-combined-credit-upper` to check the
+400% Marketplace cutoff in the shared annual and trial ledgers. When
+income at the zero request already reaches 133%, a crossing at 400% can
+use two verified funding intervals. Income at exactly 400% remains
+eligible, and a request above it uses the next interval. Additional
+unresolved cutoffs still withhold the corresponding report. The separate
+trial inspection rules and saved-batch limits apply.
+
+```sh
+PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_marketplace_upper
+```
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use
