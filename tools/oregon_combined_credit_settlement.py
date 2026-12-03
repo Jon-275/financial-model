@@ -109,10 +109,10 @@ def configure(model: ModuleType, *, sheet: str = SHEET, search_sheet: str = SEAR
         exempt = f'IF({joint},{_exempt_first_bracket(True)},{_exempt_first_bracket(False)})'
         units = {row: f'ROUND({search}B{row}*{SCALE},0)' for row in (8, 14, 15, 16, 17, 20)}
         closing = f'{units[17]}+{units[14]}+{units[8]}-{units[16]}-{units[20]}-{units[15]}'
-        proved = (f'AND(B5="Funded",B24>0,B22=0,B23=0,{magi}<{quote}B35,'
+        proved = (f'AND(B24>0,B22=0,B23=0,{magi}<{quote}B35,'
                   f'{magi}<=MIN({quote}B37,{quote}B44+{exempt},{amt})*{SCALE},'
                   f'ABS(({closing})/{SCALE}-B32)<{EPSILON})')
-        put(EXACT_CARRY_UNITS, f'=IF({proved},{closing},"")', 'whole')
+        put(EXACT_CARRY_UNITS, f'=IF(B5="Funded",IF({proved},{closing},""),"")', 'whole')
     carry_note = ('The 2028 opening amounts link directly to these closing amounts.' if fixed_year == 2027 else
                   'These figures are the closing balances of the two-year estimate.' if fixed_year == 2028 else
                   'Use these closing values as the next year’s opening facts when they fit that year’s input precision.')
