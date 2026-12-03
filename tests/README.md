@@ -1174,6 +1174,14 @@ Build with `--test-ordered-oregon-kansas-cash-settlement` and confirm the select
 PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_shared_cash_kansas_settlement.py'
 ```
 
+## Verify the unmounted private native source
+
+Author with `--test-ordered-six-state-native-source` and keep the output as `.xlsx`. The source check verifies the state controls, assumption record, policy receipts and capture formulas. It requires blank saved targets and a workbook without a writer or run controls.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_shared_cash_native_source.py'
+```
+
 ## Build the private shared native candidate
 
 Build into a scratch directory and keep the generated package out of the public download.

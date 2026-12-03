@@ -191,6 +191,19 @@ def trial_end_age(code: str, base_age: str) -> str:
     return f'MAX({base_age},IF({code}=2203,100,IF(OR({code}=2204,{code}=2205),105,0)))'
 
 
+def oregon_trial_validation(*, with_state_policy: bool, with_irmaa_history: bool, with_settlement: bool,
+                            with_full_horizon: bool, with_marketplace: bool, with_state_details: bool) -> str:
+    """Build the Oregon selector above the existing household and state checks."""
+    regular = filing_inspection_formula(with_state_policy=with_state_policy,with_irmaa_history=with_irmaa_history,
+                                        with_state_filing=True,with_state_catalog=True)
+    state = f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
+    oregon = (oregon_dated_settlement.trial_gate(_validation(with_state_policy=True)[1:],
+                                              full_horizon=with_full_horizon,with_marketplace=with_marketplace,
+                                              ordered=with_state_details)
+              if with_settlement else f'"{state_catalog.OREGON_TRIAL_DISABLED}"')
+    return f'=IF(EXACT({state},"OR"),{oregon},{regular[1:]})'
+
+
 def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
                           with_single_native_profile: bool = False, with_irmaa_history: bool = False,
                           with_filing_identity: bool = False, with_filing_candidate: bool = False,
@@ -528,17 +541,10 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
                           with_shared_kansas_trial=with_shared_kansas_trial, with_invested_kansas_trial=with_invested_kansas_trial)
     if with_oregon_preview:
         m.put(MARKET, 'AL3', state_catalog.OREGON_MARKET_DISABLED, 'report_caption')
-        original = filing_inspection_formula(with_state_policy=with_state_policy,
-                                             with_irmaa_history=with_irmaa_history,
-                                             with_state_filing=True, with_state_catalog=True)
-        state = f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
-        oregon_trial = (oregon_dated_settlement.trial_gate(_validation(with_state_policy=True)[1:],
-                                                            full_horizon=with_oregon_full_horizon,
-                                                            with_marketplace=with_oregon_marketplace,
-                                                            ordered=with_oregon_state_details)
-                        if with_oregon_settlement
-                        else f'"{state_catalog.OREGON_TRIAL_DISABLED}"')
-        m.put(MARKET, 'AL4', f'=IF(EXACT({state},"OR"),{oregon_trial},{original[1:]})', 'report_caption')
+        m.put(MARKET,'AL4',oregon_trial_validation(with_state_policy=with_state_policy,
+              with_irmaa_history=with_irmaa_history,with_settlement=with_oregon_settlement,
+              with_full_horizon=with_oregon_full_horizon,with_marketplace=with_oregon_marketplace,
+              with_state_details=with_oregon_state_details),'report_caption')
     _bind_annual(m, with_single_native_profile=with_single_native_profile)
     native_balance_checks.configure(m)
     native_random.configure(m.put)

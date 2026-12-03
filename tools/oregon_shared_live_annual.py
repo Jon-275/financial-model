@@ -16,7 +16,8 @@ from risk_engine.scenario import ASSET_ROWS, asset_profile_start
 from state_catalog import (
     OREGON_SAMPLED_LAST_AGE,
     ORDERED_OREGON_AUTOMATIC_CPI_EDITOR, ORDERED_OREGON_SAMPLED_CPI_EDITOR,
-    ORDERED_SHARED_CASH_SETTLEMENT_EDITOR, ORDERED_SHARED_OR_KS_LIVE_EDITOR as EDITOR, ORDERED_SHARED_OR_KS_TRIAL_EDITOR,
+    ORDERED_SHARED_CASH_SETTLEMENT_EDITOR, ORDERED_SHARED_NATIVE_SOURCE_EDITOR,
+    ORDERED_SHARED_OR_KS_LIVE_EDITOR as EDITOR, ORDERED_SHARED_OR_KS_TRIAL_EDITOR,
 )
 
 FIRST_YEAR, LAST_YEAR = 2027, 2028
@@ -24,6 +25,7 @@ MEDICARE_YEAR = 2029
 _INPUT = 'Inputs!$B$'
 _JOINT = f'EXACT({_INPUT}137,"Joint")'
 _THREE_YEARS = f'{_INPUT}53={_INPUT}8+3'
+_COMBINED_EDITORS = (ORDERED_SHARED_CASH_SETTLEMENT_EDITOR, ORDERED_SHARED_NATIVE_SOURCE_EDITOR)
 _COMMON_CASH = (25, 26, 37, 51, 52, 106, 112, 114, 118, 119, 120)
 _SPOUSE_CASH = (107, 113, 115)
 _IRA_ROWS = {entry.canonical: entry.visible for entry in details.ira_entries(EDITOR)}
@@ -81,7 +83,7 @@ def _household(editor: str, *, medicare: bool = False, sampled_medicare: bool = 
     first_end = f'{p}+3' if medicare else f'{p}+2'
     last_end = str(OREGON_SAMPLED_LAST_AGE) if sampled_medicare else first_end
     survivor = f'{_INPUT}53' if sampled_medicare else f'{p}+2'
-    if editor == ORDERED_SHARED_CASH_SETTLEMENT_EDITOR:
+    if editor in _COMBINED_EDITORS:
         first_end = f'{p}+2'
     return (
         f'AND({_whole(4,1,3,shared=True)},EXACT({raw_state},"OR"),'
@@ -136,7 +138,7 @@ def _source_checks(editor: str, *, sampled_ira: bool = False) -> tuple[str, ...]
                       ORDERED_OREGON_AUTOMATIC_CPI_EDITOR)
     allocations = (_retirement_allocation(sampled_ira=sampled_ira) if sampled_ira or editor in selected_scope else
                    tuple(_exact_number(f'Asset_Allocation!${column}${row}',0) for column in 'BDE' for row in ASSET_ROWS))
-    if editor == ORDERED_SHARED_CASH_SETTLEMENT_EDITOR:
+    if editor in _COMBINED_EDITORS:
         allocations = (*(f'IF({_THREE_YEARS},{check},TRUE())' for check in allocations),
                        *(f'IF({_THREE_YEARS},TRUE(),{check})' for check in _retirement_allocation()))
     return (
@@ -285,7 +287,7 @@ def configure(
         label = ('Confirm 2029 Medicare for each adult and enter nonpension income in the earlier years'
                  if sampled_medicare else 'Confirm 2029 Medicare costs and earlier nonpension income')
         continuation = _medicare_inputs(allow_joint=sampled_medicare)
-        if editor == ORDERED_SHARED_CASH_SETTLEMENT_EDITOR:
+        if editor in _COMBINED_EDITORS:
             continuation = tuple(f'IF({_THREE_YEARS},{check},TRUE())' for check in continuation)
         checks = (*checks, (label, continuation))
     valid = []

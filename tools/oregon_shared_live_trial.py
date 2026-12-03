@@ -191,8 +191,8 @@ def _bind(model: ModuleType, selections: tuple[route.Selection, route.Selection]
         model.put('Market_Paths',cell,f'=IF({next_opening_ready},{existing},"")')
 
 
-def _report(model: ModuleType, selections: tuple[route.Selection,route.Selection]) -> None:
-    """Expose both verified years together without replacing neighbor reports."""
+def bind_capture(model: ModuleType, selections: tuple[route.Selection,route.Selection]) -> None:
+    """Gate current capture rows on both Oregon annual settlements."""
     checks = (
         _POSTED,*(selected.ready() for selected in selections),'Trial_Inputs!$B$70=3',
         'COUNTIF(Trial_Cash_Flow!$AM$5:$AM$7,"OK")=3',
@@ -204,7 +204,7 @@ def _report(model: ModuleType, selections: tuple[route.Selection,route.Selection
 
 
 def guard_capture_sources(model: ModuleType, ready: str) -> None:
-    """Show the current Oregon trace only when the caller's cash proof is ready."""
+    """Evaluate the current Oregon capture fields only from settled cash."""
     active = f'OR(NOT({route.STATE}),{ready})'
     # Keep both numeric validity flags (0 or 1) while withholding refused cash values.
     validity_flag = 'C7'
@@ -212,6 +212,10 @@ def guard_capture_sources(model: ModuleType, ready: str) -> None:
         for cell, value in tuple(model.cells[sheet].items()):
             if cell != validity_flag and coordinate_from_string(cell)[1] == 7 and isinstance(value,str) and value.startswith('='):
                 model.put(sheet,cell,f'=IF({active},{value[1:]},"")')
+
+
+def report_trial_detail(model: ModuleType, *, ready: str = _VALID) -> None:
+    """Expose both verified years together without replacing neighbor reports."""
     model.MODULES.append(DETAIL)
     model.put(DETAIL,'A1','Oregon trial cash flow','report_title')
     model.put(DETAIL,'A2','Cash uses each trial year’s prices. Saved market results are unavailable.','report_caption')
@@ -243,4 +247,5 @@ def configure(model: ModuleType, baseline: Workbook, years: dict[int,Year], *, s
     selections = (_bank(model,years[2027],years,6),_bank(model,years[2028],years,7))
     _bind(model,selections)
     route.withhold_incomplete(model,baseline,scope='live trial')
-    _report(model,selections)
+    bind_capture(model,selections)
+    report_trial_detail(model)

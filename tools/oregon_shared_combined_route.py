@@ -224,8 +224,12 @@ def settlement(model: ModuleType, baseline: ModuleType, *, schema: str | None = 
         _withhold_second_opening(model, baseline)
         gate_private_search(model)
         _withhold_preview_trial_selection(model)
-    trial_status = model.cells['Risk_Trials']['C7'][1:]
-    model.put('Risk_Trials','C7',f'=IF({ACTIVE},0,{trial_status})')
+    model.put('Risk_Trials','C7',base_only_capture(model.cells['Risk_Trials']['C7']))
+
+
+def base_only_capture(original: str) -> str:
+    """Withhold the combined-credit capture unless a separate trial verifier admits it."""
+    return f'=IF({ACTIVE},0,{original[1:]})'
 
 
 def prior_ready(year: int = FIRST_YEAR, *, trial: bool = False) -> str:
