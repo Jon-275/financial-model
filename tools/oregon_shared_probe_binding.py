@@ -70,8 +70,8 @@ def bind_candidate(
 ) -> dict[Cell, str]:
     """Bind actual common allocations and dated facts before pricing one candidate.
 
-    The compiler supplies the request kind (cent, mandatory, brokerage, or
-    capacity). Only a verified at-cost closing brokerage transfer can
+    The compiler supplies the request kind (zero, cent, mandatory,
+    brokerage, or capacity). Only a verified at-cost closing brokerage transfer can
     introduce fractional units. Unresolved reachable regions belong to the
     caller's separate coverage proof. The returned work cells and quote
     readiness neither select a request nor activate an annual ledger.
@@ -84,8 +84,8 @@ def bind_candidate(
     ))
     broker_end = f'({mandatory}+{broker})'
     limit = f'({ira}+{broker})'
-    cent, minimum, account, capacity = (
-        f'EXACT({kind},"{name}")' for name in ('cent', 'mandatory', 'brokerage', 'capacity')
+    zero, cent, minimum, account, capacity = (
+        f'EXACT({kind},"{name}")' for name in ('zero', 'cent', 'mandatory', 'brokerage', 'capacity')
     )
     fixed_broker = _fixed(broker, 4)
     bank, ira_limit, required, gross = (ref(key) for key in ('bank_units', 'ira_limit', 'mandatory_units', 'request_units'))
@@ -106,7 +106,7 @@ def bind_candidate(
                             f'{ref("ira_draw_units")}>{required},{ref("ira_draw_units")}<{ira_limit})'),
     }
     candidate_request = (
-        f'OR(AND({cent},{_fixed(request,2)}),AND({minimum},{_same(request,mandatory)}),'
+        f'OR(AND({zero},{_same(request,"0")}),AND({cent},{_fixed(request,2)}),AND({minimum},{_same(request,mandatory)}),'
         f'AND({account},{_same(request,broker_end)}),AND({capacity},{_same(request,limit)}))'
     )
     separated = f'AND(ABS({request}-{broker_end})>{EPSILON},ABS({request}-{limit})>{EPSILON})'
