@@ -1,6 +1,8 @@
 """Link solver source values once so trial rows can share local formulas."""
 
 from collections import defaultdict
+from decimal import Decimal
+from math import isfinite
 
 from openpyxl.formula.tokenizer import Tokenizer
 from openpyxl.utils.cell import get_column_letter, range_boundaries
@@ -12,6 +14,24 @@ REFERENCE_FUNCTIONS = {
     'ISNUMBER', 'ISREF', 'ISTEXT', 'OFFSET', 'ROW', 'ROWS',
 }
 VALUE_COLUMN = 57
+
+
+def literal_comparisons(reference: str, expected: str | int | Decimal) -> tuple[str, str]:
+    """Return Excel type and exact value comparisons for an approved input."""
+    if isinstance(expected, str):
+        escaped = expected.replace('"', '""')
+        return f'ISTEXT({reference})', f'EXACT({reference},"{escaped}")'
+    if type(expected) is int and abs(expected) < 10**15:
+        return f'ISNUMBER({reference})', f'{reference}={expected}'
+    if not isinstance(expected, Decimal) or not expected.is_finite():
+        raise ValueError(f'Use an exactly representable Excel input at {reference}.')
+    bound = float(expected)
+    literal = format(bound, '.15g')
+    # OOXML can spell 0.075 as 0.074999999999999997. The formula must
+    # use an Excel-readable literal with the same stored binary64 value.
+    if not isfinite(bound) or float(literal) != bound or (bound == 0 and expected != 0):
+        raise ValueError(f'Use an exactly representable Excel input at {reference}.')
+    return f'ISNUMBER({reference})', f'{reference}={literal}'
 
 
 class LocalSources:
