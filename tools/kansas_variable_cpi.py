@@ -35,9 +35,9 @@ def funding_check_address(row: int, *, shared: bool = False) -> str:
     return detail_address(f'{column}{2 + (row - FIRST_CASH_ROW) * FUNDING_ROWS}')
 
 
-def fiscal_ready(row: int) -> str:
+def fiscal_ready(row: int, *, shared: bool = False) -> str:
     """Read the actual trial-year funding check for the native receipt."""
-    return f'EXACT(Trial_Funding_Calc!{funding_check_address(row)},"{KANSAS_READY}")'
+    return f'EXACT(Trial_Funding_Calc!{funding_check_address(row, shared=shared)},"{KANSAS_READY}")'
 
 
 def trial_scope(row: int, facts: KansasWorksheetInputs, *, shared: bool = False) -> str:
@@ -68,7 +68,11 @@ def configure_shared_trial_checks(model: ModuleType, years: dict[int, KansasWork
     for row, facts in years.items():
         address = funding_check_address(row, shared=True)
         model.put('Trial_Funding_Calc', address, trial_scope(row, facts, shared=True), 'note')
+    model.put('Risk_Trials', 'C7', shared_cash_capture(model.cells['Risk_Trials']['C7'], last_row), 'whole')
+
+
+def shared_cash_capture(original: str, last_row: int) -> str:
+    """Reject incomplete active Kansas trial tax settlement."""
     count = f'COUNT(Trial_Projection!$AT${FIRST_CASH_ROW}:$AT${last_row})'
     complete = f'OR(NOT(EXACT({STATE},"KS")),{count}=MAX(0,Trial_Inputs!$B$70-1))'
-    original = model.cells['Risk_Trials']['C7'][1:]
-    model.put('Risk_Trials', 'C7', f'=IF({complete},{original},0)', 'whole')
+    return f'=IF({complete},{original[1:]},0)'

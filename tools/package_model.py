@@ -135,6 +135,15 @@ def main():
         with_kansas_preview = state_schema in (*KANSAS_PREVIEW_SCHEMAS, *KANSAS_MARKET_WORKBOOK_SCHEMAS)
         with_kansas_brokerage = state_schema in (*KANSAS_BROKERAGE_PREVIEW_SCHEMAS, KANSAS_INVESTED_NATIVE_WORKBOOK_SCHEMA)
         with_shared_kansas = state_schema == state_catalog.KANSAS_WORKBOOK_SCHEMA
+        with_kansas_invested_annual = plan['cells'].get('Risk_Data', {}).get('Z2') in (
+            state_catalog.KANSAS_INVESTED_ANNUAL_SCHEMA, state_catalog.KANSAS_INVESTED_TRIAL_SCHEMA,
+            state_catalog.KANSAS_INVESTED_STRESS_SCHEMA, state_catalog.KANSAS_INVESTED_SETTLEMENT_SCHEMA,
+        )
+        if with_kansas_invested_annual:
+            for sheet, cells in plan['cells'].items():
+                for address, value in cells.items():
+                    if isinstance(value, str) and value.startswith('=') and len(value) > 8192:
+                        raise ValueError(f'{sheet}!{address} exceeds the Excel formula length limit.')
         with_oregon_preview = state_schema == state_catalog.OREGON_WORKBOOK_SCHEMA or with_shared_kansas
         editor = plan['cells']['Inputs'].get(input_order.MARKER)
         ordered_oregon = editor in oregon_state_details.VERSIONS
@@ -271,7 +280,8 @@ def main():
                                    with_oregon_marketplace=with_oregon_marketplace,
                                    with_kansas_preview=with_kansas_preview, with_oregon_state_details=ordered_oregon,
                                    oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit,
-                                   with_kansas_brokerage=with_kansas_brokerage, with_shared_kansas=with_shared_kansas)
+                                   with_kansas_brokerage=with_kansas_brokerage, with_shared_kansas=with_shared_kansas,
+                                   with_kansas_invested_annual=with_kansas_invested_annual)
             if n == input_order.SHEET:
                 model_inputs = E.fromstring(changes[sp['Inputs']])
                 ordered_input_layout.apply(root, model_inputs, style_ids, number_formats, active_fill,
@@ -280,7 +290,8 @@ def main():
                 report_layout._columns(root, (12, 15, 25, 16, 16, 16, 45, 2, 2))
                 for column in root.find(x('cols'))[7:]:
                     column.set('hidden', '1')
-                last = 20 if with_oregon_ira_credit else 18 if with_shared_kansas else 15
+                last = (20 if with_oregon_ira_credit else state_catalog.KANSAS_BASIS_ENTRY
+                        if with_kansas_invested_annual else 18 if with_shared_kansas else 15)
                 report_layout._rows(root, last, 29, {1: 37, 2: 33, 5: 30, 10: 32})
                 scope_rows = ('A6:G6', 'A7:G7') if oregon_hours_only else ()
                 if with_oregon_ira_credit or with_shared_kansas:
@@ -312,7 +323,9 @@ def main():
             if input_order.SHEET in plan['cells']:
                 ordered_input_layout.retarget_links(root)
             protection.apply(n, root, oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit,
-                              bound_oregon_credit=bound_oregon_credit, with_shared_kansas=with_shared_kansas)
+                             with_shared_kansas=with_shared_kansas,
+                             with_kansas_invested_annual=with_kansas_invested_annual,
+                             bound_oregon_credit=bound_oregon_credit)
             workbook_metadata.clear_revision_ids(root)
             changes[part]=pack(root); print(n,len(edits),flush=True)
         changes['xl/styles.xml'] = pack(style_root)

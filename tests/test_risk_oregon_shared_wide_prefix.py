@@ -60,6 +60,52 @@ class WidePrefixTests(TestCase):
         """Pin the smallest proved change before any request is evaluated."""
         self.assertEqual(margin_floor(), Decimal('.1952'))
 
+    def test_zero_sign_requires_a_verified_extent_and_quote(self) -> None:
+        """A numeric zero-request margin cannot override a missing, mistyped or errored proof."""
+        book = Author()
+        book.active.title = 'Common facts'
+        book.create_sheet('Confirmed facts')
+        model = ModuleType('worksheet')
+        model.MODULES = []
+        model.cells = defaultdict(dict)
+        model.put = lambda name, address, value, *_: model.cells[name].__setitem__(address, value)
+        years = schedule(model, full_horizon=True)
+        cash = next(w.cash for w in shared._cases() if w.label == 'Chart funds')
+        cases = (
+            ('B5', False, 50), ('B5', False, -50), ('B5', 1, 50), ('B5', '=NA()', -50),
+            (f'F{FIRST}', False, 50), (f'F{FIRST}', False, -50), (f'F{FIRST}', 1, 50),
+            (f'F{FIRST}', '=1/0', -50), (f'F{FIRST}', True, '=1/0'),
+            ('B5', False, None), (f'F{FIRST}', False, None),
+        )
+        for index, (proof, value, margin) in enumerate(cases):
+            name = f'Case {index}'
+            status = 'Extent' if proof == 'B5' else 'Selection'
+            shared._author(model, book, years, shared.Witness(name, cash, status), index,
+                           compiler=configure)
+            model.cells[name][proof] = value
+            if margin is not None:
+                model.cells[name][f'G{FIRST}'] = margin
+        for name, cells in model.cells.items():
+            sheet = book.create_sheet(name)
+            for address, value in cells.items():
+                sheet[address] = value
+        with TemporaryDirectory(prefix='oregon-zero-proof-') as folder:
+            root = Path(folder)
+            source, output = root/'wide.xlsx', root/'calc'
+            output.mkdir()
+            book.save(source)
+            with Workbook(recalculate(source, output, root/'profile', str(SOFFICE), 180)) as checked:
+                for index, (proof, value, margin) in enumerate(cases):
+                    with self.subTest(proof=proof, value=value, margin=margin):
+                        sheet = checked[f'Case {index}']
+                        if margin is None:
+                            self.assertIn(sheet[f'G{FIRST}'].value, ('', None))
+                        self.assertIs(sheet['T5'].value, False)
+                        self.assertIs(sheet['T6'].value, False)
+                        self.assertIs(sheet[f'C{PREFIX}'].value, False)
+                        self.assertTrue(sheet['B6'].value.startswith('Extent' if proof == 'B5' else 'Selection'))
+                        self.assertTrue(all(sheet[f'B{row}'].value in ('', None) for row in (*range(7, 13), 14)))
+
     def test_annual_root_and_unresolved_prefixes(self) -> None:
         """Check a realistic annual root, narrow equality and withheld wider cases."""
         signed.OregonSignedFundingTests.setUpClass()

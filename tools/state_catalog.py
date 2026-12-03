@@ -44,10 +44,18 @@ KANSAS_RISK_SCHEMA = 'retirement-risk-ordered-five-state-preflight-v1'
 KANSAS_TRIAL_SCHEMA = 'retirement-risk-ordered-five-state-trials-v1'
 KANSAS_MARKETPLACE_TRIAL_SCHEMA = 'retirement-risk-ordered-five-state-marketplace-trials-v1'
 KANSAS_MARKETPLACE_EDITOR = 'ordered-five-state-marketplace-trials-v1'
+KANSAS_RECEIPT_SCHEMA = 'retirement-risk-ordered-five-state-receipt-preview-v1'
+KANSAS_INVESTED_ANNUAL_SCHEMA = 'retirement-risk-ordered-kansas-invested-annual-preview-v1'
+KANSAS_INVESTED_TRIAL_SCHEMA = 'retirement-risk-ordered-kansas-invested-trial-preview-v1'
+KANSAS_INVESTED_STRESS_SCHEMA = 'retirement-risk-ordered-kansas-invested-stress-preview-v1'
+KANSAS_INVESTED_SETTLEMENT_SCHEMA = 'retirement-risk-ordered-kansas-invested-settlement-preview-v1'
 KANSAS_EDITOR = 'ordered-five-state-preflight-v1'
 KANSAS_CATALOG = 'state-policy-catalog-five-state-preview-v1'
 KANSAS_CANONICAL_ROWS = (156, 157)
 KANSAS_ENTRY_ROWS = (17, 18)
+KANSAS_BASIS_ROW = 158
+KANSAS_BASIS_ENTRY = 19
+KANSAS_INVESTED_SCOPE_CELL = 'B159'
 OREGON_CATALOG = 'state-policy-catalog-v2'
 OREGON_PREVIEW_SCHEMA = 'retirement-risk-oregon-annual-preview-v1'
 ORDERED_PREVIEW_SCHEMA = 'retirement-risk-ordered-state-catalog-preview-v1'
@@ -72,6 +80,12 @@ ORDERED_OREGON_COMMON_MEDICARE_SCHEMA = 'retirement-risk-ordered-catalog-private
 ORDERED_MARKETPLACE_NATIVE_SCHEMA = 'retirement-risk-native-v9-ordered-catalog-marketplace'
 ORDERED_MARKETPLACE_NATIVE_EDITOR = 'ordered-catalog-marketplace-native-v1'
 ORDERED_MARKETPLACE_NATIVE_CONTEXT = 'native-risk-v9-ordered-catalog-marketplace|'
+ORDERED_FIVE_STATE_NATIVE_SCHEMA = 'retirement-risk-native-v10-ordered-five-state'
+ORDERED_FIVE_STATE_NATIVE_EDITOR = 'ordered-five-state-native-v1'
+ORDERED_FIVE_STATE_NATIVE_CONTEXT = 'native-risk-v10-ordered-five-state|'
+ORDERED_FIVE_STATE_INVESTED_NATIVE_SCHEMA = 'retirement-risk-native-v11-ordered-invested-kansas'
+ORDERED_FIVE_STATE_INVESTED_NATIVE_EDITOR = 'ordered-invested-kansas-native-v1'
+ORDERED_FIVE_STATE_INVESTED_NATIVE_CONTEXT = 'native-risk-v11-ordered-invested-kansas|'
 ORDERED_NATIVE_SCHEMA = 'retirement-risk-native-v8-ordered-catalog'
 ORDERED_NATIVE_EDITOR = 'ordered-state-catalog-native-v1'
 ORDERED_NATIVE_CONTEXT = 'native-risk-v8-ordered-catalog|'
@@ -100,4 +114,18 @@ KANSAS_CATALOG_MARKERS = (
     ('A270', 'State tax policy catalog'), ('B270', KANSAS_CATALOG),
     ('A271', 'State tax policy count'), ('B271', len(KANSAS_PREVIEW_POLICIES)),
     *TEXAS_MARKERS, *OREGON_STATE_MARKERS,
+)
+
+KANSAS_VERSION_CELL = 'B275'
+ORDERED_FIVE_STATE_NATIVE_VALUES = (KANSAS_CATALOG, len(KANSAS_PREVIEW_POLICIES),
+                                    *(value for policy in KANSAS_PREVIEW_POLICIES
+                                      for value in (policy.jurisdiction, policy.version)))
+ORDERED_FIVE_STATE_NATIVE_MARKERS = (
+    *KANSAS_CATALOG_MARKERS, ('A275', 'Kansas state tax policy version'),
+    (KANSAS_VERSION_CELL, KANSAS_PLANNING_POLICY.version),
+)
+ORDERED_FIVE_STATE_NATIVE_BATCH_GATE = (
+    '=IF(EXACT(Inputs!$B$136,"KS"),IF(IFERROR(Kansas_Market_Receipt!$B$4,FALSE()),'
+    'IF(AL6="OK",AL4,AL6),"Review the Kansas policy calendar and inputs through the required stress years."),'
+    + ORDERED_NATIVE_BATCH_GATE[1:] + ')'
 )
