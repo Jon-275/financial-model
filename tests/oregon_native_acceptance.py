@@ -40,7 +40,7 @@ from oregon_ordered_reader import (
     read_catalog_marketplace_facts, read_catalog_marketplace_native_facts, read_ordered_market_facts,
 )
 import oregon_state_details as details
-from package_macro import CFB, ExcelFile, MODULE, _runner_source
+from package_macro import CFB, ExcelFile, MODULE, _runner_source, _vba_codenames
 from shared_catalog_runner import require_layout as require_shared_layout
 from risk_engine.annual import reconcile
 from risk_engine.oregon_funding import OregonWageInputs, quote_oregon_wage_cash
@@ -125,8 +125,8 @@ def verify_saved_runner(binary: bytes, *, shared: bool = False, marketplace: boo
                 require_shared_layout(raw, layout, marketplace=marketplace)
             else:
                 require_oregon_market_layout(raw, layout, ordered=ordered)
+        expected = {MODULE, *_vba_codenames(archive).values()}
         payload = CFB.from_bytes(archive.read('xl/vbaProject.bin'))
-    expected = {MODULE, 'ThisWorkbook', *(f'Sheet{i}' for i in range(1, len(layout.find('{*}sheets')) + 1))}
     streams = set(payload.list_streams_at(('VBA',)))
     mandatory = expected | {'dir', '_VBA_PROJECT'}
     if (set(payload.list_storages_at()) != {'VBA'} or payload.list_storages_at(('VBA',))

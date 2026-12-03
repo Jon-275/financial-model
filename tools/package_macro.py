@@ -4,6 +4,7 @@ from argparse import ArgumentParser
 from io import BytesIO
 from os import link
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -35,6 +36,7 @@ from state_policy import (
 )
 from state_policy_runner import state_policy_runner_source, verify_pairing
 from vba_declarations import audit_vba_declarations
+from xlsx_values import X, sheet_parts
 from vba_installation import MACRO_TYPE, WORKBOOK_TYPE, verify_installation_tree
 
 
@@ -52,13 +54,17 @@ def _reject_mfs_diagnostic(book: etree._Element) -> None:
         raise ValueError('The one-year MFS diagnostic cannot use the Retirement Planner runner.')
 
 
-def audit_project_metadata(payload, module_names):
+def audit_project_metadata(payload: bytes, module_names: set[str], *, excel_saved: bool = False) -> None:
     """Check the build's project layout and local-profile text in its binary records."""
     project = CFB.from_bytes(payload)
+    streams = set(project.list_streams_at(('VBA',)))
+    required = module_names | {'dir', '_VBA_PROJECT'}
+    extras = streams - required
     if (set(project.list_storages_at()) != {'VBA'}
             or set(project.list_streams_at()) != {'PROJECT', 'PROJECTwm'}
             or project.list_storages_at(('VBA',))
-            or set(project.list_streams_at(('VBA',))) != module_names | {'dir', '_VBA_PROJECT'}):
+            or not required <= streams
+            or any(not excel_saved or not re.fullmatch(r'__SRP_[0-9a-f]+', name) for name in extras)):
         raise ValueError('The source-built VBA project contains unexpected records.')
     # The directory is compressed. Excel also stores library paths as UTF-16.
     directory = decompress(project.get_stream_at(('VBA',), 'dir'))
@@ -139,7 +145,7 @@ def verify_project(
     ordered_catalog_preflight: bool = False, ordered_catalog_marketplace: bool = False,
     ordered_five_state_invested_preflight: bool = False,
 ) -> None:
-    """Require the selected runner, empty document modules and approved references."""
+    """Require the selected runner, exact document links, empty modules and approved references."""
     with ZipFile(path) as archive:
         book = etree.fromstring(archive.read('xl/workbook.xml'))
         _reject_mfs_diagnostic(book)
@@ -177,8 +183,7 @@ def verify_project(
         elif state_policy_preflight or multi_state_preflight or state_filing_preflight:
             verify_pairing(Path(path), with_multi_state_runtime=multi_state_preflight,
                            with_state_filing_runtime=state_filing_preflight)
-        sheets = book.find('{*}sheets')
-        expected = {MODULE, 'ThisWorkbook', *(f'Sheet{i}' for i in range(1, len(sheets) + 1))}
+        expected = {MODULE, *_vba_codenames(archive).values()}
         audit_project_metadata(archive.read('xl/vbaProject.bin'), expected)
     with ExcelFile(path) as workbook:
         modules = workbook.vba_modules()
@@ -274,6 +279,29 @@ def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: boo
     reject_filing_runner_layout(workbook)
     if workbook_has_multi_state_policy(workbook) and not multi_state_preflight:
         raise ValueError('A multi-state workbook requires its dedicated preflight and risk context.')
+
+
+def _vba_codenames(archive: ZipFile) -> dict[str, str]:
+    """Read the workbook and worksheet code names linked to the VBA document modules."""
+    book = etree.fromstring(archive.read('xl/workbook.xml'))
+    properties = book.find(X + 'workbookPr')
+    if properties is None or properties.get('codeName') != 'ThisWorkbook':
+        raise ValueError('The workbook has an unexpected VBA workbook codename.')
+    sheets = book.find(X + 'sheets')
+    parts = sheet_parts(archive)
+    if sheets is None or not len(sheets) or len(parts) != len(sheets):
+        raise ValueError('The approved workbook must have one VBA link for each calculation sheet.')
+    codenames = {'': 'ThisWorkbook'}
+    for position, (name, part) in enumerate(parts.items(), 1):
+        with archive.open(part) as stream:
+            children = etree.iterparse(stream, events=('start',), tag=X + 'sheetPr',
+                                       resolve_entities=False, load_dtd=False, no_network=True)
+            node = next(children, (None, None))[1]
+        codename = node.get('codeName') if node is not None else None
+        if codename != f'Sheet{position}':
+            raise ValueError(f'The workbook lost the VBA document link for {name}.')
+        codenames[name] = codename
+    return codenames
 
 
 def verify_released_project(path: str | Path) -> None:
