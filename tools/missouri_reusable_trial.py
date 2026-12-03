@@ -17,24 +17,14 @@ from missouri_market_path import (
 from missouri_market_source import _workbook_bytes
 from missouri_ordered_intervals import _ordered_interval_pricing, interval_search_cells
 from missouri_trial1_proof import (
-    CONTEXT, LEDGER, RECEIPT, REUSABLE, _SAMPLED_INPUTS, _annual, _build_ledger, _formula_identity,
+    CONTEXT, LEDGER, NAMED, NAMED_LEDGER, NAMED_LEDGER_CODE, NAMED_RECEIPT_CODE, NAMED_SELECTOR, NAMED_SELECTOR_LINKS,
+    RECEIPT, REUSABLE, _SAMPLED_INPUTS, _annual, _build_ledger, _formula_identity,
     _raw_path_formulas, _sheet_names,
 )
 from missouri_two_year_worksheet import _BASIS_CELLS
 from missouri_worksheet import _FINE, _INDEXED_FEDERAL, _LIMIT, _PER_CENT, _calculation_cells
 from native_capture import CAPACITY
 from risk_engine.missouri_bracket_forecast import MissouriBracketForecast
-
-
-NAMED = 'private-mo-named-fixed-trial-v1'
-NAMED_LEDGER = 'Missouri Fixed Trial'
-NAMED_SELECTOR = 'Risk_Trials!$B$3'
-NAMED_RECEIPT_CODE = f'=IF(B5,{NAMED_SELECTOR},0)'
-NAMED_LEDGER_CODE = f'=IF(\'{RECEIPT}\'!B9,{NAMED_SELECTOR},"")'
-NAMED_SELECTOR_LINKS = (
-    f'={NAMED_SELECTOR}',
-    f'=IF(AND(Risk_Trials!B3>=1,Risk_Trials!B3<={2 * CAPACITY}),MOD(Risk_Trials!B3-1,{CAPACITY})+1,1)',
-)
 
 
 def _reconcile_settlement(case: MissouriMarketCase, index: int, checked: str) -> str:
