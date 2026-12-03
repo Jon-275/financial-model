@@ -505,6 +505,10 @@ The fixed-spending path starts from the verified 2033 Joint close and checks the
 
 The private two-year workbook reprices the reviewed Joint case in connected worksheets. The 2033 opening IRA, cash and unpaid amounts come from the guarded 2032 closing cells. If the audited 2032 inputs or tax evidence change, the 2033 sheet withholds the draw and closing balance. The workbook ties both years to the same fictional source and tax tables. [Worksheet checks](../../tests/test_risk_missouri_2033_cash_workbook.py)
 
+#### Linked Missouri required withdrawals
+
+The private worksheet extends the retained Joint IRA from the verified 2033 close through the first two required withdrawals. The required draw formula uses the previous worksheet’s actual closing owner balance in cents and the checked divisor in tenths. Editing a prior-year input or replacing the required draw formula with a number withholds that year and every dependent close. The linked price carries the reviewed annual inflation. The cash calculation uses the exact-cent living and one-time costs priced from that forecast. Changing the price formula, the recorded costs, or how the worksheet adds them withholds the affected close. The same split-cash worksheet can continue after depletion. The dated tax search retains its narrower certified range, while the unpaid cash ledger uses the wider split amounts. [Worksheet checks](../../tests/test_risk_missouri_later_cash_workbook.py)
+
 #### Missouri two-year prepared workbook
 
 The macro-free workbook reprices the prepared Single or Joint draws independently. Open **Missouri 2027** for the first settlement, then **Missouri 2028** for the opening and second settlement. The 2028 sheet links the year, filing profile, owner ages, both private balances, cash, unpaid tax and unpaid bills to the 2027 calculation. The linked cash and obligations retain the settlement's $0.00000000001 units. The final closing records the 2029 opening. [Rebuild and verify](../../tests/README.md#verify-the-two-year-missouri-workbook)
