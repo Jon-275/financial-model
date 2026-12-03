@@ -529,34 +529,15 @@ the dated expenses. [Forecast scope](../docs/development/model-contracts.md#miss
 
 ### Verify the independent Missouri market path
 
-Prepare the reviewed source case once with `prepare_missouri_market_case`.
-Use its case identity and ordered `MissouriMarketYear` rows for 2027
-through 2031. Pass that path to `price_missouri_market_path` and
-compare each year’s pre-return cash settlement and post-return owner close.
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_market_path`. Set `PLANNER_MISSOURI_AGED_HORIZON_DONORS` to the folder with the reviewed `joint-source.xlsx` to include the real shared inputs.
 
-```sh
-PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_market_path
-```
-
-Set `PLANNER_MISSOURI_AGED_HORIZON_DONORS` to the directory with the
-reviewed `joint-source.xlsx` to include the real shared Plan Inputs
-source in the check. The cases cover a zero-rate comparison, a depletion
-loss after funding, inflation, fixed access, and an out-of-scope path
-refusal. [Bridge scope](../docs/development/model-contracts.md#independent-missouri-five-year-market-path)
+Use `prepare_missouri_market_case` and pass its identity and ordered 2027–2031 `MissouriMarketYear` rows to `price_missouri_market_path`. Compare the cash settlement before returns and the owner balance after returns for every year. [Path scope and cases](../docs/development/model-contracts.md#independent-missouri-five-year-market-path)
 
 ### Verify the Missouri fixed trial 1 evidence compiler
 
-Call `author_missouri_trial1` with the prepared market case, the exact
-staged shared source, the aged donor, a recalculated fixed selector 1
-calibration and a new output path. The calibration must retain the
-source and dated donor digests and show five checked cash years.
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_trial1_proof`.
 
-```sh
-PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_trial1_proof
-```
-
-The paired mount displays the ledger only after every formula and annual
-amount agrees. [Evidence scope](../docs/development/model-contracts.md#independent-evidence-for-missouri-fixed-trial-1)
+Call `author_missouri_trial1` with the prepared case, exact staged source, aged donor, recalculated fixed selector 1 copy, and a new output path. The recalculated copy must retain both source digests and five checked cash years. The mount shows the ledger after every formula and annual amount agrees. [Evidence scope](../docs/development/model-contracts.md#independent-evidence-for-missouri-fixed-trial-1)
 
 ### Verify the Missouri ordered reader
 
