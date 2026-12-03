@@ -28,8 +28,8 @@ import native_capture
 import native_funding_paths
 import native_results
 import input_order
-from package_macro import _runner_source, audit_project_metadata, package_macro
-from vba_declarations import audit_vba_declarations
+from package_macro import _runner_source, _vba_codenames, audit_project_metadata, package_macro
+from vba_declarations import audit_vba_declarations, desktop_vba
 
 SOURCE = (ROOT / 'tools/vba/RunMarketRisk.bas').read_text()
 CODE = '\n'.join(line for line in SOURCE.splitlines() if not line.lstrip().startswith("'"))
@@ -75,6 +75,60 @@ class MacroPublicationTests(unittest.TestCase):
                     project.add_stream_at(path, 'Unexpected', b'')
                 with self.assertRaisesRegex(ValueError, 'unexpected records'):
                     audit_project_metadata(project.to_bytes(), self.module_names)
+
+    def test_excel_cache_is_admitted_only_when_auditing_a_desktop_save(self) -> None:
+        """Keep the published project strict and reject unknown or personal cached data."""
+        project = CFB.from_bytes(self.payload)
+        project.add_stream_at(('VBA',), '__SRP_1a', b'Excel cache')
+        payload = project.to_bytes()
+        audit_project_metadata(payload, self.module_names, excel_saved=True)
+        with self.assertRaisesRegex(ValueError, 'unexpected records'):
+            audit_project_metadata(payload, self.module_names)
+        project.write_stream_at(('VBA',), '__SRP_1a', b'/Users/Example')
+        with self.assertRaisesRegex(ValueError, 'local profile path'):
+            audit_project_metadata(project.to_bytes(), self.module_names, excel_saved=True)
+        project.add_stream_at(('VBA',), '__SRP_custom', b'Unknown')
+        with self.assertRaisesRegex(ValueError, 'unexpected records'):
+            audit_project_metadata(project.to_bytes(), self.module_names, excel_saved=True)
+
+    def test_codenames_identify_document_modules_by_actual_sheet(self) -> None:
+        """Keep each sheet bound to the reviewed document module."""
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'document-modules.xlsx'
+            with self.subTest(mode='ordinary'):
+                book = Workbook()
+                book.code_name = 'ThisWorkbook'
+                sheet = book.active
+                sheet.title = 'Plan'
+                sheet.sheet_properties.codeName = 'Sheet1'
+                review = book.create_sheet('Review')
+                review.sheet_properties.codeName = 'Sheet2'
+                book.save(path)
+                with ZipFile(path) as archive:
+                    self.assertEqual(_vba_codenames(archive),
+                                     {'': 'ThisWorkbook', 'Plan': 'Sheet1', 'Review': 'Sheet2'})
+            with self.subTest(mode='duplicated worksheet document module'):
+                review.sheet_properties.codeName = 'Sheet1'
+                book.save(path)
+                with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, 'document codenames'):
+                    _vba_codenames(archive)
+            with self.subTest(mode='unbound workbook document module'):
+                book.code_name = None
+                book.save(path)
+                with ZipFile(path) as archive, self.assertRaisesRegex(ValueError, 'workbook codename'):
+                    _vba_codenames(archive)
+            book.close()
+
+    def test_excel_case_normalization_preserves_literal_and_unknown_text(self) -> None:
+        """Accept only the named casing rewrites in a saved runner source."""
+        source_built = 'entry.Offset(1).Rows.Count: value = Right$("Offset", 3)'
+        excel_saved = 'entry.offset(1).rows.count: value = right$("Offset", 3)'
+        context = {'ordered': True, 'shared': True, 'retirement': True}
+        self.assertEqual(desktop_vba(source_built, **context), desktop_vba(excel_saved, **context))
+        self.assertNotEqual(desktop_vba(source_built, **context),
+                            desktop_vba(excel_saved.replace('"Offset"', '"offset"'), **context))
+        self.assertNotEqual(desktop_vba(source_built, **context),
+                            desktop_vba(excel_saved.replace('.offset(1)', '.offset(2)'), **context))
 
     def test_rejects_profile_text_in_a_permitted_binary_record(self):
         for sample in ('/HOME/Example', r'C:\Users\Example', 'Macintosh HD:Users:Example'):

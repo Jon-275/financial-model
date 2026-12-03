@@ -30,6 +30,21 @@ RESERVED = frozenset("""
 DIRECTIVE = re.compile(r'^\s*#\s*(if\b|end\s*if\b)', re.IGNORECASE)
 
 
+def desktop_vba(text: str, *, ordered: bool = False, shared: bool = False,
+                retirement: bool = False) -> tuple[str, ...]:
+    """Normalize only casing Excel rewrites in reviewed members and built-ins."""
+    split = re.compile(r'("(?:[^"\n]|"")*")')
+    members = 'count|hasformula|column|name|areas'
+    if ordered:
+        members += '|rows|address'
+    if retirement:
+        members += '|offset'
+    builtins = 'left|right' if shared else 'left'
+    cases = re.compile(rf'\.(?:{members})\b|\b(?:{builtins})(?=\$\()', re.IGNORECASE)
+    return tuple(''.join(token if i % 2 else cases.sub(lambda match: match[0].lower(), token)
+                         for i, token in enumerate(split.split(line))) for line in text.splitlines())
+
+
 def unconditional_source(source):
     """Retain unconditional declarations if a custom directive expression exceeds the preprocessor."""
     depth = 0
