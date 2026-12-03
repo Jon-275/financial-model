@@ -82,7 +82,68 @@ class Missouri2029TaxForecast:
     tax_year: int = field(default=2029, init=False)
 
 
-MissouriIndexedForecast = Missouri2028PolicyForecast | Missouri2029PolicyForecast
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MissouriIndexedYearPolicy:
+    """Name a forecast year and the published federal source behind its cumulative index."""
+
+    state_chart: MissouriBracketForecast
+    year: int
+    federal_index: Decimal
+    federal_source_year: int
+    state_limits_basis_year: int = field(default=2026, init=False)
+
+    def __post_init__(self) -> None:
+        """Check the original state and federal sources and bounded federal index."""
+        if not isinstance(self.state_chart, MissouriBracketForecast):
+            raise ValueError('Supply the named 2027 Missouri chart forecast for the nominal state basis.')
+        if type(self.year) is not int or self.year < 2028:
+            raise ValueError('Supply a dated federal forecast after 2027.')
+        if type(self.federal_source_year) is not int or self.federal_source_year != 2027:
+            raise ValueError('The cumulative federal index requires the published 2027 source year.')
+        index = self.federal_index
+        if not isinstance(index, Decimal) or not index.is_finite() or not 1 <= index <= Decimal('1.10'):
+            raise ValueError('Supply a cumulative Decimal federal index from 1.00 to 1.10.')
+
+
+@dataclass(frozen=True, slots=True)
+class MissouriIndexedYearTaxForecast:
+    """Keep the actual cash year and the underlying dated assumptions with the quote."""
+
+    forecast: MissouriIndexedYearPolicy
+    tax: MissouriTaxQuote
+
+    @property
+    def tax_year(self) -> int:
+        """Report the year settled rather than the federal source year."""
+        return self.forecast.year
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MissouriForecastCalendar:
+    """Join each explicit future policy to the same 2027 published and forecast bases."""
+
+    state_chart: MissouriBracketForecast
+    forecast_years: tuple[MissouriIndexedYearPolicy, ...]
+
+    def __post_init__(self) -> None:
+        """Require reviewed policies for every year, in order, with one nominal chart."""
+        if not isinstance(self.state_chart, MissouriBracketForecast):
+            raise ValueError('Supply an explicit 2027 Missouri chart forecast.')
+        if (not isinstance(self.forecast_years, tuple) or not self.forecast_years
+                or any(not isinstance(policy, MissouriIndexedYearPolicy) for policy in self.forecast_years)):
+            raise ValueError('Supply explicit future year policies for the Missouri forecast calendar.')
+        prior = Decimal(1)
+        for year, policy in enumerate(self.forecast_years, 2028):
+            if policy.year != year:
+                raise ValueError('Supply every forecast year from 2028 in order, with no gaps or duplicates.')
+            if policy.state_chart != self.state_chart:
+                raise ValueError('The forecast calendar must keep the same nominal 2027 Missouri chart.')
+            if policy.federal_index < prior:
+                raise ValueError('The cumulative federal index must stay flat or increase each year.')
+            prior = policy.federal_index
+
+
+MissouriIndexedForecast = Missouri2028PolicyForecast | Missouri2029PolicyForecast | MissouriIndexedYearPolicy
 MissouriFundingBasis = MissouriBracketForecast | MissouriIndexedForecast
 
 
@@ -125,11 +186,13 @@ def estimate_missouri_2027_tax(
 def _estimate_missouri_indexed_tax(
     forecast: MissouriIndexedForecast, filing: str, owner: MissouriOwner,
     eligible_federal_tax: float, spouse: MissouriOwner | None = None,
-) -> Missouri2028TaxForecast | Missouri2029TaxForecast:
+) -> Missouri2028TaxForecast | Missouri2029TaxForecast | MissouriIndexedYearTaxForecast:
     """Price the narrow dated settlement under a nominal state chart projection."""
     tax = _forecast_tax(
         forecast.state_chart, forecast.year, filing, owner, eligible_federal_tax, spouse, float(forecast.federal_index),
     )
     if isinstance(forecast, Missouri2028PolicyForecast):
         return Missouri2028TaxForecast(forecast, tax)
-    return Missouri2029TaxForecast(forecast, tax)
+    if isinstance(forecast, Missouri2029PolicyForecast):
+        return Missouri2029TaxForecast(forecast, tax)
+    return MissouriIndexedYearTaxForecast(forecast, tax)
