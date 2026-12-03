@@ -603,6 +603,23 @@ Check that the owner balance from each close sets the next year's access.
 Compare separate cash and obligations, the zero temporary deduction, and
 the dated expenses. [Forecast scope](../docs/development/model-contracts.md#missouri-aged-forecast-through-2031)
 
+### Verify the independent Missouri market path
+
+Prepare the reviewed source case once with `prepare_missouri_market_case`.
+Use its case identity and ordered `MissouriMarketYear` rows for 2027
+through 2031. Pass that path to `price_missouri_market_path` and
+compare each year’s pre-return cash settlement and post-return owner close.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_market_path
+```
+
+Set `PLANNER_MISSOURI_AGED_HORIZON_DONORS` to the directory with the
+reviewed `joint-source.xlsx` to include the real shared Plan Inputs
+source in the check. The cases cover a zero-rate comparison, a depletion
+loss after funding, inflation, fixed access, and an out-of-scope path
+refusal. [Bridge scope](../docs/development/model-contracts.md#independent-missouri-five-year-market-path)
+
 ### Verify the Missouri ordered reader
 
 The Python tests use disposable copies of the tracked ordered workbook. The
