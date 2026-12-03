@@ -1,0 +1,16 @@
+{
+  "plan": "fictional-us-plan.json",
+  "reviewYear": 2026,
+  "accountId": "taxable",
+  "cashFloorMinor": 1000000,
+  "driftBandBps": 100,
+  "openingExposureMinor": { "equity": 4800000, "bonds": 3200000, "diversifiers": 1000000, "cash": 1000000 },
+  "expected": {
+    "profile": "working",
+    "availableContributionMinor": 500000,
+    "buyMinor": { "equity": 450000, "diversifiers": 50000 },
+    "saleMinor": 0,
+    "closingExposureMinor": { "equity": 5250000, "bonds": 3200000, "diversifiers": 1050000, "cash": 1000000 },
+    "nextYear": { "profile": "retirement", "withdrawalMinor": 300000 }
+  }
+}

@@ -1,0 +1,338 @@
+{
+  "schemaVersion": 1,
+  "workbookVersion": "v1.3.0",
+  "workbookSourceRevision": "5b4e43bd8a3c6b8c83dcaa168dd066475bf2f7ba",
+  "releaseWorkbookSha256": "f6d4d57d35a1a5c2ce8c4f125b589b11720194d96b962dea3ae947e3da016664",
+  "excelBuild": "16.115.26112215",
+  "currency": "USD",
+  "annualColumns": {
+    "calendarYear": "B",
+    "age": "C",
+    "shortfallNominalUsd": "Z",
+    "totalTaxNominalUsd": "AV",
+    "closingPortfolioNominalUsd": "BH",
+    "closingPortfolioRealUsd": "BN"
+  },
+  "trialColumns": {
+    "code": "A",
+    "funded": "D",
+    "firstShortfallAge": "E",
+    "maxUnpaidRealUsd": "F",
+    "endingPortfolioRealUsd": "G",
+    "endingPortfolioNominalUsd": "H",
+    "firstShortfallYear": "K"
+  },
+  "tolerances": {
+    "annualAbsoluteUsd": 0.01,
+    "trialAbsoluteUsd": 0.01,
+    "trialRelative": 2e-14
+  },
+  "staleControls": {
+    "state": {
+      "excelSha256": "d606a197d963371901d2cabbecd5d2858100e50086d7d94714d161fd0dae8d2a",
+      "retainedCells": 595814
+    },
+    "filing": {
+      "excelSha256": "037e4e84523f43b75af5c157b97896364bcd2781357572b5f639846e40b0f2a3",
+      "retainedCells": 595814
+    }
+  },
+  "cases": [
+    {
+      "id": "ca-single",
+      "state": "CA",
+      "profile": "Single",
+      "scenarioSlot": 1,
+      "seed": 2026,
+      "pairs": 100,
+      "stresses": 33,
+      "inputSha256": "c442f2e844a901887c2e3373c89deb5d4dcfa5e98540450cbf62f23f1c7cb239",
+      "excelSha256": "41fcb566754fba5b7d5caa63084feb31bf860d02be75d77090145c5fd3cecf4c",
+      "pythonReferenceSha256": "e2bae64e9fc94235456d1f6d19774f0b4614185fbb7aac281d7a797ea9b73d2a",
+      "reconciled": {
+        "annualFields": 5760,
+        "outcomes": 233,
+        "trialFields": 65706,
+        "fundingBalanceFields": 378,
+        "rankedHistoryIds": 3,
+        "fundingLedgerFields": 14367
+      },
+      "rankedFixedTrialIds": [
+        48,
+        40,
+        2
+      ],
+      "annualCheckpoints": [
+        {
+          "projectionRow": 6,
+          "calendarYear": 2027,
+          "age": 36,
+          "shortfallNominalUsd": 0,
+          "totalTaxNominalUsd": 24571.796725,
+          "closingPortfolioNominalUsd": 63119.7390069555,
+          "closingPortfolioRealUsd": 61580.2331775175
+        },
+        {
+          "projectionRow": 65,
+          "calendarYear": 2086,
+          "age": 95,
+          "shortfallNominalUsd": 0,
+          "totalTaxNominalUsd": 33932.6733072623,
+          "closingPortfolioNominalUsd": 5499771.60403221,
+          "closingPortfolioRealUsd": 1250007.82264958
+        }
+      ],
+      "trialCheckpoints": [
+        {
+          "code": 1,
+          "funded": true,
+          "firstShortfallAge": null,
+          "maxUnpaidRealUsd": 0.0,
+          "endingPortfolioRealUsd": 3226307.7992008235,
+          "endingPortfolioNominalUsd": 14195075.981445745,
+          "firstShortfallYear": null
+        },
+        {
+          "code": 1001,
+          "funded": true,
+          "firstShortfallAge": null,
+          "maxUnpaidRealUsd": 0.0,
+          "endingPortfolioRealUsd": 3226307.7992008235,
+          "endingPortfolioNominalUsd": 14195075.981445745,
+          "firstShortfallYear": null
+        },
+        {
+          "code": 2001,
+          "funded": true,
+          "firstShortfallAge": null,
+          "maxUnpaidRealUsd": 0.0,
+          "endingPortfolioRealUsd": 63821.43746659445,
+          "endingPortfolioNominalUsd": 280800.90632016136,
+          "firstShortfallYear": null
+        }
+      ]
+    },
+    {
+      "id": "ca-joint",
+      "state": "CA",
+      "profile": "Joint",
+      "scenarioSlot": 1,
+      "seed": 2026,
+      "pairs": 25,
+      "stresses": 33,
+      "inputSha256": "5967b363d4c952c80f999154ac5aafa02a40d97242efec8dcff9eae7b3f69c20",
+      "excelSha256": "5fb0c94dab95ae8fae6d2d4bedbe17a229e41e44750cf8ab506d37b7b041ab5c",
+      "pythonReferenceSha256": "6b95177d63366362f8410174b82173e2a782df8749fa459b46193fceca68cf45",
+      "reconciled": {
+        "annualFields": 576,
+        "outcomes": 83,
+        "trialFields": 23406,
+        "fundingBalanceFields": 378,
+        "rankedHistoryIds": 3,
+        "fundingLedgerFields": 14367
+      },
+      "rankedFixedTrialIds": [
+        3,
+        13,
+        23
+      ],
+      "annualCheckpoints": [
+        {
+          "projectionRow": 6,
+          "calendarYear": 2027,
+          "age": 61,
+          "shortfallNominalUsd": 12350,
+          "totalTaxNominalUsd": 0,
+          "closingPortfolioNominalUsd": 0,
+          "closingPortfolioRealUsd": 0
+        },
+        {
+          "projectionRow": 11,
+          "calendarYear": 2032,
+          "age": 66,
+          "shortfallNominalUsd": 245991.071330615,
+          "totalTaxNominalUsd": 0,
+          "closingPortfolioNominalUsd": 0,
+          "closingPortfolioRealUsd": 0
+        }
+      ],
+      "trialCheckpoints": [
+        {
+          "code": 1,
+          "funded": false,
+          "firstShortfallAge": 61,
+          "maxUnpaidRealUsd": 212117.32986265662,
+          "endingPortfolioRealUsd": 0.0,
+          "endingPortfolioNominalUsd": 0.0,
+          "firstShortfallYear": 2027
+        },
+        {
+          "code": 1001,
+          "funded": false,
+          "firstShortfallAge": 61,
+          "maxUnpaidRealUsd": 212117.32986265662,
+          "endingPortfolioRealUsd": 0.0,
+          "endingPortfolioNominalUsd": 0.0,
+          "firstShortfallYear": 2027
+        },
+        {
+          "code": 2001,
+          "funded": false,
+          "firstShortfallAge": 61,
+          "maxUnpaidRealUsd": 212117.32986265662,
+          "endingPortfolioRealUsd": 0.0,
+          "endingPortfolioNominalUsd": 0.0,
+          "firstShortfallYear": 2027
+        }
+      ]
+    },
+    {
+      "id": "fl-single",
+      "state": "FL",
+      "profile": "Single",
+      "scenarioSlot": 1,
+      "seed": 2026,
+      "pairs": 1000,
+      "stresses": 33,
+      "inputSha256": "f6d4d57d35a1a5c2ce8c4f125b589b11720194d96b962dea3ae947e3da016664",
+      "excelSha256": "65d436a5cfe181f0a8ffc6aca64aeb4cc37ddd01869c9877789c684bcea26ce0",
+      "pythonReferenceSha256": "ebc95a7cc9778975b64667ecec7ffec5707cdc9dc25159b813f52980ad257ae7",
+      "reconciled": {
+        "annualFields": 5760,
+        "outcomes": 2033,
+        "trialFields": 573306,
+        "fundingBalanceFields": 378,
+        "rankedHistoryIds": 3,
+        "fundingLedgerFields": 14367
+      },
+      "rankedFixedTrialIds": [
+        675,
+        171,
+        299
+      ],
+      "annualCheckpoints": [
+        {
+          "projectionRow": 6,
+          "calendarYear": 2027,
+          "age": 36,
+          "shortfallNominalUsd": 0,
+          "totalTaxNominalUsd": 18989.2,
+          "closingPortfolioNominalUsd": 69056.6055755625,
+          "closingPortfolioRealUsd": 67372.2981225
+        },
+        {
+          "projectionRow": 65,
+          "calendarYear": 2086,
+          "age": 95,
+          "shortfallNominalUsd": 0,
+          "totalTaxNominalUsd": 52778.3753315043,
+          "closingPortfolioNominalUsd": 8610597.27958144,
+          "closingPortfolioRealUsd": 1957047.44343761
+        }
+      ],
+      "trialCheckpoints": [
+        {
+          "code": 1,
+          "funded": true,
+          "firstShortfallAge": null,
+          "maxUnpaidRealUsd": 0.0,
+          "endingPortfolioRealUsd": 4496293.089570894,
+          "endingPortfolioNominalUsd": 19782744.243161853,
+          "firstShortfallYear": null
+        },
+        {
+          "code": 1001,
+          "funded": true,
+          "firstShortfallAge": null,
+          "maxUnpaidRealUsd": 0.0,
+          "endingPortfolioRealUsd": 4496293.089570894,
+          "endingPortfolioNominalUsd": 19782744.243161853,
+          "firstShortfallYear": null
+        },
+        {
+          "code": 2001,
+          "funded": true,
+          "firstShortfallAge": null,
+          "maxUnpaidRealUsd": 0.0,
+          "endingPortfolioRealUsd": 435391.13833990076,
+          "endingPortfolioNominalUsd": 1915629.4671927996,
+          "firstShortfallYear": null
+        }
+      ]
+    },
+    {
+      "id": "fl-joint",
+      "state": "FL",
+      "profile": "Joint",
+      "scenarioSlot": 1,
+      "seed": 2026,
+      "pairs": 25,
+      "stresses": 33,
+      "inputSha256": "cb9b0218bd5523d5bc2fdeb5f807625025e297e5073c4f95cd06085a05044e3f",
+      "excelSha256": "120fbd5d795c2d4324c8ac89dc504c120ececf5e02598978f6f6f4975e9f23d4",
+      "pythonReferenceSha256": "187bed956857b02dc0a16ae22749ae512c41e78361d8ed135325a183012ed1b1",
+      "reconciled": {
+        "annualFields": 576,
+        "outcomes": 83,
+        "trialFields": 23406,
+        "fundingBalanceFields": 378,
+        "rankedHistoryIds": 3,
+        "fundingLedgerFields": 14367
+      },
+      "rankedFixedTrialIds": [
+        3,
+        13,
+        23
+      ],
+      "annualCheckpoints": [
+        {
+          "projectionRow": 6,
+          "calendarYear": 2027,
+          "age": 61,
+          "shortfallNominalUsd": 12350,
+          "totalTaxNominalUsd": 0,
+          "closingPortfolioNominalUsd": 0,
+          "closingPortfolioRealUsd": 0
+        },
+        {
+          "projectionRow": 11,
+          "calendarYear": 2032,
+          "age": 66,
+          "shortfallNominalUsd": 245991.071330615,
+          "totalTaxNominalUsd": 0,
+          "closingPortfolioNominalUsd": 0,
+          "closingPortfolioRealUsd": 0
+        }
+      ],
+      "trialCheckpoints": [
+        {
+          "code": 1,
+          "funded": false,
+          "firstShortfallAge": 61,
+          "maxUnpaidRealUsd": 212117.32986265662,
+          "endingPortfolioRealUsd": 0.0,
+          "endingPortfolioNominalUsd": 0.0,
+          "firstShortfallYear": 2027
+        },
+        {
+          "code": 1001,
+          "funded": false,
+          "firstShortfallAge": 61,
+          "maxUnpaidRealUsd": 212117.32986265662,
+          "endingPortfolioRealUsd": 0.0,
+          "endingPortfolioNominalUsd": 0.0,
+          "firstShortfallYear": 2027
+        },
+        {
+          "code": 2001,
+          "funded": false,
+          "firstShortfallAge": 61,
+          "maxUnpaidRealUsd": 212117.32986265662,
+          "endingPortfolioRealUsd": 0.0,
+          "endingPortfolioNominalUsd": 0.0,
+          "firstShortfallYear": 2027
+        }
+      ]
+    }
+  ]
+}

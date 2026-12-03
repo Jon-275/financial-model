@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "fictional-transition",
+  "asOf": "2026-11-29",
+  "source": {
+    "modelVersion": "fixture",
+    "snapshotId": "fictional-transition-v1",
+    "policyVersion": "fixture-us-ca"
+  },
+  "jurisdiction": { "country": "US", "region": "CA" },
+  "currency": "USD",
+  "openingYear": 2026,
+  "retirementYear": 2027,
+  "accounts": {
+    "taxable": { "wrapper": "taxable", "openingBalanceMinor": 10000000 }
+  },
+  "allocationProfiles": {
+    "working": {
+      "taxable": { "equity": 5000, "bonds": 3000, "diversifiers": 1000, "cash": 1000 }
+    },
+    "retirement": {
+      "taxable": { "equity": 4000, "bonds": 4000, "diversifiers": 1000, "cash": 1000 }
+    }
+  },
+  "annualFunding": [
+    { "year": 2026, "accountId": "taxable", "contributionsMinor": 500000, "withdrawalsMinor": 0 },
+    { "year": 2027, "accountId": "taxable", "contributionsMinor": 0, "withdrawalsMinor": 300000 }
+  ]
+}
