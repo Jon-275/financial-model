@@ -16,7 +16,7 @@ from missouri_fixed_batch import (
 from missouri_age65_binding import read_shared_age65_layout
 from missouri_age65_intervals import prepare_missouri_age65_draw_certificate
 from missouri_market_path import MissouriMarketCase, prepare_missouri_market_case
-from missouri_trial1_proof import author_missouri_trial1
+from missouri_trial1_proof import CONTEXT, RECEIPT, author_missouri_trial1
 from test_risk_missouri_2032_joint import prepare_case as prepare_joint
 import test_risk_missouri_aged_horizon as dated_examples
 from xlsx_values import write_values
@@ -29,7 +29,8 @@ _CALIBRATION = environ.get('PLANNER_MISSOURI_FIXED_CALIBRATION')
 
 
 def _change_saved_cell(
-    source: Path, output: Path, sheet: str, address: str, element: str, value: str | int,
+    source: Path, output: Path, sheet: str, address: str, element: str, value: str | int, *,
+    cell_type: str | None = None,
 ) -> None:
     """Change one OOXML formula or cache and keep the other workbook evidence intact."""
     with ZipFile(source) as archive, ZipFile(output, 'x', ZIP_DEFLATED, compresslevel=5) as changed:
@@ -37,6 +38,8 @@ def _change_saved_cell(
         target = read(archive, part)
         cell = next(cell for cell in target.iter(x('c')) if cell.get('r') == address)
         cell.find(x(element)).text = str(value)
+        if cell_type is not None:
+            cell.set('t', cell_type)
         for name in archive.namelist():
             changed.writestr(name, pack(target) if name == part else archive.read(name))
 
@@ -255,6 +258,34 @@ class MissouriFixedBatchTests(TestCase):
                     _change_saved_cell(source, changed, 'Random_Numbers', address, 'f', '0.99')
                     with self.assertRaisesRegex(ValueError, 'random number formulas'):
                         read_missouri_fixed_trial_witness(changed, batch)
+
+    @skipUnless(_SAVES, 'Supply exact recalculated reusable trial saves')
+    def test_fixed_receipt_keeps_numeric_caches_and_boolean_readiness_distinct(self) -> None:
+        """Keep Excel's numeric formula caches while refusing value-equivalent Boolean records."""
+        saved = Path(str(_SAVES)) / 'single.xlsx'
+        source, aged = (self.source.with_name(f'single-{kind}.xlsx') for kind in ('source', 'aged'))
+        case = prepare_case(source, single=True)
+        self.assertEqual(case.identity.scenario_number, 1)
+        batch = prepare_missouri_fixed_batch(source, aged, case, (1,), self.controls,
+                                             approved_aged_sha256=sha256(aged.read_bytes()).hexdigest())
+        approved = read_missouri_fixed_trial_witness(saved, batch)
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            for index, (sheet, address, value) in enumerate((
+                ('Risk_Trials', 'C7', 0), ('Trial_Inputs', 'B70', 0), ('Inputs', 'B70', 0),
+                (CONTEXT, 'B6', 1), (RECEIPT, 'B8', 1),
+            )):
+                with self.subTest(sheet=sheet, address=address):
+                    numeric, boolean = (root / f'{index}-{kind}.xlsx' for kind in ('numeric', 'boolean'))
+                    _change_saved_cell(saved, numeric, sheet, address, 'v', f'{value}.0', cell_type='n')
+                    self.assertEqual(read_missouri_fixed_trial_witness(numeric, batch), approved)
+                    _change_saved_cell(saved, boolean, sheet, address, 'v', value, cell_type='b')
+                    with self.assertRaisesRegex(ValueError, 'requires an actual numeric value'):
+                        read_missouri_fixed_trial_witness(boolean, batch)
+            numeric_flag = root / 'numeric-readiness.xlsx'
+            _change_saved_cell(saved, numeric_flag, RECEIPT, 'B9', 'v', 1, cell_type='n')
+            with self.assertRaisesRegex(ValueError, 'approved fixed trial'):
+                read_missouri_fixed_trial_witness(numeric_flag, batch)
 
     @skipUnless(_CALIBRATION, 'Supply the real recalculated fixed selector-one authoring calibration')
     def test_normal_author_verifies_rates_and_rng_before_writing_the_donor(self) -> None:

@@ -277,15 +277,16 @@ def _read_fixed_witness(payload: bytes, batch: MissouriFixedBatch, stage: str) -
         status = context if stage == CALIBRATION else book[RECEIPT]
         risk, rng = book['Risk_Settings'], book['Random_Numbers']
         expected_settings = {'B30': controls.seed, 'B31': controls.volatility, 'B32': int(controls.vary_inflation)}
-        expected_status = {'B2': case.identity.source_sha256, 'B3': batch.aged_sha256,
-                           'B4': stage, 'B8': 1}
+        expected_status = {'B2': case.identity.source_sha256, 'B3': batch.aged_sha256, 'B4': stage}
+        inactive_caches = (('Risk_Trials', 'C7'), ('Trial_Inputs', 'B70'), ('Inputs', 'B70'))
         if (any(status[cell].value != value for cell, value in expected_status.items())
+                or _typed_numeric(status, 'B8') != 1
                 or status['B5'].value is not True or (stage == REUSABLE and status['B9'].value is not True)
                 or context['B5'].value is not True or book['Risk_Data']['Z2'].value != stage
-                or context['B6'].value != case.identity.scenario_number
+                or _typed_numeric(context, 'B6') != case.identity.scenario_number
                 or context['B7'].value != ('Single' if case.identity.filing == 'Single' else 'Joint')
-                or book['Risk_Data']['Z6'].value is not None or book['Risk_Trials']['C7'].value != 0
-                or book['Trial_Inputs']['B70'].value != 0 or book['Inputs']['B70'].value != 0
+                or book['Risk_Data']['Z6'].value is not None
+                or any(_typed_numeric(book[sheet], cell) != 0 for sheet, cell in inactive_caches)
                 or _typed_numeric(raw['Risk_Trials'], 'B3') != 1
                 or _typed_numeric(market, 'B3') != 1 or _typed_numeric(rng, 'B3') != 1
                 or _typed_numeric(market, 'D3') != len(_YEARS) + 1 or market['J3'].value != 'OK'
