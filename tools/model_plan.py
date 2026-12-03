@@ -427,7 +427,9 @@ def funding(wb: Workbook, *, with_multi_state_policy: bool = False, with_oregon_
                  "health":lambda c:hc(c,r),"active":f"NOT({outside(r)})",
                  "fed_loss":prior("BW"),"ca_loss":prior("BY")}
         year = 2027 + r - 6
-        if shared_oregon_combined == state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA and year == 2028:
+        if year == 2028 and shared_oregon_combined in (
+            state_catalog.ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
+        ):
             context['stage_guard'] = oregon_shared_combined_route.prior_ready()
         combined = None
         if shared_oregon_combined is not None and oregon_years is not None and year <= oregon_shared_combined_route.LAST_YEAR:
@@ -1240,7 +1242,6 @@ def main() -> None:
         if market_trial:
             assert oregon_years is not None
             oregon_shared_market_trial.configure(m,oregon_years,schema=shared_oregon_combined)
-        if upper_marketplace:
             oregon_shared_combined_route.gate_private_search(m)
             oregon_shared_combined_route.withhold_incomplete(m,wb)
     if with_kansas_invested:

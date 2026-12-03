@@ -137,7 +137,8 @@ def select(
     model.put(selection.sheet, 'B13', f'=IFERROR(AND({",".join(worksheet_checks)}),FALSE())')
     model.MODULES.append(selection.sheet)
     cutoff_modes = (ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA, ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, ORDERED_SHARED_CREDIT_UPPER_SCHEMA)
-    compiler = (partial(cutoff.configure,include_upper=schema==ORDERED_SHARED_CREDIT_UPPER_SCHEMA)
+    compiler = (partial(cutoff.configure,include_upper=schema==ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
+                        guard_unavailable=schema==ORDERED_SHARED_CREDIT_TRIAL_SCHEMA)
                 if schema in cutoff_modes else wide.configure)
     compiler(model,selection.sheet,year,years,live=facts.__getitem__,signed=signed,receipt_ready='$B$13',
              opening_spouse_age=None if first else _ref(quote.SHEET,19))

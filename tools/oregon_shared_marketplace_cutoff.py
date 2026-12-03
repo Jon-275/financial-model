@@ -18,7 +18,7 @@ RIGHT_FIRST, CAPACITY = PRIOR + 1, PRIOR + 2
 def configure(
     model: ModuleType, sheet: str, year: Year, years: dict[int, Year], *,
     live: Callable[[str], str], signed: Callable[[int], str], receipt_ready: str,
-    opening_spouse_age: str | None = None, include_upper: bool = False,
+    opening_spouse_age: str | None = None, include_upper: bool = False, guard_unavailable: bool = False,
 ) -> None:
     """Find the earliest funded request or prove the best full-domain shortfall."""
     margin_floor()
@@ -62,7 +62,9 @@ def configure(
     if include_upper:
         # Do not skip the earlier jump if the actual opening MAGI is below 133%.
         put('V1',f'IF({valid(FIRST)},IF(GESTEP(100*{opening},133*{fpl}),400,133),133)')
-    put('V2', f'IF({valid(FIRST)},V1*{fpl},"")' if include_upper else f'133*{fpl}')
+    guard_unavailable = guard_unavailable or include_upper
+    threshold = f'V1*{fpl}' if include_upper else f'133*{fpl}'
+    put('V2', f'IF({valid(FIRST)},{threshold},"")' if guard_unavailable else threshold)
     maximum = f'({ordinary}+{available_ira})'
     crosses_end = beyond(maximum) if include_upper else f'GESTEP(100*{maximum},V2)'
     put('V3', f'IF(T6,AND(NOT({high_side(FIRST)}),{crosses_end}),FALSE())')
@@ -76,7 +78,7 @@ def configure(
              f'OR({fixed},ABS(V4-ROUND(V4,0))>2*{EPSILON}*100))')
     put('V6', f'IFERROR(AND(T6,{full_shape},IF(V3,{shape},TRUE())),FALSE())')
     limit = f'IF(V3,(V5-1)/100,{cap})'
-    put('T2', f'IF(V6,{limit},"")' if include_upper else limit)
+    put('T2', f'IF(V6,{limit},"")' if guard_unavailable else limit)
     candidate(PREFIX, kind='=IF($V$3,"cent","capacity")', request='$T$2', reachable='$V$6')
     left_margin = f'G{PREFIX}'
     left_units = _at(PREFIX,'request_units')
@@ -89,7 +91,7 @@ def configure(
     put('V7', f'AND(T7,{_positive(left_margin)})')
     put('V8', f'AND(V3,T7,{_negative(left_margin)})')
     brokerage_reachable = (f'IF($V$7,AND({broker}>0,{broker_end}<$T$2),FALSE())'
-                           if include_upper else f'AND($V$7,{broker}>0,{broker_end}<$T$2)')
+                           if guard_unavailable else f'AND($V$7,{broker}>0,{broker_end}<$T$2)')
     candidate(BROKER,kind='brokerage',request=broker_end,reachable=brokerage_reachable)
 
     first_right = f'V5*{CENT}'

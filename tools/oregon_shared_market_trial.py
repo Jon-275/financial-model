@@ -9,7 +9,7 @@ from oregon_combined_credit_path import QUOTE as NEXT_QUOTE, SEARCH as NEXT_SEAR
 from oregon_combined_credit_quote import MAX_AMOUNT, SCALE, SHEET as FIRST_QUOTE
 from oregon_combined_credit_search import SHEET as FIRST_SEARCH
 from oregon_dated_settlement import Year
-from oregon_shared_combined_route import ACTIVE, READY, FIRST_YEAR, Selection, _matches, _ref, _schema_check
+from oregon_shared_combined_route import ACTIVE, READY, FIRST_YEAR, Selection, _matches, _ref, _schema_check, prior_ready
 from oregon_shared_marketplace_cutoff import configure as certify
 from state_catalog import ORDERED_SHARED_CREDIT_TRIAL_SCHEMA as SCHEMA
 from state_catalog import ORDERED_SHARED_CREDIT_UPPER_SCHEMA
@@ -48,7 +48,7 @@ def _literal_number(cell: str) -> str:
 
 
 def _raw_amounts(
-    put: Callable[[str, str], None], row: int, *, next_year: bool, year: int, include_upper: bool,
+    put: Callable[[str, str], None], row: int, *, next_year: bool, year: int,
 ) -> tuple[str, dict[int, str]]:
     """Map exact signed starting cash amounts to the chosen trial's dated prices."""
     q = NEXT_QUOTE if next_year else FIRST_QUOTE
@@ -72,7 +72,7 @@ def _raw_amounts(
         integer = f'ROUND({raw_cell}*{SCALE},0)'
         amount = (f'IF(AND({_matches(raw_cell,f"{integer}/{SCALE}")},'
                   f'{raw_cell}>=0,{raw_cell}<={MAX_AMOUNT}),{integer},"")')
-        put(units,f'IF(ISNUMBER({raw_cell}),{amount},"")' if include_upper else amount)
+        put(units,f'IF(ISNUMBER({raw_cell}),{amount},"")')
         put(first,_scaled(units,f'({SCALE}+$J$2)'))
         put(second,_scaled(first,f'({SCALE}+$J$3)'))
         bound = _ref(s if key == 15 else q,key)
@@ -106,7 +106,7 @@ def _bank(model: ModuleType, year: Year, years: dict[int, Year], row: int, *, in
     market_row = row+1
     put('J2',_basis_points(_FIRST_RATE))
     put('J3',_basis_points(_SECOND_RATE))
-    expenses, signed_amounts = _raw_amounts(put,row,next_year=not first,year=year.year,include_upper=include_upper)
+    expenses, signed_amounts = _raw_amounts(put,row,next_year=not first,year=year.year)
     inflation = '0' if first else '$J$2'
     signed_amounts[17] = inflation
     expected_return = f'IF({_LOSS_CASE},ROUND({_LOSS}*{SCALE},0),0)' if first else '0'
@@ -140,7 +140,7 @@ def _bank(model: ModuleType, year: Year, years: dict[int, Year], row: int, *, in
     put('B13',f'IFERROR(AND({",".join(checks)}),FALSE())')
     model.MODULES.append(selected.sheet)
     certify(model,selected.sheet,year,years,live=facts.__getitem__,signed=signed,receipt_ready='$B$13',
-            opening_spouse_age=None if first else _ref(FIRST_QUOTE,19),include_upper=include_upper)
+            opening_spouse_age=None if first else _ref(FIRST_QUOTE,19),include_upper=include_upper,guard_unavailable=True)
     return selected
 
 
@@ -180,6 +180,13 @@ def _bind_settlement(model: ModuleType, first: Selection) -> None:
     model.put(current,'BE6',
               f'=IFERROR(IF(AND({first.ready()},{normalized},ISNUMBER(\'{first.sheet}\'!$J$10)),'
               f'IF(ISNUMBER({close}),{close}/{SCALE},""),""),"")')
+    settled = prior_ready(trial=True)
+    # The cash certificate can pass even when the return-adjusted closing balance is unavailable.
+    for sheet, columns in ((current, ('BH','BI','BJ','BN','BQ','BS')), ('Trial_Checks', ('O','X','Y'))):
+        for column in columns:
+            cell = f'{column}6'
+            original = model.cells[sheet][cell]
+            model.put(sheet,cell,f'=IF({settled},{original[1:]},"")')
 
 
 def _report(model: ModuleType, first: Selection, second: Selection) -> None:

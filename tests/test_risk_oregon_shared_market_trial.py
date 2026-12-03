@@ -20,7 +20,7 @@ from risk_engine.oregon_marketplace import OregonMarketplaceCoverage
 from risk_engine.tax import TaxInputs
 from test_risk_oregon_combined_ordered_intake import JOINT, SINGLE, SOFFICE, Sample, build, calculate, money, prepare_xlsx
 import test_risk_oregon_signed_funding as reference
-from xlsx_read import Workbook
+from xlsx_read import Workbook, scan_errors
 
 
 OPTION = '--test-ordered-state-catalog-shared-combined-credit-trial'
@@ -138,8 +138,9 @@ class SharedOregonTrialTests(TestCase):
                 """Recalculate one real path and check both years or no presented result."""
                 name, seed, code, extras, expected = case
                 edits = extras | {'Risk_Trials':{'B3':code},'Risk_Settings':{'B31':0,'B32':0} | extras.get('Risk_Settings',{})}
-                saved = calculate(seeds[seed],root,name,edits)
+                saved = calculate(seeds[seed],root,name,edits,compact=False)
                 with Workbook(saved) as actual:
+                    scan_errors(actual)
                     if expected is None:
                         self.assertEqual(actual['Risk_Trials']['C7'].value,0,name)
                         self.assertIn(actual['Risk_Trials']['G7'].value,('',None),name)
@@ -149,6 +150,8 @@ class SharedOregonTrialTests(TestCase):
                                                 for column in 'ABCDEFGHIJKLMNOP'),name)
                         raw_ready = actual['Market_Paths']['J3'].value == 'OK'
                         self.assertEqual(raw_ready,name in ('unproved-cut','fractional-ira'),name)
+                        if name == 'fractional-ira':
+                            self.assertIn(actual['Trial_Projection']['BE6'].value,('',None))
                         return
                     self.check_trial(actual,expected)
                     if name == 'zero':
