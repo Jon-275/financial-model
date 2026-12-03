@@ -15,7 +15,7 @@ from funding_search import ROWS
 from kansas_native_acceptance import references
 from model_plan import _arguments
 from package_macro import package_macro
-from risk_engine.native_paths import NativeReturnModel
+from risk_engine.native_paths import MarketPath, NativeReturnModel
 from risk_engine.paths import Guardrail, RiskInputs
 from risk_engine.scenario import ScenarioError, load_scenario
 from risk_engine.tax import TaxTables
@@ -52,6 +52,16 @@ def fixture(inputs: dict, code: int, settings: dict) -> dict:
     return edits
 
 
+def seeded_path(inputs: dict, code: int, settings: dict) -> MarketPath:
+    """Independently reconstruct the seeded market for either spending policy."""
+    markets = NativeReturnModel(RiskInputs((.18, *MEANS[1:]), (.25, *VOLATILITIES[1:]), IDENTITY, MIX, MIX))
+    return markets.market_path(tuple(range(inputs['D8'] + 1, inputs['D53'] + 1)), inputs['D10'],
+                               settings['B30'], (code - 1) % 1000, settings['B31'], settings['B9'],
+                               inflation=inputs['D14'], vary_inflation=settings['B32'] == 1,
+                               inflation_sd=settings['B33'], persistence=settings['B34'],
+                               lower=settings['B35'], upper=settings['B36'])
+
+
 def check_inspection(unit: TestCase, book: Workbook, tables: TaxTables, inputs: dict, code: int,
                      settings: dict, threshold: bool) -> None:
     """Compare every fiscal year and the inspected closing portfolio."""
@@ -67,12 +77,7 @@ def check_inspection(unit: TestCase, book: Workbook, tables: TaxTables, inputs: 
     unit.assertIsNone(book['Risk_Trials']['A8'].value)
     unit.assertIs(book['Kansas_Market_Receipt']['B5'].value, True)
     unit.assertEqual(book['Oregon_Market_Receipt']['B3'].value, 'inactive')
-    markets = NativeReturnModel(RiskInputs((.18, *MEANS[1:]), (.25, *VOLATILITIES[1:]), IDENTITY, MIX, MIX))
-    path = markets.market_path(tuple(range(inputs['D8'] + 1, inputs['D53'] + 1)), inputs['D10'],
-                               settings['B30'], (code - 1) % 1000, settings['B31'], settings['B9'],
-                               inflation=inputs['D14'], vary_inflation=settings['B32'] == 1,
-                               inflation_sd=settings['B33'], persistence=settings['B34'],
-                               lower=settings['B35'], upper=settings['B36'])
+    path = seeded_path(inputs, code, settings)
     baseline = annual.check_settlement(unit, book, tables, inputs, threshold_witness=False)
     guardrail = Guardrail(settings['B6'], settings['B7'], settings['B8']) if code > 1000 else None
     settled = annual.check_settlement(unit, book, tables, inputs, path=path, policy=guardrail, baseline=baseline,
@@ -141,7 +146,7 @@ class SharedKansasInvestedTrialTests(TestCase):
                 with self.assertRaisesRegex(ValueError, expected):
                     package_macro(candidate, root/'refused.xlsm', **options)
             self.assertFalse((root/'refused.xlsm').exists())
-            receipt_ranges = {'KansasLiveReceipt': '$E$9:$H$121', 'KansasSavedReceipt': '$J$9:$M$121'}
+            receipt_ranges = {'KansasLiveReceipt': '$E$9:$H$122', 'KansasSavedReceipt': '$J$9:$M$122'}
             for path in (candidate, previous):
                 names = loads(path.with_name('plan.json').read_text())['native_names']['Kansas_Market_Receipt']
                 for name, expected in receipt_ranges.items():

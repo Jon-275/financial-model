@@ -240,6 +240,31 @@ Mac Excel 16.115.26112215 recalculated, saved and reopened the five fictional ca
 | joint-2207 | `729c82d89b70731fb78b17d9ee93da89737abfe1c831b12b1c3b4233ea175a8e` | `0d63fc48a9ee847a2e62a00bc36326908bec635886272b34a4323c44151f789e` |
 | single-full-horizon-2204 | `b94557bc4ab922d84aecd42e0702fa21262f53410af4e409c23f8bee6f88a042` | `288705466489a32b4ca9a600524c68b2c80a453cbcad6f534ddd9ab9e0788660` |
 
+## Qualify the private Kansas invested native workbook
+
+Build with `--test-kansas-invested-native` and use `--kansas-invested-preflight` with `package_macro.py`. The revised receipt records the selected literal brokerage classification, opening market value, adjusted basis and federal carryover. Each capture must match its fiscal years, closing brokerage balance, released and reinvested basis, realized gain or loss and selected federal carryover.
+
+Use the fictional fixtures for Single and Joint and stage both pair counts for each profile. Open a disposable copy, run market risk, save it separately and reopen the save before comparing. The checker reads the restored inspection, every captured path, the three ranked funding ledgers and the saved typed fiscal receipt.
+
+```sh
+PYTHONPATH=tools:tests python tests/kansas_invested_native_acceptance.py single /path/to/single-5.xlsm --pairs 5 --stage /path/to/authored.xlsx
+PYTHONPATH=tools:tests python tests/kansas_invested_native_acceptance.py single /path/to/single-5-save.xlsm --pairs 5
+PYTHONPATH=tools:tests python tests/kansas_invested_native_acceptance.py joint /path/to/joint-1000-save.xlsm --pairs 1000
+```
+
+The runner shares the reviewed Kansas receipt transaction. Its receipt also checks the spouse's age for Joint filing and the pension amount and dates. Use a new save from the current build to verify these fields. This workbook remains a private qualification candidate.
+
+### Mac Excel invested-batch checks
+
+Mac Excel 16.115.26112215 ran 5 and 1,000 pairs and all 33 stresses for both profiles on the November 30, 2026 build. These workbooks predate the additional household receipt fields. All four saves reopened with a current batch and matching signed fiscal receipt. The independent verifier matched 1,395 Single fields and 1,294 Joint fields in the 5-pair runs, and 53,135 Single fields and 53,034 Joint fields in the 1,000-pair runs. It matched all three ranked histories in each file. VBA took 203.411 seconds for the full Single run and 193.618 seconds for Joint. Windows remains unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| single-5 | `48e5e862ef24c16d8be66bdb6d5a6bb1a2413ccac2e64bd703b7f2a8edc71648` | `0d574f1a91e67ec5737314147c349b033c353a7eed3f7198b274b51b15805288` |
+| joint-5 | `a2e432d3b3c8e070f269aadbbf135bfaaab5fa1537d8812dcff5557aadf30fa4` | `c2350e518cdc1ae01d4307156f398bf3f837852c10f164780bd207f6fe87590e` |
+| single-1000 | `d8381cd4a68f0bf37a9e7ef027fa727bff62060b4006d01dd0aeccc411ddc31f` | `2123e255b5ec352b018f8ad837db4802b28aef11b7cfb98c7ea42d01a16e90b8` |
+| joint-1000 | `af9128c8185492d45995d5b0c0f3e005cb94655e995f88dd1f3d131f570d9441` | `f7261e381ccc87180117d270ae8b941475cfba8f94f5d36e449f4d3cd69ba81a` |
+
 ## Qualify Kansas native market batches
 
 Build the separate development workbook with `model_plan.py --test-kansas-native-market` and the normal author and package tools. Install the source runner with `package_macro.py --kansas-market-preflight`. The workbook checks the complete age-105 stress scope before running a batch. Each capture checks the dated Kansas policy and the financial assumptions. The report requires a complete matching batch. Brokerage stays at cost and paired paths use fixed inflation.
@@ -484,6 +509,21 @@ In **Missouri 2029**, check that the opening figures match the 2028 closing.
 For the working Joint test, the $40,000 wage produces $514 of federal income
 tax after applying the $34,860 forecast standard deduction. Read the 2029
 index in **State Details** and verify the live spending and state switches.
+
+### Verify the private Missouri forecast calendar
+
+Run the Single and Joint ordered-reader checks for 2027 through 2031. The
+fictional cases name the 2027 federal source year, cumulative indices for
+2028 through 2031, the held Missouri chart assumption and each year's access
+limit. The tests check owner-specific draw and balance, dating of one-time
+expenses, cash, tax and bill obligations, and the 2032 opening.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_ordered_horizon
+```
+
+The cases exercise the private Python adapter that supplies inputs to a
+future live workbook compiler. [Fictional calendar and expected values](fixtures/missouri_ordered_horizon.json) · [Scope and evidence](../docs/development/model-contracts.md#missouri-private-ordered-forecast-calendar)
 
 ## Check a change
 
@@ -818,6 +858,14 @@ Build a private `.xlsx` with `--test-ordered-five-state-invested-stresses`. Use 
 Use `--test-ordered-five-state-invested-settlement` to check the selected Kansas cash and tax before the trial can be captured. It checks the selected candidate, the benefit included in federal income, the released and retained brokerage basis, and the signed loss carried forward. The last year must pass the same checks as every earlier year. A failed year withholds the inspected result. This mode still uses a macro-free workbook.
 
 Use `--test-ordered-five-state-invested-native` to author the disposable native qualification workbook, then package it with `--ordered-five-state-invested-preflight`. Only this pairing admits the protected Kansas confirmation, typed household receipt and saved ranked-path tax evidence. A changed formula in the selected annual cash and tax check prevents packaging. The four-state native and dated Marketplace build commands still use their existing runners.
+
+To independently compare saved results from the protected private Kansas workbook, use the fictional fixture inputs in `shared_kansas_invested_acceptance.py` and run either filing profile with the number of pairs captured.
+
+```sh
+PYTHONPATH=tools:tests python3 tests/shared_kansas_invested_acceptance.py single /path/to/fictional-mac-save.xlsm --pairs 1000
+```
+
+The checker verifies the installed writer and exact receipt formulas before comparing the paired trials, all 33 stresses, and the ranked funding and tax histories. Earlier development saves were verified with the receipt rules at `a42d0ff546a4b1fda33c62c33f8cf3b4589993a7`. The current checker requires the strengthened receipt formula, including the pension amount and timing and Joint age checks.
 
 The independent comparison uses fictional Single and Joint households and checks each active year. The two extended fixtures reach age 105. In the Single fixture the first required distribution and Medicare income surcharge occur at ages 73 and 69. In the Joint fixture the traditional account belongs to the spouse, so the first required distribution occurs when the primary filer is 75. The first Medicare income surcharge occurs when the primary filer is 71.
 

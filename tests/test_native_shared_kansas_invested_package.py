@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from model_plan import _arguments
+from oregon_native_acceptance import verify_saved_runner
 from package_macro import _runner_source, package_macro, verify_project
 from risk_engine.scenario import ScenarioError, load_scenario
 from test_risk_ordered_state_catalog_preflight import build
@@ -40,6 +41,11 @@ class SharedKansasInvestedPackageTests(TestCase):
             self.assertFalse((folder / 'ordinary.xlsm').exists())
             package_macro(source, package, **MODE)
             verify_project(package, **MODE)
+            verify_saved_runner(package.read_bytes(), invested_kansas=True)
+            changed_receipt = folder / 'changed-receipt.xlsm'
+            edit_state_cell(package, changed_receipt, 'B4', formula='TRUE()', sheet='Kansas_Market_Receipt')
+            with self.assertRaisesRegex(ValueError, 'Kansas_Market_Receipt!B4'):
+                verify_saved_runner(changed_receipt.read_bytes(), invested_kansas=True)
             with self.assertRaisesRegex(ValueError, 'matching private shared native'):
                 verify_project(package, ordered_catalog_marketplace=True)
             changed, refused = (folder / name for name in ('changed.xlsx', 'refused.xlsm'))
