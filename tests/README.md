@@ -1093,6 +1093,36 @@ market runner are outside this path.
 PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_credit_path
 ```
 
+### Verify Oregon’s ordered intake for the two-year credit path
+
+Build with `--test-ordered-state-catalog-combined-credit-intake`. Use **Plan
+Inputs** for the selected scenario, opening balances and recurring costs.
+Use **State Details** for the two Marketplace years, qualifying IRA, and
+owner ages. `oregon_combined_ordered_intake.read_intake` validates these
+physical inputs. Its `path_overrides()` maps the accepted facts to the
+private two-year workbook and leaves the 2028 opening links in place.
+
+The intake covers 2027 and projected 2028 under the retired, ordinary-income,
+at-cost brokerage and qualifying IRA assumptions in the financial contract.
+The disposable source workbook keeps the ordinary Oregon projection withheld.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_risk_oregon_combined_ordered_intake
+```
+
+Mac Excel 16.115.26112215 recalculated, saved and reopened three fictional
+mapped workbooks on November 30, 2026. The independent comparison matched
+both credit calculations, the selected draw, and the linked settlement in
+2027 and 2028. The second Single case and the Joint case used positive
+Oregon IRA and federal Marketplace credits in both years. Windows remains
+unverified.
+
+| Case | Source SHA-256 | Reopened workbook SHA-256 |
+| --- | --- | --- |
+| Single | `c9d5bcfebb5e0083cef8e72d022d5fe05d2d80f99ead4da3a0e8fd70efbc5c6e` | `177c82fbf83bd85d3bf974a066ce2e5779e854dab614588278fb8039206e04e2` |
+| Single with an IRA credit | `491001f0e6fc4f7bffb1c4f22243b99c81068c0c7b2ccbca9356bb025fdad472` | `eaea804d8c74e7180092629af8d1f83d8d6672599461175349404f47c71211f6` |
+| Joint | `e96edc98b8eb6c59ebfab0ce945129013f4224ace7e96a75bfef1a5974065f5d` | `6264445b89035161603d101608938bdb684ee91130aae3e95066139598f70a11` |
+
 ### Build the native Oregon Marketplace candidate
 
 For a private native smoke test, use

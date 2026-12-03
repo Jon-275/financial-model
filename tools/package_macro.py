@@ -212,6 +212,9 @@ def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: boo
     from risk_engine.scenario import workbook_has_multi_state_policy, workbook_has_state_catalog, workbook_has_state_filing
 
     if ('Risk_Data' in workbook.sheetnames
+            and workbook['Risk_Data']['Z2'].value == state_catalog.ORDERED_COMBINED_CREDIT_SCHEMA):
+        raise ValueError('The ordered Oregon combined-credit intake is macro-free.')
+    if ('Risk_Data' in workbook.sheetnames
             and workbook['Risk_Data']['Z2'].value == OREGON_COMBINED_QUOTE_SCHEMA):
         raise ValueError('The Oregon combined credit quote is macro-free.')
     if (('Tax_Tables' in workbook.sheetnames

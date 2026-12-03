@@ -245,3 +245,23 @@ Mac Excel 16.115.26112215 recalculated, saved and reopened five fictional workbo
 | single-cutoff | `7eb97d701e2d897fecd12a0bf969cdbd393bbef5da8de557e977606c20f30d88` | `94589304237c62267b666d9b7a89cb0f3701603aad2ce793b851bc0baf0e404c` |
 | invalid-prior | `59c59be660562aaca591224c27c77890ab5daa74794136f258da31d3ae9c65a8` | `fdc479554d50c3408bf5765121435840687baa0adedb1c88a25d6ff9f335cd62` |
 | ambiguous-cutoff | `6ef5eb2441979b7df6a5e4088791a2befe2a7b51a48aec6c7365cc46c714c2ba` | `8141227a95eb7b4a20d3e0520c8c2ea550263e349003840fa318c7f7d9661189` |
+
+## Admit a shared ordered workbook
+
+The combined intake reads the selected physical **Plan Inputs** and **State
+Details** cells from its versioned macro-free workbook. It verifies the
+field links and dates, the federal and Oregon schedules, owner and ages,
+and the selected investment assumptions. Its two years cover already-retired
+households before Medicare. The tax confirmation covers full-year Oregon
+residency and standard deductions in both years. The path excludes payroll, Social Security, loss carryover,
+conversions, HSA or Roth. Both years need a confirmed Marketplace adult.
+Gross healthcare includes enrolled premiums and out-of-pocket amounts.
+Only confirmed members contribute to the credit and determine the benchmark.
+
+Recurring ordinary cash and retirement spending follow general inflation.
+Healthcare follows its separate inflation field or uses general inflation
+when that field is blank. Enter one-time expenses in opening-year dollars.
+The model adjusts each amount for general inflation in the year you select.
+The adapter requires exact amounts in the destination's
+four-decimal input domain. The 2028 opening facts come from the prior year's
+settlement. The adapter keeps those formulas in place.
