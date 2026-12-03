@@ -25,6 +25,7 @@ import start_here
 import funding_search
 import kansas_annual_preview
 import kansas_invested_live
+import kansas_invested_native
 import kansas_market_receipt
 import kansas_market_workbook
 import kansas_variable_cpi
@@ -37,6 +38,7 @@ import workbook_guide
 import native_risk
 import oregon_combined_credit_quote
 import oregon_combined_credit_search
+import oregon_combined_credit_settlement
 import oregon_dated_settlement
 import oregon_marketplace_worksheet
 import oregon_ira_credit_worksheet
@@ -737,6 +739,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Inspect a seeded Kansas path with invested brokerage and long-term loss carry.')
     states.add_argument('--test-kansas-invested-stresses', action='store_true',
                         help='Inspect standard stress paths with invested Kansas brokerage and signed losses.')
+    states.add_argument('--test-kansas-invested-native', action='store_true',
+                        help='Author the private invested Kansas workbook for native qualification.')
     states.add_argument('--test-oregon-annual-preview', action='store_true',
                         help='Author an Oregon annual preview with no saved market runs.')
     states.add_argument('--test-oregon-dated-context', action='store_true',
@@ -749,6 +753,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Price both Oregon credits at a supplied IRA withdrawal, without funding results.')
     states.add_argument('--test-oregon-combined-credit-funding', action='store_true',
                         help='Verify automatic annual funding with both Oregon credits.')
+    states.add_argument('--test-oregon-combined-credit-settlement', action='store_true',
+                        help='Settle both Oregon credits and carry closing balances for one dated year.')
     states.add_argument('--test-oregon-ordered-marketplace', action='store_true',
                         help='Use Plan Inputs and State Details for dated Oregon Marketplace estimates.')
     states.add_argument('--test-oregon-ordered-market-preflight', action='store_true',
@@ -765,6 +771,10 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Withhold potentially eligible Oregon retirement-income credit scenarios.')
     states.add_argument('--test-ordered-state-catalog-marketplace-native', action='store_true',
                         help='Author a private native candidate for dated Oregon Marketplace coverage.')
+    states.add_argument('--test-ordered-five-state-preflight', action='store_true',
+                        help='Check the guarded annual Kansas calculation in the ordered state catalog.')
+    states.add_argument('--test-ordered-five-state-trials', action='store_true',
+                        help='Check guarded Kansas fixed-inflation trials in the ordered state catalog.')
     states.add_argument('--test-ordered-state-catalog-native', action='store_true',
                         help='Author the private four-state ordered desktop candidate.')
     states.add_argument('--test-oregon-market-receipt', action='store_true',
@@ -800,10 +810,13 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_oregon_dated_settlement or options.test_oregon_dated_marketplace
             or options.test_oregon_combined_credit_quote
             or options.test_oregon_combined_credit_funding
+            or options.test_oregon_combined_credit_settlement
             or options.test_oregon_ordered_marketplace
             or options.test_oregon_ordered_market_preflight
             or options.test_oregon_ordered_native_market
             or options.test_ordered_state_catalog_preflight
+            or options.test_ordered_five_state_preflight
+            or options.test_ordered_five_state_trials
             or options.test_ordered_state_catalog_native
             or options.test_ordered_state_catalog_ira_credit_preview
             or options.test_ordered_state_catalog_retirement_credit_guard
@@ -817,7 +830,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_kansas_variable_cpi or options.test_kansas_native_variable_cpi
             or options.test_kansas_social_security or options.test_kansas_positive_brokerage
             or options.test_kansas_signed_brokerage or options.test_kansas_invested_live_trial
-            or options.test_kansas_invested_stresses) and old_filing_mode:
+            or options.test_kansas_invested_stresses or options.test_kansas_invested_native) and old_filing_mode:
         parser.error('Select the combined state and filing mode on its own.')
     return options
 
@@ -839,7 +852,9 @@ def main() -> None:
     ira_credit_preview = options.test_ordered_state_catalog_ira_credit_preview
     retirement_credit_guard = options.test_ordered_state_catalog_retirement_credit_guard
     marketplace_preflight = options.test_ordered_state_catalog_marketplace_preflight or retirement_credit_guard
-    shared_preflight = options.test_ordered_state_catalog_preflight or marketplace_preflight or ira_credit_preview
+    shared_kansas_live = options.test_ordered_five_state_trials
+    shared_kansas = options.test_ordered_five_state_preflight or shared_kansas_live
+    shared_preflight = options.test_ordered_state_catalog_preflight or marketplace_preflight or ira_credit_preview or shared_kansas
     native_oregon = options.test_oregon_native_market or ordered_native
     with_oregon_full_horizon = options.test_oregon_full_horizon or native_oregon or preflight or shared_preflight
     ordered_oregon = options.test_oregon_ordered_marketplace or preflight or ordered_native or shared_preflight
@@ -849,10 +864,12 @@ def main() -> None:
                       state_catalog.ORDERED_IRA_CREDIT_PREVIEW_EDITOR if ira_credit_preview else
                       state_catalog.ORDERED_RETIREMENT_GUARD_EDITOR if retirement_credit_guard else
                       state_catalog.ORDERED_MARKETPLACE_PREVIEW_EDITOR if marketplace_preflight else
+                      state_catalog.KANSAS_EDITOR if shared_kansas else
                       state_catalog.ORDERED_PREVIEW_EDITOR if shared_preflight else None)
     with_marketplace = (options.test_oregon_dated_marketplace or options.test_oregon_ordered_marketplace
                         or marketplace_preflight or marketplace_native)
-    combined_credit_funding = options.test_oregon_combined_credit_funding
+    combined_credit_settlement = options.test_oregon_combined_credit_settlement
+    combined_credit_funding = options.test_oregon_combined_credit_funding or combined_credit_settlement
     combined_credit_quote = options.test_oregon_combined_credit_quote or combined_credit_funding
     with_oregon_settlement = (options.test_oregon_dated_settlement or with_oregon_full_horizon or with_marketplace
                               or combined_credit_quote)
@@ -872,8 +889,10 @@ def main() -> None:
     with_kansas_variable_cpi = (options.test_kansas_variable_cpi or options.test_kansas_native_variable_cpi
                                 or with_kansas_social_security)
     with_kansas_stresses = options.test_kansas_standard_stresses or with_kansas_native or with_kansas_variable_cpi
-    with_kansas_receipt = options.test_kansas_market_receipt or with_kansas_stresses
-    with_kansas_invested = options.test_kansas_invested_live_trial or options.test_kansas_invested_stresses
+    with_kansas_invested_native = options.test_kansas_invested_native
+    with_kansas_receipt = options.test_kansas_market_receipt or with_kansas_stresses or with_kansas_invested_native
+    with_kansas_invested = (options.test_kansas_invested_live_trial or options.test_kansas_invested_stresses
+                            or with_kansas_invested_native)
     with_kansas_trial = options.test_kansas_live_trial or with_kansas_receipt or with_kansas_invested
     trial_diagnostic = options.test_single_native_profile or with_history or with_kansas_trial
     kansas_brokerage: kansas_annual_preview.Brokerage | None = None
@@ -896,8 +915,11 @@ def main() -> None:
         oregon_workbook.configure(m)
     cash_ledger(with_oregon_preview=legacy_oregon, oregon_years=oregon_years)
     roth()
-    kansas_years = (kansas_annual_preview.planning_facts(annual_end=END if with_kansas_full_horizon else None,
-                                                        with_market_receipt=with_kansas_receipt, native=with_kansas_native,
+    kansas_years = (kansas_annual_preview.planning_facts(annual_end=END, rows=state_catalog.KANSAS_CANONICAL_ROWS)
+                    if shared_kansas else
+                    kansas_annual_preview.planning_facts(annual_end=END if with_kansas_full_horizon else None,
+                                                        with_market_receipt=with_kansas_receipt,
+                                                        native=with_kansas_native or with_kansas_invested_native,
                                                         brokerage=kansas_brokerage)
                     if with_kansas_dated
                     else {6: kansas_annual_preview.facts()} if with_kansas_preview else None)
@@ -916,7 +938,10 @@ def main() -> None:
                                                   with_multi_state_policy=with_multi_state_policy,
                                                   with_state_filing=with_state_filing,
                                                   with_state_catalog=with_state_catalog,
-                                                  with_oregon_preview=with_oregon_preview)
+                                                  with_oregon_preview=with_oregon_preview,
+                                                  with_shared_kansas=shared_kansas)
+    if shared_kansas:
+        kansas_annual_preview.configure_shared(m)
     if with_filing_identity or with_state_filing:
         put('Tax_Tables', WORKBOOK_FILING_SCHEMA_LABEL_CELL, WORKBOOK_FILING_SCHEMA_LABEL, 'note')
         filing_schema = state_filing.FILING_SCHEMA if with_state_filing else WORKBOOK_FILING_SCHEMA
@@ -965,7 +990,8 @@ def main() -> None:
                                            with_state_filing=with_state_filing, with_state_catalog=with_state_catalog,
                                            with_oregon_preview=with_oregon_preview,
                                            with_oregon_settlement=with_oregon_settlement,
-                                           with_oregon_full_horizon=with_oregon_full_horizon)
+                                           with_oregon_full_horizon=with_oregon_full_horizon,
+                                           with_shared_kansas=shared_kansas)
     def is_tax_formula(address):
         value = cells['Tax_Tables'].get(address, wb['Tax_Tables'][address].value)
         return isinstance(value, str) and value.startswith('=')
@@ -976,7 +1002,8 @@ def main() -> None:
     if with_marketplace:
         oregon_marketplace_worksheet.bind_healthcare(m, ordered=ordered_oregon)
     kansas_display = ({(sheet, address): cells[sheet][address]
-                       for sheet, address in kansas_market_workbook.DISPLAY_FIELDS} if with_kansas_native else {})
+                       for sheet, address in kansas_market_workbook.DISPLAY_FIELDS}
+                      if with_kansas_native or with_kansas_invested_native else {})
     if with_kansas_trial:
         kansas_annual_preview.configure(m, dated=True, full_horizon=True, with_live_trial=True,
                                         with_market_receipt=with_kansas_receipt,
@@ -998,7 +1025,7 @@ def main() -> None:
                           with_oregon_state_details=ordered_oregon,
                           with_oregon_full_horizon=with_oregon_full_horizon, with_kansas_trial=with_kansas_trial,
                           with_oregon_ira_credit=ira_credit_preview, with_kansas_stresses=with_kansas_stresses,
-                          with_kansas_native=with_kansas_native)
+                          with_kansas_native=with_kansas_native, with_shared_kansas_trial=shared_kansas_live)
     if native_oregon:
         oregon_market_workbook.configure(m, wb, oregon_years, END, market_display, ordered=ordered_native,
                                         shared=shared_native, marketplace=marketplace_native)
@@ -1006,6 +1033,15 @@ def main() -> None:
         oregon_market_workbook.configure_preflight(m, oregon_years, END, shared=shared_preflight,
                                                    marketplace=marketplace_preflight, credit_guard=retirement_credit_guard,
                                                    ira_credit=ira_credit_preview)
+    if shared_kansas:
+        if shared_kansas_live:
+            inspection = native_risk.filing_inspection_formula(with_state_policy=True, with_irmaa_history=True)
+            kansas_annual_preview.configure_shared_trial(
+                m, inspection, native_risk.listed_trial_codes('B3', with_diagnostic=False))
+        else:
+            kansas_annual_preview.guard_shared_trial(m)
+        schema = state_catalog.KANSAS_TRIAL_SCHEMA if shared_kansas_live else state_catalog.KANSAS_RISK_SCHEMA
+        put('Risk_Data', 'Z2', schema, 'note')
     if options.test_oregon_dated_context:
         forecast = OregonIndexedIncomeForecast(year=2028, observed_through_year=2026,
                                               cpi_u_average=Decimal('330'))
@@ -1020,7 +1056,7 @@ def main() -> None:
     plan_report.configure_index(put)
     input_record.configure(put, with_single_filing_profile=diagnostic, with_state_filing=with_state_filing,
                            with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview,
-                           with_ordered_inputs=ordered_inputs)
+                           with_ordered_inputs=ordered_inputs, with_shared_kansas=shared_kansas)
     workbook_guide.configure(put, with_state_filing=with_state_filing, with_state_catalog=with_state_catalog,
                              with_oregon_preview=with_oregon_preview, with_oregon_settlement=with_oregon_settlement,
                              with_oregon_full_horizon=with_oregon_full_horizon)
@@ -1029,15 +1065,20 @@ def main() -> None:
         funding_sheet = oregon_combined_credit_search.SHEET if combined_credit_funding else None
         oregon_combined_credit_quote.configure(m, oregon_years, funding_sheet=funding_sheet)
     if combined_credit_funding:
-        oregon_combined_credit_search.configure(m, oregon_years)
+        oregon_combined_credit_search.configure(m, oregon_years, settlement=combined_credit_settlement)
+    if combined_credit_settlement:
+        oregon_combined_credit_settlement.configure(m)
     if with_kansas_invested:
         if kansas_years is None:
             raise ValueError('Invested Kansas trials require a dated cash plan.')
         kansas_invested_live.configure(
             m, kansas_years, native_risk.filing_inspection_formula(with_state_policy=False, with_irmaa_history=False),
             standard_selector=native_risk.listed_trial_codes('B3', with_diagnostic=False)
-            if options.test_kansas_invested_stresses else None,
+            if options.test_kansas_invested_stresses or with_kansas_invested_native else None,
+            native=with_kansas_invested_native,
         )
+        if with_kansas_invested_native:
+            kansas_invested_native.configure(m, kansas_display)
     elif with_kansas_trial:
         kansas_annual_preview.configure_live_trial(
             m, native_risk.filing_inspection_formula(with_state_policy=False, with_irmaa_history=False),
@@ -1105,7 +1146,13 @@ def main() -> None:
             else:
                 instructions = 'For Oregon, open State Details. Inspect the dated base plan and available trial.'
             put('README', 'B15', instructions)
-            if marketplace_preflight or marketplace_native:
+            if shared_kansas:
+                put(input_order.SHEET, 'H19', 'Oregon and Kansas details', 'report_link')
+                put('README', 'B11', 'Choose CA, FL, TX, OR or KS on Plan Inputs.')
+                availability = ' and fixed-inflation trials' if shared_kansas_live else ''
+                put('README', 'B15', 'For Oregon or Kansas, enter state facts on State Details. '
+                    f'Kansas supports annual projections{availability} in this preview.')
+            elif marketplace_preflight or marketplace_native:
                 put('README', 'B11', 'Choose CA, FL, TX or OR on Plan Inputs. Oregon uses dated coverage through 2028.')
             elif shared_preflight or shared_native:
                 put('README', 'B11', 'Choose CA, FL, TX or OR on Plan Inputs. Oregon covers ordinary income through age 105.')
