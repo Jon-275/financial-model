@@ -14,6 +14,8 @@ from missouri_2032_joint import Missouri2032JointSettlement
 from missouri_market_source import _workbook_bytes
 from missouri_exact_cash_workbook import _guard, _normalize, cash_payment_cells
 from missouri_ordered_intervals import _ordered_interval_pricing, interval_search_cells
+from missouri_trial1_proof import _formula_identity
+from missouri_two_year_worksheet import _BASIS_CELLS
 from missouri_worksheet import _INDEXED_FEDERAL, _calculation_cells
 from published_tax import FEDERAL_STANDARD_DEDUCTIONS_2027
 from risk_engine.missouri_annual import MissouriAnnualSettlement
@@ -133,10 +135,26 @@ def _joint_cash_sheets(
 
     calc = _calculation_cells(policy.state_chart, case_sheet=case_sheet)
     tax_inputs = {cell: calc[cell] for cell in _INDEXED_FEDERAL}
+    senior_cents = FEDERAL_STANDARD_DEDUCTIONS_2027['MFJ'][1] * 100
+    numerator, denominator = policy.federal_index.as_integer_ratio()
+    if any(amount * numerator % denominator for amount in (*tax_inputs.values(), senior_cents)):
+        raise ValueError(f'The {year} federal index must leave all worksheet deductions and thresholds in whole cents.')
     calc.update({cell: f'=ROUND({value}*{ref}B30,0)' for cell, value in tax_inputs.items()})
-    calc['B9'] = f'=B42+ROUND({FEDERAL_STANDARD_DEDUCTIONS_2027["MFJ"][1] * 100}*{ref}B30,0)*2'
+    calc['B9'] = f'=B42+ROUND({senior_cents}*{ref}B30,0)*2'
     calc['B72'] = 0
     calc['A1'] = f'{year} Missouri and federal cash taxes, forecast'
+    # Only check schedule inputs here. Derived taxes depend on the Ready result.
+    checks = []
+    local_sheet = case_sheet.replace(' ', '').upper()
+    for address in (*_BASIS_CELLS, 'B9', 'B72'):
+        value = calc[address]
+        if isinstance(value, str) and value.startswith('='):
+            expected = value[1:].replace(' ', '').replace("'", '').replace('"', '""').upper()
+            checks.append(_formula_identity(address, f'"{expected}"', sheets=(local_sheet,)))
+        else:
+            checks.append(_guard(address, value))
+    for basis_row, start in enumerate(range(0, len(checks), 12), 4):
+        calc[f'M{basis_row}'] = f'=IFERROR(AND({",".join(checks[start:start + 12])}),FALSE())'
     # The independent payment sheet owns both the wide amounts and their precision.
     for row in range(27, 37):
         for col in 'ABC':
@@ -145,7 +163,7 @@ def _joint_cash_sheets(
     for row in span_rows:
         bounds = ','.join(_guard(f'{col}{row}', span_inputs[f'{col}{row}']) for col in 'UV')
         search[f'AA{row}'] = f'=AND({bounds})'
-    anchors = f'AND({draw}AA{span_rows[0]}:AA{span_rows[-1]})'
+    anchors = f'AND({draw}AA{span_rows[0]}:AA{span_rows[-1]}),AND(M4:M{basis_row})'
     carry: dict[str, int] = {}
     for row, amount in ((11, opening.cash), (16, opening.tax_payable), (17, opening.bills_payable)):
         precise = CashAmount.from_dollars(amount)

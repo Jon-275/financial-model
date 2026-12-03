@@ -11,7 +11,9 @@ from unittest import TestCase, skipUnless
 from openpyxl import load_workbook
 
 import input_order
-from missouri_2032_cash_workbook import CASE as PRIOR_INPUTS, CASH as PRIOR_CASH, SEARCH as PRIOR_SEARCH
+from missouri_2032_cash_workbook import (
+    CASE as PRIOR_INPUTS, CASH as PRIOR_CASH, SEARCH as PRIOR_SEARCH, TAX as PRIOR_TAX,
+)
 from missouri_2033_cash_workbook import CASE, CASH, SEARCH, TAX, author_missouri_2033_cash
 from missouri_2033_joint import settle_missouri_2033_joint
 from risk_engine.missouri_annual import MissouriAnnualOpening, MissouriAnnualSettlement
@@ -77,6 +79,40 @@ class MissouriLinkedCashWorkbookTests(TestCase):
                 self.check_cash(book, CASH, proof.annual, proof.closing.closing)
                 self.assertGreater(proof.annual.funding.quote.federal.federal_ordinary, 0)
                 self.assertGreater(proof.annual.funding.quote.missouri.tax.total_tax, 0)
+
+            for sheet, address, edit, earlier in (
+                (TAX, 'C47', lambda _: 1, 'Ready'),
+                (TAX, 'A48', lambda value: value + '+0', 'Ready'),
+                (PRIOR_TAX, 'C47', lambda _: 1, 'Withheld'),
+            ):
+                with self.subTest(sheet=sheet, address=address):
+                    tampered = root / f'tampered-{sheet}-{address}.xlsx'
+                    book = load_workbook(workbook)
+                    try:
+                        book[sheet][address] = edit(book[sheet][address].value)
+                        book.save(tampered)
+                    finally:
+                        book.close()
+                    saved = recalculate(tampered, root / 'saved', root / 'profile', str(_SOFFICE), 90)
+                    with Workbook(saved) as book:
+                        scan_errors(book)
+                        self.assertEqual(book[PRIOR_CASH]['B2'].value, earlier)
+                        self.assertEqual(book[CASH]['B2'].value, 'Withheld')
+                        self.assertIsNone(book[CASH]['B45'].value)
+
+            for position in (2, 4):
+                policy = args[position]
+                shifted = replace(policy, federal_index=policy.federal_index + Decimal('.0000001'))
+                priced = settle_missouri_2033_joint(*args[:position], shifted, *args[position + 1:])
+                proposed = root / f'fractional-cents-{policy.year}.xlsx'
+                with self.subTest(year=policy.year), self.assertRaisesRegex(ValueError, 'whole cents'):
+                    author_missouri_2033_cash(source, priced, args[1]._tables, proposed)
+                self.assertFalse(proposed.exists())
+            finer_exact = replace(args[-2], federal_index=Decimal('1.1404'))
+            priced = settle_missouri_2033_joint(*args[:-2], finer_exact, args[-1])
+            proposed = root / 'whole-cents-finer-index.xlsx'
+            author_missouri_2033_cash(source, priced, args[1]._tables, proposed)
+            self.assertTrue(proposed.exists())
 
             edited = root / 'edited.xlsx'
             with self.assertRaisesRegex(ValueError, 'original source'):
