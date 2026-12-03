@@ -4,7 +4,7 @@ from collections.abc import Callable
 import re
 from types import ModuleType
 
-from openpyxl.utils.cell import get_column_letter
+from openpyxl.utils.cell import absolute_coordinate, get_column_letter
 
 import oregon_combined_credit_quote as quote
 from oregon_dated_settlement import Year
@@ -25,6 +25,8 @@ SETTLEMENT_INPUTS = {'B20': 'Opening unpaid expenses', 'B21': 'Full opening qual
 SCALE = quote.SCALE
 CENT = SCALE // 100
 MAX_UNITS = quote.MAX_AMOUNT * SCALE
+# The prior settlement exposes exact closing brokerage units only when proved.
+EXACT_CARRY_UNITS = 'E10'
 # The bounded formulas use fewer than 100 binary64 operations on dollar
 # amounts below $10 million. This envelope exceeds accumulated rounding
 # noise and is much smaller than the minimum margin rise per active cent.
@@ -203,8 +205,13 @@ def _configure_controls(bank: _Bank, years: dict[int, Year], joint: str, *, sett
     brokerage = f'ROUND({bank.cash("$B$17")}*{SCALE},0)'
     traditional = f'ROUND({bank.cash("$B$18")}*{SCALE},0)'
     if bank.prior:
-        bank.put('B4', f"'{bank.prior}'!$B$24>0")
-        brokerage = f'IF(B4,{bank.cash("$B$17")}*{SCALE},{brokerage})'
+        # Only a prior integer proof can bypass the positive-carry guard.
+        # Integer inputs keep every rank numerator below 2^53. Nonintegral
+        # crossings are at least 1/(100*CENT) from the nearest integer rank.
+        exact_carry = f"'{bank.prior}'!{absolute_coordinate(EXACT_CARRY_UNITS)}"
+        bank.put('B20', f'AND(_xlfn.ISFORMULA({exact_carry}),ISNUMBER({exact_carry}))')
+        bank.put('B4', f"AND('{bank.prior}'!$B$24>0,NOT(B20))")
+        brokerage = f'IF(B20,{exact_carry},IF(B4,{bank.cash("$B$17")}*{SCALE},{brokerage}))'
         traditional = f'MIN({traditional},ROUND({bank.cash("$B$21")}*{SCALE},0))'
     bank.put('B5', brokerage)
     bank.put('B6', traditional)
