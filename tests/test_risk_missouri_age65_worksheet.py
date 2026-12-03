@@ -8,6 +8,7 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from missouri_age65_worksheet import build_missouri_age65_worksheet
@@ -75,6 +76,7 @@ class MissouriAge65WorksheetTests(TestCase):
         ))
         inputs = (
             ('single', fixtures.SINGLE, cases.single_2027, cases.single_2028, 0),
+            ('indexed-single', fixtures.SINGLE, cases.single_2027, cases.single_2028, 0),
             ('joint', fixtures.JOINT, cases.joint_2027, cases.joint_2028, 60_000),
             ('two-seniors', {**fixtures.JOINT, 'E8': 63, 'E10': 65},
              replace(cases.joint_2027, year_end_ages=(64, 64)), twin, 60_000),
@@ -89,8 +91,10 @@ class MissouriAge65WorksheetTests(TestCase):
                 cases.seeds().write(source, entries)
                 digest = sha256(source.read_bytes()).hexdigest()
                 workbook = root / f'{name}.xlsx'
+                forecast = (replace(cases.forecast, federal_index=Decimal('1.026'))
+                            if name == 'indexed-single' else cases.forecast)
                 approved[name] = build_missouri_age65_worksheet(
-                    source, workbook, cases.forecast, facts, health, access_2028=Decimal(cap),
+                    source, workbook, forecast, facts, health, access_2028=Decimal(cap),
                 )
                 self.assertEqual(sha256(source.read_bytes()).hexdigest(), digest)
                 with ZipFile(workbook) as package:
@@ -111,12 +115,16 @@ class MissouriAge65WorksheetTests(TestCase):
             }
             for name, (cell, expression) in formulas.items():
                 cases.seeds().mutate(source, root / f'{name}.xlsx', CASE_2028, cell, expression)
+            displays = {'standard-deduction-display': ('B42', 1), 'senior-deduction-display': ('B43', 6000),
+                        'amt-display': ('B44', '=1+1')}
+            for name, (cell, value) in displays.items():
+                cases.seeds().mutate(source, root / f'{name}.xlsx', CASE_2028, cell, value)
             calculated = root / 'calc'
             calculated.mkdir()
             subprocess.run(
                 [SOFFICE, f'-env:UserInstallation={(root / "profile").as_uri()}', '--headless',
                  '--convert-to', 'xlsx', '--outdir', str(calculated),
-                 *(str(root / f'{name}.xlsx') for name in (*approved, *edits, *formulas))],
+                 *(str(root / f'{name}.xlsx') for name in (*approved, *edits, *formulas, *displays))],
                 check=True, capture_output=True, text=True, timeout=100,
             )
             for name, receipt in approved.items():
@@ -130,6 +138,18 @@ class MissouriAge65WorksheetTests(TestCase):
                         self.assertNotEqual(workbook[tab]['B22'].value, 'Ready')
                         self.assertTrue(all(workbook[tab][cell].value is None for cell in ('B24', 'B33', 'B36')))
                     self.assertIsNone(workbook[CASE_2028]['B43'].value)
+            for name in displays:
+                with self.subTest(display=name), Workbook(calculated / f'{name}.xlsx') as workbook:
+                    scan_errors(workbook)
+                    self.assertTrue(workbook[RECEIPT]['B3'].value)
+                    self.assertTrue(workbook[RECEIPT]['B4'].value)
+                    self.assertFalse(workbook[RECEIPT]['B5'].value)
+                    for tab in (CASE, CASE_2028):
+                        self.assertEqual(workbook[tab]['B22'].value, 'Prepared settlement differs')
+                        self.assertTrue(all(workbook[tab][cell].value is None for cell in ('B24', 'B33', 'B36')))
+            with Workbook(calculated / 'indexed-single.xlsx') as workbook:
+                self.assertEqual(workbook[CALC_2028]['B71'].value, 174_420)
+                self.assertEqual(workbook[CALC_2028]['C71'].value, 215_460)
             with Workbook(calculated / 'phaseout-start.xlsx') as workbook:
                 self.assertEqual(workbook[CALC_2028]['B8'].value, 7_500_000)
                 self.assertEqual(workbook[CASE_2028]['B43'].value, 6_000)
@@ -137,6 +157,21 @@ class MissouriAge65WorksheetTests(TestCase):
                 self.assertEqual(workbook[CASE_2028]['B43'].value, 12_000)
             with Workbook(calculated / 'payroll-precision.xlsx') as workbook:
                 self.assertEqual(workbook[CASE_2028]['B16'].value, 2_295.000765)
+
+    def test_rejects_fractional_cent_aged_policy_amount(self) -> None:
+        """Exercise the integer-cent boundary if an aged policy amount changes in the source table."""
+        cases = self.cases
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / 'single.xlsm'
+            workbook = source.with_suffix('.xlsx')
+            cases.seeds().write(source, fixtures.SINGLE)
+            forecast = replace(cases.forecast, federal_index=Decimal('1.026'))
+            with patch.dict('missouri_age65_worksheet.FEDERAL_STANDARD_DEDUCTIONS_2027', {'MFJ': (33_200, 1_701)}):
+                with self.assertRaisesRegex(ValueError, 'aged deductions in whole cents'):
+                    build_missouri_age65_worksheet(
+                        source, workbook, forecast, cases.single_2027, cases.single_2028, access_2028=Decimal(0),
+                    )
+            self.assertFalse(workbook.exists())
 
     def test_rejects_unsupported_retired_single_before_writing_an_artifact(self) -> None:
         """Keep the unproved Single retirement path outside the prepared worksheet."""

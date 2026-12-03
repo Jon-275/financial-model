@@ -82,6 +82,9 @@ def build_missouri_age65_worksheet(
         'B71': FEDERAL_STANDARD_DEDUCTIONS_2027['MFJ'][1] * 100,
         'C71': FEDERAL_STANDARD_DEDUCTIONS_2027['Single'][1] * 100,
     })
+    indexed_aged_cents = {cell: Decimal(first_calculation[cell]) * forecast.federal_index for cell in ('B71', 'C71')}
+    if any(amount != amount.to_integral_value() for amount in indexed_aged_cents.values()):
+        raise ValueError('The 2028 federal index must leave both aged deductions in whole cents.')
     later_calculation = _senior_tax_cells(review)
     first_values, later_values = _expected_case(review.first), _later_facts(review)
     links = {cell: f"='{CALC}'!{address}" for cell, address in _LINKED_OPENING.items()}
@@ -110,7 +113,7 @@ def build_missouri_age65_worksheet(
         'D43': 'Reduces regular federal taxable income.',
     })
     for row, calc, divisor in ((42, 'B9', 100), (43, 'B72', 100), (44, 'B12', 10_000)):
-        after[f'B{row}'] = f'=IF(B22="Ready",\'{CALC_2028}\'!{calc}/{divisor},"")'
+        after[f'B{row}'] = f'=IF(\'{RECEIPT}\'!B11,\'{CALC_2028}\'!{calc}/{divisor},"")'
     for view in (before, after):
         view.update({
             'A14': 'Prepared owner draw', 'D14': 'The draw was selected for these reviewed facts.',
@@ -126,8 +129,7 @@ def build_missouri_age65_worksheet(
     )
     quote = later.funding.quote
     results = (
-        *((f"'{CALC_2028}'!{cell}", int(Decimal(first_calculation[cell]) * forecast.federal_index), True, 0)
-          for cell in ('B71', 'C71')),
+        *((f"'{CALC_2028}'!{cell}", int(amount), True, 0) for cell, amount in indexed_aged_cents.items()),
         (f"'{CASE_2028}'!B20", Decimal(later.bills_due_cents).scaleb(-2), True, 0),
         (f"'{CALC_2028}'!B9/100", quote.missouri.tax.standard_deduction, True, 1e-8),
         (f"'{CALC_2028}'!B72/100", quote.enhanced_senior_deduction, True, 0),
@@ -137,6 +139,11 @@ def build_missouri_age65_worksheet(
     receipt = _proof_cells(
         first_calculation, forecast.federal_index, {**first_values, 'B8': before['B8']}, {**later_values, 'B8': after['B8']},
         first, later, reviewed_basis=basis, reviewed_results=results,
+        reviewed_displays=(
+            (f"'{CASE_2028}'!B42", quote.missouri.tax.standard_deduction, True, 1e-8),
+            (f"'{CASE_2028}'!B43", quote.enhanced_senior_deduction, True, 0),
+            (f"'{CASE_2028}'!B44", quote.federal.amt_tentative, True, 1e-8),
+        ),
     )
     receipt.update({'A1': 'Prepared age-65 evidence', 'A6': 'Source workbook SHA-256', 'B6': review.first.source_sha256})
     sheets = {CASE: before, CASE_2028: after, CALC: first_calculation, CALC_2028: later_calculation, RECEIPT: receipt}
