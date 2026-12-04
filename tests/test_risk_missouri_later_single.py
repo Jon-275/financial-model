@@ -4,6 +4,7 @@ from dataclasses import replace
 from decimal import Decimal
 from fractions import Fraction
 from hashlib import sha256
+from itertools import islice
 from os import environ
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -138,6 +139,36 @@ class MissouriLaterSingleTests(TestCase):
             for row in batch:
                 self.assertEqual(row.early.result.years[-1].closing, row.later[0].opening)
                 self.assertEqual(row.final_ira, sum(owner.balance for owner in row.later[-1].closing.owners))
+
+        with self.subTest(batch='nonzero sampled rates across retirement'):
+            varied_controls = MissouriFixedTrialControls(2028, Decimal(1), True)
+            varied_fixed = prepare_missouri_fixed_batch(
+                source, donor, case, (2,), varied_controls, approved_aged_sha256=sha256(donor.read_bytes()).hexdigest(),
+            )
+            varied = prepare_missouri_market_trials(source, varied_fixed, (2206, 2207), confirm_gross_healthcare=True)
+            priced = expected_missouri_retirement_batch(source, varied, annual, pairs=2, end_age=74)
+            primary, flexible = islice(priced, 2, 4)
+            self.assertEqual((primary.trial_id, flexible.trial_id), (2, 1002))
+            self.assertEqual(primary.early.witness.path, flexible.early.witness.path)
+            self.assertEqual(primary.words, flexible.words)
+            actual = (*primary.early.witness.path.years, *(row.rates for row in primary.later))
+            self.assertEqual(tuple(row.rates for row in primary.later), tuple(row.rates for row in flexible.later))
+            # Independently recalculated Calc Market_Paths!AB/F and Random_Numbers!H.
+            # The named Single worksheet used seed 2028, return variation 1, and sampled inflation.
+            # Its only calibration edit extended the original market row limit through age 74.
+            for date, traditional, inflation, words in (
+                (2031, '-.179285334071', '-.014100796578',
+                 (1656258456, 2028711852, 9515272, 2120308167, 1900707036, 3614179640)),
+                (2032, '-.032211937859', '.014613852632',
+                 (2316160727, 1267089785, 2127335652, 2224467168, 1055519421, 1008425408)),
+                (2033, '-.009858556520', '.006161097176',
+                 (3756020951, 2857354379, 820355523, 664397014, 875074840, 4261151464)),
+                (2037, '.156280667847', '-.017880104930',
+                 (543539318, 3949160110, 1418729824, 1029898954, 1925849628, 2750443339)),
+            ):
+                offset = date - 2027
+                self.assertEqual(actual[offset], MissouriMarketYear(date, Decimal(traditional), Decimal(inflation)))
+                self.assertEqual(primary.words[offset * 6:(offset + 1) * 6], words)
 
         with self.assertRaisesRegex(ValueError, 'every later Missouri fiscal year'):
             continue_missouri_later_single_stress(source, request, annual[:-1], trial_id=2204, plan_end_age=98)
