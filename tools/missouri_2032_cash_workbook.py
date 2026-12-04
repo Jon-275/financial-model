@@ -239,7 +239,7 @@ def _joint_cash_sheets(
     for row in span_rows:
         columns = ('AB', 'V') if required is not None else ('U', 'V')
         bounds = [_guard(f'{col}{row}', span_inputs[f'{col}{row}']) for col in columns]
-        if live is None and required is not None:
+        if required is not None:
             lower = f'U{row}'
             bound = f'AND({_authored_formula(lower, search[lower])},{lower}=MAX($J$6,AB{row}))'
             bounds.append(f'IFERROR({bound},FALSE())')

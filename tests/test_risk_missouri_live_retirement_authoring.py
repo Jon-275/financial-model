@@ -122,6 +122,7 @@ class MissouriLiveRetirementAuthoringTests(TestCase):
                     self.assertIn('AND(M4:M', workbook[next_tax]['B2'].formula)
                     self.assertIn('Z4', workbook[next_draw]['Z3'].formula)
                     self.assertIn('>=J6', workbook[next_draw]['Z4'].formula)
+                    self.assertIn('FORMULATEXT(U9)', workbook[next_draw]['AA9'].formula)
                     if single:
                         self.assertIsNone(workbook[next_inputs][f'{alternate}31'].value)
                     receipt = workbook[RETIREMENT_RECEIPT]
@@ -166,14 +167,20 @@ class MissouriLiveRetirementAuthoringTests(TestCase):
                             exact = CashAmount.from_dollars(amount.quantize(_DOLLAR_UNIT))
                             self.assertEqual((payment[f'B{address}'].value, payment[f'C{address}'].value),
                                              (exact.cents, exact.remainder))
-            altered = root / 'below-required.xlsx'
             draw = _names(2038)[2]
-            tamper_formula(root / 'code-1.xlsx', altered, draw, 'U9', '0')
-            refused = recalculate(altered, root / 'saved', root / 'calc', _SOFFICE, 180)
-            with Workbook(refused) as workbook:
-                self.assertEqual(workbook[draw]['J6'].value, 165_055)
-                self.assertIs(workbook[draw]['Z3'].value, False)
-                self.assertIs(workbook[RETIREMENT_RECEIPT]['B6'].value, False)
+            with Workbook(root / 'saved' / 'code-1.xlsx') as verified:
+                minimum = verified[draw]['J6'].value
+                later_interval = next(f'U{row}' for row in range(9, 50) if verified[draw][f'AB{row}'].value > minimum)
+            self.assertEqual(minimum, 165_055)
+            for lower, edit in (('U9', '0'), (later_interval, '$J$6')):
+                altered = root / f'edited-{lower}.xlsx'
+                tamper_formula(root / 'code-1.xlsx', altered, draw, lower, edit)
+                refused = recalculate(altered, root / 'saved', root / 'calc', _SOFFICE, 180)
+                with Workbook(refused) as workbook:
+                    self.assertEqual(workbook[draw]['J6'].value, minimum)
+                    self.assertIs(workbook[draw][f'AA{lower[1:]}'].value, False)
+                    self.assertIs(workbook[draw]['Z3'].value, False)
+                    self.assertIs(workbook[RETIREMENT_RECEIPT]['B6'].value, False)
 
     def test_native_donors_require_whole_cent_brackets_and_deductions(self) -> None:
         """Accept an exact four-decimal index and refuse fractional cents before output."""
