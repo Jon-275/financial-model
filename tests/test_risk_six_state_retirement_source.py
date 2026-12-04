@@ -6,6 +6,7 @@ from unittest import TestCase
 from zipfile import ZipFile
 
 import input_order
+from native_funding_paths import SIGNATURE as FUNDING_SIGNATURE
 from package_macro import package_macro
 from package_model import paths, read, x
 from shared_cash_native_source import RETIREMENT_SOURCE_ONLY, require_retirement_source_bytes
@@ -67,11 +68,13 @@ class SixStateRetirementSourceTests(TestCase):
         with self.assertRaisesRegex(ValueError,'required unmounted or assembled'):
             require_retirement_source_bytes(self.source.read_bytes(),mounted=True)
         for address, sheet, formula in (
-            ('C7','Risk_Trials','1'), ('BB3','Market_Paths','"same results"'),
+            ('C7','Risk_Trials','1'), ('H7','Risk_Trials','100'),
+            ('D7','Funding_Path_Data','2027'), (f'{FUNDING_SIGNATURE}7','Funding_Path_Data','"other plan"'),
+            ('BB3','Market_Paths','"same results"'),
             ('H49','Oregon CPI Funding','TRUE()'),
         ):
             with self.subTest(sheet=sheet,address=address):
-                edited = self.root/f'changed-{address}.xlsx'
+                edited = self.root/f'changed-{sheet}-{address}.xlsx'
                 edit_state_cell(self.source,edited,address,formula=formula,sheet=sheet)
                 with self.assertRaisesRegex(ValueError,f'{sheet}!{address}'):
                     require_retirement_source_bytes(edited.read_bytes())

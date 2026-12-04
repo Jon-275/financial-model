@@ -28,7 +28,7 @@ from oregon_dated_settlement import DATED_SCHEDULE, configure as configure_orego
 from oregon_market_runner import RECEIPT_SHEET, receipt_inspection
 from oregon_market_workbook import configure_preflight as configure_oregon_preflight
 from oregon_shared_combined_route import STATE as OREGON_STATE, Selection, base_only_capture
-from oregon_shared_live_trial import _admit as admit_oregon_trial, bind_capture
+from oregon_shared_live_trial import _admit as admit_oregon_trial, bind_capture, guard_capture_sources
 from package_model import CT, paths, q, read, x
 from risk_engine.scenario import TAX_TABLE_LAST_ROW
 from shared_catalog_runner import _require_cells
@@ -162,7 +162,10 @@ def _current_contract(*, retirement: bool = False) -> SimpleNamespace:
     put(capture.SHEET,'C7',base_only_capture(kansas_market_receipt.shared_capture(checked_cash)))
     kansas_shared_invested_trial.configure_display(model,with_standard_stresses=True,native=True)
     if retirement:
+        from oregon_combined_native import CAPTURE_REF
+
         put(capture.SHEET,'C7',f'=IF({OREGON_STATE},0,{cells[capture.SHEET]["C7"][1:]})')
+        guard_capture_sources(model, CAPTURE_REF)
     else:
         bind_capture(model,(Selection(2027,trial=True),Selection(2028,trial=True)))
     _signatures(put)
@@ -261,6 +264,14 @@ def _tax_values(workbook: Workbook) -> dict[str,object]:
         for col,value in zip('ABCDEFGH',values,strict=True)}
 
 
+def _require_current_capture(workbook: Workbook, xml: _Element, current: SimpleNamespace) -> None:
+    """Check every authored capture cell and its worksheet-local range bindings."""
+    for sheet in (capture.SHEET, paths_capture.DATA_SHEET):
+        fields = {cell: value for cell, value in current.cells[sheet].items() if coordinate_to_tuple(cell)[0] == 7}
+        _require_cells(workbook, sheet, fields)
+    _require_names(workbook, xml, capture.SHEET, current.native_names[capture.SHEET])
+
+
 def _require_formulas(workbook: Workbook, xml: _Element, *, stable_parameters: bool = False) -> None:
     """Verify the private markers, state gate, typed context and capture formulas."""
     state_choice = 'INDEX($D$136:$F$136,1,$B$4)'
@@ -292,9 +303,7 @@ def _require_formulas(workbook: Workbook, xml: _Element, *, stable_parameters: b
     _result_formulas(lambda address,value,_style: result.update({address:value}))
     _require_cells(workbook,'Risk_Data',result)
     current = _current_contract()
-    for sheet in (capture.SHEET,paths_capture.DATA_SHEET):
-        _require_cells(workbook,sheet,{a:v for a,v in current.cells[sheet].items() if coordinate_to_tuple(a)[0] == 7})
-    _require_names(workbook,xml,capture.SHEET,current.native_names[capture.SHEET])
+    _require_current_capture(workbook, xml, current)
     _require_names(workbook,xml,RECEIPT_SHEET,current.native_names[RECEIPT_SHEET])
     _require_cells(workbook,RECEIPT_SHEET,current.cells[RECEIPT_SHEET])
     verify_receipt_layout(workbook,xml)
@@ -351,9 +360,7 @@ def require_retirement_source_bytes(payload: bytes, *, mounted: bool = False) ->
             _context(lambda cell,value,_style: market.update({cell:value}),
                      _tax_values(workbook).get,stable_parameters=True)
             _require_cells(workbook,capture.MARKET,market)
-            actual = _current_contract(retirement=True)
-            _require_cells(workbook,capture.SHEET,{'C7':actual.cells[capture.SHEET]['C7']})
-            _require_names(workbook,xml,capture.SHEET,actual.native_names[capture.SHEET])
+            _require_current_capture(workbook, xml, _current_contract(retirement=True))
             _require_cells(workbook,input_order.SHEET,{input_order.MARKER:RETIREMENT_EDITOR})
             _require_selected_inputs(workbook)
             verify_contract(workbook,xml)
