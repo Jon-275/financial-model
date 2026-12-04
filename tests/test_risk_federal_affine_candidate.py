@@ -94,6 +94,23 @@ class FederalAffineCandidateTests(unittest.TestCase):
         self.assertEqual(quote.agi.at(3), 1000)
         self.assertEqual(quote.total_tax.at(3), 300)
 
+    def test_configured_rate_steps_preserve_exact_cash_and_genuine_shortfall(self) -> None:
+        """Price the published .10 and .02 Joint increments without a spurious extra cent."""
+        cells = {**self.federal._cells, 'D6': .10, 'D7': .02}
+        tables = TaxTables.from_cells(cells, state_policy=FLORIDA_POLICY)
+        year = tables.for_year(2027, 0, 1, 'MFJ', 63, 62)
+        inputs = FederalCurveInputs(ordinary_income=59_800)
+        result = price_federal_curves(year, inputs, start=0, stop=1)
+        exact_cash = PiecewiseDollars.constant(0, 1, 2680)
+        short_cash = PiecewiseDollars.constant(0, 1, Decimal('2679.99999999999999'))
+        self.assertEqual(result.federal_ordinary.at(0), 2680)
+        self.assertEqual((exact_cash - result.total_tax).at(0), 0)
+        self.assertEqual((short_cash - result.total_tax).at(0), Fraction(-1, 10**14))
+
+        changed_tables = TaxTables.from_cells({**cells, 'D7': .0200000000000003}, state_policy=FLORIDA_POLICY)
+        updated = price_federal_curves(changed_tables.for_year(2027, 0, 1, 'MFJ', 63, 62), inputs, start=0, stop=1)
+        self.assertEqual((exact_cash - updated.total_tax).at(0), Fraction(-3, 10**13))
+
     def test_invalid_shape_or_state_schedule_fails_before_pricing(self) -> None:
         """Reject mismatched or incomplete candidate inputs without a partial curve."""
         federal = self.federal.for_year(2027, 0, 1, 'Single', 50, 0)

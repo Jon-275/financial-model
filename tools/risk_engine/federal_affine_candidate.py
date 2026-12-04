@@ -63,11 +63,10 @@ def _configured(number: float) -> Decimal:
 def _price_brackets(taxable: PiecewiseDollars, chart: _Brackets) -> PiecewiseDollars:
     """Accumulate each marginal rate increment above its configured threshold."""
     income = taxable.maximum(0)
-    rates = tuple(_configured(rate) for rate in chart.rates)
-    priced = income.scaled(rates[0])
-    for floor, previous, rate in zip(chart.floors[1:], rates, rates[1:]):
-        if rate != previous:
-            priced = priced + (income - _configured(floor)).maximum(0).scaled(rate - previous)
+    priced = income.scaled(chart.rate_steps[0])
+    for floor, step in zip(chart.floors[1:], chart.rate_steps[1:], strict=True):
+        if step:
+            priced = priced + (income - _configured(floor)).maximum(0).scaled(step)
     return priced
 
 
