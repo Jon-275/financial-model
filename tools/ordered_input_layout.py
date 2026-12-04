@@ -29,10 +29,11 @@ def _formula(text: str, origin: str, cell: str) -> str:
     return ''.join(token.value for token in tokens.items)
 
 
-def _validations(root: ET._Element, model: ET._Element) -> None:
+def _validations(root: ET._Element, model: ET._Element, *, prepared_missouri: bool) -> None:
     """Copy each rule and adjust its relative formula before moving each input."""
     layouts = model.find(X + 'dataValidations')
     section = report_layout._replace(root, 'dataValidations', ('hyperlinks', 'printOptions', 'pageMargins'))
+    prepared = {'D136': 'MO', 'E136': 'MO', 'D137': 'Single', 'E137': 'Joint'} if prepared_missouri else {}
     for rule in layouts:
         areas = rule.get('sqref').split()
         origin = areas[0].split(':')[0]
@@ -45,12 +46,16 @@ def _validations(root: ET._Element, model: ET._Element) -> None:
                     updated.set('sqref', input_order.ENTRIES[source])
                     for item in updated:
                         item.text = _formula(item.text, origin, source)
+                    if source in prepared:
+                        choice = prepared[source]
+                        updated.find(X + 'formula1').text = f'"{choice}"'
+                        updated.set('error', f'Choose {choice} for this prepared Missouri example.')
                     section.append(updated)
     section.set('count', str(len(section)))
 
 
 def apply(root: ET._Element, model: ET._Element, styles: dict, numbers: list[str], active_fill: int,
-          *, state_details_sheet: str | None = None) -> None:
+          *, state_details_sheet: str | None = None, prepared_missouri: bool = False) -> None:
     """Apply the editor's layout, number formats, navigation and validation."""
     report_layout._columns(root, (39, 16, 13, 15, 15, 16, 43, 31))
     view = root.find(f'{X}sheetViews/{X}sheetView')
@@ -97,7 +102,7 @@ def apply(root: ET._Element, model: ET._Element, styles: dict, numbers: list[str
         f'H{7 + len(headings)}': f'{sheet}G{last}',
         **({'H19': f"'{state_details_sheet}'!A1"} if state_details_sheet else {}),
     })
-    _validations(root, model)
+    _validations(root, model, prepared_missouri=prepared_missouri)
     addresses = ' '.join(target for source, target in input_order.ENTRIES.items()
                          if source[0] in 'DEF')
     block = ET.Element(X + 'conditionalFormatting', sqref=addresses)

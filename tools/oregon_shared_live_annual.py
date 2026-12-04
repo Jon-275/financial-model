@@ -25,6 +25,7 @@ MEDICARE_YEAR = 2029
 _INPUT = 'Inputs!$B$'
 _JOINT = f'EXACT({_INPUT}137,"Joint")'
 _THREE_YEARS = f'{_INPUT}53={_INPUT}8+3'
+CONTINUATION = f'{_INPUT}53>={_INPUT}8+3'
 _COMBINED_EDITORS = (ORDERED_SHARED_CASH_SETTLEMENT_EDITOR, ORDERED_SHARED_NATIVE_SOURCE_EDITOR)
 _COMMON_CASH = (25, 26, 37, 51, 52, 106, 112, 114, 118, 119, 120)
 _SPOUSE_CASH = (107, 113, 115)
@@ -74,7 +75,8 @@ def signed(year: int, row: int) -> str:
     return f"'{SHEET}'!${column}${row}"
 
 
-def _household(editor: str, *, medicare: bool = False, sampled_medicare: bool = False) -> tuple[str, ...]:
+def _household(editor: str, *, medicare: bool = False, sampled_medicare: bool = False,
+               allow_marketplace_only: bool = False) -> tuple[str, ...]:
     """Confirm the exact two-year retired household and payout owner."""
     p, s = _INPUT + '8', _INPUT + '9'
     raw_state, raw_filing = _entry(136), _entry(137)
@@ -83,7 +85,7 @@ def _household(editor: str, *, medicare: bool = False, sampled_medicare: bool = 
     first_end = f'{p}+3' if medicare else f'{p}+2'
     last_end = str(OREGON_SAMPLED_LAST_AGE) if sampled_medicare else first_end
     survivor = f'{_INPUT}53' if sampled_medicare else f'{p}+2'
-    if editor in _COMBINED_EDITORS:
+    if editor in _COMBINED_EDITORS or allow_marketplace_only:
         first_end = f'{p}+2'
     return (
         f'AND({_whole(4,1,3,shared=True)},EXACT({raw_state},"OR"),'
@@ -266,28 +268,34 @@ def _quote(model: ModuleType, year: int, ready: str) -> list[str]:
 
 def configure(
     model: ModuleType, years: dict[int, Year], *, editor: str = EDITOR, medicare: bool = False,
-    sampled_medicare: bool = False,
+    sampled_medicare: bool = False, allow_marketplace_only: bool = False,
 ) -> None:
     """Route live typed facts without any staged or refresh-dependent worksheet."""
     model.MODULES.append(SHEET)
     put = model.put
     put(SHEET,'A1','Oregon annual inputs','report_title')
     put(SHEET,'A2','Confirm both years on Plan Inputs and State Details.','report_caption')
+    extended_policy = medicare and not allow_marketplace_only
     checks = (
-        ('Check Oregon household and IRA owner',_household(editor, medicare=medicare, sampled_medicare=sampled_medicare)),
+        ('Check Oregon household and IRA owner',_household(
+            editor,medicare=medicare,sampled_medicare=sampled_medicare,allow_marketplace_only=allow_marketplace_only)),
         (('Use at-cost brokerage cash, zero expected returns and matching general and medical inflation'
           if sampled_medicare else 'Use zero returns, at-cost cash and the same general and medical inflation'),
          _source_checks(editor, sampled_ira=sampled_medicare)),
         ('Confirm both years of Marketplace coverage and leave retired hours blank or zero',_coverage()),
-        ('Restore the 2027 policy and later forecast tables' if medicare else
+        ('Restore the 2027 policy and later forecast tables' if extended_policy else
          'Restore the 2027 policy and 2028 forecast tables',
-         _policies(years,through=MEDICARE_YEAR if medicare else LAST_YEAR)),
+         _policies(years,through=MEDICARE_YEAR if extended_policy else LAST_YEAR)),
     )
     if medicare:
         label = ('Confirm 2029 Medicare for each adult and enter nonpension income in the earlier years'
                  if sampled_medicare else 'Confirm 2029 Medicare costs and earlier nonpension income')
         continuation = _medicare_inputs(allow_joint=sampled_medicare)
-        if editor in _COMBINED_EDITORS:
+        if allow_marketplace_only:
+            schedule = years[MEDICARE_YEAR].schedule('verified')
+            dated = f'AND(_xlfn.ISFORMULA({schedule}),{schedule})'
+            continuation = tuple(f'IF({CONTINUATION},{check},TRUE())' for check in (dated,*continuation))
+        elif editor in _COMBINED_EDITORS:
             continuation = tuple(f'IF({_THREE_YEARS},{check},TRUE())' for check in continuation)
         checks = (*checks, (label, continuation))
     valid = []

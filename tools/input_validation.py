@@ -118,11 +118,14 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
           with_oregon_state_details: bool = False, oregon_hours_only: bool = False,
           with_oregon_ira_credit: bool = False, with_kansas_brokerage: bool = False,
           with_shared_kansas: bool = False, with_kansas_invested_annual: bool = False,
-          oregon_ira_editor: str | None = None) -> None:
+          oregon_ira_editor: str | None = None, group_oregon_coverage: bool = False) -> None:
     """Attach the input rules for this worksheet and authored policy schema."""
     rules = RULES.get(name)
     if name == oregon_state_details.SHEET:
         coverage = tuple(entry.visible for entry in oregon_state_details.ENTRIES if entry.canonical >= 160)
+        continuation = tuple(entry.visible for entry in oregon_state_details.continuation_entries(oregon_ira_editor))
+        if group_oregon_coverage:
+            coverage = (*coverage,*continuation)
         hours = tuple(entry.visible for entry in oregon_state_details.ENTRIES if entry.canonical < 160)
         rules = (
             _between(_rows(*hours), 0, 8784, 'Enter assessable hours from 0 to 8,784.', optional=True),
@@ -140,9 +143,8 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
         if not oregon_hours_only:
             rules = (_between(_rows(*coverage), 0, 1, 'Enter 0 or 1 for this adult and year.',
                               whole=True, optional=True), *rules)
-        continuation = oregon_state_details.continuation_entries(oregon_ira_editor)
-        if continuation:
-            rules = (*rules, _between(_rows(*(entry.visible for entry in continuation)), 0, 1, 'Enter the Medicare confirmation.',
+        if continuation and not group_oregon_coverage:
+            rules = (*rules, _between(_rows(*continuation), 0, 1, 'Enter the Medicare confirmation.',
                                      whole=True, optional=True))
         if with_shared_kansas:
             residence, exemption = state_catalog.KANSAS_ENTRY_ROWS

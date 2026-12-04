@@ -14,6 +14,7 @@ from targeting import FIRST_TRIAL, LAST_TRIAL
 import workbook_layout
 import workbook_metadata
 import input_order
+import native_return_precision
 import oregon_combined_credit_path
 import oregon_combined_credit_quote
 import oregon_combined_credit_search
@@ -144,6 +145,11 @@ def main():
             state_catalog.ORDERED_OREGON_COMMON_CPI_SCHEMA: oregon_sampled_cpi_comparison.AUTOMATIC_SHEET,
             state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA: oregon_sampled_cpi_comparison.AUTOMATIC_SHEET,
         }.get(risk_schema)
+        retirement_source = (
+            risk_schema == state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA
+            and plan['cells'].get('Market_Paths', {}).get(native_return_precision.MARKER_CELL)
+                == native_return_precision.MARKER
+        )
         private_oregon_annual = risk_schema in (
             state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA,
             state_catalog.ORDERED_SHARED_OR_KS_TRIAL_SCHEMA,
@@ -212,9 +218,9 @@ def main():
                 for col in range(1,max(column_index_from_string(coordinate_from_string(a)[0]) for a in edits)+1):
                     w=10 if col<=2 and n not in {'Funding_Calc','Targeting_Calc'} else (27 if n=='Checks' and col==9 or n=='Cash_Flow' and col==12 or n=='Healthcare' and col==20 else 19)
                     if n == 'Risk_Settings' and col <= 3: w = (35, 16, 67)[col - 1]
-                    if n == sampled_preview and col <= 3:
+                    if not retirement_source and n == sampled_preview and col <= 3:
                         w = (40, 24, 24)[col - 1]
-                    if (n == OREGON_TRIAL_MEDICARE and col <= 5
+                    if (not retirement_source and n == OREGON_TRIAL_MEDICARE and col <= 5
                             and risk_schema == state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA):
                         w = (40, 32, 24, 24, 36)[col - 1]
                     E.SubElement(cols,x('col'),min=str(col),max=str(col),width=str(w),customWidth='1')
@@ -312,11 +318,13 @@ def main():
                                    with_kansas_preview=with_kansas_preview, with_oregon_state_details=ordered_oregon,
                                    oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit,
                                    with_kansas_brokerage=with_kansas_brokerage, with_shared_kansas=with_shared_kansas,
-                                   with_kansas_invested_annual=with_kansas_invested_annual, oregon_ira_editor=editor)
+                                   with_kansas_invested_annual=with_kansas_invested_annual, oregon_ira_editor=editor,
+                                   group_oregon_coverage=retirement_source)
             if n == input_order.SHEET:
                 model_inputs = E.fromstring(changes[sp['Inputs']])
                 ordered_input_layout.apply(root, model_inputs, style_ids, number_formats, active_fill,
-                                           state_details_sheet=oregon_state_details.SHEET if ordered_oregon else None)
+                                           state_details_sheet=oregon_state_details.SHEET if ordered_oregon else None,
+                                           prepared_missouri=retirement_source)
             if n == oregon_state_details.SHEET:
                 report_layout._columns(root, (12, 15, 25, 16, 16, 16, 45, 2, 2))
                 for column in root.find(x('cols'))[7:]:
@@ -376,7 +384,7 @@ def main():
             state_catalog.ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
         )
         workbook_layout.apply_tab_order(wb, app, private_oregon_trial=private_oregon_trial,
-                                        private_oregon_annual=private_oregon_annual)
+                                        private_oregon_annual=private_oregon_annual and not retirement_source)
         report_layout.install_print_names(wb)
         install_dashboard(src, authored, wb, changes, sp['Summary'], ap['Summary'])
         native_package.install(wb, changes, plan.get('native_names', {}),

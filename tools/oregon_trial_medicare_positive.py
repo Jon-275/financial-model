@@ -197,21 +197,26 @@ def _label_preview(model: ModuleType) -> None:
 def configure(
     model: ModuleType, previous: route.Selection, policy: Year, *,
     return_check: str, sampled_prior: tuple[str, str],
+    explicit_ira_decision: bool = False, preview_labels: bool = True,
 ) -> None:
     """Attach the live 2029 candidate to the same verified two-year trial."""
     _verify_schedule(model,policy)
     model.MODULES.append(SHEET)
     model.put(SHEET,'A1','Oregon Medicare trial with IRA withdrawals','report_title')
-    model.put(SHEET,'A2','2029 forecast from 2027–28 results.','report_caption')
+    caption = ('2029 forecast from 2027–28 results.' if preview_labels else
+               '2029 forecast. Uses the selected 2027 return and 2028 closing cash.')
+    model.put(SHEET,'A2',caption,'report_caption')
     model.put(SHEET,'C24','Selected request','header')
     model.put(SHEET,'D24','Preceding request','header')
-    _label_preview(model)
+    if preview_labels:
+        _label_preview(model)
     ira = 'Trial_Cash_Flow!$I$8'
     owner = 'Trial_Inputs!$B$97'
     owner_check = f'OR({_same(owner,"1")},AND({_JOINT},{_same(owner,"2")}))'
     checks = (route.MEDICARE_ENABLED,_same(ira,'Trial_Projection!$BE$7'),
               _same('Trial_Inputs!$B$48','1'),owner_check,return_check)
-    _candidate(model,previous,policy,ira_checks=checks,sampled_prior=sampled_prior)
+    _candidate(model,previous,policy,ira_checks=checks,sampled_prior=sampled_prior,
+               explicit_ira_decision=explicit_ira_decision)
     _guard_funding(model)
     _search_proof(model,policy)
     _settlement(model)

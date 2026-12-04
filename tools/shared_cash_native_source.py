@@ -22,12 +22,13 @@ import native_capture as capture
 import native_funding_paths as paths_capture
 from native_results import ENGINE, VALID_CAPTURE_COUNT_FORMULA, _status
 import native_risk
+import native_return_precision as precision
 from ordered_input_reader import OrderedInputs
 from oregon_dated_settlement import DATED_SCHEDULE, configure as configure_oregon_schedule
-from oregon_market_runner import RECEIPT_SHEET
+from oregon_market_runner import RECEIPT_SHEET, receipt_inspection
 from oregon_market_workbook import configure_preflight as configure_oregon_preflight
-from oregon_shared_combined_route import Selection, base_only_capture
-from oregon_shared_live_trial import _admit as admit_oregon_trial, bind_capture
+from oregon_shared_combined_route import STATE as OREGON_STATE, Selection, base_only_capture
+from oregon_shared_live_trial import _admit as admit_oregon_trial, bind_capture, guard_capture_sources
 from package_model import CT, paths, q, read, x
 from risk_engine.scenario import TAX_TABLE_LAST_ROW
 from shared_catalog_runner import _require_cells
@@ -35,6 +36,8 @@ from shared_kansas_invested_runner import AUDIT_RANGE, SAVED_RECEIPT, configure_
 from state_catalog import (
     KANSAS_WORKBOOK_SCHEMA, ORDERED_FIVE_STATE_INVESTED_NATIVE_CONTEXT, ORDERED_FIVE_STATE_NATIVE_MARKERS,
     KANSAS_BASIS_ROW, KANSAS_CANONICAL_ROWS,
+    ORDERED_OREGON_COMMON_MEDICARE_EDITOR as RETIREMENT_EDITOR,
+    ORDERED_OREGON_COMMON_MEDICARE_SCHEMA as RETIREMENT_SCHEMA,
     ORDERED_SHARED_NATIVE_SOURCE_EDITOR as SOURCE_EDITOR,
     ORDERED_SHARED_NATIVE_SOURCE_SCHEMA as SCHEMA,
 )
@@ -45,6 +48,7 @@ CONTEXT_PREFIX = 'native-risk-private-six-state-source-v1|'
 MO_WITHHELD = 'Missouri saved market results are unavailable.'
 OR_WITHHELD = 'Oregon saved market results are unavailable.'
 SOURCE_ONLY = 'Prepare this private workbook for verification. Saved market results are empty.'
+RETIREMENT_SOURCE_ONLY = 'Install the checked six-state retirement runner before running market risk.'
 QUALIFIED_STATES = ('CA', 'FL', 'TX', 'KS')
 VALID_STATES = (*QUALIFIED_STATES, 'OR', 'MO')
 _STATE = 'Inputs!$B$136'
@@ -61,16 +65,27 @@ AL3 = (
 )
 
 
-def _context(put: Callable[[str, object, str], None], tax_value: Callable[[str], object]) -> None:
+def batch_gate(*, stable_parameters: bool = False) -> str:
+    """Require the stable calibration marker only in its explicit authoring mode."""
+    if not stable_parameters:
+        return AL3
+    marker = precision.MARKER_CELL
+    return (f'=IF(AND(NOT(_xlfn.ISFORMULA({marker})),EXACT({marker},"{precision.MARKER}")),'
+            f'{AL3[1:]},"Restore the reviewed return parameters.")')
+
+
+def _context(put: Callable[[str, object, str], None], tax_value: Callable[[str], object], *,
+             stable_parameters: bool = False) -> None:
     """Reuse the complete typed field list under the independent private identity."""
     former = f'="{ORDERED_FIVE_STATE_INVESTED_NATIVE_CONTEXT}"'
+    prefix = precision.CONTEXT_PREFIX if stable_parameters else CONTEXT_PREFIX
 
     def typed(address: str, value: str, style: str) -> None:
         """Install the typed expression with the same physical entry checks as the editor."""
         if address == 'BB3':
             if not value.startswith(former):
                 raise ValueError('The private source requires the full typed state context.')
-            value = f'="{CONTEXT_PREFIX}"' + value[len(former):]
+            value = f'="{prefix}"' + value[len(former):]
         if 'ISFORMULA(Inputs!' in value:
             value = input_order.entry_checks(value)
         put(address, value, style)
@@ -99,26 +114,32 @@ def _signatures(put: Callable[[str, str, object, str], None]) -> None:
             put(sheet,f'{column}7','='+capture.CONTEXT,'report_caption')
 
 
-def configure(model: ModuleType, baseline: Workbook) -> None:
+def configure(model: ModuleType, baseline: Workbook, *, stable_parameters: bool = False,
+              retirement: bool = False) -> None:
     """Prepare capture data and state gates without adding controls or a writer."""
     def tax_value(address: str) -> object:
         """Use the final authored tax field or its original template value."""
         cells = model.cells['Tax_Tables']
         return cells[address] if address in cells else baseline['Tax_Tables'][address].value
 
-    if model.cells['Risk_Data'].get('Z2') != SCHEMA:
+    schema = RETIREMENT_SCHEMA if retirement else SCHEMA
+    if model.cells['Risk_Data'].get('Z2') != schema or (retirement and not stable_parameters):
         raise ValueError('Build the matching private cash calculations before the native source.')
     configure_receipt(model)
-    _context(lambda address,value,style: model.put(capture.MARKET,address,value,style),tax_value)
+    _context(lambda address,value,style: model.put(capture.MARKET,address,value,style),tax_value,
+             stable_parameters=stable_parameters)
     _result_formulas(lambda address,value,style: model.put('Risk_Data',address,value,style))
     _signatures(model.put)
-    model.put(capture.MARKET,'AL3',AL3,'report_caption')
-    model.put(input_order.SHEET,input_order.MARKER,SOURCE_EDITOR,'note')
+    gate = RETIREMENT_SOURCE_ONLY if retirement else batch_gate(stable_parameters=stable_parameters)
+    model.put(capture.MARKET,'AL3',gate,'report_caption')
+    if stable_parameters:
+        precision.configure(model)
+    model.put(input_order.SHEET,input_order.MARKER,RETIREMENT_EDITOR if retirement else SOURCE_EDITOR,'note')
     model.put('Risk_Data','AA4',SOURCE_ONLY,'report_caption')
 
 
-def _current_contract() -> SimpleNamespace:
-    """Recreate the authored Oregon receipt, capture formulas and local names."""
+def _current_contract(*, retirement: bool = False) -> SimpleNamespace:
+    """Recreate the capture formulas and the unmounted Oregon receipt."""
     cells: dict[str, dict[str, object]] = defaultdict(dict)
 
     def put(sheet: str, address: str, value: object, _style: str = 'money') -> None:
@@ -130,13 +151,23 @@ def _current_contract() -> SimpleNamespace:
     put(capture.SHEET,'A7','=B3')
     paths_capture.configure(model)
     annual_end = 4 + capture.ANNUAL_CAPACITY
-    years = configure_oregon_schedule(model, full_horizon=True, with_marketplace=True,
-                                      ordered=True, payroll_editor=SOURCE_EDITOR)
-    configure_oregon_preflight(model, years, annual_end, shared=True, marketplace=True)
-    checked_cash = shared_cash_capture(cells[capture.SHEET]['C7'],annual_end)
+    if retirement:
+        valid = receipt_inspection(cells[capture.SHEET]['C7'],shared=True)
+    else:
+        years = configure_oregon_schedule(model, full_horizon=True, with_marketplace=True,
+                                          ordered=True, payroll_editor=SOURCE_EDITOR)
+        configure_oregon_preflight(model, years, annual_end, shared=True, marketplace=True)
+        valid = cells[capture.SHEET]['C7']
+    checked_cash = shared_cash_capture(valid,annual_end)
     put(capture.SHEET,'C7',base_only_capture(kansas_market_receipt.shared_capture(checked_cash)))
     kansas_shared_invested_trial.configure_display(model,with_standard_stresses=True,native=True)
-    bind_capture(model,(Selection(2027,trial=True),Selection(2028,trial=True)))
+    if retirement:
+        from oregon_combined_native import CAPTURE_REF
+
+        put(capture.SHEET,'C7',f'=IF({OREGON_STATE},0,{cells[capture.SHEET]["C7"][1:]})')
+        guard_capture_sources(model, CAPTURE_REF)
+    else:
+        bind_capture(model,(Selection(2027,trial=True),Selection(2028,trial=True)))
     _signatures(put)
     return model
 
@@ -226,7 +257,22 @@ def _require_selected_inputs(workbook: Workbook) -> None:
         raise ValueError('Choose a reviewed literal state and filing profile.')
 
 
-def _require_formulas(workbook: Workbook, xml: _Element) -> None:
+def _tax_values(workbook: Workbook) -> dict[str,object]:
+    """Read the same dated values used to author the market context."""
+    return {f'{col}{row}': value for row, values in enumerate(
+        workbook['Tax_Tables'].iter_rows(max_row=TAX_TABLE_LAST_ROW,max_col=8,values_only=True),1)
+        for col,value in zip('ABCDEFGH',values,strict=True)}
+
+
+def _require_current_capture(workbook: Workbook, xml: _Element, current: SimpleNamespace) -> None:
+    """Check every authored capture cell and its worksheet-local range bindings."""
+    for sheet in (capture.SHEET, paths_capture.DATA_SHEET):
+        fields = {cell: value for cell, value in current.cells[sheet].items() if coordinate_to_tuple(cell)[0] == 7}
+        _require_cells(workbook, sheet, fields)
+    _require_names(workbook, xml, capture.SHEET, current.native_names[capture.SHEET])
+
+
+def _require_formulas(workbook: Workbook, xml: _Element, *, stable_parameters: bool = False) -> None:
     """Verify the private markers, state gate, typed context and capture formulas."""
     state_choice = 'INDEX($D$136:$F$136,1,$B$4)'
     facts = (*KANSAS_CANONICAL_ROWS,KANSAS_BASIS_ROW)
@@ -243,11 +289,13 @@ def _require_formulas(workbook: Workbook, xml: _Element) -> None:
     _require_cells(workbook,'State Details',{'H1':SOURCE_EDITOR})
     _require_cells(workbook,input_order.SHEET,{input_order.MARKER:SOURCE_EDITOR})
     _require_cells(workbook,'Tax_Tables',{'B266':KANSAS_WORKBOOK_SCHEMA,**dict(ORDERED_FIVE_STATE_NATIVE_MARKERS)})
-    tax = {f'{col}{row}': value for row, values in enumerate(
-        workbook['Tax_Tables'].iter_rows(max_row=TAX_TABLE_LAST_ROW,max_col=8,values_only=True),1)
-        for col,value in zip('ABCDEFGH',values,strict=True)}
-    market: dict[str,object] = {'AL3':AL3}
-    _context(lambda address,value,_style: market.update({address:value}),tax.get)
+    tax = _tax_values(workbook)
+    market: dict[str,object] = {'AL3':batch_gate(stable_parameters=stable_parameters)}
+    _context(lambda address,value,_style: market.update({address:value}),tax.get,stable_parameters=stable_parameters)
+    if stable_parameters:
+        market.update(precision.authored_cells())
+    elif workbook[capture.MARKET][precision.MARKER_CELL].value is not None:
+        raise ValueError('Choose the matching stable return source and writer on purpose.')
     _require_cells(workbook,capture.MARKET,market)
     for sheet,checks in _market_checks().items():
         _require_cells(workbook,sheet,checks)
@@ -255,44 +303,74 @@ def _require_formulas(workbook: Workbook, xml: _Element) -> None:
     _result_formulas(lambda address,value,_style: result.update({address:value}))
     _require_cells(workbook,'Risk_Data',result)
     current = _current_contract()
-    for sheet in (capture.SHEET,paths_capture.DATA_SHEET):
-        _require_cells(workbook,sheet,{a:v for a,v in current.cells[sheet].items() if coordinate_to_tuple(a)[0] == 7})
-    _require_names(workbook,xml,capture.SHEET,current.native_names[capture.SHEET])
+    _require_current_capture(workbook, xml, current)
     _require_names(workbook,xml,RECEIPT_SHEET,current.native_names[RECEIPT_SHEET])
     _require_cells(workbook,RECEIPT_SHEET,current.cells[RECEIPT_SHEET])
     verify_receipt_layout(workbook,xml)
     _require_selected_inputs(workbook)
 
 
-def require_source(source: Path) -> str:
+def require_source(source: Path, *, stable_parameters: bool = False) -> str:
     """Require an unmounted, unpopulated private authoring package."""
     if source.suffix != '.xlsx':
         raise ValueError('Use the original macro-free six-state native source.')
     payload = source.read_bytes()
-    return require_source_bytes(payload)
+    return require_source_bytes(payload,stable_parameters=stable_parameters)
 
 
-def require_source_bytes(payload: bytes) -> str:
+def require_uninstalled_archive(archive: ZipFile) -> _Element:
+    """Require a macro-free native source with no old results or run controls."""
+    names = archive.namelist()
+    content = read(archive,'[Content_Types].xml')
+    wb = content.find(f'{q(CT,"Override")}[@PartName="/xl/workbook.xml"]')
+    if (wb is None or wb.get('ContentType') !=
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml'
+            or len(names) != len(set(names))
+            or any(any(part in name.lower() for part in ('vbaproject','externallink','activex')) for name in names)):
+        raise ValueError('Use the original macro-free six-state native source.')
+    for name in names:
+        if name.startswith('xl/drawings/drawing') and name.endswith('.xml'):
+            if any(item.get('macro') for item in read(archive,name).iter()):
+                raise ValueError('The private native source must remain free of run controls.')
+    xml = read(archive,'xl/workbook.xml')
+    sheets = {'Inputs',input_order.SHEET,'State Details','Tax_Tables','Risk_Data','Trial_Inputs',capture.MARKET,
+              capture.SHEET,paths_capture.DATA_SHEET,kansas_market_receipt.SHEET,RECEIPT_SHEET,DATED_SCHEDULE}
+    if not sheets.issubset(paths(archive)):
+        raise ValueError('The private native source is missing a required worksheet.')
+    require_empty_saved_targets(archive)
+    return xml
+
+
+def require_retirement_source_bytes(payload: bytes, *, mounted: bool = False) -> None:
+    """Verify the immutable combined compiler output before mounting or packaging."""
+    from oregon_combined_native import verify_contract
+
+    with ZipFile(BytesIO(payload)) as archive:
+        xml = require_uninstalled_archive(archive)
+        has_missouri = 'Missouri Retirement Receipt' in paths(archive)
+        if mounted != has_missouri:
+            raise ValueError('Use the required unmounted or assembled six-state retirement source.')
+        with closing(load_workbook(BytesIO(payload),read_only=True,keep_links=False)) as workbook:
+            result: dict[str,object] = {'Z2':RETIREMENT_SCHEMA,'Z4':ENGINE,'AA4':SOURCE_ONLY}
+            if any(workbook['Risk_Data'][cell].value is not None for cell in ('Z12','Z13','Z15')):
+                raise ValueError('The retirement source already contains an installed writer receipt.')
+            _result_formulas(lambda address,value,_style: result.update({address:value}))
+            _require_cells(workbook,'Risk_Data',result)
+            market = {'AL3':RETIREMENT_SOURCE_ONLY,**precision.authored_cells()}
+            _context(lambda cell,value,_style: market.update({cell:value}),
+                     _tax_values(workbook).get,stable_parameters=True)
+            _require_cells(workbook,capture.MARKET,market)
+            _require_current_capture(workbook, xml, _current_contract(retirement=True))
+            _require_cells(workbook,input_order.SHEET,{input_order.MARKER:RETIREMENT_EDITOR})
+            _require_selected_inputs(workbook)
+            verify_contract(workbook,xml)
+            verify_receipt_layout(workbook,xml)
+
+
+def require_source_bytes(payload: bytes, *, stable_parameters: bool = False) -> str:
     """Validate the original source bytes before installing any native writer."""
     with ZipFile(BytesIO(payload)) as archive:
-        names = archive.namelist()
-        content = read(archive,'[Content_Types].xml')
-        wb = content.find(f'{q(CT,"Override")}[@PartName="/xl/workbook.xml"]')
-        if (wb is None or wb.get('ContentType') !=
-                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml'
-                or len(names) != len(set(names))
-                or any(any(part in name.lower() for part in ('vbaproject','externallink','activex')) for name in names)):
-            raise ValueError('Use the original macro-free six-state native source.')
-        for name in names:
-            if name.startswith('xl/drawings/drawing') and name.endswith('.xml'):
-                if any(item.get('macro') for item in read(archive,name).iter()):
-                    raise ValueError('The private native source must remain free of run controls.')
-        xml = read(archive,'xl/workbook.xml')
-        sheets = {'Inputs',input_order.SHEET,'State Details','Tax_Tables','Risk_Data','Trial_Inputs',capture.MARKET,
-                  capture.SHEET,paths_capture.DATA_SHEET,kansas_market_receipt.SHEET,RECEIPT_SHEET,DATED_SCHEDULE}
-        if not sheets.issubset(paths(archive)):
-            raise ValueError('The private native source is missing a required worksheet.')
-        require_empty_saved_targets(archive)
+        xml = require_uninstalled_archive(archive)
         with closing(load_workbook(BytesIO(payload),read_only=True,keep_links=False)) as workbook:
-            _require_formulas(workbook,xml)
+            _require_formulas(workbook,xml,stable_parameters=stable_parameters)
     return SOURCE_EDITOR
