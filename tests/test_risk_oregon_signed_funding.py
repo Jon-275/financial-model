@@ -4,10 +4,10 @@ from collections.abc import Callable, Iterable
 from dataclasses import replace
 from decimal import Decimal
 from fractions import Fraction
-from pathlib import Path
 from sys import float_info
 import unittest
 
+from legacy_risk_fixture import legacy_risk_fixture
 from risk_engine.funding import FundingInputs
 from risk_engine.oregon_funding import OregonCandidatePricer
 from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
@@ -21,8 +21,7 @@ class OregonSignedFundingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Read federal rules from the tracked fictional workbook."""
-        path = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
-        with Workbook(path) as book:
+        with Workbook(legacy_risk_fixture(use_override=False)) as book:
             cells = {cell.coordinate: cell.value for row in book['Tax_Tables'].iter_rows()
                      for cell in row if type(cell.value) in (int, float)}
         cls.tables = TaxTables.from_cells(cells, state_policy=FLORIDA_POLICY)
