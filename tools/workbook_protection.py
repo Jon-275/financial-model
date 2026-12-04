@@ -112,6 +112,25 @@ def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = Fals
     return set()
 
 
+def require_locked_default_format(styles: ET._Element) -> None:
+    """Require a locked style for worksheets whose cells use the default format."""
+    formats, inherited = styles.find(X + 'cellXfs'), styles.find(X + 'cellStyleXfs')
+    if formats is None or not len(formats) or inherited is None:
+        raise ValueError('The workbook needs its original default cell format.')
+    reference = formats[0].get('xfId', '0')
+    if not reference.isdecimal() or int(reference) >= len(inherited):
+        raise ValueError('The default cell style has an invalid inherited format.')
+    defaults = (formats[0].find(X + 'protection'), inherited[int(reference)].find(X + 'protection'))
+    if any(style is not None and style.get('locked', '1') not in ('1', 'true') for style in defaults):
+        raise ValueError('The workbook needs a locked default cell format.')
+
+
+def uses_default_worksheet_format(sheet: ET._Element) -> bool:
+    """Check that cells and their row and column defaults use format zero."""
+    return all(node.get(attribute) in (None, '0') for tag, attribute in (('c', 's'), ('row', 's'), ('col', 'style'))
+               for node in sheet.iter(X + tag))
+
+
 class WorksheetProtection:
     def __init__(self, styles):
         self.xfs = styles.find(X + 'cellXfs')
