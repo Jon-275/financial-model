@@ -22,7 +22,9 @@ from published_tax import FEDERAL_STANDARD_DEDUCTIONS_2027
 from risk_engine.missouri_annual import MissouriAnnualSettlement
 from risk_engine.missouri_exact_cash import CashAmount, FINE_PER_CENT, _DOLLAR_UNIT
 from risk_engine.missouri_ordered_inputs import _tables
-from risk_engine.missouri_tax_forecast import Missouri2032JointPolicy, Missouri2033JointPolicy, MissouriLaterJointPolicy
+from risk_engine.missouri_tax_forecast import (
+    Missouri2032JointPolicy, Missouri2033JointPolicy, MissouriLaterJointPolicy, MissouriLaterSinglePolicy,
+)
 from risk_engine.tax import TaxTables
 
 
@@ -37,7 +39,7 @@ class _JointCashInputs:
     """Inputs shared by the privately audited 2032 and 2033 worksheet layouts."""
 
     annual: MissouriAnnualSettlement
-    policy: Missouri2032JointPolicy | Missouri2033JointPolicy | MissouriLaterJointPolicy
+    policy: Missouri2032JointPolicy | Missouri2033JointPolicy | MissouriLaterJointPolicy | MissouriLaterSinglePolicy
     source_digest: str
     traditional_owner: int
     requested_access: Decimal
@@ -99,26 +101,29 @@ def _joint_cash_sheets(
     case_sheet, tax_sheet, search_sheet, cash_sheet = sheets
     annual, policy = inputs.annual, inputs.policy
     opening = annual.opening
+    joint = opening.filing == 'MFJ'
+    profile = 'Joint' if joint else 'Single'
+    owners = tuple(member.owner_number for member in opening.owners)
     year, owner = opening.year, inputs.traditional_owner
     evidence = evidence or {}
     input_links, prior_cash_links = input_links or {}, prior_cash_links or {}
     balance = opening.owners[owner - 1].balance
     access = int(min(balance, inputs.requested_access).scaleb(2))
-    spans = _worksheet_path_pricing(policy, tables, annual, access, seniors=(1, 2), split_cash=True).spans
+    spans = _worksheet_path_pricing(policy, tables, annual, access, seniors=owners, split_cash=True).spans
     required = None
     if 'B36' in input_links:
         # Precompute the dated chart breaks, then clip them to the live owner access and required draw.
         ceiling = min(int(inputs.requested_access.scaleb(2)), _LIMIT * 100)
         spans = _ordered_interval_pricing(
-            policy, tables, replace(annual, minimum_draw_cents=0), ceiling, confirmed_senior_owners=(1, 2),
+            policy, tables, replace(annual, minimum_draw_cents=0), ceiling, confirmed_senior_owners=owners,
         ).spans
         required = f"'{case_sheet}'!B36"
     search, span_inputs = interval_search_cells(case_sheet, tax_sheet, spans, age65_review=True,
                                                split_obligations=True, minimum_cents=required)
 
     entry: dict[str, object] = {
-        'A1': f'Private Missouri Joint {year} continuation', 'A2': 'Original source SHA-256', 'B2': inputs.source_digest,
-        'A4': 'Cash year', 'B4': year, 'A5': 'Filing profile', 'B5': 'Joint', 'A7': 'Traditional owner', 'B7': owner,
+        'A1': f'Private Missouri {profile} {year} continuation', 'A2': 'Original source SHA-256', 'B2': inputs.source_digest,
+        'A4': 'Cash year', 'B4': year, 'A5': 'Filing profile', 'B5': profile, 'A7': 'Traditional owner', 'B7': owner,
         'A16': 'Payroll tax', 'B16': 0, 'A20': 'Current bills',
         'A22': f'Reviewed {year - 2} MAGI in cents', 'B22': int(inputs.prior_magi.scaleb(2)),
         'A24': 'Living costs before inflation in cents', 'B24': int(inputs.living_spending.scaleb(2)),
@@ -131,7 +136,7 @@ def _joint_cash_sheets(
     }
     entry.update(evidence)
     dollars: dict[str, object] = {}
-    for col, member in zip('BC', opening.owners, strict=True):
+    for col, member in zip('BC'[:len(owners)], opening.owners, strict=True):
         entry.update({f'{col}10': member.age, f'{col}11': 0, f'{col}40': 1})
         entry[f'{col}31'] = int(member.balance.scaleb(2))
         entry[f'{col}32'] = access if member.owner_number == owner else 0
@@ -149,8 +154,10 @@ def _joint_cash_sheets(
         if cell in input_links else
         _guard(f'{ref}{cell}', value) if isinstance(value, (str, int))
         else f'AND(NOT(_xlfn.ISFORMULA({ref}{cell})),ISNUMBER({ref}{cell}),{ref}{cell}={value})'
-        for cell, value in approved.items() if indexed_bills is None or cell != 'B28'
+        for cell, value in approved.items() if indexed_bills is None or cell != 'B28' or cell not in input_links
     )
+    if not joint:
+        identity += ',' + ','.join(f'ISBLANK({ref}{cell})' for cell in ('C10', 'C11', 'C12', 'C13', 'C31', 'C32', 'C40'))
     current_bills = '=SUM(ROUND(B24*B28,0),ROUND(B25*B28,0),B26,-B27)/100'
     paid_bills = f'=ROUND({ref}B20*100,0)'
     if indexed_bills is not None:
@@ -160,8 +167,11 @@ def _joint_cash_sheets(
         entry.update({'E24': 'Indexed living costs in cents', 'F24': living,
                       'E25': 'Indexed one-time costs in cents', 'F25': dated})
         current_bills = '=SUM(F24,F25,B26,-B27)/100'
-        fixed_bills = (
+        price_link = (
             f'ISNUMBER({ref}B28)', f'{ref}B28>0', _authored_formula(f'{ref}B28', input_links['B28'], *prior_sheets),
+        ) if 'B28' in input_links else ()
+        fixed_bills = (
+            *price_link,
             _guard(f'{ref}F24', living), _guard(f'{ref}F25', dated),
             _authored_formula(f'{ref}B20', current_bills, case_sheet),
             _authored_formula(f'{cash}B18', paid_bills, case_sheet),
@@ -174,12 +184,13 @@ def _joint_cash_sheets(
 
     calc = _calculation_cells(policy.state_chart, case_sheet=case_sheet)
     tax_inputs = {cell: calc[cell] for cell in _INDEXED_FEDERAL}
-    senior_cents = FEDERAL_STANDARD_DEDUCTIONS_2027['MFJ'][1] * 100
+    senior_cents = FEDERAL_STANDARD_DEDUCTIONS_2027[opening.filing][1] * 100
     numerator, denominator = policy.federal_index.as_integer_ratio()
     if any(amount * numerator % denominator for amount in (*tax_inputs.values(), senior_cents)):
         raise ValueError(f'The {year} federal index must leave all worksheet deductions and thresholds in whole cents.')
     calc.update({cell: f'=ROUND({value}*{ref}B30,0)' for cell, value in tax_inputs.items()})
-    calc['B9'] = f'=B42+ROUND({senior_cents}*{ref}B30,0)*2'
+    deduction = 'B42' if joint else 'C42'
+    calc['B9'] = f'={deduction}+ROUND({senior_cents}*{ref}B30,0)*{len(owners)}'
     calc['B72'] = 0
     calc['A1'] = f'{year} Missouri and federal cash taxes, forecast'
     # Only check schedule inputs here. Derived taxes depend on the Ready result.
@@ -210,6 +221,11 @@ def _joint_cash_sheets(
     for row, amount in ((11, opening.cash), (16, opening.tax_payable), (17, opening.bills_payable)):
         # Linked worksheet balances use the same exact integer grid as the previous sheet.
         linked = f'B{row}' in prior_cash_links
+        if isinstance(policy, MissouriLaterSinglePolicy) and not linked:
+            grid = amount.quantize(_DOLLAR_UNIT)
+            if abs(grid - amount) > Decimal('.000000000001'):
+                raise ValueError('The reviewed Single opening exceeds the cash quote precision for the workbook.')
+            amount = grid
         precise = CashAmount.from_dollars(amount.quantize(_DOLLAR_UNIT) if linked else amount)
         carry.update({f'B{row}': precise.cents, f'C{row}': precise.remainder})
     carry_controls = ','.join(

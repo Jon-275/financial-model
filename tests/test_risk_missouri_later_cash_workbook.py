@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from decimal import Decimal
+from fractions import Fraction
 from os import environ
 from pathlib import Path
 from shutil import which
@@ -10,11 +11,12 @@ from unittest import TestCase, skipUnless
 
 from openpyxl import load_workbook
 
-from missouri_later_cash_workbook import _names, author_missouri_later_cash
+from missouri_later_cash_workbook import _names, author_missouri_later_cash, author_missouri_later_single_cash
 from missouri_later_ira import MissouriLaterCashYear
 from risk_engine.missouri_exact_cash import CashAmount, _DOLLAR_UNIT
 from test_risk_missouri_2033_joint import _SOURCES
 from test_risk_missouri_later_ira import prepare_later_path
+import test_risk_missouri_later_single as single_fixture
 from workbook_recalc import recalculate
 from xlsx_read import Workbook, scan_errors
 from xlsx_values import write_values
@@ -60,6 +62,36 @@ def verify_later_cash(path: Path, expected: tuple[MissouriLaterCashYear, ...], *
                 actual = workbook[cash][f'B{index}'].value, workbook[cash][f'C{index}'].value
                 if actual != (reference.cents, reference.remainder):
                     raise ValueError(f'The Missouri {year} split cash differs in row {index}: {actual}.')
+
+
+@skipUnless(SOFFICE, 'Use Calc for the reviewed Missouri Single worksheet')
+class MissouriLaterSingleCashWorkbookTests(TestCase):
+    def test_dated_payments_and_owner_cash_reconcile_through_first_required_draw(self) -> None:
+        """Recalculate the selected owner's funded years and refuse a changed linked budget."""
+        self.addCleanup(single_fixture.MissouriLaterSingleTests.doClassCleanups)
+        single_fixture.MissouriLaterSingleTests.setUpClass()
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source_fixture = (Path(single_fixture._DONORS) / 'single-source.xlsx' if single_fixture._DONORS
+                              else single_fixture.MissouriLaterSingleTests.generated_source)
+            source, case, observed, years = single_fixture.prepare_single_path(root, source_fixture)
+            raw = root / 'single-cash.xlsx'
+            expected = author_missouri_later_single_cash(
+                source, case, observed, years[:8], raw, baseline_inflation=Fraction(0),
+            )
+            saved = recalculate(raw, root / 'saved', root / 'profile', SOFFICE, 90)
+            verify_later_cash(saved, expected)
+            first = next(year for year in expected if year.distribution.minimum_draw_cents)
+            self.assertEqual(first.distribution.minimum_draw_cents, 367_157)
+            with Workbook(saved) as book:
+                for row in expected:
+                    inputs, _, _, _ = _names(row.rates.year)
+                    self.assertTrue(all(book[inputs][cell].value is None for cell in ('C10', 'C31', 'C32', 'C40')))
+            altered = root / 'edited-single-cash.xlsx'
+            input_sheet, _, _, _ = _names(2037)
+            write_values(raw, altered, {input_sheet: {'B24': 350_001}})
+            refused = recalculate(altered, root / 'saved', root / 'profile', SOFFICE, 90)
+            verify_later_cash(refused, expected, withheld_after=2036)
 
 
 @skipUnless(SOFFICE and _SOURCES, 'Use Calc and the reviewed fictional Missouri source and donor')
