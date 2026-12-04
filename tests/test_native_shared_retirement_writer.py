@@ -10,10 +10,13 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from openpyxl import Workbook as Author
 from pyopenvba.apps.excel import ExcelApplication
+from pyopenvba.cfb import CFB
 
 from missouri_dual_profile import MissouriFilingSource, mount_missouri_filing_pair
 from oregon_combined_native import audit_runner
-from package_macro import _runner_source, package_macro, verify_retirement_release_project
+from package_macro import (
+    _runner_source, package_macro, verify_retirement_desktop_project, verify_retirement_release_project,
+)
 from shared_cash_native_source import RETIREMENT_EDITOR, RETIREMENT_SCHEMA, require_retirement_source_bytes
 from shared_cash_retirement_writer import _gate, _trial_gate, prepare_installation
 from test_native_funding_proof_overlay import procedure
@@ -130,8 +133,18 @@ End Function
             installed = root / 'candidate.xlsm'
             source = digest(mounted)
             package_macro(mounted, installed, retirement_source_sha256=source)
-            self.assertEqual(verify_retirement_release_project(installed, source),
-                             _runner_source(False, None, ordered=True, retirement_source_sha256=source))
+            expected = _runner_source(False, None, ordered=True, retirement_source_sha256=source)
+            self.assertEqual(verify_retirement_release_project(installed, source), expected)
+            saved = root / 'desktop-save.xlsm'
+            with ZipFile(installed) as build, ZipFile(saved, 'x', ZIP_DEFLATED) as desktop:
+                vba = 'xl/vbaProject.bin'
+                project = CFB.from_bytes(build.read(vba))
+                project.add_stream_at(('VBA',), '__SRP_1a', b'Excel cache')
+                for name in build.namelist():
+                    desktop.writestr(name, project.to_bytes() if name == vba else build.read(name))
+            self.assertEqual(verify_retirement_desktop_project(saved, source), expected)
+            with self.assertRaisesRegex(ValueError, 'unexpected records'):
+                verify_retirement_release_project(saved, source)
 
     @skipUnless(FIXTURES,'Set MISSOURI_MOUNT_FIXTURES to the exact retained fictional workbook directory.')
     def test_retirement_mount_and_full_archive_installation(self) -> None:
@@ -165,5 +178,5 @@ End Function
     @skipUnless(SAVED,'Set SIX_STATE_QUALIFIED_WORKBOOK to the retained workbook with the initial runner.')
     def test_qualified_mac_artifact_has_the_reviewed_runner(self) -> None:
         """Verify the exact source and code-name links in the saved native results."""
-        runner = verify_retirement_release_project(Path(SAVED),MOUNTED)
+        runner = verify_retirement_desktop_project(Path(SAVED), MOUNTED)
         self.assertEqual(sha256(runner.encode('ascii')).hexdigest(),RUNNER_SHA256)

@@ -1775,5 +1775,5 @@ PYTHONPATH=tools:tests python -m unittest test_native_shared_retirement_writer
 ```
 
 Use `MISSOURI_MOUNT_FIXTURES` for a full retained-source replay and
-`SIX_STATE_QUALIFIED_WORKBOOK` for a separate check of the saved Mac workbook's
-VBA source and document links.
+`SIX_STATE_QUALIFIED_WORKBOOK` for a separate check of the initial runner in a raw Mac
+Excel save. Release verification still requires the exact source-built VBA.

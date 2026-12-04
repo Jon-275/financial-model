@@ -35,7 +35,7 @@ from state_policy import (
     WORKBOOK_STATE_POLICY_SCHEMA_CELL,
 )
 from state_policy_runner import state_policy_runner_source, verify_pairing
-from vba_declarations import audit_vba_declarations
+from vba_declarations import audit_vba_declarations, desktop_vba
 from xlsx_values import X, sheet_parts
 from vba_installation import MACRO_TYPE, WORKBOOK_TYPE, verify_installation_tree
 
@@ -216,14 +216,20 @@ def verify_project(
     _audit_modules(path, expected, expected_runner, source_name)
 
 
-def _audit_modules(path: str | Path, expected: set[str], expected_runner: str, source_name: str) -> None:
+def _audit_modules(path: str | Path, expected: set[str], expected_runner: str, source_name: str, *,
+                   excel_saved: bool = False) -> None:
     """Keep the approved runner, document modules and library references exact."""
     with ExcelFile(path) as workbook:
         modules = workbook.vba_modules()
         if set(modules) != expected or workbook.forms():
             raise ValueError('The VBA project contains unexpected modules or forms.')
         runner = modules.pop(MODULE)
-        if runner.splitlines() != expected_runner.splitlines():
+        if excel_saved:
+            options = {'ordered': True, 'shared': True, 'retirement': True}
+            equal = desktop_vba(runner, **options) == desktop_vba(expected_runner, **options)
+        else:
+            equal = runner.splitlines() == expected_runner.splitlines()
+        if not equal:
             raise ValueError(f'The embedded runner differs from its {source_name} source.')
         audit_vba_declarations(runner)
         for source in modules.values():
@@ -323,14 +329,23 @@ def _vba_codenames(archive: ZipFile) -> dict[str, str]:
     return codenames
 
 
-def verify_retirement_release_project(path: str | Path, source_sha256: str) -> str:
-    """Verify the approved VBA source in a release workbook with saved results."""
+def _verify_retirement_project(path: str | Path, source_sha256: str, *, excel_saved: bool) -> str:
     expected_runner = _runner_source(False, None, ordered=True, retirement_source_sha256=source_sha256)
     with ZipFile(path) as archive:
         expected = {MODULE, *_vba_codenames(archive).values()}
-        audit_project_metadata(archive.read('xl/vbaProject.bin'), expected)
-    _audit_modules(path, expected, expected_runner, 'six-state retirement release')
+        audit_project_metadata(archive.read('xl/vbaProject.bin'), expected, excel_saved=excel_saved)
+    _audit_modules(path, expected, expected_runner, 'six-state retirement release', excel_saved=excel_saved)
     return expected_runner
+
+
+def verify_retirement_release_project(path: str | Path, source_sha256: str) -> str:
+    """Verify and return the exact runner from a reviewed six-state build."""
+    return _verify_retirement_project(path, source_sha256, excel_saved=False)
+
+
+def verify_retirement_desktop_project(path: str | Path, source_sha256: str) -> str:
+    """Verify a raw Excel save, allowing the known Excel cache records and recasing."""
+    return _verify_retirement_project(path, source_sha256, excel_saved=True)
 
 
 def verify_released_project(path: str | Path) -> None:
