@@ -61,7 +61,8 @@ def write_context(put: Callable[[str, str, str], None], tax_value: Callable[[str
                   with_state_policy: bool = False, with_filing_identity: bool = False,
                   with_multi_state_runtime: bool = False, with_state_filing_runtime: bool = False,
                   with_state_catalog: bool = False, shared_catalog: bool = False, marketplace: bool = False,
-                  kansas: bool = False, kansas_invested: bool = False) -> int:
+                  kansas: bool = False, kansas_invested: bool = False,
+                  additional_refs: tuple[tuple[str, str], ...] = ()) -> int:
     """Write the complete authored formula graph for the market assumption record."""
     if with_multi_state_runtime and (not with_state_policy or with_filing_identity):
         raise ValueError('The multi-state risk runtime requires the state policy without a filing identity.')
@@ -136,6 +137,7 @@ def write_context(put: Callable[[str, str, str], None], tax_value: Callable[[str
         if kansas_invested:
             refs.append(('Kansas brokerage confirmation',
                          f'IF({selected},Inputs!$B${state_catalog.KANSAS_BASIS_ROW},"")'))
+    refs.extend(additional_refs)
     if with_filing_identity or with_state_filing_runtime:
         refs.extend(FILING_CONTEXT_REFS)
     if with_state_policy:

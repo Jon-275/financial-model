@@ -56,6 +56,15 @@ QUALIFIED_STATES = ('CA', 'FL', 'TX', 'KS')
 VALID_STATES = (*QUALIFIED_STATES, 'OR', 'MO')
 _STATE = 'Inputs!$B$136'
 _FISCAL_READY = 'IF(AL6="OK",AL4,AL6)'
+EDITABLE_MISSOURI_POLICY = 'Missouri_Policy'
+EDITABLE_MISSOURI_POLICY_VERSION = 'missouri-editable-policy-v1'
+_MO_POLICY_VERSION = f"'{EDITABLE_MISSOURI_POLICY}'!$B$2"
+_MO_POLICY_READY = f"'{EDITABLE_MISSOURI_POLICY}'!$B$4"
+EDITABLE_MISSOURI_GUARD = (
+    f'IFERROR(AND(NOT(_xlfn.ISFORMULA({_MO_POLICY_VERSION})),'
+    f'EXACT({_MO_POLICY_VERSION},"{EDITABLE_MISSOURI_POLICY_VERSION}"),'
+    f'_xlfn.ISFORMULA({_MO_POLICY_READY}),ISLOGICAL({_MO_POLICY_READY}),{_MO_POLICY_READY}),FALSE())'
+)
 _QUALIFIED = ','.join(f'EXACT({_STATE},"{state}")' for state in QUALIFIED_STATES)
 _SOURCE_OR_MOUNTED = ','.join(f'EXACT(\'Plan Inputs\'!$J$1,"{value}")' for value in (SOURCE_EDITOR, MOUNTED_EDITOR))
 AL3 = (
@@ -78,7 +87,7 @@ def batch_gate(*, stable_parameters: bool = False) -> str:
 
 
 def _context(put: Callable[[str, object, str], None], tax_value: Callable[[str], object], *,
-             stable_parameters: bool = False) -> None:
+             stable_parameters: bool = False, editable_missouri: bool = False) -> None:
     """Reuse the complete typed field list under the independent private identity."""
     former = f'="{ORDERED_FIVE_STATE_INVESTED_NATIVE_CONTEXT}"'
     prefix = precision.CONTEXT_PREFIX if stable_parameters else CONTEXT_PREFIX
@@ -93,8 +102,10 @@ def _context(put: Callable[[str, object, str], None], tax_value: Callable[[str],
             value = input_order.entry_checks(value)
         put(address, value, style)
 
+    refs = (('Missouri editable policy', f'IF(EXACT({_STATE},"MO"),{_MO_POLICY_VERSION},"")'),) if editable_missouri else ()
     capture.write_context(typed,tax_value,with_state_policy=True,with_state_filing_runtime=True,
-                        with_state_catalog=True,shared_catalog=True,marketplace=True,kansas=True,kansas_invested=True)
+                        with_state_catalog=True,shared_catalog=True,marketplace=True,kansas=True,kansas_invested=True,
+                        additional_refs=refs)
 
 
 def _result_formulas(put: Callable[[str, object, str], None]) -> None:
@@ -117,8 +128,17 @@ def _signatures(put: Callable[[str, str, object, str], None]) -> None:
             put(sheet,f'{column}7','='+capture.CONTEXT,'report_caption')
 
 
+def _editable_missouri_market_prefix() -> str:
+    """Require the live Missouri policy and the ordinary household and market checks."""
+    inspection = native_risk.filing_inspection_formula(with_state_policy=True, with_irmaa_history=True)[1:]
+    inspection = input_order.editor_instructions(input_order.entry_checks(inspection))
+    state = f'EXACT({_STATE},"MO")'
+    ready = f'AND({EDITABLE_MISSOURI_GUARD},EXACT(Trial_Inputs!$B$136,"MO"),Inputs!$B$129="OK")'
+    return f'=IF({state},IF({ready},{inspection},"Review the Missouri plan and tax inputs."),'
+
+
 def configure(model: ModuleType, baseline: Workbook, *, stable_parameters: bool = False,
-              retirement: bool = False) -> None:
+              retirement: bool = False, editable_missouri: bool = False) -> None:
     """Prepare capture data and state gates without adding controls or a writer."""
     def tax_value(address: str) -> object:
         """Use the final authored tax field or its original template value."""
@@ -126,17 +146,24 @@ def configure(model: ModuleType, baseline: Workbook, *, stable_parameters: bool 
         return cells[address] if address in cells else baseline['Tax_Tables'][address].value
 
     schema = RETIREMENT_SCHEMA if retirement else SCHEMA
+    if editable_missouri and not retirement:
+        raise ValueError('Select the six-state retirement source for editable Missouri.')
     if model.cells['Risk_Data'].get('Z2') != schema or (retirement and not stable_parameters):
         raise ValueError('Build the matching private cash calculations before the native source.')
     configure_receipt(model)
     _context(lambda address,value,style: model.put(capture.MARKET,address,value,style),tax_value,
-             stable_parameters=stable_parameters)
+             stable_parameters=stable_parameters, editable_missouri=editable_missouri)
     _result_formulas(lambda address,value,style: model.put('Risk_Data',address,value,style))
     _signatures(model.put)
     gate = RETIREMENT_SOURCE_ONLY if retirement else batch_gate(stable_parameters=stable_parameters)
     model.put(capture.MARKET,'AL3',gate,'report_caption')
     if stable_parameters:
         precision.configure(model)
+    if editable_missouri:
+        prior = model.cells[capture.MARKET]['AL4']
+        if not isinstance(prior, str) or not prior.startswith('='):
+            raise ValueError('Use the existing annual trial validation for the six-state source.')
+        model.put(capture.MARKET, 'AL4', f'{_editable_missouri_market_prefix()}{prior[1:]})', 'report_caption')
     model.put(input_order.SHEET,input_order.MARKER,RETIREMENT_EDITOR if retirement else SOURCE_EDITOR,'note')
     model.put('Risk_Data','AA4',SOURCE_ONLY,'report_caption')
 
@@ -366,10 +393,32 @@ def _require_mounted_missouri_locks(archive: ZipFile, xml: _Element) -> None:
             raise ValueError(f'The assembled Missouri calculation sheet {name} must stay hidden and locked.')
 
 
-def require_retirement_source_bytes(payload: bytes, *, mounted: bool = False) -> None:
+def require_editable_missouri_policy(workbook: Workbook, archive: ZipFile, xml: _Element) -> None:
+    """Keep editable Missouri on the common workbook without any prepared case bank."""
+    files = paths(archive)
+    if (RETIREMENT_RECEIPT in files or any(re.fullmatch(r'M[JS] [0-9]{3}', name.upper()) for name in files)
+            or EDITABLE_MISSOURI_POLICY not in files):
+        raise ValueError('The editable Missouri workbook needs its own live policy and no prepared cases.')
+    tab = xml.find(f'{{*}}sheets/{{*}}sheet[@name="{EDITABLE_MISSOURI_POLICY}"]')
+    sheet = read(archive, files[EDITABLE_MISSOURI_POLICY])
+    protection = sheet.find(x('sheetProtection'))
+    if (tab is None or tab.get('state') not in ('hidden', 'veryHidden') or protection is None
+            or protection.get('sheet') not in ('1', 'true') or sheet.find(x('protectedRanges')) is not None):
+        raise ValueError('Protect and hide the editable Missouri policy.')
+    _require_cells(workbook, EDITABLE_MISSOURI_POLICY, {'B2': EDITABLE_MISSOURI_POLICY_VERSION})
+    if workbook[EDITABLE_MISSOURI_POLICY]['B4'].data_type != 'f':
+        raise ValueError('The editable Missouri policy needs a live admission formula.')
+    status = workbook[capture.MARKET]['AL4'].value
+    if not isinstance(status, str) or not status.startswith(_editable_missouri_market_prefix()):
+        raise ValueError('Use the common household and risk checks for the editable Missouri trial.')
+
+
+def require_retirement_source_bytes(payload: bytes, *, mounted: bool = False, editable_missouri: bool = False) -> None:
     """Verify the immutable combined compiler output before mounting or packaging."""
     from oregon_combined_native import verify_contract
 
+    if mounted and editable_missouri:
+        raise ValueError('An editable Missouri source cannot include prepared cases.')
     with ZipFile(BytesIO(payload)) as archive:
         xml = require_uninstalled_archive(archive)
         has_missouri = RETIREMENT_RECEIPT in paths(archive)
@@ -378,6 +427,8 @@ def require_retirement_source_bytes(payload: bytes, *, mounted: bool = False) ->
         if mounted:
             _require_mounted_missouri_locks(archive, xml)
         with closing(load_workbook(BytesIO(payload),read_only=True,keep_links=False)) as workbook:
+            if editable_missouri:
+                require_editable_missouri_policy(workbook, archive, xml)
             result: dict[str,object] = {'Z2':RETIREMENT_SCHEMA,'Z4':ENGINE,'AA4':SOURCE_ONLY}
             if any(workbook['Risk_Data'][cell].value is not None for cell in ('Z12','Z13','Z15')):
                 raise ValueError('The retirement source already contains an installed writer receipt.')
@@ -385,7 +436,7 @@ def require_retirement_source_bytes(payload: bytes, *, mounted: bool = False) ->
             _require_cells(workbook,'Risk_Data',result)
             market = {'AL3':RETIREMENT_SOURCE_ONLY,**precision.authored_cells()}
             _context(lambda cell,value,_style: market.update({cell:value}),
-                     _tax_values(workbook).get,stable_parameters=True)
+                     _tax_values(workbook).get,stable_parameters=True,editable_missouri=editable_missouri)
             _require_cells(workbook,capture.MARKET,market)
             _require_current_capture(workbook, xml, _current_contract(retirement=True))
             _require_cells(workbook,input_order.SHEET,{input_order.MARKER:RETIREMENT_EDITOR})
