@@ -60,6 +60,17 @@ def authored_value(value: object) -> object:
     return value
 
 
+def build_checkout_donors(prepared: Path, root: Path):
+    """Build each fictional donor and retain the inputs for the independent oracle."""
+    for profile in ('Single', 'Joint'):
+        nominal, _, named, request = author_dated_and_named(prepared, root, profile)
+        years = retirement_years(request._fixed._case, single=profile == 'Single')
+        raw = root / f'{profile.lower()}-native.xlsx'
+        stage_missouri_live_retirement(nominal, named, request, years, raw,
+                                       named_sha256=digest(named), end_age=75)
+        yield MissouriFilingSource(raw, digest(raw)), nominal, request, years
+
+
 def expected_receipt_routes() -> str:
     """Describe the two workbook slots and the empty fallback for their receipt."""
     choice = "'Plan Inputs'!B4"
@@ -91,15 +102,7 @@ class MissouriDualProfileGuards(TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             prepared = build_prepared_source(root)
-            donors = []
-            for profile in ('Single', 'Joint'):
-                nominal, _, named, request = author_dated_and_named(prepared, root, profile)
-                years = retirement_years(request._fixed._case, single=profile == 'Single')
-                raw = root / f'{profile.lower()}-native.xlsx'
-                stage_missouri_live_retirement(nominal, named, request, years, raw,
-                                               named_sha256=digest(named), end_age=75)
-                donors.append(MissouriFilingSource(raw, digest(raw)))
-
+            donors = [donor for donor, *_ in build_checkout_donors(prepared, root)]
             mounted = root / 'mounted.xlsx'
             mount_missouri_filing_pair(
                 prepared, *donors, mounted, approved_common_sha256=digest(prepared), retirement=True,
