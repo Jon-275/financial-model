@@ -60,6 +60,7 @@ EDITABLE_MISSOURI_POLICY = 'Missouri_Policy'
 EDITABLE_MISSOURI_POLICY_VERSION = 'missouri-editable-policy-v1'
 _MO_POLICY_VERSION = f"'{EDITABLE_MISSOURI_POLICY}'!$B$2"
 _MO_POLICY_READY = f"'{EDITABLE_MISSOURI_POLICY}'!$B$4"
+_MO_MARKET_CHECK = 'AL7'
 EDITABLE_MISSOURI_GUARD = (
     f'IFERROR(AND(NOT(_xlfn.ISFORMULA({_MO_POLICY_VERSION})),'
     f'EXACT({_MO_POLICY_VERSION},"{EDITABLE_MISSOURI_POLICY_VERSION}"),'
@@ -129,12 +130,16 @@ def _signatures(put: Callable[[str, str, object, str], None]) -> None:
 
 
 def _editable_missouri_market_prefix() -> str:
+    """Dispatch Missouri without expanding the existing gate past Excel's formula limit."""
+    return f'=IF(EXACT({_STATE},"MO"),{_MO_MARKET_CHECK},'
+
+
+def _editable_missouri_market_check() -> str:
     """Require the live Missouri policy and the ordinary household and market checks."""
     inspection = native_risk.filing_inspection_formula(with_state_policy=True, with_irmaa_history=True)[1:]
     inspection = input_order.editor_instructions(input_order.entry_checks(inspection))
-    state = f'EXACT({_STATE},"MO")'
     ready = f'AND({EDITABLE_MISSOURI_GUARD},EXACT(Trial_Inputs!$B$136,"MO"),Inputs!$B$129="OK")'
-    return f'=IF({state},IF({ready},{inspection},"Review the Missouri plan and tax inputs."),'
+    return f'=IF({ready},{inspection},"Review the Missouri plan and tax inputs.")'
 
 
 def configure(model: ModuleType, baseline: Workbook, *, stable_parameters: bool = False,
@@ -160,10 +165,12 @@ def configure(model: ModuleType, baseline: Workbook, *, stable_parameters: bool 
     if stable_parameters:
         precision.configure(model)
     if editable_missouri:
-        prior = model.cells[capture.MARKET]['AL4']
-        if not isinstance(prior, str) or not prior.startswith('='):
-            raise ValueError('Use the existing annual trial validation for the six-state source.')
+        market = model.cells[capture.MARKET]
+        prior = market['AL4']
+        if not isinstance(prior, str) or not prior.startswith('=') or _MO_MARKET_CHECK in market:
+            raise ValueError('Use the existing annual trial validation and an empty Missouri check cell.')
         model.put(capture.MARKET, 'AL4', f'{_editable_missouri_market_prefix()}{prior[1:]})', 'report_caption')
+        model.put(capture.MARKET, _MO_MARKET_CHECK, _editable_missouri_market_check(), 'report_caption')
     model.put(input_order.SHEET,input_order.MARKER,RETIREMENT_EDITOR if retirement else SOURCE_EDITOR,'note')
     model.put('Risk_Data','AA4',SOURCE_ONLY,'report_caption')
 
@@ -411,6 +418,7 @@ def require_editable_missouri_policy(workbook: Workbook, archive: ZipFile, xml: 
     status = workbook[capture.MARKET]['AL4'].value
     if not isinstance(status, str) or not status.startswith(_editable_missouri_market_prefix()):
         raise ValueError('Use the common household and risk checks for the editable Missouri trial.')
+    _require_cells(workbook, capture.MARKET, {_MO_MARKET_CHECK: _editable_missouri_market_check()})
 
 
 def require_retirement_source_bytes(payload: bytes, *, mounted: bool = False, editable_missouri: bool = False) -> None:

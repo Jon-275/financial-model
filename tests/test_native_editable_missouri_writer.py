@@ -10,8 +10,8 @@ from openpyxl import Workbook
 from package_macro import _runner_source
 from package_model import read
 from shared_cash_native_source import (
-    EDITABLE_MISSOURI_POLICY, EDITABLE_MISSOURI_POLICY_VERSION, _context, _editable_missouri_market_prefix,
-    require_editable_missouri_policy,
+    EDITABLE_MISSOURI_POLICY, EDITABLE_MISSOURI_POLICY_VERSION, _context, _editable_missouri_market_check,
+    _editable_missouri_market_prefix, require_editable_missouri_policy,
 )
 from shared_cash_retirement_writer import _gate, _trial_gate, prepare_installation
 from test_native_funding_proof_overlay import procedure
@@ -32,7 +32,8 @@ class EditableMissouriWriterTests(TestCase):
         self.assertIn('CommonCapture', selected)
         self.assertIn("'Missouri_Policy'!$B$4", selected)
         self.assertNotIn('Missouri Retirement Receipt', selected)
-        trial = _editable_missouri_market_prefix()
+        self.assertEqual(_editable_missouri_market_prefix(), '=IF(EXACT(Inputs!$B$136,"MO"),AL7,')
+        trial = _editable_missouri_market_check()
         for check in ('Trial_Inputs!$B$136', 'Inputs!$B$129', 'Risk_Settings!B29', 'AL5="OK"'):
             self.assertIn(check, trial)
 
@@ -79,6 +80,7 @@ class EditableMissouriWriterTests(TestCase):
             policy['B2'], policy['B4'] = EDITABLE_MISSOURI_POLICY_VERSION, '=TRUE()'
             market = book.create_sheet('Market_Paths')
             market['AL4'] = _editable_missouri_market_prefix() + '"OTHER")'
+            market['AL7'] = _editable_missouri_market_check()
 
             def verify() -> None:
                 """Inspect the actual zipped sheet controls through the source guard."""
@@ -98,6 +100,10 @@ class EditableMissouriWriterTests(TestCase):
             policy.sheet_state = 'hidden'
             market['AL4'] = '=TRUE()'
             with self.assertRaisesRegex(ValueError, 'household and risk checks'):
+                verify()
+            market['AL4'] = _editable_missouri_market_prefix() + '"OTHER")'
+            market['AL7'] = 'OK'
+            with self.assertRaisesRegex(ValueError, 'Market_Paths!AL7'):
                 verify()
             book.create_sheet('MS 001')
             with self.assertRaisesRegex(ValueError, 'no prepared cases'):
