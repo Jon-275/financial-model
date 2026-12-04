@@ -1762,3 +1762,18 @@ native writer is attached.
 With Calc, the test reconciles both filing profiles through age 105.
 The shared VBA foundation handles California, Florida, Texas and Kansas.
 The separate retirement installer adds the protected Oregon and Missouri routes.
+
+For the combined retirement source, author with
+`--test-ordered-six-state-retirement-native-source`. Use
+`mount_missouri_filing_pair(..., retirement=True)` with the two approved
+donor digests and the exact macro-free source digest. The final packaging
+command uses the digest of the mounted workbook.
+
+```sh
+python tools/package_macro.py "$mounted" "$candidate" --retirement-source-sha256 "$mounted_sha256"
+PYTHONPATH=tools:tests python -m unittest test_native_shared_retirement_writer
+```
+
+Use `MISSOURI_MOUNT_FIXTURES` for a full retained-source replay and
+`SIX_STATE_QUALIFIED_WORKBOOK` for a separate check of the saved Mac workbook's
+VBA source and document links.

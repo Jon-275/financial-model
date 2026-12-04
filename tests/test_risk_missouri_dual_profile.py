@@ -71,6 +71,15 @@ def build_checkout_donors(prepared: Path, root: Path):
         yield MissouriFilingSource(raw, digest(raw)), nominal, request, years
 
 
+def mount_checkout_profiles(root: Path) -> tuple[Path, Path, list[MissouriFilingSource]]:
+    """Author and attach both complete fictional filing donors from checkout."""
+    prepared = build_prepared_source(root)
+    donors = [donor for donor, *_ in build_checkout_donors(prepared, root)]
+    mounted = root / 'mounted.xlsx'
+    mount_missouri_filing_pair(prepared, *donors, mounted, approved_common_sha256=digest(prepared), retirement=True)
+    return prepared, mounted, donors
+
+
 def expected_receipt_routes() -> str:
     """Describe the two workbook slots and the empty fallback for their receipt."""
     choice = "'Plan Inputs'!B4"
@@ -101,12 +110,7 @@ class MissouriDualProfileGuards(TestCase):
         """Build both complete filing donors and mount them without archived inputs."""
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            prepared = build_prepared_source(root)
-            donors = [donor for donor, *_ in build_checkout_donors(prepared, root)]
-            mounted = root / 'mounted.xlsx'
-            mount_missouri_filing_pair(
-                prepared, *donors, mounted, approved_common_sha256=digest(prepared), retirement=True,
-            )
+            prepared, mounted, donors = mount_checkout_profiles(root)
             require_retirement_source_bytes(mounted.read_bytes(), mounted=True)
             with ZipFile(prepared) as source, ZipFile(mounted) as result:
                 self.assertEqual(physical_literals(result), physical_literals(source))
