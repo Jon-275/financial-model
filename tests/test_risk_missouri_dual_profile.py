@@ -99,15 +99,39 @@ class MissouriDualProfileGuards(TestCase):
                         )
                     self.assertFalse(refused.exists())
 
-            unlocked = root / 'unlocked.xlsx'
-            with ZipFile(mounted) as original, ZipFile(unlocked, 'x') as edited:
-                part = paths(original)['MS 001']
+            physical = root / 'text-lookalike.xlsx'
+            with ZipFile(prepared) as original, ZipFile(physical, 'x') as edited:
+                part = paths(original)[input_order.SHEET]
                 worksheet = read(original, part)
-                worksheet.remove(worksheet.find(x('sheetProtection')))
+                address = input_order.ENTRIES['D26']
+                cell = _cells(worksheet)[address]
+                self.assertIs(type(_literal(cell, [])), Decimal)
+                cell.set('t', 'str')
                 for name in original.namelist():
                     edited.writestr(name, pack(worksheet) if name == part else original.read(name))
-            with self.assertRaisesRegex(ValueError, 'must stay hidden and locked'):
-                require_retirement_source_bytes(unlocked.read_bytes(), mounted=True)
+            refused = root / 'refused-text-lookalike.xlsx'
+            with self.assertRaisesRegex(ValueError, 'differs from the reviewed Missouri Single inputs'):
+                mount_missouri_filing_pair(
+                    physical, *donors, refused, approved_common_sha256=digest(physical), retirement=True,
+                )
+            self.assertFalse(refused.exists())
+
+            book_part = 'xl/workbook.xml'
+            for index, alias in enumerate(('MS 001', 'ms 001')):
+                with self.subTest(alias=alias):
+                    unlocked = root / f'unlocked-{index}.xlsx'
+                    with ZipFile(mounted) as original, ZipFile(unlocked, 'x') as edited:
+                        part = paths(original)['MS 001']
+                        worksheet = read(original, part)
+                        worksheet.remove(worksheet.find(x('sheetProtection')))
+                        book = read(original, book_part)
+                        tab = book.find(f"{x('sheets')}/{x('sheet')}[@name='MS 001']")
+                        tab.set('name', alias)
+                        changed = {part: pack(worksheet), book_part: pack(book)}
+                        for name in original.namelist():
+                            edited.writestr(name, changed[name] if name in changed else original.read(name))
+                    with self.assertRaisesRegex(ValueError, 'must stay hidden and locked'):
+                        require_retirement_source_bytes(unlocked.read_bytes(), mounted=True)
 
     def test_mount_requires_approved_common_bytes_before_reading_routes(self) -> None:
         """A matching name does not authorize a replacement workbook."""

@@ -1,6 +1,6 @@
 """Typed cell and package operations for the isolated Missouri mount."""
 
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 import re
 from zipfile import ZipFile
 
@@ -25,19 +25,33 @@ def _cells(sheet: E._Element) -> dict[str, E._Element]:
 
 
 def _literal(cell: E._Element | None, strings: list[str]) -> str | Decimal | bool | None:
-    """Read a literal in its original type or reject a formula source."""
+    """Read the cell's physical type before authenticating any input."""
     if cell is None:
         return None
-    if cell.find(x('f')) is not None or cell.get('t') == 'e':
-        raise ValueError(f'Expected a literal at {cell.get("r")}.')
+    error = f'Expected a valid literal at {cell.get("r")}.'
+    if cell.find(x('f')) is not None:
+        raise ValueError(error)
     kind, stored = cell.get('t'), cell.findtext(x('v'))
-    if kind == 'b':
+    if kind == 'b' and stored in ('0', '1'):
         return stored == '1'
-    if kind == 'inlineStr':
-        return ''.join(cell.find(x('is')).itertext())
-    if kind == 's':
-        return strings[int(stored)]
-    return Decimal(stored) if stored is not None else None
+    if kind == 'str':
+        return stored
+    if kind == 'inlineStr' and (inline := cell.find(x('is'))) is not None:
+        return ''.join(inline.itertext())
+    if kind == 's' and stored is not None and re.fullmatch(r'[0-9]+', stored):
+        index = int(stored)
+        if index < len(strings):
+            return strings[index]
+    if kind in (None, 'n'):
+        if stored is None:
+            return None
+        try:
+            value = Decimal(stored)
+        except InvalidOperation:
+            raise ValueError(error) from None
+        if value.is_finite():
+            return value
+    raise ValueError(error)
 
 
 def _write(

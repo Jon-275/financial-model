@@ -347,7 +347,7 @@ def _require_mounted_missouri_locks(archive: ZipFile, xml: _Element) -> None:
     """Keep the verified Missouri receipt and owner calculations hidden and locked."""
     files = paths(archive)
     states = {tab.get('name'): tab.get('state') for tab in xml.find(x('sheets'))}
-    names = tuple(name for name in files if re.fullmatch(r'M[JS] [0-9]{3}', name))
+    names = tuple(name for name in files if re.fullmatch(r'M[JS] [0-9]{3}', name.upper()))
     styles = read(archive, 'xl/styles.xml')
     formats, inherited = styles.find(x('cellXfs')), styles.find(x('cellStyleXfs'))
     if formats is None or not len(formats) or inherited is None:
@@ -357,7 +357,7 @@ def _require_mounted_missouri_locks(archive: ZipFile, xml: _Element) -> None:
         raise ValueError('The assembled Missouri default style has an invalid inherited format.')
     defaults = (formats[0].find(x('protection')), inherited[int(reference)].find(x('protection')))
     if (any(style is not None and style.get('locked', '1') not in ('1', 'true') for style in defaults)
-            or {name[:2] for name in names} != {'MS', 'MJ'}):
+            or {name[:2].upper() for name in names} != {'MS', 'MJ'}):
         raise ValueError('The assembled Missouri calculation needs both protected profiles and a locked default style.')
     for name in (*names, RETIREMENT_RECEIPT):
         sheet = read(archive, files[name])
