@@ -252,47 +252,6 @@ class OregonSampledMedicareHorizonTests(TestCase):
                 self.assertEqual(projection[f'T{year_75}'].value, float(minimum))
                 self.assertEqual(cash[f'AX{year_75}'].value, 0)
 
-    @skipUnless(oregon.SOFFICE, 'Calc verifies the named Oregon market paths')
-    def test_named_oregon_market_paths_use_actual_retirement_cash(self) -> None:
-        """Carry the reviewed draw, longevity and medical rules across the standard selector families."""
-        with TemporaryDirectory() as directory:
-            root = Path(directory)
-            source = oregon.build(root / 'build', OPTION)
-            selectors = (2001, 2101, 2201, 2202, 2203, 2204, 2205, 2206, 2207)
-            with ThreadPoolExecutor(max_workers=2) as executor:
-                jobs = {}
-                for code in selectors:
-                    entries = sampled_medicare_fixture('single-return')
-                    entries['Inputs'].update(E53=66, E26=43500, E37=500, E108=500, E110=0, E112=0)
-                    entries['Risk_Settings'].update(B14=-.2, B5=2, B6=.99, B7=.2, B8=.2)
-                    entries['Risk_Trials']['B3'] = code
-                    jobs[code] = executor.submit(oregon.calculate, source, root, f'stress-{code}', entries, compact=False)
-                pair_tape = {}
-                for code, job in jobs.items():
-                    with self.subTest(code=code), Workbook(job.result()) as book:
-                        scan_errors(book)
-                        self.assertEqual(book[MEDICARE]['B21'].value, 'Current')
-                        self.assertTrue(book[SHEET][CAPTURE_CELL].value)
-                        periods = {2203: 39, 2204: 44, 2205: 44}.get(code, 5)
-                        self.assertEqual(book['Trial_Inputs']['B70'].value, periods)
-                        self.assertEqual(book['Risk_Trials']['C7'].value, 0)
-                        projection, cash, paths = (book[name] for name in
-                                                   ('Trial_Projection', 'Trial_Cash_Flow', 'Market_Paths'))
-                        self.assertEqual(cash[f'AM{periods+4}'].value, 'OK')
-                        if code in (2001, 2101):
-                            pair_tape[code] = tuple(paths[f'AB{row}'].value for row in range(7, 11))
-                            self.assertEqual(paths['AE8'].value > 0, code == 2101)
-                        if code in (2201, 2202, 2205):
-                            self.assertAlmostEqual(paths['F7'].value, .04 if code == 2201 else .05)
-                        if code in (2206, 2207):
-                            floor = 18000 if code == 2206 else 25000
-                            for row in range(6, 10):
-                                self.assertAlmostEqual(book['Trial_Healthcare'][f'P{row}'].value,
-                                                       floor * paths[f'I{row+1}'].value, places=7)
-                                self.assertAlmostEqual(projection[f'AW{row}'].value,
-                                                       500 * paths[f'G{row+1}'].value, places=7)
-                self.assertEqual(pair_tape[2001], pair_tape[2101])
-
     def verify_second_medicare(self, book: Workbook, funded: bool) -> None:
         """Independently solve and reconcile the actual sampled 2030 closing cash."""
         scan_errors(book)
@@ -339,6 +298,49 @@ class OregonSampledMedicareHorizonTests(TestCase):
             (p['BE9'].value, (traditional - quote.exact_traditional_draw) * (1 + market['AB10'].value)),
         ):
             self.assertAlmostEqual(actual, float(expected), places=7)
+
+
+class OregonSampledMedicareStressTests(TestCase):
+    @skipUnless(oregon.SOFFICE, 'Calc verifies the named Oregon market paths')
+    def test_named_oregon_market_paths_use_actual_retirement_cash(self) -> None:
+        """Carry the reviewed draw, longevity and medical rules across the standard selector families."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = oregon.build(root / 'build', OPTION)
+            selectors = (2001, 2101, 2201, 2202, 2203, 2204, 2205, 2206, 2207)
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                jobs = {}
+                for code in selectors:
+                    entries = sampled_medicare_fixture('single-return')
+                    entries['Inputs'].update(E53=66, E26=43500, E37=500, E108=500, E110=0, E112=0)
+                    entries['Risk_Settings'].update(B14=-.2, B5=2, B6=.99, B7=.2, B8=.2)
+                    entries['Risk_Trials']['B3'] = code
+                    jobs[code] = executor.submit(oregon.calculate, source, root, f'stress-{code}', entries, compact=False)
+                pair_tape = {}
+                for code, job in jobs.items():
+                    with self.subTest(code=code), Workbook(job.result()) as book:
+                        scan_errors(book)
+                        self.assertEqual(book[MEDICARE]['B21'].value, 'Current')
+                        self.assertTrue(book[SHEET][CAPTURE_CELL].value)
+                        periods = {2203: 39, 2204: 44, 2205: 44}.get(code, 5)
+                        self.assertEqual(book['Trial_Inputs']['B70'].value, periods)
+                        self.assertEqual(book['Risk_Trials']['C7'].value, 0)
+                        projection, cash, paths = (book[name] for name in
+                                                   ('Trial_Projection', 'Trial_Cash_Flow', 'Market_Paths'))
+                        self.assertEqual(cash[f'AM{periods+4}'].value, 'OK')
+                        if code in (2001, 2101):
+                            pair_tape[code] = tuple(paths[f'AB{row}'].value for row in range(7, 11))
+                            self.assertEqual(paths['AE8'].value > 0, code == 2101)
+                        if code in (2201, 2202, 2205):
+                            self.assertAlmostEqual(paths['F7'].value, .04 if code == 2201 else .05)
+                        if code in (2206, 2207):
+                            floor = 18000 if code == 2206 else 25000
+                            for row in range(6, 10):
+                                self.assertAlmostEqual(book['Trial_Healthcare'][f'P{row}'].value,
+                                                       floor * paths[f'I{row+1}'].value, places=7)
+                                self.assertAlmostEqual(projection[f'AW{row}'].value,
+                                                       500 * paths[f'G{row+1}'].value, places=7)
+                self.assertEqual(pair_tape[2001], pair_tape[2101])
 
 
 class OregonCommonSampledMedicareTests(TestCase):
