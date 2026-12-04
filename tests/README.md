@@ -1686,6 +1686,9 @@ calculation. The driver opens only the disposable copy with the current
 macro settings. It selects Missouri and the filing profile, saves the base
 plan, runs 1,000 pairs and 33 stresses, edits the retirement budget, saves
 the stale batch, reruns, and verifies the same report after reopening.
+The driver saves the live controls, outcome count and path IDs in
+`before.txt` and `reopened.txt` using the six-state matrix format. The
+edited market run starts from the actual `stale.xlsm` workbook.
 
 ```sh
 PYTHONPATH=tools:tests python3 tests/missouri_editable_mac.py stage "$candidate" "$spec" "$bundle"

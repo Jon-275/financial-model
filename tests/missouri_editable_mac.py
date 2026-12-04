@@ -1,6 +1,7 @@
 """Stage, run and audit editable Missouri scenarios in Excel for Mac."""
 
 from argparse import ArgumentParser
+from decimal import Decimal, InvalidOperation
 from json import loads
 from math import isfinite
 from pathlib import Path
@@ -24,7 +25,7 @@ from multi_state_native_acceptance import check_hidden_risk_results
 from native_excel_acceptance import same_saved_value
 from native_filing_desktop_acceptance import compare_retained
 from six_state_release_matrix import (
-    OUTCOMES, PAIRS, STRESSES, case_inputs, equal_package, verify_batch, verify_workbook_contents,
+    OUTCOMES, PAIRS, STRESSES, case_inputs, equal_package, observations, verify_batch, verify_workbook_contents,
 )
 from xlsx_read import Workbook, scan_errors
 from xlsx_values import X, sheet_parts, write_values
@@ -34,6 +35,7 @@ PROFILES = ('Single', 'Joint')
 BUDGET_CELL = input_order.ENTRIES['F37']
 ARTIFACTS = {'fixture': 'input.xlsm', 'base': 'base.xlsm', 'first': 'first-batch.xlsm',
              'stale': 'stale.xlsm', 'saved': 'reopened.xlsm'}
+OBSERVATIONS = ('before.txt', 'reopened.txt')
 REQUIRED_INPUTS = {f'{{{key}}}' for key in ARTIFACTS if key != 'fixture'}
 SCRIPT = Path(__file__).with_suffix('.applescript')
 
@@ -151,6 +153,27 @@ def verified_fixture(bundle: Path, profile: str) -> tuple[Path, dict]:
     return fixture, spec
 
 
+def live_observation(output: str, profile: str, seed: int) -> tuple[str, str]:
+    """Read the live matrix controls and two visible report captions from Excel."""
+    values = output.splitlines()
+    if len(values) != 13:
+        raise ValueError('Expected 11 live matrix values and two Summary captions.')
+    for index in (0, 3, 4, 7, 8, 9, 10):
+        try:
+            value = Decimal(values[index])
+        except InvalidOperation as error:
+            raise ValueError('Excel returned a nonnumeric market control.') from error
+        if not value.is_finite() or value != value.to_integral_value() or not 0 <= value < 2**32:
+            raise ValueError('Excel returned an invalid numeric market control.')
+        values[index] = str(int(value))
+    expected = ('3', 'MO', profile, str(PAIRS), str(seed), 'current', 'complete', str(OUTCOMES))
+    if (tuple(values[:8]) != expected or any(not 1 <= int(rank) <= PAIRS for rank in values[8:11])
+            or not values[11] or values[12] != 'Risk results are current.'):
+        raise ValueError('The live Excel result does not match the requested market run.')
+    return '\n'.join(values[:11]) + '\n', '\n'.join(values[11:])
+
+
+
 def run_case(bundle: Path, profile: str, excel: MissouriMacExcel) -> dict:
     """Perform the before, edit, stale, rerun and reopen sequence in native Excel."""
     fixture, spec = verified_fixture(bundle, profile)
@@ -158,7 +181,8 @@ def run_case(bundle: Path, profile: str, excel: MissouriMacExcel) -> dict:
     working = directory / f'editable-mo-{profile.lower()}-session.xlsm'
     receipt = directory / 'native.json'
     if any(path.exists() or path.is_symlink() for path in
-           (working, receipt, *(directory / ARTIFACTS[key] for key in ARTIFACTS if key != 'fixture'))):
+           (working, receipt, *(directory / ARTIFACTS[key] for key in ARTIFACTS if key != 'fixture'),
+            *(directory / name for name in OBSERVATIONS))):
         raise ValueError('Use a fresh fixture directory for each Excel run.')
     previous_pid = excel.pid()
     copy_new(fixture, working)
@@ -197,17 +221,21 @@ def run_case(bundle: Path, profile: str, excel: MissouriMacExcel) -> dict:
     snapshot('stale')
     rerun_seconds = market_run()
     snapshot('saved')
-    before = invoke('inspect')
+    before = live_observation(invoke('inspect'), profile, spec['seed'])
     invoke('close')
     if invoke('open', digest(directory / ARTIFACTS['saved'])) != response:
         raise ValueError('Reopening the exact save changed the observed macro policy.')
-    reopened = invoke('inspect')
+    reopened = live_observation(invoke('inspect'), profile, spec['seed'])
     invoke('close')
     if reopened != before or digest(working) != digest(directory / ARTIFACTS['saved']):
         raise ValueError('Reopening the exact save changed the observed Excel result.')
+    for name, (values, _) in zip(OBSERVATIONS, (before, reopened), strict=True):
+        with (directory / name).open('x', encoding='utf-8') as stream:
+            stream.write(values)
     native = {'excel_build': build, 'platform': 'mac', 'first_seconds': first_seconds,
-              'rerun_seconds': rerun_seconds, 'observation': reopened,
-              'sha256': {name: digest(directory / name) for name in ARTIFACTS.values()}}
+              'rerun_seconds': rerun_seconds, 'summary_observation': reopened[1],
+              'sha256': {name: digest(directory / name) for name in ARTIFACTS.values()},
+              'observation_sha256': {name: digest(directory / name) for name in OBSERVATIONS}}
     write_json(receipt, native)
     return native
 
@@ -252,7 +280,7 @@ def same_base(first: tuple[str, int, tuple[float, ...]], second: tuple[str, int,
                                           for before, after in zip(first[2], second[2], strict=True))
 
 
-def verify_transition(artifacts: dict[str, Path], ranked: tuple[int, ...]) -> tuple[int, str]:
+def verify_transition(artifacts: dict[str, Path]) -> tuple[int, str]:
     """Verify the visible base, stale preservation and a later completed market run."""
     for key in ('base', 'stale'):
         if vba_identity(artifacts['fixture']) != vba_identity(artifacts[key]):
@@ -274,9 +302,8 @@ def verify_transition(artifacts: dict[str, Path], ranked: tuple[int, ...]) -> tu
         if (after['Z7'].value <= before['Z7'].value or after['Z8'].value == before['Z8'].value
                 or stale['Market_Paths']['BB3'].value != after['Z8'].value):
             raise ValueError('The rerun does not belong to the edited assumptions.')
-        observation = '\n'.join(map(str, (edited[0], saved['Summary']['K22'].value,
-                                           after['Z1'].value, after['Z6'].value, *ranked)))
-    return original[1], observation
+        summary = '\n'.join((edited[0], saved['Summary']['K22'].value))
+    return original[1], summary
 
 
 def audit(bundle: Path, profile: str) -> dict:
@@ -302,9 +329,12 @@ def audit(bundle: Path, profile: str) -> dict:
             verify_workbook_contents(expected, artifacts[base_key])
             rankings[batch_key] = verify_batch(expected, artifacts[batch_key], 'MO', profile, 3, spec['seed'],
                                               fixture_inputs=values)
-    years, observed = verify_transition(artifacts, rankings['saved'])
-    if native.get('observation') != observed:
-        raise ValueError('The reopened observation differs from the saved workbook.')
+    years, summary = verify_transition(artifacts)
+    if (native.get('summary_observation') != summary
+            or native.get('observation_sha256') != {name: digest(directory / name) for name in OBSERVATIONS}):
+        raise ValueError('The recorded observations differ from the native report or observation files.')
+    before, reopened = ((directory / name).read_text(encoding='utf-8') for name in OBSERVATIONS)
+    observations(before, reopened, f'mo-{profile.lower()}', 3, spec['seed'], rankings['saved'])
     paths = {f'{{{key}}}': str(path) for key, path in artifacts.items()}
     recipe = spec['cases'][profile]['verify']
     with NamedTemporaryFile(mode='w', dir=directory, encoding='utf-8', prefix='financial-attempt-',

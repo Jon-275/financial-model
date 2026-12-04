@@ -68,8 +68,13 @@ on run argv
             end if
             if actionName is "inspect" then
                 set ranks to worksheet "Funding_Path_Data" of book
-                set positions to {(value of range "A8" of ranks) as integer, (value of range "A9" of ranks) as integer, (value of range "A10" of ranks) as integer}
-                set observed to {value of range "B8" of reportSheet, value of range "K22" of reportSheet, value of range "Z1" of riskData, value of range "Z6" of riskData} & positions
+                set activeInputs to worksheet "Inputs" of book
+                set riskSettings to worksheet "Risk_Settings" of book
+                set selectedPlan to {value of range "B4" of planEditor, value of range "B136" of activeInputs, value of range "B137" of activeInputs}
+                set marketRun to {value of range "B29" of riskSettings, value of range "B30" of riskSettings, value of range "Z1" of riskData, value of range "Z6" of riskData, value of range "AB3" of riskData}
+                set positions to {value of range "A8" of ranks, value of range "A9" of ranks, value of range "A10" of ranks}
+                set captions to {value of range "B8" of reportSheet, value of range "K22" of reportSheet}
+                set observed to selectedPlan & marketRun & positions & captions
                 set AppleScript's text item delimiters to linefeed
                 return observed as text
             end if

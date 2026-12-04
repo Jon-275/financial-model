@@ -99,9 +99,26 @@ class MissouriEditableMacTests(TestCase):
                                            'close', 'open', 'inspect', 'close'])
             self.assertEqual(set(evidence['sha256']), set(mac.ARTIFACTS.values()))
             self.assertEqual(evidence, read_json(directory / 'native.json'))
+            self.assertEqual((directory / 'before.txt').read_text(), (directory / 'reopened.txt').read_text())
+            self.assertEqual(evidence['observation_sha256'],
+                             {name: mac.digest(directory / name) for name in mac.OBSERVATIONS})
             with self.assertRaisesRegex(ValueError, 'fresh'):
                 with patch.object(mac, 'verified_fixture', return_value=(candidate, specification())):
                     mac.run_case(directory, 'Single', excel)
+
+    def test_live_observation_checks_route_seed_and_outcome_count(self) -> None:
+        """Keep real native controls in the matrix format and reject altered receipts."""
+        requested = ['3', 'MO', 'Single', '1.000E+3', '4.294967295E+9', 'current', 'complete',
+                     '2.033E+3', '5', '6', '7', 'Visible base result', 'Risk results are current.']
+        matrix, summary = mac.live_observation('\n'.join(requested), 'Single', 2**32 - 1)
+        self.assertEqual(matrix.splitlines(), ['3', 'MO', 'Single', '1000', '4294967295',
+                                               'current', 'complete', '2033', '5', '6', '7'])
+        self.assertEqual(summary.splitlines(), requested[-2:])
+        for index, value in ((1, 'FL'), (3, 'NaN'), (4, '4294967294'), (7, '2032'), (9, '1.2')):
+            with self.subTest(index=index), self.assertRaises(ValueError):
+                changed = requested.copy()
+                changed[index] = value
+                mac.live_observation('\n'.join(changed), 'Single', 2**32 - 1)
 
     def test_changed_reopen_leaves_raw_files_without_completion_receipt(self) -> None:
         """Keep failed native attempts available for diagnosis."""
@@ -123,6 +140,7 @@ class FileExcel:
         """Prepare an empty session with an optional incorrect reopen result."""
         self.calls: list[str] = []
         self.changed_reopen = changed_reopen
+        self.profile = ''
 
     def pid(self) -> str:
         """Return one stable process identity."""
@@ -138,10 +156,13 @@ class FileExcel:
         if action == 'open':
             self.assert_open(working, args)
             return 'policy-unchanged|/Applications/Microsoft Excel.app'
+        if action == 'select':
+            self.profile, = args
         if action == 'save':
             working.write_text('captured ' + ' '.join(self.calls))
         if action == 'inspect':
-            return 'different result' if self.changed_reopen and self.calls.count('open') == 2 else 'same result'
+            caption = ('Changed result' if self.changed_reopen and self.calls.count('open') == 2 else 'Original result')
+            return f'3\nMO\n{self.profile}\n1.0E+3\n2026.0\ncurrent\ncomplete\n2033\n5\n6\n7\n{caption}\nRisk results are current.'
         return action
 
     def assert_open(self, working: Path, args: tuple[str, ...]) -> None:
