@@ -61,7 +61,13 @@ FACTS = (
 
 def context_refs() -> tuple[tuple[str, str], ...]:
     """Bind each applicable active raw fact to the saved market batch signature."""
-    return tuple((fact.label, f'IF({JURISDICTION},IF({fact.condition},{selected(fact.row)},""),"")') for fact in FACTS)
+    return tuple((fact.label, _context_expression(fact)) for fact in FACTS)
+
+
+def _context_expression(fact: Fact) -> str:
+    """Keep a blank selected cell distinct from a literal zero in a saved signature."""
+    entry = selected(fact.row)
+    return f'IF({JURISDICTION},IF({fact.condition},IF(ISBLANK({entry}),"",{entry}),""),"")'
 
 
 def _valid(fact: Fact, reference: str) -> str:
