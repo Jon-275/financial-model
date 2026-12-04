@@ -10,9 +10,10 @@ from zipfile import ZipFile
 from lxml.etree import fromstring, tostring
 from openpyxl import load_workbook
 
-from oregon_combined_native import BATCH_GUARD, CAPTURE_REF, capture_formula, verify_contract
+from oregon_combined_native import BATCH_GUARD, CAPTURE_REF, adapt_runner, capture_formula, verify_contract
 from oregon_sampled_cpi_common import CAPTURE_CELL
 from oregon_sampled_cpi_comparison import AUTOMATIC_SHEET, BATCH_INPUTS_CELL
+from package_macro import _runner_source
 from test_risk_ordered_state_catalog_preflight import build
 from xlsx_read import sheet_parts
 
@@ -31,6 +32,13 @@ class OregonCombinedNativeContractTests(TestCase):
         self.assertTrue(formula.startswith('=IF(EXACT(Inputs!$B$136,"OR"),'))
         self.assertIn(CAPTURE_REF, formula)
         self.assertTrue(formula.endswith(',IF(EXACT(Inputs!$B$136,"KS"),5,1))'))
+
+    def test_five_state_runner_cannot_bypass_private_route_guard(self) -> None:
+        """Refuse the prior shared runner before adding any Oregon transaction code."""
+        source = _runner_source(False, None, ordered=True, ordered_five_state_invested_preflight=True)
+        self.assertIn('Public Sub RunMarketRisk()', source)
+        with self.assertRaisesRegex(ValueError, 'Compose the guarded private six-state writer'):
+            adapt_runner(source)
 
     def test_installer_reader_refuses_substituted_formula(self) -> None:
         """Require exact admission and capture formulas in the authored package."""

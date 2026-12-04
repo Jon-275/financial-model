@@ -32,6 +32,7 @@ BATCH_GUARD = (f'IFERROR(AND(_xlfn.ISFORMULA({BATCH_REF}),ISLOGICAL({BATCH_REF})
 _LAST_LEDGER_ROW = 4 + OREGON_SAMPLED_PERIODS
 _FIELDS = (*details.ira_entries(EDITOR), *details.continuation_entries(EDITOR))
 _FRAGMENT = Path(__file__).with_name('vba') / 'RunnerCombinedOregon.fragment'
+_PRIVATE_ENTRY = 'Private Sub RunPrivateQualifiedMarketRisk()'
 
 
 def capture_formula(original: str) -> str:
@@ -92,11 +93,14 @@ def _constant(name: str, formula: str) -> str:
 def audit_runner(source: str) -> None:
     """Require recalculation, a current receipt, and atomic publication in that order."""
     routines = {
+        'Public Sub RunMarketRisk()': (
+            'mPrivateRoute = ReadPrivateRoute(ThisWorkbook)', 'RunPrivateQualifiedMarketRisk',
+        ),
         'Private Function CaptureTrial(': (
             'FinishTrialCalculation', 'RequireOregonTrialYears book',
             'RequireCombinedOregonCapture book, code', 'source.Calculate',
         ),
-        'Private Sub RunPrivateQualifiedMarketRisk()': (
+        _PRIVATE_ENTRY: (
             'rawCombinedOregon = ReadCombinedOregonFacts(book)', 'RequireCombinedOregonBatch book',
             'RequireCombinedOregonRelays book, rawCombinedOregon',
             'BeginOregonReceipt book, savedReceipt, context',
@@ -122,7 +126,9 @@ def audit_runner(source: str) -> None:
 
 
 def adapt_runner(source: str) -> str:
-    """Require a reviewed Oregon snapshot and independent capture for each path."""
+    """Add Oregon checks after the shared private writer installs its route guard."""
+    if source.count(_PRIVATE_ENTRY + '\n') != 1:
+        raise ValueError('Compose the guarded private six-state writer before adding Oregon.')
     marker = next((line for line in source.splitlines()
                    if line.startswith('Private Const ORDERED_OREGON_VERSION As String = ')), '')
     if not marker:
