@@ -80,12 +80,14 @@ def _changed_row(rows: tuple[tuple[object, ...], ...], index: int, column: int, 
     return (*rows[:index], (*target[:column], value, *target[column + 1:]), *rows[index + 1:])
 
 
-def fictional_named_request(root: Path, *, controls: MissouriFixedTrialControls) -> tuple[Path, Path, MissouriMarketTrials]:
+def fictional_named_request(
+    root: Path, *, controls: MissouriFixedTrialControls, retirement_budget: int = 47_000,
+) -> tuple[Path, Path, MissouriMarketTrials]:
     """Build a fresh, approved fictional Joint source and exact dated donor using the checked-in compiler."""
     shared = build(root / 'compiled', '--test-ordered-five-state-receipt-preflight')
     source, aged = root / 'joint-source.xlsx', root / 'joint-aged.xlsx'
     values = {
-        **aged_examples.JOINT_INPUTS, 'E37': 47_000,
+        **aged_examples.JOINT_INPUTS, 'E37': retirement_budget,
         'A75': 'Fictional roof repair', 'B75': 2028, 'C75': 100.01,
         'A76': 'Fictional kitchen repair', 'B76': 2029, 'C76': 125.55,
         'A77': 'Fictional 2030 repair', 'B77': 2030, 'C77': 432.10,
