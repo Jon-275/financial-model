@@ -26,7 +26,7 @@ from missouri_mount_parts import (
 from missouri_trial1_proof import CONTEXT, RECEIPT, _raw_path_formulas, _sheet_names
 from package_model import pack, paths, read, shared_strings, x
 from shared_cash_native_source import MOUNTED_EDITOR, require_retirement_source_bytes, require_source_bytes
-from workbook_protection import WorksheetProtection
+from workbook_protection import WorksheetProtection, require_locked_default_format, uses_default_worksheet_format
 
 
 _MO = 'EXACT(Inputs!$B$136,"MO")'
@@ -136,7 +136,7 @@ def _route_source(
         context = _cells(read(donor, donor_tabs[CONTEXT]))
         receipt = _cells(read(donor, donor_tabs[RECEIPT]))
         binding = _cells(read(donor, donor_tabs[AGE65_BINDING]))
-        retirement = _cells(read(donor, donor_tabs[RETIREMENT_RECEIPT]))
+        retirement_receipt = _cells(read(donor, donor_tabs[RETIREMENT_RECEIPT]))
         slot = _literal(context.get('B6'), strings)
         source, aged = (_literal(context.get(cell), strings) for cell in ('B2', 'B3'))
         if (type(slot) is not Decimal or slot != slot_required or _literal(context.get('B7'), strings) != profile
@@ -145,9 +145,9 @@ def _route_source(
                 or _literal(binding.get('B2'), strings) != source
                 or _literal(receipt.get('B2'), strings) != source or _literal(receipt.get('B3'), strings) != aged
                 or any(_literal(sheet.get(address), strings) != RETIREMENT_VERSION
-                       for sheet, address in ((context, 'B4'), (receipt, 'B4'), (retirement, 'B2')))
+                       for sheet, address in ((context, 'B4'), (receipt, 'B4'), (retirement_receipt, 'B2')))
                 or any(address not in cells or not cells[address].findtext(x('f'))
-                       for cells, addresses in ((context, ('B5', 'D5')), (retirement, ('B3', 'B4', 'B5', 'B6')))
+                       for cells, addresses in ((context, ('B5', 'D5')), (retirement_receipt, ('B3', 'B4', 'B5', 'B6')))
                        for address in addresses)):
             raise ValueError(f'The reviewed Missouri {profile} binding is incomplete.')
         plans = input_order.SHEET
@@ -194,7 +194,8 @@ def _route_source(
         sheets = {}
         for old, alias in names.items():
             sheet = read(donor, donor_tabs[old])
-            if any(cell.get('s') is not None or cell.get('t') == 's' for cell in sheet.iter(x('c'))):
+            if (not uses_default_worksheet_format(sheet)
+                    or any(cell.get('s') is not None or cell.get('t') == 's' for cell in sheet.iter(x('c')))):
                 raise ValueError('Use the unstyled private Missouri forecast tabs.')
             for cell in sheet.iter(x('f')):
                 cell.text = _retarget_formula(cell.text or '', names)
@@ -309,6 +310,8 @@ def _mount(
     shape = _raw_path_formulas(common_bytes, periods=_MARKET_PERIODS, columns=_MARKET_COLUMNS, opening=('F6',))
     with ZipFile(BytesIO(common_bytes)) as base, TemporaryDirectory(dir=output.parent) as folder:
         _no_macros(base)
+        styles = read(base, 'xl/styles.xml')
+        require_locked_default_format(styles)
         first = _route_source(base, single, 'Single', shape, 1, retirement=retirement)
         second = _route_source(base, joint, 'Joint', shape, 2, retirement=retirement)
         known = {name.casefold() for name in paths(base)}
@@ -323,11 +326,6 @@ def _mount(
         with ZipFile(receipt) as artifact:
             route = read(artifact, paths(artifact)[RETIREMENT_RECEIPT])
         mounted = {**first.sheets, **second.sheets, RETIREMENT_RECEIPT: route}
-        styles = read(base, 'xl/styles.xml')
-        formats = styles.find(x('cellXfs'))
-        default = formats[0].find(x('protection')) if formats is not None and len(formats) else None
-        if default is not None and default.get('locked') in ('0', 'false'):
-            raise ValueError('The common workbook needs a locked default format for the Missouri worksheets.')
         protection = WorksheetProtection(styles)
         for name, sheet in mounted.items():
             protection.apply(name, sheet)

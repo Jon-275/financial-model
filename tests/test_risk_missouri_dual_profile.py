@@ -4,8 +4,10 @@ from decimal import Decimal
 from hashlib import sha256
 from os import environ
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from lxml.etree import Element, SubElement
@@ -23,6 +25,7 @@ from test_risk_kansas_variable_cpi import tamper_formula
 from test_risk_missouri_retirement_reference import retirement_years
 from test_risk_missouri_retirement_source_authorization import author_dated_and_named, build_prepared_source
 from test_risk_ordered_state_catalog_preflight import build
+from workbook_protection import uses_default_worksheet_format
 from xlsx_values import write_values
 
 
@@ -55,7 +58,32 @@ def authored_value(value: object) -> object:
     return value
 
 
+def expected_receipt_routes() -> str:
+    """Describe the two workbook slots and the empty fallback for their receipt."""
+    choice = "'Plan Inputs'!B4"
+    branches = []
+    for slot, column, filing, alias in ((1, 'D', 'Single', 'MS'), (2, 'E', 'Joint', 'MJ')):
+        state, profile = (f"'Plan Inputs'!{column}{row}" for row in (9, 10))
+        formulas = ','.join(f'_xlfn.ISFORMULA({cell})' for cell in (choice, state, profile))
+        branches.append(f'''IF(AND(EXACT(Inputs!$B$136,"MO"),ISNUMBER({choice}),{choice}={slot},'''
+                        f'''EXACT({state},"MO"),EXACT({profile},"{filing}"),NOT(OR({formulas}))),'{alias}'!B6,''')
+    return ''.join(branches) + 'FALSE()))'
+
+
 class MissouriDualProfileGuards(TestCase):
+    def test_forecast_tabs_use_default_formats_at_every_level(self) -> None:
+        """Check fixed formatting on the generated private calculation sheets."""
+        sheet = Element(x('worksheet'))
+        column = SubElement(SubElement(sheet, x('cols')), x('col'), min='1', max='1')
+        row = SubElement(SubElement(sheet, x('sheetData')), x('row'), r='1')
+        cell = SubElement(row, x('c'), r='A1')
+        self.assertTrue(uses_default_worksheet_format(sheet))
+        for node, attribute in ((column, 'style'), (row, 's'), (cell, 's')):
+            node.set(attribute, '1')
+            self.assertFalse(uses_default_worksheet_format(sheet))
+            node.set(attribute, '0')
+        self.assertTrue(uses_default_worksheet_format(sheet))
+
     def test_mounts_two_strict_donors_from_checkout(self) -> None:
         """Build both complete filing donors and mount them without archived inputs."""
         with TemporaryDirectory() as directory:
@@ -81,12 +109,37 @@ class MissouriDualProfileGuards(TestCase):
                 receipt = _cells(read(result, tabs[RETIREMENT_RECEIPT]))
                 self.assertEqual(tuple(_literal(receipt[cell], []) for cell in ('D2', 'D3')),
                                  tuple(donor.sha256 for donor in donors))
-                self.assertIn('MS ', receipt['B6'].findtext(x('f')))
-                self.assertIn('MJ ', receipt['B6'].findtext(x('f')))
+                routes = re.sub(r"'(M[JS]) [0-9]{3}'!B6", r"'\1'!B6", receipt['B6'].findtext(x('f')))
+                self.assertEqual(routes, expected_receipt_routes())
                 market = _cells(read(result, tabs['Market_Paths']))
                 self.assertEqual(_literal(market['AL3'], shared_strings(result)), RETIREMENT_SOURCE_ONLY)
                 self.assertEqual(len(tabs.keys() - paths(source).keys()), 377)
                 self.assertNotIn('xl/vbaProject.bin', result.namelist())
+
+            legacy = root / 'legacy.xlsx'
+            with patch('missouri_dual_profile._require_dated_minimum') as check_minimum:
+                _mount(prepared.read_bytes(), *donors, legacy, protected_source=False)
+                check_minimum.assert_not_called()
+            self.assertTrue(legacy.exists())
+
+            formats_part = 'xl/styles.xml'
+            unlocked = root / 'unlocked-default.xlsx'
+            with ZipFile(prepared) as original, ZipFile(unlocked, 'x') as edited:
+                formats = read(original, formats_part)
+                default = formats.find(x('cellXfs'))[0]
+                inherited = formats.find(x('cellStyleXfs'))[int(default.get('xfId', '0'))]
+                protection = inherited.find(x('protection'))
+                if protection is None:
+                    protection = SubElement(inherited, x('protection'))
+                protection.set('locked', '0')
+                for name in original.namelist():
+                    edited.writestr(name, pack(formats) if name == formats_part else original.read(name))
+            refused = root / 'refused-default-style.xlsx'
+            with self.assertRaisesRegex(ValueError, 'locked default cell format'):
+                mount_missouri_filing_pair(
+                    unlocked, *donors, refused, approved_common_sha256=digest(unlocked), retirement=True,
+                )
+            self.assertFalse(refused.exists())
 
             for address in ('J6', 'U9'):
                 with self.subTest(address=address):

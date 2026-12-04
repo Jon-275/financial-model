@@ -43,6 +43,7 @@ from state_catalog import (
     ORDERED_SHARED_NATIVE_SOURCE_EDITOR as SOURCE_EDITOR,
     ORDERED_SHARED_NATIVE_SOURCE_SCHEMA as SCHEMA,
 )
+from workbook_protection import require_locked_default_format, uses_default_worksheet_format
 
 
 MOUNTED_EDITOR = 'ordered-private-six-state-native-source-v1'
@@ -348,23 +349,15 @@ def _require_mounted_missouri_locks(archive: ZipFile, xml: _Element) -> None:
     files = paths(archive)
     states = {tab.get('name'): tab.get('state') for tab in xml.find(x('sheets'))}
     names = tuple(name for name in files if re.fullmatch(r'M[JS] [0-9]{3}', name.upper()))
-    styles = read(archive, 'xl/styles.xml')
-    formats, inherited = styles.find(x('cellXfs')), styles.find(x('cellStyleXfs'))
-    if formats is None or not len(formats) or inherited is None:
-        raise ValueError('The assembled Missouri calculation needs the original workbook styles.')
-    reference = formats[0].get('xfId', '0')
-    if not reference.isdecimal() or int(reference) >= len(inherited):
-        raise ValueError('The assembled Missouri default style has an invalid inherited format.')
-    defaults = (formats[0].find(x('protection')), inherited[int(reference)].find(x('protection')))
-    if (any(style is not None and style.get('locked', '1') not in ('1', 'true') for style in defaults)
-            or {name[:2].upper() for name in names} != {'MS', 'MJ'}):
-        raise ValueError('The assembled Missouri calculation needs both protected profiles and a locked default style.')
+    require_locked_default_format(read(archive, 'xl/styles.xml'))
+    if {name[:2].upper() for name in names} != {'MS', 'MJ'}:
+        raise ValueError('The assembled Missouri calculation needs both protected profiles.')
     for name in (*names, RETIREMENT_RECEIPT):
         sheet = read(archive, files[name])
         protection = sheet.find(x('sheetProtection'))
         if (states.get(name) != 'hidden' or protection is None or protection.get('sheet') not in ('1', 'true')
                 or sheet.find(x('protectedRanges')) is not None
-                or any(cell.get('s') not in (None, '0') for cell in sheet.iter(x('c')))):
+                or not uses_default_worksheet_format(sheet)):
             raise ValueError(f'The assembled Missouri calculation sheet {name} must stay hidden and locked.')
 
 
