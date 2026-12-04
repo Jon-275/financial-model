@@ -11,6 +11,9 @@ from risk_engine.missouri_tax import (
 SHEET = 'Missouri_Policy'
 VERSION = 'missouri-editable-policy-v1'
 _POLICY = f"'{SHEET}'!"
+OWNER_QUOTE_FIELDS = (
+    'Age', 'Agi', 'Gain', 'Social', 'SocialDisability', 'StateAdditions', 'StateSubtractions', 'Public', 'Private',
+)
 
 
 def policy_cells() -> dict[str, str | float]:
@@ -66,10 +69,13 @@ def _rate_tax(amount: str, band: str, columns: str) -> str:
 def quote_fields(ref: Callable[[str], str]) -> dict[str, str]:
     """Price one Single or Joint draw from the candidate's classified federal facts.
 
-    The caller supplies owner income including the candidate draw and taxable Social Security,
-    the applicable standard deduction, and Chapter 1 tax including AMT before the net
-    premium tax credit. The caller gates public pensions to the published 2026 policy.
-    Intermediate keys are emitted in dependency order and use the same address mapper.
+    Supply each field in OWNER_QUOTE_FIELDS for Primary and Spouse. Ages are whole years.
+    Federal AGI includes the candidate draw and taxable Social Security. `SocialDisability`
+    is a Boolean for each owner. `StateAdditions` and `StateSubtractions` are separate
+    nonnegative amounts. A Single return supplies zeros and FALSE() for the spouse.
+    Supply the applicable standard deduction and Chapter 1 tax including AMT before the net
+    premium tax credit. Public pensions use the published 2026 policy. Intermediate keys
+    are emitted in dependency order and use the same address mapper.
     """
     year, joint = ref('Year'), ref('Joint')
     published = f'{year}={_POLICY}$B$6'
@@ -80,12 +86,16 @@ def quote_fields(ref: Callable[[str], str]) -> dict[str, str]:
         'MissouriPositiveGain': f'MAX(0,{ref("PrimaryGain")})+MAX(0,{ref("SpouseGain")})',
     }
     for owner in ('Primary', 'Spouse'):
-        positive_gain = f'MAX(0,{ref(f"{owner}Gain")})'
+        facts = {field: ref(f'{owner}{field}') for field in OWNER_QUOTE_FIELDS}
+        positive_gain = f'MAX(0,{facts["Gain"]})'
         gain_adjustment = f'IF({ref("MissouriPositiveGain")}=0,0,{positive_gain}*{ref("MissouriNetGain")}/{ref("MissouriPositiveGain")})'
         income[f'Missouri{owner}Agi'] = (
-            f'MAX(0,MIN({ref("MissouriFederalAgi")},{ref(f"{owner}Agi")}))-{gain_adjustment}'
+            f'MAX(0,MIN({ref("MissouriFederalAgi")},{facts["Agi"]}))+{facts["StateAdditions"]}'
+            f'-{facts["StateSubtractions"]}-{gain_adjustment}'
         )
-        income[f'Missouri{owner}Social'] = f'IF({ref(f"{owner}Age")}>={_POLICY}$K$22,{ref(f"{owner}Social")},0)'
+        income[f'Missouri{owner}Social'] = (
+            f'IF(OR({facts["Age"]}>={_POLICY}$K$22,{facts["SocialDisability"]}),{facts["Social"]},0)'
+        )
     income.update({
         'MissouriAgi': f'SUM({ref("MissouriPrimaryAgi")},{ref("MissouriSpouseAgi")})',
         'MissouriFederalDeduction': (
