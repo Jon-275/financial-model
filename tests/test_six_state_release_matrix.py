@@ -19,7 +19,8 @@ from materialize_six_state_release_spec import PATHS, TEMPLATE, materialize, por
 from materialize_six_state_release_spec import main as materialize_cli
 from prepare_report_print import freeze_saved_print_cells, report_tax_scope
 from six_state_release_matrix import (
-    CASES, EDITOR_SHEETS, checked_matrix, digest, equal_package, independent_result, observations, report_match, run_comparison,
+    CASES, EDITOR_SHEETS, checked_matrix, digest, equal_package, independent_result, observations, report_match,
+    report_workbook, run_comparison,
     validate_spec, verify_workbook_contents, worksheet_formulas, write_json,
 )
 from xlsx_read import MAIN, q, sheet_parts
@@ -220,6 +221,58 @@ class SixStateMatrixEvidenceTests(TestCase):
             write_json(bundle / 'spec.json', spec)
             with self.assertRaisesRegex(ValueError, 'Missing audited case ca-single'):
                 checked_matrix(bundle)
+
+    def test_report_publication_keeps_a_concurrent_receipt_and_removes_its_own_output(self) -> None:
+        """A competing receipt must not leave an unmatched report workbook behind."""
+        with TemporaryDirectory() as directory:
+            bundle = Path(directory)
+            candidate, output = bundle / 'candidate.xlsm', bundle / 'release.xlsm'
+            reopened = bundle / 'tx-single' / 'reopened.xlsm'
+            reopened.parent.mkdir()
+            candidate.write_bytes(b'reviewed candidate')
+            reopened.write_bytes(b'audited native save')
+            record = bundle / 'report-workbook.json'
+            verified = ({'candidate_sha256': digest(candidate)},
+                        [{'case': 'tx-single', 'artifact_sha256': {'reopened.xlsm': digest(reopened)}}])
+
+            def competing_receipt(original: Path, source: Path, cleaned: Path, example: str) -> None:
+                """Simulate another completed receipt while the temporary report is verified."""
+                self.assertEqual((original, source, example), (candidate, reopened, 'tx-single'))
+                write_json(record, {'first_report': 'preserved'})
+                cleaned.write_bytes(b'cleaned report')
+
+            with (patch('six_state_release_matrix.checked_matrix', return_value=verified),
+                  patch('six_state_release_matrix.clean_qualified_example', side_effect=competing_receipt)):
+                with self.assertRaises(FileExistsError):
+                    report_workbook(bundle, 'tx-single', output)
+            self.assertFalse(output.exists())
+            self.assertEqual(loads(record.read_bytes()), {'first_report': 'preserved'})
+
+    def test_report_publication_checks_native_bytes_again_before_writing(self) -> None:
+        """Never publish a cleaned workbook if the candidate or audited save changes."""
+        with TemporaryDirectory() as directory:
+            bundle = Path(directory)
+            candidate, output = bundle / 'candidate.xlsm', bundle / 'release.xlsm'
+            reopened = bundle / 'tx-single' / 'reopened.xlsm'
+            reopened.parent.mkdir()
+            for changed in (candidate, reopened):
+                with self.subTest(changed=changed.name):
+                    candidate.write_bytes(b'reviewed candidate')
+                    reopened.write_bytes(b'audited native save')
+                    verified = ({'candidate_sha256': digest(candidate)},
+                                [{'case': 'tx-single', 'artifact_sha256': {'reopened.xlsm': digest(reopened)}}])
+
+                    def changed_input(_candidate: Path, _source: Path, cleaned: Path, _example: str) -> None:
+                        """Change one of the sources after its initial evidence check."""
+                        changed.write_bytes(b'altered source')
+                        cleaned.write_bytes(b'cleaned report')
+
+                    with (patch('six_state_release_matrix.checked_matrix', return_value=verified),
+                          patch('six_state_release_matrix.clean_qualified_example', side_effect=changed_input)):
+                        with self.assertRaisesRegex(ValueError, 'changed during release cleanup'):
+                            report_workbook(bundle, 'tx-single', output)
+                    self.assertFalse(output.exists())
+                    self.assertFalse((bundle / 'report-workbook.json').exists())
 
     def test_report_preserves_inactive_missouri_presets_and_selection_controls(self) -> None:
         """A Texas report leaves both editable Missouri scenario presets and their controls intact."""

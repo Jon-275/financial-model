@@ -1654,7 +1654,7 @@ For every case, open its pinned disposable input in isolated Mac Excel, run 1,00
 PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py audit "$bundle" tx-single
 ```
 
-After every case passes, use a qualified example to create the public workbook. Prepare and inspect the native Summary print and the tagged PDF from that same workbook. For a tagged Calc export, use the example and bundle with both existing print commands. The print projection uses the verified saved Summary and chart data. Compare all six pages with the matched workbook and inspect the pages visually before publishing.
+After every case passes, use a qualified example to create the public workbook. The cleanup checks the saved workbook against the reviewed VBA, restores the approved VBA project, and verifies that the saved report and editing controls are intact. Prepare and inspect the native Summary print and the tagged PDF from that same workbook. For a tagged Calc export, use the example and bundle with both existing print commands. The print projection uses the verified saved Summary and chart data. Compare all six pages with the matched workbook and inspect the pages visually before publishing.
 
 ```sh
 PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py report-workbook "$bundle" tx-single "$workbook"

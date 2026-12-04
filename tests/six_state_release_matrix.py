@@ -23,6 +23,7 @@ from multi_state_native_acceptance import _completed_batch
 from native_excel_acceptance import positions, same_saved_value
 from risk_engine.paths import TrialOutcome
 from risk_engine.report import _representative_trials
+from six_state_workbook_acceptance import verify as verify_active_workbook
 from workbook_privacy import audit_package
 import workbook_metadata
 from xlsx_read import Workbook, q, scan_errors, sheet_parts
@@ -456,35 +457,62 @@ def match_recorded_report(bundle: Path, example: str, workbook: Path) -> None:
         receipt = read_json(bundle / 'report-workbook.json')
         expected = {'case': example, 'reopened_sha256': source_sha, 'workbook_sha256': release_sha}
         if receipt != expected:
-            raise ValueError('The release workbook must be the qualified example with only personal metadata removed.')
+            raise ValueError('The release workbook must match the recorded cleaned and verified example.')
     report_match(reopened, workbook)
 
 
+def clean_qualified_example(candidate: Path, source: Path, cleaned: Path, example: str) -> None:
+    """Clean one audited sample and restore its exact source-built VBA project."""
+    from package_macro import retirement_publication_project
+
+    with Workbook(candidate) as reviewed:
+        identity = reviewed['Risk_Data']['Z13']
+        source_sha256 = identity.value
+        if identity.formula is not None or not isinstance(source_sha256, str):
+            raise ValueError('The reviewed candidate needs its literal source SHA-256.')
+    project = retirement_publication_project(candidate, source, source_sha256)
+    with ZipFile(source) as original:
+        metadata = {name: etree.fromstring(original.read(name)) for name in METADATA_PARTS}
+        changes = {'xl/vbaProject.bin': project}
+        removed = workbook_metadata.clean_metadata(original, *metadata.values(), changes)
+        workbook_metadata.compact_shared_strings(original, sheet_parts(original).values(), changes)
+        changes.update({name: workbook_metadata._pack(tree) for name, tree in metadata.items()})
+        with ZipFile(cleaned, 'x', ZIP_DEFLATED, compresslevel=5) as saved:
+            for item in original.infolist():
+                if item.filename not in removed:
+                    saved.writestr(item, changes.get(item.filename, original.read(item)))
+    verify_active_workbook(cleaned, source_sha256, example)
+    report_match(source, cleaned)
+
+
 def report_workbook(bundle: Path, example: str, output: Path) -> None:
-    """Remove personal metadata from the qualified native sample without changing any report value."""
+    """Prepare a checked sample only after the complete matrix has been verified."""
+    if example not in CASES:
+        raise ValueError('Select an example from the six-state evidence matrix.')
     if output.suffix != '.xlsm' or output.exists() or output.is_symlink():
         raise ValueError('Use a new .xlsm release workbook path.')
     record = bundle / 'report-workbook.json'
     if record.exists() or record.is_symlink():
         raise ValueError('A report workbook is already recorded for this qualification bundle.')
-    checked_matrix(bundle)
+    spec, records = checked_matrix(bundle)
+    candidate = bundle / 'candidate.xlsm'
     source = bundle / example / 'reopened.xlsm'
-    with TemporaryDirectory(dir=output.parent) as scratch:
+    approved_save = next(row['artifact_sha256']['reopened.xlsm'] for row in records if row['case'] == example)
+    with TemporaryDirectory(dir=output.parent) as scratch, TemporaryDirectory(dir=bundle) as receipts:
         cleaned = Path(scratch) / 'cleaned.xlsm'
-        with ZipFile(source) as original:
-            metadata = {name: etree.fromstring(original.read(name)) for name in METADATA_PARTS}
-            changes: dict[str, bytes] = {}
-            removed = workbook_metadata.clean_metadata(original, *metadata.values(), changes)
-            workbook_metadata.compact_shared_strings(original, sheet_parts(original).values(), changes)
-            changes.update({name: workbook_metadata._pack(tree) for name, tree in metadata.items()})
-            with ZipFile(cleaned, 'x', ZIP_DEFLATED, compresslevel=5) as saved:
-                for item in original.infolist():
-                    if item.filename not in removed:
-                        saved.writestr(item, changes.get(item.filename, original.read(item)))
-        report_match(source, cleaned)
-        evidence = {'case': example, 'reopened_sha256': digest(source), 'workbook_sha256': digest(cleaned)}
+        clean_qualified_example(candidate, source, cleaned, example)
+        if digest(source) != approved_save or digest(candidate) != spec['candidate_sha256']:
+            raise ValueError('The native save or candidate changed during release cleanup.')
+        evidence = {'case': example, 'reopened_sha256': approved_save, 'workbook_sha256': digest(cleaned)}
+        pending = Path(receipts) / record.name
+        write_json(pending, evidence)
         output.hardlink_to(cleaned)
-        write_json(record, evidence)
+        try:
+            record.hardlink_to(pending)
+        except OSError:
+            if output.exists() and output.samefile(cleaned):
+                output.unlink()
+            raise
 
 
 def assemble(bundle: Path, workbook: Path, pdf: Path, example: str) -> dict:
