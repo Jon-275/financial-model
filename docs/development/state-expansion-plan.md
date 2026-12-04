@@ -4,7 +4,7 @@ Add four full-year resident state options alongside California and Florida. Keep
 
 ## Published workbook and pilot
 
-The public workbook offers California, Florida and Texas for Single and Joint households. Choose the state in **Household and plan dates** on **Plan Inputs**. Kansas, Missouri and Oregon are still in development. Windows remains unverified. [Current release](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0) · [Latest Mac matrix](#complete-mac-candidate-matrix)
+The public workbook offers California, Florida and Texas for Single and Joint households. Choose the state in **Household and plan dates** on **Plan Inputs**. Kansas, Missouri and Oregon are still in development. Windows remains unverified. [Current release](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0) · [Latest Mac matrix](#recovery-candidate-mac-qualification)
 
 | State | What has been tested | What is still needed |
 | --- | --- | --- |
@@ -39,6 +39,30 @@ The native Excel Summary printed all six pages with 324 saved Summary cells and 
 ### Corrected Mac candidate matrix
 
 The corrected candidate checks Oregon's indexed amounts before evaluating the four-decimal price limits. Its Mac qualification uses the same twelve fictional cases and independent comparisons. The [corrected replay guide](six-state-mac-release-corrected-replay.md) identifies the new candidate, source and portable inputs. The December 2 matrix above records the earlier workbook.
+
+### Recovery candidate Mac qualification
+
+On December 3, 2026, Excel for Mac 16.115.26112215 saved and reopened all twelve fictional cases with the Missouri receipt retry enabled. Each case used 1,000 paired paths and 33 stresses. The Missouri cases used the prepared Single and Joint profiles. The independent calculations matched 24,396 outcomes and 36 ranked funding histories. The runs took 303.96 minutes of native calculation in total. Windows remains unverified.
+
+The native Excel print and tagged Texas Single report each have six US Letter pages. The tagged report matched 324 Summary cells and 244 chart values (0.032 PDF points maximum difference). The native print matched those Summary values and 228 plotted values (0.715 PDF points maximum difference). The [qualification receipt](six-state-mac-release-recovery-evidence.json) records the exact audited input, reopened workbook and calculation evidence for every case.
+
+The public release at qualification was v1.5.0. For another run, use the [portable matrix inputs](six-state-mac-release-spec.json) and [replay steps](six-state-mac-release-corrected-replay.md#stage-and-compare-the-mac-saves) with the candidate SHA-256 below.
+
+| Qualified item | SHA-256 |
+| --- | --- |
+| Native test candidate | `97eb47f34946df6d9b7d291962edb3519b357760119f0a7af1982d43fab2ca8a` |
+| Assembled source | `4b1c4579381d6557fa387ad83dd72641f50c88f1c8ca24d6e4b45bff778376e5` |
+| Original staged spec | `bbce1df19f052d80eec260886a0b5588b90f3cef31f12dd1b607f0cf7eae48b6` |
+| Qualification receipt | `42689cc12856253227868d0012fb16eadc8624d23f941ed9d75f3f8958f1932f` |
+| Excel and tagged print check | `72d5eee6baff6687252fa7498dc28131b35341a277024c7c85a03a2150a211da` |
+| Saved Texas Single results | `cd706207c47df32d9375e8ed44cbda8ea7ce69585cf494db7e4100ff849e86a7` |
+| `retirement-model.xlsm` | `e474699f1b745fc4a56700aeaa5984b5e5e2001101abe2c8e82ef8fbe71fdd00` |
+| `retirement-plan-example.pdf` | `560656b4dac87e0f146e65371d3606d84ef11b43b5fdb85cb93550171fd4eeef` |
+| `native-summary.pdf` | `830c0c7f1d2d3aea50fef4d8dcf7f3b736a70dc1acb36d5a07a620a786ab1acf` |
+| `native-summary.xlsx` | `2e789b2aa126bb67475dce196a77998b9e363776b15ed1c17d8a6e8bfc570603` |
+| `summary.png` | `cd88f7586b92a2f39acccca850586ff3404642965f00967715c2335da9b7f861` |
+| `market-risk.png` | `a1f37f29fed4d085f219a45bf09ba557036fb27c68b1dadc4f9e4cfd8395c503` |
+| `input-decisions.png` | `5cbe6e4151a452467b3d1a2d78600711ea6c6f5fbf5f7ec228d78967f990d715` |
 
 ### November 30 development evidence
 
