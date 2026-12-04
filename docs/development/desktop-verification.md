@@ -19,7 +19,7 @@ Planning preflight recalculated `extended-125` and `full-0-125` in Calc using se
 
 ### Prepare and record a benchmark
 
-Run from the repository root with the [maintainer dependencies](../../tests/README.md). Use the `.xlsm` and `SHA256SUMS.txt` from the same [published release](https://github.com/Jon-275/financial-model/releases/tag/v1.0.0), and fetch its Git tag if your clone lacks it. The fixture command accepts all three benchmark cases and either pair count. The independent reference for an edited horizon also requires LibreOffice Calc.
+Run from the repository root with the [maintainer dependencies](../../tests/README.md). Use the `.xlsm` and `SHA256SUMS.txt` from the same [published release](https://github.com/Jon-275/financial-model/releases/tag/v1.0.0), and fetch its Git tag if your clone lacks it. The fixture command accepts all three benchmark cases and either pair count. The independent reference for an edited horizon also requires LibreOffice Calc. Use the [six-state release replay](six-state-mac-release-corrected-replay.md) to verify v1.6.0.
 
 ```sh
 release_sha256=$(awk '$2=="retirement-model.xlsm" {print $1}' scratch/SHA256SUMS.txt)
@@ -360,7 +360,8 @@ Prepare and verify a disposable full-span bank from the repository root.
 
 ```sh
 proof_work=$(mktemp -d)
-python tests/desktop_benchmark.py prepare workbook/retirement-model.xlsm "$proof_work/fixture" \
+git show v1.0.0:workbook/retirement-model.xlsm > "$proof_work/source.xlsm"
+python tests/desktop_benchmark.py prepare "$proof_work/source.xlsm" "$proof_work/fixture" \
   --revision v1.0.0 --sha256 f5faea8318773c911800462d43488c5063dc20b9363f1121151454d5e8007af4 \
   --fixture full-0-125 --pairs 100
 PYTHONPATH=tools python tests/native_funding_proof_package.py \
