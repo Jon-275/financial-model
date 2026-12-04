@@ -167,6 +167,27 @@ Run `python tests/california_policy_parity.py DRAFT.xlsx` on the independently b
 
 On November 26, 2026 all 13 cases passed in Calc using the independent v2 reference above. The suite reconciled 1,344 base-plan values and 1,344 inspected-trial values, including the 4% inflation stress. The largest absolute difference was below $0.00000001.
 
+#### California exemption-credit steps
+
+The standalone exemption calculation prices 2025 and 2026 Form 540 credits
+from confirmed exemption counts and federal AGI rounded to whole dollars.
+For each $2,500 of excess AGI or fraction thereof, reduce the credit by $6
+per exemption. Use $1,250 for Married Filing Separately. Floor the personal,
+blind, and senior credits as one group and the dependent credits separately.
+The 2026 thresholds apply the announced 3.4% California index to the 2025
+thresholds, rounded to the nearest dollar.
+[Form 540 line 32](https://www.ftb.ca.gov/forms/2025/2025-540-booklet.html#line32) ·
+[2026 FTB indexing notice](https://www.ftb.ca.gov/about-ftb/newsroom/tax-news/2026/10.html)
+
+The base plan and market worksheets still use the continuous estimate. To
+enable the steps, map each reachable federal AGI cutoff to the draw that
+crosses it, and test draws on both sides for both conversion policies. The
+search must find the earliest funded draw or the best cash margin if no draw
+covers every bill. A funded draw may precede an unfunded full-account draw.
+Reconcile both results in the base plan, inspected trials and saved Mac
+batches against the independent calculation. Label later-year thresholds as
+forecasts until published figures are available.
+
 #### California release validation
 
 1. Pin California golden outputs before changing formulas. Include legacy tables, current tables, joint years, a single survivor, gains and losses, HSA add-back, the exemption-credit phaseout, the surcharge and working-year employee SDI. Add edge cases immediately below, at and above relevant thresholds. Compare to the pinned workbook and Python fixtures. [Tax engineering tests](../../tests/test_risk_tax_funding.py) · [Annual tax review](../annual-tax-review.md)
