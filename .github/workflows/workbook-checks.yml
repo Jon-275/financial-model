@@ -116,6 +116,11 @@ jobs:
             "$build_dir/texas-annual-preview.xlsx" "$build_dir/state-filing-preview.xlsx"
       - name: Reconcile guarded Missouri proposed draws and dated openings in Calc
         run: python -m unittest discover -s tests -p 'test_risk_missouri_worksheet.py'
+      - name: Recalculate both prepared Missouri trial profiles in Calc
+        run: |
+          command -v soffice
+          PYTHONPATH=tools:tests python -m unittest \
+            test_risk_missouri_retirement_source_authorization.MissouriRetirementSourceAuthorizationTests.test_named_trials_match_the_independent_cash_results
       - name: Reprice prepared Missouri interval selections in Calc
         run: |
           python -m unittest discover -s tests -p 'test_risk_missouri_interval_worksheet.py'

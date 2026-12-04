@@ -3,9 +3,11 @@
 from dataclasses import replace
 from decimal import Decimal
 from hashlib import sha256
+from os import environ
 from pathlib import Path
+from shutil import which
 from tempfile import TemporaryDirectory
-from unittest import TestCase
+from unittest import TestCase, skipUnless
 from unittest.mock import patch
 
 import input_order
@@ -14,23 +16,39 @@ from missouri_age65_followup_workbook import build_missouri_shared_aged_horizon_
 from missouri_age65_intervals import prepare_missouri_age65_draw_certificate
 from missouri_fixed_batch import MissouriFixedTrialControls, prepare_missouri_fixed_batch
 from missouri_market_path import MissouriMarketCase, prepare_missouri_market_case
-from missouri_market_trials import MissouriMarketTrials, prepare_missouri_market_trials
+from missouri_market_trials import (
+    MissouriMarketTrials, expected_missouri_market_trial, prepare_missouri_market_trials, verify_missouri_market_trial,
+)
 from missouri_reauthor import author_reusable_missouri_named_source
 from missouri_reusable_trial import author_missouri_reusable_trial1
-from missouri_trial1_proof import CONTEXT, NAMED, RECEIPT
+from missouri_trial1_proof import CONTEXT, NAMED, NAMED_LEDGER, RECEIPT
 import test_risk_missouri_aged_horizon as dated
 from test_risk_ordered_state_catalog_preflight import build
 from test_risk_six_state_retirement_source import OPTION
+from workbook_recalc import recalculate
 from xlsx_read import Workbook
 from xlsx_values import write_values
 
 
 _STRESSES = (*range(2001, 2014), *range(2101, 2114), *range(2201, 2208))
+_CALC = environ.get('SOFFICE_BIN') or which('soffice')
 
 
 def digest(path: Path) -> str:
     """Read the exact fixture hash before using its proof."""
     return sha256(path.read_bytes()).hexdigest()
+
+
+def build_prepared_source(scratch: Path) -> Path:
+    """Compile the strict shared workbook and enter its two fictional profiles."""
+    source = build(scratch / 'compiled', OPTION)
+    prepared = scratch / 'prepared.xlsx'
+    inputs = {
+        **dated.SINGLE_INPUTS, **dated.JOINT_INPUTS, 'B4': 3, 'B131': 0,
+        **{f'{column}{row}': None for row in range(75, 83) for column in 'ABC'},
+    }
+    write_values(source, prepared, {input_order.SHEET: input_order.fixture_entries(inputs)})
+    return prepared
 
 
 def author_dated_and_named(
@@ -72,13 +90,7 @@ class MissouriRetirementSourceAuthorizationTests(TestCase):
         """Compile the protected layout and bind each fictional filing donor afresh."""
         with TemporaryDirectory() as directory:
             scratch = Path(directory)
-            source = build(scratch / 'compiled', OPTION)
-            prepared = scratch / 'prepared.xlsx'
-            inputs = {
-                **dated.SINGLE_INPUTS, **dated.JOINT_INPUTS, 'B4': 3, 'B131': 0,
-                **{f'{column}{row}': None for row in range(75, 83) for column in 'ABC'},
-            }
-            write_values(source, prepared, {input_order.SHEET: input_order.fixture_entries(inputs)})
+            prepared = build_prepared_source(scratch)
             self.assertEqual(read_shared_age65_layout(prepared, retirement=True), RETIREMENT_LAYOUT)
             verified = []
 
@@ -108,3 +120,48 @@ class MissouriRetirementSourceAuthorizationTests(TestCase):
                     with self.assertRaisesRegex(ValueError, 'identical dated source and donor'):
                         author_reusable_missouri_named_source(common, opposite, request, refused)
                     self.assertFalse(refused.exists())
+
+    @skipUnless(_CALC, 'Use LibreOffice Calc for the assembled trial check')
+    def test_named_trials_match_the_independent_cash_results(self) -> None:
+        """Recalculate both prepared filing paths and compare all five displayed years."""
+        with TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            prepared = build_prepared_source(scratch)
+            saved = scratch / 'saved'
+            saved.mkdir()
+            trial = 2
+            for profile in ('Single', 'Joint'):
+                with self.subTest(profile=profile):
+                    _, _, named, request = author_dated_and_named(prepared, scratch, profile)
+                    selected = scratch / f'{profile.lower()}-selected.xlsx'
+                    write_values(named, selected, {
+                        'Risk_Trials': {'B3': trial},
+                        'Risk_Settings': {'B30': 2026, 'B31': 1, 'B32': 0},
+                    })
+                    witness = expected_missouri_market_trial(request, trial)
+                    result = verify_missouri_market_trial(request, witness).result
+                    calculated = recalculate(selected, saved, scratch / f'calc-{profile}', str(_CALC), 300)
+                    with Workbook(calculated) as book:
+                        self.assertIs(book[CONTEXT]['B5'].value, True)
+                        self.assertEqual(book['Market_Paths']['D3'].value, 6)
+                        self.assertEqual(book['Market_Paths']['J3'].value, 'OK')
+                        self.assertIs(book[RECEIPT]['B9'].value, True)
+                        self.assertEqual(book[RECEIPT]['B10'].value, trial)
+                        ledger = book[NAMED_LEDGER]
+                        owner = request._fixed._case.traditional_owner - 1
+                        for row, entry in enumerate(result.years, 9):
+                            cash = entry.settlement
+                            values = (
+                                entry.rates.year, entry.rates.inflation, entry.rates.traditional_return,
+                                cash.opening.owners[owner].balance,
+                                Decimal(cash.funding.owner_draw_cents[owner]).scaleb(-2),
+                                cash.funding.quote.cash_tax_due, cash.prior_bills_paid + cash.current_bills_paid,
+                                entry.closing.owners[owner].balance, entry.closing.cash,
+                                entry.closing.tax_payable, entry.closing.bills_payable, trial,
+                            )
+                            for column, expected in zip('ABCDEFGHIJKL', values, strict=True):
+                                cell = f'{column}{row}'
+                                actual = ledger[cell].value
+                                self.assertIn(type(actual), (int, float), (profile, cell, actual))
+                                self.assertLessEqual(abs(Decimal(str(actual)) - Decimal(str(expected))),
+                                                     Decimal('1e-8'), (profile, cell, actual, expected))
