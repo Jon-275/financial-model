@@ -1778,5 +1778,13 @@ PYTHONPATH=tools:tests python -m unittest test_native_shared_retirement_writer
 
 Use `MISSOURI_MOUNT_FIXTURES` for a full retained-source replay and
 `SIX_STATE_QUALIFIED_WORKBOOK` to verify the initial writer in a raw Mac Excel save.
-For v1.6.0, run
-`PYTHONPATH=tools python tests/six_state_workbook_acceptance.py workbook/retirement-model.xlsm`.
+To check the staged workbook produced by [release assembly](#qualify-the-six-state-mac-release),
+pass the mounted source digest and the example used to save its results:
+
+```sh
+PYTHONPATH=tools python tests/six_state_workbook_acceptance.py "$workbook" \
+  --source-sha256 "$mounted_sha256" --case tx-single
+```
+
+For a registered six-state workbook, the command reads the source digest and
+example from the release registry when those options are omitted.
