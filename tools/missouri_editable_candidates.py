@@ -61,7 +61,12 @@ def funding_fields(ref: Callable[[str], str]) -> dict[str, str]:
         'PrimaryAgi': ref('MissouriPrimaryFederalAgi'), 'SpouseAgi': ref('MissouriSpouseFederalAgi'),
         'PrimaryGain': primary_gain, 'SpouseGain': ref('MissouriSpouseGain'),
         'PrimarySocial': primary_social, 'SpouseSocial': ref('MissouriSpouseSocialTaxable'),
+        # The plan models age-based retirement benefits and the listed
+        # Missouri pension facts. It has no disability or other state adjustments.
         'PrimaryPublic': '0', 'SpousePublic': '0',
+        'PrimarySocialDisability': 'FALSE()', 'SpouseSocialDisability': 'FALSE()',
+        'PrimaryStateAdditions': '0', 'SpouseStateAdditions': '0',
+        'PrimaryStateSubtractions': '0', 'SpouseStateSubtractions': '0',
         'PrimaryPrivate': ref('MissouriPrimaryPrivatePension'), 'SpousePrivate': ref('MissouriSpousePrivatePension'),
     }
 
