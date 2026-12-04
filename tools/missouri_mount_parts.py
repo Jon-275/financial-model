@@ -28,7 +28,7 @@ def _literal(cell: E._Element | None, strings: list[str]) -> str | Decimal | boo
     """Read the cell's physical type before authenticating any input."""
     if cell is None:
         return None
-    error = f'Expected a valid literal at {cell.get("r")}.'
+    error = f'Expected a literal at {cell.get("r")}.'
     if cell.find(x('f')) is not None:
         raise ValueError(error)
     kind, stored = cell.get('t'), cell.findtext(x('v'))
