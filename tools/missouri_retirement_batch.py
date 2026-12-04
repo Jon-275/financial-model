@@ -8,10 +8,10 @@ from pathlib import Path
 
 from missouri_fixed_batch import _NATIVE_ID_LIMIT, _WORDS_PER_YEAR, _sample_rates
 from missouri_later_ira import (
-    MissouriLaterCashInputs, MissouriLaterCashYear, _bind_later_source, _require_joint_case,
+    MissouriLaterCashInputs, MissouriLaterCashYear, _LaterSource, _bind_later_source, _require_joint_case,
     _dated_retirement_cash, _require_single_case, _settle_after_prefix,
 )
-from missouri_market_path import MissouriMarketPath, MissouriMarketYear, _YEARS, price_missouri_market_path
+from missouri_market_path import MissouriMarketPath, MissouriMarketResult, MissouriMarketYear, _YEARS, price_missouri_market_path
 from missouri_market_trials import (
     MissouriMarketTrialResult, MissouriMarketTrialWitness, MissouriMarketTrials, _EARLY_FIXED,
     _EARLY_FLEXIBLE, _INFLATION, _LONGEVITY, _MEDICAL_FLOORS, _constant_path, _is_flexible,
@@ -35,6 +35,37 @@ class MissouriRetirementOutcome:
         return _reserve(self.later[-1].closing)
 
 
+def _retirement_calendar(
+    request: MissouriMarketTrials, years: tuple[MissouriLaterCashInputs, ...], end_age: int,
+) -> Fraction:
+    """Validate the dated household and full horizon before reading its source workbook."""
+    market, case = request._fixed._market, request._fixed._case
+    if type(end_age) is not int or not market.ages[-1] < end_age <= 105:
+        raise ValueError('Supply the active Missouri retirement horizon through primary age 105.')
+    inflation = Fraction(str(market.inflation))
+    if case.opening.filing == 'Single':
+        _require_single_case(case, years, inflation)
+    else:
+        _require_joint_case(case, years)
+    if len(years) != 105 - market.ages[-1] or market.ages[-1] + 1 < market.retirement:
+        raise ValueError('Supply the complete continuing Missouri retirement calendar through age 105.')
+    return inflation
+
+
+def _retirement_reference(
+    source: Path, request: MissouriMarketTrials, years: tuple[MissouriLaterCashInputs, ...], inflation: Fraction,
+) -> tuple[_LaterSource, MissouriMarketResult, tuple[MissouriLaterCashYear, ...]]:
+    """Reprice the fixed reference through the complete validated retirement horizon."""
+    market, case = request._fixed._market, request._fixed._case
+    bound = _bind_later_source(source, case, years, retirement_age=market.retirement)
+    steady_return, steady_cpi = _rate(market.retirement_baseline[1]), _rate(market.inflation)
+    baseline = tuple(replace(row, rates=MissouriMarketYear(row.policy.year, steady_return, steady_cpi))
+                     for row in years)
+    prefix = price_missouri_market_path(case, _constant_path(request, market.baseline, market.inflation))
+    planned = _settle_after_prefix(bound, prefix, baseline, baseline_inflation=inflation)
+    return bound, prefix, planned
+
+
 def expected_missouri_retirement_batch(
     source: Path, request: MissouriMarketTrials, years: tuple[MissouriLaterCashInputs, ...], *,
     pairs: int, end_age: int,
@@ -47,27 +78,13 @@ def expected_missouri_retirement_batch(
     case, market = fixed._case, fixed._market
     if type(pairs) is not int or not 1 <= pairs <= min(_NATIVE_ID_LIMIT, market.available):
         raise ValueError('Use a pair count within the original Missouri workbook settings.')
-    if type(end_age) is not int or not market.ages[-1] < end_age <= 105:
-        raise ValueError('Supply the active Missouri retirement horizon through primary age 105.')
-    inflation = Fraction(str(market.inflation))
-    if case.opening.filing == 'Single':
-        _require_single_case(case, years, inflation)
-    else:
-        _require_joint_case(case, years)
-    required = 105 - market.ages[-1]
-    if len(years) != required or market.ages[-1] + 1 < market.retirement:
-        raise ValueError('Supply the complete continuing Missouri retirement calendar through age 105.')
+    inflation = _retirement_calendar(request, years, end_age)
     # Validate every named tape and its medical confirmation before yielding any results.
     stresses = {
         code: expected_missouri_retirement_stress(request, code, end_age)
         for code in (*_EARLY_FIXED, *_EARLY_FLEXIBLE, *_INFLATION, *_LONGEVITY, *_MEDICAL_FLOORS)
     }
-    bound = _bind_later_source(source, case, years, retirement_age=market.retirement)
-    steady_return, steady_cpi = _rate(market.retirement_baseline[1]), _rate(market.inflation)
-    baseline = tuple(replace(row, rates=MissouriMarketYear(row.policy.year, steady_return, steady_cpi))
-                     for row in years)
-    prefix = price_missouri_market_path(case, _constant_path(request, market.baseline, market.inflation))
-    planned = _settle_after_prefix(bound, prefix, baseline, baseline_inflation=inflation)
+    bound, prefix, planned = _retirement_reference(source, request, years, inflation)
     thresholds = tuple(_reserve(year.settlement.opening) for year in prefix.years)
     first = len(prefix.years)
     count = end_age - market.ages[-1]
