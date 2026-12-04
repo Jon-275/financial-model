@@ -61,8 +61,11 @@ jobs:
         run: python tests/example_pdf_acceptance.py "$RISK_TEST_WORKBOOK" docs/examples/retirement-plan-example.pdf
       - name: Verify calculation order in the v1.5.0 compatibility fixture
         run: python tests/native_order_acceptance.py "$LEGACY_V150_WORKBOOK"
-      - name: Fetch the pinned workbook for v4 compatibility cases
-        run: git fetch --no-tags --depth=1 origin a09b444cd62cff1906f77b86ec8584b6504ffb18
+      - name: Fetch pinned sources for workbook compatibility and benchmarks
+        run: >-
+          git fetch --no-tags --depth=1 origin
+          a09b444cd62cff1906f77b86ec8584b6504ffb18
+          0e36a087414103c9aa194ced069eb4d04f2da115
       - name: Run financial, report and runner tests
         run: |
           python -m unittest discover -s tests -p 'test_risk_*.py'
