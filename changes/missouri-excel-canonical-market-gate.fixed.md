@@ -1,0 +1,1 @@
+- Write the Missouri market validation formula with the worksheet reference Excel returns to the macro.

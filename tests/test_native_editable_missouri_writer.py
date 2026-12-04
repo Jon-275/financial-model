@@ -70,13 +70,17 @@ class EditableMissouriWriterTests(TestCase):
         """Use today's saved inputs and the common selected trial validation."""
         gate = _gate(SOURCE, editable_missouri=True)
         self.assertIn('missouri-editable-policy-v1', gate)
-        self.assertIn("_xlfn.ISFORMULA('Missouri_Policy'!$B$4)", gate)
+        self.assertIn("_xlfn.ISFORMULA(Missouri_Policy!$B$4)", gate)
         self.assertIn('IF(AL6="OK",AL4,AL6)', gate)
         self.assertIn(SOURCE, gate)
+        self.assertNotIn("'Missouri_Policy'!", gate)
+        runner = _runner_source(False, None, ordered=True, retirement_source_sha256=SOURCE,
+                                retirement_editable_missouri=True)
+        self.assertNotIn("'Missouri_Policy'!", runner)
         self.assertNotIn('Missouri Retirement Receipt', gate)
         selected = _trial_gate('=CommonCapture', editable_missouri=True)
         self.assertIn('CommonCapture', selected)
-        self.assertIn("'Missouri_Policy'!$B$4", selected)
+        self.assertIn("Missouri_Policy!$B$4", selected)
         self.assertNotIn('Missouri Retirement Receipt', selected)
         self.assertEqual(_editable_missouri_market_prefix(), '=IF(EXACT(Inputs!$B$136,"MO"),AL7,')
         trial = _editable_missouri_market_check()
@@ -113,7 +117,7 @@ class EditableMissouriWriterTests(TestCase):
 
         _context(put, lambda _address: None, stable_parameters=True, editable_missouri=True)
         policy_row = next(addr[2:] for addr, value in fields.items() if value == 'Missouri editable policy')
-        self.assertIn(f"'{EDITABLE_MISSOURI_POLICY}'!$B$2", fields[f'BB{policy_row}'])
+        self.assertIn(f'{EDITABLE_MISSOURI_POLICY}!$B$2', fields[f'BB{policy_row}'])
         self.assertIn(f'BB{policy_row}', fields[f'BC{policy_row}'])
         self.assertTrue(any(f'BC{policy_row}' in formula for address, formula in fields.items() if address.startswith('BD')))
 
