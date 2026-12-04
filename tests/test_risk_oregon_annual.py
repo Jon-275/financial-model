@@ -1,10 +1,10 @@
 """Reconcile Oregon ordinary-income draws and state charges through annual settlement."""
 
 from dataclasses import replace
-from pathlib import Path
 import unittest
 
 from filing_profile import PROFILE_ROW
+from legacy_risk_fixture import legacy_risk_fixture
 from risk_engine.annual import AnnualModel
 from risk_engine.oregon_annual import OregonAnnualModel, OregonAnnualYear
 from risk_engine.oregon_funding import OregonWageInputs, quote_oregon_candidate
@@ -17,8 +17,7 @@ class OregonAnnualTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Load the published fictional reference shape and federal tables."""
-        path = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
-        cls.base = load_scenario(path)
+        cls.base = load_scenario(legacy_risk_fixture(use_override=False))
 
     def fixture(self, wages: bool = False) -> Scenario:
         """Build a one-year Oregon reference with zero price and market changes."""

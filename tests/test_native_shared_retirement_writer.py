@@ -17,6 +17,7 @@ from oregon_combined_native import audit_runner
 from package_macro import (
     _runner_source, package_macro, verify_retirement_desktop_project, verify_retirement_release_project,
 )
+from risk_engine.scenario import ScenarioError, load_scenario
 from shared_cash_native_source import RETIREMENT_EDITOR, RETIREMENT_SCHEMA, require_retirement_source_bytes
 from shared_cash_retirement_writer import _gate, _trial_gate, prepare_installation
 from test_native_funding_proof_overlay import procedure
@@ -139,6 +140,8 @@ End Function
                     expected = _runner_source(False, None, ordered=True, retirement_source_sha256=source,
                                               retirement_receipt_recovery=recovery)
                     self.assertEqual(verify_retirement_release_project(installed, source), expected)
+                    with self.assertRaisesRegex(ScenarioError, 'use Run market risk on Summary in desktop Excel'):
+                        load_scenario(installed)
                     saved = root / f'desktop-save-{recovery}.xlsm'
                     with ZipFile(installed) as build, ZipFile(saved, 'x', ZIP_DEFLATED) as desktop:
                         vba = 'xl/vbaProject.bin'
