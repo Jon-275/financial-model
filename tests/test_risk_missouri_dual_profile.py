@@ -1,0 +1,185 @@
+"""Verify the protected two-route mount and optionally replay the retained workbook."""
+
+from decimal import Decimal
+from hashlib import sha256
+from os import environ
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase, skipUnless
+from zipfile import ZipFile
+
+from lxml.etree import Element, SubElement
+
+import input_order
+from missouri_dual_profile import MissouriFilingSource, _matching_inputs, _mount, mount_missouri_filing_pair
+from missouri_live_retirement import stage_missouri_live_retirement
+from missouri_mount_parts import _cells, _literal
+from missouri_retirement_receipt import RETIREMENT_RECEIPT, RETIREMENT_VERSION
+from package_model import paths, read, shared_strings, x
+from shared_cash_native_source import (
+    AL3, MOUNTED_EDITOR, RETIREMENT_SOURCE_ONLY, require_empty_saved_targets, require_retirement_source_bytes, require_source,
+)
+from test_risk_missouri_retirement_reference import retirement_years
+from test_risk_missouri_retirement_source_authorization import author_dated_and_named, build_prepared_source
+from test_risk_ordered_state_catalog_preflight import build
+from xlsx_values import write_values
+
+
+FIXTURES = environ.get('MISSOURI_MOUNT_FIXTURES')
+OPTION = '--test-ordered-six-state-native-source'
+COMMON = '793e660f67e830265237720bb2d9ba846d9b8b6929462ec834e844a8014d678e'
+SINGLE = '45ce1e510007ae1850c31c84fb7a70f4f4e53e2a83275c30b2cb0a5c98577d0f'
+JOINT = '1c3156923588a1c05391ea85d9dca9c45f4ef1f70cb61a454dc9c9405243da1f'
+MOUNTED = '124e7d153e3feea14c301ed52fde84a9d308c9d845ddf5bed60ca3c9dbf9b6d8'
+
+
+def digest(filename: Path) -> str:
+    """Check the physical package before interpreting any input values."""
+    return sha256(filename.read_bytes()).hexdigest()
+
+
+def physical_literals(archive: ZipFile) -> dict[str, object]:
+    """Read input fields from the exact entered workspace without using caches."""
+    entries = set(input_order.ENTRIES.values())
+    plan = _cells(read(archive, paths(archive)[input_order.SHEET]))
+    strings = shared_strings(archive)
+    return {address: _literal(cell, strings) for address, cell in plan.items()
+            if address in entries and cell.find(x('f')) is None}
+
+
+def authored_value(value: object) -> object:
+    """Preserve integral selectors as integer cells during the replay."""
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    return value
+
+
+class MissouriDualProfileGuards(TestCase):
+    def test_mounts_two_strict_donors_from_checkout(self) -> None:
+        """Build both complete filing donors and mount them without archived inputs."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            prepared = build_prepared_source(root)
+            donors = []
+            for profile in ('Single', 'Joint'):
+                nominal, _, named, request = author_dated_and_named(prepared, root, profile)
+                years = retirement_years(request._fixed._case, single=profile == 'Single')
+                raw = root / f'{profile.lower()}-native.xlsx'
+                stage_missouri_live_retirement(nominal, named, request, years, raw,
+                                               named_sha256=digest(named), end_age=75)
+                donors.append(MissouriFilingSource(raw, digest(raw)))
+
+            mounted = root / 'mounted.xlsx'
+            mount_missouri_filing_pair(
+                prepared, *donors, mounted, approved_common_sha256=digest(prepared), retirement=True,
+            )
+            require_retirement_source_bytes(mounted.read_bytes(), mounted=True)
+            with ZipFile(prepared) as source, ZipFile(mounted) as result:
+                self.assertEqual(physical_literals(result), physical_literals(source))
+                tabs = paths(result)
+                receipt = _cells(read(result, tabs[RETIREMENT_RECEIPT]))
+                self.assertEqual(tuple(_literal(receipt[cell], []) for cell in ('D2', 'D3')),
+                                 tuple(donor.sha256 for donor in donors))
+                self.assertIn('MS ', receipt['B6'].findtext(x('f')))
+                self.assertIn('MJ ', receipt['B6'].findtext(x('f')))
+                market = _cells(read(result, tabs['Market_Paths']))
+                self.assertEqual(_literal(market['AL3'], shared_strings(result)), RETIREMENT_SOURCE_ONLY)
+                self.assertEqual(len(tabs.keys() - paths(source).keys()), 377)
+                self.assertNotIn('xl/vbaProject.bin', result.namelist())
+
+    def test_mount_requires_approved_common_bytes_before_reading_routes(self) -> None:
+        """A matching name does not authorize a replacement workbook."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, proposed = root / 'source.xlsx', root / 'out.xlsx'
+            source.write_bytes(b'different workbook')
+            absent = MissouriFilingSource(root / 'absent.xlsx', SINGLE)
+            with self.assertRaisesRegex(ValueError, 'exact approved common'):
+                mount_missouri_filing_pair(source, absent, absent, proposed, approved_common_sha256=COMMON)
+            self.assertFalse(proposed.exists())
+
+    def test_shared_literals_reject_boolean_and_formula_substitutes(self) -> None:
+        """An entered $1 cannot be replaced by TRUE or a formula returning 1."""
+        numeric = Element(x('c'), r='B42')
+        SubElement(numeric, x('v')).text = '1'
+        binary = Element(x('c'), r='B42', t='b')
+        SubElement(binary, x('v')).text = '1'
+        derived = Element(x('c'), r='B42')
+        SubElement(derived, x('f')).text = '1'
+        literal, boolean, formula = ({'B42': cell} for cell in (numeric, binary, derived))
+        self.assertTrue(_matching_inputs(literal, [], literal, [], ('B42',)))
+        self.assertFalse(_matching_inputs(boolean, [], literal, [], ('B42',)))
+        with self.assertRaisesRegex(ValueError, 'Expected a literal'):
+            _matching_inputs(formula, [], literal, [], ('B42',))
+
+
+@skipUnless(FIXTURES, 'Set MISSOURI_MOUNT_FIXTURES to the exact retained fictional workbook directory.')
+class MissouriDualProfileReplay(TestCase):
+    def test_exact_replay_and_protected_compiler_mount(self) -> None:
+        """Replay every archived part, then check the real private compiler integration."""
+        fixtures = Path(FIXTURES)
+        common = fixtures / 'closed-dual-ready.xlsx'
+        archived = fixtures / 'closed-dual-assembled.xlsx'
+        single = MissouriFilingSource(fixtures / 'single-raw.xlsx', SINGLE)
+        joint = MissouriFilingSource(fixtures / 'joint-raw.xlsx', JOINT)
+        self.assertEqual(digest(common), COMMON)
+        self.assertEqual(digest(archived), MOUNTED)
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            historical = root / 'historical.xlsx'
+            _mount(common.read_bytes(), single, joint, historical, protected_source=False)
+            with ZipFile(historical) as replay, ZipFile(archived) as approved:
+                self.assertEqual(len(replay.namelist()), 442)
+                self.assertEqual(replay.namelist(), approved.namelist())
+                for part in approved.namelist():
+                    self.assertEqual(replay.read(part), approved.read(part), part)
+
+            pristine = build(root / 'protected', OPTION)
+            prepared, mounted = root / 'prepared.xlsx', root / 'mounted.xlsx'
+            with ZipFile(common) as approved, ZipFile(pristine) as compiler:
+                previous = physical_literals(compiler)
+                edits = {address: authored_value(value) for address, value in physical_literals(approved).items()
+                         if previous.get(address) != value}
+            write_values(pristine, prepared, {input_order.SHEET: edits})
+            prepared_digest = digest(prepared)
+            mount_missouri_filing_pair(prepared, single, joint, mounted, approved_common_sha256=prepared_digest)
+            self.verify_mount(prepared, mounted)
+            with self.assertRaisesRegex(ValueError, 'Market_Paths!|Plan Inputs!'):
+                require_source(mounted)
+            refused = root / 'refused.xlsx'
+            with self.assertRaisesRegex(ValueError, 'exact approved Missouri Single'):
+                mount_missouri_filing_pair(prepared, MissouriFilingSource(single.path, JOINT), joint, refused,
+                                           approved_common_sha256=prepared_digest)
+            changed = root / 'changed.xlsx'
+            write_values(prepared, changed, {input_order.SHEET: {'B42': 1}})
+            with self.assertRaisesRegex(ValueError, 'different shared Plan Inputs'):
+                mount_missouri_filing_pair(changed, single, joint, refused, approved_common_sha256=digest(changed))
+            self.assertFalse(refused.exists())
+
+    def verify_mount(self, prepared: Path, mounted: Path) -> None:
+        """Assert the calc-only sheets, unmounted runner gate, and unchanged input values."""
+        with ZipFile(prepared) as compiler, ZipFile(mounted) as result:
+            self.assertEqual(physical_literals(result), physical_literals(compiler))
+            require_empty_saved_targets(result)
+            tabs = paths(result)
+            added = tabs.keys() - paths(compiler).keys()
+            self.assertEqual(len(added), 377)
+            added_nodes = {sheet.get('name'): sheet for sheet in read(result, 'xl/workbook.xml').find(x('sheets'))
+                           if sheet.get('name') in added}
+            self.assertEqual(set(added_nodes), added)
+            for name, node in added_nodes.items():
+                self.assertEqual(node.get('state'), 'hidden', name)
+                self.assertEqual(read(result, tabs[name]).find(x('sheetProtection')).get('sheet'), '1', name)
+            receipt = _cells(read(result, tabs[RETIREMENT_RECEIPT]))
+            self.assertEqual(_literal(receipt['B2'], []), RETIREMENT_VERSION)
+            self.assertEqual((_literal(receipt['D2'], []), _literal(receipt['D3'], [])), (SINGLE, JOINT))
+            self.assertIn('MS ', receipt['B3'].findtext(x('f')))
+            self.assertIn('MJ ', receipt['B3'].findtext(x('f')))
+            market = _cells(read(result, tabs['Market_Paths']))
+            self.assertEqual(market['AL3'].findtext(x('f')), AL3[1:])
+            editor = read(result, tabs[input_order.SHEET])
+            self.assertEqual(_literal(_cells(editor)[input_order.MARKER], []), MOUNTED_EDITOR)
+            dropdowns = {rule.get('sqref'): rule.findtext(x('formula1')) for rule in editor.iter(x('dataValidation'))}
+            self.assertEqual([dropdowns[cell] for cell in ('D9', 'E9', 'F9', 'D10', 'E10', 'F10')],
+                             ['"MO"', '"MO"', '"CA,FL,TX,OR,KS"', '"Single"', '"Joint"', '"Joint,Single"'])

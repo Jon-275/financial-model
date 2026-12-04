@@ -1741,3 +1741,15 @@ Open **MFS Diagnostic** for the cash decision, **MFS Returns** for each owner’
 - [Maintain the website and downloads](../docs/publishing.md)
 - [Model contracts](../docs/development/model-contracts.md)
 - [Implement and track planner enhancements](../docs/development/enhancement-plan.md)
+
+#### Prepared Missouri filing sources
+
+`PYTHONPATH=tools:tests python -m unittest test_risk_missouri_dual_profile`
+checks typed workbook input and source approval guards. Set
+`MISSOURI_MOUNT_FIXTURES` to a directory with the retained fictional files
+`closed-dual-ready.xlsx`, `closed-dual-assembled.xlsx`, `single-raw.xlsx`,
+and `joint-raw.xlsx` to also replay the exact 442 workbook parts and mount
+both approved donors into a fresh protected compiler output. The test pins
+all four original workbook hashes. It checks the prepared slots, annual
+worksheet protections, independent receipt identities, and empty saved
+result cells. The mounted source leaves the native batch gate in place.
