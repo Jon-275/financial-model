@@ -11,7 +11,7 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
-from missouri_age65_binding import SHARED_LAYOUT, read_shared_age65_layout
+from missouri_age65_binding import RETIREMENT_LAYOUT, SHARED_LAYOUT, read_shared_age65_layout
 from missouri_age65_followup import Missouri2029Age65Facts
 from missouri_age65_intervals import MissouriAge65DrawCertificate
 from missouri_aged_horizon import MissouriAgedYearInputs, settle_missouri_aged_horizon
@@ -147,8 +147,8 @@ def prepare_missouri_market_case(
         source, approved, forecast_2029, facts_2029, dated, access_2029=access_2029,
     )
     first = approved.review.first
-    if first.layout_version == SHARED_LAYOUT:
-        read_shared_age65_layout(source)
+    if first.layout_version in (SHARED_LAYOUT, RETIREMENT_LAYOUT):
+        read_shared_age65_layout(source, retirement=first.layout_version == RETIREMENT_LAYOUT)
     payload = source.read_bytes()
     if sha256(payload).hexdigest() != first.source_sha256:
         raise ValueError('Use the exact approved Plan Inputs source for the Missouri path.')

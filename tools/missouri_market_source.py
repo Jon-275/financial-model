@@ -11,7 +11,7 @@ from openpyxl.workbook.workbook import Workbook
 from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 
 import input_order
-from missouri_age65_binding import SHARED_LAYOUT
+from missouri_age65_binding import missouri_ordered_layout
 from missouri_market_path import MissouriMarketCase, _YEARS
 from ordered_input_reader import OrderedInputWorkbook
 from package_model import CT, q, read
@@ -69,7 +69,7 @@ def _typed_numeric(tab: ReadOnlyWorksheet, address: str) -> float | int:
 
 def require_market_source_inputs(book: Workbook, case: MissouriMarketCase) -> _MarketSettings:
     """Verify the source and return stage-dependent net returns for its authorized case."""
-    ordered = OrderedInputWorkbook(book, expected_layout=SHARED_LAYOUT)
+    ordered = OrderedInputWorkbook(book, expected_layout=missouri_ordered_layout(book))
     editor, risk = ordered.inputs, book['Risk_Settings']
     chosen = case.identity.scenario_number
     col = 'DEF'[chosen - 1]

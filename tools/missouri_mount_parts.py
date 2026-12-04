@@ -1,16 +1,89 @@
-"""Workbook package assembly for the selected Missouri retirement worksheets."""
+"""Typed cell and package operations for the isolated Missouri mount."""
 
+from decimal import Decimal
 import re
 from zipfile import ZipFile
 
 from lxml import etree as E
+from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
 
+import input_order
 from package_model import CT, PKG, R, pack, q, read, x
 from workbook_layout import _update_sheet_titles
 
 
+CASES = tuple(f'Missouri {year}' for year in range(2027, 2032))
 CALCULATIONS = ('MO Calculation', *(f'MO {year} Calculation' for year in range(2028, 2032)))
 SEARCHES = ('MO Draw Search', *(f'MO {year} Draw Search' for year in range(2028, 2032)))
+AGE65_BINDING = 'Missouri Age-65 Binding'
+_MO = 'EXACT(Inputs!$B$136,"MO")'
+
+
+def _cells(sheet: E._Element) -> dict[str, E._Element]:
+    """Index the physical worksheet cells by address."""
+    return {item.get('r'): item for item in sheet.iter(x('c'))}
+
+
+def _literal(cell: E._Element | None, strings: list[str]) -> str | Decimal | bool | None:
+    """Read a literal in its original type or reject a formula source."""
+    if cell is None:
+        return None
+    if cell.find(x('f')) is not None or cell.get('t') == 'e':
+        raise ValueError(f'Expected a literal at {cell.get("r")}.')
+    kind, stored = cell.get('t'), cell.findtext(x('v'))
+    if kind == 'b':
+        return stored == '1'
+    if kind == 'inlineStr':
+        return ''.join(cell.find(x('is')).itertext())
+    if kind == 's':
+        return strings[int(stored)]
+    return Decimal(stored) if stored is not None else None
+
+
+def _write(
+    sheet: E._Element, address: str, value: str, cells: dict[str, E._Element] | None = None,
+) -> None:
+    """Set a text or formula cell while preserving its existing style."""
+    current = (_cells(sheet) if cells is None else cells).get(address)
+    if current is None:
+        column, number = coordinate_from_string(address)
+        row = sheet.find(f'{x("sheetData")}/{x("row")}[@r="{number}"]')
+        if row is None:
+            raise ValueError(f'The mount requires the existing worksheet row containing {address}.')
+        current = E.SubElement(row, x('c'), r=address)
+        if cells is not None:
+            cells[address] = current
+        row[:] = sorted(row, key=lambda item: column_index_from_string(coordinate_from_string(item.get('r'))[0]))
+    else:
+        for child in list(current):
+            current.remove(child)
+    current.attrib.pop('t', None)
+    if value.startswith('='):
+        E.SubElement(current, x('f')).text = value[1:]
+    else:
+        current.set('t', 'inlineStr')
+        E.SubElement(E.SubElement(current, x('is')), x('t')).text = value
+
+
+def _no_macros(archive: ZipFile) -> None:
+    """Admit only regular spreadsheet packages without active or external parts."""
+    content = read(archive, '[Content_Types].xml')
+    workbook = content.find(f'{q(CT, "Override")}[@PartName="/xl/workbook.xml"]')
+    if (workbook is None or workbook.get('ContentType') !=
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml'
+            or len(archive.namelist()) != len(set(archive.namelist()))
+            or any(any(part in name.lower() for part in ('vbaproject', 'externallink', 'activex'))
+                   for name in archive.namelist())):
+        raise ValueError('Use macro-free worksheets without external links.')
+
+
+def _prepared_route(scenario: int, filing: str) -> str:
+    """Guard the private path with the literal active scenario, state and filing profile."""
+    col = 'DEF'[scenario - 1]
+    refs = [f"'Plan Inputs'!{input_order.ENTRIES[name]}" for name in ('B4', f'{col}136', f'{col}137')]
+    picker, state, profile = refs
+    return (f'AND({_MO},ISNUMBER({picker}),{picker}={scenario},EXACT({state},"MO"),EXACT({profile},"{filing}"),'
+            f'NOT(OR({",".join(f"_xlfn.ISFORMULA({ref})" for ref in refs)})))')
 
 
 def _mount_parts(base: ZipFile, sheets: dict[str, E._Element]) -> dict[str, bytes]:

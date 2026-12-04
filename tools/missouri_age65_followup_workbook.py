@@ -183,18 +183,18 @@ def build_missouri_shared_2029_age65_donor(
 def build_missouri_shared_aged_horizon_donor(
     source: Path, output: Path, forecast_2029: Missouri2029PolicyForecast, facts_2027: MissouriOrdered2027Facts,
     facts_2028: Missouri2028Age65Facts, facts_2029: Missouri2029Age65Facts, dated: tuple[MissouriAgedYearInputs, ...],
-    *, access_2028: Decimal, access_2029: Decimal,
+    *, access_2028: Decimal, access_2029: Decimal, retirement: bool = False,
 ) -> MissouriAgedHorizon:
     """Prepare the separately scoped age-65 shared donor through 2031."""
     if output.suffix != '.xlsx' or output.exists() or output.resolve() == source.resolve():
         raise ValueError('Use a separate new .xlsx for the aged horizon donor.')
     if not isinstance(forecast_2029, Missouri2029PolicyForecast):
         raise ValueError('Supply the explicit 2029 continuation before 2030 and 2031.')
-    layout = read_shared_age65_layout(source)
+    layout = read_shared_age65_layout(source, retirement=retirement)
     prior = prepare_missouri_age65_draw_certificate(
         source, forecast_2029.prior, facts_2027, facts_2028, access_2028=access_2028, expected_layout=layout,
     )
-    binding = shared_age65_binding(source, prior.review)
+    binding = shared_age65_binding(source, prior.review, retirement=retirement)
     result = settle_missouri_aged_horizon(source, prior, forecast_2029, facts_2029, dated, access_2029=access_2029)
     budget = '' if binding['B6'] == 'Fixed' else str(binding['B6'])
     digest = prior.review.first.source_sha256

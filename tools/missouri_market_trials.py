@@ -10,7 +10,7 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
-from missouri_age65_binding import SHARED_LAYOUT
+from missouri_age65_binding import missouri_ordered_layout
 from missouri_fixed_batch import MissouriFixedBatch, _NATIVE_ID_LIMIT, _workbook_bytes, expected_missouri_fixed_trial
 from missouri_market_path import (
     MissouriMarketPath, MissouriMarketResult, MissouriMarketYear, _YEARS, _price_missouri_market_path,
@@ -126,7 +126,7 @@ def prepare_missouri_market_trials(
     with closing(load_workbook(BytesIO(raw), read_only=True, keep_links=False)) as workbook:
         sequence, stock, _ = _risk_inputs(workbook)
         if wants_medical:
-            editor = OrderedInputWorkbook(workbook, expected_layout=SHARED_LAYOUT).inputs
+            editor = OrderedInputWorkbook(workbook, expected_layout=missouri_ordered_layout(workbook)).inputs
             growth = _literal(editor, 'B132', 'Healthcare growth')
             if (fixed._market.inflation != 0
                     or growth is not None and (type(growth) not in (int, float) or growth != 0)):

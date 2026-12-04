@@ -11,7 +11,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 from missouri_2032_joint import Missouri2032JointFacts, Missouri2032JointSettlement, settle_missouri_2032_joint
-from missouri_age65_binding import SHARED_LAYOUT
+from missouri_age65_binding import missouri_ordered_layout
 from missouri_market_path import MissouriMarketCase, MissouriMarketYear
 from missouri_market_source import _workbook_bytes
 from missouri_retirement_medical import MissouriRetirementMedical, _whole_cash, require_zero_irmaa_source
@@ -126,7 +126,7 @@ def _source_expenses(
     with BytesIO(payload) as data, closing(load_workbook(data, read_only=True, keep_links=False)) as book:
         if zero_irmaa:
             require_zero_irmaa_source(book['Tax_Tables'])
-        editor = OrderedInputWorkbook(book, expected_layout=SHARED_LAYOUT).inputs
+        editor = OrderedInputWorkbook(book, expected_layout=missouri_ordered_layout(book)).inputs
         if retirement_age is not None:
             column = 'DEF'[case.identity.scenario_number - 1]
             actual = _integer(_literal(editor, f'{column}10', 'Retirement age'), 'Retirement age', 0, 125)
