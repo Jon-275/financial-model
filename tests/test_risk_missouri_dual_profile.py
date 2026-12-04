@@ -10,13 +10,14 @@ from unittest import TestCase, skipUnless
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from lxml.etree import Element, SubElement
+from lxml.etree import Element, SubElement, fromstring
 
 import input_order
 from missouri_dual_profile import MissouriFilingSource, _matching_inputs, _mount, mount_missouri_filing_pair
 from missouri_live_retirement import stage_missouri_live_retirement
 from missouri_mount_parts import _cells, _literal
 from missouri_retirement_receipt import RETIREMENT_RECEIPT, RETIREMENT_VERSION
+from missouri_shared_capture import STATE, _formulas, compile_parts
 from package_model import pack, paths, read, shared_strings, x
 from shared_cash_native_source import (
     AL3, MOUNTED_EDITOR, RETIREMENT_SOURCE_ONLY, require_empty_saved_targets, require_retirement_source_bytes, require_source,
@@ -115,6 +116,15 @@ class MissouriDualProfileGuards(TestCase):
                 self.assertEqual(_literal(market['AL3'], shared_strings(result)), RETIREMENT_SOURCE_ONLY)
                 self.assertEqual(len(tabs.keys() - paths(source).keys()), 377)
                 self.assertNotIn('xl/vbaProject.bin', result.namelist())
+                compiled = compile_parts(result)
+                captures = _formulas()
+                self.assertEqual(set(compiled), {tabs[sheet] for sheet in captures})
+                for sheet, address in (('Trial_Inputs', 'B70'), ('Trial_Projection', 'W6'),
+                                       ('Trial_Cash_Flow', 'Q6')):
+                    part = tabs[sheet]
+                    fallback = _cells(read(result, part))[address].findtext(x('f'))
+                    formula = _cells(fromstring(compiled[part]))[address].findtext(x('f'))
+                    self.assertEqual(formula, f'IF({STATE},{captures[sheet][address]},{fallback})')
 
             legacy = root / 'legacy.xlsx'
             with patch('missouri_dual_profile._require_dated_minimum') as check_minimum:
