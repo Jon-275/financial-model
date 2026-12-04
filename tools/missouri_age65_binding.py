@@ -8,6 +8,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from openpyxl import load_workbook
+from openpyxl.workbook.workbook import Workbook
 
 import input_order
 from missouri_ordered_age65 import MissouriOrderedAge65Transition
@@ -15,6 +16,7 @@ from missouri_worksheet import _LIMIT
 from ordered_input_reader import OrderedInputWorkbook
 from package_model import CT, q, read
 from risk_engine.missouri_ordered_inputs import _expenses, _integer, _literal
+from state_catalog import ORDERED_OREGON_COMMON_MEDICARE_EDITOR as RETIREMENT_LAYOUT
 
 
 BINDING = 'Missouri Age-65 Binding'
@@ -28,8 +30,32 @@ _MARKERS = {
 }
 
 
-def read_shared_age65_layout(source: Path) -> str:
-    """Require the original macro-free five-state receipt preflight for the compiler."""
+def missouri_ordered_layout(workbook: Workbook) -> str:
+    """Use the exact physical editor of a reviewed source or its named trial workbook."""
+    detected = workbook['Inputs'][input_order.MARKER].value
+    if detected not in (SHARED_LAYOUT, RETIREMENT_LAYOUT):
+        raise ValueError('Use a reviewed ordered Missouri workbook layout.')
+    if detected == RETIREMENT_LAYOUT:
+        markers = ((input_order.SHEET, input_order.MARKER), ('State Details', 'H1'))
+        if any(workbook[sheet][address].value != RETIREMENT_LAYOUT or workbook[sheet][address].data_type == 'f'
+               for sheet, address in markers):
+            raise ValueError('The prepared Missouri editor identities differ.')
+    return detected
+
+
+def read_shared_age65_layout(source: Path, *, retirement: bool = False) -> str:
+    """Require the explicitly chosen clean prepared source before authoring the donor."""
+    if retirement:
+        from shared_cash_native_source import require_retirement_source_bytes
+
+        if source.suffix != '.xlsx':
+            raise ValueError('Use the macro-free six-state retirement source for Missouri.')
+        payload = source.read_bytes()
+        require_retirement_source_bytes(payload, mounted=False)
+        with closing(load_workbook(BytesIO(payload), read_only=True, keep_links=False)) as workbook:
+            if missouri_ordered_layout(workbook) != RETIREMENT_LAYOUT:
+                raise ValueError('Use the matching six-state retirement editor for Missouri.')
+        return RETIREMENT_LAYOUT
     with ZipFile(source) as archive:
         content = read(archive, '[Content_Types].xml')
         workbook = content.find(f'{q(CT, "Override")}[@PartName="/xl/workbook.xml"]')
@@ -110,19 +136,24 @@ def _binding_cells(
 
 
 def shared_age65_binding(
-    source: Path, review: MissouriOrderedAge65Transition,
+    source: Path, review: MissouriOrderedAge65Transition, *, retirement: bool = False,
 ) -> dict[str, object]:
     """Bind exactly one confirmed profile and allow separate retirement spending when proven."""
     payload = source.read_bytes()
     digest = sha256(payload).hexdigest()
     first, later = review.first, review.second
-    if digest != first.source_sha256 or first.layout_version != SHARED_LAYOUT:
+    expected = RETIREMENT_LAYOUT if retirement else SHARED_LAYOUT
+    if digest != first.source_sha256 or first.layout_version != expected:
         raise ValueError('The shared source differs from the reviewed ordered receipt.')
+    if retirement:
+        from shared_cash_native_source import require_retirement_source_bytes
+
+        require_retirement_source_bytes(payload, mounted=False)
     selected = first.scenario_number
     col = 'DEF'[selected - 1]
     filing = 'Single' if later.opening.filing == 'Single' else 'Joint'
     with BytesIO(payload) as data, closing(load_workbook(data, read_only=True, keep_links=False)) as workbook:
-        ordered = OrderedInputWorkbook(workbook, expected_layout=SHARED_LAYOUT).inputs
+        ordered = OrderedInputWorkbook(workbook, expected_layout=expected).inputs
         retirement = _integer(_literal(ordered, f'{col}10', 'Retirement age'), 'Retirement age', 0, 125)
         if first.settlement.opening.owners[0].age + 1 >= retirement:
             raise ValueError('The shared age-65 donor requires working income in 2027.')

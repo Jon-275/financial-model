@@ -11,7 +11,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 
-from missouri_age65_binding import SHARED_LAYOUT
+from missouri_age65_binding import missouri_ordered_layout
 from missouri_market_source import _workbook_bytes
 from ordered_input_reader import OrderedInputWorkbook
 from .missouri_annual import MissouriAnnualOpening
@@ -113,7 +113,7 @@ def read_missouri_required_distribution(
     if sha256(payload).hexdigest() != source_sha256:
         raise ValueError('Use the exact reviewed Missouri workbook source for the required distribution.')
     with closing(load_workbook(BytesIO(payload), read_only=True, keep_links=False)) as book:
-        ordered = OrderedInputWorkbook(book, expected_layout=SHARED_LAYOUT)
+        ordered = OrderedInputWorkbook(book, expected_layout=missouri_ordered_layout(book))
         editor = ordered.inputs
         choice = _integer(_literal(editor, 'B4', 'Active scenario'), 'Active scenario', 1, 3)
         column = 'DEF'[choice - 1]
