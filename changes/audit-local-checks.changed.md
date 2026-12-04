@@ -1,0 +1,1 @@
+- Run local workbook, Calc, PDF, and release checks with documented commands and the same report dependency pins as CI.
