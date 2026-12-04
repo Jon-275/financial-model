@@ -376,6 +376,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_comparison.py'
           python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_automatic.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_combined_native_contract.py'
 
   oregon_sampled_settlement_calc:
     name: Oregon sampled cash settlement
