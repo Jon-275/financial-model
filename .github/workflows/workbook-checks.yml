@@ -612,8 +612,14 @@ jobs:
       - name: Install LibreOffice Calc
         run: bash .github/scripts/install-calc.sh
       - name: Recalculate representative scenarios
-        run: |
-          python tests/xlsx_acceptance.py "$LEGACY_V150_WORKBOOK" tests/phase2-fixtures.json --compact --ledger \
+        env:
+          TEST_ARCHIVED_REPRESENTATIVE_WORKBOOK: '1'
+        run: &representative_workbook_checks |
+          workbook="$RISK_TEST_WORKBOOK"
+          if [[ "${TEST_ARCHIVED_REPRESENTATIVE_WORKBOOK:-}" == 1 ]]; then
+            workbook="${LEGACY_V150_WORKBOOK:?Restore the pinned archive}"
+          fi
+          python tests/xlsx_acceptance.py "$workbook" tests/phase2-fixtures.json --compact --ledger \
             --case full_horizon_to125_dashboard \
             --case late_shortfall_reaches_dashboard \
             --case report_explains_missing_retirement_age \
@@ -626,7 +632,7 @@ jobs:
             --case unpaid_spending_rolls_forward_without_double_counting \
             --case later_cash_repays_prior_spending_before_deposits \
             --case confirmed_qualified_workplace_roth_available_while_working
-          python tests/xlsx_acceptance.py "$LEGACY_V150_WORKBOOK" tests/phase2-fixtures.json --compact --ledger \
+          python tests/xlsx_acceptance.py "$workbook" tests/phase2-fixtures.json --compact --ledger \
             --case legacy_medical_surcharge_allows_negative_joint_magi \
             --case legacy_medical_surcharge_allows_negative_single_magi \
             --case complete_brokerage_liquidation_removes_its_cost_basis \
@@ -635,7 +641,13 @@ jobs:
             --case unsold_brokerage_retains_income_and_new_deposits \
             --case social_security_does_not_fall_after_claim_during_deflation \
             --case existing_social_security_benefit_keeps_its_opening_level
-          python tests/xlsx_acceptance.py "$LEGACY_V150_WORKBOOK" tests/phase3-fixtures.json --compact --ledger
+          python tests/xlsx_acceptance.py "$workbook" tests/phase3-fixtures.json --compact --ledger
+      - name: Recalculate active representative scenarios
+        run: *representative_workbook_checks
+      - name: Check the active scenario selector
+        run: |
+          python tests/xlsx_acceptance.py "$RISK_TEST_WORKBOOK" tests/phase2-fixtures.json --compact --ledger --jobs 1 \
+            --case scenario_selector_uses_active_cash_controls
 
   six_state_active:
     name: Active six-state workbook
@@ -657,18 +669,19 @@ jobs:
           python tests/native_capture_acceptance.py "$RISK_TEST_WORKBOOK" --codes pairs
       - name: Install LibreOffice Calc
         run: bash .github/scripts/install-calc.sh
+      - name: Recalculate active fixed, flexible and stress trials in Calc
+        run: python tests/native_capture_acceptance.py "$RISK_TEST_WORKBOOK" --codes 1,1001,2205
       - name: Reconcile active funding controls and balances in Calc
         run: |
           python tests/native_flexible_policy_acceptance.py "$RISK_TEST_WORKBOOK"
           python tests/native_closing_acceptance.py "$RISK_TEST_WORKBOOK"
-      - name: Check the active editable scenario in Calc
+      - name: Reconcile active state, filing, readiness and spending in Calc
         run: |
-          python tests/xlsx_acceptance.py "$RISK_TEST_WORKBOOK" tests/phase2-fixtures.json --compact --ledger --jobs 1 \
-            --case full_horizon_to125_dashboard \
-            --case late_shortfall_reaches_dashboard \
-            --case report_explains_missing_retirement_age \
-            --case invalid_age126 \
-            --case scenario_selector_uses_active_cash_controls
+          python tests/state_filing_preview_acceptance.py "$RISK_TEST_WORKBOOK" --runtime
+          python tests/survivor_floor_acceptance.py "$RISK_TEST_WORKBOOK"
+          python tests/phase_readiness_acceptance.py "$RISK_TEST_WORKBOOK"
+          python tests/aca_inflation_acceptance.py "$RISK_TEST_WORKBOOK"
+          python tests/one_time_expense_acceptance.py "$RISK_TEST_WORKBOOK"
 
   workbook:
     # Keep this check name stable for the main branch ruleset.

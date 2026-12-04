@@ -13,7 +13,7 @@ from native_capture_acceptance import prepare_trial_copy
 from risk_engine.native_annual import NativeAnnualModel, price_path
 from risk_engine.scenario import load_scenario
 from workbook_recalc import recalculate
-from xlsx_acceptance import joint_fixture_selection, prepare_xlsx
+from xlsx_acceptance import is_retirement_fixture, joint_fixture_selection, prepare_xlsx, use_editable_scenario
 from xlsx_read import Workbook, q, sheet_parts
 
 RATES = (0.10, -0.05, 0.08)
@@ -63,27 +63,37 @@ def set_test_inflation(source, destination):
 
 def check_case(source, folder, case, office):
     opening, death, filing, guidelines, base_guidelines = case
+    active = is_retirement_fixture(source)
     inputs = {**COMMON['Inputs'], **joint_fixture_selection(source), 'B130': opening, 'B132': .025, 'D14': .025, 'D37': 100000,
               'D52': 85000, 'D53': 57, 'D54': death, 'D101': 1, 'D102': 1, 'D103': 0,
               'D106': 25000, 'D116': 1, 'D117': 0, 'D119': 24000}
     changes = {'Inputs': inputs, 'Risk_Settings': {'B29': 1, 'B32': 1},
                'Risk_Trials': {'B3': 1}, 'Risk_Data': {'Z6': 'running'}}
+    if active:
+        use_editable_scenario(changes)
     scenario, trial = (folder / (name + source.suffix) for name in ('scenario', 'trial'))
     prepare_xlsx(source, scenario, changes, compact=True)
     set_test_inflation(scenario, trial)
     output = folder / 'calculated'
     output.mkdir()
     result = recalculate(trial, output, folder / 'profile', office, 600)
-    model = NativeAnnualModel(load_scenario(result))
-    path = price_path(model, RATES, end_age=57)
-    # Changing a coverage year's shock must leave that same year's guideline unchanged.
-    for index, rates in enumerate(((-.02, RATES[1], RATES[2]), (RATES[0], .08, RATES[2]))):
-        modified = price_path(model, rates, end_age=57)
-        equal('Python same-year shock', modified.periods[index].aca[2], guidelines[index])
+    path = None
+    if not active:
+        model = NativeAnnualModel(load_scenario(result))
+        path = price_path(model, RATES, end_age=57)
+        # Changing a coverage year's shock must leave that same year's guideline unchanged.
+        for index, rates in enumerate(((-.02, RATES[1], RATES[2]), (RATES[0], .08, RATES[2]))):
+            modified = price_path(model, rates, end_age=57)
+            equal('Python same-year shock', modified.periods[index].aca[2], guidelines[index])
     with Workbook(result) as book:
         health = book['Trial_Healthcare']
         projection = book['Trial_Projection']
         prior_prices = 1.025 ** (opening - 2026)
+        if active:
+            inputs = book['Inputs']
+            equal('Active scenario', inputs['B4'].value, 3)
+            equal('Active state', inputs['B136'].value, 'TX')
+            equal('Opening household profile', inputs['B137'].value, 'Joint')
         equal('Opening balance year', health['A5'].value, opening)
         equal('Trial status', book['Risk_Trials']['C7'].value, 1)
         for sheet in (book['Healthcare'], health):
@@ -101,8 +111,6 @@ def check_case(source, folder, case, office):
             equal('Annual inflation', book['Market_Paths'][f'F{row+1}'].value, RATES[index])
             equal('Base guideline', book['Healthcare'][f'O{row}'].value, base)
             equal('Trial guideline', health[f'O{row}'].value, fpl)
-            period = path.periods[index]
-            equal('Python guideline', period.aca[2], fpl)
             premium, benchmark, magi = (health[f'{col}{row}'].value for col in ('M', 'N', 'AC'))
             if min(premium, benchmark) <= 0 or magi < 3 * fpl:
                 raise AssertionError('Fixture must have Marketplace premiums and income in or above the 300% band.')
@@ -110,7 +118,10 @@ def check_case(source, folder, case, office):
             credit = min(premium, max(0, benchmark - .1022 * magi)) if magi <= 4 * fpl else 0
             equal('Marketplace credit', health[f'R{row}'].value, credit)
             equal('Credit funding spending', book['Trial_Cash_Flow'][f'AC{row}'].value, credit)
-            equal('Python credit', period.year_tax.premium_credit(magi, *period.aca), credit)
+            if path is not None:
+                period = path.periods[index]
+                equal('Python guideline', period.aca[2], fpl)
+                equal('Python credit', period.year_tax.premium_credit(magi, *period.aca), credit)
             if opening == 2026 and death == 999 and year == 2028:
                 equal('Credit lost under the former current-year index', credit, 16002.085)
                 if magi <= 4 * 21640 * .95:
