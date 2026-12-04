@@ -100,6 +100,8 @@ jobs:
         run: |
           command -v soffice
           python -m unittest discover -s tests -p 'test_native_return_precision_formulas.py'
+      - name: Check first shortfall reporting in Calc
+        run: python -m unittest discover -s tests -p 'test_first_shortfall_year.py'
       - name: Reconcile the one-year separate-return workbook in Calc
         run: |
           command -v soffice

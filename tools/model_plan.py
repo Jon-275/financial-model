@@ -531,8 +531,10 @@ def _diagnostic_single_household(wb: Workbook, *, with_irmaa_history: bool = Fal
             put('Healthcare', address, active(6, f'IF({oregon_workbook.ACTIVE},{quote},{inherited})'))
 
 
-def reporting():
+def reporting() -> None:
+    """Write the base-plan metrics consumed by the Summary."""
     s='Summary'; h='Inputs!$B$70'; first='MAX(2,Inputs!$B$10-Inputs!$B$8+1)'
+    shortfalls = 'Projection!$BR$5:$BR$130'
     eligible=f'AND({h}>={first},MAX(Inputs!$B$8+1,Inputs!$B$10)<60)'
     target=f'INDEX(Cash_Flow!$H$5:$H$130,{first})+INDEX(Roth_Access!$T$5:$T$130,{first})'
     for a,x in {'B5':'=COUNTIF(Inputs!$H$8:$H$69,"VARIES")+COUNTIF(Inputs!$H$86:$H$98,"VARIES")',
@@ -541,7 +543,9 @@ def reporting():
         'A19':'Available bridge assets at retirement','B19':f'=IF({eligible},{target},"")',
         'C19':'Opening brokerage balance plus Roth funds available in the first bridge year. See Roth_Access.',
         'B25':'=IF(Inputs!$B$70=0,IF(Inputs!$B$71<>"OK",Inputs!$B$71,IF(Inputs!$B$84<>"OK",Inputs!$B$84,IF(Inputs!$B$99<>"OK",Inputs!$B$99,IF(Inputs!$B$125<>"OK","Check healthcare inputs",IF(Inputs!$B$129<>"OK",Inputs!$B$129,Inputs!$B$133))))),IF(COUNTIF(Healthcare!$T$6:$T$130,"Missing*")+COUNTIF(Healthcare!$T$6:$T$130,"Confirm*")>0,"Check healthcare inputs",IF(COUNTIF(Cash_Flow!$AM$5:$AM$130,"OK")<>Inputs!$B$70,"Check funding calculation",IF(MAX(Projection!$BR$5:$BR$130)<0.01,"YES","NO - cash shortfall"))))',
-        'B26':'=IF(B25="YES","None",IF(B25="NO - cash shortfall",_xlfn.MINIFS(Projection!$B$5:$B$130,Projection!$BR$5:$BR$130,">="&0.01),""))',
+        'B26':('=IF(B25="YES","None",IF(B25="NO - cash shortfall",'
+               f'INDEX(Projection!$B$5:$B$130,MATCH(TRUE(),INDEX(IF(ISNUMBER({shortfalls}),'
+               f'{shortfalls}>=0.01,FALSE()),0),0)),""))'),
         'C25':'Checks required spending and tax in each working and retirement year.',
         'A33':'Opening Roth account type','B33':'=IF(Inputs!$B$70=0,"",IF(Inputs!$B$28=2,"Workplace Roth","Roth IRA"))',
         'C33':'New Roth IRA savings and conversions are tracked separately by owner.',
