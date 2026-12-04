@@ -316,7 +316,7 @@ inspected for clipped content. Excel for Windows remains unverified.
 
 ### T3. Expand with repeatable maintenance
 
-California, Florida and Texas are in the published catalog. Kansas, Missouri and Oregon are still in development. Qualify each policy against official sources, record which years it covers, and use separate PRs for staged implementation. Partition the funding search at each new tax threshold that can make a larger draw leave less cash. Prove the earliest feasible interval with cases on both sides of each threshold. Preserve the results for the released states. For each annual refresh, check both sides of the year boundary, reconcile the worksheet and Python results, and update the source record. [State expansion ledger](state-expansion-plan.md) · [Tax maintenance procedure](../annual-tax-review.md)
+The v1.6.0 catalog includes editable California, Florida, Texas, Kansas and Oregon plans. Missouri uses two prepared market examples. Qualify each policy against official sources, record which years it covers, and use separate PRs for staged implementation. Partition the funding search at each new tax threshold that can make a larger draw leave less cash. Prove the earliest feasible interval with cases on both sides of each threshold. Preserve the results for the released states. For each annual refresh, check both sides of the year boundary, reconcile the worksheet and Python results, and update the source record. [State expansion ledger](state-expansion-plan.md) · [Tax maintenance procedure](../annual-tax-review.md)
 
 #### Missouri bracket forecast
 

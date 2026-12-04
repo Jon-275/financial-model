@@ -12,8 +12,8 @@ Choose the scenario before entering figures. Check the active values as you work
 
 | Section | What to enter or review |
 | --- | --- |
-| Household and plan dates | Set the opening year, state, household filing profile, current age, retirement age and **Plan through age**. Use the **State tax jurisdiction** dropdown in the scenario column to choose `CA`, `FL` or `TX`. Enter a spouse's age for `Joint`. Starting ages and balances refer to the opening year. The forecast starts the following year. |
-| Pay and retirement income | Enter wages before taxes and deductions. Confirm the number of earners and estimated Social Security benefits at the selected claim age. For a plan that starts in retirement, leave pay blank. |
+| Household and plan dates | Set the opening year, current age, retirement age and **Plan through age**. Enter a spouse's age for **Joint**. In scenario 3, use the **State tax jurisdiction** and **Household filing profile** dropdowns. [Available states and prepared Missouri examples](model-guide.md#state-choices). |
+| Pay and retirement income | Enter wages before taxes and deductions. Set the number of earners for a Joint plan. Enter estimated Social Security at the selected claim age. For a plan that starts in retirement, leave pay blank. |
 | Savings and contributions | Enter account balances at the start of the plan. Enter annual contributions and any employer match separately. |
 | Spending and healthcare | Include healthcare in working-year spending. Enter retirement living costs and retirement healthcare budgets separately. Use **0** for a period you model with no spending. |
 | Review your plan | Resolve any input messages and open **Summary** for the base result. |
