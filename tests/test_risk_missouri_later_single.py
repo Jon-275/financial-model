@@ -7,11 +7,13 @@ from hashlib import sha256
 from os import environ
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import TestCase, skipUnless
+from unittest import TestCase
 
 import input_order
+import test_risk_missouri_aged_horizon as aged_fixtures
 import test_risk_missouri_market_path as source_cases
 from missouri_age65_binding import read_shared_age65_layout
+from missouri_age65_followup_workbook import build_missouri_shared_aged_horizon_donor
 from missouri_age65_intervals import prepare_missouri_age65_draw_certificate
 from missouri_fixed_batch import MissouriFixedTrialControls, prepare_missouri_fixed_batch
 from missouri_later_ira import (
@@ -23,7 +25,6 @@ from missouri_market_trials import prepare_missouri_market_trials
 from missouri_retirement_batch import expected_missouri_retirement_batch
 from missouri_retirement_medical import MissouriRetirementMedical
 from risk_engine.missouri_tax_forecast import MissouriLaterSinglePolicy
-from test_risk_missouri_aged_horizon import SINGLE_INPUTS
 from test_risk_missouri_reusable_trial import prepare_case
 from test_risk_ordered_state_catalog_preflight import build
 from xlsx_values import write_values
@@ -68,11 +69,38 @@ def prepare_single_path(
 
 
 class MissouriLaterSingleTests(TestCase):
-    @skipUnless(_PAIR_DONORS, 'Use the reviewed Single source for the full named stresses')
+    @classmethod
+    def setUpClass(cls) -> None:
+        """Generate checked-in fictional inputs when an explicit archived source is unavailable."""
+        if _DONORS and _PAIR_DONORS:
+            return
+        temporary = TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        base = build(root / 'compiled', '--test-ordered-five-state-receipt-preflight')
+        cls.generated_source = root / 'single-source.xlsx'
+        cls.generated_donor = root / 'single-aged.xlsx'
+        values = {**aged_fixtures.SINGLE_INPUTS, 'D14': 0}
+        write_values(base, cls.generated_source, {
+            input_order.SHEET: input_order.fixture_entries(values),
+            'Asset_Allocation': {f'B{row}': 0 for row in range(6, 11)},
+        })
+        if not _PAIR_DONORS:
+            examples = aged_fixtures.MissouriAgedHorizonTests
+            examples.setUpClass()
+            first = examples.ex
+            build_missouri_shared_aged_horizon_donor(
+                cls.generated_source, cls.generated_donor, examples.cases.policy, first.single_2027, first.single_2028,
+                examples.single_2029, examples.single_years, access_2028=Decimal(0), access_2029=Decimal(0),
+            )
+
     def test_all_named_stresses_use_the_actual_single_retirement_cash(self) -> None:
         """Carry both account states and preserve the named Medicare floors and ages."""
-        donors = Path(str(_PAIR_DONORS))
-        source, donor = (donors / f'single-{kind}.xlsx' for kind in ('source', 'aged'))
+        if _PAIR_DONORS:
+            donors = Path(_PAIR_DONORS)
+            source, donor = (donors / f'single-{kind}.xlsx' for kind in ('source', 'aged'))
+        else:
+            source, donor = self.generated_source, self.generated_donor
         case = prepare_case(source, single=True)
         fixed = prepare_missouri_fixed_batch(
             source, donor, case, (17,), MissouriFixedTrialControls(2026, Decimal(0), False),
@@ -118,12 +146,7 @@ class MissouriLaterSingleTests(TestCase):
         """Carry precise cash, the first required withdrawal and the later shortfall."""
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            if _DONORS:
-                donor = Path(_DONORS) / 'single-source.xlsx'
-            else:
-                base = build(root / 'compiled', '--test-ordered-five-state-receipt-preflight')
-                donor = root / 'single-source.xlsx'
-                write_values(base, donor, {input_order.SHEET: input_order.fixture_entries(SINGLE_INPUTS)})
+            donor = Path(_DONORS) / 'single-source.xlsx' if _DONORS else self.generated_source
             source, case, original, years = prepare_single_path(root, donor)
             rows = continue_missouri_later_single(source, case, original, years, baseline_inflation=Fraction(0))
             changed = replace(years[0], policy=replace(years[0].policy, birth_year=1964))
