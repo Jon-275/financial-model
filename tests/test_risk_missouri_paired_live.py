@@ -17,9 +17,11 @@ from missouri_paired_live import (
 from missouri_reusable_trial import NAMED, NAMED_LEDGER, author_missouri_reusable_trial1
 from missouri_trial1_proof import RECEIPT
 from missouri_workbook_capture import BODY_COLUMNS
+from test_risk_missouri_fixed_batch import _change_saved_cell
 from test_risk_missouri_reusable_trial import prepare_case
 from test_risk_missouri_workbook_capture import fictional_named_request
 from xlsx_read import Workbook
+from xlsx_values import write_values
 
 
 _SOURCES = environ.get('PLANNER_MISSOURI_REUSABLE_TRIAL_DONORS')
@@ -48,6 +50,12 @@ class MissouriPairedThresholdTests(TestCase):
             source, aged, request = fictional_named_request(
                 root, controls=MissouriFixedTrialControls(2028, Decimal(1), True),
             )
+            with Workbook(source) as original_source:
+                transition = original_source['Random_Numbers']['I5'].formula
+            changed = root / 'changed-generator.xlsx'
+            _change_saved_cell(source, changed, 'Random_Numbers', 'I5', 'f', transition + '+0')
+            with self.assertRaisesRegex(ValueError, 'random number formulas'):
+                read_missouri_paired_live(changed, request, trial_id=17)
             named = root / 'guarded.xlsx'
             author_missouri_reusable_trial1(request._fixed._case, source, aged, named, named=True)
             opening = _baseline_reserves(request)
@@ -98,6 +106,10 @@ class MissouriPairedLiveTests(TestCase):
             ))
             with self.assertRaisesRegex(ValueError, 'return variation 0 or 1'):
                 stage_missouri_paired_live(self.raw, unqualified, output, named_sha256=source_pin)
+            later = prepare_missouri_market_trials(self.source, self.request._fixed, (2204,), retirement=True)
+            with self.assertRaisesRegex(ValueError, 'five-year calendar'):
+                stage_missouri_paired_live(self.raw, later, output, named_sha256=source_pin, with_stresses=True)
+            self.assertFalse(output.exists())
             stage_missouri_paired_live(self.raw, self.request, output, named_sha256=source_pin)
             with Workbook(self.raw) as old, Workbook(output) as new:
                 self.assertEqual(old[RECEIPT]['B4'].value, NAMED)
@@ -131,6 +143,37 @@ class MissouriPairedLiveTests(TestCase):
             with Workbook(saves / f'{name}.xlsx') as book:
                 self.assertFalse(book[RECEIPT]['B9'].value)
                 self.assertIsNone(book[NAMED_LEDGER][f'{CAPTURE_FIRST}9'].value)
+
+    @skipUnless(_SAVES, 'Supply the authentic recalculated paired fixture')
+    def test_valid_selected_pair_does_not_price_an_unobserved_long_horizon(self) -> None:
+        """Verify only the selected saved trial when the request also names a later stress."""
+        saved = Path(str(_SAVES)) / 'pair-1069.xlsx'
+        selected = read_missouri_paired_live(saved, self.request, trial_id=1069)
+        broader = prepare_missouri_market_trials(self.source, self.request._fixed, (2204,), retirement=True)
+        replay = read_missouri_paired_live(saved, broader, trial_id=1069)
+        self.assertEqual(replay.witness.path, selected.witness.path)
+        self.assertEqual(replay.result, selected.result)
+
+    @skipUnless(_SAVES, 'Supply the authentic recalculated paired fixture')
+    def test_changed_source_or_type_cannot_reuse_prior_ready_caches(self) -> None:
+        """Do not authorize an edited dated input, generator formula or logical inactivity flag."""
+        saved = Path(str(_SAVES)) / 'pair-1069.xlsx'
+        with Workbook(saved) as book:
+            rng_formula = book['Random_Numbers']['I5'].formula
+            self.assertIs(book[RECEIPT]['B9'].value, True)
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            annual, medical, rng, flag = (root / f'{name}.xlsx' for name in ('annual', 'medical', 'rng', 'flag'))
+            write_values(saved, annual, {'MO Trial 2031 Inputs': {'B11': 1}})
+            write_values(saved, medical, {'MO Trial 2031 Inputs': {'B39': 1501}})
+            _change_saved_cell(saved, rng, 'Random_Numbers', 'I5', 'f', rng_formula + '+0')
+            _change_saved_cell(saved, flag, 'Risk_Trials', 'C7', 'v', 0, cell_type='b')
+            for copy, reason in (
+                (annual, '2031 annual input at B11'), (medical, '2031 annual input at B39'),
+                (rng, 'random'), (flag, 'actual numeric'),
+            ):
+                with self.subTest(copy=copy.name), self.assertRaisesRegex(ValueError, reason):
+                    read_missouri_paired_live(copy, self.request, trial_id=1069)
 
     @skipUnless(_SAVES and _TIE, 'Supply the exact adjacent threshold donors and recalculated saves')
     def test_recalculated_equality_versus_one_cent_below(self) -> None:

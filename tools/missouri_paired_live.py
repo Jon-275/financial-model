@@ -16,14 +16,13 @@ from openpyxl.utils.cell import column_index_from_string, get_column_letter
 
 import input_order
 from missouri_fixed_batch import (
-    _PATH_COLUMNS, _WORDS_PER_YEAR, _named_dated_basis,
+    _PATH_COLUMNS, _WORDS_PER_YEAR, _named_annual_inputs, _named_dated_basis, _require_fixed_rng,
 )
 from missouri_market_path import _YEARS
 from missouri_market_source import _NATIVE_ID_LIMIT, _typed_numeric, _workbook_bytes, require_market_source_inputs
 from missouri_market_trials import (
-    MissouriMarketTrialResult, MissouriMarketTrials, _EARLY_FIXED, _EARLY_FLEXIBLE, _INFLATION, _LONGEVITY, _MEDICAL_FLOORS,
-    _baseline_reserves, _require_request_digest, expected_missouri_market_trial, verify_missouri_market_trial,
-    verify_missouri_market_trials,
+    MissouriMarketTrialResult, MissouriMarketTrials, _EARLY_FIXED, _EARLY_FLEXIBLE, _INFLATION, _MEDICAL_FLOORS,
+    _baseline_reserves, _require_request_digest, verify_missouri_market_trial,
 )
 from missouri_reusable_trial import NAMED, NAMED_LEDGER, NAMED_SELECTOR, NAMED_SELECTOR_LINKS
 from missouri_trial1_proof import CONTEXT, RECEIPT, _raw_path_formulas, _sheet_names
@@ -35,8 +34,6 @@ from xlsx_values import update_sheet
 
 VERSION = 'private-mo-live-paired-trial-v1'
 STRESS_VERSION = 'private-mo-live-stress-trial-v1'
-RETIREMENT_VERSION = 'private-mo-live-retirement-trial-v1'
-RETIREMENT_RECEIPT = 'Missouri Retirement Receipt'
 CAPTURE_FIRST = 'N'
 _FIRST_COLUMN = column_index_from_string(CAPTURE_FIRST)
 _LAST_COLUMN = _FIRST_COLUMN + len(BODY_COLUMNS) - 1
@@ -44,7 +41,7 @@ _LAST_RANDOM = 2 * _NATIVE_ID_LIMIT
 _MEDICAL_GROWTH = f"'{input_order.SHEET}'!{input_order.ENTRIES['B132']}"
 
 
-def _stress_scope(request: MissouriMarketTrials, enabled: bool, *, retirement: bool = False) -> tuple[int, ...]:
+def _stress_scope(request: MissouriMarketTrials, enabled: bool) -> tuple[int, ...]:
     """Allow a separate typed set of already approved five-year stress selectors."""
     if not enabled:
         return ()
@@ -52,8 +49,6 @@ def _stress_scope(request: MissouriMarketTrials, enabled: bool, *, retirement: b
         raise ValueError('Supply whole-number Missouri stress IDs.')
     _require_request_digest(request)
     supported = (*_EARLY_FIXED, *_EARLY_FLEXIBLE, *_INFLATION, *_MEDICAL_FLOORS)
-    if retirement:
-        supported += tuple(_LONGEVITY)
     codes = tuple(code for code in request.trial_ids if code > _LAST_RANDOM)
     if not codes or any(code not in supported for code in codes):
         raise ValueError('Supply approved Missouri stresses within the five-year calendar.')
@@ -144,7 +139,6 @@ def _capture_formulas(request: MissouriMarketTrials, index: int, *, stresses: tu
 
 def _guards(
     request: MissouriMarketTrials, active_formula: str, receipt_formula: str, stresses: tuple[int, ...],
-    *, retirement: bool = False,
 ) -> tuple[str, str]:
     """Admit only numeric named pairs and enforce the common seed stream of the base ID."""
     limit = request._fixed._market.available
@@ -168,14 +162,13 @@ def _guards(
     expected_stream = f'IF({code}>{_NATIVE_ID_LIMIT},{code}-{_NATIVE_ID_LIMIT},{code})'
     if stresses:
         expected_stream = f'IF({code}>{_LAST_RANDOM},1,{expected_stream})'
-    version = RETIREMENT_VERSION if retirement else STRESS_VERSION if stresses else VERSION
+    version = STRESS_VERSION if stresses else VERSION
     receipt = _replace_once(
         receipt_formula, original_stream, f'Random_Numbers!B3={expected_stream}', 'random trial ID',
     ).replace(NAMED, version)
     policy = request._fixed._case.identity.assumptions_sha256
     policy_guard = f"EXACT('{CONTEXT}'!D2,\"{policy}\"),"
-    years = f"'{RETIREMENT_RECEIPT}'!B5" if retirement else '6'
-    receipt = _replace_once(receipt, 'Market_Paths!D3=6,', f'{policy_guard}Market_Paths!D3={years},', 'dated policy')
+    receipt = _replace_once(receipt, 'Market_Paths!D3=6,', f'{policy_guard}Market_Paths!D3=6,', 'dated policy')
     return context, receipt
 
 
@@ -247,15 +240,14 @@ def _budgets(
 
 def stage_missouri_paired_live(
     named_source: Path, request: MissouriMarketTrials, output: Path, *, named_sha256: str, with_stresses: bool = False,
-    retirement: bool = False,
 ) -> None:
     """Create a disposable macro-free paired calculation without changing the named original."""
     if output.suffix != '.xlsx' or output.exists():
         raise ValueError('Use a separate new macro-free workbook for the Missouri paired trial.')
     payload = _workbook_bytes(named_source)
     fixed, case = request._fixed, request._fixed._case
-    stresses = _stress_scope(request, with_stresses, retirement=retirement)
-    version = RETIREMENT_VERSION if retirement else STRESS_VERSION if stresses else VERSION
+    stresses = _stress_scope(request, with_stresses)
+    version = STRESS_VERSION if stresses else VERSION
     if fixed.controls.volatility not in (0, 1):
         raise ValueError('The reviewed paired worksheet requires return variation 0 or 1.')
     if sha256(payload).hexdigest() != named_sha256:
@@ -265,6 +257,7 @@ def stage_missouri_paired_live(
             raise ValueError('Use the complete Missouri named source workbook.')
     if dict(fixed._shape) != _raw_path_formulas(payload, columns=_PATH_COLUMNS, opening=('F6',)):
         raise ValueError('Use the exact approved Missouri named source bytes.')
+    _require_fixed_rng(payload)
     market = fixed._market
     planned = _baseline_reserves(request)
     with closing(load_workbook(BytesIO(payload), read_only=True, keep_links=False)) as book:
@@ -275,9 +268,9 @@ def stage_missouri_paired_live(
                 or require_market_source_inputs(book, case) != market):
             raise ValueError('Use the matching named source, donor, and uncommitted worksheet.')
         _named_dated_basis(book, case)
+        _named_annual_inputs(book, case)
         _require_nominal_medical(book, request, stresses)
-        context, gate = _guards(request, book[CONTEXT]['B5'].value, book[RECEIPT]['B5'].value, stresses,
-                                retirement=retirement)
+        context, gate = _guards(request, book[CONTEXT]['B5'].value, book[RECEIPT]['B5'].value, stresses)
         edits = {
             CONTEXT: {'B4': version, 'B5': context, 'D2': case.identity.assumptions_sha256},
             RECEIPT: {'B4': version, 'B5': gate, 'A10': 'Selected paired trial'},
@@ -302,30 +295,6 @@ def stage_missouri_paired_live(
                 'A4': (f'Fixed 1–{market.available:,}. Add 1,000 for flexible spending. '
                        'Use a reviewed stress ending by 2031 or choose 0 to return to the plan.'),
             })
-        if retirement:
-            selector_checks = (f'ISNUMBER({NAMED_SELECTOR}),NOT(_xlfn.ISFORMULA({NAMED_SELECTOR})),'
-                               f'{NAMED_SELECTOR}=INT({NAMED_SELECTOR}),{NAMED_SELECTOR}>=1,'
-                               f'{NAMED_SELECTOR}<={market.available},')
-            original = book[CONTEXT]['B5'].value
-            settings = _replace_once(original, selector_checks, '', 'retirement selector controls')
-            variation = 'Risk_Settings!$B$31'
-            edits[CONTEXT]['D5'] = _replace_once(
-                settings, f'{variation}>=0,{variation}<=1', f'OR({variation}=0,{variation}=1)', 'return variation',
-            )
-            original_horizon = book['Market_Paths']['D3'].value
-            statement = _replace_once(original_horizon, f"'{CONTEXT}'!B5,6,0)",
-                                      f"'{CONTEXT}'!B5,'{RETIREMENT_RECEIPT}'!B5,0)", 'common retirement horizon')
-            market_edits = {'D3': statement}
-            retirement_sheet = f"'{RETIREMENT_RECEIPT}'!"
-            scope = 'EXACT(Inputs!$B$136,"MO")'
-            limits = dict(min_row=7, max_row=6 + (105 - case.opening.owners[0].age), min_col=31, max_col=32,
-                          values_only=True)
-            for row, (nominal, real) in enumerate(book['Market_Paths'].iter_rows(**limits), 7):
-                cut, index = f'{retirement_sheet}AF{row + 2}', f'{retirement_sheet}AG{row + 2}'
-                reportable = f'AND({retirement_sheet}$B$6,ISNUMBER({cut}),ISNUMBER({index}),{index}>0)'
-                market_edits[f'AE{row}'] = f'=IF({scope},IF({reportable},{cut}/100,0),{nominal[1:]})'
-                market_edits[f'AF{row}'] = f'=IF({scope},IF({reportable},AE{row}/{index},0),{real[1:]})'
-            edits['Market_Paths'] = market_edits
         for index, year in enumerate(_YEARS):
             entry, _ = _sheet_names(year)
             checked = f'J{index + 12}'
@@ -377,6 +346,7 @@ def _read_missouri_paired_live(
     payload = _workbook_bytes(saved)
     if dict(fixed._shape) != _raw_path_formulas(payload, columns=_PATH_COLUMNS, opening=('F6',)):
         raise ValueError('The saved Missouri paired market expressions differ from the approved source.')
+    _require_fixed_rng(payload)
     planned = _baseline_reserves(request)
     with (closing(load_workbook(BytesIO(payload), read_only=True, keep_links=False)) as raw,
           closing(load_workbook(BytesIO(payload), read_only=True, data_only=True, keep_links=False)) as book):
@@ -389,7 +359,7 @@ def _read_missouri_paired_live(
                 or book['Risk_Data']['Z2'].value != version or raw[CONTEXT]['D2'].value != case.identity.assumptions_sha256
                 or stresses and raw[CONTEXT]['D3'].value != ','.join(map(str, stresses))
                 or any(book['Risk_Data'][f'Z{row}'].value is not None for row in range(6, 12))
-                or any(book[tab][cell].value != 0 for tab, cell in
+                or any(_typed_numeric(book[tab], cell) != 0 for tab, cell in
                        (('Risk_Trials', 'C7'), ('Trial_Inputs', 'B70'), ('Inputs', 'B70')))
                 or status['B5'].value is not True or status['B9'].value is not True
                 or _typed_numeric(raw['Risk_Trials'], 'B3') != trial_id
@@ -403,6 +373,7 @@ def _read_missouri_paired_live(
                        for cell, value in risk_controls.items())):
             raise ValueError('Use a complete approved Missouri paired trial save with literal source controls.')
         _named_dated_basis(raw, case)
+        _named_annual_inputs(raw, case)
         _require_nominal_medical(raw, request, stresses)
         for index, year in enumerate(_YEARS):
             budget_tab = raw[_sheet_names(year)[0]]
@@ -419,12 +390,7 @@ def _read_missouri_paired_live(
         rows = tuple(tuple(Decimal(str(value)) if type(value) in (int, float) else value for value in row)
                      for row in ledger.iter_rows(**extent))
     captured = _capture_witness(request, trial_id, rows)
-    if stresses:
-        result = verify_missouri_market_trial(request, captured)
-    else:
-        witnesses = tuple(captured if code == trial_id else expected_missouri_market_trial(request, code)
-                          for code in request.trial_ids)
-        result = next(item for item in verify_missouri_market_trials(request, witnesses).trials if item.trial_id == trial_id)
+    result = verify_missouri_market_trial(request, captured)
     for index, (actual, fiscal) in enumerate(zip(rows, result.result.years, strict=True)):
         expected = _annual_row(result, index, fiscal)
         for col in range(_WORDS.stop, len(BODY_COLUMNS)):
