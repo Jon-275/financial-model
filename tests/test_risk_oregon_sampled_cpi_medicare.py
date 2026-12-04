@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from decimal import Decimal
 from fractions import Fraction
+from inspect import signature
 from math import prod
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,6 +14,7 @@ from model_plan import _arguments
 from oregon_sampled_cpi_comparison import _observations
 from oregon_shared_live_trial import DETAIL
 from oregon_trial_medicare import SHEET as MEDICARE
+from oregon_trial_medicare_positive import configure as configure_positive_medicare
 from package_macro import package_macro
 from risk_engine.oregon_actual_paths import MarketYear
 from risk_engine.oregon_depleted_medicare import OregonMedicareCash
@@ -78,6 +80,8 @@ class OregonCommonSampledMedicareTests(TestCase):
         self.assertTrue(arguments.test_ordered_oregon_sampled_cpi_medicare)
         self.assertFalse(arguments.test_ordered_oregon_kansas_live_medicare)
         self.assertFalse(arguments.test_ordered_oregon_sampled_cpi_common)
+        with self.assertRaisesRegex(TypeError, 'sampled_prior'):
+            signature(configure_positive_medicare).bind(None, None, None, return_check='TRUE()')
         older = _observations(3, sampled_ira=False)
         medicare = _observations(4, sampled_ira=True)
         self.assertIn('ABS(Market_Paths!$F$7-Market_Paths!$F$8)>0.00001', older)
@@ -282,6 +286,13 @@ class OregonCommonSampledMedicareTests(TestCase):
             root = Path(directory)
             workbook = oregon.build(root / 'build', OPTION)
             assert_readable_preview(self, workbook, SHEET)
+            assert_readable_preview(self, workbook, MEDICARE, ('40', '32', '24', '24', '36'))
+            with Workbook(workbook) as authored:
+                detail = authored[MEDICARE]
+                for column, rows in (('A', range(4, 18)), ('E', range(25, 39))):
+                    self.assertTrue(all(detail[f'{column}{row}'].value for row in rows))
+                self.assertEqual(detail['A11'].value, 'Brokerage withdrawal')
+                self.assertEqual(detail['E27'].value, 'IRA withdrawal')
             with self.assertRaisesRegex(ValueError, 'macro-free'):
                 package_macro(workbook, root / 'refused.xlsm', state_filing_preflight=True)
             labels = ('depleted', 'positive', *FUNDED, 'missing-coverage', 'over-cap',

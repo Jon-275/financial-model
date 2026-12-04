@@ -28,7 +28,7 @@ _JOINT = f'EXACT({_FILING},"MFJ")'
 _STANDARD = f'IF({_JOINT},{SCALARS[231][1]}+2*{SCALARS[233][1]},{SCALARS[232][1]}+{SCALARS[234][1]})*B24'
 
 
-def _verify_schedule(model: ModuleType, policy: Year, *, allow_joint: bool = False) -> None:
+def _verify_schedule(model: ModuleType, policy: Year) -> None:
     """Prove continuous cash margins before the third chart or any AGI tier drop."""
 
     def figure(name: str) -> Decimal:
@@ -37,7 +37,7 @@ def _verify_schedule(model: ModuleType, policy: Year, *, allow_joint: bool = Fal
         return Decimal(str(model.cells[DATED_SCHEDULE][address]))
 
     federal_rates = tuple(map(Decimal,_FEDERAL_SLOPES))
-    profiles = ((21, 'D8', 'B', 236), (27, 'D9', 'C', 235)) if allow_joint else ((21, 'D8', 'B', 236),)
+    profiles = ((21, 'D8', 'B', 236), (27, 'D9', 'C', 235))
     for first, exemption, tiers, federal_amt in profiles:
         for row in (first, first + 1):
             limit = figure(f'A{row}')
@@ -160,22 +160,45 @@ def _settlement(model: ModuleType) -> None:
     model.put(SHEET,'B21',f'=IF({route.STATE},IF(B20,"Current",IF({READY},{problem},B2)),"")')
 
 
+def _label_preview(model: ModuleType) -> None:
+    """Give the settled cash and the two candidate quotes separate labels."""
+    cash = {
+        3: 'Prior IRA exhausted', 4: 'Cumulative price factor', 5: 'Living costs', 6: 'Medicare costs',
+        7: 'Unpaid taxes carried in', 8: 'Unpaid bills carried in', 9: 'Opening brokerage balance',
+        10: 'Due before current tax', 11: 'Brokerage withdrawal', 12: 'Funding status', 13: 'Taxes paid',
+        14: 'Bills paid', 15: 'Unpaid taxes', 16: 'Unpaid bills', 17: 'Closing brokerage and cost basis',
+        20: 'Settlement verified', 21: 'Settlement status', 22: 'Policy and cash inputs verified',
+        23: 'Opening IRA balance', 24: 'Federal price factor', 27: 'Closing IRA balance',
+        28: 'Prior cent candidate', 40: 'Withdrawal verified',
+    }
+    quotes = (
+        'Total withdrawal', 'Brokerage withdrawal', 'IRA withdrawal', 'Federal tax',
+        'Oregon standard deduction', 'Eligible federal tax', 'Federal tax subtraction',
+        'Oregon taxable income', 'Oregon tax before credits', 'Oregon exemption credit',
+        'Oregon tax after exemption', 'Oregon retirement-income credit', 'Tax due after credits', 'Cash after taxes and bills',
+    )
+    for row, label in cash.items():
+        model.put(SHEET, f'A{row}', label, 'label')
+    for row, label in enumerate(quotes, 25):
+        model.put(SHEET, f'E{row}', label, 'label')
+    model.put(SHEET, 'E24', 'Quote field', 'header')
+
+
 def configure(
     model: ModuleType, previous: route.Selection, policy: Year, *,
-    return_check: str, sampled_prior: tuple[str, str] | None = None,
+    return_check: str, sampled_prior: tuple[str, str],
 ) -> None:
     """Attach the live 2029 candidate to the same verified two-year trial."""
-    _verify_schedule(model,policy,allow_joint=sampled_prior is not None)
+    _verify_schedule(model,policy)
     model.MODULES.append(SHEET)
     model.put(SHEET,'A1','Oregon Medicare trial with IRA withdrawals','report_title')
-    model.put(SHEET,'A2','2029 forecast. Uses the selected 2027 return and 2028 closing cash.','report_caption')
+    model.put(SHEET,'A2','2029 forecast from 2027–28 results.','report_caption')
     model.put(SHEET,'C24','Selected request','header')
     model.put(SHEET,'D24','Preceding request','header')
+    _label_preview(model)
     ira = 'Trial_Cash_Flow!$I$8'
     owner = 'Trial_Inputs!$B$97'
-    owner_check = _same(owner,'1')
-    if sampled_prior is not None:
-        owner_check = f'OR({owner_check},AND({_JOINT},{_same(owner,"2")}))'
+    owner_check = f'OR({_same(owner,"1")},AND({_JOINT},{_same(owner,"2")}))'
     checks = (route.MEDICARE_ENABLED,_same(ira,'Trial_Projection!$BE$7'),f'{ira}<={_MAX_IRA}',
               _same('Trial_Inputs!$B$48','1'),owner_check,return_check)
     _candidate(model,previous,policy,ira_checks=checks,sampled_prior=sampled_prior)
