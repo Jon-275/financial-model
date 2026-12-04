@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 
-from missouri_editable_inputs import active_fact
+from missouri_editable_inputs import JOINT, active_fact
 from missouri_editable_worksheet import quote_fields
 
 
@@ -70,4 +70,10 @@ def funding_fields(ref: Callable[[str], str]) -> dict[str, str]:
         return aliases[key] if key in aliases else ref(key)
 
     fields.update(quote_fields(tax_ref))
+    # A Joint plan can switch to Single in the federal projection. The
+    # original owner pension shares do not identify the survivor’s pension.
+    annual_profile = ref('F')
+    supported_profile = f'IF({JOINT},{joint},EXACT({annual_profile},"Single"))'
+    for key in ('MissouriTaxable', 'MissouriTax'):
+        fields[key] = f'IF({supported_profile},{fields[key]},NA())'
     return fields

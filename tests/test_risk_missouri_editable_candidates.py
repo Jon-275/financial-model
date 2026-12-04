@@ -22,6 +22,16 @@ from xlsx_read import Workbook, scan_errors
 SOFFICE = os.environ.get('SOFFICE_BIN') or shutil.which('soffice')
 
 
+class MissouriEditableCandidateScopeTests(TestCase):
+    def test_joint_household_cannot_use_single_owner_facts_for_a_survivor_quote(self) -> None:
+        fields = funding_fields(str)
+        for key in ('MissouriTaxable', 'MissouriTax'):
+            self.assertTrue(fields[key].startswith(
+                'IF(IF(EXACT(Inputs!$B$137,"Joint"),MissouriJoint,EXACT(F,"Single")),'
+            ))
+            self.assertTrue(fields[key].endswith(',NA())'))
+
+
 @skipUnless(SOFFICE, 'LibreOffice Calc is required for worksheet reconciliation')
 class MissouriEditableCandidateTests(TestCase):
     def test_joint_candidate_carries_earned_and_account_income_by_owner(self) -> None:
