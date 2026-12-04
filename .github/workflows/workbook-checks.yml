@@ -52,6 +52,7 @@ jobs:
           env -u PYTHONPATH python tests/test_native_capture_pairs.py
           env -u PYTHONPATH python tests/test_macro_runner_contract.py
           python -m unittest discover -s tests -p 'test_six_state_registry_native_dispatch.py'
+          python -m unittest discover -s tests -p 'test_six_state_release_matrix.py'
       - name: Verify the embedded runner matches its published source
         run: python -c 'import os; from package_macro import verify_released_project; verify_released_project(os.environ["RISK_TEST_WORKBOOK"])'
       - name: Verify the calculation order against workbook formulas
