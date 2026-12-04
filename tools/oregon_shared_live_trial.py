@@ -147,8 +147,8 @@ def _admit(model: ModuleType) -> None:
     model.put('Risk_Trials','A2',f'=IF({route.STATE},"{instructions}","{original}")','report_caption')
 
 
-def _bind(model: ModuleType, selections: tuple[route.Selection,route.Selection]) -> None:
-    """Point cloned funding at its own banks and apply return after the withdrawal."""
+def bind_funding_sources(model: ModuleType, selections: tuple[route.Selection, route.Selection]) -> None:
+    """Point cloned funding formula references at the trial-specific banks."""
     for cell, expression in tuple(model.cells['Trial_Funding_Calc'].items()):
         if not isinstance(expression,str) or not expression.startswith('='):
             continue
@@ -157,6 +157,11 @@ def _bind(model: ModuleType, selections: tuple[route.Selection,route.Selection])
             bound = bound.replace(f"'{route.Selection(selected.year).sheet}'!",f"'{selected.sheet}'!")
         if bound != expression:
             model.put('Trial_Funding_Calc',cell,bound)
+
+
+def _bind(model: ModuleType, selections: tuple[route.Selection, route.Selection]) -> None:
+    """Apply the selected return to the balance after withdrawal."""
+    bind_funding_sources(model, selections)
     first = selections[0]
     net = f'(ROUND(BE5*{SCALE},0)-ROUND(W6*{SCALE},0))'
     normalized = route._matches('(BE5-W6)',f'{net}/{SCALE}')
@@ -190,7 +195,12 @@ def _report(model: ModuleType, selections: tuple[route.Selection,route.Selection
     )
     existing = model.cells['Risk_Trials']['C7'][1:]
     model.put('Risk_Trials','C7',f'=IF({route.STATE},IFERROR(--AND({",".join(checks)}),0),{existing})','whole')
-    active = f'OR(NOT({route.STATE}),{_VALID})'
+    guard_capture_sources(model, _VALID)
+
+
+def guard_capture_sources(model: ModuleType, ready: str) -> None:
+    """Show the current Oregon trace only when the caller's cash proof is ready."""
+    active = f'OR(NOT({route.STATE}),{ready})'
     # Keep both numeric validity flags (0 or 1) while withholding refused cash values.
     validity_flag = 'C7'
     for sheet in ('Risk_Trials','Funding_Path_Data'):
@@ -202,7 +212,7 @@ def _report(model: ModuleType, selections: tuple[route.Selection,route.Selection
     model.put(DETAIL,'A2','Cash uses each trial year’s prices. Saved market results are unavailable.','report_caption')
     model.put(DETAIL,'A3','Status','label')
     reason = 'Check trial prices, exact IRA carry or withdrawal boundaries'
-    model.put(DETAIL,'B3',f'=IF({route.STATE},IF({_VALID},"Ready",IF({_POSTED},"{reason}",Market_Paths!$J$3)),"Choose Oregon")',
+    model.put(DETAIL,'B3',f'=IF({route.STATE},IF({ready},"Ready",IF({_POSTED},"{reason}",Market_Paths!$J$3)),"Choose Oregon")',
               'report_caption')
     columns = (
         ('Year','Trial_Projection','B'),('Inflation','Market_Paths','F'),('IRA return','Market_Paths','AB'),
@@ -219,7 +229,7 @@ def _report(model: ModuleType, selections: tuple[route.Selection,route.Selection
         for row in (6,7):
             source = row+1 if sheet=='Market_Paths' else row
             style = 'whole' if column=='A' else 'percent_active' if column in 'BC' else 'label' if column=='D' else 'cents'
-            model.put(DETAIL,f'{column}{row}',f'=IF({_VALID},{sheet}!{field}{source},"")',style)
+            model.put(DETAIL,f'{column}{row}',f'=IF({ready},{sheet}!{field}{source},"")',style)
 
 
 def configure(model: ModuleType, baseline: Workbook, years: dict[int,Year]) -> None:

@@ -12,7 +12,10 @@ import oregon_shared_combined_route as route
 import oregon_shared_live_annual as annual
 from oregon_shared_probe_binding import _fixed, _same
 from oregon_shared_wide_prefix import _negative, _positive, margin_floor
-from state_catalog import ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA, ORDERED_OREGON_SAMPLED_CPI_SCHEMA
+from state_catalog import (
+    ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA, ORDERED_OREGON_COMMON_CPI_SCHEMA, ORDERED_OREGON_COMMON_MEDICARE_SCHEMA,
+    ORDERED_OREGON_SAMPLED_CPI_SCHEMA,
+)
 
 
 SHEET = 'Oregon CPI Comparison'
@@ -25,11 +28,12 @@ _POSTED = 'Market_Paths!$J$3="OK"'
 _LABELS = {
     7:'Calendar year',8:'Annual inflation',9:'Cumulative cash price factor',10:'Federal forecast factor',
     11:'Marketplace poverty guideline',12:'Ordinary cash income',13:'Covered Marketplace premium',
-    14:'Marketplace benchmark premium',15:'Required bills',16:'First funded request',17:'Brokerage withdrawal',
+    14:'Marketplace benchmark premium',15:'Required bills',16:'Selected withdrawal request',17:'Brokerage withdrawal',
     18:'IRA withdrawal',19:'Marketplace premium credit',20:'Oregon retirement-income credit',
     21:'Federal income tax',22:'Oregon income tax',23:'Current tax owed',24:'Previous request margin',
     25:'Selected request margin',26:'Closing brokerage and cost basis',27:'Closing IRA',28:'Opening brokerage',
     29:'Opening IRA',30:'Unpaid tax',31:'Unpaid bills',32:'Bills paid',33:'Tax paid',
+    37:'Opening unpaid tax',38:'Opening unpaid bills',39:'Funding status',
 }
 
 
@@ -38,15 +42,15 @@ def _literal(cell: str) -> str:
     return f'AND(ISNUMBER({cell}),NOT(_xlfn.ISFORMULA({cell})))'
 
 
-def _admission(model: ModuleType, sheet: str, schema_id: str) -> None:
+def _admission(model: ModuleType, sheet: str, schema_id: str, *, common: bool, periods: int) -> None:
     """Allow only the private fixed-policy seeded price generator for Oregon."""
     schema = route._schema_check(schema_id)
     code = 'Risk_Trials!$B$3'
     settings = lambda row: f'Risk_Settings!$B${row}'
     count, seed, spread, persistence, low, high = (settings(row) for row in (29,30,33,34,35,36))
     checks = (
-        route.ACTIVE,route.READY,schema,'Inputs!$B$129="OK"','Inputs!$B$130=2026','Inputs!$B$70=3',
-        'Inputs!$B$53=Inputs!$B$8+2',_literal(code),_fixed(code,0),f'{code}>=1',f'{code}<={count}',
+        route.ACTIVE,route.READY,schema,'Inputs!$B$129="OK"','Inputs!$B$130=2026',f'Inputs!$B$70={periods}',
+        f'Inputs!$B$53=Inputs!$B$8+{periods - 1}',_literal(code),_fixed(code,0),f'{code}>=1',f'{code}<={count}',
         *(_literal(settings(row)) for row in range(29,37)),
         _fixed(count,0),f'{count}>=1',f'{count}<=1000',_fixed(seed,0),f'{seed}>=0',f'{seed}<=4294967295',
         f'{settings(31)}=0',f'{settings(32)}=1',f'{spread}>0',f'{spread}<=.10',
@@ -60,19 +64,20 @@ def _admission(model: ModuleType, sheet: str, schema_id: str) -> None:
     model.put('Market_Paths','AL4',f'=IF({route.STATE},\'{sheet}\'!$H$1,{original})','report_caption')
     prior = model.cells['Market_Paths']['J3'][1:]
     model.put('Market_Paths','J3',f'=IF({route.STATE},AL4,{prior})','report_caption')
-    for sheet,cell in (('Trial_Inputs','B70'),('Risk_Trials','C7')):
-        original = model.cells[sheet][cell][1:]
-        model.put(sheet,cell,f'=IF({route.STATE},0,{original})','whole')
+    outcome = f"IF(AND('{sheet}'!$H$4,'{sheet}'!$P$4),{periods},0)" if common else '0'
+    for target,cell,admitted in (('Trial_Inputs','B70',outcome),('Risk_Trials','C7','0')):
+        original = model.cells[target][cell][1:]
+        model.put(target,cell,f'=IF({route.STATE},{admitted},{original})','whole')
     for cell in ('AH7','AH8','AI7','AI8'):
         original = model.cells['Market_Paths'][cell][1:]
         model.put('Market_Paths',cell,f'=IF({route.STATE},"",{original})')
 
 
-def _observations() -> str:
+def _observations(periods: int) -> str:
     """Cross-check actual CPI, cash, healthcare and tax prices before any quote."""
     market = lambda column,row: f'Market_Paths!${column}${row}'
     r1,r2 = (market('F',row) for row in (7,8))
-    checks = [_POSTED,f'ABS({r1}-{r2})>{EPSILON}', 'Market_Paths!$D$3=3']
+    checks = [_POSTED,f'ABS({r1}-{r2})>{EPSILON}', f'Market_Paths!$D$3={periods}']
     for row,year in ((7,2027),(8,2028)):
         rate = market('F',row)
         factor = f'(1+{r1})' if row==7 else f'(1+{r1})*(1+{r2})'
@@ -94,12 +99,12 @@ def _quote(
     facts = {
         15:str(year.year),16:f'IF({joint},"Joint","Single")',
         **{row:annual.signed(year.year,row) for row in (18,19,20)},
-        22:source(12),23:f'MAX(0,{ref(1)}-{ref(2)})',
+        22:source(12),23:f'IF({ref(1)}={source(28)}+{source(29)},{source(29)},MAX(0,{ref(1)}-{ref(2)}))',
         28:source(13),29:source(14),36:source(10),
         6:f'SUM({ref(22)},{ref(23)})',
         7:credit_from(ref(6),ref(28),ref(29),source(11),ref(15)),
         1:request,2:f'MIN({ref(1)},{source(28)})',
-        3:f'{ref(22)}+{ref(1)}+{ref(7)}-{source(15)}-{ref(11)}',
+        3:f'{ref(22)}+{ref(1)}+{ref(7)}-{source(15)}-{source(38)}-{ref(11)}-{source(37)}',
     }
     reused = {row:_adapt(formula,ref) for row,(_,formula) in formulas(years).items()
               if row not in (34,35,49)}
@@ -135,7 +140,7 @@ def _region(year: Year, zero: str, chosen: str, fpl: str) -> tuple[str, ...]:
 def _automatic(
     model: ModuleType, sheet: str, years: dict[int,Year], policy: Year, control: str, zero: str,
 ) -> tuple[str,str,str]:
-    """Perform lower-bound bisection within one funded and certified prefix."""
+    """Prove the earliest funded request or the exact best shortfall."""
     def put(cell: str, expression: str) -> None:
         """Write a search control formula on the separately identified sheet."""
         model.put(sheet,cell,f'={expression}')
@@ -171,9 +176,16 @@ def _automatic(
     up,down = _positive(f'{brokerage_quote}3'),_negative(f'{brokerage_quote}3')
     separated = (f'AND(ISNUMBER({first_cent}),OR({bank}=0,ABS({bank}-{first_cent})>{EPSILON}),'
                  f'IF({has_broker},OR({up},{down}),TRUE()))')
-    put(selected,f'IFERROR(IF({separated},IF({up},{bank},{first_cent}),""),"")')
-    put(preceding,f'IF(ISNUMBER({selected}),MAX({low}/100,IF({bank}<{selected},{bank},0)),"")')
-    legal = f'IF(ISNUMBER({selected}),{selected}-{preceding}>{EPSILON},FALSE())'
+    zero_region = ','.join(_region(policy, zero, zero, f'{control}11'))
+    cash_funded = f'AND({ready},{_positive(f"{zero}3")},{zero_region})'
+    endpoint = get_column_letter(start + 2 + _MAX_RANK.bit_length())
+    _quote(model, years, policy, control, endpoint, capacity, sheet=sheet)
+    end_region = ','.join(_region(policy, zero, endpoint, f'{control}11'))
+    all_short = f'AND({ready},{_negative(f"{endpoint}3")},{end_region})'
+    put(selected, f'IFERROR(IF({cash_funded},0,IF({all_short},{capacity},IF({separated},IF({up},{bank},{first_cent}),""))),"")')
+    earlier = f'IF(OR({cash_funded},{all_short}),0,MAX({low}/100,IF({bank}<{selected},{bank},0)))'
+    put(preceding, f'IF(ISNUMBER({selected}),{earlier},"")')
+    legal = f'IF(ISNUMBER({selected}),OR({cash_funded},{all_short},{selected}-{preceding}>{EPSILON}),FALSE())'
     return selected,preceding,legal
 
 
@@ -201,13 +213,14 @@ def _year(
         10:'1' if first else '(1+Market_Paths!$F$8)',
         11:base_fpl if first else f'{base_fpl}*(1+Market_Paths!$F$7)',
         28:'Inputs!$B$25' if first else 'H26',29:'Inputs!$B$26' if first else 'H27',
+        37:'0' if first else 'H30',38:'0' if first else 'H31',
     }
     values.update({line:f'{annual.opening_units(year,key)}/{SCALE}*{cell(9)}'
                    for line,key in ((12,22),(13,28),(14,29),(15,30))})
     for line,expression in values.items():
         put(line,f'IF({ready},{expression},"")')
     bounds = tuple(f'AND(ISNUMBER({cell(line)}),{cell(line)}>=0,{cell(line)}<={_MAX_AMOUNT})'
-                   for line in (12,13,14,15,28,29))
+                   for line in (12,13,14,15,28,29,37,38))
     limit = f'{cell(28)}+{cell(29)}'
     checks = (ready,*bounds,f'{cell(13)}>0',f'{cell(14)}>0',f'{cell(15)}>={cell(13)}')
     if entry is not None:
@@ -223,37 +236,48 @@ def _year(
         reachable = None
     _quote(model,years,policy,control,prior,earlier,sheet=sheet,reachable=reachable)
     _quote(model,years,policy,control,chosen,request,sheet=sheet,reachable=reachable)
-    proof = (cell(3), f'{zero}3<-{EPSILON}', f'{prior}3<-{EPSILON}', f'{chosen}3>{EPSILON}',
-             *_region(policy,zero,chosen,cell(11)))
+    later_funded = f'AND({zero}3<-{EPSILON},{prior}3<-{EPSILON})'
+    first_funded = (f'IF({chosen}1=0,{prior}1=0,{later_funded})' if entry is None else later_funded)
+    funded = f'AND({first_funded},{chosen}3>{EPSILON})'
+    proof = (cell(3), f'OR({funded},AND({chosen}1={limit},{chosen}3<-{EPSILON}))' if entry is None else funded,
+             *_region(policy, zero, chosen, cell(11)))
     put(4,f'IFERROR(AND({",".join(proof)}),FALSE())')
+    available = f'SUM({cell(12)},{chosen}1,{chosen}7)'
+    taxes, bills = f'({cell(37)}+{chosen}11)', f'({cell(38)}+{cell(15)})'
     settled = {
         16:f'{chosen}1',17:f'{chosen}2',18:f'{chosen}23',19:f'{chosen}7',20:f'{chosen}8',
         21:f'{chosen}10',22:f'{chosen}9',23:f'{chosen}11',24:f'{prior}3',25:f'{chosen}3',
-        26:f'{cell(28)}-{chosen}2+{chosen}3',27:f'{cell(29)}-{chosen}23',
-        30:'0',31:'0',32:cell(15),33:f'{chosen}11',
+        26:f'{cell(28)}-{chosen}2+{available}-{cell(33)}-{cell(32)}',27:f'{cell(29)}-{chosen}23',
+        30:f'{taxes}-{cell(33)}',31:f'{bills}-{cell(32)}',32:f'MIN({bills},MAX(0,{available}-{cell(33)}))',
+        33:f'MIN({taxes},{available})',39:f'IF({chosen}3>0,"Funded","Unfunded")',
     }
     for line,expression in settled.items():
         put(line,f'IF({cell(4)},{expression},"")')
 
 
-def configure(model: ModuleType, years: dict[int,Year], *, automatic: bool = False) -> None:
+def configure(
+    model: ModuleType, years: dict[int,Year], *, automatic: bool = False, common: bool = False, medicare: bool = False,
+) -> None:
     """Publish only the separately versioned live comparison for two certified years."""
     if margin_floor() <= 0:
         raise ValueError('The Oregon sampled CPI comparison requires increasing cash margins.')
     sheet = AUTOMATIC_SHEET if automatic else SHEET
-    schema = ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA if automatic else ORDERED_OREGON_SAMPLED_CPI_SCHEMA
+    schema = (ORDERED_OREGON_COMMON_MEDICARE_SCHEMA if medicare else
+              ORDERED_OREGON_COMMON_CPI_SCHEMA if common else
+              ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA if automatic else ORDERED_OREGON_SAMPLED_CPI_SCHEMA)
+    periods = 4 if medicare else 3
     model.MODULES.append(sheet)
-    _admission(model,sheet,schema)
-    model.put(sheet,'H36',f'={_observations()}')
+    _admission(model, sheet, schema, common=common, periods=periods)
+    model.put(sheet, 'H36', f'={_observations(periods)}')
     _year(model,years,sheet,'H',None if automatic else 'B5','JKL',2027)
     _year(model,years,sheet,'P',None if automatic else 'C5','RST',2028)
     title = 'Oregon sampled inflation funding' if automatic else 'Oregon sampled inflation comparison'
-    prompt = ('Review the first funded withdrawals for two selected Marketplace years.' if automatic else
+    prompt = ('Review withdrawals and unpaid bills for two selected Marketplace years.' if automatic else
               'Check proposed cents for two selected Marketplace years.')
     model.put(sheet,'A1',title,'report_title')
     model.put(sheet,'A2',prompt+' Saved market risk stays unavailable.','report_caption')
     model.put(sheet,'A3','Status','label')
-    good = 'AND(H4,P4)'
+    good = 'AND(H4,P4,H48,P48)' if common else 'AND(H4,P4)'
     problem = 'Review the supported funding range, dates and coverage' if automatic else 'Review the proposed cents, dates and coverage'
     model.put(sheet,'B3',f'=IF({route.STATE},IF({good},"Ready","{problem}"),"Choose Oregon")','report_caption')
     model.put(sheet,'B4','2027 policy','header')

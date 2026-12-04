@@ -53,6 +53,7 @@ import oregon_workbook
 import oregon_market_receipt
 import oregon_market_workbook
 import oregon_sampled_cpi_comparison
+import oregon_sampled_cpi_common
 import oregon_shared_combined_route
 import oregon_shared_live_annual
 import oregon_shared_live_trial
@@ -830,6 +831,10 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Check typed Oregon funding proposals against a live selected inflation path.')
     states.add_argument('--test-ordered-oregon-sampled-cpi-automatic', action='store_true',
                         help='Find the first guarded Oregon funding request on a selected inflation path.')
+    states.add_argument('--test-ordered-oregon-sampled-cpi-common', action='store_true',
+                        help='Inspect certified Oregon sampled inflation in the common trial ledgers.')
+    states.add_argument('--test-ordered-oregon-sampled-cpi-medicare', action='store_true',
+                        help='Inspect the sampled Oregon Medicare year after exact IRA depletion.')
     states.add_argument('--test-ordered-state-catalog-retirement-credit-guard', action='store_true',
                         help='Withhold potentially eligible Oregon retirement-income credit scenarios.')
     states.add_argument('--test-ordered-state-catalog-marketplace-native', action='store_true',
@@ -911,6 +916,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_ordered_oregon_kansas_live_medicare
             or options.test_ordered_oregon_sampled_cpi_comparison
             or options.test_ordered_oregon_sampled_cpi_automatic
+            or options.test_ordered_oregon_sampled_cpi_common
+            or options.test_ordered_oregon_sampled_cpi_medicare
             or options.test_ordered_state_catalog_retirement_credit_guard
             or options.test_ordered_state_catalog_marketplace_preflight
             or options.test_ordered_five_state_invested_annual
@@ -951,14 +958,18 @@ def main() -> None:
     ordered_native = options.test_oregon_ordered_native_market or shared_native
     ira_credit_preview = options.test_ordered_state_catalog_ira_credit_preview
     shared_live_trial = options.test_ordered_oregon_kansas_live_trial
-    shared_medicare = options.test_ordered_oregon_kansas_live_medicare
-    automatic_oregon_cpi = options.test_ordered_oregon_sampled_cpi_automatic
+    sampled_medicare = options.test_ordered_oregon_sampled_cpi_medicare
+    shared_medicare = options.test_ordered_oregon_kansas_live_medicare or sampled_medicare
+    common_oregon_cpi = options.test_ordered_oregon_sampled_cpi_common or sampled_medicare
+    automatic_oregon_cpi = options.test_ordered_oregon_sampled_cpi_automatic or common_oregon_cpi
     sampled_oregon_cpi = options.test_ordered_oregon_sampled_cpi_comparison or automatic_oregon_cpi
     shared_live_annual = (options.test_ordered_oregon_kansas_live_annual or shared_live_trial or shared_medicare
                           or sampled_oregon_cpi)
     upper_marketplace = options.test_ordered_state_catalog_shared_combined_credit_upper
     market_trial = options.test_ordered_state_catalog_shared_combined_credit_trial or upper_marketplace
     shared_oregon_combined = (
+        state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA if sampled_medicare else
+        state_catalog.ORDERED_OREGON_COMMON_CPI_SCHEMA if common_oregon_cpi else
         state_catalog.ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA if automatic_oregon_cpi else
         state_catalog.ORDERED_OREGON_SAMPLED_CPI_SCHEMA if sampled_oregon_cpi else
         state_catalog.ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA if shared_medicare else
@@ -992,6 +1003,8 @@ def main() -> None:
                       state_catalog.ORDERED_MARKETPLACE_NATIVE_EDITOR if marketplace_native else
                       state_catalog.ORDERED_NATIVE_EDITOR if shared_native else
                       oregon_state_details.NATIVE_VERSION if ordered_native else
+                      state_catalog.ORDERED_OREGON_COMMON_MEDICARE_EDITOR if sampled_medicare else
+                      state_catalog.ORDERED_OREGON_COMMON_CPI_EDITOR if common_oregon_cpi else
                       state_catalog.ORDERED_OREGON_AUTOMATIC_CPI_EDITOR if automatic_oregon_cpi else
                       state_catalog.ORDERED_OREGON_SAMPLED_CPI_EDITOR if sampled_oregon_cpi else
                       state_catalog.ORDERED_SHARED_OR_KS_MEDICARE_EDITOR if shared_medicare else
@@ -1180,7 +1193,7 @@ def main() -> None:
                           with_oregon_marketplace=with_marketplace,
                           with_oregon_state_details=ordered_oregon,
                           with_oregon_full_horizon=with_oregon_full_horizon, with_kansas_trial=with_kansas_trial,
-                          with_oregon_ira_credit=ira_credit_preview, with_kansas_stresses=with_kansas_stresses,
+                          with_oregon_ira_credit=ira_credit_preview or common_oregon_cpi, with_kansas_stresses=with_kansas_stresses,
                           with_kansas_native=with_kansas_native, with_shared_kansas_trial=shared_kansas_live,
                           with_invested_kansas_trial=invested_kansas_trial)
     if native_oregon:
@@ -1295,7 +1308,10 @@ def main() -> None:
             else:
                 oregon_shared_combined_route.withhold_incomplete(m, wb, scope='annual')
             if sampled_oregon_cpi:
-                oregon_sampled_cpi_comparison.configure(m,oregon_years,automatic=automatic_oregon_cpi)
+                oregon_sampled_cpi_comparison.configure(m,oregon_years,automatic=automatic_oregon_cpi,
+                                                        common=common_oregon_cpi, medicare=sampled_medicare)
+                if common_oregon_cpi:
+                    oregon_sampled_cpi_common.configure(m, wb, medicare=oregon_years[2029] if sampled_medicare else None)
             elif shared_live_trial:
                 oregon_shared_live_trial.configure(m, wb, oregon_years)
             else:

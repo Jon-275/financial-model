@@ -23,13 +23,15 @@ from state_catalog import (
     ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA,
     ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
     ORDERED_SHARED_OR_KS_LIVE_SCHEMA, ORDERED_SHARED_OR_KS_TRIAL_SCHEMA, ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA,
-    ORDERED_OREGON_SAMPLED_CPI_SCHEMA, ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA,
+    ORDERED_OREGON_SAMPLED_CPI_SCHEMA, ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA, ORDERED_OREGON_COMMON_CPI_SCHEMA,
+    ORDERED_OREGON_COMMON_MEDICARE_SCHEMA,
 )
 
 FIRST_YEAR, LAST_YEAR = 2027, 2028
 FIRST_ROW = 6
 LIVE_SCHEMAS = (ORDERED_SHARED_OR_KS_LIVE_SCHEMA, ORDERED_SHARED_OR_KS_TRIAL_SCHEMA, ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA,
-                ORDERED_OREGON_SAMPLED_CPI_SCHEMA, ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA)
+                ORDERED_OREGON_SAMPLED_CPI_SCHEMA, ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA,
+                ORDERED_OREGON_COMMON_CPI_SCHEMA, ORDERED_OREGON_COMMON_MEDICARE_SCHEMA)
 READY = f"EXACT('{bound.SHEET}'!$B$2,\"Current\")"
 MEDICARE_STATUS = f"'{bound.SHEET}'!$B$3"
 MEDICARE_ENABLED = f'EXACT({MEDICARE_STATUS},"Current")'
@@ -301,8 +303,8 @@ def withhold_incomplete(
         combined_prefix = 'Trial_' if trial else ''
         previous = prior_ready(trial=trial)
         periods = [(6,Selection(FIRST_YEAR,trial=trial).ready(),None), (7,Selection(LAST_YEAR,trial=trial).ready(),previous)]
-        if medicare_ready is not None and not trial:
-            periods.append((8,medicare_ready,prior_ready(LAST_YEAR)))
+        if medicare_ready is not None:
+            periods.append((8,medicare_ready,prior_ready(LAST_YEAR,trial=trial)))
         for name, fields in outputs.items():
             sheet = combined_prefix + name
             for row, ready, preceding in periods:
