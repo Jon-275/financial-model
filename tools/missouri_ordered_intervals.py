@@ -85,7 +85,6 @@ def _ordered_interval_pricing(
 def interval_search_cells(
     case_sheet: str, calculation_sheet: str, spans: tuple[Span, ...],
     *, age65_review: bool = False, split_obligations: bool = False, minimum_cents: str | None = None,
-    verify_selected_minimum: bool = True,
 ) -> tuple[dict[str, object], dict[str, int]]:
     """Quote clipped endpoints and bisect only the earliest funded interval."""
     if minimum_cents is not None and not split_obligations:
@@ -150,7 +149,7 @@ def interval_search_cells(
         })
     if split_obligations:
         _split_margins(cells, basis, first, last, final, selected if age65_review else None,
-                       live_minimum=minimum_cents is not None, verify_selected_minimum=verify_selected_minimum)
+                       live_minimum=minimum_cents is not None)
     if minimum_cents is not None:
         cells['J6'] = '=' + minimum_cents
         cells['J7'] = 'Required withdrawal in cents'
@@ -164,7 +163,7 @@ def interval_search_cells(
 
 def _split_margins(
     cells: dict[str, object], basis: str, first: int, last: int, final: int, selected: int | None,
-    *, live_minimum: bool = False, verify_selected_minimum: bool = True,
+    *, live_minimum: bool = False,
 ) -> None:
     """Rank wide obligations without combining whole cents and fractional cash."""
     scale = FINE_PER_CENT
@@ -174,8 +173,7 @@ def _split_margins(
     choice = f'IF(H4>0,U{final},INDEX(A{first}:A{last},I4))'
     eligible = (f'SUMPRODUCT(--(U{first}:U{last}<=A{first}:A{last}))' if live_minimum else
                 f'COUNTIF(U{first}:U{last},"<="&B6)')
-    check_bounds = live_minimum and verify_selected_minimum
-    live_bounds = f'IF(I4>0,AND(ISNUMBER({choice}),{choice}>=J6,{choice}<=B6),FALSE()),' if check_bounds else ''
+    live_bounds = f'IF(I4>0,AND(ISNUMBER({choice}),{choice}>=J6,{choice}<=B6),FALSE()),' if live_minimum else ''
     quoted = (f'AND(B3="Ready",I4>0,{live_bounds}COUNT({cents})={eligible},'
               f'OR(H4=0,COUNT(S{last + 1}:S{final - 1})={final - last - 1}))')
     cells.update({

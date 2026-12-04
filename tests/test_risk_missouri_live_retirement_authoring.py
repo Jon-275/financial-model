@@ -5,8 +5,9 @@ from decimal import Decimal
 from hashlib import sha256
 from os import environ
 from pathlib import Path
+from shutil import which
 from tempfile import TemporaryDirectory
-from unittest import TestCase
+from unittest import TestCase, skipUnless
 from zipfile import ZipFile
 
 from author_model import author
@@ -15,17 +16,23 @@ from missouri_later_cash_workbook import _names
 from missouri_later_ira import MissouriLaterCashInputs
 from missouri_live_retirement import RETIREMENT_RECEIPT, missouri_retirement_sheets, stage_missouri_live_retirement
 from missouri_market_trials import MissouriMarketTrials
+from missouri_mount_parts import _mount_parts
 from missouri_retirement_batch import expected_missouri_retirement_batch
 from missouri_trial1_proof import _raw_path_formulas
-from package_model import paths
+from package_model import paths, read
+from risk_engine.missouri_exact_cash import CashAmount, _DOLLAR_UNIT
+from test_risk_kansas_variable_cpi import tamper_formula
 from test_risk_missouri_later_single import build_fictional_single_donors
 from test_risk_missouri_retirement_reference import prepare_retirement_test_case
 from test_risk_missouri_workbook_capture import fictional_named_request
-from xlsx_read import Workbook
+from workbook_recalc import recalculate
+from xlsx_read import Workbook, scan_errors
+from xlsx_values import write_values
 
 
 _DONORS = environ.get('PLANNER_MISSOURI_REUSABLE_TRIAL_DONORS')
 _NAMED = environ.get('PLANNER_MISSOURI_PAIRED_NAMED_RAW')
+_SOFFICE = environ.get('SOFFICE_BIN') or which('soffice')
 
 
 def _compile(source: Path, request: MissouriMarketTrials, years: tuple[MissouriLaterCashInputs, ...],
@@ -60,6 +67,28 @@ class MissouriLiveRetirementAuthoringTests(TestCase):
         cls.files = {False: (joint_source, joint_aged), True: build_fictional_single_donors(single_root)}
         cls.named = {}
 
+    def test_worksheet_append_preserves_nonstandard_part_and_skips_a_reserved_number(self) -> None:
+        """Append a worksheet without renaming or overwriting existing archive parts."""
+        source, _ = self.files.get(False, (self.donors / 'zero-source.xlsx', None))
+        with TemporaryDirectory() as directory:
+            fixture = Path(directory) / 'custom-worksheet.xlsx'
+            custom = 'xl/worksheets/moFixedTrial1.xml'
+            reserved = 'xl/worksheets/sheet9999.xml'
+            with ZipFile(source) as original, ZipFile(fixture, 'x') as revised:
+                standard = paths(original)['Inputs']
+                for name in original.namelist():
+                    content = original.read(name)
+                    if name in ('xl/_rels/workbook.xml.rels', '[Content_Types].xml'):
+                        content = content.replace(Path(standard).name.encode(), Path(custom).name.encode())
+                    revised.writestr(custom if name == standard else name, content)
+                revised.writestr(reserved, original.read(standard))
+            with ZipFile(fixture) as workbook:
+                self.assertEqual(paths(workbook)['Inputs'], custom)
+                parts = _mount_parts(workbook, {'Additional worksheet': read(workbook, custom)})
+                self.assertIn('xl/worksheets/sheet10000.xml', parts)
+                self.assertNotIn(custom, parts)
+                self.assertNotIn(reserved, parts)
+
     def test_both_profiles_author_live_late_cash_and_use_actual_owner_links(self) -> None:
         """Compile both profiles through age 105 and preserve the five-year source formulas."""
         for single in (True, False):
@@ -92,12 +121,59 @@ class MissouriLiveRetirementAuthoringTests(TestCase):
                     self.assertIn('_xlfn.ISFORMULA', workbook[next_inputs]['E4'].formula)
                     self.assertIn('AND(M4:M', workbook[next_tax]['B2'].formula)
                     self.assertIn('Z4', workbook[next_draw]['Z3'].formula)
+                    self.assertIn('>=J6', workbook[next_draw]['Z4'].formula)
                     if single:
                         self.assertIsNone(workbook[next_inputs][f'{alternate}31'].value)
                     receipt = workbook[RETIREMENT_RECEIPT]
                     self.assertIn('Risk_Trials!$B$3', receipt['B3'].formula)
                     self.assertIn('Market_Paths!D3=B5', receipt['B6'].formula)
                     self.assertIn(_names(longevity.later[-1].rates.year)[3], receipt[f'D{8 + len(years)}'].formula)
+
+    @skipUnless(_SOFFICE and _NAMED and _DONORS, 'Supply the authorized named packages for physical Calc replay')
+    def test_saved_pair_keeps_the_required_withdrawal_and_refuses_a_lower_draw(self) -> None:
+        """Compare both real worksheet selections with the exact independent settlement."""
+        controls = MissouriFixedTrialControls(2026, Decimal(0), False)
+        source, request, years = prepare_retirement_test_case(self.donors, controls=controls)
+        years = tuple(replace(row, living_budget=Decimal(0), medical=tuple(
+            replace(owner, premium=Decimal(0), other_healthcare=Decimal(0)) for owner in row.medical
+        )) for row in years)
+        expected = {row.trial_id: row for row in expected_missouri_retirement_batch(
+            source, request, years, pairs=1, end_age=75,
+        )}
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            staged = root / 'retirement.xlsx'
+            _compile(source, request, years, staged, self.named[False])
+            for code in (1, 1001):
+                fixture = root / f'code-{code}.xlsx'
+                write_values(staged, fixture, {'Risk_Trials': {'B3': code},
+                                               'Risk_Settings': {'B30': 2026, 'B31': 0, 'B32': 0}})
+                saved = recalculate(fixture, root / 'saved', root / 'calc', _SOFFICE, 180)
+                with Workbook(saved) as workbook:
+                    scan_errors(workbook)
+                    self.assertEqual(workbook[RETIREMENT_RECEIPT]['B3'].value, code)
+                    for row in expected[code].later:
+                        _, _, search, cash = _names(row.rates.year)
+                        owner = row.distribution.owner_number - 1
+                        priced = row.taxable_settlement
+                        draw = priced.settlement.funding.owner_draw_cents[owner] if priced is not None else 0
+                        payment = workbook[cash]
+                        self.assertEqual(workbook[search]['J6'].value, row.distribution.minimum_draw_cents)
+                        self.assertEqual(payment['B15'].value, draw)
+                        self.assertEqual(payment['B45'].value, int(row.closing.owners[owner].balance.scaleb(2)))
+                        for address, amount in ((40, row.closing.cash), (43, row.closing.tax_payable),
+                                                (44, row.closing.bills_payable)):
+                            exact = CashAmount.from_dollars(amount.quantize(_DOLLAR_UNIT))
+                            self.assertEqual((payment[f'B{address}'].value, payment[f'C{address}'].value),
+                                             (exact.cents, exact.remainder))
+            altered = root / 'below-required.xlsx'
+            draw = _names(2038)[2]
+            tamper_formula(root / 'code-1.xlsx', altered, draw, 'U9', '0')
+            refused = recalculate(altered, root / 'saved', root / 'calc', _SOFFICE, 180)
+            with Workbook(refused) as workbook:
+                self.assertEqual(workbook[draw]['J6'].value, 165_055)
+                self.assertIs(workbook[draw]['Z3'].value, False)
+                self.assertIs(workbook[RETIREMENT_RECEIPT]['B6'].value, False)
 
     def test_native_donors_require_whole_cent_brackets_and_deductions(self) -> None:
         """Accept an exact four-decimal index and refuse fractional cents before output."""

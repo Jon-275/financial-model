@@ -5,7 +5,7 @@ from zipfile import ZipFile
 
 from lxml import etree as E
 
-from package_model import CT, PKG, R, pack, paths, q, read, x
+from package_model import CT, PKG, R, pack, q, read, x
 from workbook_layout import _update_sheet_titles
 
 
@@ -20,7 +20,10 @@ def _mount_parts(base: ZipFile, sheets: dict[str, E._Element]) -> dict[str, byte
     children = book.find(x('sheets'))
     next_id = max(int(item.get('sheetId')) for item in children) + 1
     next_rel = max(int(item.get('Id')[3:]) for item in rel if re.fullmatch(r'rId\d+', item.get('Id'))) + 1
-    next_part = max(int(re.search(r'sheet(\d+).xml$', path)[1]) for path in paths(base).values()) + 1
+    # Excel permits custom XML part names. Reserve the entire package roster,
+    # including numeric names that are not referenced by a worksheet relation.
+    occupied = (re.fullmatch(r'xl/worksheets/sheet(\d+)\.xml', name.casefold()) for name in base.namelist())
+    next_part = max((int(match[1]) for match in occupied if match is not None), default=0) + 1
     updated = {}
     for number, (name, sheet) in enumerate(sheets.items()):
         rid, part = f'rId{next_rel + number}', f'worksheets/sheet{next_part + number}.xml'

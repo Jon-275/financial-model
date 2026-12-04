@@ -140,10 +140,8 @@ def _joint_cash_sheets(
         spans = _ordered_interval_pricing(policy, tables, replace(annual, minimum_draw_cents=0), ceiling,
                                          confirmed_senior_owners=owners).spans
         required = f"'{case_sheet}'!B36"
-    # Authenticate edited preview formulas. The native donor is authenticated as a whole before mount.
     search, span_inputs = interval_search_cells(case_sheet, tax_sheet, spans, age65_review=True,
-                                               split_obligations=True, minimum_cents=required,
-                                               verify_selected_minimum=live is None)
+                                               split_obligations=True, minimum_cents=required)
 
     entry: dict[str, object] = {
         'A1': f'Private Missouri {profile} {year} continuation', 'A2': 'Original source SHA-256', 'B2': inputs.source_digest,
