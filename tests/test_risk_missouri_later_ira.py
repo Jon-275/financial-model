@@ -17,6 +17,7 @@ from missouri_market_trials import prepare_missouri_market_trials
 from missouri_retirement_batch import expected_missouri_retirement_batch
 from risk_engine.missouri_tax_forecast import Missouri2033JointPolicy, MissouriLaterJointPolicy
 import test_risk_missouri_2033_joint as fixtures
+from test_risk_missouri_workbook_capture import fictional_named_request
 from xlsx_values import write_values
 
 
@@ -125,13 +126,19 @@ class MissouriLaterIraTests(TestCase):
                 continue_missouri_later_ira(source, case, prefix, (amended,))
 
 
+class MissouriLaterJointBatchTests(TestCase):
     def test_joint_paired_and_named_cash_uses_the_same_dated_retirement_solver(self) -> None:
         """Authenticate two sampled pairs and keep all owner cash dates through the named horizon."""
-        retained = Path(str(fixtures._SOURCES))
-        source, donor = (retained / f'zero-{kind}.xlsx' for kind in ('source', 'aged'))
+        controls = MissouriFixedTrialControls(2026, D(0), False)
+        if fixtures._SOURCES:
+            retained = Path(fixtures._SOURCES)
+            source, donor = (retained / f'zero-{kind}.xlsx' for kind in ('source', 'aged'))
+        else:
+            root = Path(self.enterContext(TemporaryDirectory()))
+            source, donor, _ = fictional_named_request(root, controls=controls, retirement_budget=33_000)
         case = fixtures.prepare_case(source)
         fixed = prepare_missouri_fixed_batch(
-            source, donor, case, (1, 2), MissouriFixedTrialControls(2026, D(0), False),
+            source, donor, case, (1, 2), controls,
             approved_aged_sha256=sha256(donor.read_bytes()).hexdigest(),
         )
         request = prepare_missouri_market_trials(source, fixed, (2206, 2207), confirm_gross_healthcare=True)
