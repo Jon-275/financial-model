@@ -1166,6 +1166,22 @@ Excel for Mac recalculated, saved and reopened three cases from an earlier devel
 | Joint lower return and higher inflation to 105 | `acc1b277252bb0150a9cc5a75ce3528d0b0e054f6133a0bb08c53b16cbf78fdb` | `d86ed9635d91c2e91903270137b3d9e7c325a55c1510b14cb13da2cb089ea4aa` |
 | Edited loss carry | `e6cd791d0f9c6c102283746dccd28b7123d598a218265c5b84e487bc96fab0d4` | `dbb80fde77fd119bbd46c9f4a45828411bed9a9d68a6b278ee7d9f638ff04111` |
 
+## Review Oregon and Kansas in one private workbook
+
+Build with `--test-ordered-oregon-kansas-cash-settlement` and confirm the selected household on **State Details**. Oregon can inspect a supported two-year path or review the confirmed third Medicare year. Kansas can inspect a selected path after its annual settlement and fiscal receipt verify. The private workbook remains macro-free.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_shared_cash_kansas_settlement.py'
+```
+
+## Verify the unmounted private native source
+
+Author with `--test-ordered-six-state-native-source` and keep the output as `.xlsx`. The source check verifies the state controls, assumption record, policy receipts and capture formulas. It requires blank saved targets and a workbook without a writer or run controls.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_shared_cash_native_source.py'
+```
+
 ## Build the private shared native candidate
 
 Build into a scratch directory and keep the generated package out of the public download.

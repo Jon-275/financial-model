@@ -278,8 +278,13 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
     m.put(SHEET,'A7','=B3','whole')
     # The runner writes a contiguous batch: fixed, flexible, early-loss and
     # required stresses. Unused capacity remains genuinely blank.
-    m.native_names={SHEET:{
+    m.native_names={SHEET:capture_names()}
+
+
+def capture_names() -> dict[str, str]:
+    """Return the local names of the typed current row and contiguous saved block."""
+    return {
         'RiskTrialCurrent':f'$B$7:${SIGNATURE}$7',
         'RiskTrialResults':f'$B${FIRST}:${SIGNATURE}${LAST}',
         'RiskTrialIDs':f'$A${FIRST}:$A${LAST}',
-    }}
+    }

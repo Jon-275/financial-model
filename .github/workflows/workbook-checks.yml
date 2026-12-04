@@ -357,6 +357,26 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_oregon_live_trial.py'
           python -m unittest discover -s tests -p 'test_risk_oregon_live_medicare_2029.py'
 
+  shared_cash_native_source_calc:
+    name: Shared Oregon and Kansas native source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile shared household cash and unmounted capture inputs
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_shared_cash_kansas_settlement.py'
+          python -m unittest discover -s tests -p 'test_risk_shared_cash_native_source.py'
+
   oregon_sampled_market_calc:
     name: Oregon sampled-market calculations
     runs-on: ubuntu-24.04
@@ -593,6 +613,7 @@ jobs:
       - oregon_live_cash_calc
       - oregon_shared_cash_calc
       - oregon_live_editor_calc
+      - shared_cash_native_source_calc
       - oregon_sampled_market_calc
       - oregon_sampled_settlement_calc
       - oregon_sampled_horizon_calc
@@ -620,6 +641,7 @@ jobs:
           OREGON_LIVE_CASH: ${{ needs.oregon_live_cash_calc.result }}
           OREGON_SHARED_CASH: ${{ needs.oregon_shared_cash_calc.result }}
           OREGON_LIVE_EDITOR: ${{ needs.oregon_live_editor_calc.result }}
+          SHARED_CASH_NATIVE: ${{ needs.shared_cash_native_source_calc.result }}
           OREGON_SAMPLED_MARKET: ${{ needs.oregon_sampled_market_calc.result }}
           OREGON_SAMPLED_SETTLEMENT: ${{ needs.oregon_sampled_settlement_calc.result }}
           OREGON_SAMPLED_HORIZON: ${{ needs.oregon_sampled_horizon_calc.result }}
@@ -639,6 +661,7 @@ jobs:
             "Oregon live cash and confirmed inputs: $OREGON_LIVE_CASH" \
             "Oregon shared withdrawal and cash flow calculations: $OREGON_SHARED_CASH" \
             "Oregon live editor calculations: $OREGON_LIVE_EDITOR" \
+            "Shared Oregon and Kansas native source: $SHARED_CASH_NATIVE" \
             "Oregon sampled-market calculations: $OREGON_SAMPLED_MARKET" \
             "Oregon sampled cash settlement: $OREGON_SAMPLED_SETTLEMENT" \
             "Oregon sampled retirement horizon: $OREGON_SAMPLED_HORIZON" \
@@ -651,7 +674,8 @@ jobs:
                 "$KANSAS_SHARED" != success || "$KANSAS_SHARED_INVESTED" != success ||
                 "$KANSAS_SHARED_STRESS" != success || "$KANSAS_SHARED_JOINT_STRESS" != success ||
                 "$OREGON" != success || "$OREGON_LIVE_CASH" != success || "$OREGON_SHARED_CASH" != success ||
-                "$OREGON_LIVE_EDITOR" != success || "$OREGON_SAMPLED_MARKET" != success ||
+                "$OREGON_LIVE_EDITOR" != success || "$SHARED_CASH_NATIVE" != success ||
+                "$OREGON_SAMPLED_MARKET" != success ||
                 "$OREGON_SAMPLED_SETTLEMENT" != success || "$OREGON_SAMPLED_HORIZON" != success ||
                 "$OREGON_SAMPLED_STRESS" != success || "$OREGON_ORDERED" != success ||
                 "$INPUTS" != success || "$INPUT_VALIDATION" != success ||

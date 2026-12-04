@@ -232,7 +232,7 @@ def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: boo
                 state_catalog.ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, state_catalog.ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA,
                 state_catalog.ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
                 state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA, state_catalog.ORDERED_SHARED_OR_KS_TRIAL_SCHEMA,
-                state_catalog.ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA,
+                *state_catalog.ORDERED_OR_KS_MEDICARE_SCHEMAS,
                 state_catalog.ORDERED_OREGON_SAMPLED_CPI_SCHEMA, state_catalog.ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA,
                 state_catalog.ORDERED_OREGON_COMMON_CPI_SCHEMA, state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA)):
         raise ValueError('The ordered Oregon combined-credit intake is macro-free.')

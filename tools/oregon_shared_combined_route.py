@@ -23,14 +23,14 @@ from state_catalog import (
     OREGON_SAMPLED_PERIODS,
     ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA,
     ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
-    ORDERED_SHARED_OR_KS_LIVE_SCHEMA, ORDERED_SHARED_OR_KS_TRIAL_SCHEMA, ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA,
+    ORDERED_SHARED_OR_KS_LIVE_SCHEMA, ORDERED_SHARED_OR_KS_TRIAL_SCHEMA, ORDERED_OR_KS_MEDICARE_SCHEMAS,
     ORDERED_OREGON_SAMPLED_CPI_SCHEMA, ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA, ORDERED_OREGON_COMMON_CPI_SCHEMA,
     ORDERED_OREGON_COMMON_MEDICARE_SCHEMA,
 )
 
 FIRST_YEAR, LAST_YEAR = 2027, 2028
 FIRST_ROW = 6
-LIVE_SCHEMAS = (ORDERED_SHARED_OR_KS_LIVE_SCHEMA, ORDERED_SHARED_OR_KS_TRIAL_SCHEMA, ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA,
+LIVE_SCHEMAS = (ORDERED_SHARED_OR_KS_LIVE_SCHEMA, ORDERED_SHARED_OR_KS_TRIAL_SCHEMA, *ORDERED_OR_KS_MEDICARE_SCHEMAS,
                 ORDERED_OREGON_SAMPLED_CPI_SCHEMA, ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA,
                 ORDERED_OREGON_COMMON_CPI_SCHEMA, ORDERED_OREGON_COMMON_MEDICARE_SCHEMA)
 READY = f"EXACT('{bound.SHEET}'!$B$2,\"Current\")"
@@ -224,8 +224,12 @@ def settlement(model: ModuleType, baseline: ModuleType, *, schema: str | None = 
         _withhold_second_opening(model, baseline)
         gate_private_search(model)
         _withhold_preview_trial_selection(model)
-    trial_status = model.cells['Risk_Trials']['C7'][1:]
-    model.put('Risk_Trials','C7',f'=IF({ACTIVE},0,{trial_status})')
+    model.put('Risk_Trials','C7',base_only_capture(model.cells['Risk_Trials']['C7']))
+
+
+def base_only_capture(original: str) -> str:
+    """Withhold the combined-credit capture unless a separate trial verifier admits it."""
+    return f'=IF({ACTIVE},0,{original[1:]})'
 
 
 def prior_ready(year: int = FIRST_YEAR, *, trial: bool = False) -> str:
