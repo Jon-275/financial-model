@@ -17,7 +17,7 @@ On **Start Here**, choose **Open Plan Inputs** or use the **Plan Inputs** sheet 
 3. Return to **Household and plan dates**. Change only **Retirement age** from **60** to **65** in **Texas Single example**. Compare the base results on **Summary**. If you want to compare market results, run market risk again after the edit.
 4. Restore the retirement age or close your practice copy. For a second one-input comparison, change one savings contribution. [Investing early lesson](investing-early.md)
 
-To try another state or filing profile, follow the [state and filing choices](model-guide.md#state-choices). Fields marked **Shared** apply to all scenarios.
+Before entering your own figures, check the [state and filing choices](model-guide.md#state-choices). Kansas and Oregon have narrower input limits. Use scenario **3** for an eligible editable plan. Fields marked **Shared** apply to all scenarios.
 
 If a plan shows a shortfall, find the first unpaid cost and the age and year it occurs. [Read the first-shortfall example](model-guide.md#first-shortfall)
 
