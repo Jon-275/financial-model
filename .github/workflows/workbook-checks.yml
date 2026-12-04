@@ -51,6 +51,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_xlsx_fixtures.py'
           env -u PYTHONPATH python tests/test_native_capture_pairs.py
           env -u PYTHONPATH python tests/test_macro_runner_contract.py
+          python -m unittest discover -s tests -p 'test_six_state_registry_native_dispatch.py'
       - name: Verify the embedded runner matches its published source
         run: python -c 'import os; from package_macro import verify_released_project; verify_released_project(os.environ["RISK_TEST_WORKBOOK"])'
       - name: Verify the calculation order against workbook formulas
@@ -403,6 +404,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_shared_cash_native_source.py'
           python -m unittest discover -s tests -p 'test_private_six_state_stable_source.py'
           python -m unittest discover -s tests -p 'test_risk_six_state_retirement_source.py'
+          python -m unittest discover -s tests -p 'test_native_shared_retirement_writer.py'
 
   oregon_sampled_market_calc:
     name: Oregon sampled-market calculations

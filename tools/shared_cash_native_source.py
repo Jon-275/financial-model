@@ -344,6 +344,11 @@ def require_uninstalled_archive(archive: ZipFile) -> _Element:
     return xml
 
 
+def retirement_capture_formula() -> str:
+    """Return the exact unopened C7 fallback for the combined source."""
+    return _current_contract(retirement=True).cells[capture.SHEET]['C7']
+
+
 def _require_mounted_missouri_locks(archive: ZipFile, xml: _Element) -> None:
     """Keep the verified Missouri receipt and owner calculations hidden and locked."""
     files = paths(archive)
