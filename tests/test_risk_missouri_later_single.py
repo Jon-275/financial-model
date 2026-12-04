@@ -22,7 +22,9 @@ from missouri_market_path import MissouriMarketCase, MissouriMarketPath, Missour
 from missouri_market_trials import prepare_missouri_market_trials
 from missouri_retirement_medical import MissouriRetirementMedical
 from risk_engine.missouri_tax_forecast import MissouriLaterSinglePolicy
+from test_risk_missouri_aged_horizon import SINGLE_INPUTS
 from test_risk_missouri_reusable_trial import prepare_case
+from test_risk_ordered_state_catalog_preflight import build
 from xlsx_values import write_values
 
 
@@ -99,12 +101,17 @@ class MissouriLaterSingleTests(TestCase):
         with self.assertRaisesRegex(ValueError, 'every later Missouri fiscal year'):
             continue_missouri_later_single_stress(source, request, annual[:-1], trial_id=2204, plan_end_age=98)
 
-    @skipUnless(_DONORS, 'Use the privately verified Missouri Single source')
     def test_full_source_bound_cash_through_age_105(self) -> None:
         """Carry precise cash, the first required withdrawal and the later shortfall."""
         with TemporaryDirectory() as directory:
-            donor = Path(str(_DONORS)) / 'single-source.xlsx'
-            source, case, original, years = prepare_single_path(Path(directory), donor)
+            root = Path(directory)
+            if _DONORS:
+                donor = Path(_DONORS) / 'single-source.xlsx'
+            else:
+                base = build(root / 'compiled', '--test-ordered-five-state-receipt-preflight')
+                donor = root / 'single-source.xlsx'
+                write_values(base, donor, {input_order.SHEET: input_order.fixture_entries(SINGLE_INPUTS)})
+            source, case, original, years = prepare_single_path(root, donor)
             rows = continue_missouri_later_single(source, case, original, years, baseline_inflation=Fraction(0))
             changed = replace(years[0], policy=replace(years[0].policy, birth_year=1964))
             with self.assertRaisesRegex(ValueError, 'birth year'):
