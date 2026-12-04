@@ -96,8 +96,9 @@ class EditableMissouriWriterTests(TestCase):
         capture = procedure(source, 'Private Function CaptureTrial(')
         events = (
             'FinishTrialCalculation', 'RequireCombinedOregonCapture book, code',
-            'RequireKansasTrialYears book', 'RequireEditableMissouriTrial book, code',
-            'source.Calculate', 'RequireSharedCaptureIdentity book, context',
+            'RequireKansasTrialYears book', 'source.Calculate',
+            'CheckCancelled\n        If SameStateText(mSharedState, "MO") Then RequireEditableMissouriTrial book, code',
+            'RequireSharedCaptureIdentity book, context',
             'values = source.Value2', 'CaptureBalancesAgree',
         )
         self.assertEqual([capture.index(event) for event in events],

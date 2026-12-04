@@ -460,8 +460,8 @@ def _editable_missouri_runner(writer: str) -> str:
     entry = '    ReadPrivateRoute = CStr(selected) & "|" & CStr(code) & "|" & CStr(profile)'
     writer = _edit(writer, entry, '    If SameStateText(code, "MO") Then RequireEditableMissouriPolicy book\n' + entry)
     writer = _edit(writer, '        source.Calculate\n        CheckCancelled\n',
-                   '        If SameStateText(mSharedState, "MO") Then RequireEditableMissouriTrial book, code\n'
-                   '        source.Calculate\n        CheckCancelled\n')
+                   '        source.Calculate\n        CheckCancelled\n'
+                   '        If SameStateText(mSharedState, "MO") Then RequireEditableMissouriTrial book, code\n')
     writer = oregon.adapt_runner(writer)
     writer += f'''
 Private Sub RequireEditableMissouriPolicy(ByVal book As Workbook)
