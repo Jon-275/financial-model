@@ -24,6 +24,8 @@ The macro-free workbook built from `1de1c1fc` had SHA-256 `1b076a919bee07dbfd474
 
 ## Live calculation diagnostics
 
+[Build snapshots, fictional inputs, and verification commands](missouri-editable-replay.md)
+
 Excel for Mac reconciled the edited Single base projection across 392 values over four years. The largest difference was less than $0.000001. The saved workbook SHA-256 is `d2d3b534f68685ec216cb30cedf144202d6fff58f3306bddb5a75144ed2fa8c2`.
 
 After the market gate was made to match Excel's formula text, the rebuilt Single workbook saved a current batch with one pair and 33 stresses. The independent check compared 32 outcomes and all three ranked histories across 23,499 values. The three longevity paths require the longer fixture. The saved workbook SHA-256 is `a3ca6c2851427bdd7f79c3e54154cb01582c405815168c8823304f8edfd349d1`.
