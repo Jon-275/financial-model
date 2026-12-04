@@ -450,6 +450,7 @@ def audit_sample_workbook(path: Path, *, california_candidate: bool = False, flo
 
 def audit_retirement_workbook(path: Path, source_sha256: str, example: str) -> str:
     """Audit the reopened, fully captured fictional six-state release workbook."""
+    from release_workbook import RETIREMENT_INSTALL_MARKER, RETIREMENT_RECOVERY_MARKER
     from state_catalog import ORDERED_OREGON_COMMON_MEDICARE_SCHEMA
 
     require_retirement_release_identity(source_sha256, example)
@@ -468,10 +469,13 @@ def audit_retirement_workbook(path: Path, source_sha256: str, example: str) -> s
         route = (('B4', slot), ('B136', state.upper()), ('B137', profile.title()))
         literal_controls = ((plan, 'B4', slot), (plan, input_order.ENTRIES[f'{column}136'], state.upper()),
                             (plan, input_order.ENTRIES[f'{column}137'], profile.title()))
+        writer = results['Z12']
+        if writer.formula is not None or writer.value not in (RETIREMENT_INSTALL_MARKER, RETIREMENT_RECOVERY_MARKER):
+            raise ValueError('Risk_Data!Z12 differs from the registered six-state release.')
         registration = (
             ('Z2', ORDERED_OREGON_COMMON_MEDICARE_SCHEMA), ('Z4', 'Excel 1.0'),
             ('Z6', 'complete'), ('Z10', 1000), ('Z11', 2026),
-            ('Z12', 'retirement-risk-six-state-retirement-writer-v1'), ('Z13', source_sha256),
+            ('Z13', source_sha256),
             ('Z15', 'retirement-risk-six-state-retirement-report-v1'),
         )
         literals = (*literal_controls, (settings, 'B29', 1000), (settings, 'B30', 2026),

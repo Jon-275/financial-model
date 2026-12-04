@@ -405,6 +405,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_private_six_state_stable_source.py'
           python -m unittest discover -s tests -p 'test_risk_six_state_retirement_source.py'
           python -m unittest discover -s tests -p 'test_native_shared_retirement_writer.py'
+          python -m unittest discover -s tests -p 'test_native_missouri_receipt_recovery.py'
 
   oregon_sampled_market_calc:
     name: Oregon sampled-market calculations

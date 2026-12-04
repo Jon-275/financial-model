@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 
 
+RETIREMENT_INSTALL_MARKER = 'retirement-risk-six-state-retirement-writer-v1'
+RETIREMENT_RECOVERY_MARKER = 'retirement-risk-six-state-retirement-writer-v2'
 RETIREMENT_EXAMPLES = frozenset(
     f'{state}-{filing}' for state in ('ca', 'fl', 'tx', 'ks', 'or', 'mo') for filing in ('single', 'joint')
 )

@@ -130,21 +130,25 @@ End Function
         with TemporaryDirectory(prefix='retirement-native-checkout-') as directory:
             root = Path(directory)
             _, mounted, _ = mount_checkout_profiles(root)
-            installed = root / 'candidate.xlsm'
             source = digest(mounted)
-            package_macro(mounted, installed, retirement_source_sha256=source)
-            expected = _runner_source(False, None, ordered=True, retirement_source_sha256=source)
-            self.assertEqual(verify_retirement_release_project(installed, source), expected)
-            saved = root / 'desktop-save.xlsm'
-            with ZipFile(installed) as build, ZipFile(saved, 'x', ZIP_DEFLATED) as desktop:
-                vba = 'xl/vbaProject.bin'
-                project = CFB.from_bytes(build.read(vba))
-                project.add_stream_at(('VBA',), '__SRP_1a', b'Excel cache')
-                for name in build.namelist():
-                    desktop.writestr(name, project.to_bytes() if name == vba else build.read(name))
-            self.assertEqual(verify_retirement_desktop_project(saved, source), expected)
-            with self.assertRaisesRegex(ValueError, 'unexpected records'):
-                verify_retirement_release_project(saved, source)
+            for recovery in (False, True):
+                with self.subTest(recovery=recovery):
+                    installed = root / f'candidate-{recovery}.xlsm'
+                    package_macro(mounted, installed, retirement_source_sha256=source,
+                                  retirement_receipt_recovery=recovery)
+                    expected = _runner_source(False, None, ordered=True, retirement_source_sha256=source,
+                                              retirement_receipt_recovery=recovery)
+                    self.assertEqual(verify_retirement_release_project(installed, source), expected)
+                    saved = root / f'desktop-save-{recovery}.xlsm'
+                    with ZipFile(installed) as build, ZipFile(saved, 'x', ZIP_DEFLATED) as desktop:
+                        vba = 'xl/vbaProject.bin'
+                        project = CFB.from_bytes(build.read(vba))
+                        project.add_stream_at(('VBA',), '__SRP_1a', b'Excel cache')
+                        for name in build.namelist():
+                            desktop.writestr(name, project.to_bytes() if name == vba else build.read(name))
+                    self.assertEqual(verify_retirement_desktop_project(saved, source), expected)
+                    with self.assertRaisesRegex(ValueError, 'unexpected records'):
+                        verify_retirement_release_project(saved, source)
 
     @skipUnless(FIXTURES,'Set MISSOURI_MOUNT_FIXTURES to the exact retained fictional workbook directory.')
     def test_retirement_mount_and_full_archive_installation(self) -> None:
