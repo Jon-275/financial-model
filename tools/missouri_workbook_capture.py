@@ -19,6 +19,7 @@ from missouri_market_trials import (
     MissouriMarketTrialResult, MissouriMarketTrialWitness, MissouriMarketTrials, MissouriMarketTrialsReceipt,
     verify_missouri_market_trials,
 )
+from missouri_retirement_receipt import BODY_COLUMNS
 from native_random import MASK
 from package_model import paths, read, shared_strings, x
 
@@ -29,17 +30,6 @@ HEADER_COLUMNS = (
     'Schema', 'Status', 'Request SHA-256', 'Fixed SHA-256', 'Source SHA-256', 'Aged donor SHA-256',
     'Policy assumptions SHA-256', 'Anchor fixed ID', 'Scenario', 'State', 'Filing profile', 'Owner with IRA',
     'Source seed', 'Return variation', 'Variable CPI', 'Annual rows',
-)
-BODY_COLUMNS = (
-    'Trial ID', 'Random trial ID', 'Fiscal year', 'Inflation', 'Traditional return',
-    *(f'RNG word {draw}' for draw in range(1, _WORDS_PER_YEAR + 1)),
-    'Owner 1 opening age', 'Owner 2 opening age', 'Owner 1 opening IRA cents', 'Owner 2 opening IRA cents',
-    'Owner 1 IRA draw cents', 'Owner 2 IRA draw cents', 'Owner 1 closing IRA cents', 'Owner 2 closing IRA cents',
-    'Ordinary income cents', 'Current bills due cents', 'Living cost cut cents', 'Price index',
-    'Opening cash', 'Opening tax due', 'Opening bills due', 'Federal income tax', 'Federal payroll tax',
-    'Missouri owner 1 tax', 'Missouri owner 2 tax', 'Current tax due',
-    'Prior tax paid', 'Current tax paid', 'Prior bills paid', 'Current bills paid',
-    'Closing cash', 'Closing tax due', 'Closing bills due',
 )
 _MAX_ANNUAL_ROWS = (2 * _MAX_TRIALS + 30) * len(_YEARS)
 _MAX_TABLE_BYTES = 2_000_000

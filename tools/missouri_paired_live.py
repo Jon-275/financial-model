@@ -21,9 +21,10 @@ from missouri_fixed_batch import (
 from missouri_market_path import _YEARS
 from missouri_market_source import _NATIVE_ID_LIMIT, _typed_numeric, _workbook_bytes, require_market_source_inputs
 from missouri_market_trials import (
-    MissouriMarketTrialResult, MissouriMarketTrials, _EARLY_FIXED, _EARLY_FLEXIBLE, _INFLATION, _MEDICAL_FLOORS,
+    MissouriMarketTrialResult, MissouriMarketTrials, _EARLY_FIXED, _EARLY_FLEXIBLE, _INFLATION, _LONGEVITY, _MEDICAL_FLOORS,
     _baseline_reserves, _require_request_digest, verify_missouri_market_trial,
 )
+from missouri_retirement_receipt import RETIREMENT_RECEIPT, RETIREMENT_VERSION
 from missouri_reusable_trial import NAMED, NAMED_LEDGER, NAMED_SELECTOR, NAMED_SELECTOR_LINKS
 from missouri_trial1_proof import CONTEXT, RECEIPT, _raw_path_formulas, _sheet_names
 from missouri_workbook_capture import BODY_COLUMNS, _PRICE_COLUMN, _WORDS, _annual_row, _capture_witness, _value_matches
@@ -41,7 +42,7 @@ _LAST_RANDOM = 2 * _NATIVE_ID_LIMIT
 _MEDICAL_GROWTH = f"'{input_order.SHEET}'!{input_order.ENTRIES['B132']}"
 
 
-def _stress_scope(request: MissouriMarketTrials, enabled: bool) -> tuple[int, ...]:
+def _stress_scope(request: MissouriMarketTrials, enabled: bool, *, retirement: bool = False) -> tuple[int, ...]:
     """Allow a separate typed set of already approved five-year stress selectors."""
     if not enabled:
         return ()
@@ -49,6 +50,8 @@ def _stress_scope(request: MissouriMarketTrials, enabled: bool) -> tuple[int, ..
         raise ValueError('Supply whole-number Missouri stress IDs.')
     _require_request_digest(request)
     supported = (*_EARLY_FIXED, *_EARLY_FLEXIBLE, *_INFLATION, *_MEDICAL_FLOORS)
+    if retirement:
+        supported += tuple(_LONGEVITY)
     codes = tuple(code for code in request.trial_ids if code > _LAST_RANDOM)
     if not codes or any(code not in supported for code in codes):
         raise ValueError('Supply approved Missouri stresses within the five-year calendar.')
@@ -139,6 +142,7 @@ def _capture_formulas(request: MissouriMarketTrials, index: int, *, stresses: tu
 
 def _guards(
     request: MissouriMarketTrials, active_formula: str, receipt_formula: str, stresses: tuple[int, ...],
+    *, retirement: bool = False,
 ) -> tuple[str, str]:
     """Admit only numeric named pairs and enforce the common seed stream of the base ID."""
     limit = request._fixed._market.available
@@ -162,13 +166,14 @@ def _guards(
     expected_stream = f'IF({code}>{_NATIVE_ID_LIMIT},{code}-{_NATIVE_ID_LIMIT},{code})'
     if stresses:
         expected_stream = f'IF({code}>{_LAST_RANDOM},1,{expected_stream})'
-    version = STRESS_VERSION if stresses else VERSION
+    version = RETIREMENT_VERSION if retirement else STRESS_VERSION if stresses else VERSION
     receipt = _replace_once(
         receipt_formula, original_stream, f'Random_Numbers!B3={expected_stream}', 'random trial ID',
     ).replace(NAMED, version)
     policy = request._fixed._case.identity.assumptions_sha256
     policy_guard = f"EXACT('{CONTEXT}'!D2,\"{policy}\"),"
-    receipt = _replace_once(receipt, 'Market_Paths!D3=6,', f'{policy_guard}Market_Paths!D3=6,', 'dated policy')
+    years = f"'{RETIREMENT_RECEIPT}'!B5" if retirement else '6'
+    receipt = _replace_once(receipt, 'Market_Paths!D3=6,', f'{policy_guard}Market_Paths!D3={years},', 'dated policy')
     return context, receipt
 
 
@@ -241,13 +246,22 @@ def _budgets(
 def stage_missouri_paired_live(
     named_source: Path, request: MissouriMarketTrials, output: Path, *, named_sha256: str, with_stresses: bool = False,
 ) -> None:
-    """Create a disposable macro-free paired calculation without changing the named original."""
+    """Create a self-contained five-year paired calculation from the named original."""
+    _stage_missouri_paired_live(named_source, request, output, named_sha256=named_sha256,
+                                with_stresses=with_stresses, retirement=False)
+
+
+def _stage_missouri_paired_live(
+    named_source: Path, request: MissouriMarketTrials, output: Path, *, named_sha256: str, with_stresses: bool,
+    retirement: bool,
+) -> None:
+    """Write five-year evidence or the temporary input to the complete retirement author."""
     if output.suffix != '.xlsx' or output.exists():
         raise ValueError('Use a separate new macro-free workbook for the Missouri paired trial.')
     payload = _workbook_bytes(named_source)
     fixed, case = request._fixed, request._fixed._case
-    stresses = _stress_scope(request, with_stresses)
-    version = STRESS_VERSION if stresses else VERSION
+    stresses = _stress_scope(request, with_stresses, retirement=retirement)
+    version = RETIREMENT_VERSION if retirement else STRESS_VERSION if stresses else VERSION
     if fixed.controls.volatility not in (0, 1):
         raise ValueError('The reviewed paired worksheet requires return variation 0 or 1.')
     if sha256(payload).hexdigest() != named_sha256:
@@ -270,7 +284,8 @@ def stage_missouri_paired_live(
         _named_dated_basis(book, case)
         _named_annual_inputs(book, case)
         _require_nominal_medical(book, request, stresses)
-        context, gate = _guards(request, book[CONTEXT]['B5'].value, book[RECEIPT]['B5'].value, stresses)
+        context, gate = _guards(request, book[CONTEXT]['B5'].value, book[RECEIPT]['B5'].value, stresses,
+                                retirement=retirement)
         edits = {
             CONTEXT: {'B4': version, 'B5': context, 'D2': case.identity.assumptions_sha256},
             RECEIPT: {'B4': version, 'B5': gate, 'A10': 'Selected paired trial'},
@@ -295,6 +310,30 @@ def stage_missouri_paired_live(
                 'A4': (f'Fixed 1–{market.available:,}. Add 1,000 for flexible spending. '
                        'Use a reviewed stress ending by 2031 or choose 0 to return to the plan.'),
             })
+        if retirement:
+            selector_checks = (f'ISNUMBER({NAMED_SELECTOR}),NOT(_xlfn.ISFORMULA({NAMED_SELECTOR})),'
+                               f'{NAMED_SELECTOR}=INT({NAMED_SELECTOR}),{NAMED_SELECTOR}>=1,'
+                               f'{NAMED_SELECTOR}<={market.available},')
+            original = book[CONTEXT]['B5'].value
+            settings = _replace_once(original, selector_checks, '', 'retirement selector controls')
+            variation = 'Risk_Settings!$B$31'
+            edits[CONTEXT]['D5'] = _replace_once(
+                settings, f'{variation}>=0,{variation}<=1', f'OR({variation}=0,{variation}=1)', 'return variation',
+            )
+            original_horizon = book['Market_Paths']['D3'].value
+            statement = _replace_once(original_horizon, f"'{CONTEXT}'!B5,6,0)",
+                                      f"'{CONTEXT}'!B5,'{RETIREMENT_RECEIPT}'!B5,0)", 'common retirement horizon')
+            market_edits = {'D3': statement}
+            retirement_sheet = f"'{RETIREMENT_RECEIPT}'!"
+            scope = 'EXACT(Inputs!$B$136,"MO")'
+            limits = dict(min_row=7, max_row=6 + (105 - case.opening.owners[0].age), min_col=31, max_col=32,
+                          values_only=True)
+            for row, (nominal, real) in enumerate(book['Market_Paths'].iter_rows(**limits), 7):
+                cut, index = f'{retirement_sheet}AF{row + 2}', f'{retirement_sheet}AG{row + 2}'
+                reportable = f'AND({retirement_sheet}$B$6,ISNUMBER({cut}),ISNUMBER({index}),{index}>0)'
+                market_edits[f'AE{row}'] = f'=IF({scope},IF({reportable},{cut}/100,0),{nominal[1:]})'
+                market_edits[f'AF{row}'] = f'=IF({scope},IF({reportable},AE{row}/{index},0),{real[1:]})'
+            edits['Market_Paths'] = market_edits
         for index, year in enumerate(_YEARS):
             entry, _ = _sheet_names(year)
             checked = f'J{index + 12}'
