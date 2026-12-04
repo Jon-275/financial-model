@@ -69,6 +69,26 @@ def prepare_single_path(
     return source, case, original, years
 
 
+def build_fictional_single_donors(root: Path, *, with_aged: bool = True) -> tuple[Path, Path]:
+    """Compile the checked-in exact fictional Single inputs and original dated donor."""
+    base = build(root / 'compiled', '--test-ordered-five-state-receipt-preflight')
+    source, donor = root / 'single-source.xlsx', root / 'single-aged.xlsx'
+    values = {**aged_fixtures.SINGLE_INPUTS, 'D14': 0}
+    write_values(base, source, {
+        input_order.SHEET: input_order.fixture_entries(values),
+        'Asset_Allocation': {f'B{row}': 0 for row in range(6, 11)},
+    })
+    if with_aged:
+        examples = aged_fixtures.MissouriAgedHorizonTests
+        examples.setUpClass()
+        first = examples.ex
+        build_missouri_shared_aged_horizon_donor(
+            source, donor, examples.cases.policy, first.single_2027, first.single_2028,
+            examples.single_2029, examples.single_years, access_2028=Decimal(0), access_2029=Decimal(0),
+        )
+    return source, donor
+
+
 class MissouriLaterSingleTests(TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -77,23 +97,9 @@ class MissouriLaterSingleTests(TestCase):
             return
         temporary = TemporaryDirectory()
         cls.addClassCleanup(temporary.cleanup)
-        root = Path(temporary.name)
-        base = build(root / 'compiled', '--test-ordered-five-state-receipt-preflight')
-        cls.generated_source = root / 'single-source.xlsx'
-        cls.generated_donor = root / 'single-aged.xlsx'
-        values = {**aged_fixtures.SINGLE_INPUTS, 'D14': 0}
-        write_values(base, cls.generated_source, {
-            input_order.SHEET: input_order.fixture_entries(values),
-            'Asset_Allocation': {f'B{row}': 0 for row in range(6, 11)},
-        })
-        if not _PAIR_DONORS:
-            examples = aged_fixtures.MissouriAgedHorizonTests
-            examples.setUpClass()
-            first = examples.ex
-            build_missouri_shared_aged_horizon_donor(
-                cls.generated_source, cls.generated_donor, examples.cases.policy, first.single_2027, first.single_2028,
-                examples.single_2029, examples.single_years, access_2028=Decimal(0), access_2029=Decimal(0),
-            )
+        cls.generated_source, cls.generated_donor = build_fictional_single_donors(
+            Path(temporary.name), with_aged=not _PAIR_DONORS,
+        )
 
     def test_all_named_stresses_use_the_actual_single_retirement_cash(self) -> None:
         """Carry both account states and preserve the named Medicare floors and ages."""
