@@ -10,17 +10,19 @@ from unittest import TestCase, skipUnless
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from lxml.etree import Element, SubElement
+from lxml.etree import Element, SubElement, fromstring
 
 import input_order
 from missouri_dual_profile import MissouriFilingSource, _matching_inputs, _mount, mount_missouri_filing_pair
 from missouri_live_retirement import stage_missouri_live_retirement
 from missouri_mount_parts import _cells, _literal
 from missouri_retirement_receipt import RETIREMENT_RECEIPT, RETIREMENT_VERSION
+from missouri_shared_capture import STATE, _formulas, compile_parts
 from package_model import pack, paths, read, shared_strings, x
 from shared_cash_native_source import (
     AL3, MOUNTED_EDITOR, RETIREMENT_SOURCE_ONLY, require_empty_saved_targets, require_retirement_source_bytes, require_source,
 )
+from shared_cash_private_report import DRAWING, SHEETS as REPORT_SHEETS, installed_parts as compile_report_parts
 from test_risk_kansas_variable_cpi import tamper_formula
 from test_risk_missouri_retirement_reference import retirement_years
 from test_risk_missouri_retirement_source_authorization import author_dated_and_named, build_prepared_source
@@ -58,6 +60,17 @@ def authored_value(value: object) -> object:
     return value
 
 
+def build_checkout_donors(prepared: Path, root: Path):
+    """Build each fictional donor and retain the inputs for the independent oracle."""
+    for profile in ('Single', 'Joint'):
+        nominal, _, named, request = author_dated_and_named(prepared, root, profile)
+        years = retirement_years(request._fixed._case, single=profile == 'Single')
+        raw = root / f'{profile.lower()}-native.xlsx'
+        stage_missouri_live_retirement(nominal, named, request, years, raw,
+                                       named_sha256=digest(named), end_age=75)
+        yield MissouriFilingSource(raw, digest(raw)), nominal, request, years
+
+
 def expected_receipt_routes() -> str:
     """Describe the two workbook slots and the empty fallback for their receipt."""
     choice = "'Plan Inputs'!B4"
@@ -89,15 +102,7 @@ class MissouriDualProfileGuards(TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             prepared = build_prepared_source(root)
-            donors = []
-            for profile in ('Single', 'Joint'):
-                nominal, _, named, request = author_dated_and_named(prepared, root, profile)
-                years = retirement_years(request._fixed._case, single=profile == 'Single')
-                raw = root / f'{profile.lower()}-native.xlsx'
-                stage_missouri_live_retirement(nominal, named, request, years, raw,
-                                               named_sha256=digest(named), end_age=75)
-                donors.append(MissouriFilingSource(raw, digest(raw)))
-
+            donors = [donor for donor, *_ in build_checkout_donors(prepared, root)]
             mounted = root / 'mounted.xlsx'
             mount_missouri_filing_pair(
                 prepared, *donors, mounted, approved_common_sha256=digest(prepared), retirement=True,
@@ -115,6 +120,17 @@ class MissouriDualProfileGuards(TestCase):
                 self.assertEqual(_literal(market['AL3'], shared_strings(result)), RETIREMENT_SOURCE_ONLY)
                 self.assertEqual(len(tabs.keys() - paths(source).keys()), 377)
                 self.assertNotIn('xl/vbaProject.bin', result.namelist())
+                compiled = compile_parts(result)
+                captures = _formulas()
+                self.assertEqual(set(compiled), {tabs[sheet] for sheet in captures})
+                for sheet, address in (('Trial_Inputs', 'B70'), ('Trial_Projection', 'W6'),
+                                       ('Trial_Cash_Flow', 'Q6')):
+                    part = tabs[sheet]
+                    fallback = _cells(read(result, part))[address].findtext(x('f'))
+                    formula = _cells(fromstring(compiled[part]))[address].findtext(x('f'))
+                    self.assertEqual(formula, f'IF({STATE},{captures[sheet][address]},{fallback})')
+                report = compile_report_parts(result)
+                self.assertEqual(set(report), {DRAWING, *(tabs[sheet] for sheet in REPORT_SHEETS)})
 
             legacy = root / 'legacy.xlsx'
             with patch('missouri_dual_profile._require_dated_minimum') as check_minimum:

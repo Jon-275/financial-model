@@ -1753,3 +1753,12 @@ both approved donors into a fresh protected compiler output. The test pins
 all four original workbook hashes. It checks the prepared slots, annual
 worksheet protections, independent receipt identities, and empty saved
 result cells. The mounted source leaves the native batch gate in place.
+
+`PYTHONPATH=tools:tests python -m unittest test_risk_missouri_shared_capture`
+checks the cash and valuation links. The same optional retained fixture
+directory exercises all six authored worksheets and verifies the exact
+fallback branches used by the other states. Those checks run before a
+native writer is attached.
+With Calc, the test reconciles both filing profiles through age 105.
+The shared VBA foundation handles California, Florida, Texas and Kansas.
+The separate retirement installer adds the protected Oregon and Missouri routes.
