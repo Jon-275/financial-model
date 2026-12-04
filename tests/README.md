@@ -9,9 +9,22 @@ Run commands from the repository root with **Python 3.11 or later**. Install the
 Use your GitHub noreply address for commits and merges. Keep personal workbooks outside the repo or in its ignored `private/` folder.
 
 ```sh
-python3 -m pip install -r tools/requirements.txt
+python3 -m pip install -r tools/requirements-report.txt
 git config --local core.hooksPath .githooks
 ```
+
+## Run checks locally
+
+Run these commands from the repository root. To use a particular environment, run `make PYTHON=/path/to/python check-quick`. The targets set the Python import paths.
+
+| Command | What it checks |
+| --- | --- |
+| `make check-quick` | Guide links, site release manifests, and native runner contracts. |
+| `make check-calc` | Representative Calc checks for market precision, separate filing, and Missouri annual tax. It requires LibreOffice and reports a missing executable as a failure. |
+| `make check-report` | The tracked example PDF against its workbook and PDF preparation tests. |
+| `make check-release` | Report, privacy, structure, and six-state checks for the approved workbook and PDF tracked in Git. |
+
+Use `make check-report WORKBOOK=/path/to/candidate.xlsm PDF=/path/to/candidate.pdf` to compare a candidate with its PDF. Use the [release workflow](../docs/publishing.md) for candidate acceptance, the native Mac run, and publication.
 
 ## Build the workbook
 
@@ -1689,7 +1702,7 @@ Review the results, then record the matching values and reviewed runner mode in 
 Print the sample PDF from the same workbook and compare it with the saved Summary. Include the license with shared workbooks. [Apache License 2.0](../LICENSE)
 
 ```sh
-python3 -m pip install pypdf==6.21.4 pdfplumber==0.11.9
+python3 -m pip install -r tools/requirements-report.txt
 python3 tests/example_pdf_acceptance.py "$workbook" docs/examples/retirement-plan-example.pdf
 ```
 
