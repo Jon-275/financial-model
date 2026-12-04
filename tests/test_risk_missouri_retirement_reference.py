@@ -71,7 +71,7 @@ class MissouriRetirementReferenceTests(TestCase):
         controls = MissouriFixedTrialControls(2028, Decimal(1), True)
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            source, donor, _ = fictional_named_request(root, controls=controls)
+            source, donor, _ = fictional_named_request(root, controls=controls, retirement_budget=33_000)
             _, request, years = prepare_retirement_test_case(root, files=(source, donor), controls=controls)
             outcomes = tuple(expected_missouri_retirement_batch(source, request, years, pairs=1, end_age=75))
             self.assertEqual(len(outcomes), 35)
