@@ -71,5 +71,9 @@ def withdrawal_curves(cash: FundingInputs, *, allow_conversion: bool) -> Missour
     opening_cash, spending, hsa_paid, tax_due = (
         _dollars(amount) for amount in (cash.cash_income, cash.required_spending, cash.hsa_paid, cash.opening_tax_payable)
     )
-    cash_before_tax = taxable_draw + traditional_draw + roth_draw + (opening_cash - spending + hsa_paid - tax_due)
+    # The native request passes one cash balance, and its exact-cent
+    # comparison uses the balance at Excel’s 15 significant decimal digits.
+    # Canonicalize that operand before solving, while retaining sub-cent cash.
+    before_draw = Fraction(Decimal(format(float(opening_cash - spending + hsa_paid - tax_due), '.15g')))
+    cash_before_tax = taxable_draw + traditional_draw + roth_draw + before_draw
     return MissouriWithdrawalCurves(taxable_draw, traditional_draw, roth_draw, conversion_draw, gain, cash_before_tax)

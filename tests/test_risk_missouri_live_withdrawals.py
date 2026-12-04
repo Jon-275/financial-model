@@ -53,6 +53,18 @@ class MissouriWithdrawalCurveTests(TestCase):
         self.assertEqual(curves.realized_gain.at(2), Fraction('-.003'))
         self.assertEqual(curves.cash_before_current_tax.at(2), Fraction('-.984'))
 
+
+    def test_cents_use_the_spreadsheet_precision_of_the_opening_cash_balance(self) -> None:
+        """An exact-cent shortfall does not become a one-cent overdraw."""
+        cash = FundingInputs(33958.655999999995, 39264.695999999996, 0, 0, 26000, 0, 0, 0, 0,
+                             0, 1, 0, 1, False)
+        curves = withdrawal_curves(cash, allow_conversion=False)
+        self.assertEqual(curves.cash_before_current_tax.at(530_603), Fraction('-.01'))
+        self.assertEqual(curves.cash_before_current_tax.at(530_604), 0)
+        near_zero = replace(cash, cash_income=0, required_spending=1e-18)
+        self.assertEqual(withdrawal_curves(near_zero, allow_conversion=False).cash_before_current_tax.at(0),
+                         -Fraction('1e-18'))
+
     def test_inconsistent_access_does_not_skip_a_required_distribution(self) -> None:
         """Reject a required draw that exceeds the verified accessible amount."""
         cash = FundingInputs(0, 100, 0, 0, 0, 0, 0, 50, 0, 100, 0, 0, 1, False)
