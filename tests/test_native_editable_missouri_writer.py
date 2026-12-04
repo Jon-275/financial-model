@@ -1,22 +1,68 @@
 """Bind editable Missouri to the common native trial transaction."""
 
 from contextlib import closing
+from hashlib import sha256
 from io import BytesIO
+import json
+from pathlib import Path
+from subprocess import run
+from sys import executable
+from tempfile import TemporaryDirectory
 from unittest import TestCase
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
-from package_macro import _runner_source
-from package_model import read
+from author_model import author
+from package_macro import _runner_source, package_macro, verify_retirement_release_project
+from package_model import pack, paths, read, x
 from shared_cash_native_source import (
     EDITABLE_MISSOURI_POLICY, EDITABLE_MISSOURI_POLICY_VERSION, _context, _editable_missouri_market_check,
     _editable_missouri_market_prefix, require_editable_missouri_policy,
 )
-from shared_cash_retirement_writer import _gate, _trial_gate, prepare_installation
+from shared_cash_retirement_writer import (
+    EDITABLE_MISSOURI_MARKER, _gate, _trial_gate, installed_writer_marker, prepare_installation,
+)
 from test_native_funding_proof_overlay import procedure
 
 SOURCE = 'b' * 64
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def unopened_source(directory: Path) -> Path:
+    """Compile an unmounted package with the editable policy deliberately closed."""
+    template = ROOT / 'workbook/build-template.xlsx'
+    plan_path, draft, unhidden, source = (
+        directory / name for name in ('plan.json', 'draft.xlsx', 'unhidden.xlsx', 'source.xlsx')
+    )
+    run([executable, str(ROOT / 'tools/model_plan.py'), '--test-ordered-six-state-retirement-native-source',
+         str(template), str(plan_path)], check=True, capture_output=True, text=True)
+    plan = json.loads(plan_path.read_text())
+    plan['order'].append(EDITABLE_MISSOURI_POLICY)
+    plan['cells'][EDITABLE_MISSOURI_POLICY] = {'B2': EDITABLE_MISSOURI_POLICY_VERSION, 'B4': '=FALSE()'}
+    market, tax = (plan['cells'][name] for name in ('Market_Paths', 'Tax_Tables'))
+
+    def put(address: str, value: str, _style: str) -> None:
+        """Install the actual editable context on the full compiled market sheet."""
+        market[address] = value
+
+    with closing(load_workbook(template, read_only=True)) as baseline:
+        _context(put, lambda cell: tax[cell] if cell in tax else baseline['Tax_Tables'][cell].value,
+                 stable_parameters=True, editable_missouri=True)
+    market['AL4'] = f'{_editable_missouri_market_prefix()}{market["AL4"][1:]})'
+    market['AL7'] = _editable_missouri_market_check()
+    plan_path.write_text(json.dumps(plan))
+    author(plan, draft)
+    run([executable, str(ROOT / 'tools/package_model.py'), str(template), str(plan_path), str(draft), str(unhidden)],
+        check=True, capture_output=True, text=True)
+    # This branch prepares the writer before the live worksheet authoring lands.
+    with ZipFile(unhidden) as original, ZipFile(source, 'x', ZIP_DEFLATED) as output:
+        workbook = 'xl/workbook.xml'
+        tabs = read(original, workbook)
+        tabs.find(f'{x("sheets")}/{x("sheet")}[@name="{EDITABLE_MISSOURI_POLICY}"]').set('state', 'hidden')
+        for item in original.infolist():
+            output.writestr(item.filename, pack(tabs) if item.filename == workbook else original.read(item))
+    return source
 
 
 class EditableMissouriWriterTests(TestCase):
@@ -108,6 +154,25 @@ class EditableMissouriWriterTests(TestCase):
             book.create_sheet('MS 001')
             with self.assertRaisesRegex(ValueError, 'no prepared cases'):
                 verify()
+
+    def test_packages_unmounted_editable_runner_with_missouri_admission_closed(self) -> None:
+        """Exercise the real archive install and verification without a live Missouri case."""
+        with TemporaryDirectory(prefix='missouri-editable-package-') as folder:
+            root = Path(folder)
+            source = unopened_source(root)
+            approved = sha256(source.read_bytes()).hexdigest()
+            packaged = root / 'candidate.xlsm'
+            package_macro(source, packaged, retirement_source_sha256=approved, retirement_editable_missouri=True)
+            with ZipFile(packaged) as archive:
+                self.assertEqual(installed_writer_marker(archive), EDITABLE_MISSOURI_MARKER)
+                self.assertNotIn('Missouri Retirement Receipt', paths(archive))
+            with closing(load_workbook(packaged, read_only=True)) as workbook:
+                self.assertEqual(workbook[EDITABLE_MISSOURI_POLICY]['B4'].value, '=FALSE()')
+                self.assertEqual(workbook['Risk_Data']['Z13'].value, approved)
+            runner = verify_retirement_release_project(packaged, approved)
+            self.assertIn('RequireEditableMissouriPolicy book', runner)
+            self.assertNotIn('Missouri Retirement Receipt', runner)
+            self.assertEqual(sha256(source.read_bytes()).hexdigest(), approved)
 
     def test_editable_mode_cannot_use_a_prepared_runner(self) -> None:
         """Reject missing source digests and the incompatible legacy recovery mode."""
