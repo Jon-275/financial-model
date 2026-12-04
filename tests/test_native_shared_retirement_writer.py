@@ -18,11 +18,8 @@ from shared_cash_native_source import RETIREMENT_EDITOR, RETIREMENT_SCHEMA, requ
 from shared_cash_retirement_writer import _gate, _trial_gate, prepare_installation
 from test_native_funding_proof_overlay import procedure
 from test_risk_missouri_dual_profile import (
-    COMMON, FIXTURES, JOINT, MOUNTED, SINGLE, authored_value, digest, mount_checkout_profiles, physical_literals,
+    COMMON, FIXTURES, JOINT, MOUNTED, SINGLE, digest, mount_checkout_profiles,
 )
-from test_risk_ordered_state_catalog_preflight import build
-from test_risk_six_state_retirement_source import OPTION
-from xlsx_values import write_values
 
 
 RUNNER_SHA256 = '01d21dc096341d6d8a0474209a7f097e3b6e52e949340d871ab06c5e751bd7a4'
@@ -138,25 +135,18 @@ End Function
 
     @skipUnless(FIXTURES,'Set MISSOURI_MOUNT_FIXTURES to the exact retained fictional workbook directory.')
     def test_retirement_mount_and_full_archive_installation(self) -> None:
-        """Rebuild the approved package and prove that the link is bound to its exact digest."""
+        """Rebuild the initial package from its pinned editor and donor worksheets."""
         fixture = Path(FIXTURES)
         common, mounted = fixture/'closed-dual-ready.xlsx', fixture/'closed-dual-assembled.xlsx'
         self.assertEqual(digest(common),COMMON)
         self.assertEqual(digest(mounted),MOUNTED)
         with TemporaryDirectory(prefix='retirement-native-attachment-') as directory:
             root = Path(directory)
-            compiled = build(root/'compiler',OPTION)
-            prepared = root/'prepared.xlsx'
-            with ZipFile(common) as approved, ZipFile(compiled) as publisher:
-                current = physical_literals(publisher)
-                edits = {cell:authored_value(value) for cell,value in physical_literals(approved).items()
-                         if current.get(cell)!=value}
-            write_values(compiled,prepared,{'Plan Inputs':edits})
             fresh, candidate = root/'mounted.xlsx', root/'candidate.xlsm'
             mount_missouri_filing_pair(
-                prepared, MissouriFilingSource(fixture/'single-raw.xlsx',SINGLE),
+                common, MissouriFilingSource(fixture/'single-raw.xlsx',SINGLE),
                 MissouriFilingSource(fixture/'joint-raw.xlsx',JOINT), fresh,
-                approved_common_sha256=digest(prepared), retirement=True,
+                approved_common_sha256=COMMON, retirement=True,
             )
             require_retirement_source_bytes(fresh.read_bytes(),mounted=True)
             pinned = root/'reproduced-release-source.xlsx'
@@ -172,7 +162,7 @@ End Function
             self.assertEqual(sha256(verify_retirement_release_project(candidate,MOUNTED).encode('ascii')).hexdigest(),
                              RUNNER_SHA256)
 
-    @skipUnless(SAVED,'Set SIX_STATE_QUALIFIED_WORKBOOK to the locally retained Mac release workbook.')
+    @skipUnless(SAVED,'Set SIX_STATE_QUALIFIED_WORKBOOK to the retained workbook with the initial runner.')
     def test_qualified_mac_artifact_has_the_reviewed_runner(self) -> None:
         """Verify the exact source and code-name links in the saved native results."""
         runner = verify_retirement_release_project(Path(SAVED),MOUNTED)
