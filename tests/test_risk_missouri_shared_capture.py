@@ -31,6 +31,9 @@ class MissouriSharedCaptureFormulas(TestCase):
         runner = runner_source(SOURCE.read_text(encoding='ascii'), stable_parameters=True)
         audit_transaction_order(runner)
         self.assertIn('RequirePrivateRoute book', runner)
+        guard = runner.split('Private Function ReadPrivateRoute(', 1)[1].split('End Function', 1)[0]
+        for state in ('MO', 'OR'):
+            self.assertIn(f'If SameStateText(code, "{state}") Then RaiseRunError', guard)
         formulas = data_formulas(stable_parameters=True)
         self.assertIn('EXACT(Risk_Data!$Z$8,Market_Paths!$BB$3)', formulas['AA6'])
         self.assertIn('EXACT(Market_Paths!$AL$3,"OK")', formulas['AA6'])

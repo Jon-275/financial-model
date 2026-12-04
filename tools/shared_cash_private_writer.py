@@ -1,4 +1,4 @@
-"""Build the reviewed private six-state market transaction."""
+"""Build the four-state writer foundation for the separate six-state installer."""
 
 from pathlib import Path
 import re
@@ -67,7 +67,7 @@ def batch_gate_source(formula: str) -> str:
 
 
 def runner_source(source: str, *, stable_parameters: bool = False) -> str:
-    """Use the exact v11 writer body under the new mounted source and route guard."""
+    """Build the internal writer with Oregon and Missouri closed at public entry."""
     source = v11_source(source)
     old_gate = re.search(r'^Private Const STATE_FILING_BATCH_GATE As String = .+$',source,re.MULTILINE)
     if not old_gate:
@@ -82,6 +82,8 @@ def runner_source(source: str, *, stable_parameters: bool = False) -> str:
          '    RequirePrivateRoute book\n'),
         ('    RequireText market.Range("AL3").Formula, STATE_FILING_BATCH_GATE, _\n',
          '    RequireText Replace(market.Range("AL3").Formula, "_xlfn.ISFORMULA(", "ISFORMULA("), STATE_FILING_BATCH_GATE, _\n'),
+        # Prepare the inherited policy reader for composition. The public
+        # entry guard still withholds both states until the installer adds their receipts.
         ('        And Not SameStateText(jurisdiction, "OR") _\n',''),
         ('    results.Range("Z6:Z11").Value2 = metadata\n    FinishTrialCalculation\n',
          '    results.Range("Z6:Z11").Value2 = metadata\n    FinishTrialCalculation\n    RequirePrivateRoute book\n'),
