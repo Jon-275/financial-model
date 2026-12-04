@@ -31,7 +31,7 @@ from risk_engine.tax import TaxInputs
 from test_risk_kansas_variable_cpi import tamper_formula
 from test_risk_oregon_sampled_cpi_common import SHEET, fixture, kansas, oregon
 from test_risk_oregon_sampled_cpi_comparison import assert_readable_preview
-from test_risk_oregon_variable_cpi import OregonVariableCpiTests as Reference
+import test_risk_oregon_variable_cpi as variable_cpi
 from xlsx_read import Workbook, scan_errors
 
 
@@ -93,38 +93,7 @@ def qualification_trial(profile: str, selector: int, *, premium: float = 500) ->
     return entries
 
 
-class OregonCommonSampledMedicareTests(TestCase):
-    def test_the_new_option_keeps_prior_modes_distinct(self) -> None:
-        """Keep the prior two-year and fixed-inflation modes independently reproducible."""
-        arguments = _arguments((OPTION, 'template.xlsx', 'plan.json'))
-        self.assertTrue(arguments.test_ordered_oregon_sampled_cpi_medicare)
-        self.assertFalse(arguments.test_ordered_oregon_kansas_live_medicare)
-        self.assertFalse(arguments.test_ordered_oregon_sampled_cpi_common)
-        with self.assertRaisesRegex(TypeError, 'sampled_prior'):
-            signature(configure_positive_medicare).bind(None, None, None, return_check='TRUE()')
-        older = _observations(3, sampled_ira=False)
-        medicare = _observations(4, sampled_ira=True)
-        self.assertIn('ABS(Market_Paths!$F$7-Market_Paths!$F$8)>0.00001', older)
-        self.assertIn('Market_Paths!$F$7>=0', older)
-        self.assertIn('Market_Paths!$F$7>-1', medicare)
-
-    @skipUnless(oregon.SOFFICE, 'Calc verifies the common sampled spending worksheet')
-    def test_paired_sampled_trial_recalculates_living_cut_without_cutting_healthcare(self) -> None:
-        """Compare both policies on the same seeded observations and fiscal carry."""
-        with TemporaryDirectory() as directory:
-            root = Path(directory)
-            workbook = oregon.build(root / 'build', OPTION)
-            for label, budget in (('single-return', 19000), ('joint-return', 31250)):
-                with self.subTest(label=label):
-                    entries = sampled_medicare_fixture(label)
-                    trial = entries['Risk_Trials']['B3']
-                    entries['Risk_Settings'].update(B6=.99, B7=.2, B8=.2)
-                    fixed = oregon.calculate(workbook, root, f'{label}-fixed', entries, compact=False)
-                    entries['Risk_Trials']['B3'] = 1000 + trial
-                    flexible = oregon.calculate(workbook, root, f'{label}-flexible', entries, compact=False)
-                    with Workbook(fixed) as original, Workbook(flexible) as adverse:
-                        self.verify_paired_spending(original, adverse, budget)
-
+class OregonSampledMedicareHorizonTests(TestCase):
     @skipUnless(oregon.SOFFICE, 'Calc verifies the second Oregon Medicare year')
     def test_sampled_medicare_continues_through_second_year(self) -> None:
         """Use actual 2029 closing assets and exact dated 2030 tax brackets."""
@@ -339,7 +308,7 @@ class OregonCommonSampledMedicareTests(TestCase):
         for start, close in (('H9', 'BC8'), ('I9', 'BE8')):
             self.assertAlmostEqual(cash[start].value, p[close].value, places=8)
         self.assertAlmostEqual(health['Y9'].value, p['AK7'].value, places=8)
-        reference = Reference()
+        reference = variable_cpi.OregonVariableCpiTests()
         reference.setUpClass()
         filing = p['F9'].value
         spouse = 66 if filing == 'MFJ' else 0
@@ -370,6 +339,39 @@ class OregonCommonSampledMedicareTests(TestCase):
             (p['BE9'].value, (traditional - quote.exact_traditional_draw) * (1 + market['AB10'].value)),
         ):
             self.assertAlmostEqual(actual, float(expected), places=7)
+
+
+class OregonCommonSampledMedicareTests(TestCase):
+    def test_the_new_option_keeps_prior_modes_distinct(self) -> None:
+        """Keep the prior two-year and fixed-inflation modes independently reproducible."""
+        arguments = _arguments((OPTION, 'template.xlsx', 'plan.json'))
+        self.assertTrue(arguments.test_ordered_oregon_sampled_cpi_medicare)
+        self.assertFalse(arguments.test_ordered_oregon_kansas_live_medicare)
+        self.assertFalse(arguments.test_ordered_oregon_sampled_cpi_common)
+        with self.assertRaisesRegex(TypeError, 'sampled_prior'):
+            signature(configure_positive_medicare).bind(None, None, None, return_check='TRUE()')
+        older = _observations(3, sampled_ira=False)
+        medicare = _observations(4, sampled_ira=True)
+        self.assertIn('ABS(Market_Paths!$F$7-Market_Paths!$F$8)>0.00001', older)
+        self.assertIn('Market_Paths!$F$7>=0', older)
+        self.assertIn('Market_Paths!$F$7>-1', medicare)
+
+    @skipUnless(oregon.SOFFICE, 'Calc verifies the common sampled spending worksheet')
+    def test_paired_sampled_trial_recalculates_living_cut_without_cutting_healthcare(self) -> None:
+        """Compare both policies on the same seeded observations and fiscal carry."""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            workbook = oregon.build(root / 'build', OPTION)
+            for label, budget in (('single-return', 19000), ('joint-return', 31250)):
+                with self.subTest(label=label):
+                    entries = sampled_medicare_fixture(label)
+                    trial = entries['Risk_Trials']['B3']
+                    entries['Risk_Settings'].update(B6=.99, B7=.2, B8=.2)
+                    fixed = oregon.calculate(workbook, root, f'{label}-fixed', entries, compact=False)
+                    entries['Risk_Trials']['B3'] = 1000 + trial
+                    flexible = oregon.calculate(workbook, root, f'{label}-flexible', entries, compact=False)
+                    with Workbook(fixed) as original, Workbook(flexible) as adverse:
+                        self.verify_paired_spending(original, adverse, budget)
 
     def verify_paired_spending(self, fixed: Workbook, flexible: Workbook, living_budget: int) -> None:
         """Reconcile shared prices, untreated medical costs, and the actual policy choice."""
@@ -403,7 +405,7 @@ class OregonCommonSampledMedicareTests(TestCase):
 
     def verify_depleted(self, workbook: Workbook) -> None:
         """Match actual prices, prior arrears, Medicare cash and exact zero IRA."""
-        reference = Reference()
+        reference = variable_cpi.OregonVariableCpiTests()
         reference.setUpClass()
         household, _ = reference.fixture.plan('Single')
         household = replace(household, opening_brokerage=Decimal('100.0125'), opening_ira=Decimal(200))
@@ -447,7 +449,7 @@ class OregonCommonSampledMedicareTests(TestCase):
 
     def verify_positive(self, workbook: Workbook, label: str) -> None:
         """Independently settle the sampled year using the carried taxable IRA."""
-        reference = Reference()
+        reference = variable_cpi.OregonVariableCpiTests()
         reference.setUpClass()
         household, _ = reference.fixture.plan('Single')
         household = replace(
