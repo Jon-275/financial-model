@@ -13,7 +13,9 @@ from native_capture_acceptance import compare_rows, prepare_trial_copy
 from native_model_acceptance import validate_trial
 from native_random import normal_draws
 from workbook_recalc import recalculate
-from xlsx_acceptance import fixture_bootstrap_mode, joint_fixture_selection, prepare_xlsx
+from xlsx_acceptance import (
+    fixture_bootstrap_mode, is_retirement_fixture, joint_fixture_selection, prepare_xlsx, use_editable_scenario,
+)
 from xlsx_read import Workbook
 from xlsx_values import write_values
 
@@ -48,29 +50,34 @@ def fixture_settings(source):
 
 
 def check_trial(path, saved, code):
-    # Independently reconstruct the price path, including its lower and upper bounds.
-    shocks = list(normal_draws(3, 1, 4))
-    trial_price = 1
     with Workbook(path) as book, Workbook(saved) as stored:
         capture, original = book[native_capture.SHEET], stored[native_capture.SHEET]
         record_row = native_capture.FIRST + int(code == 1001)
         compare_rows(capture, original, 7, record_row, native_capture.SIGNATURE_COLUMN,
                      code, refresh_date=True)
-        for row, dollars in enumerate((2000, 3000, 0, 0), start=6):
-            elapsed = row - 5
-            trial_price *= 1 + min(.12, max(-.05, .025 + .03 * shocks[elapsed - 1][-1]))
-            for sheet, price in (('Projection', 1.025 ** elapsed), ('Trial_Projection', trial_price)):
-                table = book[sheet]
-                close(table[f'G{row}'].value, price, f'{sheet} price index, year {elapsed}')
-                close(table[f'AX{row}'].value, dollars * price, f'{sheet} nominal bill, year {elapsed}')
-                if table[f'F{row}'].value != ('MFJ' if elapsed == 1 else 'Single'):
-                    raise AssertionError('The fixture must include the transition to survivor spending.')
-        if code == 1001 and not book['Market_Paths']['AE8'].value > 0:
-            raise AssertionError('The flexible case must cut living costs in the year of the survivor bill.')
-        close(book['Trial_Inputs']['C79'].value, 0, 'Explicit zero expense')
-        if book['Trial_Inputs']['C76'].value not in (None, ''):
-            raise AssertionError('An unused amount must stay blank.')
+        check_expense_values(book, code)
     validate_trial(path, saved)
+
+
+def check_expense_values(book, code):
+    """Compare base and market expenses with an independent price path."""
+    # Independently reconstruct the price path, including its lower and upper bounds.
+    shocks = list(normal_draws(3, 1, 4))
+    trial_price = 1
+    for row, dollars in enumerate((2000, 3000, 0, 0), start=6):
+        elapsed = row - 5
+        trial_price *= 1 + min(.12, max(-.05, .025 + .03 * shocks[elapsed - 1][-1]))
+        for sheet, price in (('Projection', 1.025 ** elapsed), ('Trial_Projection', trial_price)):
+            table = book[sheet]
+            close(table[f'G{row}'].value, price, f'{sheet} price index, year {elapsed}')
+            close(table[f'AX{row}'].value, dollars * price, f'{sheet} nominal bill, year {elapsed}')
+            if table[f'F{row}'].value != ('MFJ' if elapsed == 1 else 'Single'):
+                raise AssertionError('The fixture must include the transition to survivor spending.')
+    if code == 1001 and not book['Market_Paths']['AE8'].value > 0:
+        raise AssertionError('The flexible case must cut living costs in the year of the survivor bill.')
+    close(book['Trial_Inputs']['C79'].value, 0, 'Explicit zero expense')
+    if book['Trial_Inputs']['C76'].value not in (None, ''):
+        raise AssertionError('An unused amount must stay blank.')
 
 
 def check_funding_change(entered, saved, root, office, mode):
@@ -98,6 +105,42 @@ def check_funding_change(entered, saved, root, office, mode):
             close(after['Risk_Trials'][f'E{row}'].value, 55, 'First unfunded year in the market trial')
 
 
+def verify_active(source, root, office):
+    """Check edited active bills with Calc and keep the saved Excel batch read-only."""
+    clean, entered = root / 'clean.xlsx', root / 'entered.xlsx'
+    prepare_trial_copy(source, clean)
+    settings = fixture_settings(source)
+    use_editable_scenario(settings)
+    prepare_xlsx(clean, entered, settings)
+    for code in (1, 1001):
+        scenario = calculated(entered, root / str(code),
+                              {'Risk_Trials': {'B3': code}, 'Risk_Data': {'Z6': 'running'}}, office)
+        with Workbook(scenario) as book:
+            if book['Risk_Trials']['C7'].value != 1:
+                raise AssertionError(f'Active expense trial {code} must be valid.')
+            check_expense_values(book, code)
+
+    check_active_saved_bill_edit(source, clean, root, office)
+    print('PASS active base, fixed and flexible scheduled bills and stale saved results.', flush=True)
+
+
+def check_active_saved_bill_edit(source, clean, root, office):
+    """Check the exact saved batch context after changing an expense."""
+    with Workbook(source) as before:
+        inputs, base = before['Inputs'], before['Projection']
+        year = base['B6'].value
+        earlier = inputs['C77'].value if inputs['B77'].value == year else 0
+        expected = base['AX6'].value + (100600 - (earlier or 0)) * base['G6'].value
+        previous = before['Risk_Data']['Z8'].value
+    revised = calculated(clean, root / 'edited-bill', {'Inputs': {'B77': year, 'C77': 100600}}, office)
+    with Workbook(revised) as book:
+        risk = book['Risk_Data']
+        if (risk['Z8'].value != previous or book['Market_Paths']['BB3'].value == previous
+                or risk['Z1'].value != 'stale' or book['Summary']['F12'].value not in (None, '')):
+            raise AssertionError('Editing a bill must withhold superseded market results.')
+        close(book['Projection']['AX6'].value, expected, 'Active revised first-year bills')
+
+
 def verify(source, root, office):
     clean, entered, saved = (root / name for name in ('clean.xlsx', 'entered.xlsx', 'saved.xlsx'))
     prepare_trial_copy(source, clean)
@@ -123,4 +166,5 @@ if __name__ == '__main__':
     parser.add_argument('--soffice', default='soffice')
     options = parser.parse_args()
     with TemporaryDirectory() as directory:
-        verify(options.workbook, Path(directory), options.soffice)
+        check = verify_active if is_retirement_fixture(options.workbook) else verify
+        check(options.workbook, Path(directory), options.soffice)

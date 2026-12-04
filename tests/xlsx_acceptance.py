@@ -249,6 +249,12 @@ def select_fixture_state(workbook: Path, overrides: dict, jurisdiction: str) -> 
         raise ValueError('This workbook does not support the fixture state.')
 
 
+def is_retirement_fixture(workbook: Path) -> bool:
+    """Identify the six-state editor with a separate shared editable scenario."""
+    with Workbook(workbook) as book:
+        return 'Risk_Data' in book.parts and book['Risk_Data']['Z2'].value == RETIREMENT_SCHEMA
+
+
 def use_editable_scenario(overrides: dict[str, dict[str, object]]) -> None:
     """Place the historical fixture’s selected inputs in the shared editable scenario."""
     inputs = overrides.setdefault('Inputs', {})

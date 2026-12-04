@@ -1,22 +1,22 @@
 {
   "schema_version": 1,
-  "version": "v1.5.0",
-  "source_commit": "0e36a087414103c9aa194ced069eb4d04f2da115",
-  "guides_revision": "78ba5db56d47eff17f5bea21a97eb63e3d265edc",
+  "version": "v1.6.0",
+  "source_commit": "5d66bef78b9f265066ccec6f8c9db449d579a8fa",
+  "guides_revision": "a93796959d2d55142fe7ccf38aab6d5dffd72ecc",
   "compatibility": {
     "mac": {
       "status": "supported",
       "label": "Desktop Excel for Mac",
       "evidence": {
-        "date": "2026-11-30",
+        "date": "2026-12-03",
         "architecture": "Apple Silicon",
         "chip": "Apple M5 Pro",
         "macos": "26.7.3 (25G342)",
         "excel_build": "16.115.26112215",
         "excel_update_channel": "unobserved",
-        "reconciled_runs": 6,
-        "total_runs": 6,
-        "record": "https://github.com/Jon-275/financial-model/blob/0e36a087414103c9aa194ced069eb4d04f2da115/docs/development/desktop-verification.md#texas-ordered-inputs-qualification"
+        "reconciled_runs": 12,
+        "total_runs": 12,
+        "record": "https://github.com/Jon-275/financial-model/blob/5d66bef78b9f265066ccec6f8c9db449d579a8fa/docs/development/state-expansion-plan.md#recovery-candidate-mac-qualification"
       }
     },
     "windows": {
@@ -26,13 +26,13 @@
   },
   "downloads": {
     "LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    "retirement-model.xlsm": "c0100be51634584e5a0709da123d432b65784a54c40a528eae096840af0eded2",
-    "retirement-plan-example.pdf": "c9cb8059c9eb70779aef14158d43cfb11a58c6c013c1205405ca03f9eee5e0c3"
+    "retirement-model.xlsm": "e474699f1b745fc4a56700aeaa5984b5e5e2001101abe2c8e82ef8fbe71fdd00",
+    "retirement-plan-example.pdf": "560656b4dac87e0f146e65371d3606d84ef11b43b5fdb85cb93550171fd4eeef"
   },
   "previews": {
-    "input-decisions.png": "fdb63b027bc242c67a8b1253c7a1e61d09bc6154039e2d690d39b38ab3c32784",
-    "market-risk.png": "4d0f7f3d51c426cc1155e191b9129368198f57d75a4e0be492c7d484577a984f",
+    "input-decisions.png": "5cbe6e4151a452467b3d1a2d78600711ea6c6f5fbf5f7ec228d78967f990d715",
+    "market-risk.png": "a1f37f29fed4d085f219a45bf09ba557036fb27c68b1dadc4f9e4cfd8395c503",
     "social-preview.png": "eb631834ebff465e24da5e4b5363e8ed6ad5e12214b9fc9748a181b19db126fd",
-    "summary.png": "b20a530c220d594c0991c020abd5b428a18661332b22d7134013fa15dba5ead7"
+    "summary.png": "cd88f7586b92a2f39acccca850586ff3404642965f00967715c2335da9b7f861"
   }
 }

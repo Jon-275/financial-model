@@ -11,6 +11,7 @@ import input_order
 from filing_profile import PROFILE_ROW
 from florida_policy_parity import CONVERSION_REQUEST, CONVERSION_SCENARIO, calculate, verify_conversions
 from irmaa_return_history_acceptance import COMMON
+from native_capture_acceptance import prepare_trial_copy
 from native_model_acceptance import validate_trial
 from prepare_native_cache import prepare_cache_copy
 from risk_engine.annual import AnnualModel, reconcile
@@ -18,6 +19,9 @@ from risk_engine.scenario import Scenario, ScenarioError, load_scenario
 import state_filing
 import state_catalog
 from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY, StatePolicy, WORKBOOK_JURISDICTION_ERROR
+from six_state_workbook_acceptance import verify_dropdowns
+from workbook_recalc import recalculate
+from xlsx_acceptance import is_retirement_fixture, prepare_xlsx, use_editable_scenario
 from xlsx_read import Workbook, q, sheet_parts
 
 
@@ -25,6 +29,11 @@ BASE_INPUTS = {
     'B4': 1, 'B130': 2026, **{f'D{row}': value for row, value in COMMON.items()},
     'D10': 64, 'D12': 90_000, 'D36': 48_000, 'D104': 64, 'D128': 12_000,
 }
+FILING_CASES = (
+    (CALIFORNIA_POLICY, 'Joint', 1), (CALIFORNIA_POLICY, 'Single', 2201),
+    (FLORIDA_POLICY, 'Joint', 1001), (FLORIDA_POLICY, 'Single', 1),
+)
+TEXAS_CASES = ((TEXAS_POLICY, 'Joint', 1001), (TEXAS_POLICY, 'Single', 1))
 
 
 def preview_scenario(path: Path) -> Scenario:
@@ -40,21 +49,22 @@ def preview_scenario(path: Path) -> Scenario:
 
 def verify_annual(
     path: Path, policy: StatePolicy, profile: str, *, preview: bool,
-    schema: str = state_filing.NATIVE_SCHEMA,
+    schema: str = state_filing.NATIVE_SCHEMA, active_trial: int | None = None,
 ) -> None:
     """Check selected state, household, payroll, Medicare and the stored-results guard."""
-    scenario = preview_scenario(path) if preview else load_scenario(path)
-    assert scenario.state_policy is policy and scenario.inputs[PROFILE_ROW] == profile
-    model = AnnualModel(scenario)
-    receipt = reconcile(model, model.run(model.baseline_returns, audit=True))
-    assert receipt['years'] == 4
+    if active_trial is None:
+        scenario = preview_scenario(path) if preview else load_scenario(path)
+        assert scenario.state_policy is policy and scenario.inputs[PROFILE_ROW] == profile
+        model = AnnualModel(scenario)
+        receipt = reconcile(model, model.run(model.baseline_returns, audit=True))
+        assert receipt['years'] == 4
     with Workbook(path) as book:
         inputs, trial_inputs = book['Inputs'], book['Trial_Inputs']
         assert inputs['B136'].value == trial_inputs['B136'].value == policy.jurisdiction
         assert inputs['B137'].value == trial_inputs['B137'].value == profile
         assert inputs['B141'].value == trial_inputs['B141'].value == 2026
         expected_loss = 12_000 if policy is CALIFORNIA_POLICY else 0
-        assert inputs['D128'].value == 12_000
+        assert inputs['F128' if active_trial is not None else 'D128'].value == 12_000
         assert inputs['B128'].value == trial_inputs['B128'].value == expected_loss
         for name in ('Projection', 'Trial_Projection'):
             projection = book[name]
@@ -67,13 +77,19 @@ def verify_annual(
             assert (projection['AU6'].value > 0 if policy is CALIFORNIA_POLICY else projection['AU6'].value == 0)
             if policy in (FLORIDA_POLICY, TEXAS_POLICY):
                 assert projection['AT6'].value == projection['AT7'].value == 0
+            elif active_trial is not None:
+                assert projection['AS6'].value > 0 and projection['AT6'].value > 0
         for name in ('Healthcare', 'Trial_Healthcare'):
             assert book[name]['W7'].value == 1
         market, results = book['Market_Paths'], book['Risk_Data']
         assert market['J3'].value == market['AL4'].value == market['AL5'].value == market['AL6'].value == 'OK'
         assert inputs['B142'].value == 'OK'
         assert results['Z2'].value == schema
-        if preview:
+        if active_trial is not None:
+            assert inputs['B4'].value == 3
+            assert market['AL3'].value == 'OK' and results['Z1'].value != 'current'
+            assert book['Risk_Trials']['B3'].value == active_trial
+        elif preview:
             assert market['AL3'].value == state_filing.PREVIEW_MARKET_DISABLED
             assert market['BB3'].value in (None, '') and results['Z1'].value == 'invalid'
             assert all(results[f'Z{row}'].value in (None, '') for row in range(6, 12))
@@ -84,13 +100,20 @@ def verify_annual(
             assert results['Z1'].value != 'current'
         assert book['Risk_Trials']['C7'].value == 1
         first_stored_path = book['Risk_Trials']['A8'].value
-        assert first_stored_path in (None, '') if preview else first_stored_path == 1
+        assert first_stored_path in (None, '') if preview or active_trial is not None else first_stored_path == 1
         opening_filing = 'Married Filing Jointly' if profile == 'Joint' else 'Single'
         assert opening_filing in book['Summary']['B5'].value
         assert policy.version in book['Summary']['B7'].value
         assert opening_filing in book['Annual Detail']['B3'].value
-    print(f'PASS {path.stem}: {receipt["values_compared"]:,} base annual values.', flush=True)
-    validate_trial(path, path, allow_state_filing_preview=preview)
+        if active_trial is not None:
+            assert f'State tax {policy.jurisdiction}' in book['Summary']['B7'].value
+            assert f'State {policy.jurisdiction}' in book['Annual Detail']['B3'].value
+    if active_trial is not None:
+        print(f'PASS active {path.stem}: base and trial {active_trial} filing, payroll, state tax and Medicare.',
+              flush=True)
+    else:
+        print(f'PASS {path.stem}: {receipt["values_compared"]:,} base annual values.', flush=True)
+        validate_trial(path, path, allow_state_filing_preview=preview)
 
 
 def verify_invalid(path: Path, prefix: str, location: str) -> None:
@@ -119,6 +142,32 @@ def verify_longer_history(path: Path) -> None:
     print('PASS the short inspection stays available when only a longer trial needs the return.', flush=True)
 
 
+def verify_active(workbook: Path, office: str) -> None:
+    """Exercise both filing choices in the editable scenario for CA, FL and TX."""
+    verify_dropdowns(workbook)
+    with TemporaryDirectory(prefix='state-filing-active-') as directory, ThreadPoolExecutor(max_workers=2) as pool:
+        root = Path(directory)
+        source = root / 'clean.xlsm'
+        prepare_trial_copy(workbook, source)
+
+        def annual(policy: StatePolicy, profile: str, trial: int) -> None:
+            name = f'{policy.jurisdiction.lower()}-{profile.lower()}'
+            answers = {**BASE_INPUTS, 'D136': policy.jurisdiction, 'D137': profile,
+                       'D139': 'MFJ' if profile == 'Joint' else 'Single'}
+            changes = {'Inputs': answers, 'Risk_Trials': {'B3': trial},
+                       'Risk_Settings': {'B29': 1}, 'Risk_Data': {'Z6': 'running'}}
+            use_editable_scenario(changes)
+            fixture, output = root / f'{name}.xlsm', root / name
+            output.mkdir()
+            prepare_xlsx(source, fixture, changes, compact=True)
+            result = recalculate(fixture, output, output / 'profile', office, 600)
+            verify_annual(result, policy, profile, preview=False,
+                          schema=state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA, active_trial=trial)
+
+        for future in [pool.submit(annual, *case) for case in FILING_CASES + TEXAS_CASES]:
+            future.result()
+
+
 def main() -> None:
     """Verify applicable state and household combinations and tax guards."""
     parser = ArgumentParser(description=__doc__)
@@ -126,6 +175,9 @@ def main() -> None:
     parser.add_argument('--runtime', action='store_true', help='Check the runnable release layout')
     parser.add_argument('--soffice', default='soffice')
     args = parser.parse_args()
+    if args.runtime and is_retirement_fixture(args.workbook):
+        verify_active(args.workbook, args.soffice)
+        return
     runtime_schema = state_filing.NATIVE_SCHEMA
     if args.runtime:
         with Workbook(args.workbook) as book:
@@ -172,12 +224,9 @@ def main() -> None:
             path = calculate(args.workbook, root, name, args.soffice, inputs=answers, trial=1)
             verify_invalid(path, prefix, f'Inputs!{address}')
 
-        cases = (
-            (CALIFORNIA_POLICY, 'Joint', 1), (CALIFORNIA_POLICY, 'Single', 2201),
-            (FLORIDA_POLICY, 'Joint', 1001), (FLORIDA_POLICY, 'Single', 1),
-        )
+        cases = FILING_CASES
         if runtime_schema == state_catalog.NATIVE_SCHEMA:
-            cases += ((TEXAS_POLICY, 'Joint', 1001), (TEXAS_POLICY, 'Single', 1))
+            cases += TEXAS_CASES
         futures = [pool.submit(annual, policy, profile, trial) for policy, profile, trial in cases]
         if args.runtime:
             for future in futures:

@@ -44,6 +44,8 @@ The model treats qualified dividends and capital gains as ordinary income for Ca
 
 For full-year Florida and Texas residents, the model sets state individual income tax and employee state payroll tax to zero. Federal taxes and the federal capital loss carryforward still apply. The California carryforward applies only to California scenarios. Each state has its own policy identifier in the saved results.
 
+For Kansas plans, the model holds the published 2027 state amounts and rates in later-year forecasts. For Oregon, review the dated tax and healthcare assumptions reported for the selected plan. Use **State Details** for the state entries in either case. [State choices](model-guide.md#state-choices)
+
 Payroll taxes use wages by earner. Confirm **Primary share of combined wages** under **Other income and housing details**. Under **Account access, withdrawals and taxes**, enter unused federal and California capital losses separately as positive amounts.
 
 ## Investment mix and account values

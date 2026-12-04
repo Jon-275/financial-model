@@ -1,37 +1,33 @@
 # Try the example
 
-Open the fictional plan for one person in Texas. Save the first result, then see how a later retirement age changes the plan. You can compare the base results before running market risk.
+Open the fictional Texas Single plan and see what changes when you retire five years later. Start with the base plan. Run market risk if you want to compare simulated results.
 
-[Download v1.5.0 for Excel for Mac](https://github.com/Jon-275/financial-model/releases/download/v1.5.0/retirement-model.xlsm) · [View the v1.5.0 example report](https://github.com/Jon-275/financial-model/releases/download/v1.5.0/retirement-plan-example.pdf)
+[Download v1.6.0 for Excel for Mac](https://github.com/Jon-275/financial-model/releases/download/v1.6.0/retirement-model.xlsm) · [View the v1.6.0 example report](https://github.com/Jon-275/financial-model/releases/download/v1.6.0/retirement-plan-example.pdf)
 
 ## Start Here: save a copy
 
 Open the workbook in desktop Excel for Mac and save a private copy in `.xlsm` format. Keep calculation set to **Automatic**. Windows is unverified.
 
-On **Start Here**, choose **Open Plan Inputs**.
+On **Start Here**, choose **Open Plan Inputs** or use the **Plan Inputs** sheet tab.
 
 ## Plan Inputs and Summary
 
-1. Enter **1** in **Scenario to view or edit (1–3)** and confirm **Example plan**. In **Household and plan dates**, confirm Texas (`TX`), `Single`, the opening year and the ages.
-2. Read **Pay and retirement income**, **Savings and contributions**, and **Spending and healthcare**. Keep the fictional figures. At **Review your plan**, choose **Open Summary** and save the first result.
-3. Return to **Household and plan dates**. Change only **Retirement age** from **60** to **65** in **Example plan**. Compare the base results on **Summary**. If you want to compare market results, run market risk again after the edit.
+1. Confirm that **Scenario to view or edit (1–3)** shows **3**, **Texas Single example**. In **Household and plan dates**, confirm Texas (`TX`), `Single`, the opening year and the ages.
+2. Keep the fictional figures in the next three sections. At **Review your plan**, choose **Open Summary** and record whether the base plan covers costs through the end age.
+3. Return to **Household and plan dates**. Change only **Retirement age** from **60** to **65** in **Texas Single example**. Compare the base results on **Summary**. If you want to compare market results, run market risk again after the edit.
 4. Restore the retirement age or close your practice copy. For a second one-input comparison, change one savings contribution. [Investing early lesson](investing-early.md)
 
-Scenarios **2** and **3** use a California couple filing jointly. To try another state, choose a scenario and open the **State tax jurisdiction** dropdown in its column. The choices are California (`CA`), Florida (`FL`) and Texas (`TX`). Set **Household filing profile** in the same column. Fields marked **Shared**, including one-time expenses, apply to every scenario.
+To try another state or filing profile, follow the [state and filing choices](model-guide.md#state-choices). Fields marked **Shared** apply to all scenarios.
 
 If a plan shows a shortfall, find the first unpaid cost and the age and year it occurs. [Read the first-shortfall example](model-guide.md#first-shortfall)
 
-## Asset_Allocation and Risk_Settings: review and run
+## Optional market risk
 
-When you want to test market outcomes, review the investment mix on **Asset_Allocation**. On **Risk_Settings**, enter **100** in **Paired market paths** (**B29**) for exploration. For comparisons, keep the seed, pair count, return convention and inflation settings consistent across plans.
-
-Close other workbooks. If Excel asks, enable macros for this workbook only if you trust the file. On **Summary**, choose **Run market risk**. Watch Excel's status bar and wait for **Risk results are current**. [Settings and result definitions](risk-analysis.md)
-
-Use 1,000 pairs for a final report. Runtime depends on your Mac and plan. [Measured runtimes](risk-analysis.md#measured-runtime)
+Review **Asset_Allocation**, then set **Paired market paths** to **100** on **Risk_Settings** for a practice run. Close other workbooks and choose **Run market risk** on **Summary**. Wait for **Risk results are current**. [Setup, macros and runtime](risk-analysis.md#run-the-analysis)
 
 ## Summary: save the report
 
-On **Summary**, choose **Dollar view**. **Today's dollars** use opening-year prices. **Future dollars** use projected prices in each year. To include market results, confirm **Risk results are current**. You can still share the base projection while market results need updating.
+On **Summary**, choose a **Dollar view**. Use **Today's dollars** to compare with your current budget. Use **Future dollars** to see amounts at each year's projected prices.
 
 Select only the **Summary** sheet. Choose **File → Print → Active Sheets** and check that the preview has six pages before printing or saving a PDF.
 
@@ -49,10 +45,10 @@ Finish editing and start a fresh run if you want updated results. For a failed r
 
 ### Printing
 
-If you see more or fewer than six pages, select only **Summary** and check **Active Sheets** in the print dialog. [Print your plan](model-guide.md#print-your-plan)
+The [print guide](model-guide.md#print-your-plan) explains the sheet selection and page preview.
 
 ### Macros are blocked
 
-With macros off, use **Plan Inputs** and **Summary** for the base projection. Excel for the web can show saved results. Running market risk requires macros in desktop Excel.
+With macros off, use the sheet tabs to open **Plan Inputs** and **Summary** for the Texas example. Run market risk in desktop Excel after enabling macros for a workbook you trust.
 
-[Ask for help](https://github.com/Jon-275/financial-model/issues/new/choose) with the planner version or download date, Excel and macOS versions, steps and exact message. Use fictional figures. Do not attach a personal workbook or report.
+[Ask for help](https://github.com/Jon-275/financial-model/issues/new/choose) with the planner version or download date, Excel and macOS versions, steps and exact message. Use fictional figures and keep your personal workbook and report private.

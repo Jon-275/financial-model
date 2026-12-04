@@ -1,6 +1,6 @@
 # Workbook guide
 
-Follow the tabs from left to right. Enter your figures on the input sheet and read the plan on **Summary**. The tabs between **Summary** and **Appendix** let you review assumptions and compare choices. **Appendix** links to the calculation sheets.
+Follow the tabs from left to right. Enter your figures on **Plan Inputs**, use **State Details** for Kansas or Oregon, then read **Summary**. The later tabs let you review assumptions and open detailed calculations.
 
 [Try the example first](getting-started.md) · [Detailed input reference](input-reference.md) · [All documentation](README.md)
 
@@ -22,24 +22,28 @@ Save a private copy in the workbook's original Excel format. Open it in desktop 
 
 ### Plan Inputs
 
-Select the scenario you want to edit on **Plan Inputs**. Enter values in its editable cells and check the active scenario before comparing results. Fields marked **Shared** apply to every scenario. Use **Section index** to find any group.
+Choose scenario **3** on **Plan Inputs** to enter your own figures. Check the active scenario before comparing results. Fields marked **Shared** apply to every scenario. Use **Section index** to find any group.
 
-1. In **Household and plan dates**, set the opening year and ages. The forecast starts the year after the opening balances. In the selected scenario's column, open the **State tax jurisdiction** dropdown and choose `CA` for California, `FL` for Florida or `TX` for Texas. Use the state where everyone in the household lives for the full year. Set **Household filing profile** in the same column.
+1. In **Household and plan dates**, set the opening year and ages. The forecast starts the next year. In the scenario **3** column, choose **State tax jurisdiction** and **Household filing profile** from their dropdowns.
 2. Work through **Pay and retirement income**, **Savings and contributions**, and **Spending and healthcare**. Use annual amounts at opening-year prices unless the field says otherwise.
-3. At **Review your plan**, resolve any input message and open **Summary**. Confirm the state, opening filing status, and ages shown in the results.
-4. Review advanced assumptions when they apply to your plan. Enter any **One-time expenses** in the final section.
+3. At **Review your plan**, resolve any input message. Review advanced assumptions if they apply. Enter **One-time expenses** in the final section.
+4. Open **Summary**. Confirm the state, starting filing status and ages.
 
-For `Single`, enter one person's income, costs, benefits and accounts. For `Joint`, include both people and review the survivor settings. [Plan Inputs reference](input-reference.md#plan-inputs)
+Choose **Single** for one filer or **Joint** for Married Filing Jointly. For a joint plan, include both people and review the survivor settings. [Plan Inputs reference](input-reference.md#plan-inputs)
 
-### Earlier v1.3.0 workbook
+### State choices
 
-On **Inputs**, choose a scenario in **B4** and edit its blue cells. Column D holds the example, E shows later retirement and F shows 10% less retirement spending. Column B shows the active values. The opening year is in **B130**.
+Use scenario **3** for California (`CA`), Florida (`FL`), Kansas (`KS`), Oregon (`OR`) or Texas (`TX`). Choose the state where everyone in the household lives for the full year. For Kansas or Oregon, complete [State Details](#state-details).
 
-Choose **Jump to → Tax and shared settings**. In your scenario column, select `CA` or `FL` under **State tax jurisdiction** in row **136**. Choose `Joint` for a couple filing jointly or `Single` for one person under **Household filing profile** in row **137**. Check the active values in column B. [v1.3.0 input reference](input-reference.md#earlier-v130-workbook)
+For Missouri, use scenario **1** for Single or **2** for Joint. Keep the prepared inputs. Use a fresh copy if you changed a shared setting such as fees or one-time expenses. On **Summary**, the base section displays “The base projection is unavailable for this prepared case.” Choose **Run market risk** to see the prepared results. [Market risk steps](risk-analysis.md#run-the-analysis)
 
 ### Compare one choice
 
 Save the first **Summary** and change one input in the same scenario. Compare retirement age, spending or savings. For market comparisons, run market risk for each set of inputs when your workbook supports it. **View input decisions** opens the account and spending assumptions used in the report.
+
+## State Details
+
+For Kansas or Oregon, open **State Details** from **Plan Inputs** or use the sheet tab. Check the active state at the top and enter the requested information. Use **2026** as the opening year and set **Plan through age** to **105** or lower. A Kansas Joint plan must keep both people in the plan through the end age. Follow the workbook messages for coverage, retirement credits or other state-specific limits. Then open **Summary**.
 
 <a id="read-the-results"></a>
 
@@ -71,7 +75,7 @@ Choose a **Dollar view** on Summary:
 - **Today's dollars:** amounts at opening-year prices, for comparison with your current budget.
 - **Future dollars:** amounts at each projected year's prices.
 
-Check the scenario, opening year, dollar view and risk status. For a report with simulation results, wait for **Risk results are current**. You can print the base projection while market results need updating. The report will show the risk status.
+Check the scenario, opening year, dollar view and risk status. If the plan has a base projection, you can print it while market results need updating. Include simulated results after **Risk results are current** appears.
 
 Select only **Summary**, then choose **File → Print → Active Sheets**. Check all six pages before printing or saving a PDF. Print **Annual Detail** separately for the full timeline. The input decision pages keep their original opening-year amounts in either dollar view.
 
@@ -106,13 +110,7 @@ The display limit controls the range shown in Conversion Detail and the charts b
 
 ## Risk_Settings
 
-Review the spending-cut rule, number of paired paths, seed and inflation settings. Use **100 pairs** while comparing changes or **1,000 pairs** for a final report. Keep the seed unchanged when comparing plans.
-
-Finish reviewing the assumptions, including **Tax_Tables**, then close other workbooks and return to **Summary**. Choose **Run market risk**. Progress appears in Excel's status bar. Wait for **Risk results are current** before reading or printing simulated results. [Market risk and recovery](risk-analysis.md#run-the-analysis)
-
-The runner recalculates all open workbooks. Keeping only your plan open avoids extra work during each trial.
-
-Runtime depends on your Mac and plan. [Measured runtimes](risk-analysis.md#measured-runtime)
+Set the spending-cut rule and simulation assumptions here. Start the run from **Summary**. [Set up and run market risk](risk-analysis.md#risk_settings)
 
 ## Tax_Tables
 
@@ -149,3 +147,9 @@ The workbook leaves the following items for you to estimate separately.
 Also make separate estimates for mixed opening Roth IRA and workplace Roth balances, inherited accounts, backdoor Roth contributions, rollovers, the age-55 separation exception and early nonqualified workplace Roth withdrawals. [Account details](input-reference.md#account-access-withdrawals-and-taxes)
 
 For the calculation rules and tax assumptions, see [how the model works](model-methods.md). When sharing the workbook, use a fresh copy with fictional figures and include the [license](../LICENSE). Your working file contains all three scenarios and saved market results.
+
+## Earlier v1.3.0 workbook
+
+On **Inputs**, choose a scenario in **B4** and edit its blue cells. Column D holds the example, E shows later retirement and F shows 10% less retirement spending. Column B shows the active values. The opening year is in **B130**.
+
+Choose **Jump to → Tax and shared settings**. In your scenario column, select `CA` or `FL` under **State tax jurisdiction** in row **136**. Choose `Joint` for a couple filing jointly or `Single` for one person under **Household filing profile** in row **137**. Check the active values in column B. [v1.3.0 input reference](input-reference.md#earlier-v130-workbook)
