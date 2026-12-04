@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
 
 from model_plan import _arguments
+from oregon_age105_acceptance import reconcile as reconcile_age105
 from oregon_dated_settlement import DATED_SCHEDULE, MARKETPLACE_BASIS_ADDRESS
 from oregon_market_runner import RECEIPT_SHEET
 from oregon_sampled_cpi_common import CAPTURE_CELL
@@ -251,6 +252,21 @@ class OregonSampledMedicareHorizonTests(TestCase):
                 minimum = min(previous, Fraction(ceil(previous * 1000 / 246), 100))
                 self.assertEqual(projection[f'T{year_75}'].value, float(minimum))
                 self.assertEqual(cash[f'AX{year_75}'].value, 0)
+            reconcile_age105(saved)
+
+            entries['Inputs'].update(E8=61, E10=62, E53=104, E87=62, E88=63)
+            entries['State Details']['E23'] = 62
+            refused = oregon.calculate(source, root, 'younger-owner', entries, compact=False)
+            with Workbook(refused) as book:
+                scan_errors(book)
+                inputs = book['Inputs']
+                self.assertEqual(inputs['B53'].value - inputs['B8'].value + 1, 44)
+                self.assertEqual(inputs['B70'].value, 0)
+                self.assertEqual(book['Trial_Inputs']['B70'].value, 0)
+                self.assertFalse(book['Oregon Credit Inputs']['B12'].value)
+                self.assertFalse(book[SHEET][BATCH_INPUTS_CELL].value)
+                self.assertIsNone(book['Projection']['S18'].value)
+                self.assertIsNone(book['Trial_Projection']['S18'].value)
 
     def verify_second_medicare(self, book: Workbook, funded: bool) -> None:
         """Independently solve and reconcile the actual sampled 2030 closing cash."""

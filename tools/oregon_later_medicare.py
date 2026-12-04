@@ -21,6 +21,7 @@ FIRST_YEAR = 2030
 LAST_YEAR = 2026 + OREGON_SAMPLED_LAST_AGE - OREGON_SAMPLED_OPENING_AGE
 FIRST_LEDGER_ROW = 9
 _DISTRIBUTION_AGE = 75
+_FIRST_DISTRIBUTION_YEAR = 2026 + _DISTRIBUTION_AGE - OREGON_SAMPLED_OPENING_AGE
 # This is the Uniform Lifetime Table already in the workbook template.
 _DIVISORS = (24.6, 23.7, 22.9, 22, 21.1, 20.2, 19.4, 18.5, 17.7, 16.8, 16, 15.2,
              14.4, 13.7, 12.9, 12.2, 11.5, 10.8, 10.1, 9.5, 8.9, 8.4, 7.8, 7.3,
@@ -81,7 +82,9 @@ def configure(
         model.put(cash, f'AM{row}', f'=IF({requested},IF({priced},{old},"Review"),{old})')
         credit = f'{funding}!{detail_address(f"{CREDIT_COLUMN}{last}")}' if policy.ira_credit else '0'
         model.put(cash, f'AX{row}', f'=IF(AND({requested},{priced}),{credit},"")', 'cents')
-        if year - 1964 >= _DISTRIBUTION_AGE:
+        # The Medicare entry verifies each owner's opening age. The prior-year
+        # settlement guard keeps rejected households out of the divisor lookup.
+        if year >= _FIRST_DISTRIBUTION_YEAR:
             old = model.cells[projection][f'S{row}'][1:]
             rmd = f'MIN({unaided_ira},ROUNDUP({unaided_ira}/INDEX({rates},{own_age}-74),2))'
             model.put(projection, f'S{row}', f'=IF({requested},IF({distributions},{rmd},""),{old})')
