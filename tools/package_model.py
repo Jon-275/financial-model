@@ -20,6 +20,7 @@ import oregon_combined_credit_search
 import oregon_combined_credit_settlement
 import oregon_sampled_cpi_comparison
 import oregon_state_details
+from oregon_trial_medicare import SHEET as OREGON_TRIAL_MEDICARE
 import input_validation
 import ordered_input_layout
 from irmaa_history import HISTORY_CHECK_ROW
@@ -213,6 +214,9 @@ def main():
                     if n == 'Risk_Settings' and col <= 3: w = (35, 16, 67)[col - 1]
                     if n == sampled_preview and col <= 3:
                         w = (40, 24, 24)[col - 1]
+                    if (n == OREGON_TRIAL_MEDICARE and col <= 5
+                            and risk_schema == state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA):
+                        w = (40, 32, 24, 24, 36)[col - 1]
                     E.SubElement(cols,x('col'),min=str(col),max=str(col),width=str(w),customWidth='1')
                     if n == 'Cash_Flow' and 30 <= col <= 39:
                         cols[-1].set('hidden', '1')

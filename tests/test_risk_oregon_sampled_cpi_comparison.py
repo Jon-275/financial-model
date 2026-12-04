@@ -23,12 +23,14 @@ SHEET = 'Oregon CPI Comparison'
 CASES = {'single': ('Single',19000,(32579,33206)), 'joint': ('MFJ',31250,(386227,181612))}
 
 
-def assert_readable_preview(unit: TestCase, source: Path, sheet: str) -> None:
-    """Reserve space for the result labels and both precise year columns."""
+def assert_readable_preview(
+    unit: TestCase, source: Path, sheet: str, widths: tuple[str, ...] = ('40', '24', '24'),
+) -> None:
+    """Reserve space for the result labels and the figures they describe."""
     with ZipFile(source) as archive:
         worksheet = ElementTree.fromstring(archive.read(sheet_parts(archive)[sheet]))
     columns = {node.get('min'): node.get('width') for node in worksheet.iter(q('col'))}
-    unit.assertEqual(tuple(columns.get(column) for column in ('1','2','3')),('40','24','24'))
+    unit.assertEqual(tuple(columns.get(str(column)) for column in range(1, len(widths) + 1)), widths)
 
 
 def fixture(label: str) -> dict:

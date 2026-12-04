@@ -7,11 +7,12 @@ from openpyxl.workbook.workbook import Workbook
 
 from funding_search import ROWS
 from oregon_dated_settlement import Year
-from oregon_sampled_cpi_comparison import AUTOMATIC_SHEET
+from oregon_sampled_cpi_comparison import AUTOMATIC_SHEET, ira_observation
 from oregon_shared_combined_route import STATE, Selection, _matches, withhold_incomplete
 from oregon_shared_exhaustive_search import FIRST, _column
 from oregon_shared_live_trial import bind_funding_sources, guard_capture_sources
-import oregon_trial_medicare
+from oregon_trial_medicare import SETTLED
+import oregon_trial_medicare_positive
 
 
 class _Period(NamedTuple):
@@ -104,9 +105,10 @@ def configure(model: ModuleType, baseline: Workbook, *, medicare: Year | None = 
     if medicare is not None:
         active = _PERIODS[-1]
         zero = f'AND({_VERIFIED},{active.value(27)}=0,ISNUMBER({active.value(27)}))'
-        oregon_trial_medicare.configure(
-            model, selections[-1], medicare, sampled_prior=(active.value(9), zero),
+        return_check = ira_observation('Market_Paths!$AB$9')
+        oregon_trial_medicare_positive.configure(
+            model, selections[-1], medicare, return_check=return_check, sampled_prior=(active.value(9), zero),
         )
-        ready = oregon_trial_medicare.READY
-        guard_capture_sources(model, oregon_trial_medicare.SETTLED)
+        ready = oregon_trial_medicare_positive.PRICED
+        guard_capture_sources(model, SETTLED)
     withhold_incomplete(model, baseline, scope='live trial', medicare_ready=ready)

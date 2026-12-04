@@ -72,7 +72,7 @@ class Sample:
         state = {'E6': 1, 'E7': 0 if joint else None, 'E8': 1, 'E9': 1 if joint else None,
                  'E17': 1, 'E18': self.ages[0], 'E19': self.ages[1], 'E20': 1}
         return {'Inputs': selected | {'B4': 2, 'B130': 2026, 'B131': 0, 'B132': .02} | event,
-                'State Details': state, 'Asset_Allocation': COMMON['Asset_Allocation']}
+                'State Details': state, 'Asset_Allocation': COMMON['Asset_Allocation'].copy()}
 
 
 SINGLE = Sample('Single',(63,None),1,100.0125,15_000,(

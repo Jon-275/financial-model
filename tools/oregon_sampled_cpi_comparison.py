@@ -2,7 +2,7 @@
 
 from types import ModuleType
 
-from openpyxl.utils.cell import get_column_letter
+from openpyxl.utils.cell import absolute_coordinate, get_column_letter
 
 from healthcare import credit_from
 from oregon_combined_credit_quote import SCALE, formulas
@@ -25,6 +25,9 @@ _MAX_AMOUNT = 200_000
 _MAX_RANK = 500_000
 _STATE_RATE = '.099'
 _POSTED = 'Market_Paths!$J$3="OK"'
+_TRIAL_CODE = 'Risk_Trials!$B$3'
+_FLEXIBLE = f'{_TRIAL_CODE}>1000'
+_GUARDRAIL = tuple(f'Risk_Settings!$B${row}' for row in (6, 7, 8))
 _LABELS = {
     7:'Calendar year',8:'Annual inflation',9:'Cumulative cash price factor',10:'Federal forecast factor',
     11:'Marketplace poverty guideline',12:'Ordinary cash income',13:'Covered Marketplace premium',
@@ -42,21 +45,30 @@ def _literal(cell: str) -> str:
     return f'AND(ISNUMBER({cell}),NOT(_xlfn.ISFORMULA({cell})))'
 
 
-def _admission(model: ModuleType, sheet: str, schema_id: str, *, common: bool, periods: int) -> None:
-    """Allow only the private fixed-policy seeded price generator for Oregon."""
+def _admission(
+    model: ModuleType, sheet: str, schema_id: str, *, common: bool, periods: int, sampled_ira: bool,
+) -> None:
+    """Admit the exact seeded market controls supported by the inspection."""
     schema = route._schema_check(schema_id)
     code = 'Risk_Trials!$B$3'
     settings = lambda row: f'Risk_Settings!$B${row}'
     count, seed, spread, persistence, low, high = (settings(row) for row in (29,30,33,34,35,36))
+    variation = settings(31)
+    return_scope = f'AND({variation}>=0,{variation}<=1)' if sampled_ira else f'{variation}=0'
+    selector = (f'OR({code}<={count},AND({code}>1000,{code}-1000<={count}))' if sampled_ira
+                else f'{code}<={count}')
     checks = (
         route.ACTIVE,route.READY,schema,'Inputs!$B$129="OK"','Inputs!$B$130=2026',f'Inputs!$B$70={periods}',
-        f'Inputs!$B$53=Inputs!$B$8+{periods - 1}',_literal(code),_fixed(code,0),f'{code}>=1',f'{code}<={count}',
+        f'Inputs!$B$53=Inputs!$B$8+{periods - 1}',_literal(code),_fixed(code,0),f'{code}>=1',selector,
         *(_literal(settings(row)) for row in range(29,37)),
         _fixed(count,0),f'{count}>=1',f'{count}<=1000',_fixed(seed,0),f'{seed}>=0',f'{seed}<=4294967295',
-        f'{settings(31)}=0',f'{settings(32)}=1',f'{spread}>0',f'{spread}<=.10',
+        return_scope,f'{settings(32)}=1',f'{spread}>0',f'{spread}<=.10',
         f'{persistence}>=0',f'{persistence}<1',f'{low}>-1',f'{low}<=Inputs!$B$14',
         f'{high}>=Inputs!$B$14',f'{high}<=1',
     )
+    if sampled_ira:
+        guardrail = ','.join(f'AND({_literal(cell)},{cell}>=0,{cell}<=1)' for cell in _GUARDRAIL)
+        checks += (f'IF({_FLEXIBLE},AND({guardrail}),TRUE())',)
     # Market_Paths can generate the selected tape without activating trial cash rows.
     failure = '"Choose a seeded Oregon trial and confirm both Marketplace years"'
     original = model.cells['Market_Paths']['AL4'][1:]
@@ -68,24 +80,61 @@ def _admission(model: ModuleType, sheet: str, schema_id: str, *, common: bool, p
     for target,cell,admitted in (('Trial_Inputs','B70',outcome),('Risk_Trials','C7','0')):
         original = model.cells[target][cell][1:]
         model.put(target,cell,f'=IF({route.STATE},{admitted},{original})','whole')
-    for cell in ('AH7','AH8','AI7','AI8'):
+    for cell in (() if sampled_ira else ('AH7','AH8','AI7','AI8')):
         original = model.cells['Market_Paths'][cell][1:]
         model.put('Market_Paths',cell,f'=IF({route.STATE},"",{original})')
 
 
-def _observations(periods: int) -> str:
+def _observations(periods: int, *, sampled_ira: bool) -> str:
     """Cross-check actual CPI, cash, healthcare and tax prices before any quote."""
     market = lambda column,row: f'Market_Paths!${column}${row}'
     r1,r2 = (market('F',row) for row in (7,8))
-    checks = [_POSTED,f'ABS({r1}-{r2})>{EPSILON}', f'Market_Paths!$D$3={periods}']
+    checks = [_POSTED]
+    if not sampled_ira:
+        checks.append(f'ABS({r1}-{r2})>{EPSILON}')
+    checks.append(f'Market_Paths!$D$3={periods}')
     for row,year in ((7,2027),(8,2028)):
         rate = market('F',row)
         factor = f'(1+{r1})' if row==7 else f'(1+{r1})*(1+{r2})'
+        lower_bound = f'{rate}>-1' if sampled_ira else f'{rate}>=0'
         checks.extend((f'{market("A",row)}={year}',f'_xlfn.ISFORMULA({rate})',f'ISNUMBER({rate})',
-                       f'{rate}>=0',f'{rate}<=0.05'))
-        checks.extend(_same(market(column,row),'0') for column in ('AA','AB','AC','AD','AE'))
+                       lower_bound,f'{rate}<=0.05'))
+        unchanged = ('AA','AC','AD') if sampled_ira else ('AA','AB','AC','AD','AE')
+        checks.extend(_same(market(column,row),'0') for column in unchanged)
+        if sampled_ira:
+            checks.append(ira_observation(market('AB',row)))
         checks.extend(route._matches(market(column,row),f'({factor})') for column in 'GIJ')
     return f'IFERROR(AND({",".join(checks)}),FALSE())'
+
+
+def ira_observation(cell: str) -> str:
+    """Use a signed return from the original market formula within the verified range."""
+    return f'AND(_xlfn.ISFORMULA({cell}),ISNUMBER({cell}),{cell}>=-1,{cell}<=1)'
+
+
+def _configure_sampled_spending(model: ModuleType, sheet: str) -> None:
+    """Compare verified opening balances before connecting the cut to the common ledger."""
+    trigger, cut, share = _GUARDRAIL
+    for market, control, prior in ((7, 'H', ''), (8, 'P', 'H'), (9, 'V', 'P')):
+        planned = f'Projection!$BH${market - 2}'
+        threshold = f'{control}34'
+        ready = '$H$36' if not prior else f'AND($H$36,{prior}4)'
+        model.put(sheet, threshold, f'=IF(AND({ready},ISNUMBER({planned})),{planned}*{trigger},"")')
+        if prior:
+            current = f'({prior}26+{prior}27)'
+            separated = f'OR({threshold}=0,ABS({current}-{threshold})>{EPSILON})'
+            amount = f'Inputs!$B$37*Market_Paths!$G${market}*{cut}*{share}'
+            applied = f'IF(AND(ISNUMBER({threshold}),{separated}),IF({current}<{threshold},{amount},0),"")'
+        else:
+            # Both policies begin with the same assets, so no valid trigger cuts year one.
+            applied = '0'
+        model.put(sheet, f'{control}35', f'=IFERROR(IF({ready},IF({_FLEXIBLE},{applied},0),""),"")')
+        for market_column, control_row in (('AI', 34), ('AH', 35), ('AE', 35)):
+            address = f'{market_column}{market}'
+            previous = model.cells['Market_Paths'][address][1:]
+            target = absolute_coordinate(f'{control}{control_row}')
+            model.put('Market_Paths', address,
+                      f'=IF({route.STATE},\'{sheet}\'!{target},{previous})', 'money')
 
 
 def _quote(
@@ -191,6 +240,7 @@ def _automatic(
 
 def _year(
     model: ModuleType, years: dict[int,Year], sheet: str, control: str, entry: str | None, columns: str, year: int,
+    *, sampled_ira: bool,
 ) -> None:
     """Price, certify and carry one year using only actual state and market inputs."""
     first = year == 2027
@@ -217,12 +267,16 @@ def _year(
     }
     values.update({line:f'{annual.opening_units(year,key)}/{SCALE}*{cell(9)}'
                    for line,key in ((12,22),(13,28),(14,29),(15,30))})
+    if sampled_ira:
+        values[15] += f'-{cell(35)}'
     for line,expression in values.items():
         put(line,f'IF({ready},{expression},"")')
     bounds = tuple(f'AND(ISNUMBER({cell(line)}),{cell(line)}>=0,{cell(line)}<={_MAX_AMOUNT})'
                    for line in (12,13,14,15,28,29,37,38))
     limit = f'{cell(28)}+{cell(29)}'
     checks = (ready,*bounds,f'{cell(13)}>0',f'{cell(14)}>0',f'{cell(15)}>={cell(13)}')
+    if sampled_ira:
+        checks += (f'ISNUMBER({cell(35)})',)
     if entry is not None:
         checks += (f'{entry}/100<{limit}-{EPSILON}',)
     checks += (f'{limit}<={_MAX_AMOUNT}',)
@@ -244,10 +298,13 @@ def _year(
     put(4,f'IFERROR(AND({",".join(proof)}),FALSE())')
     available = f'SUM({cell(12)},{chosen}1,{chosen}7)'
     taxes, bills = f'({cell(37)}+{chosen}11)', f'({cell(38)}+{cell(15)})'
+    closing_ira = f'{cell(29)}-{chosen}23'
+    if sampled_ira:
+        closing_ira = f'({closing_ira})*(1+Market_Paths!$AB${row})'
     settled = {
         16:f'{chosen}1',17:f'{chosen}2',18:f'{chosen}23',19:f'{chosen}7',20:f'{chosen}8',
         21:f'{chosen}10',22:f'{chosen}9',23:f'{chosen}11',24:f'{prior}3',25:f'{chosen}3',
-        26:f'{cell(28)}-{chosen}2+{available}-{cell(33)}-{cell(32)}',27:f'{cell(29)}-{chosen}23',
+        26:f'{cell(28)}-{chosen}2+{available}-{cell(33)}-{cell(32)}',27:closing_ira,
         30:f'{taxes}-{cell(33)}',31:f'{bills}-{cell(32)}',32:f'MIN({bills},MAX(0,{available}-{cell(33)}))',
         33:f'MIN({taxes},{available})',39:f'IF({chosen}3>0,"Funded","Unfunded")',
     }
@@ -267,10 +324,12 @@ def configure(
               ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA if automatic else ORDERED_OREGON_SAMPLED_CPI_SCHEMA)
     periods = 4 if medicare else 3
     model.MODULES.append(sheet)
-    _admission(model, sheet, schema, common=common, periods=periods)
-    model.put(sheet, 'H36', f'={_observations(periods)}')
-    _year(model,years,sheet,'H',None if automatic else 'B5','JKL',2027)
-    _year(model,years,sheet,'P',None if automatic else 'C5','RST',2028)
+    _admission(model, sheet, schema, common=common, periods=periods, sampled_ira=medicare)
+    model.put(sheet, 'H36', f'={_observations(periods,sampled_ira=medicare)}')
+    if medicare:
+        _configure_sampled_spending(model, sheet)
+    _year(model,years,sheet,'H',None if automatic else 'B5','JKL',2027,sampled_ira=medicare)
+    _year(model,years,sheet,'P',None if automatic else 'C5','RST',2028,sampled_ira=medicare)
     title = 'Oregon sampled inflation funding' if automatic else 'Oregon sampled inflation comparison'
     prompt = ('Review withdrawals and unpaid bills for two selected Marketplace years.' if automatic else
               'Check proposed cents for two selected Marketplace years.')
