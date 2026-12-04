@@ -3,6 +3,7 @@
 from bisect import bisect_right
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from decimal import Decimal
 from math import floor, isclose, isfinite
 from typing import cast
 
@@ -10,6 +11,7 @@ from state_policy import (
     CALIFORNIA_POLICY, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY, StatePolicy, resolve_engine_state_policy,
 )
 
+from .california_exemption import CaliforniaExemptionPolicy
 from .kansas_tax import KansasAgiInputs, KansasTaxQuote, KansasTaxYear, _price_kansas_year, resolve_kansas_year
 
 
@@ -186,6 +188,16 @@ class YearTax:
     tax_year: int | None = field(default=None, kw_only=True, compare=False, repr=False)
     filing_status: str | None = field(default=None, kw_only=True, compare=False, repr=False)
     senior_deduction_count: int | None = field(default=None, kw_only=True, compare=False, repr=False)
+    california_exemption: CaliforniaExemptionPolicy | None = field(default=None, kw_only=True)
+
+    def __post_init__(self) -> None:
+        """Require the opt-in credit to match this California return year and filing status."""
+        policy = self.california_exemption
+        if policy is not None and (
+            not isinstance(policy, CaliforniaExemptionPolicy) or self._california is None
+            or policy.year != self.tax_year or policy.filing_status != self.filing_status
+        ):
+            raise ValueError('The California exemption policy must match the California year and filing status.')
 
     def payroll_taxes(self, primary_wages: float, spouse_wages: float) -> tuple[float, float]:
         """Federal payroll tax and any modeled employee state charge for this year's wages."""
@@ -227,13 +239,67 @@ class YearTax:
         self, inputs: TaxInputs, traditional_draw: float, conversion: float, realized_gain: float
     ) -> tuple[float, float]:
         """Return the current tax and ACA MAGI used for each funding trial."""
+        tax, magi, _ = self.cash_tax_and_income(inputs, traditional_draw, conversion, realized_gain)
+        return tax, magi
+
+    def cash_tax_and_income(
+        self, inputs: TaxInputs, traditional_draw: float, conversion: float, realized_gain: float,
+    ) -> tuple[float, float, float]:
+        """Return the candidate tax, Marketplace MAGI, and federal AGI without the final ledger."""
         return cast(
-            tuple[float, float], self._candidate(inputs, traditional_draw, conversion, realized_gain, False)
+            tuple[float, float, float], self._candidate(inputs, traditional_draw, conversion, realized_gain, False),
         )
+
+    def marketplace_magi_at_agi(self, federal_agi: float, inputs: TaxInputs) -> float:
+        """Invert the taxable Social Security schedule to translate an AGI cutoff."""
+        social, exempt = inputs.social_security, inputs.tax_exempt_interest
+        if social <= 0 or self._ss_high_rate <= 0:
+            return federal_agi + social + exempt
+        # Provisional income plus taxable benefits equals AGI plus exempt
+        # interest and half the benefits. That sum rises between these knots.
+        target = federal_agi + exempt + .5 * social
+        low, high = self._ss_low, self._ss_high
+        plateau = min(high, low + social)
+        lower_benefit = self._ss_low_rate * (plateau - low)
+        capped_benefit = self._ss_high_rate * social
+        cap = high + (capped_benefit - lower_benefit) / self._ss_high_rate
+        prior_income, prior_sum = low, low
+        if target <= low:
+            return target + .5 * social
+        for income, benefit in ((plateau, lower_benefit), (high, lower_benefit), (cap, capped_benefit)):
+            total = income + benefit
+            if target <= total:
+                share = (target - prior_sum) / (total - prior_sum)
+                return prior_income + share * (income - prior_income) + .5 * social
+            prior_income, prior_sum = income, total
+        return target - capped_benefit + .5 * social
+
+    def check_california_funding_rates(self, *, marketplace: bool) -> None:
+        """Accept only rate charts that preserve the funding interval bounds."""
+        assert self.california_exemption is not None and self._california is not None
+        rates = (
+            *self._ordinary.rates, *self._gains.rates, *self._california.rates,
+            self._niit_rate, self._amt_phaseout_rate, self._amt_rate, self._amt_upper_rate, self._ca_surtax_rate,
+        )
+        if (any(not isfinite(rate) or rate < 0 for rate in rates)
+                or not 0 <= self._ss_low_rate <= self._ss_high_rate <= 1
+                or not isfinite(self._ss_low) or not isfinite(self._ss_high) or self._ss_low > self._ss_high
+                or any(left > right for left, right in zip(self._gains.rates, self._gains.rates[1:]))):
+            raise ValueError('California step funding requires monotone tax charts.')
+        if marketplace:
+            bands = self._aca_bands
+            if (
+                not bands or bands[0][:2] != (1, 1.33) or bands[-1][1] != 4
+                or bands[0][2] != bands[0][3] or bands[-1][2] != bands[-1][3]
+                or any(not 0 < low_ratio < high_ratio or not 0 <= low_rate <= high_rate or not isfinite(high_rate)
+                       for low_ratio, high_ratio, low_rate, high_rate in bands)
+                or any(a[1] != b[0] or a[3] > b[2] for a, b in zip(bands, bands[1:]))
+            ):
+                raise ValueError('California step funding requires ordered Marketplace bands.')
 
     def _candidate(
         self, inputs: TaxInputs, traditional_draw: float, conversion: float, realized_gain: float, detail: bool
-    ) -> TaxResult | tuple[float, float]:
+    ) -> TaxResult | tuple[float, float, float]:
         kansas_filers = self._kansas_filers
         kansas_inputs = inputs if isinstance(inputs, KansasTaxInputs) else None
         if kansas_filers is not None:
@@ -295,10 +361,13 @@ class YearTax:
             ca_cap = max(-self.loss_limit, realized_gain - inputs.opening_ca_loss)
             ca_agi = ordinary_before_ss + inputs.hsa_contribution + ca_cap + dividends
             ca_taxable = max(0.0, ca_agi - self.california_deduction)
-            ca_reduction = (
-                self._ca_credit_reduction * max(0.0, agi - self._ca_credit_threshold) / self._ca_credit_step
-            )
-            ca_credit = max(0.0, self._ca_credit - self._ca_credit_count * ca_reduction)
+            if self.california_exemption is None:
+                ca_reduction = (
+                    self._ca_credit_reduction * max(0.0, agi - self._ca_credit_threshold) / self._ca_credit_step
+                )
+                ca_credit = max(0.0, self._ca_credit - self._ca_credit_count * ca_reduction)
+            else:
+                ca_credit = float(sum(self.california_exemption.credit(Decimal(str(agi)))))
             ca_tax = max(
                 0.0,
                 self._california.tax(ca_taxable)
@@ -323,7 +392,7 @@ class YearTax:
         total = federal_ordinary + federal_gains + niit + amt + inputs.payroll_tax + state_income_tax + state_payroll
         aca_magi = agi + social - taxable_ss + exempt
         if not detail:
-            return total, aca_magi
+            return total, aca_magi, agi
         ca_loss = (_closing_loss(realized_gain, inputs.opening_ca_loss, ca_cap, ca_agi, self.california_deduction)
                    if self._california is not None else 0.0)
         return TaxResult(
@@ -382,7 +451,8 @@ class TaxTables:
         return cls(dict(cells), state_policy)
 
     def for_year(
-        self, year: int, inflation: float, tax_index: float, filing_status: object, primary_age: int, spouse_age: int
+        self, year: int, inflation: float, tax_index: float, filing_status: object, primary_age: int, spouse_age: int,
+        *, california_exemption: CaliforniaExemptionPolicy | None = None,
     ) -> YearTax:
         """Price a supported return using the workbook's exact filing status code."""
         if not isinstance(filing_status, str) or filing_status not in ('MFJ', 'Single'):
@@ -425,6 +495,9 @@ class TaxTables:
         sdi_year = self.state_policy.published_sdi_year
         ca_applies = self.state_policy == CALIFORNIA_POLICY
         ca_published = published and ca_income_year is not None and year >= ca_income_year
+        if california_exemption is not None and year == 2026 and not ca_published:
+            raise ValueError('The dated 2026 California exemption requires the published California schedule.')
+        ca_factor = 1.0 if california_exemption is not None else tax_index
         sdi_published = published and sdi_year is not None and year >= sdi_year and 'B251' in self._cells
         fed_factor = tax_index / (1 + inflation) if fed_published else tax_index
         if kansas_filers is not None and not kansas_filers[0].projected:
@@ -434,7 +507,7 @@ class TaxTables:
             return b(new if fed_published else old) * fed_factor
 
         def ca(old: int, new: int) -> float:
-            return b(new if ca_published else old) * tax_index if ca_applies else 0.0
+            return b(new if ca_published else old) * ca_factor if ca_applies else 0.0
 
         def brackets(start: int, length: int, new: bool, factor: float) -> _Brackets:
             col = "E" if new else "C"
@@ -453,7 +526,7 @@ class TaxTables:
         ca_credit_threshold = b(193 if single else 192) if ca_applies else 0.0
         if ca_published:
             ca_credit_threshold = floor(ca_credit_threshold * 1.034 + 0.5)
-        ca_credit_threshold *= tax_index
+        ca_credit_threshold *= ca_factor
         aca_first = 221 if year >= 2027 else 204
         aca_bands = tuple(
             (num(f"A{r}"), num(f"B{r}"), num(f"C{r}"), num(f"D{r}"))
@@ -466,7 +539,7 @@ class TaxTables:
             loss_limit=b(190),
             _ordinary=brackets(144 if single else 6, 7, fed_published, fed_factor),
             _gains=brackets(154 if single else 17, 3, fed_published, fed_factor),
-            _california=brackets(160 if single else 30, 9, ca_published, tax_index) if ca_applies else None,
+            _california=brackets(160 if single else 30, 9, ca_published, ca_factor) if ca_applies else None,
             _ss_low=b(176 if single else 135),
             _ss_high=b(177 if single else 136),
             _ss_low_rate=b(137),
@@ -497,4 +570,5 @@ class TaxTables:
             tax_year=year if type(year) is int else None,
             filing_status=filing_status,
             senior_deduction_count=seniors,
+            california_exemption=california_exemption,
         )

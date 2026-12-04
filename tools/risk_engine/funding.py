@@ -1,7 +1,9 @@
 """Annual draw search shared by deterministic and risk-path projections."""
 
 from dataclasses import dataclass
+from math import isfinite
 
+from .california_funding import CashQuote, Cutoff, select_funding_cent
 from .tax import TaxInputs, TaxResult, YearTax
 
 
@@ -155,7 +157,72 @@ class _FundingSearch:
             grid[draw] = self._quote(draw, convert)[0]
         return grid
 
+    def _california_quote(self, draw: float, convert: bool) -> CashQuote:
+        """Evaluate both tax and eligibility at the same withdrawal ticket."""
+        taxable, traditional, roth, conversion = self._draws(draw, convert)
+        tax, magi, federal_agi = self.tax.cash_tax_and_income(
+            self.income, traditional, conversion, taxable * self.gain_share,
+        )
+        return CashQuote(self._margin(taxable, traditional, roth, 0, 0),
+                         tax, self._credit(magi), magi, federal_agi)
+
+    def _california_cutoffs(self) -> list[Cutoff]:
+        """Translate Form 540 and Marketplace steps into candidate income tests."""
+        policy = self.tax.california_exemption
+        assert policy is not None
+        cutoffs = [
+            Cutoff(float(agi), self.tax.marketplace_magi_at_agi(float(agi), self.income),
+                   lambda quote, threshold: quote.federal_agi >= threshold)
+            for agi in policy.agi_cutoffs()
+        ]
+        if self.aca:
+            fpl = self.cash.aca_fpl
+            cutoffs.extend((
+                Cutoff(fpl, fpl, lambda quote, threshold: quote.marketplace_magi >= threshold),
+                Cutoff(1.33, 1.33 * fpl, lambda quote, ratio: quote.marketplace_magi / fpl >= ratio),
+                Cutoff(4 * fpl, 4 * fpl, lambda quote, threshold: quote.marketplace_magi > threshold),
+            ))
+        return cutoffs
+
+    def _california_selection(self, exact: bool) -> FundingResult:
+        """Search qualified cash tickets and apply the existing conversion fallback."""
+        cash, income = self.cash, self.income
+        nonnegative = (
+            cash.taxable_available, cash.traditional_available, cash.roth_available, cash.mandatory,
+            cash.headroom, cash.opening_traditional, cash.basis_ratio, cash.requested_conversion,
+            cash.aca_actual, cash.aca_benchmark, cash.aca_fpl, income.social_security, income.qualified_dividends,
+            income.opening_federal_loss, income.opening_ca_loss,
+        )
+        finite = (
+            self.capacity, cash.cash_income, cash.required_spending, cash.hsa_paid, cash.opening_tax_payable,
+            income.ordinary_income, income.investment_interest, income.tax_exempt_interest, income.hsa_contribution,
+            income.payroll_tax, income.sdi,
+        )
+        if (any(not isfinite(value) or value < 0 for value in nonnegative)
+                or any(not isfinite(value) for value in finite) or cash.mandatory > cash.traditional_available
+                or cash.order not in (1, 2)):
+            raise ValueError('California step funding requires finite cash and valid account and tax facts.')
+
+        self.tax.check_california_funding_rates(marketplace=self.aca)
+        cutoffs = self._california_cutoffs()
+        # Before the mandatory draw, the first dollar requested need not
+        # increase cash or income. That is a separate structural phase.
+        structural = (*self._structural_nodes(), cash.mandatory)
+        convert = self.conversion
+        upper, lower, funded = select_funding_cent(
+            lambda draw: self._california_quote(draw, convert), self.capacity, structural, cutoffs,
+        )
+        if not funded and convert and not exact:
+            convert = False
+            upper, lower, funded = select_funding_cent(
+                lambda draw: self._california_quote(draw, False), self.capacity, structural, cutoffs,
+            )
+        return self._settle(upper, lower, convert, False, cent_funded=funded)
+
     def solve(self, exact: bool) -> FundingResult:
+        """Use the dated California search only after an explicit policy selection."""
+        if self.tax.california_exemption is not None:
+            return self._california_selection(exact)
         convert = self.conversion
         grid = self._grid(convert)
         upper = min((draw for draw, margin in grid.items() if margin >= 0), default=None)
@@ -181,13 +248,20 @@ class _FundingSearch:
                     lower = middle
                 else:
                     upper = middle
+        return self._settle(upper, lower, convert, searched)
 
+    def _settle(
+        self, upper: float, lower: float, convert: bool, searched: bool, *, cent_funded: bool | None = None,
+    ) -> FundingResult:
+        """Record the final taxes, funding amounts and verified cash status."""
         taxable, traditional, roth, conversion = self._draws(upper, convert)
         realized = taxable * self.gain_share
         tax = self.tax.evaluate(self.income, traditional, conversion, realized)
         credit = self._credit(tax.aca_magi)
         margin = self._margin(taxable, traditional, roth, tax.total_tax, credit)
-        if searched and (upper - lower > 0.005 or margin < -0.005):
+        if cent_funded is not None:
+            status = "Funded" if cent_funded else "Unfunded"
+        elif searched and (upper - lower > 0.005 or margin < -0.005):
             status = "Check funding convergence"
         else:
             status = "Unfunded" if margin < -0.009999 else "Funded"
@@ -201,6 +275,6 @@ def solve_funding(
 
     A regular projection skips a conversion when its cash need is infeasible.
     Conversion comparisons pass ``exact=True`` to retain the requested policy.
-    Both policies use the workbook's same fixed bisection limit.
+    Dated California opt-in pricing selects whole-cent requests.
     """
     return _FundingSearch(year_tax, tax_inputs, funding_inputs).solve(exact)

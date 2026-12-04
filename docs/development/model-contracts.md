@@ -179,14 +179,22 @@ thresholds, rounded to the nearest dollar.
 [Form 540 line 32](https://www.ftb.ca.gov/forms/2025/2025-540-booklet.html#line32) ·
 [2026 FTB indexing notice](https://www.ftb.ca.gov/about-ftb/newsroom/tax-news/2026/10.html)
 
-The base plan and market worksheets still use the continuous estimate. To
-enable the steps, map each reachable federal AGI cutoff to the draw that
-crosses it, and test draws on both sides for both conversion policies. The
-search must find the earliest funded draw or the best cash margin if no draw
-covers every bill. A funded draw may precede an unfunded full-account draw.
-Reconcile both results in the base plan, inspected trials and saved Mac
-batches against the independent calculation. Label later-year thresholds as
-forecasts until published figures are available.
+The independent funding candidate accepts the dated policy on an explicitly
+matched year and filing status. It divides available draws at changes in
+account access, gains, conversions and credit eligibility. In each interval,
+the largest available cash, lowest tax and highest premium credit bound the
+cash result even if the margin changes direction. The search chooses the
+first funded cent or the earliest draw at the best cash margin. It can use a
+fractional balance only as the final available draw. A normal plan skips the
+conversion if it cannot fund the year with it. A conversion comparison keeps
+the requested policy.
+
+The base plan and market worksheets still use the continuous estimate.
+Before enabling the steps, reconcile withdrawal, tax, unpaid bills and
+closing balances in the base plan, inspected trials and saved Mac batches
+against the independent calculation for both draw orders and both conversion
+policies. Label later-year thresholds as forecasts until published figures
+are available.
 
 #### California release validation
 
