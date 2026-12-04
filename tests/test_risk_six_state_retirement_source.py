@@ -41,8 +41,14 @@ class SixStateRetirementSourceTests(TestCase):
                 'D7': 'Missouri Single', 'D136': 'MO', 'D137': 'Single',
                 'E7': 'Missouri Joint', 'E136': 'MO', 'E137': 'Joint',
                 'F7': 'Texas Single example', 'F136': 'TX', 'F137': 'Single',
+                'F9': None, 'F11': 1,
             }.items():
                 self.assertEqual(workbook[input_order.SHEET][input_order.ENTRIES[address]].value, value)
+            spouse_age = input_order.ROWS[9]
+            active_spouse = workbook[input_order.SHEET][f'B{spouse_age}'].formula
+            self.assertTrue(active_spouse.startswith('IF(EXACT(Inputs!$B$137,"Joint"),'))
+            self.assertIn('Inputs!B9', active_spouse)
+            self.assertTrue(active_spouse.endswith(',"")'))
         with ZipFile(self.source) as archive:
             tabs = paths(archive)
             self.assertNotIn('Oregon Trial Detail',tabs)

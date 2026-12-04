@@ -1416,6 +1416,8 @@ def main() -> None:
             put('Inputs', 'E137', 'Joint')
             put('Inputs', 'F136', 'TX')
             put('Inputs', 'F137', 'Single')
+            put('Inputs', 'F9', None)
+            put('Inputs', 'F11', 1)
         input_order.configure(put, cells['Inputs'], lambda address: wb['Inputs'][address].value,
                               native=ordered_runtime or ordered_native)
         if shared_oregon_combined:
