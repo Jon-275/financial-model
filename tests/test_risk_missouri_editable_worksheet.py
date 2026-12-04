@@ -1,5 +1,6 @@
 """Compare the editable Missouri worksheet tax stages with the Python policy."""
 
+from decimal import Decimal
 import os
 from pathlib import Path
 import shutil
@@ -10,16 +11,19 @@ from unittest import TestCase, skipUnless
 from openpyxl import Workbook as AuthorWorkbook
 from openpyxl.utils.cell import get_column_letter
 
-from missouri_editable_worksheet import SHEET, policy_cells, quote_fields
+from missouri_editable_worksheet import OWNER_QUOTE_FIELDS, SHEET, policy_cells, quote_fields
 from published_tax import FEDERAL_STANDARD_DEDUCTIONS_2027
 from risk_engine.missouri_editable_tax import MISSOURI_PLAN_CHART
-from risk_engine.missouri_tax import MissouriOwner, estimate_missouri_tax
-from risk_engine.missouri_tax_forecast import _forecast_tax, estimate_missouri_2027_tax
+from risk_engine.missouri_tax import MissouriOwner, _estimate_owner_tax, estimate_missouri_tax
 from xlsx_read import Workbook, scan_errors
 
 
 SOFFICE = os.environ.get('SOFFICE_BIN') or shutil.which('soffice')
-OWNER_INPUTS = ('Age', 'Agi', 'Gain', 'Social', 'Public', 'Private')
+
+
+def forecast_owner_tax(amount: float) -> float:
+    """Price the owner's taxable income on the independent planning chart."""
+    return float(MISSOURI_PLAN_CHART.tax_for_owner(Decimal(str(amount))))
 
 
 class MissouriEditableWorksheetTests(TestCase):
@@ -30,6 +34,21 @@ class MissouriEditableWorksheetTests(TestCase):
         self.assertEqual((cells['A10'], cells['E10']), (1348, MISSOURI_PLAN_CHART.upper_bounds[0]))
         self.assertEqual(cells['E16'], MISSOURI_PLAN_CHART.upper_bounds[-1])
         self.assertEqual(cells['J12'], 100_000)
+
+    def test_owner_disability_and_state_adjustments_are_required_inputs(self) -> None:
+        """Force active and native callers to take responsibility for the owner facts."""
+        for owner in ('Primary', 'Spouse'):
+            for field in ('SocialDisability', 'StateAdditions', 'StateSubtractions'):
+                missing = f'{owner}{field}'
+
+                def ref(key: str) -> str:
+                    """Act as a mapper with exactly one unsupported owner input."""
+                    if key == missing:
+                        raise KeyError(key)
+                    return key
+
+                with self.subTest(missing=missing), self.assertRaisesRegex(KeyError, missing):
+                    quote_fields(ref)
 
     @skipUnless(SOFFICE, 'LibreOffice Calc is required for worksheet reconciliation')
     def test_calc_reconciles_single_joint_and_boundary_edits(self) -> None:
@@ -54,6 +73,16 @@ class MissouriEditableWorksheetTests(TestCase):
             (2027, 200, 350, MissouriOwner(60, 19_999, -1500), MissouriOwner(61, -9500, -200)),
             (2049, 8400, 2000, MissouriOwner(80, 88_822, 3100, 18_000), MissouriOwner(78, 25_000, 0, 5000)),
             (2027, 3300, 0, MissouriOwner(58, 99000, 102000), MissouriOwner(60, 1000, -2000)),
+            (2027, 4200, 0, MissouriOwner(57, 65_000, federal_taxable_social_security=9000,
+                                        social_security_disability=True), None),
+            (2027, 5100, 0, MissouriOwner(60, 50_000, federal_taxable_social_security=8000),
+             MissouriOwner(56, 28_000, federal_taxable_social_security=4000, social_security_disability=True)),
+            (2026, 4400, 0, MissouriOwner(52, 60_000, other_state_additions=5000), None),
+            (2027, 4800, 0, MissouriOwner(52, 50_250, other_state_subtractions=500), None),
+            (2027, 9100, 600, MissouriOwner(60, 49_000, other_state_additions=2500),
+             MissouriOwner(58, 51_000, other_state_subtractions=2500)),
+            (2049, 8400, 2000, MissouriOwner(80, -8000, other_state_additions=9000),
+             MissouriOwner(78, 81_000, other_state_subtractions=3000)),
         ]
         book = AuthorWorkbook()
         sheet = book.active
@@ -62,7 +91,7 @@ class MissouriEditableWorksheetTests(TestCase):
         for address, value in policy_cells().items():
             policy[address] = value
         required = ('Year', 'Joint', 'Standard', 'FederalTax', 'PremiumCredit',
-                    *(f'{owner}{field}' for owner in ('Primary', 'Spouse') for field in OWNER_INPUTS))
+                    *(f'{owner}{field}' for owner in ('Primary', 'Spouse') for field in OWNER_QUOTE_FIELDS))
         expected = []
         for row, (year, federal, credit, primary, spouse) in enumerate(cases, 2):
             filing = 'MFJ' if spouse is not None else 'Single'
@@ -83,10 +112,8 @@ class MissouriEditableWorksheetTests(TestCase):
                 sheet[coords[key]] = '=' + expr
             if year == 2026:
                 quote = estimate_missouri_tax(year, filing, primary, max(0, federal - credit), spouse)
-            elif year == 2027:
-                quote = estimate_missouri_2027_tax(MISSOURI_PLAN_CHART, filing, primary, max(0, federal - credit), spouse).tax
             else:
-                quote = _forecast_tax(MISSOURI_PLAN_CHART, year, filing, primary, max(0, federal - credit), spouse, 2)
+                quote = _estimate_owner_tax(owner_records, max(0, federal - credit), (deduction, senior), forecast_owner_tax)
             expected.append((coords, quote))
         with TemporaryDirectory() as folder:
             root = Path(folder)
@@ -106,6 +133,8 @@ class MissouriEditableWorksheetTests(TestCase):
                     values = {
                         'MissouriTax': quote.total_tax, 'MissouriFederalDeduction': quote.federal_tax_deduction,
                         'MissouriPrivateSubtraction': quote.private_pension_subtraction,
+                        'MissouriPrimaryAgi': quote.owner_adjusted_gross_income[0],
+                        'MissouriSpouseAgi': (quote.owner_adjusted_gross_income[1] if len(quote.owner_adjusted_gross_income) == 2 else 0),
                         'MissouriPrimaryTaxable': quote.owner_taxable_income[0],
                         'MissouriSpouseTaxable': (quote.owner_taxable_income[1] if len(quote.owner_taxable_income) == 2 else 0),
                     }
@@ -114,9 +143,10 @@ class MissouriEditableWorksheetTests(TestCase):
                             self.assertAlmostEqual(saved['Candidates'][coords[key]].value, expected_value, delta=2e-8)
 
     @staticmethod
-    def _owner_values(owner: MissouriOwner | None) -> tuple[float, ...]:
+    def _owner_values(owner: MissouriOwner | None) -> tuple[bool | int | float, ...]:
         """Use zero in the spouse lane for a Single filing profile."""
         if owner is None:
-            return (0,) * len(OWNER_INPUTS)
+            return (0, 0, 0, 0, False, 0, 0, 0, 0)
         return (owner.age, owner.federal_agi, owner.federal_net_capital_gain, owner.federal_taxable_social_security,
+                owner.social_security_disability, owner.other_state_additions, owner.other_state_subtractions,
                 owner.qualified_public_pension, owner.qualified_private_pension)
