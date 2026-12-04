@@ -4,10 +4,10 @@ from argparse import ArgumentParser
 from dataclasses import replace
 from decimal import Decimal
 from json import dumps
-from pathlib import Path
 from time import perf_counter
 
 from filing_profile import PROFILE_ROW
+from legacy_risk_fixture import legacy_risk_fixture
 from native_bootstrap import MAX_STRESS_END_AGE, RunSettings, build_captures
 from native_funding_paths import DATA_SHEET, FIRST_ROW, LAST_ROW, SIGNATURE
 from risk_engine.oregon_calendar import OregonCalendarYear, OregonPolicyCalendar
@@ -23,7 +23,7 @@ SEED = 2026
 
 def market_fixture(profile: str) -> OregonProjectionModel:
     """Provide fictional signed brokerage, ordinary income and exact stress coverage."""
-    base = load_scenario(Path(__file__).resolve().parents[1] / 'workbook/retirement-model.xlsm')
+    base = load_scenario(legacy_risk_fixture(use_override=False))
     joint = profile == 'Joint'
     retirement_age = 65 if joint else 64
     inputs = {**base.inputs, PROFILE_ROW: profile, 8: OPENING_AGE, 9: 61 if joint else 0,

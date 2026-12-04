@@ -3,6 +3,7 @@ import argparse
 from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
+from legacy_risk_fixture import legacy_risk_fixture
 from native_risk import MODEL_SHEETS
 from risk_engine.native_annual import NativeAnnualModel,price_path
 from risk_engine.paths import Guardrail,RiskInputs
@@ -100,6 +101,7 @@ def validate_trial(path, reference, *, allow_state_pilot: bool = False, allow_st
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('workbooks',type=Path,nargs='+')
-    parser.add_argument('--reference',type=Path,default=Path('workbook/retirement-model.xlsm'))
+    parser.add_argument('--reference',type=Path)
     args=parser.parse_args()
-    for path in args.workbooks:validate_trial(path,args.reference)
+    reference = args.reference or legacy_risk_fixture(use_override=False)
+    for path in args.workbooks:validate_trial(path,reference)
