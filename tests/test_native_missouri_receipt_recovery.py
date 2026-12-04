@@ -6,7 +6,7 @@ from unittest import TestCase
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Protection
 from pyopenvba.apps.excel import ExcelApplication
 
@@ -135,6 +135,12 @@ class MissouriReceiptRecoveryTests(TestCase):
                     self.assertRegex(self._read(path), '^refused:0:')
             _fixture(path, {'K9': '894'})
             self.assertRegex(self._read(path), '^refused:0:The Missouri annual receipts')
+            _fixture(path, {'B3': '""'})
+            workbook = load_workbook(path)
+            workbook[RECEIPT]['K9'] = '=894'
+            workbook.save(path)
+            workbook.close()
+            self.assertRegex(self._read(path), '^refused:1:The Missouri annual receipts')
             options = (
                 {'unlocked': 'B3'}, {'literal': 'K10'}, {'ready': False}, {'physical': 894},
                 {'physical': '=895'}, {'market_formula': '=Risk_Trials!B3'},

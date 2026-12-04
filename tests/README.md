@@ -1772,10 +1772,11 @@ donor digests and the exact macro-free source digest. The final packaging
 command uses the digest of the mounted workbook.
 
 ```sh
-python tools/package_macro.py "$mounted" "$candidate" --retirement-source-sha256 "$mounted_sha256"
+python tools/package_macro.py "$mounted" "$candidate" --retirement-source-sha256 "$mounted_sha256" --retirement-receipt-recovery
 PYTHONPATH=tools:tests python -m unittest test_native_shared_retirement_writer
 ```
 
 Use `MISSOURI_MOUNT_FIXTURES` for a full retained-source replay and
 `SIX_STATE_QUALIFIED_WORKBOOK` for a separate check of the initial runner in a raw Mac
 Excel save. Release verification still requires the exact source-built VBA.
+For the registered v1.6.0 workbook, run `PYTHONPATH=tools python tests/six_state_workbook_acceptance.py workbook/retirement-model.xlsm`.
