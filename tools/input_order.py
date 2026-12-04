@@ -37,6 +37,8 @@ LABELS = {
     32: 'Annual pre-tax 401(k) contributions',
 }
 NOTES = {
+    9: 'Used for Joint. Choosing Single keeps any age you entered.',
+    11: 'Single uses one wage earner. For Joint, enter 1 or 2.',
     26: 'Enter the pre-tax balance of the owner selected under Account access, withdrawals and taxes.',
     44: 'Enter the total yearly benefit for the Social Security claim age below.',
     45: 'Use the claim age from the Social Security benefit estimate above.',
@@ -168,6 +170,8 @@ def configure(put: Callable[[str, str, object, str | None], None], values: Mappi
             if source in NUMERIC_PHASE_INPUTS:
                 entry = f'INDEX(D{target}:F{target},1,$B$4)'
                 active = f'IFERROR(IF(OR(ISBLANK({entry}),{entry}=""),"",{active}),"")'
+            if source == 9:
+                active = f'IF(EXACT(Inputs!$B$137,"Joint"),{active},"")'
             front(f'B{target}', f'={active}', 'input_active')
     for column, label in zip('ABC', ('Expense', 'Year', 'Cost in opening-year dollars'), strict=True):
         front(f'{column}{EXPENSE_HEADING + 1}', label, 'report_table_head')
