@@ -1,0 +1,47 @@
+Public Sub RunMarketRisk()
+    If mRunning Then
+        MsgBox "Market risk is already running. Use Cancel or press Esc to stop it.", vbInformation, "Market risk"
+        Exit Sub
+    End If
+    On Error GoTo Refused
+    mPrivateRoute = ReadPrivateRoute(ThisWorkbook)
+    RunPrivateQualifiedMarketRisk
+    mPrivateRoute = vbNullString
+    Exit Sub
+Refused:
+    mPrivateRoute = vbNullString
+    MsgBox Err.Description, vbInformation, "Market risk"
+End Sub
+
+Private Function ReadPrivateRoute(ByVal book As Workbook) As String
+    Dim inputs As Worksheet, results As Worksheet, selected As Long, active As Variant
+    Dim code As Variant, profile As Variant, column As Long
+    Set inputs = book.Worksheets("Inputs")
+    Set results = book.Worksheets("Risk_Data")
+    RequireStateLiteral results.Range("Z2"), STATE_NATIVE_SCHEMA, "Use the matching private six-state source."
+    RequireStateLiteral results.Range("Z12"), "INSTALL_MARKER", "Use the matching private six-state writer."
+    RequireStateLiteral book.Worksheets("Plan Inputs").Range("J1"), "MOUNTED_EDITOR", _
+        "Use the checked six-state Plan Inputs."
+    selected = WholeNumber(OrderedEntry(inputs, inputs.Range("B4")).Value2, 1, 3, _
+        "Choose a literal scenario on Plan Inputs.")
+    column = selected + 3
+    code = OrderedEntry(inputs, inputs.Cells(136, column)).Value2
+    If SameStateText(code, "MO") Then RaiseRunError "MO_WITHHELD"
+    If SameStateText(code, "OR") Then RaiseRunError "OR_WITHHELD"
+    If Not (SameStateText(code, "CA") Or SameStateText(code, "FL") Or _
+            SameStateText(code, "TX") Or SameStateText(code, "KS")) Then _
+        RaiseRunError "Choose a reviewed literal state on Plan Inputs."
+    profile = OrderedEntry(inputs, inputs.Cells(137, column)).Value2
+    If Not (SameStateText(profile, "Single") Or SameStateText(profile, "Joint")) Then _
+        RaiseRunError "Choose a literal Single or Joint profile on Plan Inputs."
+    active = inputs.Range("B4").Value2
+    If Not IsNumericInput(active) Then RaiseRunError "Recalculate the selected scenario on Plan Inputs."
+    If CDbl(active) <> selected Then RaiseRunError "Recalculate the selected scenario on Plan Inputs."
+    RequireText inputs.Range("B136").Value2, CStr(code), "Recalculate the selected state on Plan Inputs."
+    RequireText inputs.Range("B137").Value2, CStr(profile), "Recalculate the selected filing profile on Plan Inputs."
+    ReadPrivateRoute = CStr(selected) & "|" & CStr(code) & "|" & CStr(profile)
+End Function
+
+Private Sub RequirePrivateRoute(ByVal book As Workbook)
+    RequireText ReadPrivateRoute(book), mPrivateRoute, "The selected private route changed during the run."
+End Sub

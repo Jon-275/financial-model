@@ -7,11 +7,23 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from missouri_mount_parts import _cells, _write
 from missouri_shared_capture import READY, STATE, _formulas, compile_parts, verify_parts
+from package_macro import SOURCE
 from package_model import pack, paths, read, x
+from shared_cash_private_report import data_formulas
+from shared_cash_private_writer import audit_transaction_order, runner_source
 from test_risk_missouri_dual_profile import FIXTURES, MOUNTED, digest
 
 
 class MissouriSharedCaptureFormulas(TestCase):
+    def test_derived_shared_writer_and_report_keep_the_freshness_gates(self) -> None:
+        """Keep the inherited transaction and report checks before attaching the new routes."""
+        runner = runner_source(SOURCE.read_text(encoding='ascii'), stable_parameters=True)
+        audit_transaction_order(runner)
+        self.assertIn('RequirePrivateRoute book', runner)
+        formulas = data_formulas(stable_parameters=True)
+        self.assertIn('EXACT(Risk_Data!$Z$8,Market_Paths!$BB$3)', formulas['AA6'])
+        self.assertIn('EXACT(Market_Paths!$AL$3,"OK")', formulas['AA6'])
+
     def test_capture_has_cash_ledger_units_and_protected_horizon(self) -> None:
         """Keep owner IRA cents, nominal debt and current-value funding distinct."""
         authored = _formulas()

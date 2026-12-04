@@ -22,6 +22,7 @@ from package_model import pack, paths, read, shared_strings, x
 from shared_cash_native_source import (
     AL3, MOUNTED_EDITOR, RETIREMENT_SOURCE_ONLY, require_empty_saved_targets, require_retirement_source_bytes, require_source,
 )
+from shared_cash_private_report import DRAWING, SHEETS as REPORT_SHEETS, installed_parts as compile_report_parts
 from test_risk_kansas_variable_cpi import tamper_formula
 from test_risk_missouri_retirement_reference import retirement_years
 from test_risk_missouri_retirement_source_authorization import author_dated_and_named, build_prepared_source
@@ -125,6 +126,8 @@ class MissouriDualProfileGuards(TestCase):
                     fallback = _cells(read(result, part))[address].findtext(x('f'))
                     formula = _cells(fromstring(compiled[part]))[address].findtext(x('f'))
                     self.assertEqual(formula, f'IF({STATE},{captures[sheet][address]},{fallback})')
+                report = compile_report_parts(result)
+                self.assertEqual(set(report), {DRAWING, *(tabs[sheet] for sheet in REPORT_SHEETS)})
 
             legacy = root / 'legacy.xlsx'
             with patch('missouri_dual_profile._require_dated_minimum') as check_minimum:
