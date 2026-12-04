@@ -11,6 +11,7 @@ from release_workbook import approved_workbook_receipt
 
 
 ROOT = Path(__file__).resolve().parents[1]
+V150_SOURCE_REVISION = '0e36a087414103c9aa194ced069eb4d04f2da115'
 
 
 @cache
