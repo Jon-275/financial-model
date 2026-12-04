@@ -22,9 +22,9 @@ Run these commands from the repository root. To use a particular environment, ru
 | `make check-quick` | Guide links, site release manifests, and native runner contracts. |
 | `make check-calc` | Representative Calc checks for market precision, separate filing, and Missouri annual tax. It requires LibreOffice and reports a missing executable as a failure. |
 | `make check-report` | The tracked example PDF against its workbook and PDF preparation tests. |
-| `make check-release` | The report, tracked workbook privacy, release structure, and six-state acceptance. |
+| `make check-release` | Report, privacy, structure, and six-state checks for the approved workbook and PDF tracked in Git. |
 
-Set `WORKBOOK` and `PDF` to check a matching candidate. The tracked-workbook check still covers the files in Git. Use the full release workflow for the native Mac run and publication.
+Use `make check-report WORKBOOK=/path/to/candidate.xlsm PDF=/path/to/candidate.pdf` to compare a candidate with its PDF. Use the [release workflow](../docs/publishing.md) for candidate acceptance, the native Mac run, and publication.
 
 ## Build the workbook
 

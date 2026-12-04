@@ -19,7 +19,11 @@ check-report:
 	"$(PYTHON)" tests/example_pdf_acceptance.py "$(WORKBOOK)" "$(PDF)"
 	"$(PYTHON)" -m unittest test_prepare_example_pdf
 
-check-release: check-report
+check-release:
+	@test "$(WORKBOOK)" = workbook/retirement-model.xlsm && test "$(PDF)" = docs/examples/retirement-plan-example.pdf || { \
+		echo "check-release requires the tracked workbook and PDF. Use check-report for a candidate." >&2; exit 1; \
+	}
+	$(MAKE) check-report
 	"$(PYTHON)" tools/check_workbook_commit.py --tracked
 	"$(PYTHON)" tests/model_acceptance.py --release "$(WORKBOOK)"
 	"$(PYTHON)" tests/six_state_workbook_acceptance.py "$(WORKBOOK)"
