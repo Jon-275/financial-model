@@ -6,15 +6,17 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
 import input_order
 from missouri_age65_binding import BINDING, RETIREMENT_LAYOUT, read_shared_age65_layout
 from missouri_age65_followup_workbook import build_missouri_shared_aged_horizon_donor
 from missouri_age65_intervals import prepare_missouri_age65_draw_certificate
 from missouri_fixed_batch import MissouriFixedTrialControls, prepare_missouri_fixed_batch
-from missouri_market_path import prepare_missouri_market_case
+from missouri_market_path import MissouriMarketCase, prepare_missouri_market_case
 from missouri_market_trials import MissouriMarketTrials, prepare_missouri_market_trials
 from missouri_reauthor import author_reusable_missouri_named_source
+from missouri_reusable_trial import author_missouri_reusable_trial1
 from missouri_trial1_proof import CONTEXT, NAMED, RECEIPT
 import test_risk_missouri_aged_horizon as dated
 from test_risk_ordered_state_catalog_preflight import build
@@ -78,7 +80,19 @@ class MissouriRetirementSourceAuthorizationTests(TestCase):
             }
             write_values(source, prepared, {input_order.SHEET: input_order.fixture_entries(inputs)})
             self.assertEqual(read_shared_age65_layout(prepared, retirement=True), RETIREMENT_LAYOUT)
-            entries = [author_dated_and_named(prepared, scratch, profile) for profile in ('Single', 'Joint')]
+            verified = []
+
+            def author_from_snapshots(
+                case: MissouriMarketCase, source: Path, donor: Path, proof: Path, *, named: bool,
+            ) -> None:
+                self.assertNotEqual(scratch, proof.parent)
+                self.assertEqual((source.parent, donor.parent), (proof.parent, proof.parent))
+                verified.append((digest(source), digest(donor)))
+                author_missouri_reusable_trial1(case, source, donor, proof, named=named)
+
+            with patch('missouri_reauthor.author_missouri_reusable_trial1', side_effect=author_from_snapshots):
+                entries = [author_dated_and_named(prepared, scratch, profile) for profile in ('Single', 'Joint')]
+            self.assertEqual(verified, [(digest(source), digest(donor)) for source, donor, *_ in entries])
             for slot, (common, aged, named, request) in enumerate(entries, 1):
                 with self.subTest(slot=slot), Workbook(named) as workbook:
                     self.assertEqual(workbook[CONTEXT]['B2'].value, digest(common))

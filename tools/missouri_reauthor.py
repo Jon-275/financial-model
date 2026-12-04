@@ -147,7 +147,6 @@ def author_reusable_missouri_named_source(
     """Recompile fiscal evidence and mount it on the exact current gated source."""
     if output.suffix != '.xlsx' or output.exists():
         raise ValueError('Use a new macro-free named Missouri workbook.')
-    read_shared_age65_layout(source, retirement=True)
     _require_request_digest(request)
     case = request._fixed._case
     nominal, aged_bytes = source.read_bytes(), aged.read_bytes()
@@ -157,7 +156,11 @@ def author_reusable_missouri_named_source(
     with TemporaryDirectory(dir=output.parent) as directory:
         work = Path(directory)
         proof, context, staged = (work / f'{name}.xlsx' for name in ('proof', 'context', 'candidate'))
-        author_missouri_reusable_trial1(case, source, aged, proof, named=True)
+        source_copy, aged_copy = work / f'approved-source{source.suffix}', work / f'approved-donor{aged.suffix}'
+        source_copy.write_bytes(nominal)
+        aged_copy.write_bytes(aged_bytes)
+        read_shared_age65_layout(source_copy, retirement=True)
+        author_missouri_reusable_trial1(case, source_copy, aged_copy, proof, named=True)
         with ZipFile(BytesIO(nominal)) as base, ZipFile(BytesIO(aged_bytes)) as donor, ZipFile(proof) as sampled:
             scenario, profile = _age65_sources(base, donor, digest)
             binding = _cells(read(donor, paths(donor)[AGE65_BINDING]))
