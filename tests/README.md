@@ -23,6 +23,8 @@ PYTHONPATH=tools:tests python3 tests/audit_released_workbook.py workbook/retirem
 
 The JSON includes checks performed on the workbook and a separate reference to the recorded Mac comparison. The command does not open Excel, change the workbook, or replay the archived financial calculations. It returns exit code 1 for a failed audit and 2 for a registered workbook outside this audit's scope. To audit a v1.6.0 copy after another release becomes active, pass the path to the original published file.
 
+To verify the original native saves and run the historical financial comparisons, use the [portable v1.6.0 replay](../docs/development/six-state-portable-replay.md).
+
 ## Build the workbook
 
 Rebuild after changing the source or template. The builder uses the fictional `workbook/build-template.xlsx` and LibreOffice Calc. Put `soffice` on your path or set `SOFFICE_BIN` to its executable.
