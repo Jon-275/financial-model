@@ -56,6 +56,7 @@ import oregon_sampled_cpi_comparison
 import oregon_sampled_cpi_common
 import oregon_shared_combined_route
 import oregon_shared_live_annual
+import oregon_later_medicare
 import oregon_shared_live_trial
 import oregon_shared_market_trial
 import oregon_year_context
@@ -1069,6 +1070,9 @@ def main() -> None:
         assert oregon_years is not None
         year = oregon_shared_live_annual.MEDICARE_YEAR
         oregon_years[year] = replace(oregon_years[year],ira_credit=True)
+        if sampled_medicare:
+            for date in (2030, 2031):
+                oregon_years[date] = replace(oregon_years[date], ira_credit=True)
     ordinary_oregon_scope = cells['Inputs'].get('B147')
     if legacy_oregon:
         oregon_workbook.configure(m)
@@ -1201,9 +1205,12 @@ def main() -> None:
                                         shared=shared_native, marketplace=marketplace_native,
                                         kansas=invested_kansas_native, kansas_invested=invested_kansas_native)
     if (preflight or shared_preflight) and not invested_kansas_native:
+        if sampled_medicare:
+            oregon_dated_settlement.record_marketplace_basis(m)
         oregon_market_workbook.configure_preflight(m, oregon_years, END, shared=shared_preflight,
                                                    marketplace=marketplace_preflight, credit_guard=retirement_credit_guard,
-                                                   ira_credit=ira_credit_preview)
+                                                   ira_credit=ira_credit_preview,
+                                                   combined_editor=payroll_editor if sampled_medicare else None)
     if shared_kansas:
         if invested_kansas_trial:
             inspection = native_risk.filing_inspection_formula(with_state_policy=True, with_irmaa_history=True)
@@ -1304,16 +1311,20 @@ def main() -> None:
                 final = group(8) + STEPS - 1
                 status_address = funding_search.detail_column('Z')
                 credit_address = funding_search.detail_column(oregon_ira_credit_worksheet.CREDIT_COLUMN)
+                later = oregon_later_medicare.configure(m, oregon_years, trial=False) if sampled_medicare else None
                 oregon_shared_combined_route.settle_medicare(m,wb,status=f'Funding_Calc!${status_address}${final}',
                                                            credit=f'Funding_Calc!${credit_address}${final}',
-                                                           joint_medicare=sampled_medicare)
+                                                           joint_medicare=sampled_medicare, later_medicare=later)
             else:
                 oregon_shared_combined_route.withhold_incomplete(m, wb, scope='annual')
             if sampled_oregon_cpi:
                 oregon_sampled_cpi_comparison.configure(m,oregon_years,automatic=automatic_oregon_cpi,
                                                         common=common_oregon_cpi, medicare=sampled_medicare)
                 if common_oregon_cpi:
-                    oregon_sampled_cpi_common.configure(m, wb, medicare=oregon_years[2029] if sampled_medicare else None)
+                    oregon_sampled_cpi_common.configure(
+                        m, wb, medicare=oregon_years[2029] if sampled_medicare else None,
+                        later_medicare=oregon_years if sampled_medicare else None,
+                    )
             elif shared_live_trial:
                 oregon_shared_live_trial.configure(m, wb, oregon_years)
             else:
@@ -1374,7 +1385,7 @@ def main() -> None:
         input_order.configure(put, cells['Inputs'], lambda address: wb['Inputs'][address].value,
                               native=ordered_runtime or ordered_native)
         if shared_oregon_combined:
-            oregon_shared_combined_route.editor_status(m,medicare=shared_medicare)
+            oregon_shared_combined_route.editor_status(m,medicare=shared_medicare,extended=sampled_medicare)
         for address, value in cells['Market_Paths'].items():
             if isinstance(value, str) and 'ISFORMULA(Inputs!' in value:
                 put('Market_Paths', address, input_order.entry_checks(value))

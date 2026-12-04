@@ -1,12 +1,16 @@
 """Relay certified sampled Oregon funding into the common selected trial only."""
 
+from collections.abc import Mapping
 from types import ModuleType
 from typing import NamedTuple
 
+from openpyxl.utils.cell import absolute_coordinate
 from openpyxl.workbook.workbook import Workbook
 
 from funding_search import ROWS
 from oregon_dated_settlement import Year
+from oregon_market_runner import RECEIPT_SHEET
+import oregon_later_medicare
 from oregon_sampled_cpi_comparison import AUTOMATIC_SHEET, ira_observation
 from oregon_shared_combined_route import STATE, Selection, _matches, withhold_incomplete
 from oregon_shared_exhaustive_search import FIRST, _column
@@ -34,6 +38,7 @@ class _Period(NamedTuple):
 
 _PERIODS = (_Period(2027, 6, 'H', 'L'), _Period(2028, 7, 'P', 'T'))
 _VERIFIED = f'AND({",".join(period.value(4) for period in _PERIODS)})'
+CAPTURE_CELL = 'H49'
 _LINKS = {
     'Trial_Projection': {'G': 9, 'V': 17, 'W': 18, 'AT': 22, 'AV': 23, 'BC': 26, 'BD': 26, 'BE': 27},
     'Trial_Cash_Flow': {
@@ -62,7 +67,7 @@ def _bank(model: ModuleType, period: _Period) -> Selection:
     return selected
 
 
-def _receipt(model: ModuleType, period: _Period, periods: int) -> None:
+def _receipt(model: ModuleType, period: _Period, periods: str) -> None:
     """Reconcile actual common household, fiscal and payment cells before display."""
     row = period.row
     final = 1 + ROWS * (row - 5)
@@ -92,7 +97,24 @@ def _receipt(model: ModuleType, period: _Period, periods: int) -> None:
     model.put(AUTOMATIC_SHEET, f'{period.control}48', outcome)
 
 
-def configure(model: ModuleType, baseline: Workbook, *, medicare: Year | None = None) -> None:
+def capture_check_formula(final: int) -> str:
+    """Require the actual dated cash and policy rows for a selected trial."""
+    periods = 'Trial_Inputs!$B$70'
+    status = f'Trial_Cash_Flow!$AM$5:$AM${final}'
+    active_status = f'Trial_Cash_Flow!$AM$5:INDEX({status},MAX(1,MIN({periods},{final - 4})))'
+    checks = (
+        STATE, 'Market_Paths!$J$3="OK"', f'{RECEIPT_SHEET}!$B$5',
+        *(period.value(48) for period in _PERIODS), SETTLED,
+        f'AND({periods}>=4,{periods}<={final - 4})',
+        f'COUNTIF({active_status},"OK")={periods}',
+    )
+    return f'=IFERROR(AND({",".join(checks)}),FALSE())'
+
+
+def configure(
+    model: ModuleType, baseline: Workbook, *,
+    medicare: Year | None = None, later_medicare: Mapping[int, Year] | None = None,
+) -> None:
     """Populate the common ledger while capture and native packaging remain closed."""
     selections = (_bank(model, _PERIODS[0]), _bank(model, _PERIODS[1]))
     bind_funding_sources(model, selections)
@@ -100,7 +122,7 @@ def configure(model: ModuleType, baseline: Workbook, *, medicare: Year | None = 
     for period, selected in zip(_PERIODS, selections, strict=True):
         ready = f'AND({STATE},{selected.ready()})'
         model.put('Trial_Cash_Flow', f'AX{period.row}', f'=IF({ready},{selected.work(8)},"")', 'cents')
-        _receipt(model, period, 4 if medicare is not None else 3)
+        _receipt(model, period, 'Market_Paths!$D$3' if medicare is not None else '3')
     ready = None
     if medicare is not None:
         active = _PERIODS[-1]
@@ -110,5 +132,10 @@ def configure(model: ModuleType, baseline: Workbook, *, medicare: Year | None = 
             model, selections[-1], medicare, return_check=return_check, sampled_prior=(active.value(9), zero),
         )
         ready = oregon_trial_medicare_positive.PRICED
-        guard_capture_sources(model, SETTLED)
-    withhold_incomplete(model, baseline, scope='live trial', medicare_ready=ready)
+    later = None if later_medicare is None else oregon_later_medicare.configure(model, later_medicare, trial=True)
+    if medicare is not None:
+        final = max(later) if later else 8
+        model.put(AUTOMATIC_SHEET, 'A49', 'Complete selected cash path', 'label')
+        model.put(AUTOMATIC_SHEET, CAPTURE_CELL, capture_check_formula(final))
+        guard_capture_sources(model, f"'{AUTOMATIC_SHEET}'!{absolute_coordinate(CAPTURE_CELL)}")
+    withhold_incomplete(model, baseline, scope='live trial', medicare_ready=ready, later_medicare=later)

@@ -14,6 +14,7 @@ from oregon_shared_probe_binding import _fixed, _same, scaled_units
 import oregon_state_details as details
 from risk_engine.scenario import ASSET_ROWS, asset_profile_start
 from state_catalog import (
+    OREGON_SAMPLED_LAST_AGE,
     ORDERED_OREGON_AUTOMATIC_CPI_EDITOR, ORDERED_OREGON_SAMPLED_CPI_EDITOR,
     ORDERED_SHARED_OR_KS_LIVE_EDITOR as EDITOR, ORDERED_SHARED_OR_KS_TRIAL_EDITOR,
 )
@@ -70,13 +71,15 @@ def signed(year: int, row: int) -> str:
     return f"'{SHEET}'!${column}${row}"
 
 
-def _household(editor: str, *, medicare: bool = False) -> tuple[str, ...]:
+def _household(editor: str, *, medicare: bool = False, sampled_medicare: bool = False) -> tuple[str, ...]:
     """Confirm the exact two-year retired household and payout owner."""
     p, s = _INPUT + '8', _INPUT + '9'
     raw_state, raw_filing = _entry(136), _entry(137)
     title = details.reference(f'G{_IRA_ROWS[164]}')
     identity = details.reference(details.POLICY_CHECK)
-    end = f'{p}+3' if medicare else f'{p}+2'
+    first_end = f'{p}+3' if medicare else f'{p}+2'
+    last_end = str(OREGON_SAMPLED_LAST_AGE) if sampled_medicare else first_end
+    survivor = f'{_INPUT}53' if sampled_medicare else f'{p}+2'
     return (
         f'AND({_whole(4,1,3,shared=True)},EXACT({raw_state},"OR"),'
         f'NOT(_xlfn.ISFORMULA({raw_state})),_xlfn.ISFORMULA({_INPUT}136))',
@@ -86,8 +89,8 @@ def _household(editor: str, *, medicare: bool = False) -> tuple[str, ...]:
         f'_xlfn.ISFORMULA({identity}),{identity},EXACT({title},"{details.COMBINED_TAX_CONFIRMATION}"),'
         f'NOT(_xlfn.ISFORMULA({title})))',
         _whole(130,2026,2026,shared=True), _whole(8,18,62),
-        _whole(10,18,f'{p}+1'), _whole(53,end,end),
-        f'IF({_JOINT},AND({_whole(9,18,62)},{_whole(54,f"{p}+2",999)}),TRUE())',
+        _whole(10,18,f'{p}+1'), _whole(53,first_end,last_end),
+        f'IF({_JOINT},AND({_whole(9,18,62)},{_whole(54,survivor,999)}),TRUE())',
         _whole(97,1,f'IF({_JOINT},2,1)'),
         f'AND({_ira_literal(164)},{_INPUT}164=1,{_ira_literal(167)},{_INPUT}167=1)',
         f'AND({_ira_literal(165)},{_same(_INPUT+"165",p+"+1")},'
@@ -263,7 +266,7 @@ def configure(
     put(SHEET,'A1','Oregon annual inputs','report_title')
     put(SHEET,'A2','Confirm both years on Plan Inputs and State Details.','report_caption')
     checks = (
-        ('Check Oregon household and IRA owner',_household(editor,medicare=medicare)),
+        ('Check Oregon household and IRA owner',_household(editor, medicare=medicare, sampled_medicare=sampled_medicare)),
         (('Use at-cost brokerage cash, zero expected returns and matching general and medical inflation'
           if sampled_medicare else 'Use zero returns, at-cost cash and the same general and medical inflation'),
          _source_checks(editor, sampled_ira=sampled_medicare)),

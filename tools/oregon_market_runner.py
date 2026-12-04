@@ -30,13 +30,20 @@ MARKETPLACE_PLAN_ROWS = (9, 53, *range(101, 112), 116, 117, 118, 119, 120)
 MARKETPLACE_ENTRY_CELLS = tuple(f'{col}{row}' for col in 'DEF' for row in MARKETPLACE_PLAN_ROWS)
 
 
-def ordered_receipt_refs(*, marketplace: bool = False) -> tuple[str, ...]:
-    """Locate the literal worker and, when applicable, Marketplace receipt fields."""
+def ordered_receipt_refs(*, marketplace: bool = False, combined_editor: str | None = None) -> tuple[str, ...]:
+    """Locate the literal Oregon facts used by the matching ordered editor."""
     refs = (details.reference('H1'), *(details.selected(entry.canonical, sheet=RECEIPT_SHEET)
                                        for entry in details.WORKER_ENTRIES))
     if marketplace:
         refs += tuple(details.selected(row, sheet=RECEIPT_SHEET) for rows in details.COVERAGE.values() for row in rows)
         refs += (f'{DATED_SCHEDULE}!${MARKETPLACE_BASIS_ADDRESS[0]}${MARKETPLACE_BASIS_ADDRESS[1:]}',)
+    if combined_editor is not None:
+        ira = details.ira_entries(combined_editor)
+        medicare = details.continuation_entries(combined_editor)
+        if not marketplace or len(medicare) != 2:
+            raise ValueError('Use the combined Oregon editor with dated Marketplace and Medicare facts.')
+        refs += tuple(details.selected(entry.canonical, sheet=RECEIPT_SHEET, visible=entry.visible)
+                      for entry in (*ira, *medicare))
     return refs
 
 

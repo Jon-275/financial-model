@@ -34,16 +34,19 @@ def _check_inspection(model: ModuleType, *, state_scoped: bool = False) -> None:
 
 def configure_preflight(model: ModuleType, years: dict[int, Year], annual_end: int, *,
                         shared: bool = False, marketplace: bool = False, credit_guard: bool = False,
-                        ira_credit: bool = False) -> None:
+                        ira_credit: bool = False, combined_editor: str | None = None) -> None:
     """Expose the live v7 fiscal checks in the ordered, macro-free package."""
     first = years[FIRST_YEAR]
     if (not first.full_horizon or not first.ordered or first.marketplace != marketplace
             or first.ira_credit != ira_credit or ((marketplace or ira_credit) and not shared)):
         raise ValueError('Use the matching ordered Oregon full-horizon diagnostic.')
-    refs = ordered_receipt_refs()
-    if marketplace:
+    if combined_editor is not None and not marketplace:
+        raise ValueError('The native Marketplace header requires dated coverage.')
+    typed_marketplace = combined_editor is not None
+    refs = ordered_receipt_refs(marketplace=typed_marketplace, combined_editor=combined_editor)
+    if marketplace and not typed_marketplace:
         refs += tuple(details.selected(row, sheet=RECEIPT_SHEET) for rows in details.COVERAGE.values() for row in rows)
-    if ira_credit:
+    if ira_credit and combined_editor is None:
         refs += tuple(details.selected(row, sheet=RECEIPT_SHEET) for row in details.IRA_CREDIT_ROWS)
     _bind_receipt(model, years, annual_end, extra_header_refs=refs, state_scoped=shared)
     _check_inspection(model, state_scoped=shared)

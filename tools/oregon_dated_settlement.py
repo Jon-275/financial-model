@@ -99,6 +99,12 @@ def full_horizon_calendar() -> OregonPolicyCalendar:
     return calendar
 
 
+def record_marketplace_basis(model: ModuleType) -> None:
+    """Keep the verified Marketplace rule basis in the dated policy receipt."""
+    model.put(DATED_SCHEDULE, 'A' + MARKETPLACE_BASIS_ADDRESS[1:], 'Marketplace policy basis', 'header')
+    model.put(DATED_SCHEDULE, MARKETPLACE_BASIS_ADDRESS, MARKETPLACE_BASIS, 'note')
+
+
 def configure(model: ModuleType, *, full_horizon: bool = False, with_marketplace: bool = False,
               ordered: bool = False, payroll_editor: str | None = None) -> dict[int, Year]:
     """Write fixed dated assumptions and authorize only the verified fact pattern."""
@@ -168,8 +174,7 @@ def configure(model: ModuleType, *, full_horizon: bool = False, with_marketplace
                                      policy_cells=MARKETPLACE_POLICY_CELLS if full_horizon else
                                      (marketplace.GUIDELINE_CHECK, marketplace.CONTRIBUTION_CHECK))
         if payroll_editor in details.NATIVE_MARKETPLACE_VERSIONS:
-            model.put(DATED_SCHEDULE, 'A' + MARKETPLACE_BASIS_ADDRESS[1:], 'Marketplace policy basis', 'header')
-            model.put(DATED_SCHEDULE, MARKETPLACE_BASIS_ADDRESS, MARKETPLACE_BASIS, 'note')
+            record_marketplace_basis(model)
     elif ordered:
         details.configure(model.put, hours_only=True, version=payroll_editor)
     if ordered:

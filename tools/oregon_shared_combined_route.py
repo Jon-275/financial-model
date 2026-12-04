@@ -1,6 +1,6 @@
 """Route one certified Oregon selection into the common cash projection."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
 from types import ModuleType
@@ -20,6 +20,7 @@ from input_order import ENTRIES, SHEET as PLAN_INPUTS
 from oregon_dated_settlement import Year
 from oregon_shared_exhaustive_search import FIRST, LAST, _column
 from state_catalog import (
+    OREGON_SAMPLED_PERIODS,
     ORDERED_SHARED_COMBINED_CREDIT_SCHEMA, ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA,
     ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
     ORDERED_SHARED_OR_KS_LIVE_SCHEMA, ORDERED_SHARED_OR_KS_TRIAL_SCHEMA, ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA,
@@ -274,7 +275,7 @@ def _withhold_preview_trial_selection(model: ModuleType) -> None:
             model.put(sheet,address,f'=IF({ACTIVE},"",{original[1:]})')
 
 
-def editor_status(model: ModuleType, *, medicare: bool = False) -> None:
+def editor_status(model: ModuleType, *, medicare: bool = False, extended: bool = False) -> None:
     """Explain a failed selected year without revealing an ordinary estimate."""
     original = model.cells[PLAN_INPUTS]['A3'][1:]
     status = f'IF({MEDICARE_ENABLED},{original},"2029: "&{MEDICARE_STATUS})' if medicare else original
@@ -282,12 +283,15 @@ def editor_status(model: ModuleType, *, medicare: bool = False) -> None:
         selection = Selection(year)
         status = f'IF({selection.ready()},{status},"{year}: "&{selection.value(6)})'
     periods = 4 if medicare else 3
-    model.put(PLAN_INPUTS,'A3',f'=IF(AND({ACTIVE},Inputs!$B$70={periods}),{status},{original})')
+    on_scope = (f'AND(Inputs!$B$70>=4,Inputs!$B$70<={OREGON_SAMPLED_PERIODS})'
+                if extended else f'Inputs!$B$70={periods}')
+    model.put(PLAN_INPUTS,'A3',f'=IF(AND({ACTIVE},{on_scope}),{status},{original})')
 
 
 def withhold_incomplete(
     model: ModuleType, baseline: Workbook, *, scope: Literal['annual', 'historical', 'live trial'] = 'historical',
     medicare_ready: str | None = None,
+    later_medicare: Mapping[int, tuple[str, str]] | None = None,
 ) -> None:
     """Stop unaudited downstream stages before they can consume missing amounts."""
     outputs = {
@@ -305,6 +309,8 @@ def withhold_incomplete(
         periods = [(6,Selection(FIRST_YEAR,trial=trial).ready(),None), (7,Selection(LAST_YEAR,trial=trial).ready(),previous)]
         if medicare_ready is not None:
             periods.append((8,medicare_ready,prior_ready(LAST_YEAR,trial=trial)))
+        if later_medicare is not None:
+            periods.extend((row, *gates) for row, gates in later_medicare.items())
         for name, fields in outputs.items():
             sheet = combined_prefix + name
             for row, ready, preceding in periods:
@@ -344,6 +350,7 @@ def withhold_incomplete(
 
 def settle_medicare(
     model: ModuleType, baseline: Workbook, *, status: str, credit: str, joint_medicare: bool = False,
+    later_medicare: Mapping[int, tuple[str, str]] | None = None,
 ) -> None:
     """Admit only actual Medicare cash after both earlier plans have closed."""
     previous = prior_ready(LAST_YEAR)
@@ -362,4 +369,4 @@ def settle_medicare(
     reconciliation = model.cells['Cash_Flow']['AM8'][1:]
     model.put('Cash_Flow','AM8',model.active(8,f'IF({valid},{reconciliation},"Review")'))
     model.put('Cash_Flow','AX8',f'=IF(AND({ACTIVE},{priced}),{credit},"")','cents')
-    withhold_incomplete(model,baseline,scope='annual',medicare_ready=priced)
+    withhold_incomplete(model, baseline, scope='annual', medicare_ready=priced, later_medicare=later_medicare)
