@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import native_capture as trial
 import native_funding_paths as paths
 from workbook_recalc import clear_formula_results, recalculate
-from xlsx_read import Workbook, col_letter
+from xlsx_read import Sheet, Workbook, col_letter
 from xlsx_values import X, sheet_parts, write_values
 
 
@@ -69,7 +69,8 @@ def expected_cut(fixed_openings, plan_years, threshold, fraction, share):
     return cut
 
 
-def validate_cut_decisions(book, data, positions):
+def validate_cut_decisions(book: Workbook, data: Sheet, positions: dict[int, int], *, announce: bool = True) -> int:
+    """Check the first cut against the fixed path and count the compared pairs."""
     inputs, projection, settings = (book[name] for name in ('Inputs', 'Projection', 'Risk_Settings'))
     horizon = _number(inputs['B70'].value, 'Inputs!B70', trial.ANNUAL_CAPACITY)
     if horizon != int(horizon) or horizon < 2:
@@ -102,10 +103,12 @@ def validate_cut_decisions(book, data, positions):
         if expected_cut(fixed, plan_years, threshold, fraction, share) != (actual > 0):
             raise AssertionError(f'Flexible trial {partner} cut decision disagrees with its fixed path.')
         pairs += 1
-    print(f'PASS independent first-cut decisions for {pairs} fixed and flexible pairs.')
+    if announce:
+        print(f'PASS independent first-cut decisions for {pairs} fixed and flexible pairs.')
+    return pairs
 
 
-def validate_uncut_pairs(data, positions):
+def validate_uncut_pairs(data: Sheet, positions: dict[int, int], *, announce: bool = True) -> int:
     """Compare complete paired financial histories and their capture metadata."""
     compared = 0
     for code, row in positions.items():
@@ -140,7 +143,9 @@ def validate_uncut_pairs(data, positions):
             if data[f'{column}{row}'].value != data[f'{column}{fixed_row}'].value:
                 raise AssertionError(f'No-cut trial {code} differs from fixed trial {fixed} in {column}{row}.')
         compared += 1
-    print(f'PASS {compared} no-cut flexible paths exactly match their fixed paths.')
+    if announce:
+        print(f'PASS {compared} no-cut flexible paths exactly match their fixed paths.')
+    return compared
 
 
 def prepare_trial_copy(workbook, destination):
