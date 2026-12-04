@@ -72,6 +72,8 @@ class SharedNativeSourceTests(TestCase):
         for sheet, cell, formula in (
             ('Market_Paths', 'AL3', '"OK"'), ('Market_Paths', 'BB3', '"different assumptions"'),
             ('Risk_Trials', 'H7', '100'), ('Kansas_Market_Receipt', 'B4', 'TRUE()'),
+            ('Oregon_Market_Receipt', 'B2', 'TRUE()'), ('Oregon_Market_Receipt', 'B5', 'TRUE()'),
+            ('Oregon_Market_Receipt', 'N6', '"tother"'),
         ):
             with self.subTest(formula=f'{sheet}!{cell}'):
                 changed = self.root / f'{sheet}-{cell}.xlsx'

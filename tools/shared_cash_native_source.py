@@ -23,7 +23,9 @@ import native_funding_paths as paths_capture
 from native_results import ENGINE, VALID_CAPTURE_COUNT_FORMULA, _status
 import native_risk
 from ordered_input_reader import OrderedInputs
-from oregon_market_runner import RECEIPT_SHEET, receipt_inspection
+from oregon_dated_settlement import DATED_SCHEDULE, configure as configure_oregon_schedule
+from oregon_market_runner import RECEIPT_SHEET
+from oregon_market_workbook import configure_preflight as configure_oregon_preflight
 from oregon_shared_combined_route import Selection, base_only_capture
 from oregon_shared_live_trial import _admit as admit_oregon_trial, bind_capture
 from package_model import CT, paths, q, read, x
@@ -116,7 +118,7 @@ def configure(model: ModuleType, baseline: Workbook) -> None:
 
 
 def _current_contract() -> SimpleNamespace:
-    """Recreate every authored current capture formula and local name."""
+    """Recreate the authored Oregon receipt, capture formulas and local names."""
     cells: dict[str, dict[str, object]] = defaultdict(dict)
 
     def put(sheet: str, address: str, value: object, _style: str = 'money') -> None:
@@ -127,8 +129,11 @@ def _current_contract() -> SimpleNamespace:
     capture._outputs(model)
     put(capture.SHEET,'A7','=B3')
     paths_capture.configure(model)
-    valid = receipt_inspection(cells[capture.SHEET]['C7'],shared=True)
-    checked_cash = shared_cash_capture(valid,4 + capture.ANNUAL_CAPACITY)
+    annual_end = 4 + capture.ANNUAL_CAPACITY
+    years = configure_oregon_schedule(model, full_horizon=True, with_marketplace=True,
+                                      ordered=True, payroll_editor=SOURCE_EDITOR)
+    configure_oregon_preflight(model, years, annual_end, shared=True, marketplace=True)
+    checked_cash = shared_cash_capture(cells[capture.SHEET]['C7'],annual_end)
     put(capture.SHEET,'C7',base_only_capture(kansas_market_receipt.shared_capture(checked_cash)))
     kansas_shared_invested_trial.configure_display(model,with_standard_stresses=True,native=True)
     bind_capture(model,(Selection(2027,trial=True),Selection(2028,trial=True)))
@@ -253,10 +258,8 @@ def _require_formulas(workbook: Workbook, xml: _Element) -> None:
     for sheet in (capture.SHEET,paths_capture.DATA_SHEET):
         _require_cells(workbook,sheet,{a:v for a,v in current.cells[sheet].items() if coordinate_to_tuple(a)[0] == 7})
     _require_names(workbook,xml,capture.SHEET,current.native_names[capture.SHEET])
-    _require_names(workbook,xml,RECEIPT_SHEET,{
-        'OregonReceiptCoverage':'$B$2','OregonReceiptMatches':'$B$4','OregonTrialPolicyYears':'$B$5',
-        'OregonLiveReceipt':'$E$6:$BQ$131','OregonSavedReceipt':'$BS$6:$EE$131',
-    })
+    _require_names(workbook,xml,RECEIPT_SHEET,current.native_names[RECEIPT_SHEET])
+    _require_cells(workbook,RECEIPT_SHEET,current.cells[RECEIPT_SHEET])
     verify_receipt_layout(workbook,xml)
     _require_selected_inputs(workbook)
 
@@ -286,7 +289,7 @@ def require_source_bytes(payload: bytes) -> str:
                     raise ValueError('The private native source must remain free of run controls.')
         xml = read(archive,'xl/workbook.xml')
         sheets = {'Inputs',input_order.SHEET,'State Details','Tax_Tables','Risk_Data','Trial_Inputs',capture.MARKET,
-                  capture.SHEET,paths_capture.DATA_SHEET,kansas_market_receipt.SHEET,RECEIPT_SHEET}
+                  capture.SHEET,paths_capture.DATA_SHEET,kansas_market_receipt.SHEET,RECEIPT_SHEET,DATED_SCHEDULE}
         if not sheets.issubset(paths(archive)):
             raise ValueError('The private native source is missing a required worksheet.')
         require_empty_saved_targets(archive)
