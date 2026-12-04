@@ -46,6 +46,10 @@ class ReleaseWorkbookReceipt:
 
 
 APPROVED_WORKBOOKS = {
+    'e474699f1b745fc4a56700aeaa5984b5e5e2001101abe2c8e82ef8fbe71fdd00': ReleaseWorkbookReceipt(
+        'cd706207c47df32d9375e8ed44cbda8ea7ce69585cf494db7e4100ff849e86a7', False,
+        retirement_source_sha256='4b1c4579381d6557fa387ad83dd72641f50c88f1c8ca24d6e4b45bff778376e5', retirement_example='tx-single',
+    ),
     '5fd56b2259bac7afe740b1b8cf789aebd919e45d3443f588a1e6261d5db24d45': ReleaseWorkbookReceipt(
         'f021badb93e9187aa75c34539e1534e56e6f70869bfa219457f4672def5ed214', False,
     ),
