@@ -5,6 +5,7 @@ from collections.abc import Callable
 from contextlib import closing
 from io import BytesIO
 from pathlib import Path
+import re
 from types import ModuleType, SimpleNamespace
 from zipfile import ZipFile
 
@@ -18,6 +19,7 @@ from kansas_annual_preview import shared_fact_relay
 import kansas_market_receipt
 import kansas_shared_invested_trial
 from kansas_variable_cpi import shared_cash_capture
+from missouri_retirement_receipt import RETIREMENT_RECEIPT
 import native_capture as capture
 import native_funding_paths as paths_capture
 from native_results import ENGINE, VALID_CAPTURE_COUNT_FORMULA, _status
@@ -341,15 +343,42 @@ def require_uninstalled_archive(archive: ZipFile) -> _Element:
     return xml
 
 
+def _require_mounted_missouri_locks(archive: ZipFile, xml: _Element) -> None:
+    """Keep the verified Missouri receipt and owner calculations hidden and locked."""
+    files = paths(archive)
+    states = {tab.get('name'): tab.get('state') for tab in xml.find(x('sheets'))}
+    names = tuple(name for name in files if re.fullmatch(r'M[JS] [0-9]{3}', name))
+    styles = read(archive, 'xl/styles.xml')
+    formats, inherited = styles.find(x('cellXfs')), styles.find(x('cellStyleXfs'))
+    if formats is None or not len(formats) or inherited is None:
+        raise ValueError('The assembled Missouri calculation needs the original workbook styles.')
+    reference = formats[0].get('xfId', '0')
+    if not reference.isdecimal() or int(reference) >= len(inherited):
+        raise ValueError('The assembled Missouri default style has an invalid inherited format.')
+    defaults = (formats[0].find(x('protection')), inherited[int(reference)].find(x('protection')))
+    if (any(style is not None and style.get('locked', '1') not in ('1', 'true') for style in defaults)
+            or {name[:2] for name in names} != {'MS', 'MJ'}):
+        raise ValueError('The assembled Missouri calculation needs both protected profiles and a locked default style.')
+    for name in (*names, RETIREMENT_RECEIPT):
+        sheet = read(archive, files[name])
+        protection = sheet.find(x('sheetProtection'))
+        if (states.get(name) != 'hidden' or protection is None or protection.get('sheet') not in ('1', 'true')
+                or sheet.find(x('protectedRanges')) is not None
+                or any(cell.get('s') not in (None, '0') for cell in sheet.iter(x('c')))):
+            raise ValueError(f'The assembled Missouri calculation sheet {name} must stay hidden and locked.')
+
+
 def require_retirement_source_bytes(payload: bytes, *, mounted: bool = False) -> None:
     """Verify the immutable combined compiler output before mounting or packaging."""
     from oregon_combined_native import verify_contract
 
     with ZipFile(BytesIO(payload)) as archive:
         xml = require_uninstalled_archive(archive)
-        has_missouri = 'Missouri Retirement Receipt' in paths(archive)
+        has_missouri = RETIREMENT_RECEIPT in paths(archive)
         if mounted != has_missouri:
             raise ValueError('Use the required unmounted or assembled six-state retirement source.')
+        if mounted:
+            _require_mounted_missouri_locks(archive, xml)
         with closing(load_workbook(BytesIO(payload),read_only=True,keep_links=False)) as workbook:
             result: dict[str,object] = {'Z2':RETIREMENT_SCHEMA,'Z4':ENGINE,'AA4':SOURCE_ONLY}
             if any(workbook['Risk_Data'][cell].value is not None for cell in ('Z12','Z13','Z15')):

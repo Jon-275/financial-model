@@ -93,9 +93,35 @@ def _matching_inputs(
     return True
 
 
+def _require_dated_minimum(
+    inputs: dict[str, E._Element], draw: dict[str, E._Element], input_name: str, owner: Decimal,
+) -> None:
+    """Prove the existing owner-specific withdrawal floor before accepting editable donor sheets."""
+    owner_balance = 'BC'[int(owner) - 1] + '31'
+    floor = f'IF(B37>0,QUOTIENT({owner_balance}*10+B37-1,B37),0)'
+    rows = sorted(int(cell[2:]) for cell in draw if cell.startswith('AB') and cell[2:].isdigit() and int(cell[2:]) >= 9)
+    message = f'Use the original Missouri required withdrawal formulas and intervals in {input_name}.'
+    if (not rows or rows != list(range(9, rows[-1] + 1))
+            or 'B36' not in inputs or 'J6' not in draw or inputs['B36'].findtext(x('f')) != floor
+            or draw['J6'].findtext(x('f')) != f"'{input_name}'!B36"):
+        raise ValueError(message)
+    previous = -1
+    for row in rows:
+        low, high = (_literal(draw.get(f'{column}{row}'), []) for column in ('AB', 'V'))
+        lower_bound = f'U{row}'
+        if (type(low) is not Decimal or type(high) is not Decimal or not low.is_finite() or not high.is_finite()
+                or low != previous + 1 or high != high.to_integral_value() or high < low or lower_bound not in draw
+                or draw[lower_bound].findtext(x('f')) != f'IF(ISNUMBER($J$6),MAX($J$6,AB{row}),$B$6+1)'):
+            raise ValueError(message)
+        previous = high
+    ceiling = _literal(inputs.get('B39'), [])
+    if type(ceiling) is not Decimal or not ceiling.is_finite() or ceiling != previous:
+        raise ValueError(message)
+
+
 def _route_source(
     common: ZipFile, route: MissouriFilingSource, profile: str, common_shape: dict[str, str],
-    slot_required: int,
+    slot_required: int, *, retirement: bool = False,
 ) -> _FilingRoute:
     """Authenticate the exact bound source before mapping every private sheet."""
     payload = route.path.read_bytes()
@@ -151,6 +177,14 @@ def _route_source(
         if (common_shape != _raw_path_formulas(payload, periods=_MARKET_PERIODS, columns=_MARKET_COLUMNS, opening=('F6',))
                 or any(name not in donor_tabs for name in _private_sheets(end_year))):
             raise ValueError(f'Re-author the Missouri {profile} proofs from the common market formula source.')
+        if retirement:
+            owner = _literal(required[input_order.ENTRIES[f'{column}97']], strings)
+            if type(owner) is not Decimal or owner not in ((1,) if profile == 'Single' else (1, 2)):
+                raise ValueError(f'Use the reviewed Missouri {profile} traditional owner.')
+            for year in range(2032, end_year + 1):
+                inputs_name, _, draw_name, _ = _names(year)
+                inputs, draw = (_cells(read(donor, donor_tabs[name])) for name in (inputs_name, draw_name))
+                _require_dated_minimum(inputs, draw, inputs_name, owner)
         market = _cells(read(donor, donor_tabs['Market_Paths']))
         random = _cells(read(donor, donor_tabs['Random_Numbers']))
         expected_selectors = tuple('=' + (node.findtext(x('f')) or '') for node in (market['B3'], random['B3']))
@@ -275,8 +309,8 @@ def _mount(
     shape = _raw_path_formulas(common_bytes, periods=_MARKET_PERIODS, columns=_MARKET_COLUMNS, opening=('F6',))
     with ZipFile(BytesIO(common_bytes)) as base, TemporaryDirectory(dir=output.parent) as folder:
         _no_macros(base)
-        first = _route_source(base, single, 'Single', shape, 1)
-        second = _route_source(base, joint, 'Joint', shape, 2)
+        first = _route_source(base, single, 'Single', shape, 1, retirement=retirement)
+        second = _route_source(base, joint, 'Joint', shape, 2, retirement=retirement)
         known = {name.casefold() for name in paths(base)}
         new = {name.casefold() for name in (RETIREMENT_RECEIPT, *first.sheets, *second.sheets)}
         if known & new:

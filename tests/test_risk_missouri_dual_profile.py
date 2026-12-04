@@ -15,10 +15,11 @@ from missouri_dual_profile import MissouriFilingSource, _matching_inputs, _mount
 from missouri_live_retirement import stage_missouri_live_retirement
 from missouri_mount_parts import _cells, _literal
 from missouri_retirement_receipt import RETIREMENT_RECEIPT, RETIREMENT_VERSION
-from package_model import paths, read, shared_strings, x
+from package_model import pack, paths, read, shared_strings, x
 from shared_cash_native_source import (
     AL3, MOUNTED_EDITOR, RETIREMENT_SOURCE_ONLY, require_empty_saved_targets, require_retirement_source_bytes, require_source,
 )
+from test_risk_kansas_variable_cpi import tamper_formula
 from test_risk_missouri_retirement_reference import retirement_years
 from test_risk_missouri_retirement_source_authorization import author_dated_and_named, build_prepared_source
 from test_risk_ordered_state_catalog_preflight import build
@@ -86,6 +87,27 @@ class MissouriDualProfileGuards(TestCase):
                 self.assertEqual(_literal(market['AL3'], shared_strings(result)), RETIREMENT_SOURCE_ONLY)
                 self.assertEqual(len(tabs.keys() - paths(source).keys()), 377)
                 self.assertNotIn('xl/vbaProject.bin', result.namelist())
+
+            for address in ('J6', 'U9'):
+                with self.subTest(address=address):
+                    altered, refused = (root / f'{name}-{address}.xlsx' for name in ('edited', 'refused'))
+                    tamper_formula(donors[0].path, altered, 'Missouri 2038 Draw', address, '0')
+                    with self.assertRaisesRegex(ValueError, 'original Missouri required withdrawal'):
+                        mount_missouri_filing_pair(
+                            prepared, MissouriFilingSource(altered, digest(altered)), donors[1], refused,
+                            approved_common_sha256=digest(prepared), retirement=True,
+                        )
+                    self.assertFalse(refused.exists())
+
+            unlocked = root / 'unlocked.xlsx'
+            with ZipFile(mounted) as original, ZipFile(unlocked, 'x') as edited:
+                part = paths(original)['MS 001']
+                worksheet = read(original, part)
+                worksheet.remove(worksheet.find(x('sheetProtection')))
+                for name in original.namelist():
+                    edited.writestr(name, pack(worksheet) if name == part else original.read(name))
+            with self.assertRaisesRegex(ValueError, 'must stay hidden and locked'):
+                require_retirement_source_bytes(unlocked.read_bytes(), mounted=True)
 
     def test_mount_requires_approved_common_bytes_before_reading_routes(self) -> None:
         """A matching name does not authorize a replacement workbook."""
