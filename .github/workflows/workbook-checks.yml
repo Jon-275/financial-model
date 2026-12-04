@@ -52,6 +52,7 @@ jobs:
           env -u PYTHONPATH python tests/test_native_capture_pairs.py
           env -u PYTHONPATH python tests/test_macro_runner_contract.py
           python -m unittest discover -s tests -p 'test_six_state_registry_native_dispatch.py'
+          python -m unittest discover -s tests -p 'test_six_state_release_matrix.py'
       - name: Verify the embedded runner matches its published source
         run: python -c 'import os; from package_macro import verify_released_project; verify_released_project(os.environ["RISK_TEST_WORKBOOK"])'
       - name: Verify the calculation order against workbook formulas
@@ -60,8 +61,11 @@ jobs:
         run: python tests/example_pdf_acceptance.py "$RISK_TEST_WORKBOOK" docs/examples/retirement-plan-example.pdf
       - name: Verify calculation order in the v1.5.0 compatibility fixture
         run: python tests/native_order_acceptance.py "$LEGACY_V150_WORKBOOK"
-      - name: Fetch the pinned workbook for v4 compatibility cases
-        run: git fetch --no-tags --depth=1 origin a09b444cd62cff1906f77b86ec8584b6504ffb18
+      - name: Fetch pinned sources for workbook compatibility and benchmarks
+        run: >-
+          git fetch --no-tags --depth=1 origin
+          a09b444cd62cff1906f77b86ec8584b6504ffb18
+          0e36a087414103c9aa194ced069eb4d04f2da115
       - name: Run financial, report and runner tests
         run: |
           python -m unittest discover -s tests -p 'test_risk_*.py'
@@ -405,6 +409,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_private_six_state_stable_source.py'
           python -m unittest discover -s tests -p 'test_risk_six_state_retirement_source.py'
           python -m unittest discover -s tests -p 'test_native_shared_retirement_writer.py'
+          python -m unittest discover -s tests -p 'test_native_missouri_receipt_recovery.py'
 
   oregon_sampled_market_calc:
     name: Oregon sampled-market calculations

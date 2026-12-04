@@ -2,9 +2,9 @@
 
 from dataclasses import replace
 from decimal import Decimal
-from pathlib import Path
 from unittest import TestCase
 
+from legacy_risk_fixture import legacy_risk_fixture
 from risk_engine.missouri_bracket_forecast import MissouriBracketBasis, MissouriBracketForecast
 from risk_engine.missouri_cash_intervals import select_cash_cent
 from risk_engine.missouri_cash_oracle import settle_missouri_2027_cash
@@ -20,9 +20,8 @@ from xlsx_read import Workbook
 class Missouri2027FundingTests(TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        """Read the released federal assumptions for the nominal 2027 cash year."""
-        path = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
-        with Workbook(path) as workbook:
+        """Read canonical federal rates for the exact 2027 cash-year oracle."""
+        with Workbook(legacy_risk_fixture(use_override=False)) as workbook:
             cls.cells = {cell.coordinate: cell.value for row in workbook['Tax_Tables'].iter_rows()
                          for cell in row if type(cell.value) in (int, float)}
         cls.tables = TaxTables.from_cells(cls.cells, state_policy=FLORIDA_POLICY)

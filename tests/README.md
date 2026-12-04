@@ -814,6 +814,8 @@ python3 tests/model_acceptance.py --release "$workbook"
 RISK_TEST_WORKBOOK="$workbook" PYTHONPATH=tools python3 -m unittest discover -s tests -p 'test_*.py'
 ```
 
+Standalone Python risk tests use the pinned v1.5.0 workbook. The workbook CI separately runs the active six-state editor and checks its saved Excel results.
+
 The v4 compatibility tests load the workbook from the pinned v1.2.0 release commit and check its hash. For a shallow clone, run `git fetch --no-tags --depth=1 origin a09b444cd62cff1906f77b86ec8584b6504ffb18` first.
 
 GitHub recalculates sample plans in LibreOffice and compares them with expected results. A failure lists the command and case. Follow the separate annual review for tax changes. [Workbook checks workflow](../.github/workflows/workbook-checks.yml) · [Annual tax review](../docs/annual-tax-review.md)
@@ -1654,7 +1656,7 @@ For every case, open its pinned disposable input in isolated Mac Excel, run 1,00
 PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py audit "$bundle" tx-single
 ```
 
-After every case passes, use a qualified example to create the public workbook. Prepare and inspect the native Summary print and the tagged PDF from that same workbook. For a tagged Calc export, use the example and bundle with both existing print commands. The print projection uses the verified saved Summary and chart data. Compare all six pages with the matched workbook and inspect the pages visually before publishing.
+After every case passes, use a qualified example to create the public workbook. The cleanup checks the saved workbook against the reviewed VBA, restores the approved VBA project, and verifies that the saved report and editing controls are intact. Prepare and inspect the native Summary print and the tagged PDF from that same workbook. For a tagged Calc export, use the example and bundle with both existing print commands. The print projection uses the verified saved Summary and chart data. Compare all six pages with the matched workbook and inspect the pages visually before publishing.
 
 ```sh
 PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py report-workbook "$bundle" tx-single "$workbook"
@@ -1770,10 +1772,19 @@ donor digests and the exact macro-free source digest. The final packaging
 command uses the digest of the mounted workbook.
 
 ```sh
-python tools/package_macro.py "$mounted" "$candidate" --retirement-source-sha256 "$mounted_sha256"
+python tools/package_macro.py "$mounted" "$candidate" --retirement-source-sha256 "$mounted_sha256" --retirement-receipt-recovery
 PYTHONPATH=tools:tests python -m unittest test_native_shared_retirement_writer
 ```
 
 Use `MISSOURI_MOUNT_FIXTURES` for a full retained-source replay and
-`SIX_STATE_QUALIFIED_WORKBOOK` for a separate check of the initial runner in a raw Mac
-Excel save. Release verification still requires the exact source-built VBA.
+`SIX_STATE_QUALIFIED_WORKBOOK` to verify the initial writer in a raw Mac Excel save.
+To check the staged workbook produced by [release assembly](#qualify-the-six-state-mac-release),
+pass the mounted source digest and the example used to save its results:
+
+```sh
+PYTHONPATH=tools python tests/six_state_workbook_acceptance.py "$workbook" \
+  --source-sha256 "$mounted_sha256" --case tx-single
+```
+
+For a registered six-state workbook, the command reads the source digest and
+example from the release registry when those options are omitted.

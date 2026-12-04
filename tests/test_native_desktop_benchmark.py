@@ -18,6 +18,7 @@ from pyopenvba import ExcelFile
 import input_order
 import desktop_benchmark as benchmark
 import desktop_evidence as evidence
+from legacy_risk_fixture import V150_SOURCE_REVISION, legacy_risk_fixture
 from xlsx_read import Workbook
 
 
@@ -132,13 +133,13 @@ class EditedReferenceTests(unittest.TestCase):
 class DesktopBenchmarkTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        """Build a real 100-pair input from the tracked workbook once."""
-        cls.source = benchmark.ROOT / benchmark.SOURCE
+        """Build a real 100-pair input from the pinned v1.5.0 workbook."""
+        cls.source = legacy_risk_fixture(use_override=False)
         cls.temporary = TemporaryDirectory()
         cls.addClassCleanup(cls.temporary.cleanup)
         cls.directory = Path(cls.temporary.name) / 'case'
         cls.source_hash = benchmark.digest(cls.source)
-        benchmark.prepare(cls.source, 'HEAD', cls.source_hash, cls.directory, 'example-95', 100)
+        benchmark.prepare(cls.source, V150_SOURCE_REVISION, cls.source_hash, cls.directory, 'example-95', 100)
         benchmark.make_reference(cls.directory, 'unused-for-published-reference')
         cls.capture = cls.directory / 'capture.xlsm'
         copyfile(cls.directory / benchmark.INPUT, cls.capture)
@@ -163,7 +164,7 @@ class DesktopBenchmarkTests(unittest.TestCase):
     def test_wrong_release_hash_does_not_create_fixture(self) -> None:
         output = self.directory / 'rejected'
         with self.assertRaisesRegex(ValueError, 'pinned source'):
-            benchmark.prepare(self.source, 'HEAD', '0' * 64, output, 'example-95', 100)
+            benchmark.prepare(self.source, V150_SOURCE_REVISION, '0' * 64, output, 'example-95', 100)
         self.assertFalse(output.exists())
 
     def test_fixture_replays_after_the_source_ref_moves(self) -> None:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -13,6 +12,7 @@ from zipfile import ZipFile
 from lxml import etree
 
 import state_catalog
+from legacy_risk_fixture import legacy_risk_fixture
 from risk_engine.scenario import ScenarioError, load_scenario, load_state_runtime_scenario
 from state_filing import NATIVE_SCHEMA as STATE_FILING_NATIVE_SCHEMA
 from state_policy import CALIFORNIA_POLICY, MULTI_STATE_NATIVE_SCHEMA
@@ -22,8 +22,7 @@ from xlsx_read import Workbook, q, sheet_parts
 from xlsx_values import X, update_sheet, write_values
 
 
-_WORKBOOK = Path(os.environ.get('RISK_TEST_WORKBOOK',
-                                Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'))
+_WORKBOOK = legacy_risk_fixture()
 _LEGACY_RELEASES = {
     '37e2c8d564b5512a1bad26e402c2cad18393fe3a439652ba1dd1c8bc79940ef3',  # v0.1.0
     'f5faea8318773c911800462d43488c5063dc20b9363f1121151454d5e8007af4',  # v1.0.0

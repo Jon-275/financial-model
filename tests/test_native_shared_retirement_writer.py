@@ -17,6 +17,7 @@ from oregon_combined_native import audit_runner
 from package_macro import (
     _runner_source, package_macro, verify_retirement_desktop_project, verify_retirement_release_project,
 )
+from risk_engine.scenario import ScenarioError, load_scenario
 from shared_cash_native_source import RETIREMENT_EDITOR, RETIREMENT_SCHEMA, require_retirement_source_bytes
 from shared_cash_retirement_writer import _gate, _trial_gate, prepare_installation
 from test_native_funding_proof_overlay import procedure
@@ -145,6 +146,16 @@ End Function
             self.assertEqual(verify_retirement_desktop_project(saved, source), expected)
             with self.assertRaisesRegex(ValueError, 'unexpected records'):
                 verify_retirement_release_project(saved, source)
+
+            recovery = root / 'candidate-recovery.xlsm'
+            package_macro(mounted, recovery, retirement_source_sha256=source, retirement_receipt_recovery=True)
+            self.assertEqual(verify_retirement_release_project(recovery, source),
+                             _runner_source(False, None, ordered=True, retirement_source_sha256=source,
+                                            retirement_receipt_recovery=True))
+            for candidate in (installed, recovery):
+                with self.assertRaisesRegex(ScenarioError, 'use Run market risk on Summary in desktop Excel'):
+                    load_scenario(candidate)
+
 
     @skipUnless(FIXTURES,'Set MISSOURI_MOUNT_FIXTURES to the exact retained fictional workbook directory.')
     def test_retirement_mount_and_full_archive_installation(self) -> None:

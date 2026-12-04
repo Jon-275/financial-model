@@ -2,11 +2,10 @@
 
 from dataclasses import replace
 from math import sqrt
-from pathlib import Path
-import os
 from types import SimpleNamespace
 import unittest
 
+from legacy_risk_fixture import legacy_risk_fixture
 from risk_engine.annual import AnnualModel, PathResult, YearResult, reconcile
 from risk_engine.native_annual import NativeAnnualModel, price_path
 from risk_engine.paths import Guardrail, ReturnModel, RiskInputs, TrialOutcome
@@ -15,13 +14,10 @@ from risk_engine.scenario import HSA_RETURN_ROWS, load_scenario
 from risk_engine.tax import TaxInputs, TaxTables
 
 
-_PUBLISHED_WORKBOOK = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
-
-
 class AnnualRiskTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.scenario = load_scenario(os.environ.get('RISK_TEST_WORKBOOK', _PUBLISHED_WORKBOOK))
+        cls.scenario = load_scenario(legacy_risk_fixture())
         cls.model = AnnualModel(cls.scenario)
 
     def test_baseline_reconciles_and_guardrail_does_not_cut_it(self):
@@ -93,7 +89,7 @@ class AnnualRiskTests(unittest.TestCase):
     def test_native_no_shock_retains_state_policy_and_reconciles(self) -> None:
         """Repricing a native path must preserve the effective state policy."""
         # Native repricing requires the published planning-input layout.
-        scenario = load_scenario(_PUBLISHED_WORKBOOK)
+        scenario = load_scenario(legacy_risk_fixture(use_override=False))
         calendar = NativeAnnualModel(scenario)
         path = price_path(calendar, (scenario.inputs[14],) * len(calendar.periods))
         self.assertIs(path.tables.state_policy, scenario.state_policy)

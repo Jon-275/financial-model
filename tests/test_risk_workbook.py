@@ -1,7 +1,6 @@
 """Protect the risk refresh file boundary and workbook payload."""
 
 from datetime import date
-import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -10,6 +9,7 @@ from zipfile import ZipFile
 from openpyxl import Workbook, load_workbook
 
 import risk_workbook
+from legacy_risk_fixture import legacy_risk_fixture
 from risk_engine.report import run_analysis
 from risk_engine.scenario import load_scenario
 from run_risk import _check_closed, _encode_completed_native_source, _publish
@@ -19,9 +19,7 @@ from xlsx_values import write_values
 class RiskWorkbookTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        default = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
-        workbook = Path(os.environ.get('RISK_TEST_WORKBOOK', default))
-        cls.scenario = load_scenario(workbook)
+        cls.scenario = load_scenario(legacy_risk_fixture())
         cls.report = run_analysis(cls.scenario, trials=3, seed=2**64 - 1, volatility=1,
                                   source_sha256=cls.scenario.workbook_sha256,
                                   workbook_calculation='Test')
@@ -143,8 +141,7 @@ class NativeRiskRecalculationTests(unittest.TestCase):
 
     def test_native_cache_encoding_preserves_the_prior_run_and_rejects_corruption(self) -> None:
         """Use the completed run count after user edits and verify every stored record."""
-        default = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
-        source = Path(os.environ.get('RISK_TEST_WORKBOOK', default))
+        source = legacy_risk_fixture()
         saved = load_workbook(source, read_only=True, data_only=True)
         try:
             if ('Risk_Data' not in saved.sheetnames or 'Funding_Path_Data' not in saved.sheetnames
