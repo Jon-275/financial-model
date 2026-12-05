@@ -7,6 +7,7 @@ from types import ModuleType
 
 from openpyxl.utils.cell import absolute_coordinate, get_column_letter
 
+import input_order
 from oregon_candidate_worksheet import candidate_formulas
 from oregon_chart_cutoffs import chart_cutoff_formulas
 from oregon_workbook import ACTIVE, SCOPE_CELL
@@ -18,7 +19,7 @@ import oregon_retirement_credit_admission as retirement_credit
 from published_tax import indexed
 from risk_engine.oregon_calendar import OregonCalendarYear, OregonPolicyCalendar
 from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
-from state_catalog import ORDERED_IRA_CREDIT_PREVIEW_EDITOR, ORDERED_RETIREMENT_GUARD_EDITOR
+from state_catalog import ORDERED_IRA_CREDIT_PREVIEW_EDITOR, ORDERED_PREVIEW_EDITOR, ORDERED_RETIREMENT_GUARD_EDITOR
 
 
 FIRST_YEAR = 2027
@@ -37,6 +38,9 @@ TRIAL_ERROR = 'Choose trial 1 with zero market variation or trial 2201 with fixe
 FORECAST = OregonIndexedIncomeForecast(
     year=LAST_YEAR, observed_through_year=2026, cpi_u_average=Decimal('330'),
 )
+_BENEFIT_SCOPE = 'Use one retired Single year with no Marketplace credit and benefits untaxed at every possible draw'
+_BENEFIT_TRIAL = 'Choose trial 1 with fixed inflation and expected returns for this Oregon benefit plan'
+_SINGLE_BENEFIT_LIMIT = 'Tax_Tables!$B$176'
 QUOTE_COLUMNS = {
     'OregonDeduction': 'AP', 'OregonFederal': 'AQ', 'OregonSubtraction': 'AR',
     'OregonGross': 'AS', 'OregonExemption': 'AT',
@@ -61,6 +65,7 @@ class Year:
     marketplace: bool = False
     ordered: bool = False
     ira_credit: bool = False
+    stable_benefits: bool = False
 
     def schedule(self, field: str) -> str:
         """Map legacy cell-address keys to fields in the designated dated row."""
@@ -155,7 +160,9 @@ def configure(model: ModuleType, *, full_horizon: bool = False, with_marketplace
     with_ira_credit = payroll_editor == ORDERED_IRA_CREDIT_PREVIEW_EDITOR
     if with_ira_credit and with_marketplace:
         raise ValueError('Use the Oregon IRA preview without Marketplace coverage.')
-    years = {year: Year(year, columns, full_horizon, with_marketplace and year <= LAST_YEAR, ordered, with_ira_credit)
+    stable_benefits = full_horizon and payroll_editor == ORDERED_PREVIEW_EDITOR and not with_marketplace
+    years = {year: Year(year, columns, full_horizon, with_marketplace and year <= LAST_YEAR, ordered, with_ira_credit,
+                        stable_benefits=stable_benefits)
              for year in range(FIRST_YEAR, FIRST_YEAR + end - 1)}
     if calendar is not None:
         model.put(DATED_SCHEDULE, f'A{CALENDAR_ID_ROW}', 'Forecast assumption identity', 'header')
@@ -201,6 +208,39 @@ def bind_cash_basis(model: ModuleType) -> None:
                 model.put(sheet, address, model.active(row, f'IF({ACTIVE},{at_par},{original[1:]})'))
 
 
+def _literal_plan_entry(row: int) -> str:
+    """Check the typed scenario value and the protected Inputs relay."""
+    cells = [f"'{input_order.SHEET}'!{absolute_coordinate(input_order.ENTRIES[f'{column}{row}'])}"
+             for column in 'DEF']
+    selected = f'CHOOSE(B4,{",".join(cells)})'
+    calculated = ','.join(f'_xlfn.ISFORMULA({cell})' for cell in cells)
+    return (f'AND(ISNUMBER({selected}),NOT(CHOOSE(B4,{calculated})),'
+            f'_xlfn.ISFORMULA(B{row}),{selected}=B{row})')
+
+
+def _stable_benefit_input() -> str:
+    """Prove the first cash year stays below the federal benefit-tax threshold."""
+    # The existing ordinary checks require taxable-first draws, brokerage at
+    # cost, no other income, no payroll HSA and no conversion. Opening
+    # traditional dollars bound all candidate income before positive benefits.
+    benefit = '(B44*(1+B14))'
+    return (f'OR(B44=0,AND(EXACT(B137,"Single"),B53=B8+1,B10<=B53,B45=B53,B53>=62,B53<=70,'
+            f'B101=0,{_literal_plan_entry(44)},{_literal_plan_entry(45)},'
+            f'GESTEP({benefit},{retirement_credit.SINGLE_PENSION_CAP}),'
+            f'ISNUMBER({_SINGLE_BENEFIT_LIMIT}),{_SINGLE_BENEFIT_LIMIT}=25000,'
+            f'NOT(_xlfn.ISFORMULA({_SINGLE_BENEFIT_LIMIT})),'
+            f'GESTEP({_SINGLE_BENEFIT_LIMIT},B26+{benefit}/2)))')
+
+
+def _stable_benefit_cash(p: Callable[[str], str], traditional: str) -> str:
+    """Recheck the actual annual or selected-trial capacity and benefit."""
+    benefit = p('N')
+    return (f'AND(ISNUMBER({benefit}),OR({benefit}=0,AND({p("B")}={FIRST_YEAR},'
+            f'EXACT({p("F")},"Single"),{p("I")}=0,'
+            f'GESTEP({benefit},{retirement_credit.SINGLE_PENSION_CAP}),'
+            f'GESTEP({_SINGLE_BENEFIT_LIMIT},{traditional}+{benefit}/2))))')
+
+
 def scope_formula(years: dict[int, Year], *, full_horizon: bool = False, market_basis: bool = False,
                   credit_guard: bool = False) -> str:
     """Report a scope error before an unsupported base year can start evaluating."""
@@ -209,6 +249,9 @@ def scope_formula(years: dict[int, Year], *, full_horizon: bool = False, market_
     joint_rates = federal + '$D$6:$D$12'
     amt_rates = federal + '$B$82:$B$84'
     max_federal_slope = marketplace.MAX_FEDERAL_SLOPE if years[FIRST_YEAR].marketplace else '0.75'
+    ordered = years[FIRST_YEAR].ordered
+    stable_benefits = years[FIRST_YEAR].stable_benefits
+    no_benefits = '' if stable_benefits else 'B44=0,'
     checks = [
         ('AND(B130=2026,B53>B8,B53<=B8+2,Tax_Tables!$B$219=1)', 'Use opening year 2026 and end in 2027 or 2028'),
         (f'AND({years[FIRST_YEAR].schedule("verified")},OR(B53=B8+1,{years[LAST_YEAR].schedule("verified")}))',
@@ -218,13 +261,12 @@ def scope_formula(years: dict[int, Year], *, full_horizon: bool = False, market_
          f'{federal}$B$190>=0)', 'Review the federal rates for the Oregon preview'),
         ('AND(B53<=71,OR(B137="Single",AND(B9+B53-B8<=71,B54>=B53)),B68=0)',
          'Use ages before required distributions and without early periodic payments or a survivor year'),
-        ('AND(B44=0,B46=0,B47=0,B52=0,B127=0,B34=0,B27=0,B35=0,B48=1)',
+        (f'AND({no_benefits}B46=0,B47=0,B52=0,B127=0,B34=0,B27=0,B35=0,B48=1)',
          'Use ordinary wages, taxable-first draws and no Roth balances, payroll HSA or conversions'),
         ('AND(B116=0,OR(B137="Single",B117=0),B14>=0)', 'Use no Marketplace credit and nonnegative inflation'),
         ('AND(B51=B25,Asset_Allocation!B99=0,Asset_Allocation!C99=0,'
          'MAX(Asset_Allocation!B104:C105)=0)', 'Use brokerage at cost with zero returns and investment income'),
     ]
-    ordered = years[FIRST_YEAR].ordered
     if years[FIRST_YEAR].marketplace:
         checks[5:6] = marketplace.scope_checks(
             ordered=ordered, stress_coverage=full_horizon,
@@ -277,6 +319,8 @@ def scope_formula(years: dict[int, Year], *, full_horizon: bool = False, market_
     if credit_guard:
         status = details.reference(retirement_credit.STATUS_CELL)
         checks.append((f'AND(_xlfn.ISFORMULA({status}),{status})', retirement_credit.MESSAGE))
+    if stable_benefits and not years[FIRST_YEAR].ira_credit:
+        checks.append((_stable_benefit_input(), _BENEFIT_SCOPE))
     result = '"OK"'
     for condition, message in reversed(checks):
         result = f'IF({condition},{result},"{message}")'
@@ -287,6 +331,12 @@ def trial_gate(annual_validation: str, *, full_horizon: bool = False, with_marke
                ordered: bool = False) -> str:
     """Allow only expected-return inspection and preserve Medicare history."""
     if full_horizon:
+        if ordered and not with_marketplace:
+            benefit_plan = f'AND(EXACT(Inputs!$J$1,"{ORDERED_PREVIEW_EDITOR}"),Inputs!$B$44>0)'
+            expected = ('AND(Risk_Trials!$B$3=1,Risk_Settings!$B$31=0,Risk_Settings!$B$32=0,'
+                        '$F$3=Inputs!$B$53)')
+            annual_validation = (f'IF(AND({benefit_plan},NOT({expected})),"{_BENEFIT_TRIAL}",'
+                                 f'{annual_validation})')
         return (f'IF(Inputs!$B$129<>"OK",Inputs!$B$129,IF(AL5<>"OK",AL5,'
                 'IF(NOT(AND(EXACT(Inputs!$B$136,Trial_Inputs!$B$136),'
                 'EXACT(Inputs!$B$137,Trial_Inputs!$B$137))),"Check trial inputs",'
@@ -396,6 +446,8 @@ def search_fields(
                   if policy.marketplace else '')
     if policy.ira_credit:
         healthcare += f'AND({health("M")}=0,{health("N")}=0,{health("O")}=0,{cash("E")}=0),'
+    if policy.stable_benefits:
+        healthcare += f'{_stable_benefit_cash(p, traditional)},'
     guard = (f'IFERROR(AND({active},{p("B")}={policy.year},{policy.schedule("verified")},'
              f'{healthcare}{early_chart}OR({brokerage}=0,{p("AB")}=1),'
              f'{required},{cash("J")}=0,{ordinary}>=0,{cap}>=0,{ordinary}+{cap}<=10000000),FALSE())')

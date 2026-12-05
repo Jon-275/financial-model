@@ -26,9 +26,14 @@ def _bind_receipt(model: ModuleType, years: dict[int, Year], annual_end: int, *,
                       schedule_columns=columns, extra_header_refs=extra_header_refs, state_scoped=state_scoped)
 
 
-def _check_inspection(model: ModuleType, *, state_scoped: bool = False) -> None:
+def _check_inspection(model: ModuleType, *, state_scoped: bool = False, stable_benefits: bool = False) -> None:
     """Withhold the selected trial when its annual fiscal records do not match."""
     valid = model.cells['Risk_Trials']['C7']
+    if stable_benefits:
+        # The path selector runs before the trial inputs have been refreshed.
+        active = 'AND(EXACT(Inputs!$B$136,"OR"),OR(Inputs!$B$44>0,Trial_Inputs!$B$44>0))'
+        matching = 'AND(Trial_Inputs!$B$44=Inputs!$B$44,Trial_Inputs!$B$45=Inputs!$B$45)'
+        valid = f'=IF(IF({active},{matching},TRUE()),{valid[1:]},0)'
     model.put('Risk_Trials', 'C7', receipt_inspection(valid, shared=state_scoped), 'whole')
 
 
@@ -49,7 +54,7 @@ def configure_preflight(model: ModuleType, years: dict[int, Year], annual_end: i
     if ira_credit and combined_editor is None:
         refs += tuple(details.selected(row, sheet=RECEIPT_SHEET) for row in details.IRA_CREDIT_ROWS)
     _bind_receipt(model, years, annual_end, extra_header_refs=refs, state_scoped=shared)
-    _check_inspection(model, state_scoped=shared)
+    _check_inspection(model, state_scoped=shared, stable_benefits=first.stable_benefits)
     if credit_guard and not marketplace:
         raise ValueError('Use the shared Marketplace preflight for the retirement-income credit guard.')
     schema = (state_catalog.ORDERED_IRA_CREDIT_PREVIEW_SCHEMA if ira_credit else
