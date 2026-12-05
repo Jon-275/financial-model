@@ -1,6 +1,7 @@
 """Roll forward the workbook's cash and accounts under one market path."""
 
 from bisect import bisect_right
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from itertools import accumulate
@@ -9,7 +10,7 @@ from math import floor, isfinite
 from filing_profile import PROFILE_ROW
 from irmaa_history import HISTORY, projected_return_status
 from state_policy import FLORIDA_POLICY
-from .cash_precision import decimal_sum
+from .cash_precision import decimal_sum, owned_cash_tape
 from .funding import FundingInputs, solve_funding
 from .funding_domain import Money
 from .missouri_editable_tax import MISSOURI_OWNER_PREVIEW, MissouriAtParFacts
@@ -324,14 +325,22 @@ class AnnualModel:
         state = self._opening_state()
         opening_balance = state.balance
         rows = []
-        for position, (period, rates) in enumerate(zip(self.periods, returns), 1):
-            if len(rates) != 4 or any(rate < -1 or not isfinite(rate) for rate in rates):
-                raise ValueError(f'Invalid market return for {period.sheet.year}.')
-            if position == self.sepp_start:
-                state.sepp_balance = state.traditional
-            cut = 0 if guardrail is None else guardrail.reduction(
-                not period.working, state.balance, planned_openings[position - 1], period.flexible_base)
-            rows.append(self._advance(state, period, rates, cut, audit))
+        ownership = state.brokerage_ownership
+        context: AbstractContextManager[None] = nullcontext()
+        if ownership is not None:
+            # The iteration below reports the year for any invalid return.
+            tape = tuple(rates[0] for rates in returns if len(rates) == 4 and isfinite(rates[0]))
+            openings = (amount for account in ownership.accounts for amount in (account.value, account.basis))
+            context = owned_cash_tape(tape, openings)
+        with context:
+            for position, (period, rates) in enumerate(zip(self.periods, returns), 1):
+                if len(rates) != 4 or any(rate < -1 or not isfinite(rate) for rate in rates):
+                    raise ValueError(f'Invalid market return for {period.sheet.year}.')
+                if position == self.sepp_start:
+                    state.sepp_balance = state.traditional
+                cut = 0 if guardrail is None else guardrail.reduction(
+                    not period.working, state.balance, planned_openings[position - 1], period.flexible_base)
+                rows.append(self._advance(state, period, rates, cut, audit))
         return PathResult(tuple(rows), opening_balance)
 
     def _advance(self, state, period, rates, cut, audit):
@@ -341,12 +350,13 @@ class AnnualModel:
 
         def amount(value: Money) -> Money:
             """Use exact cash for owned sale proceeds and normal scalar cash elsewhere."""
-            return Decimal(str(value)) if ownership is not None else value
+            return Decimal(str(value)) if ownership is not None and not isinstance(value, Decimal) else value
 
         def cash_sum(first: Money, *others: Money) -> Money:
             """Use the same payment order without rounding off an owned cash carry."""
             if ownership is not None:
-                return decimal_sum(*(Decimal(str(value)) for value in (first, *others)))
+                return decimal_sum(*(value if isinstance(value, Decimal) else Decimal(str(value))
+                                     for value in (first, *others)))
             for value in others:
                 first += value
             return first

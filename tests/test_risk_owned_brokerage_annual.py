@@ -2,14 +2,18 @@
 
 from dataclasses import replace
 from decimal import Decimal, localcontext
+from fractions import Fraction
 from pathlib import Path
+from sys import float_info
 from unittest import TestCase
 
 from example_inputs import BASE_SCENARIO
 from filing_profile import PROFILE_ROW
 from risk_engine.funding import FundingInputs, solve_funding
 from risk_engine.native_annual import NativeAnnualModel, price_path
+from risk_engine.native_paths import NativeReturnModel
 from risk_engine.owned_brokerage import BrokerageAmounts, BrokerageOwnership, BrokerageSale
+from risk_engine.paths import RiskInputs
 from risk_engine.scenario import Allocation, Scenario, YearSnapshot
 from risk_engine.tax import TaxInputs
 from state_policy import TEXAS_POLICY
@@ -136,6 +140,98 @@ class OwnedBrokerageAnnualTests(TestCase):
                 self.assertEqual(current.brokerage.sales[0].proceeds, available)
                 self.assertEqual(current.brokerage.closing[0].value, expected_balance - available)
                 self.assertEqual(D(str(current.nominal_shortfall)), expected_shortfall)
+
+    def horizon(self, age: int, rate: float, expense: float, spouse_value: int = 0) -> NativeAnnualModel:
+        """Use the existing annual route with one unchanged household through age 105."""
+        end = 105
+        template = self.scenario.years[0]
+        years = tuple(replace(template, year=2026 + step, row=5 + step, projection=template.projection | {
+            'A': step, 'B': 2026 + step, 'C': age + step, 'D': age + step,
+            'AW': expense if age + step == end else 0,
+        }) for step in range(1, end - age + 1))
+        amounts = tuple(BrokerageAmounts(D(value), D(value)) for value in (10, spouse_value))
+        opening = 10 + spouse_value
+        return NativeAnnualModel(replace(
+            self.scenario, brokerage_ownership=BrokerageOwnership(amounts, 1, 2), years=years,
+            inputs=self.scenario.inputs | {8: age, 9: age, 10: age, 18: rate, 25: opening, 37: 0, 51: opening, 53: end},
+            opening_projection=self.scenario.opening_projection | {'BC': opening, 'BD': opening},
+        ))
+
+    def test_exact_ordinary_returns_continue_to_the_approved_last_age(self) -> None:
+        """Compound all 87 years and check exact owner values independently of Decimal precision."""
+        rate = .029999999999999995
+        model = self.horizon(18, rate, 0, spouse_value=1)
+        with localcontext() as caller:
+            caller.prec = 5
+            base = model.run(model.baseline_returns)
+            selected = price_path(model, (0.,) * 87).run(model.baseline_returns)
+        factor = 1 + Fraction(str(rate))
+        for step in (1, 41, 57, 87):
+            self.assertEqual(base.years[step - 1], selected.years[step - 1])
+            closing = selected.years[step - 1].brokerage.closing
+            self.assertEqual(tuple(Fraction(account.value) for account in closing),
+                             tuple(value * factor**step for value in (10, 1)))
+            self.assertEqual(tuple(account.basis for account in closing), (D(10), D(1)))
+
+    def test_generated_market_returns_have_the_same_exact_owner_roll_forward(self) -> None:
+        """Replay an actual seeded 87-year asset tape against an independent rational ledger."""
+        model = self.horizon(18, .03, 0, spouse_value=1)
+        allocation = model.scenario.allocation
+        generator = NativeReturnModel(RiskInputs(
+            (.03, 0., 0., 0., 0.), (.12, 0., 0., 0., 0.), allocation.correlation,
+            allocation.working, allocation.retirement,
+        ))
+        tape = generator.market_path(model.ages, model.retirement_age, 1234, 8, baseline_returns=model.baseline_returns)
+        brokerage_rates = tuple(returns[0] for returns in tape.returns)
+        self.assertLess(min(brokerage_rates), 0)
+        self.assertGreater(max(brokerage_rates), 0)
+        selected = price_path(model, tape.inflation).run(tape.returns)
+        expected = Fraction(1)
+        for year, rate in zip(selected.years, brokerage_rates, strict=True):
+            expected *= 1 + Fraction(str(rate))
+            balances = tuple(Fraction(account.value) for account in year.brokerage.closing)
+            self.assertEqual(balances, (10 * expected, expected))
+
+    def test_signed_small_returns_preserve_the_final_cent_and_fractional_liquidation(self) -> None:
+        """A valid subnormal can leave a cent above or below an owner or pooled endpoint."""
+        for magnitude in (1e-25, 5e-324):
+            for rate, spouse_value in ((magnitude, 0), (-magnitude, 0), (-magnitude, 1)):
+                with self.subTest(rate=rate, spouse_value=spouse_value):
+                    model = self.horizon(62, rate, 10, spouse_value)
+                    tape = ((rate, 0., 0., 0.),) * 42 + (ZERO[0],)
+                    settled = price_path(model, (0.,) * 43).run(tape).years[-1]
+                    balance = 10 * (1 + Fraction(str(rate)))**42
+                    primary_sale = min(balance, 10)
+                    remaining_bill = 10 - primary_sale
+                    self.assertEqual(float(balance), 10)
+                    self.assertTrue(Fraction(settled.brokerage.opening[0].value) == balance, 'Primary opening differs')
+                    self.assertTrue(Fraction(settled.brokerage.sales[0].proceeds) == primary_sale, 'Primary sale differs')
+                    self.assertTrue(Fraction(settled.brokerage.closing[0].value) == balance - primary_sale,
+                                    'Primary closing differs')
+                    spouse_sale = remaining_bill if spouse_value else 0
+                    self.assertTrue(Fraction(settled.brokerage.sales[1].proceeds) == spouse_sale, 'Spouse sale differs')
+                    self.assertEqual(settled.nominal_shortfall, float(remaining_bill - spouse_sale))
+                    if rate < 0 and spouse_value:
+                        self.assertGreater(spouse_sale, 0)
+                        self.assertLess(spouse_sale, Fraction('.01'))
+
+    def test_owned_cash_bound_checks_exact_capacity_before_certifying_zero_income_tax(self) -> None:
+        """A reporting float equal to the deduction cannot conceal greater actual proceeds."""
+        schedule = NativeAnnualModel(self.scenario).periods[0].year_tax
+        deduction = schedule.federal_deduction
+        actual = D(f'{int(deduction)}.00000000000000000000000001')
+        self.assertEqual(float(actual), deduction)
+        ownership = BrokerageOwnership((BrokerageAmounts(actual, D(0)), BrokerageAmounts(D(0), D(0))), 1, 1)
+        cash = FundingInputs(0, 100, 0, 0, deduction, 0, 0, 0, 0, 0, 0, 0, 1, False,
+                             opening_brokerage_basis=0, brokerage_ownership=ownership)
+        with self.assertRaisesRegex(ValueError, 'tax-free funding range'):
+            solve_funding(schedule, TaxInputs(0), cash)
+
+    def test_unreportable_final_balance_withholds_the_owned_path(self) -> None:
+        """A finite return can produce a closing amount outside the workbook range."""
+        model = self.horizon(104, 0., 0)
+        with self.assertRaisesRegex(ValueError, 'Nonfinite account or cash calculation for 2027'):
+            model.run(((float_info.max, 0., 0., 0.),))
 
     def test_posting_refuses_a_sale_that_disagrees_with_the_selected_ownership(self) -> None:
         """A later deposit cannot hide excess proceeds, incorrect basis or a negative deposit."""
