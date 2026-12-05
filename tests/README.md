@@ -60,6 +60,8 @@ python3 tools/package_model.py workbook/build-template.xlsx "$workbook_dir/plan.
 
 On Plan Inputs, select MO and Single or Joint in any scenario. Enter the owner brokerage values and cost bases on State Details in the same scenario column. Save the workbook and run `python3 tools/missouri_brokerage_intake.py "$workbook_dir/intake.xlsx"`. The command checks the amounts against Plan Inputs and identifies the entry to correct. This preview holds the Missouri base projection and market risk until the shared model can price each owner's transactions.
 
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_owned_brokerage_annual` to exercise the next shared calculation step. A fictional federal-only, zero-liability Joint plan compares an exact account exhaustion point with the adjacent cents. It traces each owner's sale, cost basis, closing balance, and the household federal loss carry through the regular annual path and the same path with changed market returns. Missouri tax, owner-level Traditional withdrawals, and the workbook runner require separate verification.
+
 The earlier Texas annual preview is a calculation workbook without a macro. Use it to reproduce the annual and live-trial comparison against the earlier CA/FL preview. Build both from the same fictional template.
 
 ```sh
