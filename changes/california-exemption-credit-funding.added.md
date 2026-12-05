@@ -1,1 +1,1 @@
-Added an opt-in independent California funding search that checks both sides of the dated exemption-credit steps.
+The shared funding search can check both sides of dated California exemption-credit steps when the policy is selected.

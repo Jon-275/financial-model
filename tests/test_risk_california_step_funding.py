@@ -3,13 +3,14 @@
 from dataclasses import replace
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 from openpyxl import load_workbook
 
 from risk_engine.california_exemption import CaliforniaExemptionPolicy
-from risk_engine.california_funding import CashQuote, select_funding_cent
 from risk_engine.funding import FundingInputs, _FundingSearch, solve_funding
-from risk_engine.tax import TaxInputs, TaxTables
+from risk_engine.funding_domain import CashQuote, select_funding_cent
+from risk_engine.tax import TaxInputs, TaxResult, TaxTables, YearTax
 from test_risk_tax_funding import joint_2027
 
 
@@ -111,8 +112,8 @@ class CaliforniaStepFundingTests(unittest.TestCase):
                 self.compare_exhaustive(self.income, case)
                 self.assertEqual(solve_funding(self.year, self.income, case).requested_draw, expected)
         search = _FundingSearch(self.year, self.income, cash)
-        self.assertGreater(search._california_quote(10.50, False).premium_credit, 0)
-        self.assertEqual(search._california_quote(10.51, False).premium_credit, 0)
+        self.assertGreater(search._score(10.50, False).premium_credit, 0)
+        self.assertEqual(search._score(10.51, False).premium_credit, 0)
 
     def test_fractional_full_balance_can_fund_without_overdrawing(self) -> None:
         """Keep the existing exact capacity when no available cent funds the year."""
@@ -121,6 +122,39 @@ class CaliforniaStepFundingTests(unittest.TestCase):
         result = solve_funding(self.year, self.income, cash)
         self.assertEqual((result.status, result.requested_draw, result.traditional_draw),
                          ('Funded', .006, .006))
+
+    def test_funding_requirements_can_admit_a_quote_without_california_rules(self) -> None:
+        """Choose the first funded cent for a neutral quote with an exact domain."""
+        neutral = replace(self.year, california_exemption=None, _california=None, _sdi_rate=None)
+        cash = replace(self.cash, cash_income=0, required_spending=3.141)
+        self.assertLess(solve_funding(neutral, TaxInputs(0), cash).requested_draw, 3.15)
+        with patch.object(type(neutral), 'funding_requirements', return_value=()):
+            result = solve_funding(neutral, TaxInputs(0), cash)
+        self.assertEqual((result.requested_draw, result.lower_draw, result.status), (3.15, 3.14, 'Funded'))
+
+    def test_certified_selection_rejects_a_different_final_tax_quote(self) -> None:
+        """A mismatch between the certified and posted quote withholds the result."""
+        evaluate = type(self.year).evaluate
+
+        def altered_tax(
+            year: YearTax, income: TaxInputs, traditional: float, conversion: float, realized: float,
+        ) -> TaxResult:
+            """Change only the detailed quote after the compact probes."""
+            return replace(evaluate(year, income, traditional, conversion, realized),
+                           total_tax=1_000_000)
+
+        with patch.object(type(self.year), 'evaluate', altered_tax):
+            with self.assertRaisesRegex(ValueError, 'settlement does not match'):
+                solve_funding(self.year, self.income, self.cash)
+
+    def test_unfunded_regular_search_ranks_only_the_zero_conversion_pass(self) -> None:
+        """Keep the original fallback and fixed comparison when both leave a shortfall."""
+        cash = replace(self.cash, conversion_allowed=True, required_spending=375000)
+        for mode in (False, True):
+            with self.subTest(fixed=mode):
+                self.compare_exhaustive(self.income, cash, exact=mode)
+                result = solve_funding(self.year, self.income, cash, exact=mode)
+                self.assertEqual((result.status, result.conversion), ('Unfunded', 25 if mode else 0))
 
     def test_inverse_recovers_marketplace_magi_across_social_security_bands(self) -> None:
         """Both sides of each taxable benefit band recover the same gross-income axis."""

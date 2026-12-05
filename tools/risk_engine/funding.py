@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from math import isfinite
 
-from .california_funding import CashQuote, Cutoff, select_funding_cent
+from .funding_domain import CashQuote, FundingCutoff, select_funding_cent
 from .tax import TaxInputs, TaxResult, YearTax
 
 
@@ -46,8 +46,19 @@ class FundingResult:
     status: str
 
 
+@dataclass(frozen=True, slots=True)
+class _Selection:
+    """Draw, predecessor, and feasibility before posting the detailed quote."""
+
+    draw: float
+    lower: float
+    funded: bool
+    bisected: bool = False
+
+
 class _FundingSearch:
-    def __init__(self, tax: YearTax, income: TaxInputs, cash: FundingInputs):
+    def __init__(self, tax: YearTax, income: TaxInputs, cash: FundingInputs) -> None:
+        """Load the annual cash facts and build common withdrawal breakpoints."""
         self.tax = tax
         self.income = income
         self.cash = cash
@@ -93,9 +104,18 @@ class _FundingSearch:
         )
 
     def _quote(self, draw: float, convert: bool) -> tuple[float, float]:
+        """Use the same candidate score for the legacy and certified searches."""
+        quote = self._score(draw, convert)
+        return quote.margin, quote.marketplace_magi
+
+    def _score(self, draw: float, convert: bool) -> CashQuote:
+        """Evaluate taxes and eligibility for one withdrawal and conversion."""
         taxable, traditional, roth, conversion = self._draws(draw, convert)
-        tax, magi = self.tax.cash_tax(self.income, traditional, conversion, taxable * self.gain_share)
-        return self._margin(taxable, traditional, roth, tax, self._credit(magi)), magi
+        tax, magi, federal_agi = self.tax.cash_tax_and_income(
+            self.income, traditional, conversion, taxable * self.gain_share,
+        )
+        return CashQuote(self._margin(taxable, traditional, roth, 0, 0),
+                         tax, self._credit(magi), magi, federal_agi)
 
     def _structural_nodes(self) -> list[float]:
         cash = self.cash
@@ -157,35 +177,19 @@ class _FundingSearch:
             grid[draw] = self._quote(draw, convert)[0]
         return grid
 
-    def _california_quote(self, draw: float, convert: bool) -> CashQuote:
-        """Evaluate both tax and eligibility at the same withdrawal ticket."""
-        taxable, traditional, roth, conversion = self._draws(draw, convert)
-        tax, magi, federal_agi = self.tax.cash_tax_and_income(
-            self.income, traditional, conversion, taxable * self.gain_share,
+    def _credit_cutoffs(self) -> tuple[FundingCutoff, ...]:
+        """Locate the common Marketplace changes on actual candidate income."""
+        if not self.aca:
+            return ()
+        fpl = self.cash.aca_fpl
+        return (
+            FundingCutoff(fpl, fpl, 'marketplace_magi'),
+            FundingCutoff(1.33, 1.33 * fpl, 'marketplace_magi', divisor=fpl),
+            FundingCutoff(4 * fpl, 4 * fpl, 'marketplace_magi', inclusive=False),
         )
-        return CashQuote(self._margin(taxable, traditional, roth, 0, 0),
-                         tax, self._credit(magi), magi, federal_agi)
 
-    def _california_cutoffs(self) -> list[Cutoff]:
-        """Translate Form 540 and Marketplace steps into candidate income tests."""
-        policy = self.tax.california_exemption
-        assert policy is not None
-        cutoffs = [
-            Cutoff(float(agi), self.tax.marketplace_magi_at_agi(float(agi), self.income),
-                   lambda quote, threshold: quote.federal_agi >= threshold)
-            for agi in policy.agi_cutoffs()
-        ]
-        if self.aca:
-            fpl = self.cash.aca_fpl
-            cutoffs.extend((
-                Cutoff(fpl, fpl, lambda quote, threshold: quote.marketplace_magi >= threshold),
-                Cutoff(1.33, 1.33 * fpl, lambda quote, ratio: quote.marketplace_magi / fpl >= ratio),
-                Cutoff(4 * fpl, 4 * fpl, lambda quote, threshold: quote.marketplace_magi > threshold),
-            ))
-        return cutoffs
-
-    def _california_selection(self, exact: bool) -> FundingResult:
-        """Search qualified cash tickets and apply the existing conversion fallback."""
+    def _check_certified_inputs(self) -> None:
+        """Verify the input assumptions used to bound the candidate intervals."""
         cash, income = self.cash, self.income
         nonnegative = (
             cash.taxable_available, cash.traditional_available, cash.roth_available, cash.mandatory,
@@ -201,71 +205,76 @@ class _FundingSearch:
         if (any(not isfinite(value) or value < 0 for value in nonnegative)
                 or any(not isfinite(value) for value in finite) or cash.mandatory > cash.traditional_available
                 or cash.order not in (1, 2)):
-            raise ValueError('California step funding requires finite cash and valid account and tax facts.')
+            raise ValueError('Certified funding requires finite cash and valid account and tax facts.')
 
-        self.tax.check_california_funding_rates(marketplace=self.aca)
-        cutoffs = self._california_cutoffs()
-        # Before the mandatory draw, the first dollar requested need not
-        # increase cash or income. That is a separate structural phase.
-        structural = (*self._structural_nodes(), cash.mandatory)
-        convert = self.conversion
-        upper, lower, funded = select_funding_cent(
-            lambda draw: self._california_quote(draw, convert), self.capacity, structural, cutoffs,
-        )
-        if not funded and convert and not exact:
-            convert = False
-            upper, lower, funded = select_funding_cent(
-                lambda draw: self._california_quote(draw, False), self.capacity, structural, cutoffs,
-            )
-        return self._settle(upper, lower, convert, False, cent_funded=funded)
-
-    def solve(self, exact: bool) -> FundingResult:
-        """Use the dated California search only after an explicit policy selection."""
-        if self.tax.california_exemption is not None:
-            return self._california_selection(exact)
-        convert = self.conversion
+    def _legacy_selection(self, convert: bool) -> _Selection:
+        """Keep the released grid and bisection when no exact proof is available."""
         grid = self._grid(convert)
         upper = min((draw for draw, margin in grid.items() if margin >= 0), default=None)
-        if upper is None and convert and not exact:
-            convert = False
-            grid = self._grid(convert)
-            upper = min((draw for draw, margin in grid.items() if margin >= 0), default=None)
-
-        lower = 0.0
-        searched = False
         if upper is None:
             # A credit cliff can make a partial draw preferable to full capacity.
             best_margin = max(grid.values())
             upper = min(draw for draw, margin in grid.items() if margin >= best_margin - 1e-7)
-        elif upper > 0:
-            lower = max(draw for draw in grid if draw < upper)
-            searched = True
-            for _ in range(49):
-                middle = (lower + upper) / 2
-                if middle == lower or middle == upper:
-                    break
-                if self._quote(middle, convert)[0] < 0:
-                    lower = middle
-                else:
-                    upper = middle
-        return self._settle(upper, lower, convert, searched)
+            return _Selection(upper, 0.0, False)
+        if upper == 0:
+            return _Selection(0.0, 0.0, True)
+        lower = max(draw for draw in grid if draw < upper)
+        for _ in range(49):
+            middle = (lower + upper) / 2
+            if middle == lower or middle == upper:
+                break
+            if self._quote(middle, convert)[0] < 0:
+                lower = middle
+            else:
+                upper = middle
+        return _Selection(upper, lower, True, bisected=True)
+
+    def solve(self, exact: bool) -> FundingResult:
+        """Choose one conversion pass and settle using the supported search."""
+        requirements = self.tax.funding_requirements(self.income, marketplace=self.aca)
+        search = self._legacy_selection
+        if requirements is not None:
+            self._check_certified_inputs()
+            structural = (*self._structural_nodes(), self.cash.mandatory)
+            cutoffs = (*requirements, *self._credit_cutoffs())
+
+            def certified_selection(convert: bool) -> _Selection:
+                """Search the complete certified cash domain for one conversion pass."""
+                return _Selection(*select_funding_cent(
+                    lambda draw: self._score(draw, convert), self.capacity, structural, cutoffs,
+                ))
+
+            search = certified_selection
+
+        convert = self.conversion
+        selected = search(convert)
+        if not selected.funded and convert and not exact:
+            convert = False
+            selected = search(convert)
+        return self._settle(selected, convert, certified=requirements is not None)
 
     def _settle(
-        self, upper: float, lower: float, convert: bool, searched: bool, *, cent_funded: bool | None = None,
+        self, selected: _Selection, convert: bool, *, certified: bool,
     ) -> FundingResult:
         """Record the final taxes, funding amounts and verified cash status."""
-        taxable, traditional, roth, conversion = self._draws(upper, convert)
+        taxable, traditional, roth, conversion = self._draws(selected.draw, convert)
         realized = taxable * self.gain_share
         tax = self.tax.evaluate(self.income, traditional, conversion, realized)
         credit = self._credit(tax.aca_magi)
         margin = self._margin(taxable, traditional, roth, tax.total_tax, credit)
-        if cent_funded is not None:
-            status = "Funded" if cent_funded else "Unfunded"
-        elif searched and (upper - lower > 0.005 or margin < -0.005):
+        if certified:
+            scored = self._score(selected.draw, convert)
+            posted = CashQuote(self._margin(taxable, traditional, roth, 0, 0),
+                               tax.total_tax, credit, tax.aca_magi, tax.agi)
+            if posted != scored or (margin >= 0) != selected.funded:
+                raise ValueError('The settlement does not match the certified funding quote.')
+            status = "Funded" if selected.funded else "Unfunded"
+        elif selected.bisected and (selected.draw - selected.lower > 0.005 or margin < -0.005):
             status = "Check funding convergence"
         else:
             status = "Unfunded" if margin < -0.009999 else "Funded"
-        return FundingResult(upper, lower, taxable, traditional, roth, conversion, realized, credit, margin, tax, status)
+        return FundingResult(selected.draw, selected.lower, taxable, traditional, roth, conversion,
+                             realized, credit, margin, tax, status)
 
 
 def solve_funding(
@@ -275,6 +284,6 @@ def solve_funding(
 
     A regular projection skips a conversion when its cash need is infeasible.
     Conversion comparisons pass ``exact=True`` to retain the requested policy.
-    Dated California opt-in pricing selects whole-cent requests.
+    Eligible dated schedules select whole-cent requests and exact exhaustion.
     """
     return _FundingSearch(year_tax, tax_inputs, funding_inputs).solve(exact)

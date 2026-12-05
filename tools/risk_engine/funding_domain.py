@@ -1,18 +1,26 @@
-"""Cent selection for cash candidates with dated California credit steps."""
+"""Select cash candidates on intervals with certified income and margin bounds."""
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import cache
+from typing import Literal
 
 
 @dataclass(frozen=True, slots=True)
-class Cutoff:
-    """A policy threshold and the Marketplace MAGI used to locate it."""
+class FundingCutoff:
+    """An income threshold and a Marketplace MAGI hint used to locate it."""
 
     value: float
-    marketplace_magi: float
-    is_higher: Callable[['CashQuote', float], bool]
+    magi_hint: float
+    metric: Literal['federal_agi', 'marketplace_magi']
+    inclusive: bool = True
+    divisor: float = 1.0
+
+    def is_higher(self, quote: 'CashQuote') -> bool:
+        """Classify the actual quote using the rule's exact comparison."""
+        income = getattr(quote, self.metric) / self.divisor
+        return income >= self.value if self.inclusive else income > self.value
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,30 +45,29 @@ def _last_cent(draw: float) -> int:
 
 
 def _first_changed_cent(
-    quote: Callable[[int], CashQuote], left: int, right: int, cutoff: Cutoff,
+    quote: Callable[[int], CashQuote], left: int, right: int, cutoff: FundingCutoff,
 ) -> int | None:
     """Locate and reprice the first cent assigned to the other side of a cutoff."""
     start, stop = quote(left), quote(right)
     higher = cutoff.is_higher
-    value = cutoff.value
-    first_side = higher(start, value)
-    if first_side == higher(stop, value):
+    first_side = higher(start)
+    if first_side == higher(stop):
         return None
     # MAGI is affine here. Federal AGI was translated back through the taxable
     # Social Security schedule. Verify the guess against the actual tax quote.
     delta = stop.marketplace_magi - start.marketplace_magi
     if delta:
-        estimated = left + (cutoff.marketplace_magi - start.marketplace_magi) * (right - left) / delta
+        estimated = left + (cutoff.magi_hint - start.marketplace_magi) * (right - left) / delta
         guess = min(right, max(left + 1, round(estimated)))
-        if higher(quote(guess), value) == first_side:
+        if higher(quote(guess)) == first_side:
             left = guess
-        elif higher(quote(guess - 1), value) == first_side:
+        elif higher(quote(guess - 1)) == first_side:
             return guess
         else:
             right = guess - 1
     while right - left > 1:
         mid = (right + left) // 2
-        if higher(quote(mid), value) == first_side:
+        if higher(quote(mid)) == first_side:
             left = mid
         else:
             right = mid
@@ -68,7 +75,7 @@ def _first_changed_cent(
 
 
 def _regions(
-    quote: Callable[[int], CashQuote], capacity: int, structural: Iterable[float], cutoffs: Iterable[Cutoff],
+    quote: Callable[[int], CashQuote], capacity: int, structural: Iterable[float], cutoffs: Iterable[FundingCutoff],
 ) -> Iterable[tuple[int, int]]:
     """Yield ordered, disjoint intervals with monotone tax, receipts, and premium credit."""
     starts = sorted({0, capacity + 1, *(
@@ -88,7 +95,7 @@ def _regions(
 
 def select_funding_cent(
     quote_draw: Callable[[float], CashQuote], capacity: float, structural: Iterable[float],
-    cutoffs: Iterable[Cutoff],
+    cutoffs: Iterable[FundingCutoff],
 ) -> tuple[float, float, bool]:
     """Return the earliest funded cent or the earliest draw at the best cash margin.
 

@@ -12,6 +12,7 @@ from state_policy import (
 )
 
 from .california_exemption import CaliforniaExemptionPolicy
+from .funding_domain import FundingCutoff
 from .kansas_tax import KansasAgiInputs, KansasTaxQuote, KansasTaxYear, _price_kansas_year, resolve_kansas_year
 
 
@@ -274,9 +275,12 @@ class YearTax:
             prior_income, prior_sum = income, total
         return target - capped_benefit + .5 * social
 
-    def check_california_funding_rates(self, *, marketplace: bool) -> None:
-        """Accept only rate charts that preserve the funding interval bounds."""
-        assert self.california_exemption is not None and self._california is not None
+    def funding_requirements(self, inputs: TaxInputs, *, marketplace: bool) -> tuple[FundingCutoff, ...] | None:
+        """Supply dated state boundaries to the certified search when qualified."""
+        policy = self.california_exemption
+        if policy is None:
+            return None
+        assert self._california is not None
         rates = (
             *self._ordinary.rates, *self._gains.rates, *self._california.rates,
             self._niit_rate, self._amt_phaseout_rate, self._amt_rate, self._amt_upper_rate, self._ca_surtax_rate,
@@ -285,7 +289,7 @@ class YearTax:
                 or not 0 <= self._ss_low_rate <= self._ss_high_rate <= 1
                 or not isfinite(self._ss_low) or not isfinite(self._ss_high) or self._ss_low > self._ss_high
                 or any(left > right for left, right in zip(self._gains.rates, self._gains.rates[1:]))):
-            raise ValueError('California step funding requires monotone tax charts.')
+            raise ValueError('Certified funding requires monotone tax charts.')
         if marketplace:
             bands = self._aca_bands
             if (
@@ -295,7 +299,9 @@ class YearTax:
                        for low_ratio, high_ratio, low_rate, high_rate in bands)
                 or any(a[1] != b[0] or a[3] > b[2] for a, b in zip(bands, bands[1:]))
             ):
-                raise ValueError('California step funding requires ordered Marketplace bands.')
+                raise ValueError('Certified funding requires ordered Marketplace bands.')
+        return tuple(FundingCutoff(float(agi), self.marketplace_magi_at_agi(float(agi), inputs), 'federal_agi')
+                     for agi in policy.agi_cutoffs())
 
     def _candidate(
         self, inputs: TaxInputs, traditional_draw: float, conversion: float, realized_gain: float, detail: bool
