@@ -33,6 +33,7 @@ import kansas_market_receipt
 import kansas_shared_invested_trial
 import kansas_market_workbook
 import kansas_variable_cpi
+import missouri_brokerage_intake
 import risk_cleanup
 import risk_presentation
 import risk_workbook
@@ -837,6 +838,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Prepare the private six-state capture source with stable return parameters.')
     states.add_argument('--test-ordered-six-state-retirement-native-source', action='store_true',
                         help='Prepare the six-state source with combined-credit retirement cash and blank capture targets.')
+    states.add_argument('--test-shared-missouri-brokerage-intake', action='store_true',
+                        help='Verify Missouri owner brokerage inputs in a private, macro-free shared workbook.')
     states.add_argument('--test-ordered-oregon-kansas-cash-settlement', action='store_true',
                         help='Review Oregon and Kansas cash and selected trials in one private workbook.')
     states.add_argument('--test-ordered-oregon-kansas-live-medicare', action='store_true',
@@ -930,6 +933,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_ordered_oregon_kansas_live_medicare
             or options.test_ordered_oregon_kansas_cash_settlement
             or options.test_ordered_six_state_retirement_native_source
+            or options.test_shared_missouri_brokerage_intake
             or options.test_ordered_oregon_sampled_cpi_comparison
             or options.test_ordered_oregon_sampled_cpi_automatic
             or options.test_ordered_oregon_sampled_cpi_common
@@ -976,7 +980,8 @@ def main() -> None:
     shared_native = options.test_ordered_state_catalog_native or marketplace_native
     ordered_native = options.test_oregon_ordered_native_market or shared_native
     ira_credit_preview = options.test_ordered_state_catalog_ira_credit_preview
-    retirement_source = options.test_ordered_six_state_retirement_native_source
+    missouri_intake = options.test_shared_missouri_brokerage_intake
+    retirement_source = options.test_ordered_six_state_retirement_native_source or missouri_intake
     stable_parameters = options.test_ordered_six_state_stable_return_source or retirement_source
     native_source = options.test_ordered_six_state_native_source or stable_parameters
     cash_settlement = options.test_ordered_oregon_kansas_cash_settlement or native_source
@@ -1412,7 +1417,7 @@ def main() -> None:
             put('Inputs', 'G128', 'California only. Other states ignore this amount.')
         put('Inputs', 'D137', 'Single')
         put('Inputs', 'D11', 1)
-        if retirement_source:
+        if retirement_source and not missouri_intake:
             put('Inputs', 'B4', 3)
             put('Inputs', 'D7', 'Missouri Single')
             put('Inputs', 'E7', 'Missouri Joint')
@@ -1420,6 +1425,11 @@ def main() -> None:
             put('Inputs', 'D136', 'MO')
             put('Inputs', 'E136', 'MO')
             put('Inputs', 'E137', 'Joint')
+            put('Inputs', 'F136', 'TX')
+            put('Inputs', 'F137', 'Single')
+        if missouri_intake:
+            put('Inputs', 'B4', 3)
+            put('Inputs', 'F7', 'Texas Single example')
             put('Inputs', 'F136', 'TX')
             put('Inputs', 'F137', 'Single')
         input_order.configure(put, cells['Inputs'], lambda address: wb['Inputs'][address].value,
@@ -1502,7 +1512,7 @@ def main() -> None:
                 put('README', 'B11', 'Choose CA, FL, TX or OR on Plan Inputs. Oregon uses dated coverage through 2028.')
             elif shared_preflight or shared_native:
                 put('README', 'B11', 'Choose CA, FL, TX or OR on Plan Inputs. Oregon covers ordinary income through age 105.')
-        if retirement_source:
+        if retirement_source and not missouri_intake:
             put('README', 'B5', 'Use the fictional plan to see whether income and savings cover retirement costs.')
             put('README', 'B8', 'On Plan Inputs, choose scenario 3, Texas Single example. Read the base plan on Summary.')
             put('README', 'B10', 'Try another plan')
@@ -1530,6 +1540,14 @@ def main() -> None:
         from shared_cash_native_source import configure as configure_native_source
 
         configure_native_source(m, wb, stable_parameters=stable_parameters, retirement=retirement_source)
+    if missouri_intake:
+        missouri_brokerage_intake.configure(put, cells['Inputs']['B129'])
+        put(input_order.SHEET, 'A2', 'Use this preview to check Missouri opening brokerage.', 'report_caption')
+        put(input_order.SHEET, 'H19', 'State Details', 'report_link')
+        put(input_order.SHEET, f'G{input_order.ROWS[136]}',
+            'For Missouri, enter owner brokerage balances and cost basis on State Details.')
+        put('README', 'B14', 'Review Missouri opening brokerage')
+        put('README', 'B15', 'Select MO and Single or Joint on Plan Inputs. Enter the owner amounts on State Details.')
     if retirement_source:
         label = funding_search.detail_column(oregon_ira_credit_worksheet.CREDIT_COLUMN) + '1'
         for sheet in ('Funding_Calc','Trial_Funding_Calc'):
