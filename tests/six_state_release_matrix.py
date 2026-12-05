@@ -26,7 +26,7 @@ from risk_engine.report import _representative_trials
 from six_state_workbook_acceptance import verify as verify_active_workbook
 from workbook_privacy import audit_package
 import workbook_metadata
-from xlsx_read import Workbook, q, scan_errors, sheet_parts
+from xlsx_read import Cell, Workbook, q, scan_errors, sheet_parts
 from xlsx_values import write_values
 
 
@@ -109,6 +109,14 @@ def case_inputs(seed: int, name: str, case: dict) -> dict[str, dict]:
     return values
 
 
+def _fixture_value(cell: Cell) -> tuple[str, object]:
+    """Compare decoded text regardless of its Excel storage representation."""
+    if cell.formula is not None:
+        return 'formula', cell.formula
+    kind = 'text' if cell.data_type in ('s', 'inlineStr', 'str') else cell.data_type
+    return kind, cell.value
+
+
 def shared_household_cells(book: Workbook, slot: int) -> dict[tuple[str, str], tuple[str, object]]:
     """Read the effective common cells with a slot-independent comparison key."""
     column = 'DEF'[slot - 1]
@@ -126,14 +134,13 @@ def shared_household_cells(book: Workbook, slot: int) -> dict[tuple[str, str], t
         cell = plan[physical]
         if cell.formula is not None or cell.data_type == 'e':
             raise ValueError(f'Plan Inputs!{physical} must be a literal household value.')
-        cells[('Plan Inputs', key)] = (physical, (cell.data_type, cell.value))
+        cells[('Plan Inputs', key)] = (physical, _fixture_value(cell))
     for sheet in ('Asset_Allocation', 'Risk_Settings'):
         for row in book[sheet].iter_rows():
             for cell in row:
-                value = ('formula', cell.formula) if cell.formula is not None else (cell.data_type, cell.value)
-                cells[(sheet, cell.coordinate)] = (cell.coordinate, value)
+                cells[(sheet, cell.coordinate)] = (cell.coordinate, _fixture_value(cell))
     selector = book['Risk_Trials']['B3']
-    cells[('Risk_Trials', 'B3')] = ('B3', (selector.data_type, selector.formula, selector.value))
+    cells[('Risk_Trials', 'B3')] = ('B3', _fixture_value(selector))
     return cells
 
 

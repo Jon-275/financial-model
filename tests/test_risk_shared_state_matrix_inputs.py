@@ -5,13 +5,16 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
+from zipfile import ZipFile
 
+from lxml import etree
 from openpyxl import load_workbook
 from openpyxl.styles import Protection
 
 import input_order
 from six_state_release_matrix import CASES, digest, independent_result, stage, write_json
 from test_risk_shared_state_editable_layout import stage as stage_editor
+from xlsx_read import MAIN, q, sheet_parts
 
 
 def synthetic_candidate(path: Path) -> None:
@@ -21,6 +24,9 @@ def synthetic_candidate(path: Path) -> None:
     book = load_workbook(baseline)
     plan = book['Plan Inputs']
     plan[input_order.ENTRIES['B130']] = 2026
+    note = plan[input_order.ENTRIES['C75']]
+    note.value = 'Roof replacement'
+    note.protection = Protection(locked=False)
     for column in 'DEF':
         for row, value in ((8, 62), (10, 67), (12, 96000), (13, .03), (53, 105)):
             plan[input_order.ENTRIES[f'{column}{row}']] = value
@@ -64,6 +70,33 @@ def specification(candidate: Path) -> dict:
 
 
 class MatchedMatrixInputsTests(TestCase):
+    def test_compares_text_by_its_value_after_physical_reencoding(self) -> None:
+        """Excel shared text and staged inline text represent the same entry."""
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            original, candidate = (root / f'{name}.xlsm' for name in ('original', 'candidate'))
+            synthetic_candidate(original)
+            address = input_order.ENTRIES['C75']
+            with ZipFile(original) as source, ZipFile(candidate, 'w') as output:
+                sheet = sheet_parts(source)['Plan Inputs']
+                for part in source.infolist():
+                    value = source.read(part)
+                    if part.filename == sheet:
+                        editor = etree.fromstring(value)
+                        cell = editor.find(f'.//{q("c")}[@r="{address}"]')
+                        cell.remove(cell.find(q('is')))
+                        cell.set('t', 's')
+                        etree.SubElement(cell, q('v')).text = '0'
+                        value = etree.tostring(editor)
+                    output.writestr(part, value)
+                output.writestr('xl/sharedStrings.xml', f'<sst xmlns="{MAIN}"><si><t>Roof replacement</t></si></sst>')
+            spec = specification(candidate)
+            spec['cases']['or-single']['overrides']['Plan Inputs'][address] = 'Roof replacement'
+            write_json(root / 'spec.json', spec)
+            with patch('six_state_release_matrix.check_native_package'):
+                stage(candidate, root / 'spec.json', root / 'bundle')
+            self.assertTrue((root / 'bundle' / 'or-single' / 'input.xlsm').exists())
+
     def test_rejects_editing_a_protected_state_literal(self) -> None:
         """Do not let staging replace a fixed value presented as part of the state policy."""
         with TemporaryDirectory() as temporary:
