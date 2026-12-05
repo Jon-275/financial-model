@@ -4,18 +4,24 @@ from contextlib import closing
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import TestCase
+from unittest import TestCase, skipUnless
+from zipfile import ZipFile
 
 from openpyxl import load_workbook
 
 import input_order
 from missouri_brokerage_intake import read_missouri_brokerage
 from ordered_input_reader import OrderedInputWorkbook
-from shared_cash_native_source import RETIREMENT_EDITOR
-from test_risk_ordered_state_catalog_preflight import build
+from package_model import paths, read, x
+from shared_cash_native_source import RETIREMENT_EDITOR, require_retirement_source_bytes
+from test_risk_ordered_state_catalog_preflight import SOFFICE, build
 from test_risk_oregon_ordered_marketplace import edit_state_cell
-from test_risk_six_state_retirement_source import OPTION
+from workbook_recalc import recalculate
+from xlsx_read import Workbook
 from xlsx_values import write_values
+
+
+OPTION = '--test-shared-missouri-brokerage-intake'
 
 
 class MissouriBrokerageIntakeTests(TestCase):
@@ -29,7 +35,7 @@ class MissouriBrokerageIntakeTests(TestCase):
 
     def fixture(self, name: str, *, slot: int = 2, filing: str = 'Joint',
                 state: str = 'MO', edits: dict[str, object] | None = None) -> Path:
-        """Apply proposed State Details literals alongside ordinary Plan Inputs."""
+        """Edit the actual unlocked State Details and Plan Inputs controls."""
         column = 'DEF'[slot-1]
         single = filing == 'Single'
         pooled = {25: 80_000 if single else 140_000, 51: 60_000 if single else 100_000}
@@ -39,10 +45,34 @@ class MissouriBrokerageIntakeTests(TestCase):
         write_values(self.source, target, {
             'Inputs': {'B4': slot, f'{column}136': state, f'{column}137': filing,
                        **{f'{column}{row}': amount for row, amount in pooled.items()}},
-            'State Details': {'H38': 'missouri-opening-brokerage-v1',
-                              **{f'{column}{row}': amount for row, amount in owners.items()}, **(edits or {})},
+            'State Details': {**{f'{column}{row}': amount for row, amount in owners.items()}, **(edits or {})},
         })
         return target
+
+    def test_preview_controls_are_authored_and_release_validation_refuses_them(self) -> None:
+        """Verify protection, ordinary dropdowns and deliberate source-only qualification."""
+        with ZipFile(self.source) as archive:
+            parts = paths(archive)
+            styles = read(archive, 'xl/styles.xml').find(x('cellXfs'))
+            details = read(archive, parts['State Details'])
+            editor = read(archive, parts[input_order.SHEET])
+            self.assertEqual(details.find(x('sheetProtection')).get('sheet'), '1')
+            validate = {rule.get('sqref'): rule.findtext(x('formula1')) for rule in editor.iter(x('dataValidation'))}
+            for column in 'DEF':
+                self.assertIn('MO', validate[input_order.ENTRIES[f'{column}136']].strip('"').split(','))
+                self.assertEqual(set(validate[input_order.ENTRIES[f'{column}137']].strip('"').split(',')),
+                                 {'Joint', 'Single'})
+                for row in range(39, 43):
+                    owned = details.find(f'.//{x("c")}[@r="{column}{row}"]')
+                    self.assertIsNone(owned.find(x('f')))
+                    self.assertEqual(styles[int(owned.get('s'))].find(x('protection')).get('locked'), '0')
+            marker = details.find(f'.//{x("c")}[@r="H38"]')
+            self.assertIsNone(marker.find(x('f')))
+            marker_style = styles[int(marker.get('s'))].find(x('protection'))
+            self.assertTrue(marker_style is None or marker_style.get('locked') == '1')
+        self.assertIsNone(require_retirement_source_bytes(self.source.read_bytes(), missouri_intake=True))
+        with self.assertRaisesRegex(ValueError, 'Missouri.*intake'):
+            require_retirement_source_bytes(self.source.read_bytes())
 
     def test_reconciles_selected_entries_without_rewriting_the_pool(self) -> None:
         """Accept the approved Single and asymmetric Joint amounts in every editable column."""
@@ -52,9 +82,9 @@ class MissouriBrokerageIntakeTests(TestCase):
         for slot, filing, expected in cases:
             with self.subTest(slot=slot, filing=filing):
                 case = self.fixture(f'ordinary-{slot}', slot=slot, filing=filing)
+                receipt = require_retirement_source_bytes(case.read_bytes(), missouri_intake=True)
                 with closing(load_workbook(case, read_only=True)) as workbook:
                     editor = OrderedInputWorkbook(workbook, expected_layout=RETIREMENT_EDITOR)
-                    receipt = read_missouri_brokerage(editor)
                     self.assertIsNotNone(receipt)
                     self.assertEqual(receipt.scenario, slot)
                     self.assertEqual(receipt.filing_profile, filing)
@@ -121,3 +151,42 @@ class MissouriBrokerageIntakeTests(TestCase):
             editor = OrderedInputWorkbook(workbook, expected_layout=RETIREMENT_EDITOR)
             with self.assertRaisesRegex(ValueError, 'state tax jurisdiction.*Plan Inputs'):
                 read_missouri_brokerage(editor)
+
+    def test_candidate_validation_rejects_basis_edits_and_a_formula_marker(self) -> None:
+        """Re-read saved physical entries and require a genuine locked version marker."""
+        balanced = self.fixture('balanced')
+        self.assertIsNotNone(require_retirement_source_bytes(balanced.read_bytes(), missouri_intake=True))
+        changed = self.root / 'basis-edit.xlsx'
+        write_values(balanced, changed, {'Inputs': {'E51': 100_000.01}})
+        with self.assertRaisesRegex(ValueError, r'cost bases.*\$100,000.01.*Plan Inputs'):
+            require_retirement_source_bytes(changed.read_bytes(), missouri_intake=True)
+        formula = self.root / 'version-formula.xlsx'
+        edit_state_cell(balanced, formula, 'H38', formula='"missouri-opening-brokerage-v1"', sheet='State Details')
+        with self.assertRaisesRegex(ValueError, 'literal.*marker'):
+            require_retirement_source_bytes(formula.read_bytes(), missouri_intake=True)
+        alias = self.root / 'wrong-account-link.xlsx'
+        edit_state_cell(balanced, alias, 'G43', formula='Inputs!$B$26', sheet='State Details')
+        with self.assertRaisesRegex(ValueError, 'State Details!G43'):
+            require_retirement_source_bytes(alias.read_bytes(), missouri_intake=True)
+
+    @skipUnless(SOFFICE, 'LibreOffice Calc is required for saved workbook verification')
+    def test_saved_preview_keeps_the_inputs_current_and_calculations_closed(self) -> None:
+        """Reopen a real Calc save and reconcile the visible aliases and readiness values."""
+        balanced = self.fixture('save-preview')
+        armed = self.root / 'selected-trial.xlsx'
+        write_values(balanced, armed, {'Risk_Trials': {'B3': 1}})
+        before = require_retirement_source_bytes(armed.read_bytes(), missouri_intake=True)
+        self.assertIsNotNone(before)
+        saved = self.root / 'saved'
+        saved.mkdir()
+        reopened = recalculate(armed, saved, self.root / 'office-profile', str(SOFFICE), 360)
+        self.assertEqual(require_retirement_source_bytes(reopened.read_bytes(), missouri_intake=True), before)
+        with Workbook(reopened) as workbook:
+            self.assertIn('Base projection and market risk are unavailable', workbook['Inputs']['B129'].value)
+            self.assertEqual(workbook['Inputs']['B70'].value, 0)
+            self.assertEqual(workbook['Trial_Inputs']['B70'].value, 0)
+            self.assertEqual(workbook['Risk_Trials']['C7'].value, 0)
+            self.assertIsNone(workbook['Projection']['AT6'].value)
+            self.assertEqual(workbook['State Details']['D3'].value, 'Scenario 2 · MO · Joint')
+            self.assertEqual(workbook['State Details']['G43'].value, before.pool.value)
+            self.assertEqual(workbook['State Details']['G44'].value, before.pool.basis)

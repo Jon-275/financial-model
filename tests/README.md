@@ -39,6 +39,19 @@ The ordered state catalog build produces an audited Texas Single example with 1,
 PYTHONPATH=tools python3 tests/state_filing_preview_acceptance.py "$build_dir/retirement-model.xlsm" --runtime
 ```
 
+## Check Missouri brokerage inputs
+
+Build the private intake workbook with the shared editor.
+
+```sh
+workbook_dir=$(mktemp -d)
+python3 tools/model_plan.py --test-shared-missouri-brokerage-intake workbook/build-template.xlsx "$workbook_dir/plan.json"
+python3 tools/author_model.py "$workbook_dir/plan.json" "$workbook_dir/draft.xlsx"
+python3 tools/package_model.py workbook/build-template.xlsx "$workbook_dir/plan.json" "$workbook_dir/draft.xlsx" "$workbook_dir/intake.xlsx"
+```
+
+On Plan Inputs, select MO and Single or Joint in any scenario. Enter the owner brokerage values and cost bases on State Details in the same scenario column. Save the workbook and run `python3 tools/missouri_brokerage_intake.py "$workbook_dir/intake.xlsx"`. The command checks the amounts against Plan Inputs and identifies the entry to correct. This preview holds the Missouri base projection and market risk until the shared model can price each owner's transactions.
+
 The earlier Texas annual preview is a calculation workbook without a macro. Use it to reproduce the annual and live-trial comparison against the earlier CA/FL preview. Build both from the same fictional template.
 
 ```sh
