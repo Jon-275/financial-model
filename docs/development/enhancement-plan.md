@@ -125,6 +125,10 @@ from pages 1, 3 and 5 of that PDF. Excel for Windows remains unverified.
 | Independent benchmark reference | `e8e10b868a9bb1eeb73332ac04d0714fa004899a3bb4bf9f45963c6ae0aee786` |
 | Tagged example PDF | `3da6babfb617533b2163330edc775fec48f6e252e15abe4a678f68857750bd6c` |
 
+## Financial model audit
+
+The [audit remediation ledger](audit-remediation.md) tracks the v1.6.0 findings, implementation order, and evidence required to close each item.
+
 ## Next work
 
 1. Rehearse the California and Florida annual tax review before adding more states. Record effective years, agency sources, the checks that changed, and the maintainer who reviewed them. [Annual tax review](../annual-tax-review.md)
