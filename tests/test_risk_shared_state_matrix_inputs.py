@@ -7,6 +7,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from openpyxl import load_workbook
+from openpyxl.styles import Protection
 
 import input_order
 from six_state_release_matrix import CASES, digest, independent_result, stage, write_json
@@ -26,9 +27,21 @@ def synthetic_candidate(path: Path) -> None:
     risk = book.create_sheet('Risk_Settings')
     for row, value in ((31, 1), (32, 1), (33, .015), (34, .5), (35, -.02), (36, .1)):
         risk[f'B{row}'] = value
-    book.create_sheet('Asset_Allocation')['B6'] = .06
-    book.create_sheet('Risk_Trials')['B3'] = 0
-    book.create_sheet('State Details')
+    asset = book.create_sheet('Asset_Allocation')
+    asset['B6'] = .06
+    asset['B7'] = '=B6'
+    trial = book.create_sheet('Risk_Trials')
+    trial['B3'] = 0
+    details = book.create_sheet('State Details')
+    details['B37'] = 'Approved policy'
+    for sheet, addresses in ((risk, ('B29', 'B30', 'B32')), (asset, ('B6',)),
+                             (trial, ('B3',)), (details, ('E39',))):
+        sheet.protection.sheet = True
+        for address in addresses:
+            sheet[address].protection = Protection(locked=False)
+    for column in 'DEF':
+        for row in (8, 10, 12, 13, 53):
+            plan[input_order.ENTRIES[f'{column}{row}']].protection = Protection(locked=False)
     book.save(path)
     book.close()
 
@@ -51,6 +64,21 @@ def specification(candidate: Path) -> dict:
 
 
 class MatchedMatrixInputsTests(TestCase):
+    def test_rejects_editing_a_protected_state_literal(self) -> None:
+        """Do not let staging replace a fixed value presented as part of the state policy."""
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            candidate = root / 'candidate.xlsm'
+            synthetic_candidate(candidate)
+            spec = specification(candidate)
+            spec['cases']['mo-joint']['overrides']['State Details']['B37'] = 1
+            write_json(root / 'spec.json', spec)
+            with patch('six_state_release_matrix.check_native_package'), self.assertRaisesRegex(
+                ValueError, r'mo-joint.*State Details!B37.*editable'
+            ):
+                stage(candidate, root / 'spec.json', root / 'bundle')
+            self.assertFalse((root / 'bundle').exists())
+
     def test_shared_evidence_requires_the_independent_full_base(self) -> None:
         """Require the 43 cash years as well as complete saved trial coverage."""
         result = {'outcomes': 2033, 'ranked_histories': 3, 'compared_fields': 50000}

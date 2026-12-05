@@ -171,6 +171,38 @@ def verify_shared_households(bundle: Path, spec: dict) -> None:
                     raise ValueError(f'{name}: {key[0]}!{address} differs from the matched {profile} matrix.')
 
 
+def verify_shared_editor(candidate: Path, spec: dict) -> None:
+    """Allow the fixture writer to change only editable controls on the shared package."""
+    from shared_state_editable_layout import verify_layout
+
+    verify_layout(candidate)
+    proposed = {name: case_inputs(spec['seed'], name, case) for name, case in spec['cases'].items()}
+    sheets = {sheet for entries in proposed.values() for sheet, values in entries.items() if values}
+    editable = {}
+    with ZipFile(candidate) as archive:
+        parts = sheet_parts(archive)
+        formats = etree.fromstring(archive.read('xl/styles.xml')).find(q('cellXfs'))
+        if formats is None:
+            raise ValueError('The candidate needs its original editor formats.')
+        unlocked = {str(index) for index, style in enumerate(formats)
+                    if style.get('applyProtection') in ('true', '1')
+                    and (protection := style.find(q('protection'))) is not None
+                    and protection.get('locked') in ('false', '0')}
+        for sheet in sheets:
+            if sheet not in parts:
+                raise ValueError(f'The candidate does not have the {sheet} editor.')
+            root = etree.fromstring(archive.read(parts[sheet]))
+            protections = root.find(q('sheetProtection'))
+            protected = protections is not None and protections.get('sheet') in ('true', '1')
+            editable[sheet] = {cell.get('r') for cell in root.iter(q('c'))
+                               if cell.find(q('f')) is None and (not protected or cell.get('s', '0') in unlocked)}
+    for name, entries in proposed.items():
+        for sheet, values in entries.items():
+            if blocked := values.keys() - editable.get(sheet, set()):
+                address = min(blocked)
+                raise ValueError(f'{name}: {sheet}!{address} is not an editable literal input.')
+
+
 def equal_package(first: Path, second: Path) -> bool:
     """Compare every uncompressed package member without container timestamps."""
     with ZipFile(first) as left, ZipFile(second) as right:
@@ -197,9 +229,7 @@ def stage(candidate: Path, spec_file: Path, bundle: Path) -> None:
         raise ValueError('Use the exact reviewed macro-enabled workbook candidate.')
     check_native_package(candidate)
     if spec.get('fixture_mode') == SHARED_FIXTURE_MODE:
-        from shared_state_editable_layout import verify_layout
-
-        verify_layout(candidate)
+        verify_shared_editor(candidate, spec)
     if bundle.exists() or bundle.is_symlink():
         raise ValueError('Use a new qualification bundle path.')
     with TemporaryDirectory(dir=bundle.parent) as temporary:
@@ -222,9 +252,7 @@ def verified_fixture(bundle: Path, name: str) -> tuple[Path, dict]:
     """Check the exact tested inputs before running any workbook macro."""
     source, spec = candidate_and_spec(bundle)
     if spec.get('fixture_mode') == SHARED_FIXTURE_MODE:
-        from shared_state_editable_layout import verify_layout
-
-        verify_layout(source)
+        verify_shared_editor(source, spec)
         verify_shared_households(bundle, spec)
     fixture = bundle / name / 'input.xlsm'
     case = spec['cases'][name]
