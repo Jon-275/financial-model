@@ -118,6 +118,8 @@ class TaxResult:
     california_exemption_credit: float
     state_income_tax: float = 0.0
     kansas: KansasTaxQuote | None = None
+    federal_early_distribution_tax: float = 0.0
+    state_early_distribution_tax: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,6 +190,7 @@ class YearTax:
     tax_year: int | None = field(default=None, kw_only=True, compare=False, repr=False)
     filing_status: str | None = field(default=None, kw_only=True, compare=False, repr=False)
     senior_deduction_count: int | None = field(default=None, kw_only=True, compare=False, repr=False)
+    state_code: str | None = field(default=None, kw_only=True, compare=False, repr=False)
     california_exemption: CaliforniaExemptionPolicy | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
@@ -570,5 +573,6 @@ class TaxTables:
             tax_year=year if type(year) is int else None,
             filing_status=filing_status,
             senior_deduction_count=seniors,
+            state_code=self.state_policy.jurisdiction,
             california_exemption=california_exemption,
         )

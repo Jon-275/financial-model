@@ -1,9 +1,11 @@
 """Annual draw search shared by deterministic and risk-path projections."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from decimal import Decimal
 from math import isfinite
 
 from .california_funding import CashQuote, Cutoff, select_funding_cent
+from .early_ira_access import TraditionalIraAccess
 from .tax import TaxInputs, TaxResult, YearTax
 
 
@@ -47,7 +49,20 @@ class FundingResult:
 
 
 class _FundingSearch:
-    def __init__(self, tax: YearTax, income: TaxInputs, cash: FundingInputs):
+    def __init__(
+        self, tax: YearTax, income: TaxInputs, cash: FundingInputs, early_ira: TraditionalIraAccess | None = None,
+    ) -> None:
+        """Bind confirmed IRA access and price every dollar at the same additional rates."""
+        self.early_ira_rates = (0.0, 0.0)
+        if early_ira is not None:
+            if (early_ira.state != tax.state_code or early_ira.distribution_date.year != tax.tax_year
+                    or early_ira.balance != Decimal(str(cash.opening_traditional)) or cash.mandatory):
+                raise ValueError('Discretionary IRA access requires the matching state, year, balance, and no mandatory payment.')
+            if early_ira.state == 'CA' and early_ira.is_early and tax.california_exemption is None:
+                raise ValueError('Early California IRA access requires the dated California exemption policy.')
+            cash = replace(cash, traditional_available=float(early_ira.available_cash))
+            federal, state = early_ira.rates
+            self.early_ira_rates = float(federal), float(state)
         self.tax = tax
         self.income = income
         self.cash = cash
@@ -95,7 +110,12 @@ class _FundingSearch:
     def _quote(self, draw: float, convert: bool) -> tuple[float, float]:
         taxable, traditional, roth, conversion = self._draws(draw, convert)
         tax, magi = self.tax.cash_tax(self.income, traditional, conversion, taxable * self.gain_share)
-        return self._margin(taxable, traditional, roth, tax, self._credit(magi)), magi
+        return self._margin(taxable, traditional, roth, tax + self._early_ira_tax(traditional), self._credit(magi)), magi
+
+    def _early_ira_tax(self, traditional: float) -> float:
+        """Price the actual cash draw and leave taxable income and conversions alone."""
+        federal, state = self.early_ira_rates
+        return traditional * federal + traditional * state
 
     def _structural_nodes(self) -> list[float]:
         cash = self.cash
@@ -164,7 +184,7 @@ class _FundingSearch:
             self.income, traditional, conversion, taxable * self.gain_share,
         )
         return CashQuote(self._margin(taxable, traditional, roth, 0, 0),
-                         tax, self._credit(magi), magi, federal_agi)
+                         tax + self._early_ira_tax(traditional), self._credit(magi), magi, federal_agi)
 
     def _california_cutoffs(self) -> list[Cutoff]:
         """Translate Form 540 and Marketplace steps into candidate income tests."""
@@ -257,6 +277,11 @@ class _FundingSearch:
         taxable, traditional, roth, conversion = self._draws(upper, convert)
         realized = taxable * self.gain_share
         tax = self.tax.evaluate(self.income, traditional, conversion, realized)
+        early_federal, early_state = self.early_ira_rates
+        if early_federal or early_state:
+            tax = replace(tax, total_tax=tax.total_tax + self._early_ira_tax(traditional),
+                          federal_early_distribution_tax=traditional * early_federal,
+                          state_early_distribution_tax=traditional * early_state)
         credit = self._credit(tax.aca_magi)
         margin = self._margin(taxable, traditional, roth, tax.total_tax, credit)
         if cent_funded is not None:
@@ -269,12 +294,14 @@ class _FundingSearch:
 
 
 def solve_funding(
-    year_tax: YearTax, tax_inputs: TaxInputs, funding_inputs: FundingInputs, *, exact: bool = False
+    year_tax: YearTax, tax_inputs: TaxInputs, funding_inputs: FundingInputs, *,
+    exact: bool = False, early_ira: TraditionalIraAccess | None = None,
 ) -> FundingResult:
     """Choose the first feasible interval, then refine the annual cash balance.
 
     A regular projection skips a conversion when its cash need is infeasible.
     Conversion comparisons pass ``exact=True`` to retain the requested policy.
     Dated California opt-in pricing selects whole-cent requests.
+    Supply ``early_ira`` only for a confirmed, fully taxable traditional IRA.
     """
-    return _FundingSearch(year_tax, tax_inputs, funding_inputs).solve(exact)
+    return _FundingSearch(year_tax, tax_inputs, funding_inputs, early_ira).solve(exact)
