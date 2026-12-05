@@ -24,6 +24,7 @@ from contribution_policy import (
 
 
 SOCIAL_SECURITY_SOURCE = "https://www.ssa.gov/oact/cola/cbb.html"
+ANNUAL_PREVIEW_SCHEMA = 'retirement-dated-payroll-one-year-preview-v1'
 FEDERAL_HSA_WAGES_SOURCE = "https://www.irs.gov/publications/p15"
 FEDERAL_RETIREMENT_WAGES_SOURCE = (
     "https://www.irs.gov/retirement-plans/"

@@ -12,6 +12,8 @@ import oregon_combined_credit_search
 import oregon_sampled_cpi_comparison
 import oregon_state_details
 import state_catalog
+from payroll_worksheet import MONTHS as PAYROLL_MONTHS, QUOTE as PAYROLL_QUOTE
+from payroll_annual_workbook import INPUT_CELLS as PAYROLL_INPUTS, MONTH_CELLS as PAYROLL_MONTH_INPUTS
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
 from irmaa_history import HISTORY_CHECK_ROW, HISTORY_ENTRY_ROWS
 from plan_report import DOLLAR_VIEW_CELL
@@ -35,6 +37,10 @@ def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = Fals
                  with_kansas_invested_annual: bool = False, bound_oregon_credit: bool = False,
                  oregon_ira_editor: str | None = None) -> set[str]:
     """Return the editable coordinates for a worksheet in this package mode."""
+    if name == PAYROLL_QUOTE:
+        return set(PAYROLL_INPUTS)
+    if name == PAYROLL_MONTHS:
+        return set(PAYROLL_MONTH_INPUTS)
     if name in (oregon_combined_credit_quote.SHEET, oregon_combined_credit_path.QUOTE):
         if bound_oregon_credit:
             return set()

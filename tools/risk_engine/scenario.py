@@ -21,6 +21,7 @@ from release_workbook import RETIREMENT_INSTALL_MARKER, RETIREMENT_RECOVERY_MARK
 import irmaa_history
 import state_catalog
 import state_filing
+from payroll_policy import ANNUAL_PREVIEW_SCHEMA as PAYROLL_PREVIEW_SCHEMA
 from filing_profile import (
     HOUSEHOLD_COLUMN, HOUSEHOLD_LABEL, MARKET_DISABLED_REASON, PROFILE_ACTIVE_FORMULA, PROFILE_LABEL,
     PROFILE_ROW, SINGLE_DORMANT_INPUTS,
@@ -1241,6 +1242,9 @@ def read_state_runtime_scenario(raw: Workbook, cached: Workbook, workbook_sha256
 def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool = False,
           max_stress_age: int | None = None, allow_state_pilot: bool = False,
           native_state_runtime: bool = False, allow_state_filing_preview: bool = False) -> Scenario:
+    if ('Risk_Data' in raw.sheetnames
+            and raw['Risk_Data']['Z2'].value == PAYROLL_PREVIEW_SCHEMA):
+        _invalid('Risk_Data!Z2', 'the one-year payroll preview cannot produce a market run')
     if ('Risk_Data' in raw.sheetnames
             and raw['Risk_Data']['Z2'].value == state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA
             and raw['Risk_Data']['Z12'].value in (RETIREMENT_INSTALL_MARKER, RETIREMENT_RECOVERY_MARKER)):

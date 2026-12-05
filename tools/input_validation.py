@@ -6,6 +6,7 @@ from filing_profile import PROFILE_ROW as WORKBOOK_HOUSEHOLD_PROFILE_ROW
 from irmaa_history import HISTORY
 import oregon_state_details
 import state_catalog
+from payroll_worksheet import MONTHS as PAYROLL_MONTHS, QUOTE as PAYROLL_QUOTE
 from state_policy import (
     CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_BROKERAGE_FACTS_ROW, KANSAS_PREVIEW_INPUT_ROWS, WORKBOOK_JURISDICTION_ROW,
 )
@@ -118,9 +119,21 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
           with_oregon_state_details: bool = False, oregon_hours_only: bool = False,
           with_oregon_ira_credit: bool = False, with_kansas_brokerage: bool = False,
           with_shared_kansas: bool = False, with_kansas_invested_annual: bool = False,
-          oregon_ira_editor: str | None = None, group_oregon_coverage: bool = False) -> None:
+          oregon_ira_editor: str | None = None, group_oregon_coverage: bool = False,
+          with_dated_payroll: bool = False) -> None:
     """Attach the input rules for this worksheet and authored policy schema."""
     rules = RULES.get(name)
+    if name == 'Inputs' and with_dated_payroll:
+        opening_year = _between('B130', 2025, 2026, 'Enter 2025 or 2026 as the opening year.', whole=True)
+        rules = tuple(opening_year if rule[0] == 'B130' else rule for rule in rules)
+    if name == PAYROLL_QUOTE:
+        rules = (
+            ('C4', 'list', None, '"CA,FL,TX"', None, 'Choose CA, FL or TX.', False),
+            _between('C5', 2026, 2027, 'Enter the 2026 or 2027 payroll year.', whole=True),
+            ('C6', 'list', None, '"Single,Joint"', None, 'Choose Single or Joint.', False),
+        )
+    if name == PAYROLL_MONTHS:
+        rules = (_between('C8:D19', 0, 2, 'Enter 0, 1 or 2 for each month.', whole=True),)
     if name == oregon_state_details.SHEET:
         coverage = tuple(entry.visible for entry in oregon_state_details.ENTRIES if entry.canonical >= 160)
         continuation = tuple(entry.visible for entry in oregon_state_details.continuation_entries(oregon_ira_editor))
