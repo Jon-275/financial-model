@@ -2,13 +2,13 @@
 
 from collections import defaultdict
 from copy import deepcopy
-import json
 from pathlib import Path
 import sys
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from lxml import etree as E
 from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
+from workbook_plan import read_plan
 
 
 X = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
@@ -23,7 +23,8 @@ def pack(root):
     return E.tostring(root, encoding='UTF-8', xml_declaration=True, standalone=True)
 
 
-def author(plan, destination):
+def author(plan: dict, destination: Path, *, receipt: bytes | None = None) -> None:
+    """Write the authored OOXML parts and optional inter-stage plan receipt."""
     workbook = E.Element(f'{{{X}}}workbook', nsmap={None: X, 'r': R})
     sheets = E.SubElement(workbook, f'{{{X}}}sheets')
     relationships = E.Element(f'{{{P}}}Relationships', nsmap={None: P})
@@ -116,10 +117,13 @@ def author(plan, destination):
     })
     destination.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(destination, 'x', ZIP_DEFLATED, compresslevel=6) as output:
+        if receipt is not None:
+            output.comment = receipt
         for name, data in payloads.items():
             output.writestr(name, data)
 
 
 if __name__ == '__main__':
     plan_path, destination = map(Path, sys.argv[1:])
-    author(json.loads(plan_path.read_text()), destination)
+    plan = read_plan(plan_path)
+    author(plan.values, destination, receipt=plan.author_receipt)

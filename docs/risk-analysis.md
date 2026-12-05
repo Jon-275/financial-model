@@ -1,6 +1,6 @@
 # Market risk
 
-Use market risk to test whether the plan pays its bills when returns change. For scenario **3**, complete **Plan Inputs** and read the base result on **Summary** first. For a prepared Missouri example, keep its inputs and run from **Summary**. It shows market paths only.
+Use market risk to test whether the plan pays its bills when returns change. Check the [coverage for your state](model-guide.md#state-choices), then complete **Plan Inputs** in scenario **3** and read the base result on **Summary**. The prepared Missouri examples show market paths only and use the supplied figures.
 
 [Workbook guide](model-guide.md) · [How the Monte Carlo simulation works](model-methods.md#how-the-monte-carlo-simulation-works) · [Return assumptions](model-methods.md#market-returns-and-inflation)
 

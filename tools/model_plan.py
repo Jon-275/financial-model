@@ -5,7 +5,8 @@ from decimal import Decimal
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from pathlib import Path
-import json, sys
+import sys
+from workbook_plan import plan_digest, write_plan
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils.cell import get_column_letter as L, coordinate_from_string, column_index_from_string
 import dashboard
@@ -531,8 +532,10 @@ def _diagnostic_single_household(wb: Workbook, *, with_irmaa_history: bool = Fal
             put('Healthcare', address, active(6, f'IF({oregon_workbook.ACTIVE},{quote},{inherited})'))
 
 
-def reporting():
+def reporting() -> None:
+    """Write the base-plan metrics consumed by the Summary."""
     s='Summary'; h='Inputs!$B$70'; first='MAX(2,Inputs!$B$10-Inputs!$B$8+1)'
+    shortfalls = 'Projection!$BR$5:$BR$130'
     eligible=f'AND({h}>={first},MAX(Inputs!$B$8+1,Inputs!$B$10)<60)'
     target=f'INDEX(Cash_Flow!$H$5:$H$130,{first})+INDEX(Roth_Access!$T$5:$T$130,{first})'
     for a,x in {'B5':'=COUNTIF(Inputs!$H$8:$H$69,"VARIES")+COUNTIF(Inputs!$H$86:$H$98,"VARIES")',
@@ -541,7 +544,9 @@ def reporting():
         'A19':'Available bridge assets at retirement','B19':f'=IF({eligible},{target},"")',
         'C19':'Opening brokerage balance plus Roth funds available in the first bridge year. See Roth_Access.',
         'B25':'=IF(Inputs!$B$70=0,IF(Inputs!$B$71<>"OK",Inputs!$B$71,IF(Inputs!$B$84<>"OK",Inputs!$B$84,IF(Inputs!$B$99<>"OK",Inputs!$B$99,IF(Inputs!$B$125<>"OK","Check healthcare inputs",IF(Inputs!$B$129<>"OK",Inputs!$B$129,Inputs!$B$133))))),IF(COUNTIF(Healthcare!$T$6:$T$130,"Missing*")+COUNTIF(Healthcare!$T$6:$T$130,"Confirm*")>0,"Check healthcare inputs",IF(COUNTIF(Cash_Flow!$AM$5:$AM$130,"OK")<>Inputs!$B$70,"Check funding calculation",IF(MAX(Projection!$BR$5:$BR$130)<0.01,"YES","NO - cash shortfall"))))',
-        'B26':'=IF(B25="YES","None",IF(B25="NO - cash shortfall",_xlfn.MINIFS(Projection!$B$5:$B$130,Projection!$BR$5:$BR$130,">="&0.01),""))',
+        'B26':('=IF(B25="YES","None",IF(B25="NO - cash shortfall",'
+               f'INDEX(Projection!$B$5:$B$130,MATCH(TRUE(),INDEX(IF(ISNUMBER({shortfalls}),'
+               f'{shortfalls}>=0.01,FALSE()),0),0)),""))'),
         'C25':'Checks required spending and tax in each working and retirement year.',
         'A33':'Opening Roth account type','B33':'=IF(Inputs!$B$70=0,"",IF(Inputs!$B$28=2,"Workplace Roth","Roth IRA"))',
         'C33':'New Roth IRA savings and conversions are tracked separately by owner.',
@@ -957,6 +962,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
 def main() -> None:
     """Compile a plan for the workbook packager."""
     options = _arguments()
+    template_sha256 = plan_digest(options.source)
     wb=load_workbook(options.source,data_only=False)
     if any(s in wb.sheetnames for s in MODULES): raise SystemExit('Use the pre-phase-1 horizon workbook as the build baseline.')
     m=sys.modules[__name__]
@@ -1531,8 +1537,10 @@ def main() -> None:
     order = workbook_layout.sheet_order(
         [s for s in wb.sheetnames if s not in risk_cleanup.LEGACY_SHEETS] + MODULES + extra_sheets,
     )
-    options.output.write_text(json.dumps({'order':order,'cells':cells,'styles':styles,'shared':shared,
-                                         'native_names':getattr(m,'native_names',{})},separators=(',',':')))
+    if plan_digest(options.source) != template_sha256:
+        raise ValueError('The workbook template changed while the plan was compiling.')
+    write_plan(options.output, {'order': order, 'cells': cells, 'styles': styles, 'shared': shared,
+                                'native_names': getattr(m, 'native_names', {})}, template_sha256)
     print('Authored cells by module:',{s:len(c) for s,c in cells.items()})
 
 if __name__=='__main__': main()
