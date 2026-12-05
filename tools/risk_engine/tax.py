@@ -126,18 +126,21 @@ class _Brackets:
     floors: tuple[float, ...]
     rates: tuple[float, ...]
     bases: tuple[float, ...]
+    rate_steps: tuple[Decimal, ...] = field(compare=False, repr=False)
 
     @classmethod
     def from_slopes(cls, floors: tuple[float, ...], slopes: tuple[float, ...]) -> "_Brackets":
         """Accumulate the workbook's incremental slopes at the bracket floors."""
         if floors[0] != 0 or any(a > b for a, b in zip(floors, floors[1:])):
             raise ValueError("Tax bracket floors must start at zero and ascend.")
+        # Exact funding needs the configured increments before float addition.
+        rate_steps = tuple(Decimal(str(slope)) for slope in slopes)
         rates = [slopes[0]]
         bases = [0.0]
         for lo, hi, slope in zip(floors, floors[1:], slopes[1:]):
             bases.append(bases[-1] + (hi - lo) * rates[-1])
             rates.append(rates[-1] + slope)
-        return cls(floors, tuple(rates), tuple(bases))
+        return cls(floors, tuple(rates), tuple(bases), rate_steps)
 
     def tax(self, amount: float) -> float:
         band = bisect_right(self.floors, amount) - 1
