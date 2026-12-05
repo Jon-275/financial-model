@@ -1676,6 +1676,8 @@ Use the [historical replay](../docs/development/six-state-mac-release-replay.md)
 
 Use one exact, reviewed `.xlsm` with fictional inputs for all 12 state and filing cases. Supply its SHA-256, the common seed and a spec with the cases `ca-single` through `mo-joint`. Each case needs a scenario `slot` from 1 to 3, a `verify` command array and any case-specific literal editor `overrides`. The tool replaces the `{saved}`, `{input}` and `{bundle}` arguments with the audited paths. Use a reviewed independent verifier that reports its actual comparison counts as the last line of JSON with keys `outcomes`, `ranked_histories` and `compared_fields`.
 
+For the [shared ordinary plans](../docs/development/shared-state-fixture-design.md), set `fixture_mode` to `shared-state-v1`. The stager checks that the candidate has the shared editor and compares the effective selected household inputs within each profile, even when the slots differ. Both profiles use the same asset and market settings. The verifier must also report `base_years` and `base_compared_fields` for all 43 cash years. Keep the archived release specs in their original format.
+
 ```sh
 PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py stage "$candidate" "$spec" "$bundle"
 PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py ready "$bundle" tx-single

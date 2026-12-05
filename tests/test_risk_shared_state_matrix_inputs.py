@@ -1,0 +1,94 @@
+"""Exercise the matched six-state matrix through its normal staging entry point."""
+
+from json import dumps
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+
+from openpyxl import load_workbook
+
+import input_order
+from six_state_release_matrix import CASES, digest, independent_result, stage, write_json
+from test_risk_shared_state_editable_layout import stage as stage_editor
+
+
+def synthetic_candidate(path: Path) -> None:
+    """Supply the physical inputs that ordinary shared qualification compares."""
+    baseline = path.with_suffix('.xlsx')
+    stage_editor(baseline)
+    book = load_workbook(baseline)
+    plan = book['Plan Inputs']
+    plan[input_order.ENTRIES['B130']] = 2026
+    for column in 'DEF':
+        for row, value in ((8, 62), (10, 67), (12, 96000), (13, .03), (53, 105)):
+            plan[input_order.ENTRIES[f'{column}{row}']] = value
+    risk = book.create_sheet('Risk_Settings')
+    for row, value in ((31, 1), (32, 1), (33, .015), (34, .5), (35, -.02), (36, .1)):
+        risk[f'B{row}'] = value
+    book.create_sheet('Asset_Allocation')['B6'] = .06
+    book.create_sheet('Risk_Trials')['B3'] = 0
+    book.create_sheet('State Details')
+    book.save(path)
+    book.close()
+
+
+def specification(candidate: Path) -> dict:
+    """Use one household per profile, including a cross-slot comparison."""
+    cases = {}
+    for name in CASES:
+        state, profile = name.split('-')
+        slot = 2 if state == 'mo' else 3
+        column = 'DEF'[slot - 1]
+        wages = 150000 if profile == 'joint' else 96000
+        cases[name] = {
+            'slot': slot,
+            'verify': ['comparison', '{saved}'],
+            'overrides': {'Plan Inputs': {input_order.ENTRIES[f'{column}12']: wages},
+                          'State Details': {f'{column}39': 90000} if state == 'mo' else {}},
+        }
+    return {'fixture_mode': 'shared-state-v1', 'candidate_sha256': digest(candidate), 'seed': 2026, 'cases': cases}
+
+
+class MatchedMatrixInputsTests(TestCase):
+    def test_shared_evidence_requires_the_independent_full_base(self) -> None:
+        """Require the 43 cash years as well as complete saved trial coverage."""
+        result = {'outcomes': 2033, 'ranked_histories': 3, 'compared_fields': 50000}
+        self.assertEqual(independent_result(dumps(result)), result)
+        with self.assertRaisesRegex(ValueError, 'all 43 years'):
+            independent_result(dumps(result), shared=True)
+        result.update(base_years=43, base_compared_fields=4200)
+        self.assertEqual(independent_result(dumps(result), shared=True), result)
+
+    def test_stages_matched_inputs_across_different_slots(self) -> None:
+        """Compare the selected scenario and keep legitimate state facts available."""
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            candidate = root / 'candidate.xlsm'
+            synthetic_candidate(candidate)
+            spec = root / 'spec.json'
+            write_json(spec, specification(candidate))
+            with patch('six_state_release_matrix.check_native_package'):
+                stage(candidate, spec, root / 'bundle')
+            self.assertTrue((root / 'bundle' / 'mo-joint' / 'input.xlsm').is_file())
+
+    def test_refuses_changes_to_effective_common_inputs_before_staging(self) -> None:
+        """Catch a state-specific change, a shortened plan, and a modified market tape."""
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            candidate = root / 'candidate.xlsm'
+            synthetic_candidate(candidate)
+            for tab, address, value in (('Plan Inputs', input_order.ENTRIES['F13'], .04),
+                                        ('Plan Inputs', input_order.ENTRIES['F53'], 95),
+                                        ('Risk_Settings', 'B32', 0),
+                                        ('Asset_Allocation', 'B6', .07)):
+                with self.subTest(tab=tab, address=address):
+                    spec = specification(candidate)
+                    spec['cases']['or-single']['overrides'].setdefault(tab, {})[address] = value
+                    spec_file = root / f'{address}.json'
+                    write_json(spec_file, spec)
+                    with patch('six_state_release_matrix.check_native_package'), self.assertRaisesRegex(
+                        ValueError, rf'or-single.*{tab}!{address}'
+                    ):
+                        stage(candidate, spec_file, root / 'bundle')
+                    self.assertFalse((root / 'bundle').exists())
