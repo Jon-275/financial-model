@@ -47,6 +47,7 @@ from state_policy import (
 )
 
 if TYPE_CHECKING:
+    from .missouri_editable_tax import MissouriAtParFacts
     from .owned_brokerage import BrokerageOwnership
     from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 
@@ -135,6 +136,7 @@ class Scenario:
     state_pilot: bool = False
     state_filing: bool = False
     brokerage_ownership: BrokerageOwnership | None = None
+    missouri_at_par: MissouriAtParFacts | None = None
 
     @property
     def tax_tables(self) -> Cells:

@@ -6,6 +6,7 @@ from math import isfinite
 
 from .cash_precision import decimal_sum
 from .funding_domain import CashQuote, FundingCutoff, Money, select_funding_cent
+from .missouri_editable_tax import MissouriAtParFacts, MissouriAtParQuote
 from .owned_brokerage import BrokerageOwnership, BrokerageSale
 from .tax import TaxInputs, TaxResult, YearTax
 
@@ -33,6 +34,7 @@ class FundingInputs:
     aca_fpl: float = 0.0
     opening_brokerage_basis: float | None = None
     brokerage_ownership: BrokerageOwnership | None = None
+    missouri_at_par: MissouriAtParFacts | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +51,13 @@ class FundingResult:
     tax: TaxResult
     status: str
     brokerage_sales: tuple[BrokerageSale, ...] = ()
+    state_income: tuple[Money, Money] | None = None
+    exact_tax_due: Decimal | None = None
+
+    @property
+    def total_tax(self) -> Money:
+        """Include a separately quoted state liability in the amount actually due."""
+        return self.tax.total_tax if self.exact_tax_due is None else self.exact_tax_due
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +74,8 @@ class _FundingSearch:
     def __init__(self, tax: YearTax, income: TaxInputs, cash: FundingInputs) -> None:
         """Load the annual cash facts and build common withdrawal breakpoints."""
         if cash.brokerage_ownership is None:
+            if cash.missouri_at_par is not None:
+                raise ValueError('Confirm actual brokerage ownership for the Missouri calculation.')
             money_fields = ('cash_income', 'required_spending', 'hsa_paid', 'opening_tax_payable')
             if any(isinstance(getattr(cash, field), Decimal) for field in money_fields):
                 # Pooled, unowned scenarios still use the released float convention.
@@ -83,11 +94,10 @@ class _FundingSearch:
         self.aca = cash.aca_actual > 0 and cash.aca_benchmark > 0 and cash.aca_fpl > 0
         self.conversion = cash.conversion_allowed and cash.requested_conversion > 0 and cash.opening_traditional > 0
         self.ownership = cash.brokerage_ownership
-        if self.ownership is not None:
-            self._require_owned_scope(self.ownership)
+        self.missouri_quote = self._check_owned_scope(self.ownership) if self.ownership is not None else None
 
-    def _require_owned_scope(self, ownership: BrokerageOwnership) -> None:
-        """Limit owned brokerage to a certified federal-only, zero-liability year."""
+    def _check_owned_scope(self, ownership: BrokerageOwnership) -> MissouriAtParQuote | None:
+        """Certify that the restricted owner's fiscal inputs stay fixed or tax free."""
         cash, income, tax = self.cash, self.income, self.tax
         opening = ownership.pool
         if (cash.taxable_available, cash.opening_brokerage_basis) != (float(opening.value), float(opening.basis)):
@@ -96,19 +106,28 @@ class _FundingSearch:
                                    cash.requested_conversion, cash.mandatory, cash.hsa_paid,
                                    cash.aca_actual, cash.aca_benchmark)):
             raise ValueError('This owned brokerage check requires brokerage-only funding without premium credits.')
+        if any((income.qualified_dividends, income.investment_interest, income.tax_exempt_interest,
+                income.social_security, income.hsa_contribution, income.payroll_tax,
+                income.sdi, income.opening_ca_loss)):
+            raise ValueError('This owned brokerage check requires zero benefits, payroll and brokerage yields.')
+        filers = 1 if tax.filing_status == 'Single' else 2
+        if tax.filing_status not in ('Single', 'MFJ') or len(ownership.accounts) != filers:
+            raise ValueError('Confirm each active owner of the brokerage accounts.')
+        if cash.missouri_at_par is not None:
+            if not isinstance(cash.missouri_at_par, MissouriAtParFacts):
+                raise ValueError('Supply the confirmed Missouri owner facts.')
+            if income.opening_federal_loss or any(account.value != account.basis for account in ownership.accounts):
+                raise ValueError('The Missouri quote preview requires each brokerage account at cost without loss carry.')
+            # Every sale returns basis. Fixed ordinary income therefore prices
+            # the same federal and state liability on the entire withdrawal interval.
+            return cash.missouri_at_par.quote(tax, income)
         # With no other income and nonnegative basis, sale proceeds bound the
         # largest possible AGI and AMT income on this account over the whole range.
         deductions = min(tax.federal_deduction, tax._amt_exemption, tax._amt_phaseout, tax._niit_threshold)
         if (tax._california is not None or tax._kansas_filers is not None or tax._sdi_rate
-                or cash.taxable_available > deductions):
+                or opening.value > Decimal(str(deductions)) or income.ordinary_income):
             raise ValueError('This owned brokerage check requires a federal-only, tax-free funding range.')
-        if any((income.ordinary_income, income.qualified_dividends, income.investment_interest,
-                income.tax_exempt_interest, income.social_security, income.hsa_contribution, income.payroll_tax,
-                income.sdi, income.opening_ca_loss)):
-            raise ValueError('This owned brokerage check requires zero outside income and brokerage yields.')
-        filers = 1 if tax.filing_status == 'Single' else 2
-        if tax.filing_status not in ('Single', 'MFJ') or len(ownership.accounts) != filers:
-            raise ValueError('Confirm each active owner of the brokerage accounts.')
+        return None
 
     def _brokerage_sale(self, request: Money, proceeds: float) -> tuple[float, tuple[BrokerageSale, ...]]:
         """Derive the candidate's realized gain from the actual owned sale."""
@@ -156,7 +175,7 @@ class _FundingSearch:
 
     def _cash_quote(
         self, draws: tuple[float, float, float], sales: tuple[BrokerageSale, ...],
-        tax: float, credit: float, magi: float, agi: float,
+        tax: Money, credit: float, magi: float, agi: float,
     ) -> CashQuote:
         """Score the exact owned proceeds or the released pooled cash calculation."""
         if sales:
@@ -175,6 +194,12 @@ class _FundingSearch:
         """Evaluate taxes and eligibility for one withdrawal and conversion."""
         taxable, traditional, roth, conversion = self._draws(float(draw), convert)
         realized, sales = self._brokerage_sale(draw, taxable)
+        if self.missouri_quote is not None:
+            if any(sale.realized_gain for sale in sales):
+                raise ValueError('An owned brokerage sale at cost cannot realize a gain or loss.')
+            candidate = self.missouri_quote
+            return self._cash_quote((taxable, traditional, roth), sales, candidate.total_tax,
+                                    0., candidate.federal.aca_magi, candidate.federal.agi)
         tax, magi, federal_agi = self.tax.cash_tax_and_income(
             self.income, traditional, conversion, realized,
         )
@@ -326,9 +351,18 @@ class _FundingSearch:
         """Record the final taxes, funding amounts and verified cash status."""
         taxable, traditional, roth, conversion = self._draws(float(selected.draw), convert)
         realized, sales = self._brokerage_sale(selected.draw, taxable)
-        tax = self.tax.evaluate(self.income, traditional, conversion, realized)
-        credit = self._credit(tax.aca_magi)
-        posted = self._cash_quote((taxable, traditional, roth), sales, tax.total_tax, credit, tax.aca_magi, tax.agi)
+        state_income = None
+        exact_tax_due = None
+        if self.missouri_quote is None:
+            tax = self.tax.evaluate(self.income, traditional, conversion, realized)
+            credit = self._credit(tax.aca_magi)
+            total_tax = tax.total_tax
+        else:
+            candidate = self.missouri_quote
+            tax, credit = candidate.federal, 0.
+            exact_tax_due = total_tax = candidate.total_tax
+            state_income = (candidate.state_taxable, candidate.state_due)
+        posted = self._cash_quote((taxable, traditional, roth), sales, total_tax, credit, tax.aca_magi, tax.agi)
         margin = posted.margin
         if certified:
             scored = self._score(selected.draw, convert)
@@ -340,7 +374,7 @@ class _FundingSearch:
         else:
             status = "Unfunded" if margin < -0.009999 else "Funded"
         return FundingResult(selected.draw, selected.lower, taxable, traditional, roth, conversion,
-                             realized, credit, margin, tax, status, sales)
+                             realized, credit, margin, tax, status, sales, state_income, exact_tax_due)
 
 
 def solve_funding(
