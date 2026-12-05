@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from openpyxl.utils.cell import absolute_coordinate
 
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
+import oregon_state_quote
 import published_tax
 import state_catalog
 import state_filing
@@ -87,6 +88,7 @@ class StateQuoteInputs:
     ref: Callable[[str], str]
     with_multi_state_policy: bool = False
     kansas_2027: KansasWorksheetInputs | None = None
+    oregon: oregon_state_quote.OregonWorksheetInputs | None = None
 
 
 def kansas_candidate_scope(p: Callable[[str], str], federal_loss: str, california_loss: str,
@@ -252,6 +254,7 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
     California quote includes its own capital and exemption calculations.
     Florida and Texas owe no state income tax. Keep the existing Kansas
     diagnostic on its checked schedule while its settlement is migrated.
+    The dated Oregon quote uses the same candidate's federal tax and credit.
     """
     def p(key: str) -> str:
         """Resolve a reference without changing its precedence in a formula."""
@@ -283,20 +286,24 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
     if inputs.with_multi_state_policy:
         formulas = {key: f'IF({_CALIFORNIA_ACTIVE},{formula},0)' for key, formula in formulas.items()}
     kansas = inputs.kansas_2027
-    if kansas is None:
-        return formulas
-    if inputs.with_multi_state_policy:
+    if kansas is not None and inputs.with_multi_state_policy:
         if not kansas.with_state_columns or kansas.planning_year is None:
             raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
         active = f'EXACT({kansas.jurisdiction},"KS")'
         for key, formula in _kansas_candidate_formulas(p, single, kansas).items():
             formulas[key] = f'IF({active},{formula},{formulas[key]})'
-        return formulas
-    return dict.fromkeys(formulas, '0') | _kansas_candidate_formulas(p, single, kansas)
+    elif kansas is not None:
+        formulas = dict.fromkeys(formulas, '0') | _kansas_candidate_formulas(p, single, kansas)
+    if oregon := inputs.oregon:
+        for key, formula in oregon_state_quote.quote_fields(oregon, inputs.ref).items():
+            existing = formulas.get(key, '""')
+            formulas[key] = f'IF({oregon.active},{formula},{existing})'
+    return formulas
 
 
 def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bool = False,
-                       kansas_2027: KansasWorksheetInputs | None = None) -> dict[str, str]:
+                       kansas_2027: KansasWorksheetInputs | None = None,
+                       oregon: oregon_state_quote.OregonWorksheetInputs | None = None) -> dict[str, str]:
     """Return formulas without '='. Caller resolves every key to a cell/expression.
 
     Existing Projection codes identify inputs and outputs. The extra keys are
@@ -333,7 +340,7 @@ def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bo
     amt_exemption = published_tax.indexed(f'IF({single},Tax_Tables!$B$174,Tax_Tables!$B$80)',f'IF({single},Tax_Tables!$B$236,Tax_Tables!$B$235)',year,idx)
     amt_phaseout = published_tax.indexed(f'IF({single},Tax_Tables!$B$175,Tax_Tables!$B$81)',f'IF({single},Tax_Tables!$B$238,Tax_Tables!$B$237)',year,idx)
     net_investment = f'MAX(0,SUM({p("AC")},{dividends},{fed_cap}))'
-    state = state_quote_v1(StateQuoteInputs(ref, with_multi_state_policy, kansas_2027))
+    state = state_quote_v1(StateQuoteInputs(ref, with_multi_state_policy, kansas_2027, oregon))
     tax_exempt_interest = p('AG')
     common_tax = f'{ordinary_tax},{p("AO")},{p("AP")},{p("AQ")},{p("AR")}'
     total_tax = f'SUM({common_tax},{p("AT")},{p("AU")})'
