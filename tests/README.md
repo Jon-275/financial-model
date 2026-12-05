@@ -1685,6 +1685,12 @@ PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py ready "$bundle"
 
 For every case, open its pinned disposable input in isolated Mac Excel, run 1,000 pairs and all 33 stresses, save, close and reopen. Record the selected scenario, state, filing, pair count, seed, current and complete status, outcome count and three ranked IDs as one value per line in `before.txt` and `reopened.txt`. Save the reopened copy as `reopened.xlsm` and record the exact input and saved SHA-256, Excel build and elapsed macro seconds as `input_sha256`, `saved_sha256`, `excel_build` and `seconds` in `native.json`. The audit checks the staged build, reopened values, trial IDs, VBA source, rankings, and independent financial comparison.
 
+For a staged shared-state bundle, the Mac session command performs the run, save and reopen and records those files. Choose a case such as `ca-single` and start with an isolated Excel session with no open workbooks. Run the independent audit as the next step. [Mac session command](shared_state_mac.py)
+
+```sh
+python3 tests/shared_state_mac.py "$bundle" ca-single
+```
+
 ```sh
 PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py audit "$bundle" tx-single
 PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py verify-matrix "$bundle"
