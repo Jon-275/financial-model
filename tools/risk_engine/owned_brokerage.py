@@ -92,6 +92,8 @@ class BrokerageOwnership:
             proceeds = first if owner == self.first_owner else decimal_sum(request, first.copy_negate())
             if proceeds == account.value:
                 basis_removed = account.basis
+            elif account.value == account.basis:
+                basis_removed = proceeds
             else:
                 basis_removed = partial_basis(proceeds, account.basis, account.value)
             sales.append(BrokerageSale(proceeds, basis_removed))
