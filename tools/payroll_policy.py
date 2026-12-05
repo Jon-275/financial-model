@@ -108,6 +108,8 @@ class PayrollEarnerRequest:
                 raise ValueError("Available workplace deferral pay cannot exceed gross cash wages.")
             if workplace.committed_additions_cents:
                 raise ValueError("Classify other workplace additions before using them in payroll.")
+            if workplace.fixed_employer_traditional_cents is not None:
+                raise ValueError("Confirmed fixed employer deposits require a verified annual posting.")
         if hsa is not None and hsa.eligible_payroll_cents > gross:
             raise ValueError("Eligible HSA payroll cannot exceed gross cash wages.")
         age = self.confirmed_age_at_year_end

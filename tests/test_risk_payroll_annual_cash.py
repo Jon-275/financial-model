@@ -3,7 +3,9 @@
 from dataclasses import replace
 from unittest import TestCase
 
-from contribution_policy import HSACoverage, HSAContributionRequest, HSAMonth, WorkplaceContributionRequest
+from contribution_policy import (
+    HSACoverage, HSAContributionRequest, HSAMonth, WorkplaceContributionRequest, quote_workplace,
+)
 from filing_profile import PROFILE_ROW
 from legacy_risk_fixture import legacy_risk_fixture
 from payroll_policy import CaliforniaMatchSDI, PayrollEarnerRequest, PayrollReturnQuote, quote_payroll_return
@@ -59,6 +61,20 @@ class AnnualPayrollCashTests(TestCase):
         for schedule in ({}, {self.year: self.make_quote(9_832_501)}, {self.year: self.make_quote(california=False)}):
             with self.subTest(schedule=schedule), self.assertRaises(ValueError):
                 AnnualModel(self.scenario, confirmed_payroll=schedule)
+
+    def test_annual_payroll_withholds_fixed_employer_quote_without_its_posting_rule(self) -> None:
+        """Reject a supplied fixed-deposit quote before it can be omitted from the account."""
+        wages = 9_832_500
+        workplace = WorkplaceContributionRequest(
+            age_at_year_end=36, compensation_cents=wages, available_pay_cents=wages,
+            traditional_requested_cents=612_000,
+        )
+        request = PayrollEarnerRequest(gross_cash_wages_cents=wages, workplace=workplace)
+        payroll = quote_payroll_return(self.year, 'Single', request, california=True)
+        fixed = quote_workplace(self.year, replace(workplace, fixed_employer_traditional_cents=204_000))
+        receipt = replace(payroll, primary=replace(payroll.primary, workplace=fixed))
+        with self.assertRaisesRegex(ValueError, 'verified annual posting'):
+            AnnualModel(self.scenario, confirmed_payroll={self.year: receipt})
 
     def test_annual_payroll_refuses_a_catch_up_quote_for_a_different_age(self) -> None:
         """A matching year and gross pay do not make an older owner's quote current."""

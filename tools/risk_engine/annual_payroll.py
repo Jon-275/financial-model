@@ -49,6 +49,8 @@ class AnnualPay:
         contributions = [earner.workplace for earner in owners if earner.workplace is not None]
         if any(item.committed_additions_cents for item in contributions):
             raise ValueError('Payroll must classify existing committed contributions before posting them.')
+        if any(item.fixed_employer_traditional_cents is not None for item in contributions):
+            raise ValueError('Confirmed fixed employer deposits require a verified annual posting.')
         federal = sum(earner.federal_income_wages_cents for earner in owners)
         ordinary = federal - quote.federal_direct_hsa_deduction_cents
         california = sum(earner.california_pit_wages_cents or 0 for earner in owners)

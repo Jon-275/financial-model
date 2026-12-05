@@ -49,6 +49,68 @@ class PublishedContributionTests(unittest.TestCase):
 
 
 class WorkplaceContributionTests(unittest.TestCase):
+    def test_confirmed_fixed_employer_deposits_remain_separate_from_employee_pay(self) -> None:
+        fixture = (
+            ("Single base", 63, 9_888_000, 612_000, 204_000),
+            ("Joint base primary", 63, 9_270_000, 612_000, 204_000),
+            ("Joint base spouse", 61, 6_180_000, 306_000, 122_400),
+            ("Single selected stress", 63, 9_888_000, 624_000, 208_000),
+            ("Joint selected stress primary", 63, 9_270_000, 624_000, 208_000),
+            ("Joint selected stress spouse", 61, 6_180_000, 312_000, 124_800),
+        )
+        for case, age, compensation, employee, employer in fixture:
+            with self.subTest(case=case):
+                request = replace(
+                    WORKPLACE, age_at_year_end=age, compensation_cents=compensation, available_pay_cents=compensation,
+                    traditional_requested_cents=employee, fixed_employer_traditional_cents=employer,
+                )
+                quote = quote_workplace(2027, request)
+                self.assertEqual(quote.employee_traditional_cents, employee)
+                self.assertEqual(quote.employee_pay_reduction_cents, employee)
+                self.assertEqual(quote.fixed_employer_traditional_cents, employer)
+                self.assertEqual(quote.employer_match_cents, 0)
+                self.assertEqual(quote.annual_additions_cents, employee + employer)
+                changed = quote_workplace(2027, replace(request, traditional_requested_cents=employee + 102_000))
+                self.assertEqual(changed.fixed_employer_traditional_cents, employer)
+                self.assertEqual(changed.employee_pay_reduction_cents, employee + 102_000)
+
+    def test_fixed_employer_deposit_reserves_capacity_under_both_additions_limits(self) -> None:
+        for compensation, employer, employee, limit in (
+            (9_888_000, 7_140_000, 360_000, 7_500_000),
+            (800_000, 700_000, 100_000, 800_000),
+        ):
+            with self.subTest(compensation=compensation):
+                request = replace(
+                    WORKPLACE, compensation_cents=compensation, available_pay_cents=compensation,
+                    traditional_requested_cents=612_000, fixed_employer_traditional_cents=employer,
+                )
+                quote = quote_workplace(2027, request)
+                self.assertEqual(quote.annual_additions_cents, limit)
+                self.assertEqual(quote.employee_traditional_cents, employee)
+                self.assertEqual(quote.unaccepted_traditional_cents, 612_000 - employee)
+                self.assertEqual(quote.fixed_employer_traditional_cents, employer)
+                only_employer = quote_workplace(2027, replace(request, traditional_requested_cents=0))
+                self.assertEqual(only_employer.annual_additions_cents, employer)
+                self.assertEqual(only_employer.employee_pay_reduction_cents, 0)
+                with self.assertRaisesRegex(ValueError, "Confirmed fixed employer deposit exceeds"):
+                    quote_workplace(2027, replace(request, fixed_employer_traditional_cents=limit + 1))
+                with self.assertRaisesRegex(ValueError, "Confirmed fixed employer deposit exceeds"):
+                    quote_workplace(2027, replace(request, committed_additions_cents=limit - employer + 1))
+
+    def test_fixed_employer_deposit_distinguishes_confirmed_zero_and_refuses_a_match(self) -> None:
+        self.assertIsNone(quote_workplace(2027, WORKPLACE).fixed_employer_traditional_cents)
+        request = replace(WORKPLACE, fixed_employer_traditional_cents=0)
+        self.assertEqual(quote_workplace(2027, request).fixed_employer_traditional_cents, 0)
+        for value in (-1, True, 1.25):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "fixed employer deposit"):
+                replace(request, fixed_employer_traditional_cents=value)
+        for field, value in (
+            ("match_rate_bps", 1), ("match_pay_share_bps", 1),
+            ("match_eligible_compensation_cents", 0), ("match_catch_up", True),
+        ):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "with rate-based matching"):
+                replace(request, **{field: value})
+
     def test_matching_rate_above_full_match_respects_pay_share(self) -> None:
         """The match multiplier may exceed 100% of the matched deferral."""
         request = replace(WORKPLACE, traditional_requested_cents=900_000,
