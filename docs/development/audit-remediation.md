@@ -4,7 +4,44 @@ Started December 4, 2026. Use the published [v1.6.0 release](../releases/v1.6.0.
 
 ## Scope and assumptions
 
-Oregon's ordinary and dated Marketplace-to-Medicare routes have different limits. Kansas's restricted coverage and nominal state forecast are separate issues. Missouri v1.6.0 has prepared market examples. [Editable Missouri](enhancement-plan.md) remains a separate qualification. Apply the published federal payroll treatment for eligible HSA contributions and preserve the applicable California treatment. Budget healthcare estimates and deterministic horizons need visible labels. Detailed healthcare already checks the applicable historical returns.
+Oregon's ordinary and dated Marketplace-to-Medicare routes have different limits. Kansas's restricted coverage and nominal state forecast are separate issues. Missouri v1.6.0 has prepared market examples. The [shared state plan](#one-model-for-all-six-states) addresses these differences. Apply the published federal payroll treatment for eligible HSA contributions and preserve the applicable California treatment. Budget healthcare estimates and deterministic horizons need visible labels. Detailed healthcare already checks the applicable historical returns.
+
+## One model for all six states
+
+The [design PR](https://github.com/Jon-275/financial-model/pull/361) records the calculation design, the dated policy and forecast design, and the proposed matched fixtures. Review the exact revision before building. The workbook changes remain in qualification.
+
+### What the review missed
+
+California was the original projection. Florida and Texas share it and supply their own state policy. Kansas carried forward checks from its invested-brokerage preview. Oregon's early dated preview and later credit route kept different limits. The release kept these limits when it added both states to the dropdown. The Missouri release explicitly approved and imported two example calculations, including 186 Single and 190 Joint worksheets, while editable Missouri cash and taxes were in development. The tax laws do require some additional inputs, such as Oregon hours and income by spouse in Missouri. [Expansion sequence](state-expansion-plan.md#build-in-this-order) · [Missouri integration](https://github.com/Jon-275/financial-model/pull/325) · [Release scope](../releases/v1.6.0.md)
+
+The review and Mac evidence established that the agreed fictional cases calculated and reopened. The acceptance check required Missouri to be fixed in scenarios 1 and 2 and excluded it from editable scenario 3. Oregon and Kansas fixtures used assumptions that met the restrictions. An Oregon design review had called for a common annual and market calculation, but the release did not require proof that the recommendation had been implemented. The council should have challenged the gap between the tested cases and the public claim. [Released acceptance check](https://github.com/Jon-275/financial-model/blob/fbf058e8/tests/six_state_workbook_acceptance.py#L69-L119) · [Mac matrix](state-expansion-plan.md#recovery-candidate-mac-qualification)
+
+### Calculation flow
+
+1. **Resolve the plan once.** Read the active household, dates, accounts, and state. Resolve the state and filing profile to a dated tax policy. Read only the extra state facts that policy uses. A different state must use the same Plan Inputs, projection, withdrawal order, and market controls. When facts required by the selected policy are missing, identify the fact on the input page and withhold the affected result.
+2. **Settle each year once.** Compute wages, benefits, eligible contributions, payroll, healthcare, required distributions, and spending under the shared annual rules. Price a proposed draw using its taxable amount, basis, gains, owner, and federal and state tax effects. Tax and premium changes can move the first affordable draw. The state supplies its quote and any thresholds that change it. The shared search owns selection, payments, account changes, basis, loss carry, unpaid bills, and closing balances.
+3. **Use the same settlement in market risk.** Apply the selected returns and inflation path to the common annual calculation. Keep one trial dispatcher, one result schema, and one publish step. Tax checks may carry state-specific evidence through the common result. A change to the state, policy, or relevant inputs invalidates the current result. A failed or incomplete run retains the previous batch for inspection.
+4. **Report the same result.** Summary, Annual Detail, and the PDF read the selected plan's settled cash and tax values. Show the tax policy year and any forecast basis. Keep the Missouri example calculations as regression fixtures outside the released workbook.
+
+### Delivery and exit checks
+
+| Work | Evidence required to close | Status |
+| --- | --- | --- |
+| Specify the shared tax policy and settlement inputs | Dated tax facts, a typed quote and thresholds, and common annual, trial, and saved output fields. Compare existing California, Florida, and Texas results before moving any state route. | Design in review |
+| Restore ordinary Kansas inputs | Reconcile wage growth, contributions and match, Roth balances and conversions, detailed healthcare, and lifetime cash in both the annual and trial paths. Verify the state forecast separately against dated sources. Remove each workbook restriction when its base and market paths pass. | Design in review |
+| Restore ordinary Oregon inputs | Reconcile invested brokerage, basis and signed gains, Social Security, Roth, contributions, normal retirement dates and withdrawal order, and both covered credits with the Marketplace-to-Medicare transition. Preserve worker payroll inputs only when tax depends on them. | Design in review |
+| Qualify the editable Missouri route | Reconcile the edited Single Mac run, reopen it, and qualify Joint with unequal spouse income and balances. Both plans must use the common controls and settle the base and market years. Check the release contains no prepared Missouri worksheet banks. [Qualification evidence](missouri-editable-pilot-evidence.md) | In progress |
+| Publish the six-state model | One package and default runner pass the state-switch tests, a matched twelve-case Mac matrix, and the existing release checks. Publish the workbook, PDF, previews, and guides from that verified build. | Planned |
+
+Use a matched fictional Single plan and Joint plan. Hold all shared inputs and market settings constant, supply any required state facts, and switch the state through all six choices. Include wage growth, savings and employer match, invested brokerage with basis, benefits, and retirement after the previous Oregon cutoff. Compare dated state and federal tax, healthcare, the selected draw, basis, unpaid bills, and every closing account against the independent calculation. Verify Florida and Texas agree under matched assumptions. Include focused cases at a state tax or credit threshold, a mid-plan income change, and both years of a healthcare transition.
+
+Check a state switch after a saved market run. It must hide the previous result and retain its data until a new run succeeds. Check the same workbook after saving and reopening it in Mac Excel. Finish with all 1,000 pairs and 33 named stresses for each state and filing profile. Track every change to the released worksheet inventory and reject duplicate projection or example banks. The release notes must describe what the published workbook lets users do.
+
+### Design review and implementation verification
+
+Review and merge the design in a design-only PR before changing production code. The financial reviewer challenges the dated rules, calculation order, and expected cash and tax changes. The workbook reviewer checks that the design keeps one projection, one withdrawal search, and one market runner. The independent reviewer specifies common inputs and adverse cases that would expose a disabled feature or an alternate calculation. Record agreed decisions, verification criteria, and the reviewed revision. Review material design changes before implementing them. [Review process](https://github.com/Jon-275/financial-model/pull/360)
+
+In each implementation PR, link the reviewed revision and show which evidence satisfies each design criterion. The independent reviewer traces the exact built package from the dropdown through annual cash, a selected market trial, and the report. Check equivalent inputs, tax boundaries, failing cases, and worksheet inventory. Use the existing required workbook check for the runtime evidence that can be reproduced in CI and the Mac release evidence for native behavior. Keep the v1.6.0 replay tied to its published checksum. Record each unmet criterion as a release blocker with an owner.
 
 ## Work and exit evidence
 
@@ -22,7 +59,7 @@ Oregon's ordinary and dated Marketplace-to-Medicare routes have different limits
 | Distinguish unpaid bills and financing | Funding engineer | Reconcile tax payable, arrears and optional borrowing with explicit interest and repayment. Verify a crash, depletion, recovery and repayment. | In progress |
 | Model each adult and either survivor | Household policy reviewer | Separate work and claim dates, account ownership, Roth IRA and workplace assets, required distributions, and death-year and later filing. Verify either survivor and the applicable own, spousal and survivor benefits. | In progress |
 | Improve Medicare, Marketplace and long-term care | Healthcare reviewer | Budget estimates are labeled. Detailed coverage uses dated return income and status and rejects a missing applicable lookback. Verify staggered enrollment, conversions, coverage transitions and long-term care for either person. | In progress |
-| Extend Oregon and Kansas scope | State policy reviewers | Qualify each additional account, income, saving and coverage combination in both base and market. Preserve checks for remaining unsupported inputs. | In progress |
+| Unify the six state routes | State policy and workbook reviewers | Meet the [shared state calculation and release checks](#one-model-for-all-six-states). | In progress |
 | Share inflation paths across runtimes | Model engineer | Match fixed and variable paths in Excel, VBA and Python for cash, taxes, medical prices and purchasing power. Include deflation and distinct state indexing. | In progress |
 | Calibrate market risk displays and defaults | Model risk reviewer | Report conditional horizons at 95, 100 and 105 and guardrail usage. Compare fixed and variable inflation, sequence stresses and one sourced return model alternative before changing defaults. | In progress |
 | Migrate formula and VBA generation | Workbook engineer | Versioned input, policy and output contracts. Move one module at a time to explicit generation and replay formulas, run states and financial results. Preserve source fingerprints and independent calculations. | In progress |
