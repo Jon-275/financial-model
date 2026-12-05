@@ -58,3 +58,18 @@ class AnnualPayrollCashTests(TestCase):
         for schedule in ({}, {self.year: self.make_quote(9_832_501)}, {self.year: self.make_quote(california=False)}):
             with self.subTest(schedule=schedule), self.assertRaises(ValueError):
                 AnnualModel(self.scenario, confirmed_payroll=schedule)
+
+    def test_first_workplace_roth_deposit_starts_the_owners_clock(self) -> None:
+        """Unlock new Roth savings on the confirmed eligible year and maintain unknown history."""
+        for opening, expected in ((0, self.year), (100, None)):
+            with self.subTest(opening=opening):
+                scenario = replace(self.scenario, inputs={**self.scenario.inputs, 93: 0, 95: 60},
+                                   opening_roth={**self.scenario.opening_roth, 'AK': opening})
+                model = AnnualModel(scenario, confirmed_payroll={self.year: self.make_quote()})
+                state = model._opening_state()
+                period = model.periods[0]
+                model._advance(state, period, (0, 0, 0, 0), 0, False)
+                self.assertEqual(state.first_workplace_roth_year[0], expected)
+                aged = replace(period, age=60, working=False)
+                self.assertEqual(model._roth_access(state, aged, self.year + 4)[1][2], 0)
+                self.assertEqual(model._roth_access(state, aged, self.year + 5)[1][2], 5500 if not opening else 0)

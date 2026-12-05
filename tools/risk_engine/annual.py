@@ -38,6 +38,7 @@ class State:
     cumulative_unpaid_spending: float = 0
     sepp_balance: float = 0
     conversion_history: list = field(default_factory=list)
+    first_workplace_roth_year: tuple[int | None, int | None] | None = None
 
     @property
     def balance(self):
@@ -184,10 +185,15 @@ class AnnualModel:
         p, r = self.scenario.opening_projection, self.scenario.opening_roth
         lookback = ((self.inputs[122], self.inputs[123]) if self.detailed_health
                     else (p['AK'] + p['AG'],) * 2)
+        workplace_years = None
+        if self.confirmed_payroll:
+            first, second = (int(self.inputs[row]) for row in (93, 94))
+            workplace_years = (first or (None if r['AK'] else 0), second or (None if r['AL'] else 0))
         return State(p['BC'], p['BD'], p['BE'], p['BG'],
                      tuple(r[c] for c in ('AI', 'AJ', 'AK', 'AL')),
                      (r['AC'], r['AD']), (r['AE'], r['AF']), (r['AG'], r['AH']),
-                     (int(r['N']), int(r['O'])), p['BW'], p['BY'], lookback)
+                     (int(r['N']), int(r['O'])), p['BW'], p['BY'], lookback,
+                     first_workplace_roth_year=workplace_years)
 
     def _period(self, row):
         i, p, h = self.inputs, row.projection, row.health
@@ -287,9 +293,10 @@ class AnnualModel:
             for j, age in enumerate(ages)
         )
         i = self.inputs
+        workplace_years = state.first_workplace_roth_year or (i[93], i[94])
         workplace = tuple(
             state.roth[j + 2] if max(60, i[95 + j]) <= age and i[95 + j] < 126
-            and 0 < i[93 + j] <= year - 5 else 0
+            and workplace_years[j] is not None and 0 < workplace_years[j] <= year - 5 else 0
             for j, age in enumerate(ages)
         )
         return seasoned, ira + workplace
@@ -423,6 +430,12 @@ class AnnualModel:
             max(0, opening + saving + conversion - draw) * (1 + rates[2])
             for opening, saving, conversion, draw in zip(state.roth, saved + workplace_roth, converted + (0, 0), paid_roth)
         )
+        if state.first_workplace_roth_year is not None:
+            first, second = state.first_workplace_roth_year
+            state.first_workplace_roth_year = (
+                year if first == 0 and workplace_roth[0] else first,
+                year if second == 0 and workplace_roth[1] else second,
+            )
         first_ira_year = state.first_ira_year
         state.first_ira_year = tuple(first_ira_year[j] or (year if saved[j] + converted[j] > 0 else 0)
                                      for j in range(2))
