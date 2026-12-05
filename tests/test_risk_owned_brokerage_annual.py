@@ -1,7 +1,7 @@
 """Tie each selected brokerage sale and cost basis to its shared annual owner."""
 
 from dataclasses import replace
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from pathlib import Path
 from unittest import TestCase
 
@@ -154,6 +154,33 @@ class OwnedBrokerageAnnualTests(TestCase):
         comparable = replace(request, cash_income=D(1), required_spending=D('10.005'),
                              hsa_paid=D(0), opening_tax_payable=D('.2'))
         self.assertEqual(solve_funding(year, TaxInputs(0), comparable), solve_funding(year, TaxInputs(0), request))
+
+    def test_exact_pool_and_exhaustion_survive_a_differently_scaled_owner_balance(self) -> None:
+        """Neither ambient Decimal precision nor an owner deposit can conceal an overdraw."""
+        second = D('1.000000000000000000000000006')
+        exact = D('11.000000000000000000000000006')
+        owned = BrokerageOwnership((BrokerageAmounts(D(10), D(10)), BrokerageAmounts(second, second)),
+                                   first_owner=1, deposit_owner=2)
+        with localcontext() as caller:
+            caller.prec = 6
+            self.assertEqual(owned.pool, BrokerageAmounts(exact, exact))
+            sale = owned.propose(exact)
+            self.assertEqual(sale, (BrokerageSale(D(10), D(10)), BrokerageSale(second, second)))
+            self.assertEqual(owned.post(sale, 0, D(20)).closing,
+                             (BrokerageAmounts(D(0), D(0)), BrokerageAmounts(D(20), D(20))))
+            year = NativeAnnualModel(self.scenario).periods[0].year_tax
+            request = FundingInputs(
+                0, D('11.000000000000000000000000007'), 0, 0, 11, 0, 0, 0, 0, 0, 1, 0, 1, False,
+                opening_brokerage_basis=11, brokerage_ownership=owned,
+            )
+            priced = solve_funding(year, TaxInputs(0), request)
+            self.assertEqual((priced.requested_draw, priced.margin, priced.status),
+                             (exact, D('-0.000000000000000000000000001'), 'Unfunded'))
+        forged = (sale[0], BrokerageSale(D('1.00000000000000000000000001'), second))
+        with self.assertRaisesRegex(ValueError, 'owner.*opening'):
+            owned.post(forged, 0, D(20))
+        with self.assertRaisesRegex(ValueError, 'opening'):
+            owned.propose(D('11.00000000000000000000000001'))
 
     def test_reverses_order_and_refuses_an_unconfirmed_pool_or_yield(self) -> None:
         """Change the proposed owner without inventing a different pooling rule."""

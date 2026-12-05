@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 from math import isfinite
 
+from .cash_precision import decimal_product, decimal_sum, partial_basis
+
 
 def _nonnegative_decimals(*amounts: Decimal) -> bool:
     """Check typed dollar values before they can affect owned assets."""
@@ -38,7 +40,7 @@ class BrokerageSale:
     @property
     def realized_gain(self) -> Decimal:
         """Keep signed gain or loss with the account that was sold."""
-        return self.proceeds - self.basis_removed
+        return decimal_sum(self.proceeds, self.basis_removed.copy_negate())
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,8 +73,8 @@ class BrokerageOwnership:
     @property
     def pool(self) -> BrokerageAmounts:
         """Aggregate owner assets for the existing cash and summary views."""
-        return BrokerageAmounts(sum((account.value for account in self.accounts), Decimal(0)),
-                                sum((account.basis for account in self.accounts), Decimal(0)))
+        return BrokerageAmounts(decimal_sum(*(account.value for account in self.accounts)),
+                                decimal_sum(*(account.basis for account in self.accounts)))
 
     @property
     def first_limit(self) -> Decimal:
@@ -87,11 +89,11 @@ class BrokerageOwnership:
         first = min(request, self.first_limit)
         sales = []
         for owner, account in enumerate(self.accounts, 1):
-            proceeds = first if owner == self.first_owner else request - first
+            proceeds = first if owner == self.first_owner else decimal_sum(request, first.copy_negate())
             if proceeds == account.value:
                 basis_removed = account.basis
             else:
-                basis_removed = proceeds * account.basis / account.value
+                basis_removed = partial_basis(proceeds, account.basis, account.value)
             sales.append(BrokerageSale(proceeds, basis_removed))
         return tuple(sales)
 
@@ -101,16 +103,21 @@ class BrokerageOwnership:
             raise ValueError('Use a finite nonnegative brokerage deposit.')
         if not isfinite(rate) or rate < -1:
             raise ValueError('Use a finite brokerage return of at least -100%.')
-        if (not sales or any(not isinstance(sale, BrokerageSale) for sale in sales)
-                or sales != self.propose(sum((sale.proceeds for sale in sales), Decimal(0)))):
+        if len(sales) != len(self.accounts) or any(not isinstance(sale, BrokerageSale) for sale in sales):
+            raise ValueError('Supply the selected brokerage sale for each actual owner.')
+        if any(sale.proceeds > account.value or sale.basis_removed > account.basis
+               for account, sale in zip(self.accounts, sales, strict=True)):
+            raise ValueError('The selected brokerage sale exceeds an owner’s opening value or basis.')
+        if sales != self.propose(decimal_sum(*(sale.proceeds for sale in sales))):
             raise ValueError('The selected brokerage sale does not match the owner balances and cost basis.')
-        factor = 1 + Decimal(str(rate))
+        factor = decimal_sum(Decimal(1), Decimal(str(rate)))
         closing = []
         for owner, (account, sale) in enumerate(zip(self.accounts, sales, strict=True), 1):
             deposit_for_owner = deposit if owner == self.deposit_owner else Decimal(0)
-            balance = (account.value - sale.proceeds) * factor
-            basis = account.basis - sale.basis_removed
+            balance = decimal_product(decimal_sum(account.value, sale.proceeds.copy_negate()), factor)
+            basis = decimal_sum(account.basis, sale.basis_removed.copy_negate())
             if not balance and basis:
                 raise ValueError('Classify the retained worthless brokerage position before adding deposits.')
-            closing.append(BrokerageAmounts(balance + deposit_for_owner, basis + deposit_for_owner))
+            closing.append(BrokerageAmounts(decimal_sum(balance, deposit_for_owner),
+                                            decimal_sum(basis, deposit_for_owner)))
         return BrokeragePosting(self.accounts, sales, tuple(closing))

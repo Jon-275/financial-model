@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from math import isfinite
 
+from .cash_precision import decimal_sum
 from .funding_domain import CashQuote, FundingCutoff, Money, select_funding_cent
 from .owned_brokerage import BrokerageOwnership, BrokerageSale
 from .tax import TaxInputs, TaxResult, YearTax
@@ -116,7 +117,7 @@ class _FundingSearch:
         if not isinstance(request, Decimal):
             raise ValueError('An owned brokerage sale requires an exact decimal request.')
         sales = self.ownership.propose(request)
-        return float(sum(sale.realized_gain for sale in sales)), sales
+        return float(decimal_sum(*(sale.realized_gain for sale in sales))), sales
 
     def _draws(self, draw: float, convert: bool) -> tuple[float, float, float, float]:
         cash = self.cash
@@ -165,8 +166,8 @@ class _FundingSearch:
                     cash.cash_income, cash.required_spending, cash.hsa_paid, cash.opening_tax_payable,
                 )
             )
-            proceeds = sum((sale.proceeds for sale in sales), Decimal(0))
-            return CashQuote(receipts + proceeds - required + hsa_paid - tax_payable,
+            proceeds = decimal_sum(*(sale.proceeds for sale in sales))
+            return CashQuote(decimal_sum(receipts, proceeds, required.copy_negate(), hsa_paid, tax_payable.copy_negate()),
                              Decimal(str(tax)), Decimal(str(credit)), magi, agi)
         return CashQuote(self._margin(*draws, 0, 0), tax, credit, magi, agi)
 

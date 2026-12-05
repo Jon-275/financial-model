@@ -3,9 +3,11 @@
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from decimal import Decimal
+from fractions import Fraction
 from functools import cache
 from typing import Literal
 
+from .cash_precision import decimal_sum
 
 Money = float | Decimal
 
@@ -39,11 +41,20 @@ class CashQuote:
     @property
     def margin(self) -> Money:
         """Use the same arithmetic as the final annual funding quote."""
-        return self.pre_tax_margin - self.tax + self.premium_credit
+        return _after_tax(self.pre_tax_margin, self.tax, self.premium_credit)
+
+
+def _after_tax(pre_tax: Money, tax: Money, credit: Money) -> Money:
+    """Keep the exact cash bound or use the released scalar arithmetic."""
+    if isinstance(pre_tax, Decimal):
+        return decimal_sum(pre_tax, Decimal(str(tax)).copy_negate(), Decimal(str(credit)))
+    return pre_tax - tax + credit
 
 
 def _last_cent(draw: Money) -> int:
     """Return the largest cent request within the supplied balance."""
+    if isinstance(draw, Decimal):
+        return int(Fraction(draw) * 100)
     return int(Decimal(str(draw)) * 100)
 
 
@@ -109,7 +120,7 @@ def select_funding_cent(
     """
     def amount(cent: int) -> Money:
         """Keep cent and fractional liquidation requests distinct when using exact cash."""
-        return Decimal(cent).scaleb(-2) if isinstance(capacity, Decimal) else cent / 100
+        return Decimal(f'{cent}e-2') if isinstance(capacity, Decimal) else cent / 100
 
     @cache
     def quote(cent: int) -> CashQuote:
@@ -143,7 +154,7 @@ def select_funding_cent(
                     best_tick, best_margin = tick, margin
             if low == high:
                 continue
-            upper = last.pre_tax_margin - min(first.tax, last.tax) + max(first.premium_credit, last.premium_credit)
+            upper = _after_tax(last.pre_tax_margin, min(first.tax, last.tax), max(first.premium_credit, last.premium_credit))
             if upper < min(best_margin, 0) or upper == best_margin < 0 and best_tick <= low:
                 continue
             mid = (high + low) // 2

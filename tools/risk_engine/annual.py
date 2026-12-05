@@ -8,6 +8,7 @@ from math import floor, isfinite
 
 from filing_profile import PROFILE_ROW
 from irmaa_history import HISTORY, projected_return_status
+from .cash_precision import decimal_sum
 from .funding import FundingInputs, solve_funding
 from .funding_domain import Money
 from .owned_brokerage import BrokerageOwnership, BrokeragePosting, BrokerageSale
@@ -320,6 +321,18 @@ class AnnualModel:
             """Use exact cash for owned sale proceeds and normal scalar cash elsewhere."""
             return Decimal(str(value)) if ownership is not None else value
 
+        def cash_sum(first: Money, *others: Money) -> Money:
+            """Use the same payment order without rounding off an owned cash carry."""
+            if ownership is not None:
+                return decimal_sum(*(Decimal(str(value)) for value in (first, *others)))
+            for value in others:
+                first += value
+            return first
+
+        def reverse(value: Money) -> Money:
+            """Subtract an owned amount without applying ambient precision."""
+            return value.copy_negate() if isinstance(value, Decimal) else -value
+
         if ownership is not None:
             if p.working or p.survivor:
                 raise ValueError('Use a retired Single or Joint plan with unchanged brokerage ownership.')
@@ -329,9 +342,9 @@ class AnnualModel:
         healthcare = p.medical + (surcharge if self.detailed_health or not p.working else 0)
         qualified = min(healthcare, p.qualified_medical + (surcharge if p.surcharge_qualifies else 0))
         hsa_paid = min(state.hsa, qualified)
-        current_required = amount(p.core_spending) - amount(cut) + amount(p.one_off) + amount(healthcare)
+        current_required = cash_sum(p.core_spending, -cut, p.one_off, healthcare)
         opening_spending = amount(state.spending_payable)
-        required = current_required + opening_spending
+        required = cash_sum(current_required, opening_spending)
 
         offset = 0 if p.working else 1
         interest, dividends = state.taxable * i[65 + offset], state.taxable * i[63 + offset]
@@ -366,23 +379,23 @@ class AnnualModel:
         ))
         tax = funding.tax
         draws = funding.draws
-        cash_income = amount(p.cash_income) + amount(funding.premium_credit)
-        withdrawn = (sum((sale.proceeds for sale in funding.brokerage_sales), Decimal(0))
+        cash_income = cash_sum(p.cash_income, funding.premium_credit)
+        withdrawn = (decimal_sum(*(sale.proceeds for sale in funding.brokerage_sales))
                      if ownership is not None else sum(draws))
-        cash_available = cash_income + withdrawn
-        tax_due = opening_payable + amount(funding.current_tax)
+        cash_available = cash_sum(cash_income, withdrawn)
+        tax_due = cash_sum(opening_payable, funding.current_tax)
         paid_tax = min(tax_due, cash_available)
-        state.payable = max(0, tax_due - paid_tax)
-        due_spending = required - amount(hsa_paid)
-        paid_spending = min(due_spending, max(0, cash_available - paid_tax))
-        unpaid_spending = max(0, due_spending - paid_spending)
+        state.payable = max(0, cash_sum(tax_due, reverse(paid_tax)))
+        due_spending = cash_sum(required, -hsa_paid)
+        paid_spending = min(due_spending, max(0, cash_sum(cash_available, reverse(paid_tax))))
+        unpaid_spending = max(0, cash_sum(due_spending, reverse(paid_spending)))
         prior_spending_repaid = min(opening_spending, paid_spending)
-        current_spending_paid = paid_spending - prior_spending_repaid
-        newly_unpaid_spending = max(0, current_required - amount(hsa_paid) - current_spending_paid)
+        current_spending_paid = cash_sum(paid_spending, reverse(prior_spending_repaid))
+        newly_unpaid_spending = max(0, cash_sum(current_required, -hsa_paid, reverse(current_spending_paid)))
         state.spending_payable = unpaid_spending
-        state.cumulative_unpaid_spending += newly_unpaid_spending
-        shortfall = state.payable + unpaid_spending
-        residual = max(0, cash_available - paid_tax - paid_spending)
+        state.cumulative_unpaid_spending = cash_sum(state.cumulative_unpaid_spending, newly_unpaid_spending)
+        shortfall = cash_sum(state.payable, unpaid_spending)
+        residual = max(0, cash_sum(cash_available, reverse(paid_tax), reverse(paid_spending)))
         roth_magi = tax.agi - funding.conversion
         capacity = tuple(reduced_limit(cap, roth_magi, p.roth_phaseout) if cap > 0 else 0
                          for cap in p.savings_capacity)
@@ -393,7 +406,7 @@ class AnnualModel:
                                 capacity[0] / share if share else p.roth_target,
                                 capacity[1] / (1 - share) if share < 1 else p.roth_target)
         cash_roth_savings = min(amount(p.roth_target), amount(savings_limit), residual)
-        deposit = max(0, residual - cash_roth_savings)
+        deposit = max(0, cash_sum(residual, reverse(cash_roth_savings)))
         roth_savings = float(cash_roth_savings) if ownership is not None else cash_roth_savings
 
         brokerage = None
@@ -402,7 +415,7 @@ class AnnualModel:
             state.brokerage_ownership = replace(ownership, accounts=brokerage.closing)
             pool = state.brokerage_ownership.pool
             state.taxable, state.basis = float(pool.value), float(pool.basis)
-            removal, basis_addition = float(sum(sale.basis_removed for sale in brokerage.sales)), deposit
+            removal, basis_addition = float(decimal_sum(*(sale.basis_removed for sale in brokerage.sales))), deposit
         else:
             retained = max(0.0, opening_taxable - draws[0])
             removal = (min(state.basis, draws[0] * basis_ratio)
@@ -467,7 +480,8 @@ class AnnualModel:
                     'AR': opening_spending, 'AS': prior_spending_repaid,
                     'AT': current_spending_paid, 'AU': newly_unpaid_spending,
                     'AV': state.cumulative_unpaid_spending,
-                    'AW': opening_spending + newly_unpaid_spending - prior_spending_repaid - unpaid_spending,
+                    'AW': cash_sum(opening_spending, newly_unpaid_spending, reverse(prior_spending_repaid),
+                                   reverse(unpaid_spending)),
                 },
                 'Healthcare': {
                     'L': surcharge, 'P': healthcare, 'Q': qualified, 'R': funding.premium_credit,
