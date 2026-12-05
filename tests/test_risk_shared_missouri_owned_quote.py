@@ -114,6 +114,31 @@ class SharedMissouriOwnedQuoteTests(TestCase):
         self.assertEqual(year.audit['Projection']['CF'], 0)
         self.assertEqual(year.audit['Projection']['AV'], 3517.97)
 
+    def test_exact_taxable_income_selects_the_correct_forecast_bracket(self) -> None:
+        """Carry each amount above an inclusive chart ceiling into the next band."""
+        for ordinary, limit, taxable, tax, draw in (
+            (19482.901554404147, 2782, '2782.000000000001855', '28.000000000000046375', '316.30'),
+            (23807.253886010363, 6955, '6955.000000000000295', '153.0000000000000118', '873.73'),
+            (26586.666666666668, 9737, '9737.0000000000013', '271.0000000000000611', '1269.67'),
+        ):
+            with self.subTest(ordinary=ordinary):
+                source = self.single(ordinary, ordinary)
+                model = NativeAnnualModel(source)
+                actual = source.missouri_at_par.quote(model.periods[0].year_tax, TaxInputs(ordinary))
+                self.assertGreater(actual.state_taxable, limit)
+                self.assertEqual((actual.state_taxable, actual.state_due), (D(taxable), D(tax)))
+                year = model.run(ZERO, audit=True).years[0]
+                self.assertEqual(year.brokerage.sales[0].proceeds, D(draw))
+
+    def test_exact_forecast_requires_the_confirmed_federal_policy_components(self) -> None:
+        """Refuse extra tax facts and a changed ordinary chart before using the state estimate."""
+        source = self.single(45_000, 46_000)
+        schedule = NativeAnnualModel(source).periods[0].year_tax
+        with self.assertRaisesRegex(ValueError, 'only ordinary federal income'):
+            source.missouri_at_par.quote(schedule, TaxInputs(45_000, payroll_tax=1))
+        with self.assertRaisesRegex(ValueError, 'verified published ordinary federal'):
+            source.missouri_at_par.quote(replace(schedule, federal_deduction=16601), TaxInputs(45_000))
+
     def test_rejects_incomplete_state_facts_or_variable_brokerage_income(self) -> None:
         """Keep the year, owner income, gains and scope explicit at the actual entry point."""
         with self.assertRaisesRegex(ValueError, 'confirmed Missouri'):
