@@ -13,7 +13,7 @@ The diagnostic used a Missouri Single plan with 41 projected years through age 1
 | Saved base projection | `63d8dac028d022cfcc6bb88216538582774de7f5beb248f5831d78c6f5234d11` |
 | Saved first batch | `72ec0d6eab5d8550bdbd6a84472bbfc814d70cc70cee5b355d6921905851d8fb` |
 
-Repeat the independent comparison against the retained fictional batch.
+Qualification revision `4822c9bfe7fe16190eb0bc2d3fada6d3bf1e8243` contains the independent reader used for this test. The command below records the run from that candidate checkout. The reader and retained fictional batch belong to the separate editable Missouri qualification.
 
 ```sh
 PYTHONPATH=tools:tests python3 tests/missouri_editable_market_acceptance.py market first-batch.xlsm --pairs 1000
