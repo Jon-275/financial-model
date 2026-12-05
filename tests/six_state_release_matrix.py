@@ -37,6 +37,7 @@ CASES = tuple(f'{state.lower()}-{filing.lower()}' for state in STATES for filing
 SCHEMA = 'SixStateReleaseEvidence/v1'
 SHARED_FIXTURE_MODE = 'shared-state-v1'
 SHARED_BASE_YEARS = 43
+SHARED_MARKET_TAPES = ('return_tape_sha256', 'inflation_tape_sha256')
 PAIRS = 1000
 STRESSES = 33
 OUTCOMES = 2 * PAIRS + STRESSES
@@ -297,6 +298,9 @@ def independent_result(output: str, *, shared: bool = False) -> dict:
                    or type(result.get('base_compared_fields')) is not int
                    or result['base_compared_fields'] < SHARED_BASE_YEARS):
         raise ValueError('Independent verification must cover all 43 years of the shared base projection.')
+    if shared and any(not isinstance(result.get(key), str) or not re.fullmatch(r'[a-f0-9]{64}', result[key])
+                      for key in SHARED_MARKET_TAPES):
+        raise ValueError('Independent verification must identify the compared return and inflation tapes.')
     return result
 
 
@@ -551,6 +555,12 @@ def checked_matrix(bundle: Path) -> tuple[dict, list[dict]]:
     if (len({r['excel_build'] for r in records}) != 1
             or len({r['artifact_sha256']['reopened.xlsm'] for r in records}) != len(CASES)):
         raise ValueError('Use one exact Mac Excel build and separate reopened files for all twelve cases.')
+    if shared:
+        for profile in FILINGS:
+            for tape in SHARED_MARKET_TAPES:
+                hashes = {record['independent'][tape] for record in records if case_route(record['case'])[1] == profile}
+                if len(hashes) != 1:
+                    raise ValueError(f'The {profile} state cases used different {tape.removesuffix("_sha256").replace("_", " ")}s.')
     return spec, records
 
 

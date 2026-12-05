@@ -12,7 +12,7 @@ from openpyxl import load_workbook
 from openpyxl.styles import Protection
 
 import input_order
-from six_state_release_matrix import CASES, digest, independent_result, stage, write_json
+from six_state_release_matrix import CASES, checked_matrix, digest, independent_result, stage, write_json
 from test_risk_shared_state_editable_layout import stage as stage_editor
 from xlsx_read import MAIN, q, sheet_parts
 
@@ -70,6 +70,35 @@ def specification(candidate: Path) -> dict:
 
 
 class MatchedMatrixInputsTests(TestCase):
+    def test_complete_receipts_refuse_a_different_tape_for_one_state(self) -> None:
+        """Compare the recorded tapes even when each individual receipt is complete."""
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            candidate = root / 'candidate.xlsm'
+            bundle = root / 'bundle'
+            synthetic_candidate(candidate)
+            spec = specification(candidate)
+            write_json(root / 'spec.json', spec)
+            with patch('six_state_release_matrix.check_native_package'):
+                stage(candidate, root / 'spec.json', bundle)
+            for name in CASES:
+                run = bundle / name
+                result = {'outcomes': 2033, 'ranked_histories': 3, 'compared_fields': 50000,
+                          'base_years': 43, 'base_compared_fields': 4200, 'return_tape_sha256': 'a' * 64,
+                          'inflation_tape_sha256': ('c' if name == 'or-single' else 'b') * 64}
+                for file in ('reopened.xlsm', 'before.txt', 'reopened.txt', 'native.json'):
+                    (run / file).write_text(name, encoding='utf-8')
+                (run / 'financial-audit.txt').write_text(dumps(result), encoding='utf-8')
+                write_json(run / 'evidence.json', {
+                    'case': name, 'candidate_sha256': spec['candidate_sha256'],
+                    'spec_sha256': digest(bundle / 'spec.json'), 'seed': 2026, 'pairs': 1000, 'stresses': 33,
+                    'outcomes': 2033, 'slot': spec['cases'][name]['slot'], 'excel_build': 'synthetic',
+                    'independent': result,
+                    'artifact_sha256': {file.name: digest(file) for file in run.iterdir()},
+                })
+            with self.assertRaisesRegex(ValueError, 'Single.*different inflation tapes'):
+                checked_matrix(bundle)
+
     def test_compares_text_by_its_value_after_physical_reencoding(self) -> None:
         """Excel shared text and staged inline text represent the same entry."""
         with TemporaryDirectory() as temporary:
@@ -119,6 +148,9 @@ class MatchedMatrixInputsTests(TestCase):
         with self.assertRaisesRegex(ValueError, 'all 43 years'):
             independent_result(dumps(result), shared=True)
         result.update(base_years=43, base_compared_fields=4200)
+        with self.assertRaisesRegex(ValueError, 'return and inflation tapes'):
+            independent_result(dumps(result), shared=True)
+        result.update(return_tape_sha256='a' * 64, inflation_tape_sha256='b' * 64)
         self.assertEqual(independent_result(dumps(result), shared=True), result)
 
     def test_stages_matched_inputs_across_different_slots(self) -> None:
