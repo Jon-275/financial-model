@@ -1,7 +1,7 @@
 """Bind accepted payroll amounts to one independent annual cash ledger."""
 
 from dataclasses import dataclass
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Context, Decimal, ROUND_HALF_UP
 from typing import TYPE_CHECKING
 
 from payroll_policy import PayrollReturnQuote
@@ -12,7 +12,9 @@ if TYPE_CHECKING:
 
 def _cents(value: float) -> int:
     """Round the workbook's annual synthetic wages to the payroll quote precision."""
-    return int((Decimal(str(value)) * 100).to_integral_value(rounding=ROUND_HALF_UP))
+    amount = Decimal(str(value))
+    context = Context(prec=len(amount.as_tuple().digits), rounding=ROUND_HALF_UP)
+    return int(context.to_integral_value(context.scaleb(amount, 2)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +31,7 @@ class AnnualPay:
     employer_match: float
     hsa_deposit: float
     workplace_roth: tuple[float, float]
+    fixed_employer_cents_by_owner: tuple[int, ...] = ()
 
     @classmethod
     def from_quote(cls, quote: PayrollReturnQuote, period: 'Period', state: str) -> 'AnnualPay':
@@ -49,6 +52,8 @@ class AnnualPay:
         contributions = [earner.workplace for earner in owners if earner.workplace is not None]
         if any(item.committed_additions_cents for item in contributions):
             raise ValueError('Payroll must classify existing committed contributions before posting them.')
+        if any(item.fixed_employer_traditional_cents is not None for item in contributions):
+            raise ValueError('Confirmed fixed employer deposits require a verified annual posting.')
         federal = sum(earner.federal_income_wages_cents for earner in owners)
         ordinary = federal - quote.federal_direct_hsa_deduction_cents
         california = sum(earner.california_pit_wages_cents or 0 for earner in owners)
