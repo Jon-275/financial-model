@@ -3,7 +3,7 @@
 from dataclasses import asdict, dataclass, replace
 from math import isfinite
 
-from contribution_policy import WorkplaceContributionQuote, WorkplaceContributionRequest, quote_workplace
+from contribution_policy import WorkplaceContributionRequest
 from filing_profile import PROFILE_ROW
 from payroll_policy import FilingStatus, PayrollEarnerRequest, quote_payroll_return
 from state_policy import KANSAS_PLANNING_POLICY, WORKBOOK_JURISDICTION_ROW
@@ -38,7 +38,7 @@ class KansasOwnerElection:
             if type(value) is not int or value < 0:
                 raise ValueError(f'Kansas {name} must be a nonnegative whole number.')
 
-    def at_price(self, year: int, cpi: float) -> WorkplaceContributionQuote:
+    def workplace_at_price(self, cpi: float) -> WorkplaceContributionRequest:
         """Apply actual price growth to elections and keep nominal pay unchanged."""
         scaled = cpi * PRICE_SCALE
         if not isfinite(scaled) or scaled <= 0:
@@ -51,11 +51,11 @@ class KansasOwnerElection:
         if max(products) > MAX_DEPOSIT_PRODUCT:
             raise ValueError('The Kansas election exceeds the exact worksheet calculation range.')
         employee, employer = ((value + PRICE_SCALE // 2) // PRICE_SCALE for value in products)
-        return quote_workplace(year, WorkplaceContributionRequest(
+        return WorkplaceContributionRequest(
             age_at_year_end=self.year_end_age, compensation_cents=self.nominal_gross_wages_cents,
             available_pay_cents=self.nominal_gross_wages_cents, traditional_requested_cents=employee,
             fixed_employer_traditional_cents=employer,
-        ))
+        )
 
 
 class KansasDatedSavingsModel(NativeAnnualModel):
@@ -112,29 +112,13 @@ class KansasDatedSavingsModel(NativeAnnualModel):
         if (tuple(owner.nominal_gross_wages_cents for owner in self._owners) != wages
                 or sum(wages) != _cents(period.wages) or (single and projection['BU'] != 0)):
             raise ValueError('Match the Kansas nominal wages to each projected owner.')
-        elections = tuple(owner.at_price(period.sheet.year, period.cpi) for owner in self._owners)
         earners = tuple(
-            PayrollEarnerRequest(gross_cash_wages_cents=wage, workplace=WorkplaceContributionRequest(
-                age_at_year_end=age, compensation_cents=wage, available_pay_cents=wage,
-                traditional_requested_cents=election.employee_traditional_cents,
-            )) for age, wage, election in zip(ages, wages, elections, strict=True)
+            PayrollEarnerRequest(gross_cash_wages_cents=wage, workplace=owner.workplace_at_price(period.cpi))
+            for owner, wage in zip(self._owners, wages, strict=True)
         )
         payroll = quote_payroll_return(period.sheet.year, 'Single' if single else 'MFJ', earners[0],
                                       spouse=None if single else earners[1])
-        payroll_tax = payroll.federal_payroll_tax_cents
-        employee = sum(election.employee_traditional_cents for election in elections)
-        ordinary = sum(owner.federal_income_wages_cents for owner in (payroll.primary, payroll.spouse)
-                       if owner is not None)
-        if ordinary != sum(wages) - employee or payroll.net_cash_before_income_taxes_cents + payroll_tax != ordinary:
-            raise ValueError('Kansas payroll wages and before-tax cash must match the accepted employee election.')
-        return AnnualPay(
-            pre_tax_cash=ordinary / 100, federal_income=ordinary / 100, federal_compensation=ordinary / 100,
-            california_addback=0,
-            federal_payroll_tax=payroll_tax / 100, sdi=0,
-            traditional_deferral=employee / 100,
-            employer_match=0, hsa_deposit=0, workplace_roth=(0., 0.),
-            fixed_employer_cents_by_owner=tuple(election.fixed_employer_traditional_cents or 0 for election in elections),
-        )
+        return AnnualPay.from_quote(payroll, period, self.tables.state_policy.jurisdiction)
 
     def _fund(self, period: Period, income: TaxInputs, cash: FundingInputs) -> _CashSettlement:
         """Price Kansas from the same credited ordinary wages that reach federal tax."""

@@ -11,7 +11,7 @@ from legacy_risk_fixture import legacy_risk_fixture
 from payroll_policy import CaliforniaMatchSDI, PayrollEarnerRequest, PayrollReturnQuote, quote_payroll_return
 from risk_engine.annual import AnnualModel
 from risk_engine.scenario import load_scenario
-from state_policy import CALIFORNIA_POLICY
+from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY
 
 
 class AnnualPayrollCashTests(TestCase):
@@ -75,6 +75,45 @@ class AnnualPayrollCashTests(TestCase):
         receipt = replace(payroll, primary=replace(payroll.primary, workplace=fixed))
         with self.assertRaisesRegex(ValueError, 'verified annual posting'):
             AnnualModel(self.scenario, confirmed_payroll={self.year: receipt})
+
+    def test_shared_annual_ledger_posts_both_employer_types_after_growth(self) -> None:
+        """Keep an accepted spouse match when the primary has a confirmed fixed amount."""
+        first = self.scenario.years[0]
+        gross = 15_450_000
+        wages = (9_270_000, 6_180_000)
+        first = replace(first, projection=first.projection | {
+            'D': 34, 'F': 'MFJ', 'I': gross / 100, 'BT': wages[0] / 100, 'BU': wages[1] / 100,
+        })
+        scenario = replace(self.scenario, state_policy=FLORIDA_POLICY, years=(first,),
+                           inputs=self.scenario.inputs | {PROFILE_ROW: 'Joint', 9: 33, 54: 999, 136: 'FL'})
+        primary = PayrollEarnerRequest(gross_cash_wages_cents=wages[0], workplace=WorkplaceContributionRequest(
+            age_at_year_end=36, compensation_cents=wages[0], available_pay_cents=wages[0],
+            traditional_requested_cents=612_000, fixed_employer_traditional_cents=204_000,
+        ))
+        spouse = PayrollEarnerRequest(gross_cash_wages_cents=wages[1], workplace=WorkplaceContributionRequest(
+            age_at_year_end=34, compensation_cents=wages[1], available_pay_cents=wages[1],
+            traditional_requested_cents=306_000, match_rate_bps=5_000, match_pay_share_bps=400,
+        ))
+        for fixed in (None, 0, 204_000):
+            with self.subTest(fixed=fixed):
+                assert primary.workplace is not None
+                request = replace(primary, workplace=replace(primary.workplace, fixed_employer_traditional_cents=fixed))
+                receipt = quote_payroll_return(self.year, 'MFJ', request, spouse=spouse)
+                model = AnnualModel(scenario, confirmed_payroll={self.year: receipt})
+                result = model.run(((0, .05, 0, 0),), audit=True).years[0].audit
+                assert result is not None
+                projection = result['Projection']
+                self.assertEqual(model.confirmed_payroll[self.year].fixed_employer_cents_by_owner,
+                                 () if fixed is None else (fixed, 0))
+                self.assertEqual(model.confirmed_payroll[self.year].employer_match, 1236)
+                self.assertEqual(projection['J'], 9180)
+                employer = 1236 + (fixed or 0) / 100
+                self.assertEqual(projection['L'], employer)
+                opening = scenario.opening_projection['BE']
+                closing = ((opening + 9180 + employer) * 1.05 if fixed is None
+                           else opening * 1.05 + 9180 + employer)
+                self.assertAlmostEqual(projection['BE'], closing)
+                self.assertEqual(result['Cash_Flow']['AB'], 145_320)
 
     def test_annual_payroll_refuses_a_catch_up_quote_for_a_different_age(self) -> None:
         """A matching year and gross pay do not make an older owner's quote current."""
