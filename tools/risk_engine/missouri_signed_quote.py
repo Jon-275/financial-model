@@ -30,7 +30,12 @@ _GAIN_RATES = tuple(map(Decimal, FEDERAL_GAIN_RATES))
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class LongTermHolding:
-    """Confirm the legal basis, class and date of one taxable security."""
+    """Confirm the legal basis, class and date of one taxable security.
+
+    Average-basis eligibility covers identical shares in the same holding.
+    The wash-sale confirmations cover relevant owners and accounts, including
+    spouses, controlled companies and IRAs.
+    """
 
     holding_id: str
     method: Literal['single_lot', 'average_basis']
@@ -43,6 +48,7 @@ class LongTermHolding:
     average_basis_elected: bool
     no_wash_sale_adjustments: bool
     no_substantially_identical_replacements: bool
+    no_substantially_identical_acquisition_rights: bool
 
     def check(self) -> None:
         """Require explicit confirmations for the January 1, 2027 sale."""
@@ -63,6 +69,8 @@ class LongTermHolding:
             raise ValueError('Confirm that no wash-sale adjustment applies.')
         if self.no_substantially_identical_replacements is not True:
             raise ValueError('Confirm no substantially identical replacements during the wash-sale window.')
+        if self.no_substantially_identical_acquisition_rights is not True:
+            raise ValueError('Confirm no rights to acquire substantially identical property during the wash-sale window.')
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -90,6 +98,7 @@ class SignedGainCase:
     opening_pool: BrokerageAmounts
     retired_full_year_residents: bool
     standard_deduction: bool
+    no_blindness_adjustments: bool
     no_other_tax_facts: bool
 
 
@@ -170,6 +179,8 @@ class MissouriSignedGainPolicy:
         if (case.retired_full_year_residents is not True or case.standard_deduction is not True
                 or case.no_other_tax_facts is not True):
             raise ValueError('Confirm retired full-year residents, the standard deduction and no other tax facts.')
+        if case.no_blindness_adjustments is not True:
+            raise ValueError('Confirm that no owner has an additional standard deduction for blindness.')
         if (not isinstance(case.ownership, BrokerageOwnership) or len(case.ownership.accounts) != len(case.owners)
                 or case.ownership.pool != case.opening_pool):
             raise ValueError('Reconcile Missouri owner balances and basis to the common opening accounts.')

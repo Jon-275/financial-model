@@ -28,6 +28,7 @@ class MissouriSignedQuoteTests(TestCase):
             documented_basis=True, regular_long_term=True, taxable_account=True,
             average_basis_eligible=False, average_basis_elected=False,
             no_wash_sale_adjustments=True, no_substantially_identical_replacements=True,
+            no_substantially_identical_acquisition_rights=True,
         ), **updates)
 
     def case(self, incomes: tuple[str, ...], positions: tuple[tuple[str, str], ...], *, first: int = 1,
@@ -41,7 +42,7 @@ class MissouriSignedQuoteTests(TestCase):
                 age=62, ordinary_income=D(income), holding=(holding or self.holding()) if account.value else None,
             ) for income, account in zip(incomes, accounts, strict=True)),
             ownership=ownership, opening_pool=ownership.pool, retired_full_year_residents=True,
-            standard_deduction=True, no_other_tax_facts=True,
+            standard_deduction=True, no_blindness_adjustments=True, no_other_tax_facts=True,
         )
 
     def test_single_quotes_at_seven_named_points(self) -> None:
@@ -117,6 +118,7 @@ class MissouriSignedQuoteTests(TestCase):
             ({'method': 'average_basis', 'average_basis_eligible': True}, 'average-basis election'),
             ({'no_wash_sale_adjustments': False}, 'wash-sale'),
             ({'no_substantially_identical_replacements': False}, 'replacements'),
+            ({'no_substantially_identical_acquisition_rights': False}, 'rights to acquire'),
         ):
             with self.subTest(updates=updates), self.assertRaisesRegex(ValueError, reason):
                 case = self.case(('45000',), valid, holding=self.holding(**updates))
@@ -143,6 +145,7 @@ class MissouriSignedQuoteTests(TestCase):
         case = self.case(('45000',), (('10000', '7500'),))
         for updated, year, reason in (
             (replace(case, no_other_tax_facts=False), self.single_year, 'no other tax facts'),
+            (replace(case, no_blindness_adjustments=False), self.single_year, 'deduction for blindness'),
             (replace(case, owners=(replace(case.owners[0], age=65),)), self.single_year, 'under age 65'),
             (replace(case, owners=(replace(case.owners[0], holding=None),)), self.single_year, 'taxable holding'),
             (case, replace(self.single_year, _amt_exemption=92_999), 'published 2027'),
