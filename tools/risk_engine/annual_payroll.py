@@ -29,6 +29,7 @@ class AnnualPay:
     employer_match: float
     hsa_deposit: float
     workplace_roth: tuple[float, float]
+    fixed_employer_cents_by_owner: tuple[int, ...] = ()
 
     @classmethod
     def from_quote(cls, quote: PayrollReturnQuote, period: 'Period', state: str) -> 'AnnualPay':

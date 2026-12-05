@@ -181,6 +181,10 @@ class AnnualModel:
             funding.tax, funding.tax.total_tax, funding.premium_credit, funding.conversion, funding.realized_gain,
         )
 
+    def _payroll_for_period(self, period: Period) -> AnnualPay | None:
+        """Use the confirmed payroll amounts for this year, when present."""
+        return self.confirmed_payroll.get(period.sheet.year)
+
     def _opening_state(self):
         p, r = self.scenario.opening_projection, self.scenario.opening_roth
         lookback = ((self.inputs[122], self.inputs[123]) if self.detailed_health
@@ -344,7 +348,7 @@ class AnnualModel:
         traditional_limit = mandatory if p.working or p.owner_age < 60 or sepp > 0 else state.traditional
         seasoned, access = self._roth_access(state, p, year)
         roth_limit = sum(access)
-        pay = self.confirmed_payroll.get(year)
+        pay = self._payroll_for_period(p)
         if pay is None:
             taxable_wages = net_wages = p.wages - p.deferral - p.hsa_contribution
             pre_tax_cash = p.cash_income
@@ -417,8 +421,15 @@ class AnnualModel:
         state.taxable = (retained + deposit) * (1 + rates[0])
         basis_addition = deposit + reinvested_income if state.taxable > 0 else 0
         state.basis = max(0, state.basis - removal) + basis_addition if state.taxable > 0 else 0
-        state.traditional = max(0, state.traditional + deferral + match - draws[1]
-                                - funding.conversion) * (1 + rates[1])
+        fixed_employer = pay.fixed_employer_cents_by_owner if pay is not None else ()
+        if fixed_employer:
+            employer = sum(fixed_employer) / 100
+            state.traditional = (max(0, state.traditional - draws[1] - funding.conversion) * (1 + rates[1])
+                                 + deferral + employer)
+        else:
+            employer = match
+            state.traditional = max(0, state.traditional + deferral + match - draws[1]
+                                    - funding.conversion) * (1 + rates[1])
         state.hsa = max(0, state.hsa + hsa - hsa_paid) * (1 + rates[3])
         paid_roth = tuple(min(limit, max(0, draws[2] - used))
                           for limit, used in zip(access, accumulate((0,) + access)))
@@ -489,7 +500,7 @@ class AnnualModel:
                 )),
             }
             if pay is not None:
-                checks['Projection'].update(J=deferral, K=hsa, L=match)
+                checks['Projection'].update(J=deferral, K=hsa, L=employer)
             if funding.state_income is not None:
                 checks['Projection']['AS'], checks['Projection']['AT'] = funding.state_income
         return YearResult(year, p.age, balance / p.cpi, balance, shortfall / p.cpi, shortfall, cut / p.cpi, checks)
