@@ -1,5 +1,5 @@
 """Preserve the baseline's OOXML objects; transplant authored cell content and share probe formulas."""
-import json, re, sys, zipfile
+import re, sys, zipfile
 from copy import deepcopy
 from pathlib import Path
 from lxml import etree as E
@@ -26,6 +26,7 @@ import input_validation
 import ordered_input_layout
 from irmaa_history import HISTORY_CHECK_ROW
 from workbook_protection import WorksheetProtection
+from workbook_plan import read_plan
 import native_risk
 import native_layout
 import decision_layout
@@ -63,10 +64,16 @@ def paths(z):
     ws=read(z,'xl/workbook.xml'); rel=read(z,'xl/_rels/workbook.xml.rels'); by_id={r.get('Id'):r.get('Target') for r in rel}
     return {s.get('name'):(lambda p:p[1:] if p.startswith('/') else 'xl/'+p)(by_id[s.get(q(R,'id'))]) for s in ws.find(x('sheets'))}
 
-def main():
-    base, plan_path, stage, target=map(Path,sys.argv[1:5]); plan=json.loads(plan_path.read_text()); changes={}
+def main() -> None:
+    """Assemble the verified draft into the template while preserving its OOXML objects."""
+    base, plan_path, stage, target = map(Path, sys.argv[1:5])
+    compiled = read_plan(plan_path)
+    compiled.require_template(base)
+    plan = compiled.values
+    changes = {}
     target.parent.mkdir(parents=True,exist_ok=True)
     with zipfile.ZipFile(base) as src, zipfile.ZipFile(stage) as authored:
+        compiled.require_author_receipt(authored.comment)
         sp,ap=paths(src),paths(authored)
         wb=read(src,'xl/workbook.xml'); sheets=wb.find(x('sheets')); rel=read(src,'xl/_rels/workbook.xml.rels'); ct=read(src,'[Content_Types].xml')
         next_sheet=max(int(s.get('sheetId')) for s in sheets)+1
