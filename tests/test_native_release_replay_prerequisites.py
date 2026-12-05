@@ -6,11 +6,13 @@ from io import StringIO
 from json import loads
 from pathlib import Path
 from subprocess import CompletedProcess
+import sys
 from sys import executable
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+from replay_kansas_case import load_overlay
 from replay_six_state_archive import (
     CASES, REVISIONS, ReplayFailure, build_replay, compare_result, file_problems, main, reference_problems,
     run_replay,
@@ -77,7 +79,7 @@ class ReplayPrerequisiteTests(TestCase):
         root = Path('/relocated/audit')
         rev = REVISIONS['audit']
         commands = lambda *answers: [CompletedProcess([], 0, stdout=answer) for answer in answers]
-        with patch('replay_six_state_archive.run', side_effect=commands(str(root) + '\n', rev + '\n', '')):
+        with patch('replay_six_state_archive.run', side_effect=commands(str(root) + '\n', rev + '\n', '', '')):
             self.assertEqual(reference_problems({root: rev}), [])
         with patch('replay_six_state_archive.run', side_effect=commands(str(root) + '\n', '0' * 40)):
             self.assertRegex(reference_problems({root: rev})[0], 'revision')
@@ -85,6 +87,67 @@ class ReplayPrerequisiteTests(TestCase):
             self.assertRegex(reference_problems({root: rev})[0], 'modified')
         with patch('replay_six_state_archive.run', return_value=CompletedProcess([], 128, stdout='')):
             self.assertRegex(reference_problems({root: rev})[0], 'checkout')
+
+    def test_ignored_modules_are_refused_even_with_clean_git_status(self) -> None:
+        """Ordinary cache files can stay but ignored imports must never be on the replay path."""
+        root = Path('/relocated/audit')
+        rev = REVISIONS['audit']
+        answers = [CompletedProcess([], 0, stdout=answer)
+                   for answer in (str(root) + '\n', rev + '\n', '',
+                                  'tools/__pycache__/fixture.cpython-312.pyc\0tools/ignored_reference.py\0')]
+        with patch('replay_six_state_archive.run', side_effect=answers):
+            issues = reference_problems({root: rev})
+        self.assertEqual(len(issues), 1)
+        self.assertRegex(issues[0], 'Unexpected reference .*ignored_reference.py')
+
+    def test_kansas_overlay_loads_only_the_pinned_file(self) -> None:
+        """Read one exact program without adding the directory or using cached bytecode."""
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            overlay = root / 'shared_kansas_invested_acceptance.py'
+            contents = b'SELECTED = 3\n'
+            overlay.write_bytes(contents)
+            (root / 'unrelated.py').write_text('SELECTED = 2\n')
+            fingerprint = sha256(contents).hexdigest()
+            before = list(sys.path)
+            loaded = load_overlay(overlay, fingerprint)
+            self.assertEqual(loaded.SELECTED, 3)
+            self.assertEqual(sys.path, before)
+            overlay.write_text('SELECTED = 4\n')
+            with self.assertRaisesRegex(ValueError, 'SHA-256'):
+                load_overlay(overlay, fingerprint)
+
+    def test_comparator_uses_a_disposable_cwd_and_safe_import_path(self) -> None:
+        """Run one known comparator without exposing its archive directory to imports."""
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            original = build_replay('tx-single', root, root)
+            original.saved.parent.mkdir()
+            original.saved.write_bytes(b'approved saved workbook')
+            script = original.root / 'neighbors' / 'compare_neighbors.py'
+            script.parent.mkdir()
+            script.write_bytes(b'# reviewed comparator fixture\n')
+            replay = replace(original, files={original.saved: sha256(original.saved.read_bytes()).hexdigest(),
+                                               script: sha256(script.read_bytes()).hexdigest()})
+
+            def subprocess(command: list[str], **options: object) -> CompletedProcess:
+                """Check the process inputs before returning a known parity signature."""
+                self.assertIn('-P', command)
+                self.assertIn('-s', command)
+                cwd = options['cwd']
+                self.assertIsInstance(cwd, Path)
+                self.assertFalse(cwd.is_relative_to(root))
+                entry = next(Path(arg) for arg in command if arg.endswith('compare_neighbors.py'))
+                self.assertTrue(entry.is_relative_to(cwd))
+                self.assertEqual(entry.read_bytes(), script.read_bytes())
+                env = options['env']
+                self.assertEqual(env['PYTHONSAFEPATH'], '1')
+                self.assertNotIn('PYTHONHOME', env)
+                return CompletedProcess(command, 0, stdout='Checked 276576 outcome fields and 6966 ranked funding fields.')
+
+            with (patch('replay_six_state_archive.run', side_effect=subprocess),
+                  patch.dict('os.environ', {'PYTHONHOME': 'untrusted-path'})):
+                self.assertEqual(run_replay(replay), replay.expected)
 
     def test_incomplete_archive_fails_before_invoking_a_comparator(self) -> None:
         """A clean checkout identifies missing audited evidence rather than reporting parity."""

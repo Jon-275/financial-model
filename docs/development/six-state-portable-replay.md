@@ -28,6 +28,6 @@ Place the following files and Git checkouts below the reference directory. Each 
 | Oregon | `audit/` at the revision above and `oregon/` at `fdca318c40a203efe759b52d83ab7bf698203946`. |
 | Missouri | `audit/` at the revision above. Put the archived `verify-native.py` and `single-source.xlsx` and `single-aged.xlsx` for Single, or `zero-source.xlsx` and `zero-aged.xlsx` for Joint, in `missouri/`. |
 
-The [checker](../../tests/replay_six_state_archive.py) pins each of these files or revisions and requires clean Python source directories. The older [December 2 provenance](six-state-mac-release-replay.md#identify-the-candidate) records the original command adapters. The v1.6.0 replay uses the same financial oracles with explicit paths.
+The [checker](../../tests/replay_six_state_archive.py) pins each of these files or revisions and requires clean Python source directories. It rejects extra files in those directories, including files ignored by Git. The comparator runs from a temporary folder. The Kansas adapter reads only the pinned overlay file. The older [December 2 provenance](six-state-mac-release-replay.md#identify-the-candidate) records the original command adapters. The v1.6.0 replay uses the same financial oracles with explicit paths.
 
 The native saves, reference workbooks, and historical Git revisions are separate archived inputs. A clean checkout supplies the checker and proof receipts. A separately distributed archive containing the pinned inputs is needed to replay without the maintainer copy.

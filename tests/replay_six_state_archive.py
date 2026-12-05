@@ -24,10 +24,11 @@ REVISIONS = {
     'kansas-oracle': 'a42d0ff546a4b1fda33c62c33f8cf3b4589993a7',
     'oregon': 'fdca318c40a203efe759b52d83ab7bf698203946',
 }
+KANSAS_OVERLAY = 'kansas-overlay/shared_kansas_invested_acceptance.py'
 REFERENCE_FILES = {
     'neighbors/compare_neighbors.py': 'aa11d627835d2f434fbc20dc547255fdd880f9befbef8f34dfeebb09459f0527',
     'neighbors/ready.xlsx': '7e6b145a6eafd35f8b3d9df4cef870da8029f658cf53a12f531808828c4f9c76',
-    'kansas-overlay/shared_kansas_invested_acceptance.py': '7f3b57ca2971ed968c64cea243bb268e58ca2ef4aa4e813c982ad42e2dd67463',
+    KANSAS_OVERLAY: '7f3b57ca2971ed968c64cea243bb268e58ca2ef4aa4e813c982ad42e2dd67463',
     'kansas-oracle/tests/shared_kansas_invested_acceptance.py': 'c0daab5154871cfd76905ae35a9b36b0f468134db37b71e98aae98eda46a0260',
     'audit/tests/oregon_combined_batch_acceptance.py': '72c6b3d72d4c37f39ff7719fb16dafa2ac7f18a1e18663a77a7984b9e2ab67ba',
     'missouri/verify-native.py': '9bdfcf1e6dd5159a9abe6421516f07bfef1bd44b6aa6bf8c942e4806f96c3170',
@@ -68,24 +69,30 @@ class Replay:
         """Return the historical source tree for Python imports."""
         return self.root / TOOLS[self.state][0]
 
-    def recipe(self, output: Path, *, snapshot: Path | None = None) -> list[str]:
+    @property
+    def entrypoint(self) -> Path:
+        """Resolve the known comparator script without consulting the archive spec."""
+        if self.state in ('ca', 'fl', 'tx'):
+            return self.root / 'neighbors' / 'compare_neighbors.py'
+        if self.state == 'ks':
+            return Path(__file__).with_name('replay_kansas_case.py')
+        if self.state == 'or':
+            return self.checkout / 'tests' / 'oregon_combined_batch_acceptance.py'
+        return self.root / 'missouri' / 'verify-native.py'
+
+    def recipe(self, output: Path, *, snapshot: Path | None = None, script: Path | None = None) -> list[str]:
         """Build only the reviewed comparison commands from relocated paths."""
-        python = [executable, '-u']
+        python = [executable, '-P', '-s', '-B', '-u', str(script or self.entrypoint)]
         saved = str(snapshot or self.saved)
         if self.state in ('ca', 'fl', 'tx'):
-            neighbor = self.root / 'neighbors'
-            return python + [str(neighbor / 'compare_neighbors.py'), saved, str(output / 'reference'),
-                             '--source', str(neighbor / 'ready.xlsx')]
+            return python + [saved, str(output / 'reference'), '--source', str(self.root / 'neighbors' / 'ready.xlsx')]
         if self.state == 'ks':
-            adapter = Path(__file__).with_name('replay_kansas_case.py')
-            return python + [str(adapter), self.filing, saved, '--slot', str(self.slot),
-                             '--overlay', str(self.root / 'kansas-overlay'),
+            return python + [self.filing, saved, '--slot', str(self.slot), '--overlay', str(self.root / KANSAS_OVERLAY),
+                             '--overlay-sha256', REFERENCE_FILES[KANSAS_OVERLAY],
                              '--oracle', str(self.root / 'kansas-oracle' / 'tests')]
         if self.state == 'or':
-            return python + [str(self.checkout / 'tests' / 'oregon_combined_batch_acceptance.py'), saved,
-                             '--reference-root', str(self.root / 'oregon')]
-        missouri = self.root / 'missouri'
-        return python + [str(missouri / 'verify-native.py'), saved, self.filing, '--sources', str(missouri)]
+            return python + [saved, '--reference-root', str(self.root / 'oregon')]
+        return python + [saved, self.filing, '--sources', str(self.root / 'missouri')]
 
 
 def required_reference_files(state: str, filing: str) -> tuple[str, ...]:
@@ -93,7 +100,7 @@ def required_reference_files(state: str, filing: str) -> tuple[str, ...]:
     if state in ('ca', 'fl', 'tx'):
         return ('neighbors/compare_neighbors.py', 'neighbors/ready.xlsx')
     if state == 'ks':
-        return ('kansas-overlay/shared_kansas_invested_acceptance.py', 'kansas-oracle/tests/shared_kansas_invested_acceptance.py')
+        return (KANSAS_OVERLAY, 'kansas-oracle/tests/shared_kansas_invested_acceptance.py')
     if state == 'or':
         return ('audit/tests/oregon_combined_batch_acceptance.py',)
     profile = 'single' if filing == 'single' else 'zero'
@@ -156,11 +163,21 @@ def reference_problems(references: dict[Path, str]) -> list[str]:
                 continue
             status = run(git + ['status', '--porcelain', '--untracked-files=all', '--', 'tools', 'tests'],
                          text=True, capture_output=True, check=False)
+            if status.returncode != 0 or status.stdout.strip():
+                issues.append(f'The reference tools or tests are modified at {root}.')
+                continue
+            extras = run(git + ['ls-files', '--others', '-z', '--', 'tools', 'tests'],
+                         text=True, capture_output=True, check=False)
         except OSError:
             issues.append('Git is required to verify the reference revision.')
             break
-        if status.returncode != 0 or status.stdout.strip():
-            issues.append(f'The reference tools or tests are modified at {root}.')
+        if extras.returncode != 0:
+            issues.append(f'Could not list all reference sources at {root}.')
+        else:
+            for name in filter(None, extras.stdout.split('\0')):
+                path = Path(name)
+                if path.parent.name != '__pycache__' or path.suffix != '.pyc':
+                    issues.append(f'Unexpected reference file at {root / path}.')
     return issues
 
 
@@ -185,18 +202,31 @@ def compare_result(replay: Replay, output: str) -> dict[str, object]:
 
 def run_replay(replay: Replay) -> dict[str, object]:
     """Execute a known comparator after preflight without changing the archive."""
-    env = os.environ | {
-        'PYTHONPATH': os.pathsep.join(str(replay.checkout / name) for name in ('tools', 'tests')),
-        'PYTHONDONTWRITEBYTECODE': '1',
-        'PYTHONNOUSERSITE': '1',
-    }
+    import_dirs = tuple(str(replay.checkout / name) for name in ('tools', 'tests'))
+    if any(os.pathsep in name for name in import_dirs):
+        raise ReplayFailure('A reference import directory contains the Python path separator.')
     with TemporaryDirectory(prefix='six-state-replay-') as directory:
         workspace = Path(directory)
+        env = {name: value for name, value in os.environ.items() if not name.startswith('PYTHON')} | {
+            'PYTHONPATH': os.pathsep.join(import_dirs),
+            'PYTHONSAFEPATH': '1',
+            'PYTHONDONTWRITEBYTECODE': '1',
+            'PYTHONNOUSERSITE': '1',
+            'PYTHONPYCACHEPREFIX': str(workspace / 'bytecode'),
+        }
         snapshot = workspace / 'reopened.xlsm'
         copyfile(replay.saved, snapshot)
         if digest(snapshot) != replay.files[replay.saved]:
             raise ReplayFailure('The reopened workbook changed after preflight.')
-        output = run(replay.recipe(workspace, snapshot=snapshot), cwd=replay.checkout, env=env, text=True,
+        entrypoint = replay.entrypoint
+        if entrypoint in replay.files:
+            script = workspace / entrypoint.name
+            copyfile(entrypoint, script)
+            if digest(script) != replay.files[entrypoint]:
+                raise ReplayFailure('The comparator script changed after preflight.')
+        else:
+            script = entrypoint
+        output = run(replay.recipe(workspace, snapshot=snapshot, script=script), cwd=workspace, env=env, text=True,
                      capture_output=True, check=False)
     if output.returncode != 0:
         raise ReplayFailure(f'{replay.case} comparison exited {output.returncode}.\n{output.stderr or output.stdout}')
