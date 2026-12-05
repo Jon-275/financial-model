@@ -5,7 +5,8 @@ from decimal import Decimal
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from pathlib import Path
-import json, sys
+import sys
+from workbook_plan import plan_digest, write_plan
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils.cell import get_column_letter as L, coordinate_from_string, column_index_from_string
 import dashboard
@@ -957,6 +958,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
 def main() -> None:
     """Compile a plan for the workbook packager."""
     options = _arguments()
+    template_sha256 = plan_digest(options.source)
     wb=load_workbook(options.source,data_only=False)
     if any(s in wb.sheetnames for s in MODULES): raise SystemExit('Use the pre-phase-1 horizon workbook as the build baseline.')
     m=sys.modules[__name__]
@@ -1531,8 +1533,10 @@ def main() -> None:
     order = workbook_layout.sheet_order(
         [s for s in wb.sheetnames if s not in risk_cleanup.LEGACY_SHEETS] + MODULES + extra_sheets,
     )
-    options.output.write_text(json.dumps({'order':order,'cells':cells,'styles':styles,'shared':shared,
-                                         'native_names':getattr(m,'native_names',{})},separators=(',',':')))
+    if plan_digest(options.source) != template_sha256:
+        raise ValueError('The workbook template changed while the plan was compiling.')
+    write_plan(options.output, {'order': order, 'cells': cells, 'styles': styles, 'shared': shared,
+                                'native_names': getattr(m, 'native_names', {})}, template_sha256)
     print('Authored cells by module:',{s:len(c) for s,c in cells.items()})
 
 if __name__=='__main__': main()
