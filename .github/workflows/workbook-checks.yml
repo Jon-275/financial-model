@@ -260,6 +260,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_annual.py'
           python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_trial.py'
+          python -m unittest discover -s tests -p 'test_risk_shared_kansas_nominal_wages.py'
 
   kansas_shared_stress_calc:
     name: Shared Kansas invested stresses (Single)
