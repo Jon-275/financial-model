@@ -95,7 +95,7 @@ def _regions(
 
 def select_funding_cent(
     quote_draw: Callable[[float], CashQuote], capacity: float, structural: Iterable[float],
-    cutoffs: Iterable[FundingCutoff],
+    cutoffs: Iterable[FundingCutoff], *, exhaustion_endpoints: Iterable[float] = (),
 ) -> tuple[float, float, bool]:
     """Return the earliest funded cent or the earliest draw at the best cash margin.
 
@@ -109,10 +109,19 @@ def select_funding_cent(
         """Reprice a representable cent once per conversion policy."""
         return quote_draw(cent / 100)
 
-    final_cent = _last_cent(capacity)
     best_tick, best_margin = 0, quote(0).margin
     if best_margin >= 0:
         return 0.0, 0.0, True
+
+    partial = sorted({point for point in exhaustion_endpoints
+                      if 0 < point < capacity and point != _last_cent(point) / 100})
+    endpoint_margins = {point: quote_draw(point).margin for point in partial}
+    first_funded = next((point for point in partial if endpoint_margins[point] >= 0), None)
+    final_cent = _last_cent(capacity if first_funded is None else first_funded)
+
+    def prior(draw: float, lower_cent: int) -> float:
+        """Keep a permitted fractional endpoint in the lower-bound evidence."""
+        return max((lower_cent / 100, *(point for point in partial if point < draw)))
 
     for left, right in _regions(quote, final_cent, structural, cutoffs):
         pending = [(left, right)]
@@ -121,7 +130,7 @@ def select_funding_cent(
             first, last = quote(low), quote(high)
             first_margin, last_margin = first.margin, last.margin
             if first_margin >= 0:
-                return low / 100, (low - 1) / 100, True
+                return low / 100, prior(low / 100, low - 1), True
             for tick, margin in ((low, first_margin), (high, last_margin)):
                 if (margin, -tick) > (best_margin, -best_tick):
                     best_tick, best_margin = tick, margin
@@ -133,11 +142,18 @@ def select_funding_cent(
             mid = (high + low) // 2
             pending.extend(((mid + 1, high), (low, mid)))
 
-    # The last available fraction of a cent is eligible only as full liquidation.
+    if first_funded is not None:
+        return first_funded, prior(first_funded, final_cent), True
+
+    # Include exact exhaustion when one or more balances contain a fractional cent.
+    best_draw = best_tick / 100
+    for point, margin in endpoint_margins.items():
+        if (margin, -point) > (best_margin, -best_draw):
+            best_draw, best_margin = point, margin
     if capacity > final_cent / 100:
         final_margin = quote_draw(capacity).margin
         if final_margin >= 0:
-            return capacity, final_cent / 100, True
+            return capacity, prior(capacity, final_cent), True
         if final_margin > best_margin:
             return capacity, 0.0, False
-    return best_tick / 100, 0.0, False
+    return best_draw, 0.0, False

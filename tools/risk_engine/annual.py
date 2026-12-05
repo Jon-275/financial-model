@@ -1,13 +1,14 @@
 """Roll forward the workbook's cash and accounts under one market path."""
 
 from bisect import bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import accumulate
 from math import floor, isfinite
 
 from filing_profile import PROFILE_ROW
 from irmaa_history import HISTORY, projected_return_status
 from .funding import FundingInputs, solve_funding
+from .owned_brokerage import BrokerageOwnership, BrokeragePosting, BrokerageSale
 from .scenario import Scenario, YearSnapshot, is_joint_plan_survivor
 from roth_contributions import annual_limits, reduced_limit
 
@@ -35,6 +36,7 @@ class State:
     cumulative_unpaid_spending: float = 0
     sepp_balance: float = 0
     conversion_history: list = field(default_factory=list)
+    brokerage_ownership: BrokerageOwnership | None = None
 
     @property
     def balance(self):
@@ -93,6 +95,7 @@ class YearResult:
     nominal_shortfall: float
     real_cut: float
     audit: dict | None = None
+    brokerage: BrokeragePosting | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +128,7 @@ class _CashSettlement:
     realized_gain: float
     brokerage_basis_removed: float | None = None
     state_income: tuple[float, float] | None = None
+    brokerage_sales: tuple[BrokerageSale, ...] = ()
 
 
 class AnnualModel:
@@ -163,16 +167,21 @@ class AnnualModel:
         return _CashSettlement(
             (funding.taxable_draw, funding.traditional_draw, funding.roth_draw),
             funding.tax, funding.tax.total_tax, funding.premium_credit, funding.conversion, funding.realized_gain,
+            brokerage_sales=funding.brokerage_sales,
         )
 
     def _opening_state(self):
         p, r = self.scenario.opening_projection, self.scenario.opening_roth
         lookback = ((self.inputs[122], self.inputs[123]) if self.detailed_health
                     else (p['AK'] + p['AG'],) * 2)
+        ownership = self.scenario.brokerage_ownership
+        if ownership is not None and any((p['BE'], p['BG'], *(r[c] for c in ('AI', 'AJ', 'AK', 'AL')))):
+            raise ValueError('The owned brokerage check requires zero opening retirement and HSA balances.')
         return State(p['BC'], p['BD'], p['BE'], p['BG'],
                      tuple(r[c] for c in ('AI', 'AJ', 'AK', 'AL')),
                      (r['AC'], r['AD']), (r['AE'], r['AF']), (r['AG'], r['AH']),
-                     (int(r['N']), int(r['O'])), p['BW'], p['BY'], lookback)
+                     (int(r['N']), int(r['O'])), p['BW'], p['BY'], lookback,
+                     brokerage_ownership=ownership)
 
     def _period(self, row):
         i, p, h = self.inputs, row.projection, row.health
@@ -303,6 +312,12 @@ class AnnualModel:
     def _advance(self, state, period, rates, cut, audit):
         i, p = self.inputs, period
         year = p.sheet.year
+        ownership = state.brokerage_ownership
+        if ownership is not None:
+            if p.working or p.survivor:
+                raise ValueError('Use a retired Single or Joint plan with unchanged brokerage ownership.')
+            if any(i[row] for row in (63, 64, 65, 66)):
+                raise ValueError('The owned brokerage check requires zero investment yields.')
         surcharge = self._surcharge(state, p)
         healthcare = p.medical + (surcharge if self.detailed_health or not p.working else 0)
         qualified = min(healthcare, p.qualified_medical + (surcharge if p.surcharge_qualifies else 0))
@@ -340,6 +355,7 @@ class AnnualModel:
             conversion_allowed=not p.working and sepp == 0 and p.owner_age <= i[50],
             aca_actual=p.aca[0], aca_benchmark=p.aca[1], aca_fpl=p.aca[2],
             opening_brokerage_basis=state.basis,
+            brokerage_ownership=ownership,
         ))
         tax = funding.tax
         draws = funding.draws
@@ -370,17 +386,25 @@ class AnnualModel:
         roth_savings = min(p.roth_target, savings_limit, residual)
         deposit = max(0, residual - roth_savings)
 
-        retained = max(0.0, opening_taxable - draws[0])
-        removal = (min(state.basis, draws[0] * basis_ratio)
-                   if funding.brokerage_basis_removed is None else funding.brokerage_basis_removed)
-        reinvested_income = dividends + interest
-        if self.scenario.retained_investment_basis:
-            if not retained:
-                removal = state.basis
-            reinvested_income *= retained / opening_taxable if opening_taxable else 0.0
-        state.taxable = (retained + deposit) * (1 + rates[0])
-        basis_addition = deposit + reinvested_income if state.taxable > 0 else 0
-        state.basis = max(0, state.basis - removal) + basis_addition if state.taxable > 0 else 0
+        brokerage = None
+        if ownership is not None:
+            brokerage = ownership.post(funding.brokerage_sales, rates[0], deposit)
+            state.brokerage_ownership = replace(ownership, accounts=brokerage.closing)
+            pool = state.brokerage_ownership.pool
+            state.taxable, state.basis = float(pool.value), float(pool.basis)
+            removal, basis_addition = float(sum(sale.basis_removed for sale in brokerage.sales)), deposit
+        else:
+            retained = max(0.0, opening_taxable - draws[0])
+            removal = (min(state.basis, draws[0] * basis_ratio)
+                       if funding.brokerage_basis_removed is None else funding.brokerage_basis_removed)
+            reinvested_income = dividends + interest
+            if self.scenario.retained_investment_basis:
+                if not retained:
+                    removal = state.basis
+                reinvested_income *= retained / opening_taxable if opening_taxable else 0.0
+            state.taxable = (retained + deposit) * (1 + rates[0])
+            basis_addition = deposit + reinvested_income if state.taxable > 0 else 0
+            state.basis = max(0, state.basis - removal) + basis_addition if state.taxable > 0 else 0
         state.traditional = max(0, state.traditional + p.deferral + p.match - draws[1]
                                 - funding.conversion) * (1 + rates[1])
         state.hsa = max(0, state.hsa + p.hsa_contribution - hsa_paid) * (1 + rates[3])
@@ -448,7 +472,7 @@ class AnnualModel:
             }
             if funding.state_income is not None:
                 checks['Projection']['AS'], checks['Projection']['AT'] = funding.state_income
-        return YearResult(year, p.age, balance / p.cpi, balance, shortfall / p.cpi, shortfall, cut / p.cpi, checks)
+        return YearResult(year, p.age, balance / p.cpi, balance, shortfall / p.cpi, shortfall, cut / p.cpi, checks, brokerage)
 
 
 def reconcile(model, base, *, tolerance=SHORTFALL):

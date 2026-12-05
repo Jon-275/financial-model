@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from math import isfinite
 
 from .funding_domain import CashQuote, FundingCutoff, select_funding_cent
+from .owned_brokerage import BrokerageOwnership, BrokerageSale
 from .tax import TaxInputs, TaxResult, YearTax
 
 
@@ -29,6 +30,7 @@ class FundingInputs:
     aca_benchmark: float = 0.0
     aca_fpl: float = 0.0
     opening_brokerage_basis: float | None = None
+    brokerage_ownership: BrokerageOwnership | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +46,7 @@ class FundingResult:
     margin: float
     tax: TaxResult
     status: str
+    brokerage_sales: tuple[BrokerageSale, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +75,40 @@ class _FundingSearch:
         self.gain_share = 1.0 - cash.basis_ratio
         self.aca = cash.aca_actual > 0 and cash.aca_benchmark > 0 and cash.aca_fpl > 0
         self.conversion = cash.conversion_allowed and cash.requested_conversion > 0 and cash.opening_traditional > 0
+        self.ownership = cash.brokerage_ownership
+        if self.ownership is not None:
+            self._require_owned_scope(self.ownership)
+
+    def _require_owned_scope(self, ownership: BrokerageOwnership) -> None:
+        """Limit owned brokerage to a certified federal-only, zero-liability year."""
+        cash, income, tax = self.cash, self.income, self.tax
+        opening = ownership.pool
+        if (cash.taxable_available, cash.opening_brokerage_basis) != (float(opening.value), float(opening.basis)):
+            raise ValueError('Brokerage owners must reconcile to the opening market value and cost basis.')
+        if cash.order != 1 or any((cash.traditional_available, cash.roth_available, cash.opening_traditional,
+                                   cash.requested_conversion, cash.mandatory, cash.hsa_paid,
+                                   cash.aca_actual, cash.aca_benchmark)):
+            raise ValueError('This owned brokerage check requires brokerage-only funding without premium credits.')
+        # With no other income and nonnegative basis, sale proceeds bound the
+        # largest possible AGI and AMT income on this account over the whole range.
+        deductions = min(tax.federal_deduction, tax._amt_exemption, tax._amt_phaseout, tax._niit_threshold)
+        if (tax._california is not None or tax._kansas_filers is not None or tax._sdi_rate
+                or cash.taxable_available > deductions):
+            raise ValueError('This owned brokerage check requires a federal-only, tax-free funding range.')
+        if any((income.ordinary_income, income.qualified_dividends, income.investment_interest,
+                income.tax_exempt_interest, income.social_security, income.hsa_contribution, income.payroll_tax,
+                income.sdi, income.opening_ca_loss)):
+            raise ValueError('This owned brokerage check requires zero outside income and brokerage yields.')
+        filers = 1 if tax.filing_status == 'Single' else 2
+        if tax.filing_status not in ('Single', 'MFJ') or len(ownership.accounts) != filers:
+            raise ValueError('Confirm each active owner of the brokerage accounts.')
+
+    def _brokerage_sale(self, proceeds: float) -> tuple[float, tuple[BrokerageSale, ...]]:
+        """Derive the candidate's realized gain from the actual owned sale."""
+        if self.ownership is None:
+            return proceeds * self.gain_share, ()
+        sales = self.ownership.propose(proceeds)
+        return float(sum(sale.realized_gain for sale in sales)), sales
 
     def _draws(self, draw: float, convert: bool) -> tuple[float, float, float, float]:
         cash = self.cash
@@ -111,8 +148,9 @@ class _FundingSearch:
     def _score(self, draw: float, convert: bool) -> CashQuote:
         """Evaluate taxes and eligibility for one withdrawal and conversion."""
         taxable, traditional, roth, conversion = self._draws(draw, convert)
+        realized, _ = self._brokerage_sale(taxable)
         tax, magi, federal_agi = self.tax.cash_tax_and_income(
-            self.income, traditional, conversion, taxable * self.gain_share,
+            self.income, traditional, conversion, realized,
         )
         return CashQuote(self._margin(taxable, traditional, roth, 0, 0),
                          tax, self._credit(magi), magi, federal_agi)
@@ -231,17 +269,20 @@ class _FundingSearch:
 
     def solve(self, exact: bool) -> FundingResult:
         """Choose one conversion pass and settle using the supported search."""
-        requirements = self.tax.funding_requirements(self.income, marketplace=self.aca)
+        requirements = () if self.ownership is not None else self.tax.funding_requirements(self.income, marketplace=self.aca)
         search = self._legacy_selection
         if requirements is not None:
             self._check_certified_inputs()
-            structural = (*self._structural_nodes(), self.cash.mandatory)
+            owned_endpoints = (float(self.ownership.first_limit),) if self.ownership is not None else ()
+            structural = ((*owned_endpoints, self.capacity) if owned_endpoints else
+                          (*self._structural_nodes(), self.cash.mandatory))
             cutoffs = (*requirements, *self._credit_cutoffs())
 
             def certified_selection(convert: bool) -> _Selection:
                 """Search the complete certified cash domain for one conversion pass."""
                 return _Selection(*select_funding_cent(
                     lambda draw: self._score(draw, convert), self.capacity, structural, cutoffs,
+                    exhaustion_endpoints=owned_endpoints,
                 ))
 
             search = certified_selection
@@ -258,7 +299,7 @@ class _FundingSearch:
     ) -> FundingResult:
         """Record the final taxes, funding amounts and verified cash status."""
         taxable, traditional, roth, conversion = self._draws(selected.draw, convert)
-        realized = taxable * self.gain_share
+        realized, sales = self._brokerage_sale(taxable)
         tax = self.tax.evaluate(self.income, traditional, conversion, realized)
         credit = self._credit(tax.aca_magi)
         margin = self._margin(taxable, traditional, roth, tax.total_tax, credit)
@@ -274,7 +315,7 @@ class _FundingSearch:
         else:
             status = "Unfunded" if margin < -0.009999 else "Funded"
         return FundingResult(selected.draw, selected.lower, taxable, traditional, roth, conversion,
-                             realized, credit, margin, tax, status)
+                             realized, credit, margin, tax, status, sales)
 
 
 def solve_funding(
