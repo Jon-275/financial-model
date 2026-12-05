@@ -40,8 +40,8 @@ embedded VBA source. The ranked IDs were 809, 82, and 747.
 
 The test changed the annual retirement budget to $39,000. Excel marked the
 market results out of date and withheld them from the report, while preserving
-the prior saved batch. Qualification of the edited rerun and reopen remains
-in progress.
+the prior saved batch. The edited 1,000-pair run then stopped at stress 2001
+and retained the previous batch.
 
 | Artifact | SHA-256 |
 | --- | --- |
@@ -49,5 +49,37 @@ in progress.
 | Saved base projection | `d372e0f7329cc27ee93d0846a1cf763bd1490fefa1648e4dcb5e9c0156e62aa6` |
 | Saved first batch | `e228ed15d7f117c4c968b07a6e13128bb253170a1f6e69bfb66b115856d96416` |
 | Saved budget edit with stale results | `76f7a99d7e0726b0721a99a5aca7ad2750c16c891b75ff7f6dd1c7711afa574d` |
+
+## Corrected stress 2001
+
+The old funding calculation treated a binary remainder of
+`-3.637978807091713e-12` as negative at a zero-withdrawal boundary.
+That made the funding function return an error before brokerage could close.
+The revised validation uses the same comparison as the funding search.
+Regression tests accept the zero and reject genuine negative amounts at
+either endpoint.
+
+On the rebuilt package, Mac Excel selected the same $30,171.60 brokerage
+withdrawal as the independent model and closed the account at $326.93312
+at age 66. At age 67 it drew that full balance and retained about $0.0046964
+after reinvestment. The workbook passed the closing checks in both years.
+Both values preserve the precision used by the cash ledger.
+
+The rebuilt workbook also completed a native one-pair batch over 41 years.
+The independent check matched all 35 outcomes, including every named
+stress, and all three ranked histories across 24,354 market fields. The
+saved workbook retained the exact embedded VBA source. The full new
+1,000-pair verification remains open.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Saved failed run with the prior batch intact | `4a10867e72b168260bf2eb06b154ec261577e3b5f527604ad73899e3dfa2a4a0` |
+| Saved failing stress on the old package | `6badfb0e9f0e7ef4abd4003edb13e594cdc5092d3bb98b40f5ab81812d10bf62` |
+| Rebuilt package | `e0c0f08bda9463b73d37ef5f1c56f82813a61bcb751e49e851a14315e6d7a7df` |
+| Saved one-pair batch with all 33 stresses | `918b1db753067eb11882ab83323710505a1a9447a75324a6e44cd2749be67735` |
+
+The quote, Mac acceptance harness and cent-boundary changes merged after
+their required checks passed. The dependent inputs and funding changes
+now target `main` with fresh checks. [Quote](https://github.com/Jon-275/financial-model/pull/331) · [Mac harness](https://github.com/Jon-275/financial-model/pull/332) · [Cent boundaries](https://github.com/Jon-275/financial-model/pull/336) · [Inputs](https://github.com/Jon-275/financial-model/pull/335) · [Funding](https://github.com/Jon-275/financial-model/pull/338)
 
 The workbook files are retained as local test fixtures. The release uses a separate qualification receipt.
