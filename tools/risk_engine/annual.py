@@ -2,11 +2,13 @@
 
 from bisect import bisect_right
 from dataclasses import dataclass, field
+from decimal import Decimal
 from itertools import accumulate
 from math import floor, isfinite
 
 from filing_profile import PROFILE_ROW
 from irmaa_history import HISTORY, projected_return_status
+from .early_ira_access import TraditionalIraPlan, traditional_ira_access
 from .funding import FundingInputs, solve_funding
 from .scenario import Scenario, YearSnapshot, is_joint_plan_survivor
 from roth_contributions import annual_limits, reduced_limit
@@ -130,7 +132,8 @@ class _CashSettlement:
 class AnnualModel:
     """Cache scenario inputs that are independent of returns, once per run."""
 
-    def __init__(self, scenario: Scenario):
+    def __init__(self, scenario: Scenario, *, confirmed_traditional_ira: TraditionalIraPlan | None = None) -> None:
+        """Bind the release's usual access rules or one explicitly confirmed IRA."""
         self.scenario = scenario
         inputs, tax = scenario.inputs, scenario.tax
         self.inputs = inputs
@@ -148,6 +151,18 @@ class AnnualModel:
         self.rmd_divisors = (27.4, *(tax[f'B{row}'] for row in range(99, 132)),
                              *(tax[f'H{row}'] for row in range(99, 114)))
         self.periods = tuple(self._period(row) for row in scenario.years)
+        self.confirmed_traditional_ira = confirmed_traditional_ira
+        if confirmed_traditional_ira is not None:
+            if (self.owner != 0 or inputs.get(PROFILE_ROW) != 'Single'
+                    or self.tables.state_policy.jurisdiction not in ('FL', 'TX')):
+                raise ValueError('This annual IRA route supports one confirmed Florida or Texas Single owner.')
+            if inputs[68] or any(period.deferral or period.match for period in self.periods):
+                raise ValueError('This IRA route requires a separate account with no SEPP or workplace contributions.')
+            if tuple(day.year for day in confirmed_traditional_ira.distribution_dates) != tuple(
+                period.sheet.year for period in self.periods
+            ):
+                raise ValueError('Supply a distribution date for every projection tax year in order.')
+            self._ira_dates = {day.year: day for day in confirmed_traditional_ira.distribution_dates}
         self.ages = tuple(period.age for period in self.periods)
         self.baseline_returns = tuple(period.baseline for period in self.periods)
 
@@ -320,6 +335,14 @@ class AnnualModel:
         headroom = max(0, i[49] * p.cpi + p.year_tax.federal_deduction
                        - (mandatory + p.other_income + interest + 0.85 * p.social_security))
         traditional_limit = mandatory if p.working or p.owner_age < 60 or sepp > 0 else state.traditional
+        ira = self.confirmed_traditional_ira
+        access_policy = None
+        if ira is not None and not mandatory:
+            access_policy = traditional_ira_access(
+                Decimal(str(state.traditional)), self._ira_dates[year], ira.age_59_half_date,
+                self.tables.state_policy.jurisdiction, elect_early_cash=ira.elect_early_cash,
+            )
+            traditional_limit = float(access_policy.available_cash)
         seasoned, access = self._roth_access(state, p, year)
         roth_limit = sum(access)
         net_wages = p.wages - p.deferral - p.hsa_contribution
@@ -340,6 +363,7 @@ class AnnualModel:
             conversion_allowed=not p.working and sepp == 0 and p.owner_age <= i[50],
             aca_actual=p.aca[0], aca_benchmark=p.aca[1], aca_fpl=p.aca[2],
             opening_brokerage_basis=state.basis,
+            early_ira=access_policy,
         ))
         tax = funding.tax
         draws = funding.draws
@@ -448,6 +472,11 @@ class AnnualModel:
             }
             if funding.state_income is not None:
                 checks['Projection']['AS'], checks['Projection']['AT'] = funding.state_income
+            if access_policy is not None:
+                checks['Early IRA'] = {
+                    'Federal additional tax': tax.federal_early_distribution_tax,
+                    'State additional tax': tax.state_early_distribution_tax,
+                }
         return YearResult(year, p.age, balance / p.cpi, balance, shortfall / p.cpi, shortfall, cut / p.cpi, checks)
 
 

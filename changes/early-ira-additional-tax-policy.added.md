@@ -1,0 +1,1 @@
+- Verify early traditional IRA access and additional tax at the age-59½ date before connecting the policy to workbook funding.
