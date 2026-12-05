@@ -2,7 +2,7 @@
 
 from bisect import bisect_right
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from fractions import Fraction
 from functools import cache
@@ -47,13 +47,22 @@ class SignedTaxCertificate:
 
 @dataclass(frozen=True, slots=True)
 class SignedGainDraw:
-    """The common selector's draw and a fresh quote for those exact proceeds."""
+    """Bind the selected proceeds and quote to the policy and distinct cash facts."""
 
     requested: Decimal
     previous: Decimal
     funded: bool
     margin: Decimal
     quote: MissouriSignedGainQuote
+    policy: MissouriSignedGainPolicy = field(repr=False)
+    spendable_income: Decimal
+    bills: Decimal
+
+    def __post_init__(self) -> None:
+        """Keep every amount usable for exact repricing and posting."""
+        amounts = (self.requested, self.previous, self.margin, self.spendable_income, self.bills)
+        if not all(isinstance(amount, Decimal) and amount.is_finite() for amount in amounts):
+            raise ValueError('Keep the selected Missouri draw and cash facts as exact decimal amounts.')
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +79,19 @@ class _FederalInterval:
 def _cent_amount(cent: int) -> Decimal:
     """Represent a whole-cent request without ambient Decimal rounding."""
     return Decimal(f'{cent}e-2')
+
+
+def _cash_before_draw(policy: MissouriSignedGainPolicy, spendable_income: Decimal, bills: Decimal) -> Decimal:
+    """Require exactly the ordinary income and obligations admitted by the signed case."""
+    if (not all(isinstance(amount, Decimal) and amount.is_finite() and amount >= 0
+                for amount in (spendable_income, bills)) or spendable_income > policy._ordinary_income):
+        raise ValueError('Confirm nonnegative exact spending and spendable ordinary income.')
+    return decimal_sum(spendable_income, bills.copy_negate())
+
+
+def _quoted_margin(before_draw: Decimal, requested: Decimal, quote: MissouriSignedGainQuote) -> Decimal:
+    """Price the same exact cash margin during selection and final posting."""
+    return decimal_sum(before_draw, requested, quote.federal_tax.copy_negate(), quote.state_tax.copy_negate())
 
 
 def _sales_gain_ranges(
@@ -192,11 +214,8 @@ def select_signed_gain_draw(
     policy: MissouriSignedGainPolicy, spendable_income: Decimal, bills: Decimal,
 ) -> SignedGainDraw:
     """Use the common selector with exact intervals and a once-repriced result."""
-    if (not all(isinstance(amount, Decimal) and amount.is_finite() and amount >= 0
-                for amount in (spendable_income, bills)) or spendable_income > policy._ordinary_income):
-        raise ValueError('Confirm nonnegative exact spending and spendable ordinary income.')
+    opening = _cash_before_draw(policy, spendable_income, bills)
     certificate = certify_signed_gain_tax(policy)
-    opening = decimal_sum(spendable_income, bills.copy_negate())
     fractional = dict(certificate.fractional_quotes)
 
     @cache
@@ -216,9 +235,9 @@ def select_signed_gain_draw(
     if not isinstance(requested, Decimal) or not isinstance(previous, Decimal):
         raise ValueError('The signed-gain selector returned an inexact decimal request.')
     quoted = policy.quote(requested)
-    margin = decimal_sum(opening, requested, quoted.federal_tax.copy_negate(), quoted.state_tax.copy_negate())
+    margin = _quoted_margin(opening, requested, quoted)
     if funded != (margin >= 0):
         raise ValueError('The selected signed-gain draw differs after repricing.')
     if funded and requested and (not 0 <= previous < requested or quote_draw(previous).margin >= 0):
         raise ValueError('The predecessor of the first funded signed-gain draw must be unfunded.')
-    return SignedGainDraw(requested, previous, funded, margin, quoted)
+    return SignedGainDraw(requested, previous, funded, margin, quoted, policy, spendable_income, bills)

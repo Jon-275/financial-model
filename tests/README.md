@@ -78,8 +78,14 @@ to verify the exact selection step. The private checker covers each whole
 cent and the actual fractional liquidation requests. It verifies the federal
 and Missouri tax curves against the point quotes before using the common
 withdrawal selector. An independent cent sweep covers the Missouri chart
-jump. The checker returns the priced sale and cash margin. Account posting
-and workbook results remain outside this check.
+jump. The checker returns the priced sale and cash margin.
+
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_signed_posting`
+to verify one private 2027 posting. The check reprices the selected sale,
+applies the market return to the retained securities, and credits any
+surplus to the confirmed owner as separate year-end cash. It records the
+remaining federal long-term loss and any cash shortfall. The common annual
+and workbook runners still need their own verification for these sales.
 
 The earlier Texas annual preview is a calculation workbook without a macro. Use it to reproduce the annual and live-trial comparison against the earlier CA/FL preview. Build both from the same fictional template.
 
