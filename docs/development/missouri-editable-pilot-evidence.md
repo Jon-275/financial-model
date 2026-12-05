@@ -1,0 +1,33 @@
+# Editable Missouri Mac pilot evidence
+
+These two tests used fictional Single plans, seed 2026, and Excel for Mac 16.115.26112915 on December 4, 2026. They cover the first market run and a save-and-reopen smoke test for the corrected writer. Full qualification still requires both filing profiles and the remaining state cases.
+
+## Full Single diagnostic
+
+The diagnostic used a Missouri Single plan with 41 projected years through age 105. The saved market comparison reconciled 4,018 base fields, 593,784 market fields, all 2,033 results, and all three ranked histories. Excel rewrote a VBA numeric literal when it saved this candidate. The corrected candidate uses the exact upper bound expression. [Open the native writer PR](https://github.com/Jon-275/financial-model/pull/334)
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Staged candidate | `5512ed34e9e804f3e93cd8a59761b3c3df1df405c7d349b47f7273b2ec0572b3` |
+| Full Single input | `164fc6da0ead282f59d6f2c25ae413f7a30a2dbfa40dfc308fff9395ce281cd7` |
+| Saved base projection | `63d8dac028d022cfcc6bb88216538582774de7f5beb248f5831d78c6f5234d11` |
+| Saved first batch | `72ec0d6eab5d8550bdbd6a84472bbfc814d70cc70cee5b355d6921905851d8fb` |
+
+Repeat the independent comparison against the retained fictional batch.
+
+```sh
+PYTHONPATH=tools:tests python3 tests/missouri_editable_market_acceptance.py market first-batch.xlsm --pairs 1000
+```
+
+## Corrected writer save and reopen
+
+The four-year smoke test used the corrected VBA bound and validated the trial after recalculating the capture range. Excel saved 10 paired paths and 33 stresses. After reopening, the workbook showed Missouri, Single, 53 outcomes, and current and complete results. The ranked IDs were 5, 6, and 1. The saved workbook passed the exact native project verification. The four-year independent reader requires a matched age-105 copy to compare all the longevity stresses for a 10-pair run. This smoke test establishes the native round trip and VBA fidelity.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Corrected staged candidate | `270d4bbd461990d5847edb02ed9a24bdb265cd725ebb2b940320eddbaac6c451` |
+| Macro-free source | `e9c001000e88a8e7d1e45f1af886de8f360340049349fd5d107a128de5ab2f7b` |
+| Smoke input | `78528cefa29a61149fb2fc111652ce68c73e597266367787b0209c512f8e91ee` |
+| Saved and reopened smoke workbook | `9a352c02d46987ab0e2b43fd8cfd12be7710333bfb662c41937efa73147fe36e` |
+
+The workbook files are retained as local test fixtures. The release uses a separate qualification receipt.
