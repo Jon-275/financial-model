@@ -15,6 +15,7 @@ from zipfile import ZipFile
 from openpyxl import load_workbook
 from openpyxl.workbook import Workbook
 
+from funding_search import detail_column, oregon_columns
 import model_plan
 from shared_cash_native_source import RETIREMENT_SOURCE_ONLY, require_retirement_source_bytes
 import tax_policy
@@ -78,11 +79,21 @@ class SharedStateQuoteAuthoringTests(TestCase):
         """Trace the current Oregon federal subtraction into the same row's tax."""
         funding = workbook[f'{prefix}Funding_Calc']
         selected = model_plan.group(6) + model_plan.STEPS - 1
-        quote = funding[f'AT{selected}'].value
+        # Resolve quote keys to physical columns, including the audit offset.
+        columns = oregon_columns(tax_policy)
+        federal_column = detail_column(columns[OREGON_FEDERAL])
+        quote = funding[f'{federal_column}{selected}'].value
         self.assertIn(f'N("shared-state-quote-v1:{OREGON_FEDERAL}")', quote)
         self.assertIn('"OR"', quote)
-        for consumer, source in (('X', 'AV'), ('AV', 'W'), ('W', 'AU'), ('AU', 'AT')):
-            self.assertRegex(funding[f'{consumer}{selected}'].value, rf'\b{source}{selected}\b')
+        dependencies = (
+            ('AT', 'OregonGross'), ('OregonGross', 'AS'),
+            ('AS', 'OregonSubtraction'), ('OregonSubtraction', OREGON_FEDERAL),
+        )
+        for consumer, source in dependencies:
+            with self.subTest(consumer=consumer, source=source):
+                cell = f'{detail_column(columns[consumer])}{selected}'
+                reference = f'{detail_column(columns[source])}{selected}'
+                self.assertRegex(funding[cell].value, rf'\b{reference}\b')
 
     def assert_selected_quote(self, workbook: Workbook, prefix: str) -> None:
         """Trace the selected formulas, including the next-year carry reference."""
