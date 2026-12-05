@@ -9,6 +9,9 @@ from unittest import TestCase, skipUnless
 from fixtures import COMMON
 from oregon_native_market_fixtures import ordered_overrides
 from test_risk_ordered_state_catalog_preflight import OPTION, SOFFICE, build, calculate
+from test_risk_oregon_ordered_marketplace import edit_state_cell
+from workbook_recalc import recalculate
+from xlsx_acceptance import prepare_xlsx
 from xlsx_read import Workbook
 
 
@@ -43,6 +46,17 @@ def independent_settlement() -> tuple[Decimal, Decimal, Decimal]:
     return draw, state_tax, draw - state_tax - cash_gap
 
 
+def calculate_mismatched_benefit(source: Path, root: Path) -> Path:
+    """Corrupt the protected trial mirror after writing the ordinary fixture."""
+    directory = root / 'wrong-trial-benefit'
+    directory.mkdir()
+    ordinary, altered, saved = (directory / name for name in ('ordinary.xlsx', 'altered.xlsx', 'saved'))
+    prepare_xlsx(source, ordinary, fixture())
+    edit_state_cell(ordinary, altered, 'B44', formula='9000', sheet='Trial_Inputs')
+    saved.mkdir()
+    return recalculate(altered, saved, directory / 'profile', str(SOFFICE), 360)
+
+
 class OregonStableBenefitSegmentTests(TestCase):
     """Test positive benefit cash and fail closed outside the proved segment."""
 
@@ -74,8 +88,7 @@ class OregonStableBenefitSegmentTests(TestCase):
                 results = {name: work.submit(calculate, source, root, name, edits)
                            for name, edits in refusals.items()}
                 wrong_trial = work.submit(calculate, source, root, 'wrong-trial', fixture(trial=2204))
-                mismatched = fixture() | {'Trial_Inputs': {'B44': 9_000}}
-                wrong_benefit = work.submit(calculate, source, root, 'wrong-trial-benefit', mismatched)
+                wrong_benefit = work.submit(calculate_mismatched_benefit, source, root)
                 for name, result in results.items():
                     with self.subTest(name=name), Workbook(result.result()) as book:
                         self.assertIn('benefits untaxed', book['Inputs']['B147'].value)
