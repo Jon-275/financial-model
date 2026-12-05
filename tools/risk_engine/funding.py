@@ -31,6 +31,7 @@ class FundingInputs:
     aca_benchmark: float = 0.0
     aca_fpl: float = 0.0
     opening_brokerage_basis: float | None = None
+    early_ira: TraditionalIraAccess | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -295,7 +296,7 @@ class _FundingSearch:
 
 def solve_funding(
     year_tax: YearTax, tax_inputs: TaxInputs, funding_inputs: FundingInputs, *,
-    exact: bool = False, early_ira: TraditionalIraAccess | None = None,
+    exact: bool = False,
 ) -> FundingResult:
     """Choose the first feasible interval, then refine the annual cash balance.
 
@@ -304,4 +305,4 @@ def solve_funding(
     Dated California opt-in pricing selects whole-cent requests.
     Supply ``early_ira`` only for a confirmed, fully taxable traditional IRA.
     """
-    return _FundingSearch(year_tax, tax_inputs, funding_inputs, early_ira).solve(exact)
+    return _FundingSearch(year_tax, tax_inputs, funding_inputs, funding_inputs.early_ira).solve(exact)

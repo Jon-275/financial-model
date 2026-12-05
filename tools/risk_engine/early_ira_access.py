@@ -17,6 +17,23 @@ _FEDERAL_EARLY_RATE = Decimal('0.10')
 _STATE_EARLY_RATES = {'CA': Decimal('0.025'), 'FL': _ZERO, 'TX': _ZERO}
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TraditionalIraPlan:
+    """Confirm one fully taxable IRA and the owner's intended dates in each modeled year."""
+
+    age_59_half_date: date
+    distribution_dates: tuple[date, ...]
+    elect_early_cash: bool
+
+    def __post_init__(self) -> None:
+        """Prevent a partial annual schedule from silently selecting an age convention."""
+        if (type(self.age_59_half_date) is not date or type(self.distribution_dates) is not tuple
+                or not self.distribution_dates or any(type(day) is not date for day in self.distribution_dates)):
+            raise ValueError('Supply a confirmed calendar date for each annual draw and for age 59½.')
+        if type(self.elect_early_cash) is not bool:
+            raise ValueError('Choose whether to elect early IRA cash.')
+
+
 @dataclass(frozen=True, slots=True)
 class TraditionalIraAccess:
     """Eligible discretionary cash and additional tax rates for one date."""

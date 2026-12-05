@@ -30,7 +30,7 @@ class EarlyIraFundingTests(TestCase):
         elected = traditional_ira_access(
             Decimal('1000000'), date(2027, 1, 1), self.boundary, 'TX', elect_early_cash=True,
         )
-        quote = solve_funding(self.tax, self.income, self.cash, early_ira=elected)
+        quote = solve_funding(self.tax, self.income, replace(self.cash, early_ira=elected))
         expected_draw = (60000 - 33200 * .12 - 25600 * .02) / .78
         self.assertAlmostEqual(quote.traditional_draw, expected_draw, places=6)
         self.assertAlmostEqual(quote.tax.federal_early_distribution_tax, expected_draw * .10)
@@ -44,9 +44,9 @@ class EarlyIraFundingTests(TestCase):
         """Show ineligible funds before the boundary and unrestricted eligible funds on it."""
         limit = date(2027, 7, 1)
         before = traditional_ira_access(Decimal('1000000'), date(2027, 6, 30), limit, 'TX', elect_early_cash=False)
-        self.assertEqual(solve_funding(self.tax, self.income, self.cash, early_ira=before).margin, -60000)
+        self.assertEqual(solve_funding(self.tax, self.income, replace(self.cash, early_ira=before)).margin, -60000)
         on_date = traditional_ira_access(Decimal('1000000'), limit, limit, 'TX', elect_early_cash=False)
-        quote = solve_funding(self.tax, self.income, self.cash, early_ira=on_date)
+        quote = solve_funding(self.tax, self.income, replace(self.cash, early_ira=on_date))
         self.assertEqual(quote.status, 'Funded')
         self.assertEqual(quote.tax.federal_early_distribution_tax, 0)
 
@@ -57,7 +57,7 @@ class EarlyIraFundingTests(TestCase):
         access = traditional_ira_access(
             Decimal('1000000'), date(2026, 1, 1), self.boundary, 'CA', elect_early_cash=True,
         )
-        quote = solve_funding(california, self.income, self.cash, early_ira=access)
+        quote = solve_funding(california, self.income, replace(self.cash, early_ira=access))
         self.assertEqual(quote.status, 'Funded')
         self.assertAlmostEqual(quote.tax.state_early_distribution_tax, quote.traditional_draw * .025)
         self.assertGreaterEqual(quote.margin, 0)
@@ -78,4 +78,4 @@ class EarlyIraFundingTests(TestCase):
         ):
             with self.subTest(year=tax.tax_year, state=tax.state_code, cash=cash):
                 with self.assertRaises(ValueError):
-                    solve_funding(tax, self.income, cash, early_ira=elected)
+                    solve_funding(tax, self.income, replace(cash, early_ira=elected))
