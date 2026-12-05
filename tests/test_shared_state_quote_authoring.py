@@ -1,6 +1,7 @@
 """Trace a state quote through the normal base and market worksheet compiler."""
 
 from contextlib import closing
+from os import environ, pathsep
 from pathlib import Path
 import re
 from subprocess import run
@@ -49,13 +50,15 @@ class SharedStateQuoteAuthoringTests(TestCase):
             root = Path(directory)
             template = ROOT / 'workbook' / 'build-template.xlsx'
             plan, authored, ready = (root / name for name in ('plan.json', 'draft.xlsx', 'ready.xlsx'))
+            environment = {**environ, 'PYTHONPATH': pathsep.join(str(ROOT / folder) for folder in ('tools', 'tests'))}
             for args in (
                 ('-c', 'from test_shared_state_quote_authoring import compile_with_quote_probe; '
                  'compile_with_quote_probe()', OPTION, template, plan),
                 (ROOT / 'tools' / 'author_model.py', plan, authored),
                 (ROOT / 'tools' / 'package_model.py', template, plan, authored, ready),
             ):
-                result = run([sys.executable, *map(str, args)], cwd=ROOT, capture_output=True, text=True, timeout=180)
+                result = run([sys.executable, *map(str, args)], cwd=ROOT, env=environment,
+                             capture_output=True, text=True, timeout=180)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
             require_retirement_source_bytes(ready.read_bytes())
