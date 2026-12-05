@@ -13,6 +13,9 @@ from dataclasses import dataclass, fields, replace
 from decimal import Decimal
 from math import isfinite
 
+from state_policy import StatePolicy
+
+from .cash_precision import decimal_sum
 from .missouri_bracket_forecast import MissouriBracketBasis, MissouriBracketForecast
 from .missouri_owner_handoff import MissouriIncomeByOwner, _allocate_missouri_owner_income
 from .missouri_tax import MissouriOwner, MissouriTaxQuote, _estimate_owner_tax, _owner_tax
@@ -22,6 +25,48 @@ from .tax import TaxInputs, TaxResult, YearTax
 MISSOURI_PLAN_CHART = MissouriBracketForecast(
     year=2027, basis=MissouriBracketBasis.INDEXED_AT_2026_RATES, assumed_october_2025_cpi=Decimal('324.800'),
 )
+MISSOURI_OWNER_PREVIEW = StatePolicy(
+    jurisdiction='MO', version='mo-2027-ordinary-owner-preview-v1', published_income_year=2026,
+    published_sdi_year=None, income_source='https://dor.mo.gov/forms/MO-1040ES_2026.pdf', sdi_source='',
+)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MissouriAtParFacts:
+    """Confirm one year of owned ordinary income when brokerage sales carry no gain."""
+
+    year: int
+    owners: tuple[MissouriIncomeByOwner, ...]
+    full_year_residents: bool
+    standard_deduction: bool
+
+    def __post_init__(self) -> None:
+        """Admit the reviewed forecast year and retiree income under the standard deduction."""
+        if type(self.year) is not int or self.year != MISSOURI_PLAN_CHART.year:
+            raise ValueError('Use the reviewed 2027 Missouri estimate year for this preview.')
+        if self.full_year_residents is not True or self.standard_deduction is not True:
+            raise ValueError('Confirm full-year Missouri residence and the standard deduction.')
+        if (not isinstance(self.owners, tuple) or len(self.owners) not in (1, 2)
+                or any(not isinstance(owner, MissouriIncomeByOwner) for owner in self.owners)):
+            raise ValueError('Supply confirmed Missouri ordinary income for each active owner.')
+        for owner in self.owners:
+            if (type(owner.age) is not int or not 0 <= owner.age < 65
+                    or owner.federal_ordinary_before_social_security < 0
+                    or any((owner.federal_qualified_dividends, owner.federal_net_capital_gain,
+                            owner.gross_social_security, owner.qualified_public_pension, owner.qualified_private_pension,
+                            owner.other_state_additions, owner.other_state_subtractions,
+                            owner.social_security_disability, owner.blind))):
+                raise ValueError('Confirm ordinary income without senior, pension or other Missouri adjustments.')
+
+    def quote(self, year_tax: YearTax, income: TaxInputs) -> 'MissouriPlanTaxQuote':
+        """Return the same Missouri quote for all at-cost proposals in the year."""
+        if year_tax.tax_year != self.year:
+            raise ValueError('The Missouri owner facts must match the active tax year.')
+        confirmed = decimal_sum(*(Decimal(str(owner.federal_ordinary_before_social_security))
+                                  for owner in self.owners))
+        if confirmed != Decimal(str(income.ordinary_income)):
+            raise ValueError('Missouri owner ordinary income must match the shared federal amount.')
+        return quote_missouri_plan_tax(year_tax, income, self.owners)
 
 
 @dataclass(frozen=True, slots=True)

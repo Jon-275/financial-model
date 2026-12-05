@@ -8,9 +8,11 @@ from math import floor, isfinite
 
 from filing_profile import PROFILE_ROW
 from irmaa_history import HISTORY, projected_return_status
+from state_policy import FLORIDA_POLICY
 from .cash_precision import decimal_sum
 from .funding import FundingInputs, solve_funding
 from .funding_domain import Money
+from .missouri_editable_tax import MISSOURI_OWNER_PREVIEW, MissouriAtParFacts
 from .owned_brokerage import BrokerageOwnership, BrokeragePosting, BrokerageSale
 from .scenario import Scenario, YearSnapshot, is_joint_plan_survivor
 from roth_contributions import annual_limits, reduced_limit
@@ -160,17 +162,37 @@ class AnnualModel:
 
     def _tax_tables(self, scenario: Scenario) -> TaxTables:
         """Use the workbook's registered tax policy in the usual annual path."""
+        if scenario.state_policy == MISSOURI_OWNER_PREVIEW:
+            facts = scenario.missouri_at_par
+            if not isinstance(facts, MissouriAtParFacts) or scenario.brokerage_ownership is None:
+                raise ValueError('Supply confirmed Missouri income and brokerage ownership for the preview.')
+            if (tuple(row.year for row in scenario.years) != (facts.year,)
+                    or scenario.opening_projection['B'] != facts.year - 1):
+                raise ValueError('Use one Missouri cash year and its matching opening year.')
+            if type(scenario.tax.get('B219')) not in (int, float) or scenario.tax['B219'] != 1:
+                raise ValueError('Use the dated federal schedule for the Missouri estimate year.')
+            return TaxTables.from_cells(scenario.tax, state_policy=FLORIDA_POLICY)
+        if scenario.missouri_at_par is not None:
+            raise ValueError('Missouri owner facts require the Missouri preview policy.')
         return TaxTables.from_cells(scenario.tax, state_policy=scenario.state_policy)
 
     def _fund(self, period: Period, income: TaxInputs, cash: FundingInputs) -> _CashSettlement:
         """Run the released withdrawal search and retain its current tax liability."""
+        facts = self.scenario.missouri_at_par
+        if facts is not None:
+            ages = (period.age,) if period.filing_status == 'Single' else (period.age, period.spouse_age)
+            if tuple(owner.age for owner in facts.owners) != ages:
+                raise ValueError('Confirm the actual Missouri owner ages for the year being priced.')
+            if any((period.wages, period.deferral, period.hsa_contribution, period.match)):
+                raise ValueError('The Missouri brokerage preview requires retired, ordinary nonpayroll income.')
+            cash = replace(cash, missouri_at_par=facts)
         funding = solve_funding(period.year_tax, income, cash)
         if funding.status == 'Check funding convergence':
             raise ValueError(f'Funding search did not converge for {period.sheet.year}.')
         return _CashSettlement(
             (funding.taxable_draw, funding.traditional_draw, funding.roth_draw),
-            funding.tax, funding.tax.total_tax, funding.premium_credit, funding.conversion, funding.realized_gain,
-            brokerage_sales=funding.brokerage_sales,
+            funding.tax, funding.total_tax, funding.premium_credit, funding.conversion, funding.realized_gain,
+            state_income=funding.state_income, brokerage_sales=funding.brokerage_sales,
         )
 
     def _opening_state(self):
