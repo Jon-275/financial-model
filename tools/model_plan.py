@@ -5,7 +5,8 @@ from decimal import Decimal
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from pathlib import Path
-import json, sys
+import sys
+from workbook_plan import plan_digest, write_plan
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils.cell import get_column_letter as L, coordinate_from_string, column_index_from_string
 import dashboard
@@ -32,6 +33,7 @@ import kansas_market_receipt
 import kansas_shared_invested_trial
 import kansas_market_workbook
 import kansas_variable_cpi
+import missouri_brokerage_intake
 import risk_cleanup
 import risk_presentation
 import risk_workbook
@@ -531,8 +533,10 @@ def _diagnostic_single_household(wb: Workbook, *, with_irmaa_history: bool = Fal
             put('Healthcare', address, active(6, f'IF({oregon_workbook.ACTIVE},{quote},{inherited})'))
 
 
-def reporting():
+def reporting() -> None:
+    """Write the base-plan metrics consumed by the Summary."""
     s='Summary'; h='Inputs!$B$70'; first='MAX(2,Inputs!$B$10-Inputs!$B$8+1)'
+    shortfalls = 'Projection!$BR$5:$BR$130'
     eligible=f'AND({h}>={first},MAX(Inputs!$B$8+1,Inputs!$B$10)<60)'
     target=f'INDEX(Cash_Flow!$H$5:$H$130,{first})+INDEX(Roth_Access!$T$5:$T$130,{first})'
     for a,x in {'B5':'=COUNTIF(Inputs!$H$8:$H$69,"VARIES")+COUNTIF(Inputs!$H$86:$H$98,"VARIES")',
@@ -541,7 +545,9 @@ def reporting():
         'A19':'Available bridge assets at retirement','B19':f'=IF({eligible},{target},"")',
         'C19':'Opening brokerage balance plus Roth funds available in the first bridge year. See Roth_Access.',
         'B25':'=IF(Inputs!$B$70=0,IF(Inputs!$B$71<>"OK",Inputs!$B$71,IF(Inputs!$B$84<>"OK",Inputs!$B$84,IF(Inputs!$B$99<>"OK",Inputs!$B$99,IF(Inputs!$B$125<>"OK","Check healthcare inputs",IF(Inputs!$B$129<>"OK",Inputs!$B$129,Inputs!$B$133))))),IF(COUNTIF(Healthcare!$T$6:$T$130,"Missing*")+COUNTIF(Healthcare!$T$6:$T$130,"Confirm*")>0,"Check healthcare inputs",IF(COUNTIF(Cash_Flow!$AM$5:$AM$130,"OK")<>Inputs!$B$70,"Check funding calculation",IF(MAX(Projection!$BR$5:$BR$130)<0.01,"YES","NO - cash shortfall"))))',
-        'B26':'=IF(B25="YES","None",IF(B25="NO - cash shortfall",_xlfn.MINIFS(Projection!$B$5:$B$130,Projection!$BR$5:$BR$130,">="&0.01),""))',
+        'B26':('=IF(B25="YES","None",IF(B25="NO - cash shortfall",'
+               f'INDEX(Projection!$B$5:$B$130,MATCH(TRUE(),INDEX(IF(ISNUMBER({shortfalls}),'
+               f'{shortfalls}>=0.01,FALSE()),0),0)),""))'),
         'C25':'Checks required spending and tax in each working and retirement year.',
         'A33':'Opening Roth account type','B33':'=IF(Inputs!$B$70=0,"",IF(Inputs!$B$28=2,"Workplace Roth","Roth IRA"))',
         'C33':'New Roth IRA savings and conversions are tracked separately by owner.',
@@ -832,6 +838,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Prepare the private six-state capture source with stable return parameters.')
     states.add_argument('--test-ordered-six-state-retirement-native-source', action='store_true',
                         help='Prepare the six-state source with combined-credit retirement cash and blank capture targets.')
+    states.add_argument('--test-shared-missouri-brokerage-intake', action='store_true',
+                        help='Verify Missouri owner brokerage inputs in a private, macro-free shared workbook.')
     states.add_argument('--test-ordered-oregon-kansas-cash-settlement', action='store_true',
                         help='Review Oregon and Kansas cash and selected trials in one private workbook.')
     states.add_argument('--test-ordered-oregon-kansas-live-medicare', action='store_true',
@@ -925,6 +933,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
             or options.test_ordered_oregon_kansas_live_medicare
             or options.test_ordered_oregon_kansas_cash_settlement
             or options.test_ordered_six_state_retirement_native_source
+            or options.test_shared_missouri_brokerage_intake
             or options.test_ordered_oregon_sampled_cpi_comparison
             or options.test_ordered_oregon_sampled_cpi_automatic
             or options.test_ordered_oregon_sampled_cpi_common
@@ -957,6 +966,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
 def main() -> None:
     """Compile a plan for the workbook packager."""
     options = _arguments()
+    template_sha256 = plan_digest(options.source)
     wb=load_workbook(options.source,data_only=False)
     if any(s in wb.sheetnames for s in MODULES): raise SystemExit('Use the pre-phase-1 horizon workbook as the build baseline.')
     m=sys.modules[__name__]
@@ -970,7 +980,8 @@ def main() -> None:
     shared_native = options.test_ordered_state_catalog_native or marketplace_native
     ordered_native = options.test_oregon_ordered_native_market or shared_native
     ira_credit_preview = options.test_ordered_state_catalog_ira_credit_preview
-    retirement_source = options.test_ordered_six_state_retirement_native_source
+    missouri_intake = options.test_shared_missouri_brokerage_intake
+    retirement_source = options.test_ordered_six_state_retirement_native_source or missouri_intake
     stable_parameters = options.test_ordered_six_state_stable_return_source or retirement_source
     native_source = options.test_ordered_six_state_native_source or stable_parameters
     cash_settlement = options.test_ordered_oregon_kansas_cash_settlement or native_source
@@ -1406,7 +1417,7 @@ def main() -> None:
             put('Inputs', 'G128', 'California only. Other states ignore this amount.')
         put('Inputs', 'D137', 'Single')
         put('Inputs', 'D11', 1)
-        if retirement_source:
+        if retirement_source and not missouri_intake:
             put('Inputs', 'B4', 3)
             put('Inputs', 'D7', 'Missouri Single')
             put('Inputs', 'E7', 'Missouri Joint')
@@ -1414,6 +1425,11 @@ def main() -> None:
             put('Inputs', 'D136', 'MO')
             put('Inputs', 'E136', 'MO')
             put('Inputs', 'E137', 'Joint')
+            put('Inputs', 'F136', 'TX')
+            put('Inputs', 'F137', 'Single')
+        if missouri_intake:
+            put('Inputs', 'B4', 3)
+            put('Inputs', 'F7', 'Texas Single example')
             put('Inputs', 'F136', 'TX')
             put('Inputs', 'F137', 'Single')
         input_order.configure(put, cells['Inputs'], lambda address: wb['Inputs'][address].value,
@@ -1496,7 +1512,7 @@ def main() -> None:
                 put('README', 'B11', 'Choose CA, FL, TX or OR on Plan Inputs. Oregon uses dated coverage through 2028.')
             elif shared_preflight or shared_native:
                 put('README', 'B11', 'Choose CA, FL, TX or OR on Plan Inputs. Oregon covers ordinary income through age 105.')
-        if retirement_source:
+        if retirement_source and not missouri_intake:
             put('README', 'B5', 'Use the fictional plan to see whether income and savings cover retirement costs.')
             put('README', 'B8', 'On Plan Inputs, choose scenario 3, Texas Single example. Read the base plan on Summary.')
             put('README', 'B10', 'Try another plan')
@@ -1524,6 +1540,14 @@ def main() -> None:
         from shared_cash_native_source import configure as configure_native_source
 
         configure_native_source(m, wb, stable_parameters=stable_parameters, retirement=retirement_source)
+    if missouri_intake:
+        missouri_brokerage_intake.configure(put, cells['Inputs']['B129'])
+        put(input_order.SHEET, 'A2', 'Use this preview to check Missouri opening brokerage.', 'report_caption')
+        put(input_order.SHEET, 'H19', 'State Details', 'report_link')
+        put(input_order.SHEET, f'G{input_order.ROWS[136]}',
+            'For Missouri, enter owner brokerage balances and cost basis on State Details.')
+        put('README', 'B14', 'Review Missouri opening brokerage')
+        put('README', 'B15', 'Select MO and Single or Joint on Plan Inputs. Enter the owner amounts on State Details.')
     if retirement_source:
         label = funding_search.detail_column(oregon_ira_credit_worksheet.CREDIT_COLUMN) + '1'
         for sheet in ('Funding_Calc','Trial_Funding_Calc'):
@@ -1531,8 +1555,10 @@ def main() -> None:
     order = workbook_layout.sheet_order(
         [s for s in wb.sheetnames if s not in risk_cleanup.LEGACY_SHEETS] + MODULES + extra_sheets,
     )
-    options.output.write_text(json.dumps({'order':order,'cells':cells,'styles':styles,'shared':shared,
-                                         'native_names':getattr(m,'native_names',{})},separators=(',',':')))
+    if plan_digest(options.source) != template_sha256:
+        raise ValueError('The workbook template changed while the plan was compiling.')
+    write_plan(options.output, {'order': order, 'cells': cells, 'styles': styles, 'shared': shared,
+                                'native_names': getattr(m, 'native_names', {})}, template_sha256)
     print('Authored cells by module:',{s:len(c) for s,c in cells.items()})
 
 if __name__=='__main__': main()

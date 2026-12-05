@@ -167,6 +167,35 @@ Run `python tests/california_policy_parity.py DRAFT.xlsx` on the independently b
 
 On November 26, 2026 all 13 cases passed in Calc using the independent v2 reference above. The suite reconciled 1,344 base-plan values and 1,344 inspected-trial values, including the 4% inflation stress. The largest absolute difference was below $0.00000001.
 
+#### California exemption-credit steps
+
+The standalone exemption calculation prices 2025 and 2026 Form 540 credits
+from confirmed exemption counts and federal AGI rounded to whole dollars.
+For each $2,500 of excess AGI or fraction thereof, reduce the credit by $6
+per exemption. Use $1,250 for Married Filing Separately. Floor the personal,
+blind, and senior credits as one group and the dependent credits separately.
+The 2026 thresholds apply the announced 3.4% California index to the 2025
+thresholds, rounded to the nearest dollar.
+[Form 540 line 32](https://www.ftb.ca.gov/forms/2025/2025-540-booklet.html#line32) ·
+[2026 FTB indexing notice](https://www.ftb.ca.gov/about-ftb/newsroom/tax-news/2026/10.html)
+
+The independent funding candidate accepts the dated policy on an explicitly
+matched year and filing status. It divides available draws at changes in
+account access, gains, conversions and credit eligibility. In each interval,
+the largest available cash, lowest tax and highest premium credit bound the
+cash result even if the margin changes direction. The search chooses the
+first funded cent or the earliest draw at the best cash margin. It can use a
+fractional balance only as the final available draw. A normal plan skips the
+conversion if it cannot fund the year with it. A conversion comparison keeps
+the requested policy.
+
+The base plan and market worksheets still use the continuous estimate.
+Before enabling the steps, reconcile withdrawal, tax, unpaid bills and
+closing balances in the base plan, inspected trials and saved Mac batches
+against the independent calculation for both draw orders and both conversion
+policies. Label later-year thresholds as forecasts until published figures
+are available.
+
 #### California release validation
 
 1. Pin California golden outputs before changing formulas. Include legacy tables, current tables, joint years, a single survivor, gains and losses, HSA add-back, the exemption-credit phaseout, the surcharge and working-year employee SDI. Add edge cases immediately below, at and above relevant thresholds. Compare to the pinned workbook and Python fixtures. [Tax engineering tests](../../tests/test_risk_tax_funding.py) · [Annual tax review](../annual-tax-review.md)
@@ -329,6 +358,8 @@ The 2027 CPI window starts in September 2025 and ends in August 2026. BLS did no
 The independent 2027 quote requires the explicit bracket forecast, classified owner income and eligible federal income tax after applicable Missouri return adjustments. It covers full-year Single and combined Joint standard-deduction cases with zero public pension and no additional state adjustments. The published federal standard deduction is $16,600 for Single and $33,200 for Joint. Add $2,100 for each age or blindness qualification on a Single return and $1,700 for each qualification on a Joint return. Missouri uses the allowable federal standard deduction. [IRS Rev. Proc. 2026-35 §3.15](https://www.irs.gov/pub/irs-drop/rp-26-35.pdf) · [Missouri standard deduction](https://revisor.mo.gov/main/OneSection.aspx?section=143.131)
 
 The quote records the published 2027 deduction source and the 2026 basis held for the state’s remaining modeled limits. This is a forecast. The combined return allocates taxable income by each owner’s share of Missouri adjusted gross income and prices each share. Both the federal tax deduction tiers and rounded owner shares can change cash due at a threshold. Before integrating Missouri with withdrawals, reconcile both sides of these thresholds and the private pension limits. Workbook selection, multi-year settlement and native trials require their own validation. [Combined return](https://revisor.mo.gov/main/OneSection.aspx?section=143.031) · [2026 worksheet basis](https://dor.mo.gov/forms/MO-1040ES_2026.pdf) · [Private pension statute](https://revisor.mo.gov/main/OneSection.aspx?section=143.124) · [Forecast quote](../../tools/risk_engine/missouri_tax_forecast.py)
+
+The editable worksheet quote takes each owner's Social Security disability flag and separate Missouri additions and subtractions. It applies the owner adjustments after allocating federal losses and uses adjusted Missouri income for the combined return and federal tax deduction. Disability eligibility extends the Social Security subtraction to the eligible owner before age 62. Plan Inputs and the native runner must carry these facts to admit a plan that uses them. A route with no fields for these facts can use false and zero for plans within its stated scope. Its guide must identify disability benefits before age 62 and Missouri additions and subtractions as outside that scope. An imported case that declares any of these facts requires a calculation route that supports them. [Worksheet quote](../../tools/missouri_editable_worksheet.py) · [Missouri pension and Social Security rules](https://dor.mo.gov/faq/taxation/individual/pension.html)
 
 #### Missouri proposed owner withdrawals
 

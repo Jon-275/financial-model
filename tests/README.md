@@ -13,6 +13,24 @@ python3 -m pip install -r tools/requirements.txt
 git config --local core.hooksPath .githooks
 ```
 
+## Audit the released workbook
+
+Use the read-only audit for the published v1.6.0 workbook with the Texas Single example. It checks the workbook and VBA fingerprints, verifies that all saved trials are current, recomputes the three fixed-path ranks, and checks paired spending cuts against the saved paths.
+
+```sh
+PYTHONPATH=tools:tests python3 tests/audit_released_workbook.py workbook/retirement-model.xlsm
+```
+
+The JSON includes checks performed on the workbook and a separate reference to the recorded Mac comparison. The command does not open Excel, change the workbook, or replay the archived financial calculations. It returns exit code 1 for a failed audit and 2 for a registered workbook outside this audit's scope. To audit a v1.6.0 copy after another release becomes active, pass the path to the original published file.
+
+## Check the shared editor before desktop qualification
+
+```sh
+PYTHONPATH=tools:tests python3 tests/shared_state_editable_layout.py path/to/candidate.xlsm
+```
+
+The check verifies the state and filing dropdowns in all three slots and traces both calculations to the same active scenario. It rejects the prepared Missouri worksheet banks. The v1.6.0 workbook is the negative control. Use the [shared calculation design](../docs/development/shared-state-calculation-design.md#verification-criteria) for the remaining financial and native checks.
+
 ## Build the workbook
 
 Rebuild after changing the source or template. The builder uses the fictional `workbook/build-template.xlsx` and LibreOffice Calc. Put `soffice` on your path or set `SOFFICE_BIN` to its executable.
@@ -28,6 +46,19 @@ The ordered state catalog build produces an audited Texas Single example with 1,
 ```sh
 PYTHONPATH=tools python3 tests/state_filing_preview_acceptance.py "$build_dir/retirement-model.xlsm" --runtime
 ```
+
+## Check Missouri brokerage inputs
+
+Build the private intake workbook with the shared editor.
+
+```sh
+workbook_dir=$(mktemp -d)
+python3 tools/model_plan.py --test-shared-missouri-brokerage-intake workbook/build-template.xlsx "$workbook_dir/plan.json"
+python3 tools/author_model.py "$workbook_dir/plan.json" "$workbook_dir/draft.xlsx"
+python3 tools/package_model.py workbook/build-template.xlsx "$workbook_dir/plan.json" "$workbook_dir/draft.xlsx" "$workbook_dir/intake.xlsx"
+```
+
+On Plan Inputs, select MO and Single or Joint in any scenario. Enter the owner brokerage values and cost bases on State Details in the same scenario column. Save the workbook and run `python3 tools/missouri_brokerage_intake.py "$workbook_dir/intake.xlsx"`. The command checks the amounts against Plan Inputs and identifies the entry to correct. This preview holds the Missouri base projection and market risk until the shared model can price each owner's transactions.
 
 The earlier Texas annual preview is a calculation workbook without a macro. Use it to reproduce the annual and live-trial comparison against the earlier CA/FL preview. Build both from the same fictional template.
 
@@ -1669,6 +1700,44 @@ PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py assemble "$bund
 ```
 
 Use the SHA-256 values in `release-evidence.json` for the exact artifact pair in the [release workflow](../docs/publishing.md#workbook-releases). Windows remains unverified.
+
+### Verify editable Missouri in Excel for Mac
+
+Use a review build whose **Plan Inputs** dropdowns already offer Missouri and
+both filing profiles in scenario 3. Create a JSON spec with the workbook's
+`candidate_sha256`, a common `seed` and `cases` for `Single` and `Joint`.
+Each case supplies fictional `overrides`, a different starting retirement
+budget in scenario 3 (`Inputs!F37` or its **Plan Inputs** location), a
+different `edited_budget` and a reviewed `verify` command array. The command
+takes `{base}`, `{first}`, `{stale}`, and `{saved}` as separate arguments.
+It can also take `{fixture}` for the staged workbook.
+
+Run both cases in desktop Excel with an empty session and automatic
+calculation. The driver opens only the disposable copy with the current
+macro settings. It selects Missouri and the filing profile, saves the base
+plan, runs 1,000 pairs and 33 stresses, edits the retirement budget, saves
+the stale batch, reruns, and verifies the same report after reopening.
+The driver saves the live controls, outcome count and path IDs in
+`before.txt` and `reopened.txt` using the six-state matrix format. The
+edited market run starts from the actual `stale.xlsm` workbook.
+
+```sh
+PYTHONPATH=tools:tests python3 tests/missouri_editable_mac.py stage "$candidate" "$spec" "$bundle"
+PYTHONPATH=tools:tests python3 tests/missouri_editable_mac.py run "$bundle" Single
+PYTHONPATH=tools:tests python3 tests/missouri_editable_mac.py audit "$bundle" Single
+PYTHONPATH=tools:tests python3 tests/missouri_editable_mac.py run "$bundle" Joint
+PYTHONPATH=tools:tests python3 tests/missouri_editable_mac.py audit "$bundle" Joint
+```
+
+The independent verifier reads the fictional assumptions and calculates both
+versions of the annual plan, every outcome and the three ranked funding
+histories in each batch. Its last output line is a JSON object with
+`base` and `edited_base` objects containing `years` and `compared_fields`
+and `first_batch` and `rerun` objects containing `outcomes`,
+`ranked_histories` and `compared_fields`. An audit records the exact hashes,
+Excel build, timings and comparison counts only after the saved results match.
+Keep personal workbooks outside the bundle. Use the matching tagged PDF and
+release checks before publishing.
 
 ### Audit an updated workbook
 

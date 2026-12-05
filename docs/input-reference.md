@@ -13,7 +13,7 @@ Choose the scenario before entering figures. Check the active values as you work
 | Section | What to enter or review |
 | --- | --- |
 | Household and plan dates | Set the opening year, current age, retirement age and **Plan through age**. Enter a spouse's age for **Joint**. In scenario 3, use the **State tax jurisdiction** and **Household filing profile** dropdowns. [Available states and prepared Missouri examples](model-guide.md#state-choices). |
-| Pay and retirement income | Enter wages before taxes and deductions. Set the number of earners for a Joint plan. Enter estimated Social Security at the selected claim age. For a plan that starts in retirement, leave pay blank. |
+| Pay and retirement income | Enter wages before taxes and deductions. Set the number of earners for a Joint plan. Enter estimated Social Security at the selected claim age. For a plan that starts in retirement, leave pay blank. Use one earner for a Single plan and enter spouse information for Joint. |
 | Savings and contributions | Enter account balances at the start of the plan. Enter annual contributions and any employer match separately. |
 | Spending and healthcare | Include healthcare in working-year spending. Enter retirement living costs and retirement healthcare budgets separately. Use **0** for a period you model with no spending. |
 | Review your plan | Resolve any input messages and open **Summary** for the base result. |
@@ -30,7 +30,9 @@ Choose the opening Roth account type and identify who owns the balances. Enter t
 
 ### Detailed healthcare and Medicare returns
 
-Use **Detailed healthcare** for coverage and costs by person. For the Medicare income surcharge, enter the applicable filing status, tax year and income for each of the two past returns used by the plan. Use the status on each return. The household filing profile applies to the opening year of the plan.
+Use the annual retirement healthcare budgets for an estimate before and after Medicare. This mode also includes a simplified Medicare income surcharge when applicable. For coverage and costs by person, use **Detailed healthcare** and resolve any missing coverage or return information.
+
+For the detailed Medicare surcharge, enter the filing status, tax year and income for each past return requested. Use the status on each return. The household filing profile applies to the opening year of the plan.
 
 ### One-time expense example
 

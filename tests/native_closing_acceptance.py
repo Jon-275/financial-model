@@ -88,7 +88,9 @@ def test_book(*, shared_retirement: bool = False) -> TestBook:
     return test
 
 
-def verify(workbook, office):
+def verify(workbook: Path, office: str, *, detailed_status: bool = False) -> None:
+    """Require the selected source generation's explicit error status."""
+    error_status = 'Calculation error' if detailed_status else 'Review'
     with TemporaryDirectory() as temp, Workbook(workbook) as original:
         folder = Path(temp)
         shared_retirement = ('Risk_Data' in original.parts
@@ -159,12 +161,13 @@ def verify(workbook, office):
                     equal(f'{case} invalid actual', value, '#N/A')
                 elif type(value) not in (int, float) or value == 0:
                     raise AssertionError(f'{case} {col}{row}: expected a nonzero closing difference, found {value!r}')
-                equal(f'{case} annual status', checks[f'J{row}'].value, 'Review')
+                expected_status = error_status if case in ('missing', 'error') else 'Review'
+                equal(f'{case} annual status', checks[f'J{row}'].value, expected_status)
             cash_error = book[tab('cash_error', CHECKS)]
             equal('Cash-flow error remains visible at its source', book[tab('cash_error', CASH)]['AM7'].value, '#DIV/0!')
             for col in RESIDUALS:
                 equal(f'Cash-flow error leaves {col}7 reconciled', cash_error[col+'7'].value, 0)
-            equal('Active year with a cash-flow error', cash_error['J7'].value, 'Review')
+            equal('Active year with a cash-flow error', cash_error['J7'].value, error_status)
             if cash_error['J10'].value not in ('', None):
                 raise AssertionError('An inactive year showed a cash-flow status.')
             base_ending = book[tab('flat', PROJECTION)]['BH9'].value
@@ -179,5 +182,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('workbook', type=Path)
     parser.add_argument('--soffice', default='soffice')
+    parser.add_argument('--detailed-status', action='store_true',
+                        help='Require the formula-error status in a freshly compiled workbook.')
     args = parser.parse_args()
-    verify(args.workbook, args.soffice)
+    verify(args.workbook, args.soffice, detailed_status=args.detailed_status)

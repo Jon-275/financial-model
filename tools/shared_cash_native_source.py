@@ -19,13 +19,14 @@ from kansas_annual_preview import shared_fact_relay
 import kansas_market_receipt
 import kansas_shared_invested_trial
 from kansas_variable_cpi import shared_cash_capture
+import missouri_brokerage_intake as missouri_intake_editor
 from missouri_retirement_receipt import RETIREMENT_RECEIPT
 import native_capture as capture
 import native_funding_paths as paths_capture
 from native_results import ENGINE, VALID_CAPTURE_COUNT_FORMULA, _status
 import native_risk
 import native_return_precision as precision
-from ordered_input_reader import OrderedInputs
+from ordered_input_reader import OrderedInputWorkbook, OrderedInputs
 from oregon_dated_settlement import DATED_SCHEDULE, configure as configure_oregon_schedule
 from oregon_market_runner import RECEIPT_SHEET, receipt_inspection
 from oregon_market_workbook import configure_preflight as configure_oregon_preflight
@@ -366,13 +367,18 @@ def _require_mounted_missouri_locks(archive: ZipFile, xml: _Element) -> None:
             raise ValueError(f'The assembled Missouri calculation sheet {name} must stay hidden and locked.')
 
 
-def require_retirement_source_bytes(payload: bytes, *, mounted: bool = False) -> None:
-    """Verify the immutable combined compiler output before mounting or packaging."""
+def require_retirement_source_bytes(
+    payload: bytes, *, mounted: bool = False, missouri_intake: bool = False,
+) -> missouri_intake_editor.MissouriBrokerageOpening | None:
+    """Verify the source for the writer or explicitly inspect a private input preview."""
     from oregon_combined_native import verify_contract
 
+    if mounted and missouri_intake:
+        raise ValueError('The Missouri brokerage intake preview cannot mount calculation sheets.')
     with ZipFile(BytesIO(payload)) as archive:
         xml = require_uninstalled_archive(archive)
-        has_missouri = RETIREMENT_RECEIPT in paths(archive)
+        files = paths(archive)
+        has_missouri = RETIREMENT_RECEIPT in files
         if mounted != has_missouri:
             raise ValueError('Use the required unmounted or assembled six-state retirement source.')
         if mounted:
@@ -383,7 +389,12 @@ def require_retirement_source_bytes(payload: bytes, *, mounted: bool = False) ->
                 raise ValueError('The retirement source already contains an installed writer receipt.')
             _result_formulas(lambda address,value,_style: result.update({address:value}))
             _require_cells(workbook,'Risk_Data',result)
-            market = {'AL3':RETIREMENT_SOURCE_ONLY,**precision.authored_cells()}
+            details = workbook[missouri_intake_editor.DETAILS]
+            private_marker = details[missouri_intake_editor.MARKER_CELL].value
+            if not missouri_intake and (private_marker is not None or details['A38'].value == missouri_intake_editor.TITLE):
+                raise ValueError('The Missouri brokerage intake preview cannot be mounted or packaged for market risk.')
+            availability = missouri_intake_editor.MARKET_HOLD if missouri_intake else RETIREMENT_SOURCE_ONLY
+            market = {'AL3':availability,**precision.authored_cells()}
             _context(lambda cell,value,_style: market.update({cell:value}),
                      _tax_values(workbook).get,stable_parameters=True)
             _require_cells(workbook,capture.MARKET,market)
@@ -392,6 +403,22 @@ def require_retirement_source_bytes(payload: bytes, *, mounted: bool = False) ->
             _require_selected_inputs(workbook)
             verify_contract(workbook,xml)
             verify_receipt_layout(workbook,xml)
+            if missouri_intake:
+                styles = read(archive, 'xl/styles.xml')
+                require_locked_default_format(styles)
+                missouri_intake_editor.check_editor_layout(read(archive, files[missouri_intake_editor.DETAILS]), styles)
+                _require_cells(workbook, missouri_intake_editor.DETAILS, {
+                    'D3': missouri_intake_editor.ACTIVE_PLAN_LINK,
+                    missouri_intake_editor.MARKER_CELL: missouri_intake_editor.VERSION,
+                    **missouri_intake_editor.POOL_LINKS,
+                })
+                guard = workbook['Inputs']['B129'].value
+                if not isinstance(guard, str) or not guard.startswith(missouri_intake_editor.BASE_GUARD):
+                    raise ValueError('Keep Missouri annual and trial calculations closed in the intake preview.')
+                return missouri_intake_editor.read_missouri_brokerage(
+                    OrderedInputWorkbook(workbook, expected_layout=RETIREMENT_EDITOR)
+                )
+    return None
 
 
 def require_source_bytes(payload: bytes, *, stable_parameters: bool = False) -> str:

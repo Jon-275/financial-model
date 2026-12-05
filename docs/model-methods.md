@@ -16,6 +16,12 @@ Under **Account access, withdrawals and taxes** on **Plan Inputs**, withdrawal o
 
 In the same section, set **RMD start age**. The workbook uses the IRS Uniform Lifetime Table to calculate required withdrawals. Amounts the plan does not spend go into the taxable account. To model fixed early withdrawals, use the **72(t)/SEPP election** and set **72(t) payment as % of traditional balance**. The payment stays fixed for at least five years or until age 60, whichever is later. The workbook uses whole ages for the age-59½ rule and pauses Roth conversions during that period.
 
+### Traditional savings before age 60
+
+The workbook uses whole ages. Ordinary withdrawals from traditional savings require the account owner to be at least 60, the plan to be in retirement and any fixed early-withdrawal period to have ended. The model uses its scheduled withdrawals before those conditions are met. Estimate other early distributions and their penalties separately.
+
+A shortfall records spending or taxes the plan could not pay when due. A plan can show a shortfall while traditional savings are still unavailable. [Read the first-shortfall result](model-guide.md#first-shortfall)
+
 ## When Roth savings become available
 
 The workbook tracks regular Roth IRA contributions, conversion principal and earnings separately for each owner. Conversion principal generally becomes available in the model after five tax years or at age 60. Earnings require the five-year account period and age 60. The workbook uses age 60 for the age-59½ rule because it projects whole years.
@@ -26,7 +32,7 @@ Workplace Roth requires verified plan access and a qualified withdrawal. Use a s
 
 The workbook uses other adjusted gross income, tax-exempt interest and half of Social Security benefits to estimate how much of the benefit is taxable. Up to 85% of the benefit can count as taxable income. Tax-exempt municipal interest also counts in the income tests for Marketplace credits and Medicare surcharges.
 
-In a `Joint` scenario, the workbook uses single-filer rules starting the year after the first death. Under **Survivor and long-term care**, enter the survivor’s shares of combined Social Security, spending and healthcare. A `Single` scenario starts with one person and uses that person’s amounts from the opening year.
+For plans that include a survivor, the workbook uses single-filer rules starting the year after the first death. Under **Survivor and long-term care**, enter the survivor’s shares of combined Social Security, spending and healthcare. A `Single` scenario starts with one person and uses that person’s amounts from the opening year. [State choices](model-guide.md#state-choices)
 
 ## Tax rates and healthcare credits
 

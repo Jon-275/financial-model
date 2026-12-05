@@ -26,11 +26,20 @@ Each open row is a branch or a short stack. The owner column names an accountabl
 | T1 | Introduce a versioned state policy contract with California as the only exposed state, after P0. 3–5 days | Financial engineer | Exact legacy behavior, validated state identity through every consumer, and published matching workbook and report | **Complete**. [v1.1.0](https://github.com/Jon-275/financial-model/releases/tag/v1.1.0) published after Mac and Calc qualification. The workbook, tagged PDF, website previews and download checksums match. [Production evidence](model-contracts.md#california-production-candidate) · [Release PR](https://github.com/Jon-275/financial-model/pull/107) |
 | T2 | Add Florida as the pilot and release it with independently verified documentation, after T1. 3–6 days | Tax owner and financial engineer | Official sources, state/federal golden fixtures, annual refresh owner, full workbook and report evidence | **Complete in v1.2.0**. Calc reconciled 4,032 annual and trial values and 124 conversion checks. Excel for Mac reconciled 1,000 pairs, 33 stresses and three ranked funding histories. Save, reopen, six native prints and the matching tagged PDF passed. [Tax engine](https://github.com/Jon-275/financial-model/pull/108) · [Workbook and Calc](https://github.com/Jon-275/financial-model/pull/109) · [Desktop and report evidence](model-contracts.md#florida-desktop-qualification) · [Release](https://github.com/Jon-275/financial-model/releases/tag/v1.2.0) |
 | T3 | Add Texas, Kansas, Missouri and Oregon in separate policy PRs | Tax owner and state policy reviewers | Annual source records, independent state and profile checks, and matched public workbook, report and guides | **Complete in v1.6.0**. Texas, Kansas and Oregon support editable Single and Joint plans. Missouri has two prepared market examples. [State-by-state progress](state-expansion-plan.md#published-workbook-and-pilot) |
+| T4 | Add editable Missouri Single and Joint plans in the shared workbook | Tax owner, workbook engineer and independent reviewer | Independently reconcile the base plan and full Mac Excel market batch for both profiles after editing Plan Inputs. Verify the public workbook, example PDF and guides together. | **In progress**. Mac Excel reconciled the editable Single and Joint base plans and diagnostic market batches. Full qualification is open. [Plan](#editable-missouri-qualification) · [Evidence](missouri-editable-evidence.md) |
 | E1a | Enterprise test publisher and signing lane | Release engineering and desktop IT | — | **Canceled**. |
 | E1b | Enterprise managed distribution and signed-artifact qualification | Release and support owners | — | **Canceled**. |
 | E2 | Evaluation of review labels, health reporting and reviewer migration | Repository maintainer | — | **Canceled**. Existing review gates remain required. |
 | W1 | Fictional read-only web companion | Product and engineering leads | — | **Canceled**. |
 | W2 | Private offline web calculator | Web engineering and privacy owners | — | **Canceled**. |
+
+### Editable Missouri qualification
+
+1. Add a dated Missouri policy for full-year residents using the standard deduction. Apply the federal filing profile to federal tax. For a Missouri combined return, classify income by owner, allocate Missouri taxable income by the required whole-percent shares, then apply the state chart to each owner. Record the state chart source and forecast separately from the federal schedule.
+2. Apply that policy at every withdrawal amount considered by the shared base and trial funding calculations. Account for Missouri's federal-tax deduction tiers, retirement deductions and combined-return allocation breaks alongside the existing account and health insurance thresholds. Verify the selected draw and the closing balances, including taxes and unpaid spending carried forward.
+3. Offer **MO** in **Plan Inputs**. Use the same assumptions for **Summary**, the base projection and **Run market risk**. Each result must identify its active scenario, filing profile and inputs. Editing an active assumption makes the old batch stale. Only a complete matching batch can become current.
+4. Compare fictional Single and Joint plans entered in **Plan Inputs** with the independent model. Run 1,000 pairs and 33 stresses for each profile in Excel for Mac. After changing an assumption, check that the batch becomes stale, rerun and save and reopen the workbook. Verify the matching print and example PDF and check that the five existing editable states still work. Windows remains unverified.
+5. Update the workbook instructions, guides and website with the checked scope. Publish the matching workbook and PDF through the protected release workflow and verify the live files and guide links.
 
 ### Ordered Inputs preview
 
@@ -115,6 +124,10 @@ from pages 1, 3 and 5 of that PDF. Excel for Windows remains unverified.
 | Reopened Mac save | `5b1cc0db3b1510ab4877484955f60d8666b916e27b3b48d77407f6004eacde64` |
 | Independent benchmark reference | `e8e10b868a9bb1eeb73332ac04d0714fa004899a3bb4bf9f45963c6ae0aee786` |
 | Tagged example PDF | `3da6babfb617533b2163330edc775fec48f6e252e15abe4a678f68857750bd6c` |
+
+## Financial model audit
+
+The [audit remediation ledger](audit-remediation.md) tracks the v1.6.0 findings, implementation order, and evidence required to close each item.
 
 ## Next work
 

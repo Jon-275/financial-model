@@ -2,7 +2,7 @@
 
 Test whether income and savings can cover spending and taxes through retirement. Compare retirement ages, budgets and market returns.
 
-The model estimates taxes for supported Single and Joint plans for full-year residents of California, Florida, Texas, Kansas and Oregon. Joint plans can include selected assumptions for a surviving spouse. Missouri has two prepared market examples, one Single and one Joint. The workbook is for educational use and includes fictional examples. [Scope and limits](docs/model-guide.md#items-to-estimate-separately)
+California, Florida and Texas support editable Single and Joint plans for full-year residents. Kansas and Oregon support plans within narrower limits. Missouri offers two prepared market examples. [Check what the workbook covers before entering figures](docs/model-guide.md#state-choices)
 
 **[Download the workbook](https://github.com/Jon-275/financial-model/releases/download/v1.6.0/retirement-model.xlsm)** · **[View the website](https://jon-275.github.io/financial-model/)** · **[Preview the report](https://github.com/Jon-275/financial-model/releases/download/v1.6.0/retirement-plan-example.pdf)**
 
