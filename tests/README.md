@@ -23,6 +23,14 @@ PYTHONPATH=tools:tests python3 tests/audit_released_workbook.py workbook/retirem
 
 The JSON includes checks performed on the workbook and a separate reference to the recorded Mac comparison. The command does not open Excel, change the workbook, or replay the archived financial calculations. It returns exit code 1 for a failed audit and 2 for a registered workbook outside this audit's scope. To audit a v1.6.0 copy after another release becomes active, pass the path to the original published file.
 
+## Check the shared editor before desktop qualification
+
+```sh
+PYTHONPATH=tools:tests python3 tests/shared_state_editable_layout.py path/to/candidate.xlsm
+```
+
+The check verifies the state and filing dropdowns in all three slots and traces both calculations to the same active scenario. It rejects the prepared Missouri worksheet banks. The v1.6.0 workbook is the negative control. Use the [shared calculation design](../docs/development/shared-state-calculation-design.md#verification-criteria) for the remaining financial and native checks.
+
 ## Build the workbook
 
 Rebuild after changing the source or template. The builder uses the fictional `workbook/build-template.xlsx` and LibreOffice Calc. Put `soffice` on your path or set `SOFFICE_BIN` to its executable.
