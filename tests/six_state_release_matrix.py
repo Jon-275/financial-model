@@ -38,6 +38,10 @@ SCHEMA = 'SixStateReleaseEvidence/v1'
 SHARED_FIXTURE_MODE = 'shared-state-v1'
 SHARED_BASE_YEARS = 43
 SHARED_MARKET_TAPES = ('return_tape_sha256', 'inflation_tape_sha256')
+SHARED_ASSETS = (
+    (.06, .16, 0, .015), (.055, .18, 0, .018), (.04, .07, .025, 0),
+    (.025, .005, .025, 0), (.05, .12, .005, .01),
+)
 PAIRS = 1000
 STRESSES = 33
 OUTCOMES = 2 * PAIRS + STRESSES
@@ -154,10 +158,17 @@ def verify_shared_households(bundle: Path, spec: dict) -> None:
         slot = spec['cases'][name]['slot']
         column = 'DEF'[slot - 1]
         with Workbook(bundle / name / 'input.xlsm') as book:
-            plan = book['Plan Inputs']
+            household = {8: 62, 10: 67, 13: .03, 14: .02, 45: 68, 53: 105}
+            if profile == 'Joint':
+                household.update({9: 60, 11: 2, 12: 150000, 25: 140000, 44: 48000, 51: 100000, 126: .6})
+            else:
+                household.update({11: 1, 12: 96000, 25: 80000, 44: 30000, 51: 60000})
             required = {
-                'Plan Inputs': {input_order.ENTRIES['B130']: 2026, input_order.ENTRIES[f'{column}8']: 62,
-                                input_order.ENTRIES[f'{column}53']: 105},
+                'Plan Inputs': {input_order.ENTRIES['B130']: 2026, input_order.ENTRIES['B131']: 0,
+                                input_order.ENTRIES['B132']: .02,
+                                **{input_order.ENTRIES[f'{column}{row}']: value for row, value in household.items()}},
+                'Asset_Allocation': {f'{letter}{row}': value for row, values in enumerate(SHARED_ASSETS, 6)
+                                     for letter, value in zip('BCDE', values, strict=True)},
                 'Risk_Settings': {'B30': 2026, 'B31': 1, 'B32': 1, 'B33': .015,
                                   'B34': .5, 'B35': -.02, 'B36': .1},
             }
@@ -200,10 +211,8 @@ def verify_shared_editor(candidate: Path, spec: dict) -> None:
             if sheet not in parts:
                 raise ValueError(f'The candidate does not have the {sheet} editor.')
             root = etree.fromstring(archive.read(parts[sheet]))
-            protections = root.find(q('sheetProtection'))
-            protected = protections is not None and protections.get('sheet') in ('true', '1')
             editable[sheet] = {cell.get('r') for cell in root.iter(q('c'))
-                               if cell.find(q('f')) is None and (not protected or cell.get('s', '0') in unlocked)}
+                               if cell.find(q('f')) is None and cell.get('s', '0') in unlocked}
     for name, entries in proposed.items():
         for sheet, values in entries.items():
             if blocked := values.keys() - editable.get(sheet, set()):
@@ -526,9 +535,10 @@ def editor_controls(archive: ZipFile, part: str) -> tuple[tuple[bytes, ...], dic
 
 def checked_matrix(bundle: Path) -> tuple[dict, list[dict]]:
     """Require all 12 current receipts with their exact supporting files."""
-    _, spec = candidate_and_spec(bundle)
+    candidate, spec = candidate_and_spec(bundle)
     shared = spec.get('fixture_mode') == SHARED_FIXTURE_MODE
     if shared:
+        verify_shared_editor(candidate, spec)
         verify_shared_households(bundle, spec)
     spec_sha = digest(bundle / 'spec.json')
     records = []
@@ -551,6 +561,16 @@ def checked_matrix(bundle: Path) -> tuple[dict, list[dict]]:
         financial = independent_result((directory / 'financial-audit.txt').read_text(encoding='utf-8'), shared=shared)
         if receipt.get('independent') != financial:
             raise ValueError(f'{name}: the audit receipt differs from the independent comparison output.')
+        if shared:
+            case = spec['cases'][name]
+            fixture, saved = directory / 'input.xlsm', directory / 'reopened.xlsm'
+            ranked = verify_batch(fixture, saved, *case_route(name), case['slot'], spec['seed'],
+                                  fixture_inputs=case_inputs(spec['seed'], name, case))
+            before, reopened = (directory / file for file in ('before.txt', 'reopened.txt'))
+            observations(before.read_text(encoding='utf-8'), reopened.read_text(encoding='utf-8'),
+                         name, case['slot'], spec['seed'], ranked)
+            if receipt.get('ranked_ids') != list(ranked):
+                raise ValueError(f'{name}: the audit receipt differs from the verified ranked histories.')
         records.append(receipt)
     if (len({r['excel_build'] for r in records}) != 1
             or len({r['artifact_sha256']['reopened.xlsm'] for r in records}) != len(CASES)):
@@ -672,6 +692,8 @@ def main() -> None:
     verify = sub.add_parser('audit')
     verify.add_argument('bundle', type=Path)
     verify.add_argument('case', choices=CASES)
+    matrix = sub.add_parser('verify-matrix')
+    matrix.add_argument('bundle', type=Path)
     report = sub.add_parser('report-workbook')
     report.add_argument('bundle', type=Path)
     report.add_argument('case', choices=CASES)
@@ -689,6 +711,9 @@ def main() -> None:
         print(*case_route(args.case), spec['cases'][args.case]['slot'], spec['seed'], digest(fixture))
     elif args.command == 'audit':
         audit(args.bundle, args.case)
+    elif args.command == 'verify-matrix':
+        _, records = checked_matrix(args.bundle)
+        print(f'Verified {len(records)} audited state and filing cases.')
     elif args.command == 'report-workbook':
         report_workbook(args.bundle, args.case, args.output)
     else:

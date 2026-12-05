@@ -5,14 +5,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from lxml import etree
 from openpyxl import load_workbook
 from openpyxl.styles import Protection
 
 import input_order
-from six_state_release_matrix import CASES, checked_matrix, digest, independent_result, stage, write_json
+from six_state_release_matrix import CASES, case_route, checked_matrix, digest, independent_result, stage, write_json
 from test_risk_shared_state_editable_layout import stage as stage_editor
 from xlsx_read import MAIN, q, sheet_parts
 
@@ -24,18 +24,22 @@ def synthetic_candidate(path: Path) -> None:
     book = load_workbook(baseline)
     plan = book['Plan Inputs']
     plan[input_order.ENTRIES['B130']] = 2026
+    plan[input_order.ENTRIES['B131']] = 0
+    plan[input_order.ENTRIES['B132']] = .02
     note = plan[input_order.ENTRIES['C75']]
     note.value = 'Roof replacement'
     note.protection = Protection(locked=False)
     for column in 'DEF':
-        for row, value in ((8, 62), (10, 67), (12, 96000), (13, .03), (53, 105)):
+        for row, value in ((8, 62), (10, 67), (13, .03), (14, .02), (45, 68), (53, 105)):
             plan[input_order.ENTRIES[f'{column}{row}']] = value
     risk = book.create_sheet('Risk_Settings')
     for row, value in ((31, 1), (32, 1), (33, .015), (34, .5), (35, -.02), (36, .1)):
         risk[f'B{row}'] = value
     asset = book.create_sheet('Asset_Allocation')
-    asset['B6'] = .06
-    asset['B7'] = '=B6'
+    for row, values in enumerate(((.06, .16, 0, .015), (.055, .18, 0, .018), (.04, .07, .025, 0),
+                                  (.025, .005, .025, 0), (.05, .12, .005, .01)), 6):
+        for letter, value in zip('BCDE', values, strict=True):
+            asset[f'{letter}{row}'] = value
     trial = book.create_sheet('Risk_Trials')
     trial['B3'] = 0
     details = book.create_sheet('State Details')
@@ -46,7 +50,7 @@ def synthetic_candidate(path: Path) -> None:
         for address in addresses:
             sheet[address].protection = Protection(locked=False)
     for column in 'DEF':
-        for row in (8, 10, 12, 13, 53):
+        for row in (8, 9, 10, 11, 12, 13, 25, 44, 51, 53, 126):
             plan[input_order.ENTRIES[f'{column}{row}']].protection = Protection(locked=False)
     book.save(path)
     book.close()
@@ -59,11 +63,13 @@ def specification(candidate: Path) -> dict:
         state, profile = name.split('-')
         slot = 2 if state == 'mo' else 3
         column = 'DEF'[slot - 1]
-        wages = 150000 if profile == 'joint' else 96000
+        household = ({9: 60, 11: 2, 12: 150000, 25: 140000, 44: 48000, 51: 100000, 126: .6}
+                     if profile == 'joint' else {11: 1, 12: 96000, 25: 80000, 44: 30000, 51: 60000})
         cases[name] = {
             'slot': slot,
             'verify': ['comparison', '{saved}'],
-            'overrides': {'Plan Inputs': {input_order.ENTRIES[f'{column}12']: wages},
+            'overrides': {'Plan Inputs': {input_order.ENTRIES[f'{column}{row}']: value
+                                         for row, value in household.items()},
                           'State Details': {f'{column}39': 90000} if state == 'mo' else {}},
         }
     return {'fixture_mode': 'shared-state-v1', 'candidate_sha256': digest(candidate), 'seed': 2026, 'cases': cases}
@@ -83,21 +89,29 @@ class MatchedMatrixInputsTests(TestCase):
                 stage(candidate, root / 'spec.json', bundle)
             for name in CASES:
                 run = bundle / name
+                slot = spec['cases'][name]['slot']
+                state, profile = case_route(name)
                 result = {'outcomes': 2033, 'ranked_histories': 3, 'compared_fields': 50000,
                           'base_years': 43, 'base_compared_fields': 4200, 'return_tape_sha256': 'a' * 64,
                           'inflation_tape_sha256': ('c' if name == 'or-single' else 'b') * 64}
-                for file in ('reopened.xlsm', 'before.txt', 'reopened.txt', 'native.json'):
+                for file in ('reopened.xlsm', 'native.json'):
                     (run / file).write_text(name, encoding='utf-8')
+                native = '\n'.join(map(str, (slot, state, profile, 1000, 2026, 'current', 'complete', 2033, 1, 2, 3))) + '\n'
+                for file in ('before.txt', 'reopened.txt'):
+                    (run / file).write_text(native, encoding='utf-8')
                 (run / 'financial-audit.txt').write_text(dumps(result), encoding='utf-8')
                 write_json(run / 'evidence.json', {
                     'case': name, 'candidate_sha256': spec['candidate_sha256'],
                     'spec_sha256': digest(bundle / 'spec.json'), 'seed': 2026, 'pairs': 1000, 'stresses': 33,
-                    'outcomes': 2033, 'slot': spec['cases'][name]['slot'], 'excel_build': 'synthetic',
+                    'outcomes': 2033, 'slot': slot, 'excel_build': 'synthetic', 'ranked_ids': [1, 2, 3],
                     'independent': result,
                     'artifact_sha256': {file.name: digest(file) for file in run.iterdir()},
                 })
-            with self.assertRaisesRegex(ValueError, 'Single.*different inflation tapes'):
+            with self.assertRaises(BadZipFile):
                 checked_matrix(bundle)
+            with patch('six_state_release_matrix.verify_batch', return_value=(1, 2, 3)):
+                with self.assertRaisesRegex(ValueError, 'Single.*different inflation tapes'):
+                    checked_matrix(bundle)
 
     def test_compares_text_by_its_value_after_physical_reencoding(self) -> None:
         """Excel shared text and staged inline text represent the same entry."""
@@ -185,3 +199,20 @@ class MatchedMatrixInputsTests(TestCase):
                     ):
                         stage(candidate, spec_file, root / 'bundle')
                     self.assertFalse((root / 'bundle').exists())
+
+    def test_rejects_a_uniform_but_unapproved_retirement_age(self) -> None:
+        """Matching inputs still need to reflect the approved ordinary plans."""
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            candidate = root / 'candidate.xlsm'
+            synthetic_candidate(candidate)
+            spec = specification(candidate)
+            for case in spec['cases'].values():
+                column = 'DEF'[case['slot'] - 1]
+                case['overrides']['Plan Inputs'][input_order.ENTRIES[f'{column}10']] = 64
+            write_json(root / 'spec.json', spec)
+            with patch('six_state_release_matrix.check_native_package'), self.assertRaisesRegex(
+                ValueError, 'ca-single.*Plan Inputs.*approved ordinary matrix'
+            ):
+                stage(candidate, root / 'spec.json', root / 'bundle')
+            self.assertFalse((root / 'bundle').exists())
