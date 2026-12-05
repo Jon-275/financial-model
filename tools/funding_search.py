@@ -97,6 +97,22 @@ def account_draws(request: str, *, mandatory: str, brokerage: str, traditional: 
     return taxable, pretax, aftertax
 
 
+def brokerage_start(*, traditional: str, mandatory: str, headroom: str, order: str) -> str:
+    """Place brokerage after the mandatory draw and any preferred traditional amount."""
+    room = f'MAX(0,{traditional}-{mandatory})'
+    preferred = f'IF({order}=2,MIN({room},{headroom}),0)'
+    # Preserve the exact traditional limit when the preferred draw exhausts it.
+    return f'IF({preferred}>={room},{traditional},{mandatory}+{preferred})'
+
+
+def capped_conversion(
+    *, allowed: str, opening: str, draw: str, requested: str, order: str, headroom: str, mandatory: str,
+) -> str:
+    """Cap an authorized conversion by remaining balance and ordinary-income room."""
+    return (f'IF({allowed},MIN(MAX(0,{opening}-{draw}),{requested},'
+            f'IF({order}=2,MAX(0,{headroom}-MAX(0,{draw}-{mandatory})),{requested})),0)')
+
+
 def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, with_oregon_preview=False,
          oregon_year: oregon_dated_settlement.Year | None = None, kansas_2027=None,
          oregon_combined: 'Selection | None' = None, candidate_cells: list[str] | None = None):
@@ -135,11 +151,9 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
     oregon = oregon_workbook.ACTIVE if with_oregon_preview else None
     state = oregon_workbook.ACTIVE if oregon_year is not None else oregon
     enabled = f'AND({base_enabled},NOT({state}))' if state else base_enabled
-    room=f'MAX(0,{trad_limit}-{mandatory})'
-    pref=f'IF(Inputs!$B$48=2,MIN({room},{p("U")}),0)'
-    # Use the exact traditional balance when the preferred draw exhausts it.
-    # Re-adding a mandatory draw to the remaining room can change its last bit.
-    preferred_limit=f'IF({pref}>={room},{trad_limit},{mandatory}+{pref})'
+    preferred_limit = brokerage_start(
+        traditional=trad_limit, mandatory=mandatory, headroom=p('U'), order='Inputs!$B$48',
+    )
     aca=f'AND({h("M")}>0,{h("N")}>0,{h("O")}>0)'
     exact_conversion=request is not None
     req=request if exact_conversion else f'Inputs!$B$47*{p("G")}'
@@ -317,7 +331,10 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
     )
     # The comparison varies the request, using the same capped conversion
     # policy and bracket as the projection.
-    conversion=f'IF(AND(D{t}=1,{allow}),MIN(MAX(0,{prev("BE")}-F{t}),{req},IF(Inputs!$B$48=2,MAX(0,{p("U")}-MAX(0,F{t}-{mandatory})),{req})),0)'
+    conversion = capped_conversion(
+        allowed=f'AND(D{t}=1,{allow})', opening=prev('BE'), draw=f'F{t}', requested=req,
+        order='Inputs!$B$48', headroom=p('U'), mandatory=mandatory,
+    )
     def ref(k):
         if k=='OpeningFedLoss': return c['fed_loss']
         if k=='OpeningCaLoss': return c['ca_loss']

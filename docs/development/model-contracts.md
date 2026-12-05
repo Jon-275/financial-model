@@ -189,11 +189,22 @@ fractional balance only as the final available draw. A normal plan skips the
 conversion if it cannot fund the year with it. A conversion comparison keeps
 the requested policy.
 
+The macro-free worksheet comparison uses the common account draws, conversion
+caps, tax quote and Marketplace formula. It copies only numbered tax-table
+assumptions from the supplied workbook and withholds the quote if the table,
+California policy, year or filing status changes. The comparison prices every
+cent within a declared opening of up to $25 and any final fractional balance.
+It reads the selected withdrawal, tax and margin from the same priced row.
+Run the worksheet comparison with the regular tests, or pass a published
+workbook, a fictional case JSON and a new output path to
+[the comparison builder](../../tools/california_funding_worksheet.py).
+
 The base plan and market worksheets still use the continuous estimate.
-Before enabling the steps, reconcile withdrawal, tax, unpaid bills and
-closing balances in the base plan, inspected trials and saved Mac batches
-against the independent calculation for both draw orders and both conversion
-policies. Label later-year thresholds as forecasts until published figures
+Activation requires an interval search with the dated guard through the common
+base, conversion and trial formula paths. The small worksheet comparison is a
+reference for the selected quote at each boundary. Reconcile unpaid bills and
+closing balances, then save, reopen and recheck native Mac batches before
+publishing. Label later-year thresholds as forecasts until published figures
 are available.
 
 #### California release validation

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from openpyxl.utils.cell import absolute_coordinate
 
+from california_exemption_worksheet import CaliforniaWorksheetBinding
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
 import published_tax
 import state_catalog
@@ -230,24 +231,40 @@ def _closing_loss(realized, opening, capital_income, agi, deduction):
     return f'MAX(0,{opening}-{realized}-{used})'
 
 
+def federal_standard_deduction(year: str, idx: str, filing: str, age: str, spouse: str) -> str:
+    """Apply the shared filing and age rules to the federal standard deduction."""
+    std_joint = published_tax.indexed('Tax_Tables!$B$23','Tax_Tables!$B$231',year,idx)
+    std_single = published_tax.indexed('Tax_Tables!$B$171','Tax_Tables!$B$232',year,idx)
+    add_joint = published_tax.indexed('Tax_Tables!$B$24','Tax_Tables!$B$233',year,idx)
+    add_single = published_tax.indexed('Tax_Tables!$B$172','Tax_Tables!$B$234',year,idx)
+    return (f'IF({filing}="Single",{std_single}+IF({age}>=65,{add_single},0),'
+            f'{std_joint}+(--({age}>=65)+--({spouse}>=65))*{add_joint})')
+
+
 def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bool = False,
-                       kansas_2027: KansasWorksheetInputs | None = None) -> dict[str, str]:
+                       kansas_2027: KansasWorksheetInputs | None = None,
+                       california_exact: CaliforniaWorksheetBinding | None = None) -> dict[str, str]:
     """Return formulas without '='. Caller resolves every key to a cell/expression.
 
     Existing Projection codes identify inputs and outputs. The extra keys are
     listed in EXTRA_HEADERS; OpeningFedLoss and OpeningCaLoss are input refs.
     AD is ordinary income before Social Security and before any capital loss.
+    A dated California binding withholds the quote until the case facts match.
     The disposable Kansas mode requires a checked annual funding block.
     """
+    if california_exact is not None and (with_multi_state_policy or kansas_2027 is not None):
+        raise ValueError('The dated California credit requires the separate California worksheet mode.')
+
     def p(key):
         return f'({ref(key)})'
 
     single = f'{p("F")}="Single"'
     idx = p('H')
     year = p('B')
+    ca_idx = '1' if california_exact is not None else idx
     regular_base = p('AM')
     fed_std = p('AL')
-    ca_std = published_tax.indexed(f'IF({single},Tax_Tables!$B$178,Tax_Tables!$B$42)',f'IF({single},Tax_Tables!$B$242,Tax_Tables!$B$241)',year,idx,2026)
+    ca_std = published_tax.indexed(f'IF({single},Tax_Tables!$B$178,Tax_Tables!$B$42)',f'IF({single},Tax_Tables!$B$242,Tax_Tables!$B$241)',year,ca_idx,2026)
     fed_cap = p('FedCapitalIncome')
     ca_cap = p('CaCapitalIncome')
     amount = p('AE')
@@ -292,7 +309,7 @@ def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bo
         'AP': f'Tax_Tables!$B$74*MIN({net_investment},MAX(0,{agi}-IF({single},Tax_Tables!$B$173,Tax_Tables!$B$75)))',
         'AQ': f'MAX(0,{p("AmtTentative")}-{ordinary_tax}-{p("AO")})',
         'AS': f'MAX(0,{p("CaAgi")}-{ca_std})',
-        'AT': f'MAX(0,{_bracket_tax(ca_taxable,single,idx,(160,168),(30,38),year)}+MAX(0,{ca_taxable}-Tax_Tables!$B$45)*Tax_Tables!$B$44-{p("CaExemptionCredit")})',
+        'AT': f'MAX(0,{_bracket_tax(ca_taxable,single,ca_idx,(160,168),(30,38),year)}+MAX(0,{ca_taxable}-Tax_Tables!$B$45)*Tax_Tables!$B$44-{p("CaExemptionCredit")})',
         'AV': f'SUM({ordinary_tax},{p("AO")},{p("AP")},{p("AQ")},{p("AR")},{p("AT")},{p("AU")})',
         'FedCapitalIncome': capital_agi_expr(amount,p('OpeningFedLoss')),
         'ClosingFedLoss': _closing_loss(amount,p('OpeningFedLoss'),fed_cap,agi,fed_std),
@@ -304,6 +321,11 @@ def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bo
         'CaAgi': f'SUM({ordinary_before_ss},{p("K")},{ca_cap},{dividends})',
         'CaExemptionCredit': f'MAX(0,{ca_personal}+{ca_senior}*{ca_senior_count}-{ca_count}*{ca_phaseout})',
     }
+    if california_exact is not None:
+        formulas['CaExemptionCredit'] = california_exact.credit(agi)
+        scope = california_exact.ready(year, p('F'))
+        return {field: f'IF({scope},{formula},"")' for field, formula in formulas.items()}
+
     california_fields = ('AS', 'AT', 'CaCapitalIncome', 'ClosingCaLoss', 'CaAgi', 'CaExemptionCredit')
     if with_multi_state_policy:
         # These are California-only lines, including tax on every proposed draw.
@@ -498,11 +520,7 @@ def configure(m, wb, *, with_single_filing_profile=False, with_multi_state_polic
             if with_multi_state_policy:
                 sdi_rate = f'IF({_CALIFORNIA_ACTIVE},{sdi_rate},0)'
             raw['AU'] = f'IF(E{r}="Working",I{r}*{sdi_rate},0)'
-            std_joint=published_tax.indexed('Tax_Tables!$B$23','Tax_Tables!$B$231',year,idx)
-            std_single=published_tax.indexed('Tax_Tables!$B$171','Tax_Tables!$B$232',year,idx)
-            add_joint=published_tax.indexed('Tax_Tables!$B$24','Tax_Tables!$B$233',year,idx)
-            add_single=published_tax.indexed('Tax_Tables!$B$172','Tax_Tables!$B$234',year,idx)
-            raw['AL']=f'IF(F{r}="Single",{std_single}+IF(C{r}>=65,{add_single},0),{std_joint}+(--(C{r}>=65)+--(D{r}>=65))*{add_joint})'
+            raw['AL'] = federal_standard_deduction(year, idx, f'F{r}', f'C{r}', f'D{r}')
             # Preserve basis through a price decline. Only selling releases
             # it; after complete liquidation no stale basis remains.
             raw['BD']=f'IF(BC{r}>0,MAX(0,BD{prev}-CE{r})+CF{r},0)'
