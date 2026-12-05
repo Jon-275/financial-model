@@ -23,6 +23,18 @@ def _dropdown_findings(archive: ZipFile, part: str) -> Iterator[str]:
     """Require the same state and filing lists in all three physical slots."""
     editor = etree.fromstring(archive.read(part))
     rules = [(MultiCellRange(rule.get('sqref')), rule) for rule in editor.iter(q('dataValidation'))]
+    protection = editor.find(q('sheetProtection'))
+    protected = protection is not None and protection.get('sheet') in ('true', '1')
+    if protected:
+        formats = etree.fromstring(archive.read('xl/styles.xml')).find(q('cellXfs'))
+        unlocked = {str(index) for index, style in enumerate(formats)
+                    if (entry := style.find(q('protection'))) is not None
+                    and entry.get('locked') in ('false', '0')}
+        editable = {cell.get('r') for cell in editor.iter(q('c')) if cell.get('s', '0') in unlocked}
+        for logical in ('B4', *(f'{column}{row}' for column in 'DEF' for row in (136, 137))):
+            address = input_order.ENTRIES[logical]
+            if address not in editable or protection.get('selectUnlockedCells') in ('true', '1'):
+                yield f'Plan Inputs!{address} must be editable on the protected sheet.'
     for column in 'DEF':
         for row, wanted in ((136, STATES), (137, FILINGS)):
             address = input_order.ENTRIES[f'{column}{row}']
