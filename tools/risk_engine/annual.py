@@ -1,12 +1,15 @@
 """Roll forward the workbook's cash and accounts under one market path."""
 
 from bisect import bisect_right
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from itertools import accumulate
 from math import floor, isfinite
 
 from filing_profile import PROFILE_ROW
 from irmaa_history import HISTORY, projected_return_status
+from payroll_policy import PayrollReturnQuote
+from .annual_payroll import AnnualPay
 from .funding import FundingInputs, solve_funding
 from .scenario import Scenario, YearSnapshot, is_joint_plan_survivor
 from roth_contributions import annual_limits, reduced_limit
@@ -35,6 +38,7 @@ class State:
     cumulative_unpaid_spending: float = 0
     sepp_balance: float = 0
     conversion_history: list = field(default_factory=list)
+    first_workplace_roth_year: tuple[int | None, int | None] | None = None
 
     @property
     def balance(self):
@@ -130,7 +134,10 @@ class _CashSettlement:
 class AnnualModel:
     """Cache scenario inputs that are independent of returns, once per run."""
 
-    def __init__(self, scenario: Scenario):
+    def __init__(
+        self, scenario: Scenario, *, confirmed_payroll: Mapping[int, PayrollReturnQuote] | None = None,
+    ) -> None:
+        """Build the annual ledger and optionally bind dated payroll quotes for its working years."""
         self.scenario = scenario
         inputs, tax = scenario.inputs, scenario.tax
         self.inputs = inputs
@@ -148,6 +155,15 @@ class AnnualModel:
         self.rmd_divisors = (27.4, *(tax[f'B{row}'] for row in range(99, 132)),
                              *(tax[f'H{row}'] for row in range(99, 114)))
         self.periods = tuple(self._period(row) for row in scenario.years)
+        self.confirmed_payroll: dict[int, AnnualPay] = {}
+        if confirmed_payroll is not None:
+            working_years = {period.sheet.year: period for period in self.periods if period.working}
+            if confirmed_payroll.keys() != working_years.keys():
+                raise ValueError('Confirm dated payroll for every working year.')
+            self.confirmed_payroll = {
+                year: AnnualPay.from_quote(quote, working_years[year], self.tables.state_policy.jurisdiction)
+                for year, quote in confirmed_payroll.items()
+            }
         self.ages = tuple(period.age for period in self.periods)
         self.baseline_returns = tuple(period.baseline for period in self.periods)
 
@@ -169,10 +185,15 @@ class AnnualModel:
         p, r = self.scenario.opening_projection, self.scenario.opening_roth
         lookback = ((self.inputs[122], self.inputs[123]) if self.detailed_health
                     else (p['AK'] + p['AG'],) * 2)
+        workplace_years = None
+        if self.confirmed_payroll:
+            first, second = (int(self.inputs[row]) for row in (93, 94))
+            workplace_years = (first or (None if r['AK'] else 0), second or (None if r['AL'] else 0))
         return State(p['BC'], p['BD'], p['BE'], p['BG'],
                      tuple(r[c] for c in ('AI', 'AJ', 'AK', 'AL')),
                      (r['AC'], r['AD']), (r['AE'], r['AF']), (r['AG'], r['AH']),
-                     (int(r['N']), int(r['O'])), p['BW'], p['BY'], lookback)
+                     (int(r['N']), int(r['O'])), p['BW'], p['BY'], lookback,
+                     first_workplace_roth_year=workplace_years)
 
     def _period(self, row):
         i, p, h = self.inputs, row.projection, row.health
@@ -272,9 +293,10 @@ class AnnualModel:
             for j, age in enumerate(ages)
         )
         i = self.inputs
+        workplace_years = state.first_workplace_roth_year or (i[93], i[94])
         workplace = tuple(
             state.roth[j + 2] if max(60, i[95 + j]) <= age and i[95 + j] < 126
-            and 0 < i[93 + j] <= year - 5 else 0
+            and workplace_years[j] is not None and 0 < workplace_years[j] <= year - 5 else 0
             for j, age in enumerate(ages)
         )
         return seasoned, ira + workplace
@@ -322,17 +344,31 @@ class AnnualModel:
         traditional_limit = mandatory if p.working or p.owner_age < 60 or sepp > 0 else state.traditional
         seasoned, access = self._roth_access(state, p, year)
         roth_limit = sum(access)
-        net_wages = p.wages - p.deferral - p.hsa_contribution
+        pay = self.confirmed_payroll.get(year)
+        if pay is None:
+            taxable_wages = net_wages = p.wages - p.deferral - p.hsa_contribution
+            pre_tax_cash = p.cash_income
+            payroll, sdi = p.payroll, p.sdi
+            deferral, match = p.deferral, p.match
+            hsa = ca_addback = p.hsa_contribution
+            workplace_roth = (0.0, 0.0)
+        else:
+            taxable_wages, net_wages = pay.federal_income, pay.federal_compensation
+            pre_tax_cash = pay.pre_tax_cash + p.social_security + p.other_income * i[86] + p.exempt * i[89]
+            payroll, sdi = pay.federal_payroll_tax, pay.sdi
+            deferral, match = pay.traditional_deferral, pay.employer_match
+            hsa, ca_addback = pay.hsa_deposit, pay.california_addback
+            workplace_roth = pay.workplace_roth
         taxes = TaxInputs(
-            ordinary_income=net_wages + p.other_income, qualified_dividends=dividends,
+            ordinary_income=taxable_wages + p.other_income, qualified_dividends=dividends,
             investment_interest=interest, tax_exempt_interest=p.exempt, social_security=p.social_security,
-            hsa_contribution=p.hsa_contribution, payroll_tax=p.payroll, sdi=p.sdi,
+            hsa_contribution=ca_addback, payroll_tax=payroll, sdi=sdi,
             opening_federal_loss=state.federal_loss, opening_ca_loss=state.ca_loss,
         )
         opening_payable = state.payable
         opening_taxable = state.taxable
         funding = self._fund(p, taxes, FundingInputs(
-            cash_income=p.cash_income, required_spending=required, hsa_paid=hsa_paid,
+            cash_income=pre_tax_cash, required_spending=required, hsa_paid=hsa_paid,
             opening_tax_payable=opening_payable, taxable_available=state.taxable,
             traditional_available=traditional_limit, roth_available=roth_limit,
             mandatory=mandatory, headroom=headroom, opening_traditional=state.traditional,
@@ -343,7 +379,7 @@ class AnnualModel:
         ))
         tax = funding.tax
         draws = funding.draws
-        cash_income = p.cash_income + funding.premium_credit
+        cash_income = pre_tax_cash + funding.premium_credit
         cash_available = cash_income + sum(draws)
         tax_due = opening_payable + funding.current_tax
         paid_tax = min(tax_due, cash_available)
@@ -381,9 +417,9 @@ class AnnualModel:
         state.taxable = (retained + deposit) * (1 + rates[0])
         basis_addition = deposit + reinvested_income if state.taxable > 0 else 0
         state.basis = max(0, state.basis - removal) + basis_addition if state.taxable > 0 else 0
-        state.traditional = max(0, state.traditional + p.deferral + p.match - draws[1]
+        state.traditional = max(0, state.traditional + deferral + match - draws[1]
                                 - funding.conversion) * (1 + rates[1])
-        state.hsa = max(0, state.hsa + p.hsa_contribution - hsa_paid) * (1 + rates[3])
+        state.hsa = max(0, state.hsa + hsa - hsa_paid) * (1 + rates[3])
         paid_roth = tuple(min(limit, max(0, draws[2] - used))
                           for limit, used in zip(access, accumulate((0,) + access)))
         primary = roth_savings * p.savings_share
@@ -392,8 +428,14 @@ class AnnualModel:
         used_conversion = tuple(max(0, paid_roth[j] - state.regular[j]) for j in range(2))
         state.roth = tuple(
             max(0, opening + saving + conversion - draw) * (1 + rates[2])
-            for opening, saving, conversion, draw in zip(state.roth, saved + (0, 0), converted + (0, 0), paid_roth)
+            for opening, saving, conversion, draw in zip(state.roth, saved + workplace_roth, converted + (0, 0), paid_roth)
         )
+        if state.first_workplace_roth_year is not None:
+            first, second = state.first_workplace_roth_year
+            state.first_workplace_roth_year = (
+                year if first == 0 and workplace_roth[0] else first,
+                year if second == 0 and workplace_roth[1] else second,
+            )
         first_ira_year = state.first_ira_year
         state.first_ira_year = tuple(first_ira_year[j] or (year if saved[j] + converted[j] > 0 else 0)
                                      for j in range(2))
@@ -415,7 +457,7 @@ class AnnualModel:
                     'V': draws[0], 'W': draws[1], 'X': sum(access), 'Y': draws[2], 'Z': shortfall,
                     'AA': funding.conversion, 'AC': interest, 'AE': funding.realized_gain,
                     'AF': dividends, 'AI': tax.taxable_ss, 'AK': tax.agi, 'AL': p.year_tax.federal_deduction,
-                    'AR': p.payroll, 'AU': p.sdi, 'AV': funding.current_tax, 'AZ': surcharge, 'BA': healthcare,
+                    'AR': payroll, 'AU': sdi, 'AV': funding.current_tax, 'AZ': surcharge, 'BA': healthcare,
                     'BB': deposit, 'BC': state.taxable, 'BD': state.basis, 'BE': state.traditional,
                     'BF': sum(state.roth), 'BG': state.hsa, 'BH': balance,
                     'BJ': balance - state.traditional * i[61] - state.payable - state.spending_payable,
@@ -428,7 +470,7 @@ class AnnualModel:
                     'I': traditional_limit, 'J': roth_limit, 'M': funding.current_tax,
                     'N': paid_tax, 'O': state.payable, 'P': paid_spending, 'Q': unpaid_spending,
                     'R': roth_savings, 'S': p.roth_target - roth_savings, 'T': deposit,
-                    'V': shortfall, 'X': savings_limit, 'Y': cash_available, 'AB': p.cash_income,
+                    'V': shortfall, 'X': savings_limit, 'Y': cash_available, 'AB': pre_tax_cash,
                     'AC': funding.premium_credit,
                     'AR': opening_spending, 'AS': prior_spending_repaid,
                     'AT': current_spending_paid, 'AU': newly_unpaid_spending,
@@ -446,6 +488,8 @@ class AnnualModel:
                     + state.conversions + state.seasoned + state.roth + capacity,
                 )),
             }
+            if pay is not None:
+                checks['Projection'].update(J=deferral, K=hsa, L=match)
             if funding.state_income is not None:
                 checks['Projection']['AS'], checks['Projection']['AT'] = funding.state_income
         return YearResult(year, p.age, balance / p.cpi, balance, shortfall / p.cpi, shortfall, cut / p.cpi, checks)
