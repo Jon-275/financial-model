@@ -408,6 +408,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_shared_cash_native_source.py'
           python -m unittest discover -s tests -p 'test_private_six_state_stable_source.py'
           python -m unittest discover -s tests -p 'test_risk_six_state_retirement_source.py'
+          python -m unittest discover -s tests -p 'test_shared_state_quote_authoring.py'
           python -m unittest discover -s tests -p 'test_native_shared_retirement_writer.py'
           python -m unittest discover -s tests -p 'test_native_missouri_receipt_recovery.py'
 
