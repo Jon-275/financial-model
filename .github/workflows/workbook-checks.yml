@@ -100,6 +100,8 @@ jobs:
         run: |
           command -v soffice
           python -m unittest discover -s tests -p 'test_native_return_precision_formulas.py'
+      - name: Check first shortfall reporting in Calc
+        run: python -m unittest discover -s tests -p 'test_first_shortfall_year.py'
       - name: Reconcile the one-year separate-return workbook in Calc
         run: |
           command -v soffice
@@ -258,6 +260,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_annual.py'
           python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_trial.py'
+          python -m unittest discover -s tests -p 'test_risk_shared_kansas_nominal_wages.py'
 
   kansas_shared_stress_calc:
     name: Shared Kansas invested stresses (Single)
@@ -406,6 +409,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_shared_cash_native_source.py'
           python -m unittest discover -s tests -p 'test_private_six_state_stable_source.py'
           python -m unittest discover -s tests -p 'test_risk_six_state_retirement_source.py'
+          python -m unittest discover -s tests -p 'test_shared_state_quote_authoring.py'
           python -m unittest discover -s tests -p 'test_native_shared_retirement_writer.py'
           python -m unittest discover -s tests -p 'test_native_missouri_receipt_recovery.py'
 

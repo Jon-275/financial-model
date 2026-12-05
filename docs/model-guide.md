@@ -1,6 +1,6 @@
 # Workbook guide
 
-Follow the tabs from left to right. Enter your figures on **Plan Inputs**, use **State Details** for Kansas or Oregon, then read **Summary**. The later tabs let you review assumptions and open detailed calculations.
+Check the [state and filing choices](#state-choices) before entering figures. For an editable plan, start with **Plan Inputs**, use **State Details** for Kansas or Oregon, then read **Summary**. The later tabs show assumptions and detailed calculations.
 
 [Try the example first](getting-started.md) · [Detailed input reference](input-reference.md) · [All documentation](README.md)
 
@@ -18,6 +18,21 @@ Save a private copy in the workbook's original Excel format. Open it in desktop 
 
 ## Inputs
 
+### State choices
+
+Check the state and filing options before entering your figures. Choose the state where everyone in the household lives for the full year.
+
+| State | Base projection | Market risk |
+| --- | --- | --- |
+| California (`CA`), Florida (`FL`), Texas (`TX`) | Enter your figures in scenario **3** for Single or Joint. | Run from **Summary** after the base plan is ready. |
+| Kansas (`KS`) | Enter your figures in scenario **3** for a [supported Kansas plan](#kansas). | Confirm the brokerage details and check the readiness message on **Summary**. |
+| Oregon (`OR`) | Enter your figures in scenario **3** for a [supported Oregon plan](#oregon). | The released market checks cover the combined-credit and Medicare path. Follow the readiness message on **Summary**. |
+| Missouri (`MO`) | Prepared examples have no base projection. | Open scenario **1** for Single or **2** for Joint and run from **Summary** with the supplied figures. |
+
+Use a fresh copy for the Missouri examples after changing shared settings such as fees or one-time expenses. [Market risk steps](risk-analysis.md#run-the-analysis)
+
+If you plan to retire before age 60, check [when traditional savings become available](model-methods.md#traditional-savings-before-age-60). Use [the healthcare input guide](input-reference.md#detailed-healthcare-and-medicare-returns) to choose between annual budgets and a detailed estimate.
+
 <a id="plan-inputs-in-v140"></a>
 
 ### Plan Inputs
@@ -31,19 +46,25 @@ Choose scenario **3** on **Plan Inputs** to enter your own figures. Check the ac
 
 Choose **Single** for one filer or **Joint** for Married Filing Jointly. For a joint plan, include both people and review the survivor settings. [Plan Inputs reference](input-reference.md#plan-inputs)
 
-### State choices
-
-Use scenario **3** for California (`CA`), Florida (`FL`), Kansas (`KS`), Oregon (`OR`) or Texas (`TX`). Choose the state where everyone in the household lives for the full year. For Kansas or Oregon, complete [State Details](#state-details).
-
-For Missouri, use scenario **1** for Single or **2** for Joint. Keep the prepared inputs. Use a fresh copy if you changed a shared setting such as fees or one-time expenses. On **Summary**, the base section displays “The base projection is unavailable for this prepared case.” Choose **Run market risk** to see the prepared results. [Market risk steps](risk-analysis.md#run-the-analysis)
-
 ### Compare one choice
 
 Save the first **Summary** and change one input in the same scenario. Compare retirement age, spending or savings. For market comparisons, run market risk for each set of inputs when your workbook supports it. **View input decisions** opens the account and spending assumptions used in the report.
 
 ## State Details
 
-For Kansas or Oregon, open **State Details** from **Plan Inputs** or use the sheet tab. Check the active state at the top and enter the requested information. Use **2026** as the opening year and set **Plan through age** to **105** or lower. A Kansas Joint plan must keep both people in the plan through the end age. Follow the workbook messages for coverage, retirement credits or other state-specific limits. Then open **Summary**.
+Open **State Details** from **Plan Inputs**. For Kansas and Oregon, use **2026** as the opening year and **105** or lower for **Plan through age**. Enter the facts for the active state, then resolve the input messages before reading **Summary**.
+
+### Kansas
+
+The Kansas plan covers level nominal wages, invested brokerage, eligible Social Security and retirement income. For Social Security, enter a new claim between ages 62 and 70 after retirement. The forecast uses the 2027 Kansas amounts and rates in later years. Confirm full-year residence, any exempt retirement income and the brokerage tax facts on **State Details**.
+
+Use the annual healthcare budgets. The supported plan excludes Roth and health savings balances, retirement and health savings contributions, Roth conversions, and Marketplace credits. Keep both people in a Joint plan through the end age and the longer market stresses.
+
+### Oregon
+
+Use brokerage held at cost with zero returns and investment income. The supported plans exclude Social Security, Roth balances and contributions, health savings contributions and Roth conversions.
+
+The combined-credit and Medicare path starts retirement by the first projected year with no wages. Enter the requested Marketplace and Medicare facts. The alternate wage path requires work to end by the 2029 cash year and uses the requested worker hours. Review the state and coverage messages for your scenario.
 
 <a id="read-the-results"></a>
 

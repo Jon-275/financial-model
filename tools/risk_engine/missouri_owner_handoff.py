@@ -103,7 +103,13 @@ def _price_classified_owner_income(
         # Form 6251 lines 1a–2a add this regular-tax deduction back for AMT.
         federal_year = replace(federal_year, federal_deduction=federal_year.federal_deduction + enhanced_senior_deduction)
     federal = federal_year.evaluate(income, traditional_draw, conversion, realized_gain)
+    return federal, _allocate_missouri_owner_income(federal, income, owners)
 
+
+def _allocate_missouri_owner_income(
+    federal: TaxResult, income: TaxInputs, owners: tuple[MissouriIncomeByOwner, ...],
+) -> tuple[MissouriOwner, ...]:
+    """Reconcile each owner’s shares to one complete federal candidate result."""
     for label, amounts, expected in (
         ('ordinary income', (p.federal_ordinary_before_social_security for p in owners), federal.ordinary_before_ss),
         ('qualified dividends', (p.federal_qualified_dividends for p in owners), income.qualified_dividends),
@@ -116,7 +122,7 @@ def _price_classified_owner_income(
         raise ValueError('Missouri requires valid federal taxable Social Security.')
 
     taxable_ss = (federal.taxable_ss,)
-    if count == 2:
+    if len(owners) == 2:
         primary = federal.taxable_ss * (owners[0].gross_social_security / income.social_security) if income.social_security else 0
         taxable_ss = (primary, federal.taxable_ss - primary)
     allocated = tuple(MissouriOwner(
@@ -134,4 +140,4 @@ def _price_classified_owner_income(
     ) for owner, social in zip(owners, taxable_ss, strict=True))
     if not isclose(fsum(owner.federal_agi for owner in allocated), federal.agi, abs_tol=1e-7, rel_tol=0):
         raise ValueError('Missouri owner federal AGI must reconcile to the federal funding candidate.')
-    return federal, allocated
+    return allocated

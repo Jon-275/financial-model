@@ -1,5 +1,5 @@
 """Preserve the baseline's OOXML objects; transplant authored cell content and share probe formulas."""
-import json, re, sys, zipfile
+import re, sys, zipfile
 from copy import deepcopy
 from pathlib import Path
 from lxml import etree as E
@@ -26,6 +26,8 @@ import input_validation
 import ordered_input_layout
 from irmaa_history import HISTORY_CHECK_ROW
 from workbook_protection import WorksheetProtection
+import missouri_brokerage_intake
+from workbook_plan import read_plan
 import native_risk
 import native_layout
 import decision_layout
@@ -63,10 +65,16 @@ def paths(z):
     ws=read(z,'xl/workbook.xml'); rel=read(z,'xl/_rels/workbook.xml.rels'); by_id={r.get('Id'):r.get('Target') for r in rel}
     return {s.get('name'):(lambda p:p[1:] if p.startswith('/') else 'xl/'+p)(by_id[s.get(q(R,'id'))]) for s in ws.find(x('sheets'))}
 
-def main():
-    base, plan_path, stage, target=map(Path,sys.argv[1:5]); plan=json.loads(plan_path.read_text()); changes={}
+def main() -> None:
+    """Assemble the verified draft into the template while preserving its OOXML objects."""
+    base, plan_path, stage, target = map(Path, sys.argv[1:5])
+    compiled = read_plan(plan_path)
+    compiled.require_template(base)
+    plan = compiled.values
+    changes = {}
     target.parent.mkdir(parents=True,exist_ok=True)
     with zipfile.ZipFile(base) as src, zipfile.ZipFile(stage) as authored:
+        compiled.require_author_receipt(authored.comment)
         sp,ap=paths(src),paths(authored)
         wb=read(src,'xl/workbook.xml'); sheets=wb.find(x('sheets')); rel=read(src,'xl/_rels/workbook.xml.rels'); ct=read(src,'[Content_Types].xml')
         next_sheet=max(int(s.get('sheetId')) for s in sheets)+1
@@ -150,6 +158,10 @@ def main():
             and plan['cells'].get('Market_Paths', {}).get(native_return_precision.MARKER_CELL)
                 == native_return_precision.MARKER
         )
+        missouri_intake = (plan['cells'].get(missouri_brokerage_intake.DETAILS, {})
+                           .get(missouri_brokerage_intake.MARKER_CELL) == missouri_brokerage_intake.VERSION)
+        if missouri_intake and not retirement_source:
+            raise ValueError('Use the shared retirement source for Missouri brokerage intake.')
         private_oregon_annual = risk_schema in (
             state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA,
             state_catalog.ORDERED_SHARED_OR_KS_TRIAL_SCHEMA,
@@ -324,7 +336,8 @@ def main():
                 model_inputs = E.fromstring(changes[sp['Inputs']])
                 ordered_input_layout.apply(root, model_inputs, style_ids, number_formats, active_fill,
                                            state_details_sheet=oregon_state_details.SHEET if ordered_oregon else None,
-                                           prepared_missouri=retirement_source)
+                                           prepared_missouri=retirement_source and not missouri_intake,
+                                           missouri_intake=missouri_intake)
             if n == oregon_state_details.SHEET:
                 report_layout._columns(root, (12, 15, 25, 16, 16, 16, 45, 2, 2))
                 for column in root.find(x('cols'))[7:]:
@@ -337,6 +350,9 @@ def main():
                 if continuation:
                     last = continuation[-1].visible
                     heights[last] = 41
+                if missouri_intake:
+                    last = 44
+                    heights.update({38: 31, 39: 40, 41: 40})
                 report_layout._rows(root, last, 29, heights)
                 scope_rows = ('A6:G6', 'A7:G7') if oregon_hours_only else ()
                 if with_oregon_ira_credit or with_shared_kansas:
@@ -346,6 +362,8 @@ def main():
                 if continuation:
                     heading = continuation[0].visible - 1
                     scope_rows += (f'A{heading}:G{heading}',)
+                if missouri_intake:
+                    scope_rows += ('A38:G38',)
                 report_layout._merges(root, ['A2:G2', 'A3:C3', 'D3:G3', *scope_rows, 'A10:G10', 'A11:G11'])
                 report_layout._link(root, {'A3': f"'{input_order.SHEET}'!A7"})
             if n in (oregon_combined_credit_quote.SHEET, oregon_combined_credit_path.QUOTE):
@@ -375,7 +393,8 @@ def main():
             protection.apply(n, root, oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit,
                              with_shared_kansas=with_shared_kansas,
                              with_kansas_invested_annual=with_kansas_invested_annual,
-                             bound_oregon_credit=bound_oregon_credit, oregon_ira_editor=editor)
+                             bound_oregon_credit=bound_oregon_credit, oregon_ira_editor=editor,
+                             with_missouri_brokerage=missouri_intake)
             workbook_metadata.clear_revision_ids(root)
             changes[part]=pack(root); print(n,len(edits),flush=True)
         changes['xl/styles.xml'] = pack(style_root)
