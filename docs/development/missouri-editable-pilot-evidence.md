@@ -1,6 +1,6 @@
 # Editable Missouri Mac pilot evidence
 
-These two tests used fictional Single plans, seed 2026, and Excel for Mac 16.115.26112915 on December 4, 2026. They cover the first market run and a save-and-reopen smoke test for the corrected writer. Full qualification still requires both filing profiles and the remaining state cases.
+These tests used fictional Single plans, seed 2026, and Excel for Mac 16.115.26112915 on December 4, 2026. They cover the first market run, a save-and-reopen smoke test, and the corrected writer’s full first batch. Full qualification still requires both filing profiles and the remaining state cases.
 
 ## Full Single diagnostic
 
@@ -29,5 +29,25 @@ The four-year smoke test used the corrected VBA bound and validated the trial af
 | Macro-free source | `e9c001000e88a8e7d1e45f1af886de8f360340049349fd5d107a128de5ab2f7b` |
 | Smoke input | `78528cefa29a61149fb2fc111652ce68c73e597266367787b0209c512f8e91ee` |
 | Saved and reopened smoke workbook | `9a352c02d46987ab0e2b43fd8cfd12be7710333bfb662c41937efa73147fe36e` |
+
+## Corrected full Single batch
+
+The corrected candidate above covered 41 years through age 105. Excel saved
+all 1,000 paired paths and 33 stresses. The independent calculation matched
+4,018 base fields and 593,784 market fields across all 2,033 outcomes,
+including the three ranked histories. The saved project retained the exact
+embedded VBA source. The ranked IDs were 809, 82, and 747.
+
+The test changed the annual retirement budget to $39,000. Excel marked the
+market results out of date and withheld them from the report, while preserving
+the prior saved batch. Qualification of the edited rerun and reopen remains
+in progress.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Full corrected Single input | `24e7fa66c01a9a048ee58cf2a21669c7d04cb6a1a4388b122e7744c4218139f7` |
+| Saved base projection | `d372e0f7329cc27ee93d0846a1cf763bd1490fefa1648e4dcb5e9c0156e62aa6` |
+| Saved first batch | `e228ed15d7f117c4c968b07a6e13128bb253170a1f6e69bfb66b115856d96416` |
+| Saved budget edit with stale results | `76f7a99d7e0726b0721a99a5aca7ad2750c16c891b75ff7f6dd1c7711afa574d` |
 
 The workbook files are retained as local test fixtures. The release uses a separate qualification receipt.
