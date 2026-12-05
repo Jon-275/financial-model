@@ -101,6 +101,22 @@ first and edited runs on its exact package for Single and Joint.
 | Verified embedded VBA source | `30ac158d992b41cb73168b3e8279fc2ba6f56d9da14615340a0ebcb9c611431c` |
 | Native observations before close and after reopen | `42bedd01edb8e21332075525364ca0d5da89421d8e30443692dbe42894599879` |
 
+## Joint base calculation
+
+On December 4, 2026, Excel for Mac 16.115.26112915 selected Missouri
+Joint in the editable scenario and saved the 41-year projection through
+age 105. The independent calculation matched 4,018 fields. The largest
+difference was less than one millionth of a dollar. The saved base
+used the same verified native project as the repaired Single run.
+The first Joint batch of 1,000 pairs and 33 stresses started after the
+base save. The edited budget, saved market comparisons, and reopen
+checks remain open.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Staged Joint input | `a383d44537c9cf5ded75a9750d0e18a6e49b549acbc640648235fa340bdfb3d5` |
+| Saved Joint base | `ac01e4a97d25294bb3fb6cd811336efb4b986d091a5a56016ac46de6d1c0e56c` |
+
 The quote, Mac acceptance harness and cent-boundary changes merged after
 their required checks passed. The dependent inputs and funding changes
 now target `main` with fresh checks. [Quote](https://github.com/Jon-275/financial-model/pull/331) · [Mac harness](https://github.com/Jon-275/financial-model/pull/332) · [Cent boundaries](https://github.com/Jon-275/financial-model/pull/336) · [Inputs](https://github.com/Jon-275/financial-model/pull/335) · [Funding](https://github.com/Jon-275/financial-model/pull/338)
