@@ -73,6 +73,12 @@ def _fact(name: str) -> str:
     return f'Inputs!$B${_FACT_ROWS[name]}'
 
 
+def _cash_before_tax(row: int, quote_sheet: str = '') -> str:
+    """Return the shared gross margin before current tax and premium credit."""
+    return (f'{_fact("cash_income")}+SUM({quote_sheet}E{row}:G{row})-{_fact("required_spending")}'
+            f'+{_fact("hsa_paid")}-{_fact("opening_tax_payable")}')
+
+
 def _case_inputs(case: CaliforniaFundingCase, limit: int, source_id: str) -> dict[str, object]:
     """Link reviewed return identity, classifications and one bounded opening."""
     cash, policy = case.cash, case.policy
@@ -125,7 +131,7 @@ def _table_checks(tables: Mapping[str, int | float]) -> dict[str, str]:
     return {'B4': f'=AND(D5:D{4 + len(groups)})', **groups}
 
 
-def _quote_row(row: int, draw: str, mode: int, active: str, binding: CaliforniaWorksheetBinding) -> dict[str, str]:
+def _quote_row(row: int, draw: str, mode: int | str, active: str, binding: CaliforniaWorksheetBinding) -> dict[str, str]:
     """Price the live worksheet ticket through the common account, tax and health formulas."""
     i = 'Inputs!$B$'
     cols = funding_search.columns(tax_policy)
@@ -159,8 +165,7 @@ def _quote_row(row: int, draw: str, mode: int, active: str, binding: CaliforniaW
         'PremiumCredit': healthcare.credit_from(
             f'X{row}', _fact('aca_actual'), _fact('aca_benchmark'), _fact('aca_fpl'), f'{i}3',
         ),
-        'FundingMargin': (f'{_fact("cash_income")}+SUM(E{row}:G{row})-{_fact("required_spending")}'
-                          f'+{_fact("hsa_paid")}-{_fact("opening_tax_payable")}-V{row}+Y{row}'),
+        'FundingMargin': f'{_cash_before_tax(row)}-V{row}+Y{row}',
     }
     return {
         f'A{row}': f'=IF({active},{draw},"")',
@@ -216,12 +221,20 @@ def _check_cells(first: int, second: int, limit: int, tables: Mapping[str, int |
         'B21': (f'=IF(AND(ISNUMBER(B9),B11>0),INDEX({quote}W:W,'
                 f'IF(OR(B9={end},B9={last}),IF(B8,{second},{first})+INT(B11*100),B9-1)),"")'),
     }
+    cells.update(_selected_results())
+    return cells
+
+
+def _selected_results() -> dict[str, str]:
+    """Bind the reported financial measures to the winning live quote row."""
+    quote = f"'{QUOTES}'!"
     outputs = (
         ('Requested draw', 'A'), ('Taxable withdrawal', 'E'), ('Traditional withdrawal', 'F'),
         ('Roth withdrawal', 'G'), ('Roth conversion', 'H'), ('Federal adjusted gross income', 'N'),
         ('California exemption credit', 'AI'), ('California income tax', 'U'), ('Current total tax', 'V'),
         ('Funding margin', 'W'), ('Marketplace MAGI', 'X'), ('Marketplace credit', 'Y'),
     )
+    cells = {}
     for row, (label, column) in enumerate(outputs, 11):
         if row >= 21:
             row += 1
@@ -230,8 +243,10 @@ def _check_cells(first: int, second: int, limit: int, tables: Mapping[str, int |
     return cells
 
 
-def candidate_plan(case: CaliforniaFundingCase, tables: Mapping[str, int | float]) -> CandidatePlan:
-    """Compile a bounded live worksheet using the same input snapshot as the Python reference."""
+def _validate_case(
+    case: CaliforniaFundingCase, tables: Mapping[str, int | float], maximum_draw: int,
+) -> Decimal:
+    """Verify the bounded facts and rate tables used by either comparison search."""
     cash, policy = case.cash, case.policy
     if policy.filing_status not in ('Single', 'MFJ') or type(case.income) is not TaxInputs:
         raise ValueError('The common worksheet settles Single and Joint California tax facts.')
@@ -241,30 +256,48 @@ def candidate_plan(case: CaliforniaFundingCase, tables: Mapping[str, int | float
                 or name not in _SIGNED and amount < 0):
             raise ValueError(f'Enter an eligible numeric value for {name}.')
     total = sum(Decimal(str(value)) for value in (cash.taxable_available, cash.traditional_available, cash.roth_available))
-    if total > MAX_DRAW:
-        raise ValueError(f'The exhaustive worksheet comparison supports up to ${MAX_DRAW} of available draws.')
+    if total > maximum_draw:
+        raise ValueError(f'The worksheet comparison supports up to ${maximum_draw:,} of available draws.')
     year_tax = TaxTables.from_cells(tables).for_year(
         policy.year, case.inflation, case.tax_index, policy.filing_status, case.primary_age, case.spouse_age,
         california_exemption=policy,
     )
     year_tax.check_california_funding_rates(marketplace=min(cash.aca_actual, cash.aca_benchmark, cash.aca_fpl) > 0)
-    limit = ceil(total * 100)
+    return total
+
+
+def _case_context(
+    case: CaliforniaFundingCase, tables: Mapping[str, int | float], limit: int,
+) -> tuple[dict[str, object], CaliforniaWorksheetBinding]:
+    """Bind the prepared returns and rate snapshot to a single set of input cells."""
     fingerprint = sha256(json.dumps(dict(tables), sort_keys=True).encode()).hexdigest()
     binding = CaliforniaWorksheetBinding(
-        policy, 'Inputs!$B$5', 'Inputs!$B$6', f"'{CHECK}'!$B$4",
+        case.policy, 'Inputs!$B$5', 'Inputs!$B$6', f"'{CHECK}'!$B$4",
     )
-    first, second = 2, limit + 4
-    check = _check_cells(first, second, limit, tables)
-    check['B6'] = '=' + binding.ready('Inputs!$B$3', 'Inputs!$B$4')
     assignments = _case_inputs(case, limit, fingerprint)
     assignments['A46'] = 'Federal standard deduction'
     assignments['B46'] = '=' + tax_policy.federal_standard_deduction('B3', 'B10', 'B4', 'B8', 'B9')
-    ready = f"'{CHECK}'!$B$5"
+    return assignments, binding
+
+
+def _quote_headers() -> dict[str, object]:
+    """Apply the shared candidate column labels to either search implementation."""
     quote_headings = [*funding_search.BASE_HEADERS, *tax_policy.EXTRA_HEADERS.values(), 'Funded quote']
-    quotes: dict[str, object] = {f'{column}1': heading for column, heading in zip(
+    return {f'{column}1': heading for column, heading in zip(
         (*'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'AA', 'AB', 'AC', 'AD', 'AE', 'AF', 'AG', 'AH', 'AI', 'AJ'),
         quote_headings, strict=True,
     )}
+
+
+def candidate_plan(case: CaliforniaFundingCase, tables: Mapping[str, int | float]) -> CandidatePlan:
+    """Compile a bounded live worksheet using the same input snapshot as the Python reference."""
+    limit = ceil(_validate_case(case, tables, MAX_DRAW) * 100)
+    assignments, binding = _case_context(case, tables, limit)
+    first, second = 2, limit + 4
+    check = _check_cells(first, second, limit, tables)
+    check['B6'] = '=' + binding.ready('Inputs!$B$3', 'Inputs!$B$4')
+    ready = f"'{CHECK}'!$B$5"
+    quotes = _quote_headers()
     quotes.update(_quote_rows(first, limit, 1, ready, binding))
     quotes.update(_quote_rows(second, limit, 0, f"'{CHECK}'!$B$8", binding))
     return {
@@ -272,6 +305,15 @@ def candidate_plan(case: CaliforniaFundingCase, tables: Mapping[str, int | float
         'cells': {CHECK: check, 'Inputs': assignments, QUOTES: quotes, 'Tax_Tables': dict(tables)},
         'column_widths': {CHECK: (42, 26), 'Inputs': (42, 72), QUOTES: (17,) * 36},
     }
+
+
+def read_case(path: Path) -> CaliforniaFundingCase:
+    """Read explicitly classified fictional inputs for a California comparison."""
+    values = json.loads(path.read_text(encoding='utf-8'))
+    return CaliforniaFundingCase(**{
+        **values, 'policy': CaliforniaExemptionPolicy(**values['policy']),
+        'income': TaxInputs(**values['income']), 'cash': FundingInputs(**values['cash']),
+    })
 
 
 def main() -> None:
@@ -283,12 +325,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.output.suffix.lower() != '.xlsx':
         parser.error('Save the comparison to a new macro-free .xlsx file.')
-    values = json.loads(args.case.read_text(encoding='utf-8'))
-    case = CaliforniaFundingCase(**{
-        **values, 'policy': CaliforniaExemptionPolicy(**values['policy']),
-        'income': TaxInputs(**values['income']), 'cash': FundingInputs(**values['cash']),
-    })
-    author(candidate_plan(case, read_tax_values(args.source)), args.output)
+    author(candidate_plan(read_case(args.case), read_tax_values(args.source)), args.output)
 
 
 if __name__ == '__main__':

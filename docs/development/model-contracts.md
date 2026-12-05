@@ -199,13 +199,36 @@ Run the worksheet comparison with the regular tests, or pass a published
 workbook, a fictional case JSON and a new output path to
 [the comparison builder](../../tools/california_funding_worksheet.py).
 
+The [interval worksheet](../../tools/california_interval_worksheet.py) prices
+coverage endpoints on the same quote formulas. Each region has one account
+allocation direction. Cash received rises, tax is monotone, and the maximum
+Marketplace credit comes from the lowest eligible MAGI between the endpoint
+quotes. The sum of those separate bounds can rule out a region even when its
+net cash changes direction. Each split stores the deferred right region and
+finishes the left one first. A pass returns a live quote after finding the
+first funded cent or proving the best shortfall, including the exact final
+balance if fractional. The comparison allows up to $10 million of available
+draws. It defaults to 192 instructions per conversion pass and withholds
+results if the budget runs out or a priced endpoint is missing.
+
 The base plan and market worksheets still use the continuous estimate.
-Activation requires an interval search with the dated guard through the common
-base, conversion and trial formula paths. The small worksheet comparison is a
-reference for the selected quote at each boundary. Reconcile unpaid bills and
-closing balances, then save, reopen and recheck native Mac batches before
-publishing. Label later-year thresholds as forecasts until published figures
-are available.
+To activate the dated search, mount its control and quote ranges beside the
+common funding block and bind the selected quote to the existing final result
+cells. **Funding_Calc** uses the ordinary conversion fallback. **Conversion
+Detail** already calls the common compiler through **Targeting_Calc** with a
+fixed request and needs the same binding with fallback disabled. The annual
+clone must give **Trial_Funding_Calc** its own trial control and quote ranges,
+rename source references and calculate the ranges before reading the current
+result. Keep the existing native row bands and inactive-range checks.
+
+The first cash year in the released workbook is 2027. The dated comparison
+only covers 2025 and 2026. Activating it for the release requires reviewed
+2027 Form 540 exemption thresholds and credit amounts or a separately
+identified, approved forecast method. The policy identity and dated table
+provenance must invalidate saved results when either changes. Reconcile
+withdrawals, taxes, unpaid bills and closing balances across the base plan,
+conversion comparison and inspected trial. Save, reopen and recheck Mac Excel
+market batches before publishing.
 
 #### California release validation
 
