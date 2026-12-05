@@ -127,12 +127,12 @@ class _CashSettlement:
 
     draws: tuple[float, float, float]
     tax: TaxResult
-    current_tax: float
+    current_tax: Money
     premium_credit: float
     conversion: float
     realized_gain: float
     brokerage_basis_removed: float | None = None
-    state_income: tuple[float, float] | None = None
+    state_income: tuple[Money, Money] | None = None
     brokerage_sales: tuple[BrokerageSale, ...] = ()
 
 

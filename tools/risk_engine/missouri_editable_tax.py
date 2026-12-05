@@ -11,14 +11,19 @@ Federal senior deduction: https://www.irs.gov/pub/irs-pdf/f1040s1a.pdf#page=3
 
 from dataclasses import dataclass, fields, replace
 from decimal import Decimal
-from math import isfinite
+from math import isclose, isfinite, ulp
 
+from published_tax import (
+    FEDERAL_ORDINARY_FLOORS_2027, FEDERAL_ORDINARY_RATES_2027, FEDERAL_STANDARD_DEDUCTIONS_2027,
+)
 from state_policy import StatePolicy
 
 from .cash_precision import decimal_sum
 from .missouri_bracket_forecast import MissouriBracketBasis, MissouriBracketForecast
 from .missouri_owner_handoff import MissouriIncomeByOwner, _allocate_missouri_owner_income
-from .missouri_tax import MissouriOwner, MissouriTaxQuote, _estimate_owner_tax, _owner_tax
+from .missouri_tax import (
+    MissouriOwner, MissouriTaxQuote, _estimate_owner_tax, _federal_tax_deduction, _owner_tax, _state_taxable_income,
+)
 from .tax import TaxInputs, TaxResult, YearTax
 
 
@@ -58,15 +63,52 @@ class MissouriAtParFacts:
                             owner.social_security_disability, owner.blind))):
                 raise ValueError('Confirm ordinary income without senior, pension or other Missouri adjustments.')
 
-    def quote(self, year_tax: YearTax, income: TaxInputs) -> 'MissouriPlanTaxQuote':
+    def quote(self, year_tax: YearTax, income: TaxInputs) -> 'MissouriAtParQuote':
         """Return the same Missouri quote for all at-cost proposals in the year."""
         if year_tax.tax_year != self.year:
             raise ValueError('The Missouri owner facts must match the active tax year.')
-        confirmed = decimal_sum(*(Decimal(str(owner.federal_ordinary_before_social_security))
-                                  for owner in self.owners))
+        owners = tuple(Decimal(str(owner.federal_ordinary_before_social_security)) for owner in self.owners)
+        confirmed = decimal_sum(*owners)
         if confirmed != Decimal(str(income.ordinary_income)):
             raise ValueError('Missouri owner ordinary income must match the shared federal amount.')
-        return quote_missouri_plan_tax(year_tax, income, self.owners)
+        estimate = quote_missouri_plan_tax(year_tax, income, self.owners)
+        federal, filing = estimate.federal, year_tax.filing_status
+        if any((federal.amt, federal.niit, federal.federal_gains, estimate.premium_tax_credit)) or (
+            federal.total_tax != federal.federal_ordinary or filing not in ('Single', 'MFJ')
+        ):
+            raise ValueError('The Missouri preview requires only ordinary federal income tax.')
+        ordinary = year_tax._ordinary
+        rates = tuple(map(Decimal, FEDERAL_ORDINARY_RATES_2027))
+        standard = Decimal(FEDERAL_STANDARD_DEDUCTIONS_2027[filing][0])
+        if (year_tax.federal_deduction != standard or ordinary.floors != FEDERAL_ORDINARY_FLOORS_2027[filing]
+                or len(ordinary.rates) != len(rates)
+                or any(abs(actual - float(expected)) > 2 * ulp(float(expected))
+                       for actual, expected in zip(ordinary.rates, rates, strict=True))):
+            raise ValueError('Use the verified published ordinary federal rates and deduction for the Missouri preview.')
+        federal_due = ordinary.decimal_tax(max(Decimal(0), decimal_sum(confirmed, standard.copy_negate())), rates)
+        state_deduction = _federal_tax_deduction(confirmed, federal_due, filing == 'MFJ')
+        state_taxable = max(Decimal(0), decimal_sum(confirmed, standard.copy_negate(), state_deduction.copy_negate()))
+        owner_taxable = _state_taxable_income(owners, state_taxable)
+        state_due = decimal_sum(*(MISSOURI_PLAN_CHART.tax_for_owner(amount) for amount in owner_taxable))
+        if not (isclose(float(federal_due), federal.total_tax, rel_tol=0, abs_tol=1e-7)
+                and isclose(float(state_due), estimate.state.total_tax, rel_tol=0, abs_tol=1e-7)):
+            raise ValueError('The exact Missouri cash liability disagrees with the verified state quote.')
+        return MissouriAtParQuote(federal, federal_due, state_taxable, state_due)
+
+
+@dataclass(frozen=True, slots=True)
+class MissouriAtParQuote:
+    """Retain exact liabilities alongside the ordinary shared federal fields."""
+
+    federal: TaxResult
+    federal_due: Decimal
+    state_taxable: Decimal
+    state_due: Decimal
+
+    @property
+    def total_tax(self) -> Decimal:
+        """Combine both exact current obligations before choosing the funded cent."""
+        return decimal_sum(self.federal_due, self.state_due)
 
 
 @dataclass(frozen=True, slots=True)

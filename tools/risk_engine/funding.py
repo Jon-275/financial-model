@@ -6,7 +6,7 @@ from math import isfinite
 
 from .cash_precision import decimal_sum
 from .funding_domain import CashQuote, FundingCutoff, Money, select_funding_cent
-from .missouri_editable_tax import MissouriAtParFacts, MissouriPlanTaxQuote
+from .missouri_editable_tax import MissouriAtParFacts, MissouriAtParQuote
 from .owned_brokerage import BrokerageOwnership, BrokerageSale
 from .tax import TaxInputs, TaxResult, YearTax
 
@@ -51,12 +51,13 @@ class FundingResult:
     tax: TaxResult
     status: str
     brokerage_sales: tuple[BrokerageSale, ...] = ()
-    state_income: tuple[float, float] | None = None
+    state_income: tuple[Money, Money] | None = None
+    exact_tax_due: Decimal | None = None
 
     @property
-    def total_tax(self) -> float:
+    def total_tax(self) -> Money:
         """Include a separately quoted state liability in the amount actually due."""
-        return self.tax.total_tax if self.state_income is None else self.tax.total_tax + self.state_income[1]
+        return self.tax.total_tax if self.exact_tax_due is None else self.exact_tax_due
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,7 +96,7 @@ class _FundingSearch:
         self.ownership = cash.brokerage_ownership
         self.missouri_quote = self._check_owned_scope(self.ownership) if self.ownership is not None else None
 
-    def _check_owned_scope(self, ownership: BrokerageOwnership) -> MissouriPlanTaxQuote | None:
+    def _check_owned_scope(self, ownership: BrokerageOwnership) -> MissouriAtParQuote | None:
         """Certify that the restricted owner's fiscal inputs stay fixed or tax free."""
         cash, income, tax = self.cash, self.income, self.tax
         opening = ownership.pool
@@ -174,7 +175,7 @@ class _FundingSearch:
 
     def _cash_quote(
         self, draws: tuple[float, float, float], sales: tuple[BrokerageSale, ...],
-        tax: float, credit: float, magi: float, agi: float,
+        tax: Money, credit: float, magi: float, agi: float,
     ) -> CashQuote:
         """Score the exact owned proceeds or the released pooled cash calculation."""
         if sales:
@@ -198,7 +199,7 @@ class _FundingSearch:
                 raise ValueError('An owned brokerage sale at cost cannot realize a gain or loss.')
             candidate = self.missouri_quote
             return self._cash_quote((taxable, traditional, roth), sales, candidate.total_tax,
-                                    candidate.premium_tax_credit, candidate.federal.aca_magi, candidate.federal.agi)
+                                    0., candidate.federal.aca_magi, candidate.federal.agi)
         tax, magi, federal_agi = self.tax.cash_tax_and_income(
             self.income, traditional, conversion, realized,
         )
@@ -351,14 +352,16 @@ class _FundingSearch:
         taxable, traditional, roth, conversion = self._draws(float(selected.draw), convert)
         realized, sales = self._brokerage_sale(selected.draw, taxable)
         state_income = None
+        exact_tax_due = None
         if self.missouri_quote is None:
             tax = self.tax.evaluate(self.income, traditional, conversion, realized)
             credit = self._credit(tax.aca_magi)
             total_tax = tax.total_tax
         else:
             candidate = self.missouri_quote
-            tax, credit, total_tax = candidate.federal, candidate.premium_tax_credit, candidate.total_tax
-            state_income = (sum(candidate.state.owner_taxable_income), candidate.state.total_tax)
+            tax, credit = candidate.federal, 0.
+            exact_tax_due = total_tax = candidate.total_tax
+            state_income = (candidate.state_taxable, candidate.state_due)
         posted = self._cash_quote((taxable, traditional, roth), sales, total_tax, credit, tax.aca_magi, tax.agi)
         margin = posted.margin
         if certified:
@@ -371,7 +374,7 @@ class _FundingSearch:
         else:
             status = "Unfunded" if margin < -0.009999 else "Funded"
         return FundingResult(selected.draw, selected.lower, taxable, traditional, roth, conversion,
-                             realized, credit, margin, tax, status, sales, state_income)
+                             realized, credit, margin, tax, status, sales, state_income, exact_tax_due)
 
 
 def solve_funding(

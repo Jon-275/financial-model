@@ -10,6 +10,7 @@ from risk_engine.missouri_editable_tax import MISSOURI_OWNER_PREVIEW, MissouriAt
 from risk_engine.missouri_owner_handoff import MissouriIncomeByOwner
 from risk_engine.native_annual import NativeAnnualModel, price_path
 from risk_engine.owned_brokerage import BrokerageAmounts, BrokerageOwnership
+from risk_engine.scenario import Scenario
 from risk_engine.tax import TaxInputs
 from state_policy import TEXAS_POLICY
 from test_risk_owned_brokerage_annual import scenario
@@ -86,14 +87,7 @@ class SharedMissouriOwnedQuoteTests(TestCase):
 
     def test_single_quote_uses_only_the_confirmed_owner_and_filing_schedule(self) -> None:
         """Reconcile the Single deduction and the resulting exact funded cent."""
-        first = self.source.years[0]
-        facts = replace(FACTS, owners=(INCOME[0],))
-        single = replace(
-            self.source, missouri_at_par=facts, brokerage_ownership=BrokerageOwnership((BROKERAGE.accounts[0],), 1, 1),
-            opening_projection=self.source.opening_projection | {'BC': 6004.005, 'BD': 6004.005},
-            inputs=self.source.inputs | {9: 0, 25: 6004.005, 51: 6004.005, 52: 45_000, PROFILE_ROW: 'Single'},
-            years=(replace(first, projection=first.projection | {'D': 0, 'F': 'Single', 'O': 45_000, 'AW': 46_000}),),
-        )
+        single = self.single(45_000, 46_000)
         federal = D(12800) * D('.10') + (D(45000) - D(16600) - D(12800)) * D('.12')
         taxable = D(45000) - D(16600) - federal * D('.25')
         state = D(271) + (taxable - D(9737)) * D('.047')
@@ -101,6 +95,24 @@ class SharedMissouriOwnedQuoteTests(TestCase):
         self.assertEqual(tuple(sale.proceeds for sale in year.brokerage.sales), (D('5263.13'),))
         self.assertAlmostEqual(year.audit['Projection']['AT'], float(state), delta=1e-7)
         self.assertAlmostEqual(year.audit['Projection']['AV'], float(federal + state), delta=1e-7)
+
+    def single(self, ordinary: float, spending: float) -> Scenario:
+        """Keep a single dated owner and at-cost opening brokerage in the shared plan."""
+        first = self.source.years[0]
+        facts = replace(FACTS, owners=(replace(INCOME[0], federal_ordinary_before_social_security=ordinary),))
+        return replace(
+            self.source, missouri_at_par=facts, brokerage_ownership=BrokerageOwnership((BROKERAGE.accounts[0],), 1, 1),
+            opening_projection=self.source.opening_projection | {'BC': 6004.005, 'BD': 6004.005},
+            inputs=self.source.inputs | {9: 0, 25: 6004.005, 51: 6004.005, 52: ordinary, PROFILE_ROW: 'Single'},
+            years=(replace(first, projection=first.projection | {'D': 0, 'F': 'Single', 'O': ordinary, 'AW': spending}),),
+        )
+
+    def test_a_whole_cent_tax_bill_cannot_move_the_first_funded_cent(self) -> None:
+        """Preserve the 2,612 federal and 905.97 Missouri liability at the cash boundary."""
+        year = NativeAnnualModel(self.single(40_500, 40_500)).run(ZERO, audit=True).years[0]
+        self.assertEqual(year.brokerage.sales[0].proceeds, D('3517.97'))
+        self.assertEqual(year.audit['Projection']['CF'], 0)
+        self.assertEqual(year.audit['Projection']['AV'], 3517.97)
 
     def test_rejects_incomplete_state_facts_or_variable_brokerage_income(self) -> None:
         """Keep the year, owner income, gains and scope explicit at the actual entry point."""
