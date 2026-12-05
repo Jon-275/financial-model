@@ -7,6 +7,9 @@ from functools import cache
 from typing import Literal
 
 
+Money = float | Decimal
+
+
 @dataclass(frozen=True, slots=True)
 class FundingCutoff:
     """An income threshold and a Marketplace MAGI hint used to locate it."""
@@ -27,19 +30,19 @@ class FundingCutoff:
 class CashQuote:
     """Annual cash before tax, tax, premiums credited, and both income measures."""
 
-    pre_tax_margin: float
-    tax: float
-    premium_credit: float
+    pre_tax_margin: Money
+    tax: Money
+    premium_credit: Money
     marketplace_magi: float
     federal_agi: float
 
     @property
-    def margin(self) -> float:
+    def margin(self) -> Money:
         """Use the same arithmetic as the final annual funding quote."""
         return self.pre_tax_margin - self.tax + self.premium_credit
 
 
-def _last_cent(draw: float) -> int:
+def _last_cent(draw: Money) -> int:
     """Return the largest cent request within the supplied balance."""
     return int(Decimal(str(draw)) * 100)
 
@@ -75,11 +78,11 @@ def _first_changed_cent(
 
 
 def _regions(
-    quote: Callable[[int], CashQuote], capacity: int, structural: Iterable[float], cutoffs: Iterable[FundingCutoff],
+    quote: Callable[[int], CashQuote], capacity: int, structural: Iterable[Money], cutoffs: Iterable[FundingCutoff],
 ) -> Iterable[tuple[int, int]]:
     """Yield ordered, disjoint intervals with monotone tax, receipts, and premium credit."""
     starts = sorted({0, capacity + 1, *(
-        _last_cent(draw) + 1 for draw in structural if 0 <= draw < capacity / 100
+        _last_cent(draw) + 1 for draw in structural if draw >= 0 and _last_cent(draw) < capacity
     )})
     thresholds = tuple(cutoffs)
     for left, after in zip(starts, starts[1:]):
@@ -94,9 +97,9 @@ def _regions(
 
 
 def select_funding_cent(
-    quote_draw: Callable[[float], CashQuote], capacity: float, structural: Iterable[float],
-    cutoffs: Iterable[FundingCutoff], *, exhaustion_endpoints: Iterable[float] = (),
-) -> tuple[float, float, bool]:
+    quote_draw: Callable[[Money], CashQuote], capacity: Money, structural: Iterable[Money],
+    cutoffs: Iterable[FundingCutoff], *, exhaustion_endpoints: Iterable[Money] = (),
+) -> tuple[Money, Money, bool]:
     """Return the earliest funded cent or the earliest draw at the best cash margin.
 
     On each supplied structural interval drawn cash is nondecreasing while
@@ -104,24 +107,28 @@ def select_funding_cent(
     cutoff split. Combining separate endpoint bounds keeps the search valid
     even where the net cash margin has a turning point inside an interval.
     """
+    def amount(cent: int) -> Money:
+        """Keep cent and fractional liquidation requests distinct when using exact cash."""
+        return Decimal(cent).scaleb(-2) if isinstance(capacity, Decimal) else cent / 100
+
     @cache
     def quote(cent: int) -> CashQuote:
         """Reprice a representable cent once per conversion policy."""
-        return quote_draw(cent / 100)
+        return quote_draw(amount(cent))
 
     best_tick, best_margin = 0, quote(0).margin
     if best_margin >= 0:
-        return 0.0, 0.0, True
+        return amount(0), amount(0), True
 
     partial = sorted({point for point in exhaustion_endpoints
-                      if 0 < point < capacity and point != _last_cent(point) / 100})
+                      if 0 < point < capacity and point != amount(_last_cent(point))})
     endpoint_margins = {point: quote_draw(point).margin for point in partial}
     first_funded = next((point for point in partial if endpoint_margins[point] >= 0), None)
     final_cent = _last_cent(capacity if first_funded is None else first_funded)
 
-    def prior(draw: float, lower_cent: int) -> float:
+    def prior(draw: Money, lower_cent: int) -> Money:
         """Keep a permitted fractional endpoint in the lower-bound evidence."""
-        return max((lower_cent / 100, *(point for point in partial if point < draw)))
+        return max((amount(lower_cent), *(point for point in partial if point < draw)))
 
     for left, right in _regions(quote, final_cent, structural, cutoffs):
         pending = [(left, right)]
@@ -130,7 +137,7 @@ def select_funding_cent(
             first, last = quote(low), quote(high)
             first_margin, last_margin = first.margin, last.margin
             if first_margin >= 0:
-                return low / 100, prior(low / 100, low - 1), True
+                return amount(low), prior(amount(low), low - 1), True
             for tick, margin in ((low, first_margin), (high, last_margin)):
                 if (margin, -tick) > (best_margin, -best_tick):
                     best_tick, best_margin = tick, margin
@@ -146,14 +153,14 @@ def select_funding_cent(
         return first_funded, prior(first_funded, final_cent), True
 
     # Include exact exhaustion when one or more balances contain a fractional cent.
-    best_draw = best_tick / 100
+    best_draw = amount(best_tick)
     for point, margin in endpoint_margins.items():
         if (margin, -point) > (best_margin, -best_draw):
             best_draw, best_margin = point, margin
-    if capacity > final_cent / 100:
+    if capacity > amount(final_cent):
         final_margin = quote_draw(capacity).margin
         if final_margin >= 0:
             return capacity, prior(capacity, final_cent), True
         if final_margin > best_margin:
-            return capacity, 0.0, False
-    return best_draw, 0.0, False
+            return capacity, amount(0), False
+    return best_draw, amount(0), False

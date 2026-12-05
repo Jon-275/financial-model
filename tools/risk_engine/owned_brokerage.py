@@ -2,6 +2,12 @@
 
 from dataclasses import dataclass
 from decimal import Decimal
+from math import isfinite
+
+
+def _nonnegative_decimals(*amounts: Decimal) -> bool:
+    """Check typed dollar values before they can affect owned assets."""
+    return all(isinstance(amount, Decimal) and amount.is_finite() and amount >= 0 for amount in amounts)
 
 
 @dataclass(frozen=True, slots=True)
@@ -13,8 +19,7 @@ class BrokerageAmounts:
 
     def __post_init__(self) -> None:
         """Require valid amounts and leave embedded gains and losses intact."""
-        if any(not isinstance(amount, Decimal) or not amount.is_finite() or amount < 0
-               for amount in (self.value, self.basis)):
+        if not _nonnegative_decimals(self.value, self.basis):
             raise ValueError('Use finite nonnegative owned brokerage value and basis.')
 
 
@@ -24,6 +29,11 @@ class BrokerageSale:
 
     proceeds: Decimal
     basis_removed: Decimal
+
+    def __post_init__(self) -> None:
+        """Require literal sale proceeds and a nonnegative amount of removed basis."""
+        if not _nonnegative_decimals(self.proceeds, self.basis_removed):
+            raise ValueError('Use finite nonnegative brokerage sale proceeds and removed cost basis.')
 
     @property
     def realized_gain(self) -> Decimal:
@@ -69,19 +79,15 @@ class BrokerageOwnership:
         """Identify the exact exhaustion endpoint of the first selected account."""
         return self.accounts[self.first_owner - 1].value
 
-    def propose(self, request: float) -> tuple[BrokerageSale, ...]:
+    def propose(self, request: Decimal) -> tuple[BrokerageSale, ...]:
         """Allocate a pooled request by owner without mutating account state."""
         maximum = self.pool.value
-        if request == float(maximum):
-            amount = maximum
-        else:
-            amount = self.first_limit if request == float(self.first_limit) else Decimal(str(request))
-        if not 0 <= amount <= maximum:
+        if not isinstance(request, Decimal) or not request.is_finite() or not 0 <= request <= maximum:
             raise ValueError('The proposed brokerage sale exceeds owned opening assets.')
-        first = min(amount, self.first_limit)
+        first = min(request, self.first_limit)
         sales = []
         for owner, account in enumerate(self.accounts, 1):
-            proceeds = first if owner == self.first_owner else amount - first
+            proceeds = first if owner == self.first_owner else request - first
             if proceeds == account.value:
                 basis_removed = account.basis
             else:
@@ -89,13 +95,19 @@ class BrokerageOwnership:
             sales.append(BrokerageSale(proceeds, basis_removed))
         return tuple(sales)
 
-    def post(self, sales: tuple[BrokerageSale, ...], rate: float, deposit: float) -> BrokeragePosting:
+    def post(self, sales: tuple[BrokerageSale, ...], rate: float, deposit: Decimal) -> BrokeragePosting:
         """Apply return on retained value and then add the explicit owner's deposit."""
+        if not _nonnegative_decimals(deposit):
+            raise ValueError('Use a finite nonnegative brokerage deposit.')
+        if not isfinite(rate) or rate < -1:
+            raise ValueError('Use a finite brokerage return of at least -100%.')
+        if (not sales or any(not isinstance(sale, BrokerageSale) for sale in sales)
+                or sales != self.propose(sum((sale.proceeds for sale in sales), Decimal(0)))):
+            raise ValueError('The selected brokerage sale does not match the owner balances and cost basis.')
         factor = 1 + Decimal(str(rate))
-        deposit_amount = Decimal(str(deposit))
         closing = []
         for owner, (account, sale) in enumerate(zip(self.accounts, sales, strict=True), 1):
-            deposit_for_owner = deposit_amount if owner == self.deposit_owner else Decimal(0)
+            deposit_for_owner = deposit if owner == self.deposit_owner else Decimal(0)
             balance = (account.value - sale.proceeds) * factor
             basis = account.basis - sale.basis_removed
             if not balance and basis:

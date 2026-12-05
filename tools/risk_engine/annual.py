@@ -2,12 +2,14 @@
 
 from bisect import bisect_right
 from dataclasses import dataclass, field, replace
+from decimal import Decimal
 from itertools import accumulate
 from math import floor, isfinite
 
 from filing_profile import PROFILE_ROW
 from irmaa_history import HISTORY, projected_return_status
 from .funding import FundingInputs, solve_funding
+from .funding_domain import Money
 from .owned_brokerage import BrokerageOwnership, BrokeragePosting, BrokerageSale
 from .scenario import Scenario, YearSnapshot, is_joint_plan_survivor
 from roth_contributions import annual_limits, reduced_limit
@@ -31,9 +33,9 @@ class State:
     federal_loss: float
     ca_loss: float
     irmaa_magi: tuple
-    payable: float = 0
-    spending_payable: float = 0
-    cumulative_unpaid_spending: float = 0
+    payable: Money = 0
+    spending_payable: Money = 0
+    cumulative_unpaid_spending: Money = 0
     sepp_balance: float = 0
     conversion_history: list = field(default_factory=list)
     brokerage_ownership: BrokerageOwnership | None = None
@@ -313,6 +315,11 @@ class AnnualModel:
         i, p = self.inputs, period
         year = p.sheet.year
         ownership = state.brokerage_ownership
+
+        def amount(value: Money) -> Money:
+            """Use exact cash for owned sale proceeds and normal scalar cash elsewhere."""
+            return Decimal(str(value)) if ownership is not None else value
+
         if ownership is not None:
             if p.working or p.survivor:
                 raise ValueError('Use a retired Single or Joint plan with unchanged brokerage ownership.')
@@ -322,8 +329,8 @@ class AnnualModel:
         healthcare = p.medical + (surcharge if self.detailed_health or not p.working else 0)
         qualified = min(healthcare, p.qualified_medical + (surcharge if p.surcharge_qualifies else 0))
         hsa_paid = min(state.hsa, qualified)
-        current_required = p.core_spending - cut + p.one_off + healthcare
-        opening_spending = state.spending_payable
+        current_required = amount(p.core_spending) - amount(cut) + amount(p.one_off) + amount(healthcare)
+        opening_spending = amount(state.spending_payable)
         required = current_required + opening_spending
 
         offset = 0 if p.working else 1
@@ -344,7 +351,7 @@ class AnnualModel:
             hsa_contribution=p.hsa_contribution, payroll_tax=p.payroll, sdi=p.sdi,
             opening_federal_loss=state.federal_loss, opening_ca_loss=state.ca_loss,
         )
-        opening_payable = state.payable
+        opening_payable = amount(state.payable)
         opening_taxable = state.taxable
         funding = self._fund(p, taxes, FundingInputs(
             cash_income=p.cash_income, required_spending=required, hsa_paid=hsa_paid,
@@ -359,17 +366,19 @@ class AnnualModel:
         ))
         tax = funding.tax
         draws = funding.draws
-        cash_income = p.cash_income + funding.premium_credit
-        cash_available = cash_income + sum(draws)
-        tax_due = opening_payable + funding.current_tax
+        cash_income = amount(p.cash_income) + amount(funding.premium_credit)
+        withdrawn = (sum((sale.proceeds for sale in funding.brokerage_sales), Decimal(0))
+                     if ownership is not None else sum(draws))
+        cash_available = cash_income + withdrawn
+        tax_due = opening_payable + amount(funding.current_tax)
         paid_tax = min(tax_due, cash_available)
         state.payable = max(0, tax_due - paid_tax)
-        due_spending = required - hsa_paid
+        due_spending = required - amount(hsa_paid)
         paid_spending = min(due_spending, max(0, cash_available - paid_tax))
         unpaid_spending = max(0, due_spending - paid_spending)
         prior_spending_repaid = min(opening_spending, paid_spending)
         current_spending_paid = paid_spending - prior_spending_repaid
-        newly_unpaid_spending = max(0, current_required - hsa_paid - current_spending_paid)
+        newly_unpaid_spending = max(0, current_required - amount(hsa_paid) - current_spending_paid)
         state.spending_payable = unpaid_spending
         state.cumulative_unpaid_spending += newly_unpaid_spending
         shortfall = state.payable + unpaid_spending
@@ -383,12 +392,13 @@ class AnnualModel:
             savings_limit = min(max(0, net_wages),
                                 capacity[0] / share if share else p.roth_target,
                                 capacity[1] / (1 - share) if share < 1 else p.roth_target)
-        roth_savings = min(p.roth_target, savings_limit, residual)
-        deposit = max(0, residual - roth_savings)
+        cash_roth_savings = min(amount(p.roth_target), amount(savings_limit), residual)
+        deposit = max(0, residual - cash_roth_savings)
+        roth_savings = float(cash_roth_savings) if ownership is not None else cash_roth_savings
 
         brokerage = None
         if ownership is not None:
-            brokerage = ownership.post(funding.brokerage_sales, rates[0], deposit)
+            brokerage = ownership.post(funding.brokerage_sales, rates[0], Decimal(str(deposit)))
             state.brokerage_ownership = replace(ownership, accounts=brokerage.closing)
             pool = state.brokerage_ownership.pool
             state.taxable, state.basis = float(pool.value), float(pool.basis)
@@ -442,7 +452,7 @@ class AnnualModel:
                     'AR': p.payroll, 'AU': p.sdi, 'AV': funding.current_tax, 'AZ': surcharge, 'BA': healthcare,
                     'BB': deposit, 'BC': state.taxable, 'BD': state.basis, 'BE': state.traditional,
                     'BF': sum(state.roth), 'BG': state.hsa, 'BH': balance,
-                    'BJ': balance - state.traditional * i[61] - state.payable - state.spending_payable,
+                    'BJ': balance - state.traditional * i[61] - float(state.payable) - float(state.spending_payable),
                     'BL': tax.aca_magi, 'BN': balance / p.cpi, 'BW': state.federal_loss,
                     'BY': state.ca_loss, 'CE': removal, 'CF': basis_addition,
                 },
@@ -472,7 +482,13 @@ class AnnualModel:
             }
             if funding.state_income is not None:
                 checks['Projection']['AS'], checks['Projection']['AT'] = funding.state_income
-        return YearResult(year, p.age, balance / p.cpi, balance, shortfall / p.cpi, shortfall, cut / p.cpi, checks, brokerage)
+            if ownership is not None:
+                for values in checks.values():
+                    for key, value in values.items():
+                        if isinstance(value, Decimal):
+                            values[key] = float(value)
+        return YearResult(year, p.age, balance / p.cpi, balance, float(shortfall) / p.cpi,
+                          float(shortfall), cut / p.cpi, checks, brokerage)
 
 
 def reconcile(model, base, *, tolerance=SHORTFALL):

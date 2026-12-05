@@ -1,9 +1,10 @@
 """Annual draw search shared by deterministic and risk-path projections."""
 
 from dataclasses import dataclass
+from decimal import Decimal
 from math import isfinite
 
-from .funding_domain import CashQuote, FundingCutoff, select_funding_cent
+from .funding_domain import CashQuote, FundingCutoff, Money, select_funding_cent
 from .owned_brokerage import BrokerageOwnership, BrokerageSale
 from .tax import TaxInputs, TaxResult, YearTax
 
@@ -12,10 +13,10 @@ from .tax import TaxInputs, TaxResult, YearTax
 class FundingInputs:
     """Annual cash need, account access, and the selected withdrawal policy."""
 
-    cash_income: float
-    required_spending: float
-    hsa_paid: float
-    opening_tax_payable: float
+    cash_income: Money
+    required_spending: Money
+    hsa_paid: Money
+    opening_tax_payable: Money
     taxable_available: float
     traditional_available: float
     roth_available: float
@@ -35,15 +36,15 @@ class FundingInputs:
 
 @dataclass(frozen=True, slots=True)
 class FundingResult:
-    requested_draw: float
-    lower_draw: float
+    requested_draw: Money
+    lower_draw: Money
     taxable_draw: float
     traditional_draw: float
     roth_draw: float
     conversion: float
     realized_gain: float
     premium_credit: float
-    margin: float
+    margin: Money
     tax: TaxResult
     status: str
     brokerage_sales: tuple[BrokerageSale, ...] = ()
@@ -53,8 +54,8 @@ class FundingResult:
 class _Selection:
     """Draw, predecessor, and feasibility before posting the detailed quote."""
 
-    draw: float
-    lower: float
+    draw: Money
+    lower: Money
     funded: bool
     bisected: bool = False
 
@@ -103,11 +104,13 @@ class _FundingSearch:
         if tax.filing_status not in ('Single', 'MFJ') or len(ownership.accounts) != filers:
             raise ValueError('Confirm each active owner of the brokerage accounts.')
 
-    def _brokerage_sale(self, proceeds: float) -> tuple[float, tuple[BrokerageSale, ...]]:
+    def _brokerage_sale(self, request: Money, proceeds: float) -> tuple[float, tuple[BrokerageSale, ...]]:
         """Derive the candidate's realized gain from the actual owned sale."""
         if self.ownership is None:
             return proceeds * self.gain_share, ()
-        sales = self.ownership.propose(proceeds)
+        if not isinstance(request, Decimal):
+            raise ValueError('An owned brokerage sale requires an exact decimal request.')
+        sales = self.ownership.propose(request)
         return float(sum(sale.realized_gain for sale in sales)), sales
 
     def _draws(self, draw: float, convert: bool) -> tuple[float, float, float, float]:
@@ -133,27 +136,43 @@ class _FundingSearch:
         cash = self.cash
         return self.tax.premium_credit(magi, cash.aca_actual, cash.aca_benchmark, cash.aca_fpl) if self.aca else 0.0
 
-    def _margin(self, taxable: float, traditional: float, roth: float, tax: float, credit: float) -> float:
+    def _margin(self, taxable: float, traditional: float, roth: float, tax: float, credit: float) -> Money:
         cash = self.cash
         return (
             cash.cash_income + (taxable + traditional + roth) - cash.required_spending + cash.hsa_paid
             - cash.opening_tax_payable - tax + credit
         )
 
-    def _quote(self, draw: float, convert: bool) -> tuple[float, float]:
+    def _quote(self, draw: float, convert: bool) -> tuple[Money, float]:
         """Use the same candidate score for the legacy and certified searches."""
         quote = self._score(draw, convert)
         return quote.margin, quote.marketplace_magi
 
-    def _score(self, draw: float, convert: bool) -> CashQuote:
+    def _cash_quote(
+        self, draws: tuple[float, float, float], sales: tuple[BrokerageSale, ...],
+        tax: float, credit: float, magi: float, agi: float,
+    ) -> CashQuote:
+        """Score the exact owned proceeds or the released pooled cash calculation."""
+        if sales:
+            cash = self.cash
+            receipts, required, hsa_paid, tax_payable = (
+                Decimal(str(value)) for value in (
+                    cash.cash_income, cash.required_spending, cash.hsa_paid, cash.opening_tax_payable,
+                )
+            )
+            proceeds = sum((sale.proceeds for sale in sales), Decimal(0))
+            return CashQuote(receipts + proceeds - required + hsa_paid - tax_payable,
+                             Decimal(str(tax)), Decimal(str(credit)), magi, agi)
+        return CashQuote(self._margin(*draws, 0, 0), tax, credit, magi, agi)
+
+    def _score(self, draw: Money, convert: bool) -> CashQuote:
         """Evaluate taxes and eligibility for one withdrawal and conversion."""
-        taxable, traditional, roth, conversion = self._draws(draw, convert)
-        realized, _ = self._brokerage_sale(taxable)
+        taxable, traditional, roth, conversion = self._draws(float(draw), convert)
+        realized, sales = self._brokerage_sale(draw, taxable)
         tax, magi, federal_agi = self.tax.cash_tax_and_income(
             self.income, traditional, conversion, realized,
         )
-        return CashQuote(self._margin(taxable, traditional, roth, 0, 0),
-                         tax, self._credit(magi), magi, federal_agi)
+        return self._cash_quote((taxable, traditional, roth), sales, tax, self._credit(magi), magi, federal_agi)
 
     def _structural_nodes(self) -> list[float]:
         cash = self.cash
@@ -273,15 +292,16 @@ class _FundingSearch:
         search = self._legacy_selection
         if requirements is not None:
             self._check_certified_inputs()
-            owned_endpoints = (float(self.ownership.first_limit),) if self.ownership is not None else ()
-            structural = ((*owned_endpoints, self.capacity) if owned_endpoints else
+            capacity = self.ownership.pool.value if self.ownership is not None else self.capacity
+            owned_endpoints = (self.ownership.first_limit,) if self.ownership is not None else ()
+            structural = ((*owned_endpoints, capacity) if owned_endpoints else
                           (*self._structural_nodes(), self.cash.mandatory))
             cutoffs = (*requirements, *self._credit_cutoffs())
 
             def certified_selection(convert: bool) -> _Selection:
                 """Search the complete certified cash domain for one conversion pass."""
                 return _Selection(*select_funding_cent(
-                    lambda draw: self._score(draw, convert), self.capacity, structural, cutoffs,
+                    lambda draw: self._score(draw, convert), capacity, structural, cutoffs,
                     exhaustion_endpoints=owned_endpoints,
                 ))
 
@@ -298,15 +318,14 @@ class _FundingSearch:
         self, selected: _Selection, convert: bool, *, certified: bool,
     ) -> FundingResult:
         """Record the final taxes, funding amounts and verified cash status."""
-        taxable, traditional, roth, conversion = self._draws(selected.draw, convert)
-        realized, sales = self._brokerage_sale(taxable)
+        taxable, traditional, roth, conversion = self._draws(float(selected.draw), convert)
+        realized, sales = self._brokerage_sale(selected.draw, taxable)
         tax = self.tax.evaluate(self.income, traditional, conversion, realized)
         credit = self._credit(tax.aca_magi)
-        margin = self._margin(taxable, traditional, roth, tax.total_tax, credit)
+        posted = self._cash_quote((taxable, traditional, roth), sales, tax.total_tax, credit, tax.aca_magi, tax.agi)
+        margin = posted.margin
         if certified:
             scored = self._score(selected.draw, convert)
-            posted = CashQuote(self._margin(taxable, traditional, roth, 0, 0),
-                               tax.total_tax, credit, tax.aca_magi, tax.agi)
             if posted != scored or (margin >= 0) != selected.funded:
                 raise ValueError('The settlement does not match the certified funding quote.')
             status = "Funded" if selected.funded else "Unfunded"

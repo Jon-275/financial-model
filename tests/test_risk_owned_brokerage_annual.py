@@ -9,7 +9,7 @@ from example_inputs import BASE_SCENARIO
 from filing_profile import PROFILE_ROW
 from risk_engine.funding import FundingInputs, solve_funding
 from risk_engine.native_annual import NativeAnnualModel, price_path
-from risk_engine.owned_brokerage import BrokerageAmounts, BrokerageOwnership
+from risk_engine.owned_brokerage import BrokerageAmounts, BrokerageOwnership, BrokerageSale
 from risk_engine.scenario import Allocation, Scenario, YearSnapshot
 from risk_engine.tax import TaxInputs
 from state_policy import TEXAS_POLICY
@@ -78,7 +78,7 @@ class OwnedBrokerageAnnualTests(TestCase):
         self.assertEqual(tuple(sale.basis_removed for sale in priced.brokerage_sales), (D('12.006'), D(0)))
         self.assertAlmostEqual(priced.realized_gain, -2.001, delta=1e-9)
         adjacent = solve_funding(year, income, replace(request, required_spending=10.006))
-        self.assertEqual((adjacent.lower_draw, adjacent.requested_draw), (10.005, 10.01))
+        self.assertEqual((adjacent.lower_draw, adjacent.requested_draw), (D('10.005'), D('10.01')))
 
     def test_common_base_and_market_keep_the_owner_basis_and_federal_loss(self) -> None:
         """Post the same selected sale once and carry its actual remaining balances."""
@@ -111,6 +111,40 @@ class OwnedBrokerageAnnualTests(TestCase):
         self.assertAlmostEqual(float(outcome.brokerage.closing[1].value), 14.989, delta=1e-7)
         self.assertAlmostEqual(float(outcome.brokerage.closing[1].basis), 4., delta=1e-7)
         self.assertAlmostEqual(outcome.audit['Projection']['CF'], .004, delta=1e-7)
+
+    def test_cent_candidate_and_fractional_exhaustion_keep_separate_cash_identities(self) -> None:
+        """A market return can put an exact balance on either side of a float-equal cent."""
+        first, second = self.scenario.years
+        first = replace(first, projection=first.projection | {'AW': 0})
+        second = replace(second, projection=second.projection | {'AW': 10.3})
+        owned = BrokerageOwnership((BrokerageAmounts(D(10), D(10)), BrokerageAmounts(D(0), D(0))),
+                                   first_owner=1, deposit_owner=1)
+        model = NativeAnnualModel(replace(
+            self.scenario, years=(first, second), brokerage_ownership=owned,
+            opening_projection=self.scenario.opening_projection | {'BC': 10, 'BD': 10},
+            inputs=self.scenario.inputs | {25: 10, 51: 10},
+        ))
+        for rate in (1.03 - 1, .029999999999999995):
+            with self.subTest(rate=rate):
+                expected_balance = D(10) * (1 + D(str(rate)))
+                available = min(D('10.30'), expected_balance)
+                expected_shortfall = max(D(0), D('10.30') - expected_balance)
+                path = price_path(model, (0., 0.)).run(((rate, 0., 0., 0.), ZERO[1]), audit=True)
+                previous, current = path.years
+                self.assertEqual(float(expected_balance), 10.30)
+                self.assertEqual(previous.brokerage.closing[0].value, expected_balance)
+                self.assertEqual(current.brokerage.sales[0].proceeds, available)
+                self.assertEqual(current.brokerage.closing[0].value, expected_balance - available)
+                self.assertEqual(D(str(current.nominal_shortfall)), expected_shortfall)
+
+    def test_posting_refuses_a_sale_that_disagrees_with_the_selected_ownership(self) -> None:
+        """A later deposit cannot hide excess proceeds, incorrect basis or a negative deposit."""
+        zero = BrokerageSale(D(0), D(0))
+        for altered in (BrokerageSale(D(12), D(0)), BrokerageSale(D(1), D(0))):
+            with self.subTest(altered=altered), self.assertRaisesRegex(ValueError, 'selected brokerage sale'):
+                OWNERS.post((altered, zero), 0, D(20))
+        with self.assertRaisesRegex(ValueError, 'nonnegative brokerage deposit'):
+            OWNERS.post(OWNERS.propose(D(1)), 0, D('-.01'))
 
     def test_reverses_order_and_refuses_an_unconfirmed_pool_or_yield(self) -> None:
         """Change the proposed owner without inventing a different pooling rule."""
