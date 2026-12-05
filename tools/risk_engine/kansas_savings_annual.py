@@ -1,7 +1,7 @@
 """Settle the private one-working-year Kansas fixed-employer savings case."""
 
 from dataclasses import asdict, dataclass, replace
-from decimal import Context, Decimal, ROUND_HALF_UP
+from math import isfinite
 
 from contribution_policy import WorkplaceContributionQuote, WorkplaceContributionRequest, quote_workplace
 from filing_profile import PROFILE_ROW
@@ -14,6 +14,11 @@ from .funding import FundingInputs
 from .native_annual import NativeAnnualModel
 from .scenario import Scenario
 from .tax import KansasTaxInputs, TaxInputs
+
+
+PRICE_SCALE = 10_000
+PRICE_GRID_TOLERANCE = 1e-9
+MAX_DEPOSIT_PRODUCT = 10**13 - PRICE_SCALE // 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,13 +40,17 @@ class KansasOwnerElection:
 
     def at_price(self, year: int, cpi: float) -> WorkplaceContributionQuote:
         """Apply actual price growth to elections and keep nominal pay unchanged."""
-        price = Decimal(str(cpi))
-        if not price.is_finite() or price <= 0:
+        scaled = cpi * PRICE_SCALE
+        if not isfinite(scaled) or scaled <= 0:
             raise ValueError('Use a positive finite price index for Kansas savings.')
-        elections = tuple(map(Decimal, (self.opening_employee_cents, self.opening_employer_cents)))
-        precision = max(len(value.as_tuple().digits) for value in elections) + len(price.as_tuple().digits)
-        context = Context(prec=precision, rounding=ROUND_HALF_UP)
-        employee, employer = (int(context.to_integral_value(context.multiply(value, price))) for value in elections)
+        # The private sheet and oracle only share fixed-price tapes on the basis-point grid.
+        units = round(scaled)
+        if units <= 0 or abs(scaled - units) >= PRICE_GRID_TOLERANCE:
+            raise ValueError('Use a whole-basis-point price index for this Kansas savings proof.')
+        products = tuple(value * units for value in (self.opening_employee_cents, self.opening_employer_cents))
+        if max(products) > MAX_DEPOSIT_PRODUCT:
+            raise ValueError('The Kansas election exceeds the exact worksheet calculation range.')
+        employee, employer = ((value + PRICE_SCALE // 2) // PRICE_SCALE for value in products)
         return quote_workplace(year, WorkplaceContributionRequest(
             age_at_year_end=self.year_end_age, compensation_cents=self.nominal_gross_wages_cents,
             available_pay_cents=self.nominal_gross_wages_cents, traditional_requested_cents=employee,
