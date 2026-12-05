@@ -146,6 +146,15 @@ class OwnedBrokerageAnnualTests(TestCase):
         with self.assertRaisesRegex(ValueError, 'nonnegative brokerage deposit'):
             OWNERS.post(OWNERS.propose(D(1)), 0, D('-.01'))
 
+    def test_pooled_requests_normalize_decimal_cash_to_released_float_semantics(self) -> None:
+        """Keep the declared monetary input type valid for callers without owned accounts."""
+        model = NativeAnnualModel(self.scenario)
+        year = model.periods[0].year_tax
+        request = FundingInputs(1., 10.005, 0., .2, 20, 0, 0, 0, 0, 0, .8002, 0, 1, False)
+        comparable = replace(request, cash_income=D(1), required_spending=D('10.005'),
+                             hsa_paid=D(0), opening_tax_payable=D('.2'))
+        self.assertEqual(solve_funding(year, TaxInputs(0), comparable), solve_funding(year, TaxInputs(0), request))
+
     def test_reverses_order_and_refuses_an_unconfirmed_pool_or_yield(self) -> None:
         """Change the proposed owner without inventing a different pooling rule."""
         spouse_first = replace(OWNERS, first_owner=2)

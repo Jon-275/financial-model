@@ -1,6 +1,6 @@
 """Annual draw search shared by deterministic and risk-path projections."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from math import isfinite
 
@@ -63,6 +63,11 @@ class _Selection:
 class _FundingSearch:
     def __init__(self, tax: YearTax, income: TaxInputs, cash: FundingInputs) -> None:
         """Load the annual cash facts and build common withdrawal breakpoints."""
+        if cash.brokerage_ownership is None:
+            money_fields = ('cash_income', 'required_spending', 'hsa_paid', 'opening_tax_payable')
+            if any(isinstance(getattr(cash, field), Decimal) for field in money_fields):
+                # Pooled, unowned scenarios still use the released float convention.
+                cash = replace(cash, **{field: float(getattr(cash, field)) for field in money_fields})
         self.tax = tax
         self.income = income
         self.cash = cash
