@@ -45,7 +45,14 @@ def _on_another_sheet(formula, sheet, opening=None, opening_formula=None):
     return tokens.render()[1:]
 
 
-def configure(model):
+def closing_status_formula(row: int, area: str) -> str:
+    """Distinguish missing or unreconciled amounts from a failed calculation."""
+    return (f'=IF({row}-4>Trial_Inputs!$B$70,"",IFERROR(IF(AND(Trial_Cash_Flow!AM{row}="OK",'
+            f'COUNT({area})={len(CLOSINGS)},MIN({area})=0,MAX({area})=0),"OK","Review"),"Calculation error"))')
+
+
+def configure(model) -> None:
+    """Emit the closing-balance checks and their visible trial status."""
     model.put(SHEET, 'A2', 'Choose a trial on Risk_Trials. Each closing difference in columns N–Y should be zero.', 'report_caption')
     for index, (owner, field, label, opening) in enumerate(CLOSINGS, FIRST_COLUMN):
         column = get_column_letter(index)
@@ -63,6 +70,4 @@ def configure(model):
     first = get_column_letter(FIRST_COLUMN)
     for row in range(5, 131):
         area = f'{first}{row}:{last}{row}'
-        model.put(SHEET, f'J{row}',
-                  f'=IF({row}-4>Trial_Inputs!$B$70,"",IF(IFERROR(AND(Trial_Cash_Flow!AM{row}="OK",'
-                  f'COUNT({area})={len(CLOSINGS)},MIN({area})=0,MAX({area})=0),FALSE()),"OK","Review"))', 'report_caption')
+        model.put(SHEET, f'J{row}', closing_status_formula(row, area), 'report_caption')
