@@ -189,3 +189,10 @@ class DatedPayrollAnnualWorkbookTests(TestCase):
         for index, column in enumerate(('AK', 'AL')):
             deposit = people[index].workplace.employee_roth_cents if index < len(people) else 0
             self.assertAlmostEqual(roth[f'{column}6'].value, deposit / 100 * grow, places=2)
+        employer = sum(person.workplace.employer_match_cents + person.hsa.employer_cents for person in people)
+        gross_receipts = (sum(person.gross_cash_wages_cents for person in people) + employer) / 100
+        contribution_savings = sum(
+            person.workplace.employee_pay_reduction_cents + person.workplace.employer_match_cents
+            + person.hsa.account_contribution_cents for person in people
+        ) / 100
+        self.assertAlmostEqual(book[METRICS]['B12'].value, (contribution_savings + cash['T6'].value) / gross_receipts)

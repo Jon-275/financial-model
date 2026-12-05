@@ -154,4 +154,10 @@ def configure(m) -> dict:
     _replace(m, 'Roth_Access', 'AP6', 'SUM(Y6:AB6)', f'SUM(Y6:AB6)+{roth}')
     _replace(m, 'Projection', 'BO6', 'SUM(J6:M6)', f'SUM(J6:M6)+{roth}')
     _replace(m, 'Cash_Flow', 'AG6', 'Projection!$BO$6-SUM(', f'Projection!$BO$6-{roth}-SUM(')
+    _replace(m, METRICS, 'B12', 'SUM(Projection!J6:M6)', f'SUM(Projection!J6:M6)+{roth}')
+    receipts = 'SUM(Cash_Flow!C6,Projection!J6:L6)'
+    savings_rate = m.cells[METRICS]['B12']
+    if savings_rate.count(receipts) != 2:
+        raise ValueError('The first-year savings rate no longer uses the expected gross receipts.')
+    m.put(METRICS, 'B12', savings_rate.replace(receipts, f'({receipts}+{roth})'))
     return {'order': plan['order'], 'column_widths': plan['column_widths']}
