@@ -11,6 +11,7 @@ from payroll_policy import (
     _ADDITIONAL_MEDICARE_BPS, _ADDITIONAL_MEDICARE_THRESHOLD_CENTS, _BASIS_POINTS,
     _MEDICARE_BPS, _SOCIAL_SECURITY_BPS, published_payroll,
 )
+from payroll_wage_inputs import first_year_wage_cents
 from risk_engine.kansas_savings_annual import MAX_DEPOSIT_PRODUCT, PRICE_GRID_TOLERANCE, PRICE_SCALE
 
 
@@ -50,16 +51,9 @@ def _deposit(units: str, row: int) -> str:
     return f'INT(({_deposit_product(units, row)}+{PRICE_SCALE // 2})/{PRICE_SCALE})'
 
 
-def _gross(inputs: str) -> tuple[str, str]:
-    """Use the same nominal salary and owner split as Projection!I, BT and BU."""
-    wage = f'({inputs}!$B$12*(1+{inputs}!$B$13))'
-    primary = f'IF(OR({inputs}!$B$11=1,EXACT({inputs}!$B$137,"Single")),{wage},{wage}*{inputs}!$B$126)'
-    return primary, f'{wage}-({primary})'
-
-
 def _facts() -> str:
     """Establish owner identity, totals and covered dates before Projection may calculate."""
-    first, second = _gross('Inputs')
+    household, first, second = first_year_wage_cents(lambda row: f'Inputs!$B${row}')
     single = 'EXACT(Inputs!$B$137,"Single")'
     primary, spouse = (','.join(_literal(row) for row in rows) for rows in (ENTRY_ROWS[:4], ENTRY_ROWS[4:]))
     primary_age, primary_wage, primary_employee, primary_employer = map(_entry, ENTRY_ROWS[:4])
@@ -70,9 +64,10 @@ def _facts() -> str:
         'Inputs!$B$44=0,Inputs!$B$52=0,Inputs!$B$25=Inputs!$B$51',
         'Asset_Allocation!$B$104=0,Asset_Allocation!$C$104=0,Asset_Allocation!$B$105=0,Asset_Allocation!$C$105=0',
         f'Inputs!$B$8+2<72,IF({single},TRUE(),AND(Inputs!$B$9+2<72,Inputs!$B$54>=Inputs!$B$53))',
-        primary, f'{primary_age}=Inputs!$B$8+1,ABS(100*({primary_wage}-({first})))<0.00001',
+        f'{first}+{second}={household}',
+        primary, f'{primary_age}=Inputs!$B$8+1,ROUND(100*{primary_wage},0)={first}',
         f'IF({single},AND({spouse_blank}),AND({spouse},{spouse_age}=Inputs!$B$9+1,'
-        f'ABS(100*({spouse_wage}-({second})))<0.00001))',
+        f'ROUND(100*{spouse_wage},0)={second}))',
         f'ROUND(100*({primary_employee}+IF({single},0,{spouse_employee})),0)=ROUND(100*Inputs!$B$32,0)',
         f'ROUND(100*({primary_employer}+IF({single},0,{spouse_employer})),0)=ROUND(100*Inputs!$B$33,0)',
     ))
@@ -91,7 +86,7 @@ def configure_facts(model: ModuleType) -> None:
             model.put(SHEET, f'{column}{row}', '', 'decimal_input')
         note = {
             'Year-end age': 'Enter the age on December 31, 2027.',
-            'Covered wages in 2027': 'Enter nominal wages before payroll deductions.',
+            'Covered wages in 2027': 'Confirm nominal wages before payroll deductions, rounded to cents.',
             'Employee traditional deferral': 'Enter regular deferrals in opening-year dollars.',
             'Confirmed employer deposit': 'Enter the confirmed opening-year dollars and leave rate-based matches out.',
         }[field]
@@ -153,7 +148,12 @@ def bind_projection(model: ModuleType, baseline: Workbook) -> None:
         employer = f'SUM({reference(column+"34")}:{column}$35)/100'
         fica = f'{reference(column+"40")}/100'
         retained = f'MAX(0,BE5-W6-AA6)*(1+{growth})'
-        for field, value in {'J': employee, 'L': employer, 'AR': fica, 'BE': f'{retained}+J6+L6'}.items():
+        wages = {
+            'I': f'SUM({reference(column+"31")}:{column}$32)/100',
+            'BT': f'{reference(column+"31")}/100',
+            'BU': f'{reference(column+"32")}/100',
+        }
+        for field, value in {**wages, 'J': employee, 'L': employer, 'AR': fica, 'BE': f'{retained}+J6+L6'}.items():
             address = f'{field}{FIRST_YEAR}'
             prior = model.cells[sheet].get(address, baseline['Projection'][address].value)
             if not isinstance(prior, str) or not prior.startswith('='):
