@@ -14,9 +14,12 @@ from tempfile import TemporaryDirectory
 
 from audit_released_workbook import EVIDENCE_DIR, EVIDENCE_REGISTRY
 from desktop_benchmark import digest
+from replay_source_snapshot import SOURCE_PINS, canonical, snapshot_problems
 from six_state_release_matrix import CASES, OUTCOMES, PAIRS, case_route, independent_result
 
 
+DELIVERY_SCHEMA = 'SixStateReplayDelivery/v1'
+MANIFEST = 'manifest.json'
 PUBLISHED = 'e474699f1b745fc4a56700aeaa5984b5e5e2001101abe2c8e82ef8fbe71fdd00'
 REVISIONS = {
     'audit': '18063ee469d69490b32113a25d4f85221ae42e4e',
@@ -30,7 +33,9 @@ REFERENCE_FILES = {
     'neighbors/ready.xlsx': '7e6b145a6eafd35f8b3d9df4cef870da8029f658cf53a12f531808828c4f9c76',
     KANSAS_OVERLAY: '7f3b57ca2971ed968c64cea243bb268e58ca2ef4aa4e813c982ad42e2dd67463',
     'kansas-oracle/tests/shared_kansas_invested_acceptance.py': 'c0daab5154871cfd76905ae35a9b36b0f468134db37b71e98aae98eda46a0260',
+    'kansas-oracle/workbook/retirement-model.xlsm': 'c0100be51634584e5a0709da123d432b65784a54c40a528eae096840af0eded2',
     'audit/tests/oregon_combined_batch_acceptance.py': '72c6b3d72d4c37f39ff7719fb16dafa2ac7f18a1e18663a77a7984b9e2ab67ba',
+    'audit/workbook/build-template.xlsx': 'fdf966bd8556733b946ce6c1ee36b812c8a1b1abe901c17fc94bb76b90e45221',
     'missouri/verify-native.py': '9bdfcf1e6dd5159a9abe6421516f07bfef1bd44b6aa6bf8c942e4806f96c3170',
     'missouri/single-source.xlsx': '3f3a8638540b7eb386cccb678609662da1e10aabe3ade4298532b5f039139d48',
     'missouri/single-aged.xlsx': '98f86283a723ff1e5bb18fb543381879e8cfbb8737633c3d98168c8c5ce7adec',
@@ -63,6 +68,7 @@ class Replay:
     references: dict[Path, str]
     expected: dict[str, object]
     original_spec_sha256: str
+    delivery: bool = False
 
     @property
     def checkout(self) -> Path:
@@ -77,6 +83,8 @@ class Replay:
         if self.state == 'ks':
             return Path(__file__).with_name('replay_kansas_case.py')
         if self.state == 'or':
+            if self.delivery:
+                return Path(__file__).with_name('replay_oregon_snapshot.py')
             return self.checkout / 'tests' / 'oregon_combined_batch_acceptance.py'
         return self.root / 'missouri' / 'verify-native.py'
 
@@ -91,6 +99,8 @@ class Replay:
                              '--overlay-sha256', REFERENCE_FILES[KANSAS_OVERLAY],
                              '--oracle', str(self.root / 'kansas-oracle' / 'tests')]
         if self.state == 'or':
+            if self.delivery:
+                return python + [saved, str(self.checkout), str(self.root / 'oregon')]
             return python + [saved, '--reference-root', str(self.root / 'oregon')]
         return python + [saved, self.filing, '--sources', str(self.root / 'missouri')]
 
@@ -100,14 +110,16 @@ def required_reference_files(state: str, filing: str) -> tuple[str, ...]:
     if state in ('ca', 'fl', 'tx'):
         return ('neighbors/compare_neighbors.py', 'neighbors/ready.xlsx')
     if state == 'ks':
-        return (KANSAS_OVERLAY, 'kansas-oracle/tests/shared_kansas_invested_acceptance.py')
+        return (KANSAS_OVERLAY, 'kansas-oracle/tests/shared_kansas_invested_acceptance.py',
+                'kansas-oracle/workbook/retirement-model.xlsm')
     if state == 'or':
         return ('audit/tests/oregon_combined_batch_acceptance.py',)
     profile = 'single' if filing == 'single' else 'zero'
-    return ('missouri/verify-native.py', f'missouri/{profile}-source.xlsx', f'missouri/{profile}-aged.xlsx')
+    return ('missouri/verify-native.py', f'missouri/{profile}-source.xlsx', f'missouri/{profile}-aged.xlsx',
+            'audit/workbook/build-template.xlsx')
 
 
-def build_replay(case: str, bundle: Path, references: Path) -> Replay:
+def build_replay(case: str, bundle: Path, references: Path, *, delivery: bool = False) -> Replay:
     """Bind the relocated files to the original published recovery evidence."""
     if case not in CASES:
         raise ReplayFailure('Choose one of the twelve documented recovery cases.')
@@ -120,14 +132,54 @@ def build_replay(case: str, bundle: Path, references: Path) -> Replay:
     fixture = bundle / case
     files = {bundle / 'candidate.xlsm': evidence['candidate_sha256']}
     original_spec = bundle / 'spec.json'
-    if original_spec.exists():
+    if not delivery and original_spec.exists():
         files[original_spec] = archive['spec_sha256']
-    files.update({fixture / name: fingerprint for name, fingerprint in archive['artifact_sha256'].items()})
+    files.update({fixture / name: fingerprint for name, fingerprint in archive['artifact_sha256'].items()
+                  if not delivery or name in ('input.xlsm', 'reopened.xlsm')})
     state, filing = (part.lower() for part in case_route(case))
     files.update({references / name: REFERENCE_FILES[name] for name in required_reference_files(state, filing)})
     revisions = {references / ref: REVISIONS[ref] for ref in TOOLS[state]}
     return Replay(case, state, filing, archive['slot'], fixture / 'reopened.xlsm', references,
-                  files, revisions, archive['independent'], archive['spec_sha256'])
+                  files, revisions, archive['independent'], archive['spec_sha256'], delivery)
+
+
+def portable_paths(plan: Replay, bundle: Path, references: Path) -> dict[str, tuple[Path, str]]:
+    """Map only workbook inputs, native saved results and required comparator files."""
+    paths = {}
+    for path, expected in plan.files.items():
+        if path.is_relative_to(bundle) and path.suffix in ('.xlsx', '.xlsm'):
+            paths['bundle/' + path.relative_to(bundle).as_posix()] = (path, expected)
+        elif path.is_relative_to(references):
+            paths['references/' + path.relative_to(references).as_posix()] = (path, expected)
+    return paths
+
+
+def delivery_manifest(plan: Replay, bundle: Path, references: Path) -> bytes:
+    """Separate official file hashes, original recipe lineage and portable source snapshots."""
+    return canonical({
+        'schema': DELIVERY_SCHEMA, 'case': plan.case,
+        'published_workbook_sha256': PUBLISHED,
+        'release_evidence_sha256': EVIDENCE_REGISTRY[PUBLISHED][1],
+        'original_spec_sha256': plan.original_spec_sha256,
+        'required_files': {name: expected for name, (_, expected) in portable_paths(plan, bundle, references).items()},
+        'sources': {root.name: {'revision': rev, 'index_sha256': SOURCE_PINS[root.name]}
+                    for root, rev in plan.references.items()},
+    })
+
+
+def check_delivery(plan: Replay, bundle: Path, references: Path) -> list[str]:
+    """Verify a sealed case manifest and its Git-free source snapshots."""
+    if bundle.name != 'bundle' or references != bundle.parent / 'references':
+        return ['Use the extracted delivery bundle and references directories.']
+    manifest = bundle.parent / MANIFEST
+    if not manifest.is_file() or manifest.read_bytes() != delivery_manifest(plan, bundle, references):
+        return ['The delivery manifest does not match the published fixture and comparator fingerprints.']
+    issues = []
+    for root, revision in plan.references.items():
+        fixtures = frozenset(path.relative_to(root).as_posix() for path in plan.files
+                             if path.is_relative_to(root) and path.suffix in ('.xlsm', '.xlsx'))
+        issues.extend(snapshot_problems(root, revision, SOURCE_PINS[root.name], fixtures=fixtures))
+    return issues
 
 
 def file_problems(files: dict[Path, str]) -> list[str]:
@@ -239,11 +291,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('case', choices=CASES)
     parser.add_argument('bundle', type=Path, help='Relocated v1.6.0 recovery evidence bundle.')
     parser.add_argument('references', type=Path, help='Directory of reviewed comparator inputs and source checkouts.')
+    parser.add_argument('--delivery', action='store_true', help='Use an extracted archive with sealed source snapshots.')
     parser.add_argument('--compare', action='store_true', help='Repeat the selected independent financial comparison.')
     args = parser.parse_args(argv)
     try:
-        replay = build_replay(args.case, args.bundle.resolve(), args.references.resolve())
-        issues = file_problems(replay.files) + reference_problems(replay.references)
+        bundle, references = args.bundle.resolve(), args.references.resolve()
+        replay = build_replay(args.case, bundle, references, delivery=args.delivery)
+        origin = check_delivery(replay, bundle, references) if args.delivery else reference_problems(replay.references)
+        issues = file_problems(replay.files) + origin
         if replay.state in ('ca', 'fl', 'tx') and not which(os.environ.get('SOFFICE_BIN') or 'soffice'):
             issues.append('LibreOffice Calc is required for the independent CA, FL and TX replay.')
         if issues:
