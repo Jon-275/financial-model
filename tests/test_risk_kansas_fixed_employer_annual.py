@@ -133,3 +133,17 @@ class KansasFixedEmployerAnnualTests(TestCase):
         self.assertEqual(working.audit['Cash_Flow']['AB'], 98_340)
         with self.assertRaisesRegex(ValueError, 'Confirmed fixed employer deposit exceeds'):
             price_path(base, (.04, .04)).run(RETURNS)
+
+    def test_refuses_retired_payroll_left_in_the_base_and_trial_sources(self) -> None:
+        """Withhold a retirement year that would reuse stale payroll or employer cash."""
+        original = self.scenario(SINGLE)
+        active, retired = original.years
+        for carried_values in ({'L': 2500}, {'I': 10_000, 'J': 1000, 'BT': 10_000}):
+            with self.subTest(carried_values=carried_values):
+                source = replace(original, years=(active, replace(retired, projection=retired.projection | carried_values)))
+                base = KansasDatedSavingsModel(source, year=2027, filing_status='Single', owners=SINGLE,
+                                               full_year_residence=True, standard_deduction=True,
+                                               matching_capital_basis=True)
+                for model in (base, price_path(base, (.04, .04))):
+                    with self.assertRaisesRegex(ValueError, 'Remove payroll amounts from retired year 2028'):
+                        model.run(RETURNS)

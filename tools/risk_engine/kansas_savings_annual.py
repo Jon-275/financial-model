@@ -89,13 +89,16 @@ class KansasDatedSavingsModel(NativeAnnualModel):
 
     def _payroll_for_period(self, period: Period) -> AnnualPay | None:
         """Quote both actual-price elections and use standard federal payroll cash."""
+        projection = period.sheet.projection
         if not period.working:
+            if (any(projection[column] != 0 for column in ('I', 'J', 'K', 'L', 'BT', 'BU'))
+                    or period.payroll or period.sdi):
+                raise ValueError(f'Remove payroll amounts from retired year {period.sheet.year}.')
             return None
         single = period.filing_status == 'Single'
         ages = (period.age,) if single else (period.age, period.spouse_age)
         if tuple(owner.year_end_age for owner in self._owners) != ages:
             raise ValueError('Match the Kansas owner ages to the projection.')
-        projection = period.sheet.projection
         wages = tuple(_cents(projection[column]) for column in (('BT',) if single else ('BT', 'BU')))
         if (tuple(owner.nominal_gross_wages_cents for owner in self._owners) != wages
                 or sum(wages) != _cents(period.wages) or (single and projection['BU'] != 0)):
