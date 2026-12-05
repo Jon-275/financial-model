@@ -897,6 +897,8 @@ python3 tools/native_bootstrap.py --test-filing-candidate "$scratch/comparison.x
 
 Use `--pairs 1000` on the first command for the release-size case through age 95.
 
+The JSON records the number of reconciled base years and two fingerprints for the independent trial inputs. Each fingerprint covers the dated values priced in all fixed, flexible, and stress outcomes. The return tape contains four account returns per year. The inflation tape contains the cumulative price index used in the annual cash calculation.
+
 Open only `single-v3-qualification.xlsm` in desktop Excel for Mac. Run market risk, save, and reopen the same workbook. Compare the saved result with the independent reference.
 
 ```sh
