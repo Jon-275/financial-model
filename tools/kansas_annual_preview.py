@@ -144,7 +144,12 @@ def _invested_checks() -> tuple[tuple[str, str], ...]:
                      f'IF(B44=0,TRUE(),AND(COUNT({claim})=1,{literal_claim},B45=INT(B45),'
                      'B45>=62,B45<=70,B45>MAX(B8,B10),OR(EXACT(B137,"Single"),B9+B45-B8>=62))))')
     limit = tax_policy.LOSS_LIMIT
+    wage_input = 'INDEX(D13:F13,1,B4)'
+    wage_formulas = ','.join(f'_xlfn.ISFORMULA({column}13)' for column in 'DEF')
+    wage_scope = (f'IF(B8+1>=B10,TRUE(),AND(ISNUMBER({wage_input}),NOT(CHOOSE(B4,{wage_formulas})),'
+                  f'ISNUMBER(B13),B13={wage_input},B13>=-1))')
     return (
+        (wage_scope, 'Enter annual wage growth as a number of at least -100%'),
         (f'AND(EXACT(B{basis},"Yes"),{_shared_literal(basis)})', 'Confirm the Kansas brokerage tax facts on State Details'),
         (_signed_basis('B25', 'B51'), 'Enter a positive brokerage balance when adjusted basis remains'),
         (f'AND(OR(B8+1>=B10,{phase((17, 63, 65))}),OR(B53<B10,{phase((18, 64, 66))}))',
@@ -246,8 +251,8 @@ def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False, socia
                        if social_security else
                        'Use ordinary wages or taxable retirement without Social Security, ACA or account contributions')
     if invested:
-        zero_rows = tuple(row for row in zero_rows if row not in (44, 127))
-        income_rule = 'Use wages, retirement and eligible benefits without ACA or account contributions'
+        zero_rows = tuple(row for row in zero_rows if row not in (13, 44, 127))
+        income_rule = 'Use wages and eligible income without account contributions, detailed healthcare or ACA'
     zero = ','.join(f'B{row}=0' for row in (zero_rows if dated else sorted((*zero_rows, 14))))
     policy = KANSAS_PLANNING_POLICY if dated else KANSAS_CANDIDATE_POLICY
     timing = ('AND(B130=2026,B53=B8+2,Tax_Tables!$B$219=1)' if dated else
