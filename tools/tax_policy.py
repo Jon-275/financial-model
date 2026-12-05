@@ -231,7 +231,8 @@ def _closing_loss(realized, opening, capital_income, agi, deduction):
 
 
 def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bool = False,
-                       kansas_2027: KansasWorksheetInputs | None = None) -> dict[str, str]:
+                       kansas_2027: KansasWorksheetInputs | None = None,
+                       california_payroll_addback: str | None = None) -> dict[str, str]:
     """Return formulas without '='. Caller resolves every key to a cell/expression.
 
     Existing Projection codes identify inputs and outputs. The extra keys are
@@ -301,7 +302,7 @@ def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bo
         'AmtTaxable': f'MAX(0,{agi}-MAX(0,{amt_exemption}-Tax_Tables!$B$82*MAX(0,{agi}-{amt_phaseout})))',
         'AmtPreferential': f'MIN({amt_base},MAX(0,{fed_cap})+{dividends})',
         'AmtTentative': f'MIN({_amt_rates(amt_base,idx,year)},{amt_split_tax})',
-        'CaAgi': f'SUM({ordinary_before_ss},{p("K")},{ca_cap},{dividends})',
+        'CaAgi': f'SUM({ordinary_before_ss},{california_payroll_addback or p("K")},{ca_cap},{dividends})',
         'CaExemptionCredit': f'MAX(0,{ca_personal}+{ca_senior}*{ca_senior_count}-{ca_count}*{ca_phaseout})',
     }
     california_fields = ('AS', 'AT', 'CaCapitalIncome', 'ClosingCaLoss', 'CaAgi', 'CaExemptionCredit')

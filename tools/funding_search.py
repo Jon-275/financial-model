@@ -323,10 +323,12 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
         if k=='OpeningCaLoss': return c['ca_loss']
         if k in col: return f'{col[k]}{t}'
         return p(k)
-    old_ordinary=f'{p("I")}-{p("J")}-{p("K")}+F{t}+H{t}+{p("O")}+{p("AC")}'
+    wage_income = c.get('payroll_ordinary', f'{p("I")}-{p("J")}-{p("K")}')
+    old_ordinary=f'{wage_income}+F{t}+H{t}+{p("O")}+{p("AC")}'
     formulas={'V':taxable,'W':trad,'Y':roth,'AA':conversion,'AD':old_ordinary,
               **tax.candidate_formulas(ref, with_multi_state_policy=with_multi_state_policy,
-                                       kansas_2027=kansas_2027)}
+                                       kansas_2027=kansas_2027,
+                                       california_payroll_addback=c.get('california_payroll_addback'))}
     formulas['AcaMagi']=f'N{t}+{p("N")}-L{t}+{p("AG")}'
     formulas['PremiumCredit']=health.credit_from(f'X{t}',h('M'),h('N'),h('O'),p('B'))
     formulas['FundingMargin']=f'{cash("C")}+SUM(E{t}:G{t})-{cash("D")}+{cash("E")}-{cash("F")}-V{t}+Y{t}'

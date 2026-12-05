@@ -14,6 +14,7 @@ from targeting import FIRST_TRIAL, LAST_TRIAL
 import workbook_layout
 import workbook_metadata
 import input_order
+from payroll_worksheet import CALC as PAYROLL_CALC, QUOTE as PAYROLL_QUOTE, RATES as PAYROLL_RATES
 import native_return_precision
 import oregon_combined_credit_path
 import oregon_combined_credit_quote
@@ -171,6 +172,7 @@ def main():
                         raise ValueError(f'{sheet}!{address} exceeds the Excel formula length limit.')
         with_oregon_preview = state_schema == state_catalog.OREGON_WORKBOOK_SCHEMA or with_shared_kansas
         editor = plan['cells']['Inputs'].get(input_order.MARKER)
+        dated_payroll = PAYROLL_QUOTE in plan['cells']
         ordered_oregon = editor in oregon_state_details.VERSIONS
         oregon_hours_only = editor in oregon_state_details.PAYROLL_VERSIONS
         with_oregon_ira_credit = editor in oregon_state_details.IRA_EDITOR_VERSIONS
@@ -200,6 +202,7 @@ def main():
         with_irmaa_history = f'B{HISTORY_CHECK_ROW}' in plan['cells'].get('Inputs', {})
         for n,edits in plan['cells'].items():
             new=n not in sp
+            widths = plan.get('column_widths', {}).get(n, ())
             if new:
                 part=f'xl/worksheets/sheet{next_part}.xml'; rid=f'rId{next_rel}'
                 next_part+=1; next_rel+=1
@@ -223,6 +226,8 @@ def main():
                     if (not retirement_source and n == OREGON_TRIAL_MEDICARE and col <= 5
                             and risk_schema == state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA):
                         w = (40, 32, 24, 24, 36)[col - 1]
+                    if col <= len(widths):
+                        w = widths[col - 1]
                     E.SubElement(cols,x('col'),min=str(col),max=str(col),width=str(w),customWidth='1')
                     if n == 'Cash_Flow' and 30 <= col <= 39:
                         cols[-1].set('hidden', '1')
@@ -289,7 +294,7 @@ def main():
             for r,row in rows.items():
                 row[:]=sorted(row,key=lambda c:column_index_from_string(coordinate_from_string(c.get('r'))[0])); row.attrib.pop('spans',None)
             data[:]=[rows[r] for r in sorted(rows)]
-            if new and n not in {'Funding_Calc','Targeting_Calc',REPORT_DATA,APPENDIX,INDEX,CONVERSION_DETAIL,risk_workbook.SHEET,risk_presentation.SHEET}:
+            if new and not widths and n not in {'Funding_Calc','Targeting_Calc',REPORT_DATA,APPENDIX,INDEX,CONVERSION_DETAIL,risk_workbook.SHEET,risk_presentation.SHEET}:
                 merged=E.SubElement(root,x('mergeCells'),count='1')
                 E.SubElement(merged,x('mergeCell'),ref='A2:C2' if n == 'Risk_Settings' else 'A2:I2')
             if n=='Projection':
@@ -319,7 +324,7 @@ def main():
                                    oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit,
                                    with_kansas_brokerage=with_kansas_brokerage, with_shared_kansas=with_shared_kansas,
                                    with_kansas_invested_annual=with_kansas_invested_annual, oregon_ira_editor=editor,
-                                   group_oregon_coverage=retirement_source)
+                                   group_oregon_coverage=retirement_source, with_dated_payroll=dated_payroll)
             if n == input_order.SHEET:
                 model_inputs = E.fromstring(changes[sp['Inputs']])
                 ordered_input_layout.apply(root, model_inputs, style_ids, number_formats, active_fill,
@@ -385,6 +390,10 @@ def main():
         )
         workbook_layout.apply_tab_order(wb, app, private_oregon_trial=private_oregon_trial,
                                         private_oregon_annual=private_oregon_annual and not retirement_source)
+        if dated_payroll:
+            for sheet in sheets:
+                if sheet.get('name') in (PAYROLL_CALC, PAYROLL_RATES):
+                    sheet.set('state', 'hidden')
         report_layout.install_print_names(wb)
         install_dashboard(src, authored, wb, changes, sp['Summary'], ap['Summary'])
         native_package.install(wb, changes, plan.get('native_names', {}),

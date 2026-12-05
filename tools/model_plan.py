@@ -65,6 +65,7 @@ from risk_engine.scenario import HSA_RETURN_ROWS
 import healthcare
 import irmaa_history
 import published_tax
+import payroll_annual_workbook
 import tax_policy
 import targeting
 from example_inputs import example_asset_cells
@@ -403,6 +404,7 @@ def emit_funding_group(sheet: str, first: int, context: dict[str, Callable[[str]
 
 
 def funding(wb: Workbook, *, with_multi_state_policy: bool = False, with_oregon_preview: bool = False,
+            with_dated_payroll: bool = False,
             oregon_years: dict[int, oregon_dated_settlement.Year] | None = None,
             kansas_years: dict[int, tax_policy.KansasWorksheetInputs] | None = None,
             shared_oregon_combined: str | None = None,
@@ -432,6 +434,9 @@ def funding(wb: Workbook, *, with_multi_state_policy: bool = False, with_oregon_
         context={"p":p,"prev":prior,"cash":lambda c:cf("AB" if c=="C" else c,r),
                  "health":lambda c:hc(c,r),"active":f"NOT({outside(r)})",
                  "fed_loss":prior("BW"),"ca_loss":prior("BY")}
+        if with_dated_payroll and r == 6:
+            context['payroll_ordinary'] = payroll_annual_workbook.FEDERAL_ORDINARY_WAGES
+            context['california_payroll_addback'] = payroll_annual_workbook.CALIFORNIA_ADDBACK
         year = 2027 + r - 6
         if year == 2028 and shared_oregon_combined in (
             state_catalog.ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
@@ -746,6 +751,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author the combined state and household candidate for native qualification.')
     states.add_argument('--test-texas-annual-preview', action='store_true',
                         help='Author an annual CA, FL and TX preview with no saved market runs.')
+    states.add_argument('--test-dated-payroll-one-year', action='store_true',
+                        help='Author the private 2026/2027 Single or Joint payroll preview.')
     states.add_argument('--test-kansas-annual-preview', action='store_true',
                         help='Author a macro-free Kansas annual preview for Single and Joint in 2027.')
     states.add_argument('--test-kansas-dated-settlement', action='store_true',
@@ -895,6 +902,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error('Use the Florida state pilot separately from the Single filing workbook.')
     if (options.test_ordered_inputs or options.test_ordered_inputs_runtime or options.test_state_filing_preview or options.test_state_filing_runtime
             or options.test_texas_annual_preview or options.test_state_catalog_runtime
+            or options.test_dated_payroll_one_year
             or options.test_ordered_state_catalog_runtime
             or options.test_kansas_annual_preview
             or options.test_oregon_annual_preview or options.test_oregon_dated_context
@@ -1050,9 +1058,10 @@ def main() -> None:
     with_oregon_preview = legacy_oregon or with_oregon_settlement
     catalog_runtime = options.test_state_catalog_runtime or options.test_ordered_state_catalog_runtime
     ordered_runtime = options.test_ordered_inputs_runtime or options.test_ordered_state_catalog_runtime
-    with_state_catalog = options.test_texas_annual_preview or catalog_runtime or with_oregon_preview
+    dated_payroll = options.test_dated_payroll_one_year
+    with_state_catalog = options.test_texas_annual_preview or catalog_runtime or with_oregon_preview or dated_payroll
     with_state_preview = (options.test_ordered_inputs or options.test_state_filing_preview
-                          or options.test_texas_annual_preview or with_oregon_preview)
+                          or options.test_texas_annual_preview or with_oregon_preview or dated_payroll)
     with_state_runtime = ordered_runtime or options.test_state_filing_runtime or catalog_runtime
     with_state_filing = with_state_preview or with_state_runtime
     with_multi_state_policy = options.test_florida_policy or options.test_multi_state_runtime or with_state_filing
@@ -1111,6 +1120,7 @@ def main() -> None:
                     else {6: kansas_annual_preview.facts()} if with_kansas_preview else None)
     invested_candidates: dict[int, list[str]] | None = {} if invested_kansas_trial else None
     funding(wb, with_multi_state_policy=with_multi_state_policy, with_oregon_preview=legacy_oregon,
+            with_dated_payroll=dated_payroll,
             oregon_years=oregon_years, kansas_years=kansas_years,
             shared_oregon_combined=shared_oregon_combined, candidates_by_year=invested_candidates)
     projection(wb)
@@ -1528,11 +1538,16 @@ def main() -> None:
         label = funding_search.detail_column(oregon_ira_credit_worksheet.CREDIT_COLUMN) + '1'
         for sheet in ('Funding_Calc','Trial_Funding_Calc'):
             put(sheet,label,'Oregon retirement-income credit','header')
+    layout = {}
+    if dated_payroll:
+        payroll_plan = payroll_annual_workbook.configure(m)
+        extra_sheets.extend(payroll_plan['order'])
+        layout['column_widths'] = payroll_plan['column_widths']
     order = workbook_layout.sheet_order(
         [s for s in wb.sheetnames if s not in risk_cleanup.LEGACY_SHEETS] + MODULES + extra_sheets,
     )
     options.output.write_text(json.dumps({'order':order,'cells':cells,'styles':styles,'shared':shared,
-                                         'native_names':getattr(m,'native_names',{})},separators=(',',':')))
+                                         'native_names':getattr(m,'native_names',{}), **layout},separators=(',',':')))
     print('Authored cells by module:',{s:len(c) for s,c in cells.items()})
 
 if __name__=='__main__': main()
