@@ -49,6 +49,14 @@ class PublishedContributionTests(unittest.TestCase):
 
 
 class WorkplaceContributionTests(unittest.TestCase):
+    def test_matching_rate_above_full_match_respects_pay_share(self) -> None:
+        """The match multiplier may exceed 100% of the matched deferral."""
+        request = replace(WORKPLACE, traditional_requested_cents=900_000,
+                          match_rate_bps=20_000, match_pay_share_bps=300)
+        self.assertEqual(quote_workplace(2026, request).employer_match_cents, 600_000)
+        with self.assertRaisesRegex(ValueError, 'share of pay'):
+            replace(request, match_pay_share_bps=10_001)
+
     def test_year_end_catch_up_boundary_ages_and_rejected_excess(self):
         for age, catch_up in ((49, 0), (50, 850_000), (59, 850_000), (60, 1_175_000),
                               (61, 1_175_000), (62, 1_175_000), (63, 1_175_000), (64, 850_000)):
@@ -147,6 +155,14 @@ class WorkplaceContributionTests(unittest.TestCase):
 
 
 class HSAContributionTests(unittest.TestCase):
+    def test_mixed_months_round_the_owners_total_once(self) -> None:
+        """Combine personal and shared monthly limits before converting to cents."""
+        owners = hsa_request(54, (FAMILY,) * 11 + (SELF_ONLY,), direct_requested_cents=900_000)
+        first, spouse = quote_married_hsas(2026, owners, owners, primary_family_share_bps=10_000)
+        self.assertEqual((first.direct_cents, spouse.direct_cents), (838_750, 36_666))
+        eligible = hsa_request(55, (FAMILY,) + (MEDICARE,) * 11, direct_requested_cents=900_000)
+        self.assertEqual(quote_hsa(2026, eligible).direct_cents, 81_250)
+
     def test_change_in_tier_and_year_end_age_55(self):
         months = (SELF_ONLY,) * 6 + (FAMILY,) * 6
         self.assertEqual(quote_hsa(2026, hsa_request(54, months)).base_limit_cents, 657_500)

@@ -102,7 +102,7 @@ class WorkplaceContributionRequest:
         _nonnegative("requested traditional deferral", self.traditional_requested_cents)
         _nonnegative("requested Roth deferral", self.roth_requested_cents)
         _nonnegative("committed additions", self.committed_additions_cents)
-        _basis_points("matching rate", self.match_rate_bps)
+        _nonnegative("matching rate", self.match_rate_bps)
         _basis_points("matched share of pay", self.match_pay_share_bps)
         for flag in (self.catch_up_permitted, self.roth_permitted, self.match_catch_up):
             if type(flag) is not bool:
@@ -305,19 +305,23 @@ def _price_hsa(
     limits: ContributionLimits,
     request: HSAContributionRequest,
     personal_coverage: tuple[HSACoverage | None, ...],
-    shared_base_cents: int,
+    shared_base_numerator: int,
 ) -> HSAContributionQuote:
+    """Keep personal, shared, and catch-up fractions until the annual limit."""
     monthly_numerator = (
         personal_coverage.count(HSACoverage.SELF_ONLY) * limits.hsa_self_only_cents
         + personal_coverage.count(HSACoverage.FAMILY) * limits.hsa_family_cents
     )
-    base_cents = monthly_numerator // _MONTHS + shared_base_cents
+    denominator = _MONTHS * _BASIS_POINTS
+    base_numerator = monthly_numerator * _BASIS_POINTS + shared_base_numerator
+    base_cents = base_numerator // denominator
     eligible_months = sum(month.eligible_coverage is not None for month in request.months)
-    catch_up_cents = 0
+    catch_up_numerator = 0
     if request.age_at_year_end >= 55:
-        catch_up_cents = eligible_months * _HSA_CATCH_UP_CENTS // _MONTHS
+        catch_up_numerator = eligible_months * _HSA_CATCH_UP_CENTS * _BASIS_POINTS
 
-    remaining = base_cents + catch_up_cents
+    remaining = (base_numerator + catch_up_numerator) // denominator
+    catch_up_cents = remaining - base_cents
     employer = min(request.employer_requested_cents, remaining)
     remaining -= employer
     payroll = min(request.payroll_requested_cents, request.eligible_payroll_cents, remaining)
@@ -364,11 +368,12 @@ def quote_married_hsas(
         first is not None and second is not None and HSACoverage.FAMILY in (first, second)
         for first, second in zip(primary_coverage, spouse_coverage, strict=True)
     )
-    family_base = sum(shared) * limits.hsa_family_cents // _MONTHS
-    first_share = family_base * primary_family_share_bps // _BASIS_POINTS
+    family_base = sum(shared) * limits.hsa_family_cents
+    first_share = family_base * primary_family_share_bps
+    spouse_share = family_base * (_BASIS_POINTS - primary_family_share_bps)
     return (
         _price_hsa(limits, primary, _exclude_shared_months(primary_coverage, shared), first_share),
-        _price_hsa(limits, spouse, _exclude_shared_months(spouse_coverage, shared), family_base - first_share),
+        _price_hsa(limits, spouse, _exclude_shared_months(spouse_coverage, shared), spouse_share),
     )
 
 
