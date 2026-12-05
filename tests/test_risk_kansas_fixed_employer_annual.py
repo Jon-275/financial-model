@@ -1,6 +1,7 @@
 """Compare dated Kansas savings through the same annual ledger at two prices."""
 
 from dataclasses import replace
+from decimal import localcontext
 from unittest import TestCase
 
 from legacy_risk_fixture import legacy_risk_fixture
@@ -106,6 +107,20 @@ class KansasFixedEmployerAnnualTests(TestCase):
         unsupported = replace(original, inputs={**original.inputs, 34: 100})
         with self.assertRaisesRegex(ValueError, 'outside this Kansas savings scope'):
             KansasDatedSavingsModel(unsupported, owners=JOINT, **facts)
+
+    def test_prices_elections_to_cents_independently_of_the_caller(self) -> None:
+        """Preserve confirmed cents even under a caller's lower decimal precision."""
+        owner = replace(SINGLE[0], opening_employee_cents=601_234, opening_employer_cents=201_234)
+        with localcontext() as caller:
+            caller.prec = 4
+            quote = owner.at_price(2027, 1.025)
+            self.assertEqual(quote.employee_traditional_cents, 616_265)
+            self.assertEqual(quote.fixed_employer_traditional_cents, 206_265)
+            model = self.model((owner,))
+            pay = model._payroll_for_period(model.periods[0])
+            assert pay is not None
+            self.assertEqual(pay.traditional_deferral, 6_132.59)
+            self.assertEqual(pay.fixed_employer_cents_by_owner, (205_259,))
 
     def test_selected_price_respects_the_fixed_deposit_limit_without_clipping_employer(self) -> None:
         """Keep an unaccepted employee election in cash and withhold a newly ineligible path."""

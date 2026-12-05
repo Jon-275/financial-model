@@ -1,7 +1,7 @@
 """Settle the private one-working-year Kansas fixed-employer savings case."""
 
 from dataclasses import asdict, dataclass, replace
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Context, Decimal, ROUND_HALF_UP
 
 from contribution_policy import WorkplaceContributionQuote, WorkplaceContributionRequest, quote_workplace
 from filing_profile import PROFILE_ROW
@@ -38,8 +38,10 @@ class KansasOwnerElection:
         price = Decimal(str(cpi))
         if not price.is_finite() or price <= 0:
             raise ValueError('Use a positive finite price index for Kansas savings.')
-        employee = int((self.opening_employee_cents * price).to_integral_value(rounding=ROUND_HALF_UP))
-        employer = int((self.opening_employer_cents * price).to_integral_value(rounding=ROUND_HALF_UP))
+        elections = tuple(map(Decimal, (self.opening_employee_cents, self.opening_employer_cents)))
+        precision = max(len(value.as_tuple().digits) for value in elections) + len(price.as_tuple().digits)
+        context = Context(prec=precision, rounding=ROUND_HALF_UP)
+        employee, employer = (int(context.to_integral_value(context.multiply(value, price))) for value in elections)
         return quote_workplace(year, WorkplaceContributionRequest(
             age_at_year_end=self.year_end_age, compensation_cents=self.nominal_gross_wages_cents,
             available_pay_cents=self.nominal_gross_wages_cents, traditional_requested_cents=employee,
