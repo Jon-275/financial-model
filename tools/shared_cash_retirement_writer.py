@@ -21,9 +21,10 @@ from package_model import pack, paths, read, shared_strings, x
 from release_workbook import RETIREMENT_INSTALL_MARKER as INSTALL_MARKER
 from release_workbook import RETIREMENT_RECOVERY_MARKER as RECEIPT_RECOVERY_MARKER
 from shared_cash_native_source import (
+    EDITABLE_MISSOURI_GUARD, EDITABLE_MISSOURI_POLICY, EDITABLE_MISSOURI_POLICY_VERSION,
     MOUNTED_EDITOR, MO_WITHHELD, OR_WITHHELD, RETIREMENT_EDITOR, RETIREMENT_SCHEMA,
     SCHEMA, SOURCE_EDITOR, _result_formulas, batch_gate, require_empty_saved_targets,
-    require_retirement_source_bytes, retirement_capture_formula,
+    require_editable_missouri_policy, require_retirement_source_bytes, retirement_capture_formula,
 )
 from shared_cash_private_writer import batch_gate_source, runner_source as private_runner
 from shared_catalog_runner import _require_cells
@@ -31,6 +32,7 @@ from vba_declarations import audit_vba_declarations
 
 
 REPORT_MARKER = 'retirement-risk-six-state-retirement-report-v1'
+EDITABLE_MISSOURI_MARKER = 'retirement-risk-six-state-editable-missouri-v1'
 MO_RECEIPT = 'Missouri Retirement Receipt'
 MO_SCHEMA = 'private-mo-live-retirement-trial-v1'
 MO_STATE = 'EXACT(Inputs!$B$136,"MO")'
@@ -45,8 +47,12 @@ def _edit(source: str, previous: str, replacement: str) -> str:
     return source.replace(previous, replacement)
 
 
-def _writer_marker(receipt_recovery: bool) -> str:
+def _writer_marker(receipt_recovery: bool, *, editable_missouri: bool = False) -> str:
     """Identify the exact known installed retirement writer."""
+    if editable_missouri:
+        if receipt_recovery:
+            raise ValueError('The prepared receipt recovery cannot run editable Missouri.')
+        return EDITABLE_MISSOURI_MARKER
     return RECEIPT_RECOVERY_MARKER if receipt_recovery else INSTALL_MARKER
 
 
@@ -56,50 +62,58 @@ def installed_writer_marker(archive: ZipFile) -> str:
     if cell is None or cell.find(x('f')) is not None or cell.get('t') not in ('s', 'inlineStr'):
         raise ValueError('Use a literal six-state retirement writer identity.')
     marker = _literal(cell, shared_strings(archive))
-    if marker not in (INSTALL_MARKER, RECEIPT_RECOVERY_MARKER):
+    if marker not in (INSTALL_MARKER, RECEIPT_RECOVERY_MARKER, EDITABLE_MISSOURI_MARKER):
         raise ValueError('Use a known six-state retirement writer identity.')
     return marker
 
 
-def _gate(source_sha256: str, *, receipt_recovery: bool = False) -> str:
+def _gate(source_sha256: str, *, receipt_recovery: bool = False, editable_missouri: bool = False) -> str:
 
     """Bind the installed package and admit a state without selecting a trial."""
     gate = batch_gate(stable_parameters=True).replace(SCHEMA, RETIREMENT_SCHEMA)
     gate = gate.replace(SOURCE_EDITOR, RETIREMENT_EDITOR).replace(MOUNTED_EDITOR, RETIREMENT_EDITOR)
-    gate = _edit(gate, f'IF({MO_STATE},"{MO_WITHHELD}",',
-                 f'IF({MO_STATE},IF(AND(_xlfn.ISFORMULA({MO_READY}),ISLOGICAL({MO_READY}),{MO_READY}),'
-                 f'"OK","{MO_WITHHELD}"),')
+    missouri = (
+        f'IF({EDITABLE_MISSOURI_GUARD},IF(AL6="OK",AL4,AL6),"Review the Missouri plan and tax inputs.")'
+        if editable_missouri else
+        f'IF(AND(_xlfn.ISFORMULA({MO_READY}),ISLOGICAL({MO_READY}),{MO_READY}),"OK","{MO_WITHHELD}")'
+    )
+    gate = _edit(gate, f'IF({MO_STATE},"{MO_WITHHELD}",', f'IF({MO_STATE},{missouri},')
     gate = _edit(gate, f'IF(EXACT(Inputs!$B$136,"OR"),"{OR_WITHHELD}",',
                  f'IF(EXACT(Inputs!$B$136,"OR"),IF({oregon.BATCH_GUARD},"OK","{OR_WITHHELD}"),')
     identities = ','.join(
         f'AND(NOT(_xlfn.ISFORMULA(Risk_Data!{absolute_coordinate(cell)})),'
         f'EXACT(Risk_Data!{absolute_coordinate(cell)},"{value}"))'
-        for cell, value in _identity(source_sha256, receipt_recovery=receipt_recovery).items()
+        for cell, value in _identity(source_sha256, receipt_recovery=receipt_recovery,
+                                     editable_missouri=editable_missouri).items()
     )
     return f'=IFERROR(IF(AND({identities}),{gate[1:]},"Use the matching six-state retirement workbook."),"Review the selected plan.")'
 
 
-def _identity(source_sha256: str, *, receipt_recovery: bool = False) -> dict[str, str]:
+def _identity(source_sha256: str, *, receipt_recovery: bool = False,
+              editable_missouri: bool = False) -> dict[str, str]:
     """Return the literal writer, source, and report identities."""
     if not re.fullmatch('[a-f0-9]{64}', source_sha256):
         raise ValueError('Use the exact assembled workbook SHA-256.')
-    return {'Z12': _writer_marker(receipt_recovery), 'Z13': source_sha256, 'Z15': REPORT_MARKER}
+    return {'Z12': _writer_marker(receipt_recovery, editable_missouri=editable_missouri),
+            'Z13': source_sha256, 'Z15': REPORT_MARKER}
 
 
-def _report(*, receipt_recovery: bool = False) -> dict[str, str]:
+def _report(*, receipt_recovery: bool = False, editable_missouri: bool = False) -> dict[str, str]:
     """Bind the established native report to this exact writer mode."""
     fields = report.data_formulas(stable_parameters=True)
-    replacements = ((SCHEMA, RETIREMENT_SCHEMA), (precision.WRITER_MARKER, _writer_marker(receipt_recovery)),
+    marker = _writer_marker(receipt_recovery, editable_missouri=editable_missouri)
+    replacements = ((SCHEMA, RETIREMENT_SCHEMA), (precision.WRITER_MARKER, marker),
                     (report.STABLE_MARKER, REPORT_MARKER), (MOUNTED_EDITOR, RETIREMENT_EDITOR))
     for before, after in replacements:
         fields = {cell: value.replace(before, after) for cell, value in fields.items()}
     return fields
 
 
-def _trial_gate(original: str) -> str:
+def _trial_gate(original: str, *, editable_missouri: bool = False) -> str:
     """Expose only selected retirement rows certified by their own state."""
-    return (f'=IF({MO_STATE},IFERROR(--AND(_xlfn.ISFORMULA({MO_SELECTED}),ISLOGICAL({MO_SELECTED}),{MO_SELECTED}),0),'
-            f'{oregon.capture_formula(original)[1:]})')
+    missouri = (f'IF({EDITABLE_MISSOURI_GUARD},{original[1:]},0)' if editable_missouri else
+                f'IFERROR(--AND(_xlfn.ISFORMULA({MO_SELECTED}),ISLOGICAL({MO_SELECTED}),{MO_SELECTED}),0)')
+    return f'=IF({MO_STATE},{missouri},{oregon.capture_formula(original)[1:]})'
 
 
 def _freshness() -> tuple[str, str]:
@@ -114,22 +128,14 @@ def _freshness() -> tuple[str, str]:
     return cells['Z1'], receipt_freshness(cells['Z1'], shared=True)
 
 
-def _require_layout(workbook: Workbook, xml: _Element, archive: ZipFile) -> None:
-    """Require the protected source, annual receipt and blank publication ranges."""
+def _require_prepared_layout(workbook: Workbook) -> None:
+    """Require the legacy prepared route's authored annual receipt."""
     if MO_RECEIPT not in workbook.sheetnames:
         raise ValueError('The assembled workbook is missing the Missouri retirement receipt.')
-    for sheet, cells in {
-        'Inputs': {'J1': RETIREMENT_EDITOR},
-        'Plan Inputs': {'J1': RETIREMENT_EDITOR},
-        'State Details': {'H1': RETIREMENT_EDITOR},
-        'Risk_Data': {'Z2': RETIREMENT_SCHEMA},
-        'Market_Paths': precision.authored_cells(),
-        MO_RECEIPT: {'B2': MO_SCHEMA, **{
-            f'{get_column_letter(column)}8': label
-            for column, label in enumerate((*BODY_COLUMNS, *AUX_COLUMNS), CAPTURE_FIRST_COL)
-        }},
-    }.items():
-        _require_cells(workbook, sheet, cells)
+    _require_cells(workbook, MO_RECEIPT, {'B2': MO_SCHEMA, **{
+        f'{get_column_letter(column)}8': label
+        for column, label in enumerate((*BODY_COLUMNS, *AUX_COLUMNS), CAPTURE_FIRST_COL)
+    }})
     for address in ('B3', 'B4', 'B5', 'B6'):
         if workbook[MO_RECEIPT][address].data_type != 'f':
             raise ValueError(f'The Missouri retirement receipt needs its reviewed formula at {address}.')
@@ -137,6 +143,22 @@ def _require_layout(workbook: Workbook, xml: _Element, archive: ZipFile) -> None
                                              max_col=CAPTURE_FIRST_COL + len(BODY_COLUMNS) + len(AUX_COLUMNS) - 1))
     if any(cell.data_type != 'f' for cell in row):
         raise ValueError('The assembled Missouri receipt is missing a typed annual cash formula.')
+
+
+def _require_layout(workbook: Workbook, xml: _Element, archive: ZipFile, *, editable_missouri: bool) -> None:
+    """Require the protected source, selected policy and blank publication ranges."""
+    if editable_missouri:
+        require_editable_missouri_policy(workbook, archive, xml)
+    else:
+        _require_prepared_layout(workbook)
+    for sheet, cells in {
+        'Inputs': {'J1': RETIREMENT_EDITOR},
+        'Plan Inputs': {'J1': RETIREMENT_EDITOR},
+        'State Details': {'H1': RETIREMENT_EDITOR},
+        'Risk_Data': {'Z2': RETIREMENT_SCHEMA},
+        'Market_Paths': precision.authored_cells(),
+    }.items():
+        _require_cells(workbook, sheet, cells)
     oregon.verify_contract(workbook, xml)
     require_empty_saved_targets(archive)
 
@@ -148,28 +170,30 @@ class Installation:
     source_sha256: str
     source: bytes
     receipt_recovery: bool = False
+    editable_missouri: bool = False
 
 
-def prepare_installation(source: bytes, approved: str, *, receipt_recovery: bool = False) -> Installation:
+def prepare_installation(source: bytes, approved: str, *, receipt_recovery: bool = False,
+                         editable_missouri: bool = False) -> Installation:
     """Audit the exact macro-free retirement workbook before adding the runner."""
-    _identity(approved, receipt_recovery=receipt_recovery)
+    _identity(approved, receipt_recovery=receipt_recovery, editable_missouri=editable_missouri)
     if sha256(source).hexdigest() != approved:
         raise ValueError('The retirement workbook changed after it was approved.')
-    require_retirement_source_bytes(source,mounted=True)
-    return Installation(approved, source, receipt_recovery)
+    require_retirement_source_bytes(source, mounted=not editable_missouri, editable_missouri=editable_missouri)
+    return Installation(approved, source, receipt_recovery, editable_missouri)
 
 
 def installed_parts(installation: Installation) -> dict[str, bytes]:
     """Build the report and receipt overlay from the same approved source bytes."""
     with ZipFile(BytesIO(installation.source)) as archive:
         catalog = paths(archive)
-        authored = missouri_shared_capture.compile_parts(archive)
+        options = {'receipt_recovery': installation.receipt_recovery, 'editable_missouri': installation.editable_missouri}
+        authored = {} if installation.editable_missouri else missouri_shared_capture.compile_parts(archive)
         authored.update(report.installed_parts(archive))
         updates = {
-            'Market_Paths': {'AL3': _gate(installation.source_sha256, receipt_recovery=installation.receipt_recovery)},
-            'Risk_Data': {**_identity(installation.source_sha256, receipt_recovery=installation.receipt_recovery),
-                          **_report(receipt_recovery=installation.receipt_recovery), 'Z1': _freshness()[1]},
-            'Risk_Trials': {'C7': _trial_gate(retirement_capture_formula())},
+            'Market_Paths': {'AL3': _gate(installation.source_sha256, **options)},
+            'Risk_Data': {**_identity(installation.source_sha256, **options), **_report(**options), 'Z1': _freshness()[1]},
+            'Risk_Trials': {'C7': _trial_gate(retirement_capture_formula(), editable_missouri=installation.editable_missouri)},
         }
         for sheet, values in updates.items():
             part = catalog[sheet]
@@ -182,27 +206,32 @@ def installed_parts(installation: Installation) -> dict[str, bytes]:
 
 def verify_layout(workbook: Workbook, xml: _Element, archive: ZipFile, approved: str) -> None:
     """Require the installed route, report and lineage before inspecting VBA."""
-    _require_layout(workbook, xml, archive)
-    recovery = installed_writer_marker(archive) == RECEIPT_RECOVERY_MARKER
-    _require_cells(workbook, 'Risk_Data', {**_identity(approved, receipt_recovery=recovery),
-                                         **_report(receipt_recovery=recovery), 'Z1': _freshness()[1]})
-    _require_cells(workbook, 'Market_Paths', {'AL3': _gate(approved, receipt_recovery=recovery)})
-    _require_cells(workbook, 'Risk_Trials', {'C7': _trial_gate(retirement_capture_formula())})
-    missouri_shared_capture.verify_parts(archive)
+    marker = installed_writer_marker(archive)
+    editable = marker == EDITABLE_MISSOURI_MARKER
+    options = {'receipt_recovery': marker == RECEIPT_RECOVERY_MARKER, 'editable_missouri': editable}
+    _require_layout(workbook, xml, archive, editable_missouri=editable)
+    _require_cells(workbook, 'Risk_Data', {**_identity(approved, **options), **_report(**options), 'Z1': _freshness()[1]})
+    _require_cells(workbook, 'Market_Paths', {'AL3': _gate(approved, **options)})
+    _require_cells(workbook, 'Risk_Trials', {'C7': _trial_gate(retirement_capture_formula(), editable_missouri=editable)})
+    if not editable:
+        missouri_shared_capture.verify_parts(archive)
     report.verify_layout(archive)
 
 
-def runner_source(source: str, approved: str, *, receipt_recovery: bool = False) -> str:
+def runner_source(source: str, approved: str, *, receipt_recovery: bool = False,
+                  editable_missouri: bool = False) -> str:
     """Reuse the atomic common writer and guard the two new state paths."""
+    marker = _writer_marker(receipt_recovery, editable_missouri=editable_missouri)
     writer = private_runner(source, stable_parameters=True)
     writer = _edit(writer, batch_gate_source(batch_gate(stable_parameters=True)),
-                   batch_gate_source(_gate(approved, receipt_recovery=receipt_recovery)))
+                   batch_gate_source(_gate(approved, receipt_recovery=receipt_recovery,
+                                          editable_missouri=editable_missouri)))
     writer = writer.replace(SCHEMA, RETIREMENT_SCHEMA).replace(SOURCE_EDITOR, RETIREMENT_EDITOR)
     writer = writer.replace(MOUNTED_EDITOR, RETIREMENT_EDITOR)
     writer = writer.replace('Choose CA, FL, TX, OR or KS as a literal state', 'Choose CA, FL, TX, KS, OR or MO as a literal state')
-    changes = (
+    common_changes = (
         (f'    RequireStateLiteral results.Range("Z12"), "{precision.WRITER_MARKER}", "Use the matching private six-state writer."',
-         f'    RequireStateLiteral results.Range("Z12"), "{_writer_marker(receipt_recovery)}", "Use the matching six-state retirement writer."\n'
+         f'    RequireStateLiteral results.Range("Z12"), "{marker}", "Use the matching six-state retirement writer."\n'
          f'    RequireStateLiteral results.Range("Z13"), "{approved}", "The approved retirement source has changed."'),
         (f'    If SameStateText(code, "MO") Then RaiseRunError "{MO_WITHHELD}"\n', ''),
         (f'    If SameStateText(code, "OR") Then RaiseRunError "{OR_WITHHELD}"\n', ''),
@@ -212,6 +241,12 @@ def runner_source(source: str, approved: str, *, receipt_recovery: bool = False)
         ('        And Not SameStateText(jurisdiction, "KS") Then _',
          '        And Not SameStateText(jurisdiction, "OR") And Not SameStateText(jurisdiction, "MO") _\n'
          '        And Not SameStateText(jurisdiction, "KS") Then _'),
+    )
+    for previous, replacement in common_changes:
+        writer = _edit(writer, previous, replacement)
+    if editable_missouri:
+        return _editable_missouri_runner(writer)
+    changes = (
         ('    ReadPrivateRoute = CStr(selected) & "|" & CStr(code) & "|" & CStr(profile)',
          '    If SameStateText(code, "MO") Then RequireMissouriRetirement book, 0\n'
          '    ReadPrivateRoute = CStr(selected) & "|" & CStr(code) & "|" & CStr(profile)'),
@@ -416,6 +451,46 @@ End Function
 '''
     if receipt_recovery:
         writer = _recover_pending_missouri_receipt(writer)
+    audit_vba_declarations(writer)
+    return writer
+
+
+def _editable_missouri_runner(writer: str) -> str:
+    """Validate the selected live path before the shared capture reads it."""
+    entry = '    ReadPrivateRoute = CStr(selected) & "|" & CStr(code) & "|" & CStr(profile)'
+    writer = _edit(writer, entry, '    If SameStateText(code, "MO") Then RequireEditableMissouriPolicy book\n' + entry)
+    writer = _edit(writer, '        source.Calculate\n        CheckCancelled\n',
+                   '        source.Calculate\n        CheckCancelled\n'
+                   '        If SameStateText(mSharedState, "MO") Then RequireEditableMissouriTrial book, code\n')
+    writer = oregon.adapt_runner(writer)
+    writer += f'''
+Private Sub RequireEditableMissouriPolicy(ByVal book As Workbook)
+    Dim policy As Worksheet
+    Set policy = book.Worksheets("{EDITABLE_MISSOURI_POLICY}")
+    If Not policy.ProtectContents Or policy.Visible = xlSheetVisible Then _
+        RaiseRunError "Restore the protected Missouri tax policy."
+    If Not policy.Range("B2").Locked Or Not policy.Range("B4").Locked Or Not policy.Range("B4").HasFormula Then _
+        RaiseRunError "Restore the protected Missouri tax policy formulas."
+    RequireStateLiteral policy.Range("B2"), "{EDITABLE_MISSOURI_POLICY_VERSION}", "Use the matching Missouri tax policy."
+End Sub
+
+Private Sub RequireEditableMissouriTrial(ByVal book As Workbook, ByVal code As Long)
+    Dim physical As Range, current As Range, periods As Long
+    Set physical = book.Worksheets("Risk_Trials").Range("B3")
+    Set current = book.Worksheets("Market_Paths").Range("B3")
+    RequireNoFormulas physical
+    If Not current.Parent.ProtectContents Or Not current.Locked Or Not current.HasFormula Then _
+        RaiseRunError "Restore the protected Missouri market selector."
+    RequireText current.Formula, "=Risk_Trials!$B$3", "Restore the protected Missouri market selector."
+    If WholeNumber(physical.Value2, 1, 2207, "Choose a numeric Missouri trial.") <> code Or _
+       WholeNumber(current.Value2, 1, 2207, "The Missouri trial did not calculate.") <> code Then _
+        RaiseRunError "The calculated Missouri trial differs from the selected trial."
+    periods = WholeNumber(current.Offset(0, 2).Value2, 2, ANNUAL_CAPACITY, "The Missouri market horizon is invalid.")
+    If WholeNumber(book.Worksheets("Trial_Inputs").Range("B70").Value2, 2, ANNUAL_CAPACITY, _
+        "The Missouri trial horizon is invalid.") <> periods Then _
+        RaiseRunError "The Missouri trial and market horizons differ."
+End Sub
+'''
     audit_vba_declarations(writer)
     return writer
 
