@@ -39,6 +39,9 @@ class AnnualPay:
                 or (quote.primary.california_pit_wages_cents is not None) != (state == 'CA')):
             raise ValueError('Payroll must match the annual return year, filing status and state.')
         owners = (quote.primary,) if quote.spouse is None else (quote.primary, quote.spouse)
+        ages = (period.age, period.spouse_age) if period.filing_status == 'MFJ' else (period.age,)
+        if tuple(owner.age_at_year_end for owner in owners) != ages:
+            raise ValueError('Payroll must match the confirmed year-end ages for each active owner.')
         observed = tuple(earner.gross_cash_wages_cents for earner in owners)
         expected = tuple(_cents(period.sheet.projection[column]) for column in ('BT', 'BU'))
         if observed + (0,) * (2 - len(observed)) != expected:

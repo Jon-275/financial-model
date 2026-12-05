@@ -178,6 +178,8 @@ class PayrollPolicyTests(unittest.TestCase):
             replace(bare, workplace=workplace)
         with self.assertRaisesRegex(ValueError, "same owner and year-end age"):
             replace(bare, workplace=replace(workplace, committed_additions_cents=0), hsa=hsa)
+        with self.assertRaisesRegex(ValueError, "same owner and year-end age"):
+            replace(bare, age_at_year_end=48, hsa=hsa)
 
 
 if __name__ == "__main__":

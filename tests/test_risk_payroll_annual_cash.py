@@ -4,6 +4,7 @@ from dataclasses import replace
 from unittest import TestCase
 
 from contribution_policy import HSACoverage, HSAContributionRequest, HSAMonth, WorkplaceContributionRequest
+from filing_profile import PROFILE_ROW
 from legacy_risk_fixture import legacy_risk_fixture
 from payroll_policy import CaliforniaMatchSDI, PayrollEarnerRequest, PayrollReturnQuote, quote_payroll_return
 from risk_engine.annual import AnnualModel
@@ -58,6 +59,55 @@ class AnnualPayrollCashTests(TestCase):
         for schedule in ({}, {self.year: self.make_quote(9_832_501)}, {self.year: self.make_quote(california=False)}):
             with self.subTest(schedule=schedule), self.assertRaises(ValueError):
                 AnnualModel(self.scenario, confirmed_payroll=schedule)
+
+    def test_annual_payroll_refuses_a_catch_up_quote_for_a_different_age(self) -> None:
+        """A matching year and gross pay do not make an older owner's quote current."""
+        wages = 9_832_500
+
+        def confirmed(age: int) -> PayrollReturnQuote:
+            """Set a deferral that needs catch-up room for the older owner."""
+            workplace = WorkplaceContributionRequest(
+                age_at_year_end=age, compensation_cents=wages, available_pay_cents=wages,
+                traditional_requested_cents=3_200_000, catch_up_permitted=True,
+                prior_sponsor_fica_wages_cents=wages,
+            )
+            request = PayrollEarnerRequest(gross_cash_wages_cents=wages, workplace=workplace)
+            return quote_payroll_return(self.year, 'Single', request, california=True)
+
+        actual = AnnualModel(self.scenario, confirmed_payroll={self.year: confirmed(36)})
+        self.assertEqual(actual.confirmed_payroll[self.year].traditional_deferral, 25_500)
+        stale = confirmed(61)
+        assert stale.primary.workplace is not None
+        self.assertEqual(stale.primary.workplace.employee_traditional_cents, 3_200_000)
+        with self.assertRaisesRegex(ValueError, 'year-end ages'):
+            AnnualModel(self.scenario, confirmed_payroll={self.year: stale})
+
+    def test_annual_payroll_reads_only_the_active_survivors_age(self) -> None:
+        """A surviving Single return still binds one active owner in the Joint plan."""
+        first = self.scenario.years[0]
+        first = replace(first, projection={**first.projection, 'D': 62})
+        scenario = replace(self.scenario, years=(first,),
+                           inputs={**self.scenario.inputs, PROFILE_ROW: 'Joint', 9: 61, 54: 35})
+        model = AnnualModel(scenario, confirmed_payroll={self.year: self.make_quote()})
+        self.assertTrue(model.periods[0].survivor)
+        self.assertEqual(model.confirmed_payroll[self.year].traditional_deferral, 20_000)
+
+    def test_annual_payroll_checks_each_joint_owner_including_a_nonworking_spouse(self) -> None:
+        """Both Joint owner ages matter even when their wage records differ."""
+        first = self.scenario.years[0]
+        first = replace(first, projection={**first.projection, 'D': 34, 'F': 'MFJ'})
+        scenario = replace(self.scenario, years=(first,),
+                           inputs={**self.scenario.inputs, PROFILE_ROW: 'Joint', 9: 33, 54: 999})
+        primary = PayrollEarnerRequest(gross_cash_wages_cents=9_832_500, age_at_year_end=36)
+        spouse = PayrollEarnerRequest(gross_cash_wages_cents=0, age_at_year_end=34)
+        matched = quote_payroll_return(self.year, 'MFJ', primary, spouse=spouse, california=True)
+        model = AnnualModel(scenario, confirmed_payroll={self.year: matched})
+        self.assertEqual(model.confirmed_payroll[self.year].federal_income, 98_325)
+        for age in (35, None):
+            with self.subTest(age=age), self.assertRaisesRegex(ValueError, 'year-end ages'):
+                stale = quote_payroll_return(self.year, 'MFJ', primary,
+                                             spouse=replace(spouse, age_at_year_end=age), california=True)
+                AnnualModel(scenario, confirmed_payroll={self.year: stale})
 
     def test_first_workplace_roth_deposit_starts_the_owners_clock(self) -> None:
         """Unlock new Roth savings on the confirmed eligible year and maintain unknown history."""
