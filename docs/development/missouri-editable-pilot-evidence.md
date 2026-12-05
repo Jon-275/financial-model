@@ -68,8 +68,7 @@ Both values preserve the precision used by the cash ledger.
 The rebuilt workbook also completed a native one-pair batch over 41 years.
 The independent check matched all 35 outcomes, including every named
 stress, and all three ranked histories across 24,354 market fields. The
-saved workbook retained the exact embedded VBA source. The full new
-1,000-pair verification remains open.
+saved workbook retained the exact embedded VBA source.
 
 | Artifact | SHA-256 |
 | --- | --- |
@@ -77,6 +76,30 @@ saved workbook retained the exact embedded VBA source. The full new
 | Saved failing stress on the old package | `6badfb0e9f0e7ef4abd4003edb13e594cdc5092d3bb98b40f5ab81812d10bf62` |
 | Rebuilt package | `e0c0f08bda9463b73d37ef5f1c56f82813a61bcb751e49e851a14315e6d7a7df` |
 | Saved one-pair batch with all 33 stresses | `918b1db753067eb11882ab83323710505a1a9447a75324a6e44cd2749be67735` |
+
+## Repaired full run and reopen
+
+On December 4, 2026, Excel for Mac 16.115.26112915 completed the
+41-year Missouri Single plan with the edited $39,000 retirement budget.
+The native calculation took 3,518.35 seconds. Excel saved all 1,000
+paired paths and 33 stresses, including stress 2001. The independent
+calculation matched 4,018 base fields and 593,784 market fields across
+all 2,033 outcomes and three ranked histories. The ranked IDs were
+974, 374, and 747.
+
+After reopening with the workbook's macros enabled, Excel reported
+current and complete results and the same base and market captions,
+ranked IDs, scenario and seed. The original save retained the same
+bytes. A separate reopen with macros disabled retained the saved market
+results but could not calculate the live base projection. The edited
+Single Mac run is complete. The shared release still needs matched
+first and edited runs on its exact package for Single and Joint.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Saved edited full batch | `fdb9b10cb9cd54211906859496ae27ebddc3cc73b46a51324573d6687d506f99` |
+| Verified embedded VBA source | `30ac158d992b41cb73168b3e8279fc2ba6f56d9da14615340a0ebcb9c611431c` |
+| Native observations before close and after reopen | `42bedd01edb8e21332075525364ca0d5da89421d8e30443692dbe42894599879` |
 
 The quote, Mac acceptance harness and cent-boundary changes merged after
 their required checks passed. The dependent inputs and funding changes
