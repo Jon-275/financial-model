@@ -8,7 +8,7 @@ Oregon's ordinary and dated Marketplace-to-Medicare routes have different limits
 
 ## One model for all six states
 
-The design and review process merged before implementation began. The design records the calculation order, dated policies, and matched fixtures. Each implementation PR verifies its own scope against that design. [Approved design](shared-state-calculation-design.md) · [Design PR #361](https://github.com/Jon-275/financial-model/pull/361) · [Review process PR #360](https://github.com/Jon-275/financial-model/pull/360)
+The design and review process merged before implementation began. The design records the calculation order, dated policies, and matched fixtures. Each implementation PR verifies its own scope against that design. [Approved design](https://github.com/Jon-275/financial-model/blob/53f9f7ec85104a825a85a486c5c33ace1a8b7d89/docs/development/shared-state-calculation-design.md) · [Design PR #361](https://github.com/Jon-275/financial-model/pull/361) · [Review process PR #360](https://github.com/Jon-275/financial-model/pull/360)
 
 ### What the review missed
 
