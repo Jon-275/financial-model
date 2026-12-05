@@ -74,6 +74,8 @@ class OregonStableBenefitSegmentTests(TestCase):
                 results = {name: work.submit(calculate, source, root, name, edits)
                            for name, edits in refusals.items()}
                 wrong_trial = work.submit(calculate, source, root, 'wrong-trial', fixture(trial=2204))
+                mismatched = fixture() | {'Trial_Inputs': {'B44': 9_000}}
+                wrong_benefit = work.submit(calculate, source, root, 'wrong-trial-benefit', mismatched)
                 for name, result in results.items():
                     with self.subTest(name=name), Workbook(result.result()) as book:
                         self.assertIn('benefits untaxed', book['Inputs']['B147'].value)
@@ -82,4 +84,8 @@ class OregonStableBenefitSegmentTests(TestCase):
                 with Workbook(wrong_trial.result()) as book:
                     self.assertEqual(book['Inputs']['B147'].value, 'OK')
                     self.assertIn('Choose trial 1', book['Market_Paths']['AL4'].value)
+                    self.assertEqual(book['Risk_Trials']['C7'].value, 0)
+                with Workbook(wrong_benefit.result()) as book:
+                    self.assertEqual(book['Inputs']['B147'].value, 'OK')
+                    self.assertEqual(book['Market_Paths']['AL4'].value, 'OK')
                     self.assertEqual(book['Risk_Trials']['C7'].value, 0)

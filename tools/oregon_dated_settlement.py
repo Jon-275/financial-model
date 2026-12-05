@@ -235,9 +235,10 @@ def _stable_benefit_input() -> str:
 def _stable_benefit_cash(p: Callable[[str], str], traditional: str) -> str:
     """Recheck the actual annual or selected-trial capacity and benefit."""
     benefit = p('N')
-    return (f'OR(Inputs!$B$44=0,AND({p("B")}={FIRST_YEAR},EXACT({p("F")},"Single"),{p("I")}=0,'
-            f'ISNUMBER({benefit}),GESTEP({benefit},{retirement_credit.SINGLE_PENSION_CAP}),'
-            f'GESTEP({_SINGLE_BENEFIT_LIMIT},{traditional}+{benefit}/2)))')
+    return (f'AND(ISNUMBER({benefit}),OR({benefit}=0,AND({p("B")}={FIRST_YEAR},'
+            f'EXACT({p("F")},"Single"),{p("I")}=0,'
+            f'GESTEP({benefit},{retirement_credit.SINGLE_PENSION_CAP}),'
+            f'GESTEP({_SINGLE_BENEFIT_LIMIT},{traditional}+{benefit}/2))))')
 
 
 def scope_formula(years: dict[int, Year], *, full_horizon: bool = False, market_basis: bool = False,
@@ -333,7 +334,7 @@ def trial_gate(annual_validation: str, *, full_horizon: bool = False, with_marke
         if ordered and not with_marketplace:
             benefit_plan = f'AND(EXACT(Inputs!$J$1,"{ORDERED_PREVIEW_EDITOR}"),Inputs!$B$44>0)'
             expected = ('AND(Risk_Trials!$B$3=1,Risk_Settings!$B$31=0,Risk_Settings!$B$32=0,'
-                        '$F$3=Inputs!$B$53,Trial_Inputs!$B$44=Inputs!$B$44,Trial_Inputs!$B$45=Inputs!$B$45)')
+                        '$F$3=Inputs!$B$53)')
             annual_validation = (f'IF(AND({benefit_plan},NOT({expected})),"{_BENEFIT_TRIAL}",'
                                  f'{annual_validation})')
         return (f'IF(Inputs!$B$129<>"OK",Inputs!$B$129,IF(AL5<>"OK",AL5,'
