@@ -12,6 +12,7 @@ STRESS_END_AGE = 105
 LAST_REVIEW_OFFSET = _LAST_CREDIT_YEAR - OPENING_YEAR
 SINGLE_INCOME_LIMIT = sum(_income_and_pension_limits(False))
 JOINT_INCOME_LIMIT = sum(_income_and_pension_limits(True))
+SINGLE_PENSION_CAP = _income_and_pension_limits(False)[1]
 STATUS_CELL = 'H3'
 MESSAGE = 'Potential Oregon retirement-income credit. The projection is withheld.'
 
