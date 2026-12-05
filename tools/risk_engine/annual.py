@@ -423,7 +423,7 @@ class AnnualModel:
         state.basis = max(0, state.basis - removal) + basis_addition if state.taxable > 0 else 0
         fixed_employer = pay.fixed_employer_cents_by_owner if pay is not None else ()
         if fixed_employer:
-            employer = sum(fixed_employer) / 100
+            employer = match + sum(fixed_employer) / 100
             state.traditional = (max(0, state.traditional - draws[1] - funding.conversion) * (1 + rates[1])
                                  + deferral + employer)
         else:

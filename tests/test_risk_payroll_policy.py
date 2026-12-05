@@ -11,14 +11,25 @@ MEDICARE = replace(SELF_ONLY, medicare=True)
 
 
 class PayrollPolicyTests(unittest.TestCase):
-    def test_fixed_employer_deposit_requires_an_annual_posting_path(self) -> None:
+    def test_fixed_employer_quote_reserves_the_deposit_without_reducing_wages(self) -> None:
         for fixed in (0, 204_000):
             request = WorkplaceContributionRequest(
                 age_at_year_end=63, compensation_cents=9_888_000, available_pay_cents=9_888_000,
                 traditional_requested_cents=612_000, fixed_employer_traditional_cents=fixed,
             )
-            with self.subTest(fixed=fixed), self.assertRaisesRegex(ValueError, "verified annual posting"):
-                PayrollEarnerRequest(gross_cash_wages_cents=9_888_000, workplace=request)
+            with self.subTest(fixed=fixed):
+                earner = PayrollEarnerRequest(gross_cash_wages_cents=9_888_000, workplace=request)
+                payroll = quote_payroll_return(2027, "Single", earner)
+                self.assertEqual(payroll.primary.federal_medicare_wages_cents, 9_888_000)
+                self.assertEqual(payroll.primary.federal_income_wages_cents, 9_276_000)
+                self.assertEqual(payroll.primary.wage_cash_before_taxes_cents, 9_276_000)
+                self.assertEqual(payroll.primary.workplace.fixed_employer_traditional_cents, fixed)
+                for year, california in ((2026, False), (2027, True)):
+                    with self.assertRaisesRegex(ValueError, "verified annual posting"):
+                        quote_payroll_return(year, "Single", earner, california=california)
+                roth = replace(request, roth_requested_cents=10_000, roth_permitted=True)
+                with self.assertRaisesRegex(ValueError, "verified annual posting"):
+                    quote_payroll_return(2027, "Single", replace(earner, workplace=roth))
 
     def test_published_caps_and_california_sdi_have_distinct_bases(self):
         earner = PayrollEarnerRequest(gross_cash_wages_cents=30_000_000)

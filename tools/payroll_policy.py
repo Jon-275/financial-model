@@ -108,8 +108,6 @@ class PayrollEarnerRequest:
                 raise ValueError("Available workplace deferral pay cannot exceed gross cash wages.")
             if workplace.committed_additions_cents:
                 raise ValueError("Classify other workplace additions before using them in payroll.")
-            if workplace.fixed_employer_traditional_cents is not None:
-                raise ValueError("Confirmed fixed employer deposits require a verified annual posting.")
         if hsa is not None and hsa.eligible_payroll_cents > gross:
             raise ValueError("Eligible HSA payroll cannot exceed gross cash wages.")
         age = self.confirmed_age_at_year_end
@@ -226,6 +224,8 @@ def quote_payroll_return(
     For Joint HSA calculations, supply both owners' eligibility facts even
     when only one contributes. Direct HSA is applied to household cash
     and federal AGI once. The receipt leaves that adjustment visible.
+    A 2027 federal-only quote can retain a confirmed fixed employer deposit
+    for the common year-end posting when no HSA or workplace Roth is modeled.
     """
     schedule = published_payroll(year)
     if filing_status not in ("Single", "MFJ"):
@@ -234,6 +234,13 @@ def quote_payroll_return(
         raise ValueError("A Joint quote requires both earners' facts. Use zero pay for a nonworking spouse.")
     if type(california) is not bool:
         raise ValueError("Confirm whether California SDI applies to these covered wages.")
+
+    requests = (primary,) if spouse is None else (primary, spouse)
+    workplaces = tuple(earner.workplace for earner in requests if earner.workplace is not None)
+    if any(item.fixed_employer_traditional_cents is not None for item in workplaces):
+        if (year != 2027 or california or any(earner.hsa is not None for earner in requests)
+                or any(item.roth_requested_cents for item in workplaces)):
+            raise ValueError("Confirmed fixed employer deposits require a verified annual posting.")
 
     primary_hsa = spouse_hsa = None
     if spouse is not None and (primary.hsa is not None or spouse.hsa is not None):
