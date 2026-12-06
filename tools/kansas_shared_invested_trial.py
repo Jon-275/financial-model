@@ -30,6 +30,9 @@ def configure_selector(model: ModuleType, inspection: str, standard_codes: str, 
     matched = ','.join(f'Trial_Inputs!$B${row}=Inputs!$B${row}' for row in fields)
     basis, residence = KANSAS_BASIS_ROW, KANSAS_CANONICAL_ROWS[0]
     source_claim, trial_claim = 'Inputs!$B$45', 'Trial_Inputs!$B$45'
+    trial_wage = 'Trial_Inputs!$B$13'
+    wage_matches = (f'IF(Inputs!$B$8+1>=Inputs!$B$10,TRUE(),AND(ISNUMBER({trial_wage}),'
+                    f'_xlfn.ISFORMULA({trial_wage}),{trial_wage}=Inputs!$B$13))')
     facts = (
         f'AND(EXACT(Trial_Inputs!$B$136,"KS"),EXACT(Trial_Inputs!$B${basis},"Yes"),'
         f'_xlfn.ISFORMULA(Trial_Inputs!$B${basis}),EXACT(Trial_Inputs!$B${residence},"Yes"),'
@@ -45,6 +48,7 @@ def configure_selector(model: ModuleType, inspection: str, standard_codes: str, 
         (selection, selector_message),
         (CPI_MODE, '"Choose fixed or variable inflation"'),
         (facts, '"Check Kansas basis, benefit and claim age"'),
+        (wage_matches, '"Check Kansas trial wage growth"'),
         (annual.horizon_age_check('$F$3'), '"Check ages and survivor settings for this Kansas trial"'),
     )
     formula = inspection[1:]

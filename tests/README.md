@@ -13,6 +13,19 @@ python3 -m pip install -r tools/requirements.txt
 git config --local core.hooksPath .githooks
 ```
 
+## Check documentation changes
+
+A pull request that only adds or edits the tested Markdown guides and
+development notes runs the documentation tests under the required
+`Workbook checks` result. Local links, glossary terms, and the workbook
+example are checked. Workbook code, tests, workflows, release files, and
+other changes run all workbook jobs. The full suite also runs when the PR
+diff cannot be verified, on pushes to main, and on manual runs.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_docs_and_glossary test_workbook_ci_scope
+```
+
 ## Audit the released workbook
 
 Use the read-only audit for the published v1.6.0 workbook with the Texas Single example. It checks the workbook and VBA fingerprints, verifies that all saved trials are current, recomputes the three fixed-path ranks, and checks paired spending cuts against the saved paths.
@@ -22,6 +35,14 @@ PYTHONPATH=tools:tests python3 tests/audit_released_workbook.py workbook/retirem
 ```
 
 The JSON includes checks performed on the workbook and a separate reference to the recorded Mac comparison. The command does not open Excel, change the workbook, or replay the archived financial calculations. It returns exit code 1 for a failed audit and 2 for a registered workbook outside this audit's scope. To audit a v1.6.0 copy after another release becomes active, pass the path to the original published file.
+
+## Check the shared editor before desktop qualification
+
+```sh
+PYTHONPATH=tools:tests python3 tests/shared_state_editable_layout.py path/to/candidate.xlsm
+```
+
+The check verifies the state and filing dropdowns in all three slots and traces both calculations to the same active scenario. It rejects the prepared Missouri worksheet banks. The v1.6.0 workbook is the negative control. Use the [shared calculation design](../docs/development/shared-state-calculation-design.md#verification-criteria) for the remaining financial and native checks.
 
 ## Build the workbook
 
@@ -38,6 +59,21 @@ The ordered state catalog build produces an audited Texas Single example with 1,
 ```sh
 PYTHONPATH=tools python3 tests/state_filing_preview_acceptance.py "$build_dir/retirement-model.xlsm" --runtime
 ```
+
+## Check Missouri brokerage inputs
+
+Build the private intake workbook with the shared editor.
+
+```sh
+workbook_dir=$(mktemp -d)
+python3 tools/model_plan.py --test-shared-missouri-brokerage-intake workbook/build-template.xlsx "$workbook_dir/plan.json"
+python3 tools/author_model.py "$workbook_dir/plan.json" "$workbook_dir/draft.xlsx"
+python3 tools/package_model.py workbook/build-template.xlsx "$workbook_dir/plan.json" "$workbook_dir/draft.xlsx" "$workbook_dir/intake.xlsx"
+```
+
+On Plan Inputs, select MO and Single or Joint in any scenario. Enter the owner brokerage values and cost bases on State Details in the same scenario column. Save the workbook and run `python3 tools/missouri_brokerage_intake.py "$workbook_dir/intake.xlsx"`. The command checks the amounts against Plan Inputs and identifies the entry to correct. This preview holds the Missouri base projection and market risk until the shared model can price each owner's transactions.
+
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_owned_brokerage_annual` to exercise the next shared calculation step. A fictional federal-only, zero-liability Joint plan compares an exact account exhaustion point with the adjacent cents. It traces each owner's sale, cost basis, closing balance, and the household federal loss carry through the regular annual path and the same path with changed market returns. Missouri tax, owner-level Traditional withdrawals, and the workbook runner require separate verification.
 
 The earlier Texas annual preview is a calculation workbook without a macro. Use it to reproduce the annual and live-trial comparison against the earlier CA/FL preview. Build both from the same fictional template.
 
@@ -874,6 +910,8 @@ python3 tools/native_bootstrap.py --test-filing-candidate "$scratch/comparison.x
 
 Use `--pairs 1000` on the first command for the release-size case through age 95.
 
+The JSON records the number of reconciled base years and two fingerprints for the independent trial inputs. Each fingerprint covers the dated values priced in all fixed, flexible, and stress outcomes. The return tape contains four account returns per year. The inflation tape contains the cumulative price index used in the annual cash calculation.
+
 Open only `single-v3-qualification.xlsm` in desktop Excel for Mac. Run market risk, save, and reopen the same workbook. Compare the saved result with the independent reference.
 
 ```sh
@@ -1655,6 +1693,8 @@ Use the [historical replay](../docs/development/six-state-mac-release-replay.md)
 
 Use one exact, reviewed `.xlsm` with fictional inputs for all 12 state and filing cases. Supply its SHA-256, the common seed and a spec with the cases `ca-single` through `mo-joint`. Each case needs a scenario `slot` from 1 to 3, a `verify` command array and any case-specific literal editor `overrides`. The tool replaces the `{saved}`, `{input}` and `{bundle}` arguments with the audited paths. Use a reviewed independent verifier that reports its actual comparison counts as the last line of JSON with keys `outcomes`, `ranked_histories` and `compared_fields`.
 
+For the [shared ordinary plans](../docs/development/shared-state-fixture-design.md), set `fixture_mode` to `shared-state-v1`. Stage values only in editable controls. The stager checks the shared editor and compares the selected household inputs within each profile, even when the slots differ. Both profiles use the same asset and market settings. The verifier must report `base_years` and `base_compared_fields` for all 43 cash years. Record `return_tape_sha256` and `inflation_tape_sha256` from the typed tapes used for the market comparison. They must agree across states within each profile. Keep the archived release specs in their original format.
+
 ```sh
 PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py stage "$candidate" "$spec" "$bundle"
 PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py ready "$bundle" tx-single
@@ -1664,6 +1704,7 @@ For every case, open its pinned disposable input in isolated Mac Excel, run 1,00
 
 ```sh
 PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py audit "$bundle" tx-single
+PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py verify-matrix "$bundle"
 ```
 
 After every case passes, use a qualified example to create the public workbook. The cleanup checks the saved workbook against the reviewed VBA, restores the approved VBA project, and verifies that the saved report and editing controls are intact. Prepare and inspect the native Summary print and the tagged PDF from that same workbook. For a tagged Calc export, use the example and bundle with both existing print commands. The print projection uses the verified saved Summary and chart data. Compare all six pages with the matched workbook and inspect the pages visually before publishing.

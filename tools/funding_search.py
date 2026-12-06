@@ -109,8 +109,8 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
         if first != 2 and kansas_2027.planning_year is None:
             raise ValueError('The Kansas worksheet candidate supports one funding year.')
     with_kansas_details = kansas and not kansas_2027.with_state_columns
-    col = (oregon_columns(tax, ira_credit=oregon_year.ira_credit) if oregon_year is not None
-           else columns(tax, kansas_2027=with_kansas_details))
+    common_columns = columns(tax, kansas_2027=with_kansas_details)
+    col = oregon_columns(tax, ira_credit=oregon_year.ira_credit) if oregon_year is not None else common_columns
     extra_count = len(_extra_headers(tax, with_kansas_details))
     p,prev,cash,h=(c[k] for k in ('p','prev','cash','health'))
     base_enabled=c['active']; cap=cash('K'); mandatory=p('T'); trad_limit=cash('I'); broker_cap=cash('H')
@@ -326,15 +326,15 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
     old_ordinary=f'{p("I")}-{p("J")}-{p("K")}+F{t}+H{t}+{p("O")}+{p("AC")}'
     formulas={'V':taxable,'W':trad,'Y':roth,'AA':conversion,'AD':old_ordinary,
               **tax.candidate_formulas(ref, with_multi_state_policy=with_multi_state_policy,
-                                       kansas_2027=kansas_2027)}
+                                       kansas_2027=kansas_2027,
+                                       oregon=oregon_year.quote_inputs() if oregon_year is not None else None)}
+    # Keep state audit columns after the shared cash fields in the workbook plan.
+    state_details = {key: formulas.pop(key) for key in col if key not in common_columns}
     formulas['AcaMagi']=f'N{t}+{p("N")}-L{t}+{p("AG")}'
     formulas['PremiumCredit']=health.credit_from(f'X{t}',h('M'),h('N'),h('O'),p('B'))
     formulas['FundingMargin']=f'{cash("C")}+SUM(E{t}:G{t})-{cash("D")}+{cash("E")}-{cash("F")}-V{t}+Y{t}'
+    formulas.update(state_details)
     probe=f'AND(ISNUMBER(A{t}),ROW()<>{control})'
-    if oregon_year is not None:
-        for key, formula in oregon_dated_settlement.quote_fields(oregon_year, ref).items():
-            existing = formulas.get(key, '""')
-            formulas[key] = f'IF({state},{formula},{existing})'
     if oregon:
         for key, source in oregon_workbook.SELECTED_QUOTE.items():
             formulas[key] = f'IF({oregon},{source},{formulas[key]})'

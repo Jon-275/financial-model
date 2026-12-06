@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from openpyxl.utils.cell import absolute_coordinate
 
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
+import oregon_state_quote
 import published_tax
 import state_catalog
 import state_filing
@@ -72,6 +73,22 @@ class KansasWorksheetInputs:
     with_state_columns: bool = False
     policy_ref: Callable[[str], str] | None = None
     clear_dormant_check: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class StateQuoteInputs:
+    """Resolve the filing, year and proposed transaction for one workbook candidate.
+
+    References identify cells or expressions in the candidate being evaluated.
+    Money is in nominal dollars. Opening state carry belongs to the previous
+    settled year, while federal AGI and realized gain belong to this candidate.
+    The caller owns the location of every input and where the quote is posted.
+    """
+
+    ref: Callable[[str], str]
+    with_multi_state_policy: bool = False
+    kansas_2027: KansasWorksheetInputs | None = None
+    oregon: oregon_state_quote.OregonWorksheetInputs | None = None
 
 
 def kansas_candidate_scope(p: Callable[[str], str], federal_loss: str, california_loss: str,
@@ -230,8 +247,63 @@ def _closing_loss(realized, opening, capital_income, agi, deduction):
     return f'MAX(0,{opening}-{realized}-{used})'
 
 
+def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
+    """Author state income, liability, and closing carry for one proposed draw.
+
+    The shared annual and selected-trial compiler use the same quote. A
+    California quote includes its own capital and exemption calculations.
+    Florida and Texas owe no state income tax. Keep the existing Kansas
+    diagnostic on its checked schedule while its settlement is migrated.
+    The dated Oregon quote uses the same candidate's federal tax and credit.
+    """
+    def p(key: str) -> str:
+        """Resolve a reference without changing its precedence in a formula."""
+        return f'({inputs.ref(key)})'
+
+    single = f'{p("F")}="Single"'
+    index, year = p('H'), p('B')
+    ca_std = published_tax.indexed(f'IF({single},Tax_Tables!$B$178,Tax_Tables!$B$42)',f'IF({single},Tax_Tables!$B$242,Tax_Tables!$B$241)',year,index,2026)
+    ca_cap = p('CaCapitalIncome')
+    realized, agi = p('AE'), p('AK')
+    ca_taxable = p('AS')
+    ca_senior_count = f'(IF({p("C")}>=65,1,0)+IF(AND(NOT({single}),{p("D")}>=65),1,0))'
+    ca_count = f'(IF({single},1,2)+{ca_senior_count})'
+    ca_old = f'IF({single},{CA_CREDIT_SINGLE_THRESHOLD},{CA_CREDIT_MFJ_THRESHOLD})'
+    ca_phaseout_threshold = published_tax.indexed(ca_old,f'ROUND({ca_old}*1.034,0)',year,index,2026)
+    ca_personal = published_tax.indexed(f'IF({single},Tax_Tables!$B$179,Tax_Tables!$B$43)',f'IF({single},Tax_Tables!$B$244,Tax_Tables!$B$243)',year,index,2026)
+    ca_senior = published_tax.indexed('Tax_Tables!$B$179','Tax_Tables!$B$244',year,index,2026)
+    # Form 540 uses upward rounding to each $2,500 increment. Keep the
+    # existing continuous estimate until the shared search qualifies steps.
+    ca_phaseout = f'{CA_CREDIT_REDUCTION}*MAX(0,{agi}-{ca_phaseout_threshold})/{CA_CREDIT_STEP}'
+    formulas = {
+        'AS': f'MAX(0,{p("CaAgi")}-{ca_std})',
+        'AT': f'MAX(0,{_bracket_tax(ca_taxable,single,index,(160,168),(30,38),year)}+MAX(0,{ca_taxable}-Tax_Tables!$B$45)*Tax_Tables!$B$44-{p("CaExemptionCredit")})',
+        'CaCapitalIncome': capital_agi_expr(realized, p('OpeningCaLoss')),
+        'ClosingCaLoss': _closing_loss(realized, p('OpeningCaLoss'), ca_cap, p('CaAgi'), ca_std),
+        'CaAgi': f'SUM({p("AD")},{p("K")},{ca_cap},{p("AF")})',
+        'CaExemptionCredit': f'MAX(0,{ca_personal}+{ca_senior}*{ca_senior_count}-{ca_count}*{ca_phaseout})',
+    }
+    if inputs.with_multi_state_policy:
+        formulas = {key: f'IF({_CALIFORNIA_ACTIVE},{formula},0)' for key, formula in formulas.items()}
+    kansas = inputs.kansas_2027
+    if kansas is not None and inputs.with_multi_state_policy:
+        if not kansas.with_state_columns or kansas.planning_year is None:
+            raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
+        active = f'EXACT({kansas.jurisdiction},"KS")'
+        for key, formula in _kansas_candidate_formulas(p, single, kansas).items():
+            formulas[key] = f'IF({active},{formula},{formulas[key]})'
+    elif kansas is not None:
+        formulas = dict.fromkeys(formulas, '0') | _kansas_candidate_formulas(p, single, kansas)
+    if oregon := inputs.oregon:
+        for key, formula in oregon_state_quote.quote_fields(oregon, inputs.ref).items():
+            existing = formulas.get(key, '""')
+            formulas[key] = f'IF({oregon.active},{formula},{existing})'
+    return formulas
+
+
 def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bool = False,
-                       kansas_2027: KansasWorksheetInputs | None = None) -> dict[str, str]:
+                       kansas_2027: KansasWorksheetInputs | None = None,
+                       oregon: oregon_state_quote.OregonWorksheetInputs | None = None) -> dict[str, str]:
     """Return formulas without '='. Caller resolves every key to a cell/expression.
 
     Existing Projection codes identify inputs and outputs. The extra keys are
@@ -239,7 +311,8 @@ def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bo
     AD is ordinary income before Social Security and before any capital loss.
     The disposable Kansas mode requires a checked annual funding block.
     """
-    def p(key):
+    def p(key: str) -> str:
+        """Resolve the federal candidate field as a parenthesized reference."""
         return f'({ref(key)})'
 
     single = f'{p("F")}="Single"'
@@ -247,9 +320,7 @@ def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bo
     year = p('B')
     regular_base = p('AM')
     fed_std = p('AL')
-    ca_std = published_tax.indexed(f'IF({single},Tax_Tables!$B$178,Tax_Tables!$B$42)',f'IF({single},Tax_Tables!$B$242,Tax_Tables!$B$241)',year,idx,2026)
     fed_cap = p('FedCapitalIncome')
-    ca_cap = p('CaCapitalIncome')
     amount = p('AE')
     agi = p('AK')
     social = p('N')
@@ -268,21 +339,20 @@ def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bo
     amt_split_tax = f'{_amt_rates(amt_normal_part,idx,year)}+{_gain_tax(regular_base,amt_preferred,single,idx,year)}'
     amt_exemption = published_tax.indexed(f'IF({single},Tax_Tables!$B$174,Tax_Tables!$B$80)',f'IF({single},Tax_Tables!$B$236,Tax_Tables!$B$235)',year,idx)
     amt_phaseout = published_tax.indexed(f'IF({single},Tax_Tables!$B$175,Tax_Tables!$B$81)',f'IF({single},Tax_Tables!$B$238,Tax_Tables!$B$237)',year,idx)
-    ca_taxable = p('AS')
-    ca_senior_count = f'(IF({p("C")}>=65,1,0)+IF(AND(NOT({single}),{p("D")}>=65),1,0))'
-    ca_count = f'(IF({single},1,2)+{ca_senior_count})'
-    ca_old=f'IF({single},{CA_CREDIT_SINGLE_THRESHOLD},{CA_CREDIT_MFJ_THRESHOLD})'
-    ca_phaseout_threshold = published_tax.indexed(ca_old,f'ROUND({ca_old}*1.034,0)',year,idx,2026)
-    ca_personal=published_tax.indexed(f'IF({single},Tax_Tables!$B$179,Tax_Tables!$B$43)',f'IF({single},Tax_Tables!$B$244,Tax_Tables!$B$243)',year,idx,2026)
-    ca_senior=published_tax.indexed('Tax_Tables!$B$179','Tax_Tables!$B$244',year,idx,2026)
-    # Form 540 uses upward rounding to each $2,500 increment. Interpolate the
-    # increments continuously for a forward estimate used by the cash solver.
-    ca_phaseout = f'{CA_CREDIT_REDUCTION}*MAX(0,{agi}-{ca_phaseout_threshold})/{CA_CREDIT_STEP}'
     net_investment = f'MAX(0,SUM({p("AC")},{dividends},{fed_cap}))'
+    state = state_quote_v1(StateQuoteInputs(ref, with_multi_state_policy, kansas_2027, oregon))
+    tax_exempt_interest = p('AG')
+    common_tax = f'{ordinary_tax},{p("AO")},{p("AP")},{p("AQ")},{p("AR")}'
+    total_tax = f'SUM({common_tax},{p("AT")},{p("AU")})'
+    if kansas_2027 is not None and not with_multi_state_policy:
+        # The standalone Kansas diagnostic does not include the legacy AU line.
+        state_tax = p('AT' if kansas_2027.with_state_columns else 'KansasIncomeTax')
+        total_tax = f'SUM({common_tax},{state_tax})'
 
-    formulas = {
+    # Keep the expression order used by the compiler to assign shared cells.
+    return {
         'AE': f'{p("V")}*(1-{p("AB")})',
-        'AH': f'SUM({ordinary_before_ss},{fed_cap},{dividends},{p("AG")},0.5*{social})',
+        'AH': f'SUM({ordinary_before_ss},{fed_cap},{dividends},{tax_exempt_interest},0.5*{social})',
         'AI': f'MIN(Tax_Tables!$B$138*{social},MIN(Tax_Tables!$B$137*MIN(MAX(0,{p("AH")}-{low_ss}),{high_ss}-{low_ss}),Tax_Tables!$B$137*{social})+Tax_Tables!$B$138*MAX(0,{p("AH")}-{high_ss}))',
         'AJ': f'{ordinary_before_ss}+{p("AI")}+MIN(0,{fed_cap})',
         'AK': f'SUM({p("AJ")},MAX(0,{fed_cap}),{dividends})',
@@ -291,40 +361,18 @@ def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bo
         'AO': f'MAX(0,MIN({regular_cap_tax},{full_ordinary_tax}-{ordinary_tax}))',
         'AP': f'Tax_Tables!$B$74*MIN({net_investment},MAX(0,{agi}-IF({single},Tax_Tables!$B$173,Tax_Tables!$B$75)))',
         'AQ': f'MAX(0,{p("AmtTentative")}-{ordinary_tax}-{p("AO")})',
-        'AS': f'MAX(0,{p("CaAgi")}-{ca_std})',
-        'AT': f'MAX(0,{_bracket_tax(ca_taxable,single,idx,(160,168),(30,38),year)}+MAX(0,{ca_taxable}-Tax_Tables!$B$45)*Tax_Tables!$B$44-{p("CaExemptionCredit")})',
-        'AV': f'SUM({ordinary_tax},{p("AO")},{p("AP")},{p("AQ")},{p("AR")},{p("AT")},{p("AU")})',
+        'AS': state.pop('AS'),
+        'AT': state.pop('AT'),
+        'AV': total_tax,
         'FedCapitalIncome': capital_agi_expr(amount,p('OpeningFedLoss')),
         'ClosingFedLoss': _closing_loss(amount,p('OpeningFedLoss'),fed_cap,agi,fed_std),
-        'CaCapitalIncome': capital_agi_expr(amount,p('OpeningCaLoss')),
-        'ClosingCaLoss': _closing_loss(amount,p('OpeningCaLoss'),ca_cap,p('CaAgi'),ca_std),
+        'CaCapitalIncome': state.pop('CaCapitalIncome'),
+        'ClosingCaLoss': state.pop('ClosingCaLoss'),
         'AmtTaxable': f'MAX(0,{agi}-MAX(0,{amt_exemption}-Tax_Tables!$B$82*MAX(0,{agi}-{amt_phaseout})))',
         'AmtPreferential': f'MIN({amt_base},MAX(0,{fed_cap})+{dividends})',
         'AmtTentative': f'MIN({_amt_rates(amt_base,idx,year)},{amt_split_tax})',
-        'CaAgi': f'SUM({ordinary_before_ss},{p("K")},{ca_cap},{dividends})',
-        'CaExemptionCredit': f'MAX(0,{ca_personal}+{ca_senior}*{ca_senior_count}-{ca_count}*{ca_phaseout})',
+        **state,
     }
-    california_fields = ('AS', 'AT', 'CaCapitalIncome', 'ClosingCaLoss', 'CaAgi', 'CaExemptionCredit')
-    if with_multi_state_policy:
-        # These are California-only lines, including tax on every proposed draw.
-        for field in california_fields:
-            formulas[field] = f'IF({_CALIFORNIA_ACTIVE},{formulas[field]},0)'
-    if kansas_2027 is not None:
-        if with_multi_state_policy:
-            if not kansas_2027.with_state_columns or kansas_2027.planning_year is None:
-                raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
-        kansas = _kansas_candidate_formulas(p, single, kansas_2027)
-        if with_multi_state_policy:
-            active = f'EXACT({kansas_2027.jurisdiction},"KS")'
-            for field, calculation in kansas.items():
-                formulas[field] = f'IF({active},{calculation},{formulas[field]})'
-        else:
-            for field in california_fields:
-                formulas[field] = '0'
-            formulas.update(kansas)
-            state_tax = p('AT' if kansas_2027.with_state_columns else 'KansasIncomeTax')
-            formulas['AV'] = f'SUM({ordinary_tax},{p("AO")},{p("AP")},{p("AQ")},{p("AR")},{state_tax})'
-    return formulas
 
 
 def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
