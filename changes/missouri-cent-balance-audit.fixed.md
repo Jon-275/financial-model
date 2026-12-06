@@ -1,0 +1,1 @@
+- Verify the exact withdrawal cent using the same spreadsheet precision for the opening cash balance as the native calculation.
