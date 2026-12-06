@@ -150,6 +150,18 @@ class KansasFixedEmployerAnnualTests(TestCase):
         with self.assertRaisesRegex(ValueError, 'Confirmed fixed employer deposit exceeds'):
             price_path(base, (.04, .04)).run(RETURNS)
 
+    def test_prices_deposit_cents_at_spreadsheet_precision(self) -> None:
+        """Agree at a half-cent and preserve amounts below it that the sheet can distinguish."""
+        owner = replace(SINGLE[0], opening_employee_cents=100, opening_employer_cents=100)
+        for price, expected in ((1.0049, 100), (1.005, 101), (1.0050000000000001, 101), (1.0200000000001, 102)):
+            with self.subTest(price=price):
+                result = owner.at_price(2027, price)
+                self.assertEqual(result.employee_traditional_cents, expected)
+                self.assertEqual(result.fixed_employer_traditional_cents, expected)
+        for price in (1.0200000000002, 1.0777835929938603):
+            with self.subTest(price=price), self.assertRaisesRegex(ValueError, 'whole-basis-point'):
+                owner.at_price(2027, price)
+
     def test_refuses_retired_payroll_left_in_the_base_and_trial_sources(self) -> None:
         """Withhold a retirement year that would reuse stale payroll or employer cash."""
         original = self.scenario(SINGLE)

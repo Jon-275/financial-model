@@ -327,6 +327,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_shared_kansas_live.py'
           python -m unittest discover -s tests -p 'test_risk_shared_kansas_marketplace.py'
           python -m unittest discover -s tests -p 'test_risk_shared_kansas_receipt.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_dated_savings_workbook.py'
 
   kansas_shared_invested_calc:
     needs: scope
