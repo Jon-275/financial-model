@@ -36,7 +36,7 @@ class AnnualPay:
     @classmethod
     def from_quote(cls, quote: PayrollReturnQuote, period: 'Period', state: str) -> 'AnnualPay':
         """Apply a published payroll quote only to the same return and earners."""
-        if state not in ('CA', 'FL', 'TX'):
+        if state not in ('CA', 'FL', 'KS', 'TX'):
             raise ValueError('The annual payroll adapter requires a reviewed state.')
         if (quote.year != period.sheet.year or quote.filing_status != period.filing_status
                 or (quote.primary.california_pit_wages_cents is not None) != (state == 'CA')):
@@ -52,13 +52,18 @@ class AnnualPay:
         contributions = [earner.workplace for earner in owners if earner.workplace is not None]
         if any(item.committed_additions_cents for item in contributions):
             raise ValueError('Payroll must classify existing committed contributions before posting them.')
-        if any(item.fixed_employer_traditional_cents is not None for item in contributions):
+        has_fixed_employer = any(item.fixed_employer_traditional_cents is not None for item in contributions)
+        if has_fixed_employer and (quote.year != 2027 or state == 'CA'
+                                   or any(earner.hsa is not None for earner in owners)
+                                   or any(item.employee_roth_cents for item in contributions)):
             raise ValueError('Confirmed fixed employer deposits require a verified annual posting.')
         federal = sum(earner.federal_income_wages_cents for earner in owners)
         ordinary = federal - quote.federal_direct_hsa_deduction_cents
         california = sum(earner.california_pit_wages_cents or 0 for earner in owners)
         payroll, sdi = quote.federal_payroll_tax_cents, quote.california_sdi_cents
         by_owner = tuple((earner.workplace.employee_roth_cents if earner.workplace else 0) / 100 for earner in owners)
+        fixed_by_owner = tuple((earner.workplace.fixed_employer_traditional_cents or 0) if earner.workplace else 0
+                               for earner in owners) if has_fixed_employer else ()
         return cls(
             pre_tax_cash=(quote.net_cash_before_income_taxes_cents + payroll + sdi) / 100,
             federal_income=ordinary / 100,
@@ -69,4 +74,5 @@ class AnnualPay:
             employer_match=sum(item.employer_match_cents for item in contributions) / 100,
             hsa_deposit=sum(earner.hsa.account_contribution_cents for earner in owners if earner.hsa) / 100,
             workplace_roth=(by_owner[0], by_owner[1] if len(by_owner) == 2 else 0),
+            fixed_employer_cents_by_owner=fixed_by_owner,
         )
