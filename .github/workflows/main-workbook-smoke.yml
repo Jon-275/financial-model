@@ -1,0 +1,48 @@
+name: Main workbook smoke
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-workbook-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONPATH: tools:tests
+
+jobs:
+  smoke:
+    name: Workbook smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Verify the pushed source
+        shell: bash
+        run: |
+          tested_sha=$(git rev-parse HEAD)
+          if [[ "$tested_sha" != "$GITHUB_SHA" ]]; then
+            echo '::error::The workbook smoke checkout does not match the main push.'
+            exit 1
+          fi
+          tree=$(git rev-parse HEAD^{tree})
+          printf '## Workbook smoke\n\nRun: %s (attempt %s)\n\nEvent: %s\n\nRoute: smoke\n\nTested commit: %s\n\nTested tree: %s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_EVENT_NAME" "$tested_sha" "$tree" \
+            >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the guides and workflow routing
+        run: python -m unittest test_docs_and_glossary test_workbook_ci_scope
+      - name: Check the tracked workbooks
+        run: python tools/check_workbook_commit.py --tracked
+      - name: Check the published workbook example
+        run: python tests/model_acceptance.py --release workbook/retirement-model.xlsm

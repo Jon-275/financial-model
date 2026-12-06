@@ -15,6 +15,7 @@ from zipfile import ZipFile
 from openpyxl import load_workbook
 from openpyxl.workbook import Workbook
 
+from funding_search import detail_column, oregon_columns
 import model_plan
 from shared_cash_native_source import RETIREMENT_SOURCE_ONLY, require_retirement_source_bytes
 import tax_policy
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parents[1]
 OPTION = '--test-ordered-six-state-retirement-native-source'
 QUOTES = {'AS': ('AS', 'W'), 'AT': ('AT', 'X'), 'ClosingCaLoss': ('BY', 'AG')}
+OREGON_FEDERAL = 'OregonFederal'
 
 
 def compile_with_quote_probe() -> None:
@@ -36,7 +38,8 @@ def compile_with_quote_probe() -> None:
         """Mark the real quote with numeric no-ops that survive authoring."""
         formulas = quote(inputs)
         return formulas | {
-            field: f'({formulas[field]})+N("shared-state-quote-v1:{field}")' for field in QUOTES
+            field: f'({formulas[field]})+N("shared-state-quote-v1:{field}")'
+            for field in (*QUOTES, OREGON_FEDERAL) if field in formulas
         }
 
     with patch.object(tax_policy, 'state_quote_v1', with_probe):
@@ -70,6 +73,27 @@ class SharedStateQuoteAuthoringTests(TestCase):
                 for prefix in ('', 'Trial_'):
                     with self.subTest(route=prefix or 'base'):
                         self.assert_selected_quote(workbook, prefix)
+                        self.assert_dated_oregon_quote(workbook, prefix)
+
+    def assert_dated_oregon_quote(self, workbook: Workbook, prefix: str) -> None:
+        """Trace the current Oregon federal subtraction into the same row's tax."""
+        funding = workbook[f'{prefix}Funding_Calc']
+        selected = model_plan.group(6) + model_plan.STEPS - 1
+        # Resolve quote keys to physical columns, including the audit offset.
+        columns = oregon_columns(tax_policy)
+        federal_column = detail_column(columns[OREGON_FEDERAL])
+        quote = funding[f'{federal_column}{selected}'].value
+        self.assertIn(f'N("shared-state-quote-v1:{OREGON_FEDERAL}")', quote)
+        self.assertIn('"OR"', quote)
+        dependencies = (
+            ('AT', 'OregonGross'), ('OregonGross', 'AS'),
+            ('AS', 'OregonSubtraction'), ('OregonSubtraction', OREGON_FEDERAL),
+        )
+        for consumer, source in dependencies:
+            with self.subTest(consumer=consumer, source=source):
+                cell = f'{detail_column(columns[consumer])}{selected}'
+                reference = f'{detail_column(columns[source])}{selected}'
+                self.assertRegex(funding[cell].value, rf'\b{reference}\b')
 
     def assert_selected_quote(self, workbook: Workbook, prefix: str) -> None:
         """Trace the selected formulas, including the next-year carry reference."""
