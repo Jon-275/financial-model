@@ -96,10 +96,12 @@ def configure_facts(model: ModuleType) -> None:
 
     limits = published_limits(WORK_YEAR)
     payroll = published_payroll(WORK_YEAR)
+    fixed_trial = ('AND(Risk_Trials!$B$3=1,COUNT(Risk_Settings!$B$31:$B$32)=2,'
+                   'Risk_Settings!$B$31=0,Risk_Settings!$B$32=0)')
     for column, inputs, price in (('H', 'Inputs', '(1+Inputs!$B$14)'), ('I', 'Trial_Inputs', 'Market_Paths!$G$7')):
         solo = f'EXACT({inputs}!$B$137,"Single")'
         verified = _facts() if column == 'H' else ','.join((
-            BASE_READY, 'OR(Risk_Trials!$B$3=1,Risk_Trials!$B$3=2201)',
+            BASE_READY, f'OR({fixed_trial},Risk_Trials!$B$3=2201)',
             *tuple(f'{inputs}!$B${row}=Inputs!$B${row}' for row in (8, 9, 10, 11, 12, 13, 32, 33, 126, 130, 136, 137)),
         ))
         valid_source = f'{column}29'

@@ -103,6 +103,13 @@ class KansasDatedSavingsWorkbookTests(TestCase):
                 self.assertIsNone(workbook['State Details']['I40'].value)
                 self.assertIsNone(workbook['Trial_Projection']['BE6'].value)
                 return
+            if name.startswith('sampled-trial-'):
+                self.assertEqual(workbook['Inputs']['B129'].value, 'OK')
+                self.assertEqual(workbook['Projection']['BE6'].value, 60_660)
+                self.assertIs(workbook['State Details']['I30'].value, False)
+                self.assertEqual(workbook['Risk_Trials']['C7'].value, 0)
+                self.assertIsNone(workbook['Trial_Projection']['BE6'].value)
+                return
             if name == 'florida-control':
                 self.assertEqual(workbook['Projection']['BE6'].value, 65_566.20)
                 self.assertEqual(workbook['Trial_Projection']['BE6'].value, 65_822.40)
@@ -185,6 +192,8 @@ class KansasDatedSavingsWorkbookTests(TestCase):
                 'confirmed-cents-joint': fixture('Joint', 2201),
                 'wrong-confirmed-wage': fixture('Single'),
                 'inconsistent-owner-split': fixture('Joint'),
+                'sampled-trial-returns': fixture('Single'),
+                'sampled-trial-inflation': fixture('Single'),
             }
             cases['florida-control']['Inputs']['F136'] = 'FL'
             cases['precision-half-cent']['Inputs']['F14'] = .005
@@ -200,6 +209,8 @@ class KansasDatedSavingsWorkbookTests(TestCase):
             cases['wrong-confirmed-wage']['State Details']['F32'] = 98_880.02
             cases['inconsistent-owner-split']['Inputs'].update(F12=150_000.01, F126=.5)
             cases['inconsistent-owner-split']['State Details'].update(F32=77_250.01, F36=77_250.01)
+            cases['sampled-trial-returns']['Risk_Settings']['B31'] = 1
+            cases['sampled-trial-inflation']['Risk_Settings'].update(B32=1, B33=0)
             with ZipFile(source) as archive:
                 self.assertNotIn('xl/vbaProject.bin', archive.namelist())
             with Workbook(source) as workbook:
