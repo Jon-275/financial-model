@@ -1,6 +1,8 @@
-"""Select documentation checks only for a verified Markdown PR merge tree."""
+"""Identify workbook CI candidates and classify verified Markdown PR changes."""
 
+from argparse import ArgumentParser
 from collections.abc import Mapping
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -73,18 +75,7 @@ def route(environment: Mapping[str, str]) -> Route:
     if environment.get('GITHUB_EVENT_NAME') != 'pull_request':
         return 'full'
     try:
-        event = json.loads(Path(environment['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))
-        number = event['number']
-        base = event['pull_request']['base']['sha']
-        head = event['pull_request']['head']['sha']
-        merge = environment['GITHUB_SHA']
-        if (type(number) is not int or number < 1
-                or environment.get('GITHUB_REF') != f'refs/pull/{number}/merge'
-                or not all(isinstance(sha, str) and _SHA.fullmatch(sha) for sha in (merge, base, head))):
-            return 'full'
-        identities = git_output('show', '-s', '--format=%H %P', 'HEAD').decode('ascii').split()
-        if identities != [merge, base, head]:
-            return 'full'
+        merge, base, _ = pr_checkout(environment)
         changes = git_output('diff', '--raw', '-z', '--abbrev=40', '--no-renames',
                              '--no-ext-diff', '--ignore-submodules=none', base, merge, '--')
         ids = markdown_blob_ids(changes)
@@ -93,12 +84,79 @@ def route(environment: Mapping[str, str]) -> Route:
         return 'full'
 
 
+def pr_checkout(environment: Mapping[str, str]) -> tuple[str, str, str]:
+    """Require the GitHub merge ref and its exact ordered base and head."""
+    error = 'The checkout does not match the GitHub pull request test merge.'
+    try:
+        event = json.loads(Path(environment['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))
+        number = event['number']
+        base = event['pull_request']['base']['sha']
+        head = event['pull_request']['head']['sha']
+        merge = environment['GITHUB_SHA']
+    except (KeyError, OSError, TypeError, ValueError) as invalid:
+        raise ValueError(error) from invalid
+    if (type(number) is not int or number < 1
+            or environment.get('GITHUB_REF') != f'refs/pull/{number}/merge'
+            or not all(isinstance(sha, str) and _SHA.fullmatch(sha) for sha in (merge, base, head))):
+        raise ValueError(error)
+    identities = git_output('show', '-s', '--format=%H %P', 'HEAD').decode('ascii').split()
+    if identities != [merge, base, head]:
+        raise ValueError(error)
+    return merge, base, head
+
+
+def release_checkout(environment: Mapping[str, str]) -> str:
+    """Require a commit on protected main at the time of dispatch."""
+    source = environment.get('WORKBOOK_RELEASE_SOURCE', '')
+    dispatch = environment.get('GITHUB_SHA', '')
+    if (environment.get('GITHUB_REF') != 'refs/heads/main'
+            or not _SHA.fullmatch(source) or not _SHA.fullmatch(dispatch)):
+        raise ValueError('Dispatch from protected main with a full release source SHA.')
+    checked_out = git_output('rev-parse', 'HEAD').decode('ascii').strip()
+    if checked_out != dispatch:
+        raise ValueError('The checkout does not match the protected main dispatch commit.')
+    try:
+        resolved = git_output('rev-parse', '--verify', f'{source}^{{commit}}').decode('ascii').strip()
+        if resolved != source:
+            raise ValueError('The release source must identify a commit.')
+        git_output('merge-base', '--is-ancestor', source, dispatch)
+    except CalledProcessError as error:
+        raise ValueError('The release source must be an ancestor of the dispatch commit.') from error
+    return source
+
+
+def release_candidate(environment: Mapping[str, str]) -> dict[str, str]:
+    """Return immutable release checkout evidence or fail before the full jobs."""
+    if environment.get('GITHUB_EVENT_NAME') != 'workflow_dispatch':
+        raise ValueError('An unsupported workbook event was received for release qualification.')
+    tested = release_checkout(environment)
+    tree = git_output('show', '-s', '--format=%T', tested).decode('ascii').strip()
+    if not _SHA.fullmatch(tree):
+        raise ValueError('Could not identify the tested Git tree.')
+    return {'tested_sha': tested, 'tree': tree}
+
+
 def main() -> None:
-    """Publish the route as an Actions step output."""
-    selected = route(os.environ)
+    """Publish a verified checkout or classify the routes for that event."""
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument('--release-source', action='store_true')
+    arguments = parser.parse_args()
+    try:
+        values = release_candidate(os.environ) if arguments.release_source else {'route': route(os.environ)}
+        if arguments.release_source:
+            # Only the protected release workflow needs the site's artifact inventory.
+            from build_site import DOWNLOAD_SOURCES
+
+            values['downloads'] = json.dumps({
+                name: sha256(git_output('show', f'{values["tested_sha"]}:{path}')).hexdigest()
+                for name, path in DOWNLOAD_SOURCES.items()
+            }, separators=(',', ':'))
+    except (ValueError, CalledProcessError) as error:
+        parser.exit(1, f'{error}\n')
     with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as output:
-        output.write(f'route={selected}\n')
-    print(f'Workbook check route: {selected}')
+        for name, value in values.items():
+            print(f'{name}={value}', file=output)
+            print(f'{name}={value}')
 
 
 if __name__ == '__main__':
