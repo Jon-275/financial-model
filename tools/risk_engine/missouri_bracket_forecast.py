@@ -20,6 +20,7 @@ from decimal import Decimal
 from enum import StrEnum
 from fractions import Fraction
 
+from .cash_precision import decimal_product, decimal_sum
 from .missouri_tax import _TAX_RATES
 
 
@@ -91,4 +92,5 @@ class MissouriBracketForecast:
             raise ValueError('Enter nonnegative finite Decimal Missouri taxable income.')
         bracket = bisect_left(self.upper_bounds, taxable_income)
         lower = self.upper_bounds[bracket - 1] if bracket else 0
-        return self.base_tax[bracket] + (taxable_income - lower) * self.rates[bracket]
+        amount = decimal_sum(taxable_income, Decimal(-lower))
+        return decimal_sum(Decimal(self.base_tax[bracket]), decimal_product(amount, self.rates[bracket]))

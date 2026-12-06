@@ -13,8 +13,12 @@ Sources:
 from bisect import bisect_left
 from collections.abc import Callable
 from dataclasses import dataclass
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal
+from fractions import Fraction
 from math import isfinite
+from typing import overload
+
+from .cash_precision import decimal_product, decimal_sum
 
 
 _UPPER_TAX_BOUNDS = (1_348, 2_696, 4_044, 5_392, 6_740, 8_088, 9_436)
@@ -89,29 +93,62 @@ def _owner_federal_agi(owners: tuple[MissouriOwner, ...]) -> tuple[float, ...]:
     return tuple(min(combined, max(0, owner.federal_agi)) for owner in owners)
 
 
-def _primary_income_percent(agi: tuple[float, ...]) -> int:
+def _primary_income_percent(agi: tuple[float | Decimal, ...]) -> int:
     """Round the primary owner's share exactly as prescribed for a combined return."""
-    owner_agi, spouse_agi = (Decimal(str(amount)) for amount in agi)
+    owner_agi, spouse_agi = (Fraction(Decimal(str(amount))) for amount in agi)
     combined = owner_agi + spouse_agi
     if combined == 0:
         return 0
     percent = 100 * owner_agi / combined
-    return min(100, max(0, int(percent.to_integral_value(rounding=ROUND_HALF_UP))))
+    rounded = (2 * percent.numerator + percent.denominator) // (2 * percent.denominator)
+    return min(100, max(0, rounded))
 
 
-def _state_taxable_income(agi: tuple[float, ...], taxable_income: float) -> tuple[float, ...]:
+@overload
+def _state_taxable_income(agi: tuple[float, ...], taxable_income: float) -> tuple[float, ...]: ...
+
+
+@overload
+def _state_taxable_income(agi: tuple[Decimal, ...], taxable_income: Decimal) -> tuple[Decimal, ...]: ...
+
+
+def _state_taxable_income(
+    agi: tuple[float | Decimal, ...], taxable_income: float | Decimal,
+) -> tuple[float | Decimal, ...]:
     """Apply the return’s whole-percent shares and preserve their sum."""
     if len(agi) == 1:
         return (taxable_income,)
     if taxable_income == 0:
-        return (0.0, 0.0)
+        return (taxable_income, taxable_income)
     primary_percent = _primary_income_percent(agi)
+    if isinstance(taxable_income, Decimal):
+        primary = decimal_product(taxable_income, Decimal(f'{primary_percent}e-2'))
+        return primary, decimal_sum(taxable_income, primary.copy_negate())
     if primary_percent == 100:
         return (taxable_income, 0.0)
     if primary_percent == 0:
         return (0.0, taxable_income)
     primary = taxable_income * primary_percent / 100
     return primary, taxable_income - primary
+
+
+@overload
+def _federal_tax_deduction(household_agi: float, eligible_federal_tax: float, combined: bool) -> float: ...
+
+
+@overload
+def _federal_tax_deduction(household_agi: Decimal, eligible_federal_tax: Decimal, combined: bool) -> Decimal: ...
+
+
+def _federal_tax_deduction(
+    household_agi: float | Decimal, eligible_federal_tax: float | Decimal, combined: bool,
+) -> float | Decimal:
+    """Use one sourced rate and cap for the scalar and exact quote."""
+    rate = _FEDERAL_DEDUCTION_RATES[bisect_left(_FEDERAL_DEDUCTION_BOUNDS, household_agi)]
+    cap = 10_000 if combined else 5_000
+    if isinstance(eligible_federal_tax, Decimal):
+        return min(Decimal(cap), decimal_product(eligible_federal_tax, Decimal(str(rate))))
+    return min(cap, eligible_federal_tax * rate)
 
 
 def _owner_tax(taxable_income: float) -> float:
@@ -174,8 +211,7 @@ def _estimate_owner_tax(
     private_phaseout = max(0, household_agi - sum(person.federal_taxable_social_security for person in owners)
                            - private_limit)
     private = max(0, sum(min(_PRIVATE_PENSION_CAP, person.qualified_private_pension) for person in owners) - private_phaseout)
-    federal_rate = _FEDERAL_DEDUCTION_RATES[bisect_left(_FEDERAL_DEDUCTION_BOUNDS, household_agi)]
-    federal_deduction = min(10_000 if combined else 5_000, eligible_federal_tax * federal_rate)
+    federal_deduction = _federal_tax_deduction(household_agi, eligible_federal_tax, combined)
     senior_or_blind = sum(int(person.age >= 65) + int(person.blind) for person in owners)
     base, additional = standard_deduction
     standard = base + senior_or_blind * additional
