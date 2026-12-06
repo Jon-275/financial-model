@@ -1,6 +1,7 @@
 """Reconcile the private Kansas workbook with the independent account witnesses."""
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
@@ -8,7 +9,7 @@ from zipfile import ZipFile
 
 from openpyxl import load_workbook
 
-from contribution_policy import WorkplaceContributionRequest
+from contribution_policy import WorkplaceContributionRequest, quote_workplace
 from model_plan import _arguments
 from package_macro import _require_compatible_layout
 from payroll_policy import PayrollEarnerRequest, quote_payroll_return
@@ -145,18 +146,25 @@ class KansasDatedSavingsWorkbookTests(TestCase):
         elections = ((63, 600_000, 200_000), (61, 300_000, 120_000)) if joint else ((63, 600_000, 200_000),)
         for prefix, price in (('', 102), ('Trial_', 104)):
             with self.subTest(sheet=prefix + 'Projection'):
-                earners = [
-                    PayrollEarnerRequest(gross_cash_wages_cents=wage, workplace=WorkplaceContributionRequest(
+                requests = [
+                    WorkplaceContributionRequest(
                         age_at_year_end=age, compensation_cents=wage, available_pay_cents=wage,
                         traditional_requested_cents=employee * price // 100,
                         fixed_employer_traditional_cents=employer * price // 100,
-                    ))
+                    )
                     for wage, (age, employee, employer) in zip(wages, elections, strict=True)
+                ]
+                deposits = [quote_workplace(2027, request) for request in requests]
+                earners = [
+                    PayrollEarnerRequest(gross_cash_wages_cents=wage, workplace=replace(
+                        request, traditional_requested_cents=deposit.employee_traditional_cents,
+                        fixed_employer_traditional_cents=None,
+                    ))
+                    for wage, request, deposit in zip(wages, requests, deposits, strict=True)
                 ]
                 quote = quote_payroll_return(2027, 'MFJ' if joint else 'Single',
                                              earners[0], spouse=earners[1] if joint else None)
                 owners = (quote.primary,) if quote.spouse is None else (quote.primary, quote.spouse)
-                deposits = [owner.workplace for owner in owners if owner.workplace is not None]
                 pay = sum(owner.federal_income_wages_cents for owner in owners)
                 fica = quote.federal_payroll_tax_cents
                 projection = workbook[prefix + 'Projection']
