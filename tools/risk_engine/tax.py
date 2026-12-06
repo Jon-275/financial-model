@@ -12,6 +12,7 @@ from state_policy import (
 )
 
 from .california_exemption import CaliforniaExemptionPolicy
+from .cash_precision import decimal_product, decimal_sum
 from .funding_domain import FundingCutoff
 from .kansas_tax import KansasAgiInputs, KansasTaxQuote, KansasTaxYear, _price_kansas_year, resolve_kansas_year
 
@@ -142,6 +143,16 @@ class _Brackets:
     def tax(self, amount: float) -> float:
         band = bisect_right(self.floors, amount) - 1
         return self.bases[band] + (amount - self.floors[band]) * self.rates[band]
+
+    def decimal_tax(self, amount: Decimal, rates: tuple[Decimal, ...]) -> Decimal:
+        """Price a validated exact rate chart without binary cumulative bases."""
+        floors = tuple(Decimal(str(floor)) for floor in self.floors)
+        band = bisect_right(floors, amount) - 1
+        if band < 0:
+            raise ValueError("Decimal taxable income is below the first bracket floor.")
+        width = (decimal_sum(upper, lower.copy_negate())
+                 for lower, upper in zip(floors[:band + 1], (*floors[1:band + 1], amount), strict=True))
+        return decimal_sum(*(decimal_product(rate, part) for rate, part in zip(rates[:band + 1], width, strict=True)))
 
 
 def _closing_loss(realized: float, opening: float, capital_income: float, agi: float, deduction: float) -> float:

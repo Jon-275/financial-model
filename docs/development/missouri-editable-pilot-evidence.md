@@ -1,6 +1,6 @@
 # Editable Missouri Mac pilot evidence
 
-These tests used fictional Single plans, seed 2026, and Excel for Mac 16.115.26112915 on December 4, 2026. They cover the first market run, a save-and-reopen smoke test, and the corrected writer’s full first batch. Full qualification still requires both filing profiles and the remaining state cases.
+These tests used fictional Single and Joint plans, seed 2026, and Excel for Mac 16.115.26112915 on December 4, 2026. The pilot checks the editable Missouri inputs, saved results, and the change from a current batch to a stale batch and back. The shared workbook requires separate qualification.
 
 ## Full Single diagnostic
 
@@ -101,21 +101,37 @@ first and edited runs on its exact package for Single and Joint.
 | Verified embedded VBA source | `30ac158d992b41cb73168b3e8279fc2ba6f56d9da14615340a0ebcb9c611431c` |
 | Native observations before close and after reopen | `42bedd01edb8e21332075525364ca0d5da89421d8e30443692dbe42894599879` |
 
-## Joint base calculation
+## Joint pilot
 
 On December 4, 2026, Excel for Mac 16.115.26112915 selected Missouri
 Joint in the editable scenario and saved the 41-year projection through
 age 105. The independent calculation matched 4,018 fields. The largest
 difference was less than one millionth of a dollar. The saved base
-used the same verified native project as the repaired Single run.
-The first Joint batch of 1,000 pairs and 33 stresses started after the
-base save. The edited budget, saved market comparisons, and reopen
-checks remain open.
+used the same verified native project as the repaired Single run. The
+first batch completed 1,000 pairs and 33 stresses in 4,084.20 seconds.
+The independent comparison matched 593,784 fields, 2,033 outcomes, and
+three ranked histories. The ranked IDs were 791, 938, and 398.
+
+Changing the annual retirement budget to $46,500 kept the first batch in
+the workbook and hid it from current reports. The rerun completed in
+4,351.97 seconds. The independent calculation matched 4,018 edited base
+fields, 593,784 edited market fields, all 2,033 outcomes, and all three
+ranked histories. Excel reopened with current and complete results,
+ranked IDs 539, 374, and 222, and the same Summary captions. The VBA
+matched the exact staged pilot and the saved package retained its
+checksum after reopening.
 
 | Artifact | SHA-256 |
 | --- | --- |
 | Staged Joint input | `a383d44537c9cf5ded75a9750d0e18a6e49b549acbc640648235fa340bdfb3d5` |
 | Saved Joint base | `ac01e4a97d25294bb3fb6cd811336efb4b986d091a5a56016ac46de6d1c0e56c` |
+| Saved first batch | `4de6cecaf876db533e08f7732368e0c13220375fd21a09460d749f4662fcbb71` |
+| Saved budget edit with stale results | `e4802b95f6a72eec52a57026c7c229adacb264b0ea9d4cb075e1bf1946291135` |
+| Saved and reopened edited batch | `451495bed1db6da74cb12432cea381e4b6b3e432731d96056c35eb55b3f19dc9` |
+| Native observations before close and after reopen | `8f78724482ab3fee3eac23d9273c4bb5a67eed60577d04cb7bbeca3fd38016bb` |
+| Reviewed Joint fixture specification | `3499408d268f03904bacae39cade6d8f972d1ffcb0744233e1b4216027fca80b` |
+| Independent financial comparison log | `ccc5ccd897303eae1bce13588ebd6562fed53a82f6073d08005eae2538a0d568` |
+| Complete Joint pilot receipt | `45d727d28419be34e5158a1c7dc9438a4f7a6e1f10df1fe95d6d9cb7d7fcfca5` |
 
 The quote, Mac acceptance harness and cent-boundary changes merged after
 their required checks passed. The dependent inputs and funding changes
