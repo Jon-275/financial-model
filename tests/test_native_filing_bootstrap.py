@@ -15,6 +15,46 @@ import native_bootstrap
 
 
 class FilingBootstrapTest(unittest.TestCase):
+    def test_tape_fingerprints_bind_only_priced_values_and_trial_identity(self) -> None:
+        """CPI and investment fingerprints respond separately to typed changes."""
+        def record(
+            *, code: int = 1, year: int = 2027, cpi: float = 1.02,
+            rates: tuple[float, float, float, float] = (.05, .04, .03, 0.0),
+        ) -> dict[str, str]:
+            receipt = native_bootstrap.MarketTapeReceipt()
+            receipt.record(0, code, ((year, cpi),), (rates,))
+            return receipt.fingerprints(1)
+
+        baseline = record()
+        self.assertEqual(baseline, record(rates=(.05, .04, .03, -0.0)))
+        higher_return = record(rates=(.05, .04, .06, 0.0))
+        self.assertNotEqual(baseline['return_tape_sha256'], higher_return['return_tape_sha256'])
+        self.assertEqual(baseline['inflation_tape_sha256'], higher_return['inflation_tape_sha256'])
+        higher_inflation = record(cpi=1.03)
+        self.assertEqual(baseline['return_tape_sha256'], higher_inflation['return_tape_sha256'])
+        self.assertNotEqual(baseline['inflation_tape_sha256'], higher_inflation['inflation_tape_sha256'])
+        for changed_trial in (record(code=1001), record(year=2028)):
+            self.assertTrue(all(baseline[field] != changed_trial[field] for field in baseline))
+        with self.assertRaisesRegex(ValueError, 'four finite account returns'):
+            record(rates=(.05, .04, .03, float('nan')))
+        with self.assertRaisesRegex(ValueError, 'positive finite CPI factor'):
+            record(cpi=0)
+
+    def test_fingerprints_use_every_saved_position_once_in_saved_order(self) -> None:
+        """Interleaved independent pricing matches the saved-order digest."""
+        prices, market = ((2027, 1.02),), ((.05, .04, .03, 0.0),)
+        saved_order = native_bootstrap.MarketTapeReceipt()
+        saved_order.record(0, 1, prices, market)
+        saved_order.record(1, 1001, prices, market)
+        interleaved = native_bootstrap.MarketTapeReceipt()
+        interleaved.record(1, 1001, prices, market)
+        with self.assertRaisesRegex(ValueError, 'every saved outcome'):
+            interleaved.fingerprints(2)
+        with self.assertRaisesRegex(ValueError, 'already exists'):
+            interleaved.record(1, 1, prices, market)
+        interleaved.record(0, 1, prices, market)
+        self.assertEqual(interleaved.fingerprints(2), saved_order.fingerprints(2))
+
     def test_literal_and_cached_run_controls_must_match(self) -> None:
         """A stale or nonliteral run setting cannot certify the 100-pair configuration."""
         raw, cached = Workbook(), Workbook()

@@ -7,8 +7,8 @@ from types import ModuleType
 
 from openpyxl.utils.cell import absolute_coordinate, get_column_letter
 
-from oregon_candidate_worksheet import candidate_formulas
 from oregon_chart_cutoffs import chart_cutoff_formulas
+from oregon_state_quote import INTERMEDIATE_FIELDS, OregonWorksheetInputs
 from oregon_workbook import ACTIVE, SCOPE_CELL
 from oregon_year_context import DATED_SCHEDULE, _dated_schedule
 import oregon_marketplace_worksheet as marketplace
@@ -37,10 +37,7 @@ TRIAL_ERROR = 'Choose trial 1 with zero market variation or trial 2201 with fixe
 FORECAST = OregonIndexedIncomeForecast(
     year=LAST_YEAR, observed_through_year=2026, cpi_u_average=Decimal('330'),
 )
-QUOTE_COLUMNS = {
-    'OregonDeduction': 'AP', 'OregonFederal': 'AQ', 'OregonSubtraction': 'AR',
-    'OregonGross': 'AS', 'OregonExemption': 'AT',
-}
+QUOTE_COLUMNS = dict(zip(INTERMEDIATE_FIELDS, ('AP', 'AQ', 'AR', 'AS', 'AT'), strict=True))
 SCORE_COLUMNS = {'Funded probe': 'AU', 'Prior probe': 'AV', 'Best shortfall probe': 'AW'}
 GUARD_COLUMN = 'AX'
 CHART_COLUMNS = {
@@ -66,6 +63,10 @@ class Year:
         """Map legacy cell-address keys to fields in the designated dated row."""
         cell = self.columns[field] + str(2 + self.year - FIRST_YEAR)
         return f'{DATED_SCHEDULE}!{absolute_coordinate(cell)}'
+
+    def quote_inputs(self) -> OregonWorksheetInputs:
+        """Bind the admitted year and selector to the shared quote."""
+        return OregonWorksheetInputs(self.year, ACTIVE, self.schedule, self.marketplace, self.ira_credit)
 
     def employee_payroll(self, row: int) -> str:
         """Compute employee charges from same-year wages, cap and assessable hours."""
@@ -303,31 +304,6 @@ def trial_gate(annual_validation: str, *, full_horizon: bool = False, with_marke
         f'EXACT(Inputs!$B$137,Trial_Inputs!$B$137){coverage_matches}),{annual_validation},"Check trial inputs"))),'
         f'"{TRIAL_ERROR}")'
     )
-
-
-def quote_fields(policy: Year, ref: Callable[[str], str]) -> dict[str, str]:
-    """Price state tax using field keys resolved by the funding probe map."""
-    inputs = {
-        'federal_agi': ref('AK'), 'federal_income_tax': ref('AN') + '+' + ref('AQ'),
-        'filing': ref('F'), 'primary_age': ref('C'), 'spouse_age': ref('D'),
-        'primary_blind': 'FALSE()', 'spouse_blind': 'FALSE()',
-        'oregon_agi': ref('AK'), 'oregon_tax': ref('AT'), 'taxable_income': ref('AS'),
-        'standard_deduction': ref('OregonDeduction'), 'eligible_federal_tax': ref('OregonFederal'),
-        'federal_subtraction': ref('OregonSubtraction'), 'gross_oregon_tax': ref('OregonGross'),
-        'exemption_credit': ref('OregonExemption'),
-    }
-    if policy.marketplace:
-        inputs['allowable_aca'] = ref('PremiumCredit')
-    quote = candidate_formulas(lambda key: inputs.get(key, '0'), validate=False, schedule_ref=policy.schedule)
-    keys = ('standard_deduction', 'eligible_federal_tax', 'federal_subtraction', 'gross_oregon_tax', 'exemption_credit')
-    fields = {
-        **{key: quote[field] for key, field in zip(QUOTE_COLUMNS, keys, strict=True)},
-        'AS': quote['taxable_income'], 'AT': quote['oregon_tax'],
-    }
-    if policy.ira_credit:
-        fields[ira_credit.CREDIT_KEY] = ira_credit.candidate_credit(policy.year, ref, quote['oregon_tax'])
-        fields['AT'] = f'MAX(0,{quote["oregon_tax"]}-{ref(ira_credit.CREDIT_KEY)})'
-    return fields
 
 
 def _full_chart_probes(

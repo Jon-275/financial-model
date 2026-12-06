@@ -13,6 +13,19 @@ python3 -m pip install -r tools/requirements.txt
 git config --local core.hooksPath .githooks
 ```
 
+## Check documentation changes
+
+A pull request that only adds or edits the tested Markdown guides and
+development notes runs the documentation tests under the required
+`Workbook checks` result. Local links, glossary terms, and the workbook
+example are checked. Workbook code, tests, workflows, release files, and
+other changes run all workbook jobs. The full suite also runs when the PR
+diff cannot be verified, on pushes to main, and on manual runs.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_docs_and_glossary test_workbook_ci_scope
+```
+
 ## Audit the released workbook
 
 Use the read-only audit for the published v1.6.0 workbook with the Texas Single example. It checks the workbook and VBA fingerprints, verifies that all saved trials are current, recomputes the three fixed-path ranks, and checks paired spending cuts against the saved paths.
@@ -901,6 +914,8 @@ python3 tools/native_bootstrap.py --test-filing-candidate "$scratch/comparison.x
 
 Use `--pairs 1000` on the first command for the release-size case through age 95.
 
+The JSON records the number of reconciled base years and two fingerprints for the independent trial inputs. Each fingerprint covers the dated values priced in all fixed, flexible, and stress outcomes. The return tape contains four account returns per year. The inflation tape contains the cumulative price index used in the annual cash calculation.
+
 Open only `single-v3-qualification.xlsm` in desktop Excel for Mac. Run market risk, save, and reopen the same workbook. Compare the saved result with the independent reference.
 
 ```sh
@@ -1682,6 +1697,8 @@ Use the [historical replay](../docs/development/six-state-mac-release-replay.md)
 
 Use one exact, reviewed `.xlsm` with fictional inputs for all 12 state and filing cases. Supply its SHA-256, the common seed and a spec with the cases `ca-single` through `mo-joint`. Each case needs a scenario `slot` from 1 to 3, a `verify` command array and any case-specific literal editor `overrides`. The tool replaces the `{saved}`, `{input}` and `{bundle}` arguments with the audited paths. Use a reviewed independent verifier that reports its actual comparison counts as the last line of JSON with keys `outcomes`, `ranked_histories` and `compared_fields`.
 
+For the [shared ordinary plans](../docs/development/shared-state-fixture-design.md), set `fixture_mode` to `shared-state-v1`. Stage values only in editable controls. The stager checks the shared editor and compares the selected household inputs within each profile, even when the slots differ. Both profiles use the same asset and market settings. The verifier must report `base_years` and `base_compared_fields` for all 43 cash years. Record `return_tape_sha256` and `inflation_tape_sha256` from the typed tapes used for the market comparison. They must agree across states within each profile. Keep the archived release specs in their original format.
+
 ```sh
 PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py stage "$candidate" "$spec" "$bundle"
 PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py ready "$bundle" tx-single
@@ -1691,6 +1708,7 @@ For every case, open its pinned disposable input in isolated Mac Excel, run 1,00
 
 ```sh
 PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py audit "$bundle" tx-single
+PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py verify-matrix "$bundle"
 ```
 
 After every case passes, use a qualified example to create the public workbook. The cleanup checks the saved workbook against the reviewed VBA, restores the approved VBA project, and verifies that the saved report and editing controls are intact. Prepare and inspect the native Summary print and the tagged PDF from that same workbook. For a tagged Calc export, use the example and bundle with both existing print commands. The print projection uses the verified saved Summary and chart data. Compare all six pages with the matched workbook and inspect the pages visually before publishing.

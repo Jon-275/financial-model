@@ -21,7 +21,47 @@ env:
   RISK_TEST_WORKBOOK: workbook/retirement-model.xlsm
 
 jobs:
+  scope:
+    name: Workbook check scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      route: ${{ steps.classify.outputs.route }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Classify the checked-out changes
+        id: classify
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.number }}
+        run: |
+          classifier=$(mktemp "$RUNNER_TEMP/workbook-ci-scope.XXXXXXXX")
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$PR_NUMBER" =~ ^[1-9][0-9]*$ &&
+                "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ && "$PR_HEAD_SHA" =~ ^[0-9a-f]{40}$ &&
+                "$GITHUB_REF" == "refs/pull/$PR_NUMBER/merge" ]] &&
+            parents=$(git show -s --format='%H %P' HEAD) &&
+            [[ "$parents" == "$GITHUB_SHA $PR_BASE_SHA $PR_HEAD_SHA" ]] &&
+            git show "$PR_BASE_SHA:tools/workbook_ci_scope.py" > "$classifier"; then
+            python -I "$classifier"
+          else
+            printf '%s\n' 'route=full' >> "$GITHUB_OUTPUT"
+            printf '%s\n' 'Workbook check route: full'
+          fi
+      - name: Check documentation and the published example
+        if: ${{ steps.classify.outputs.route == 'docs' }}
+        run: python -m unittest discover -s tests -p 'test_docs_and_glossary.py'
+
   structure_and_reports:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Workbook structure and reports
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -73,11 +113,14 @@ jobs:
           python -m unittest discover -s tests -p 'test_prepare_example_pdf.py'
           python -m unittest discover -s tests -p 'test_decision_layout.py'
           python -m unittest discover -s tests -p 'test_docs_and_glossary.py'
+          python -m unittest discover -s tests -p 'test_workbook_ci_scope.py'
           python -m unittest discover -s tests -p 'test_workbook_protection.py'
           python tests/workbook_protection_acceptance.py "$LEGACY_V150_WORKBOOK"
 
   # Keep the longer Calc checks within the existing job deadlines.
   published_workbook_calc:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Workbook calculations and report compatibility
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -148,6 +191,8 @@ jobs:
           python tests/native_capture_acceptance.py "$LEGACY_V150_WORKBOOK" --codes 1,1001,2205
 
   kansas_calc:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Kansas workbook calculations
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -173,6 +218,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_kansas_social_security.py'
 
   kansas_market_calc:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Kansas market stresses and native trials
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -195,6 +242,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_native_kansas_variable_cpi.py'
 
   kansas_invested_calc:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Kansas brokerage and invested trial calculations
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -220,6 +269,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_native_kansas_invested_receipt.py'
 
   kansas_shared_calc:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Shared Kansas calculations
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -242,6 +293,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_shared_kansas_receipt.py'
 
   kansas_shared_invested_calc:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Shared Kansas invested calculations
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -263,6 +316,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_shared_kansas_nominal_wages.py'
 
   kansas_shared_stress_calc:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Shared Kansas invested stresses (Single)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -288,6 +343,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_settlement.py'
 
   kansas_shared_stress_joint_calc:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Shared Kansas invested stresses (Joint)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -296,6 +353,8 @@ jobs:
     steps: *kansas_shared_stress_steps
 
   oregon_calc:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Oregon workbook calculations
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -322,6 +381,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_risk_oregon_dated_marketplace.py'
 
   oregon_live_cash_calc:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Oregon live cash and confirmed inputs
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -344,6 +405,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_oregon_shared_wide_prefix.py'
 
   oregon_shared_cash_calc:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Oregon shared withdrawal and cash flow calculations
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -361,6 +424,7 @@ jobs:
       - name: Reconcile shared Oregon withdrawal proofs and cash flow in Calc
         run: |
           python -m unittest discover -s tests -p 'test_risk_oregon_shared_candidate_quote.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_shared_taxable_social_security.py'
           python -m unittest discover -s tests -p 'test_risk_oregon_shared_probe_binding.py'
           python -m unittest discover -s tests -p 'test_risk_oregon_shared_combined_route.py'
           python -m unittest discover -s tests -p 'test_risk_oregon_shared_marketplace_cutoff.py'
@@ -368,6 +432,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_oregon_shared_marketplace_upper.py'
 
   oregon_live_editor_calc:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Oregon live editor calculations
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -389,6 +455,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_oregon_live_medicare_2029.py'
 
   shared_cash_native_source_calc:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Shared Oregon and Kansas native source
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -414,6 +482,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_native_missouri_receipt_recovery.py'
 
   oregon_sampled_market_calc:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Oregon sampled-market calculations
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -435,6 +505,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_oregon_combined_native_contract.py'
 
   oregon_sampled_settlement_calc:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Oregon sampled cash settlement
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -455,6 +527,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_medicare.py' -k OregonCommonSampledMedicareTests
 
   oregon_sampled_horizon_calc:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Oregon sampled retirement horizon
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -473,6 +547,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_medicare.py' -k OregonSampledMedicareHorizonTests
 
   oregon_sampled_stress_calc:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Oregon sampled named stresses
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -491,6 +567,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_medicare.py' -k OregonSampledMedicareStressTests
 
   oregon_ordered_and_annual:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Oregon ordered and annual calculations
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -522,6 +600,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_oregon_workbook_funding.py'
 
   input_validation:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Workbook input validation
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -547,6 +627,8 @@ jobs:
           python tests/native_filing_bootstrap_acceptance.py
 
   inputs_and_healthcare:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Workbook inputs and healthcare
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -579,6 +661,8 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_risk_ordered_state_catalog_preflight.py'
 
   one_time_expenses:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Workbook one-time expenses
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -599,6 +683,8 @@ jobs:
         run: python tests/one_time_expense_acceptance.py "$LEGACY_V150_WORKBOOK"
 
   scenarios:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Workbook representative scenarios
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -654,6 +740,8 @@ jobs:
             --case scenario_selector_uses_active_cash_controls
 
   six_state_active:
+    needs: scope
+    if: ${{ needs.scope.outputs.route == 'full' }}
     name: Active six-state workbook
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -691,6 +779,7 @@ jobs:
     # Keep this check name stable for the main branch ruleset.
     name: Workbook checks
     needs:
+      - scope
       - structure_and_reports
       - published_workbook_calc
       - kansas_calc
@@ -719,62 +808,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require each workbook job to succeed
+      - name: Require the checks for the selected route
+        shell: bash
         env:
-          STRUCTURE: ${{ needs.structure_and_reports.result }}
-          PUBLISHED_REPORTS: ${{ needs.published_workbook_calc.result }}
-          KANSAS: ${{ needs.kansas_calc.result }}
-          KANSAS_MARKET: ${{ needs.kansas_market_calc.result }}
-          KANSAS_INVESTED: ${{ needs.kansas_invested_calc.result }}
-          KANSAS_SHARED: ${{ needs.kansas_shared_calc.result }}
-          KANSAS_SHARED_INVESTED: ${{ needs.kansas_shared_invested_calc.result }}
-          KANSAS_SHARED_STRESS: ${{ needs.kansas_shared_stress_calc.result }}
-          KANSAS_SHARED_JOINT_STRESS: ${{ needs.kansas_shared_stress_joint_calc.result }}
-          OREGON: ${{ needs.oregon_calc.result }}
-          OREGON_LIVE_CASH: ${{ needs.oregon_live_cash_calc.result }}
-          OREGON_SHARED_CASH: ${{ needs.oregon_shared_cash_calc.result }}
-          OREGON_LIVE_EDITOR: ${{ needs.oregon_live_editor_calc.result }}
-          SHARED_CASH_NATIVE: ${{ needs.shared_cash_native_source_calc.result }}
-          OREGON_SAMPLED_MARKET: ${{ needs.oregon_sampled_market_calc.result }}
-          OREGON_SAMPLED_SETTLEMENT: ${{ needs.oregon_sampled_settlement_calc.result }}
-          OREGON_SAMPLED_HORIZON: ${{ needs.oregon_sampled_horizon_calc.result }}
-          OREGON_SAMPLED_STRESS: ${{ needs.oregon_sampled_stress_calc.result }}
-          OREGON_ORDERED: ${{ needs.oregon_ordered_and_annual.result }}
-          INPUTS: ${{ needs.inputs_and_healthcare.result }}
-          INPUT_VALIDATION: ${{ needs.input_validation.result }}
-          EXPENSES: ${{ needs.one_time_expenses.result }}
-          SCENARIOS: ${{ needs.scenarios.result }}
-          SIX_STATE_ACTIVE: ${{ needs.six_state_active.result }}
+          CHECK_RESULTS: ${{ toJSON(needs) }}
         run: |
-          printf '%s\n' "Structure and reports: $STRUCTURE" "Workbook calculations: $PUBLISHED_REPORTS" \
-            "Kansas calculations: $KANSAS" \
-            "Kansas market stresses and native trials: $KANSAS_MARKET" \
-            "Kansas invested calculations: $KANSAS_INVESTED" "Shared Kansas calculations: $KANSAS_SHARED" \
-            "Shared Kansas invested calculations: $KANSAS_SHARED_INVESTED" \
-            "Shared Kansas invested stresses (Single): $KANSAS_SHARED_STRESS" \
-            "Shared Kansas invested stresses (Joint): $KANSAS_SHARED_JOINT_STRESS" "Oregon calculations: $OREGON" \
-            "Oregon live cash and confirmed inputs: $OREGON_LIVE_CASH" \
-            "Oregon shared withdrawal and cash flow calculations: $OREGON_SHARED_CASH" \
-            "Oregon live editor calculations: $OREGON_LIVE_EDITOR" \
-            "Shared Oregon and Kansas native source: $SHARED_CASH_NATIVE" \
-            "Oregon sampled-market calculations: $OREGON_SAMPLED_MARKET" \
-            "Oregon sampled cash settlement: $OREGON_SAMPLED_SETTLEMENT" \
-            "Oregon sampled retirement horizon: $OREGON_SAMPLED_HORIZON" \
-            "Oregon sampled named stresses: $OREGON_SAMPLED_STRESS" \
-            "Oregon ordered and annual calculations: $OREGON_ORDERED" \
-            "Inputs and healthcare: $INPUTS" "Input validation: $INPUT_VALIDATION" \
-            "One-time expenses: $EXPENSES" "Representative scenarios: $SCENARIOS"
-          if [[ "$STRUCTURE" != success || "$PUBLISHED_REPORTS" != success ||
-                "$KANSAS" != success || "$KANSAS_MARKET" != success || "$KANSAS_INVESTED" != success ||
-                "$KANSAS_SHARED" != success || "$KANSAS_SHARED_INVESTED" != success ||
-                "$KANSAS_SHARED_STRESS" != success || "$KANSAS_SHARED_JOINT_STRESS" != success ||
-                "$OREGON" != success || "$OREGON_LIVE_CASH" != success || "$OREGON_SHARED_CASH" != success ||
-                "$OREGON_LIVE_EDITOR" != success || "$SHARED_CASH_NATIVE" != success ||
-                "$OREGON_SAMPLED_MARKET" != success ||
-                "$OREGON_SAMPLED_SETTLEMENT" != success || "$OREGON_SAMPLED_HORIZON" != success ||
-                "$OREGON_SAMPLED_STRESS" != success || "$OREGON_ORDERED" != success ||
-                "$INPUTS" != success || "$INPUT_VALIDATION" != success ||
-                "$EXPENSES" != success || "$SCENARIOS" != success || "$SIX_STATE_ACTIVE" != success ]]; then
-            echo '::error::Every workbook job must succeed.'
+          printf '## Workbook check results\n\n' >> "$GITHUB_STEP_SUMMARY"
+          jq -r '"Route: " + (.scope.outputs.route // "unavailable"),
+            (to_entries[] | "- " + .key + ": " + .value.result)' <<< "$CHECK_RESULTS" | tee -a "$GITHUB_STEP_SUMMARY"
+          if ! jq -e '
+            .scope.outputs.route as $route
+            | del(.scope) as $jobs
+            | .scope.result == "success"
+              and ($jobs | length) == 24
+              and if $route == "docs" then all($jobs[]; .result == "skipped")
+                  elif $route == "full" then all($jobs[]; .result == "success")
+                  else false end
+          ' <<< "$CHECK_RESULTS" > /dev/null; then
+            echo '::error::The checks for the selected workbook route did not pass.'
             exit 1
           fi
