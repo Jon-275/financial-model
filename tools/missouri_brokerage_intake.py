@@ -11,6 +11,7 @@ from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 from filing_profile import PROFILE_ROW
 from ordered_input_reader import Cell, OrderedInputWorkbook
 from oregon_state_details import SHEET as DETAILS
+from risk_engine.owned_brokerage import BrokerageAmounts
 from state_policy import WORKBOOK_JURISDICTION_ROW
 
 
@@ -78,14 +79,6 @@ def check_editor_layout(sheet: _Element, styles: _Element) -> None:
             raise ValueError(f'Restore State Details cell protection at {address}.')
         if address == MARKER_CELL and cells[0].find(_X + 'f') is not None:
             raise ValueError('Keep a literal Missouri brokerage marker on State Details.')
-
-
-@dataclass(frozen=True, slots=True)
-class BrokerageAmounts:
-    """Opening value and adjusted cost basis in nominal dollars."""
-
-    value: Decimal
-    basis: Decimal
 
 
 @dataclass(frozen=True, slots=True)

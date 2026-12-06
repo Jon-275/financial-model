@@ -1,0 +1,195 @@
+"""Tie each selected brokerage sale and cost basis to its shared annual owner."""
+
+from dataclasses import replace
+from decimal import Decimal, localcontext
+from pathlib import Path
+from unittest import TestCase
+
+from example_inputs import BASE_SCENARIO
+from filing_profile import PROFILE_ROW
+from risk_engine.funding import FundingInputs, solve_funding
+from risk_engine.native_annual import NativeAnnualModel, price_path
+from risk_engine.owned_brokerage import BrokerageAmounts, BrokerageOwnership, BrokerageSale
+from risk_engine.scenario import Allocation, Scenario, YearSnapshot
+from risk_engine.tax import TaxInputs
+from state_policy import TEXAS_POLICY
+from xlsx_read import Workbook
+
+
+D = Decimal
+OPENING = (BrokerageAmounts(D('10.005'), D('12.006')), BrokerageAmounts(D('9.995'), D('3.998')))
+OWNERS = BrokerageOwnership(OPENING, first_owner=1, deposit_owner=2)
+ZERO = ((0., 0., 0., 0.),) * 2
+
+
+def scenario() -> Scenario:
+    """Build two fictional years through the normal shared annual input type."""
+    with Workbook(Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm') as book:
+        tax = {cell.coordinate: cell.value for row in book['Tax_Tables'].iter_rows() for cell in row
+               if type(cell.value) in (int, float)}
+    inputs = BASE_SCENARIO | {
+        8: 62, 9: 60, 10: 62, 14: 0, **dict.fromkeys(range(17, 23), 0),
+        25: 20, 26: 0, 27: 0, 30: 0, 31: 0, 32: 0, 33: 0, 34: 0, 35: 0,
+        37: 12.34, 42: 0, 43: 0, 44: 0, 46: 0, 47: 0, 48: 1, 51: 16.004, 52: 0, 53: 64, 54: 999,
+        63: 0, 64: 0, 65: 0, 66: 0, 68: 0, 101: 0, 130: 2026, 132: 0, PROFILE_ROW: 'Joint',
+    }
+    weights = ((1., 0., 0., 0., 0.),) * 4
+    correlation = tuple(tuple(float(i == j) for j in range(5)) for i in range(5))
+    allocation = Allocation(('US', 'World', 'Bonds', 'Cash', 'Property'), (0.,) * 5, (0.,) * 5,
+                            (0.,) * 5, (0.,) * 5, correlation, weights, weights)
+    health = dict.fromkeys('FGHIJKLMNOPWX', 0) | {'D': '', 'E': '', 'Z': 'MFJ'}
+    years = tuple(YearSnapshot(5 + step, 2026 + step, {
+        'A': step, 'B': 2026 + step, 'C': 62 + step, 'D': 60 + step, 'E': 'Retired', 'F': 'MFJ',
+        'G': 1, 'H': 1, 'I': 0, 'J': 0, 'K': 0, 'L': 0, 'N': 0, 'O': 0, 'AG': 0,
+        'AW': 12.34, 'AX': 0, 'BT': 0, 'BU': 0,
+    }, {}, health, {}) for step in (1, 2))
+    return Scenario(
+        selected=2, inputs=inputs, tax=tax | {'B219': 1}, allocation=allocation, sequence={}, stress_returns=(),
+        return_basis=1, opening_projection={'B': 2026, 'BC': 20, 'BD': 16.004, 'BE': 0, 'BG': 0,
+                                           'BW': 0, 'BY': 0, 'AK': 0, 'AG': 0}, opening_cash={}, opening_health={},
+        opening_roth=dict.fromkeys(('N', 'O', 'AC', 'AD', 'AE', 'AF', 'AG', 'AH', 'AI', 'AJ', 'AK', 'AL'), 0),
+        years=years, digest='fictional-inputs', workbook_sha256='fixture', state_policy=TEXAS_POLICY,
+        state_filing=True, brokerage_ownership=OWNERS,
+    )
+
+
+class OwnedBrokerageAnnualTests(TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        """Share the same protected fictional plan across the common caller checks."""
+        cls.scenario = scenario()
+
+    def test_funds_the_earliest_fractional_exhaustion_before_the_next_cent(self) -> None:
+        """Independently enumerate legal request amounts and check the prior cent."""
+        model = NativeAnnualModel(self.scenario)
+        request = FundingInputs(
+            0, 10.005, 0, 0, 20, 0, 0, 0, 0, 0, .8002, 0, 1, False,
+            opening_brokerage_basis=16.004, brokerage_ownership=OWNERS,
+        )
+        income = TaxInputs(0)
+        year = model.periods[0].year_tax
+        choices = sorted({D(cents) / 100 for cents in range(2001)} | {D('10.005')})
+        self.assertEqual(year.evaluate(income, 0, 0, -2.001).total_tax, 0)
+        expected = next(amount for amount in choices if amount - D('10.005') >= 0)
+        priced = solve_funding(year, income, request)
+        self.assertEqual(D(str(priced.requested_draw)), expected)
+        self.assertEqual(D(str(priced.lower_draw)), D('10'))
+        self.assertEqual(tuple(sale.proceeds for sale in priced.brokerage_sales), (D('10.005'), D(0)))
+        self.assertEqual(tuple(sale.basis_removed for sale in priced.brokerage_sales), (D('12.006'), D(0)))
+        self.assertAlmostEqual(priced.realized_gain, -2.001, delta=1e-9)
+        adjacent = solve_funding(year, income, replace(request, required_spending=10.006))
+        self.assertEqual((adjacent.lower_draw, adjacent.requested_draw), (D('10.005'), D('10.01')))
+
+    def test_common_base_and_market_keep_the_owner_basis_and_federal_loss(self) -> None:
+        """Post the same selected sale once and carry its actual remaining balances."""
+        model = NativeAnnualModel(self.scenario)
+        base = model.run(ZERO, audit=True)
+        self.assertEqual(price_path(model, (0., 0.)).run(ZERO, audit=True), base)
+        adverse = price_path(model, (0., 0.)).run(((-.5, 0., 0., 0.), ZERO[1]), audit=True)
+        first, second = base.years
+        self.assertEqual(tuple(s.proceeds for s in first.brokerage.sales), (D('10.005'), D('2.335')))
+        self.assertEqual(tuple(s.basis_removed for s in first.brokerage.sales), (D('12.006'), D('.934')))
+        self.assertEqual(first.brokerage.closing, (BrokerageAmounts(D(0), D(0)), BrokerageAmounts(D('7.66'), D('3.064'))))
+        self.assertEqual(second.brokerage.opening, first.brokerage.closing)
+        self.assertAlmostEqual(first.audit['Projection']['AE'], -.6, delta=1e-9)
+        self.assertAlmostEqual(first.audit['Projection']['BW'], .6, delta=1e-9)
+        self.assertAlmostEqual(second.audit['Projection']['AK'], 3.996, delta=1e-9)
+        self.assertEqual(second.audit['Projection']['BW'], 0)
+        self.assertAlmostEqual(second.nominal_shortfall, 4.68, delta=1e-9)
+        self.assertEqual(adverse.years[0].brokerage.closing[1].value, D('3.83'))
+        self.assertEqual(adverse.years[1].brokerage.opening, adverse.years[0].brokerage.closing)
+        self.assertAlmostEqual(adverse.years[1].nominal_shortfall, 8.51, delta=1e-9)
+        self.assertEqual(model.run(ZERO, audit=True), base)
+
+    def test_confirmed_deposit_owner_receives_residual_after_account_growth(self) -> None:
+        """Post the sub-cent surplus once, after returns on the retained account."""
+        first, second = self.scenario.years
+        first = replace(first, projection=first.projection | {'AW': 10.006})
+        model = NativeAnnualModel(replace(self.scenario, years=(first, second)))
+        outcome = model.run(((.5, 0., 0., 0.), ZERO[1]), audit=True).years[0]
+        self.assertEqual(outcome.brokerage.closing[0], BrokerageAmounts(D(0), D(0)))
+        self.assertAlmostEqual(float(outcome.brokerage.closing[1].value), 14.989, delta=1e-7)
+        self.assertAlmostEqual(float(outcome.brokerage.closing[1].basis), 4., delta=1e-7)
+        self.assertAlmostEqual(outcome.audit['Projection']['CF'], .004, delta=1e-7)
+
+    def test_cent_candidate_and_fractional_exhaustion_keep_separate_cash_identities(self) -> None:
+        """A market return can put an exact balance on either side of a float-equal cent."""
+        first, second = self.scenario.years
+        first = replace(first, projection=first.projection | {'AW': 0})
+        second = replace(second, projection=second.projection | {'AW': 10.3})
+        owned = BrokerageOwnership((BrokerageAmounts(D(10), D(10)), BrokerageAmounts(D(0), D(0))),
+                                   first_owner=1, deposit_owner=1)
+        model = NativeAnnualModel(replace(
+            self.scenario, years=(first, second), brokerage_ownership=owned,
+            opening_projection=self.scenario.opening_projection | {'BC': 10, 'BD': 10},
+            inputs=self.scenario.inputs | {25: 10, 51: 10},
+        ))
+        for rate in (1.03 - 1, .029999999999999995):
+            with self.subTest(rate=rate):
+                expected_balance = D(10) * (1 + D(str(rate)))
+                available = min(D('10.30'), expected_balance)
+                expected_shortfall = max(D(0), D('10.30') - expected_balance)
+                path = price_path(model, (0., 0.)).run(((rate, 0., 0., 0.), ZERO[1]), audit=True)
+                previous, current = path.years
+                self.assertEqual(float(expected_balance), 10.30)
+                self.assertEqual(previous.brokerage.closing[0].value, expected_balance)
+                self.assertEqual(current.brokerage.sales[0].proceeds, available)
+                self.assertEqual(current.brokerage.closing[0].value, expected_balance - available)
+                self.assertEqual(D(str(current.nominal_shortfall)), expected_shortfall)
+
+    def test_posting_refuses_a_sale_that_disagrees_with_the_selected_ownership(self) -> None:
+        """A later deposit cannot hide excess proceeds, incorrect basis or a negative deposit."""
+        zero = BrokerageSale(D(0), D(0))
+        for altered in (BrokerageSale(D(12), D(0)), BrokerageSale(D(1), D(0))):
+            with self.subTest(altered=altered), self.assertRaisesRegex(ValueError, 'selected brokerage sale'):
+                OWNERS.post((altered, zero), 0, D(20))
+        with self.assertRaisesRegex(ValueError, 'nonnegative brokerage deposit'):
+            OWNERS.post(OWNERS.propose(D(1)), 0, D('-.01'))
+
+    def test_pooled_requests_normalize_decimal_cash_to_released_float_semantics(self) -> None:
+        """Keep the declared monetary input type valid for callers without owned accounts."""
+        model = NativeAnnualModel(self.scenario)
+        year = model.periods[0].year_tax
+        request = FundingInputs(1., 10.005, 0., .2, 20, 0, 0, 0, 0, 0, .8002, 0, 1, False)
+        comparable = replace(request, cash_income=D(1), required_spending=D('10.005'),
+                             hsa_paid=D(0), opening_tax_payable=D('.2'))
+        self.assertEqual(solve_funding(year, TaxInputs(0), comparable), solve_funding(year, TaxInputs(0), request))
+
+    def test_exact_pool_and_exhaustion_survive_a_differently_scaled_owner_balance(self) -> None:
+        """Neither ambient Decimal precision nor an owner deposit can conceal an overdraw."""
+        second = D('1.000000000000000000000000006')
+        exact = D('11.000000000000000000000000006')
+        owned = BrokerageOwnership((BrokerageAmounts(D(10), D(10)), BrokerageAmounts(second, second)),
+                                   first_owner=1, deposit_owner=2)
+        with localcontext() as caller:
+            caller.prec = 6
+            self.assertEqual(owned.pool, BrokerageAmounts(exact, exact))
+            sale = owned.propose(exact)
+            self.assertEqual(sale, (BrokerageSale(D(10), D(10)), BrokerageSale(second, second)))
+            self.assertEqual(owned.post(sale, 0, D(20)).closing,
+                             (BrokerageAmounts(D(0), D(0)), BrokerageAmounts(D(20), D(20))))
+            year = NativeAnnualModel(self.scenario).periods[0].year_tax
+            request = FundingInputs(
+                0, D('11.000000000000000000000000007'), 0, 0, 11, 0, 0, 0, 0, 0, 1, 0, 1, False,
+                opening_brokerage_basis=11, brokerage_ownership=owned,
+            )
+            priced = solve_funding(year, TaxInputs(0), request)
+            self.assertEqual((priced.requested_draw, priced.margin, priced.status),
+                             (exact, D('-0.000000000000000000000000001'), 'Unfunded'))
+        forged = (sale[0], BrokerageSale(D('1.00000000000000000000000001'), second))
+        with self.assertRaisesRegex(ValueError, 'owner.*opening'):
+            owned.post(forged, 0, D(20))
+        with self.assertRaisesRegex(ValueError, 'opening'):
+            owned.propose(D('11.00000000000000000000000001'))
+
+    def test_reverses_order_and_refuses_an_unconfirmed_pool_or_yield(self) -> None:
+        """Change the proposed owner without inventing a different pooling rule."""
+        spouse_first = replace(OWNERS, first_owner=2)
+        first = NativeAnnualModel(replace(self.scenario, brokerage_ownership=spouse_first)).run(ZERO).years[0]
+        self.assertEqual(tuple(s.proceeds for s in first.brokerage.sales), (D('2.345'), D('9.995')))
+        bad = replace(self.scenario, opening_projection=self.scenario.opening_projection | {'BC': 21})
+        with self.assertRaisesRegex(ValueError, 'reconcile.*opening'):
+            NativeAnnualModel(bad).run(ZERO)
+        yields = replace(self.scenario, inputs=self.scenario.inputs | {64: .025})
+        with self.assertRaisesRegex(ValueError, 'yield'):
+            NativeAnnualModel(yields).run(ZERO)
