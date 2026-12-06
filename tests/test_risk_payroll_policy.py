@@ -11,6 +11,15 @@ MEDICARE = replace(SELF_ONLY, medicare=True)
 
 
 class PayrollPolicyTests(unittest.TestCase):
+    def test_fixed_employer_deposit_requires_an_annual_posting_path(self) -> None:
+        for fixed in (0, 204_000):
+            request = WorkplaceContributionRequest(
+                age_at_year_end=63, compensation_cents=9_888_000, available_pay_cents=9_888_000,
+                traditional_requested_cents=612_000, fixed_employer_traditional_cents=fixed,
+            )
+            with self.subTest(fixed=fixed), self.assertRaisesRegex(ValueError, "verified annual posting"):
+                PayrollEarnerRequest(gross_cash_wages_cents=9_888_000, workplace=request)
+
     def test_published_caps_and_california_sdi_have_distinct_bases(self):
         earner = PayrollEarnerRequest(gross_cash_wages_cents=30_000_000)
         cases = (
