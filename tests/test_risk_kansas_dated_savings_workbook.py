@@ -55,6 +55,13 @@ class KansasDatedSavingsWorkbookTests(TestCase):
         self.assertTrue(args.test_ordered_kansas_dated_savings)
         self.assertFalse(args.test_ordered_five_state_invested_native)
 
+    def test_trial_fixtures_keep_their_own_risk_settings(self) -> None:
+        """A sampled-settings refusal must leave the fixed trial fixture intact."""
+        fixed = fixture('Single')
+        sampled = fixture('Single')
+        sampled['Risk_Settings']['B31'] = 1
+        self.assertEqual(fixed['Risk_Settings']['B31'], 0)
+
     def check_route(self, workbook: Workbook, profile: str, prefix: str, price: float, *, employer_only: bool) -> None:
         """Check both years and reconcile selected fields to exact independent amounts."""
         scenario = {
