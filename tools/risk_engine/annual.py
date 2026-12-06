@@ -328,6 +328,8 @@ class AnnualModel:
         ownership = state.brokerage_ownership
         context: AbstractContextManager[None] = nullcontext()
         if ownership is not None:
+            # The tape and annual projection must read the same return path.
+            returns = tuple(returns)
             # The iteration below reports the year for any invalid return.
             tape = tuple(rates[0] for rates in returns if len(rates) == 4 and isfinite(rates[0]))
             openings = (amount for account in ownership.accounts for amount in (account.value, account.basis))
