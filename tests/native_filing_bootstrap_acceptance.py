@@ -5,16 +5,19 @@ from collections.abc import Callable
 from hashlib import sha256
 import json
 from pathlib import Path
+from re import fullmatch
 from shutil import which
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from lxml import etree
 
 from irmaa_return_history_acceptance import COMMON, ROOT, build
-from native_bootstrap import _read_plan, compare_filing_candidate, read_filing_candidate
+from native_bootstrap import MarketTapeReceipt, _read_plan, compare_filing_candidate, read_filing_candidate
 from native_capture import CAPACITY, FIRST, LAST, SHEET, SIGNATURE
 from native_funding_paths import DATA_SHEET, FIRST_ROW, LAST_ROW
+from risk_engine.paths import ReturnPath
 from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
 from xlsx_read import q, sheet_parts
@@ -24,7 +27,7 @@ from xlsx_values import write_values
 def prepare(draft: Path, path: Path, choices: dict[str, object], *, pairs: int = 100) -> None:
     """Preserve the full annual solver grid for stress ages not active in the base plan."""
     prepare_xlsx(draft, path, {
-        'Inputs': {'B4': 1, **{f'D{row}': value for row, value in COMMON.items()}, **choices},
+        'Inputs': {'B4': 1, 'B130': 2026, **{f'D{row}': value for row, value in COMMON.items()}, **choices},
         'Risk_Trials': {'B3': 0},
         'Risk_Settings': {'B29': pairs, 'B31': int(pairs == CAPACITY)},
     })
@@ -62,8 +65,11 @@ def verify_report(source: Path, output: Path, original_digest: str, *, pairs: in
     assert result['source_sha256'] == sha256(source.read_bytes()).hexdigest() == original_digest
     assert result['paired_paths'] == pairs and result['trial_count'] == 2 * pairs + 33
     assert result['base_end_age'] == end_age and result['stress_end_age'] == 105
+    assert result['base_years'] == end_age - 62
     assert result['base_values_compared'] == 96 * (end_age - 62)
     assert result['stress_values_compared'] == 4_128
+    for key in ('return_tape_sha256', 'inflation_tape_sha256'):
+        assert fullmatch(r'[0-9a-f]{64}', result[key]), key
     context = result['context_sha256']
     assert len(context) == 64 and 'native-risk-v3|' not in output.read_text()
     trials = result['cells'][SHEET]
@@ -84,8 +90,23 @@ def verify(draft: Path, root: Path, office: str, pairs: int = 100) -> None:
     end_age = 95 if pairs == CAPACITY else 66
     prepare(draft, source, {'D53': end_age}, pairs=pairs)
     digest = sha256(source.read_bytes()).hexdigest()
-    compare_filing_candidate(source, output, office, 600)
+    recorded: list[tuple[int, int]] = []
+    original_record = MarketTapeReceipt.record
+
+    def capture(receipt: MarketTapeReceipt, index: int, code: int,
+                prices: tuple[tuple[int, float], ...], returns: ReturnPath) -> None:
+        """Observe the actual marked capture calls, then hash their values."""
+        recorded.append((index, code))
+        final_age = max(end_age, 100 if code == 2203 else 105 if code in (2204, 2205) else end_age)
+        assert tuple(year for year, _ in prices) == tuple(range(2027, 2027 + final_age - 62))
+        original_record(receipt, index, code, prices, returns)
+
+    with patch.object(MarketTapeReceipt, 'record', capture):
+        compare_filing_candidate(source, output, office, 600)
     verify_report(source, output, digest, pairs=pairs, end_age=end_age)
+    report = json.loads(output.read_text())
+    assert sorted(recorded) == [(index, report['cells'][SHEET][f'A{FIRST + index}'])
+                                for index in range(2 * pairs + 33)]
     print(f'PASS {2 * pairs + 33:,} expected trials and three funding paths. Input workbook unchanged.', flush=True)
 
     calculated = root / 'calculated'

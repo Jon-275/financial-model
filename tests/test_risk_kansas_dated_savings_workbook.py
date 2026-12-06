@@ -8,8 +8,10 @@ from zipfile import ZipFile
 
 from openpyxl import load_workbook
 
+from contribution_policy import WorkplaceContributionRequest
 from model_plan import _arguments
 from package_macro import _require_compatible_layout
+from payroll_policy import PayrollEarnerRequest, quote_payroll_return
 from test_risk_ordered_state_catalog_preflight import SOFFICE, build, calculate
 from test_risk_shared_kansas_nominal_wages import editable_fixture
 from xlsx_read import Workbook
@@ -82,7 +84,8 @@ class KansasDatedSavingsWorkbookTests(TestCase):
     def check_case(self, name: str, path: Path) -> None:
         """Read the saved result without relying on Calc's in-memory state."""
         with Workbook(path) as workbook:
-            if name in ('wrong-owner', 'wrong-retirement-date', 'wrong-price-grid'):
+            if name in ('wrong-owner', 'wrong-retirement-date', 'wrong-price-grid',
+                        'wrong-confirmed-wage', 'inconsistent-owner-split'):
                 self.assertIn('dated Kansas savings', workbook['Inputs']['B129'].value)
                 self.assertEqual(workbook['Inputs']['B70'].value, 0)
                 self.assertEqual(workbook['Risk_Trials']['C7'].value, 0)
@@ -120,11 +123,47 @@ class KansasDatedSavingsWorkbookTests(TestCase):
             self.assertEqual(workbook['Risk_Trials']['C7'].value, 1)
             self.assertEqual(workbook['Trial_Checks']['J6'].value, 'OK')
             self.assertIs(workbook['Trial_Projection']['CP6'].value, True)
+            if name.startswith('confirmed-cents-'):
+                self.check_confirmed_wages(workbook, joint=name.endswith('joint'))
+                return
             profile = 'Joint' if name.startswith('joint') else 'Single'
             employer_only = name == 'employer-only'
             self.check_route(workbook, profile, '', 1.02, employer_only=employer_only)
             self.check_route(workbook, profile, 'Trial_', 1.04 if name.endswith('stress') else 1.02,
                              employer_only=employer_only)
+
+    def check_confirmed_wages(self, workbook: Workbook, *, joint: bool) -> None:
+        """Use the same confirmed wage cents in cash, tax and both payroll ledgers."""
+        wages = (9_270_001, 6_180_000) if joint else (9_888_001,)
+        elections = ((63, 600_000, 200_000), (61, 300_000, 120_000)) if joint else ((63, 600_000, 200_000),)
+        for prefix, price in (('', 102), ('Trial_', 104)):
+            with self.subTest(sheet=prefix + 'Projection'):
+                earners = [
+                    PayrollEarnerRequest(gross_cash_wages_cents=wage, workplace=WorkplaceContributionRequest(
+                        age_at_year_end=age, compensation_cents=wage, available_pay_cents=wage,
+                        traditional_requested_cents=employee * price // 100,
+                        fixed_employer_traditional_cents=employer * price // 100,
+                    ))
+                    for wage, (age, employee, employer) in zip(wages, elections, strict=True)
+                ]
+                quote = quote_payroll_return(2027, 'MFJ' if joint else 'Single',
+                                             earners[0], spouse=earners[1] if joint else None)
+                owners = (quote.primary,) if quote.spouse is None else (quote.primary, quote.spouse)
+                deposits = [owner.workplace for owner in owners if owner.workplace is not None]
+                pay = sum(owner.federal_income_wages_cents for owner in owners)
+                fica = quote.federal_payroll_tax_cents
+                projection = workbook[prefix + 'Projection']
+                for column, cents in {
+                    'I': sum(wages), 'BT': wages[0], 'BU': wages[1] if joint else 0,
+                    'J': sum(deposit.employee_traditional_cents for deposit in deposits),
+                    'L': sum(deposit.fixed_employer_traditional_cents or 0 for deposit in deposits),
+                    'AK': pay, 'AR': fica,
+                }.items():
+                    self.assertAlmostEqual(projection[f'{column}6'].value, cents / 100, places=8, msg=column)
+                pre_tax_cash = quote.net_cash_before_income_taxes_cents + fica
+                self.assertAlmostEqual(workbook[prefix + 'Cash_Flow']['AN6'].value, pre_tax_cash / 100, places=8)
+                for column in ('I', 'J', 'K', 'L', 'AR', 'BT', 'BU'):
+                    self.assertEqual(projection[f'{column}7'].value, 0, column)
 
     @skipUnless(SOFFICE, 'LibreOffice Calc is required for the private authored workbook')
     def test_base_and_selected_trial_post_fixed_deposits_after_growth(self) -> None:
@@ -142,6 +181,10 @@ class KansasDatedSavingsWorkbookTests(TestCase):
                 'precision-half-cent': fixture('Single', employee=1, employer=1),
                 'precision-below-half-cent': fixture('Single', employee=1, employer=1),
                 'wrong-price-grid': fixture('Single', employee=7_986.71, employer=7_986.71),
+                'confirmed-cents-single': fixture('Single', 2201),
+                'confirmed-cents-joint': fixture('Joint', 2201),
+                'wrong-confirmed-wage': fixture('Single'),
+                'inconsistent-owner-split': fixture('Joint'),
             }
             cases['florida-control']['Inputs']['F136'] = 'FL'
             cases['precision-half-cent']['Inputs']['F14'] = .005
@@ -149,6 +192,14 @@ class KansasDatedSavingsWorkbookTests(TestCase):
             cases['wrong-price-grid']['Inputs']['F14'] = .0777835929938603
             cases['wrong-owner']['State Details']['F35'] = 62
             cases['wrong-retirement-date']['Inputs']['F10'] = 65
+            cases['confirmed-cents-single']['Inputs']['F12'] = 96_000.01
+            cases['confirmed-cents-single']['State Details']['F32'] = 98_880.01
+            cases['confirmed-cents-joint']['Inputs']['F12'] = 150_000.01
+            cases['confirmed-cents-joint']['State Details']['F32'] = 92_700.01
+            cases['wrong-confirmed-wage']['Inputs']['F12'] = 96_000.01
+            cases['wrong-confirmed-wage']['State Details']['F32'] = 98_880.02
+            cases['inconsistent-owner-split']['Inputs'].update(F12=150_000.01, F126=.5)
+            cases['inconsistent-owner-split']['State Details'].update(F32=77_250.01, F36=77_250.01)
             with ZipFile(source) as archive:
                 self.assertNotIn('xl/vbaProject.bin', archive.namelist())
             with Workbook(source) as workbook:

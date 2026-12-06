@@ -7,7 +7,7 @@ independent expected values while the candidate remains guarded.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
@@ -17,6 +17,7 @@ import json
 from math import isfinite
 import os
 from pathlib import Path
+from struct import pack
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -36,7 +37,7 @@ from prepare_native_cache import prepare_cache_copy
 from risk_engine.annual import SHORTFALL, reconcile
 from risk_engine.native_annual import NativeAnnualModel, price_path
 from risk_engine.native_paths import NativeReturnModel
-from risk_engine.paths import Guardrail, RiskInputs
+from risk_engine.paths import Guardrail, ReturnPath, RiskInputs
 from risk_engine.report import _first_shortfall, _outcome, _representative_trials
 from risk_engine.scenario import (
     Scenario, load_scenario, load_state_runtime_scenario, read_filing_candidate_scenario, validate_native_state_policy_format,
@@ -301,7 +302,53 @@ def _funding_row(code, annual, path, context):
     return (*fields, context)
 
 
-def build_captures(calendar, settings, end_age, context, timestamp, progress=print):
+class MarketTapeReceipt:
+    """Fingerprint the typed account returns and CPI factors priced in each outcome."""
+
+    def __init__(self) -> None:
+        """Keep both leg digests by their saved capture position."""
+        self._legs: dict[int, tuple[bytes, bytes]] = {}
+
+    def record(
+        self, index: int, code: int, price_tape: Sequence[tuple[int, float]], market: ReturnPath,
+    ) -> None:
+        """Include the stored position, trial code, calendar year and horizon."""
+        if index in self._legs:
+            raise ValueError('A market tape already exists for this capture position.')
+        header = pack('!III', index, code, len(price_tape))
+        account_returns = sha256(header)
+        inflation = sha256(header)
+        for (year, cpi), rates in zip(price_tape, market, strict=True):
+            if len(rates) != 4 or not all(isfinite(rate) for rate in rates):
+                raise ValueError('The market tape needs four finite account returns per year.')
+            if not isfinite(cpi) or cpi <= 0:
+                raise ValueError('The market tape needs a positive finite CPI factor per year.')
+            # Both IEEE representations of zero price a zero return.
+            account_returns.update(pack('!I4d', year, *(rate or 0.0 for rate in rates)))
+            inflation.update(pack('!Id', year, cpi))
+        self._legs[index] = (account_returns.digest(), inflation.digest())
+
+    def fingerprints(self, outcomes: int) -> dict[str, str]:
+        """Hash every leg in its saved order, independently of calculation order."""
+        positions = range(outcomes)
+        if outcomes < 1 or self._legs.keys() != set(positions):
+            raise ValueError('Market tapes must cover every saved outcome exactly once.')
+        account_returns = sha256(b'account-returns-v1\0')
+        inflation = sha256(b'cumulative-cpi-v1\0')
+        for position in positions:
+            return_leg, inflation_leg = self._legs[position]
+            account_returns.update(return_leg)
+            inflation.update(inflation_leg)
+        return {
+            'return_tape_sha256': account_returns.hexdigest(),
+            'inflation_tape_sha256': inflation.hexdigest(),
+        }
+
+
+def build_captures(
+    calendar: NativeAnnualModel, settings: RunSettings, end_age: int, context: str, timestamp: float,
+    progress: Callable[[str], None] | None = print, *, tape: MarketTapeReceipt | None = None,
+) -> dict[str, dict[str, object]]:
     """Capture each paired path, required stress and ranked funding ledger."""
     scenario = calendar.scenario
     base_rate = scenario.inputs[14]
@@ -331,6 +378,8 @@ def build_captures(calendar, settings, end_age, context, timestamp, progress=pri
     primary, secondary, outcomes = {}, {}, []
     def capture(index, code, annual, market, **kwargs):
         path = annual.run(market, audit=True, **kwargs)
+        if tape is not None:
+            tape.record(index, code, tuple((period.sheet.year, period.cpi) for period in annual.periods), market)
         _stored_row(primary, trial.FIRST + index, _trial_row(code, annual, path, context, timestamp))
         return path
 
@@ -479,7 +528,8 @@ def compare_filing_candidate(source: Path, destination: Path, executable: str, t
             stress_receipt = reconcile(model, model.run(model.baseline_returns, audit=True))
 
         # Use a hash for context comparisons and omit clock-dependent capture dates.
-        captures = build_captures(model, base.settings, end_age, base.context_sha256, timestamp=0)
+        tape = MarketTapeReceipt()
+        captures = build_captures(model, base.settings, end_age, base.context_sha256, timestamp=0, tape=tape)
         rows = captures[trial.SHEET]
         date_column = get_column_letter(trial.FIELDS.index('Refresh date') + 2)
         expected_trials = 2 * base.settings.count + 33
@@ -494,9 +544,11 @@ def compare_filing_candidate(source: Path, destination: Path, executable: str, t
             'seed': base.settings.seed,
             'base_end_age': end_age,
             'stress_end_age': horizon,
+            'base_years': baseline_receipt['years'],
             'base_values_compared': baseline_receipt['values_compared'],
             'stress_values_compared': stress_receipt['values_compared'],
             'trial_count': expected_trials,
+            **tape.fingerprints(expected_trials),
             'cells': {
                 trial.SHEET: rows,
                 funding_paths.DATA_SHEET: captures[funding_paths.DATA_SHEET],
