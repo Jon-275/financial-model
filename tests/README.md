@@ -13,6 +13,20 @@ python3 -m pip install -r tools/requirements.txt
 git config --local core.hooksPath .githooks
 ```
 
+## Check documentation changes
+
+A pull request that only adds or edits the tested Markdown guides and
+development notes runs the documentation tests under the required
+`Workbook checks` result. Local links, glossary terms, and the workbook
+example are checked. Workbook code, tests, workflows, release files, and
+other changes run all 24 workbook jobs on the verified test merge.
+A checkout that fails to match the GitHub event fails the required
+result before any of the full workbook jobs start.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_docs_and_glossary test_workbook_ci_scope
+```
+
 ## Audit the released workbook
 
 Use the read-only audit for the published v1.6.0 workbook with the Texas Single example. It checks the workbook and VBA fingerprints, verifies that all saved trials are current, recomputes the three fixed-path ranks, and checks paired spending cuts against the saved paths.
@@ -59,6 +73,12 @@ python3 tools/package_model.py workbook/build-template.xlsx "$workbook_dir/plan.
 ```
 
 On Plan Inputs, select MO and Single or Joint in any scenario. Enter the owner brokerage values and cost bases on State Details in the same scenario column. Save the workbook and run `python3 tools/missouri_brokerage_intake.py "$workbook_dir/intake.xlsx"`. The command checks the amounts against Plan Inputs and identifies the entry to correct. This preview holds the Missouri base projection and market risk until the shared model can price each owner's transactions.
+
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_owned_brokerage_annual` to exercise the next shared calculation step. A fictional federal-only, zero-liability Joint plan compares an exact account exhaustion point with the adjacent cents. It traces each owner's sale, cost basis, closing balance, and the household federal loss carry through the regular annual path and the same path with changed market returns. Missouri tax, owner-level Traditional withdrawals, and the workbook runner require separate verification.
+
+The same check compares an 87-year ordinary and seeded market path to an independent exact balance calculation. It also checks both sides of an owner's final spendable cent after 43 years, including small signed returns. Repeating proportional cost basis and its effect on taxable gains still require separate proof before expanding coverage.
+
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_shared_missouri_owned_quote` for the private 2027 Missouri Single and Joint quote. It applies the forecast chart to confirmed ordinary income. Each brokerage sale recovers its cost basis, so the quoted tax stays fixed over the entire withdrawal range. The Joint case checks both adjacent cash cents and the second owner's sale. Both workbook views remain gated until the shared calculation also covers the required owner, gain and retirement cases.
 
 The earlier Texas annual preview is a calculation workbook without a macro. Use it to reproduce the annual and live-trial comparison against the earlier CA/FL preview. Build both from the same fictional template.
 
@@ -853,6 +873,18 @@ GitHub recalculates sample plans in LibreOffice and compares them with expected 
 
 Open a pull request into `main`. **Workbook checks**, **Greptile Review**, **Gemini Review** and **drift / Repository drift check** must pass on the latest commit. Address every open review thread before merging. [Branch rules](https://github.com/Jon-275/financial-model/rules)
 
+Keep the PR up to date with `main` and check the tested commit and tree
+in the workbook run summary. Submit one full workbook run at a time.
+Reuse a passing result while GitHub accepts it for the same candidate.
+If that candidate encounters a transient runner failure, retry just the
+failed jobs with `gh run rerun RUN_ID --failed`. Use
+`python3 tools/workbook_ci_receipt.py RUN_ID` to report runner-minutes
+for each attempt. Queue time is separate.
+
+Pushes to `main` run the guides, tracked workbook and published example
+smoke tests. Run the full suite for publication using the
+[release qualification steps](../docs/publishing.md#qualify-the-reviewed-release-source).
+
 ## Use dev-loop during development
 
 Install the pinned dev-loop revision with `uv`. It uses Python 3.12 or later.
@@ -894,6 +926,8 @@ python3 tools/native_bootstrap.py --test-filing-candidate "$scratch/comparison.x
 ```
 
 Use `--pairs 1000` on the first command for the release-size case through age 95.
+
+The JSON records the number of reconciled base years and two fingerprints for the independent trial inputs. Each fingerprint covers the dated values priced in all fixed, flexible, and stress outcomes. The return tape contains four account returns per year. The inflation tape contains the cumulative price index used in the annual cash calculation.
 
 Open only `single-v3-qualification.xlsm` in desktop Excel for Mac. Run market risk, save, and reopen the same workbook. Compare the saved result with the independent reference.
 

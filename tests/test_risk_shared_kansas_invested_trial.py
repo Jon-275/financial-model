@@ -47,7 +47,7 @@ def fixture(inputs: dict, code: int, settings: dict) -> dict:
     """Stage a scoped fictional household and a reproducible seeded market."""
     edits = annual.fixture(inputs)
     edits['Risk_Trials']['B3'] = code
-    edits['Risk_Settings'] = settings
+    edits['Risk_Settings'] = settings.copy()
     edits['Asset_Allocation'] = {**edits['Asset_Allocation'], 'C6': .25}
     return edits
 

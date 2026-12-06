@@ -6,6 +6,7 @@ from types import ModuleType
 from openpyxl.utils.cell import coordinate_from_string
 
 import kansas_annual_preview as annual
+import kansas_dated_savings_workbook
 import kansas_variable_cpi
 from kansas_market_receipt import CPI_MODE
 from native_capture import SIGNATURE
@@ -112,12 +113,16 @@ def _ready(row: int) -> str:
 
 
 def configure_years(model: ModuleType, years: dict[int, KansasWorksheetInputs],
-                    candidates: dict[int, list[str]]) -> None:
+                    candidates: dict[int, list[str]], *, dated_savings: bool = False) -> None:
     """Require the selected path and opening facts before cash and funding run."""
     model.put('Trial_Projection', f'{_PATH_CHECK}4', 'Kansas invested path check', 'header')
     model.put('Trial_Projection', f'{_OPEN_CHECK}4', 'Kansas opening settlement check', 'header')
     model.put('Trial_Funding_Calc', 'DE1', 'Year open for settlement', 'header')
     for row, facts in years.items():
+        if dated_savings and row == annual.FIRST_CASH_ROW:
+            savings = kansas_dated_savings_workbook
+            ready = f'IF({savings.applies()},{savings.TRIAL_READY},TRUE())'
+            facts = replace(facts, supported_items=f'AND({facts.supported_items},{ready})')
         address = f'{_PATH_CHECK}{row}'
         model.put('Trial_Projection', address, _path_check(row), 'note')
         model.put('Trial_Projection', f'{_OPEN_CHECK}{row}', _open_check(row, facts), 'note')
