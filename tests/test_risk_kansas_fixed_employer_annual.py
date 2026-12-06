@@ -122,6 +122,22 @@ class KansasFixedEmployerAnnualTests(TestCase):
             self.assertEqual(pay.traditional_deferral, 6_132.59)
             self.assertEqual(pay.fixed_employer_cents_by_owner, (205_259,))
 
+    def test_refuses_a_projection_phase_from_a_different_retirement_age(self) -> None:
+        """Bind the working year and the first retired year to the active plan."""
+        original = self.scenario(SINGLE)
+        working, retired = original.years
+        stale_age = replace(retired, projection=retired.projection | {'C': 65})
+        cases = (
+            ('earlier retirement', replace(original, inputs=original.inputs | {10: 63})),
+            ('later retirement', replace(original, inputs=original.inputs | {10: 65})),
+            ('stale age', replace(original, years=(working, stale_age))),
+        )
+        for name, source in cases:
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'active retirement age'):
+                KansasDatedSavingsModel(source, year=2027, filing_status='Single', owners=SINGLE,
+                                       full_year_residence=True, standard_deduction=True,
+                                       matching_capital_basis=True)
+
     def test_selected_price_respects_the_fixed_deposit_limit_without_clipping_employer(self) -> None:
         """Keep an unaccepted employee election in cash and withhold a newly ineligible path."""
         owner = replace(SINGLE[0], opening_employer_cents=7_300_000)

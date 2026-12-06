@@ -79,6 +79,9 @@ class KansasDatedSavingsModel(NativeAnnualModel):
         if (self.opening_year != 2026 or not years or years != tuple(range(year, year + len(years)))
                 or tuple(period.sheet.year for period in self.periods if period.working) != (year,)):
             raise ValueError('Use a 2026 opening and one Kansas working year in 2027.')
+        if any(period.age != self.opening_age + step or period.working != (period.age < self.retirement_age)
+               for step, period in enumerate(self.periods, 1)):
+            raise ValueError('Match each Kansas projection phase to the active retirement age and owner age.')
         if (any(period.filing_status != filing_status or period.survivor or period.rmd_divisor or period.sepp_window
                 or any((period.social_security, period.other_income, period.exempt, *period.aca))
                 for period in self.periods)
