@@ -15,10 +15,29 @@ on run argv
             if actionName is "open" then
                 if (count workbooks) is not 0 then error "Use an empty Excel session. The open workbooks were left in place."
                 set priorSecurity to automation security
-                open workbook workbook file name expectedPath update links do not update links read only false ignore read only recommended true add to mru false
-                if automation security is not priorSecurity then error "Excel's automation security setting changed."
+                try
+                    open workbook workbook file name expectedPath update links do not update links read only false ignore read only recommended true add to mru false
+                    if (count workbooks) is not 1 then error "Expected exactly one disposable test workbook."
+                    set book to active workbook
+                    set actualPath to full name of book
+                    if (name of book) is not expectedName or (actualPath is not expectedPath and actualPath is not expectedHfs) then error "Excel opened a different workbook."
+                    if automation security is not priorSecurity then error "Excel's automation security setting changed."
+                    if calculation is not calculation automatic then error "Use the existing Automatic calculation setting for the test."
+                    return "policy-unchanged|" & excelBundle
+                on error originalMessage number originalNumber
+                    try
+                        if (count workbooks) is 1 then
+                            set book to active workbook
+                            set actualPath to full name of book
+                            if (name of book) is expectedName and (actualPath is expectedPath or actualPath is expectedHfs) then close book saving no
+                        end if
+                    on error cleanupMessage
+                        error (originalMessage & " Excel could not close the disposable workbook. " & cleanupMessage) number originalNumber
+                    end try
+                    error originalMessage number originalNumber
+                end try
             end if
-            if (count workbooks) is not 1 then error "Expected exactly one Missouri test workbook."
+            if (count workbooks) is not 1 then error "Expected exactly one disposable test workbook."
             set book to active workbook
             set actualPath to full name of book
             if (name of book) is not expectedName or (actualPath is not expectedPath and actualPath is not expectedHfs) then error "Excel has a different workbook open."
@@ -28,7 +47,6 @@ on run argv
                 return "closed"
             end if
             if calculation is not calculation automatic then error "Use the existing Automatic calculation setting for the test."
-            if actionName is "open" then return "policy-unchanged|" & excelBundle
 
             set planEditor to worksheet "Plan Inputs" of book
             set riskData to worksheet "Risk_Data" of book
