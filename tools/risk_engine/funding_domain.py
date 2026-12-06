@@ -3,11 +3,10 @@
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from decimal import Decimal
-from fractions import Fraction
 from functools import cache
 from typing import Literal
 
-from .cash_precision import decimal_sum
+from .cash_precision import decimal_product, decimal_sum
 
 Money = float | Decimal
 
@@ -54,7 +53,7 @@ def _after_tax(pre_tax: Money, tax: Money, credit: Money) -> Money:
 def _last_cent(draw: Money) -> int:
     """Return the largest cent request within the supplied balance."""
     if isinstance(draw, Decimal):
-        return int(Fraction(draw) * 100)
+        return int(decimal_product(draw, Decimal(100)))
     return int(Decimal(str(draw)) * 100)
 
 
@@ -166,7 +165,7 @@ def select_funding_cent(
     # Include exact exhaustion when one or more balances contain a fractional cent.
     best_draw = amount(best_tick)
     for point, margin in endpoint_margins.items():
-        if (margin, -point) > (best_margin, -best_draw):
+        if margin > best_margin or margin == best_margin and point < best_draw:
             best_draw, best_margin = point, margin
     if capacity > amount(final_cent):
         final_margin = quote_draw(capacity).margin
