@@ -68,6 +68,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_risk_*.py'
           python -m unittest discover -s tests -p 'test_native_*.py'
+          python -m unittest discover -s tests -p 'test_shared_state_mac.py'
           python -m unittest discover -s tests -p 'test_macro_runner_contract.py'
           python -m unittest discover -s tests -p 'test_report_structure.py'
           python -m unittest discover -s tests -p 'test_prepare_example_pdf.py'
