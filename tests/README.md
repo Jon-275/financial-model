@@ -19,8 +19,9 @@ A pull request that only adds or edits the tested Markdown guides and
 development notes runs the documentation tests under the required
 `Workbook checks` result. Local links, glossary terms, and the workbook
 example are checked. Workbook code, tests, workflows, release files, and
-other changes run all workbook jobs. The full suite also runs when the PR
-diff cannot be verified, on pushes to main, and on manual runs.
+other changes run all 24 workbook jobs on the verified test merge.
+A checkout that fails to match the GitHub event fails the required
+result before any of the full workbook jobs start.
 
 ```sh
 PYTHONPATH=tools:tests python3 -m unittest test_docs_and_glossary test_workbook_ci_scope
@@ -869,6 +870,18 @@ The v4 compatibility tests load the workbook from the pinned v1.2.0 release comm
 GitHub recalculates sample plans in LibreOffice and compares them with expected results. A failure lists the command and case. Follow the separate annual review for tax changes. [Workbook checks workflow](../.github/workflows/workbook-checks.yml) · [Annual tax review](../docs/annual-tax-review.md)
 
 Open a pull request into `main`. **Workbook checks**, **Greptile Review**, **Gemini Review** and **drift / Repository drift check** must pass on the latest commit. Address every open review thread before merging. [Branch rules](https://github.com/Jon-275/financial-model/rules)
+
+Keep the PR up to date with `main` and check the tested commit and tree
+in the workbook run summary. Submit one full workbook run at a time.
+Reuse a passing result while GitHub accepts it for the same candidate.
+If that candidate encounters a transient runner failure, retry just the
+failed jobs with `gh run rerun RUN_ID --failed`. Use
+`python3 tools/workbook_ci_receipt.py RUN_ID` to report runner-minutes
+for each attempt. Queue time is separate.
+
+Pushes to `main` run the guides, tracked workbook and published example
+smoke tests. Run the full suite for publication using the
+[release qualification steps](../docs/publishing.md#qualify-the-reviewed-release-source).
 
 ## Use dev-loop during development
 

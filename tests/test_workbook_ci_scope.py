@@ -9,10 +9,11 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from test_docs_and_glossary import ALL_DOCS
-from workbook_ci_scope import markdown_blob_ids, route
+from workbook_ci_scope import markdown_blob_ids, release_candidate, route
 
 
 BASE, HEAD, MERGE = '1' * 40, '2' * 40, '3' * 40
+TREE = '4' * 40
 MERGE_PARENTS = f'{MERGE} {BASE} {HEAD}\n'.encode()
 
 
@@ -119,3 +120,39 @@ class WorkbookCiScopeTests(TestCase):
                 with self.subTest(blob=blob[-24:], object_id=object_id):
                     self.assertEqual(self.classify(diff, contents={object_id: blob}), 'full')
         self.assertEqual(self.classify(diff, contents={'b' * 40: 'One–two.\n'.encode()}), 'docs')
+
+
+class WorkbookCiCandidateTests(TestCase):
+    def test_release_records_the_requested_commit_under_main(self) -> None:
+        """Use the older reviewed source's tree when main has advanced."""
+        environment = {
+            'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/main',
+            'GITHUB_SHA': MERGE, 'WORKBOOK_RELEASE_SOURCE': BASE,
+        }
+        with patch('workbook_ci_scope.git_output', side_effect=(
+            MERGE.encode(), BASE.encode(), b'', TREE.encode(),
+        )) as git:
+            self.assertEqual(release_candidate(environment), {'tested_sha': BASE, 'tree': TREE})
+            self.assertEqual(git.call_args_list[2].args, ('merge-base', '--is-ancestor', BASE, MERGE))
+            git.assert_called_with('show', '-s', '--format=%T', BASE)
+        for overrides in (
+            {'GITHUB_REF': 'refs/heads/release-candidate'},
+            {'WORKBOOK_RELEASE_SOURCE': 'main'},
+            {'WORKBOOK_RELEASE_SOURCE': ''},
+        ):
+            with self.subTest(overrides=overrides):
+                with self.assertRaisesRegex(ValueError, 'protected main'):
+                    release_candidate({**environment, **overrides})
+        with patch('workbook_ci_scope.git_output', return_value=HEAD.encode()):
+            with self.assertRaisesRegex(ValueError, 'dispatch commit'):
+                release_candidate(environment)
+        with patch('workbook_ci_scope.git_output', side_effect=(
+            MERGE.encode(), BASE.encode(), CalledProcessError(1, 'git'),
+        )):
+            with self.assertRaisesRegex(ValueError, 'ancestor'):
+                release_candidate(environment)
+
+    def test_other_events_have_no_full_candidate(self) -> None:
+        """Never allow a main push or unsupported event into the full workflow."""
+        with self.assertRaisesRegex(ValueError, 'unsupported workbook event'):
+            release_candidate({'GITHUB_EVENT_NAME': 'push'})
