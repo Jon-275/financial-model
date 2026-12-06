@@ -5,6 +5,7 @@ from decimal import Decimal
 from unittest import TestCase
 
 from filing_profile import PROFILE_ROW
+from payroll_policy import PayrollEarnerRequest, quote_payroll_return
 from published_tax import FEDERAL_ORDINARY_RATES_2027
 from risk_engine.funding import FundingInputs, solve_funding
 from risk_engine.missouri_editable_tax import MISSOURI_OWNER_PREVIEW, MissouriAtParFacts
@@ -42,6 +43,18 @@ class SharedMissouriOwnedQuoteTests(TestCase):
             inputs=source.inputs | {25: 12004.01, 51: 12004.01, 52: 60_000, 86: 1, 53: 63},
             years=(replace(first, projection=first.projection | {'O': 60_000, 'AW': 63_000}),),
         )
+
+    def test_federal_bracket_source_does_not_admit_missouri_payroll(self) -> None:
+        """Reject a payroll quote for the state whose annual plan is active."""
+        first = self.source.years[0]
+        working = replace(first, projection=first.projection | {'E': 'Working', 'AY': 0})
+        source = replace(self.source, years=(working,))
+        quote = quote_payroll_return(
+            first.year, 'MFJ', PayrollEarnerRequest(gross_cash_wages_cents=0, age_at_year_end=63),
+            spouse=PayrollEarnerRequest(gross_cash_wages_cents=0, age_at_year_end=61),
+        )
+        with self.assertRaisesRegex(ValueError, 'reviewed state'):
+            NativeAnnualModel(source, confirmed_payroll={first.year: quote})
 
     def test_state_bill_moves_the_funded_cent_across_an_owner_exhaustion(self) -> None:
         """Reconcile a nonzero state quote, exact owner draws and annual settlement."""

@@ -1,0 +1,67 @@
+"""Bind accepted payroll amounts to one independent annual cash ledger."""
+
+from dataclasses import dataclass
+from decimal import Decimal, ROUND_HALF_UP
+from typing import TYPE_CHECKING
+
+from payroll_policy import PayrollReturnQuote
+
+if TYPE_CHECKING:
+    from .annual import Period
+
+
+def _cents(value: float) -> int:
+    """Round the workbook's annual synthetic wages to the payroll quote precision."""
+    return int((Decimal(str(value)) * 100).to_integral_value(rounding=ROUND_HALF_UP))
+
+
+@dataclass(frozen=True, slots=True)
+class AnnualPay:
+    """Cash and tax inputs, with deposits classified by account and owner."""
+
+    pre_tax_cash: float
+    federal_income: float
+    federal_compensation: float
+    california_addback: float
+    federal_payroll_tax: float
+    sdi: float
+    traditional_deferral: float
+    employer_match: float
+    hsa_deposit: float
+    workplace_roth: tuple[float, float]
+
+    @classmethod
+    def from_quote(cls, quote: PayrollReturnQuote, period: 'Period', state: str) -> 'AnnualPay':
+        """Apply a published payroll quote only to the same return and earners."""
+        if state not in ('CA', 'FL', 'TX'):
+            raise ValueError('The annual payroll adapter requires a reviewed state.')
+        if (quote.year != period.sheet.year or quote.filing_status != period.filing_status
+                or (quote.primary.california_pit_wages_cents is not None) != (state == 'CA')):
+            raise ValueError('Payroll must match the annual return year, filing status and state.')
+        owners = (quote.primary,) if quote.spouse is None else (quote.primary, quote.spouse)
+        ages = (period.age, period.spouse_age) if period.filing_status == 'MFJ' else (period.age,)
+        if tuple(owner.age_at_year_end for owner in owners) != ages:
+            raise ValueError('Payroll must match the confirmed year-end ages for each active owner.')
+        observed = tuple(earner.gross_cash_wages_cents for earner in owners)
+        expected = tuple(_cents(period.sheet.projection[column]) for column in ('BT', 'BU'))
+        if observed + (0,) * (2 - len(observed)) != expected:
+            raise ValueError('Payroll must match the projected wages for each earner.')
+        contributions = [earner.workplace for earner in owners if earner.workplace is not None]
+        if any(item.committed_additions_cents for item in contributions):
+            raise ValueError('Payroll must classify existing committed contributions before posting them.')
+        federal = sum(earner.federal_income_wages_cents for earner in owners)
+        ordinary = federal - quote.federal_direct_hsa_deduction_cents
+        california = sum(earner.california_pit_wages_cents or 0 for earner in owners)
+        payroll, sdi = quote.federal_payroll_tax_cents, quote.california_sdi_cents
+        by_owner = tuple((earner.workplace.employee_roth_cents if earner.workplace else 0) / 100 for earner in owners)
+        return cls(
+            pre_tax_cash=(quote.net_cash_before_income_taxes_cents + payroll + sdi) / 100,
+            federal_income=ordinary / 100,
+            federal_compensation=federal / 100,
+            california_addback=(california - ordinary) / 100 if state == 'CA' else 0,
+            federal_payroll_tax=payroll / 100, sdi=sdi / 100,
+            traditional_deferral=sum(item.employee_traditional_cents for item in contributions) / 100,
+            employer_match=sum(item.employer_match_cents for item in contributions) / 100,
+            hsa_deposit=sum(earner.hsa.account_contribution_cents for earner in owners if earner.hsa) / 100,
+            workplace_roth=(by_owner[0], by_owner[1] if len(by_owner) == 2 else 0),
+        )
