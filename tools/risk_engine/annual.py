@@ -171,7 +171,7 @@ class AnnualModel:
             if confirmed_payroll.keys() != working_years.keys():
                 raise ValueError('Confirm dated payroll for every working year.')
             self.confirmed_payroll = {
-                year: AnnualPay.from_quote(quote, working_years[year], self.tables.state_policy.jurisdiction)
+                year: AnnualPay.from_quote(quote, working_years[year], scenario.state_policy.jurisdiction)
                 for year, quote in confirmed_payroll.items()
             }
         self.ages = tuple(period.age for period in self.periods)
