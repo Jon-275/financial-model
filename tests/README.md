@@ -13,6 +13,19 @@ python3 -m pip install -r tools/requirements.txt
 git config --local core.hooksPath .githooks
 ```
 
+## Check documentation changes
+
+A pull request that only adds or edits the tested Markdown guides and
+development notes runs the documentation tests under the required
+`Workbook checks` result. Local links, glossary terms, and the workbook
+example are checked. Workbook code, tests, workflows, release files, and
+other changes run all workbook jobs. The full suite also runs when the PR
+diff cannot be verified, on pushes to main, and on manual runs.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_docs_and_glossary test_workbook_ci_scope
+```
+
 ## Audit the released workbook
 
 Use the read-only audit for the published v1.6.0 workbook with the Texas Single example. It checks the workbook and VBA fingerprints, verifies that all saved trials are current, recomputes the three fixed-path ranks, and checks paired spending cuts against the saved paths.
