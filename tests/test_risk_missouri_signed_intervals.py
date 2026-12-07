@@ -132,3 +132,15 @@ class MissouriSignedIntervalsTests(TestCase):
                 with patch.object(intervals, '_tax_segments', return_value=(invalid, *rest)):
                     with self.assertRaisesRegex(ValueError, reason):
                         intervals.select_signed_gain_draw(policy, D(67650), D(67650))
+
+    def test_rejects_an_interval_outside_the_verified_tax_domain(self) -> None:
+        """An inconsistent sale segment must fail before pricing an invalid federal bracket."""
+        joint = self.fixture.case(('45000', '15000'), (('100', '75'), ('100', '75')))
+        for policy, gains, reason in (
+            (self.single('16600.01'), (AffineDollars(0, D('-.02')),), 'positive taxable ordinary income'),
+            (MissouriSignedGainPolicy(joint, self.fixture.joint_year),
+             (AffineDollars(0, D('-.01')), AffineDollars(0, 0)), 'excludes losses for Joint'),
+        ):
+            with self.subTest(reason=reason), patch.object(intervals, '_sales_gain_ranges', return_value=[(0, 2, gains)]):
+                with self.assertRaisesRegex(ValueError, reason):
+                    list(intervals._federal_intervals(policy, 2))

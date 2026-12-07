@@ -99,7 +99,7 @@ def _sales_gain_ranges(
 ) -> Iterator[tuple[int, int, tuple[AffineDollars, ...]]]:
     """Split at first-owner exhaustion and apply each exact opening basis ratio."""
     ownership = policy.case.ownership
-    first_limit = ownership.first_limit
+    first_limit = Fraction(ownership.first_limit)
     cut = affine_cut(0, stop, _DRAW, first_limit)
     for left, right in _ranges(0, stop, (cut,)):
         first = _DRAW if _DRAW.at(left) <= first_limit else AffineDollars(first_limit, 0)
@@ -132,8 +132,10 @@ def _federal_intervals(policy: MissouriSignedGainPolicy, stop: int) -> Iterator[
     standard = AffineDollars(policy._standard, 0)
     owner_income = tuple(AffineDollars(owner.ordinary_income, 0) for owner in policy.case.owners)
     ordinary_income = sum(owner_income, start=_ZERO)
-    loss_limit = _LOSS_LIMIT.copy_negate()
+    loss_limit = -Fraction(_LOSS_LIMIT)
     for first, after, owner_gains in _sales_gain_ranges(policy, stop):
+        if len(owner_gains) == 2 and any(min(gain.at(first), gain.at(after - 1)) < 0 for gain in owner_gains):
+            raise ValueError('The approved signed-sale interval excludes losses for Joint owners.')
         signed_gain = sum(owner_gains, start=_ZERO)
         cuts = (affine_cut(first, after, signed_gain, threshold) for threshold in (loss_limit, 0))
         for left, right in _ranges(first, after, cuts):
@@ -144,6 +146,8 @@ def _federal_intervals(policy: MissouriSignedGainPolicy, stop: int) -> Iterator[
             federal_agi = tuple(income + gain for income, gain in zip(owner_income, recorded, strict=True))
             state_adjustments = tuple(gain.scaled(-1) for gain in excluded)
             ordinary_taxable = ordinary_income + (capital - positive) - standard
+            if min(ordinary_taxable.at(left), ordinary_taxable.at(right - 1)) <= 0:
+                raise ValueError('The approved signed-sale interval requires positive taxable ordinary income.')
             total_taxable = ordinary_taxable + positive
             floors = {*ordinary_floors[1:], *gain_floors[1:]}
             bands = (affine_cut(left, right, amount, floor, inclusive=True)
@@ -200,8 +204,8 @@ def certify_signed_gain_tax(policy: MissouriSignedGainPolicy) -> SignedTaxCertif
         next_cent = segment.stop
         for cent in {segment.start, segment.stop - 1}:
             actual = policy.quote(_cent_amount(cent))
-            if (segment.federal_tax.at(cent) != actual.federal_tax
-                    or segment.state_tax.at(cent) != actual.state_tax):
+            if (segment.federal_tax.at(cent) != Fraction(actual.federal_tax)
+                    or segment.state_tax.at(cent) != Fraction(actual.state_tax)):
                 raise ValueError('A signed-gain interval differs from the point quote.')
     if next_cent != stop:
         raise ValueError('Signed-gain intervals must cover every whole cent exactly once.')
