@@ -2,7 +2,7 @@ name: Financial model CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'integration/**']
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
@@ -80,6 +80,9 @@ jobs:
         run: |
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             printf '%s\n' 'route=full' >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_BASE_REF" == integration/* ]]; then
+            # Integration PRs run three core jobs; the integration-to-main PR runs all 24.
+            printf '%s\n' 'route=integration' >> "$GITHUB_OUTPUT"
           else
             old_workflow=$(git rev-parse "$PR_BASE_SHA:.github/workflows/workbook-checks.yml")
             if [[ "$old_workflow" == f31b867108ee39f69145138c51732cc88d370070 ]]; then
@@ -184,7 +187,7 @@ jobs:
 
   structure_and_reports:
     needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
+    if: ${{ contains(fromJSON('["full", "integration"]'), needs.scope.outputs.route) }}
     name: Workbook structure and reports
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -246,7 +249,7 @@ jobs:
   # Keep the longer Calc checks within the existing job deadlines.
   published_workbook_calc:
     needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
+    if: ${{ contains(fromJSON('["full", "integration"]'), needs.scope.outputs.route) }}
     name: Workbook calculations and report compatibility
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -889,7 +892,7 @@ jobs:
 
   six_state_active:
     needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
+    if: ${{ contains(fromJSON('["full", "integration"]'), needs.scope.outputs.route) }}
     name: Active six-state workbook
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -925,8 +928,9 @@ jobs:
           python tests/one_time_expense_acceptance.py "$RISK_TEST_WORKBOOK"
 
   workbook:
-    # Keep this check name stable for the main branch ruleset.
-    name: ${{ github.event_name == 'pull_request' && 'Workbook checks' || 'Release workbook qualification' }}
+    # Keep these check names stable for the branch rulesets. Integration PRs use their own
+    # name, so a PR retargeted to main without a new run never shows a 'Workbook checks' pass.
+    name: ${{ github.event_name != 'pull_request' && 'Release workbook qualification' || (startsWith(github.base_ref, 'integration/') && 'Integration workbook checks' || 'Workbook checks') }}
     needs:
       - scope
       - structure_and_reports
@@ -994,6 +998,12 @@ jobs:
                         and all($jobs[]; .result == "skipped")
                   elif $route == "full" then ($source.focused_check // "") == ""
                         and all($jobs[]; .result == "success")
+                  elif $route == "integration" then $event == "pull_request"
+                        and ($source.focused_check // "") == ""
+                        and all($jobs | to_entries[];
+                              if .key == "structure_and_reports" or .key == "published_workbook_calc"
+                                 or .key == "six_state_active"
+                              then .value.result == "success" else .value.result == "skipped" end)
                   else false end
           ' <<< "$CHECK_RESULTS" > /dev/null; then
             echo '::error::The checks for the selected workbook route did not pass.'
