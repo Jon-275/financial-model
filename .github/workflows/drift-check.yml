@@ -16,6 +16,6 @@ concurrency:
 
 jobs:
   drift:
-    uses: Jon-275/dev-loop/.github/workflows/drift-check.yml@59714a76d9919c544151806e15c3cae6854a9a79
+    uses: Jon-275/dev-loop/.github/workflows/drift-check.yml@48e3ed7581be038dc700e461b5082390190a6666 # v0.15.0
     with:
-      devloop: git+https://github.com/Jon-275/dev-loop@59714a76d9919c544151806e15c3cae6854a9a79
+      devloop: git+https://github.com/Jon-275/dev-loop@48e3ed7581be038dc700e461b5082390190a6666 # v0.15.0
