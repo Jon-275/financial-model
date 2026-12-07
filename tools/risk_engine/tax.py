@@ -148,6 +148,8 @@ class _Brackets:
         """Price a validated exact rate chart without binary cumulative bases."""
         floors = tuple(Decimal(str(floor)) for floor in self.floors)
         band = bisect_right(floors, amount) - 1
+        if band < 0:
+            raise ValueError("Decimal taxable income is below the first bracket floor.")
         width = (decimal_sum(upper, lower.copy_negate())
                  for lower, upper in zip(floors[:band + 1], (*floors[1:band + 1], amount), strict=True))
         return decimal_sum(*(decimal_product(rate, part) for rate, part in zip(rates[:band + 1], width, strict=True)))

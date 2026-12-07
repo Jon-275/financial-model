@@ -84,12 +84,15 @@ class PayrollEarnerRequest:
     Employer HSA contributions and salary reductions belong to the employee
     who owns the HSA. Other payroll adjustments, cross-spouse employer HSA
     funding and unclassified 401(k) additions are outside scope.
+    Supply an explicit year-end age when an annual ledger needs to bind an
+    earner who has no workplace or HSA request.
     """
 
     gross_cash_wages_cents: int
     workplace: WorkplaceContributionRequest | None = None
     hsa: HSAContributionRequest | None = None
     california_match_sdi: CaliforniaMatchSDI | None = None
+    age_at_year_end: int | None = None
 
     def __post_init__(self) -> None:
         gross = self.gross_cash_wages_cents
@@ -97,6 +100,8 @@ class PayrollEarnerRequest:
             raise ValueError("Gross cash wages must be nonnegative whole cents.")
         if self.california_match_sdi is not None and not isinstance(self.california_match_sdi, CaliforniaMatchSDI):
             raise ValueError("California employer match SDI treatment must be confirmed.")
+        if self.age_at_year_end is not None and (type(self.age_at_year_end) is not int or self.age_at_year_end < 0):
+            raise ValueError("Confirm the owner's year-end age in whole years.")
         workplace, hsa = self.workplace, self.hsa
         if workplace is not None:
             if workplace.available_pay_cents > gross:
@@ -105,8 +110,18 @@ class PayrollEarnerRequest:
                 raise ValueError("Classify other workplace additions before using them in payroll.")
         if hsa is not None and hsa.eligible_payroll_cents > gross:
             raise ValueError("Eligible HSA payroll cannot exceed gross cash wages.")
-        if workplace is not None and hsa is not None and workplace.age_at_year_end != hsa.age_at_year_end:
+        age = self.confirmed_age_at_year_end
+        if any(item is not None and item.age_at_year_end != age for item in (workplace, hsa)):
             raise ValueError("The contribution requests must use the same owner and year-end age.")
+
+    @property
+    def confirmed_age_at_year_end(self) -> int | None:
+        """Preserve an explicit owner age or the agreed age on the contribution records."""
+        if self.age_at_year_end is not None:
+            return self.age_at_year_end
+        if self.workplace is not None:
+            return self.workplace.age_at_year_end
+        return self.hsa.age_at_year_end if self.hsa is not None else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +138,7 @@ class PayrollEarnerQuote:
     wage_cash_before_taxes_cents: int
     workplace: WorkplaceContributionQuote | None
     hsa: HSAContributionQuote | None
+    age_at_year_end: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,6 +206,7 @@ def _quote_earner(
         wage_cash_before_taxes_cents=gross - hsa_payroll - employee_deferrals,
         workplace=workplace,
         hsa=accepted_hsa,
+        age_at_year_end=request.confirmed_age_at_year_end,
     )
 
 
@@ -207,6 +224,8 @@ def quote_payroll_return(
     For Joint HSA calculations, supply both owners' eligibility facts even
     when only one contributes. Direct HSA is applied to household cash
     and federal AGI once. The receipt leaves that adjustment visible.
+    A 2027 federal-only quote can retain a confirmed fixed employer deposit
+    for the common year-end posting when no HSA or workplace Roth is modeled.
     """
     schedule = published_payroll(year)
     if filing_status not in ("Single", "MFJ"):
@@ -215,6 +234,13 @@ def quote_payroll_return(
         raise ValueError("A Joint quote requires both earners' facts. Use zero pay for a nonworking spouse.")
     if type(california) is not bool:
         raise ValueError("Confirm whether California SDI applies to these covered wages.")
+
+    requests = (primary,) if spouse is None else (primary, spouse)
+    workplaces = tuple(earner.workplace for earner in requests if earner.workplace is not None)
+    if any(item.fixed_employer_traditional_cents is not None for item in workplaces):
+        if (year != 2027 or california or any(earner.hsa is not None for earner in requests)
+                or any(item.roth_requested_cents for item in workplaces)):
+            raise ValueError("Confirmed fixed employer deposits require a verified annual posting.")
 
     primary_hsa = spouse_hsa = None
     if spouse is not None and (primary.hsa is not None or spouse.hsa is not None):

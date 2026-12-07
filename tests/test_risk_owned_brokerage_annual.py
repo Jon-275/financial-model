@@ -1,5 +1,6 @@
 """Tie each selected brokerage sale and cost basis to its shared annual owner."""
 
+from collections.abc import Iterator
 from dataclasses import replace
 from decimal import Decimal, localcontext
 from fractions import Fraction
@@ -62,6 +63,26 @@ class OwnedBrokerageAnnualTests(TestCase):
     def setUpClass(cls) -> None:
         """Share the same protected fictional plan across the common caller checks."""
         cls.scenario = scenario()
+
+    def test_owned_market_path_consumes_a_sized_iterable_once(self) -> None:
+        """Keep every projected year when the return path can be read only once."""
+        class SinglePassPath:
+            """Provide the required length without replaying the return rows."""
+
+            def __init__(self) -> None:
+                """Use the same returns as the repeatable reference path."""
+                self._rows = iter(ZERO)
+
+            def __len__(self) -> int:
+                """Report the number of supplied projection years."""
+                return len(ZERO)
+
+            def __iter__(self) -> Iterator[tuple[float, ...]]:
+                """Return the same iterator on every call."""
+                return self._rows
+
+        model = NativeAnnualModel(self.scenario)
+        self.assertEqual(model.run(SinglePassPath(), audit=True), model.run(ZERO, audit=True))
 
     def test_funds_the_earliest_fractional_exhaustion_before_the_next_cent(self) -> None:
         """Independently enumerate legal request amounts and check the prior cent."""
