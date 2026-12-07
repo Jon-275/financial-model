@@ -307,12 +307,14 @@ class WorkbookCiMigrationTests(TestCase):
             self.assertFalse(passes(expected, route_name='full'))
 
     def test_integration_route_is_selected_by_the_base_branch(self) -> None:
-        """Only PRs into integration branches take the integration route, after the dispatch check."""
+        """Integration PRs take their own route and check name, so a retargeted PR never passes main."""
         workflow = (ROOT / WORKFLOW).read_text(encoding='utf-8')
         self.assertIn("branches: [main, 'integration/**']", workflow)
         integration = workflow.index('elif [[ "$GITHUB_BASE_REF" == integration/* ]]; then')
         dispatch = workflow.index("printf '%s\\n' 'route=full' >> \"$GITHUB_OUTPUT\"")
         self.assertLess(dispatch, integration)
+        self.assertIn("|| (startsWith(github.base_ref, 'integration/') && 'Integration workbook checks' "
+                      "|| 'Workbook checks') }}", workflow)
         for job in ('structure_and_reports', 'published_workbook_calc', 'six_state_active'):
             with self.subTest(job=job):
                 self.assertIn(f"  {job}:\n    needs: scope\n    if: ${{{{ contains(fromJSON('[\"full\", "

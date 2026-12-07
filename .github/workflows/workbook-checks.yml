@@ -928,8 +928,9 @@ jobs:
           python tests/one_time_expense_acceptance.py "$RISK_TEST_WORKBOOK"
 
   workbook:
-    # Keep this check name stable for the main branch ruleset.
-    name: ${{ github.event_name == 'pull_request' && 'Workbook checks' || 'Release workbook qualification' }}
+    # Keep these check names stable for the branch rulesets. Integration PRs use their own
+    # name, so a PR retargeted to main without a new run never shows a 'Workbook checks' pass.
+    name: ${{ github.event_name != 'pull_request' && 'Release workbook qualification' || (startsWith(github.base_ref, 'integration/') && 'Integration workbook checks' || 'Workbook checks') }}
     needs:
       - scope
       - structure_and_reports
