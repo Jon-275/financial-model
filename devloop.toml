@@ -11,7 +11,7 @@ skills_targets = [".agents/skills"]
 commit_attribution = false
 
 [skills]
-include = ["devloop-setup", "session-start"]
+include = ["devloop-setup", "lessons-intake", "session-start"]
 project = "devloop/skills"
 
 [changelog]

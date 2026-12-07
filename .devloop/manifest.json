@@ -1,6 +1,7 @@
 {
   "files": [
     ".agents/skills/devloop-setup/SKILL.md",
+    ".agents/skills/lessons-intake/SKILL.md",
     ".agents/skills/planner-pr-workflow/SKILL.md",
     ".agents/skills/session-start/SKILL.md"
   ]
