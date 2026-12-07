@@ -48,6 +48,4 @@ def post_signed_gain_draw(
     ownership = policy.case.ownership
     securities = ownership.post(quote.sales, security_return, _ZERO)
     surplus = max(_ZERO, margin)
-    cash = tuple(surplus if position == ownership.deposit_owner else _ZERO
-                 for position in range(1, len(ownership.accounts) + 1))
-    return SignedGainPosting(draw, securities, cash)
+    return SignedGainPosting(draw, securities, ownership.cash_allocation(surplus))

@@ -47,10 +47,12 @@ class State:
     conversion_history: list = field(default_factory=list)
     brokerage_ownership: BrokerageOwnership | None = None
     first_workplace_roth_year: tuple[int | None, int | None] | None = None
+    brokerage_cash_by_owner: tuple[Decimal, ...] = ()
 
     @property
     def balance(self):
-        return self.taxable + self.traditional + sum(self.roth) + self.hsa
+        invested = self.taxable + self.traditional + sum(self.roth) + self.hsa
+        return invested + float(decimal_sum(*self.brokerage_cash_by_owner)) if self.brokerage_cash_by_owner else invested
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,6 +108,7 @@ class YearResult:
     real_cut: float
     audit: dict | None = None
     brokerage: BrokeragePosting | None = None
+    brokerage_cash_by_owner: tuple[Decimal, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,6 +142,7 @@ class _CashSettlement:
     brokerage_basis_removed: float | None = None
     state_income: tuple[Money, Money] | None = None
     brokerage_sales: tuple[BrokerageSale, ...] = ()
+    hold_brokerage_cash: bool = False
 
 
 class AnnualModel:
@@ -186,12 +190,17 @@ class AnnualModel:
             if (tuple(row.year for row in scenario.years) != (facts.year,)
                     or scenario.opening_projection['B'] != facts.year - 1):
                 raise ValueError('Use one Missouri cash year and its matching opening year.')
-            if type(scenario.tax.get('B219')) not in (int, float) or scenario.tax['B219'] != 1:
-                raise ValueError('Use the dated federal schedule for the Missouri estimate year.')
-            return TaxTables.from_cells(scenario.tax, state_policy=FLORIDA_POLICY)
+            return self._missouri_federal_tables(scenario)
         if scenario.missouri_at_par is not None:
             raise ValueError('Missouri owner facts require the Missouri preview policy.')
         return TaxTables.from_cells(scenario.tax, state_policy=scenario.state_policy)
+
+    @staticmethod
+    def _missouri_federal_tables(scenario: Scenario) -> TaxTables:
+        """Read the shared dated federal schedule for a separately quoted Missouri bill."""
+        if type(scenario.tax.get('B219')) not in (int, float) or scenario.tax['B219'] != 1:
+            raise ValueError('Use the dated federal schedule for the Missouri estimate year.')
+        return TaxTables.from_cells(scenario.tax, state_policy=FLORIDA_POLICY)
 
     def _fund(self, period: Period, income: TaxInputs, cash: FundingInputs) -> _CashSettlement:
         """Run the released withdrawal search and retain its current tax liability."""
@@ -484,6 +493,9 @@ class AnnualModel:
 
         brokerage = None
         if ownership is not None:
+            if funding.hold_brokerage_cash:
+                state.brokerage_cash_by_owner = ownership.cash_allocation(Decimal(str(deposit)))
+                deposit = Decimal(0)
             brokerage = ownership.post(funding.brokerage_sales, rates[0], Decimal(str(deposit)))
             state.brokerage_ownership = replace(ownership, accounts=brokerage.closing)
             pool = state.brokerage_ownership.pool
@@ -590,7 +602,7 @@ class AnnualModel:
                         if isinstance(value, Decimal):
                             values[key] = float(value)
         return YearResult(year, p.age, balance / p.cpi, balance, float(shortfall) / p.cpi,
-                          float(shortfall), cut / p.cpi, checks, brokerage)
+                          float(shortfall), cut / p.cpi, checks, brokerage, state.brokerage_cash_by_owner)
 
 
 def reconcile(model, base, *, tolerance=SHORTFALL):

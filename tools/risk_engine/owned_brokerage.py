@@ -99,6 +99,13 @@ class BrokerageOwnership:
             sales.append(BrokerageSale(proceeds, basis_removed))
         return tuple(sales)
 
+    def cash_allocation(self, cash: Decimal) -> tuple[Decimal, ...]:
+        """Assign surplus to its confirmed owner without buying securities."""
+        if not _nonnegative_decimals(cash):
+            raise ValueError('Use a finite nonnegative amount of brokerage cash.')
+        return tuple(cash if position == self.deposit_owner else Decimal(0)
+                     for position in range(1, len(self.accounts) + 1))
+
     def post(self, sales: tuple[BrokerageSale, ...], rate: float, deposit: Decimal) -> BrokeragePosting:
         """Apply return on retained value and then add the explicit owner's deposit."""
         if not _nonnegative_decimals(deposit):

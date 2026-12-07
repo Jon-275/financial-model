@@ -98,8 +98,14 @@ Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_signed_postin
 to verify one private 2027 posting. The check reprices the selected sale,
 applies the market return to the retained securities, and credits any
 surplus to the confirmed owner as separate year-end cash. It records the
-remaining federal long-term loss and any cash shortfall. The common annual
-and workbook runners still need their own verification for these sales.
+remaining federal long-term loss and any cash shortfall.
+
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_signed_annual`
+to verify the same private sale in the common annual cash ledger and
+selected trial. Checks include both Joint owner orders, a falling market,
+an exact Single liquidation, and refusal when the dated facts no longer
+match. The editable workbook and installed market runner need separate
+qualification for these sales.
 
 The earlier Texas annual preview is a calculation workbook without a macro. Use it to reproduce the annual and live-trial comparison against the earlier CA/FL preview. Build both from the same fictional template.
 
