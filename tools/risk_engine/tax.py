@@ -468,6 +468,8 @@ class TaxTables:
         )
         state: StateQuote
         sdi_rate = b(251 if sdi_published else 46) if sdi_year is not None else None
+        if california_exemption is not None and not ca_applies:
+            raise ValueError('The California exemption policy must match the California year and filing status.')
         if ca_applies:
             ca_credit_threshold = b(193 if single else 192)
             if ca_published:
@@ -490,8 +492,6 @@ class TaxTables:
         elif kansas_filers is not None:
             state = KansasQuote(*kansas_filers, policy=self.state_policy)
         else:
-            if california_exemption is not None:
-                raise ValueError('The California exemption policy must match the California year and filing status.')
             state = NoStateIncomeTax(self.state_policy)
         aca_first = 221 if year >= 2027 else 204
         aca_bands = tuple(

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from unittest import TestCase
 
+from risk_engine.california_exemption import CaliforniaExemptionPolicy
 from risk_engine.state_quote import (
     CONTRACT, CaliforniaQuote, KansasFacts, KansasQuote, NoStateIncomeTax, StateQuoteRequest,
 )
@@ -96,6 +97,16 @@ class StateQuoteContractTests(TestCase):
             self.quotes()['KS'].price(request(), detail=False)
         with self.assertRaisesRegex(ValueError, 'requires explicit Kansas income facts'):
             self.years['KS'].evaluate(TaxInputs(50_000.0), 0, 0, 0)
+
+    def test_a_california_credit_is_refused_for_every_other_state(self) -> None:
+        """Kansas, Florida and Texas reject a dated California credit instead of ignoring it."""
+        cells = tax_cells()
+        for policy in (KANSAS_PLANNING_POLICY, FLORIDA_POLICY, TEXAS_POLICY):
+            exemption = CaliforniaExemptionPolicy(2026, 'MFJ', personal=2)
+            with self.subTest(state=policy.jurisdiction), self.assertRaisesRegex(
+                    ValueError, 'California exemption policy must match'):
+                TaxTables.from_cells(cells, state_policy=policy).for_year(
+                    2027, .03, 1.03, 'MFJ', 66, 64, california_exemption=exemption)
 
     def test_kansas_starts_from_federal_agi_less_taxable_social_security(self) -> None:
         """Raising taxable Social Security by a dollar lowers Kansas tax by the marginal rate or less."""
