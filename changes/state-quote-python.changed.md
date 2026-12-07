@@ -1,0 +1,1 @@
+The independent Python calculation prices California, Florida, Texas and Kansas tax through one versioned state quote, so every state uses the same federal facts and the same settlement. No figure changes.

@@ -108,7 +108,7 @@ class OregonCandidatePricer:
             raise ValueError('Oregon candidate pricing requires federal rules for the same filing status.')
         if federal.senior_deduction_count != senior_count:
             raise ValueError('Oregon candidate pricing requires federal rules matching the household age deductions.')
-        if federal._california is not None or federal._sdi_rate is not None:
+        if federal.state.charges_state_tax:
             raise ValueError('Oregon candidate pricing requires federal rules before state charges.')
         if self.income_forecast is None:
             if self.year not in (2026, 2027):
