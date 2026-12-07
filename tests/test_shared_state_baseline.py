@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import math
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
@@ -79,6 +80,14 @@ class DifferenceTests(TestCase):
         value = 9771190.56626902
         self.assertEqual(baseline.differences(self._sheets(BH65=value), self._sheets(BH65=value + 4e-9)), [])
         self.assertEqual(baseline.differences(self._sheets(T7=0.0), self._sheets(T7=5e-8)), [])
+
+    def test_large_values_accept_eight_ulps_and_reject_nine(self) -> None:
+        """Above the absolute floor the allowance is exactly eight units in the last place."""
+        value = 2.0 ** 30
+        step = math.ulp(value)
+        self.assertGreater(step, baseline.ABSOLUTE)
+        self.assertEqual(baseline.differences(self._sheets(BH65=value), self._sheets(BH65=value + 8 * step)), [])
+        self.assertEqual(len(baseline.differences(self._sheets(BH65=value), self._sheets(BH65=value + 9 * step))), 1)
 
     def test_a_cent_or_a_ten_millionth_is_reported_with_its_cell(self) -> None:
         """Any larger change is listed with the sheet, cell and both values."""
