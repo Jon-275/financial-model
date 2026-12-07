@@ -36,7 +36,8 @@ recalculates scenario slot 3 for each state and filing profile in Calc,
 and names every cell that moved by more than the greater of $0.0000001
 and 8 units in the last place. The baseline is a regression check, not
 proof that the figures are right. To record a case again, delete its file
-and the pinned manifest in a reviewed change, then run
+and update `MANIFEST` in `tests/test_shared_state_baseline.py` in the same
+reviewed change, then run
 `PYTHONPATH=tools:tests python3 tests/shared_state_baseline.py --write --commit <sha>`;
 an existing file is never overwritten.
 

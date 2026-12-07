@@ -178,6 +178,9 @@ def differences(expected: Mapping[str, Mapping[str, Value]],
     """Name every cell that was added, removed or changed beyond the tolerance."""
     found: list[str] = []
     for sheet in SHEETS:
+        if sheet not in expected or sheet not in actual:
+            found.append(f'{sheet}: missing from the {"recorded" if sheet not in expected else "recalculated"} figures')
+            continue
         before, after = expected[sheet], actual[sheet]
         for address in sorted(before.keys() | after.keys()):
             old, new = before.get(address), after.get(address)
@@ -199,6 +202,9 @@ def main() -> None:
     arguments = parser.parse_args()
     if arguments.write:
         missing = [case for case in CASES if not path(case).exists()]
+        for case in CASES:
+            if case not in missing:
+                print('kept', path(case).name)
         for name, sheets in capture_all(missing).items():
             case = next(case for case in missing if case.name == name)
             print('wrote', write(case, sheets, commit=arguments.commit))

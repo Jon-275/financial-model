@@ -93,6 +93,12 @@ class DifferenceTests(TestCase):
         self.assertEqual(len(baseline.differences(self._sheets(B5='Funded'), self._sheets(B5='Shortfall'))), 1)
         self.assertEqual(len(baseline.differences(self._sheets(T7=1.0), self._sheets(T7='#N/A'))), 1)
 
+    def test_a_missing_sheet_is_named(self) -> None:
+        """A recalculation without one of the annual sheets is reported, not a KeyError."""
+        recalculated = {name: {} for name in baseline.SHEETS if name != 'Roth_Access'}
+        found = baseline.differences({name: {} for name in baseline.SHEETS}, recalculated)
+        self.assertEqual(found, ['Roth_Access: missing from the recalculated figures'])
+
 
 @skipUnless(baseline.SOFFICE, 'LibreOffice Calc is required to recalculate the release source')
 class RecalculatedBaselineTests(TestCase):
