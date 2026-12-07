@@ -13,6 +13,20 @@ python3 -m pip install -r tools/requirements.txt
 git config --local core.hooksPath .githooks
 ```
 
+## Check documentation changes
+
+A pull request that only adds or edits the tested Markdown guides and
+development notes runs the documentation tests under the required
+`Workbook checks` result. Local links, glossary terms, and the workbook
+example are checked. Workbook code, tests, workflows, release files, and
+other changes run all 24 workbook jobs on the verified test merge.
+A checkout that fails to match the GitHub event fails the required
+result before any of the full workbook jobs start.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_docs_and_glossary test_workbook_ci_scope
+```
+
 ## Audit the released workbook
 
 Use the read-only audit for the published v1.6.0 workbook with the Texas Single example. It checks the workbook and VBA fingerprints, verifies that all saved trials are current, recomputes the three fixed-path ranks, and checks paired spending cuts against the saved paths.
@@ -867,6 +881,18 @@ GitHub recalculates sample plans in LibreOffice and compares them with expected 
 
 Open a pull request into `main`. **Workbook checks**, **Greptile Review**, **Gemini Review** and **drift / Repository drift check** must pass on the latest commit. Address every open review thread before merging. [Branch rules](https://github.com/Jon-275/financial-model/rules)
 
+Keep the PR up to date with `main` and check the tested commit and tree
+in the workbook run summary. Submit one full workbook run at a time.
+Reuse a passing result while GitHub accepts it for the same candidate.
+If that candidate encounters a transient runner failure, retry just the
+failed jobs with `gh run rerun RUN_ID --failed`. Use
+`python3 tools/workbook_ci_receipt.py RUN_ID` to report runner-minutes
+for each attempt. Queue time is separate.
+
+Pushes to `main` run the guides, tracked workbook and published example
+smoke tests. Run the full suite for publication using the
+[release qualification steps](../docs/publishing.md#qualify-the-reviewed-release-source).
+
 ## Use dev-loop during development
 
 Install the pinned dev-loop revision with `uv`. It uses Python 3.12 or later.
@@ -1700,6 +1726,12 @@ PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py ready "$bundle"
 ```
 
 For every case, open its pinned disposable input in isolated Mac Excel, run 1,000 pairs and all 33 stresses, save, close and reopen. Record the selected scenario, state, filing, pair count, seed, current and complete status, outcome count and three ranked IDs as one value per line in `before.txt` and `reopened.txt`. Save the reopened copy as `reopened.xlsm` and record the exact input and saved SHA-256, Excel build and elapsed macro seconds as `input_sha256`, `saved_sha256`, `excel_build` and `seconds` in `native.json`. The audit checks the staged build, reopened values, trial IDs, VBA source, rankings, and independent financial comparison.
+
+For a staged shared-state bundle, the Mac session command performs the run, save and reopen and records those files. Choose a case such as `tx-single` and start with an isolated Excel session with no open workbooks. Run the independent audit as the next step. [Mac session command](shared_state_mac.py)
+
+```sh
+python3 tests/shared_state_mac.py "$bundle" tx-single
+```
 
 ```sh
 PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py audit "$bundle" tx-single

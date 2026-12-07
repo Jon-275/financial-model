@@ -31,7 +31,8 @@ def quote_fields(policy: OregonWorksheetInputs, ref: Callable[[str], str]) -> di
         'federal_agi': ref('AK'), 'federal_income_tax': ref('AN') + '+' + ref('AQ'),
         'filing': ref('F'), 'primary_age': ref('C'), 'spouse_age': ref('D'),
         'primary_blind': 'FALSE()', 'spouse_blind': 'FALSE()',
-        'oregon_agi': ref('AK'), 'oregon_tax': ref('AT'), 'taxable_income': ref('AS'),
+        # Federal AGI still controls the subtraction and exemption tiers.
+        'oregon_agi': f'({ref("AK")})-({ref("AI")})', 'oregon_tax': ref('AT'), 'taxable_income': ref('AS'),
         'standard_deduction': ref('OregonDeduction'), 'eligible_federal_tax': ref('OregonFederal'),
         'federal_subtraction': ref('OregonSubtraction'), 'gross_oregon_tax': ref('OregonGross'),
         'exemption_credit': ref('OregonExemption'),

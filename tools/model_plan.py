@@ -26,6 +26,7 @@ import investment_results
 import start_here
 import funding_search
 import kansas_annual_preview
+import kansas_dated_savings_workbook
 import kansas_invested_live
 import kansas_invested_native
 import kansas_invested_settlement
@@ -842,6 +843,8 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Verify Missouri owner brokerage inputs in a private, macro-free shared workbook.')
     states.add_argument('--test-ordered-oregon-kansas-cash-settlement', action='store_true',
                         help='Review Oregon and Kansas cash and selected trials in one private workbook.')
+    states.add_argument('--test-ordered-kansas-dated-savings', action='store_true',
+                        help='Author a private shared Kansas workbook with one dated payroll year.')
     states.add_argument('--test-ordered-oregon-kansas-live-medicare', action='store_true',
                         help='Add a guarded 2029 Oregon Medicare cash year for Single households.')
     states.add_argument('--test-ordered-oregon-sampled-cpi-comparison', action='store_true',
@@ -903,6 +906,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error('Use the Florida state pilot separately from the Single filing workbook.')
     if (options.test_ordered_inputs or options.test_ordered_inputs_runtime or options.test_state_filing_preview or options.test_state_filing_runtime
             or options.test_texas_annual_preview or options.test_state_catalog_runtime
+            or options.test_ordered_kansas_dated_savings
             or options.test_ordered_state_catalog_runtime
             or options.test_kansas_annual_preview
             or options.test_oregon_annual_preview or options.test_oregon_dated_context
@@ -984,7 +988,8 @@ def main() -> None:
     retirement_source = options.test_ordered_six_state_retirement_native_source or missouri_intake
     stable_parameters = options.test_ordered_six_state_stable_return_source or retirement_source
     native_source = options.test_ordered_six_state_native_source or stable_parameters
-    cash_settlement = options.test_ordered_oregon_kansas_cash_settlement or native_source
+    kansas_dated_savings = options.test_ordered_kansas_dated_savings
+    cash_settlement = options.test_ordered_oregon_kansas_cash_settlement or native_source or kansas_dated_savings
     shared_live_trial = options.test_ordered_oregon_kansas_live_trial or cash_settlement
     sampled_medicare = options.test_ordered_oregon_sampled_cpi_medicare or retirement_source
     shared_medicare = options.test_ordered_oregon_kansas_live_medicare or cash_settlement or sampled_medicare
@@ -1140,7 +1145,9 @@ def main() -> None:
                                                   with_oregon_preview=with_oregon_preview,
                                                   with_shared_kansas=shared_kansas)
     if shared_kansas:
-        kansas_annual_preview.configure_shared(m, invested=invested_kansas_annual)
+        kansas_annual_preview.configure_shared(m, invested=invested_kansas_annual, dated_savings=kansas_dated_savings)
+    if kansas_dated_savings:
+        kansas_dated_savings_workbook.configure_facts(m)
     if shared_kansas_receipt:
         check = cells['Inputs']['B129'][1:]
         put('Inputs', 'B129', f'=IF(AND(EXACT(B136,"KS"),NOT({kansas_market_receipt.SHEET}!$B$3)),'
@@ -1231,7 +1238,8 @@ def main() -> None:
                           with_oregon_full_horizon=with_oregon_full_horizon, with_kansas_trial=with_kansas_trial,
                           with_oregon_ira_credit=ira_credit_preview or common_oregon_cpi, with_kansas_stresses=with_kansas_stresses,
                           with_kansas_native=with_kansas_native, with_shared_kansas_trial=shared_kansas_live,
-                          with_invested_kansas_trial=invested_kansas_trial)
+                          with_invested_kansas_trial=invested_kansas_trial,
+                          with_kansas_dated_savings=kansas_dated_savings)
     if native_oregon:
         oregon_market_workbook.configure(m, wb, oregon_years, END, market_display, ordered=ordered_native,
                                         shared=shared_native, marketplace=marketplace_native,
@@ -1262,7 +1270,8 @@ def main() -> None:
                 annual_end=END, rows=state_catalog.KANSAS_CANONICAL_ROWS, with_market_receipt=True, invested=True, trial=True,
             )
             assert invested_candidates is not None
-            kansas_shared_invested_trial.configure_years(m, trial_years, invested_candidates)
+            kansas_shared_invested_trial.configure_years(m, trial_years, invested_candidates,
+                                                         dated_savings=kansas_dated_savings)
             if invested_kansas_settlement:
                 kansas_invested_settlement.configure(m, END)
             put('Risk_Trials', 'C7', kansas_variable_cpi.shared_cash_capture(cells['Risk_Trials']['C7'], END), 'whole')
@@ -1408,6 +1417,8 @@ def main() -> None:
     elif with_kansas_preview:
         kansas_annual_preview.configure(m, dated=with_kansas_dated, full_horizon=with_kansas_full_horizon,
                                         brokerage=kansas_brokerage, social_security=with_kansas_invested_social)
+    if kansas_dated_savings:
+        put('Risk_Data', 'Z2', kansas_dated_savings_workbook.SCHEMA, 'note')
     extra_sheets = []
     if ordered_inputs:
         standalone_oregon = options.test_oregon_ordered_native_market

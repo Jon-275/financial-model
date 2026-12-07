@@ -5,6 +5,8 @@ from decimal import Decimal
 from unittest import TestCase
 
 from filing_profile import PROFILE_ROW
+from payroll_policy import PayrollEarnerRequest, quote_payroll_return
+from published_tax import FEDERAL_ORDINARY_RATES_2027
 from risk_engine.funding import FundingInputs, solve_funding
 from risk_engine.missouri_editable_tax import MISSOURI_OWNER_PREVIEW, MissouriAtParFacts
 from risk_engine.missouri_owner_handoff import MissouriIncomeByOwner
@@ -41,6 +43,18 @@ class SharedMissouriOwnedQuoteTests(TestCase):
             inputs=source.inputs | {25: 12004.01, 51: 12004.01, 52: 60_000, 86: 1, 53: 63},
             years=(replace(first, projection=first.projection | {'O': 60_000, 'AW': 63_000}),),
         )
+
+    def test_federal_bracket_source_does_not_admit_missouri_payroll(self) -> None:
+        """Reject a payroll quote for the state whose annual plan is active."""
+        first = self.source.years[0]
+        working = replace(first, projection=first.projection | {'E': 'Working', 'AY': 0})
+        source = replace(self.source, years=(working,))
+        quote = quote_payroll_return(
+            first.year, 'MFJ', PayrollEarnerRequest(gross_cash_wages_cents=0, age_at_year_end=63),
+            spouse=PayrollEarnerRequest(gross_cash_wages_cents=0, age_at_year_end=61),
+        )
+        with self.assertRaisesRegex(ValueError, 'reviewed state'):
+            NativeAnnualModel(source, confirmed_payroll={first.year: quote})
 
     def test_state_bill_moves_the_funded_cent_across_an_owner_exhaustion(self) -> None:
         """Reconcile a nonzero state quote, exact owner draws and annual settlement."""
@@ -138,6 +152,16 @@ class SharedMissouriOwnedQuoteTests(TestCase):
             source.missouri_at_par.quote(schedule, TaxInputs(45_000, payroll_tax=1))
         with self.assertRaisesRegex(ValueError, 'verified published ordinary federal'):
             source.missouri_at_par.quote(replace(schedule, federal_deduction=16601), TaxInputs(45_000))
+
+    def test_decimal_tax_rejects_below_floor_and_keeps_valid_boundaries(self) -> None:
+        """Keep the bracket guard separate from exact pricing within the chart."""
+        schedule = NativeAnnualModel(self.single(45_000, 46_000)).periods[0].year_tax._ordinary
+        rates = tuple(map(D, FEDERAL_ORDINARY_RATES_2027))
+        with self.assertRaisesRegex(ValueError, 'below the first bracket floor'):
+            schedule.decimal_tax(D('-.01'), rates)
+        self.assertEqual(schedule.decimal_tax(D(0), rates), D(0))
+        self.assertEqual(schedule.decimal_tax(D(12800), rates), D(1280))
+        self.assertEqual(schedule.decimal_tax(D('12800.01'), rates), D('1280.0012'))
 
     def test_rejects_incomplete_state_facts_or_variable_brokerage_income(self) -> None:
         """Keep the year, owner income, gains and scope explicit at the actual entry point."""

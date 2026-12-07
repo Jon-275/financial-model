@@ -42,6 +42,10 @@ SHARED_ASSETS = (
     (.06, .16, 0, .015), (.055, .18, 0, .018), (.04, .07, .025, 0),
     (.025, .005, .025, 0), (.05, .12, .005, .01),
 )
+SHARED_PROFILE_WEIGHTS = (
+    (.45, .25, .25, .05, 0), (.35, .20, .35, .10, 0), (.25, .15, .35, .25, 0),
+)
+SHARED_STRESS_RETURNS = (-.20, -.18, -.16, -.14, -.12, -.10, -.08, -.06, -.04, -.02, 0, .03, .06)
 PAIRS = 1000
 STRESSES = 33
 OUTCOMES = 2 * PAIRS + STRESSES
@@ -139,7 +143,10 @@ def shared_household_cells(book: Workbook, slot: int) -> dict[tuple[str, str], t
         cell = plan[physical]
         if cell.formula is not None or cell.data_type == 'e':
             raise ValueError(f'Plan Inputs!{physical} must be a literal household value.')
-        cells[('Plan Inputs', key)] = (physical, _fixture_value(cell))
+        row = int(logical[1:])
+        optional_blank = 75 <= row <= 82 or 138 <= row <= 141
+        fact = ('blank', None) if optional_blank and cell.value in (None, '') else _fixture_value(cell)
+        cells[('Plan Inputs', key)] = (physical, fact)
     for sheet in ('Asset_Allocation', 'Risk_Settings'):
         for row in book[sheet].iter_rows():
             for cell in row:
@@ -149,8 +156,52 @@ def shared_household_cells(book: Workbook, slot: int) -> dict[tuple[str, str], t
     return cells
 
 
+def _ordinary_controls(profile: str, column: str) -> dict[str, dict[str, int | float | None]]:
+    """Pin common workbook controls. The independent audit must verify owner and state facts."""
+    household = {
+        8: 62, 10: 67, 13: .03, 14: .02, 15: 1, 16: 2, 28: 1, 29: 2015, 31: 0, 34: 0,
+        38: 12000, 39: 2030, 40: 5, 41: .04, 45: 68, 46: 0, 47: 0, 48: 1, 52: 0,
+        53: 105, 54: 999, 58: 999, 59: 0, 60: 0, 61: .20, 67: 75, 68: 0, 93: 0, 94: 0, 95: 126, 96: 126,
+        97: 1, 98: 1, 101: 0, 116: 0, 117: 0, 122: -1, 123: -1, 127: 0, 128: 0,
+    }
+    if profile == 'Joint':
+        household.update({
+            9: 60, 11: 2, 12: 150000, 25: 140000, 26: 240000, 27: 60000, 30: 50000,
+            32: 9000, 33: 3200, 35: 6000, 36: 76000, 37: 84000, 42: 14000, 43: 12000,
+            44: 48000, 51: 100000, 90: .7, 91: .6, 92: 2015, 126: .6,
+        })
+    else:
+        household.update({
+            11: 1, 12: 96000, 25: 80000, 26: 110000, 27: 26000, 30: 18000,
+            32: 6000, 33: 2000, 35: 3000, 36: 52000, 37: 54000, 42: 8000, 43: 6000,
+            44: 30000, 51: 60000, 90: 1, 91: 1, 126: 1,
+        })
+    return {
+        'Plan Inputs': input_order.fixture_entries({
+            'B130': 2026, 'B131': 0, 'B132': .02,
+            **{f'{column}{row}': value for row, value in household.items()},
+            **{f'{column}{row}': None for row in (138, 139, 140, 141)},
+            **{f'{letter}{row}': None for row in range(75, 83) for letter in 'ABC'},
+        }),
+        'Asset_Allocation': {
+            **{f'{letter}{row}': value for row, values in enumerate(SHARED_ASSETS, 6)
+               for letter, value in zip('BCDE', values, strict=True)},
+            **{f'{letter}{16 + row}': int(row == index)
+               for row in range(5) for index, letter in enumerate('BCDEF')},
+            **{f'{letter}{row}': weight for first, weights in zip((26, 35, 44), SHARED_PROFILE_WEIGHTS, strict=True)
+               for row, weight in enumerate(weights, first) for letter in 'BCDE'},
+        },
+        'Risk_Settings': {
+            'B5': 5, 'B6': .8, 'B7': .15, 'B8': .3, 'B9': 1,
+            **{f'B{row}': value for row, value in enumerate(SHARED_STRESS_RETURNS, 14)},
+            'B29': PAIRS, 'B30': 2026, 'B31': 1, 'B32': 1, 'B33': .015,
+            'B34': .5, 'B35': -.02, 'B36': .1,
+        },
+    }
+
+
 def verify_shared_households(bundle: Path, spec: dict) -> None:
-    """Reject a matrix whose saved inputs vary beyond jurisdiction and its facts."""
+    """Require frozen common assumptions and matching effective controls across states."""
     plans = {}
     market = None
     for name in CASES:
@@ -158,24 +209,12 @@ def verify_shared_households(bundle: Path, spec: dict) -> None:
         slot = spec['cases'][name]['slot']
         column = 'DEF'[slot - 1]
         with Workbook(bundle / name / 'input.xlsm') as book:
-            household = {8: 62, 10: 67, 13: .03, 14: .02, 45: 68, 53: 105}
-            if profile == 'Joint':
-                household.update({9: 60, 11: 2, 12: 150000, 25: 140000, 44: 48000, 51: 100000, 126: .6})
-            else:
-                household.update({11: 1, 12: 96000, 25: 80000, 44: 30000, 51: 60000})
-            required = {
-                'Plan Inputs': {input_order.ENTRIES['B130']: 2026, input_order.ENTRIES['B131']: 0,
-                                input_order.ENTRIES['B132']: .02,
-                                **{input_order.ENTRIES[f'{column}{row}']: value for row, value in household.items()}},
-                'Asset_Allocation': {f'{letter}{row}': value for row, values in enumerate(SHARED_ASSETS, 6)
-                                     for letter, value in zip('BCDE', values, strict=True)},
-                'Risk_Settings': {'B30': 2026, 'B31': 1, 'B32': 1, 'B33': .015,
-                                  'B34': .5, 'B35': -.02, 'B36': .1},
-            }
-            for sheet, expectations in required.items():
+            for sheet, expectations in _ordinary_controls(profile, column).items():
                 for address, expected in expectations.items():
                     cell = book[sheet][address]
-                    if cell.formula is not None or type(cell.value) not in (int, float) or cell.value != expected:
+                    valid = (cell.value in (None, '') if expected is None
+                             else type(cell.value) in (int, float) and cell.value == expected)
+                    if cell.formula is not None or not valid:
                         raise ValueError(f'{name}: {sheet}!{address} differs from the approved ordinary matrix.')
             cells = shared_household_cells(book, slot)
         common_plan = {key: fact for key, fact in cells.items() if key[0] == 'Plan Inputs'}

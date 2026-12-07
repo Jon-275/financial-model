@@ -73,8 +73,9 @@ class WorkplaceContributionRequest:
     Compensation is the amount eligible under the annual additions rules.
     Available pay can be lower after other payroll deductions. The optional
     wage base for matching covers only the pay the employer matches.
-    Committed additions reserve capacity for employer nonelective funding
-    or other noncatch-up amounts already determined outside this quote.
+    Committed additions reserve capacity for noncatch-up amounts determined
+    outside this quote. A confirmed fixed traditional employer deposit is
+    a separate amount in nominal cents with no matching formula.
     A single-tier annual match uses accepted regular deferrals, with an
     explicit option to match catch-ups. The quote does not model per-pay-period
     matching without a true-up, multiple plans, or employer deduction limits.
@@ -94,6 +95,7 @@ class WorkplaceContributionRequest:
     roth_permitted: bool = False
     match_catch_up: bool = False
     prior_sponsor_fica_wages_cents: int | None = None
+    fixed_employer_traditional_cents: int | None = None
 
     def __post_init__(self) -> None:
         _nonnegative("year-end age", self.age_at_year_end)
@@ -111,9 +113,15 @@ class WorkplaceContributionRequest:
             ("plan regular deferral limit", self.plan_regular_limit_cents),
             ("eligible match compensation", self.match_eligible_compensation_cents),
             ("prior sponsor FICA wages", self.prior_sponsor_fica_wages_cents),
+            ("fixed employer deposit", self.fixed_employer_traditional_cents),
         ):
             if value is not None:
                 _nonnegative(name, value)
+        if self.fixed_employer_traditional_cents is not None and (
+            self.match_rate_bps or self.match_pay_share_bps
+            or self.match_eligible_compensation_cents is not None or self.match_catch_up
+        ):
+            raise ValueError("A confirmed fixed employer deposit cannot be combined with rate-based matching.")
         if self.available_pay_cents > self.compensation_cents:
             raise ValueError("Available pay cannot exceed compensation.")
         if (
@@ -136,6 +144,7 @@ class WorkplaceContributionQuote:
     employer_match_cents: int
     unaccepted_employer_match_cents: int
     committed_additions_cents: int
+    fixed_employer_traditional_cents: int | None = None
 
     @property
     def employee_traditional_cents(self) -> int:
@@ -154,6 +163,7 @@ class WorkplaceContributionQuote:
         return (
             self.regular_traditional_cents + self.regular_roth_cents
             + self.employer_match_cents + self.committed_additions_cents
+            + (self.fixed_employer_traditional_cents or 0)
         )
 
 
@@ -169,6 +179,10 @@ def quote_workplace(year: int, request: WorkplaceContributionRequest) -> Workpla
     additions_room = additions_limit - request.committed_additions_cents
     if additions_room < 0:
         raise ValueError("Committed additions exceed the annual additions ceiling.")
+    fixed_employer = request.fixed_employer_traditional_cents or 0
+    if fixed_employer > additions_room:
+        raise ValueError("Confirmed fixed employer deposit exceeds the remaining annual additions ceiling.")
+    additions_room -= fixed_employer
 
     regular_plan_limit = limits.elective_deferral_cents
     if request.plan_regular_limit_cents is not None:
@@ -215,6 +229,7 @@ def quote_workplace(year: int, request: WorkplaceContributionRequest) -> Workpla
         employer_match_cents=accepted_match,
         unaccepted_employer_match_cents=requested_match - accepted_match,
         committed_additions_cents=request.committed_additions_cents,
+        fixed_employer_traditional_cents=request.fixed_employer_traditional_cents,
     )
 
 
