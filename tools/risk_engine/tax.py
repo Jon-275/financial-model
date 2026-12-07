@@ -14,7 +14,7 @@ from .california_exemption import CaliforniaExemptionPolicy
 from .funding_domain import FundingCutoff
 from .kansas_tax import KansasTaxQuote, resolve_kansas_year
 from .state_quote import (
-    CaliforniaQuote, KansasFacts, KansasQuote, NoStateIncomeTax, StateQuote, StateQuoteRequest,
+    CaliforniaQuote, KansasFacts, KansasQuote, LegacyGrid, NoStateIncomeTax, StateQuote, StateQuoteRequest,
 )
 from .tax_charts import _Brackets, _closing_loss
 
@@ -122,6 +122,11 @@ class TaxResult:
     california_exemption_credit: float
     state_income_tax: float = 0.0
     kansas: KansasTaxQuote | None = None
+
+
+def _bad_rates(rates: tuple[float, ...]) -> bool:
+    """True when any marginal rate is not a finite, non-negative number."""
+    return any(not isfinite(rate) or rate < 0 for rate in rates)
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,16 +248,13 @@ class YearTax:
             prior_income, prior_sum = income, total
         return target - capped_benefit + .5 * social
 
-    def funding_requirements(self, inputs: TaxInputs, *, marketplace: bool) -> tuple[FundingCutoff, ...] | None:
-        """Supply dated state boundaries to the certified search when qualified."""
-        cutoffs = self.state.agi_cutoffs()
-        if cutoffs is None:
-            return None
+    def certify_federal_search(self, *, marketplace: bool) -> None:
+        """Refuse federal charts or Marketplace bands the certified search cannot bound."""
         rates = (
-            *self._ordinary.rates, *self._gains.rates, *self.state.chart_rates(),
+            *self._ordinary.rates, *self._gains.rates,
             self._niit_rate, self._amt_phaseout_rate, self._amt_rate, self._amt_upper_rate,
         )
-        if (any(not isfinite(rate) or rate < 0 for rate in rates)
+        if (_bad_rates(rates)
                 or not 0 <= self._ss_low_rate <= self._ss_high_rate <= 1
                 or not isfinite(self._ss_low) or not isfinite(self._ss_high) or self._ss_low > self._ss_high
                 or any(left > right for left, right in zip(self._gains.rates, self._gains.rates[1:]))):
@@ -267,8 +269,19 @@ class YearTax:
                 or any(a[1] != b[0] or a[3] > b[2] for a, b in zip(bands, bands[1:]))
             ):
                 raise ValueError('Certified funding requires ordered Marketplace bands.')
+
+    def funding_requirements(
+        self, inputs: TaxInputs, *, marketplace: bool,
+    ) -> tuple[FundingCutoff, ...] | LegacyGrid:
+        """Supply the state's dated boundaries to the certified search, or name the released grid."""
+        boundaries = self.state.search_boundaries()
+        if isinstance(boundaries, LegacyGrid):
+            return boundaries
+        if _bad_rates(self.state.chart_rates()):
+            raise ValueError('Certified funding requires monotone tax charts.')
+        self.certify_federal_search(marketplace=marketplace)
         return tuple(FundingCutoff(float(agi), self.marketplace_magi_at_agi(float(agi), inputs), 'federal_agi')
-                     for agi in cutoffs)
+                     for agi in boundaries.federal_agi)
 
     def _candidate(
         self, inputs: TaxInputs, traditional_draw: float, conversion: float, realized_gain: float, detail: bool
