@@ -109,6 +109,17 @@ class DifferenceTests(TestCase):
         self.assertEqual(found, ['Roth_Access: missing from the recalculated figures'])
 
 
+class WorkerCountTests(TestCase):
+    """Calc recalculations run one at a time unless the environment asks for more."""
+
+    def test_one_recalculation_at_a_time_by_default(self) -> None:
+        """A hosted runner runs one Calc process; a local run may ask for more."""
+        self.assertEqual(baseline.worker_count({}), 1)
+        self.assertEqual(baseline.worker_count({baseline.WORKERS_VARIABLE: '4'}), 4)
+        with self.assertRaisesRegex(ValueError, 'at least 1'):
+            baseline.worker_count({baseline.WORKERS_VARIABLE: '0'})
+
+
 @skipUnless(baseline.SOFFICE, 'LibreOffice Calc is required to recalculate the release source')
 class RecalculatedBaselineTests(TestCase):
     """Rebuild the release source from this checkout and compare every recorded figure."""
