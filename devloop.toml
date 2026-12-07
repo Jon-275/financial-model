@@ -1,9 +1,9 @@
 [framework]
-version = "0.11"
+version = "0.15"
 
 [pr]
 max_lines = 800
-exclude = ["workbook/*.xlsm", "workbook/*.xlsx", "docs/examples/*.pdf", "changes/*.*.md", "CHANGELOG.md"]
+exclude = ["workbook/*.xlsm", "workbook/*.xlsx", "docs/examples/*.pdf", "docs/images/*.png", "changes/*.*.md", "CHANGELOG.md"]
 
 [agents]
 tools = ["codex"]
@@ -11,7 +11,7 @@ skills_targets = [".agents/skills"]
 commit_attribution = false
 
 [skills]
-include = ["devloop-setup"]
+include = ["devloop-setup", "session-start"]
 project = "devloop/skills"
 
 [changelog]
