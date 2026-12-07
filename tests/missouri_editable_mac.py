@@ -153,7 +153,7 @@ def verified_fixture(bundle: Path, profile: str) -> tuple[Path, dict]:
     return fixture, spec
 
 
-def live_observation(output: str, profile: str, seed: int) -> tuple[str, str]:
+def live_observation(output: str, profile: str, seed: int, *, state: str = 'MO', slot: int = 3) -> tuple[str, str]:
     """Read the live matrix controls and two visible report captions from Excel."""
     values = output.splitlines()
     if len(values) != 13:
@@ -166,7 +166,7 @@ def live_observation(output: str, profile: str, seed: int) -> tuple[str, str]:
         if not value.is_finite() or value != value.to_integral_value() or not 0 <= value < 2**32:
             raise ValueError('Excel returned an invalid numeric market control.')
         values[index] = str(int(value))
-    expected = ('3', 'MO', profile, str(PAIRS), str(seed), 'current', 'complete', str(OUTCOMES))
+    expected = (str(slot), state, profile, str(PAIRS), str(seed), 'current', 'complete', str(OUTCOMES))
     if (tuple(values[:8]) != expected or any(not 1 <= int(rank) <= PAIRS for rank in values[8:11])
             or not values[11] or values[12] != 'Risk results are current.'):
         raise ValueError('The live Excel result does not match the requested market run.')
