@@ -82,19 +82,12 @@ class MissouriAtParFacts:
         confirmed = decimal_sum(*owners)
         if confirmed != Decimal(str(income.ordinary_income)):
             raise ValueError('Missouri owner ordinary income must match the shared federal amount.')
-        ordinary = year_tax._ordinary
-        rates = tuple(map(Decimal, FEDERAL_ORDINARY_RATES_2027))
-        standard = Decimal(FEDERAL_STANDARD_DEDUCTIONS_2027[filing][0])
-        if (year_tax.federal_deduction != standard or ordinary.floors != FEDERAL_ORDINARY_FLOORS_2027[filing]
-                or len(ordinary.rates) != len(rates)
-                or any(abs(actual - float(expected)) > 2 * ulp(float(expected))
-                       for actual, expected in zip(ordinary.rates, rates, strict=True))):
-            raise ValueError('Use the verified published ordinary federal rates and deduction for the Missouri preview.')
+        standard, rates = verified_ordinary_schedule(year_tax, filing)
         federal = year_tax.evaluate(income, 0, 0, 0)
         if any((federal.amt, federal.niit, federal.federal_gains)) or federal.total_tax != federal.federal_ordinary:
             raise ValueError('The Missouri preview requires only ordinary federal income tax.')
         federal_taxable = max(Decimal(0), decimal_sum(confirmed, standard.copy_negate()))
-        federal_due = ordinary.decimal_tax(federal_taxable, rates)
+        federal_due = year_tax._ordinary.decimal_tax(federal_taxable, rates)
         state_deduction = _federal_tax_deduction(confirmed, federal_due, filing == 'MFJ')
         state_taxable = max(Decimal(0), decimal_sum(federal_taxable, state_deduction.copy_negate()))
         owner_taxable = _state_taxable_income(owners, state_taxable)
@@ -102,6 +95,19 @@ class MissouriAtParFacts:
         federal = replace(federal, total_tax=float(federal_due), federal_ordinary=float(federal_due),
                           ordinary_taxable=float(federal_taxable))
         return MissouriAtParQuote(federal, federal_due, state_taxable, state_due)
+
+
+def verified_ordinary_schedule(year_tax: YearTax, filing: str) -> tuple[Decimal, tuple[Decimal, ...]]:
+    """Bind the exact 2027 federal ordinary rates and base deduction to the quote."""
+    ordinary = year_tax._ordinary
+    rates = tuple(map(Decimal, FEDERAL_ORDINARY_RATES_2027))
+    standard = Decimal(FEDERAL_STANDARD_DEDUCTIONS_2027[filing][0])
+    if (year_tax.federal_deduction != standard or ordinary.floors != FEDERAL_ORDINARY_FLOORS_2027[filing]
+            or len(ordinary.rates) != len(rates)
+            or any(not isfinite(actual) or abs(actual - float(expected)) > 2 * ulp(float(expected))
+                   for actual, expected in zip(ordinary.rates, rates, strict=True))):
+        raise ValueError('Use the verified published ordinary federal rates and deduction for the Missouri preview.')
+    return standard, rates
 
 
 @dataclass(frozen=True, slots=True)

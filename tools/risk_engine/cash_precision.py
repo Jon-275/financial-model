@@ -94,5 +94,10 @@ def partial_basis(proceeds: Decimal, basis: Decimal, value: Decimal) -> Decimal:
     if not proceeds or not basis:
         return Decimal(0)
     product = decimal_product(proceeds, basis)
-    digits = max(len(amount.as_tuple().digits) for amount in (proceeds, basis, value))
-    return _context(max(64, digits + _BASIS_GUARD_DIGITS), exact=False).divide(product, value)
+    digits = max(partial_basis_minimum_precision(basis, value), len(proceeds.as_tuple().digits) + _BASIS_GUARD_DIGITS)
+    return _context(digits, exact=False).divide(product, value)
+
+
+def partial_basis_minimum_precision(basis: Decimal, value: Decimal) -> int:
+    """Return the division precision available for every draw on an opening position."""
+    return max(64, max(len(basis.as_tuple().digits), len(value.as_tuple().digits)) + _BASIS_GUARD_DIGITS)

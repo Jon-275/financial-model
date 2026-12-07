@@ -11,6 +11,10 @@ FEDERAL = {
 # Single and Joint ordinary schedules from IRS Rev. Proc. 2026-35 §3.01.
 FEDERAL_ORDINARY_FLOORS_2027 = {'MFJ': FEDERAL[6], 'Single': FEDERAL[144]}
 FEDERAL_ORDINARY_RATES_2027 = ('.10', '.12', '.22', '.24', '.32', '.35', '.37')
+# Regular long-term capital gain thresholds and AMT scope from §§3.03 and 3.11.
+FEDERAL_GAIN_FLOORS_2027 = {'MFJ': FEDERAL[17], 'Single': FEDERAL[154]}
+FEDERAL_GAIN_RATES = ('0', '.15', '.20')
+FEDERAL_AMT_2027 = {'MFJ': (144_700, 1_031_900), 'Single': (93_000, 515_950)}
 CALIFORNIA = {
     30: (0, 22912, 54314, 85722, 118996, 150394, 768218, 921854, 1536426),
     160: (0, 11456, 27157, 42861, 59498, 75197, 384109, 460927, 768213),
@@ -22,10 +26,10 @@ SCALARS = {
     232: ('2027 federal standard deduction — single', FEDERAL_STANDARD_DEDUCTIONS_2027['Single'][0]),
     233: ('2027 additional standard deduction per eligible joint filer', FEDERAL_STANDARD_DEDUCTIONS_2027['MFJ'][1]),
     234: ('2027 additional standard deduction — eligible single filer', FEDERAL_STANDARD_DEDUCTIONS_2027['Single'][1]),
-    235: ('2027 federal AMT exemption — joint', 144700),
-    236: ('2027 federal AMT exemption — single', 93000),
-    237: ('2027 federal AMT exemption phaseout starts — joint', 1031900),
-    238: ('2027 federal AMT exemption phaseout starts — single', 515950),
+    235: ('2027 federal AMT exemption — joint', FEDERAL_AMT_2027['MFJ'][0]),
+    236: ('2027 federal AMT exemption — single', FEDERAL_AMT_2027['Single'][0]),
+    237: ('2027 federal AMT exemption phaseout starts — joint', FEDERAL_AMT_2027['MFJ'][1]),
+    238: ('2027 federal AMT exemption phaseout starts — single', FEDERAL_AMT_2027['Single'][1]),
     239: ('2027 federal AMT 28% threshold', 252500),
     240: ('2027 Social Security wage base per earner', 192300),
     241: ('2026 California standard deduction — joint', 11800),

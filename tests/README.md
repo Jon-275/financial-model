@@ -80,6 +80,14 @@ The same check compares an 87-year ordinary and seeded market path to an indepen
 
 Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_shared_missouri_owned_quote` for the private 2027 Missouri Single and Joint quote. It applies the forecast chart to confirmed ordinary income. Each brokerage sale recovers its cost basis, so the quoted tax stays fixed over the entire withdrawal range. The Joint case checks both adjacent cash cents and the second owner's sale. Both workbook views remain gated until the shared calculation also covers the required owner, gain and retirement cases.
 
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_signed_quote`
+to check a single proposed 2027 sale for retired Missouri Single and Joint
+filers under 65. The fixtures cover eligible long-term holdings, exact
+owner basis, the two federal tax calculations, Missouri's gain exclusion,
+and an unused Single loss. The tests price named candidates and exact
+liquidation points. The shared withdrawal search still needs a complete
+interval proof before it can choose and settle a sale with a gain or loss.
+
 The earlier Texas annual preview is a calculation workbook without a macro. Use it to reproduce the annual and live-trial comparison against the earlier CA/FL preview. Build both from the same fictional template.
 
 ```sh
