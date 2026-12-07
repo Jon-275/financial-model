@@ -85,8 +85,27 @@ to check a single proposed 2027 sale for retired Missouri Single and Joint
 filers under 65. The fixtures cover eligible long-term holdings, exact
 owner basis, the two federal tax calculations, Missouri's gain exclusion,
 and an unused Single loss. The tests price named candidates and exact
-liquidation points. The shared withdrawal search still needs a complete
-interval proof before it can choose and settle a sale with a gain or loss.
+liquidation points.
+
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_signed_intervals`
+to verify the exact selection step. The private checker covers each whole
+cent and the actual fractional liquidation requests. It verifies the federal
+and Missouri tax curves against the point quotes before using the common
+withdrawal selector. An independent cent sweep covers the Missouri chart
+jump. The checker returns the priced sale and cash margin.
+
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_signed_posting`
+to verify one private 2027 posting. The check reprices the selected sale,
+applies the market return to the retained securities, and credits any
+surplus to the confirmed owner as separate year-end cash. It records the
+remaining federal long-term loss and any cash shortfall.
+
+Run `PYTHONPATH=tools:tests python3 -m unittest test_risk_missouri_signed_annual`
+to verify the same private sale in the common annual cash ledger and
+selected trial. Checks include both Joint owner orders, a falling market,
+an exact Single liquidation, and refusal when the dated facts no longer
+match. The editable workbook and installed market runner need separate
+qualification for these sales.
 
 The earlier Texas annual preview is a calculation workbook without a macro. Use it to reproduce the annual and live-trial comparison against the earlier CA/FL preview. Build both from the same fictional template.
 

@@ -144,11 +144,16 @@ def _federal_tax_deduction(
     household_agi: float | Decimal, eligible_federal_tax: float | Decimal, combined: bool,
 ) -> float | Decimal:
     """Use one sourced rate and cap for the scalar and exact quote."""
-    rate = _FEDERAL_DEDUCTION_RATES[bisect_left(_FEDERAL_DEDUCTION_BOUNDS, household_agi)]
-    cap = 10_000 if combined else 5_000
+    band = bisect_left(_FEDERAL_DEDUCTION_BOUNDS, household_agi)
+    rate, cap = _federal_deduction_parameters(band, combined)
     if isinstance(eligible_federal_tax, Decimal):
         return min(Decimal(cap), decimal_product(eligible_federal_tax, Decimal(str(rate))))
     return min(cap, eligible_federal_tax * rate)
+
+
+def _federal_deduction_parameters(band: int, combined: bool) -> tuple[float, int]:
+    """Return the same deduction limits for a point quote or an income interval."""
+    return _FEDERAL_DEDUCTION_RATES[band], 10_000 if combined else 5_000
 
 
 def _owner_tax(taxable_income: float) -> float:
