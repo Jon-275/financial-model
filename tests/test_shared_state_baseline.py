@@ -1,0 +1,107 @@
+"""Check the recorded CA, FL, TX and KS baseline and the rules that protect it."""
+
+from __future__ import annotations
+
+import gzip
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase, skipUnless
+from unittest.mock import patch
+
+import shared_state_baseline as baseline
+
+
+# Pinned so that any change to a recorded file shows in review. Recording a new baseline
+# means deleting the old file and changing this value in the same reviewed change.
+MANIFEST = '8d7a779b5f1631bc9050dbe24c3ca7d5a9b7b6343fa97c78e7ccc96d15fd1509'
+
+
+class BaselineRecordTests(TestCase):
+    """Keep the stored figures complete, pinned and impossible to overwrite by accident."""
+
+    def test_every_case_is_recorded_and_the_manifest_is_pinned(self) -> None:
+        """All eight cases exist and their bytes match the reviewed manifest."""
+        for case in baseline.CASES:
+            self.assertTrue(baseline.path(case).is_file(), case.name)
+        self.assertEqual(baseline.manifest(), MANIFEST)
+
+    def test_each_record_names_its_case_and_build(self) -> None:
+        """A stored file says which case and which release build produced it."""
+        for case in baseline.CASES:
+            with gzip.open(baseline.path(case), 'rt', encoding='utf-8') as stream:
+                record = json.load(stream)
+            self.assertEqual(record['case'], case.name)
+            self.assertEqual(record['build_option'], baseline.OPTION)
+            self.assertEqual(len(record['source_commit']), 40)
+            self.assertEqual(set(record['sheets']), set(baseline.SHEETS))
+
+    def test_released_full_horizon_cases_cover_every_year(self) -> None:
+        """CA, FL and TX record 43 or more annual rows; Kansas keeps its released short horizon."""
+        for case in baseline.CASES:
+            years = [address for address in baseline.read(case)['Projection']
+                     if address.startswith('A') and address[1:].isdigit() and int(address[1:]) >= 6]
+            if case.state == 'KS':
+                self.assertLess(len(years), 10, case.name)
+            else:
+                self.assertGreaterEqual(len(years), 40, case.name)
+
+    def test_florida_and_texas_ledgers_are_identical(self) -> None:
+        """Neither state taxes income, so the recorded annual sheets must match exactly."""
+        for profile in ('Single', 'Joint'):
+            florida = baseline.read(baseline.Case('FL', profile))
+            texas = baseline.read(baseline.Case('TX', profile))
+            self.assertEqual(baseline.differences(florida, texas), [], profile)
+
+    def test_an_existing_record_is_never_overwritten(self) -> None:
+        """Writing a case that exists fails and leaves the file unchanged."""
+        with TemporaryDirectory() as directory, patch.object(baseline, 'BASELINE', Path(directory)):
+            case = baseline.Case('TX', 'Single')
+            sheets = {name: {'A6': (1.0).hex()} for name in baseline.SHEETS}
+            first = baseline.write(case, sheets, commit='0' * 40)
+            before = first.read_bytes()
+            with self.assertRaises(FileExistsError):
+                baseline.write(case, {name: {} for name in baseline.SHEETS}, commit='1' * 40)
+            self.assertEqual(first.read_bytes(), before)
+
+
+class DifferenceTests(TestCase):
+    """Name every moved figure and accept only floating-point noise."""
+
+    @staticmethod
+    def _sheets(**cells: float | str) -> dict[str, dict[str, str]]:
+        """Put cells on Projection and leave the other sheets empty."""
+        values = {address: value.hex() if isinstance(value, float) else value for address, value in cells.items()}
+        return {name: (values if name == 'Projection' else {}) for name in baseline.SHEETS}
+
+    def test_noise_within_tolerance_is_accepted(self) -> None:
+        """A change of a few units in the last place, or below 1e-7 dollars, is not a difference."""
+        value = 9771190.56626902
+        self.assertEqual(baseline.differences(self._sheets(BH65=value), self._sheets(BH65=value + 4e-9)), [])
+        self.assertEqual(baseline.differences(self._sheets(T7=0.0), self._sheets(T7=5e-8)), [])
+
+    def test_a_cent_or_a_ten_millionth_is_reported_with_its_cell(self) -> None:
+        """Any larger change is listed with the sheet, cell and both values."""
+        found = baseline.differences(self._sheets(T7=100.0), self._sheets(T7=100.01))
+        self.assertEqual(found, ['Projection!T7: 100.0 -> 100.01'])
+        self.assertEqual(len(baseline.differences(self._sheets(T7=0.0), self._sheets(T7=2e-7))), 1)
+
+    def test_added_removed_and_text_changes_are_reported(self) -> None:
+        """A cell that appears, disappears or changes text is never treated as equal."""
+        self.assertEqual(len(baseline.differences(self._sheets(T7=1.0), self._sheets())), 1)
+        self.assertEqual(len(baseline.differences(self._sheets(), self._sheets(T7=1.0))), 1)
+        self.assertEqual(len(baseline.differences(self._sheets(B5='Funded'), self._sheets(B5='Shortfall'))), 1)
+        self.assertEqual(len(baseline.differences(self._sheets(T7=1.0), self._sheets(T7='#N/A'))), 1)
+
+
+@skipUnless(baseline.SOFFICE, 'LibreOffice Calc is required to recalculate the release source')
+class RecalculatedBaselineTests(TestCase):
+    """Rebuild the release source from this checkout and compare every recorded figure."""
+
+    def test_this_checkout_reproduces_every_recorded_figure(self) -> None:
+        """Every CA, FL, TX and KS annual figure matches the recorded baseline."""
+        captured = baseline.capture_all(baseline.CASES)
+        for case in baseline.CASES:
+            with self.subTest(case=case.name):
+                found = baseline.differences(baseline.read(case), captured[case.name])
+                self.assertEqual(found[:20], [], f'{len(found)} figures moved')
