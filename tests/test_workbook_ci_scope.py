@@ -1,20 +1,31 @@
 """Protect the full workbook suite when a PR cannot prove a docs-only diff."""
 
 from collections.abc import Mapping
+from hashlib import sha256
 import json
 from pathlib import Path
-from subprocess import CalledProcessError
+import re
+from shutil import which
+from subprocess import CalledProcessError, run
 from tempfile import TemporaryDirectory
-from unittest import TestCase
+from unittest import TestCase, skipUnless
 from unittest.mock import patch
 
 from test_docs_and_glossary import ALL_DOCS
-from workbook_ci_scope import markdown_blob_ids, release_candidate, route
+from workbook_ci_scope import full_jobs, markdown_blob_ids, release_candidate, route, verify_migration
 
 
 BASE, HEAD, MERGE = '1' * 40, '2' * 40, '3' * 40
 TREE = '4' * 40
 MERGE_PARENTS = f'{MERGE} {BASE} {HEAD}\n'.encode()
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = '.github/workflows/workbook-checks.yml'
+CLASSIFIER = 'tools/workbook_ci_scope.py'
+APPROVAL = 'docs/development/workbook-ci-matrix-tools-design.md'
+MATRIX_FILES = {'tests/six_state_release_matrix.py': 'M', 'tests/test_risk_shared_state_matrix_inputs.py': 'M',
+                'changes/shared-state-mac-frozen-inputs.added.md': 'A'}
+MIGRATION_FILES = {WORKFLOW: 'M', CLASSIFIER: 'M', 'tests/test_workbook_ci_scope.py': 'M',
+                   'changes/workbook-matrix-tools-gate.changed.md': 'A'}
 
 
 def record(path: bytes, status: bytes = b'M', modes: bytes = b'100644 100644') -> bytes:
@@ -24,10 +35,29 @@ def record(path: bytes, status: bytes = b'M', modes: bytes = b'100644 100644') -
     return b':' + b' '.join((modes, former * 40, after * 40, status)) + b'\0' + path + b'\0'
 
 
+def reviewed_delta(files: Mapping[str, str]) -> bytes:
+    """Match each protected path with its reviewed addition or edit."""
+    return b''.join(record(path.encode(), status.encode(), b'000000 100644' if status == 'A' else b'100644 100644')
+                    for path, status in files.items())
+
+
+def reviewed_files(files: Mapping[str, str], content: bytes) -> dict[str, dict[str, str | None]]:
+    """Build a data-only approval for the supplied mock blobs."""
+    digest = sha256(content).hexdigest()
+    return {path: {'status': status, 'old_sha256': digest if status == 'M' else None, 'sha256': digest}
+            for path, status in files.items()}
+
+
+def approval_document(*, old: dict, migration: dict, matrix: dict) -> bytes:
+    """Match the fenced data format committed on protected main."""
+    content = json.dumps({'old': old, 'migration': migration, 'matrix': matrix}).encode()
+    return b'<!-- workbook-gate-approval\n' + content + b'\n-->\n'
+
+
 class WorkbookCiScopeTests(TestCase):
     def classify(self, changes: bytes, *, overrides: Mapping[str, str] | None = None,
                  parents: bytes = MERGE_PARENTS, event: object | None = None,
-                 contents: Mapping[str, bytes] | None = None) -> str:
+                 contents: Mapping[str, bytes] | None = None, approval: bytes | None = None) -> str:
         """Set up the event snapshot and return the route chosen by the CLI logic."""
         with TemporaryDirectory() as directory:
             snapshot = Path(directory) / 'event.json'
@@ -37,6 +67,10 @@ class WorkbookCiScopeTests(TestCase):
             environment = {'GITHUB_EVENT_NAME': 'pull_request', 'GITHUB_REF': 'refs/pull/77/merge',
                            'GITHUB_SHA': MERGE, 'GITHUB_EVENT_PATH': str(snapshot), **(overrides or {})}
             def output(*args: str) -> bytes:
+                if args == ('show', f'{BASE}:{APPROVAL}'):
+                    if approval is None:
+                        raise CalledProcessError(1, 'git')
+                    return approval
                 if args[0] == 'show':
                     return parents
                 if args[0] == 'diff':
@@ -86,6 +120,25 @@ class WorkbookCiScopeTests(TestCase):
             with self.subTest(invalid=invalid):
                 self.assertEqual(self.classify(invalid), 'full')
 
+    def test_matrix_route_requires_the_exact_protected_approval(self) -> None:
+        """Reject partial, widened, unapproved, or altered qualification tooling."""
+        delta = reviewed_delta(MATRIX_FILES)
+        policy = approval_document(old={}, migration={}, matrix=reviewed_files(MATRIX_FILES, b'Approved\n'))
+        contents = {'a' * 40: b'Approved\n', 'b' * 40: b'Approved\n'}
+        self.assertEqual(self.classify(delta, approval=policy, contents=contents), 'matrix-tools')
+        for changed, manifest, blobs in (
+            (delta, None, contents),
+            (delta, policy + policy, contents),
+            (delta, policy, {**contents, 'a' * 40: b'Changed on the base\n'}),
+            (delta, policy, {**contents, 'b' * 40: b'Unapproved\n'}),
+            (delta + record(b'README.md'), policy, contents),
+            (delta + record(WORKFLOW.encode()), policy, contents),
+            (reviewed_delta(dict(list(MATRIX_FILES.items())[:-1])), policy, contents),
+            (delta.replace(b'100644 100644', b'100644 120000', 1), policy, contents),
+        ):
+            with self.subTest(changed=changed, manifest=manifest):
+                self.assertEqual(self.classify(changed, approval=manifest, contents=blobs), 'full')
+
     def test_missing_or_inconsistent_snapshot_uses_full_coverage(self) -> None:
         """An event name, checkout ref and both ordered parents are required."""
         docs = record(b'README.md')
@@ -120,6 +173,95 @@ class WorkbookCiScopeTests(TestCase):
                 with self.subTest(blob=blob[-24:], object_id=object_id):
                     self.assertEqual(self.classify(diff, contents={object_id: blob}), 'full')
         self.assertEqual(self.classify(diff, contents={'b' * 40: 'One–two.\n'.encode()}), 'docs')
+
+
+class WorkbookCiMigrationTests(TestCase):
+    def test_migration_proves_scope_expiry_and_preserves_full_jobs(self) -> None:
+        """A separate full-suite definition or a stale approval cannot pass."""
+        old_flow = (ROOT / WORKFLOW).read_bytes()
+        old_scope = b'protected classifier\n'
+        expected = {_file: sha256(data).hexdigest()
+                    for _file, data in ((WORKFLOW, old_flow), (CLASSIFIER, old_scope))}
+        new_blob = b'reviewed\n'
+        delta = reviewed_delta(MIGRATION_FILES)
+        policy = approval_document(old=expected, migration=reviewed_files(MIGRATION_FILES, new_blob), matrix={})
+        self.assertIn(b'published_workbook_calc:', full_jobs(old_flow))
+        with TemporaryDirectory() as directory:
+            event_file = Path(directory) / 'event.json'
+            event_file.write_text(json.dumps({
+                'number': 77, 'pull_request': {'base': {'sha': BASE}, 'head': {'sha': HEAD}},
+            }), encoding='utf-8')
+            environment = {'GITHUB_EVENT_NAME': 'pull_request', 'GITHUB_REF': 'refs/pull/77/merge',
+                           'GITHUB_SHA': MERGE, 'GITHUB_EVENT_PATH': str(event_file)}
+            original = {
+                ('show', f'{BASE}:{WORKFLOW}'): old_flow,
+                ('show', f'{BASE}:{CLASSIFIER}'): old_scope,
+                ('show', f'{BASE}:{APPROVAL}'): policy,
+                ('show', f'{MERGE}:{WORKFLOW}'): old_flow,
+                ('show', '-s', '--format=%H %P', 'HEAD'): MERGE_PARENTS,
+            }
+
+            def verify(*, documents: Mapping | None = None, changes: bytes = delta,
+                       blob: bytes = new_blob, overrides: Mapping[str, str] | None = None) -> None:
+                """Mock only Git and run the complete proposed migration guard."""
+                sources = {**original, **(documents or {})}
+
+                def output(*args: str) -> bytes:
+                    """Return the exact ordered parents, diff and requested blobs."""
+                    if args[0] == 'show':
+                        return sources[args]
+                    if args[0] == 'diff':
+                        return changes
+                    return str(len(blob)).encode() if args[1] == '-s' else blob
+
+                with patch('workbook_ci_scope.git_output', side_effect=output):
+                    verify_migration({**environment, **(overrides or {})})
+
+            verify()
+            with self.assertRaisesRegex(ValueError, 'moved beyond'):
+                verify(documents={('show', f'{BASE}:{CLASSIFIER}'): b'new protected classifier'})
+            with self.assertRaisesRegex(ValueError, 'differs from the protected approval'):
+                verify(changes=delta + record(b'README.md'))
+            with self.assertRaisesRegex(ValueError, 'differs from the protected approval'):
+                verify(blob=b'wrong')
+            with self.assertRaisesRegex(ValueError, 'changed full-suite jobs'):
+                changed = old_flow.replace(b'name: Workbook structure and reports', b'name: Skip', 1)
+                verify(documents={('show', f'{MERGE}:{WORKFLOW}'): changed})
+            with self.assertRaisesRegex(ValueError, 'requires a verified pull request'):
+                verify(overrides={'GITHUB_EVENT_NAME': 'workflow_dispatch'})
+            with self.assertRaisesRegex(ValueError, 'does not match'):
+                verify(overrides={'GITHUB_SHA': HEAD})
+
+    @skipUnless(which('jq'), 'jq is required to verify the hosted aggregate')
+    def test_hosted_aggregate_requires_the_right_job_evidence(self) -> None:
+        """Test the workflow's actual jq filter against each route and failure case."""
+        workflow = (ROOT / WORKFLOW).read_text(encoding='utf-8')
+        match = re.search(r'if ! jq -e --arg event "\$GITHUB_EVENT_NAME" \'\n(.*?)\n *\' <<<', workflow, re.S)
+        self.assertIsNotNone(match)
+        program = match[1]
+        for route_name, focus, job_status, event, count, passed in (
+            ('docs', '', 'skipped', 'pull_request', 24, True),
+            ('gate-migration', 'gate-migration', 'skipped', 'pull_request', 24, True),
+            ('matrix-tools', 'matrix-tools', 'skipped', 'pull_request', 24, True),
+            ('matrix-tools', '', 'skipped', 'pull_request', 24, False),
+            ('matrix-tools', 'gate-migration', 'skipped', 'pull_request', 24, False),
+            ('matrix-tools', 'matrix-tools', 'skipped', 'pull_request', 23, False),
+            ('gate-migration', 'gate-migration', 'failure', 'pull_request', 24, False),
+            ('gate-migration', 'gate-migration', 'skipped', 'workflow_dispatch', 24, False),
+            ('full', '', 'success', 'workflow_dispatch', 24, True),
+            ('full', '', 'success', 'pull_request', 24, True),
+            ('full', '', 'failure', 'pull_request', 24, False),
+            ('full', '', 'skipped', 'workflow_dispatch', 24, False),
+        ):
+            with self.subTest(route=route_name, focus=focus, result=job_status, event=event, count=count):
+                needs = {str(index): {'result': job_status} for index in range(count)}
+                needs['scope'] = {'result': 'success', 'outputs': {
+                    'route': route_name, 'focused_check': focus, 'tested_sha': MERGE,
+                    'tree': TREE, 'base_sha': BASE, 'head_sha': HEAD,
+                }}
+                result = run(('jq', '-e', '--arg', 'event', event, program),
+                             input=json.dumps(needs), text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0 if passed else 1, result.stderr)
 
 
 class WorkbookCiCandidateTests(TestCase):
