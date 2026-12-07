@@ -20,6 +20,10 @@ development notes runs the documentation tests under the required
 `Workbook checks` result. Local links, glossary terms, and the workbook
 example are checked. Workbook code, tests, workflows, release files, and
 other changes run all 24 workbook jobs on the verified test merge.
+A pull request into an `integration/<version>` branch runs only the three
+core jobs: workbook structure and reports, the published workbook
+calculations, and the active six-state workbook. The pull request that
+merges the integration branch into `main` runs all 24.
 A checkout that fails to match the GitHub event fails the required
 result before any of the full workbook jobs start.
 

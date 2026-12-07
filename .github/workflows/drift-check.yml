@@ -2,7 +2,7 @@ name: Repository drift
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'integration/**']
     types: [opened, reopened, synchronize, ready_for_review, edited]
   push:
     branches: [main]

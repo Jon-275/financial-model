@@ -263,6 +263,61 @@ class WorkbookCiMigrationTests(TestCase):
                              input=json.dumps(needs), text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0 if passed else 1, result.stderr)
 
+    @skipUnless(which('jq'), 'jq is required to verify the hosted aggregate')
+    def test_integration_route_requires_exactly_the_core_jobs(self) -> None:
+        """Integration PRs pass only when the three core jobs pass and the rest skip."""
+        workflow = (ROOT / WORKFLOW).read_text(encoding='utf-8')
+        match = re.search(r'if ! jq -e --arg event "\$GITHUB_EVENT_NAME" \'\n(.*?)\n *\' <<<', workflow, re.S)
+        self.assertIsNotNone(match)
+        program = match[1]
+        aggregate = workflow.partition('\n  workbook:\n')[2].partition('    if:')[0]
+        jobs = [name for name in re.findall(r'^      - (\w+)$', aggregate, re.M) if name != 'scope']
+        core = {'structure_and_reports', 'published_workbook_calc', 'six_state_active'}
+        self.assertEqual(len(jobs), 24)
+        self.assertLessEqual(core, set(jobs))
+
+        def passes(results: Mapping[str, str], *, event: str = 'pull_request', focus: str = '',
+                   route_name: str = 'integration') -> bool:
+            """Run the hosted filter on named job results."""
+            needs: dict[str, object] = {name: {'result': results[name]} for name in jobs}
+            needs['scope'] = {'result': 'success', 'outputs': {
+                'route': route_name, 'focused_check': focus, 'tested_sha': MERGE,
+                'tree': TREE, 'base_sha': BASE, 'head_sha': HEAD,
+            }}
+            result = run(('jq', '-e', '--arg', 'event', event, program),
+                         input=json.dumps(needs), text=True, capture_output=True)
+            return result.returncode == 0
+
+        expected = {name: 'success' if name in core else 'skipped' for name in jobs}
+        self.assertTrue(passes(expected))
+        other = next(name for name in jobs if name not in core)
+        for label, results in {
+            'core job failed': {**expected, 'published_workbook_calc': 'failure'},
+            'core job skipped': {**expected, 'six_state_active': 'skipped'},
+            'extra job ran': {**expected, other: 'success'},
+            'extra job failed': {**expected, other: 'failure'},
+        }.items():
+            with self.subTest(case=label):
+                self.assertFalse(passes(results))
+        with self.subTest(case='dispatch'):
+            self.assertFalse(passes(expected, event='workflow_dispatch'))
+        with self.subTest(case='focused evidence'):
+            self.assertFalse(passes(expected, focus='matrix-tools'))
+        with self.subTest(case='core jobs alone do not pass the full route'):
+            self.assertFalse(passes(expected, route_name='full'))
+
+    def test_integration_route_is_selected_by_the_base_branch(self) -> None:
+        """Only PRs into integration branches take the integration route, after the dispatch check."""
+        workflow = (ROOT / WORKFLOW).read_text(encoding='utf-8')
+        self.assertIn("branches: [main, 'integration/**']", workflow)
+        integration = workflow.index('elif [[ "$GITHUB_BASE_REF" == integration/* ]]; then')
+        dispatch = workflow.index("printf '%s\\n' 'route=full' >> \"$GITHUB_OUTPUT\"")
+        self.assertLess(dispatch, integration)
+        for job in ('structure_and_reports', 'published_workbook_calc', 'six_state_active'):
+            with self.subTest(job=job):
+                self.assertIn(f"  {job}:\n    needs: scope\n    if: ${{{{ contains(fromJSON('[\"full\", "
+                              f"\"integration\"]'), needs.scope.outputs.route) }}}}", workflow)
+
 
 class WorkbookCiCandidateTests(TestCase):
     def test_release_records_the_requested_commit_under_main(self) -> None:
