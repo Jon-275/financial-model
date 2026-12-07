@@ -24,10 +24,10 @@ Use the `planner-pr-workflow` skill for PR sequencing and the project's
 configured GitHub checks during the pilot. Follow the [release guide](docs/publishing.md)
 for the workbook and site. Read project decision records and review lessons when present.
 
-Design tier-1 changes with the council before writing them, and put the design
-(states, invariants, verification criteria) in the PR description; a separate
-design-only PR is not required. The council reviews the built result against
-those criteria before merge. Tier-2 and lower changes need the normal local review.
+Design tier-1 and tier-2 changes with the council before writing them, and put the
+design (states, invariants, verification criteria) in the PR description; a separate
+design-only PR is not required. The council reviews the built result against those
+criteria before merge.
 
 Release work lands through an `integration/<version>` branch. PRs into it run the
 three core workbook jobs (`structure_and_reports`, `published_workbook_calc`,
