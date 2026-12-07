@@ -1,6 +1,7 @@
 """Exercise the shared Excel session harness with disposable test files."""
 
 from pathlib import Path
+from subprocess import TimeoutExpired
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -102,6 +103,15 @@ class SharedStateMacTests(TestCase):
         with self.assertRaisesRegex(ValueError, 'prior market batch') as stopped:
             mac.run_case(self.bundle, 'or-joint', self.excel)
         self.assertIn('Excel did not close the disposable workbook', stopped.exception.__notes__[0])
+        self.assertFalse((self.bundle / 'native.json').exists())
+
+    def test_cleanup_pid_timeout_preserves_the_first_failure(self) -> None:
+        """A timed-out process lookup during cleanup cannot replace the runner error."""
+        self.reject_run = True
+        self.excel.pid.side_effect = ['314', '314', '314', TimeoutExpired('pgrep', 5)]
+        with self.assertRaisesRegex(ValueError, 'prior market batch') as stopped:
+            mac.run_case(self.bundle, 'or-joint', self.excel)
+        self.assertIn('timed out', stopped.exception.__notes__[0])
         self.assertFalse((self.bundle / 'native.json').exists())
 
     def test_reopen_must_preserve_the_visible_summary(self) -> None:

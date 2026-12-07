@@ -8,6 +8,7 @@ from typing import Literal
 import funding_search
 import input_order
 import investment_results
+import kansas_dated_savings_workbook
 import kansas_market_receipt
 import oregon_state_details
 import state_catalog
@@ -227,7 +228,8 @@ def _signed_carry_checks() -> tuple[tuple[str, str], ...]:
 
 
 def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False, social_security: bool = False,
-           brokerage: Brokerage | None = None, shared: bool = False, invested: bool = False) -> str:
+           brokerage: Brokerage | None = None, shared: bool = False, invested: bool = False,
+           dated_savings: bool = False) -> str:
     """Withhold the annual workbook row until its declared cash facts qualify."""
     residence, exempt = state_catalog.KANSAS_CANONICAL_ROWS if shared else KANSAS_PREVIEW_INPUT_ROWS
     selected = _shared_entry(exempt) if shared else f'INDEX(D{exempt}:F{exempt},1,B4)'
@@ -253,6 +255,14 @@ def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False, socia
     if invested:
         zero_rows = tuple(row for row in zero_rows if row not in (13, 44, 127))
         income_rule = 'Use wages and eligible income without account contributions, detailed healthcare or ACA'
+    savings_check = ()
+    if dated_savings:
+        if not (dated and shared and invested):
+            raise ValueError('Use the shared dated Kansas forecast for workplace contributions.')
+        zero_rows = tuple(row for row in zero_rows if row not in (32, 33))
+        income_rule = 'Use ordinary wages and eligible benefits without other contributions or detailed healthcare'
+        savings_check = ((f'IF(OR(B32<>0,B33<>0),{kansas_dated_savings_workbook.BASE_READY},TRUE())',
+                          'Confirm the dated Kansas savings and covered wages on State Details'),)
     zero = ','.join(f'B{row}=0' for row in (zero_rows if dated else sorted((*zero_rows, 14))))
     policy = KANSAS_PLANNING_POLICY if dated else KANSAS_CANDIDATE_POLICY
     timing = ('AND(B130=2026,B53=B8+2,Tax_Tables!$B$219=1)' if dated else
@@ -281,6 +291,7 @@ def _scope(prior: str, *, dated: bool = False, full_horizon: bool = False, socia
           if dated else ()),
         (owner_ages, owner_rule),
         (f'AND({zero})', income_rule),
+        *savings_check,
         *(((_social_security_scope(), 'Enter annual retirement benefits starting after retirement at age 62 to 70'),)
           if social_security else ()),
         *(_invested_checks() if invested else _brokerage_checks(brokerage) if brokerage is not None
@@ -324,8 +335,10 @@ def _shared_literal(canonical: int) -> str:
             f'B{canonical}={raw})')
 
 
-def configure_shared(m: ModuleType, *, invested: bool = False) -> None:
+def configure_shared(m: ModuleType, *, invested: bool = False, dated_savings: bool = False) -> None:
     """Add Kansas facts and an active-state gate without changing neighboring policies."""
+    if dated_savings and not invested:
+        raise ValueError('Dated Kansas savings require the confirmed shared Kansas facts.')
     put = m.put
     sheet = oregon_state_details.SHEET
     put(sheet, 'A1', 'State details', 'report_title')
@@ -353,7 +366,8 @@ def configure_shared(m: ModuleType, *, invested: bool = False) -> None:
     prior = m.cells['Inputs']['B129'][1:]
     if invested:
         status = state_catalog.KANSAS_INVESTED_SCOPE_CELL
-        scope = input_order.entry_checks(_scope('"OK"', dated=True, full_horizon=True, shared=True, invested=True)[1:])
+        scope = input_order.entry_checks(_scope('"OK"', dated=True, full_horizon=True, shared=True, invested=True,
+                                                dated_savings=dated_savings)[1:])
         put('Inputs', status, f'=IF(EXACT(B136,"KS"),{scope},"")', 'note')
         check = f'IF(AND(_xlfn.ISFORMULA({status}),ISTEXT({status})),{status},"Check Kansas annual inputs")'
         ready = f'IF(EXACT(B136,"KS"),EXACT({check},"OK"),TRUE())'

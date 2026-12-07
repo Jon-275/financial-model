@@ -9,19 +9,114 @@ Missouri instructions: https://dor.mo.gov/forms/MO-1040%20Instructions_2025.pdf#
 Federal senior deduction: https://www.irs.gov/pub/irs-pdf/f1040s1a.pdf#page=3
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass, fields, replace
 from decimal import Decimal
-from math import isfinite
+from math import isfinite, ulp
 
+from published_tax import (
+    FEDERAL_ORDINARY_FLOORS_2027, FEDERAL_ORDINARY_RATES_2027, FEDERAL_STANDARD_DEDUCTIONS_2027,
+)
+from state_policy import StatePolicy
+
+from .cash_precision import decimal_sum
 from .missouri_bracket_forecast import MissouriBracketBasis, MissouriBracketForecast
 from .missouri_owner_handoff import MissouriIncomeByOwner, _allocate_missouri_owner_income
-from .missouri_tax import MissouriOwner, MissouriTaxQuote, _estimate_owner_tax, _owner_tax
+from .missouri_tax import (
+    MissouriOwner, MissouriTaxQuote, _estimate_owner_tax, _federal_tax_deduction, _owner_tax, _state_taxable_income,
+)
 from .tax import TaxInputs, TaxResult, YearTax
 
 
 MISSOURI_PLAN_CHART = MissouriBracketForecast(
     year=2027, basis=MissouriBracketBasis.INDEXED_AT_2026_RATES, assumed_october_2025_cpi=Decimal('324.800'),
 )
+MISSOURI_OWNER_PREVIEW = StatePolicy(
+    jurisdiction='MO', version='mo-2027-ordinary-owner-preview-v1', published_income_year=2026,
+    published_sdi_year=None, income_source='https://dor.mo.gov/forms/MO-1040ES_2026.pdf', sdi_source='',
+)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MissouriAtParFacts:
+    """Confirm one year of owned ordinary income when brokerage sales carry no gain."""
+
+    year: int
+    owners: tuple[MissouriIncomeByOwner, ...]
+    full_year_residents: bool
+    standard_deduction: bool
+
+    def __post_init__(self) -> None:
+        """Admit the reviewed forecast year and retiree income under the standard deduction."""
+        if type(self.year) is not int or self.year != MISSOURI_PLAN_CHART.year:
+            raise ValueError('Use the reviewed 2027 Missouri estimate year for this preview.')
+        if self.full_year_residents is not True or self.standard_deduction is not True:
+            raise ValueError('Confirm full-year Missouri residence and the standard deduction.')
+        if (not isinstance(self.owners, tuple) or len(self.owners) not in (1, 2)
+                or any(not isinstance(owner, MissouriIncomeByOwner) for owner in self.owners)):
+            raise ValueError('Supply confirmed Missouri ordinary income for each active owner.')
+        for owner in self.owners:
+            adjustments = (
+                owner.federal_qualified_dividends, owner.federal_net_capital_gain, owner.gross_social_security,
+                owner.qualified_public_pension, owner.qualified_private_pension,
+                owner.other_state_additions, owner.other_state_subtractions,
+            )
+            if (type(owner.age) is not int or not 0 <= owner.age < 65
+                    or owner.federal_ordinary_before_social_security < 0
+                    or owner.social_security_disability is not False or owner.blind is not False
+                    or not _is_zero_ordinary_scope(adjustments)):
+                raise ValueError('Confirm ordinary income without senior, pension or other Missouri adjustments.')
+
+    def quote(self, year_tax: YearTax, income: TaxInputs) -> 'MissouriAtParQuote':
+        """Return the same Missouri quote for all at-cost proposals in the year."""
+        filing = _missouri_federal_filing(year_tax)
+        if year_tax.tax_year != self.year:
+            raise ValueError('The Missouri owner facts must match the active tax year.')
+        if len(self.owners) != (2 if filing == 'MFJ' else 1) or year_tax.senior_deduction_count != 0:
+            raise ValueError('Confirm the Missouri owners and their ages for this federal filing profile.')
+        if (not isinstance(income, TaxInputs) or not _finite(income.ordinary_income) or not _is_zero_ordinary_scope(
+            getattr(income, field.name) for field in fields(TaxInputs) if field.name != 'ordinary_income'
+        )):
+            raise ValueError('The Missouri preview requires only ordinary federal income.')
+        owners = tuple(Decimal(str(owner.federal_ordinary_before_social_security)) for owner in self.owners)
+        confirmed = decimal_sum(*owners)
+        if confirmed != Decimal(str(income.ordinary_income)):
+            raise ValueError('Missouri owner ordinary income must match the shared federal amount.')
+        ordinary = year_tax._ordinary
+        rates = tuple(map(Decimal, FEDERAL_ORDINARY_RATES_2027))
+        standard = Decimal(FEDERAL_STANDARD_DEDUCTIONS_2027[filing][0])
+        if (year_tax.federal_deduction != standard or ordinary.floors != FEDERAL_ORDINARY_FLOORS_2027[filing]
+                or len(ordinary.rates) != len(rates)
+                or any(abs(actual - float(expected)) > 2 * ulp(float(expected))
+                       for actual, expected in zip(ordinary.rates, rates, strict=True))):
+            raise ValueError('Use the verified published ordinary federal rates and deduction for the Missouri preview.')
+        federal = year_tax.evaluate(income, 0, 0, 0)
+        if any((federal.amt, federal.niit, federal.federal_gains)) or federal.total_tax != federal.federal_ordinary:
+            raise ValueError('The Missouri preview requires only ordinary federal income tax.')
+        federal_taxable = max(Decimal(0), decimal_sum(confirmed, standard.copy_negate()))
+        federal_due = ordinary.decimal_tax(federal_taxable, rates)
+        state_deduction = _federal_tax_deduction(confirmed, federal_due, filing == 'MFJ')
+        state_taxable = max(Decimal(0), decimal_sum(federal_taxable, state_deduction.copy_negate()))
+        owner_taxable = _state_taxable_income(owners, state_taxable)
+        state_due = decimal_sum(*(MISSOURI_PLAN_CHART.tax_for_owner(amount) for amount in owner_taxable))
+        federal = replace(federal, total_tax=float(federal_due), federal_ordinary=float(federal_due),
+                          ordinary_taxable=float(federal_taxable))
+        return MissouriAtParQuote(federal, federal_due, state_taxable, state_due)
+
+
+@dataclass(frozen=True, slots=True)
+class MissouriAtParQuote:
+    """Retain exact liabilities alongside the ordinary shared federal fields."""
+
+    federal: TaxResult
+    federal_due: Decimal
+    state_taxable: Decimal
+    state_due: Decimal
+
+    @property
+    def total_tax(self) -> Decimal:
+        """Combine both exact current obligations before choosing the funded cent."""
+        return decimal_sum(self.federal_due, self.state_due)
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +139,22 @@ class MissouriPlanTaxQuote:
 def _finite(amount: object) -> bool:
     """Accept finite numbers rather than boolean or formatted text."""
     return isinstance(amount, (int, float)) and not isinstance(amount, bool) and isfinite(amount)
+
+
+def _is_zero_ordinary_scope(amounts: Iterable[object]) -> bool:
+    """Require explicit numeric zeros for deductions and other income outside this quote."""
+    return all(_finite(amount) and amount == 0 for amount in amounts)
+
+
+def _missouri_federal_filing(year_tax: YearTax) -> str:
+    """Require the same dated federal-only schedule for either Missouri quote."""
+    if not isinstance(year_tax, YearTax) or year_tax.tax_year is None or year_tax.tax_year < 2026:
+        raise ValueError('Missouri planning tax requires a dated federal schedule from 2026 onwards.')
+    if year_tax.filing_status not in ('Single', 'MFJ'):
+        raise ValueError('Missouri planning tax requires Single or Joint filing.')
+    if year_tax._california is not None or year_tax._kansas_filers is not None or year_tax._sdi_rate is not None:
+        raise ValueError('Missouri planning tax requires a federal-only schedule.')
+    return year_tax.filing_status
 
 
 def _forecast_chart_tax(taxable_income: float) -> float:
@@ -74,13 +185,7 @@ def quote_missouri_plan_tax(
     Marketplace inputs are actual premiums, benchmark premiums and the poverty
     guideline. The quote retains the premium credit separately from taxes.
     """
-    if not isinstance(year_tax, YearTax) or year_tax.tax_year is None or year_tax.tax_year < 2026:
-        raise ValueError('Missouri planning tax requires a dated federal schedule from 2026 onwards.')
-    if year_tax.filing_status not in ('Single', 'MFJ'):
-        raise ValueError('Missouri planning tax requires Single or Joint filing.')
-    if year_tax._california is not None or year_tax._kansas_filers is not None or year_tax._sdi_rate is not None:
-        raise ValueError('Missouri planning tax requires a federal-only schedule.')
-    filing = year_tax.filing_status
+    filing = _missouri_federal_filing(year_tax)
     count = 2 if filing == 'MFJ' else 1
     if (not isinstance(owners, tuple) or len(owners) != count
             or any(not isinstance(owner, MissouriIncomeByOwner) for owner in owners)):

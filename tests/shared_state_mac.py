@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from math import isfinite
 from pathlib import Path
 import platform
-from subprocess import CalledProcessError
+from subprocess import SubprocessError
 from time import perf_counter
 
 from desktop_benchmark import digest, write_json
@@ -61,7 +61,7 @@ def run_case(bundle: Path, name: str, excel: MissouriMacExcel) -> dict[str, str 
         except BaseException as error:
             try:
                 invoke('close')
-            except (CalledProcessError, OSError, ValueError) as cleanup:
+            except (SubprocessError, OSError, ValueError) as cleanup:
                 error.add_note(f'Excel could not close the disposable workbook: {cleanup}')
             raise
         else:
@@ -117,7 +117,7 @@ def main() -> None:
         parser.error('The native matrix uses Excel for Mac.')
     try:
         native = run_case(args.bundle, args.case, MissouriMacExcel())
-    except (AssertionError, CalledProcessError, OSError, ValueError) as error:
+    except (AssertionError, SubprocessError, OSError, ValueError) as error:
         details = '\n'.join((str(error), *getattr(error, '__notes__', ())))
         parser.exit(1, f'{details}\n')
     print(f"Saved and reopened {args.case} on Excel {native['excel_build']}.")
