@@ -1,6 +1,5 @@
 """Numeric equivalent of the workbook's annual candidate tax policy."""
 
-from bisect import bisect_right
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -12,9 +11,12 @@ from state_policy import (
 )
 
 from .california_exemption import CaliforniaExemptionPolicy
-from .cash_precision import decimal_product, decimal_sum
 from .funding_domain import FundingCutoff
-from .kansas_tax import KansasAgiInputs, KansasTaxQuote, KansasTaxYear, _price_kansas_year, resolve_kansas_year
+from .kansas_tax import KansasTaxQuote, resolve_kansas_year
+from .state_quote import (
+    CaliforniaQuote, KansasFacts, KansasQuote, NoStateIncomeTax, StateQuote, StateQuoteRequest,
+)
+from .tax_charts import _Brackets, _closing_loss
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,52 +125,11 @@ class TaxResult:
 
 
 @dataclass(frozen=True, slots=True)
-class _Brackets:
-    floors: tuple[float, ...]
-    rates: tuple[float, ...]
-    bases: tuple[float, ...]
-
-    @classmethod
-    def from_slopes(cls, floors: tuple[float, ...], slopes: tuple[float, ...]) -> "_Brackets":
-        """Accumulate the workbook's incremental slopes at the bracket floors."""
-        if floors[0] != 0 or any(a > b for a, b in zip(floors, floors[1:])):
-            raise ValueError("Tax bracket floors must start at zero and ascend.")
-        rates = [slopes[0]]
-        bases = [0.0]
-        for lo, hi, slope in zip(floors, floors[1:], slopes[1:]):
-            bases.append(bases[-1] + (hi - lo) * rates[-1])
-            rates.append(rates[-1] + slope)
-        return cls(floors, tuple(rates), tuple(bases))
-
-    def tax(self, amount: float) -> float:
-        band = bisect_right(self.floors, amount) - 1
-        return self.bases[band] + (amount - self.floors[band]) * self.rates[band]
-
-    def decimal_tax(self, amount: Decimal, rates: tuple[Decimal, ...]) -> Decimal:
-        """Price a validated exact rate chart without binary cumulative bases."""
-        floors = tuple(Decimal(str(floor)) for floor in self.floors)
-        band = bisect_right(floors, amount) - 1
-        if band < 0:
-            raise ValueError("Decimal taxable income is below the first bracket floor.")
-        width = (decimal_sum(upper, lower.copy_negate())
-                 for lower, upper in zip(floors[:band + 1], (*floors[1:band + 1], amount), strict=True))
-        return decimal_sum(*(decimal_product(rate, part) for rate, part in zip(rates[:band + 1], width, strict=True)))
-
-
-def _closing_loss(realized: float, opening: float, capital_income: float, agi: float, deduction: float) -> float:
-    claim = max(0.0, -capital_income)
-    used = min(claim, max(0.0, agi - deduction + claim))
-    return max(0.0, opening - realized - used)
-
-
-@dataclass(frozen=True, slots=True)
 class YearTax:
     federal_deduction: float
-    california_deduction: float
     loss_limit: float
     _ordinary: _Brackets
     _gains: _Brackets
-    _california: _Brackets | None
     _ss_low: float
     _ss_high: float
     _ss_low_rate: float
@@ -181,35 +142,31 @@ class YearTax:
     _amt_threshold: float
     _amt_rate: float
     _amt_upper_rate: float
-    _ca_surtax_threshold: float
-    _ca_surtax_rate: float
-    _ca_credit: float
-    _ca_credit_count: int
-    _ca_credit_threshold: float
-    _ca_credit_reduction: float
-    _ca_credit_step: float
     _payroll_wage_cap: float
     _payroll_ss_rate: float
     _payroll_medicare_rate: float
     _payroll_add_medicare_rate: float
     _payroll_add_medicare_threshold: float
-    _sdi_rate: float | None
     _aca_bands: tuple[tuple[float, float, float, float], ...]
-    _kansas_filers: tuple[KansasTaxYear, str, int, int | None] | None = None
+    state: StateQuote
     # Provenance does not change tax arithmetic, equality or hashing.
     tax_year: int | None = field(default=None, kw_only=True, compare=False, repr=False)
     filing_status: str | None = field(default=None, kw_only=True, compare=False, repr=False)
     senior_deduction_count: int | None = field(default=None, kw_only=True, compare=False, repr=False)
-    california_exemption: CaliforniaExemptionPolicy | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
-        """Require the opt-in credit to match this California return year and filing status."""
-        policy = self.california_exemption
+        """Require a dated California credit to match this return year and filing status."""
+        policy = self.state.exemption if isinstance(self.state, CaliforniaQuote) else None
         if policy is not None and (
-            not isinstance(policy, CaliforniaExemptionPolicy) or self._california is None
+            not isinstance(policy, CaliforniaExemptionPolicy)
             or policy.year != self.tax_year or policy.filing_status != self.filing_status
         ):
             raise ValueError('The California exemption policy must match the California year and filing status.')
+
+    @property
+    def california_exemption(self) -> CaliforniaExemptionPolicy | None:
+        """The dated California credit policy, when this year uses one."""
+        return self.state.exemption if isinstance(self.state, CaliforniaQuote) else None
 
     def payroll_taxes(self, primary_wages: float, spouse_wages: float) -> tuple[float, float]:
         """Federal payroll tax and any modeled employee state charge for this year's wages."""
@@ -220,7 +177,7 @@ class YearTax:
             + self._payroll_medicare_rate * wages
             + self._payroll_add_medicare_rate * max(0.0, wages - self._payroll_add_medicare_threshold)
         )
-        return payroll, wages * self._sdi_rate if self._sdi_rate is not None else 0.0
+        return payroll, self.state.payroll(wages)
 
     def premium_credit(self, magi: float, actual: float, benchmark: float, fpl: float) -> float:
         """ACA contribution bands, with inclusive 100% and 400% boundaries."""
@@ -288,13 +245,12 @@ class YearTax:
 
     def funding_requirements(self, inputs: TaxInputs, *, marketplace: bool) -> tuple[FundingCutoff, ...] | None:
         """Supply dated state boundaries to the certified search when qualified."""
-        policy = self.california_exemption
-        if policy is None:
+        cutoffs = self.state.agi_cutoffs()
+        if cutoffs is None:
             return None
-        assert self._california is not None
         rates = (
-            *self._ordinary.rates, *self._gains.rates, *self._california.rates,
-            self._niit_rate, self._amt_phaseout_rate, self._amt_rate, self._amt_upper_rate, self._ca_surtax_rate,
+            *self._ordinary.rates, *self._gains.rates, *self.state.chart_rates(),
+            self._niit_rate, self._amt_phaseout_rate, self._amt_rate, self._amt_upper_rate,
         )
         if (any(not isfinite(rate) or rate < 0 for rate in rates)
                 or not 0 <= self._ss_low_rate <= self._ss_high_rate <= 1
@@ -312,21 +268,18 @@ class YearTax:
             ):
                 raise ValueError('Certified funding requires ordered Marketplace bands.')
         return tuple(FundingCutoff(float(agi), self.marketplace_magi_at_agi(float(agi), inputs), 'federal_agi')
-                     for agi in policy.agi_cutoffs())
+                     for agi in cutoffs)
 
     def _candidate(
         self, inputs: TaxInputs, traditional_draw: float, conversion: float, realized_gain: float, detail: bool
     ) -> TaxResult | tuple[float, float, float]:
-        kansas_filers = self._kansas_filers
-        kansas_inputs = inputs if isinstance(inputs, KansasTaxInputs) else None
-        if kansas_filers is not None:
-            if kansas_inputs is None:
-                raise ValueError('The Kansas policy requires explicit Kansas income facts.')
-            if (any(type(value) not in (int, float) or not isfinite(value)
-                    for value in (traditional_draw, conversion, realized_gain))
-                    or min(traditional_draw, conversion) < 0):
-                raise ValueError('The Kansas funding candidate requires finite gains and non-negative distributions.')
-        elif kansas_inputs is not None:
+        kansas = KansasFacts(
+            inputs.federal_taxable_kansas_exempt_retirement, inputs.federal_taxable_us_obligation_interest,
+            inputs.federal_exempt_non_kansas_municipal_interest, inputs.federal_excluded_kpers_contributions,
+        ) if isinstance(inputs, KansasTaxInputs) else None
+        if kansas is None and isinstance(self.state, KansasQuote):
+            raise ValueError('The Kansas policy requires explicit Kansas income facts.')
+        if kansas is not None and not isinstance(self.state, KansasQuote):
             raise ValueError('Kansas income facts require the Kansas policy.')
 
         dividends = inputs.qualified_dividends
@@ -373,51 +326,26 @@ class YearTax:
                 tentative = min(tentative, self._amt_rates(amt_taxable - amt_preferential) + stacked)
         amt = max(0.0, tentative - federal_ordinary - federal_gains)
 
-        ca_cap = ca_agi = ca_taxable = ca_credit = ca_tax = 0.0
-        if self._california is not None:
-            ca_cap = max(-self.loss_limit, realized_gain - inputs.opening_ca_loss)
-            ca_agi = ordinary_before_ss + inputs.hsa_contribution + ca_cap + dividends
-            ca_taxable = max(0.0, ca_agi - self.california_deduction)
-            if self.california_exemption is None:
-                ca_reduction = (
-                    self._ca_credit_reduction * max(0.0, agi - self._ca_credit_threshold) / self._ca_credit_step
-                )
-                ca_credit = max(0.0, self._ca_credit - self._ca_credit_count * ca_reduction)
-            else:
-                ca_credit = float(sum(self.california_exemption.credit(Decimal(str(agi)))))
-            ca_tax = max(
-                0.0,
-                self._california.tax(ca_taxable)
-                + max(0.0, ca_taxable - self._ca_surtax_threshold) * self._ca_surtax_rate
-                - ca_credit,
-            ) if ca_taxable else 0.0
-
-        state_payroll = inputs.sdi if self._sdi_rate is not None else 0.0
-        kansas = None
-        state_income_tax = ca_tax
-        if kansas_filers is not None and kansas_inputs is not None:
-            kansas_year, filing_status, primary_age, spouse_age = kansas_filers
-            kansas = _price_kansas_year(kansas_year, filing_status, primary_age, spouse_age, KansasAgiInputs(
-                federal_agi=agi,
-                federal_taxable_social_security=taxable_ss,
-                federal_taxable_kansas_exempt_retirement=kansas_inputs.federal_taxable_kansas_exempt_retirement,
-                federal_taxable_us_obligation_interest=kansas_inputs.federal_taxable_us_obligation_interest,
-                federal_exempt_non_kansas_municipal_interest=kansas_inputs.federal_exempt_non_kansas_municipal_interest,
-                federal_excluded_kpers_contributions=kansas_inputs.federal_excluded_kpers_contributions,
-            ))
-            state_income_tax = kansas.income_tax
+        state = self.state.price(StateQuoteRequest(
+            ordinary_before_ss=ordinary_before_ss, hsa_contribution=inputs.hsa_contribution,
+            qualified_dividends=dividends, realized_gain=realized_gain, loss_limit=self.loss_limit,
+            federal_agi=agi, federal_taxable_social_security=taxable_ss,
+            federal_income_tax=federal_ordinary + federal_gains + niit + amt, sdi=inputs.sdi,
+            opening_state_loss=inputs.opening_ca_loss, traditional_draw=traditional_draw, conversion=conversion,
+            kansas=kansas,
+        ), detail=detail)
+        state_income_tax = state.income_tax
+        state_payroll = state.payroll
         total = federal_ordinary + federal_gains + niit + amt + inputs.payroll_tax + state_income_tax + state_payroll
         aca_magi = agi + social - taxable_ss + exempt
         if not detail:
             return total, aca_magi, agi
-        ca_loss = (_closing_loss(realized_gain, inputs.opening_ca_loss, ca_cap, ca_agi, self.california_deduction)
-                   if self._california is not None else 0.0)
         return TaxResult(
             total_tax=total,
             agi=agi,
             taxable_ss=taxable_ss,
             federal_loss=_closing_loss(realized_gain, inputs.opening_federal_loss, fed_cap, agi, deduction),
-            ca_loss=ca_loss,
+            ca_loss=state.closing_state_loss,
             aca_magi=aca_magi,
             ordinary_before_ss=ordinary_before_ss,
             provisional_income=provisional,
@@ -427,17 +355,17 @@ class YearTax:
             federal_gains=federal_gains,
             niit=niit,
             amt=amt,
-            california_taxable=ca_taxable,
-            california_tax=ca_tax,
+            california_taxable=state.taxable,
+            california_tax=state.income_tax if isinstance(self.state, CaliforniaQuote) else 0.0,
             federal_capital_income=fed_cap,
-            ca_capital_income=ca_cap,
+            ca_capital_income=state.capital_income,
             amt_taxable=amt_taxable,
             amt_preferential=amt_preferential,
             amt_tentative=tentative,
-            california_agi=ca_agi,
-            california_exemption_credit=ca_credit,
+            california_agi=state.state_agi,
+            california_exemption_credit=state.exemption_credit,
             state_income_tax=state_income_tax,
-            kansas=kansas,
+            kansas=state.kansas,
         )
 
 
@@ -538,12 +466,33 @@ class TaxTables:
         federal_deduction = fed(171, 232) + seniors * fed(172, 234) if single else (
             fed(23, 231) + seniors * fed(24, 233)
         )
-        california_deduction = ca(178, 242) if single else ca(42, 241)
-        ca_personal_credit = ca(179, 244) if single else ca(43, 243)
-        ca_credit_threshold = b(193 if single else 192) if ca_applies else 0.0
-        if ca_published:
-            ca_credit_threshold = floor(ca_credit_threshold * 1.034 + 0.5)
-        ca_credit_threshold *= ca_factor
+        state: StateQuote
+        sdi_rate = b(251 if sdi_published else 46) if sdi_year is not None else None
+        if california_exemption is not None and not ca_applies:
+            raise ValueError('The California exemption policy must match the California year and filing status.')
+        if ca_applies:
+            ca_credit_threshold = b(193 if single else 192)
+            if ca_published:
+                ca_credit_threshold = floor(ca_credit_threshold * 1.034 + 0.5)
+            state = CaliforniaQuote(
+                deduction=ca(178, 242) if single else ca(42, 241),
+                brackets=brackets(160 if single else 30, 9, ca_published, ca_factor),
+                surtax_threshold=b(45),
+                surtax_rate=b(44),
+                credit=(ca(179, 244) if single else ca(43, 243)) + ca(179, 244) * seniors,
+                credit_count=(1 if single else 2) + seniors,
+                credit_threshold=ca_credit_threshold * ca_factor,
+                credit_reduction=b(195),
+                credit_step=b(194),
+                sdi_rate=sdi_rate,
+                exemption=california_exemption,
+            )
+        elif sdi_rate is not None:
+            raise ValueError('Only the California policy charges state disability insurance.')
+        elif kansas_filers is not None:
+            state = KansasQuote(*kansas_filers, policy=self.state_policy)
+        else:
+            state = NoStateIncomeTax(self.state_policy)
         aca_first = 221 if year >= 2027 else 204
         aca_bands = tuple(
             (num(f"A{r}"), num(f"B{r}"), num(f"C{r}"), num(f"D{r}"))
@@ -552,11 +501,9 @@ class TaxTables:
 
         return YearTax(
             federal_deduction=federal_deduction,
-            california_deduction=california_deduction,
             loss_limit=b(190),
             _ordinary=brackets(144 if single else 6, 7, fed_published, fed_factor),
             _gains=brackets(154 if single else 17, 3, fed_published, fed_factor),
-            _california=brackets(160 if single else 30, 9, ca_published, ca_factor) if ca_applies else None,
             _ss_low=b(176 if single else 135),
             _ss_high=b(177 if single else 136),
             _ss_low_rate=b(137),
@@ -569,23 +516,14 @@ class TaxTables:
             _amt_threshold=fed(85, 239),
             _amt_rate=b(83),
             _amt_upper_rate=b(84),
-            _ca_surtax_threshold=b(45) if ca_applies else 0.0,
-            _ca_surtax_rate=b(44) if ca_applies else 0.0,
-            _ca_credit=ca_personal_credit + ca(179, 244) * seniors,
-            _ca_credit_count=(1 if single else 2) + seniors if ca_applies else 0,
-            _ca_credit_threshold=ca_credit_threshold,
-            _ca_credit_reduction=b(195) if ca_applies else 0.0,
-            _ca_credit_step=b(194) if ca_applies else 0.0,
             _payroll_wage_cap=fed(51, 240),
             _payroll_ss_rate=b(50),
             _payroll_medicare_rate=b(52),
             _payroll_add_medicare_rate=b(53),
             _payroll_add_medicare_threshold=b(191 if single else 54),
-            _sdi_rate=b(251 if sdi_published else 46) if sdi_year is not None else None,
             _aca_bands=aca_bands,
-            _kansas_filers=kansas_filers,
+            state=state,
             tax_year=year if type(year) is int else None,
             filing_status=filing_status,
             senior_deduction_count=seniors,
-            california_exemption=california_exemption,
         )

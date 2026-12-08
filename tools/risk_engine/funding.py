@@ -124,7 +124,7 @@ class _FundingSearch:
         # With no other income and nonnegative basis, sale proceeds bound the
         # largest possible AGI and AMT income on this account over the whole range.
         deductions = min(tax.federal_deduction, tax._amt_exemption, tax._amt_phaseout, tax._niit_threshold)
-        if (tax._california is not None or tax._kansas_filers is not None or tax._sdi_rate
+        if (tax.state.charges_state_tax
                 or opening.value > Decimal(str(deductions)) or income.ordinary_income):
             raise ValueError('This owned brokerage check requires a federal-only, tax-free funding range.')
         return None

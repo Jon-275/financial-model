@@ -158,7 +158,7 @@ def _missouri_federal_filing(year_tax: YearTax) -> str:
         raise ValueError('Missouri planning tax requires a dated federal schedule from 2026 onwards.')
     if year_tax.filing_status not in ('Single', 'MFJ'):
         raise ValueError('Missouri planning tax requires Single or Joint filing.')
-    if year_tax._california is not None or year_tax._kansas_filers is not None or year_tax._sdi_rate is not None:
+    if year_tax.state.charges_state_tax:
         raise ValueError('Missouri planning tax requires a federal-only schedule.')
     return year_tax.filing_status
 
