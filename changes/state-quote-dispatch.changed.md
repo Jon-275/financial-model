@@ -1,0 +1,1 @@
+The workbook prices each state amount through one `CHOOSE` on the jurisdiction, matched exactly. A blank, lower-case or unlisted jurisdiction now shows #N/A in the funding rows instead of zero tax, and Oregon's quote columns show 0 rather than blank for other states. No released figure changes.

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 import oregon_dated_settlement
 import oregon_ira_credit_worksheet
 import oregon_workbook
+import state_quote_slots
 from openpyxl.formula.tokenizer import Tokenizer
 from openpyxl.utils.cell import column_index_from_string, coordinate_from_string, get_column_letter as L
 
@@ -343,6 +344,7 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
             formulas[key] = f'IF(AND(ROW()={final},{oregon_combined.active()}),{source},{formulas[key]})'
     for key,formula in formulas.items():
         assert key in col,(key,formula)
+        state_quote_slots.check_formula_limits(key, formula)
         shared(col[key],first,final,on(probe,formula.lstrip('=')))
     for address, formula in scores.items():
         put(address, on(state, formula))
