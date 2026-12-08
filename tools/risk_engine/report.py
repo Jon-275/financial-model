@@ -11,6 +11,7 @@ from state_policy import MULTI_STATE_PREVIEW_MARKET_DISABLED
 
 from . import __version__
 from .annual import AnnualModel, SHORTFALL, reconcile
+from .state_quote import CONTRACT as STATE_QUOTE_CONTRACT
 from .paths import Guardrail, ReturnModel, RiskInputs, TrialOutcome, percentile, summarize
 
 ACCOUNT_NAMES = ('Taxable', 'Traditional', 'Roth', 'HSA')
@@ -192,7 +193,8 @@ def run_analysis(scenario, *, trials, seed, volatility, source_sha256, workbook_
                        'trials': trials, 'volatility_multiplier': volatility,
                        'return_basis': scenario.return_basis,
                        'state_jurisdiction': model.tables.state_policy.jurisdiction,
-                       'state_policy_version': model.tables.state_policy.version},
+                       'state_policy_version': model.tables.state_policy.version,
+                       'state_quote': STATE_QUOTE_CONTRACT},
         'timeline': {'opening_year': model.opening_year, 'opening_age': model.opening_age,
                      'retirement_age': retirement, 'end_year': base.years[-1].year, 'end_age': age[-1]},
         'controls': {'trigger': controls[6], 'cut': controls[7], 'flexible_share': controls[8],

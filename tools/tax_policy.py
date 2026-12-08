@@ -498,6 +498,11 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
             match = (f'EXACT({reference},"{value}")' if isinstance(value, str)
                      else f'AND(ISNUMBER({reference}),{reference}={value})')
             checks += f',NOT(_xlfn.ISFORMULA({reference})),{match}'
+    if with_shared_kansas:
+        put('Tax_Tables', state_quote_slots.IDENTITY_LABEL_CELL, state_quote_slots.IDENTITY_LABEL, 'label')
+        put('Tax_Tables', state_quote_slots.IDENTITY_CELL, state_quote_slots.CONTRACT, 'note')
+        identity = f'Tax_Tables!{absolute_coordinate(state_quote_slots.IDENTITY_CELL)}'
+        checks += f',NOT(_xlfn.ISFORMULA({identity})),EXACT({identity},"{state_quote_slots.CONTRACT}")'
     error = f'"{WORKBOOK_JURISDICTION_ERROR}"'
     tax_inputs = _tax_input_check(with_single_filing_profile=with_single_filing_profile,
                                   with_multi_state_policy=with_multi_state_policy)
