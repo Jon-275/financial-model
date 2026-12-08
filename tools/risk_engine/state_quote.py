@@ -65,6 +65,20 @@ class StateQuoteResult:
     kansas: KansasTaxQuote | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class SearchBoundaries:
+    """Federal AGI values where the state charge steps; the certified search checks each side."""
+
+    federal_agi: tuple[Decimal, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class LegacyGrid:
+    """Use the released grid-and-bisection search; ``reason`` says why no boundaries are certified."""
+
+    reason: str
+
+
 class StateQuote(Protocol):
     """Price one state's income tax and employee payroll charges for a tax year."""
 
@@ -91,8 +105,8 @@ class StateQuote(Protocol):
         """Price the candidate; with ``detail`` also compute the closing carry."""
         ...
 
-    def agi_cutoffs(self) -> tuple[Decimal, ...] | None:
-        """Return federal AGI values where the quote steps, or None for the released grid search."""
+    def search_boundaries(self) -> SearchBoundaries | LegacyGrid:
+        """Return the dated steps for the certified search, or the released grid with its reason."""
         ...
 
     def chart_rates(self) -> tuple[float, ...]:
@@ -131,9 +145,9 @@ class NoStateIncomeTax:
         _no_kansas_facts(request)
         return StateQuoteResult(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 
-    def agi_cutoffs(self) -> tuple[Decimal, ...] | None:
-        """No state steps; keep the released grid search."""
-        return None
+    def search_boundaries(self) -> SearchBoundaries | LegacyGrid:
+        """Keep the released grid until the no-tax states are admitted to the certified search."""
+        return LegacyGrid('no-tax states are not yet admitted to the certified search')
 
     def chart_rates(self) -> tuple[float, ...]:
         """No state rates."""
@@ -186,9 +200,11 @@ class CaliforniaQuote:
                    if detail else 0.0)
         return StateQuoteResult(agi, capital, taxable, credit, tax, payroll, closing)
 
-    def agi_cutoffs(self) -> tuple[Decimal, ...] | None:
+    def search_boundaries(self) -> SearchBoundaries | LegacyGrid:
         """The dated Form 540 credit steps; the released continuous estimate keeps the grid search."""
-        return None if self.exemption is None else self.exemption.agi_cutoffs()
+        if self.exemption is None:
+            return LegacyGrid('ca-individual-v1 phases the exemption credit out continuously')
+        return SearchBoundaries(self.exemption.agi_cutoffs())
 
     def chart_rates(self) -> tuple[float, ...]:
         """California bracket rates and the surcharge rate."""
@@ -243,9 +259,9 @@ class KansasQuote:
         ))
         return StateQuoteResult(0.0, 0.0, 0.0, 0.0, quote.income_tax, 0.0, 0.0, kansas=quote)
 
-    def agi_cutoffs(self) -> tuple[Decimal, ...] | None:
+    def search_boundaries(self) -> SearchBoundaries | LegacyGrid:
         """Kansas has kinks but no steps; keep the released grid search."""
-        return None
+        return LegacyGrid('Kansas is not yet admitted to the certified search')
 
     def chart_rates(self) -> tuple[float, ...]:
         """Kansas rates are checked inside its own schedule."""

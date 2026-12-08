@@ -1,0 +1,1 @@
+Each state's tax quote in the independent Python calculation now says which withdrawal search it uses: its dated income steps, or the released search with the reason. The federal chart checks run on their own. No figure changes.

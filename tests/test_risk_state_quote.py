@@ -7,7 +7,7 @@ from unittest import TestCase
 
 from risk_engine.california_exemption import CaliforniaExemptionPolicy
 from risk_engine.state_quote import (
-    CONTRACT, CaliforniaQuote, KansasFacts, KansasQuote, NoStateIncomeTax, StateQuoteRequest,
+    CONTRACT, CaliforniaQuote, KansasFacts, KansasQuote, LegacyGrid, NoStateIncomeTax, StateQuoteRequest,
 )
 from risk_engine.tax import KansasTaxInputs, TaxInputs, TaxTables
 from state_policy import (
@@ -86,7 +86,7 @@ class StateQuoteContractTests(TestCase):
             self.assertEqual(quote.price(request(), detail=True).income_tax, 0.0)
             self.assertEqual(quote.payroll(300_000.0), 0.0)
             self.assertFalse(quote.charges_state_tax)
-            self.assertIsNone(quote.agi_cutoffs())
+            self.assertIsInstance(quote.search_boundaries(), LegacyGrid)
 
     def test_kansas_facts_belong_only_to_kansas(self) -> None:
         """Kansas facts are refused elsewhere, and Kansas refuses a request without them."""
@@ -160,7 +160,7 @@ class CaliforniaThresholdTests(TestCase):
         self.assertAlmostEqual(full - just_above,
                                self.quote.credit_count * self.quote.credit_reduction * .5 / self.quote.credit_step)
         self.assertAlmostEqual(full - step.exemption_credit, self.quote.credit_count * self.quote.credit_reduction)
-        self.assertIsNone(self.quote.agi_cutoffs())
+        self.assertIsInstance(self.quote.search_boundaries(), LegacyGrid)
 
     def test_sdi_is_uncapped_payroll_and_not_income_tax(self) -> None:
         """SDI is the rate on all wages, is the same for every candidate, and stays out of income tax."""
