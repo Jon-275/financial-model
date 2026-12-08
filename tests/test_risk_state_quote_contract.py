@@ -1,6 +1,9 @@
 """Keep the workbook's state quote within one candidate calculation."""
 
 from dataclasses import fields
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -8,6 +11,7 @@ from openpyxl.formula.tokenizer import Tokenizer
 
 from oregon_state_quote import OregonWorksheetInputs
 from risk_engine.state_quote import CONTRACT, StateQuoteResult
+import model_plan
 import state_quote_slots
 import tax_policy
 
@@ -92,6 +96,28 @@ class StateQuoteContractTests(TestCase):
         for key, formula in tax_policy.candidate_formulas(address, with_multi_state_policy=True).items():
             with self.subTest(key=key):
                 state_quote_slots.check_formula_limits(key, formula)
+
+    def test_the_written_cell_formula_is_checked(self) -> None:
+        """The limits apply to each candidate cell as written, after its probe and stage guards."""
+        checked: list[tuple[str, str]] = []
+        limits = state_quote_slots.check_formula_limits
+
+        def record(key: str, formula: str) -> None:
+            """Keep each checked formula, then apply the real limits."""
+            checked.append((key, formula))
+            limits(key, formula)
+
+        root = Path(__file__).resolve().parents[1]
+        with TemporaryDirectory(prefix='state-quote-limits-') as folder:
+            argv = ['model_plan.py', '--test-ordered-six-state-retirement-native-source',
+                    str(root / 'workbook' / 'build-template.xlsx'), str(Path(folder) / 'plan.json')]
+            with patch.object(sys, 'argv', argv), patch.object(state_quote_slots, 'check_formula_limits', record):
+                model_plan.main()
+        self.assertIn('AT', {key for key, _ in checked})
+        for key, formula in checked:
+            with self.subTest(key=key):
+                self.assertTrue(formula.startswith('=IF('), formula[:80])
+                self.assertIn('ROW()<>', formula)
 
 
 def choose_arguments(formula: str) -> list[str]:

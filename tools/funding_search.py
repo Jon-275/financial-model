@@ -175,7 +175,7 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
             combined_selection[f'{letter}{final}'] = f'IF({oregon_combined.ready()},{oregon_combined.value(7)},"")'
         combined_selection[f'D{final}'] = f'IF({oregon_combined.ready()},0,"")'
         combined_selection[f'Z{final}'] = f'IF({base_enabled},{oregon_combined.value(6)},"")'
-    def put(addr,value):
+    def put(addr,value,limit_key=None):
         if addr in overrides:
             value = f'IF({state},{overrides[addr]},{value})'
         if oregon_combined and addr in combined_selection:
@@ -183,13 +183,17 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
         if stage_guard := c.get('stage_guard'):
             value = f'IF({stage_guard},{value},"")'
         address = detail_address(addr)
-        m.put(sheet, address, m.source_cache.localize(sheet, _detail_formula(value)))
+        formula = m.source_cache.localize(sheet, _detail_formula(value))
+        if limit_key is not None:
+            # Check the formula as written, after every guard has wrapped it.
+            state_quote_slots.check_formula_limits(limit_key, formula)
+        m.put(sheet, address, formula)
         if candidate_cells is not None:
             candidate_cells.append(address)
     def on(guard,formula): return f'IF({guard},{formula},"")'
     def at(letter,t): return f'${letter}${t}'
-    def shared(letter,lo,hi,formula):
-        put(f'{letter}{lo}',formula)
+    def shared(letter,lo,hi,formula,limit_key=None):
+        put(f'{letter}{lo}',formula,limit_key)
         if hi>lo:
             column = detail_column(letter)
             m.shared[sheet][f'{column}{lo}'] = f'{column}{lo}:{column}{hi}'
@@ -344,8 +348,7 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
             formulas[key] = f'IF(AND(ROW()={final},{oregon_combined.active()}),{source},{formulas[key]})'
     for key,formula in formulas.items():
         assert key in col,(key,formula)
-        state_quote_slots.check_formula_limits(key, formula)
-        shared(col[key],first,final,on(probe,formula.lstrip('=')))
+        shared(col[key],first,final,on(probe,formula.lstrip('=')),key)
     for address, formula in scores.items():
         put(address, on(state, formula))
     status = f'IF(AND({feasible},OR(C{final}-B{final}>0.005,W{final}<-0.005),{search_needed}),"Check funding convergence",IF(W{final}<-0.009999,"Unfunded","Funded"))'
