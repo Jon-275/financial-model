@@ -115,8 +115,24 @@ def capture(source: Path, case: Case, directory: Path) -> Sheets:
     return sheets
 
 
-def capture_all(cases: Iterable[Case], *, workers: int = 4) -> dict[str, Sheets]:
-    """Build the source once and recalculate every case, several at a time."""
+WORKERS_VARIABLE = 'SHARED_STATE_BASELINE_WORKERS'
+
+
+def worker_count(environ: Mapping[str, str] = os.environ) -> int:
+    """Return how many Calc recalculations run at once: one unless the environment asks for more.
+
+    Several Calc processes on this workbook exhaust a hosted CI runner's memory, which
+    loses the runner; a local machine with more memory can set the variable.
+    """
+    workers = int(environ.get(WORKERS_VARIABLE, '1'))
+    if workers < 1:
+        raise ValueError(f'{WORKERS_VARIABLE} must be at least 1.')
+    return workers
+
+
+def capture_all(cases: Iterable[Case], *, workers: int | None = None) -> dict[str, Sheets]:
+    """Build the source once and recalculate every case, one at a time unless told otherwise."""
+    workers = worker_count() if workers is None else workers
     selected = tuple(cases)
     with TemporaryDirectory(prefix='shared-state-baseline-') as temporary:
         directory = Path(temporary)
