@@ -5,6 +5,8 @@ from __future__ import annotations
 import gzip
 import json
 import math
+import os
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
@@ -107,6 +109,47 @@ class DifferenceTests(TestCase):
         recalculated = {name: {} for name in baseline.SHEETS if name != 'Roth_Access'}
         found = baseline.differences({name: {} for name in baseline.SHEETS}, recalculated)
         self.assertEqual(found, ['Roth_Access: missing from the recalculated figures'])
+
+
+class WorkerCountTests(TestCase):
+    """Calc recalculations run one at a time unless the environment asks for more."""
+
+    def test_one_recalculation_at_a_time_by_default(self) -> None:
+        """A hosted runner runs one Calc process; a local run may ask for more."""
+        self.assertEqual(baseline.worker_count({}), 1)
+        self.assertEqual(baseline.worker_count({baseline.WORKERS_VARIABLE: '4'}), 4)
+        with self.assertRaisesRegex(ValueError, 'at least 1'):
+            baseline.worker_count({baseline.WORKERS_VARIABLE: '0'})
+
+    def test_capture_all_uses_the_default_worker_count(self) -> None:
+        """Recalculating every case without a count starts a pool of one Calc process."""
+        pools: list[int] = []
+
+        class Pool:
+            """Record the pool size and run each case in turn."""
+
+            def __init__(self, max_workers: int) -> None:
+                """Record the requested size."""
+                pools.append(max_workers)
+
+            def __enter__(self) -> 'Pool':
+                """Enter the pool."""
+                return self
+
+            def __exit__(self, *exc: object) -> None:
+                """Leave the pool."""
+
+            def map(self, function: Callable[[baseline.Case], object], items: Iterable[baseline.Case]) -> Iterator[object]:
+                """Run serially."""
+                return map(function, items)
+
+        with patch.dict(os.environ), \
+                patch.object(baseline, 'build_source', return_value=Path('source.xlsm')), \
+                patch.object(baseline, 'capture', return_value={}), \
+                patch.object(baseline, 'ThreadPoolExecutor', Pool):
+            os.environ.pop(baseline.WORKERS_VARIABLE, None)
+            baseline.capture_all(baseline.CASES)
+        self.assertEqual(pools, [1])
 
 
 @skipUnless(baseline.SOFFICE, 'LibreOffice Calc is required to recalculate the release source')

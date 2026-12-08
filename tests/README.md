@@ -39,7 +39,9 @@ proof that the figures are right. To record a case again, delete its file
 and update `MANIFEST` in `tests/test_shared_state_baseline.py` in the same
 reviewed change, then run
 `PYTHONPATH=tools:tests python3 tests/shared_state_baseline.py --write --commit <sha>`;
-an existing file is never overwritten.
+an existing file is never overwritten. The cases recalculate one at a time,
+since several Calc processes exhaust a hosted runner's memory; set
+`SHARED_STATE_BASELINE_WORKERS` to run more at once on a larger machine.
 
 ```sh
 PYTHONPATH=tools:tests python3 -m unittest test_docs_and_glossary test_workbook_ci_scope
