@@ -18,6 +18,7 @@ from openpyxl.workbook import Workbook
 from funding_search import detail_column, oregon_columns
 import model_plan
 from shared_cash_native_source import RETIREMENT_SOURCE_ONLY, require_retirement_source_bytes
+from state_quote_slots import jurisdiction_index
 import tax_policy
 
 if TYPE_CHECKING:
@@ -113,6 +114,10 @@ class SharedStateQuoteAuthoringTests(TestCase):
 
         state_source = funding['BE3'].value.replace("'", '')
         self.assertEqual(state_source, f'={prefix}Inputs!$B$136')
+        # Every quote slot matches the localized jurisdiction exactly and dispatches on it.
+        for field, (_, funding_col) in QUOTES.items():
+            with self.subTest(slot=field):
+                self.assertIn(f'CHOOSE({jurisdiction_index("$BE$3")},', funding[f'{funding_col}{selected}'].value)
         carry = funding[f'AG{next_selected}'].value
         parameter_cells = {address.replace('$', '') for address in re.findall(r'\$BE\$\d+', carry)}
         inputs = {funding[address].value.replace("'", '') for address in parameter_cells}

@@ -16,6 +16,7 @@ import oregon_state_quote
 import published_tax
 import state_catalog
 import state_filing
+import state_quote_slots
 from filing_risk_identity import WORKBOOK_FILING_SCHEMA_CELL, WORKBOOK_FILING_SCHEMA_LABEL, WORKBOOK_FILING_SCHEMA_LABEL_CELL
 from risk_engine.kansas_tax import (
     KANSAS_JOINT_AMOUNTS, KANSAS_LOWER_RATE, KANSAS_SINGLE_AMOUNTS, KANSAS_UPPER_RATE,
@@ -89,6 +90,7 @@ class StateQuoteInputs:
     with_multi_state_policy: bool = False
     kansas_2027: KansasWorksheetInputs | None = None
     oregon: oregon_state_quote.OregonWorksheetInputs | None = None
+    state_index: str | None = None
 
 
 def kansas_candidate_scope(p: Callable[[str], str], federal_loss: str, california_loss: str,
@@ -169,6 +171,7 @@ CA_CREDIT_SINGLE_THRESHOLD = 'Tax_Tables!$B$193'
 CA_CREDIT_STEP = 'Tax_Tables!$B$194'
 CA_CREDIT_REDUCTION = 'Tax_Tables!$B$195'
 _STATE = f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
+STATE_INDEX = state_quote_slots.jurisdiction_index(_STATE)
 _CALIFORNIA_ACTIVE = f'EXACT({_STATE},"{CALIFORNIA_POLICY.jurisdiction}")'
 
 def _tax_input_check(*, with_single_filing_profile=False, with_multi_state_policy=False):
@@ -283,16 +286,22 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
         'CaAgi': f'SUM({p("AD")},{p("K")},{ca_cap},{p("AF")})',
         'CaExemptionCredit': f'MAX(0,{ca_personal}+{ca_senior}*{ca_senior_count}-{ca_count}*{ca_phaseout})',
     }
-    if inputs.with_multi_state_policy:
-        formulas = {key: f'IF({_CALIFORNIA_ACTIVE},{formula},0)' for key, formula in formulas.items()}
     kansas = inputs.kansas_2027
-    if kansas is not None and inputs.with_multi_state_policy:
-        if not kansas.with_state_columns or kansas.planning_year is None:
-            raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
-        active = f'EXACT({kansas.jurisdiction},"KS")'
-        for key, formula in _kansas_candidate_formulas(p, single, kansas).items():
-            formulas[key] = f'IF({active},{formula},{formulas[key]})'
-    elif kansas is not None:
+    if inputs.with_multi_state_policy:
+        # One CHOOSE per slot: FL, TX and states without a quote here are declared zeros.
+        entries = {CALIFORNIA_POLICY.jurisdiction: formulas}
+        if kansas is not None:
+            if not kansas.with_state_columns or kansas.planning_year is None:
+                raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
+            entries['KS'] = _kansas_candidate_formulas(p, single, kansas)
+        if oregon := inputs.oregon:
+            entries['OR'] = oregon_state_quote.quote_fields(oregon, inputs.ref)
+        if inputs.state_index is None and (
+                (kansas is not None and kansas.jurisdiction != _STATE)
+                or (oregon is not None and oregon.active != f'EXACT({_STATE},"OR")')):
+            raise ValueError('A state selector other than Inputs needs its own state quote index.')
+        return state_quote_slots.dispatch(inputs.state_index or STATE_INDEX, entries)
+    if kansas is not None:
         formulas = dict.fromkeys(formulas, '0') | _kansas_candidate_formulas(p, single, kansas)
     if oregon := inputs.oregon:
         for key, formula in oregon_state_quote.quote_fields(oregon, inputs.ref).items():
@@ -303,7 +312,8 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
 
 def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bool = False,
                        kansas_2027: KansasWorksheetInputs | None = None,
-                       oregon: oregon_state_quote.OregonWorksheetInputs | None = None) -> dict[str, str]:
+                       oregon: oregon_state_quote.OregonWorksheetInputs | None = None,
+                       state_index: str | None = None) -> dict[str, str]:
     """Return formulas without '='. Caller resolves every key to a cell/expression.
 
     Existing Projection codes identify inputs and outputs. The extra keys are
@@ -340,7 +350,7 @@ def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bo
     amt_exemption = published_tax.indexed(f'IF({single},Tax_Tables!$B$174,Tax_Tables!$B$80)',f'IF({single},Tax_Tables!$B$236,Tax_Tables!$B$235)',year,idx)
     amt_phaseout = published_tax.indexed(f'IF({single},Tax_Tables!$B$175,Tax_Tables!$B$81)',f'IF({single},Tax_Tables!$B$238,Tax_Tables!$B$237)',year,idx)
     net_investment = f'MAX(0,SUM({p("AC")},{dividends},{fed_cap}))'
-    state = state_quote_v1(StateQuoteInputs(ref, with_multi_state_policy, kansas_2027, oregon))
+    state = state_quote_v1(StateQuoteInputs(ref, with_multi_state_policy, kansas_2027, oregon, state_index))
     tax_exempt_interest = p('AG')
     common_tax = f'{ordinary_tax},{p("AO")},{p("AP")},{p("AQ")},{p("AR")}'
     total_tax = f'SUM({common_tax},{p("AT")},{p("AU")})'
