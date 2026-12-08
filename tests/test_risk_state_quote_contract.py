@@ -16,6 +16,9 @@ import state_quote_slots
 import tax_policy
 
 
+MULTI = tax_policy.StateQuoteBuild(multi_state=True)
+
+
 def cell(key: str) -> str:
     """Give each candidate field a distinct symbolic reference."""
     return f'Ref_{key}'
@@ -25,21 +28,21 @@ class StateQuoteContractTests(TestCase):
     def test_candidate_authoring_uses_the_versioned_state_quote(self) -> None:
         """Pass exact candidate references through the normal tax calculation."""
         state_fields = {'AS': '123', 'AT': '456', 'ClosingCaLoss': '789'}
-        authored = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, with_multi_state_policy=True))
+        authored = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, MULTI))
         with patch.object(tax_policy, 'state_quote_v1', return_value=authored | state_fields) as quote:
-            formulas = tax_policy.candidate_formulas(cell, with_multi_state_policy=True)
+            formulas = tax_policy.candidate_formulas(cell, MULTI)
 
         quote.assert_called_once()
         request = quote.call_args.args[0]
         self.assertEqual(request.ref('OpeningCaLoss'), 'Ref_OpeningCaLoss')
         self.assertEqual(request.ref('AK'), 'Ref_AK')
-        self.assertTrue(request.with_multi_state_policy)
+        self.assertTrue(request.build.multi_state)
         self.assertEqual({key: formulas[key] for key in state_fields}, state_fields)
         self.assertIn('(Ref_AT)', formulas['AV'])
 
     def test_every_state_slot_dispatches_on_one_index(self) -> None:
         """Each state amount is CHOOSE(index, CA, FL, TX, KS, OR, MO); FL and TX are literal zeros."""
-        quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, with_multi_state_policy=True))
+        quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, MULTI))
 
         self.assertEqual(set(quote), set(state_quote_slots.SLOTS.values()))
         for key, formula in quote.items():
@@ -73,10 +76,42 @@ class StateQuoteContractTests(TestCase):
         """A row-level Oregon selector cannot silently dispatch on the Inputs jurisdiction."""
         oregon = OregonWorksheetInputs(2027, 'EXACT(A2,"OR")', lambda address: f'Schedule!{address}')
         with self.assertRaisesRegex(ValueError, 'needs its own state quote index'):
-            tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, True, oregon=oregon))
-        quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(
-            cell, True, oregon=oregon, state_index=state_quote_slots.jurisdiction_index('A2')))
+            tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, tax_policy.StateQuoteBuild(True, oregon=oregon)))
+        quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, tax_policy.StateQuoteBuild(
+            True, oregon=oregon, index=state_quote_slots.jurisdiction_index('A2'))))
         self.assertTrue(quote['AT'].startswith('CHOOSE(IF(EXACT(A2,"CA"),1,'))
+
+    def test_every_quoted_state_comes_from_the_registry(self) -> None:
+        """The registry is the one place a state joins the dispatch; its entry lands in that state's slot."""
+        self.assertLessEqual(set(tax_policy.STATE_ENTRIES), set(state_quote_slots.DISPATCH_ORDER) - {'CA'})
+
+        def priced(build: tax_policy.StateQuoteBuild, ref: object, p: object, single: str) -> dict[str, str]:
+            """A stand-in quote that prices only income tax."""
+            return {'AT': '7'}
+
+        with patch.dict(tax_policy.STATE_ENTRIES, {'MO': priced}):
+            quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, MULTI))
+        for key, formula in quote.items():
+            with self.subTest(key=key):
+                by_state = dict(zip(state_quote_slots.DISPATCH_ORDER, choose_arguments(formula)[1:], strict=True))
+                self.assertEqual(by_state['MO'], '7' if key == 'AT' else '0')
+
+    def test_kansas_facts_fill_only_the_kansas_slots(self) -> None:
+        """A build with Kansas facts prices KS taxable income and tax; other states keep their entries."""
+        kansas = tax_policy.KansasWorksheetInputs(
+            jurisdiction=tax_policy._STATE, policy_version='PV', full_year_residence='R', standard_deduction='SD',
+            matching_capital_basis='B', supported_items='S', exempt_retirement='ER', us_obligation_interest='US',
+            non_kansas_municipal_interest='MU', kpers_contributions='KP', planning_year=2027, with_state_columns=True)
+        plain = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, MULTI))
+        quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(
+            cell, tax_policy.StateQuoteBuild(True, kansas=kansas)))
+        for key in quote:
+            with self.subTest(key=key):
+                with_kansas = dict(zip(state_quote_slots.DISPATCH_ORDER, choose_arguments(quote[key])[1:], strict=True))
+                without = dict(zip(state_quote_slots.DISPATCH_ORDER, choose_arguments(plain[key])[1:], strict=True))
+                self.assertEqual(with_kansas['KS'] != '0', key in ('AS', 'AT'))
+                self.assertEqual({k: v for k, v in with_kansas.items() if k != 'KS'},
+                                 {k: v for k, v in without.items() if k != 'KS'})
 
     def test_long_or_deep_formulas_are_refused(self) -> None:
         """The compiler stops at 6,000 characters or 64 nested levels, below Excel's limits."""
@@ -93,7 +128,7 @@ class StateQuoteContractTests(TestCase):
             """A long but realistic sheet-qualified reference."""
             return "'Trial_Funding_Calc'!$ZZ$9999"
 
-        for key, formula in tax_policy.candidate_formulas(address, with_multi_state_policy=True).items():
+        for key, formula in tax_policy.candidate_formulas(address, MULTI).items():
             with self.subTest(key=key):
                 state_quote_slots.check_formula_limits(key, formula)
 

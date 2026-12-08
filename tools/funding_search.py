@@ -3,6 +3,7 @@
 Probe both conversion policies, choose the earliest feasible cash interval,
 then refine to a cent. Every evaluated draw has its own tax and ACA credit.
 """
+from dataclasses import replace
 import re
 from types import ModuleType
 from typing import TYPE_CHECKING
@@ -98,14 +99,16 @@ def account_draws(request: str, *, mandatory: str, brokerage: str, traditional: 
     return taxable, pretax, aftertax
 
 
-def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, with_oregon_preview=False,
-         oregon_year: oregon_dated_settlement.Year | None = None, kansas_2027=None,
+def emit(m,sheet,first,c,request,tax,health,*,quote=None, with_oregon_preview=False,
+         oregon_year: oregon_dated_settlement.Year | None = None,
          oregon_combined: 'Selection | None' = None, candidate_cells: list[str] | None = None):
+    quote = quote if quote is not None else tax.StateQuoteBuild()
+    kansas_2027 = quote.kansas
     kansas = kansas_2027 is not None
-    shared_kansas = (kansas and with_multi_state_policy
+    shared_kansas = (kansas and quote.multi_state
                      and kansas_2027.with_state_columns and kansas_2027.planning_year is not None)
     if kansas:
-        if not shared_kansas and (with_multi_state_policy or with_oregon_preview or oregon_year is not None):
+        if not shared_kansas and (quote.multi_state or with_oregon_preview or oregon_year is not None):
             raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
         if first != 2 and kansas_2027.planning_year is None:
             raise ValueError('The Kansas worksheet candidate supports one funding year.')
@@ -330,9 +333,8 @@ def emit(m,sheet,first,c,request,tax,health,*,with_multi_state_policy=False, wit
         return p(k)
     old_ordinary=f'{p("I")}-{p("J")}-{p("K")}+F{t}+H{t}+{p("O")}+{p("AC")}'
     formulas={'V':taxable,'W':trad,'Y':roth,'AA':conversion,'AD':old_ordinary,
-              **tax.candidate_formulas(ref, with_multi_state_policy=with_multi_state_policy,
-                                       kansas_2027=kansas_2027,
-                                       oregon=oregon_year.quote_inputs() if oregon_year is not None else None)}
+              **tax.candidate_formulas(ref, replace(
+                  quote, oregon=oregon_year.quote_inputs() if oregon_year is not None else None))}
     # Keep state audit columns after the shared cash fields in the workbook plan.
     state_details = {key: formulas.pop(key) for key in col if key not in common_columns}
     formulas['AcaMagi']=f'N{t}+{p("N")}-L{t}+{p("AG")}'

@@ -54,7 +54,7 @@ def _context(m):
 def _trial(m, start, context, requested, *, with_multi_state_policy=False):
     active = f'AND({context["active"]},ISNUMBER({requested}),{requested}>=0)'
     final, columns = m.emit_funding_group(CALC, start, {**context, 'active': active}, requested,
-                                         with_multi_state_policy=with_multi_state_policy)
+                                         quote=m.tax_policy.StateQuoteBuild(with_multi_state_policy))
 
     def result(key):
         return f'{CALC}!${detail_column(columns[key])}${final}'

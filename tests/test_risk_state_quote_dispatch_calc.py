@@ -9,7 +9,7 @@ from unittest import TestCase, skipUnless
 from author_model import author
 from state_quote_baseline import tax_cells
 from state_quote_slots import SLOTS, jurisdiction_index
-from tax_policy import KansasWorksheetInputs, StateQuoteInputs, state_quote_v1
+from tax_policy import KansasWorksheetInputs, StateQuoteBuild, StateQuoteInputs, state_quote_v1
 from test_risk_oregon_candidate_worksheet import SOFFICE
 from workbook_recalc import recalculate
 from xlsx_read import Workbook
@@ -63,8 +63,8 @@ def quote_cells() -> dict[str, object]:
                 return f'{outputs.get(key) or INPUTS[key]}{row}'
             return ref
 
-        dispatched = state_quote_v1(StateQuoteInputs(
-            resolve(DISPATCHED), True, kansas_2027=broken_kansas(row), state_index=jurisdiction_index(f'A{row}')))
+        dispatched = state_quote_v1(StateQuoteInputs(resolve(DISPATCHED), StateQuoteBuild(
+            True, kansas=broken_kansas(row), index=jurisdiction_index(f'A{row}'))))
         reference = state_quote_v1(StateQuoteInputs(resolve(REFERENCE)))
         for key in SLOTS.values():
             cells[f'{DISPATCHED[key]}{row}'] = '=' + dispatched[key]

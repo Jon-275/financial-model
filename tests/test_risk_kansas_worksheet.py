@@ -132,8 +132,8 @@ def make_fixture(path: Path, tables: dict[str, float], *, filing: str, age: int,
                            kansas_2027=kansas_mode is not None and not kansas_mode.with_state_columns,
                            with_oregon_preview=shared)
     end, columns = funding_search.emit(
-        model, 'Funding_Calc', 2, context, request, tax_policy, healthcare, kansas_2027=kansas_mode,
-        with_multi_state_policy=shared,
+        model, 'Funding_Calc', 2, context, request, tax_policy, healthcare,
+        quote=tax_policy.StateQuoteBuild(shared, kansas_mode),
     )
     model.save(path)
     return {key: funding_search.detail_address(f'{column}{end}') for key, column in columns.items()}
@@ -157,12 +157,12 @@ class KansasWorksheetTests(unittest.TestCase):
         self.assertEqual(funding_search.columns(tax_policy, kansas_2027=True)['KansasIncomeTax'], 'AN')
         with self.assertRaisesRegex(ValueError, 'one funding year'):
             funding_search.emit(None, 'Funding_Calc', 2 + funding_search.ROWS, {}, None, tax_policy, healthcare,
-                                kansas_2027=MODE)
-        for other_mode in ({'with_multi_state_policy': True}, {'with_oregon_preview': True},
-                           {'oregon_year': OregonYear(2027, {})}):
+                                quote=tax_policy.StateQuoteBuild(kansas=MODE))
+        for multi_state, other_mode in ((True, {}), (False, {'with_oregon_preview': True}),
+                                        (False, {'oregon_year': OregonYear(2027, {})})):
             with self.subTest(other_mode=other_mode), self.assertRaisesRegex(ValueError, 'separate worksheet mode'):
                 funding_search.emit(None, 'Funding_Calc', 2, {}, None, tax_policy, healthcare,
-                                    kansas_2027=MODE, **other_mode)
+                                    quote=tax_policy.StateQuoteBuild(multi_state, MODE), **other_mode)
 
     @unittest.skipUnless(SOFFICE, 'LibreOffice Calc is unavailable')
     def test_calc_uses_dated_kansas_only_for_the_selected_state(self) -> None:
