@@ -1,0 +1,1 @@
+Missouri state income tax is now priced in every year of the plan from the household's own income, through the same state quote as California and Kansas. Missouri plans previously showed $0 state tax in the base projection. 2027 uses the Missouri CPI forecast of the 2026 chart, and later years index the brackets by the workbook's modeled inflation.

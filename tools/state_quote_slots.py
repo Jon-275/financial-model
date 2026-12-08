@@ -22,6 +22,9 @@ CONTRACT = 'state-quote-v1'
 IDENTITY_LABEL_CELL = 'A276'
 IDENTITY_CELL = 'B276'
 IDENTITY_LABEL = 'State quote contract'
+MISSOURI_VERSION_LABEL_CELL = 'A277'
+MISSOURI_VERSION_CELL = 'B277'
+MISSOURI_VERSION_LABEL = 'Missouri state tax policy version'
 
 # Python result field -> workbook candidate key. The Python StateQuoteResult must
 # list exactly these fields plus NOT_SLOTTED; a test checks the two agree.
@@ -38,8 +41,7 @@ NOT_SLOTTED: dict[str, str] = {
     'kansas': 'The Kansas return detail is a Python audit record with no candidate column.',
 }
 
-# Entry order inside every CHOOSE. Missouri is listed so a Missouri plan keeps its
-# released zero entries; its tax is priced by the Missouri mount until Phase 2.
+# Entry order inside every CHOOSE.
 DISPATCH_ORDER: tuple[str, ...] = ('CA', 'FL', 'TX', 'KS', 'OR', 'MO')
 
 MAX_FORMULA_LENGTH = 6_000

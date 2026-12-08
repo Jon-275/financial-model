@@ -122,6 +122,16 @@ KANSAS_CANDIDATE_POLICY = StatePolicy(
 
 KANSAS_PLANNING_POLICY = replace(KANSAS_CANDIDATE_POLICY, version='ks-individual-2027-nominal-v1')
 
+# Priced every year in the shared candidate rows (tools/missouri_state_quote.py).
+MISSOURI_POLICY = StatePolicy(
+    jurisdiction='MO',
+    version='mo-individual-v1',
+    published_income_year=2026,
+    published_sdi_year=None,
+    income_source='https://dor.mo.gov/forms/MO-1040ES_2026.pdf',
+    sdi_source='',
+)
+
 _MULTI_STATE_POLICIES = {policy.jurisdiction: policy for policy in (CALIFORNIA_POLICY, FLORIDA_POLICY)}
 _ENGINE_POLICIES = {**_MULTI_STATE_POLICIES, TEXAS_POLICY.jurisdiction: TEXAS_POLICY}
 
