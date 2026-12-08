@@ -12,7 +12,7 @@ from risk_engine.oregon_tax import (
     OregonFederalTaxInputs, OregonIncomeBasis, OregonIncomeInputs, estimate_oregon_income_tax,
 )
 from state_quote_slots import jurisdiction_index
-from tax_policy import candidate_formulas
+from tax_policy import StateQuoteBuild, candidate_formulas
 from test_risk_oregon_candidate_worksheet import SOFFICE
 from workbook_recalc import recalculate
 from xlsx_read import Workbook
@@ -61,8 +61,7 @@ def _formulas() -> dict[str, str | int]:
         policy = OregonWorksheetInputs(
             2027, f'EXACT(A{row},"OR")', lambda cell: f'{SCHEDULE}!{cell}', marketplace=True,
         )
-        authored = candidate_formulas(ref, with_multi_state_policy=True, oregon=policy,
-                                      state_index=jurisdiction_index(f'A{row}'))
+        authored = candidate_formulas(ref, StateQuoteBuild(True, oregon=policy, index=jurisdiction_index(f'A{row}')))
         cells[f'A{row}'] = state
         for column, value in inputs.values():
             cells[f'{column}{row}'] = value

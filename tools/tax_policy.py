@@ -77,6 +77,31 @@ class KansasWorksheetInputs:
 
 
 @dataclass(frozen=True, slots=True)
+class StateQuoteBuild:
+    """The state quotes one compile year can price, chosen once by the compiler.
+
+    ``multi_state`` dispatches every state amount through one CHOOSE slot.
+    ``kansas`` and ``oregon`` give those states' worksheet facts; a state with
+    none gets a declared zero entry. ``index`` replaces the Inputs jurisdiction
+    index when the facts select the state from another cell.
+    """
+
+    multi_state: bool = False
+    kansas: KansasWorksheetInputs | None = None
+    oregon: oregon_state_quote.OregonWorksheetInputs | None = None
+    index: str | None = None
+
+    def selectors(self) -> tuple[str, ...]:
+        """Return the jurisdiction cells the quoted states read, other than Inputs."""
+        selectors = []
+        if self.kansas is not None and self.kansas.jurisdiction != _STATE:
+            selectors.append(self.kansas.jurisdiction)
+        if self.oregon is not None and self.oregon.active != f'EXACT({_STATE},"OR")':
+            selectors.append(self.oregon.active)
+        return tuple(selectors)
+
+
+@dataclass(frozen=True, slots=True)
 class StateQuoteInputs:
     """Resolve the filing, year and proposed transaction for one workbook candidate.
 
@@ -87,10 +112,7 @@ class StateQuoteInputs:
     """
 
     ref: Callable[[str], str]
-    with_multi_state_policy: bool = False
-    kansas_2027: KansasWorksheetInputs | None = None
-    oregon: oregon_state_quote.OregonWorksheetInputs | None = None
-    state_index: str | None = None
+    build: StateQuoteBuild = StateQuoteBuild()
 
 
 def kansas_candidate_scope(p: Callable[[str], str], federal_loss: str, california_loss: str,
@@ -286,34 +308,49 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
         'CaAgi': f'SUM({p("AD")},{p("K")},{ca_cap},{p("AF")})',
         'CaExemptionCredit': f'MAX(0,{ca_personal}+{ca_senior}*{ca_senior_count}-{ca_count}*{ca_phaseout})',
     }
-    kansas = inputs.kansas_2027
-    if inputs.with_multi_state_policy:
+    build = inputs.build
+    if build.multi_state:
         # One CHOOSE per slot: FL, TX and states without a quote here are declared zeros.
         entries = {CALIFORNIA_POLICY.jurisdiction: formulas}
-        if kansas is not None:
-            if not kansas.with_state_columns or kansas.planning_year is None:
-                raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
-            entries['KS'] = _kansas_candidate_formulas(p, single, kansas)
-        if oregon := inputs.oregon:
-            entries['OR'] = oregon_state_quote.quote_fields(oregon, inputs.ref)
-        if inputs.state_index is None and (
-                (kansas is not None and kansas.jurisdiction != _STATE)
-                or (oregon is not None and oregon.active != f'EXACT({_STATE},"OR")')):
+        for code, entry in STATE_ENTRIES.items():
+            if (quoted := entry(build, inputs.ref, p, single)) is not None:
+                entries[code] = quoted
+        if build.index is None and build.selectors():
             raise ValueError('A state selector other than Inputs needs its own state quote index.')
-        return state_quote_slots.dispatch(inputs.state_index or STATE_INDEX, entries)
-    if kansas is not None:
-        formulas = dict.fromkeys(formulas, '0') | _kansas_candidate_formulas(p, single, kansas)
-    if oregon := inputs.oregon:
+        return state_quote_slots.dispatch(build.index or STATE_INDEX, entries)
+    if build.kansas is not None:
+        formulas = dict.fromkeys(formulas, '0') | _kansas_candidate_formulas(p, single, build.kansas)
+    if oregon := build.oregon:
         for key, formula in oregon_state_quote.quote_fields(oregon, inputs.ref).items():
             existing = formulas.get(key, '""')
             formulas[key] = f'IF({oregon.active},{formula},{existing})'
     return formulas
 
 
-def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bool = False,
-                       kansas_2027: KansasWorksheetInputs | None = None,
-                       oregon: oregon_state_quote.OregonWorksheetInputs | None = None,
-                       state_index: str | None = None) -> dict[str, str]:
+def _kansas_entry(build: StateQuoteBuild, ref: Callable[[str], str], p: Callable[[str], str],
+                  single: str) -> dict[str, str] | None:
+    """Price Kansas from its worksheet facts, or return None when this compile has none."""
+    del ref
+    if build.kansas is None:
+        return None
+    if not build.kansas.with_state_columns or build.kansas.planning_year is None:
+        raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
+    return _kansas_candidate_formulas(p, single, build.kansas)
+
+
+def _oregon_entry(build: StateQuoteBuild, ref: Callable[[str], str], p: Callable[[str], str],
+                  single: str) -> dict[str, str] | None:
+    """Price Oregon from its dated schedule, or return None when this compile has none."""
+    del p, single
+    return oregon_state_quote.quote_fields(build.oregon, ref) if build.oregon is not None else None
+
+
+# The quote registry: every state other than California that prices its own slots.
+# FL and TX owe no income tax; Missouri is priced by its mount until it has an entry.
+STATE_ENTRIES: dict[str, Callable[[StateQuoteBuild, Callable[[str], str], Callable[[str], str], str],
+                                  dict[str, str] | None]] = {'KS': _kansas_entry, 'OR': _oregon_entry}
+
+def candidate_formulas(ref: Callable[[str], str], build: StateQuoteBuild = StateQuoteBuild()) -> dict[str, str]:
     """Return formulas without '='. Caller resolves every key to a cell/expression.
 
     Existing Projection codes identify inputs and outputs. The extra keys are
@@ -350,13 +387,13 @@ def candidate_formulas(ref: Callable[[str], str], *, with_multi_state_policy: bo
     amt_exemption = published_tax.indexed(f'IF({single},Tax_Tables!$B$174,Tax_Tables!$B$80)',f'IF({single},Tax_Tables!$B$236,Tax_Tables!$B$235)',year,idx)
     amt_phaseout = published_tax.indexed(f'IF({single},Tax_Tables!$B$175,Tax_Tables!$B$81)',f'IF({single},Tax_Tables!$B$238,Tax_Tables!$B$237)',year,idx)
     net_investment = f'MAX(0,SUM({p("AC")},{dividends},{fed_cap}))'
-    state = state_quote_v1(StateQuoteInputs(ref, with_multi_state_policy, kansas_2027, oregon, state_index))
+    state = state_quote_v1(StateQuoteInputs(ref, build))
     tax_exempt_interest = p('AG')
     common_tax = f'{ordinary_tax},{p("AO")},{p("AP")},{p("AQ")},{p("AR")}'
     total_tax = f'SUM({common_tax},{p("AT")},{p("AU")})'
-    if kansas_2027 is not None and not with_multi_state_policy:
+    if build.kansas is not None and not build.multi_state:
         # The standalone Kansas diagnostic does not include the legacy AU line.
-        state_tax = p('AT' if kansas_2027.with_state_columns else 'KansasIncomeTax')
+        state_tax = p('AT' if build.kansas.with_state_columns else 'KansasIncomeTax')
         total_tax = f'SUM({common_tax},{state_tax})'
 
     # Keep the expression order used by the compiler to assign shared cells.

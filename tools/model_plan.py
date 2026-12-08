@@ -393,15 +393,14 @@ def funding_headers(sheet: str, *, with_oregon_preview: bool = False, kansas_202
 
 
 def emit_funding_group(sheet: str, first: int, context: dict[str, Callable[[str], str] | str],
-                       requested_conversion: str | None, *, with_multi_state_policy: bool = False,
+                       requested_conversion: str | None, *, quote: tax_policy.StateQuoteBuild | None = None,
                        with_oregon_preview: bool = False, oregon_year: oregon_dated_settlement.Year | None = None,
-                       kansas_2027: tax_policy.KansasWorksheetInputs | None = None,
                        oregon_combined: oregon_shared_combined_route.Selection | None = None,
                        candidate_cells: list[str] | None = None) -> tuple[int, dict[str, str]]:
     """Write the candidate search for one annual settlement or conversion request."""
     return funding_search.emit(sys.modules[__name__],sheet,first,context,requested_conversion,tax_policy,healthcare,
-                               with_multi_state_policy=with_multi_state_policy, with_oregon_preview=with_oregon_preview,
-                               oregon_year=oregon_year, kansas_2027=kansas_2027, oregon_combined=oregon_combined,
+                               quote=quote, with_oregon_preview=with_oregon_preview,
+                               oregon_year=oregon_year, oregon_combined=oregon_combined,
                                candidate_cells=candidate_cells)
 
 
@@ -451,10 +450,10 @@ def funding(wb: Workbook, *, with_multi_state_policy: bool = False, with_oregon_
                 p=p, prior=prior, cash=context['cash'], health=context['health'], active=context['active'],
                 schema=shared_oregon_combined,
             )
-        end,_=emit_funding_group(s,group(r),context,None,with_multi_state_policy=with_multi_state_policy,
+        quote = tax_policy.StateQuoteBuild(with_multi_state_policy, kansas_years.get(r) if kansas_years else None)
+        end,_=emit_funding_group(s,group(r),context,None,quote=quote,
                                  with_oregon_preview=with_oregon_preview and r == 6,
-                                 oregon_year=oregon_years.get(year) if oregon_years else None,
-                                 kansas_2027=kansas_years.get(r) if kansas_years else None, oregon_combined=combined,
+                                 oregon_year=oregon_years.get(year) if oregon_years else None, oregon_combined=combined,
                                  candidate_cells=candidates_by_year.setdefault(r, []) if candidates_by_year is not None else None)
         assert end==group(r)+STEPS-1
 
