@@ -115,9 +115,9 @@ class StateQuoteDispatchCalcTests(TestCase):
                 with self.subTest(row=row, key=key):
                     self.assertEqual(self.values[row, key][0], 0)
 
-    def test_missouri_prices_its_own_tax(self) -> None:
-        """A Missouri row prices its own income tax; only its unused slots are zeros."""
-        for row in self.cases('MO'):
+    def test_missouri_and_oregon_price_their_own_tax(self) -> None:
+        """A Missouri or Oregon row prices its own income tax; only its unused slots are zeros."""
+        for row in self.cases('MO', 'OR'):
             for key in SLOTS.values():
                 with self.subTest(row=row, key=key):
                     value = self.values[row, key][0]
@@ -125,13 +125,6 @@ class StateQuoteDispatchCalcTests(TestCase):
                         self.assertGreater(value, 0)
                     else:
                         self.assertEqual(value, 0)
-
-    def test_a_state_without_a_quote_in_this_build_is_an_error(self) -> None:
-        """Oregon has no quote in this build, so its plan gives #N/A, never a zero tax."""
-        for row in self.cases('OR'):
-            for key in SLOTS.values():
-                with self.subTest(row=row, key=key):
-                    self.assertEqual(self.values[row, key][0], '#N/A')
 
     def test_unknown_or_blank_jurisdictions_are_errors(self) -> None:
         """A lower-case, blank or unlisted state gives #N/A, never a zero tax."""
