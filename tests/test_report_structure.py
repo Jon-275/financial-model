@@ -123,6 +123,19 @@ class ReportStructureTests(unittest.TestCase):
         self.assertIn(risk_presentation.CURRENT, self.cells['Risk Results']['B9'])
         self.assertNotIn('Single filer (diagnostic)', ' '.join(summary.values()))
 
+    def test_shared_state_report_names_every_admitted_state(self) -> None:
+        """A plan the input check admits never asks the reader to review its state."""
+        def put(sheet, address, value, style=None):
+            self.cells[sheet][address] = value
+
+        input_record.configure(put, with_single_filing_profile=True, with_state_filing=True,
+                               with_state_catalog=True, with_oregon_preview=True, with_shared_kansas=True)
+        summary = self.cells['Summary']
+        for address in ('B132', 'B164'):
+            for code, name in (('CA', 'California'), ('FL', 'Florida'), ('TX', 'Texas'),
+                               ('OR', 'Oregon'), ('KS', 'Kansas'), ('MO', 'Missouri')):
+                self.assertIn(f'EXACT(Inputs!B136,"{code}"),"{name}"', summary[address])
+
     def test_combined_guide_points_to_both_selectors(self) -> None:
         """Show how to hold tax and household assumptions constant in a comparison."""
         def put(sheet, address, value, style=None):
