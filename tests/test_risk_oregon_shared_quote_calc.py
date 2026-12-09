@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,7 +13,7 @@ from openpyxl.utils import get_column_letter
 from author_model import author
 import oregon_shared_quote
 from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
-from risk_engine.oregon_shared_quote import CPI_2026, OregonYearFacts, price
+from risk_engine.oregon_shared_quote import CPI_2026, EXEMPTION_CREDIT, OregonYearFacts, price
 from risk_engine.oregon_tax import OregonFederalTaxInputs, OregonIncomeInputs, estimate_oregon_income_tax
 from test_risk_oregon_candidate_worksheet import SOFFICE
 from workbook_recalc import recalculate
@@ -50,9 +51,14 @@ CASES = (
     case(2060, True, (95, 93), 660_000, 80_000, 150_000),         # large retiree household, top rate
     case(2033, False, (70, 0), -3_000),                           # capital loss year: zero tax
     case(2028, True, (65, 65), 80_000, 20_000, 3_000),            # both filers turn 65: two age additions
+    case(2027, False, (66, 0), 60_000, 10_000),                   # credit rounding boundary: index set below
     case(2105, True, (95, 95), 2_000_000, 60_000, 500_000, 0, .05),  # high inflation: both lower breaks reach the top
 )
 HIGH_INFLATION_ROW = len(CASES) + 1
+# Put the 2027 credit just above $270.50 so it rounds to $271: four-decimal factors would give $270.
+BOUNDARY = replace(CASES[-2], tax_index=270.50001 / EXEMPTION_CREDIT)
+CASES = (*CASES[:-2], BOUNDARY, CASES[-1])
+BOUNDARY_ROW = len(CASES)
 
 
 def quote_cells(rows: tuple[tuple[int, OregonYearFacts], ...]) -> dict[str, object]:
@@ -153,6 +159,12 @@ class OregonSharedQuoteCalcTests(TestCase):
         # Every break sits at $250,000 joint, so the chart is 4.75% below it and 9.9% above it.
         taxable = quote.taxable_income
         self.assertAlmostEqual(quote.income_tax, .0475 * 250_000 + .099 * (taxable - 250_000), delta=1e-6)
+
+    def test_the_credit_rounds_where_the_python_rules_do(self) -> None:
+        """At a credit of $270.50001 the workbook and the Python quote both round to $271."""
+        quote = price(BOUNDARY)
+        self.assertEqual(quote.exemption_credit, 271)
+        self.assertAlmostEqual(self.values[BOUNDARY_ROW, 'AT'], quote.income_tax, delta=1e-6)
 
     def test_a_year_before_the_published_schedule_is_not_priced(self) -> None:
         """2025 is #N/A in every Oregon figure of the workbook and refused by the Python quote."""

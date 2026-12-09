@@ -51,23 +51,24 @@ def quote_fields(p: Callable[[str], str], single: str) -> dict[str, str]:
     index, agi_federal = p('H'), p('AK')
     filers = f'IF({single},1,2)'
     aged = f'--({p("C")}>={AGE})'
-    deduction = (f'IF({single},FLOOR({SINGLE_DEDUCTION:.6f}*{index},5)+{SINGLE_AGE_ADDITION}*{aged},'
-                 f'FLOOR({JOINT_DEDUCTION:.6f}*{index},5)+{JOINT_AGE_ADDITION}*({aged}+--({p("D")}>={AGE})))')
+    deduction = (f'IF({single},FLOOR({SINGLE_DEDUCTION!r}*{index},5)+{SINGLE_AGE_ADDITION}*{aged},'
+                 f'FLOOR({JOINT_DEDUCTION!r}*{index},5)+{JOINT_AGE_ADDITION}*({aged}+--({p("D")}>={AGE})))')
     tier = f'SUMPRODUCT(--({agi_federal}>={_array(CAP_TIERS)}*{filers}))'
-    cap = f'FLOOR(INDEX({_array(CAP_STEPS)},1+{tier})*{CAP_FACTOR:.7f}*{index},50)'
+    cap = f'FLOOR(INDEX({_array(CAP_STEPS)},1+{tier})*{CAP_FACTOR!r}*{index},50)'
     federal_tax = f'MAX(0,{p("AN")}+{p("AO")}+{p("AQ")}-{p("PremiumCredit")})'
-    scale = f'MAX(1,{index}*{BRACKET_FACTOR:.7f})'
+    scale = f'MAX(1,{index}*{BRACKET_FACTOR!r})'
     lower = f'MIN(FLOOR({_SINGLE_LOWER}*{scale},50),{_SINGLE_TOP})*{filers}'
     middle = f'MIN(FLOOR({_SINGLE_MIDDLE}*{scale},50),{_SINGLE_TOP})*{filers}'
     top = f'{_SINGLE_TOP}*{filers}'
     taxable = p('AS')
     gross = f'{LOWER_RATE:g}*{taxable}' + ''.join(
         f'+{step:g}*MAX(0,{taxable}-{edge})' for step, edge in zip(STEPS, (lower, middle, top), strict=True))
-    credit = f'IF({agi_federal}<={EXEMPTION_LIMIT}*{filers},ROUND({EXEMPTION_CREDIT:.4f}*{index},0)*{filers},0)'
+    credit = f'IF({agi_federal}<={EXEMPTION_LIMIT}*{filers},ROUND({EXEMPTION_CREDIT!r}*{index},0)*{filers},0)'
     formulas = {
         'CaAgi': f'{agi_federal}-{p("AI")}',
         'AS': f'MAX(0,{p("CaAgi")}-{deduction}-MIN({federal_tax},{cap}))',
         'AT': f'MAX(0,{gross}-{credit})',
     }
+    # Factors keep full precision so a rounding boundary lands where the Python twin's does.
     # A year without a published schedule is not priced: every Oregon figure is #N/A.
     return {key: f'IF({p("B")}<{FIRST_YEAR},NA(),{formula})' for key, formula in formulas.items()}
