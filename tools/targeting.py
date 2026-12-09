@@ -84,10 +84,16 @@ def configure(m, wb, *, with_multi_state_policy=False, with_oregon_preview=False
     health = lambda c: _index('Healthcare', c)
 
     put('A1', 'Roth conversion comparison')
-    description = 'Compares one retirement year. Each trial recalculates draws, tax and ACA credit.'
+    text = 'Compares one retirement year. Each trial recalculates draws, tax and ACA credit.'
+    description = f'"{text}"'
     if with_oregon_preview:
-        description = f'=IF({OREGON_ACTIVE},"Roth conversion comparisons are unavailable in the Oregon preview.","{description}")'
-    put('A2', description)
+        description = f'IF({OREGON_ACTIVE},"Roth conversion comparisons are unavailable in the Oregon preview.",{description})'
+    # A state with no quote in the comparison would price #N/A in every trial: say so and run none.
+    unquoted = [f'EXACT(Inputs!$B$136,"{code}")' for code in
+                m.tax_policy.unquoted_states(m.tax_policy.StateQuoteBuild(with_multi_state_policy))]
+    for chosen in unquoted:
+        description = f'IF({chosen},"Roth conversion comparisons are not yet available for "&Inputs!$B$136&".",{description})'
+    put('A2', text if description == f'"{text}"' else '=' + description)
     put('A4', 'Comparison settings')
     label(5, 'Retirement age to compare', 'Enter a retirement age in the plan. Enter 0 for the first retirement year.')
     put('B5', 0)  # The legacy age 54 was outside the current retirement window.
@@ -99,6 +105,9 @@ def configure(m, wb, *, with_multi_state_policy=False, with_oregon_preview=False
     if with_oregon_preview:
         selection = f'IF({OREGON_ACTIVE},0,{selection})'
         filing = f'IF({OREGON_ACTIVE},"Unavailable for Oregon",{filing})'
+    for chosen in unquoted:
+        selection = f'IF({chosen},0,{selection})'
+        filing = f'IF({chosen},"Unavailable for "&Inputs!$B$136,{filing})'
     put('B6', '=' + selection)
     label(7, 'Filing status', 'Uses the active scenario’s filing status for this year.')
     put('B7', '=' + filing)

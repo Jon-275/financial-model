@@ -63,6 +63,11 @@ class StateQuoteContractTests(TestCase):
         self.assertIn('(Ref_OpeningCaLoss)', quote['ClosingCaLoss'])
         self.assertIn('(Ref_AK)', quote['CaExemptionCredit'])
 
+    def test_states_without_a_quote_are_named(self) -> None:
+        """Kansas and Oregon need their facts; a plain multi-state build names them as unquoted."""
+        self.assertEqual(tax_policy.unquoted_states(MULTI), ('KS', 'OR'))
+        self.assertEqual(tax_policy.unquoted_states(tax_policy.StateQuoteBuild()), ())
+
     def test_the_index_matches_case_and_refuses_unknown_states(self) -> None:
         """The index uses EXACT for every listed state and ends in #N/A, never in a zero-tax state."""
         index = state_quote_slots.jurisdiction_index('S')

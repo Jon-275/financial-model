@@ -361,6 +361,15 @@ STATE_ENTRIES: dict[str, Callable[[StateQuoteBuild, Callable[[str], str], Callab
     'KS': _kansas_entry, 'OR': _oregon_entry, 'MO': _missouri_entry,
 }
 
+def unquoted_states(build: StateQuoteBuild) -> tuple[str, ...]:
+    """Return the dispatch states that have no quote in this build; their slots are #N/A."""
+    if not build.multi_state:
+        return ()
+    quoted = {CALIFORNIA_POLICY.jurisdiction, 'FL', 'TX'} | {
+        code for code, entry in STATE_ENTRIES.items() if entry(build, str, str, '') is not None}
+    return tuple(code for code in state_quote_slots.DISPATCH_ORDER if code not in quoted)
+
+
 def candidate_formulas(ref: Callable[[str], str], build: StateQuoteBuild = StateQuoteBuild()) -> dict[str, str]:
     """Return formulas without '='. Caller resolves every key to a cell/expression.
 
