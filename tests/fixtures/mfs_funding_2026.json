@@ -4,7 +4,7 @@
   "household": {
     "tax_year": 2026,
     "jurisdiction": "CA",
-    "state_policy_version": "ca-individual-v1",
+    "state_policy_version": "ca-individual-v2",
     "full_year_residents_and_ca_domicile": true,
     "married_and_cohabiting_full_year": true,
     "full_year_qualifying_health_coverage": true,

@@ -23,7 +23,7 @@ class StateCatalogPreflightTests(unittest.TestCase):
         self.assertIn('STATE_TEXAS_JURISDICTION As String = "TX"', code)
         self.assertIn('STATE_CATALOG_COUNT As Long = 3', code)
         self.assertIn('"tstate-policy-catalog-v1|n3.00000000000000E+00|'
-                      'tCA|tca-individual-v1|tFL|tfl-individual-v1|tTX|ttx-individual-v1|"', code)
+                      'tCA|tca-individual-v2|tFL|tfl-individual-v1|tTX|ttx-individual-v1|"', code)
         policy = code.split('Private Function ReadWorkbookStatePolicy', 1)[1].split('End Function', 1)[0]
         self.assertIn('RequireStateCatalog tables', policy)
         self.assertIn('If .HasFormula Then RaiseRunError "Choose CA, FL or TX as a literal state on Inputs."', policy)

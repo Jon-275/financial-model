@@ -7,19 +7,19 @@ from openpyxl import Workbook
 
 from risk_engine.scenario import ScenarioError, _workbook_state_policy, workbook_has_explicit_state_policy
 from risk_engine.tax import TaxTables
-from state_policy import CALIFORNIA_POLICY, resolve_state_policy
+from state_policy import CALIFORNIA_POLICY, CALIFORNIA_POLICY_V1, resolve_state_policy
 
 
 class StatePolicyTests(unittest.TestCase):
     def test_only_exact_california_policy_is_resolved(self) -> None:
         """Resolve a versioned jurisdiction without inferring missing input."""
-        self.assertIs(resolve_state_policy('CA', 'ca-individual-v1'), CALIFORNIA_POLICY)
+        self.assertIs(resolve_state_policy('CA', 'ca-individual-v2'), CALIFORNIA_POLICY)
         for code in (None, '', ' CA', 'ca', 'California', 'FL', 'ZZ', 1, True):
             with self.subTest(code=code), self.assertRaisesRegex(
                 ValueError, 'Unsupported state tax jurisdiction'
             ):
-                resolve_state_policy(code, 'ca-individual-v1')
-        for version in (None, '', 'CA-INDIVIDUAL-V1', 'ca-individual-v2', 1, True):
+                resolve_state_policy(code, 'ca-individual-v2')
+        for version in (None, '', 'CA-INDIVIDUAL-V2', 'ca-individual-v3', 1, True):
             with self.subTest(version=version), self.assertRaisesRegex(
                 ValueError, 'Unsupported state tax policy version'
             ):
@@ -54,7 +54,7 @@ class WorkbookStatePolicyTests(unittest.TestCase):
         inputs['B129'] = '=IF(EXACT(B136,"CA"),"OK","Check state tax jurisdiction")'
         self.cached['Inputs']['B136'] = 'CA'
         self.raw['Tax_Tables']['B266'] = 'workbook-state-policy-v1'
-        self.raw['Tax_Tables']['B267'] = 'ca-individual-v1'
+        self.raw['Tax_Tables']['B267'] = 'ca-individual-v2'
 
     def test_legacy_requires_positive_california_identification(self) -> None:
         """Recognized legacy books have no explicit state identity in the digest."""
@@ -71,6 +71,14 @@ class WorkbookStatePolicyTests(unittest.TestCase):
         with self.assertRaisesRegex(ScenarioError, 'Inputs!E136'):
             _workbook_state_policy(self.raw, self.cached, selected=2)
 
+    def test_a_workbook_built_for_ca_individual_v1_keeps_its_own_policy(self) -> None:
+        """A saved v1 workbook loads and is checked against v1, never silently against v2."""
+        self.explicit()
+        self.raw['Tax_Tables']['B267'] = 'ca-individual-v1'
+        self.assertIs(_workbook_state_policy(self.raw, self.cached, selected=1), CALIFORNIA_POLICY_V1)
+        self.assertIs(resolve_state_policy('CA', 'ca-individual-v1'), CALIFORNIA_POLICY_V1)
+        self.assertEqual(CALIFORNIA_POLICY.version, 'ca-individual-v2')
+
     def test_explicit_policy_does_not_fall_back_to_california(self) -> None:
         """Reject missing or unknown markers, invalid inputs and a stale active cache."""
         self.explicit()
@@ -78,7 +86,7 @@ class WorkbookStatePolicyTests(unittest.TestCase):
             (self.raw, 'Tax_Tables', 'B266', None),
             (self.raw, 'Tax_Tables', 'B266', 'workbook-state-policy-v2'),
             (self.raw, 'Tax_Tables', 'B267', None),
-            (self.raw, 'Tax_Tables', 'B267', 'ca-individual-v2'),
+            (self.raw, 'Tax_Tables', 'B267', 'ca-individual-v3'),
             (self.raw, 'Inputs', 'A136', None),
             (self.raw, 'Inputs', 'D136', None),
             (self.raw, 'Inputs', 'D136', 'ca'),

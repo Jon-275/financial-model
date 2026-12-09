@@ -33,7 +33,7 @@ _MARKERS = {
     'A266': 'State tax workbook schema',
     'B266': 'workbook-state-policy-v2',
     'A267': 'California state tax policy version',
-    'B267': 'ca-individual-v1',
+    'B267': 'ca-individual-v2',
     'A269': 'Florida state tax policy version',
     'B269': 'fl-individual-v1',
 }
@@ -157,7 +157,7 @@ class FloridaPreviewReaderTests(unittest.TestCase):
             (self.raw, 'Tax_Tables', 'A266', None),
             (self.raw, 'Tax_Tables', 'B266', 'workbook-state-policy-v1'),
             (self.raw, 'Tax_Tables', 'B267', 'fl-individual-v1'),
-            (self.raw, 'Tax_Tables', 'B269', 'ca-individual-v1'),
+            (self.raw, 'Tax_Tables', 'B269', 'ca-individual-v2'),
             (self.raw, 'Tax_Tables', 'A269', 'Florida policy'),
             (self.raw, 'Tax_Tables', 'B268', 'workbook-filing-profile-v1'),
             (self.raw, 'Inputs', 'A136', 'Example'),

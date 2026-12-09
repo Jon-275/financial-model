@@ -64,7 +64,7 @@ def _write_explicit_policy_fixture(source: Path, destination: Path) -> None:
                 payload = etree.tostring(sheet, encoding='UTF-8', xml_declaration=True)
             elif entry.filename == parts['Tax_Tables']:
                 sheet = etree.fromstring(payload)
-                update_sheet(sheet, {'B266': 'workbook-state-policy-v1', 'B267': 'ca-individual-v1'})
+                update_sheet(sheet, {'B266': 'workbook-state-policy-v1', 'B267': 'ca-individual-v2'})
                 payload = etree.tostring(sheet, encoding='UTF-8', xml_declaration=True)
             modified.writestr(entry, payload)
 

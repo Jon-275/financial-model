@@ -37,7 +37,7 @@ class StateFilingNativeContractTests(unittest.TestCase):
         identity = FilingRiskIdentity(2, 'Single', 'MFJ', None, 2025, None)
         self.assertEqual(identity.state_filing_context_suffix('FL'),
                          f'tSingle|tMFJ|b|n2.02500000000000E+03|b|t{FILING_SCHEMA}|tFL|'
-                         'tworkbook-state-policy-v2|tca-individual-v1|tfl-individual-v1|')
+                         'tworkbook-state-policy-v2|tca-individual-v2|tfl-individual-v1|')
 
     def test_runner_checks_the_combined_identity_before_mutation_and_publish(self) -> None:
         """Match profile and state before enabling workbook mutations and before final writes."""

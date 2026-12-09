@@ -57,7 +57,7 @@ class WorkbookPolicyAuthoringTests(unittest.TestCase):
         for column in 'DEF':
             self.assertIn(f'_xlfn.ISFORMULA(${column}$136)', check)
         self.assertIn('EXACT(Tax_Tables!$B$266,"workbook-state-policy-v1")', check)
-        self.assertIn('EXACT(Tax_Tables!$B$267,"ca-individual-v1")', check)
+        self.assertIn('EXACT(Tax_Tables!$B$267,"ca-individual-v2")', check)
         self.assertIn('COUNT(INDEX(D126:F128,0,B4))=3', check)
         self.assertIn('OR(B25>0,B51=0)', check)
         self.assertIn('Check state tax jurisdiction', check)

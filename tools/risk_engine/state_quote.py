@@ -9,10 +9,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal
-from math import isfinite
+from math import ceil, floor, isfinite
 from typing import Protocol
 
-from state_policy import CALIFORNIA_POLICY, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY, StatePolicy
+from state_policy import CALIFORNIA_POLICY, CALIFORNIA_POLICY_V1, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY, StatePolicy
 
 from .california_exemption import CaliforniaExemptionPolicy
 from .kansas_tax import KansasAgiInputs, KansasTaxQuote, KansasTaxYear, _price_kansas_year
@@ -162,7 +162,7 @@ class CaliforniaQuote:
     brackets: _Brackets
     surtax_threshold: float
     surtax_rate: float
-    credit: float
+    credit: float  # per exemption, in whole dollars
     credit_count: int
     credit_threshold: float
     credit_reduction: float
@@ -186,9 +186,16 @@ class CaliforniaQuote:
         capital = max(-request.loss_limit, request.realized_gain - request.opening_state_loss)
         agi = request.ordinary_before_ss + request.hsa_contribution + capital + request.qualified_dividends
         taxable = max(0.0, agi - self.deduction)
-        if self.exemption is None:
+        if self.exemption is None and self.policy == CALIFORNIA_POLICY_V1:
+            # A workbook built for ca-individual-v1 phased the credit out continuously.
             reduction = self.credit_reduction * max(0.0, request.federal_agi - self.credit_threshold) / self.credit_step
-            credit = max(0.0, self.credit - self.credit_count * reduction)
+            credit = max(0.0, self.credit_count * (self.credit - reduction))
+        elif self.exemption is None:
+            # Form 540 line 32 on the forecast amounts: each $2,500 over the threshold, or part of one,
+            # takes the reduction from every exemption's credit.
+            excess = max(0.0, floor(request.federal_agi + 0.5) - self.credit_threshold)
+            steps = ceil(excess / self.credit_step)
+            credit = self.credit_count * max(0.0, self.credit - self.credit_reduction * steps)
         else:
             credit = float(sum(self.exemption.credit(Decimal(str(request.federal_agi)))))
         tax = max(
@@ -201,9 +208,9 @@ class CaliforniaQuote:
         return StateQuoteResult(agi, capital, taxable, credit, tax, payroll, closing)
 
     def search_boundaries(self) -> SearchBoundaries | LegacyGrid:
-        """The dated Form 540 credit steps; the released continuous estimate keeps the grid search."""
+        """The dated Form 540 credit steps; a forecast year keeps the workbook's grid search."""
         if self.exemption is None:
-            return LegacyGrid('ca-individual-v1 phases the exemption credit out continuously')
+            return LegacyGrid(f'the workbook search for {self.policy.version} does not test both sides of each credit step')
         return SearchBoundaries(self.exemption.agi_cutoffs())
 
     def chart_rates(self) -> tuple[float, ...]:

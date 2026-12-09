@@ -37,7 +37,7 @@ from state_policy import (
     CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_MARKET_NATIVE_SCHEMAS, KANSAS_MARKET_WORKBOOK_SCHEMAS,
     KANSAS_PREVIEW_SCHEMAS, LEGACY_CA_POLICY_HEADERS,
     MULTI_STATE_NATIVE_CONTEXT, MULTI_STATE_NATIVE_SCHEMA,
-    MULTI_STATE_PREVIEW_MARKET_DISABLED, MULTI_STATE_WORKBOOK_SCHEMA,
+    MULTI_STATE_PREVIEW_MARKET_DISABLED, MULTI_STATE_WORKBOOK_SCHEMA, CALIFORNIA_POLICIES, CALIFORNIA_POLICY_V1, saved_california,
     WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_LABEL,
     WORKBOOK_JURISDICTION_ERROR, WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_NOTE, WORKBOOK_JURISDICTION_ROW,
     WORKBOOK_STATE_POLICY_NATIVE_SCHEMA,
@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from .missouri_editable_tax import MissouriAtParFacts
     from .owned_brokerage import BrokerageOwnership
     from openpyxl.worksheet._read_only import ReadOnlyWorksheet
+    from openpyxl.worksheet.worksheet import Worksheet
 
 
 Cell = int | float | str | None
@@ -299,8 +300,10 @@ def validate_native_state_policy_format(raw: Workbook, *, legacy_schema: str) ->
     if schema == WORKBOOK_STATE_POLICY_NATIVE_SCHEMA:
         expected = (*WORKBOOK_STATE_POLICY_TABLE_LABELS,
                     (WORKBOOK_STATE_POLICY_SCHEMA_CELL, WORKBOOK_STATE_POLICY_SCHEMA),
-                    (WORKBOOK_CA_POLICY_VERSION_CELL, CALIFORNIA_POLICY.version))
-        if 'Tax_Tables' not in raw.sheetnames or any(raw['Tax_Tables'][cell].value != value for cell, value in expected):
+                    (WORKBOOK_CA_POLICY_VERSION_CELL, None))
+        if 'Tax_Tables' not in raw.sheetnames or any(
+                raw['Tax_Tables'][cell].value not in CALIFORNIA_POLICIES if value is None
+                else raw['Tax_Tables'][cell].value != value for cell, value in expected):
             raise ScenarioError('The v2 draft needs complete state tax schema and policy markers.')
         return True
     if schema != legacy_schema or workbook_has_explicit_state_policy(raw):
@@ -316,12 +319,20 @@ def _require_multi_state_sheets(book: Workbook) -> None:
             _invalid(sheet, 'the multi-state workbook requires this worksheet')
 
 
-def _multi_state_markers(with_state_catalog: bool) -> tuple[tuple[str, Cell], ...]:
+def _saved_california(tables: 'Worksheet | ReadOnlyWorksheet') -> StatePolicy:
+    """Return the California policy a workbook names: the current one, or ca-individual-v1 it was built for."""
+    return saved_california(tables[WORKBOOK_CA_POLICY_VERSION_CELL].value)
+
+
+def _multi_state_markers(with_state_catalog: bool,
+                         california: StatePolicy = CALIFORNIA_POLICY) -> tuple[tuple[str, Cell], ...]:
     """Return the published CA and FL markers or the preview catalog markers."""
+    markers = tuple((cell, california.version if cell == WORKBOOK_CA_POLICY_VERSION_CELL else value)
+                    for cell, value in _MULTI_STATE_MARKERS)
     if not with_state_catalog:
-        return _MULTI_STATE_MARKERS
+        return markers
     state_markers = tuple((cell, state_catalog.WORKBOOK_SCHEMA if cell == WORKBOOK_STATE_POLICY_SCHEMA_CELL else value)
-                          for cell, value in _MULTI_STATE_MARKERS)
+                          for cell, value in markers)
     return state_markers + state_catalog.MARKERS
 
 
@@ -330,7 +341,8 @@ def _multi_state_layout(raw: Workbook, *, selected: int, with_state_filing: bool
     """Resolve the authored state schema, selectors, and literal jurisdiction."""
     tables = raw['Tax_Tables']
     with_state_catalog = catalog_schema is not None
-    for address, expected in _multi_state_markers(with_state_catalog):
+    california = _saved_california(tables)
+    for address, expected in _multi_state_markers(with_state_catalog, california):
         if _cell(tables[address], f'Tax_Tables!{address}') != expected:
             _invalid(f'Tax_Tables!{address}', 'missing or unsupported multi-state policy marker')
     for address, value in ((WORKBOOK_FILING_SCHEMA_LABEL_CELL, WORKBOOK_FILING_SCHEMA_LABEL),
@@ -356,7 +368,7 @@ def _multi_state_layout(raw: Workbook, *, selected: int, with_state_filing: bool
     location = f'{get_column_letter(selected + 3)}{row}'
     jurisdiction = _cell(inputs[location], f'Inputs!{location}')
     policies = state_catalog.POLICIES if with_state_catalog else (CALIFORNIA_POLICY, FLORIDA_POLICY)
-    versions = {policy.jurisdiction: policy.version for policy in policies}
+    versions = {policy.jurisdiction: policy.version for policy in policies} | {'CA': california.version}
     if not isinstance(jurisdiction, str) or jurisdiction not in versions:
         _invalid(f'Inputs!{location}', 'unsupported or missing state tax jurisdiction')
     resolve = resolve_engine_state_policy if with_state_catalog else resolve_multi_state_policy
@@ -413,7 +425,7 @@ def _state_pilot_policy(raw: Workbook, cached: Workbook, *, selected: int, with_
         from native_risk import BATCH_HISTORY_HORIZON, filing_inspection_formula
 
         disabled = state_catalog.PREVIEW_MARKET_DISABLED
-        for address, expected in _multi_state_markers(with_state_catalog):
+        for address, expected in _multi_state_markers(with_state_catalog, _saved_california(raw['Tax_Tables'])):
             location = f'Tax_Tables!{address}'
             if _cell(cached['Tax_Tables'][address], location) != expected:
                 _invalid(location, 'saved state policy marker differs from the catalog')
@@ -529,7 +541,8 @@ def _state_runtime_policy(raw: Workbook, cached: Workbook, *, native_market: boo
         schema = state_catalog.NATIVE_SCHEMA
     _matches(_cell(cached['Risk_Data']['Z2'], 'Risk_Data!Z2'), schema, 'Risk_Data!Z2')
     saved_tables = cached['Tax_Tables']
-    for address, expected in _multi_state_markers(with_state_catalog):
+    california = _saved_california(raw['Tax_Tables'])
+    for address, expected in _multi_state_markers(with_state_catalog, california):
         location = f'Tax_Tables!{address}'
         _matches(_cell(saved_tables[address], location), expected, location)
     market = cached['Market_Paths']
@@ -546,7 +559,7 @@ def _state_runtime_policy(raw: Workbook, cached: Workbook, *, native_market: boo
         version = state_catalog.NATIVE_CONTEXT
     prefix = f'{version}n{selected}.00000000000000E+00|'
     suffix = (f't{policy.jurisdiction}|t{MULTI_STATE_WORKBOOK_SCHEMA}|'
-              f't{CALIFORNIA_POLICY.version}|t{FLORIDA_POLICY.version}|')
+              f't{california.version}|t{FLORIDA_POLICY.version}|')
     if with_state_filing:
         for address, value in ((WORKBOOK_FILING_SCHEMA_LABEL_CELL, WORKBOOK_FILING_SCHEMA_LABEL),
                                (WORKBOOK_FILING_SCHEMA_CELL, state_filing.FILING_SCHEMA)):
@@ -561,7 +574,7 @@ def _state_runtime_policy(raw: Workbook, cached: Workbook, *, native_market: boo
             raise ScenarioError(str(error)) from None
         context_suffix = (identity.state_catalog_context_suffix if with_state_catalog
                           else identity.state_filing_context_suffix)
-        suffix = context_suffix(policy.jurisdiction)
+        suffix = context_suffix(policy.jurisdiction, california)
     if (not isinstance(record, str) or not len(prefix) + len(suffix) < len(record) <= _EXCEL_CELL_TEXT_LIMIT
             or not record.startswith(prefix) or not record.endswith('|' + suffix)):
         _invalid('Market_Paths!BB3', 'the record does not match the selected scenario and policy versions')
@@ -591,7 +604,7 @@ def _workbook_state_policy(raw: Workbook, cached: Workbook, *, selected: int,
     if inputs[active].data_type != 'f':
         _invalid(f'Inputs!{active}', 'expected the active state jurisdiction formula')
     policy_version = _cell(tax_tables[version], f'Tax_Tables!{version}')
-    if policy_version != CALIFORNIA_POLICY.version:
+    if policy_version not in CALIFORNIA_POLICIES:
         _invalid(f'Tax_Tables!{version}', 'unsupported or missing California policy version')
     address = f'{get_column_letter(selected + 3)}{row}'
     jurisdiction = _cell(inputs[address], f'Inputs!{address}')
@@ -1135,6 +1148,7 @@ def _risk_inputs(raw) -> tuple[dict[int, float], tuple[float, ...], int]:
 def _digest(inputs, one_offs, tax, allocation, sequence, stress_returns, return_basis, *,
             real_wage_growth, benefit_floor, retained_basis, explicit_policy: StatePolicy | None = None,
             state_pilot: bool = False, state_runtime: bool = False, with_state_filing: bool = False,
+            california: StatePolicy = CALIFORNIA_POLICY,
             with_state_catalog: bool = False) -> str:
     # Numeric cells are canonicalized across engines that distinguish 1 and 1.0.
     payload = {
@@ -1166,7 +1180,7 @@ def _digest(inputs, one_offs, tax, allocation, sequence, stress_returns, return_
         if state_runtime:
             payload['schema'] = 'risk-scenario-v4'
             payload['state_policy']['schema'] = MULTI_STATE_WORKBOOK_SCHEMA
-            payload['state_policy']['registry'] = [CALIFORNIA_POLICY.version, FLORIDA_POLICY.version]
+            payload['state_policy']['registry'] = [california.version, FLORIDA_POLICY.version]
     if with_state_filing:
         payload['schema'] = 'risk-scenario-v5-preview' if state_pilot else 'risk-scenario-v5'
         payload['filing_schema'] = state_filing.FILING_SCHEMA
@@ -1358,6 +1372,8 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
                     _digest(inputs, one_offs, tax_source, allocation, sequence, stress_returns, return_basis,
                             real_wage_growth=real_wage_growth, benefit_floor=benefit_floor, retained_basis=retained_basis,
                             explicit_policy=explicit_policy, state_pilot=state_pilot, state_runtime=state_runtime,
-                            with_state_filing=with_state_filing, with_state_catalog=with_state_catalog),
-                    workbook_sha256, retained_basis, state_policy=explicit_policy or CALIFORNIA_POLICY,
+                            with_state_filing=with_state_filing, with_state_catalog=with_state_catalog,
+                            california=(_saved_california(raw['Tax_Tables']) if 'Tax_Tables' in raw.sheetnames
+                                        else CALIFORNIA_POLICY_V1)),
+                    workbook_sha256, retained_basis, state_policy=explicit_policy or CALIFORNIA_POLICY_V1,
                     state_pilot=state_pilot, state_filing=with_state_filing)

@@ -34,7 +34,7 @@ def _fixture(state: str) -> Workbook:
     inputs['B129'] = '="OK"'
     tables = workbook.create_sheet('Tax_Tables')
     tables['A266'], tables['B266'] = 'State tax workbook schema', 'workbook-state-policy-v2'
-    tables['A267'], tables['B267'] = 'California state tax policy version', 'ca-individual-v1'
+    tables['A267'], tables['B267'] = 'California state tax policy version', 'ca-individual-v2'
     tables['A269'], tables['B269'] = 'Florida state tax policy version', 'fl-individual-v1'
     risk = workbook.create_sheet('Risk_Data')
     risk['Z2'], risk['Z4'], risk['Z6'], risk['Z8'] = 'retirement-risk-native-v4', 'Excel 1.0', 'complete', 'prior'
@@ -42,7 +42,7 @@ def _fixture(state: str) -> Workbook:
     market = workbook.create_sheet('Market_Paths')
     market['AL3'] = '=Inputs!B129'
     market['BB3'] = ('="native-risk-v4|n1|t"&Inputs!B136&'
-                     '"|tworkbook-state-policy-v2|tca-individual-v1|tfl-individual-v1|"')
+                     '"|tworkbook-state-policy-v2|tca-individual-v2|tfl-individual-v1|"')
     return workbook
 
 
@@ -119,7 +119,7 @@ class MultiStateRunnerTests(unittest.TestCase):
             ('Risk_Data', 'Z2', 'retirement-risk-native-v2', 'same release'),
             ('Tax_Tables', 'B269', '="fl-individual-v1"', 'Florida state tax policy version'),
             ('Market_Paths', 'AL3', 'OK', 'market validation formula'),
-            ('Market_Paths', 'BB3', '="native-risk-v4|n1|tCA|tworkbook-state-policy-v2|tca-individual-v1|tfl-individual-v1|"',
+            ('Market_Paths', 'BB3', '="native-risk-v4|n1|tCA|tworkbook-state-policy-v2|tca-individual-v2|tfl-individual-v1|"',
              'assumption record state policy'),
         ):
             with self.subTest(sheet=sheet, address=address):

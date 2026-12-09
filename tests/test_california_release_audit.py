@@ -17,8 +17,8 @@ from state_filing import BATCH_STATUS_FORMULA
 from xlsx_read import Cell, Sheet, address_parts, col_letter
 
 
-SCOPE = 'Opening year 2026 • State tax CA • ca-individual-v1 • Published tables (2026 income / 2027 SDI)'
-RECORD = 'native-risk-v2|n1|tCA|tworkbook-state-policy-v1|tca-individual-v1|'
+SCOPE = 'Opening year 2026 • State tax CA • ca-individual-v2 • Published tables (2026 income / 2027 SDI)'
+RECORD = 'native-risk-v2|n1|tCA|tworkbook-state-policy-v1|tca-individual-v2|'
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -44,7 +44,7 @@ def fixture() -> AuditWorkbook:
         'Inputs': {'B4': 1, 'D7': 'Example plan', 'D8': 93, 'D53': 95, 'B130': 2026, 'A136': 'State tax jurisdiction',
                    'D136': 'CA', 'E136': 'CA', 'F136': 'CA', 'G136': 'Use CA for a full-year California household.'},
         'Tax_Tables': {'B219': 1, 'A266': 'State tax workbook schema', 'B266': 'workbook-state-policy-v1',
-                       'A267': 'California state tax policy version', 'B267': 'ca-individual-v1'},
+                       'A267': 'California state tax policy version', 'B267': 'ca-individual-v2'},
         'Income_Targeting': {'B5': 0, 'B21': 0, 'B36': 250000},
         'Risk_Settings': {f'B{row}': value for row, value in enumerate((1000, 2026, 1, 0, .015, .5, -.02, .10), 29)},
         'Risk_Data': {'Z1': 'current', 'Z2': 'retirement-risk-native-v2', 'Z4': 'Excel 1.0', 'Z5': 'current',
@@ -92,7 +92,7 @@ def florida_fixture() -> dict[str, Sheet]:
     """Apply the exact Florida policy and v4 record to the common saved batch."""
     book = fixture()
     record = ('native-risk-v4|n1.00000000000000E+00|n0.00000000000000E+00|tFL|'
-              'tworkbook-state-policy-v2|tca-individual-v1|tfl-individual-v1|')
+              'tworkbook-state-policy-v2|tca-individual-v2|tfl-individual-v1|')
     inputs = book['Inputs']
     put(inputs, 'D10', 94)
     put(inputs, 'D136', 'FL')
@@ -127,7 +127,7 @@ def texas_fixture() -> dict[str, Sheet]:
     old_record = book['Risk_Data']['Z8'].value
     record = ('native-risk-v6|n1.00000000000000E+00|n0.00000000000000E+00|'
               'tSingle|b|b|b|b|tworkbook-filing-profile-v2|tTX|tworkbook-state-policy-v3|'
-              'tstate-policy-catalog-v1|n3.00000000000000E+00|tCA|tca-individual-v1|'
+              'tstate-policy-catalog-v1|n3.00000000000000E+00|tCA|tca-individual-v2|'
               'tFL|tfl-individual-v1|tTX|ttx-individual-v1|')
     inputs = book['Inputs']
     put(inputs, 'D136', 'TX')
