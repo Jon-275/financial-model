@@ -128,6 +128,10 @@ KANSAS_CANDIDATE_POLICY = StatePolicy(
 
 KANSAS_PLANNING_POLICY = replace(KANSAS_CANDIDATE_POLICY, version='ks-individual-2027-nominal-v1')
 
+# Priced every year in the shared candidate rows from the household's own figures
+# (tools/kansas_state_quote.py), with no Kansas-only entries.
+KANSAS_SHARED_POLICY = replace(KANSAS_CANDIDATE_POLICY, version='ks-individual-v1')
+
 # Priced every year in the shared candidate rows (tools/missouri_state_quote.py).
 MISSOURI_POLICY = StatePolicy(
     jurisdiction='MO',
