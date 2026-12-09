@@ -91,6 +91,7 @@ def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_p
             state = f'IF(EXACT({jurisdiction},"OR"),"Oregon",{state})'
         if with_shared_kansas:
             state = f'IF(EXACT({jurisdiction},"KS"),"Kansas",{state})'
+            state = f'IF(EXACT({jurisdiction},"MO"),"Missouri",{state})'
         context = (f'IF(AND({valid},{filing}<>"",{state}<>""),'
                    f'"Opening year "&B130&" • "&{filing}&" • "&{state},'
                    '"Review filing and state on Inputs.")')

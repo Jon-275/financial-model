@@ -23,6 +23,7 @@ INPUTS = {'F': 'B', 'C': 'C', 'D': 'D', 'B': 'E', 'H': 'F', 'AD': 'G', 'K': 'H',
 DISPATCHED = dict(zip(SLOTS.values(), ('N', 'O', 'P', 'Q', 'R', 'S'), strict=True))
 REFERENCE = dict(zip(SLOTS.values(), ('T', 'U', 'V', 'W', 'X', 'Y'), strict=True))
 BROKEN = '$Z$1'
+ZERO = 'Z2'
 CASES = (
     # Jurisdiction, filing, primary age, spouse age, year, ordinary, dividends, gain, AGI.
     ('CA', 'Single', 62, 0, 2027, 140_000, 6_000, 30_000, 176_000),
@@ -49,7 +50,7 @@ def broken_kansas(row: int) -> KansasWorksheetInputs:
 
 def quote_cells() -> dict[str, object]:
     """Author each case twice: through the dispatch and as the plain California quote."""
-    cells: dict[str, object] = {'Z1': '=1/0'}
+    cells: dict[str, object] = {'Z1': '=1/0', ZERO: 0}
     for row, (state, filing, primary, spouse, year, ordinary, dividends, gain, agi) in enumerate(CASES, 2):
         values = {'F': filing, 'C': primary, 'D': spouse, 'B': year, 'H': 1.03 ** (year - 2026),
                   'AD': ordinary, 'K': 0, 'AF': dividends, 'AE': gain, 'AK': agi, 'AI': 0, 'OpeningCaLoss': 5_000}
@@ -59,7 +60,9 @@ def quote_cells() -> dict[str, object]:
         def resolve(outputs: dict[str, str]) -> object:
             """Resolve inputs to this row and outputs to the chosen columns."""
             def ref(key: str) -> str:
-                """One candidate's cell for the key."""
+                """One candidate's cell for the key; Missouri's other household amounts are zero."""
+                if key not in outputs and key not in INPUTS:
+                    return f'${ZERO[0]}${ZERO[1:]}'
                 return f'{outputs.get(key) or INPUTS[key]}{row}'
             return ref
 
@@ -77,7 +80,8 @@ class StateQuoteDispatchCalcTests(TestCase):
     @skipUnless(SOFFICE, 'LibreOffice Calc is required to recalculate the dispatched quote')
     def setUpClass(cls) -> None:
         """Recalculate every case once."""
-        plan = {'order': ['Tax_Tables', SHEET], 'cells': {'Tax_Tables': tax_cells(), SHEET: quote_cells()}}
+        plan = {'order': ['Inputs', 'Tax_Tables', SHEET],
+                'cells': {'Inputs': {'B14': 0.03, 'B97': 1}, 'Tax_Tables': tax_cells(), SHEET: quote_cells()}}
         with TemporaryDirectory(prefix='state-quote-dispatch-') as folder:
             directory = Path(folder)
             source, output = directory / 'quote.xlsx', directory / 'saved'
@@ -104,11 +108,22 @@ class StateQuoteDispatchCalcTests(TestCase):
         self.assertGreater(self.values[self.cases('CA')[0], 'AT'][0], 0)
 
     def test_states_without_a_quote_here_are_declared_zeros(self) -> None:
-        """FL and TX owe nothing; Missouri keeps its released zero entries."""
-        for row in self.cases('FL', 'TX', 'MO'):
+        """FL and TX owe nothing."""
+        for row in self.cases('FL', 'TX'):
             for key in SLOTS.values():
                 with self.subTest(row=row, key=key):
                     self.assertEqual(self.values[row, key][0], 0)
+
+    def test_missouri_prices_its_own_tax(self) -> None:
+        """A Missouri row prices its own income tax; only its unused slots are zeros."""
+        for row in self.cases('MO'):
+            for key in SLOTS.values():
+                with self.subTest(row=row, key=key):
+                    value = self.values[row, key][0]
+                    if key in ('AT', 'AS', 'CaAgi'):
+                        self.assertGreater(value, 0)
+                    else:
+                        self.assertEqual(value, 0)
 
     def test_unknown_or_blank_jurisdictions_are_errors(self) -> None:
         """A lower-case, blank or unlisted state gives #N/A, never a zero tax."""

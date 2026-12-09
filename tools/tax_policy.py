@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from openpyxl.utils.cell import absolute_coordinate
 
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
+import missouri_state_quote
 import oregon_state_quote
 import published_tax
 import state_catalog
@@ -22,7 +23,7 @@ from risk_engine.kansas_tax import (
     KANSAS_JOINT_AMOUNTS, KANSAS_LOWER_RATE, KANSAS_SINGLE_AMOUNTS, KANSAS_UPPER_RATE,
 )
 from state_policy import (
-    CALIFORNIA_POLICY, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY,
+    CALIFORNIA_POLICY, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY, MISSOURI_POLICY,
     WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_JURISDICTION_ERROR,
     FLORIDA_POLICY, MULTI_STATE_WORKBOOK_SCHEMA, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
     WORKBOOK_FLORIDA_POLICY_VERSION_LABEL,
@@ -345,10 +346,19 @@ def _oregon_entry(build: StateQuoteBuild, ref: Callable[[str], str], p: Callable
     return oregon_state_quote.quote_fields(build.oregon, ref) if build.oregon is not None else None
 
 
+def _missouri_entry(build: StateQuoteBuild, ref: Callable[[str], str], p: Callable[[str], str],
+                    single: str) -> dict[str, str]:
+    """Price Missouri from the household's own figures in every year."""
+    del build, ref
+    return missouri_state_quote.quote_fields(p, single)
+
+
 # The quote registry: every state other than California that prices its own slots.
-# FL and TX owe no income tax; Missouri is priced by its mount until it has an entry.
+# FL and TX owe no income tax.
 STATE_ENTRIES: dict[str, Callable[[StateQuoteBuild, Callable[[str], str], Callable[[str], str], str],
-                                  dict[str, str] | None]] = {'KS': _kansas_entry, 'OR': _oregon_entry}
+                                  dict[str, str] | None]] = {
+    'KS': _kansas_entry, 'OR': _oregon_entry, 'MO': _missouri_entry,
+}
 
 def candidate_formulas(ref: Callable[[str], str], build: StateQuoteBuild = StateQuoteBuild()) -> dict[str, str]:
     """Return formulas without '='. Caller resolves every key to a cell/expression.
@@ -473,7 +483,7 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
         if with_oregon_preview:
             policies = state_catalog.OREGON_POLICIES
         if with_shared_kansas:
-            policies = state_catalog.KANSAS_PREVIEW_POLICIES
+            policies = (*state_catalog.KANSAS_PREVIEW_POLICIES, MISSOURI_POLICY)
         admitted = 'OR(' + ','.join(f'EXACT($B${row},"{policy.jurisdiction}")' for policy in policies) + ')'
         expected_selection = f'$B${row}'
     checks = (f'EXACT($A${row},"{WORKBOOK_JURISDICTION_LABEL}"),_xlfn.ISFORMULA($B${row}),'
@@ -503,6 +513,10 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
         put('Tax_Tables', state_quote_slots.IDENTITY_CELL, state_quote_slots.CONTRACT, 'note')
         identity = f'Tax_Tables!{absolute_coordinate(state_quote_slots.IDENTITY_CELL)}'
         checks += f',NOT(_xlfn.ISFORMULA({identity})),EXACT({identity},"{state_quote_slots.CONTRACT}")'
+        put('Tax_Tables', state_quote_slots.MISSOURI_VERSION_LABEL_CELL, state_quote_slots.MISSOURI_VERSION_LABEL, 'label')
+        put('Tax_Tables', state_quote_slots.MISSOURI_VERSION_CELL, MISSOURI_POLICY.version, 'note')
+        missouri = f'Tax_Tables!{absolute_coordinate(state_quote_slots.MISSOURI_VERSION_CELL)}'
+        checks += f',NOT(_xlfn.ISFORMULA({missouri})),EXACT({missouri},"{MISSOURI_POLICY.version}")'
     error = f'"{WORKBOOK_JURISDICTION_ERROR}"'
     tax_inputs = _tax_input_check(with_single_filing_profile=with_single_filing_profile,
                                   with_multi_state_policy=with_multi_state_policy)

@@ -33,7 +33,7 @@ class NativeSharedRefreshTests(TestCase):
             with self.assertRaisesRegex(ValueError, 'Solver reads outside its year at D2'):
                 audit(workbook, v6)
             for sheet, address, formula, error in (
-                ('Trial_Funding_Calc', 'BE374', 'Trial_Cash_Flow!$AB$130', 'Forward financial dependency from row 7'),
+                ('Trial_Funding_Calc', 'BE375', 'Trial_Cash_Flow!$AB$130', 'Forward financial dependency from row 7'),
                 ('Risk_Trials', 'C7', 'IF(Oregon_Market_Receipt!B5,Risk_Trials!A8,0)', 'outside the current capture'),
             ):
                 with self.subTest(sheet=sheet):
@@ -47,15 +47,15 @@ class NativeSharedRefreshTests(TestCase):
         self.assertEqual((next_slot.first_row, next_slot.last_row), (125, 247))
         self.assertEqual((first.solver_width, final.solver_width), (79, 41))
         self.assertEqual([(slot.bank_first, slot.bank_last) for slot in (first, next_slot, wide_tail, narrow_head, final)],
-                         [(2, 373), (374, 464), (8109, 8199), (8200, 8235), (9532, 9567)])
+                         [(2, 374), (375, 466), (8195, 8286), (8287, 8323), (9656, 9692)])
         self.assertTrue(set(range(243, 247)) <= first.source_rows)
-        self.assertTrue(set(range(374, 465)) <= next_slot.source_rows)
+        self.assertTrue(set(range(375, 467)) <= next_slot.source_rows)
         self.assertTrue({(2, row) for row in range(143, 147)} <= contract.trial_inputs)
         self.assertEqual(len(contract.trial_inputs), 114)
-        self.assertEqual(contract.formula_count, 682_385)
+        self.assertEqual(contract.formula_count, 682_510)
         self.assertEqual(contract.annual_order_gaps, ())
         gaps = legacy_gaps(contract, source)
         self.assertTrue(any(gap.startswith('Trial_Inputs!B143') for gap in gaps))
         self.assertTrue(any(gap.startswith('Model row 6:') and 'BE243' in gap for gap in gaps))
-        self.assertTrue(any(gap.startswith('Model row 7:') and 'BE374' in gap for gap in gaps))
+        self.assertTrue(any(gap.startswith('Model row 7:') and 'BE375' in gap for gap in gaps))
         self.assertTrue(any(gap.startswith('Model row 6:') and 'CA' in gap for gap in gaps))

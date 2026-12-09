@@ -1538,7 +1538,6 @@ def main() -> None:
                 'B6': '"Missouri prepared market example"',
                 'B7': 'IF(EXACT(Risk_Data!$Z$1,"current"),"Review the projected market paths.",'
                       '"Run market risk to see the projected paths.")',
-                'B9': '"The base projection is unavailable for this prepared case."',
             }.items():
                 current = cells['Summary'][address][1:]
                 put('Summary', address, f'=IF({prepared},{message},{current})')
