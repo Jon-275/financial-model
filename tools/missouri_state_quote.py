@@ -67,6 +67,32 @@ def owner_tax(amount: str, index: str, inflation: str = _INFLATION) -> str:
     return f'{scale}*{chart_tax(f"({amount})/{scale}", *forecast)}'
 
 
+def _primary_federal(p: Callable[[str], str], account_owner: str) -> str:
+    """Return the primary owner's share of federal AGI before the capital gain subtraction."""
+    capital = p('FedCapitalIncome')
+    wages = f'IF({p("I")}>0,{p("BT")}/{p("I")},0)'
+    return (f'({p("BT")}-({p("J")}+{p("K")})*{wages}+IF({account_owner}=1,{p("W")}+{p("AA")},0)'
+            f'+({p("O")}+{p("AC")}+{p("AF")}+{p("AI")}+{capital})/2)')
+
+
+def _primary_agi(p: Callable[[str], str], account_owner: str) -> str:
+    """Return the primary owner's Missouri AGI on a Joint return."""
+    return f'MAX(0,MIN({p("AK")},{_primary_federal(p, account_owner)}))-MAX(0,{p("FedCapitalIncome")})/2'
+
+
+def state_agi(p: Callable[[str], str], single: str, account_owner: str = _ACCOUNT_OWNER) -> str:
+    """Return Missouri AGI: federal AGI less the capital gain subtraction, split by owner on a Joint return."""
+    federal_agi, gain = p('AK'), f'MAX(0,{p("FedCapitalIncome")})'
+    spouse = f'MAX(0,MIN({federal_agi},{federal_agi}-{_primary_federal(p, account_owner)}))-{gain}/2'
+    return f'IF({single},MAX(0,{federal_agi})-{gain},{_primary_agi(p, account_owner)}+{spouse})'
+
+
+def owner_share(p: Callable[[str], str], single: str, account_owner: str = _ACCOUNT_OWNER) -> str:
+    """Return the primary owner's whole-percent share of Missouri AGI (100 on a Single return)."""
+    agi = p('CaAgi')
+    return f'IF({single},100,IF({agi}>0,MIN(100,MAX(0,ROUND(100*({_primary_agi(p, account_owner)})/{agi},0))),0))'
+
+
 def quote_fields(p: Callable[[str], str], single: str, *, inflation: str = _INFLATION,
                  account_owner: str = _ACCOUNT_OWNER) -> dict[str, str]:
     """Return the Missouri state AGI, taxable income and income tax for one candidate.
@@ -75,14 +101,6 @@ def quote_fields(p: Callable[[str], str], single: str, *, inflation: str = _INFL
     ``single`` is the candidate's Single-filing test. ``inflation`` and ``account_owner``
     default to the Inputs cells.
     """
-    federal_agi, capital = p('AK'), p('FedCapitalIncome')
-    gain = f'MAX(0,{capital})'
-    wages = f'IF({p("I")}>0,{p("BT")}/{p("I")},0)'
-    primary_federal = (f'({p("BT")}-({p("J")}+{p("K")})*{wages}+IF({account_owner}=1,{p("W")}+{p("AA")},0)'
-                       f'+({p("O")}+{p("AC")}+{p("AF")}+{p("AI")}+{capital})/2)')
-    primary = f'MAX(0,MIN({federal_agi},{primary_federal}))-{gain}/2'
-    spouse = f'MAX(0,MIN({federal_agi},{federal_agi}-{primary_federal}))-{gain}/2'
-    state_agi = f'IF({single},MAX(0,{federal_agi})-{gain},{primary}+{spouse})'
     agi = p('CaAgi')
     social = (f'IF({single},{p("AI")}*--({p("C")}>={SOCIAL_SECURITY_AGE}),'
               f'{p("AI")}/2*(--({p("C")}>={SOCIAL_SECURITY_AGE})+--({p("D")}>={SOCIAL_SECURITY_AGE})))')
@@ -92,11 +110,10 @@ def quote_fields(p: Callable[[str], str], single: str, *, inflation: str = _INFL
     federal_tax = f'MAX(0,{p("AN")}+{p("AO")}+{p("AQ")}-{p("PremiumCredit")})'
     deduction = f'MIN(IF({single},{_SINGLE_DEDUCTION_CAP},{_JOINT_DEDUCTION_CAP}),{federal_tax}*{rate})'
     taxable = p('AS')
-    share = f'IF({single},100,IF({agi}>0,MIN(100,MAX(0,ROUND(100*({primary})/{agi},0))),0))'
-    first = f'({taxable}*{share}/100)'
+    first = f'({taxable}*{owner_share(p, single, account_owner)}/100)'
     year, index = p('B'), p('H')
     return {
-        'CaAgi': state_agi,
+        'CaAgi': state_agi(p, single, account_owner),
         'AS': f'MAX(0,{agi}-{social}-{private}-{deduction}-{p("AL")})',
         'AT': (f'IF({year}<{MISSOURI_PLAN_CHART.year},NA(),'
                f'{owner_tax(first, index, inflation)}+{owner_tax(f"({taxable}-{first})", index, inflation)})'),
