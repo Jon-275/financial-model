@@ -11,6 +11,7 @@ from risk_engine.state_quote import (
 )
 from risk_engine.tax import KansasTaxInputs, TaxInputs, TaxTables
 from state_policy import (
+    CALIFORNIA_POLICY_V1,
     CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_PLANNING_POLICY, TEXAS_POLICY,
 )
 from state_quote_baseline import tax_cells
@@ -150,17 +151,48 @@ class CaliforniaThresholdTests(TestCase):
         self.assertAlmostEqual(at - below, chart(1_000_000.0) - chart(999_900.0), places=6)
         self.assertAlmostEqual(above - at, chart(1_000_100.0) - chart(1_000_000.0) + 1.0, places=6)
 
-    def test_exemption_credit_phases_out_continuously_on_federal_agi(self) -> None:
-        """ca-individual-v1 keeps the released continuous estimate: no step at the threshold."""
-        threshold = self.quote.credit_threshold
-        full = self.quote.price(request(federal_agi=threshold), detail=False).exemption_credit
-        just_above = self.quote.price(request(federal_agi=threshold + 0.5), detail=False).exemption_credit
-        step = self.quote.price(request(federal_agi=threshold + self.quote.credit_step), detail=False)
-        self.assertEqual(full, self.quote.credit)
-        self.assertAlmostEqual(full - just_above,
-                               self.quote.credit_count * self.quote.credit_reduction * .5 / self.quote.credit_step)
-        self.assertAlmostEqual(full - step.exemption_credit, self.quote.credit_count * self.quote.credit_reduction)
+    def test_exemption_credit_falls_in_whole_steps_on_federal_agi(self) -> None:
+        """ca-individual-v2: each $2,500 over the threshold, or part of one, takes $6 from every exemption."""
+        threshold, step, n = self.quote.credit_threshold, self.quote.credit_step, self.quote.credit_count
+        self.assertEqual(threshold, round(threshold))
+        self.assertEqual(self.quote.credit, round(self.quote.credit))
+
+        def credit(agi: float) -> float:
+            return self.quote.price(request(federal_agi=agi), detail=False).exemption_credit
+
+        full = n * self.quote.credit
+        self.assertEqual(credit(threshold), full)
+        self.assertEqual(credit(threshold + 0.49), full)
+        self.assertEqual(credit(threshold + 0.5), full - 6 * n)
+        self.assertEqual(credit(threshold + step), full - 6 * n)
+        self.assertEqual(credit(threshold + step + 1), full - 12 * n)
+        last = threshold + step * (self.quote.credit // 6)
+        self.assertEqual(credit(last), n * (self.quote.credit % 6))
+        self.assertEqual(credit(last + 1), 0)
+        previous = full
+        for agi in range(int(threshold) - 10, int(last) + 2 * int(step), 97):
+            value = credit(float(agi))
+            self.assertLessEqual(value, previous)
+            self.assertEqual((full - value) % (6 * n) if value else 0, 0)
+            previous = value
         self.assertIsInstance(self.quote.search_boundaries(), LegacyGrid)
+
+    def test_a_ca_individual_v1_workbook_keeps_its_continuous_phaseout(self) -> None:
+        """A saved v1 workbook is checked against the phaseout it was built with, from the unrounded amounts."""
+        year = TaxTables.from_cells(tax_cells(), state_policy=CALIFORNIA_POLICY_V1).for_year(
+            2027, .03, 1.03, 'MFJ', 66, 64)
+        quote = year.state
+        assert isinstance(quote, CaliforniaQuote)
+        cells = tax_cells()
+        # The v1 worksheet: joint personal credit plus one senior credit per senior, phased out per dollar.
+        credit = (cells['B243'] + cells['B244']) * 1.03  # one spouse is 65 or older
+        threshold = round(cells['B192'] * 1.034) * 1.03
+        for agi in (threshold - 100, threshold, threshold + 0.5, threshold + 1_234.56, threshold + 60_000):
+            with self.subTest(agi=agi):
+                reduction = cells['B195'] * max(0.0, agi - threshold) / cells['B194']
+                expected = max(0.0, credit - 3 * reduction)
+                self.assertAlmostEqual(quote.price(request(federal_agi=agi), detail=False).exemption_credit,
+                                       expected, places=9)
 
     def test_sdi_is_uncapped_payroll_and_not_income_tax(self) -> None:
         """SDI is the rate on all wages, is the same for every candidate, and stays out of income tax."""

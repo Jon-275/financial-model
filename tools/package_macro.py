@@ -33,7 +33,7 @@ import state_catalog
 from shared_catalog_runner import require_layout as require_shared_layout, runner_source as shared_runner_source
 from state_policy import (
     KANSAS_MARKET_NATIVE_SCHEMAS, KANSAS_MARKET_WORKBOOK_SCHEMAS, KANSAS_PREVIEW_SCHEMAS,
-    WORKBOOK_STATE_POLICY_SCHEMA_CELL,
+    WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_STATE_POLICY_SCHEMA_CELL, StatePolicy, runner_for, saved_california,
 )
 from state_policy_runner import state_policy_runner_source, verify_pairing
 from vba_declarations import audit_vba_declarations, desktop_vba
@@ -175,6 +175,8 @@ def verify_project(
             ordered_five_state_invested_preflight=ordered_five_state_invested_preflight, ordered=ordered,
             retirement_source_sha256=retirement_source_sha256, retirement_receipt_recovery=recovery,
         )
+        if test_runner_source is None:
+            expected_runner = runner_for(expected_runner, _saved_california(path))
         if filing_candidate:
             verify_filing_candidate(path)
         else:
@@ -341,6 +343,17 @@ def _vba_codenames(archive: ZipFile) -> dict[str, str]:
     return codenames
 
 
+def _saved_california(path: str | Path) -> StatePolicy:
+    """Return the California policy the workbook was built for, from its Tax_Tables version cell."""
+    book = load_workbook(path, read_only=True, keep_vba=False)
+    try:
+        version = (book['Tax_Tables'][WORKBOOK_CA_POLICY_VERSION_CELL].value
+                   if 'Tax_Tables' in book.sheetnames else None)
+    finally:
+        book.close()
+    return saved_california(version)
+
+
 def _verify_retirement_project(path: str | Path, source_sha256: str, *, excel_saved: bool) -> str:
     from shared_cash_retirement_writer import RECEIPT_RECOVERY_MARKER, installed_writer_marker
 
@@ -348,8 +361,8 @@ def _verify_retirement_project(path: str | Path, source_sha256: str, *, excel_sa
         expected = {MODULE, *_vba_codenames(archive).values()}
         recovery = installed_writer_marker(archive) == RECEIPT_RECOVERY_MARKER
         audit_project_metadata(archive.read('xl/vbaProject.bin'), expected, excel_saved=excel_saved)
-    expected_runner = _runner_source(False, None, ordered=True, retirement_source_sha256=source_sha256,
-                                     retirement_receipt_recovery=recovery)
+    expected_runner = runner_for(_runner_source(False, None, ordered=True, retirement_source_sha256=source_sha256,
+                                                retirement_receipt_recovery=recovery), _saved_california(path))
     _audit_modules(path, expected, expected_runner, 'six-state retirement release', excel_saved=excel_saved)
     return expected_runner
 

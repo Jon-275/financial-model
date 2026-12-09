@@ -7,7 +7,7 @@ from math import floor, isclose, isfinite
 from typing import cast
 
 from state_policy import (
-    CALIFORNIA_POLICY, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY, StatePolicy, resolve_engine_state_policy,
+    CALIFORNIA_POLICIES, CALIFORNIA_POLICY, CALIFORNIA_POLICY_V1, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY, StatePolicy, resolve_engine_state_policy,
 )
 
 from .california_exemption import CaliforniaExemptionPolicy
@@ -449,9 +449,9 @@ class TaxTables:
                 raise ValueError('The Kansas candidate requires a whole spouse age for Joint or zero for Single.')
             kansas_filers = (kansas_year, filing_status, primary_age, None if single else spouse_age)
         fed_published = published and year >= 2027
-        ca_income_year = self.state_policy.published_income_year if self.state_policy == CALIFORNIA_POLICY else None
+        ca_applies = self.state_policy in CALIFORNIA_POLICIES.values()
+        ca_income_year = self.state_policy.published_income_year if ca_applies else None
         sdi_year = self.state_policy.published_sdi_year
-        ca_applies = self.state_policy == CALIFORNIA_POLICY
         ca_published = published and ca_income_year is not None and year >= ca_income_year
         if california_exemption is not None and year == 2026 and not ca_published:
             raise ValueError('The dated 2026 California exemption requires the published California schedule.')
@@ -486,19 +486,23 @@ class TaxTables:
         if ca_applies:
             ca_credit_threshold = b(193 if single else 192)
             if ca_published:
-                ca_credit_threshold = floor(ca_credit_threshold * 1.034 + 0.5)
+                ca_credit_threshold = _whole_dollars(ca_credit_threshold * 1.034)
+            # ca-individual-v2 rounds the indexed threshold and credit to whole dollars; a workbook
+            # built for ca-individual-v1 phased the credit out continuously on unrounded amounts.
+            stepped = _whole_dollars if self.state_policy != CALIFORNIA_POLICY_V1 else float
             state = CaliforniaQuote(
                 deduction=ca(178, 242) if single else ca(42, 241),
                 brackets=brackets(160 if single else 30, 9, ca_published, ca_factor),
                 surtax_threshold=b(45),
                 surtax_rate=b(44),
-                credit=(ca(179, 244) if single else ca(43, 243)) + ca(179, 244) * seniors,
+                credit=stepped(ca(179, 244)),
                 credit_count=(1 if single else 2) + seniors,
-                credit_threshold=ca_credit_threshold * ca_factor,
+                credit_threshold=stepped(ca_credit_threshold * ca_factor),
                 credit_reduction=b(195),
                 credit_step=b(194),
                 sdi_rate=sdi_rate,
                 exemption=california_exemption,
+                policy=self.state_policy,
             )
         elif sdi_rate is not None:
             raise ValueError('Only the California policy charges state disability insurance.')
@@ -540,3 +544,8 @@ class TaxTables:
             filing_status=filing_status,
             senior_deduction_count=seniors,
         )
+
+
+def _whole_dollars(amount: float) -> float:
+    """Round a positive amount to the nearest dollar, halves up, as the workbook's ROUND does."""
+    return float(floor(amount + 0.5))

@@ -295,19 +295,19 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
     ca_senior_count = f'(IF({p("C")}>=65,1,0)+IF(AND(NOT({single}),{p("D")}>=65),1,0))'
     ca_count = f'(IF({single},1,2)+{ca_senior_count})'
     ca_old = f'IF({single},{CA_CREDIT_SINGLE_THRESHOLD},{CA_CREDIT_MFJ_THRESHOLD})'
-    ca_phaseout_threshold = published_tax.indexed(ca_old,f'ROUND({ca_old}*1.034,0)',year,index,2026)
-    ca_personal = published_tax.indexed(f'IF({single},Tax_Tables!$B$179,Tax_Tables!$B$43)',f'IF({single},Tax_Tables!$B$244,Tax_Tables!$B$243)',year,index,2026)
-    ca_senior = published_tax.indexed('Tax_Tables!$B$179','Tax_Tables!$B$244',year,index,2026)
-    # Form 540 uses upward rounding to each $2,500 increment. Keep the
-    # existing continuous estimate until the shared search qualifies steps.
-    ca_phaseout = f'{CA_CREDIT_REDUCTION}*MAX(0,{agi}-{ca_phaseout_threshold})/{CA_CREDIT_STEP}'
+    # Form 540 line 32: the credit per exemption falls by $6 for each $2,500 of federal AGI
+    # over the threshold, or part of one. A forecast year indexes the 2026 threshold and
+    # credit once and rounds each to the dollar, so every market path's own index applies.
+    ca_phaseout_threshold = f'ROUND({published_tax.indexed(ca_old,f"ROUND({ca_old}*1.034,0)",year,index,2026)},0)'
+    ca_unit = f'ROUND({published_tax.indexed("Tax_Tables!$B$179","Tax_Tables!$B$244",year,index,2026)},0)'
+    ca_steps = f'ROUNDUP(MAX(0,ROUND({agi},0)-{ca_phaseout_threshold})/{CA_CREDIT_STEP},0)'
     formulas = {
         'AS': f'MAX(0,{p("CaAgi")}-{ca_std})',
         'AT': f'MAX(0,{_bracket_tax(ca_taxable,single,index,(160,168),(30,38),year)}+MAX(0,{ca_taxable}-Tax_Tables!$B$45)*Tax_Tables!$B$44-{p("CaExemptionCredit")})',
         'CaCapitalIncome': capital_agi_expr(realized, p('OpeningCaLoss')),
         'ClosingCaLoss': _closing_loss(realized, p('OpeningCaLoss'), ca_cap, p('CaAgi'), ca_std),
         'CaAgi': f'SUM({p("AD")},{p("K")},{ca_cap},{p("AF")})',
-        'CaExemptionCredit': f'MAX(0,{ca_personal}+{ca_senior}*{ca_senior_count}-{ca_count}*{ca_phaseout})',
+        'CaExemptionCredit': f'{ca_count}*MAX(0,{ca_unit}-{CA_CREDIT_REDUCTION}*{ca_steps})',
     }
     build = inputs.build
     if build.multi_state:
@@ -580,8 +580,8 @@ def configure(m, wb, *, with_single_filing_profile=False, with_multi_state_polic
         (191,'Additional Medicare tax threshold (Single)',200000,'IRS Topic 560. Nominal threshold. Household liability uses filing status.'),
         (192,'California exemption credit phaseout start (MFJ, 2025)',504411,'FTB 2025 Form 540, AGI Limitation Worksheet. Forecast indexes this threshold.'),
         (193,'California exemption credit phaseout start (Single, 2025)',252203,'FTB 2025 Form 540, AGI Limitation Worksheet. Forecast indexes this threshold.'),
-        (194,'California exemption credit AGI phaseout increment',2500,'FTB 2025 Form 540. Forecast interpolates instead of rounding up.'),
-        (195,'California exemption credit reduction per exemption and increment',6,'FTB 2025 Form 540. Forecast interpolates; filing calculations round up.'),
+        (194,'California exemption credit AGI phaseout increment',2500,'FTB 2025 Form 540. Each increment or part of one reduces the credit.'),
+        (195,'California exemption credit reduction per exemption and increment',6,'FTB 2025 Form 540. Applied per exemption for each increment or part of one.'),
     ):
         m.put(tax,f'A{r}',label,'label')
         m.put(tax,f'B{r}',value,'money')

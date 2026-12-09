@@ -17,7 +17,7 @@ import shared_state_baseline as baseline
 
 # Pinned so that any change to a recorded file shows in review. Recording a new baseline
 # means deleting the old file and changing this value in the same reviewed change.
-MANIFEST = '8d7a779b5f1631bc9050dbe24c3ca7d5a9b7b6343fa97c78e7ccc96d15fd1509'
+MANIFEST = '901d3a296f954f97d0844f7378b337a10216aea814fefb83c73387566afc6ff8'
 
 
 class BaselineRecordTests(TestCase):

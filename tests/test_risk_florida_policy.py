@@ -30,13 +30,13 @@ class FloridaPolicyTests(unittest.TestCase):
         self.assertEqual((MULTI_STATE_WORKBOOK_SCHEMA, MULTI_STATE_NATIVE_SCHEMA, MULTI_STATE_NATIVE_CONTEXT),
                          ('workbook-state-policy-v2', 'retirement-risk-native-v4', 'native-risk-v4|'))
         self.assertIs(resolve_multi_state_policy('FL', 'fl-individual-v1'), FLORIDA_POLICY)
-        self.assertIs(resolve_multi_state_policy('CA', 'ca-individual-v1'), CALIFORNIA_POLICY)
+        self.assertIs(resolve_multi_state_policy('CA', 'ca-individual-v2'), CALIFORNIA_POLICY)
         self.assertIsNone(FLORIDA_POLICY.published_income_year)
         self.assertIsNone(FLORIDA_POLICY.published_sdi_year)
         with self.assertRaisesRegex(ValueError, 'Unsupported state tax jurisdiction'):
             resolve_state_policy('FL', 'fl-individual-v1')
         for code, version in (('fl', 'fl-individual-v1'), ('FL ', 'fl-individual-v1'),
-                              ('FL', 'ca-individual-v1'), ('CA', 'fl-individual-v1'), ('FL', None), (True, 1)):
+                              ('FL', 'ca-individual-v2'), ('CA', 'fl-individual-v1'), ('FL', None), (True, 1)):
             with self.subTest(code=code, version=version), self.assertRaises(ValueError):
                 resolve_multi_state_policy(code, version)
         with self.assertRaisesRegex(ValueError, 'State tax policy metadata'):

@@ -22,7 +22,7 @@ from pathlib import Path
 from risk_engine.california_exemption import CaliforniaExemptionPolicy
 from risk_engine.tax import KansasTaxInputs, TaxInputs, TaxTables, YearTax
 from state_policy import (
-    CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY, TEXAS_POLICY, StatePolicy,
+    CALIFORNIA_POLICY_V1, FLORIDA_POLICY, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY, TEXAS_POLICY, StatePolicy,
 )
 from xlsx_read import Workbook
 
@@ -62,7 +62,8 @@ def tax_cells() -> dict[str, object]:
 
 def settings() -> Iterator[Setting]:
     """List every priced setting: released states, both statuses, early and late years."""
-    for policy in (CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY, KANSAS_PLANNING_POLICY):
+    # California is recorded under ca-individual-v1, which saved workbooks still use.
+    for policy in (CALIFORNIA_POLICY_V1, FLORIDA_POLICY, TEXAS_POLICY, KANSAS_PLANNING_POLICY):
         for status in ('Single', 'MFJ'):
             for year in (2026, 2027, 2031, 2045, 2069):
                 if policy is KANSAS_PLANNING_POLICY and year == 2026:
@@ -72,7 +73,7 @@ def settings() -> Iterator[Setting]:
     for status in ('Single', 'MFJ'):
         for ages in ((60, 58), (66, 67)):
             yield Setting(KANSAS_CANDIDATE_POLICY, status, 2027, ages)
-            yield Setting(CALIFORNIA_POLICY, status, 2026, ages, dated_exemption=True)
+            yield Setting(CALIFORNIA_POLICY_V1, status, 2026, ages, dated_exemption=True)
 
 
 def year_tax(tables: dict[StatePolicy, TaxTables], setting: Setting) -> YearTax:
@@ -103,7 +104,7 @@ def candidates(rng: random.Random, setting: Setting, tax: YearTax) -> Iterator[t
             hsa_contribution=rng.choice((0.0, rng.uniform(0, 8_000))),
             payroll_tax=payroll, sdi=sdi,
             opening_federal_loss=rng.choice((0.0, rng.uniform(0, 40_000))),
-            opening_ca_loss=rng.choice((0.0, rng.uniform(0, 40_000))) if setting.policy is CALIFORNIA_POLICY else 0.0,
+            opening_ca_loss=rng.choice((0.0, rng.uniform(0, 40_000))) if setting.policy is CALIFORNIA_POLICY_V1 else 0.0,
         )
         if setting.policy.jurisdiction == 'KS':
             exempt = rng.choice((0.0, min(fields['ordinary_income'], 9_000.0)))
@@ -144,7 +145,7 @@ def price_all() -> dict[str, list[object]]:
     """Price every setting and candidate with the engine in this checkout."""
     cells = tax_cells()
     tables = {policy: TaxTables.from_cells(cells, state_policy=policy) for policy in (
-        CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY)}
+        CALIFORNIA_POLICY_V1, FLORIDA_POLICY, TEXAS_POLICY, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY)}
     record: dict[str, list[object]] = {}
     for setting in settings():
         # Seed by everything except the state, so matched FL and TX settings price the same inputs.

@@ -22,7 +22,7 @@ from release_workbook import ReleaseWorkbookReceipt
 LEGACY_SCHEMA = 'retirement-risk-native-v1'
 POLICY_SCHEMA = 'retirement-risk-native-v2'
 LEGACY_CONTEXT = 'native-risk-v1|n1|'
-POLICY_CONTEXT = 'native-risk-v2|n1|tCA|tworkbook-state-policy-v1|tca-individual-v1|'
+POLICY_CONTEXT = 'native-risk-v2|n1|tCA|tworkbook-state-policy-v1|tca-individual-v2|'
 EXERCISE = '''
 Public Function ExercisePolicy() As String
     Dim jurisdiction As String
@@ -55,7 +55,7 @@ def fixture(*, explicit: bool) -> Workbook:
         inputs['B129'] = '=IF(EXACT($B$136,"CA"),"OK","Check state tax jurisdiction")'
         inputs['D136'] = inputs['E136'] = inputs['F136'] = 'CA'
         tables['A266'], tables['B266'] = 'State tax workbook schema', 'workbook-state-policy-v1'
-        tables['A267'], tables['B267'] = 'California state tax policy version', 'ca-individual-v1'
+        tables['A267'], tables['B267'] = 'California state tax policy version', 'ca-individual-v2'
     return book
 
 
@@ -123,7 +123,7 @@ class PolicyPreflightTests(unittest.TestCase):
             ('Inputs', 'B136', '="FL"', 'recalculated state tax jurisdiction'),
             ('Inputs', 'B129', '="OK"', 'state tax gate'),
             ('Tax_Tables', 'B266', None, 'state tax workbook schema'),
-            ('Tax_Tables', 'B267', '="ca-individual-v1"', 'California state tax policy version'),
+            ('Tax_Tables', 'B267', '="ca-individual-v2"', 'California state tax policy version'),
             ('Tax_Tables', 'B267', 'CA-INDIVIDUAL-V1', 'California state tax policy version'),
             ('Risk_Data', 'Z2', LEGACY_SCHEMA, 'explicit state policy'),
             ('Risk_Data', 'Z2', f'="{POLICY_SCHEMA}"', 'native risk schema'),
@@ -146,7 +146,7 @@ class PolicyPreflightTests(unittest.TestCase):
             ('Inputs', 'G136', 'Use CA for a full-year California household.', 'explicit state policy'),
             ('Tax_Tables', 'A266', 'State tax workbook schema', 'explicit state policy'),
             ('Tax_Tables', 'A267', 'California state tax policy version', 'explicit state policy'),
-            ('Tax_Tables', 'B267', 'ca-individual-v1', 'explicit state policy'),
+            ('Tax_Tables', 'B267', 'ca-individual-v2', 'explicit state policy'),
             ('Risk_Data', 'Z2', POLICY_SCHEMA, 'state tax workbook schema'),
         ):
             with self.subTest(sheet=sheet, cell=address, value=value):

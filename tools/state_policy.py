@@ -85,12 +85,18 @@ class StatePolicy:
 
 CALIFORNIA_POLICY = StatePolicy(
     jurisdiction='CA',
-    version='ca-individual-v1',
+    version='ca-individual-v2',
     published_income_year=2026,
     published_sdi_year=2027,
     income_source='https://www.ftb.ca.gov/about-ftb/newsroom/tax-news/2026/10.html',
     sdi_source='https://edd.ca.gov/en/Payroll_Taxes/Rates_and_Withholding/',
 )
+
+# A saved workbook names the California policy it was built for. New workbooks are built for
+# ca-individual-v2, which applies the Form 540 exemption credit steps. A workbook built for
+# ca-individual-v1 still loads and is checked against its own continuous phaseout.
+CALIFORNIA_POLICY_V1 = replace(CALIFORNIA_POLICY, version='ca-individual-v1')
+CALIFORNIA_POLICIES = {policy.version: policy for policy in (CALIFORNIA_POLICY, CALIFORNIA_POLICY_V1)}
 
 FLORIDA_POLICY = StatePolicy(
     jurisdiction='FL',
@@ -135,18 +141,36 @@ MISSOURI_POLICY = StatePolicy(
 _MULTI_STATE_POLICIES = {policy.jurisdiction: policy for policy in (CALIFORNIA_POLICY, FLORIDA_POLICY)}
 _ENGINE_POLICIES = {**_MULTI_STATE_POLICIES, TEXAS_POLICY.jurisdiction: TEXAS_POLICY}
 
-WORKBOOK_STATE_POLICY_NATIVE_SUFFIX = (
-    f't{CALIFORNIA_POLICY.jurisdiction}|t{WORKBOOK_STATE_POLICY_SCHEMA}|t{CALIFORNIA_POLICY.version}|'
-)
+def native_suffix(california: StatePolicy = CALIFORNIA_POLICY) -> str:
+    """Return the California identity tail of a native assumption record built for this policy."""
+    return f't{california.jurisdiction}|t{WORKBOOK_STATE_POLICY_SCHEMA}|t{california.version}|'
+
+
+def saved_california(version: object) -> StatePolicy:
+    """Return the California policy a saved workbook names, or the current one when it names none."""
+    return CALIFORNIA_POLICIES[version] if isinstance(version, str) and version in CALIFORNIA_POLICIES \
+        else CALIFORNIA_POLICY
+
+
+def runner_for(text: str, california: StatePolicy) -> str:
+    """Return generated runner text as it was written for a workbook built under ``california``.
+
+    A runner names the California version it checks; the runner saved in a workbook built for an
+    earlier version is the same text with that version's literal, which is all that differs.
+    """
+    return text if california is CALIFORNIA_POLICY else text.replace(CALIFORNIA_POLICY.version, california.version)
+
+
+WORKBOOK_STATE_POLICY_NATIVE_SUFFIX = native_suffix()
 
 
 def resolve_state_policy(jurisdiction: object, version: object) -> StatePolicy:
     """Resolve explicit canonical values without a fallback for unknown input."""
     if type(jurisdiction) is not str or jurisdiction != CALIFORNIA_POLICY.jurisdiction:
         raise ValueError('Unsupported state tax jurisdiction.')
-    if type(version) is not str or version != CALIFORNIA_POLICY.version:
+    if type(version) is not str or version not in CALIFORNIA_POLICIES:
         raise ValueError('Unsupported state tax policy version.')
-    return CALIFORNIA_POLICY
+    return CALIFORNIA_POLICIES[version]
 
 
 def _resolve_policy(
@@ -156,6 +180,8 @@ def _resolve_policy(
     if type(jurisdiction) is not str or jurisdiction not in policies:
         raise ValueError('Unsupported state tax jurisdiction.')
     policy = policies[jurisdiction]
+    if jurisdiction == CALIFORNIA_POLICY.jurisdiction and type(version) is str and version in CALIFORNIA_POLICIES:
+        return CALIFORNIA_POLICIES[version]
     if type(version) is not str or version != policy.version:
         raise ValueError('Unsupported state tax policy version.')
     return policy

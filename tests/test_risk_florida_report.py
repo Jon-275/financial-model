@@ -17,7 +17,7 @@ from xlsx_read import Sheet, address_parts, q
 
 
 FLORIDA_RECORD = ('native-risk-v4|n1.00000000000000E+00|tExample plan|tFL|'
-                  'tworkbook-state-policy-v2|tca-individual-v1|tfl-individual-v1|')
+                  'tworkbook-state-policy-v2|tca-individual-v2|tfl-individual-v1|')
 FLORIDA_SCOPE = 'Opening year 2026 • State tax FL • fl-individual-v1 • No Florida individual income tax'
 CONTEXT = 'Retire at age 94 • Plan through age 95 • US federal taxes • Florida resident • Prepared Nov 28, 2026'
 

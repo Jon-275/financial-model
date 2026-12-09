@@ -38,7 +38,7 @@ def add_state_policy_cases(book: Workbook, horizon: str, *, multi_state: bool = 
         ('Replaced selector formula', {'B136': 'CA'}, {}, invalid),
         ('Missing workbook schema', {}, {'B266': None}, invalid),
         ('Wrong policy version case', {}, {'B267': 'CA-INDIVIDUAL-V1'}, invalid),
-        ('Pasted policy version formula', {}, {'B267': '="ca-individual-v1"'}, invalid),
+        ('Pasted policy version formula', {}, {'B267': '="ca-individual-v2"'}, invalid),
         ('Invalid opening basis', {'B51': -1}, {}, 'Check tax inputs'),
     )
     if multi_state:

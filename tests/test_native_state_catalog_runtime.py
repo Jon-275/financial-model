@@ -61,7 +61,7 @@ class StateCatalogRuntimeTests(unittest.TestCase):
         self.assertEqual(identity.state_catalog_context_suffix('TX'),
                          'tSingle|b|b|b|b|tworkbook-filing-profile-v2|'
                          'tTX|tworkbook-state-policy-v3|tstate-policy-catalog-v1|n3.00000000000000E+00|'
-                         'tCA|tca-individual-v1|tFL|tfl-individual-v1|tTX|ttx-individual-v1|')
+                         'tCA|tca-individual-v2|tFL|tfl-individual-v1|tTX|ttx-individual-v1|')
         with self.assertRaisesRegex(ValueError, 'state'):
             identity.state_catalog_context_suffix('KS')
         self.assertEqual(state_catalog.NATIVE_SCHEMA, 'retirement-risk-native-v6')

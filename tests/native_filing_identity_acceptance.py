@@ -50,7 +50,7 @@ def inspect(path: Path) -> tuple[FilingRiskIdentity, str]:
         schema = results['Z2']
         assert schema.value == FILING_NATIVE_SCHEMA and schema.formula is None
         assert tables['B266'].value == 'workbook-state-policy-v1'
-        assert tables['B267'].value == 'ca-individual-v1'
+        assert tables['B267'].value == 'ca-individual-v2'
         assert inputs['B136'].value == 'CA'
         assert inputs['B142'].value == market['AL5'].value == market['AL6'].value == market['J3'].value == 'OK'
         assert market['AL3'].value == MARKET_DISABLED_REASON

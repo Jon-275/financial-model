@@ -20,7 +20,7 @@ from xlsx_read import sheet_parts
 
 
 _FORMULA = '="native-risk-v4|"&BD5&BD6'
-_CONTEXT = 'native-risk-v4|n1.00000000000000E+00|b|tFL|tworkbook-state-policy-v2|tca-individual-v1|tfl-individual-v1|'
+_CONTEXT = 'native-risk-v4|n1.00000000000000E+00|b|tFL|tworkbook-state-policy-v2|tca-individual-v2|tfl-individual-v1|'
 
 
 def _duplicate_with_runtime_gate(source: Path, target: Path, *, status: str = 'OK',
@@ -79,7 +79,7 @@ class StateRuntimeScenarioTests(unittest.TestCase):
             _CONTEXT.replace('n1.0', 'n2.0'),
             _CONTEXT.replace('tFL|', 'tCA|'),
             _CONTEXT.replace('tworkbook-state-policy-v2|', 'tworkbook-state-policy-v1|'),
-            _CONTEXT.replace('tca-individual-v1|', 'tca-individual-v2|'),
+            _CONTEXT.replace('tca-individual-v2|', 'tca-individual-v3|'),
             _CONTEXT.replace('b|tFL|', 'btFL|'),
             _CONTEXT.rstrip('|'),
         )):
@@ -137,7 +137,7 @@ class StateRuntimeScenarioTests(unittest.TestCase):
             ('Market_Paths', 'BB3', _CONTEXT),
             ('Market_Paths', 'BB3', f'="{_CONTEXT}"'),
             ('Market_Paths', 'BB3', '="native-risk-v4|"&BD5&BD7'),
-            ('Tax_Tables', 'B267', '="ca-individual-v1"'),
+            ('Tax_Tables', 'B267', '="ca-individual-v2"'),
             ('Tax_Tables', 'B269', 'fl-individual-v2'),
             ('Inputs', 'B136', '="FL"'),
             ('Inputs', 'D136', '="FL"'),

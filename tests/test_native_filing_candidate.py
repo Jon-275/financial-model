@@ -42,7 +42,7 @@ def candidate() -> Workbook:
     book.create_sheet('Projection')['CH4'] = 'Household profile'
     tables = book.create_sheet('Tax_Tables')
     tables['A266'], tables['B266'] = 'State tax workbook schema', 'workbook-state-policy-v1'
-    tables['A267'], tables['B267'] = 'California state tax policy version', 'ca-individual-v1'
+    tables['A267'], tables['B267'] = 'California state tax policy version', 'ca-individual-v2'
     tables['A268'], tables['B268'] = 'Household filing workbook schema', 'workbook-filing-profile-v1'
     risk = book.create_sheet('Risk_Data')
     risk['Z2'], risk['Z4'] = 'retirement-risk-native-v3', 'Excel 1.0'

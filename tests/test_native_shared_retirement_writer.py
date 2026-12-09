@@ -21,6 +21,7 @@ from risk_engine.scenario import ScenarioError, load_scenario
 from shared_cash_native_source import RETIREMENT_EDITOR, RETIREMENT_SCHEMA, require_retirement_source_bytes
 from shared_cash_retirement_writer import _gate, _trial_gate, prepare_installation
 from test_native_funding_proof_overlay import procedure
+from state_policy import CALIFORNIA_POLICY_V1, runner_for
 from test_risk_missouri_dual_profile import (
     COMMON, FIXTURES, JOINT, MOUNTED, SINGLE, digest, mount_checkout_profiles,
 )
@@ -34,7 +35,8 @@ class SharedRetirementWriterTests(TestCase):
     def test_exact_qualified_runner_orders_receipts_capture_and_rollback(self) -> None:
         """Bind the released source and check both states before reading any result."""
         source = _runner_source(False,None,ordered=True,retirement_source_sha256=MOUNTED)
-        self.assertEqual(sha256(source.encode('ascii')).hexdigest(), RUNNER_SHA256)
+        # The qualified release runner was written for ca-individual-v1; only that literal moves.
+        self.assertEqual(sha256(runner_for(source, CALIFORNIA_POLICY_V1).encode('ascii')).hexdigest(), RUNNER_SHA256)
         capture = source.split('Private Function CaptureTrial(',1)[1].split('End Function',1)[0]
         checks = ('FinishTrialCalculation', 'RequireCombinedOregonCapture book, code',
                   'RequireMissouriRetirement book, code, rebuiltMissouri', 'source.Calculate',
