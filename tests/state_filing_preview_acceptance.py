@@ -18,7 +18,10 @@ from risk_engine.annual import AnnualModel, reconcile
 from risk_engine.scenario import Scenario, ScenarioError, load_scenario
 import state_filing
 import state_catalog
-from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY, StatePolicy, WORKBOOK_JURISDICTION_ERROR
+from state_policy import (
+    CALIFORNIA_POLICIES, CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY, StatePolicy, WORKBOOK_JURISDICTION_ERROR,
+    saved_california,
+)
 from six_state_workbook_acceptance import verify_dropdowns
 from workbook_recalc import recalculate
 from xlsx_acceptance import is_retirement_fixture, prepare_xlsx, use_editable_scenario
@@ -54,7 +57,9 @@ def verify_annual(
     """Check selected state, household, payroll, Medicare and the stored-results guard."""
     if active_trial is None:
         scenario = preview_scenario(path) if preview else load_scenario(path)
-        assert scenario.state_policy is policy and scenario.inputs[PROFILE_ROW] == profile
+        # A California workbook is read under the version it names.
+        assert (scenario.state_policy is policy or policy is CALIFORNIA_POLICY
+                and scenario.state_policy in CALIFORNIA_POLICIES.values()) and scenario.inputs[PROFILE_ROW] == profile
         model = AnnualModel(scenario)
         receipt = reconcile(model, model.run(model.baseline_returns, audit=True))
         assert receipt['years'] == 4
@@ -103,7 +108,9 @@ def verify_annual(
         assert first_stored_path in (None, '') if preview or active_trial is not None else first_stored_path == 1
         opening_filing = 'Married Filing Jointly' if profile == 'Joint' else 'Single'
         assert opening_filing in book['Summary']['B5'].value
-        assert policy.version in book['Summary']['B7'].value
+        # The caption names the California version the workbook was built for.
+        assert (saved_california(book['Tax_Tables']['B267'].value) if policy is CALIFORNIA_POLICY
+                else policy).version in book['Summary']['B7'].value
         assert opening_filing in book['Annual Detail']['B3'].value
         if active_trial is not None:
             assert f'State tax {policy.jurisdiction}' in book['Summary']['B7'].value

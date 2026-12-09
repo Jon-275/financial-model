@@ -33,6 +33,13 @@ class StatePolicyTests(unittest.TestCase):
         self.assertIs(TaxTables.from_cells({}).state_policy, CALIFORNIA_POLICY)
 
 
+class UnmarkedWorkbookTests(unittest.TestCase):
+    def test_a_workbook_without_markers_is_priced_with_the_current_california_rules(self):
+        from risk_engine.scenario import workbook_policy
+        self.assertIs(workbook_policy(None), CALIFORNIA_POLICY)
+        self.assertIs(workbook_policy(CALIFORNIA_POLICY_V1), CALIFORNIA_POLICY_V1)
+
+
 class RunnerVersionTests(unittest.TestCase):
     def test_a_saved_runner_differs_only_in_the_california_literal(self):
         text = f'STATE_VERSION = "{CALIFORNIA_POLICY.version}"\nsuffix = "t{CALIFORNIA_POLICY.version}|"'

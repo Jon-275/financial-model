@@ -37,7 +37,7 @@ from state_policy import (
     CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_MARKET_NATIVE_SCHEMAS, KANSAS_MARKET_WORKBOOK_SCHEMAS,
     KANSAS_PREVIEW_SCHEMAS, LEGACY_CA_POLICY_HEADERS,
     MULTI_STATE_NATIVE_CONTEXT, MULTI_STATE_NATIVE_SCHEMA,
-    MULTI_STATE_PREVIEW_MARKET_DISABLED, MULTI_STATE_WORKBOOK_SCHEMA, CALIFORNIA_POLICIES, CALIFORNIA_POLICY_V1, saved_california,
+    MULTI_STATE_PREVIEW_MARKET_DISABLED, MULTI_STATE_WORKBOOK_SCHEMA, CALIFORNIA_POLICIES, saved_california,
     WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_LABEL,
     WORKBOOK_JURISDICTION_ERROR, WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_NOTE, WORKBOOK_JURISDICTION_ROW,
     WORKBOOK_STATE_POLICY_NATIVE_SCHEMA,
@@ -319,6 +319,11 @@ def _require_multi_state_sheets(book: Workbook) -> None:
             _invalid(sheet, 'the multi-state workbook requires this worksheet')
 
 
+def workbook_policy(explicit: StatePolicy | None) -> StatePolicy:
+    """Return the policy a workbook names; one without state policy markers is a current California build."""
+    return explicit or CALIFORNIA_POLICY
+
+
 def _saved_california(tables: 'Worksheet | ReadOnlyWorksheet') -> StatePolicy:
     """Return the California policy a workbook names: the current one, or ca-individual-v1 it was built for."""
     return saved_california(tables[WORKBOOK_CA_POLICY_VERSION_CELL].value)
@@ -398,7 +403,7 @@ def _validate_saved_multi_state_selection(cached: Workbook, *, selected: int, po
     _matches(_integer(_cell(saved_inputs['B4'], 'Inputs!B4'), 'Inputs!B4', 1, 3), selected, 'Inputs!B4')
     active = f'B{WORKBOOK_JURISDICTION_ROW}'
     _matches(_cell(saved_inputs[active], f'Inputs!{active}'), policy.jurisdiction, f'Inputs!{active}')
-    if policy is not CALIFORNIA_POLICY and _number(_cell(saved_inputs['B128'], 'Inputs!B128'), 'Inputs!B128') != 0:
+    if policy not in CALIFORNIA_POLICIES.values() and _number(_cell(saved_inputs['B128'], 'Inputs!B128'), 'Inputs!B128') != 0:
         _invalid('Inputs!B128', f'{policy.jurisdiction} requires zero effective California loss')
 
 
@@ -1321,7 +1326,7 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
                                                   with_state_catalog=with_state_catalog)
         else:
             explicit_policy = _workbook_state_policy(raw, cached, selected=selected, allow_state_pilot=allow_state_pilot)
-    non_california = explicit_policy is not None and explicit_policy is not CALIFORNIA_POLICY
+    non_california = explicit_policy is not None and explicit_policy not in CALIFORNIA_POLICIES.values()
     selected, inputs, one_offs = _inputs(
         raw, cached, allow_household_diagnostic=allow_household_diagnostic and not multi_state,
         california_loss_applies=not non_california, with_state_filing=with_state_filing,
@@ -1329,7 +1334,7 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
     if not multi_state:
         explicit_policy = _workbook_state_policy(raw, cached, selected=selected)
     if max_stress_age is not None:
-        if explicit_policy is not CALIFORNIA_POLICY or any(
+        if explicit_policy not in CALIFORNIA_POLICIES.values() or any(
             raw['Tax_Tables'][address].value != label for address, label in WORKBOOK_STATE_POLICY_TABLE_LABELS
         ):
             _invalid('Tax_Tables', 'the filing candidate needs the complete explicit California policy')
@@ -1374,6 +1379,6 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
                             explicit_policy=explicit_policy, state_pilot=state_pilot, state_runtime=state_runtime,
                             with_state_filing=with_state_filing, with_state_catalog=with_state_catalog,
                             california=(_saved_california(raw['Tax_Tables']) if 'Tax_Tables' in raw.sheetnames
-                                        else CALIFORNIA_POLICY_V1)),
-                    workbook_sha256, retained_basis, state_policy=explicit_policy or CALIFORNIA_POLICY_V1,
+                                        else CALIFORNIA_POLICY)),
+                    workbook_sha256, retained_basis, state_policy=workbook_policy(explicit_policy),
                     state_pilot=state_pilot, state_filing=with_state_filing)
