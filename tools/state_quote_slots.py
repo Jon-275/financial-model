@@ -17,6 +17,11 @@ from openpyxl.formula.tokenizer import Tokenizer
 
 
 CONTRACT = 'state-quote-v1'
+# The workbook states the contract its formulas were authored for in one literal
+# cell. The input gate checks it, and the market assumption record includes it.
+IDENTITY_LABEL_CELL = 'A276'
+IDENTITY_CELL = 'B276'
+IDENTITY_LABEL = 'State quote contract'
 
 # Python result field -> workbook candidate key. The Python StateQuoteResult must
 # list exactly these fields plus NOT_SLOTTED; a test checks the two agree.

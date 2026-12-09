@@ -13,6 +13,7 @@ from filing_risk_identity import FILING_CONTEXT_REFS, FILING_NATIVE_CONTEXT
 from filing_profile import PROFILE_ROW, SINGLE_DORMANT_INPUTS
 import investment_results
 import state_catalog
+import state_quote_slots
 from native_capture_layout import (
     ANNUAL_CAPACITY, FIRST_CAPTURE_ROW as FIRST, TRIAL_ANNUAL_FIRST as ANNUAL_FIRST,
     TRIAL_RECORD_COLUMN as SIGNATURE_COLUMN,
@@ -128,6 +129,9 @@ def write_context(put: Callable[[str, str, str], None], tax_value: Callable[[str
 
         selected = 'EXACT(Inputs!$B$136,"KS")'
         residence, pension = state_catalog.KANSAS_CANONICAL_ROWS
+        # The shared Kansas catalog is the one that writes the quote contract cell.
+        refs.append((state_quote_slots.IDENTITY_LABEL,
+                     f'Tax_Tables!{absolute_coordinate(state_quote_slots.IDENTITY_CELL)}'))
         refs.extend((
             ('Kansas full-year residence', f'IF({selected},Inputs!$B${residence},"")'),
             ('Kansas exempt pension', f'IF({selected},Inputs!$B${pension},"")'),

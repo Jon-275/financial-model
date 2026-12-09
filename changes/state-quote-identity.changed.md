@@ -1,0 +1,1 @@
+The workbook names the state quote contract it was built for in `Tax_Tables!B276`. The input check on `Inputs` stops the model if that cell is changed, the market assumption record includes it, and the Python report states the contract it priced with. No figure changes.
