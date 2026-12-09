@@ -448,16 +448,22 @@ def candidate_formulas(ref: Callable[[str], str], build: StateQuoteBuild = State
 def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
                                     *, with_single_filing_profile: bool = False, with_multi_state_policy: bool = False,
                                     with_state_filing: bool = False, with_state_catalog: bool = False,
-                                    with_oregon_preview: bool = False, with_shared_kansas: bool = False) -> None:
-    """Author the state selector and verify the policy before annual calculations run."""
+                                    with_oregon_preview: bool = False, with_shared_kansas: bool = False,
+                                    with_shared_quote: bool = False) -> None:
+    """Author the state selector and verify the policy before annual calculations run.
+
+    ``with_shared_quote`` admits every state of the shared state quote (Missouri among
+    them) and checks the quote contract and version literals; the Kansas preview implies it.
+    """
+    with_shared_quote = with_shared_quote or with_shared_kansas
     if with_state_filing and not (with_single_filing_profile and with_multi_state_policy):
         raise ValueError('The combined tax gate requires both state and household filing inputs.')
     if with_state_catalog and not with_state_filing:
         raise ValueError('The state catalog requires the combined filing controls.')
     if with_oregon_preview and not with_state_catalog:
         raise ValueError('The Oregon preview requires the state catalog.')
-    if with_shared_kansas and not with_oregon_preview:
-        raise ValueError('The Kansas shared preview requires the Oregon catalog.')
+    if with_shared_quote and not with_oregon_preview:
+        raise ValueError('The shared state quote requires the Oregon catalog.')
     row = WORKBOOK_JURISDICTION_ROW
     code = CALIFORNIA_POLICY.jurisdiction
     selected = WORKBOOK_STATE_POLICY_SELECTION
@@ -495,7 +501,7 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
         policies = state_catalog.POLICIES if with_state_catalog else (CALIFORNIA_POLICY, FLORIDA_POLICY)
         if with_oregon_preview:
             policies = state_catalog.OREGON_POLICIES
-        if with_shared_kansas:
+        if with_shared_quote:
             policies = (*state_catalog.KANSAS_PREVIEW_POLICIES, MISSOURI_POLICY)
         admitted = 'OR(' + ','.join(f'EXACT($B${row},"{policy.jurisdiction}")' for policy in policies) + ')'
         expected_selection = f'$B${row}'
@@ -521,7 +527,7 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
             match = (f'EXACT({reference},"{value}")' if isinstance(value, str)
                      else f'AND(ISNUMBER({reference}),{reference}={value})')
             checks += f',NOT(_xlfn.ISFORMULA({reference})),{match}'
-    if with_shared_kansas:
+    if with_shared_quote:
         put('Tax_Tables', state_quote_slots.IDENTITY_LABEL_CELL, state_quote_slots.IDENTITY_LABEL, 'label')
         put('Tax_Tables', state_quote_slots.IDENTITY_CELL, state_quote_slots.CONTRACT, 'note')
         identity = f'Tax_Tables!{absolute_coordinate(state_quote_slots.IDENTITY_CELL)}'

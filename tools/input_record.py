@@ -60,8 +60,9 @@ def _on_inputs(expression):
 def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_profile: bool = False,
               with_state_filing: bool = False, with_state_catalog: bool = False,
               with_oregon_preview: bool = False, with_ordered_inputs: bool = False,
-              with_shared_kansas: bool = False) -> None:
-    """Author the two printable input decision pages."""
+              with_shared_kansas: bool = False, with_shared_quote: bool = False) -> None:
+    """Author the two printable input decision pages; ``with_shared_quote`` names KS and MO."""
+    with_shared_quote = with_shared_quote or with_shared_kansas
     def display(address: str, value: str, style: str = 'report_body') -> None:
         """Write a cell to the printed summary."""
         put('Summary', address, value, style)
@@ -89,7 +90,7 @@ def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_p
             state = f'IF(EXACT({jurisdiction},"TX"),"Texas",{state})'
         if with_oregon_preview:
             state = f'IF(EXACT({jurisdiction},"OR"),"Oregon",{state})'
-        if with_shared_kansas:
+        if with_shared_quote:
             state = f'IF(EXACT({jurisdiction},"KS"),"Kansas",{state})'
             state = f'IF(EXACT({jurisdiction},"MO"),"Missouri",{state})'
         context = (f'IF(AND({valid},{filing}<>"",{state}<>""),'

@@ -1028,6 +1028,8 @@ def main() -> None:
     shared_kansas_marketplace = options.test_ordered_five_state_marketplace_trials or shared_kansas_receipt
     shared_kansas_live = options.test_ordered_five_state_trials or shared_kansas_marketplace
     shared_kansas = options.test_ordered_five_state_preflight or shared_kansas_live
+    # Every state of the shared state quote is admitted, Missouri among them.
+    shared_quote = shared_kansas
     marketplace_preflight = (options.test_ordered_state_catalog_marketplace_preflight
                              or retirement_credit_guard or shared_kansas_marketplace or combined_credit_intake)
     shared_preflight = options.test_ordered_state_catalog_preflight or marketplace_preflight or ira_credit_preview or shared_kansas
@@ -1142,7 +1144,8 @@ def main() -> None:
                                                   with_state_filing=with_state_filing,
                                                   with_state_catalog=with_state_catalog,
                                                   with_oregon_preview=with_oregon_preview,
-                                                  with_shared_kansas=shared_kansas)
+                                                  with_shared_kansas=shared_kansas,
+                                                  with_shared_quote=shared_quote)
     if shared_kansas:
         kansas_annual_preview.configure_shared(m, invested=invested_kansas_annual, dated_savings=kansas_dated_savings)
     if kansas_dated_savings:
@@ -1317,7 +1320,8 @@ def main() -> None:
     plan_report.configure_index(put)
     input_record.configure(put, with_single_filing_profile=diagnostic, with_state_filing=with_state_filing,
                            with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview,
-                           with_ordered_inputs=ordered_inputs, with_shared_kansas=shared_kansas)
+                           with_ordered_inputs=ordered_inputs, with_shared_kansas=shared_kansas,
+                           with_shared_quote=shared_quote)
     workbook_guide.configure(put, with_state_filing=with_state_filing, with_state_catalog=with_state_catalog,
                              with_oregon_preview=with_oregon_preview, with_oregon_settlement=with_oregon_settlement,
                              with_oregon_full_horizon=with_oregon_full_horizon)

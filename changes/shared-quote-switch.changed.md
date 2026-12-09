@@ -1,0 +1,1 @@
+The workbook compiler admits the shared state quote's states (Missouri among them) under their own switch instead of the Kansas preview switch, so Kansas can be admitted without its preview entries. Every compiled build is unchanged.
