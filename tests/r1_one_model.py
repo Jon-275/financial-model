@@ -31,8 +31,9 @@ OPENING_AGES = (40, 62, 70)
 LAST_AGE = 105
 # Sheet names that tie the workbook to one state or one year, which R1 removes.
 STATE_SHEET = re.compile(r'^(Oregon|Kansas|Missouri|MS \d|MJ \d)|\b20\d\d\b')
-STATE_ROUTINES = ('RequireCombinedOregonCapture', 'RequireMissouriRetirement', 'RequireKansasTrialYears',
-                  'RequireOregonTrialYears')
+# A runner routine named for one state is a state-specific path, which R1 removes.
+STATE_ROUTINE = re.compile(r'^\s*(?:(?:Public|Private)\s+)?(?:Sub|Function)\s+(\w*(?:Oregon|Kansas|Missouri)\w*)',
+                           re.IGNORECASE | re.MULTILINE)
 SLOT = 'F'
 
 
@@ -120,8 +121,8 @@ def state_sheets(names: list[str]) -> list[str]:
 
 
 def runner_routines(source: str) -> list[str]:
-    """Return the state-specific routines a runner's VBA source declares or calls."""
-    return [name for name in STATE_ROUTINES if name in source]
+    """Return every routine the runner's VBA source declares with a state in its name."""
+    return sorted(set(STATE_ROUTINE.findall(source)))
 
 
 def assess_all(directory: Path) -> dict[str, Outcome]:

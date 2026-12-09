@@ -33,9 +33,22 @@ class ReleaseStructureTests(TestCase):
         """No Oregon, Kansas or Missouri sheet, and no sheet named for one year."""
         self.assertEqual(state_sheets(release_sheets()), [])
 
+    def test_the_routine_scan_names_every_declared_state_routine(self) -> None:
+        """Declared routines with a state in the name are found; calls and other routines are not."""
+        source = ('Private Sub RebuildMissouriTrial(ByVal book As Workbook)\n'
+                  'Private Function RefreshMissouriUnpaidCapture() As Boolean\n'
+                  'Sub RequireMissouriDebtFormulas()\n'
+                  'Public Function ReadOrderedKansasFacts() As Variant\n'
+                  'Private Sub BeginOregonReceipt()\n'
+                  '    RebuildMissouriTrial book\n'
+                  'Private Sub CaptureTrial()\n')
+        self.assertEqual(runner_routines(source), [
+            'BeginOregonReceipt', 'ReadOrderedKansasFacts', 'RebuildMissouriTrial', 'RefreshMissouriUnpaidCapture',
+            'RequireMissouriDebtFormulas'])
+
     @expectedFailure
     def test_release_runner_calls_no_state_routine(self) -> None:
-        """The committed runner declares and calls no per-state capture or trial-year routine."""
+        """The committed runner declares no routine named for one state (45 today)."""
         with ExcelFile(RELEASE) as workbook:
             source = '\n'.join(workbook.vba_modules().values())
         self.assertEqual(runner_routines(source), [])
