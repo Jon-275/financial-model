@@ -1,0 +1,1 @@
+Guard tests for the one-model rule: every state runs the ordinary household from opening ages 40, 62 and 70 through age 105 in the shared workbook, with no state- or year-specific sheet and no state-specific runner routine. Checks not met yet are marked as expected failures and named.
