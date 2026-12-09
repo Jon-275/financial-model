@@ -122,7 +122,9 @@ class KansasStateQuoteCalcTests(TestCase):
         self.assertEqual(self.values[13, 'AT'], 0)
 
     def test_a_year_before_the_published_schedule_is_not_priced(self) -> None:
-        """2025 is #N/A in the workbook and refused by the Python quote."""
-        self.assertEqual(self.values[self.early, 'AT'], '#N/A')
+        """2025 is #N/A in every Kansas figure of the workbook and refused by the Python quote."""
+        for key in OUTPUTS:
+            with self.subTest(key=key):
+                self.assertEqual(self.values[self.early, key], '#N/A')
         with self.assertRaises(ValueError):
             case(2025, False, (63, 0), 72_500, 18_000)

@@ -52,9 +52,10 @@ def quote_fields(p: Callable[[str], str], single: str) -> dict[str, str]:
     exemption = f'IF({single},{solo.personal_exemption},{joint.personal_exemption})'
     band = f'IF({single},{solo.lower_band_limit},{joint.lower_band_limit})'
     taxable = p('AS')
-    return {
+    formulas = {
         'CaAgi': f'{p("AK")}-{p("AI")}',
         'AS': f'MAX(0,{p("CaAgi")}-{deduction}-{exemption})',
-        'AT': (f'IF({p("B")}<{FIRST_YEAR},NA(),'
-               f'{KANSAS_LOWER_RATE:g}*MIN({taxable},{band})+{KANSAS_UPPER_RATE:g}*MAX(0,{taxable}-{band}))'),
+        'AT': f'{KANSAS_LOWER_RATE:g}*MIN({taxable},{band})+{KANSAS_UPPER_RATE:g}*MAX(0,{taxable}-{band})',
     }
+    # A year without a published schedule is not priced: every Kansas figure is #N/A.
+    return {key: f'IF({p("B")}<{FIRST_YEAR},NA(),{formula})' for key, formula in formulas.items()}
