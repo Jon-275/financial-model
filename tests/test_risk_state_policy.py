@@ -7,7 +7,7 @@ from openpyxl import Workbook
 
 from risk_engine.scenario import ScenarioError, _workbook_state_policy, workbook_has_explicit_state_policy
 from risk_engine.tax import TaxTables
-from state_policy import CALIFORNIA_POLICY, CALIFORNIA_POLICY_V1, resolve_state_policy
+from state_policy import CALIFORNIA_POLICY, CALIFORNIA_POLICY_V1, resolve_state_policy, runner_for
 
 
 class StatePolicyTests(unittest.TestCase):
@@ -31,6 +31,14 @@ class StatePolicyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'State tax policy metadata'):
             TaxTables.from_cells({}, state_policy=changed)
         self.assertIs(TaxTables.from_cells({}).state_policy, CALIFORNIA_POLICY)
+
+
+class RunnerVersionTests(unittest.TestCase):
+    def test_a_saved_runner_differs_only_in_the_california_literal(self):
+        text = f'STATE_VERSION = "{CALIFORNIA_POLICY.version}"\nsuffix = "t{CALIFORNIA_POLICY.version}|"'
+        self.assertIs(runner_for(text, CALIFORNIA_POLICY), text)
+        self.assertEqual(runner_for(text, CALIFORNIA_POLICY_V1),
+                         'STATE_VERSION = "ca-individual-v1"\nsuffix = "tca-individual-v1|"')
 
 
 class WorkbookStatePolicyTests(unittest.TestCase):

@@ -11,6 +11,7 @@ from openpyxl import Workbook
 from package_macro import SOURCE, _runner_source, package_macro
 import state_catalog
 from state_policy_runner import state_policy_runner_source
+from state_policy import CALIFORNIA_POLICY_V1, runner_for
 
 
 class StateCatalogPreflightTests(unittest.TestCase):
@@ -55,7 +56,8 @@ class StateCatalogPreflightTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 args = {} if mode in (None, 'state_policy_preflight') else {mode: True}
                 code = _runner_source(mode == 'state_policy_preflight', None, **args)
-                self.assertEqual(sha256(code.encode('ascii')).hexdigest(), expected)
+                # Pinned when California was ca-individual-v1; only that literal has moved since.
+                self.assertEqual(sha256(runner_for(code, CALIFORNIA_POLICY_V1).encode('ascii')).hexdigest(), expected)
 
     def test_package_requires_dedicated_flag_and_raw_pairing(self) -> None:
         """Keep v6 out of older routes and validate v6 raw formulas before creating output."""

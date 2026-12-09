@@ -19,6 +19,7 @@ from kansas_market_receipt import SHEET, configure as author_receipt
 from native_risk import CONTROL, trial_end_age
 from package_macro import SOURCE
 from shared_catalog_runner import runner_source as v10_source
+from state_policy import CALIFORNIA_POLICY_V1, runner_for
 from shared_kansas_invested_runner import (
     AUDIT_NAME, AUDIT_RANGE, AUDIT_WIDTH, CASH_YEARS, CONTEXT, EDITOR, LIVE_RECEIPT, RECEIPT_VERSION,
     SAVED_RECEIPT, configure_receipt, runner_source, verify_receipt_layout,
@@ -173,9 +174,11 @@ class SharedKansasInvestedTransactionTests(TestCase):
             ({}, '3f57268314dafa620d18a551bd54c2742d4d959aea0b72aff52c6d6c5c538bc3'),
             ({'marketplace': True}, 'c92972376b569d3fc426ba5e9a519effd75fada5f1d69453f26cad057e0cf985'),
         ):
-            self.assertEqual(sha256(v10_source(original, **options).encode('ascii')).hexdigest(), expected)
+            # Pinned when California was ca-individual-v1; only that literal has moved since.
+            self.assertEqual(sha256(runner_for(v10_source(original, **options), CALIFORNIA_POLICY_V1)
+                                    .encode('ascii')).hexdigest(), expected)
         reviewed = runner_source(original)
-        self.assertEqual(sha256(reviewed.encode('ascii')).hexdigest(),
+        self.assertEqual(sha256(runner_for(reviewed, CALIFORNIA_POLICY_V1).encode('ascii')).hexdigest(),
                          'e259e8ddc30251a9bbc1880666e7121b46fe2096868157b3b75580a739397593')
 
     def test_capture_and_publication_order(self) -> None:

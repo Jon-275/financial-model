@@ -254,7 +254,7 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
         book = florida_fixture()
         self.assertRegex(audit(book, candidate=False, florida=True), '^[0-9a-f]{64}$')
         for name, address, value, error in (
-            ('Tax_Tables', 'B267', 'ca-individual-v2', 'policy markers'),
+            ('Tax_Tables', 'B267', 'ca-individual-v3', 'policy markers'),
             ('Tax_Tables', 'B269', 'fl-individual-v2', 'policy markers'),
             ('Market_Paths', 'AL3', 'Disabled preview', 'assumption record'),
             ('Funding_Path_Data', 'B8', RECORD, 'saved ranked funding path'),

@@ -152,6 +152,15 @@ def saved_california(version: object) -> StatePolicy:
         else CALIFORNIA_POLICY
 
 
+def runner_for(text: str, california: StatePolicy) -> str:
+    """Return generated runner text as it was written for a workbook built under ``california``.
+
+    A runner names the California version it checks; the runner saved in a workbook built for an
+    earlier version is the same text with that version's literal, which is all that differs.
+    """
+    return text if california is CALIFORNIA_POLICY else text.replace(CALIFORNIA_POLICY.version, california.version)
+
+
 WORKBOOK_STATE_POLICY_NATIVE_SUFFIX = native_suffix()
 
 
