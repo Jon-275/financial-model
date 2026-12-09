@@ -43,7 +43,8 @@ class StateQuoteContractTests(TestCase):
     def test_every_state_slot_dispatches_on_one_index(self) -> None:
         """Each state amount is CHOOSE(index, CA, FL, TX, KS, OR, MO); FL and TX are literal zeros.
 
-        Kansas and Oregon need their facts. Missouri prices state AGI, taxable income and tax every year.
+        Kansas and Oregon need their facts: without them they are #N/A, never a zero tax.
+        Missouri prices state AGI, taxable income and tax every year.
         """
         quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, MULTI))
 
@@ -54,12 +55,18 @@ class StateQuoteContractTests(TestCase):
                 self.assertEqual(index, tax_policy.STATE_INDEX)
                 self.assertEqual(len(entries), len(state_quote_slots.DISPATCH_ORDER))
                 by_state = dict(zip(state_quote_slots.DISPATCH_ORDER, entries, strict=True))
-                self.assertEqual([by_state[state] for state in ('FL', 'TX', 'KS', 'OR')], ['0'] * 4)
+                self.assertEqual([by_state[state] for state in ('FL', 'TX')], ['0'] * 2)
+                self.assertEqual([by_state[state] for state in ('KS', 'OR')], ['NA()'] * 2)
                 self.assertEqual(by_state['MO'] == '0', key not in ('CaAgi', 'AS', 'AT'))
                 self.assertNotIn('EXACT', by_state['CA'])
         self.assertIn('(Ref_AE)', quote['ClosingCaLoss'])
         self.assertIn('(Ref_OpeningCaLoss)', quote['ClosingCaLoss'])
         self.assertIn('(Ref_AK)', quote['CaExemptionCredit'])
+
+    def test_states_without_a_quote_are_named(self) -> None:
+        """Kansas and Oregon need their facts; a plain multi-state build names them as unquoted."""
+        self.assertEqual(tax_policy.unquoted_states(MULTI), ('KS', 'OR'))
+        self.assertEqual(tax_policy.unquoted_states(tax_policy.StateQuoteBuild()), ())
 
     def test_the_index_matches_case_and_refuses_unknown_states(self) -> None:
         """The index uses EXACT for every listed state and ends in #N/A, never in a zero-tax state."""
