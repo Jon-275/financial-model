@@ -14,6 +14,7 @@ from openpyxl.utils.cell import absolute_coordinate
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
 import kansas_state_quote
 import missouri_state_quote
+import oregon_shared_quote
 import oregon_state_quote
 import published_tax
 import state_catalog
@@ -342,10 +343,11 @@ def _kansas_entry(build: StateQuoteBuild, ref: Callable[[str], str], p: Callable
 
 
 def _oregon_entry(build: StateQuoteBuild, ref: Callable[[str], str], p: Callable[[str], str],
-                  single: str) -> dict[str, str] | None:
-    """Price Oregon from its dated schedule, or return None when this compile has none."""
-    del p, single
-    return oregon_state_quote.quote_fields(build.oregon, ref) if build.oregon is not None else None
+                  single: str) -> dict[str, str]:
+    """Price Oregon from the household's own figures, or from a preview's dated schedule."""
+    if build.oregon is None:
+        return oregon_shared_quote.quote_fields(p, single)
+    return oregon_state_quote.quote_fields(build.oregon, ref)
 
 
 def _missouri_entry(build: StateQuoteBuild, ref: Callable[[str], str], p: Callable[[str], str],

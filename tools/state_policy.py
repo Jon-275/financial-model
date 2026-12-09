@@ -132,6 +132,17 @@ KANSAS_PLANNING_POLICY = replace(KANSAS_CANDIDATE_POLICY, version='ks-individual
 # (tools/kansas_state_quote.py), with no Kansas-only entries.
 KANSAS_SHARED_POLICY = replace(KANSAS_CANDIDATE_POLICY, version='ks-individual-v1')
 
+# Priced every year in the shared candidate rows from the household's own figures
+# (tools/oregon_shared_quote.py), with no Oregon-only entries.
+OREGON_SHARED_POLICY = StatePolicy(
+    jurisdiction='OR',
+    version='or-individual-v1',
+    published_income_year=2026,
+    published_sdi_year=None,
+    income_source='https://www.oregonlegislature.gov/lro/Documents/Basic%20Facts%202026.pdf',
+    sdi_source='',
+)
+
 # Priced every year in the shared candidate rows (tools/missouri_state_quote.py).
 MISSOURI_POLICY = StatePolicy(
     jurisdiction='MO',
