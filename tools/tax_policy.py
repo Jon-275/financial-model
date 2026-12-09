@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from openpyxl.utils.cell import absolute_coordinate
 
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
+import kansas_state_quote
 import missouri_state_quote
 import oregon_state_quote
 import published_tax
@@ -331,10 +332,10 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
 
 def _kansas_entry(build: StateQuoteBuild, ref: Callable[[str], str], p: Callable[[str], str],
                   single: str) -> dict[str, str] | None:
-    """Price Kansas from its worksheet facts, or return None when this compile has none."""
+    """Price Kansas from the household's own figures, or from a preview's worksheet facts."""
     del ref
     if build.kansas is None:
-        return None
+        return kansas_state_quote.quote_fields(p, single)
     if not build.kansas.with_state_columns or build.kansas.planning_year is None:
         raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
     return _kansas_candidate_formulas(p, single, build.kansas)
