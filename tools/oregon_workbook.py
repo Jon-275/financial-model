@@ -5,7 +5,8 @@ from collections.abc import Callable
 from healthcare import credit_from, payroll_hsa_eligibility
 from oregon_candidate_worksheet import candidate_formulas, schedule_cells, SCHEDULE
 from risk_engine.oregon_tax import (
-    OregonIncomeBasis, _EMPLOYEE_PAYROLL_RULES, _PAID_LEAVE_TOTAL_RATE, _STATEWIDE_TRANSIT_RATE,
+    OregonIncomeBasis, _EMPLOYEE_PAYROLL_RULES, _PAID_LEAVE_EMPLOYEE_MAX_SHARE, _PAID_LEAVE_TOTAL_RATE,
+    _STATEWIDE_TRANSIT_RATE,
 )
 import tax_policy
 import state_catalog
@@ -225,7 +226,7 @@ def configure(model: object) -> None:
     primary, spouse = payroll_wages('Projection!$BT$6', 'Projection!$BU$6', 'Projection!$K$6')
     payroll = (
         f'{_STATEWIDE_TRANSIT_RATE}*(Inputs!$B$143+Inputs!$B$145)'
-        f'+{_PAID_LEAVE_TOTAL_RATE * .6}*(MIN({cap},{primary})+MIN({cap},{spouse}))'
+        f'+{_PAID_LEAVE_TOTAL_RATE * _PAID_LEAVE_EMPLOYEE_MAX_SHARE}*(MIN({cap},{primary})+MIN({cap},{spouse}))'
         f'+{hours_rate * .5}*(Inputs!$B$144+Inputs!$B$146)'
     )
     for row, label, expression in (
