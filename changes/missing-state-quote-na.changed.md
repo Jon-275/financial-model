@@ -1,0 +1,1 @@
+A state with no tax quote in a year now shows #N/A in that year's state tax instead of $0. Florida and Texas still owe no income tax. In the release workbook this affects only the Roth conversion comparison on Income Targeting for Kansas and Oregon plans, which had left out their state tax; their annual projections do not change.

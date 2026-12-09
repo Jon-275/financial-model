@@ -5,8 +5,10 @@ Every multi-state candidate cell that holds a state amount is a slot. A slot is
 inside the slot: a separate index cell would widen every year's native refresh
 window. CHOOSE evaluates only the selected entry, so
 an inactive state's formulas and inputs cannot change a result. A state with no
-quote in this compile or year is a declared ``0`` entry. A jurisdiction outside
-the list gives #N/A instead of pricing as zero.
+quote in this compile or year gives #N/A in every slot, never a zero tax. A state
+that has a quote declares the slots it does not use as ``0`` (Florida and Texas
+owe no income tax, so their quote is empty). A jurisdiction outside the list
+also gives #N/A.
 """
 
 from __future__ import annotations
@@ -62,15 +64,17 @@ def jurisdiction_index(jurisdiction: str) -> str:
 def dispatch(index: str, entries: Mapping[str, Mapping[str, str]]) -> dict[str, str]:
     """Build one CHOOSE slot per key from each state's formulas.
 
-    ``entries`` maps a jurisdiction to its formulas by candidate key. A state that
-    does not price a key in this compile gets the literal 0 for it.
+    ``entries`` maps a jurisdiction to its formulas by candidate key. A state in
+    ``entries`` gets the literal 0 for a key it does not use; a state missing from
+    ``entries`` has no quote here and gets NA() for every key.
     """
     unknown = set(entries) - set(DISPATCH_ORDER)
     if unknown:
         raise ValueError(f'State quote entries name jurisdictions outside the dispatch list: {sorted(unknown)}.')
     keys = list(dict.fromkeys(key for code in DISPATCH_ORDER for key in entries.get(code, {})))
     return {
-        key: f'CHOOSE({index},' + ','.join(entries.get(code, {}).get(key, '0') for code in DISPATCH_ORDER) + ')'
+        key: f'CHOOSE({index},' + ','.join(entries[code].get(key, '0') if code in entries else 'NA()'
+                                           for code in DISPATCH_ORDER) + ')'
         for key in keys
     }
 

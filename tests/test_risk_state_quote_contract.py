@@ -43,7 +43,8 @@ class StateQuoteContractTests(TestCase):
     def test_every_state_slot_dispatches_on_one_index(self) -> None:
         """Each state amount is CHOOSE(index, CA, FL, TX, KS, OR, MO); FL and TX are literal zeros.
 
-        Kansas and Oregon need their facts. Missouri prices state AGI, taxable income and tax every year.
+        Kansas and Oregon need their facts: without them they are #N/A, never a zero tax.
+        Missouri prices state AGI, taxable income and tax every year.
         """
         quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, MULTI))
 
@@ -54,7 +55,8 @@ class StateQuoteContractTests(TestCase):
                 self.assertEqual(index, tax_policy.STATE_INDEX)
                 self.assertEqual(len(entries), len(state_quote_slots.DISPATCH_ORDER))
                 by_state = dict(zip(state_quote_slots.DISPATCH_ORDER, entries, strict=True))
-                self.assertEqual([by_state[state] for state in ('FL', 'TX', 'KS', 'OR')], ['0'] * 4)
+                self.assertEqual([by_state[state] for state in ('FL', 'TX')], ['0'] * 2)
+                self.assertEqual([by_state[state] for state in ('KS', 'OR')], ['NA()'] * 2)
                 self.assertEqual(by_state['MO'] == '0', key not in ('CaAgi', 'AS', 'AT'))
                 self.assertNotIn('EXACT', by_state['CA'])
         self.assertIn('(Ref_AE)', quote['ClosingCaLoss'])

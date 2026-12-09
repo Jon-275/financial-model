@@ -311,8 +311,9 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
     }
     build = inputs.build
     if build.multi_state:
-        # One CHOOSE per slot: FL, TX and states without a quote here are declared zeros.
-        entries = {CALIFORNIA_POLICY.jurisdiction: formulas}
+        # One CHOOSE per slot: FL and TX owe no income tax, so their quotes are empty;
+        # a state without a quote in this year gives #N/A rather than a zero tax.
+        entries = {CALIFORNIA_POLICY.jurisdiction: formulas, 'FL': {}, 'TX': {}}
         for code, entry in STATE_ENTRIES.items():
             if (quoted := entry(build, inputs.ref, p, single)) is not None:
                 entries[code] = quoted

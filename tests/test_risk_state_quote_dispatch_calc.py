@@ -32,6 +32,7 @@ CASES = (
     ('FL', 'Single', 62, 0, 2027, 140_000, 6_000, 30_000, 176_000),
     ('TX', 'MFJ', 67, 64, 2031, 420_000, 25_000, -9_000, 436_000),
     ('MO', 'MFJ', 67, 64, 2031, 420_000, 25_000, -9_000, 436_000),
+    ('OR', 'Single', 62, 0, 2027, 140_000, 6_000, 30_000, 176_000),
     ('ca', 'Single', 62, 0, 2027, 140_000, 6_000, 30_000, 176_000),
     ('', 'Single', 62, 0, 2027, 140_000, 6_000, 30_000, 176_000),
     ('NY', 'Single', 62, 0, 2027, 140_000, 6_000, 30_000, 176_000),
@@ -107,7 +108,7 @@ class StateQuoteDispatchCalcTests(TestCase):
                     self.assertEqual(float(dispatched).hex(), float(reference).hex())
         self.assertGreater(self.values[self.cases('CA')[0], 'AT'][0], 0)
 
-    def test_states_without_a_quote_here_are_declared_zeros(self) -> None:
+    def test_states_without_income_tax_are_declared_zeros(self) -> None:
         """FL and TX owe nothing."""
         for row in self.cases('FL', 'TX'):
             for key in SLOTS.values():
@@ -124,6 +125,13 @@ class StateQuoteDispatchCalcTests(TestCase):
                         self.assertGreater(value, 0)
                     else:
                         self.assertEqual(value, 0)
+
+    def test_a_state_without_a_quote_in_this_build_is_an_error(self) -> None:
+        """Oregon has no quote in this build, so its plan gives #N/A, never a zero tax."""
+        for row in self.cases('OR'):
+            for key in SLOTS.values():
+                with self.subTest(row=row, key=key):
+                    self.assertEqual(self.values[row, key][0], '#N/A')
 
     def test_unknown_or_blank_jurisdictions_are_errors(self) -> None:
         """A lower-case, blank or unlisted state gives #N/A, never a zero tax."""
