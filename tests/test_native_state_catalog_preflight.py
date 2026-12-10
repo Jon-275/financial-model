@@ -50,13 +50,14 @@ class StateCatalogPreflightTests(unittest.TestCase):
             (None, 'b15cf5808d1ee1bd10509d5bc63e87512cf878a115faa9b0896a8b5bc55ef03f'),
             ('state_policy_preflight', '2e5cffd0aa7434c7d57dcb05ac0534d87d20119a8e0aca07ff1485c9b5abe27a'),
             ('filing_candidate', '81374ab21f28a096eccb6bf6b0dd31c7b3bec67f747d9793f6a6b2a051c3c98f'),
-            ('multi_state_preflight', 'ff1496be0e8ac5a6a3597c7bb6cbdd03b33d56befff9f28c44a44d2438b005ef'),
-            ('state_filing_preflight', '115333311da0dea6b22b28e03da3aa8a28fa6c1da6e92449ef815de742e51292'),
+            ('multi_state_preflight', 'b5ba4199b42f6dccd282682b0d875e5256a1c7b688d02aed788ced461f927837'),
+            ('state_filing_preflight', 'c4ee844ac9c37975d7d3ee6485d7ea06267285d5a68a551f435ea8109f5012ee'),
         ):
             with self.subTest(mode=mode):
                 args = {} if mode in (None, 'state_policy_preflight') else {mode: True}
                 code = _runner_source(mode == 'state_policy_preflight', None, **args)
-                # Pinned when California was ca-individual-v1; only that literal has moved since.
+                # Pinned when California was ca-individual-v1; only that literal has moved since. The multi-state
+                # sources now keep the placeholder funding refresh rows; packaging fits them to the workbook's bank.
                 self.assertEqual(sha256(runner_for(code, CALIFORNIA_POLICY_V1).encode('ascii')).hexdigest(), expected)
 
     def test_package_requires_dedicated_flag_and_raw_pairing(self) -> None:

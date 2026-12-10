@@ -1,11 +1,13 @@
 """Build the desktop workbook's VBA project from its reviewed text source."""
 
 from argparse import ArgumentParser
+from collections.abc import Callable
 from io import BytesIO
 from os import link
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
+from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from lxml import etree
@@ -35,7 +37,10 @@ from state_policy import (
     KANSAS_MARKET_NATIVE_SCHEMAS, KANSAS_MARKET_WORKBOOK_SCHEMAS, KANSAS_PREVIEW_SCHEMAS,
     WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_STATE_POLICY_SCHEMA_CELL, StatePolicy, runner_for, saved_california,
 )
-from state_policy_runner import state_policy_runner_source, verify_pairing
+from formula_sources import SourceBank
+from state_policy_runner import (
+    FIRST_YEAR_SOURCES, state_policy_runner_source, verify_pairing, with_source_bank, workbook_source_bank,
+)
 from vba_declarations import audit_vba_declarations, desktop_vba
 from xlsx_values import X, sheet_parts
 from vba_installation import MACRO_TYPE, WORKBOOK_TYPE, verify_installation_tree
@@ -77,13 +82,33 @@ def audit_project_metadata(payload: bytes, module_names: set[str], *, excel_save
 
 
 def _runner_source(state_policy_preflight: bool, test_runner_source: str | None, *,
-                   filing_candidate: bool = False, multi_state_preflight: bool = False,
-                   state_filing_preflight: bool = False, state_catalog_preflight: bool = False,
-                   oregon_market_preflight: bool = False, kansas_market_preflight: bool = False,
-                   kansas_variable_cpi_preflight: bool = False, kansas_invested_preflight: bool = False,
-                   ordered_catalog_preflight: bool = False, ordered_catalog_marketplace: bool = False,
-                   ordered_five_state_invested_preflight: bool = False, ordered: bool = False,
-                   retirement_source_sha256: str | None = None, retirement_receipt_recovery: bool = False) -> str:
+                   source_bank: SourceBank | Callable[[], SourceBank | None] | None = None, **selection: Any) -> str:
+    """Select the runner and fit its per-year funding refresh to the workbook's source bank.
+
+    Packaging and verification pass the bank read from the workbook. Without one, or for a
+    workbook with no trial solver, the released text keeps its placeholder rows.
+    """
+    source = _selected_runner_source(state_policy_preflight, test_runner_source, **selection)
+    return _fitted_runner(source, test_runner_source, source_bank)
+
+
+def _fitted_runner(source: str, test_runner_source: str | None,
+                   source_bank: SourceBank | Callable[[], SourceBank | None] | None) -> str:
+    """Fit a selected runner's per-year funding refresh to the workbook's source bank."""
+    if test_runner_source is not None or FIRST_YEAR_SOURCES not in source or source_bank is None:
+        return source
+    bank = source_bank() if callable(source_bank) else source_bank
+    return source if bank is None else with_source_bank(source, bank)
+
+
+def _selected_runner_source(state_policy_preflight: bool, test_runner_source: str | None, *,
+                            filing_candidate: bool = False, multi_state_preflight: bool = False,
+                            state_filing_preflight: bool = False, state_catalog_preflight: bool = False,
+                            oregon_market_preflight: bool = False, kansas_market_preflight: bool = False,
+                            kansas_variable_cpi_preflight: bool = False, kansas_invested_preflight: bool = False,
+                            ordered_catalog_preflight: bool = False, ordered_catalog_marketplace: bool = False,
+                            ordered_five_state_invested_preflight: bool = False, ordered: bool = False,
+                            retirement_source_sha256: str | None = None, retirement_receipt_recovery: bool = False) -> str:
     """Select one audited source without changing the published default."""
     if retirement_receipt_recovery and retirement_source_sha256 is None:
         raise ValueError('Select the six-state retirement source with the receipt recovery writer.')
@@ -173,10 +198,8 @@ def verify_project(
             kansas_invested_preflight=kansas_invested_preflight,
             ordered_catalog_preflight=ordered_catalog_preflight, ordered_catalog_marketplace=ordered_catalog_marketplace,
             ordered_five_state_invested_preflight=ordered_five_state_invested_preflight, ordered=ordered,
-            retirement_source_sha256=retirement_source_sha256, retirement_receipt_recovery=recovery,
+            retirement_source_sha256=retirement_source_sha256, retirement_receipt_recovery=recovery
         )
-        if test_runner_source is None:
-            expected_runner = runner_for(expected_runner, _saved_california(path))
         if filing_candidate:
             verify_filing_candidate(path)
         else:
@@ -200,6 +223,10 @@ def verify_project(
                                                state_catalog_preflight=state_catalog_preflight)
             finally:
                 raw.close()
+        # Fit the runner after the layout checks, so the source bank is read only from an admitted workbook.
+        expected_runner = _fitted_runner(expected_runner, test_runner_source, lambda: workbook_source_bank(path))
+        if test_runner_source is None:
+            expected_runner = runner_for(expected_runner, _saved_california(path))
         if state_catalog_preflight:
             verify_pairing(Path(path), with_state_catalog=True)
         elif state_policy_preflight or multi_state_preflight or state_filing_preflight:
@@ -473,6 +500,8 @@ def package_macro(
     elif state_policy_preflight or multi_state_preflight or state_filing_preflight:
         verify_pairing(source, with_multi_state_runtime=multi_state_preflight,
                        with_state_filing_runtime=state_filing_preflight)
+    # Fit the runner after the layout checks, so the source bank is read only from an admitted workbook.
+    source_text = _fitted_runner(source_text, test_runner_source, lambda: workbook_source_bank(source_archive))
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=destination.parent) as directory:
         build = Path(directory) / 'retirement-model.xlsm'

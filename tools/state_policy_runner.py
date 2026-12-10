@@ -2,9 +2,15 @@
 
 from pathlib import Path
 
+from typing import BinaryIO
+from zipfile import ZipFile
+
+from lxml import etree
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils import get_column_letter
 
+from formula_sources import SourceBank, source_bank
+from funding_search import ROWS as FUNDING_ROWS
 from native_capture import CONTEXT_PREFIX, write_context
 from native_results import ENGINE, SCHEMA
 from native_risk import _validation
@@ -23,6 +29,7 @@ from state_policy import (
     WORKBOOK_STATE_POLICY_TABLE_LABELS,
 )
 from vba_declarations import audit_vba_declarations
+from xlsx_values import X, sheet_parts
 
 
 FRAGMENT = Path(__file__).resolve().parent / 'vba' / 'RunnerStatePreflight.fragment'
@@ -38,6 +45,43 @@ PROTECT_OUTPUTS = (
     '    If Not pathSheet Is trials And Not pathSheet Is results Then PrepareProtection pathSheet, pathProtection, preparedPaths\n'
 )
 RESET_SELECTOR = '    selectorTouched = True\n    selector.Value2 = 0\n'
+# The released runner's per-year funding refresh. Its row numbers are placeholders:
+# with_source_bank replaces them with the bank the packaged workbook actually wrote.
+FIRST_YEAR_SOURCES = 'solver.Range("BE2:BE233").Calculate'
+LATER_YEAR_START = 'firstSourceRow = 234 + (yearRow - 7) * 36'
+LATER_YEAR_END = '(firstSourceRow + 35)'
+SOLVER_SHEET = 'Trial_Funding_Calc'
+
+
+def workbook_source_bank(workbook: str | Path | BinaryIO) -> SourceBank | None:
+    """Read the trial funding source bank the workbook's formulas actually link, if it has a trial solver."""
+    with ZipFile(workbook) as archive:
+        part = sheet_parts(archive).get(SOLVER_SHEET)
+        if part is None:
+            return None
+        with archive.open(part) as stream:
+            # A shared formula keeps its text on the first cell; its absolute BE links are the same below.
+            cells = [(cell.get('r'), cell.findtext(X + 'f') or '')
+                     for _, cell in etree.iterparse(stream, tag=X + 'c', huge_tree=True, resolve_entities=False,
+                                                    no_network=True)
+                     if cell.find(X + 'f') is not None]
+    return source_bank(cells, FUNDING_ROWS)
+
+
+def with_source_bank(source: str, bank: SourceBank) -> str:
+    """Refresh exactly the linked values each cash year reads, taken from the workbook."""
+    if f'firstSolverRow = 2 + (yearRow - 6) * {FUNDING_ROWS}\n' not in source:
+        raise ValueError('The runner solves a different number of funding rows per year.')
+    changes = (
+        (FIRST_YEAR_SOURCES, f'solver.Range("BE2:BE{bank.first_end}").Calculate', 2),
+        (LATER_YEAR_START, f'firstSourceRow = {bank.next_start} + (yearRow - 7) * {bank.stride}', 1),
+        (LATER_YEAR_END, f'(firstSourceRow + {bank.stride - 1})', 1),
+    )
+    for before, after, count in changes:
+        if source.count(before) != count:
+            raise ValueError(f'Expected {count} funding source refresh anchor(s) for {before!r}.')
+        source = source.replace(before, after)
+    return source
 
 
 def declarations(*, with_multi_state_runtime: bool = False, with_state_filing_runtime: bool = False) -> str:
@@ -129,18 +173,7 @@ def state_policy_runner_source(source: str, *, with_multi_state_runtime: bool = 
     if multi_state:
         # The trial ledger reads its own state across worksheet boundaries.
         state_input = f'    inputs.Range("B{WORKBOOK_JURISDICTION_ROW}").Calculate\n'
-        # The v4 funding source bank adds one shared state formula to the first block.
-        first_bank_end = 234
-        old_first_year = 'solver.Range("BE2:BE233").Calculate'
-        new_first_year = f'solver.Range("BE2:BE{first_bank_end}").Calculate'
-        if source.count(old_first_year) != 2:
-            raise ValueError('Expected the two ordered first-year funding refreshes.')
-        source = source.replace(old_first_year, new_first_year)
-        changes += (
-            (trial_inputs, state_input + trial_inputs),
-            ('firstSourceRow = 234 + (yearRow - 7) * 36',
-             f'firstSourceRow = {first_bank_end + 1} + (yearRow - 7) * 36'),
-        )
+        changes += ((trial_inputs, state_input + trial_inputs),)
     for before, after in changes:
         if source.count(before) != 1:
             raise ValueError(f'Expected one state preflight anchor for {before.strip().splitlines()[0]!r}.')
