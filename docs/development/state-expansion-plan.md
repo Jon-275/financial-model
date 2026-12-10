@@ -8,7 +8,7 @@ The v1.6.0 workbook offers editable Single and Joint plans for full-year Califor
 
 | State | What the Mac qualification covered | Follow-up |
 | --- | --- | --- |
-| California, Florida and Texas | Both profiles saved and reopened with 1,000 paired paths and 33 stresses. The shared report uses the Texas Single save. [Texas v1.5.0 comparison](desktop-verification.md#texas-ordered-inputs-qualification) | Review each source year and state policy change. |
+| California, Florida and Texas | Both profiles saved and reopened with 1,000 paired paths and 33 stresses. The shared report uses the Texas Single save. | Review each source year and state policy change. |
 | Oregon | Both profiles reconciled the combined-credit and Medicare cash paths in the shared native workbook. [Trial inspection](https://github.com/Jon-275/financial-model/pull/248) | Qualify any later expansion of covered credits or tax cases separately. |
 | Kansas | Both profiles reconciled the saved state receipt. Earlier private tests covered invested brokerage and Social Security. [Social Security checks](../../tests/README.md#kansas-social-security-mac-checks) | Review each source year and state policy change. |
 | Missouri | Both prepared profiles reconciled dated tax, healthcare and owner-level withdrawals over the market plan. [Market path](https://github.com/Jon-275/financial-model/pull/245) | Review the official 2027 state schedule when available. |
@@ -17,7 +17,7 @@ The v1.6.0 workbook offers editable Single and Joint plans for full-year Califor
 
 On December 2, 2026, Excel for Mac 16.115.26112215 saved and reopened all twelve fictional cases from candidate `9fa7f687741f6cef8cda1f2ba5370ee39b467402b3c9901af1be55ea754b3c18`. Each case used seed 2026, 1,000 paired paths and 33 standard stresses. Independent checks matched all 24,396 outcomes and the three ranked funding histories for each case.
 
-The candidate reserves scenarios 1 and 2 for the prepared Missouri Single and Joint market examples. Scenario 3 opens to Texas Single and also supports the verified California, Florida, Kansas and Oregon cases. At that checkpoint, the public release was v1.5.0. Windows remains unverified.
+The candidate reserves scenarios 1 and 2 for the prepared Missouri Single and Joint market examples. Scenario 3 opens to Texas Single and also supports the verified California, Florida, Kansas and Oregon cases. Windows remains unverified.
 
 | Case | Excel run | Ranked trial IDs | Independent comparison | Reopened workbook SHA-256 |
 | --- | ---: | --- | --- | --- |
@@ -46,7 +46,7 @@ On December 3, 2026, Excel for Mac 16.115.26112215 saved and reopened all twelve
 
 The native Excel print and tagged Texas Single report each have six US Letter pages. The tagged report matched 324 Summary cells and 244 chart values (0.032 PDF points maximum difference). The native print matched those Summary values and 228 plotted values (0.715 PDF points maximum difference). The [qualification receipt](six-state-mac-release-recovery-evidence.json) records the exact audited input, reopened workbook and calculation evidence for every case.
 
-The public release at qualification was v1.5.0. For another run, use the [portable matrix inputs](six-state-mac-release-spec.json) and [replay steps](six-state-mac-release-corrected-replay.md#stage-and-compare-the-mac-saves) with the candidate SHA-256 below.
+For another run, use the [portable matrix inputs](six-state-mac-release-spec.json) and [replay steps](six-state-mac-release-corrected-replay.md#stage-and-compare-the-mac-saves) with the candidate SHA-256 below.
 
 | Qualified item | SHA-256 |
 | --- | --- |
@@ -98,7 +98,7 @@ states on identical inputs.
 
 ### December 1 integration evidence
 
-The shared dependency check merged. At this point the public workbook was v1.5.0 for California, Florida and Texas. The checks below use fictional workbooks. Windows remains unverified. [Dependency check](https://github.com/Jon-275/financial-model/pull/182) · [Public release](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0)
+The shared dependency check merged. The checks below use fictional workbooks. Windows remains unverified. [Dependency check](https://github.com/Jon-275/financial-model/pull/182) · [Public release](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0)
 
 | State | Verified | Remaining release work |
 | --- | --- | --- |
