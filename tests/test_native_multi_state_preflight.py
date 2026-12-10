@@ -10,7 +10,8 @@ from pyopenvba.exceptions import VBARuntimeError
 
 from package_macro import SOURCE
 from state_policy import WORKBOOK_STATE_POLICY_SELECTOR_FORMULA
-from state_policy_runner import state_policy_runner_source
+from formula_sources import SourceBank
+from state_policy_runner import state_policy_runner_source, with_source_bank
 
 
 _EXERCISE = '''
@@ -56,15 +57,14 @@ class MultiStateRunnerTests(unittest.TestCase):
         self.assertEqual(annual.count(ordered), 1)
         self.assertNotIn(ordered, state_policy_runner_source(base))
 
-    def test_refreshes_the_wider_multi_state_funding_source_bank(self) -> None:
-        """Keep both first-year refreshes and each later source block in order."""
+    def test_leaves_the_funding_source_refresh_to_the_workbook_bank(self) -> None:
+        """Keep the per-year refresh anchors so packaging fits them to the written source bank."""
         base = SOURCE.read_text(encoding='ascii')
-        explicit = state_policy_runner_source(base, with_multi_state_runtime=True)
-        self.assertEqual(explicit.count('solver.Range("BE2:BE234").Calculate'), 2)
-        self.assertIn('firstSourceRow = 235 + (yearRow - 7) * 36', explicit)
-        legacy = state_policy_runner_source(base)
-        self.assertEqual(legacy.count('solver.Range("BE2:BE233").Calculate'), 2)
-        self.assertIn('firstSourceRow = 234 + (yearRow - 7) * 36', legacy)
+        for source in (state_policy_runner_source(base, with_multi_state_runtime=True), state_policy_runner_source(base)):
+            fitted = with_source_bank(source, SourceBank(300, 301, 37))
+            self.assertEqual(fitted.count('solver.Range("BE2:BE300").Calculate'), 2)
+            self.assertIn('firstSourceRow = 301 + (yearRow - 7) * 37', fitted)
+            self.assertIn('(firstSourceRow + 36)).Calculate', fitted)
 
     def test_policy_is_validated_before_state_or_publication_writes(self) -> None:
         """Require admission first and reread policy just before capture publication."""
