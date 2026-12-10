@@ -2,6 +2,8 @@
 
 Each case is priced three ways: through the dispatch with Kansas worksheet facts, through
 the shared state tax table selected by the row's own index, and as the plain California quote.
+The table pricing reads its year amounts from the case's own column and its owner share
+from its own cell, as the funding sheets do.
 """
 
 from __future__ import annotations
@@ -13,10 +15,12 @@ from unittest import TestCase, skipUnless
 from openpyxl.utils import get_column_letter
 
 from author_model import author
+import missouri_state_quote
+import state_rules
 from state_quote_baseline import tax_cells
 from state_quote_slots import SLOTS, jurisdiction_index
 import state_tax_table
-from tax_policy import KansasWorksheetInputs, StateQuoteBuild, StateQuoteInputs, state_quote_v1
+from tax_policy import KansasWorksheetInputs, StateQuoteBuild, StateQuoteInputs, state_quote_v1, year_amounts
 from test_risk_oregon_candidate_worksheet import SOFFICE
 from workbook_recalc import recalculate
 from xlsx_read import Workbook
@@ -32,6 +36,8 @@ DISPATCHED, REFERENCE, TABLE = (
     {key: get_column_letter(start + offset) for offset, key in enumerate(SLOTS.values())}
     for start in (14, 14 + len(SLOTS) + 1, 14 + 2 * len(SLOTS) + 2))
 INDEX = get_column_letter(14 + 3 * len(SLOTS) + 2)
+SHARE = get_column_letter(14 + 3 * len(SLOTS) + 3)
+BLOCK = 14 + 3 * len(SLOTS) + 3  # Case row r keeps its year amounts in column BLOCK + r, from row 2.
 STEPS = ('StateDeduction', 'FederalTaxSubtraction', 'TaxBeforeCredit')
 BROKEN = '$Z$1'
 ZERO = 'Z2'
@@ -82,7 +88,12 @@ def quote_cells() -> dict[str, object]:
             True, kansas=broken_kansas(row), index=jurisdiction_index(f'A{row}'))))
         reference = state_quote_v1(StateQuoteInputs(resolve(REFERENCE)))
         cells[f'{INDEX}{row}'] = '=' + jurisdiction_index(f'A{row}')
-        table = state_quote_v1(StateQuoteInputs(resolve(TABLE), StateQuoteBuild(True, index=f'${INDEX}${row}')))
+        amounts = state_rules.YearAmounts(get_column_letter(BLOCK + row), 2)
+        build, ref = StateQuoteBuild(True, index=f'${INDEX}${row}', amounts=amounts), resolve(TABLE | {'StateOwnerShare': SHARE})
+        table = state_quote_v1(StateQuoteInputs(ref, build))
+        cells[f'{SHARE}{row}'] = '=' + missouri_state_quote.owner_share(lambda key: f'({ref(key)})', f'({ref("F")})="Single"')
+        for name, formula in year_amounts(ref, build, amounts).items():
+            cells[f'{amounts.column}{amounts.row(name)}'] = '=' + formula
         for key in SLOTS.values():
             cells[f'{DISPATCHED[key]}{row}'] = '=' + dispatched[key]
             cells[f'{REFERENCE[key]}{row}'] = '=' + reference[key]

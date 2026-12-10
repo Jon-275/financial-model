@@ -60,6 +60,9 @@ PROJECTION_EXTRA = {'FedCapitalIncome': 'BV', 'ClosingFedLoss': 'BW', 'CaCapital
 CANDIDATE_ONLY = ('StateDeduction', 'FederalTaxSubtraction', 'TaxBeforeCredit')
 if set(PROJECTION_EXTRA) | set(CANDIDATE_ONLY) != set(EXTRA_HEADERS) or set(PROJECTION_EXTRA) & set(CANDIDATE_ONLY):
     raise ValueError('Every extra candidate key is posted on Projection or named as candidate only.')
+# A quote that reads the shared state tax table also writes the primary owner's share of
+# state taxable income in its own column, since the tax before credit reads it many times.
+TABLE_HEADERS = {'StateOwnerShare': "Primary owner's share of state taxable income (%)"}
 KANSAS_CANDIDATE_HEADERS = {
     'KansasAgi': 'Kansas adjusted gross income',
     'KansasStandardDeduction': 'Kansas standard deduction',
@@ -99,13 +102,19 @@ class StateQuoteBuild:
     ``multi_state`` dispatches every state amount through one CHOOSE slot.
     ``kansas`` and ``oregon`` give those states' worksheet facts; a state with
     none gets a declared zero entry. ``index`` replaces the Inputs jurisdiction
-    index when the facts select the state from another cell.
+    index when the facts select the state from another cell. ``amounts`` is where
+    the year's state amounts are (``year_amounts``) when the quote reads the table.
     """
 
     multi_state: bool = False
     kansas: KansasWorksheetInputs | None = None
     oregon: oregon_state_quote.OregonWorksheetInputs | None = None
     index: str | None = None
+    amounts: state_rules.YearAmounts | None = None
+
+    def reads_table(self) -> bool:
+        """Return whether the quote prices every state from the shared state tax table."""
+        return self.multi_state and self.kansas is None and self.oregon is None
 
     def selectors(self) -> tuple[str, ...]:
         """Return the jurisdiction cells the quoted states read, other than Inputs."""
@@ -332,7 +341,7 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
         'TaxBeforeCredit': f'{_bracket_tax(ca_taxable,single,index,(160,168),(30,38),year)}+MAX(0,{ca_taxable}-Tax_Tables!$B$45)*Tax_Tables!$B$44',
     }
     build = inputs.build
-    if build.multi_state and build.kansas is None and build.oregon is None:
+    if build.reads_table():
         return _table_quote(build, p, single, formulas)
     if build.multi_state:
         # One CHOOSE per slot: FL and TX owe no income tax, so their quotes are empty;
@@ -353,35 +362,55 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
     return formulas
 
 
+def _table_column(build: StateQuoteBuild) -> state_rules.Column:
+    """Return the table column the build reads: H, or the state at the build's own index."""
+    return state_rules.column() if build.index is None else state_rules.selected_by(build.index)
+
+
+def year_amounts(ref: Callable[[str], str], build: StateQuoteBuild, amounts: state_rules.YearAmounts) -> dict[str, str]:
+    """Return the year's state amounts for a build that reads the table, placed at ``amounts``.
+
+    ``ref`` resolves the year's Projection codes (B, C, D, F, H, AL).
+    """
+    def p(key: str) -> str:
+        """Resolve a reference without changing its precedence in a formula."""
+        return f'({ref(key)})'
+
+    return state_rules.year_amounts(p, f'{p("F")}="Single"', _table_column(build), amounts)
+
+
 def _table_quote(build: StateQuoteBuild, p: Callable[[str], str], single: str,
                  california: dict[str, str]) -> dict[str, str]:
     """Price every state with one set of formulas that read the shared state tax table.
 
     The selected state's column (H, or the build's own state index) gives every rate and
-    threshold. Per state stay only what is not one: California and Missouri AGI, and the
-    California capital loss carry. FL and TX come out 0 through the table's 'Levies an
-    income tax' row; a state outside the list is #N/A through the index.
+    threshold, and the year amounts block (``build.amounts``) every indexed amount. Per
+    state stay only what is not one: California and Missouri AGI, and the California
+    capital loss carry. FL and TX come out 0 through the table's 'Levies an income tax'
+    row; a state outside the list is #N/A through the index.
     """
+    if (y := build.amounts) is None:
+        raise ValueError('A quote that reads the state tax table needs its year amounts block.')
     index = build.index or f'{state_tax_table.SHEET}!{absolute_coordinate(state_tax_table.INDEX_CELL)}'
-    col = state_rules.column() if build.index is None else state_rules.selected_by(build.index)
+    col = _table_column(build)
     agis = {CALIFORNIA_POLICY.jurisdiction: state_rules.california_agi(p),
             MISSOURI_POLICY.jurisdiction: missouri_state_quote.state_agi(p, single)}
-    generic_agi = state_rules.state_agi(p, single, col)
+    generic_agi = state_rules.state_agi(p, y)
     agi = f'CHOOSE({index},' + ','.join(agis.get(code, generic_agi)
                                         for code in state_quote_slots.DISPATCH_ORDER) + ')'
     carry = state_quote_slots.dispatch(index, {CALIFORNIA_POLICY.jurisdiction: {
         key: california[key] for key in ('CaCapitalIncome', 'ClosingCaLoss')}} | dict.fromkeys(
         state_quote_slots.DISPATCH_ORDER[1:], {}))
-    share = missouri_state_quote.owner_share(p, single)
+    share = p('StateOwnerShare')
     return {
-        'AS': state_rules.taxable_income(p, single, col),
-        'AT': state_rules.income_tax(p, single, col, credit=p('CaExemptionCredit')),
+        'AS': state_rules.taxable_income(p, y),
+        'AT': state_rules.income_tax(p, col, y, credit=p('CaExemptionCredit')),
         **carry,
         'CaAgi': agi,
-        'CaExemptionCredit': state_rules.exemption_credit(p, single, col),
-        'StateDeduction': state_rules.state_deduction(p, single, col),
-        'FederalTaxSubtraction': state_rules.federal_tax_step(p, single, col),
-        'TaxBeforeCredit': state_rules.tax_before_credit(p, single, col, share),
+        'CaExemptionCredit': state_rules.exemption_credit(p, col, y),
+        'StateDeduction': state_rules.state_deduction(p, col, y),
+        'FederalTaxSubtraction': state_rules.federal_tax_step(p, col, y),
+        'TaxBeforeCredit': state_rules.tax_before_credit(p, col, y, share),
     }
 
 
@@ -496,6 +525,7 @@ def candidate_formulas(ref: Callable[[str], str], build: StateQuoteBuild = State
         'AmtPreferential': f'MIN({amt_base},MAX(0,{fed_cap})+{dividends})',
         'AmtTentative': f'MIN({_amt_rates(amt_base,idx,year)},{amt_split_tax})',
         **state,
+        **({'StateOwnerShare': missouri_state_quote.owner_share(p, single)} if build.reads_table() else {}),
     }
 
 

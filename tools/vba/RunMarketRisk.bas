@@ -824,6 +824,7 @@ End Sub
 
 Private Sub UpdateInactiveFunding(ByVal book As Workbook, ByVal years As Long)
     Dim firstRow As Long, lastRow As Long, inactive As Range
+    Dim amounts As Range
     ' The opening position has no withdrawal search. Each later year owns 123 rows.
     If years < mLastFundingYears And mLastFundingYears > 1 Then
         firstRow = 2
@@ -831,12 +832,18 @@ Private Sub UpdateInactiveFunding(ByVal book As Workbook, ByVal years As Long)
         lastRow = 1 + (mLastFundingYears - 1) * FUNDING_ROWS_PER_YEAR
         With book.Worksheets("Trial_Funding_Calc")
             .Range("BE2").Calculate
-            Set inactive = .Range("A" & firstRow & ":AR" & lastRow)
+            Set inactive = .Range("A" & firstRow & ":AS" & lastRow)
         End With
         inactive.Calculate
         ' COUNTBLANK accepts formulas returning empty text, and rejects zero, errors and other values.
         If Application.WorksheetFunction.CountBlank(inactive) <> inactive.CountLarge Then
             RaiseRunError "The inactive detail on Trial_Funding_Calc did not clear after the plan horizon changed."
+        End If
+        ' The year's state amounts sit beside the search, in column CD.
+        Set amounts = inactive.Parent.Range("CD" & firstRow & ":CD" & lastRow)
+        amounts.Calculate
+        If Application.WorksheetFunction.CountBlank(amounts) <> amounts.CountLarge Then
+            RaiseRunError "The inactive state amounts on Trial_Funding_Calc did not clear after the plan horizon changed."
         End If
     End If
     mLastFundingYears = years
@@ -904,7 +911,9 @@ Private Sub RecalculateTrialYears(ByVal book As Workbook, Optional ByVal restori
                 solver.Range("BE" & firstSourceRow & ":BE" & (firstSourceRow + 35)).Calculate
             End If
             firstSolverRow = 2 + (yearRow - 6) * 123
-            solver.Range("A" & firstSolverRow & ":AR" & (firstSolverRow + 122)).Calculate
+            ' The year's state amounts (CC:CD) come first: every candidate in A:AS reads them.
+            solver.Range("CC" & firstSolverRow & ":CD" & (firstSolverRow + 122)).Calculate
+            solver.Range("A" & firstSolverRow & ":AS" & (firstSolverRow + 122)).Calculate
             projectionYear.Calculate
             cashYear.Calculate
             rothYear.Calculate
