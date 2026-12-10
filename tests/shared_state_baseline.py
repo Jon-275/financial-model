@@ -68,13 +68,13 @@ class Case:
 CASES = tuple(Case(state, profile) for state in ('CA', 'FL', 'TX', 'KS') for profile in ('Single', 'Joint'))
 
 
-def build_source(directory: Path) -> Path:
-    """Compile and package the release source workbook from this checkout."""
+def build_source(directory: Path, option: str | None = None) -> Path:
+    """Compile and package the release source workbook (or the ``option`` build) from this checkout."""
     directory.mkdir()
     template = ROOT / 'workbook' / 'build-template.xlsx'
     plan, draft, output = (directory / name for name in ('plan.json', 'draft.xlsx', 'ready.xlsx'))
     for tool, arguments in (
-        ('model_plan', (OPTION, template, plan)), ('author_model', (plan, draft)),
+        ('model_plan', (option or OPTION, template, plan)), ('author_model', (plan, draft)),
         ('package_model', (template, plan, draft, output)),
     ):
         run([executable, str(ROOT / 'tools' / f'{tool}.py'), *map(str, arguments)],
