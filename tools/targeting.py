@@ -62,6 +62,22 @@ def _trial(m, start, context, requested, *, with_multi_state_policy=False):
     return result
 
 
+def detail_headers(*, with_multi_state_policy: bool = False) -> list[str]:
+    """Return the Conversion Detail row 4 headers; column P is the selected state's tax in multi-state builds."""
+    headers = [
+        'Requested conversion','Modeled conversion','Funding result','Federal AGI','ACA MAGI',
+        'Income as % of poverty guideline','Taxable Social Security','Taxable account draw',
+        'Traditional draw','Roth draw','ACA premium credit','Net healthcare','Federal regular tax',
+        'Alternative minimum tax','Investment income tax','California income tax','Current-year tax',
+        'Required cash shortfall','Tax and net healthcare','Cost change vs no conversion',
+        'Incremental cost per dollar','Traditional balance before growth',
+    ]
+    if with_multi_state_policy:
+        # Column P reads Projection AT, the selected state's income tax.
+        headers[headers.index('California income tax')] = 'State income tax'
+    return headers
+
+
 def configure(m, wb, *, with_multi_state_policy=False, with_oregon_preview=False):
     """Replace the frozen sweep, preserving its chart ranges and worksheet."""
     del wb  # All selected-year data is drawn from the compiled workbook.
@@ -201,14 +217,7 @@ def configure(m, wb, *, with_multi_state_policy=False, with_oregon_preview=False
     detail('A2', 'Costs and withdrawals for each request in the selected retirement year. Amounts use that year’s dollars.', 'report_caption')
     detail('A3', 'Back to Roth conversion comparison', 'report_link')
     detail('D3', f'=IF({VIEW}!$B$6=0,"Choose a retirement age on Income_Targeting","Age "&{VIEW}!$B$9&" in "&{VIEW}!$B$8)', 'report_caption')
-    headers = [
-        'Requested conversion','Modeled conversion','Funding result','Federal AGI','ACA MAGI',
-        'Income as % of poverty guideline','Taxable Social Security','Taxable account draw',
-        'Traditional draw','Roth draw','ACA premium credit','Net healthcare','Federal regular tax',
-        'Alternative minimum tax','Investment income tax','California income tax','Current-year tax',
-        'Required cash shortfall','Tax and net healthcare','Cost change vs no conversion',
-        'Incremental cost per dollar','Traditional balance before growth',
-    ]
+    headers = detail_headers(with_multi_state_policy=with_multi_state_policy)
     for i,title in enumerate(headers,1): detail(f'{col_letter(i)}4',title,'header')
 
     p = lambda column: _index('Projection', column, selector=f'{VIEW}!{BASE_INDEX}')

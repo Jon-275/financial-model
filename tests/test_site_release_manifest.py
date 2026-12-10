@@ -47,7 +47,7 @@ class SiteReleaseManifestTests(unittest.TestCase):
         self.previews = ("input-decisions.png", "market-risk.png", "social-preview.png", "summary.png")
         self.manifest = {
             "schema_version": 1,
-            "version": "v1.0.0",
+            "version": "v1.7.0",
             "source_commit": "1" * 40,
             "guides_revision": "2" * 40,
             "compatibility": {
@@ -124,12 +124,10 @@ class SiteReleaseManifestTests(unittest.TestCase):
             '<a href="https://github.com/Jon-275/financial-model/releases/tag/{{release_tag}}">'
             'Version {{release_version}} release notes</a>',
         )
-        self.manifest["version"] = "v1.5.0"
-        self.write_manifest()
         build_site.build(self.output)
         index = (self.output / "index.html").read_text(encoding="utf-8")
-        self.assertIn("<p>Version 1.5.0</p>", index)
-        self.assertIn('releases/tag/v1.5.0">Version 1.5.0 release notes', index)
+        self.assertIn("<p>Version 1.7.0</p>", index)
+        self.assertIn('releases/tag/v1.7.0">Version 1.7.0 release notes', index)
 
     def test_rejects_drift_before_removing_last_build(self) -> None:
         """Reject a different workbook, PDF, license or public preview before rebuilding."""
@@ -249,7 +247,7 @@ class SiteReleaseManifestTests(unittest.TestCase):
     def test_public_smoke_checks_versioned_release_then_optional_pages(self) -> None:
         """Compare release assets and each public site file with the staged build."""
         build_site.build(self.output)
-        release = "https://github.com/Jon-275/financial-model/releases/download/v1.0.0"
+        release = "https://github.com/Jon-275/financial-model/releases/download/v1.7.0"
         pages = "https://jon-275.github.io/financial-model"
         with patch.object(check_public_release, "verify_public_file") as verify:
             check_public_release.check(self.output, pages=False)

@@ -5,7 +5,7 @@ from decimal import Decimal
 from unittest import TestCase
 
 from filing_profile import PROFILE_ROW
-from legacy_risk_fixture import legacy_risk_fixture
+from fresh_risk_fixture import fresh_risk_workbook
 from risk_engine.native_annual import price_path
 from risk_engine.oregon_calendar import OregonCalendarYear, OregonPolicyCalendar
 from risk_engine.oregon_marketplace import OregonMarketplaceCoverage
@@ -23,7 +23,7 @@ class OregonProjectionTests(TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Start with the released example's workbook shape and federal tables."""
-        cls.base = load_scenario(legacy_risk_fixture(use_override=False))
+        cls.base = load_scenario(fresh_risk_workbook())
         cls.calendar = OregonPolicyCalendar(years=(
             OregonCalendarYear(year=2027),
             OregonCalendarYear(

@@ -44,7 +44,8 @@ SLOTS: dict[str, str] = {
     'tax_before_credit': 'TaxBeforeCredit',
 }
 NOT_SLOTTED: dict[str, str] = {
-    'payroll': 'SDI is the same for every candidate, so the payroll formula posts it outside the candidate rows.',
+    'payroll': 'Employee state payroll is the same for every candidate, so Projection AU posts it outside the '
+               'candidate rows.',
     'kansas': 'The Kansas return detail is a Python audit record with no candidate column.',
 }
 

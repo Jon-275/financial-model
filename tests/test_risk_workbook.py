@@ -9,7 +9,7 @@ from zipfile import ZipFile
 from openpyxl import Workbook, load_workbook
 
 import risk_workbook
-from legacy_risk_fixture import legacy_risk_fixture
+from fresh_risk_fixture import fresh_risk_workbook
 from risk_engine.report import run_analysis
 from risk_engine.scenario import load_scenario
 from run_risk import _check_closed, _encode_completed_native_source, _publish
@@ -19,7 +19,7 @@ from xlsx_values import write_values
 class RiskWorkbookTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.scenario = load_scenario(legacy_risk_fixture())
+        cls.scenario = load_scenario(fresh_risk_workbook())
         cls.report = run_analysis(cls.scenario, trials=3, seed=2**64 - 1, volatility=1,
                                   source_sha256=cls.scenario.workbook_sha256,
                                   workbook_calculation='Test')
@@ -141,7 +141,7 @@ class NativeRiskRecalculationTests(unittest.TestCase):
 
     def test_native_cache_encoding_preserves_the_prior_run_and_rejects_corruption(self) -> None:
         """Use the completed run count after user edits and verify every stored record."""
-        source = legacy_risk_fixture()
+        source = fresh_risk_workbook()
         saved = load_workbook(source, read_only=True, data_only=True)
         try:
             if ('Risk_Data' not in saved.sheetnames or 'Funding_Path_Data' not in saved.sheetnames
