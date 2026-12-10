@@ -89,6 +89,12 @@ def _runner_source(state_policy_preflight: bool, test_runner_source: str | None,
     workbook with no trial solver, the released text keeps its placeholder rows.
     """
     source = _selected_runner_source(state_policy_preflight, test_runner_source, **selection)
+    return _fitted_runner(source, test_runner_source, source_bank)
+
+
+def _fitted_runner(source: str, test_runner_source: str | None,
+                   source_bank: SourceBank | Callable[[], SourceBank | None] | None) -> str:
+    """Fit a selected runner's per-year funding refresh to the workbook's source bank."""
     if test_runner_source is not None or FIRST_YEAR_SOURCES not in source or source_bank is None:
         return source
     bank = source_bank() if callable(source_bank) else source_bank
@@ -184,6 +190,16 @@ def verify_project(
             from shared_cash_retirement_writer import RECEIPT_RECOVERY_MARKER, installed_writer_marker
 
             recovery = installed_writer_marker(archive) == RECEIPT_RECOVERY_MARKER
+        expected_runner = _runner_source(
+            state_policy_preflight, test_runner_source, filing_candidate=filing_candidate,
+            multi_state_preflight=multi_state_preflight, state_filing_preflight=state_filing_preflight,
+            state_catalog_preflight=state_catalog_preflight, oregon_market_preflight=oregon_market_preflight,
+            kansas_market_preflight=kansas_market_preflight, kansas_variable_cpi_preflight=kansas_variable_cpi_preflight,
+            kansas_invested_preflight=kansas_invested_preflight,
+            ordered_catalog_preflight=ordered_catalog_preflight, ordered_catalog_marketplace=ordered_catalog_marketplace,
+            ordered_five_state_invested_preflight=ordered_five_state_invested_preflight, ordered=ordered,
+            retirement_source_sha256=retirement_source_sha256, retirement_receipt_recovery=recovery
+        )
         if filing_candidate:
             verify_filing_candidate(path)
         else:
@@ -207,18 +223,8 @@ def verify_project(
                                                state_catalog_preflight=state_catalog_preflight)
             finally:
                 raw.close()
-        # Select the runner after the layout checks, so the source bank is read only from an admitted workbook.
-        expected_runner = _runner_source(
-            state_policy_preflight, test_runner_source, filing_candidate=filing_candidate,
-            multi_state_preflight=multi_state_preflight, state_filing_preflight=state_filing_preflight,
-            state_catalog_preflight=state_catalog_preflight, oregon_market_preflight=oregon_market_preflight,
-            kansas_market_preflight=kansas_market_preflight, kansas_variable_cpi_preflight=kansas_variable_cpi_preflight,
-            kansas_invested_preflight=kansas_invested_preflight,
-            ordered_catalog_preflight=ordered_catalog_preflight, ordered_catalog_marketplace=ordered_catalog_marketplace,
-            ordered_five_state_invested_preflight=ordered_five_state_invested_preflight, ordered=ordered,
-            retirement_source_sha256=retirement_source_sha256, retirement_receipt_recovery=recovery,
-            source_bank=lambda: workbook_source_bank(path),
-        )
+        # Fit the runner after the layout checks, so the source bank is read only from an admitted workbook.
+        expected_runner = _fitted_runner(expected_runner, test_runner_source, lambda: workbook_source_bank(path))
         if test_runner_source is None:
             expected_runner = runner_for(expected_runner, _saved_california(path))
         if state_catalog_preflight:
@@ -447,6 +453,18 @@ def package_macro(
     if book.find(f"{{*}}sheets/{{*}}sheet[@name='{OREGON_COMBINED_QUOTE_SHEET}']") is not None:
         raise ValueError('The Oregon combined credit quote is macro-free.')
     ordered = book.find(f"{{*}}sheets/{{*}}sheet[@name='{input_order.SHEET}']") is not None
+    source_text = _runner_source(state_policy_preflight, test_runner_source, filing_candidate=filing_candidate,
+                                 multi_state_preflight=multi_state_preflight, state_filing_preflight=state_filing_preflight,
+                                 state_catalog_preflight=state_catalog_preflight,
+                                 oregon_market_preflight=oregon_market_preflight,
+                                 kansas_market_preflight=kansas_market_preflight,
+                                 kansas_variable_cpi_preflight=kansas_variable_cpi_preflight,
+                                 kansas_invested_preflight=kansas_invested_preflight,
+                                 ordered_catalog_preflight=ordered_catalog_preflight,
+                                 ordered_catalog_marketplace=ordered_catalog_marketplace,
+                                 ordered_five_state_invested_preflight=ordered_five_state_invested_preflight,
+                                 ordered=ordered, retirement_source_sha256=retirement_source_sha256,
+                                 retirement_receipt_recovery=retirement_receipt_recovery)
     overrides = {}
     if retirement_source_sha256 is not None:
         from shared_cash_retirement_writer import installed_parts, prepare_installation
@@ -482,20 +500,8 @@ def package_macro(
     elif state_policy_preflight or multi_state_preflight or state_filing_preflight:
         verify_pairing(source, with_multi_state_runtime=multi_state_preflight,
                        with_state_filing_runtime=state_filing_preflight)
-    # Select the runner after the layout checks, so the source bank is read only from an admitted workbook.
-    source_text = _runner_source(state_policy_preflight, test_runner_source, filing_candidate=filing_candidate,
-                                 multi_state_preflight=multi_state_preflight, state_filing_preflight=state_filing_preflight,
-                                 state_catalog_preflight=state_catalog_preflight,
-                                 oregon_market_preflight=oregon_market_preflight,
-                                 kansas_market_preflight=kansas_market_preflight,
-                                 kansas_variable_cpi_preflight=kansas_variable_cpi_preflight,
-                                 kansas_invested_preflight=kansas_invested_preflight,
-                                 ordered_catalog_preflight=ordered_catalog_preflight,
-                                 ordered_catalog_marketplace=ordered_catalog_marketplace,
-                                 ordered_five_state_invested_preflight=ordered_five_state_invested_preflight,
-                                 ordered=ordered, retirement_source_sha256=retirement_source_sha256,
-                                 retirement_receipt_recovery=retirement_receipt_recovery,
-                                 source_bank=lambda: workbook_source_bank(source_archive))
+    # Fit the runner after the layout checks, so the source bank is read only from an admitted workbook.
+    source_text = _fitted_runner(source_text, test_runner_source, lambda: workbook_source_bank(source_archive))
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=destination.parent) as directory:
         build = Path(directory) / 'retirement-model.xlsm'

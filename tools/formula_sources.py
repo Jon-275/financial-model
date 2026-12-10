@@ -39,20 +39,29 @@ def literal_comparisons(reference: str, expected: str | int | Decimal) -> tuple[
 
 
 class LocalSources:
-    """Keep array shapes and absolute links stable within each solver sheet."""
+    """Keep array shapes and absolute links stable within each solver sheet.
+
+    A scope is one cash year's block of the sheet. Every scope shares the links the first
+    (opening) scope wrote; any other link belongs to the scope that wrote it, so a later
+    year never reads a value another later year links, and each year refreshes only the
+    opening block and its own.
+    """
 
     def __init__(self, put):
         self.put = put
         self.aliases = defaultdict(dict)
+        self.opening = {}
         self.next_row = defaultdict(lambda: 2)
 
-    def _alias(self, sheet, reference):
+    def _alias(self, sheet, reference, scope=None):
         source, address = reference.rsplit('!', 1)
         source = source.strip("'").replace("''", "'")
         first_col, first_row, last_col, last_row = range_boundaries(address)
         key = source, first_col, first_row, last_col, last_row
-        if key in self.aliases[sheet]:
-            return self.aliases[sheet][key]
+        opening = self.opening.setdefault(sheet, scope)
+        for owner in (opening, scope):
+            if key in self.aliases[sheet, owner]:
+                return self.aliases[sheet, owner][key]
         row = self.next_row[sheet]
         height = last_row - first_row + 1
         width = last_col - first_col + 1
@@ -71,11 +80,12 @@ class LocalSources:
         start = f'$BE${row}'
         end = f'${get_column_letter(VALUE_COLUMN + width - 1)}${row + height - 1}'
         alias = start if height == width == 1 else f'{start}:{end}'
-        self.aliases[sheet][key] = alias
+        self.aliases[sheet, scope][key] = alias
         self.next_row[sheet] += height
         return alias
 
-    def localize(self, sheet, formula):
+    def localize(self, sheet, formula, scope=None):
+        """Point each external range at this sheet's linked copy, written once per scope."""
         tokens = Tokenizer(formula)
         functions = []
         for token in tokens.items:
@@ -86,7 +96,7 @@ class LocalSources:
                     functions.pop()
             elif token.type == 'OPERAND' and token.subtype == 'RANGE' and '!' in token.value:
                 if not any(name in REFERENCE_FUNCTIONS for name in functions):
-                    token.value = self._alias(sheet, token.value)
+                    token.value = self._alias(sheet, token.value, scope)
         return tokens.render()
 
 
