@@ -63,6 +63,7 @@ UNUSED_FLOOR = 10**15
 TAXED = ('CA', 'KS', 'OR', 'MO')
 STATE_NAMES = {'CA': 'California', 'FL': 'Florida', 'TX': 'Texas', 'KS': 'Kansas', 'OR': 'Oregon', 'MO': 'Missouri'}
 BASELINE_CAPTION = 'Baseline tax tables'
+FIRST_PRICED_YEAR = 'First priced year (0 = every year)'
 CAPTION = 'Reference values for federal and state calculations. Source years and links appear below each table.'
 
 Value = int | float | str
@@ -321,7 +322,7 @@ def rows() -> tuple[TableRow, ...]:
                 MISSOURI_POLICY)
     head = [
         TableRow('Policy version', {policy.jurisdiction: policy.version for policy in policies}, _TEXT, 'policy'),
-        TableRow('First priced year (0 = every year)',
+        TableRow(FIRST_PRICED_YEAR,
                  {'KS': kansas_shared_quote.FIRST_YEAR, 'OR': oregon.FIRST_YEAR, 'MO': MISSOURI_PLAN_CHART.year},
                  _YEAR, 'policy'),
     ]
@@ -332,6 +333,39 @@ def rows() -> tuple[TableRow, ...]:
 def row_numbers() -> dict[str, int]:
     """Map each parameter name to its sheet row."""
     return {row.name: number for number, row in enumerate(rows(), FIRST_DATA_ROW)}
+
+
+def state_codes() -> str:
+    """Return the table's header cells that name each state, CA to MO."""
+    first, last = STATE_COLUMNS[STATES[0]], STATE_COLUMNS[STATES[-1]]
+    return f'{SHEET}!${first}${HEADER_ROW}:${last}${HEADER_ROW}'
+
+
+def admitted(code: str) -> str:
+    """Return a test that ``code`` names exactly one state column of the table (case sensitive)."""
+    return f'SUMPRODUCT(--EXACT({code},{state_codes()}))=1'
+
+
+def first_priced_year() -> str:
+    """Return the selected state's first priced year (0 = every year)."""
+    return f'{SHEET}!${SELECTED}${row_numbers()[FIRST_PRICED_YEAR]}'
+
+
+def unpriced_plan(opening_year: str) -> str:
+    """Return a test that the plan's first cash year (after ``opening_year``) precedes the state's rules."""
+    return f'IFERROR({opening_year}+1<{first_priced_year()},FALSE())'
+
+
+def unpriced_message() -> str:
+    """Return the input check that names the first opening year the selected state can price."""
+    first = first_priced_year()
+    return (f'"State tax rules for "&Inputs!$B${WORKBOOK_JURISDICTION_ROW}&" start in "&TEXT({first},"0")'
+            f'&". Choose an opening year of "&TEXT({first}-1,"0")&" or later."')
+
+
+def admission_note() -> str:
+    """Return the Inputs note that lists every state in the table."""
+    return f'Choose {", ".join(STATES[:-1])} or {STATES[-1]} for a full-year resident.'
 
 
 def configure(put: Callable[[str, str, Value, str], None]) -> None:

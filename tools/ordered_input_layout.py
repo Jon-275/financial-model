@@ -17,10 +17,13 @@ _CELL = re.compile(r'(\$?)([A-Z]{1,3})(\$?)([0-9]+)')
 
 
 def _formula(text: str, origin: str, cell: str) -> str:
-    """Keep validation references attached to the editable cells after relocation."""
+    """Keep validation references attached to the editable cells after relocation.
+
+    A reference to another sheet (the state list on Tax_Tables) stays where it points.
+    """
     tokens = Tokenizer(Translator('=' + text, origin=origin).translate_formula(cell))
     for token in tokens.items:
-        if token.type == 'OPERAND' and token.subtype == 'RANGE':
+        if token.type == 'OPERAND' and token.subtype == 'RANGE' and '!' not in token.value:
             match = _CELL.fullmatch(token.value)
             if match is None:
                 raise ValueError(f'Unsupported validation reference {token.value!r}')
