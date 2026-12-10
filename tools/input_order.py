@@ -15,6 +15,9 @@ START_HERE = {
 SECTION_START = 7
 SHARED = frozenset((130, 131, 132))
 NUMERIC_PHASE_INPUTS = (8, 9, 10, 12, 36, 37, 53)
+# The spouse's Marketplace credit start age uses the one free calculation row
+# before the one-time expenses, so market trials clone it with rows 4-133.
+SPOUSE_MARKETPLACE_START_ROW = 72
 SECTIONS = (
     ('Household and plan dates', (130, 136, 137, 7, 8, 9, 10, 53)),
     ('Pay and retirement income', (11, 12, 44, 45)),
@@ -25,7 +28,8 @@ SECTIONS = (
     ('Other income and housing details', (52, 86, 87, 88, 46, 89, 38, 39, 40, 126)),
     ('Account access, withdrawals and taxes',
      (28, 29, 30, 51, 97, 90, 91, 92, 93, 94, 95, 96, 98, 48, 47, 49, 50, 67, 68, 69, 61, 127, 128)),
-    ('Detailed healthcare', (*range(101, 122), 62, 138, 140, 122, 139, 141, 123, 124)),
+    ('Detailed healthcare', (*range(101, 122), 62, 138, 140, 122, 139, 141, 123, 124,
+                             SPOUSE_MARKETPLACE_START_ROW)),
     ('Survivor and long-term care', tuple(range(54, 61))),
     ('One-time expenses', ()),
 )
@@ -52,12 +56,13 @@ VISIBLE_AREAS = re.compile(r'Inputs rows? (\d+)(?:[–-](\d+))?')
 EDITOR_INSTRUCTIONS = re.compile(r'\b(on|in|return to) Inputs\b')
 
 
-def _positions() -> tuple[dict[str, int], dict[int, int]]:
+def _positions(sections: tuple[tuple[str, tuple[int, ...]], ...] = SECTIONS,
+               ) -> tuple[dict[str, int], dict[int, int]]:
     """Give each section a heading and put its fields directly below it."""
     headings = {}
     rows = {}
     current = SECTION_START
-    for title, fields in SECTIONS:
+    for title, fields in sections:
         headings[title] = current
         for offset, canonical in enumerate(fields, 1):
             rows[canonical] = current + offset
@@ -72,13 +77,25 @@ EXPENSE_EXAMPLE = (
     'Example: Roof replacement in 2032 for $12,000. Enter a cost in opening-year dollars. '
     'The planner adjusts it for inflation and uses it in every scenario that includes that year.'
 )
-ENTRIES = {
-    'B4': 'B4',
-    **{f'{column}{source}': f'{column}{target}'
-       for source, target in ROWS.items() for column in ('B' if source in SHARED else 'DEF')},
-    **{f'{column}{row}': f'{column}{EXPENSE_FIRST + row - 75}'
-       for row in range(75, 83) for column in 'ABC'},
-}
+
+
+def _entries(rows: dict[int, int], expense_first: int) -> dict[str, str]:
+    """Map each canonical entry cell to its visible cell."""
+    return {
+        'B4': 'B4',
+        **{f'{column}{source}': f'{column}{target}'
+           for source, target in rows.items() for column in ('B' if source in SHARED else 'DEF')},
+        **{f'{column}{row}': f'{column}{expense_first + row - 75}'
+           for row in range(75, 83) for column in 'ABC'},
+    }
+
+
+ENTRIES = _entries(ROWS, EXPENSE_FIRST)
+# Workbooks built before the spouse credit start age keep every later entry one row higher.
+_EARLIER_HEADINGS, _EARLIER_ROWS = _positions(tuple(
+    (title, tuple(field for field in fields if field != SPOUSE_MARKETPLACE_START_ROW))
+    for title, fields in SECTIONS))
+EARLIER_ENTRIES = _entries(_EARLIER_ROWS, _EARLIER_HEADINGS['One-time expenses'] + 2)
 
 
 def absolute_coordinate(address: str) -> str:
@@ -89,9 +106,9 @@ def absolute_coordinate(address: str) -> str:
     return f'${found[1]}${found[2]}'
 
 
-def relay(address: str) -> str:
+def relay(address: str, entries: Mapping[str, str] = ENTRIES) -> str:
     """Forward a literal to the calculation grid while retaining an empty entry."""
-    source = f"'{SHEET}'!{absolute_coordinate(ENTRIES[address])}"
+    source = f"'{SHEET}'!{absolute_coordinate(entries[address])}"
     return f'=IF(ISBLANK({source}),"",{source})'
 
 
@@ -99,11 +116,11 @@ _LITERAL_CHECK = re.compile(r'(?<=ISFORMULA\()(?:Inputs!)?(\$?[A-Z]+\$?\d+)\)')
 _BLANK_SCENARIO = re.compile(r'ISBLANK\(INDEX\((D\d+):F\d+,1,B4\)\)')
 
 
-def entry_checks(formula: str) -> str:
+def entry_checks(formula: str, entries: Mapping[str, str] = ENTRIES) -> str:
     """Check the editable source for literal-only and optional scenario inputs."""
     def physical(match: re.Match[str]) -> str:
         """Keep schema and formula checks on calculation cells in place."""
-        target = ENTRIES.get(match[1].replace('$', ''))
+        target = entries.get(match[1].replace('$', ''))
         return f"'{SHEET}'!{absolute_coordinate(target)})" if target else match[0]
 
     checks = _LITERAL_CHECK.sub(physical, formula)

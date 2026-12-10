@@ -19,13 +19,23 @@ class OrderedInputs:
         """Read the editor once and confirm the model uses every entry."""
         self.model = model
         self.entries: dict[str, Cell] = {}
+        self.entries_layout: dict[str, str]
         first = input_order.EXPENSE_FIRST
         visible = self._cells(editor, rows=first + 7, columns=6)
         canonical = self._cells(model, rows=max(input_order.ROWS), columns=6)
-        for source, target in input_order.ENTRIES.items():
-            if canonical[source].value != input_order.relay(source):
+        entries = self.entries_layout = self.layout(canonical)
+        for source, target in entries.items():
+            if canonical[source].value != input_order.relay(source, entries):
                 raise ValueError(f'The calculation link to {target} has changed.')
             self.entries[source] = visible[target]
+
+    @staticmethod
+    def layout(canonical: dict[str, Cell]) -> dict[str, str]:
+        """Use the current entries, or the earlier ones when the spouse credit start age is absent."""
+        spouse = f'D{input_order.SPOUSE_MARKETPLACE_START_ROW}'
+        if canonical[spouse].value == input_order.relay(spouse):
+            return input_order.ENTRIES
+        return input_order.EARLIER_ENTRIES
 
     @staticmethod
     def _cells(sheet: ReadOnlyWorksheet, *, rows: int, columns: int) -> dict[str, Cell]:

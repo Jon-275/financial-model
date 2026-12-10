@@ -14,6 +14,7 @@ import oregon_sampled_cpi_comparison
 import oregon_state_details
 import kansas_dated_savings_workbook
 import state_catalog
+from input_order import SPOUSE_MARKETPLACE_START_ROW
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
 from irmaa_history import HISTORY_CHECK_ROW, HISTORY_ENTRY_ROWS
 from plan_report import DOLLAR_VIEW_CELL
@@ -81,7 +82,7 @@ def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = Fals
         selector = root.findtext(f'.//{X}c[@r="B4"]/{X}f')
         if selector == input_order.relay('B4')[1:]:
             return set()
-        entries = ({'B4', 'B130', 'B131', 'B132'} | _grid('DEF', SCENARIO_INPUT_ROWS)
+        entries = ({'B4', 'B130', 'B131', 'B132'} | _grid('DEF', (*SCENARIO_INPUT_ROWS, SPOUSE_MARKETPLACE_START_ROW))
                    | _grid('ABC', ONE_TIME_EXPENSE_ROWS))
         for row in (WORKBOOK_JURISDICTION_ROW, WORKBOOK_HOUSEHOLD_PROFILE_ROW):
             if root.find(f'.//{X}c[@r="B{row}"]/{X}f') is not None:
