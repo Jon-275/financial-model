@@ -12,7 +12,7 @@ from zipfile import ZipFile
 from lxml import etree
 
 import state_catalog
-from legacy_risk_fixture import legacy_risk_fixture
+from fresh_risk_fixture import fresh_risk_workbook
 from risk_engine.scenario import ScenarioError, load_scenario, load_state_runtime_scenario
 from state_filing import NATIVE_SCHEMA as STATE_FILING_NATIVE_SCHEMA
 from state_policy import CALIFORNIA_POLICY, MULTI_STATE_NATIVE_SCHEMA
@@ -22,11 +22,7 @@ from xlsx_read import Workbook, q, sheet_parts
 from xlsx_values import X, update_sheet, write_values
 
 
-_WORKBOOK = legacy_risk_fixture()
-_LEGACY_RELEASES = {
-    '37e2c8d564b5512a1bad26e402c2cad18393fe3a439652ba1dd1c8bc79940ef3',  # v0.1.0
-    'f5faea8318773c911800462d43488c5063dc20b9363f1121151454d5e8007af4',  # v1.0.0
-}
+_WORKBOOK = fresh_risk_workbook()
 
 
 def _replace_saved_number(source: Path, destination: Path, sheet: str, coordinate: str, value: float) -> None:
@@ -113,15 +109,11 @@ class ScenarioWorkbookTests(unittest.TestCase):
         self.assertEqual(s.workbook_sha256, hashlib.sha256(_WORKBOOK.read_bytes()).hexdigest())
         self.assertAlmostEqual(sum(s.allocation.working[0]), 1.0)
 
-    def test_released_workbook_preserves_its_state_identity(self) -> None:
-        """Read the released state selection and preserve the known legacy digest."""
+    def test_workbook_preserves_its_state_identity(self) -> None:
+        """Read the saved state selection of the current build."""
         self.assertEqual(self.scenario.state_policy.jurisdiction, self.saved_jurisdiction)
         if not self.multi_state:
             self.assertIs(self.scenario.state_policy, CALIFORNIA_POLICY)
-        if self.scenario.workbook_sha256 in _LEGACY_RELEASES:
-            self.assertEqual(
-                self.scenario.digest, '5a5388fd511c3da3fa227945e9cfa531ad04e0a310d334c1cc35b13a0d9cee5a'
-            )
 
     def test_workbook_without_required_state_evidence_fails_closed(self) -> None:
         """Missing version markers or legacy headings cannot silently select California."""

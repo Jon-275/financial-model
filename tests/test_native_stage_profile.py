@@ -11,7 +11,7 @@ from pyopenvba import ExcelFile
 import desktop_benchmark as benchmark
 import desktop_evidence
 import desktop_stage_profile as profile
-from legacy_risk_fixture import V150_SOURCE_REVISION, legacy_risk_fixture
+from fresh_risk_fixture import FRESH_COMMIT, fresh_risk_workbook, git_with_fresh_workbook
 
 
 PAYLOAD = ('RunnerStageProfile/v1|complete|mac-raw|50000.125|1|1|30|3|4|2|.4|.6|1|1'
@@ -25,8 +25,11 @@ class StageProfileTests(unittest.TestCase):
         cls.temporary = TemporaryDirectory()
         cls.addClassCleanup(cls.temporary.cleanup)
         cls.directory = Path(cls.temporary.name) / 'example-95-100'
-        source = legacy_risk_fixture(use_override=False)
-        benchmark.prepare(source, V150_SOURCE_REVISION, benchmark.digest(source), cls.directory, 'example-95', 100)
+        source = fresh_risk_workbook()
+        git = patch.object(benchmark, 'git', side_effect=git_with_fresh_workbook)
+        git.start()
+        cls.addClassCleanup(git.stop)
+        benchmark.prepare(source, FRESH_COMMIT, benchmark.digest(source), cls.directory, 'example-95', 100)
         benchmark.make_reference(cls.directory, 'unused')
         profile.prepare(cls.directory)
 

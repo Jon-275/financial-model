@@ -94,7 +94,8 @@ class StateTaxTableLayoutTests(TestCase):
         names = [row.name for row in table.rows()]
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual(names[:3], ['Policy version', 'First priced year (0 = every year)', 'Bracket floor 1'])
-        self.assertEqual(names[-1], 'Published amounts in use (0 = 2025 baseline)')
+        self.assertEqual(names[names.index('Published amounts in use (0 = 2025 baseline)') + 1], 'State name')
+        self.assertEqual(names[-1], 'Report tax tables, Annual Detail')
         for first, last in (('Bracket floor 1', 'Bracket rate 10'),
                             ('Federal tax subtraction tier floor 1', 'Federal tax subtraction cap, Single 6')):
             self.assertEqual(names.index(last) - names.index(first), 19 if 'Bracket' in first else 17)
@@ -222,6 +223,8 @@ class StateTaxTableValueTests(TestCase):
             for row in table.rows():
                 with self.subTest(state=state, name=row.name):
                     value = row.value(state)
+                    if row.name in REPORT_TEXT_ROWS:
+                        continue
                     if row.name == 'Policy version':
                         self.assertRegex(str(value), r'^(fl|tx)-individual-v1$')
                     elif row.name.startswith('Bracket floor ') and row.name != 'Bracket floor 1' \
@@ -229,6 +232,35 @@ class StateTaxTableValueTests(TestCase):
                         self.assertEqual(value, table.UNUSED_FLOOR)
                     else:
                         self.assertEqual(value, 0)
+
+
+REPORT_TEXT = {
+    'CA': ('California', 'US federal and California taxes', 'Published tables (2026 income / 2027 SDI)',
+           'Published California tables'),
+    'FL': ('Florida', 'US federal taxes • Florida resident', 'No Florida individual income tax', 'Federal tables'),
+    'TX': ('Texas', 'US federal taxes • Texas resident', 'No Texas individual income tax', 'Federal tables'),
+    'KS': ('Kansas', 'US federal and Kansas taxes', 'Kansas 2027 published and later nominal forecasts',
+           'Kansas 2027 published and later nominal forecasts'),
+    'OR': ('Oregon', 'US federal and Oregon taxes', 'Dated Oregon income forecasts', 'Oregon income forecast'),
+    'MO': ('Missouri', 'US federal and Missouri taxes', 'Missouri 2027 chart forecast, indexed in later years',
+           'Missouri 2027 chart forecast, indexed in later years'),
+}
+REPORT_TEXT_ROWS = ('State name', 'Report tax scope', 'Report tax tables, Summary', 'Report tax tables, Annual Detail')
+
+
+class StateTaxTableReportTextTests(TestCase):
+    def test_each_state_has_its_report_text(self) -> None:
+        """Every state names itself; CA, FL and TX keep the report's earlier wording exactly."""
+        for state, expected in REPORT_TEXT.items():
+            with self.subTest(state=state):
+                self.assertEqual(tuple(ROWS[name].value(state) for name in REPORT_TEXT_ROWS), expected)
+
+    def test_text_rows_follow_the_rule_rows(self) -> None:
+        """The text rows are appended, so every earlier row keeps its number."""
+        numbers = table.row_numbers()
+        self.assertEqual(numbers['Published amounts in use (0 = 2025 baseline)'], 401)
+        self.assertEqual([numbers[name] for name in REPORT_TEXT_ROWS], [402, 403, 404, 405])
+        self.assertEqual(table.selected('State name'), 'Tax_Tables!$H$402')
 
 
 class StateTaxTablePlanTests(TestCase):

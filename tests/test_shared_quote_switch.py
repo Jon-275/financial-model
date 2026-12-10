@@ -7,6 +7,7 @@ from unittest import TestCase
 import input_record
 import state_catalog
 import state_quote_slots
+import state_tax_table
 import tax_policy
 from state_policy import MISSOURI_POLICY
 
@@ -64,11 +65,16 @@ class SharedQuoteSwitchTests(TestCase):
 
     def test_the_input_record_names_kansas_and_missouri(self) -> None:
         """The printed input record names both states with the shared quote alone."""
+        name = state_tax_table.selected('State name')
+        row = {table_row.name: table_row for table_row in state_tax_table.rows()}['State name']
+        self.assertEqual(name, f'{state_tax_table.SHEET}!$H${state_tax_table.row_numbers()["State name"]}')
+        self.assertEqual((row.value('KS'), row.value('MO')), ('Kansas', 'Missouri'))
         text = ' '.join(str(value) for value in record_cells(with_shared_quote=True).values())
-        self.assertIn('"Kansas"', text)
-        self.assertIn('"Missouri"', text)
+        self.assertIn(name, text)
+        self.assertIn('EXACT(Inputs!B136,"KS")', text)
+        self.assertIn('EXACT(Inputs!B136,"MO")', text)
         text = ' '.join(str(value) for value in record_cells().values())
-        self.assertNotIn('"Missouri"', text)
+        self.assertNotIn('EXACT(Inputs!B136,"MO")', text)
 
     def test_without_the_oregon_catalog_the_switch_is_refused(self) -> None:
         """The shared quote needs the Oregon catalog it extends."""

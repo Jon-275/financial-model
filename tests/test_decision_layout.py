@@ -9,7 +9,7 @@ from lxml import etree as E
 from openpyxl.utils.cell import range_boundaries, get_column_letter
 
 import decision_layout
-from legacy_risk_fixture import legacy_risk_fixture
+from fresh_risk_fixture import fresh_risk_workbook
 from xlsx_read import Workbook
 
 
@@ -103,6 +103,44 @@ class DecisionLayoutTests(unittest.TestCase):
             self.assertIsNotNone(link, 'The distributed workbook must retain its original detail link.')
             self.assertEqual(link.get('location'), "'Conversion Detail'!A1")
 
+    def test_tax_columns_fit_the_state_table_only_when_it_is_written(self):
+        import state_tax_table
+
+        def widths(root):
+            cols = root.find(decision_layout.X + 'cols')
+            return {get_column_letter(int(col.get('min'))): float(col.get('width')) for col in cols}
+
+        numbers = ['0']
+        plain = layout_sheet()
+        decision_layout.apply('Tax_Tables', plain, LayoutStyles(numbers), numbers)
+        self.assertEqual(tuple(widths(plain).values()), (59, 20, 25, 37, 22, 4, 35))
+
+        table = layout_sheet()
+        written = {}
+        state_tax_table.configure(lambda sheet, address, value, style: written.__setitem__(address, value))
+        for address, value in written.items():
+            cell = decision_layout._cell(table, address)
+            if isinstance(value, str) and value.startswith('='):
+                E.SubElement(cell, decision_layout.X + 'f').text = value[1:]
+            elif isinstance(value, str):
+                cell.set('t', 'inlineStr')
+                E.SubElement(E.SubElement(cell, decision_layout.X + 'is'), decision_layout.X + 't').text = value
+            else:
+                E.SubElement(cell, decision_layout.X + 'v').text = str(value)
+        decision_layout.apply('Tax_Tables', table, LayoutStyles(numbers), numbers)
+        actual = widths(table)
+        # The widest dollar amount is the unused bracket fill, shown as $1,000,000,000,000,000.
+        dollars = max(len(f'${value:,.0f}') for row in state_tax_table.rows() if row.unit == 'Dollars'
+                      for state in state_tax_table.STATES if not isinstance(value := row.value(state), str))
+        self.assertEqual(dollars, len('$1,000,000,000,000,000'))
+        for column in (*state_tax_table.STATE_COLUMNS.values(), state_tax_table.SELECTED):
+            self.assertGreater(actual[column], dollars, column)
+        units = max(len(row.unit) for row in state_tax_table.rows())
+        self.assertGreater(actual[state_tax_table.UNIT], units)
+        self.assertIn(state_tax_table.SOURCE, actual)
+        for column, width in zip('ABCDEFG', (59, 20, 25, 37, 22, 4, 35), strict=True):
+            self.assertGreaterEqual(actual[column], width, column)
+
     def test_tax_row_with_an_empty_label_keeps_its_value_column(self):
         root = layout_sheet()
         decision_layout._cell(root, 'A10').set('s', '0')
@@ -147,7 +185,7 @@ class DecisionLayoutTests(unittest.TestCase):
 
     def test_saved_example_can_prepare_a_scenario_calculation_copy(self):
         from prepare_native_cache import prepare_cache_copy
-        path = legacy_risk_fixture()
+        path = fresh_risk_workbook()
         with Workbook(path) as book:
             count = int(book['Risk_Settings']['B29'].value)
             context = book['Risk_Data']['Z8'].value

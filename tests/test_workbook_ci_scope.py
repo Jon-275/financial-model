@@ -265,14 +265,14 @@ class WorkbookCiMigrationTests(TestCase):
 
     @skipUnless(which('jq'), 'jq is required to verify the hosted aggregate')
     def test_integration_route_requires_exactly_the_core_jobs(self) -> None:
-        """Integration PRs pass only when the three core jobs pass and the rest skip."""
+        """Integration PRs pass only when the four core jobs pass and the rest skip."""
         workflow = (ROOT / WORKFLOW).read_text(encoding='utf-8')
         match = re.search(r'if ! jq -e --arg event "\$GITHUB_EVENT_NAME" \'\n(.*?)\n *\' <<<', workflow, re.S)
         self.assertIsNotNone(match)
         program = match[1]
         aggregate = workflow.partition('\n  workbook:\n')[2].partition('    if:')[0]
         jobs = [name for name in re.findall(r'^      - (\w+)$', aggregate, re.M) if name != 'scope']
-        core = {'structure_and_reports', 'published_workbook_calc', 'six_state_active'}
+        core = {'fresh_workbooks', 'structure_and_reports', 'published_workbook_calc', 'six_state_active'}
         self.assertEqual(len(jobs), 24)
         self.assertLessEqual(core, set(jobs))
 
@@ -315,9 +315,10 @@ class WorkbookCiMigrationTests(TestCase):
         self.assertLess(dispatch, integration)
         self.assertIn("|| (startsWith(github.base_ref, 'integration/') && 'Integration workbook checks' "
                       "|| 'Workbook checks') }}", workflow)
-        for job in ('structure_and_reports', 'published_workbook_calc', 'six_state_active'):
+        for job, needs in (('fresh_workbooks', 'scope'), ('structure_and_reports', '[scope, fresh_workbooks]'),
+                           ('published_workbook_calc', '[scope, fresh_workbooks]'), ('six_state_active', 'scope')):
             with self.subTest(job=job):
-                self.assertIn(f"  {job}:\n    needs: scope\n    if: ${{{{ contains(fromJSON('[\"full\", "
+                self.assertIn(f"  {job}:\n    needs: {needs}\n    if: ${{{{ contains(fromJSON('[\"full\", "
                               f"\"integration\"]'), needs.scope.outputs.route) }}}}", workflow)
 
 

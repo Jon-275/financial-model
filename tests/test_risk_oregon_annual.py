@@ -4,7 +4,7 @@ from dataclasses import replace
 import unittest
 
 from filing_profile import PROFILE_ROW
-from legacy_risk_fixture import legacy_risk_fixture
+from fresh_risk_fixture import fresh_risk_workbook
 from risk_engine.annual import AnnualModel
 from risk_engine.oregon_annual import OregonAnnualModel, OregonAnnualYear
 from risk_engine.oregon_funding import OregonWageInputs, quote_oregon_candidate
@@ -17,7 +17,7 @@ class OregonAnnualTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Load the published fictional reference shape and federal tables."""
-        cls.base = load_scenario(legacy_risk_fixture(use_override=False))
+        cls.base = load_scenario(fresh_risk_workbook())
 
     def fixture(self, wages: bool = False) -> Scenario:
         """Build a one-year Oregon reference with zero price and market changes."""
