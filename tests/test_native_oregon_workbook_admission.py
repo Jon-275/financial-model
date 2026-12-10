@@ -11,6 +11,7 @@ from lxml import etree as ET
 from openpyxl import Workbook
 
 import input_validation
+import state_tax_table
 import state_catalog
 import tax_policy
 from package_macro import _require_compatible_layout
@@ -22,10 +23,10 @@ class OregonWorkbookAdmissionTests(TestCase):
     """Only the Oregon preview adds Oregon to the existing state options."""
 
     def test_dropdown_is_opt_in(self) -> None:
-        """Keep the CA/FL and Texas lists unchanged and preserve the filing list."""
+        """Keep the CA/FL and Oregon lists; the table-priced catalog lists the table's states."""
         for texas, oregon, expected in (
             (False, False, '"CA,FL"'),
-            (True, False, '"CA,FL,TX"'),
+            (True, False, state_tax_table.state_codes()),
             (True, True, '"CA,FL,TX,OR"'),
         ):
             with self.subTest(options=expected):
