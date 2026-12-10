@@ -43,7 +43,7 @@ from risk_engine.missouri_tax import (
     _PRIVATE_PENSION_SINGLE_LIMIT,
 )
 from risk_engine.oregon_indexed_forecast import _RATES as OREGON_RATES, _SINGLE_LOWER, _SINGLE_MIDDLE, _SINGLE_TOP
-from risk_engine.oregon_tax import _PAID_LEAVE_EMPLOYEE_MAX_SHARE, _PAID_LEAVE_TOTAL_RATE, _STATEWIDE_TRANSIT_RATE
+from risk_engine.state_payroll import OREGON as OREGON_PAYROLL
 from state_policy import (
     CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_SHARED_POLICY, MISSOURI_POLICY, OREGON_SHARED_POLICY, TEXAS_POLICY,
     WORKBOOK_JURISDICTION_ROW,
@@ -64,6 +64,9 @@ TAXED = ('CA', 'KS', 'OR', 'MO')
 STATE_NAMES = {'CA': 'California', 'FL': 'Florida', 'TX': 'Texas', 'KS': 'Kansas', 'OR': 'Oregon', 'MO': 'Missouri'}
 BASELINE_CAPTION = 'Baseline tax tables'
 FIRST_PRICED_YEAR = 'First priced year (0 = every year)'
+SDI_2026, SDI_2027 = 'Disability insurance employee rate, 2026', 'Disability insurance employee rate, 2027 on'
+TRANSIT, PAID_LEAVE = 'Statewide transit tax rate', 'Paid leave employee rate'
+PAID_LEAVE_CAPPED = 'Paid leave wages capped at the Social Security wage base'
 CAPTION = 'Reference values for federal and state calculations. Source years and links appear below each table.'
 
 Value = int | float | str
@@ -82,7 +85,8 @@ _SOURCES = {
     'social': 'kansas_state_quote, oregon_shared_quote, missouri_state_quote; CA AGI leaves it out',
     'federal': 'OR: oregon_shared_quote (ORS 316.695). MO: missouri_tax (RSMo 143.171)',
     'pension': 'missouri_tax (Missouri pension exemption)',
-    'payroll': 'CA: Tax_Tables B46 and B251. OR: oregon_tax (rows only, not priced in the shared model)',
+    'payroll': 'CA: Tax_Tables B46 and B251. OR: oregon_tax via risk_engine.state_payroll; the cap is the Social '
+               'Security wage base (Tax_Tables B51, B240), as for Paid Leave Oregon (ORS 657B.150)',
     'indexing': 'published_tax.indexed, oregon_shared_quote, missouri_state_quote',
     'baseline': 'CA 2025 values used when Tax_Tables B219 is 0',
     'report': 'tools/state_tax_table.py; the report shows Baseline tax tables when published amounts are off',
@@ -231,14 +235,13 @@ def _federal_tax_rows() -> list[TableRow]:
 
 
 def _payroll_rows() -> list[TableRow]:
-    """Employee payroll rates. Only California's disability insurance is priced today."""
+    """Employee payroll rates, which the one payroll line on Projection reads (``employee_payroll``)."""
     return [
-        TableRow('Disability insurance employee rate, 2026', {'CA': _ca('B46')}, _RATE, 'payroll'),
-        TableRow('Disability insurance employee rate, 2027 on', {'CA': _ca('B251')}, _RATE, 'payroll'),
-        TableRow('Statewide transit tax rate', {'OR': _STATEWIDE_TRANSIT_RATE}, _RATE, 'payroll'),
-        TableRow('Paid leave employee rate', {'OR': _PAID_LEAVE_TOTAL_RATE * _PAID_LEAVE_EMPLOYEE_MAX_SHARE}, _RATE,
-                 'payroll'),
-        TableRow('Paid leave wages capped at the Social Security wage base', {'OR': 1}, _SWITCH, 'payroll'),
+        TableRow(SDI_2026, {'CA': _ca('B46')}, _RATE, 'payroll'),
+        TableRow(SDI_2027, {'CA': _ca('B251')}, _RATE, 'payroll'),
+        TableRow(TRANSIT, {'OR': OREGON_PAYROLL.all_wages}, _RATE, 'payroll'),
+        TableRow(PAID_LEAVE, {'OR': OREGON_PAYROLL.capped_wages}, _RATE, 'payroll'),
+        TableRow(PAID_LEAVE_CAPPED, {'OR': 1}, _SWITCH, 'payroll'),
     ]
 
 
@@ -361,6 +364,21 @@ def unpriced_message() -> str:
     first = first_priced_year()
     return (f'"State tax rules for "&Inputs!$B${WORKBOOK_JURISDICTION_ROW}&" start in "&TEXT({first},"0")'
             f'&". Choose an opening year of "&TEXT({first}-1,"0")&" or later."')
+
+
+def employee_payroll(year: str, wages: str, primary: str, spouse: str, wage_base: str) -> str:
+    """Return the selected state's employee payroll on a year's wages, before the working test.
+
+    The disability insurance rate changes in its published year; the rate on every wage
+    is followed by the paid leave rate on each earner's wages, capped at ``wage_base``
+    when the table says so. A state with no payroll rows owes 0.
+    """
+    row = row_numbers()
+    cell = {name: f'{SHEET}!${SELECTED}${row[name]}' for name in (SDI_2026, SDI_2027, TRANSIT, PAID_LEAVE,
+                                                                  PAID_LEAVE_CAPPED)}
+    sdi = f'IF({published_tax.use(year, 2027)},{cell[SDI_2027]},{cell[SDI_2026]})'
+    capped = f'IF({cell[PAID_LEAVE_CAPPED]},MIN({primary},{wage_base})+MIN({spouse},{wage_base}),{wages})'
+    return f'{wages}*{sdi}+{wages}*{cell[TRANSIT]}+{cell[PAID_LEAVE]}*({capped})'
 
 
 def admission_note() -> str:
