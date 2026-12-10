@@ -25,7 +25,7 @@ Run from the repository root with the [maintainer dependencies](../../tests/READ
 release_sha256=$(awk '$2=="retirement-model.xlsm" {print $1}' scratch/SHA256SUMS.txt)
 fixture_dir=scratch/benchmarks/example-95-100
 python3 tests/desktop_benchmark.py prepare scratch/retirement-model.xlsm "$fixture_dir" \
-  --revision v1.0.0 --sha256 "$release_sha256" --fixture example-95 --pairs 100
+  --revision 6573e1e4bd86eb99bbce6678c6fdf9f575c2b681 --sha256 "$release_sha256" --fixture example-95 --pairs 100
 python3 tests/desktop_benchmark.py reference "$fixture_dir"
 cp "$fixture_dir/desktop-input.xlsm" "$fixture_dir/mac-01.xlsm"
 ```
@@ -362,7 +362,7 @@ Prepare and verify a disposable full-span bank from the repository root.
 proof_work=$(mktemp -d)
 git show 6573e1e4bd86eb99bbce6678c6fdf9f575c2b681:workbook/retirement-model.xlsm > "$proof_work/source.xlsm"
 python tests/desktop_benchmark.py prepare "$proof_work/source.xlsm" "$proof_work/fixture" \
-  --revision v1.0.0 --sha256 f5faea8318773c911800462d43488c5063dc20b9363f1121151454d5e8007af4 \
+  --revision 6573e1e4bd86eb99bbce6678c6fdf9f575c2b681 --sha256 f5faea8318773c911800462d43488c5063dc20b9363f1121151454d5e8007af4 \
   --fixture full-0-125 --pairs 100
 PYTHONPATH=tools python tests/native_funding_proof_package.py \
   "$proof_work/fixture/desktop-input.xlsm" "$proof_work/proof-bank.xlsm"
