@@ -618,6 +618,12 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
             match = (f'EXACT({reference},"{value}")' if isinstance(value, str)
                      else f'AND(ISNUMBER({reference}),{reference}={value})')
             checks += f',NOT(_xlfn.ISFORMULA({reference})),{match}'
+        if table_states:
+            # The catalog's state list and count are the table's header, so neither can drift from it.
+            joined = '&","&'.join(f'Tax_Tables!${cell[0]}${cell[1:]}' for cell in state_catalog.TABLE_CODE_CELLS)
+            states, count = (f'Tax_Tables!{absolute_coordinate(cell)}'
+                             for cell in (state_catalog.STATES_CELL, state_catalog.COUNT_CELL))
+            checks += f',EXACT({states},{joined}),{count}=COUNTA({state_tax_table.state_codes()})'
     if with_shared_quote:
         put('Tax_Tables', state_quote_slots.IDENTITY_LABEL_CELL, state_quote_slots.IDENTITY_LABEL, 'label')
         put('Tax_Tables', state_quote_slots.IDENTITY_CELL, state_quote_slots.CONTRACT, 'note')

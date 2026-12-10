@@ -21,22 +21,23 @@ class StateCatalogPreflightTests(unittest.TestCase):
         self.assertEqual(code, _runner_source(False, None, state_catalog_preflight=True))
         self.assertIn(f'STATE_NATIVE_SCHEMA As String = "{state_catalog.NATIVE_SCHEMA}"', code)
         self.assertIn(f'FILING_NATIVE_CONTEXT As String = "{state_catalog.NATIVE_CONTEXT}"', code)
-        self.assertIn('STATE_TEXAS_JURISDICTION As String = "TX"', code)
-        self.assertIn('STATE_CATALOG_COUNT As Long = 3', code)
-        self.assertIn('"tstate-policy-catalog-v1|n3.00000000000000E+00|'
-                      'tCA|tca-individual-v2|tFL|tfl-individual-v1|tTX|ttx-individual-v1|"', code)
+        self.assertNotIn('STATE_TEXAS_JURISDICTION', code)
+        self.assertIn('STATE_CATALOG_COUNT As Long = 6', code)
+        self.assertIn('STATE_CATALOG_HEAD As String = "tstate-policy-catalog-table-v1|n6.00000000000000E+00|"', code)
         policy = code.split('Private Function ReadWorkbookStatePolicy', 1)[1].split('End Function', 1)[0]
         self.assertIn('RequireStateCatalog tables', policy)
-        self.assertIn('If .HasFormula Then RaiseRunError "Choose CA, FL or TX as a literal state on Inputs."', policy)
-        self.assertIn('Not SameStateText(jurisdiction, STATE_TEXAS_JURISDICTION)', policy)
+        self.assertIn('If .HasFormula Then RaiseRunError "Choose a state listed on Tax_Tables row 282 as a literal '
+                      'state on Inputs."', policy)
+        self.assertIn('If Not TableState(tables, jurisdiction) Then', policy)
         checks = code.split('Private Sub RequireStateCatalog', 1)[1].split('End Sub', 1)[0]
         for address in ('A270', 'B270', 'A271', 'A272', 'B272'):
             self.assertIn(f'RequireStateLiteral tables.Range("{address}")', checks)
         self.assertIn('With tables.Range("B271")', checks)
         self.assertIn('.HasFormula Or Not IsNumericInput(.Value2)', checks)
         self.assertIn('CDbl(.Value2) <> STATE_CATALOG_COUNT', checks)
+        self.assertIn('RequireText tables.Range("B272").Value2, states, STATE_CATALOG_ERROR', checks)
         self.assertIn('If Not SameStateText(jurisdiction, STATE_JURISDICTION) Then', code)
-        self.assertEqual(code.count('StateCatalogSuffix(jurisdiction)'), 2)
+        self.assertEqual(code.count('StateCatalogSuffix(book.Worksheets("Tax_Tables"), jurisdiction)'), 2)
         run = code.split('Public Sub RunMarketRisk()', 1)[1].split('RunFailed:', 1)[0]
         self.assertLess(run.index('ReadWorkbookStatePolicy(book)'), run.index('Application.Calculation = xlCalculationManual'))
         self.assertLess(run.index('RequireStatePolicyContext book, jurisdiction, context'),

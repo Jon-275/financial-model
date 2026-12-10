@@ -127,13 +127,14 @@ def texas_fixture() -> dict[str, Sheet]:
     old_record = book['Risk_Data']['Z8'].value
     record = ('native-risk-v6|n1.00000000000000E+00|n0.00000000000000E+00|'
               'tSingle|b|b|b|b|tworkbook-filing-profile-v2|tTX|tworkbook-state-policy-v3|'
-              'tstate-policy-catalog-v1|n3.00000000000000E+00|tCA|tca-individual-v2|'
-              'tFL|tfl-individual-v1|tTX|ttx-individual-v1|')
+              'tstate-policy-catalog-table-v1|n6.00000000000000E+00|tCA|tca-individual-v2|'
+              'tFL|tfl-individual-v1|tTX|ttx-individual-v1|tKS|tks-individual-v1|tOR|tor-individual-v1|'
+              'tMO|tmo-individual-v1|')
     inputs = book['Inputs']
     put(inputs, 'D136', 'TX')
-    put(inputs, 'G136', 'Choose California, Florida or Texas for a full-year resident.')
+    put(inputs, 'G136', 'Choose CA, FL, TX, KS, OR or MO for a full-year resident.')
     put(inputs, 'B136', 'TX', inputs['B136'].formula)
-    put(inputs, 'B129', 'OK', 'IF(EXACT($B$136,"TX"),"OK","Check state tax jurisdiction")')
+    put(inputs, 'B129', 'OK', 'IF(SUMPRODUCT(--EXACT($B$136,Tax_Tables!$B$282:$G$282))=1,"OK","Check state")')
     for address, value in {'A137': 'Household filing profile', 'D137': 'Single', 'E137': 'Joint', 'F137': 'Joint'}.items():
         put(inputs, address, value)
     put(inputs, 'B137', 'Single', 'INDEX($D$137:$F$137,1,$B$4)')
@@ -142,8 +143,8 @@ def texas_fixture() -> dict[str, Sheet]:
     put(book['Projection'], 'CH5', 'Single', 'Household')
     for address, value in {'B266': 'workbook-state-policy-v3', 'A268': 'Household filing workbook schema',
                            'B268': 'workbook-filing-profile-v2', 'A270': 'State tax policy catalog',
-                           'B270': 'state-policy-catalog-v1', 'A271': 'State tax policy count', 'B271': 3,
-                           'A272': 'Texas state tax policy version', 'B272': 'tx-individual-v1'}.items():
+                           'B270': 'state-policy-catalog-table-v1', 'A271': 'State tax policy count', 'B271': 6,
+                           'A272': 'State tax policy states', 'B272': 'CA,FL,TX,KS,OR,MO'}.items():
         put(book['Tax_Tables'], address, value)
     put(book['Risk_Data'], 'Z2', 'retirement-risk-native-v6')
     put(book['Risk_Data'], 'Z8', record)
@@ -232,7 +233,7 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
             ('Risk_Data', 'Z2', 'retirement-risk-native-v7', 'policy markers'),
             ('Inputs', 'E136', 'OR', 'policy markers'),
             ('Tax_Tables', 'B271', 4, 'policy markers'),
-            ('Tax_Tables', 'B272', 'tx-individual-v2', 'policy markers'),
+            ('Tax_Tables', 'B272', 'CA,FL,TX', 'policy markers'),
             ('Tax_Tables', 'B273', 'or-annual-preview-v1', 'unexpected state policy data'),
             ('Market_Paths', 'AL3', 'Disabled preview', 'assumption record'),
             ('Risk_Data', 'Z8', book['Risk_Data']['Z8'].value.replace('tTX|ttx-', 'tOR|ttx-'), 'assumption record'),

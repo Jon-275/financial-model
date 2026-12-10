@@ -53,17 +53,27 @@ class StateCatalogRuntimeTests(unittest.TestCase):
         written = dict(cells)
         self.assertTrue(written['BB3'].startswith('="native-risk-v6|"&BD5&'))
         labels = [value for address, value in cells if address.startswith('BA')]
-        self.assertEqual(labels[-9:-1], [
-            'State policy catalog', 'State policy count', 'State code CA', 'State policy CA',
-            'State code FL', 'State policy FL', 'State code TX', 'State policy TX',
+        self.assertEqual(labels[-15:-1], [
+            'State policy catalog', 'State policy count',
+            *(f'State {kind} {code}' for code in ('CA', 'FL', 'TX', 'KS', 'OR', 'MO') for kind in ('code', 'policy')),
         ])
+        # Every state's code and version come from the shared state tax table's header and version row.
+        references = [value for address, value in cells if address.startswith('BB') and 'Tax_Tables!' in value][-12:]
+        self.assertEqual(references[:4], ['=IF(ISBLANK(Tax_Tables!$B$282),"",Tax_Tables!$B$282)',
+                                          '=IF(ISBLANK(Tax_Tables!$B$283),"",Tax_Tables!$B$283)',
+                                          '=IF(ISBLANK(Tax_Tables!$C$282),"",Tax_Tables!$C$282)',
+                                          '=IF(ISBLANK(Tax_Tables!$C$283),"",Tax_Tables!$C$283)'])
         identity = FilingRiskIdentity(1, 'Single', None, None, None, None)
         self.assertEqual(identity.state_catalog_context_suffix('TX'),
                          'tSingle|b|b|b|b|tworkbook-filing-profile-v2|'
-                         'tTX|tworkbook-state-policy-v3|tstate-policy-catalog-v1|n3.00000000000000E+00|'
-                         'tCA|tca-individual-v2|tFL|tfl-individual-v1|tTX|ttx-individual-v1|')
-        with self.assertRaisesRegex(ValueError, 'state'):
-            identity.state_catalog_context_suffix('KS')
+                         'tTX|tworkbook-state-policy-v3|tstate-policy-catalog-table-v1|n6.00000000000000E+00|'
+                         'tCA|tca-individual-v2|tFL|tfl-individual-v1|tTX|ttx-individual-v1|'
+                         'tKS|tks-individual-v1|tOR|tor-individual-v1|tMO|tmo-individual-v1|')
+        for code in ('KS', 'OR', 'MO'):
+            self.assertIn(f't{code}|tworkbook-state-policy-v3|', identity.state_catalog_context_suffix(code))
+        for unknown in ('NV', 'ks', ''):
+            with self.subTest(unknown=unknown), self.assertRaisesRegex(ValueError, 'state'):
+                identity.state_catalog_context_suffix(unknown)
         self.assertEqual(state_catalog.NATIVE_SCHEMA, 'retirement-risk-native-v6')
 
     def test_runtime_rejects_stale_state_and_changed_policy(self) -> None:
@@ -85,6 +95,18 @@ class StateCatalogRuntimeTests(unittest.TestCase):
         cached_market['BB3'] = current
 
         self.assertIs(validate_state_catalog_layout(raw), TEXAS_POLICY)
+        for policy in state_catalog.POLICIES:
+            other, _ = preview(policy.jurisdiction, 'Single')
+            other['Risk_Data']['Z2'] = state_catalog.NATIVE_SCHEMA
+            other['Market_Paths']['AL3'] = state_filing.BATCH_STATUS_FORMULA
+            other['Market_Paths']['BB3'] = '="native-risk-v6|"&BD5&BD6'
+            with self.subTest(state=policy.jurisdiction):
+                self.assertIs(validate_state_catalog_layout(other), policy)
+        refused, _ = preview('NV', 'Single')
+        refused['Risk_Data']['Z2'] = state_catalog.NATIVE_SCHEMA
+        refused['Market_Paths']['AL3'] = state_filing.BATCH_STATUS_FORMULA
+        with self.assertRaisesRegex(ScenarioError, 'Inputs!D136'):
+            validate_state_catalog_layout(refused)
         with self.assertRaises(ScenarioError):
             validate_state_filing_layout(raw)
         self.assertIs(_state_runtime_policy(raw, saved, native_market=True, with_state_filing=True,

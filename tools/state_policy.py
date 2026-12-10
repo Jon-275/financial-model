@@ -155,6 +155,30 @@ MISSOURI_POLICY = StatePolicy(
 
 _MULTI_STATE_POLICIES = {policy.jurisdiction: policy for policy in (CALIFORNIA_POLICY, FLORIDA_POLICY)}
 _ENGINE_POLICIES = {**_MULTI_STATE_POLICIES, TEXAS_POLICY.jurisdiction: TEXAS_POLICY}
+# Every state of the shared state tax table on Tax_Tables, in its column order (CA to MO).
+TABLE_POLICIES = (CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY, KANSAS_SHARED_POLICY, OREGON_SHARED_POLICY,
+                  MISSOURI_POLICY)
+_TABLE_POLICIES = {policy.jurisdiction: policy for policy in TABLE_POLICIES}
+# Where that table names each state (its header row) and the state's policy version (its first row).
+STATE_TABLE_HEADER_ROW = 282
+STATE_TABLE_VERSION_ROW = STATE_TABLE_HEADER_ROW + 1
+STATE_TABLE_COLUMNS = dict(zip(_TABLE_POLICIES, 'BCDEFG', strict=True))
+
+
+def state_table_code_cell(state: str) -> str:
+    """Return the table header cell that names ``state``, for example ``B282`` for CA."""
+    return f'{STATE_TABLE_COLUMNS[state]}{STATE_TABLE_HEADER_ROW}'
+
+
+def state_table_admission_note() -> str:
+    """Return the Inputs note that lists every state in the table."""
+    codes = tuple(_TABLE_POLICIES)
+    return f'Choose {", ".join(codes[:-1])} or {codes[-1]} for a full-year resident.'
+
+
+def state_table_version_cell(state: str) -> str:
+    """Return the table cell that holds ``state``'s policy version."""
+    return f'{STATE_TABLE_COLUMNS[state]}{STATE_TABLE_VERSION_ROW}'
 
 def native_suffix(california: StatePolicy = CALIFORNIA_POLICY) -> str:
     """Return the California identity tail of a native assumption record built for this policy."""
@@ -210,3 +234,8 @@ def resolve_multi_state_policy(jurisdiction: object, version: object) -> StatePo
 def resolve_engine_state_policy(jurisdiction: object, version: object) -> StatePolicy:
     """Resolve the exact policy for an independent tax quote."""
     return _resolve_policy(jurisdiction, version, _ENGINE_POLICIES)
+
+
+def resolve_table_state_policy(jurisdiction: object, version: object) -> StatePolicy:
+    """Resolve a state the shared state tax table lists, with the version the table names."""
+    return _resolve_policy(jurisdiction, version, _TABLE_POLICIES)

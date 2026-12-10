@@ -10,6 +10,7 @@ from openpyxl import Workbook
 import input_validation
 import model_plan
 import native_risk
+import state_catalog
 import state_tax_table
 from package_macro import _require_compatible_layout
 from risk_engine.scenario import (
@@ -26,12 +27,7 @@ def preview(state: str, profile: str) -> tuple[Workbook, Workbook]:
     raw = workbook(state, profile)
     saved = workbook(state, profile)
     for book in (raw, saved):
-        for address, value in (
-            ('B266', 'workbook-state-policy-v3'),
-            ('A270', 'State tax policy catalog'), ('B270', 'state-policy-catalog-v1'),
-            ('A271', 'State tax policy count'), ('B271', 3),
-            ('A272', 'Texas state tax policy version'), ('B272', 'tx-individual-v1'),
-        ):
+        for address, value in (('B266', 'workbook-state-policy-v3'), *state_catalog.MARKERS):
             book['Tax_Tables'][address] = value
         book['Risk_Data']['Z2'] = 'retirement-risk-state-catalog-preview-v1'
         book['Market_Paths']['AL3'] = 'This state preview can inspect trials. It cannot save market results.'
@@ -66,7 +62,7 @@ class TexasAnnualPreviewTests(unittest.TestCase):
         )
         cells = plan.cells
         self.assertEqual(cells['Tax_Tables']['B266'], 'workbook-state-policy-v3')
-        self.assertEqual(cells['Tax_Tables']['B271'], 3)
+        self.assertEqual(cells['Tax_Tables']['B271'], len(state_catalog.POLICIES))
         # The catalog prices every state from the shared table, so it admits the table's states.
         self.assertIn(state_tax_table.admitted('$B$136'), cells['Inputs']['B129'])
         for address in ('B270', 'B271', 'B272'):
@@ -104,7 +100,7 @@ class TexasAnnualPreviewTests(unittest.TestCase):
         """Classify a partial catalog by its identity rather than scratch values."""
         raw = workbook('FL', 'Single')
         raw['Tax_Tables']['A270'] = 'My note'
-        raw['Tax_Tables']['B271'] = 3
+        raw['Tax_Tables']['B271'] = len(state_catalog.POLICIES)
         self.assertFalse(workbook_has_state_catalog(raw))
         self.assertIs(validate_state_filing_layout(raw), FLORIDA_POLICY)
         raw['Tax_Tables']['A270'] = 'State tax policy catalog'
@@ -120,11 +116,11 @@ class TexasAnnualPreviewTests(unittest.TestCase):
         for view, sheet, address, value in (
             (0, 'Tax_Tables', 'B266', 'workbook-state-policy-v2'),
             (0, 'Tax_Tables', 'B270', None),
-            (0, 'Tax_Tables', 'B271', '3'),
-            (0, 'Tax_Tables', 'B272', '="tx-individual-v1"'),
-            (1, 'Tax_Tables', 'B272', 'tx-individual-v2'),
+            (0, 'Tax_Tables', 'B271', str(len(state_catalog.POLICIES))),
+            (0, 'Tax_Tables', 'B272', f'="{state_catalog.TABLE_STATES}"'),
+            (1, 'Tax_Tables', 'B272', 'CA,FL,TX'),
             (0, 'Inputs', 'D136', 'tx'),
-            (0, 'Inputs', 'D136', 'OR'),
+            (0, 'Inputs', 'D136', 'NV'),
             (0, 'Inputs', 'D136', '="TX"'),
             (1, 'Inputs', 'B128', 123),
             (1, 'Inputs', 'B136', 'FL'),

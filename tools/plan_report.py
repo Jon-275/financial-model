@@ -6,6 +6,7 @@ from openpyxl.utils.cell import absolute_coordinate
 
 import risk_presentation as risk
 import state_catalog
+import state_tax_table
 from filing_profile import PROFILE_ROW
 from state_policy import (
     CALIFORNIA_POLICY, FLORIDA_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
@@ -416,7 +417,10 @@ def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
         federal_only = florida
         if with_state_catalog:
             texas = f'EXACT({jurisdiction},"TX")'
-            texas_version = f'Tax_Tables!{absolute_coordinate(state_catalog.TEXAS_VERSION_CELL)}'
+            # The plain catalog keeps every state's version in the shared state tax table.
+            texas_cell = (state_catalog.TEXAS_VERSION_CELL if with_oregon_preview
+                          else state_tax_table.version_cell('TX'))
+            texas_version = f'Tax_Tables!{absolute_coordinate(texas_cell)}'
             version = f'IF({texas},{texas_version},{version})'
             caption = f'IF({texas},"No Texas individual income tax",{caption})'
             coverage = f'IF({texas},"US federal taxes • Texas resident",{coverage})'
