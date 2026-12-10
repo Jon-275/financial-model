@@ -38,15 +38,9 @@ If a run fails, read **Risk_Settings A44**, correct the issue and rerun. Editing
 
 ## Measured runtime
 
-The v1.6.0 Texas Single example took 19 min 56 sec for its 1,000-pair qualification run in Excel for Mac. This measurement ends before saving. [v1.6.0 Mac verification](development/state-expansion-plan.md#recovery-candidate-mac-qualification)
+The Texas Single example took 19 min 56 sec for its 1,000-pair qualification run in Excel for Mac. This measurement ends before saving. [Mac verification](development/state-expansion-plan.md#recovery-candidate-mac-qualification)
 
-These are the median times from three warm repeats on the released v1.0.0 workbook. The November 25, 2026 tests used a MacBook Pro with an M5 Pro chip, 24 GB RAM, macOS 26.7.3 and desktop Excel for Mac 16.115.2. Runtime depends on your Mac, plan and number of pairs. [Desktop timing evidence](development/desktop-verification.md#november-25-2026-mac-matrix)
-
-| Fictional test plan | Pairs | Median time |
-| --- | ---: | ---: |
-| Guided example through age 95 | 100 | 2 min 15 sec |
-| Guided example through age 95 | 1,000 | 18 min 29 sec |
-| Full-range test from age 0 through 125 | 1,000 | 41 min 49 sec |
+Runtime depends on your Mac, plan and number of pairs.
 
 ## Read the Summary
 

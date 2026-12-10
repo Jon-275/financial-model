@@ -28,8 +28,8 @@ Calculate actual tax and cash results for each candidate, including discontinuit
 ### T1. Introduce the contract with California parity
 
 The approved California v2 workbook and matching tagged report are public in
-[v1.1.0](https://github.com/Jon-275/financial-model/releases/tag/v1.1.0). The
-release tag, site downloads and previews match the pinned artifacts from
+v1.1.0. The
+site downloads and previews match the pinned artifacts from
 [`7ea4028`](https://github.com/Jon-275/financial-model/commit/7ea402802760b1b4f146b47a5f061a225e064a16).
 [Successful Pages deployment](https://github.com/Jon-275/financial-model/actions/runs/46186387802)
 

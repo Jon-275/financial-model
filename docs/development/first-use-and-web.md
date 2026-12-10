@@ -12,7 +12,7 @@ Recruit five people who have never used the planner. Include at least two occasi
 
 **Invitation draft.** Would you be willing to spend 20 minutes trying a fictional retirement workbook? We’re testing how easy it is to compare scenarios in Excel. You’ll use made-up figures, and we won’t ask for personal financial information. Please tell us whether you can use desktop Excel and whether you’d like accessibility accommodations. Participation is optional.
 
-Prepare a checksum-verified copy of the [fictional release workbook](https://github.com/Jon-275/financial-model/releases/tag/v1.0.0) for each session. Leave **Example plan** active. Generate a separate shortfall workbook from the matching repository checkout. Confirm both workbooks and the answer key in desktop Excel before the sessions. Use the shortfall workbook for the deterministic interpretation probe and the release `.xlsm` for the main and risk tasks. [Fixture runner](../../tests/xlsx_acceptance.py)
+Prepare a checksum-verified copy of the fictional release workbook for each session. Leave **Example plan** active. Generate a separate shortfall workbook from the matching repository checkout. Confirm both workbooks and the answer key in desktop Excel before the sessions. Use the shortfall workbook for the deterministic interpretation probe and the release `.xlsm` for the main and risk tasks. [Fixture runner](../../tests/xlsx_acceptance.py)
 
 ```sh
 python3 tests/xlsx_acceptance.py workbook/retirement-model.xlsm tests/phase2-fixtures.json \
@@ -37,11 +37,11 @@ Use the same stopping point in the staff walkthrough and all five sessions. Ask 
 
 On November 25, 2026, Excel for Mac 16.115.26112215 reproduced both retirement answers and marked the saved risk stale after switching scenarios. The separate fixture showed the $100 spending shortfall at age 55 in 2027 and an ending portfolio of $1,300. Windows remains unverified.
 
-The moderator tabletop rehearsal tested a pass at the five-minute cutoff and an assisted completion during the eight-minute follow-up. On November 26, 2026, the live product page linked to the workbook published in the v1.0.0 release. The download matched the release checksum. [Public product page](https://jon-275.github.io/financial-model/) · [Release and checksums](https://github.com/Jon-275/financial-model/releases/tag/v1.0.0)
+The moderator tabletop rehearsal tested a pass at the five-minute cutoff and an assisted completion during the eight-minute follow-up. On November 26, 2026, the live product page linked to the workbook published in the v1.0.0 release. The download matched the release checksum. [Public product page](https://jon-275.github.io/financial-model/)
 
 ### Freeze the acquisition route
 
-Use the archived v1.0.0 product page and its pinned guides for all baseline sessions. These commands check out the exact released source and build the landing page. Guide links use the fixed v1.0.0-compatible revision whose downloads point to the v1.0.0 release. Leave the test site running on the participant's Mac for the session.
+Use the archived v1.0.0 product page and its pinned guides for all baseline sessions. These commands check out the exact released source and build the landing page. Guide links use the fixed v1.0.0-compatible revision whose downloads point to the current release. Leave the test site running on the participant's Mac for the session.
 
 ```sh
 git worktree add --detach scratch/first-use-v1.0.0 6573e1e4bd86eb99bbce6678c6fdf9f575c2b681
@@ -54,7 +54,7 @@ repo = "https://github.com/Jon-275/financial-model"
 guide_revision = "e0eb4e6ab904512a7293f6196148b3538bc5990e"
 html = page.read_text(encoding="utf-8")
 html = html.replace(f"{repo}/blob/main/docs/", f"{repo}/blob/{guide_revision}/docs/")
-html = html.replace(f'{repo}/releases"', f'{repo}/releases/tag/v1.0.0"')
+html = html.replace(f'{repo}/releases"', f'{repo}/releases/latest"')
 page.write_text(html, encoding="utf-8")
 PYTHON
 (
