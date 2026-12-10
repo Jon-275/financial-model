@@ -1,0 +1,3 @@
+The Mac market runner refreshes each year's funding sources from the rows the workbook's formulas actually read. Packaging now reads the source bank's shape from Trial_Funding_Calc and writes it into the runner, instead of fixed rows (BE2:BE234, then 36 a year) that no longer matched multi-state builds (BE2:BE300, then 37 a year), where later trial years could read values left from another year.
+
+Each later cash year now links its own copy of any value that the first cash year does not read, instead of reading another later year's link. Multi-state candidates priced from the shared state tax table read Tax_Tables cells from year 93 on only; year 94 and later had read year 93's links, so a year's refresh missed rows it depended on.
