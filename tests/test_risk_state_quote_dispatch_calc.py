@@ -1,4 +1,8 @@
-"""Recalculate the dispatched state quote in LibreOffice: inactive states never reach a result."""
+"""Recalculate the dispatched state quote in LibreOffice: inactive states never reach a result.
+
+Each case is priced three ways: through the dispatch with Kansas worksheet facts, through
+the shared state tax table selected by the row's own index, and as the plain California quote.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +13,7 @@ from unittest import TestCase, skipUnless
 from author_model import author
 from state_quote_baseline import tax_cells
 from state_quote_slots import SLOTS, jurisdiction_index
+import state_tax_table
 from tax_policy import KansasWorksheetInputs, StateQuoteBuild, StateQuoteInputs, state_quote_v1
 from test_risk_oregon_candidate_worksheet import SOFFICE
 from workbook_recalc import recalculate
@@ -22,6 +27,8 @@ INPUTS = {'F': 'B', 'C': 'C', 'D': 'D', 'B': 'E', 'H': 'F', 'AD': 'G', 'K': 'H',
           'AE': 'J', 'AK': 'K', 'AI': 'L', 'OpeningCaLoss': 'M'}
 DISPATCHED = dict(zip(SLOTS.values(), ('N', 'O', 'P', 'Q', 'R', 'S'), strict=True))
 REFERENCE = dict(zip(SLOTS.values(), ('T', 'U', 'V', 'W', 'X', 'Y'), strict=True))
+TABLE = dict(zip(SLOTS.values(), ('AA', 'AB', 'AC', 'AD', 'AE', 'AF'), strict=True))
+INDEX = 'AG'
 BROKEN = '$Z$1'
 ZERO = 'Z2'
 CASES = (
@@ -70,9 +77,25 @@ def quote_cells() -> dict[str, object]:
         dispatched = state_quote_v1(StateQuoteInputs(resolve(DISPATCHED), StateQuoteBuild(
             True, kansas=broken_kansas(row), index=jurisdiction_index(f'A{row}'))))
         reference = state_quote_v1(StateQuoteInputs(resolve(REFERENCE)))
+        cells[f'{INDEX}{row}'] = '=' + jurisdiction_index(f'A{row}')
+        table = state_quote_v1(StateQuoteInputs(resolve(TABLE), StateQuoteBuild(True, index=f'${INDEX}${row}')))
         for key in SLOTS.values():
             cells[f'{DISPATCHED[key]}{row}'] = '=' + dispatched[key]
             cells[f'{REFERENCE[key]}{row}'] = '=' + reference[key]
+            cells[f'{TABLE[key]}{row}'] = '=' + table[key]
+    return cells
+
+
+def table_cells() -> dict[str, object]:
+    """Return Tax_Tables: the saved workbook's values, then the shared state tax table."""
+    cells = tax_cells()
+
+    def put(sheet: str, address: str, value: object, style: str) -> None:
+        """Keep one table cell."""
+        del sheet, style
+        cells[address] = value
+
+    state_tax_table.configure(put)
     return cells
 
 
@@ -82,7 +105,8 @@ class StateQuoteDispatchCalcTests(TestCase):
     def setUpClass(cls) -> None:
         """Recalculate every case once."""
         plan = {'order': ['Inputs', 'Tax_Tables', SHEET],
-                'cells': {'Inputs': {'B14': 0.03, 'B97': 1}, 'Tax_Tables': tax_cells(), SHEET: quote_cells()}}
+                'cells': {'Inputs': {'B14': 0.03, 'B97': 1, 'B136': 'CA'}, 'Tax_Tables': table_cells(),
+                          SHEET: quote_cells()}}
         with TemporaryDirectory(prefix='state-quote-dispatch-') as folder:
             directory = Path(folder)
             source, output = directory / 'quote.xlsx', directory / 'saved'
@@ -93,6 +117,8 @@ class StateQuoteDispatchCalcTests(TestCase):
                 sheet = book[SHEET]
                 cls.values = {(row, key): (sheet[f'{DISPATCHED[key]}{row}'].value, sheet[f'{REFERENCE[key]}{row}'].value)
                               for row in range(2, len(CASES) + 2) for key in SLOTS.values()}
+                cls.table = {(row, key): sheet[f'{TABLE[key]}{row}'].value
+                             for row in range(2, len(CASES) + 2) for key in SLOTS.values()}
 
     def cases(self, *states: str) -> list[int]:
         """Rows of the named jurisdictions."""
@@ -132,3 +158,35 @@ class StateQuoteDispatchCalcTests(TestCase):
             for key in SLOTS.values():
                 with self.subTest(row=row, key=key):
                     self.assertEqual(self.values[row, key][0], '#N/A')
+
+    def test_the_table_quote_prices_california_as_today(self) -> None:
+        """Read from California's table column, every California slot matches the plain quote."""
+        for row in self.cases('CA'):
+            for key in SLOTS.values():
+                with self.subTest(row=row, key=key):
+                    self.assertAlmostEqual(self.table[row, key], self.values[row, key][1], delta=1e-6)
+
+    def test_the_table_quote_gives_florida_and_texas_zeros(self) -> None:
+        """FL and TX owe nothing: their table column levies no income tax."""
+        for row in self.cases('FL', 'TX'):
+            for key in SLOTS.values():
+                with self.subTest(row=row, key=key):
+                    self.assertEqual(self.table[row, key], 0)
+
+    def test_the_table_quote_prices_missouri_and_oregon(self) -> None:
+        """A Missouri or Oregon row prices its AGI, taxable income and tax; the carry slots are zeros."""
+        for row in self.cases('MO', 'OR'):
+            for key in SLOTS.values():
+                with self.subTest(row=row, key=key):
+                    value = self.table[row, key]
+                    if key in ('AT', 'AS', 'CaAgi'):
+                        self.assertGreater(value, 0)
+                    elif key != 'CaExemptionCredit':
+                        self.assertEqual(value, 0)
+
+    def test_the_table_quote_refuses_unknown_jurisdictions(self) -> None:
+        """A lower-case, blank or unlisted state gives #N/A in every table-read slot."""
+        for row in self.cases('ca', '', 'NY'):
+            for key in SLOTS.values():
+                with self.subTest(row=row, key=key):
+                    self.assertEqual(self.table[row, key], '#N/A')

@@ -8,7 +8,9 @@ an inactive state's formulas and inputs cannot change a result. A state with no
 quote in this compile or year gives #N/A in every slot, never a zero tax. A state
 that has a quote declares the slots it does not use as ``0`` (Florida and Texas
 owe no income tax, so their quote is empty). A jurisdiction outside the list
-also gives #N/A.
+also gives #N/A. Without Kansas or Oregon worksheet facts the slots read the shared
+state tax table instead (``tax_policy._table_quote``): only state AGI and the California
+capital loss carry still CHOOSE by state.
 """
 
 from __future__ import annotations

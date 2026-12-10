@@ -1,6 +1,9 @@
 """Keep the workbook's state quote within one candidate calculation."""
 
 from dataclasses import fields
+from functools import cache
+from typing import Any
+import re
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -13,10 +16,12 @@ from oregon_state_quote import OregonWorksheetInputs
 from risk_engine.state_quote import CONTRACT, StateQuoteResult
 import model_plan
 import state_quote_slots
+import state_tax_table
 import tax_policy
 
 
 MULTI = tax_policy.StateQuoteBuild(multi_state=True)
+TABLE_CELL = re.compile(rf'{state_tax_table.SHEET}!\$([A-Z]+)\$\d+')
 
 
 def cell(key: str) -> str:
@@ -40,28 +45,68 @@ class StateQuoteContractTests(TestCase):
         self.assertEqual({key: formulas[key] for key in state_fields}, state_fields)
         self.assertIn('(Ref_AT)', formulas['AV'])
 
-    def test_every_state_slot_dispatches_on_one_index(self) -> None:
-        """Each state amount is CHOOSE(index, CA, FL, TX, KS, OR, MO); FL and TX are literal zeros.
+    def test_state_slots_read_the_selected_table_column(self) -> None:
+        """Taxable income, tax and the exemption credit are one formula for every state, read from column H.
 
-        Kansas, Oregon and Missouri price state AGI, taxable income and tax every year
-        from the household's own figures.
+        No state code and no CHOOSE: FL and TX come out 0 and an unknown state #N/A through
+        the table (proved in LibreOffice by test_risk_state_quote_dispatch_calc).
         """
         quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, MULTI))
 
         self.assertEqual(set(quote), set(state_quote_slots.SLOTS.values()))
-        for key, formula in quote.items():
+        for key in ('AS', 'AT', 'CaExemptionCredit'):
             with self.subTest(key=key):
-                index, *entries = choose_arguments(formula)
-                self.assertEqual(index, tax_policy.STATE_INDEX)
-                self.assertEqual(len(entries), len(state_quote_slots.DISPATCH_ORDER))
+                self.assertNotIn('CHOOSE(', quote[key])
+                self.assertNotIn('EXACT(', quote[key])
+                self.assertEqual({match[1] for match in TABLE_CELL.finditer(quote[key])}, {state_tax_table.SELECTED})
+        self.assertIn('(Ref_CaExemptionCredit)', quote['AT'])
+        self.assertIn('(Ref_AK)', quote['CaExemptionCredit'])
+
+    def test_only_agi_and_california_carry_stay_per_state(self) -> None:
+        """State AGI picks California's or Missouri's own AGI, else the generic one; the carry is California's."""
+        quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, MULTI))
+        index = f'{state_tax_table.SHEET}!${state_tax_table.INDEX_CELL[0]}${state_tax_table.INDEX_CELL[1:]}'
+        for key in ('CaAgi', 'CaCapitalIncome', 'ClosingCaLoss'):
+            with self.subTest(key=key):
+                first, *entries = choose_arguments(quote[key])
+                self.assertEqual(first, index)
                 by_state = dict(zip(state_quote_slots.DISPATCH_ORDER, entries, strict=True))
-                self.assertEqual([by_state[state] for state in ('FL', 'TX')], ['0'] * 2)
-                for state in ('KS', 'OR', 'MO'):
-                    self.assertEqual(by_state[state] == '0', key not in ('CaAgi', 'AS', 'AT'))
-                self.assertNotIn('EXACT', by_state['CA'])
+                if key == 'CaAgi':
+                    self.assertEqual(len({by_state[state] for state in ('FL', 'TX', 'KS', 'OR')}), 1)
+                    self.assertEqual(len(set(entries)), 3)
+                else:
+                    self.assertEqual([by_state[state] for state in state_quote_slots.DISPATCH_ORDER[1:]], ['0'] * 5)
         self.assertIn('(Ref_AE)', quote['ClosingCaLoss'])
         self.assertIn('(Ref_OpeningCaLoss)', quote['ClosingCaLoss'])
-        self.assertIn('(Ref_AK)', quote['CaExemptionCredit'])
+
+    def test_a_build_with_its_own_index_reads_that_state_column(self) -> None:
+        """A selector other than Inputs reads INDEX over the state columns, never the selected column H."""
+        index = state_quote_slots.jurisdiction_index('A2')
+        quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, tax_policy.StateQuoteBuild(
+            True, index=index)))
+        for key, formula in quote.items():
+            with self.subTest(key=key):
+                self.assertNotIn(f'!${state_tax_table.SELECTED}$', formula)
+                self.assertNotIn(f'${state_tax_table.INDEX_CELL[0]}${state_tax_table.INDEX_CELL[1:]}', formula)
+        self.assertIn(f'INDEX({state_tax_table.SHEET}!$B$', quote['AT'])
+        self.assertEqual(choose_arguments(quote['CaAgi'])[0], index)
+
+    def test_every_multi_state_build_writes_the_table(self) -> None:
+        """The slots read the table, so a multi-state build without the shared quote still writes it."""
+        for shared in (False, True):
+            written: dict[tuple[str, str], object] = {}
+
+            def put(sheet: str, address: str, value: object, style: str) -> None:
+                """Keep each authored cell."""
+                written[sheet, address] = value
+
+            flags = dict(with_state_filing=True, with_state_catalog=True, with_oregon_preview=True) if shared else {}
+            tax_policy.configure_workbook_state_policy(put, with_single_filing_profile=True,
+                                                      with_multi_state_policy=True, with_shared_quote=shared, **flags)
+            with self.subTest(shared=shared):
+                self.assertIn((state_tax_table.SHEET, state_tax_table.INDEX_CELL), written)
+                rows = state_tax_table.row_numbers()
+                self.assertIn((state_tax_table.SHEET, f'{state_tax_table.SELECTED}{rows["Surtax rate"]}'), written)
 
     def test_states_without_a_quote_are_named(self) -> None:
         """Every dispatch state now has a quote, so no state is named as unquoted."""
@@ -93,7 +138,7 @@ class StateQuoteContractTests(TestCase):
         self.assertTrue(quote['AT'].startswith('CHOOSE(IF(EXACT(A2,"CA"),1,'))
 
     def test_every_quoted_state_comes_from_the_registry(self) -> None:
-        """The registry is the one place a state joins the dispatch; its entry lands in that state's slot."""
+        """In a preview build the registry is where a state joins the dispatch; its entry lands in its slot."""
         self.assertLessEqual(set(tax_policy.STATE_ENTRIES), set(state_quote_slots.DISPATCH_ORDER) - {'CA'})
 
         def priced(build: tax_policy.StateQuoteBuild, ref: object, p: object, single: str) -> dict[str, str]:
@@ -101,7 +146,8 @@ class StateQuoteContractTests(TestCase):
             return {'AT': '7'}
 
         with patch.dict(tax_policy.STATE_ENTRIES, {'TX': priced}):
-            quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, MULTI))
+            quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, tax_policy.StateQuoteBuild(
+                True, kansas=kansas_facts())))
         for key, formula in quote.items():
             with self.subTest(key=key):
                 by_state = dict(zip(state_quote_slots.DISPATCH_ORDER, choose_arguments(formula)[1:], strict=True))
@@ -109,20 +155,23 @@ class StateQuoteContractTests(TestCase):
 
     def test_kansas_facts_fill_only_the_kansas_slots(self) -> None:
         """A build with Kansas facts prices KS taxable income and tax; other states keep their entries."""
-        kansas = tax_policy.KansasWorksheetInputs(
-            jurisdiction=tax_policy._STATE, policy_version='PV', full_year_residence='R', standard_deduction='SD',
-            matching_capital_basis='B', supported_items='S', exempt_retirement='ER', us_obligation_interest='US',
-            non_kansas_municipal_interest='MU', kpers_contributions='KP', planning_year=2027, with_state_columns=True)
-        plain = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, MULTI))
-        quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(
-            cell, tax_policy.StateQuoteBuild(True, kansas=kansas)))
+        build = tax_policy.StateQuoteBuild(True, kansas=kansas_facts())
+        quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, build))
+        california = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell))
+
+        def p(key: str) -> str:
+            """Resolve a key as the quote does."""
+            return f'({cell(key)})'
+
+        others = {code: entry(build, cell, p, f'{p("F")}="Single"')
+                  for code, entry in tax_policy.STATE_ENTRIES.items() if code != 'KS'}
         for key in quote:
             with self.subTest(key=key):
                 with_kansas = dict(zip(state_quote_slots.DISPATCH_ORDER, choose_arguments(quote[key])[1:], strict=True))
-                without = dict(zip(state_quote_slots.DISPATCH_ORDER, choose_arguments(plain[key])[1:], strict=True))
                 self.assertEqual(with_kansas['KS'] != '0', key in ('AS', 'AT'))
-                self.assertEqual({k: v for k, v in with_kansas.items() if k != 'KS'},
-                                 {k: v for k, v in without.items() if k != 'KS'})
+                expected = {'CA': california[key], 'FL': '0', 'TX': '0'} | {
+                    code: (formulas or {}).get(key, '0') for code, formulas in others.items()}
+                self.assertEqual({code: entry for code, entry in with_kansas.items() if code != 'KS'}, expected)
 
     def test_long_or_deep_formulas_are_refused(self) -> None:
         """The compiler stops at 6,000 characters or 64 nested levels, below Excel's limits."""
@@ -135,25 +184,65 @@ class StateQuoteContractTests(TestCase):
 
     def test_the_written_cell_formula_is_checked(self) -> None:
         """The limits apply to each candidate cell as written, after its probe and stage guards."""
-        checked: list[tuple[str, str]] = []
-        limits = state_quote_slots.check_formula_limits
-
-        def record(key: str, formula: str) -> None:
-            """Keep each checked formula, then apply the real limits."""
-            checked.append((key, formula))
-            limits(key, formula)
-
-        root = Path(__file__).resolve().parents[1]
-        with TemporaryDirectory(prefix='state-quote-limits-') as folder:
-            argv = ['model_plan.py', '--test-ordered-six-state-retirement-native-source',
-                    str(root / 'workbook' / 'build-template.xlsx'), str(Path(folder) / 'plan.json')]
-            with patch.object(sys, 'argv', argv), patch.object(state_quote_slots, 'check_formula_limits', record):
-                model_plan.main()
+        checked, _ = release_compile()
         self.assertIn('AT', {key for key, _ in checked})
         for key, formula in checked:
             with self.subTest(key=key):
                 self.assertTrue(formula.startswith('=IF('), formula[:80])
                 self.assertIn('ROW()<>', formula)
+
+    def test_release_state_slots_hold_no_state_amounts(self) -> None:
+        """Every table-read state slot the release compiles holds only 0, 1, 2, 100 and years.
+
+        California's capital carry slots are left out: they keep the federal capital loss
+        limit. Preview builds (Kansas or Oregon worksheet facts) keep their own entries.
+        """
+        _, quotes = release_compile()
+        self.assertTrue(quotes)
+        number = re.compile(r'(?<![A-Za-z_$\d.])\d+(\.\d+)?([Ee][+-]?\d+)?')
+        reference = re.compile(r"('[^']+'|[A-Za-z_]+)!\$?[A-Z]{1,3}\$?\d+(:\$?[A-Z]{1,3}\$?\d+)?")
+        literals = {(key, match[0]) for quote in quotes for key in ('CaAgi', 'AS', 'AT', 'CaExemptionCredit')
+                    for match in number.finditer(reference.sub('', quote[key]))}
+        for key, literal in literals:
+            with self.subTest(key=key, literal=literal):
+                value = float(literal)
+                self.assertTrue(value in (0, 1, 2, 100) or (value.is_integer() and 2000 <= value <= 2200))
+
+
+@cache
+def release_compile() -> tuple[list[tuple[str, str]], list[dict[str, str]]]:
+    """Compile the release plan once; return each checked candidate formula and each table-read quote."""
+    checked: list[tuple[str, str]] = []
+    quotes: list[dict[str, str]] = []
+    limits, table_quote = state_quote_slots.check_formula_limits, tax_policy._table_quote
+
+    def record(key: str, formula: str) -> None:
+        """Keep each checked formula, then apply the real limits."""
+        checked.append((key, formula))
+        limits(key, formula)
+
+    def kept(*args: Any) -> dict[str, str]:
+        """Keep each table-read quote as authored."""
+        quote = table_quote(*args)
+        quotes.append(dict(quote))  # The caller pops the slots it places.
+        return quote
+
+    root = Path(__file__).resolve().parents[1]
+    with TemporaryDirectory(prefix='state-quote-limits-') as folder:
+        argv = ['model_plan.py', '--test-ordered-six-state-retirement-native-source',
+                str(root / 'workbook' / 'build-template.xlsx'), str(Path(folder) / 'plan.json')]
+        with (patch.object(sys, 'argv', argv), patch.object(state_quote_slots, 'check_formula_limits', record),
+              patch.object(tax_policy, '_table_quote', kept)):
+            model_plan.main()
+    return checked, quotes
+
+
+def kansas_facts() -> tax_policy.KansasWorksheetInputs:
+    """Symbolic Kansas worksheet facts for a preview build."""
+    return tax_policy.KansasWorksheetInputs(
+        jurisdiction=tax_policy._STATE, policy_version='PV', full_year_residence='R', standard_deduction='SD',
+        matching_capital_basis='B', supported_items='S', exempt_retirement='ER', us_obligation_interest='US',
+        non_kansas_municipal_interest='MU', kpers_contributions='KP', planning_year=2027, with_state_columns=True)
 
 
 def choose_arguments(formula: str) -> list[str]:
