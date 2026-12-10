@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from openpyxl.formula.tokenizer import Tokenizer
 from openpyxl.formula.translate import Translator
-from openpyxl.utils.cell import get_column_letter
+from openpyxl.utils.cell import column_index_from_string, get_column_letter
 
 import funding_search
 import healthcare
@@ -22,6 +22,11 @@ FIRST_YEAR = 6
 LAST_YEAR = 4 + ANNUAL_CAPACITY
 DRAW_STEP = .01
 CONVERGENCE = .005
+# The solver's scratch, best-margin and short-draw columns hold the year's three withdrawal
+# breakpoints on the witness row; the column after them reports the disposition.
+_SCRATCH = column_index_from_string(funding_search.detail_column(get_column_letter(27 + len(tax_policy.EXTRA_HEADERS))))
+BREAKPOINT_COLUMNS = tuple(get_column_letter(_SCRATCH + offset) for offset in range(3))
+REPORT_COLUMN = get_column_letter(_SCRATCH + 3)
 
 
 def _unguarded(formula: str, condition: str) -> str:
@@ -64,9 +69,9 @@ def _quote_template() -> dict[str, str]:
         recorded[funding_search.detail_address(f'{column}{row}')], candidate_guard
     ) for name, column in columns.items() if name != 'FundingStatus'}
 
-    scratch = funding_search.detail_column(get_column_letter(27 + len(tax_policy.EXTRA_HEADERS)))
+    scratch = BREAKPOINT_COLUMNS[0]
     aliases = {}
-    for offset, destination in enumerate(('AM', 'AN', 'AO'), 1):
+    for offset, destination in enumerate(BREAKPOINT_COLUMNS, 1):
         origin = f'{scratch}{row + offset}'
         candidates[destination] = _unguarded(recorded[origin], 'TRUE()')
         aliases[f'${scratch}${row + offset}'] = f'${destination}{row}'
@@ -86,7 +91,7 @@ def witness_formulas(rows: Iterable[int] = range(FIRST_YEAR, LAST_YEAR + 1)) -> 
 
     Supply A with the claimed funding status, B with the gross requested draw,
     and C with the independently established allowed conversion branch (0/1).
-    The caller refreshes direct annual inputs before computing the quote. AP
+    The caller refreshes direct annual inputs before computing the quote. AS
     reports a counterexample or leaves the claim open for independent checks.
     """
     output = {}
@@ -106,7 +111,7 @@ def witness_formulas(rows: Iterable[int] = range(FIRST_YEAR, LAST_YEAR + 1)) -> 
         output[f'D{row}'] = f'=IFERROR(IF({guard},{lower},""),"")'
         output[f'G{row}'] = f'=IF(ISNUMBER($D{row}),{mode},"")'
         feasible = f'AND(ISNUMBER($D{row}),ISNUMBER($Z{row}),$Z{row}>{CONVERGENCE})'
-        output[f'AP{row}'] = (f'=IFERROR(IF({active},IF(EXACT({status},"Unfunded"),"grid-required",'
+        output[f'{REPORT_COLUMN}{row}'] = (f'=IFERROR(IF({active},IF(EXACT({status},"Unfunded"),"grid-required",'
                              f'IF({feasible},"earlier-feasible","inconclusive")),""),"inconclusive")')
     return output
 

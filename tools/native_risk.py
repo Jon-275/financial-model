@@ -478,7 +478,7 @@ def _bind_annual(m: ModuleType, *, with_single_native_profile: bool = False) -> 
     for source,target in MODEL_SHEETS.items():
         if source=='Inputs':continue
         if source=='Funding_Calc':
-            m.put(target,'AR1','Market trial withdrawal calculation','detail_title')
+            m.put(target,'BF1','Market trial withdrawal calculation','detail_title')
         else:
             m.put(target,'A1',f'Market trial — {source.replace("_"," ").lower()}','detail_title')
             m.put(target,'A2','Choose a trial on Risk_Trials. Amounts use that trial’s future dollars.','report_caption')

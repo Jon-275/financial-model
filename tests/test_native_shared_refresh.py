@@ -45,7 +45,7 @@ class NativeSharedRefreshTests(TestCase):
         self.assertEqual(set(contract.slots), set(range(6, 131)))
         self.assertEqual((first.first_row, first.last_row), (2, 124))
         self.assertEqual((next_slot.first_row, next_slot.last_row), (125, 247))
-        self.assertEqual((first.solver_width, final.solver_width), (79, 41))
+        self.assertEqual((first.solver_width, final.solver_width), (79, 44))
         self.assertEqual([(slot.bank_first, slot.bank_last) for slot in (first, next_slot, wide_tail, narrow_head, final)],
                          [(2, 372), (373, 464), (8193, 8284), (8285, 8321), (9654, 9690)])
         self.assertTrue(set(range(243, 247)) <= first.source_rows)

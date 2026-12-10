@@ -53,7 +53,12 @@ class StateQuoteRequest:
 
 @dataclass(frozen=True, slots=True)
 class StateQuoteResult:
-    """State amounts for one candidate. ``closing_state_loss`` is posted only on settlement."""
+    """State amounts for one candidate. ``closing_state_loss`` is posted only on settlement.
+
+    The return's steps follow the workbook's step columns: taxable income is state AGI less
+    ``state_deduction`` and ``federal_tax_subtraction``, and tax is ``tax_before_credit``
+    less the exemption credit, never below 0.
+    """
 
     state_agi: float
     capital_income: float
@@ -62,6 +67,9 @@ class StateQuoteResult:
     income_tax: float
     payroll: float
     closing_state_loss: float
+    state_deduction: float = 0.0
+    federal_tax_subtraction: float = 0.0
+    tax_before_credit: float = 0.0
     kansas: KansasTaxQuote | None = None
 
 
@@ -198,14 +206,14 @@ class CaliforniaQuote:
             credit = self.credit_count * max(0.0, self.credit - self.credit_reduction * steps)
         else:
             credit = float(sum(self.exemption.credit(Decimal(str(request.federal_agi)))))
-        tax = max(
-            0.0,
-            self.brackets.tax(taxable) + max(0.0, taxable - self.surtax_threshold) * self.surtax_rate - credit,
-        ) if taxable else 0.0
+        before_credit = (self.brackets.tax(taxable) + max(0.0, taxable - self.surtax_threshold) * self.surtax_rate
+                         if taxable else 0.0)
+        tax = max(0.0, before_credit - credit) if taxable else 0.0
         payroll = request.sdi if self.sdi_rate is not None else 0.0
         closing = (_closing_loss(request.realized_gain, request.opening_state_loss, capital, agi, self.deduction)
                    if detail else 0.0)
-        return StateQuoteResult(agi, capital, taxable, credit, tax, payroll, closing)
+        return StateQuoteResult(agi, capital, taxable, credit, tax, payroll, closing,
+                                state_deduction=self.deduction, tax_before_credit=before_credit)
 
     def search_boundaries(self) -> SearchBoundaries | LegacyGrid:
         """The dated Form 540 credit steps; a forecast year keeps the workbook's grid search."""
@@ -264,7 +272,8 @@ class KansasQuote:
             federal_exempt_non_kansas_municipal_interest=facts.federal_exempt_non_kansas_municipal_interest,
             federal_excluded_kpers_contributions=facts.federal_excluded_kpers_contributions,
         ))
-        return StateQuoteResult(0.0, 0.0, 0.0, 0.0, quote.income_tax, 0.0, 0.0, kansas=quote)
+        return StateQuoteResult(0.0, 0.0, 0.0, 0.0, quote.income_tax, 0.0, 0.0,
+                                tax_before_credit=quote.income_tax, kansas=quote)
 
     def search_boundaries(self) -> SearchBoundaries | LegacyGrid:
         """Kansas has kinks but no steps; keep the released grid search."""

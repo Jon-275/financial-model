@@ -89,6 +89,21 @@ class StateQuoteContractTests(TestCase):
             self.assertFalse(quote.charges_state_tax)
             self.assertIsInstance(quote.search_boundaries(), LegacyGrid)
 
+    def test_every_quote_reports_its_return_steps(self) -> None:
+        """Taxable income and tax follow from the steps the workbook shows; FL and TX steps are 0."""
+        for state, quote in self.quotes().items():
+            result = quote.price(request(kansas=self.kansas_facts if state == 'KS' else None), detail=False)
+            with self.subTest(state=state):
+                self.assertEqual(result.income_tax, max(0.0, result.tax_before_credit - result.exemption_credit))
+                if state == 'CA':
+                    self.assertEqual(result.state_deduction, quote.deduction)
+                    self.assertEqual(result.taxable, max(0.0, result.state_agi - (
+                        result.state_deduction + result.federal_tax_subtraction)))
+                    self.assertGreater(result.tax_before_credit, result.income_tax)
+                if state in ('FL', 'TX'):
+                    self.assertEqual((result.state_deduction, result.federal_tax_subtraction,
+                                      result.tax_before_credit), (0.0, 0.0, 0.0))
+
     def test_kansas_facts_belong_only_to_kansas(self) -> None:
         """Kansas facts are refused elsewhere, and Kansas refuses a request without them."""
         for state in ('CA', 'FL', 'TX'):

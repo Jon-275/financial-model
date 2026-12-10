@@ -31,7 +31,7 @@ BASE_COLUMNS = {'V':'E','W':'F','Y':'G','AA':'H','AE':'I','AD':'J','AH':'K','AI'
 BASE_HEADERS = ['Requested draw','Lower draw','Upper draw','Allow conversion','Taxable draw','Traditional draw',
                 'Roth draw','Conversion','Realized gain or loss','Ordinary before Social Security','Provisional income',
                 'Taxable Social Security','Ordinary income','Adjusted gross income','Ordinary taxable','Federal ordinary',
-                'Federal gains','Investment income tax','AMT','California taxable','California tax','Current tax',
+                'Federal gains','Investment income tax','AMT','State taxable income','State income tax','Current tax',
                 'Funding margin','ACA MAGI','Premium credit','Funding status']
 
 def _extra_headers(tax: ModuleType, kansas_2027: bool) -> dict[str, str]:
@@ -78,9 +78,9 @@ def headers(m, sheet: str, tax: ModuleType, *, with_oregon_preview: bool = False
     """Label the result columns for the selected funding mode."""
     if with_oregon_preview and kansas_2027:
         raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
-    base = [name.replace('California', 'State') for name in BASE_HEADERS] if with_oregon_preview else BASE_HEADERS
+    base = BASE_HEADERS
     if with_kansas_state_columns:
-        base = [name.replace('California taxable', 'Kansas taxable income').replace('California tax', 'Kansas income tax')
+        base = [name.replace('State taxable income', 'Kansas taxable income').replace('State income tax', 'Kansas income tax')
                 for name in base]
     guide_space = [''] if kansas_2027 else []
     m.row(sheet, 1, ['Year', 'Age', 'Calculation step', *base, *_extra_headers(tax, kansas_2027).values(),
@@ -151,7 +151,7 @@ def emit(m,sheet,first,c,request,tax,health,*,quote=None, with_oregon_preview=Fa
            f'AND({p("E")}<>"Working",{p("R")}=0,IF(Inputs!$B$97=1,{p("C")},{p("D")})<=Inputs!$B$50)')
     control=first+2*GRID
     search=control+1; final=first+ROWS-1
-    # The shorter Kansas previews put quote details before the shared workbook guide in AR.
+    # The shorter Kansas previews keep one blank column after their quote details.
     scratch_start=27+extra_count+int(with_kansas_details)
     scratch=L(scratch_start)
     best=L(scratch_start+1)

@@ -12,14 +12,14 @@ TABLE_GUIDES = {
         'The source values use opening-year dollars. Chart values follow the Dollar view.',
         'Each modeled year has one row, including the opening year.',
     ), 'Summary!B3'),
-    'Funding_Calc': ('AR', 'Withdrawal calculation', (
+    'Funding_Calc': ('BF', 'Withdrawal calculation', (
         'The model tries different withdrawal amounts each year.',
         'A trial includes the tax and Marketplace credit it would produce.',
         'Skipped means the model did not need that trial. See Selected draw for the result.',
         'Cash_Flow shows the chosen result for each year.',
         'Linked sources begin in BD. Clear the trial filter to inspect every source row.',
     ), 'Cash_Flow!A1'),
-    'Targeting_Calc': ('AR', 'Conversion calculation', (
+    'Targeting_Calc': ('BF', 'Conversion calculation', (
         'These are the withdrawal and tax trials for one retirement year.',
         'Each run uses the same starting balances and tests a different conversion.',
         'Skipped means the model did not need that trial. The last column identifies the conversion request.',
