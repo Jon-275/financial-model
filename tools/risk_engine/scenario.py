@@ -849,8 +849,12 @@ def _validate_assumptions(inputs: Mapping[int, Cell]) -> None:
     start = integer(8, 0, 125)
     end = integer(53, start, 125)
     _matches(inputs[70], end - start + 1, 'Inputs!B70')
-    for row in (9, 10, 45, 50, 67, 87, 88, input_order.SPOUSE_MARKETPLACE_START_ROW):
+    for row in (9, 10, 45, 50, 67, 87, 88):
         integer(row, 0, 125)
+    # Like the workbook's healthcare check, judge the spouse credit start age only for a
+    # two-person plan with detailed healthcare; elsewhere the field is unused.
+    if inputs.get(101) == 1 and inputs.get(PROFILE_ROW) != 'Single':
+        integer(input_order.SPOUSE_MARKETPLACE_START_ROW, 0, 125)
     for row in (54, 58):
         if inputs[row] != 999:
             integer(row, 0, 125)

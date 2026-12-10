@@ -13,6 +13,8 @@ from lxml import etree as ET
 import healthcare
 import input_order
 import input_validation
+from filing_profile import PROFILE_ROW
+from risk_engine.scenario import ScenarioError, _validate_assumptions
 from risk_engine.tax import TaxTables
 from shared_state_baseline import SOFFICE, SPEC, build_source, worker_count
 from state_policy import TEXAS_POLICY
@@ -59,7 +61,7 @@ class SpouseStartLayoutTests(TestCase):
         self.assertIn(healthcare.SPOUSE_START_CHECK, joint)
 
 
-def _overrides(case: str, start: int | None) -> dict[str, dict[str, object]]:
+def _overrides(case: str, start: float | None) -> dict[str, dict[str, object]]:
     """Use a release-spec household with Marketplace credits and the given spouse start age."""
     logical = {sheet: dict(cells) for sheet, cells in json.loads(SPEC.read_text())['cases'][case]['overrides'].items()
                if sheet != 'State Details'}
@@ -88,7 +90,7 @@ class SpouseStartCalculationTests(TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Build the plain engine once and calculate Joint and Single with and without the start age."""
-        cases = {f'{case}-{start}': (case, start) for case in ('or-joint', 'or-single') for start in (None, 64)}
+        cases = {f'{case}-{start}': (case, start) for case in ('or-joint', 'or-single') for start in (None, 64, 126.5)}
         with TemporaryDirectory(prefix='spouse-marketplace-') as temporary:
             directory = Path(temporary)
             source = build_source(directory / 'build', PLAIN)
@@ -114,6 +116,8 @@ class SpouseStartCalculationTests(TestCase):
     def test_credit_matches_the_python_twin(self) -> None:
         """The engine's premium credit equals the sheet credit in each Marketplace year."""
         for name, values in self.values.items():
+            if name.endswith('-126.5'):
+                continue
             health = values['Healthcare']
             tables = TaxTables.from_cells(values['Tax_Tables'], state_policy=TEXAS_POLICY)
             for row in (6, 7):
@@ -144,3 +148,15 @@ class SpouseStartCalculationTests(TestCase):
                 self.assertIn(blank.get(f'BB{row}'), ('', None))
                 self.assertEqual(later[f'BB{row}'], 64)
                 self.assertNotEqual(blank['BB3'], later['BB3'])
+
+    def test_reader_judges_the_start_age_only_where_the_workbook_does(self) -> None:
+        """An invalid age in an unused Single field passes both checks; a Joint plan fails both."""
+        self.assertEqual(self.values['or-single-126.5']['Inputs']['B125'], 'OK')
+        self.assertNotEqual(self.values['or-joint-126.5']['Inputs']['B125'], 'OK')
+        cells = self.values['or-single-126.5']['Inputs']
+        inputs = {int(address[1:]): value for address, value in cells.items()
+                  if address[0] == 'B' and address[1:].isdigit()}
+        self.assertEqual((inputs[PROFILE_ROW], inputs[101], inputs[ROW]), ('Single', 1, 126.5))
+        _validate_assumptions(inputs)
+        with self.assertRaisesRegex(ScenarioError, f'Inputs!B{ROW}'):
+            _validate_assumptions({**inputs, PROFILE_ROW: 'Joint'})
