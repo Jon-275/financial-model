@@ -47,18 +47,19 @@ class StateCatalogPreflightTests(unittest.TestCase):
     def test_all_earlier_runner_sources_are_byte_for_byte_unchanged(self) -> None:
         """Pin the five generated sources from before the catalog was added."""
         for mode, expected in (
-            (None, '9ec31c0438f0661829d865b3587d6d0d6aa9996d13a730d3a58eddd0116ec78c'),
-            ('state_policy_preflight', '71d4f2ea8300c4992082f3b5b938c1cf9285ae63d29a42312f89aa2e25ba1b97'),
-            ('filing_candidate', '41cb8f315c11fbe45fecfa55fddde9ead51983c088adc6700074b37cf1b70735'),
-            ('multi_state_preflight', '4e15f3447fe40dc73f405411fe5a772607ed5594133d6b5645fecac9b384dfd1'),
-            ('state_filing_preflight', '9a76e49ef544a68055930e51efbc81985ec22e1e638562723310a4cd14f98278'),
+            (None, 'd9e1750084905f4f44a55c85504640a060d1e81880dfad206ea3e7af3d1776e1'),
+            ('state_policy_preflight', '67d6af9e24d10efdce1a93ba74158230c139743e90091ecb7aae5c5d52ddd8ba'),
+            ('filing_candidate', '411fed38f5277f04982bbe80583dcb457d8ea3c781e5a1c5f4d49751553d5ba8'),
+            ('multi_state_preflight', '05711d89727a8311468cd668e2cebcf0bdf25c38777263ce8d69fc555f9a28b0'),
+            ('state_filing_preflight', 'c75c88429fce494ad9bad2c0b9d86a06fe55b2305417e78f2ecfdadc89aec2a6'),
         ):
             with self.subTest(mode=mode):
                 args = {} if mode in (None, 'state_policy_preflight') else {mode: True}
                 code = _runner_source(mode == 'state_policy_preflight', None, **args)
                 # Pinned when California was ca-individual-v1; only that literal has moved since. The multi-state
                 # sources now keep the placeholder funding refresh rows; packaging fits them to the workbook's bank.
-                # The state step columns widened the per-year solver range from A:AO to A:AR; nothing else changed.
+                # The state step columns widened the per-year solver range from A:AO to A:AR, and the year's state
+                # amounts made it A:AS after a CC:CD calculation, with a blank check of CD in inactive years.
                 self.assertEqual(sha256(runner_for(code, CALIFORNIA_POLICY_V1).encode('ascii')).hexdigest(), expected)
 
     def test_package_requires_dedicated_flag_and_raw_pairing(self) -> None:

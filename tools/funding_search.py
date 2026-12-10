@@ -98,7 +98,7 @@ def year_amounts(m: ModuleType, sheet: str, first: int, c: dict[str, Any], quote
     for name, formula in tax.year_amounts(c['p'], quote, amounts).items():
         row = amounts.row(name)
         m.put(sheet, f'{YEAR_LABEL_COLUMN}{row}', name, 'label')
-        value = m.source_cache.localize(sheet, _detail_formula(f'IF({c["active"]},{formula},"")'))
+        value = m.source_cache.localize(sheet, _detail_formula(f'IF({c["active"]},{formula},"")'), first)
         state_quote_slots.check_formula_limits(name, value, state_quote_slots.MAX_AMOUNT_LENGTH)
         m.put(sheet, f'{YEAR_VALUE_COLUMN}{row}', value, 'decimal' if 'factor' in name.lower() else 'cents')
     return amounts
