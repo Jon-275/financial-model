@@ -25,7 +25,7 @@ PINNED_INPUT_CONTENT_SHA256S = frozenset({
 })
 SHEET = 'Trial_Checks'
 OFFSET = 52
-BANK = (53, FIRST_YEAR, 94, LAST_YEAR)
+BANK = (53, FIRST_YEAR, 97, LAST_YEAR)  # BA:CS; the witness report moved from AP to AS
 CELL = re.compile(r'(\$?)([A-Z]{1,3})(\$?[1-9][0-9]*)')
 
 
@@ -39,7 +39,7 @@ def _shift_address(address: str) -> str:
 
 
 def shift_formula(formula: str) -> str:
-    """Move local proof cells to BA:CP without changing live qualified references."""
+    """Move local proof cells to BA:CS without changing live qualified references."""
     tokens = Tokenizer(formula)
     for token in tokens.items:
         if token.type == 'OPERAND' and token.subtype == 'RANGE' and '!' not in token.value:

@@ -22,7 +22,7 @@ def fixture(path: Path, *, overlap: bool = False) -> str:
     checks.title = 'Trial_Checks'
     checks['A1'] = 'Unrelated checks'
     checks['BA5'] = 'Before annual rows'
-    checks['CQ6'] = 'Beyond the proof bank'
+    checks['CT6'] = 'Beyond the proof bank'
     for row in range(6, 131):
         checks[f'Y{row}'] = '=1+1'
     if overlap:
@@ -38,7 +38,8 @@ class NativeFundingProofPackageTests(unittest.TestCase):
     def test_complete_bank_shape_and_live_claim_mapping(self) -> None:
         """Bind the first, canary and last year to the actual selected solver rows."""
         formulas = bank_formulas()
-        self.assertEqual(len(formulas), 125 * 39)
+        # 42 witness cells per year since the three state step columns joined the candidate quote.
+        self.assertEqual(len(formulas), 125 * 42)
         for row, selected in ((6, 124), (126, 14884), (130, 15376)):
             with self.subTest(row=row):
                 self.assertIn(f'Trial_Funding_Calc!$AC${selected}', formulas[f'BA{row}'])
@@ -49,7 +50,7 @@ class NativeFundingProofPackageTests(unittest.TestCase):
                 self.assertIn(',0,""),"")', formulas[f'BC{row}'])
                 self.assertIn(f'SUM(BH{row}:BJ{row})', formulas[f'BZ{row}'])
                 self.assertIn(f'Trial_Cash_Flow!$AB{row}', formulas[f'BZ{row}'])
-                self.assertIn(f'$BZ{row}>0.005', formulas[f'CP{row}'])
+                self.assertIn(f'$BZ{row}>0.005', formulas[f'CS{row}'])
                 self.assertNotIn(f'BE{row}', formulas)
                 self.assertNotIn(f'BF{row}', formulas)
                 self.assertNotIn(f'CC{row}', formulas)
@@ -81,7 +82,7 @@ class NativeFundingProofPackageTests(unittest.TestCase):
                     self.assertEqual(before.namelist(), after.namelist())
                     self.assertEqual([key for key in before.namelist() if before.read(key) != after.read(key)], [part])
                     sheet = _read_xml_part(after, part, worksheet=True)
-                    self.assertEqual(sheet.find(X + 'dimension').get('ref'), 'A1:CQ130')
+                    self.assertEqual(sheet.find(X + 'dimension').get('ref'), 'A1:CT130')
                     formulas = {cell.get('r'): cell.findtext(X + 'f') for cell in sheet.iter(X + 'c')}
                     self.assertEqual(formulas['Y126'], '1+1')
                     self.assertEqual(formulas['BZ126'], bank_formulas()['BZ126'][1:])
