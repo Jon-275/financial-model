@@ -1,11 +1,14 @@
 """Link solver source values once so trial rows can share local formulas."""
 
 from collections import defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass
 from decimal import Decimal
 from math import isfinite
+import re
 
 from openpyxl.formula.tokenizer import Tokenizer
-from openpyxl.utils.cell import get_column_letter, range_boundaries
+from openpyxl.utils.cell import coordinate_from_string, get_column_letter, range_boundaries
 
 
 REFERENCE_FUNCTIONS = {
@@ -14,6 +17,7 @@ REFERENCE_FUNCTIONS = {
     'ISNUMBER', 'ISREF', 'ISTEXT', 'OFFSET', 'ROW', 'ROWS',
 }
 VALUE_COLUMN = 57
+_BANK_REFERENCE = re.compile(r'\$BE\$(\d+)(?::\$[A-Z]{1,3}\$(\d+))?')
 
 
 def literal_comparisons(reference: str, expected: str | int | Decimal) -> tuple[str, str]:
@@ -84,3 +88,54 @@ class LocalSources:
                 if not any(name in REFERENCE_FUNCTIONS for name in functions):
                     token.value = self._alias(sheet, token.value)
         return tokens.render()
+
+
+@dataclass(frozen=True)
+class SourceBank:
+    """Rows of a solver sheet's linked values (column BE) that each cash year reads first.
+
+    The first cash year reads BE2:BE{first_end}. Every later cash year reads its own
+    block of ``stride`` rows, starting at ``next_start`` for the second cash year.
+    """
+
+    first_end: int
+    next_start: int
+    stride: int
+
+
+def source_bank(formulas: Iterable[tuple[str, object]], rows_per_year: int) -> SourceBank:
+    """Derive the per-year source blocks from a solver sheet's written cells.
+
+    Each linked value belongs to the first cash year whose withdrawal search reads it.
+    The blocks must tile every written linked value: one opening block, then equal
+    consecutive blocks, or a fixed refresh schedule cannot follow them.
+    """
+    written: set[int] = set()
+    first_use: dict[int, int] = {}
+    for address, formula in formulas:
+        column, number = coordinate_from_string(address)
+        if column == 'BE':
+            if number > 1:
+                written.add(number)
+            continue
+        if not isinstance(formula, str) or number < 2:
+            continue
+        for match in _BANK_REFERENCE.finditer(formula):
+            top = int(match[1])
+            for linked in range(top, int(match[2] or top) + 1):
+                first_use[linked] = min(first_use.get(linked, number), number)
+    blocks: dict[int, list[int]] = defaultdict(list)
+    for linked, number in first_use.items():
+        blocks[(number - 2) // rows_per_year].append(linked)
+    if set(first_use) != written or 0 not in blocks:
+        raise ValueError('Every linked solver value must be read by a cash year.')
+    first_end = max(blocks[0])
+    later = [sorted(blocks[year]) for year in range(1, max(blocks) + 1)]
+    next_start = first_end + 1
+    stride = len(later[0]) if later else 0
+    expected = [list(range(next_start + index * stride, next_start + (index + 1) * stride))
+                for index in range(len(later))]
+    if sorted(blocks[0]) != list(range(2, first_end + 1)) or later != expected:
+        raise ValueError('The linked solver values must form one opening block and equal later blocks.')
+    return SourceBank(first_end, next_start, stride)
+
