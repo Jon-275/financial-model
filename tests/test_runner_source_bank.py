@@ -14,7 +14,7 @@ import unittest
 from openpyxl import Workbook
 from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
 
-from formula_sources import SourceBank, source_bank
+from formula_sources import LocalSources, SourceBank, source_bank
 from funding_search import ROWS
 from package_macro import _runner_source
 from state_policy_runner import FIRST_YEAR_SOURCES, workbook_source_bank
@@ -156,6 +156,32 @@ class RunnerSourceBankTests(unittest.TestCase):
                             ('uneven', {**even, 'BE5': '=X!A4', 'BE6': '=X!A5', f'A{2 + 2 * ROWS}': '=$BE$5:$BF$6'})):
             with self.subTest(name), self.assertRaises(ValueError):
                 source_bank(cells.items(), ROWS)
+
+    def test_later_years_share_only_the_opening_links(self) -> None:
+        """Give each later year its own link to a value first read after the opening year."""
+        cells: dict[str, object] = {}
+        sources = LocalSources(lambda _sheet, address, value, _style=None: cells.__setitem__(address, value))
+        for year in range(4):
+            first = 2 + year * ROWS
+            # Every year reads the same Tax_Tables cell; only the opening year reads the rate.
+            reads = '=Tax_Tables!$H$284+Projection!$B$' + str(6 + year)
+            if year == 0:
+                reads += '+Tax_Tables!$B$10'
+            cells[f'A{first}'] = sources.localize('Trial_Funding_Calc', reads, first)
+        self.assertEqual([cells.get(f'BE{row}') for row in range(2, 9)],
+                         ["='Tax_Tables'!$H$284", "='Projection'!$B$6", "='Tax_Tables'!$B$10",
+                          "='Projection'!$B$7", "='Projection'!$B$8", "='Projection'!$B$9", None])
+        self.assertEqual(cells[f'A{2 + 3 * ROWS}'], '=$BE$2+$BE$7')
+        self.assertEqual(source_bank(cells.items(), ROWS), SourceBank(4, 5, 1))
+        cells.clear()
+        sources = LocalSources(lambda _sheet, address, value, _style=None: cells.__setitem__(address, value))
+        for year in range(4):
+            first = 2 + year * ROWS
+            reads = '=Projection!$B$' + str(6 + year) + ('+Tax_Tables!$H$284' if year else '')
+            cells[f'A{first}'] = sources.localize('Trial_Funding_Calc', reads, first)
+        # A value first read in the second year is linked again by each later year.
+        self.assertEqual(cells[f'A{2 + 3 * ROWS}'], '=$BE$7+$BE$8')
+        self.assertEqual(source_bank(cells.items(), ROWS), SourceBank(2, 3, 2))
 
 
 if __name__ == '__main__':

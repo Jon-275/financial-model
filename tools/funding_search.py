@@ -221,7 +221,7 @@ def emit(m,sheet,first,c,request,tax,health,*,quote=None, with_oregon_preview=Fa
         if stage_guard := c.get('stage_guard'):
             value = f'IF({stage_guard},{value},"")'
         address = detail_address(addr)
-        formula = m.source_cache.localize(sheet, _detail_formula(value))
+        formula = m.source_cache.localize(sheet, _detail_formula(value), first)
         if limit_key is not None:
             # Check the formula as written, after every guard has wrapped it.
             step = table and limit_key in state_quote_slots.STEP_KEYS

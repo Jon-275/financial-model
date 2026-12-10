@@ -47,7 +47,7 @@ def _quote_template() -> dict[str, str]:
         """Collect the solver expressions without building a workbook."""
         recorded[address] = formula
 
-    def direct_reference(_sheet: str, formula: str) -> str:
+    def direct_reference(_sheet: str, formula: str, _scope: int | None = None) -> str:
         """Keep direct annual references in place of the solver's cached aliases."""
         return formula
 
