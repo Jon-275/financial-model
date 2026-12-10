@@ -68,6 +68,7 @@ from risk_engine.scenario import HSA_RETURN_ROWS
 import healthcare
 import irmaa_history
 import published_tax
+import state_tax_table
 import tax_policy
 import targeting
 from example_inputs import example_asset_cells
@@ -1325,6 +1326,8 @@ def main() -> None:
     workbook_guide.configure(put, with_state_filing=with_state_filing, with_state_catalog=with_state_catalog,
                              with_oregon_preview=with_oregon_preview, with_oregon_settlement=with_oregon_settlement,
                              with_oregon_full_horizon=with_oregon_full_horizon)
+    if shared_quote:
+        put('Tax_Tables', 'A2', state_tax_table.CAPTION, 'report_caption')
     workbook_layout.write_scenarios(put)
     if combined_credit_quote:
         funding_sheet = oregon_combined_credit_search.SHEET if combined_credit_funding else None

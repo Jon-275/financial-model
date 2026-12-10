@@ -44,6 +44,7 @@ _EMPLOYEE_PAYROLL_RULES = {2026: (184_500, .018), 2027: (192_300, .024)}
 _STATEWIDE_TRANSIT_RATE = .001
 _PAID_LEAVE_TOTAL_RATE = .01
 _PAID_LEAVE_MAX_RATE = .01
+_PAID_LEAVE_EMPLOYEE_MAX_SHARE = .6
 
 
 class OregonIncomeBasis(StrEnum):
@@ -382,7 +383,7 @@ def estimate_oregon_employee_payroll(
         hours = _amount(job.workers_benefit_assessable_hours, 'Workers’ Benefit Fund assessable hours')
         leave_share = _amount(job.employee_paid_leave_share, 'Paid Leave employee share')
         workers_share = _amount(job.employee_workers_benefit_share, 'Workers’ Benefit Fund employee share')
-        if leave_share > .6:
+        if leave_share > _PAID_LEAVE_EMPLOYEE_MAX_SHARE:
             raise ValueError('Oregon Paid Leave employee share must be at most 60% of the total contribution.')
         if workers_share > .5:
             raise ValueError('Oregon Workers’ Benefit Fund employee share must be at most half of the assessment.')

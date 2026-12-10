@@ -1,0 +1,310 @@
+"""One visible table of every state's tax rates and thresholds, one column per state.
+
+The table sits on Tax_Tables from row 280: column A names the parameter, B to G hold
+CA, FL, TX, KS, OR and MO (``state_quote_slots.DISPATCH_ORDER``), H shows the value for
+the state selected on Inputs, I gives the unit and J the source.
+
+Every value comes from the constants the state quotes already price with, so the table
+and the quotes cannot disagree. California cells are formulas that point at the existing
+Tax_Tables cells, which stay the one source for California. No formula reads this table
+yet; later steps move the state quotes onto column H.
+
+Shapes that differ between states share rows:
+
+- Brackets: ten floors and ten rates for one Single return. An unused floor is 1E+15 and
+  repeats the last rate. A Joint return multiplies the floors by the joint multiplier;
+  Missouri instead prices each owner's share of taxable income on the Single chart.
+- Federal tax subtraction: six tiers of floors, rates and Single caps (Missouri and Oregon).
+- Indexing: per parameter group, the year amounts are indexed from (0 = not indexed),
+  the CPI multiplier onto that year, the rounding mode and multiple, and whether the
+  indexed amount may not fall below the stored amount.
+
+Florida and Texas owe no income tax: their income rows are zero, with unused floors.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+
+import kansas_state_quote
+import published_tax
+import state_quote_slots
+from missouri_state_quote import SOCIAL_SECURITY_AGE, _JOINT_DEDUCTION_CAP, _SINGLE_DEDUCTION_CAP
+from risk_engine import kansas_shared_quote, oregon_shared_quote as oregon
+from risk_engine.kansas_tax import KANSAS_JOINT_AMOUNTS, KANSAS_LOWER_RATE, KANSAS_SINGLE_AMOUNTS, KANSAS_UPPER_RATE
+from risk_engine.missouri_editable_tax import MISSOURI_PLAN_CHART
+from risk_engine.missouri_tax import (
+    _FEDERAL_DEDUCTION_BOUNDS, _FEDERAL_DEDUCTION_RATES, _PRIVATE_PENSION_CAP, _PRIVATE_PENSION_COMBINED_LIMIT,
+    _PRIVATE_PENSION_SINGLE_LIMIT,
+)
+from risk_engine.oregon_indexed_forecast import _RATES as OREGON_RATES, _SINGLE_LOWER, _SINGLE_MIDDLE, _SINGLE_TOP
+from risk_engine.oregon_tax import _PAID_LEAVE_EMPLOYEE_MAX_SHARE, _PAID_LEAVE_TOTAL_RATE, _STATEWIDE_TRANSIT_RATE
+from state_policy import (
+    CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_SHARED_POLICY, MISSOURI_POLICY, OREGON_SHARED_POLICY, TEXAS_POLICY,
+    WORKBOOK_JURISDICTION_ROW,
+)
+
+
+SHEET = 'Tax_Tables'
+FIRST_ROW = 280
+INDEX_CELL = f'B{FIRST_ROW + 1}'
+HEADER_ROW = FIRST_ROW + 2
+FIRST_DATA_ROW = FIRST_ROW + 3
+STATES = state_quote_slots.DISPATCH_ORDER
+STATE_COLUMNS = dict(zip(STATES, 'BCDEFG', strict=True))
+SELECTED, UNIT, SOURCE = 'H', 'I', 'J'
+BRACKETS, TIERS = 10, 6
+UNUSED_FLOOR = 10**15
+CAPTION = 'Reference values for federal and state calculations. Source years and links appear below each table.'
+
+Value = int | float | str
+_DOLLARS, _RATE, _YEAR, _SWITCH = 'Dollars', 'Rate', 'Year', '1 = yes, 0 = no'
+_MULTIPLIER, _TEXT, _AGE = 'Multiplier', 'Text', 'Age'
+_ROUND_MODE = '0 = none, 1 = nearest, 2 = down'
+_STYLES = {_DOLLARS: 'money', _RATE: 'published_percent', _YEAR: 'whole', _SWITCH: 'whole',
+           _MULTIPLIER: 'decimal', _TEXT: 'note', _AGE: 'whole', _ROUND_MODE: 'whole'}
+_SOURCES = {
+    'policy': 'tools/state_policy.py',
+    'brackets': 'CA: Tax_Tables E160:E168 and B160:B168. KS: kansas_tax. OR: oregon_indexed_forecast. '
+                'MO: missouri_editable_tax 2027 chart',
+    'deductions': 'CA: Tax_Tables B241:B244. KS: kansas_tax. OR: oregon_shared_quote. MO: federal deduction',
+    'credit': 'CA: Tax_Tables B192:B195 and B244 (Form 540). OR: oregon_shared_quote',
+    'surtax': 'CA: Tax_Tables B44:B45 (Mental Health Services Tax)',
+    'social': 'kansas_state_quote, oregon_shared_quote, missouri_state_quote; CA AGI leaves it out',
+    'federal': 'OR: oregon_shared_quote (ORS 316.695). MO: missouri_tax (RSMo 143.171)',
+    'pension': 'missouri_tax (Missouri pension exemption)',
+    'payroll': 'CA: Tax_Tables B46 and B251. OR: oregon_tax (rows only, not priced in the shared model)',
+    'indexing': 'published_tax.indexed, oregon_shared_quote, missouri_state_quote',
+    'baseline': 'CA 2025 values used when Tax_Tables B219 is 0',
+}
+
+
+@dataclass(frozen=True, slots=True)
+class TableRow:
+    """One parameter: its label, value by state (a missing state is 0), unit and source key."""
+
+    name: str
+    values: Mapping[str, Value]
+    unit: str
+    source: str
+
+    def value(self, state: str) -> Value:
+        """Return the state's value, 0 when the state has none."""
+        return self.values.get(state, 0)
+
+
+def _ca(address: str) -> str:
+    """Point a California cell at an existing Tax_Tables cell."""
+    column, row = address[0], address[1:]
+    return f'=${column}${row}'
+
+
+def _padded(values: tuple[Value, ...], size: int, fill: Value) -> tuple[Value, ...]:
+    """Extend a list to ``size`` entries with ``fill``."""
+    if len(values) > size:
+        raise ValueError(f'The table holds {size} entries; got {len(values)}.')
+    return (*values, *(fill,) * (size - len(values)))
+
+
+def _floors(values: tuple[Value, ...], size: int) -> tuple[Value, ...]:
+    """Fill unused floors with 1E+15, which no income reaches."""
+    return _padded(values, size, UNUSED_FLOOR)
+
+
+def _rates(values: tuple[Value, ...], size: int) -> tuple[Value, ...]:
+    """Repeat the last rate in unused bands."""
+    return _padded(values, size, values[-1])
+
+
+def _numbered(name: str, by_state: Mapping[str, tuple[Value, ...]], size: int, unit: str,
+              source: str) -> list[TableRow]:
+    """Spread per-state sequences over rows named ``name 1`` to ``name size``."""
+    return [TableRow(f'{name} {n}', {state: values[n - 1] for state, values in by_state.items()}, unit, source)
+            for n in range(1, size + 1)]
+
+
+def _bracket_rows() -> list[TableRow]:
+    """Ten Single floors and rates per state, then the joint and chart rules."""
+    ca_rows = range(160, 160 + len(published_tax.CALIFORNIA[160]))
+    no_tax = _floors((0,), BRACKETS)
+    floors = {
+        'CA': _floors(tuple(_ca(f'E{row}') for row in ca_rows), BRACKETS),
+        'FL': no_tax, 'TX': no_tax,
+        'KS': _floors((0, KANSAS_SINGLE_AMOUNTS.lower_band_limit), BRACKETS),
+        'OR': _floors((0, _SINGLE_LOWER, _SINGLE_MIDDLE, _SINGLE_TOP), BRACKETS),
+        'MO': _floors((0, *MISSOURI_PLAN_CHART.upper_bounds), BRACKETS),
+    }
+    rates = {
+        'CA': _rates(tuple(_ca(f'B{row}') for row in ca_rows), BRACKETS),
+        'FL': _rates((0,), BRACKETS), 'TX': _rates((0,), BRACKETS),
+        'KS': _rates((KANSAS_LOWER_RATE, KANSAS_UPPER_RATE), BRACKETS),
+        'OR': _rates(tuple(float(rate) for rate in OREGON_RATES), BRACKETS),
+        'MO': _rates(tuple(float(rate) for rate in MISSOURI_PLAN_CHART.rates), BRACKETS),
+    }
+    ca_joint = published_tax.CALIFORNIA[30][1] / published_tax.CALIFORNIA[160][1]
+    ks_joint = KANSAS_JOINT_AMOUNTS.lower_band_limit / KANSAS_SINGLE_AMOUNTS.lower_band_limit
+    return [
+        *_numbered('Bracket floor', floors, BRACKETS, _DOLLARS, 'brackets'),
+        *_numbered('Bracket rate', rates, BRACKETS, _RATE, 'brackets'),
+        TableRow('Bracket floor cap before the joint multiplier',
+                 dict.fromkeys(STATES, UNUSED_FLOOR) | {'OR': _SINGLE_TOP}, _DOLLARS, 'brackets'),
+        TableRow('Joint bracket multiplier', {'CA': ca_joint, 'KS': ks_joint, 'OR': 2, 'MO': 1}, _MULTIPLIER,
+                 'brackets'),
+        TableRow('Joint return splits taxable income by owner share', {'MO': 1}, _SWITCH, 'brackets'),
+        TableRow('Chart base tax rounded to the nearest dollar', {'MO': 1}, _SWITCH, 'brackets'),
+    ]
+
+
+def _deduction_rows() -> list[TableRow]:
+    """Standard deductions, age additions and personal exemptions."""
+    solo, joint = KANSAS_SINGLE_AMOUNTS, KANSAS_JOINT_AMOUNTS
+    return [
+        TableRow('Use the federal standard deduction', {'MO': 1}, _SWITCH, 'deductions'),
+        TableRow('Standard deduction, Single',
+                 {'CA': _ca('B242'), 'KS': solo.standard_deduction, 'OR': oregon.SINGLE_DEDUCTION}, _DOLLARS,
+                 'deductions'),
+        TableRow('Standard deduction, Joint',
+                 {'CA': _ca('B241'), 'KS': joint.standard_deduction, 'OR': oregon.JOINT_DEDUCTION}, _DOLLARS,
+                 'deductions'),
+        TableRow('Age addition per aged filer, Single',
+                 {'KS': solo.age_addition, 'OR': oregon.SINGLE_AGE_ADDITION}, _DOLLARS, 'deductions'),
+        TableRow('Age addition per aged filer, Joint',
+                 {'KS': joint.age_addition, 'OR': oregon.JOINT_AGE_ADDITION}, _DOLLARS, 'deductions'),
+        TableRow('Age at which a filer counts as aged', {'CA': 65, 'KS': kansas_state_quote.AGE, 'OR': oregon.AGE},
+                 _AGE, 'deductions'),
+        TableRow('Personal exemption, Single', {'KS': solo.personal_exemption}, _DOLLARS, 'deductions'),
+        TableRow('Personal exemption, Joint', {'KS': joint.personal_exemption}, _DOLLARS, 'deductions'),
+    ]
+
+
+def _credit_rows() -> list[TableRow]:
+    """The exemption credit, its phase-out (CA) or cliff (OR), and the CA surtax."""
+    growth = published_tax.CALIFORNIA_CREDIT_THRESHOLD_GROWTH_2026
+    return [
+        TableRow('Exemption credit per exemption', {'CA': _ca('B244'), 'OR': oregon.EXEMPTION_CREDIT}, _DOLLARS,
+                 'credit'),
+        TableRow('Exemption credit counts each filer', {'CA': 1, 'OR': 1}, _SWITCH, 'credit'),
+        TableRow('Exemption credit counts each aged filer', {'CA': 1}, _SWITCH, 'credit'),
+        TableRow('Credit phase-out start, Single', {'CA': f'=ROUND($B$193*{growth},0)'}, _DOLLARS, 'credit'),
+        TableRow('Credit phase-out start, Joint', {'CA': f'=ROUND($B$192*{growth},0)'}, _DOLLARS, 'credit'),
+        TableRow('Credit phase-out step of AGI', {'CA': _ca('B194')}, _DOLLARS, 'credit'),
+        TableRow('Credit reduction per exemption and step', {'CA': _ca('B195')}, _DOLLARS, 'credit'),
+        TableRow('Credit ends above federal AGI per filer', {'CA': UNUSED_FLOOR, 'OR': oregon.EXEMPTION_LIMIT},
+                 _DOLLARS, 'credit'),
+        TableRow('Surtax rate', {'CA': _ca('B44')}, _RATE, 'surtax'),
+        TableRow('Surtax threshold', {'CA': _ca('B45')}, _DOLLARS, 'surtax'),
+        TableRow('Subtract taxable Social Security', {'CA': 1, 'KS': 1, 'OR': 1, 'MO': 1}, _SWITCH, 'social'),
+        TableRow('Social Security subtraction minimum age', {'MO': SOCIAL_SECURITY_AGE}, _AGE, 'social'),
+    ]
+
+
+def _federal_tax_rows() -> list[TableRow]:
+    """Six tiers of the federal tax subtraction, and how each state finds its tier."""
+    single_cap = _SINGLE_DEDUCTION_CAP
+    floors = {'MO': _floors((0, *_FEDERAL_DEDUCTION_BOUNDS), TIERS), 'OR': _floors((0, *oregon.CAP_TIERS), TIERS)}
+    rates = {'MO': _rates(_FEDERAL_DEDUCTION_RATES, TIERS), 'OR': _rates((1,), TIERS)}
+    caps = {'MO': _rates((single_cap,), TIERS), 'OR': _rates(oregon.CAP_STEPS, TIERS)}
+    return [
+        *_numbered('Federal tax subtraction tier floor', floors, TIERS, _DOLLARS, 'federal'),
+        *_numbered('Federal tax subtraction rate', rates, TIERS, _RATE, 'federal'),
+        *_numbered('Federal tax subtraction cap, Single', caps, TIERS, _DOLLARS, 'federal'),
+        TableRow('Federal tax subtraction cap joint multiplier', {'MO': _JOINT_DEDUCTION_CAP / single_cap, 'OR': 1},
+                 _MULTIPLIER, 'federal'),
+        TableRow('Tier floors multiply by the number of filers', {'OR': 1}, _SWITCH, 'federal'),
+        TableRow('Tier uses federal AGI (0 = state AGI)', {'OR': 1}, _SWITCH, 'federal'),
+        TableRow('AGI equal to a tier floor falls in the higher tier', {'OR': 1}, _SWITCH, 'federal'),
+        TableRow('Private pension subtraction cap per owner', {'MO': _PRIVATE_PENSION_CAP}, _DOLLARS, 'pension'),
+        TableRow('Private pension phase-out AGI, Single', {'MO': _PRIVATE_PENSION_SINGLE_LIMIT}, _DOLLARS, 'pension'),
+        TableRow('Private pension phase-out AGI, Joint', {'MO': _PRIVATE_PENSION_COMBINED_LIMIT}, _DOLLARS,
+                 'pension'),
+    ]
+
+
+def _payroll_rows() -> list[TableRow]:
+    """Employee payroll rates. Only California's disability insurance is priced today."""
+    return [
+        TableRow('Disability insurance employee rate, 2026', {'CA': _ca('B46')}, _RATE, 'payroll'),
+        TableRow('Disability insurance employee rate, 2027 on', {'CA': _ca('B251')}, _RATE, 'payroll'),
+        TableRow('Statewide transit tax rate', {'OR': _STATEWIDE_TRANSIT_RATE}, _RATE, 'payroll'),
+        TableRow('Paid leave employee rate', {'OR': _PAID_LEAVE_TOTAL_RATE * _PAID_LEAVE_EMPLOYEE_MAX_SHARE}, _RATE,
+                 'payroll'),
+        TableRow('Paid leave wages capped at the Social Security wage base', {'OR': 1}, _SWITCH, 'payroll'),
+    ]
+
+
+def _indexing_rows() -> list[TableRow]:
+    """How each parameter group follows the workbook's tax index."""
+    first = MISSOURI_PLAN_CHART.year
+    published = CALIFORNIA_POLICY.published_income_year
+    groups: tuple[tuple[str, Mapping[str, tuple[Value, ...]]], ...] = (
+        ('brackets', {'CA': (published, 1, 0, 0, 0), 'OR': (oregon.FIRST_YEAR, oregon.BRACKET_FACTOR, 2, 50, 1),
+                      'MO': (first, 1, 0, 0, 0)}),
+        ('standard deduction', {'CA': (published, 1, 0, 0, 0), 'OR': (oregon.FIRST_YEAR, 1, 2, 5, 0)}),
+        ('exemption credit', {'CA': (published, 1, 1, 1, 0), 'OR': (oregon.FIRST_YEAR, 1, 1, 1, 0)}),
+        ('credit phase-out', {'CA': (published, 1, 1, 1, 0)}),
+        ('federal tax subtraction caps', {'OR': (oregon.FIRST_YEAR, oregon.CAP_FACTOR, 2, 50, 0)}),
+    )
+    rows = []
+    for group, by_state in groups:
+        for position, (label, unit) in enumerate((('index from year (0 = not indexed)', _YEAR),
+                                                  ('CPI multiplier onto that year', _MULTIPLIER),
+                                                  ('round mode', _ROUND_MODE), ('round to a multiple of', _DOLLARS),
+                                                  ('never below the stored amount', _SWITCH))):
+            values = {state: settings[position] for state, settings in by_state.items()}
+            rows.append(TableRow(f'Indexing, {group}: {label}', values, unit, 'indexing'))
+    return rows
+
+
+def _baseline_rows() -> list[TableRow]:
+    """California's 2025 values, used when published tax-year values are switched off."""
+    floors = _floors(tuple(_ca(f'C{row}') for row in range(160, 169)), BRACKETS)
+    return [
+        TableRow('2025 baseline standard deduction, Single', {'CA': _ca('B178')}, _DOLLARS, 'baseline'),
+        TableRow('2025 baseline standard deduction, Joint', {'CA': _ca('B42')}, _DOLLARS, 'baseline'),
+        TableRow('2025 baseline exemption credit per exemption', {'CA': _ca('B179')}, _DOLLARS, 'baseline'),
+        TableRow('2025 baseline credit phase-out start, Single', {'CA': _ca('B193')}, _DOLLARS, 'baseline'),
+        TableRow('2025 baseline credit phase-out start, Joint', {'CA': _ca('B192')}, _DOLLARS, 'baseline'),
+        *_numbered('2025 baseline bracket floor', {'CA': floors}, BRACKETS, _DOLLARS, 'baseline'),
+    ]
+
+
+def rows() -> tuple[TableRow, ...]:
+    """Return every table row in sheet order."""
+    policies = (CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY, KANSAS_SHARED_POLICY, OREGON_SHARED_POLICY,
+                MISSOURI_POLICY)
+    head = [
+        TableRow('Policy version', {policy.jurisdiction: policy.version for policy in policies}, _TEXT, 'policy'),
+        TableRow('First priced year (0 = every year)',
+                 {'KS': kansas_shared_quote.FIRST_YEAR, 'OR': oregon.FIRST_YEAR, 'MO': MISSOURI_PLAN_CHART.year},
+                 _YEAR, 'policy'),
+    ]
+    return (*head, *_bracket_rows(), *_deduction_rows(), *_credit_rows(), *_federal_tax_rows(),
+            *_payroll_rows(), *_indexing_rows(), *_baseline_rows())
+
+
+def row_numbers() -> dict[str, int]:
+    """Map each parameter name to its sheet row."""
+    return {row.name: number for number, row in enumerate(rows(), FIRST_DATA_ROW)}
+
+
+def configure(put: Callable[[str, str, Value, str], None]) -> None:
+    """Write the table, its header and the selected-state column on Tax_Tables."""
+    put(SHEET, f'A{FIRST_ROW}', 'STATE TAX PARAMETERS', 'band')
+    put(SHEET, f'A{FIRST_ROW + 1}', 'Selected state column (1 = CA ... 6 = MO)', 'label')
+    put(SHEET, INDEX_CELL, '=' + state_quote_slots.jurisdiction_index(f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'),
+        'whole')
+    put(SHEET, f'D{FIRST_ROW + 1}', 'Each state column holds that state\'s rules. Column H shows the selected '
+        'state. No formula reads this table yet.', 'note')
+    for column, title in (('A', 'Parameter'), *((STATE_COLUMNS[state], state) for state in STATES),
+                          (SELECTED, 'Selected state'), (UNIT, 'Unit'), (SOURCE, 'Source')):
+        put(SHEET, f'{column}{HEADER_ROW}', title, 'header')
+    for number, row in enumerate(rows(), FIRST_DATA_ROW):
+        style = _STYLES[row.unit]
+        put(SHEET, f'A{number}', row.name, 'label')
+        for state in STATES:
+            put(SHEET, f'{STATE_COLUMNS[state]}{number}', row.value(state), style)
+        put(SHEET, f'{SELECTED}{number}', f'=INDEX($B{number}:$G{number},1,${INDEX_CELL[0]}${INDEX_CELL[1:]})',
+            style)
+        put(SHEET, f'{UNIT}{number}', row.unit, 'note')
+        put(SHEET, f'{SOURCE}{number}', _SOURCES[row.source], 'note')

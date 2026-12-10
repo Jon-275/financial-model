@@ -20,6 +20,7 @@ import published_tax
 import state_catalog
 import state_filing
 import state_quote_slots
+import state_tax_table
 from filing_risk_identity import WORKBOOK_FILING_SCHEMA_CELL, WORKBOOK_FILING_SCHEMA_LABEL, WORKBOOK_FILING_SCHEMA_LABEL_CELL
 from risk_engine.kansas_tax import (
     KANSAS_JOINT_AMOUNTS, KANSAS_LOWER_RATE, KANSAS_SINGLE_AMOUNTS, KANSAS_UPPER_RATE,
@@ -300,7 +301,7 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
     # Form 540 line 32: the credit per exemption falls by $6 for each $2,500 of federal AGI
     # over the threshold, or part of one. A forecast year indexes the 2026 threshold and
     # credit once and rounds each to the dollar, so every market path's own index applies.
-    ca_phaseout_threshold = f'ROUND({published_tax.indexed(ca_old,f"ROUND({ca_old}*1.034,0)",year,index,2026)},0)'
+    ca_phaseout_threshold = f'ROUND({published_tax.indexed(ca_old,f"ROUND({ca_old}*{published_tax.CALIFORNIA_CREDIT_THRESHOLD_GROWTH_2026},0)",year,index,2026)},0)'
     ca_unit = f'ROUND({published_tax.indexed("Tax_Tables!$B$179","Tax_Tables!$B$244",year,index,2026)},0)'
     ca_steps = f'ROUNDUP(MAX(0,ROUND({agi},0)-{ca_phaseout_threshold})/{CA_CREDIT_STEP},0)'
     formulas = {
@@ -536,6 +537,7 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
         put('Tax_Tables', state_quote_slots.MISSOURI_VERSION_CELL, MISSOURI_POLICY.version, 'note')
         missouri = f'Tax_Tables!{absolute_coordinate(state_quote_slots.MISSOURI_VERSION_CELL)}'
         checks += f',NOT(_xlfn.ISFORMULA({missouri})),EXACT({missouri},"{MISSOURI_POLICY.version}")'
+        state_tax_table.configure(put)
     error = f'"{WORKBOOK_JURISDICTION_ERROR}"'
     tax_inputs = _tax_input_check(with_single_filing_profile=with_single_filing_profile,
                                   with_multi_state_policy=with_multi_state_policy)

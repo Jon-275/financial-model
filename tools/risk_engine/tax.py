@@ -6,6 +6,7 @@ from decimal import Decimal
 from math import floor, isclose, isfinite
 from typing import cast
 
+from published_tax import CALIFORNIA_CREDIT_THRESHOLD_GROWTH_2026
 from state_policy import (
     CALIFORNIA_POLICIES, CALIFORNIA_POLICY, CALIFORNIA_POLICY_V1, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY, StatePolicy, resolve_engine_state_policy,
 )
@@ -486,7 +487,7 @@ class TaxTables:
         if ca_applies:
             ca_credit_threshold = b(193 if single else 192)
             if ca_published:
-                ca_credit_threshold = _whole_dollars(ca_credit_threshold * 1.034)
+                ca_credit_threshold = _whole_dollars(ca_credit_threshold * CALIFORNIA_CREDIT_THRESHOLD_GROWTH_2026)
             # ca-individual-v2 rounds the indexed threshold and credit to whole dollars; a workbook
             # built for ca-individual-v1 phased the credit out continuously on unrounded amounts.
             stepped = _whole_dollars if self.state_policy != CALIFORNIA_POLICY_V1 else float
