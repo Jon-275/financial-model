@@ -18,6 +18,8 @@ Shapes that differ between states share rows:
 - Indexing: per parameter group, the year amounts are indexed from (0 = not indexed),
   the CPI multiplier onto that year, the rounding mode and multiple, and whether the
   indexed amount may not fall below the stored amount.
+- Rule switches, added last so no earlier row moves: whether the state levies an income
+  tax, where Social Security is subtracted, and whether published amounts are in use.
 
 Florida and Texas owe no income tax: their income rows are zero, with unused floors.
 """
@@ -269,6 +271,17 @@ def _baseline_rows() -> list[TableRow]:
     ]
 
 
+def _rule_rows() -> list[TableRow]:
+    """Switches the generic state rules read, added after the first layout so no row moves."""
+    taxed = ('CA', 'KS', 'OR', 'MO')
+    return [
+        TableRow('Levies an income tax', dict.fromkeys(taxed, 1), _SWITCH, 'policy'),
+        TableRow('Subtract Social Security from taxable income (0 = from state AGI)', {'MO': 1}, _SWITCH, 'social'),
+        TableRow('Published amounts in use (0 = 2025 baseline)', {'CA': _ca('B219'), 'KS': 1, 'OR': 1, 'MO': 1},
+                 _SWITCH, 'baseline'),
+    ]
+
+
 def rows() -> tuple[TableRow, ...]:
     """Return every table row in sheet order."""
     policies = (CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY, KANSAS_SHARED_POLICY, OREGON_SHARED_POLICY,
@@ -280,7 +293,7 @@ def rows() -> tuple[TableRow, ...]:
                  _YEAR, 'policy'),
     ]
     return (*head, *_bracket_rows(), *_deduction_rows(), *_credit_rows(), *_federal_tax_rows(),
-            *_payroll_rows(), *_indexing_rows(), *_baseline_rows())
+            *_payroll_rows(), *_indexing_rows(), *_baseline_rows(), *_rule_rows())
 
 
 def row_numbers() -> dict[str, int]:
