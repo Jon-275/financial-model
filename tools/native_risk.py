@@ -8,6 +8,7 @@ import oregon_state_details
 import oregon_workbook
 import state_catalog
 import state_filing
+import state_tax_table
 from copy import deepcopy
 import re
 from types import ModuleType
@@ -157,8 +158,12 @@ def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool 
 
 
 def filing_inspection_formula(*, with_state_policy: bool, with_irmaa_history: bool,
-                              with_state_filing: bool = False, with_state_catalog: bool = False) -> str:
-    """Build the annual trial gate from the effective household and market inputs."""
+                              with_state_filing: bool = False, with_state_catalog: bool = False,
+                              with_state_table: bool = False) -> str:
+    """Build the annual trial gate from the effective household and market inputs.
+
+    ``with_state_table`` admits every state the shared state tax table lists.
+    """
     selected = f'Inputs!$B${PROFILE_ROW}'
     cloned = f'Trial_Inputs!$B${PROFILE_ROW}'
     matching = (f'AND(OR(EXACT({selected},"Joint"),EXACT({selected},"Single")),'
@@ -171,8 +176,10 @@ def filing_inspection_formula(*, with_state_policy: bool, with_irmaa_history: bo
         state = f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
         trial_state = f'Trial_Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
         policies = state_catalog.POLICIES if with_state_catalog else (CALIFORNIA_POLICY, FLORIDA_POLICY)
-        known_states = ','.join(f'EXACT({state},"{policy.jurisdiction}")' for policy in policies)
-        state_matches = f'IFERROR(AND(OR({known_states}),EXACT({state},{trial_state})),FALSE())'
+        known_states = 'OR(' + ','.join(f'EXACT({state},"{policy.jurisdiction}")' for policy in policies) + ')'
+        if with_state_table:
+            known_states = state_tax_table.admitted(state)
+        state_matches = f'IFERROR(AND({known_states},EXACT({state},{trial_state})),FALSE())'
         return (f'=IF(Inputs!B129<>"OK",Inputs!B129,IF({state_matches},{household},'
                 '"Check state identity for the annual trial"))')
     return '=' + household
@@ -247,8 +254,10 @@ def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
                 put(BATCH_HISTORY_ADDRESS,
                     irmaa_history.workbook_status_formula(end_age=BATCH_HISTORY_HORIZON, prefix='Inputs!'),
                     'report_caption')
+        # The Oregon preview replaces AL4 with its own list (configure); every other catalog uses the table.
         put('AL4', filing_inspection_formula(with_state_policy=with_state_policy, with_irmaa_history=with_irmaa_history,
-                                            with_state_filing=with_state_filing, with_state_catalog=with_state_catalog),
+                                            with_state_filing=with_state_filing, with_state_catalog=with_state_catalog,
+                                            with_state_table=with_state_catalog),
             'report_caption')
     elif with_multi_state_pilot:
         put('AL3', MULTI_STATE_PREVIEW_MARKET_DISABLED, 'report_caption')

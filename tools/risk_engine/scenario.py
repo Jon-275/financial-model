@@ -437,7 +437,7 @@ def _state_pilot_policy(raw: Workbook, cached: Workbook, *, selected: int, with_
         _matches(_cell(saved_risk['Z2'], 'Risk_Data!Z2'), state_catalog.PREVIEW_SCHEMA, 'Risk_Data!Z2')
         for address, expected in (
             ('AL4', filing_inspection_formula(with_state_policy=True, with_irmaa_history=True, with_state_filing=True,
-                                              with_state_catalog=True)),
+                                              with_state_catalog=True, with_state_table=True)),
             ('AL5', irmaa_history.workbook_status_formula(end_age='$F$3', prefix='Inputs!')),
             ('AL6', irmaa_history.workbook_status_formula(end_age=BATCH_HISTORY_HORIZON, prefix='Inputs!')),
         ):
@@ -473,16 +473,21 @@ def _state_runtime_layout(raw: Workbook, *, with_state_filing: bool = False,
         from native_risk import BATCH_HISTORY_HORIZON, filing_inspection_formula
 
         _state_filing_controls(raw, selected)
-        for address, formula in (
-            ('AL3', state_filing.BATCH_STATUS_FORMULA),
-            ('AL4', filing_inspection_formula(with_state_policy=True, with_irmaa_history=True,
-                                              with_state_filing=True, with_state_catalog=with_state_catalog)),
-            ('AL5', irmaa_history.workbook_status_formula(end_age='$F$3', prefix='Inputs!')),
-            ('AL6', irmaa_history.workbook_status_formula(end_age=BATCH_HISTORY_HORIZON, prefix='Inputs!')),
+        # A catalog workbook built before the shared table admitted its three states by name; one
+        # built since admits every state the table lists. Both trial gates are accepted.
+        inspections = {filing_inspection_formula(with_state_policy=True, with_irmaa_history=True,
+                                                 with_state_filing=True, with_state_catalog=with_state_catalog,
+                                                 with_state_table=table)
+                       for table in {False, with_state_catalog}}
+        for address, formulas in (
+            ('AL3', {state_filing.BATCH_STATUS_FORMULA}),
+            ('AL4', inspections),
+            ('AL5', {irmaa_history.workbook_status_formula(end_age='$F$3', prefix='Inputs!')}),
+            ('AL6', {irmaa_history.workbook_status_formula(end_age=BATCH_HISTORY_HORIZON, prefix='Inputs!')}),
         ):
             if isinstance(raw, OrderedInputWorkbook):
-                formula = input_order.editor_instructions(input_order.entry_checks(formula))
-            if market[address].value != formula:
+                formulas = {input_order.editor_instructions(input_order.entry_checks(formula)) for formula in formulas}
+            if market[address].value not in formulas:
                 _invalid(f'Market_Paths!{address}', 'expected the authored combined market validation formula')
     elif (gate.data_type != 'f' or not isinstance(gate.value, str) or not gate.value.startswith(gate_start)
           or any(reference not in gate.value for reference in gate_inputs)):
