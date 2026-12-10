@@ -18,6 +18,7 @@ from risk_engine.annual import AnnualModel, reconcile
 from risk_engine.scenario import Scenario, ScenarioError, load_scenario
 import state_filing
 import state_catalog
+import state_tax_table
 from state_policy import (
     CALIFORNIA_POLICIES, CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY, StatePolicy, WORKBOOK_JURISDICTION_ERROR,
     saved_california,
@@ -204,10 +205,13 @@ def main() -> None:
             state_sheet, state_address = input_order.literal_location('D136', ordered=ordered)
             assert state_sheet == sheet_name
             targets = [f'{column}{state_address[1:]}' for column in 'DEF'] if ordered else ['D136:F136']
-            choices = '"CA,FL,TX"' if runtime_schema == state_catalog.NATIVE_SCHEMA else '"CA,FL"'
+            # A catalog workbook built since the shared state table lists the table's header;
+            # one built before lists its three states by name.
+            choices = ({'"CA,FL,TX"', state_tax_table.state_codes()} if runtime_schema == state_catalog.NATIVE_SCHEMA
+                       else {'"CA,FL"'})
             for target in targets:
                 state_rule, = (rule for rule in rules if rule.get('sqref') == target)
-                assert state_rule.get('type') == 'list' and state_rule.findtext(q('formula1')) == choices
+                assert state_rule.get('type') == 'list' and state_rule.findtext(q('formula1')) in choices
     with TemporaryDirectory(prefix='state-filing-preview-') as directory, ThreadPoolExecutor(max_workers=2) as pool:
         root = Path(directory)
         source = args.workbook
