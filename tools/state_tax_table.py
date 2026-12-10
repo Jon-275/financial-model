@@ -20,6 +20,8 @@ Shapes that differ between states share rows:
   indexed amount may not fall below the stored amount.
 - Rule switches, added last so no earlier row moves: whether the state levies an income
   tax, where Social Security is subtracted, and whether published amounts are in use.
+- Report text, added after the switches: the state's name and the words the report uses
+  for its tax scope and tables, so report formulas look the state up instead of naming it.
 
 Florida and Texas owe no income tax: their income rows are zero, with unused floors.
 """
@@ -58,6 +60,9 @@ STATE_COLUMNS = dict(zip(STATES, 'BCDEFG', strict=True))
 SELECTED, UNIT, SOURCE = 'H', 'I', 'J'
 BRACKETS, TIERS = 10, 6
 UNUSED_FLOOR = 10**15
+TAXED = ('CA', 'KS', 'OR', 'MO')
+STATE_NAMES = {'CA': 'California', 'FL': 'Florida', 'TX': 'Texas', 'KS': 'Kansas', 'OR': 'Oregon', 'MO': 'Missouri'}
+BASELINE_CAPTION = 'Baseline tax tables'
 CAPTION = 'Reference values for federal and state calculations. Source years and links appear below each table.'
 
 Value = int | float | str
@@ -79,6 +84,7 @@ _SOURCES = {
     'payroll': 'CA: Tax_Tables B46 and B251. OR: oregon_tax (rows only, not priced in the shared model)',
     'indexing': 'published_tax.indexed, oregon_shared_quote, missouri_state_quote',
     'baseline': 'CA 2025 values used when Tax_Tables B219 is 0',
+    'report': 'tools/state_tax_table.py; the report shows Baseline tax tables when published amounts are off',
 }
 
 
@@ -273,13 +279,40 @@ def _baseline_rows() -> list[TableRow]:
 
 def _rule_rows() -> list[TableRow]:
     """Switches the generic state rules read, added after the first layout so no row moves."""
-    taxed = ('CA', 'KS', 'OR', 'MO')
     return [
-        TableRow('Levies an income tax', dict.fromkeys(taxed, 1), _SWITCH, 'policy'),
+        TableRow('Levies an income tax', dict.fromkeys(TAXED, 1), _SWITCH, 'policy'),
         TableRow('Subtract Social Security from taxable income (0 = from state AGI)', {'MO': 1}, _SWITCH, 'social'),
         TableRow('Published amounts in use (0 = 2025 baseline)', {'CA': _ca('B219'), 'KS': 1, 'OR': 1, 'MO': 1},
                  _SWITCH, 'baseline'),
     ]
+
+
+def _report_rows() -> list[TableRow]:
+    """The state's name and report wording, read by the Summary and Annual Detail formulas."""
+    kansas = f'Kansas {KANSAS_SHARED_POLICY.published_income_year} published and later nominal forecasts'
+    missouri = f'Missouri {MISSOURI_PLAN_CHART.year} chart forecast, indexed in later years'
+    california = CALIFORNIA_POLICY
+    captions = {
+        'CA': (f'Published tables ({california.published_income_year} income / '
+               f'{california.published_sdi_year} SDI)'),
+        'KS': kansas, 'OR': 'Dated Oregon income forecasts', 'MO': missouri,
+    }
+    tables = {'CA': 'Published California tables', 'KS': kansas, 'OR': 'Oregon income forecast', 'MO': missouri}
+    untaxed = {state: f'No {name} individual income tax' for state, name in STATE_NAMES.items() if state not in TAXED}
+    return [
+        TableRow('State name', STATE_NAMES, _TEXT, 'report'),
+        TableRow('Report tax scope',
+                 {state: f'US federal and {name} taxes' if state in TAXED else f'US federal taxes • {name} resident'
+                  for state, name in STATE_NAMES.items()}, _TEXT, 'report'),
+        TableRow('Report tax tables, Summary', captions | untaxed, _TEXT, 'report'),
+        TableRow('Report tax tables, Annual Detail', tables | dict.fromkeys(untaxed, 'Federal tables'), _TEXT,
+                 'report'),
+    ]
+
+
+def selected(name: str) -> str:
+    """Return the absolute Tax_Tables reference to the selected state's value of one row."""
+    return f'{SHEET}!${SELECTED}${row_numbers()[name]}'
 
 
 def rows() -> tuple[TableRow, ...]:
@@ -293,7 +326,7 @@ def rows() -> tuple[TableRow, ...]:
                  _YEAR, 'policy'),
     ]
     return (*head, *_bracket_rows(), *_deduction_rows(), *_credit_rows(), *_federal_tax_rows(),
-            *_payroll_rows(), *_indexing_rows(), *_baseline_rows(), *_rule_rows())
+            *_payroll_rows(), *_indexing_rows(), *_baseline_rows(), *_rule_rows(), *_report_rows())
 
 
 def row_numbers() -> dict[str, int]:

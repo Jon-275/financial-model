@@ -6,11 +6,9 @@ from openpyxl.utils.cell import absolute_coordinate
 
 import risk_presentation as risk
 import state_catalog
+import state_tax_table
 from filing_profile import PROFILE_ROW
-from state_policy import (
-    CALIFORNIA_POLICY, FLORIDA_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
-    WORKBOOK_JURISDICTION_ROW,
-)
+from state_policy import CALIFORNIA_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_JURISDICTION_ROW
 from targeting import DETAIL as CONVERSION_DETAIL
 
 SUMMARY = 'Summary'
@@ -406,38 +404,25 @@ def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
                  f'{CALIFORNIA_POLICY.published_sdi_year} SDI)')
     caption = f'IF({mode}=1,"{published}","Baseline tax tables")'
     if with_multi_state_policy:
-        florida = f'EXACT({jurisdiction},"{FLORIDA_POLICY.jurisdiction}")'
-        california = f'EXACT({jurisdiction},"{CALIFORNIA_POLICY.jurisdiction}")'
-        florida_version = f'Tax_Tables!{absolute_coordinate(WORKBOOK_FLORIDA_POLICY_VERSION_CELL)}'
-        version = f'IF({florida},{florida_version},{version})'
-        caption = f'IF({florida},"No Florida individual income tax",{caption})'
-        coverage = f'IF({florida},"US federal taxes • Florida resident","US federal and California taxes")'
-        states = [florida, california]
-        federal_only = florida
-        if with_state_catalog:
-            texas = f'EXACT({jurisdiction},"TX")'
-            texas_version = f'Tax_Tables!{absolute_coordinate(state_catalog.TEXAS_VERSION_CELL)}'
-            version = f'IF({texas},{texas_version},{version})'
-            caption = f'IF({texas},"No Texas individual income tax",{caption})'
-            coverage = f'IF({texas},"US federal taxes • Texas resident",{coverage})'
-            states.append(texas)
-            federal_only = f'OR({florida},{texas})'
+        # The state's name and wording come from the shared state table on Tax_Tables. Only the
+        # admitted states and the dated Oregon and Kansas version cells depend on the build mode.
+        admitted = ['FL', 'CA', *(['TX'] if with_state_catalog else []), *(['OR'] if with_oregon_preview else []),
+                    *(['KS', 'MO'] if with_shared_kansas else [])]
+        states = [f'EXACT({jurisdiction},"{state}")' for state in admitted]
+        oregon, kansas = f'EXACT({jurisdiction},"OR")', f'EXACT({jurisdiction},"KS")'
+        version = state_tax_table.selected('Policy version')
         if with_oregon_preview:
-            oregon = f'EXACT({jurisdiction},"OR")'
-            oregon_version = f'Tax_Tables!{absolute_coordinate(state_catalog.OREGON_VERSION_CELL)}'
-            version = f'IF({oregon},{oregon_version},{version})'
-            oregon_caption = 'Oregon forecasts for 2027 and 2028' if with_oregon_settlement else '2027 Oregon income forecast'
-            if with_oregon_full_horizon:
-                oregon_caption = 'Dated Oregon income forecasts'
-            caption = f'IF({oregon},"{oregon_caption}",{caption})'
-            coverage = f'IF({oregon},"US federal and Oregon taxes",{coverage})'
-            states.append(oregon)
+            version = f'IF({oregon},Tax_Tables!{absolute_coordinate(state_catalog.OREGON_VERSION_CELL)},{version})'
         if with_shared_kansas:
-            kansas = f'EXACT({jurisdiction},"KS")'
             version = f'IF({kansas},Tax_Tables!$B$275,{version})'
-            caption = f'IF({kansas},"Kansas 2027 published and later nominal forecasts",{caption})'
-            coverage = f'IF({kansas},"US federal and Kansas taxes",{coverage})'
-            states.append(kansas)
+        baseline = (f'AND({state_tax_table.selected("Levies an income tax")}=1,'
+                    f'{state_tax_table.selected("Published amounts in use (0 = 2025 baseline)")}<>1)')
+        caption = (f'IF({baseline},"{state_tax_table.BASELINE_CAPTION}",'
+                   f'{state_tax_table.selected("Report tax tables, Summary")})')
+        if with_oregon_preview and not with_oregon_full_horizon:
+            oregon_caption = 'Oregon forecasts for 2027 and 2028' if with_oregon_settlement else '2027 Oregon income forecast'
+            caption = f'IF({oregon},"{oregon_caption}",{caption})'
+        coverage = state_tax_table.selected('Report tax scope')
         report_ok = f'AND(Report_Data!$Q$2>0,OR({",".join(states)}))'
         put(SUMMARY, 'B6', f'=IF({report_ok},"Retire at age "&Inputs!$B$10&" • Plan through age "'
             f'&Inputs!$B$53&" • "&{coverage}&" • Prepared "&TEXT(TODAY(),"mmm d, yyyy"),'
@@ -460,11 +445,8 @@ def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
         put(SUMMARY, 'B7', scope_formula, 'report_caption')
         put(APPENDIX, 'B3', f'=IFERROR(IF({ready},"Scenario: "&{name}&" • "&{short_scope},'
             f'{SUMMARY}!$B$7),"Review tax and filing on Inputs.")', 'report_caption')
-        table = f'IF({federal_only},"Federal tables",IF({mode}=1,"Published California tables","Baseline tax tables"))'
-        if with_oregon_preview:
-            table = f'IF({oregon},"Oregon income forecast",{table})'
-        if with_shared_kansas:
-            table = f'IF({kansas},"Kansas 2027 published and later nominal forecasts",{table})'
+        table = (f'IF({baseline},"{state_tax_table.BASELINE_CAPTION}",'
+                 f'{state_tax_table.selected("Report tax tables, Annual Detail")})')
         put(APPENDIX, 'B4', f'=IF({FUTURE_VIEW},"Future dollars","Today’s dollars")'
             f'&IF({ready}," • "&{table},"")&". Opening balances first. Tax due includes carryover."', 'report_caption')
         risk_scope = f'"Opening year "&TEXT(Inputs!$B$130,"0")&" • "&{short_scope}'

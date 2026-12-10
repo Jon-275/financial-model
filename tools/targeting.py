@@ -209,6 +209,9 @@ def configure(m, wb, *, with_multi_state_policy=False, with_oregon_preview=False
         'Required cash shortfall','Tax and net healthcare','Cost change vs no conversion',
         'Incremental cost per dollar','Traditional balance before growth',
     ]
+    if with_multi_state_policy:
+        # Column P reads Projection AT, the selected state's income tax.
+        headers[headers.index('California income tax')] = 'State income tax'
     for i,title in enumerate(headers,1): detail(f'{col_letter(i)}4',title,'header')
 
     p = lambda column: _index('Projection', column, selector=f'{VIEW}!{BASE_INDEX}')

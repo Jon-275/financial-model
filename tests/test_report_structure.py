@@ -26,6 +26,7 @@ import plan_report
 import report_layout
 import risk_presentation
 import start_here
+import state_tax_table
 import workbook_guide
 from xlsx_values import X, sheet_parts
 
@@ -110,16 +111,18 @@ class ReportStructureTests(unittest.TestCase):
         self.assertIn('Married Filing Jointly', summary['B5'])
         self.assertIn('LEFT(Inputs!$B$7,22)', summary['B5'])
         self.assertIn('Report_Data!$Q$2>0', summary['B5'])
-        self.assertIn('Florida resident', summary['B6'])
+        self.assertIn(state_tax_table.selected('Report tax scope'), summary['B6'])
+        self.assertIn(state_tax_table.selected('Report tax tables, Summary'), summary['B7'])
         self.assertIn('State tax', summary['B7'])
         self.assertIn('single-filer tax rules from the first projected year', summary['B59'])
         for address in ('B132', 'B164'):
-            for label in ('Inputs!B136', 'Inputs!B137', 'California', 'Florida', 'Married Filing Jointly'):
+            for label in ('Inputs!B136', 'Inputs!B137', 'EXACT(Inputs!B136,"CA")', 'EXACT(Inputs!B136,"FL")',
+                          state_tax_table.selected('State name'), 'Married Filing Jointly'):
                 self.assertIn(label, summary[address])
         self.assertIn('EXACT(Inputs!$B$137,"Single")', summary['E138'])
         self.assertIn('Married Filing Jointly', self.cells['Annual Detail']['B3'])
         self.assertIn('LEFT(Inputs!$B$7,22)', self.cells['Annual Detail']['B3'])
-        self.assertIn('Published California tables', self.cells['Annual Detail']['B4'])
+        self.assertIn(state_tax_table.selected('Report tax tables, Annual Detail'), self.cells['Annual Detail']['B4'])
         self.assertIn(risk_presentation.CURRENT, self.cells['Risk Results']['B9'])
         self.assertNotIn('Single filer (diagnostic)', ' '.join(summary.values()))
 
@@ -132,9 +135,21 @@ class ReportStructureTests(unittest.TestCase):
                                with_state_catalog=True, with_oregon_preview=True, with_shared_kansas=True)
         summary = self.cells['Summary']
         for address in ('B132', 'B164'):
-            for code, name in (('CA', 'California'), ('FL', 'Florida'), ('TX', 'Texas'),
-                               ('OR', 'Oregon'), ('KS', 'Kansas'), ('MO', 'Missouri')):
-                self.assertIn(f'EXACT(Inputs!B136,"{code}"),"{name}"', summary[address])
+            self.assertIn(state_tax_table.selected('State name'), summary[address])
+            for code in ('CA', 'FL', 'TX', 'OR', 'KS', 'MO'):
+                self.assertIn(f'EXACT(Inputs!B136,"{code}")', summary[address])
+            for name in state_tax_table.STATE_NAMES.values():
+                self.assertNotIn(name, summary[address])
+        plan_report.configure_policy_scope(put, with_state_filing=True, with_state_catalog=True,
+                                           with_oregon_preview=True, with_oregon_settlement=True,
+                                           with_oregon_full_horizon=True, with_shared_kansas=True)
+        for sheet, address in (('Summary', 'B6'), ('Summary', 'B7'), ('Annual Detail', 'B4')):
+            text = self.cells[sheet][address]
+            with self.subTest(cell=address):
+                for name in state_tax_table.STATE_NAMES.values():
+                    self.assertNotIn(name, text)
+        for code in ('CA', 'FL', 'TX', 'OR', 'KS', 'MO'):
+            self.assertIn(f'EXACT(Inputs!$B$136,"{code}")', self.cells['Summary']['B6'])
 
     def test_combined_guide_points_to_both_selectors(self) -> None:
         """Show how to hold tax and household assumptions constant in a comparison."""
