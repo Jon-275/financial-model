@@ -1136,7 +1136,8 @@ def main() -> None:
     risk_cleanup.configure(m, wb)
     reconciliation(with_oregon_settlement=with_oregon_settlement)
     tax_policy.configure(m,wb, with_single_filing_profile=diagnostic, with_multi_state_policy=with_multi_state_policy,
-                         with_oregon_preview=legacy_oregon)
+                         with_oregon_preview=legacy_oregon,
+                         with_state_table=with_state_catalog and not with_oregon_preview)
     if with_oregon_full_horizon:
         oregon_dated_settlement.bind_cash_basis(m)
     if with_state_policy:
