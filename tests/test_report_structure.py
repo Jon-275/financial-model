@@ -27,6 +27,7 @@ import report_layout
 import risk_presentation
 import start_here
 import state_tax_table
+import targeting
 import workbook_guide
 from xlsx_values import X, sheet_parts
 
@@ -150,6 +151,27 @@ class ReportStructureTests(unittest.TestCase):
                     self.assertNotIn(name, text)
         for code in ('CA', 'FL', 'TX', 'OR', 'KS', 'MO'):
             self.assertIn(f'EXACT(Inputs!$B$136,"{code}")', self.cells['Summary']['B6'])
+
+    def test_conversion_detail_names_the_state_tax_column(self) -> None:
+        """Column P is the selected state's income tax in multi-state builds and California's otherwise."""
+        self.assertEqual(targeting.detail_headers()[15], 'California income tax')
+        self.assertEqual(targeting.detail_headers(with_multi_state_policy=True)[15], 'State income tax')
+
+    def test_policy_version_is_the_table_version(self) -> None:
+        """Every multi-state build shows the selected state's version from the shared table."""
+        def put(sheet, address, value, style=None):
+            self.cells[sheet][address] = value
+
+        version = state_tax_table.selected('Policy version')
+        for flags in ({'with_state_catalog': True},
+                      {'with_state_catalog': True, 'with_oregon_preview': True, 'with_shared_kansas': True}):
+            with self.subTest(**flags):
+                plan_report.configure_policy_scope(put, with_state_filing=True, **flags)
+                for sheet, address in (('Summary', 'B7'), ('Annual Detail', 'B3')):
+                    text = self.cells[sheet][address]
+                    self.assertIn(version, text)
+                    for cell in ('$B$267', '$B$269', '$B$272', '$B$273', '$B$275'):
+                        self.assertNotIn(cell, text)
 
     def test_combined_guide_points_to_both_selectors(self) -> None:
         """Show how to hold tax and household assumptions constant in a comparison."""

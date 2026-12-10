@@ -5,7 +5,6 @@ from collections.abc import Callable
 from openpyxl.utils.cell import absolute_coordinate
 
 import risk_presentation as risk
-import state_catalog
 import state_tax_table
 from filing_profile import PROFILE_ROW
 from state_policy import CALIFORNIA_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_JURISDICTION_ROW
@@ -404,17 +403,13 @@ def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
                  f'{CALIFORNIA_POLICY.published_sdi_year} SDI)')
     caption = f'IF({mode}=1,"{published}","Baseline tax tables")'
     if with_multi_state_policy:
-        # The state's name and wording come from the shared state table on Tax_Tables. Only the
-        # admitted states and the dated Oregon and Kansas version cells depend on the build mode.
+        # The state's name, policy version and wording come from the shared state table on
+        # Tax_Tables. Only the admitted states depend on the build mode.
         admitted = ['FL', 'CA', *(['TX'] if with_state_catalog else []), *(['OR'] if with_oregon_preview else []),
                     *(['KS', 'MO'] if with_shared_kansas else [])]
         states = [f'EXACT({jurisdiction},"{state}")' for state in admitted]
-        oregon, kansas = f'EXACT({jurisdiction},"OR")', f'EXACT({jurisdiction},"KS")'
+        oregon = f'EXACT({jurisdiction},"OR")'
         version = state_tax_table.selected('Policy version')
-        if with_oregon_preview:
-            version = f'IF({oregon},Tax_Tables!{absolute_coordinate(state_catalog.OREGON_VERSION_CELL)},{version})'
-        if with_shared_kansas:
-            version = f'IF({kansas},Tax_Tables!$B$275,{version})'
         baseline = (f'AND({state_tax_table.selected("Levies an income tax")}=1,'
                     f'{state_tax_table.selected("Published amounts in use (0 = 2025 baseline)")}<>1)')
         caption = (f'IF({baseline},"{state_tax_table.BASELINE_CAPTION}",'
