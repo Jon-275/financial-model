@@ -437,7 +437,7 @@ def _state_pilot_policy(raw: Workbook, cached: Workbook, *, selected: int, with_
         _matches(_cell(saved_risk['Z2'], 'Risk_Data!Z2'), state_catalog.PREVIEW_SCHEMA, 'Risk_Data!Z2')
         for address, expected in (
             ('AL4', filing_inspection_formula(with_state_policy=True, with_irmaa_history=True, with_state_filing=True,
-                                              with_state_catalog=True)),
+                                              with_state_catalog=True, with_state_table=True)),
             ('AL5', irmaa_history.workbook_status_formula(end_age='$F$3', prefix='Inputs!')),
             ('AL6', irmaa_history.workbook_status_formula(end_age=BATCH_HISTORY_HORIZON, prefix='Inputs!')),
         ):
@@ -476,7 +476,8 @@ def _state_runtime_layout(raw: Workbook, *, with_state_filing: bool = False,
         for address, formula in (
             ('AL3', state_filing.BATCH_STATUS_FORMULA),
             ('AL4', filing_inspection_formula(with_state_policy=True, with_irmaa_history=True,
-                                              with_state_filing=True, with_state_catalog=with_state_catalog)),
+                                              with_state_filing=True, with_state_catalog=with_state_catalog,
+                                              with_state_table=with_state_catalog)),
             ('AL5', irmaa_history.workbook_status_formula(end_age='$F$3', prefix='Inputs!')),
             ('AL6', irmaa_history.workbook_status_formula(end_age=BATCH_HISTORY_HORIZON, prefix='Inputs!')),
         ):
