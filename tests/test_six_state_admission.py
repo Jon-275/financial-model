@@ -138,11 +138,12 @@ class PlainEngineAdmissionCalcTests(TestCase):
                 cls.results = dict(pool.map(run, cases))
 
     def test_every_table_state_is_admitted_through_105(self) -> None:
-        """Each state passes the gate and prices state tax as a number in every year to 105."""
+        """Each state passes the input and trial gates and prices state tax as a number in every year to 105."""
         for code in table.STATES:
             result = self.results[code]
             with self.subTest(state=code):
                 self.assertEqual(result['gate'], 'OK')
+                self.assertEqual(result['trial'], 'OK')
                 self.assertEqual(result['years'], 105 - 62 + 1)
                 self.assertEqual(result['last_age'], 105)
                 self.assertTrue(all(isinstance(tax, (int, float)) for tax in result['taxes']), result['taxes'])
@@ -156,11 +157,13 @@ class PlainEngineAdmissionCalcTests(TestCase):
         for code in ('NY', 'lower-ca'):
             with self.subTest(state=code):
                 self.assertEqual(self.results[code]['gate'], 'Check state tax jurisdiction')
+                self.assertEqual(self.results[code]['trial'], 'Check state tax jurisdiction')
                 self.assertEqual(self.results[code]['years'], 0)
 
     def test_a_plan_before_the_first_priced_year_is_refused(self) -> None:
         """Missouri prices from 2027: opening in 2025 is refused by name; Kansas, from 2026, is admitted."""
         self.assertEqual(self.results['MO-2025']['gate'],
                          'State tax rules for MO start in 2027. Choose an opening year of 2026 or later.')
+        self.assertEqual(self.results['MO-2025']['trial'], self.results['MO-2025']['gate'])
         self.assertEqual(self.results['MO-2025']['years'], 0)
         self.assertEqual(self.results['KS-2025']['gate'], 'OK')
