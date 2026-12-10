@@ -90,7 +90,7 @@ def _calculate(source: Path, directory: Path, name: str, overrides: dict[str, di
     with Workbook(calculated) as book:
         return {sheet: {cell.coordinate: cell.value for row in book[sheet].iter_rows() for cell in row
                         if cell.value is not None}
-                for sheet in ('Inputs', 'Healthcare', 'Projection', 'Tax_Tables')}
+                for sheet in ('Inputs', 'Healthcare', 'Projection', 'Tax_Tables', 'Market_Paths')}
 
 
 @skipUnless(SOFFICE, 'LibreOffice is needed to calculate the premium credit')
@@ -145,3 +145,14 @@ class SpouseStartCalculationTests(TestCase):
             changed = sorted(address for address in set(blank[sheet]) | set(later[sheet])
                              if blank[sheet].get(address) != later[sheet].get(address))
             self.assertEqual(changed, [], sheet)
+
+    def test_saved_market_results_go_stale_when_only_the_start_age_changes(self) -> None:
+        """The assumption record a saved batch must match includes the selected start age."""
+        for case in ('or-joint', 'or-single'):
+            blank, later = (self.values[f'{case}-{start}']['Market_Paths'] for start in (None, 64))
+            drivers = {blank[f'BA{row}']: row for row in range(5, 5000) if f'BA{row}' in blank}
+            row = drivers[f'Selected input {ROW}']
+            with self.subTest(case=case):
+                self.assertIn(blank.get(f'BB{row}'), ('', None))
+                self.assertEqual(later[f'BB{row}'], 64)
+                self.assertNotEqual(blank['BB3'], later['BB3'])
