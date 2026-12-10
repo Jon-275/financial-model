@@ -20,9 +20,9 @@ development notes runs the documentation tests under the required
 `Workbook checks` result. Local links, glossary terms, and the workbook
 example are checked. Workbook code, tests, workflows, release files, and
 other changes run all 24 workbook jobs on the verified test merge.
-A pull request into an `integration/<version>` branch runs only the three
-core jobs: workbook structure and reports, the published workbook
-calculations, and the active six-state workbook. Their result is named
+A pull request into an `integration/<version>` branch runs only the four
+core jobs: the current workbook builds, workbook structure and reports, the
+published workbook calculations, and the active six-state workbook. Their result is named
 `Integration workbook checks`, so a pull request retargeted to `main` has
 no passing `Workbook checks` until a new run. The pull request that
 merges the integration branch into `main` runs all 24.
@@ -912,9 +912,7 @@ python3 tests/model_acceptance.py --release "$workbook"
 RISK_TEST_WORKBOOK="$workbook" PYTHONPATH=tools python3 -m unittest discover -s tests -p 'test_*.py'
 ```
 
-Standalone Python risk tests use the pinned v1.5.0 workbook. The workbook CI separately runs the active six-state editor and checks its saved Excel results.
-
-The v4 compatibility tests load the workbook from the pinned v1.2.0 release commit and check its hash. For a shallow clone, run `git fetch --no-tags --depth=1 origin a09b444cd62cff1906f77b86ec8584b6504ffb18` first.
+Standalone Python risk tests read a workbook built from the current source. They build it once per run with `tools/build_model.sh`, which needs LibreOffice, or use the build named by `RISK_FRESH_WORKBOOK`. The workbook CI separately runs the active six-state editor and checks its saved Excel results.
 
 GitHub recalculates sample plans in LibreOffice and compares them with expected results. A failure lists the command and case. Follow the separate annual review for tax changes. [Workbook checks workflow](../.github/workflows/workbook-checks.yml) · [Annual tax review](../docs/annual-tax-review.md)
 
