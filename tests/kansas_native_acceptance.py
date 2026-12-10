@@ -24,9 +24,9 @@ from risk_engine.tax import TaxTables
 from state_policy import KANSAS_PLANNING_POLICY, KANSAS_VARIABLE_CPI_NATIVE_SCHEMA
 from test_risk_kansas_standard_stresses import ALLOCATION, INPUTS, SETTINGS, KansasStressTests, dated
 from xlsx_read import Workbook, col_letter
+from fresh_risk_fixture import fresh_risk_workbook
 
 
-TABLES = dated.ROOT / 'workbook' / 'retirement-model.xlsm'
 CASES = {
     'single-2': (INPUTS, 2205),
     'joint-2': ({**INPUTS, 'D137': 'Joint', 'D97': 2}, 0),
@@ -52,7 +52,7 @@ def require(condition: bool, message: str) -> None:
 
 def references() -> tuple[TaxTables, dict[int, float]]:
     """Read approved federal data and the independent Kansas income policy."""
-    with Workbook(TABLES) as source:
+    with Workbook(fresh_risk_workbook()) as source:
         fiscal = {cell.coordinate: cell.value for row in source['Tax_Tables'].iter_rows()
                   for cell in row if type(cell.value) in (int, float)}
     return TaxTables.from_cells(fiscal, state_policy=KANSAS_PLANNING_POLICY), {

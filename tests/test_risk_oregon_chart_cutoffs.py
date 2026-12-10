@@ -19,6 +19,7 @@ from state_policy import FLORIDA_POLICY
 from test_risk_oregon_year_context import SOFFICE
 from workbook_recalc import recalculate
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 _NOMINAL = OregonIncomeBasis.LEGISLATIVE_REVENUE_2026
@@ -28,8 +29,7 @@ class OregonChartCutoffTests(TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Load the released fictional federal schedules and incremental rates."""
-        root = Path(__file__).resolve().parents[1]
-        with Workbook(root / 'workbook/retirement-model.xlsm') as book:
+        with Workbook(fresh_risk_workbook()) as book:
             cls.cells = {cell.coordinate: cell.value for row in book['Tax_Tables'].iter_rows()
                          for cell in row if type(cell.value) in (int, float)}
         cls.tables = TaxTables.from_cells(cls.cells, state_policy=FLORIDA_POLICY)

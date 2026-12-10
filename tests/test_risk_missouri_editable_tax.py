@@ -2,7 +2,6 @@
 
 from dataclasses import replace
 from decimal import Decimal
-from pathlib import Path
 import unittest
 
 from risk_engine.missouri_editable_tax import MISSOURI_PLAN_CHART, quote_missouri_plan_tax
@@ -12,6 +11,7 @@ from risk_engine.missouri_tax_forecast import estimate_missouri_2027_tax
 from risk_engine.tax import TaxInputs, TaxTables, YearTax
 from state_policy import FLORIDA_POLICY
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 def owner(age: int, ordinary: float, *, dividends: float = 0, capital: float = 0, social: float = 0,
@@ -27,7 +27,7 @@ class MissouriPlanTaxTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Read the federal tables used by the retirement workbook."""
-        path = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
+        path = fresh_risk_workbook()
         with Workbook(path) as workbook:
             cells = {cell.coordinate: cell.value for row in workbook['Tax_Tables'].iter_rows()
                      for cell in row if type(cell.value) in (int, float)}

@@ -11,7 +11,8 @@ from sys import executable
 from tempfile import TemporaryDirectory
 import unittest
 
-from kansas_native_acceptance import TABLES, references
+from fresh_risk_fixture import fresh_risk_workbook
+from kansas_native_acceptance import references
 from model_plan import _arguments
 from package_macro import package_macro
 from risk_engine.native_paths import MarketPath, NativeReturnModel
@@ -59,7 +60,7 @@ def stressed_market(inputs: dict, code: int, settings: dict) -> MarketPath:
 def stress_references() -> tuple[TaxTables, dict[int, float], LegacyMedicare]:
     """Read the approved federal, Kansas, RMD and legacy Medicare assumptions."""
     taxes, _ = references()
-    with Workbook(TABLES) as workbook:
+    with Workbook(fresh_risk_workbook()) as workbook:
         cells = workbook['Tax_Tables']
         divisors = {age: cells[f'B{99 + age - 73}'].value for age in range(73, 106)}
         exact = LegacyMedicare(*(tuple(cells[f'{col}{row}'].value for row in range(start, start + 6))

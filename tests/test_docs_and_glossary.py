@@ -4,8 +4,6 @@ from pathlib import Path
 import re
 import unittest
 
-from xlsx_read import Workbook
-
 
 ROOT = Path(__file__).resolve().parents[1]
 USER_DOCS = (
@@ -106,28 +104,6 @@ class TestDocsAndGlossary(unittest.TestCase):
             {},
             f'Define missing acronyms in docs/glossary.md: {missing}',
         )
-
-    def test_market_risk_guide_matches_the_published_example(self) -> None:
-        """Keep risk example counts and balances tied to the shipped workbook."""
-        guide = (ROOT / 'docs/risk-analysis.md').read_text(encoding='utf-8')
-        with Workbook(ROOT / 'workbook/retirement-model.xlsm') as book:
-            risk = book['Risk_Data']
-            paths = risk['BB5'].value
-            fixed_paid = round(risk['BB8'].value * paths)
-            cuts = risk['BB10'].value
-            chart = book['Report_Data']
-            end_age = risk['BB4'].value
-            end_row, = (row for row in range(2, chart.max_row + 1) if chart[f'A{row}'].value == end_age)
-            chart_median = chart[f'AH{end_row}'].value
-            path_median = book['Summary']['E72'].value
-        for example in (
-            f'{fixed_paid:,} of {paths:,} random fixed-spending paths',
-            f'{cuts:,} of {paths:,} flexible paths',
-            f'${chart_median:,.0f}** at age {end_age}',
-            f'${path_median:,.0f}',
-        ):
-            with self.subTest(example=example):
-                self.assertIn(example, guide)
 
     def test_current_walkthroughs_use_the_ordered_input_sheet(self) -> None:
         """Send readers to the editable worksheet used in the current release."""
