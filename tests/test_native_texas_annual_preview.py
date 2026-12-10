@@ -100,6 +100,21 @@ class TexasAnnualPreviewTests(unittest.TestCase):
                     with self.assertRaises(ScenarioError):
                         validate_state_filing_layout(raw)
 
+    def test_reader_admits_a_preview_built_before_the_table_gate(self) -> None:
+        """A preview whose trial gate names CA, FL and TX still loads; any other gate is refused."""
+        older = native_risk.filing_inspection_formula(with_state_policy=True, with_irmaa_history=True,
+                                                      with_state_filing=True, with_state_catalog=True)
+        for policy in (CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY):
+            with self.subTest(state=policy.jurisdiction):
+                raw, cached = preview(policy.jurisdiction, 'Single')
+                raw['Market_Paths']['AL4'] = older
+                self.assertIs(_state_pilot_policy(raw, cached, selected=1, with_state_filing=True,
+                                                  with_state_catalog=True), policy)
+        raw, cached = preview('TX', 'Single')
+        raw['Market_Paths']['AL4'] = older.replace('"TX"', '"KS"')
+        with self.assertRaisesRegex(ScenarioError, 'Market_Paths!AL4'):
+            _state_pilot_policy(raw, cached, selected=1, with_state_filing=True, with_state_catalog=True)
+
     def test_catalog_detection_recognizes_its_markers_and_keeps_v5(self) -> None:
         """Classify a partial catalog by its identity rather than scratch values."""
         raw = workbook('FL', 'Single')

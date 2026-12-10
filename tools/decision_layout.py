@@ -4,6 +4,7 @@ from lxml import etree as E
 from openpyxl.utils.cell import coordinate_from_string, column_index_from_string, get_column_letter
 
 from report_layout import X, _columns, _rows, _merges, _link
+import state_tax_table
 
 
 NAVIGATION = {
@@ -153,6 +154,28 @@ def _freeze(root, rows):
     E.SubElement(view, X + 'selection', pane='bottomLeft', activeCell=f'A{rows+1}', sqref=f'A{rows+1}')
 
 
+# The shared state table puts dollar amounts up to $1,000,000,000,000,000 (the unused bracket
+# fill) in B:H, and its unit and source notes in I:J. Other builds keep the narrow F spacer.
+STATE_TABLE_MIN_WIDTHS = {**dict.fromkeys((*state_tax_table.STATE_COLUMNS.values(), state_tax_table.SELECTED), 24),
+                          state_tax_table.UNIT: 32, state_tax_table.SOURCE: 40}
+
+
+def _has_state_table(root: E._Element) -> bool:
+    """Return whether this Tax_Tables sheet holds the shared state table header."""
+    address = f'{state_tax_table.SELECTED}{state_tax_table.HEADER_ROW}'
+    row = root.find(f"{X}sheetData/{X}row[@r='{state_tax_table.HEADER_ROW}']")
+    cell = None if row is None else row.find(f"{X}c[@r='{address}']")
+    return cell is not None and _content(cell)
+
+
+def _state_table_widths(widths: tuple[int, ...]) -> tuple[int, ...]:
+    """Widen Tax_Tables columns to the state table's minimums, keeping wider existing columns."""
+    last = max(column_index_from_string(column) for column in STATE_TABLE_MIN_WIDTHS)
+    padded = (*widths, *([0] * (last - len(widths))))
+    return tuple(max(width, STATE_TABLE_MIN_WIDTHS.get(get_column_letter(index), 0))
+                 for index, width in enumerate(padded, 1))
+
+
 def apply(name, root, styles, numbers, shared_strings=()):
     if name not in {*NAVIGATION, 'Planning Metrics', 'Inputs'}:
         return
@@ -169,6 +192,8 @@ def apply(name, root, styles, numbers, shared_strings=()):
         'Risk_Settings': (46, 20, 72, 4, 35),
         'Tax_Tables': (59, 20, 25, 37, 22, 4, 35),
     }
+    if name == 'Tax_Tables' and _has_state_table(root):
+        widths[name] = _state_table_widths(widths[name])
     _columns(root, widths[name])
     data = root.find(X + 'sheetData')
     merges = [item.get('ref') for item in root.iter(X + 'mergeCell')]
