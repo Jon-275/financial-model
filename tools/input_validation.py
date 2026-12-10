@@ -6,6 +6,7 @@ from filing_profile import PROFILE_ROW as WORKBOOK_HOUSEHOLD_PROFILE_ROW
 from irmaa_history import HISTORY
 import oregon_state_details
 import state_catalog
+import state_tax_table
 from state_policy import (
     CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_BROKERAGE_FACTS_ROW, KANSAS_PREVIEW_INPUT_ROWS, WORKBOOK_JURISDICTION_ROW,
 )
@@ -175,6 +176,9 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
                 policies = state_catalog.KANSAS_PREVIEW_POLICIES
                 message = 'Choose CA, FL, TX, OR or KS for a full-year resident.'
             options = '"' + ','.join(policy.jurisdiction for policy in policies) + '"'
+            if with_state_catalog and not with_oregon_preview:
+                # The shared table prices every state it lists, so the list is the table's header.
+                options, message = state_tax_table.state_codes(), state_tax_table.admission_note()
             rule = (_rows(row), 'list', None, options, None, message, False)
         rules = (*rules, rule)
     if name == 'Inputs' and with_kansas_preview:

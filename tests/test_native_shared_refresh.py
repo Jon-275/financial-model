@@ -52,7 +52,8 @@ class NativeSharedRefreshTests(TestCase):
         self.assertTrue(set(range(373, 465)) <= next_slot.source_rows)
         self.assertTrue({(2, row) for row in range(143, 147)} <= contract.trial_inputs)
         self.assertEqual(len(contract.trial_inputs), 114)
-        self.assertEqual(contract.formula_count, 687_448)
+        # The three state step columns add 3 x 123 solver rows x 125 years = 46,125 formulas.
+        self.assertEqual(contract.formula_count, 733_573)
         self.assertEqual(contract.annual_order_gaps, ())
         gaps = legacy_gaps(contract, source)
         self.assertTrue(any(gap.startswith('Trial_Inputs!B143') for gap in gaps))

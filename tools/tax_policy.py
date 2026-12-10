@@ -540,6 +540,9 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
     them) and checks the quote contract and version literals; the Kansas preview implies it.
     """
     with_shared_quote = with_shared_quote or with_shared_kansas
+    # A catalog build without the Oregon preview prices every state from the shared table,
+    # so it admits every state the table lists.
+    table_states = with_state_catalog and not with_oregon_preview
     if with_state_filing and not (with_single_filing_profile and with_multi_state_policy):
         raise ValueError('The combined tax gate requires both state and household filing inputs.')
     if with_state_catalog and not with_state_filing:
@@ -562,6 +565,8 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
         note = 'Choose the state you lived in all year. OR uses the Oregon annual preview.'
     if with_shared_kansas:
         note = 'Choose the state you lived in all year. Use State Details for Oregon or Kansas.'
+    if table_states:
+        note = state_tax_table.admission_note()
     put('Inputs', f'G{row}', note if with_multi_state_policy else WORKBOOK_JURISDICTION_NOTE, 'note')
 
     schema_ref = f'Tax_Tables!{absolute_coordinate(WORKBOOK_STATE_POLICY_SCHEMA_CELL)}'
@@ -588,6 +593,8 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
         if with_shared_quote:
             policies = (*state_catalog.KANSAS_PREVIEW_POLICIES, MISSOURI_POLICY)
         admitted = 'OR(' + ','.join(f'EXACT($B${row},"{policy.jurisdiction}")' for policy in policies) + ')'
+        if table_states:
+            admitted = state_tax_table.admitted(f'$B${row}')
         expected_selection = f'$B${row}'
     checks = (f'EXACT($A${row},"{WORKBOOK_JURISDICTION_LABEL}"),_xlfn.ISFORMULA($B${row}),'
               f'{admitted},EXACT({selected},{expected_selection}),'
@@ -632,6 +639,9 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
         filing_checks = (f'NOT(_xlfn.ISFORMULA({filing_label})),EXACT({filing_label},"{WORKBOOK_FILING_SCHEMA_LABEL}"),'
                          f'NOT(_xlfn.ISFORMULA({filing_version})),EXACT({filing_version},"{state_filing.FILING_SCHEMA}")')
         tax_inputs = f'IF(AND({filing_checks}),{tax_inputs},"Check household filing setup on Inputs")'
+    if table_states:
+        tax_inputs = (f'IF({state_tax_table.unpriced_plan("$B$130")},{state_tax_table.unpriced_message()},'
+                      f'{tax_inputs})')
     if with_oregon_preview:
         oregon_status = absolute_coordinate(state_catalog.OREGON_STATUS)
         oregon_check = (f'IF(AND(_xlfn.ISFORMULA({oregon_status}),ISTEXT({oregon_status})),'
