@@ -89,8 +89,11 @@ def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_p
         jurisdiction = f'B{WORKBOOK_JURISDICTION_ROW}'
         admitted = ['CA', 'FL', *(['TX'] if with_state_catalog else []), *(['OR'] if with_oregon_preview else []),
                     *(['KS', 'MO'] if with_shared_quote else [])]
-        admitted_state = ','.join(f'EXACT({jurisdiction},"{state}")' for state in admitted)
-        state = f'IF(OR({admitted_state}),{state_tax_table.selected("State name")},"")'
+        admitted_state = 'OR(' + ','.join(f'EXACT({jurisdiction},"{state}")' for state in admitted) + ')'
+        if with_state_catalog and not with_oregon_preview:
+            # The plain engine admits every state the shared table lists, as the input check does.
+            admitted_state = state_tax_table.admitted(jurisdiction)
+        state = f'IF({admitted_state},{state_tax_table.selected("State name")},"")'
         context = (f'IF(AND({valid},{filing}<>"",{state}<>""),'
                    f'"Opening year "&B130&" • "&{filing}&" • "&{state},'
                    '"Review filing and state on Inputs.")')
