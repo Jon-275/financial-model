@@ -6,8 +6,8 @@ the state selected on Inputs, I gives the unit and J the source.
 
 Every value comes from the constants the state quotes already price with, so the table
 and the quotes cannot disagree. California cells are formulas that point at the existing
-Tax_Tables cells, which stay the one source for California. No formula reads this table
-yet; later steps move the state quotes onto column H.
+Tax_Tables cells, which stay the one source for California. The state quote reads column
+H in every multi-state candidate without Kansas or Oregon worksheet facts (``tax_policy``).
 
 Shapes that differ between states share rows:
 
@@ -308,7 +308,7 @@ def configure(put: Callable[[str, str, Value, str], None]) -> None:
     put(SHEET, INDEX_CELL, '=' + state_quote_slots.jurisdiction_index(f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'),
         'whole')
     put(SHEET, f'D{FIRST_ROW + 1}', 'Each state column holds that state\'s rules. Column H shows the selected '
-        'state. No formula reads this table yet.', 'note')
+        'state, and the state tax formulas read it.', 'note')
     for column, title in (('A', 'Parameter'), *((STATE_COLUMNS[state], state) for state in STATES),
                           (SELECTED, 'Selected state'), (UNIT, 'Unit'), (SOURCE, 'Source')):
         put(SHEET, f'{column}{HEADER_ROW}', title, 'header')

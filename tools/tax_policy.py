@@ -20,6 +20,7 @@ import published_tax
 import state_catalog
 import state_filing
 import state_quote_slots
+import state_rules
 import state_tax_table
 from filing_risk_identity import WORKBOOK_FILING_SCHEMA_CELL, WORKBOOK_FILING_SCHEMA_LABEL, WORKBOOK_FILING_SCHEMA_LABEL_CELL
 from risk_engine.kansas_tax import (
@@ -284,6 +285,8 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
     Florida and Texas owe no state income tax. Keep the existing Kansas
     diagnostic on its checked schedule while its settlement is migrated.
     The dated Oregon quote uses the same candidate's federal tax and credit.
+    A multi-state build without Kansas or Oregon worksheet facts prices every
+    state from the shared state tax table; with facts, each state keeps its entry.
     """
     def p(key: str) -> str:
         """Resolve a reference without changing its precedence in a formula."""
@@ -313,6 +316,8 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
         'CaExemptionCredit': f'{ca_count}*MAX(0,{ca_unit}-{CA_CREDIT_REDUCTION}*{ca_steps})',
     }
     build = inputs.build
+    if build.multi_state and build.kansas is None and build.oregon is None:
+        return _table_quote(build, p, single, formulas)
     if build.multi_state:
         # One CHOOSE per slot: FL and TX owe no income tax, so their quotes are empty;
         # a state without a quote in this year gives #N/A rather than a zero tax.
@@ -330,6 +335,35 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
             existing = formulas.get(key, '""')
             formulas[key] = f'IF({oregon.active},{formula},{existing})'
     return formulas
+
+
+def _table_quote(build: StateQuoteBuild, p: Callable[[str], str], single: str,
+                 california: dict[str, str]) -> dict[str, str]:
+    """Price every state with one set of formulas that read the shared state tax table.
+
+    The selected state's column (H, or the build's own state index) gives every rate and
+    threshold. Per state stay only what is not one: California and Missouri AGI, and the
+    California capital loss carry. FL and TX come out 0 through the table's 'Levies an
+    income tax' row; a state outside the list is #N/A through the index.
+    """
+    index = build.index or f'{state_tax_table.SHEET}!{absolute_coordinate(state_tax_table.INDEX_CELL)}'
+    col = state_rules.column() if build.index is None else state_rules.selected_by(build.index)
+    agis = {CALIFORNIA_POLICY.jurisdiction: state_rules.california_agi(p),
+            MISSOURI_POLICY.jurisdiction: missouri_state_quote.state_agi(p, single)}
+    generic_agi = state_rules.state_agi(p, single, col)
+    agi = f'CHOOSE({index},' + ','.join(agis.get(code, generic_agi)
+                                        for code in state_quote_slots.DISPATCH_ORDER) + ')'
+    carry = state_quote_slots.dispatch(index, {CALIFORNIA_POLICY.jurisdiction: {
+        key: california[key] for key in ('CaCapitalIncome', 'ClosingCaLoss')}} | dict.fromkeys(
+        state_quote_slots.DISPATCH_ORDER[1:], {}))
+    share = missouri_state_quote.owner_share(p, single)
+    return {
+        'AS': state_rules.taxable_income(p, single, col),
+        'AT': state_rules.income_tax(p, single, col, share, credit=p('CaExemptionCredit')),
+        **carry,
+        'CaAgi': agi,
+        'CaExemptionCredit': state_rules.exemption_credit(p, single, col),
+    }
 
 
 def _kansas_entry(build: StateQuoteBuild, ref: Callable[[str], str], p: Callable[[str], str],
@@ -537,6 +571,8 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
         put('Tax_Tables', state_quote_slots.MISSOURI_VERSION_CELL, MISSOURI_POLICY.version, 'note')
         missouri = f'Tax_Tables!{absolute_coordinate(state_quote_slots.MISSOURI_VERSION_CELL)}'
         checks += f',NOT(_xlfn.ISFORMULA({missouri})),EXACT({missouri},"{MISSOURI_POLICY.version}")'
+    if with_multi_state_policy:
+        # The dispatched state slots read the shared table, so every multi-state build has it.
         state_tax_table.configure(put)
     error = f'"{WORKBOOK_JURISDICTION_ERROR}"'
     tax_inputs = _tax_input_check(with_single_filing_profile=with_single_filing_profile,
