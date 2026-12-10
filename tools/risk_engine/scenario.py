@@ -493,8 +493,7 @@ def _state_runtime_layout(raw: Workbook, *, with_state_filing: bool = False,
             ('AL6', {irmaa_history.workbook_status_formula(end_age=BATCH_HISTORY_HORIZON, prefix='Inputs!')}),
         ):
             if isinstance(raw, OrderedInputWorkbook):
-                formulas = {input_order.editor_instructions(
-                    input_order.entry_checks(formula, raw.inputs.entries_layout)) for formula in formulas}
+                formulas = {input_order.editor_instructions(input_order.entry_checks(formula)) for formula in formulas}
             if market[address].value not in formulas:
                 _invalid(f'Market_Paths!{address}', 'expected the authored combined market validation formula')
     elif (gate.data_type != 'f' or not isinstance(gate.value, str) or not gate.value.startswith(gate_start)
@@ -789,9 +788,7 @@ def _inputs(raw, cached, *, allow_household_diagnostic: bool = False, with_state
             value = 0
         elif value is None and row == input_order.SPOUSE_MARKETPLACE_START_ROW:
             # Blank means the spouse's Marketplace credit starts at retirement; the selector shows 0.
-            # A workbook built before this input has neither an entry nor a selector value.
             value = 0
-            saved = 0 if saved in (None, '') else saved
         else:
             _number(value, location)
         if modern and row == 55:

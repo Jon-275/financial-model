@@ -56,13 +56,12 @@ VISIBLE_AREAS = re.compile(r'Inputs rows? (\d+)(?:[–-](\d+))?')
 EDITOR_INSTRUCTIONS = re.compile(r'\b(on|in|return to) Inputs\b')
 
 
-def _positions(sections: tuple[tuple[str, tuple[int, ...]], ...] = SECTIONS,
-               ) -> tuple[dict[str, int], dict[int, int]]:
+def _positions() -> tuple[dict[str, int], dict[int, int]]:
     """Give each section a heading and put its fields directly below it."""
     headings = {}
     rows = {}
     current = SECTION_START
-    for title, fields in sections:
+    for title, fields in SECTIONS:
         headings[title] = current
         for offset, canonical in enumerate(fields, 1):
             rows[canonical] = current + offset
@@ -77,25 +76,13 @@ EXPENSE_EXAMPLE = (
     'Example: Roof replacement in 2032 for $12,000. Enter a cost in opening-year dollars. '
     'The planner adjusts it for inflation and uses it in every scenario that includes that year.'
 )
-
-
-def _entries(rows: dict[int, int], expense_first: int) -> dict[str, str]:
-    """Map each canonical entry cell to its visible cell."""
-    return {
-        'B4': 'B4',
-        **{f'{column}{source}': f'{column}{target}'
-           for source, target in rows.items() for column in ('B' if source in SHARED else 'DEF')},
-        **{f'{column}{row}': f'{column}{expense_first + row - 75}'
-           for row in range(75, 83) for column in 'ABC'},
-    }
-
-
-ENTRIES = _entries(ROWS, EXPENSE_FIRST)
-# Workbooks built before the spouse credit start age keep every later entry one row higher.
-_EARLIER_HEADINGS, _EARLIER_ROWS = _positions(tuple(
-    (title, tuple(field for field in fields if field != SPOUSE_MARKETPLACE_START_ROW))
-    for title, fields in SECTIONS))
-EARLIER_ENTRIES = _entries(_EARLIER_ROWS, _EARLIER_HEADINGS['One-time expenses'] + 2)
+ENTRIES = {
+    'B4': 'B4',
+    **{f'{column}{source}': f'{column}{target}'
+       for source, target in ROWS.items() for column in ('B' if source in SHARED else 'DEF')},
+    **{f'{column}{row}': f'{column}{EXPENSE_FIRST + row - 75}'
+       for row in range(75, 83) for column in 'ABC'},
+}
 
 
 def absolute_coordinate(address: str) -> str:
@@ -106,9 +93,9 @@ def absolute_coordinate(address: str) -> str:
     return f'${found[1]}${found[2]}'
 
 
-def relay(address: str, entries: Mapping[str, str] = ENTRIES) -> str:
+def relay(address: str) -> str:
     """Forward a literal to the calculation grid while retaining an empty entry."""
-    source = f"'{SHEET}'!{absolute_coordinate(entries[address])}"
+    source = f"'{SHEET}'!{absolute_coordinate(ENTRIES[address])}"
     return f'=IF(ISBLANK({source}),"",{source})'
 
 
@@ -116,11 +103,11 @@ _LITERAL_CHECK = re.compile(r'(?<=ISFORMULA\()(?:Inputs!)?(\$?[A-Z]+\$?\d+)\)')
 _BLANK_SCENARIO = re.compile(r'ISBLANK\(INDEX\((D\d+):F\d+,1,B4\)\)')
 
 
-def entry_checks(formula: str, entries: Mapping[str, str] = ENTRIES) -> str:
+def entry_checks(formula: str) -> str:
     """Check the editable source for literal-only and optional scenario inputs."""
     def physical(match: re.Match[str]) -> str:
         """Keep schema and formula checks on calculation cells in place."""
-        target = entries.get(match[1].replace('$', ''))
+        target = ENTRIES.get(match[1].replace('$', ''))
         return f"'{SHEET}'!{absolute_coordinate(target)})" if target else match[0]
 
     checks = _LITERAL_CHECK.sub(physical, formula)

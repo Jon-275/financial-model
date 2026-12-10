@@ -13,7 +13,6 @@ from lxml import etree as ET
 import healthcare
 import input_order
 import input_validation
-from ordered_input_reader import OrderedInputs
 from risk_engine.tax import TaxTables
 from shared_state_baseline import SOFFICE, SPEC, build_source, worker_count
 from state_policy import TEXAS_POLICY
@@ -28,24 +27,13 @@ Values = dict[str, dict[str, object]]
 
 
 class SpouseStartLayoutTests(TestCase):
-    def test_entry_ends_detailed_healthcare_and_keeps_earlier_layouts_readable(self) -> None:
-        """Add the entry last in Detailed healthcare; earlier workbooks keep their positions."""
+    def test_entry_ends_detailed_healthcare(self) -> None:
+        """Add the entry last in Detailed healthcare and relay it to Inputs."""
         self.assertEqual(input_order.ROWS[ROW], input_order.ROWS[124] + 1)
         self.assertEqual(input_order.HEADINGS['Survivor and long-term care'], input_order.ROWS[ROW] + 1)
         self.assertEqual((input_order.ENTRIES['D118'], input_order.ENTRIES['D138']), ('D98', 'D103'))
-        self.assertEqual((input_order.ENTRIES['D54'], input_order.EARLIER_ENTRIES['D54']), ('D112', 'D111'))
-        self.assertEqual((input_order.ENTRIES['A75'], input_order.EARLIER_ENTRIES['A75']), ('A121', 'A120'))
-        self.assertNotIn(f'D{ROW}', input_order.EARLIER_ENTRIES)
-        self.assertEqual(set(input_order.ENTRIES) - set(input_order.EARLIER_ENTRIES),
-                         {f'{column}{ROW}' for column in 'DEF'})
-
-        class Literal:
-            def __init__(self, value: object) -> None:
-                self.value = value
-
-        current = {f'D{ROW}': Literal(input_order.relay(f'D{ROW}'))}
-        self.assertIs(OrderedInputs.layout(current), input_order.ENTRIES)
-        self.assertIs(OrderedInputs.layout({f'D{ROW}': Literal(None)}), input_order.EARLIER_ENTRIES)
+        self.assertEqual((input_order.ENTRIES['D54'], input_order.ENTRIES['A75']), ('D112', 'A121'))
+        self.assertEqual(input_order.relay(f'D{ROW}'), f"=IF(ISBLANK('{input_order.SHEET}'!$D$110),\"\",'{input_order.SHEET}'!$D$110)")
 
     def test_entry_rule_unlocked_cells_and_joint_only_check(self) -> None:
         """Allow a blank or whole age, unlock it on Inputs, and check it for Joint plans only."""
