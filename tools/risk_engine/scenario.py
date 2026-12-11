@@ -456,16 +456,14 @@ def _state_pilot_policy(raw: Workbook, cached: Workbook, *, selected: int, with_
 
 
 def catalog_trial_gates(*, with_state_catalog: bool) -> set[str]:
-    """Return the annual trial gates a combined workbook may carry.
+    """Return the annual trial gate a combined workbook carries.
 
-    A catalog workbook built before the shared state table admitted its three states by
-    name; one built since admits every state the table lists. Both are accepted.
+    A catalog workbook admits every state the shared state tax table lists.
     """
     from native_risk import filing_inspection_formula
 
     return {filing_inspection_formula(with_state_policy=True, with_irmaa_history=True, with_state_filing=True,
-                                      with_state_catalog=with_state_catalog, with_state_table=table)
-            for table in {False, with_state_catalog}}
+                                      with_state_catalog=with_state_catalog, with_state_table=with_state_catalog)}
 
 
 def _state_runtime_layout(raw: Workbook, *, with_state_filing: bool = False,

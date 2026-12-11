@@ -371,7 +371,8 @@ else:
             tool.chmod(0o700)
             env = dict(os.environ, PYTHON_BIN=str(tool), BUILD_PYTHON=sys.executable, BUILD_DRIVER=str(driver),
                        BUILD_COMMANDS=str(log))
-            for candidate, reject in ((False, False), (True, False), (True, True)):
+            # With no flag the build is the release: the plain six-state engine and its catalog runner.
+            for candidate, reject in ((False, False), (False, True), (True, False), (True, True)):
                 with self.subTest(candidate=candidate, reject=reject):
                     env['FAIL_CANDIDATE_AUDIT'] = '1' if reject else '0'
                     options = ['--california-candidate'] if candidate else []
@@ -384,7 +385,11 @@ else:
                     self.assertEqual(result.returncode, int(reject), result.stderr)
                     self.assertEqual(output.exists(), not reject)
                     commands = log.read_text(encoding='utf-8').splitlines()
-                    self.assertEqual(commands[0].strip(), 'model_plan.py' + (' --test-california-policy' if candidate else ''))
-                    package = 'package_macro.py' + (' --state-policy-preflight' if candidate else '')
+                    self.assertEqual(commands[0].strip(), 'model_plan.py ' + (
+                        '--test-california-policy' if candidate else '--test-ordered-state-catalog-runtime'))
+                    package = 'package_macro.py ' + ('--state-policy-preflight' if candidate else '--release')
                     self.assertIn(package, (line.strip() for line in commands))
-                    self.assertEqual('check_workbook_commit.py --california-candidate' in commands, candidate)
+                    audit = '--california-candidate' if candidate else '--state-catalog-candidate'
+                    self.assertIn(f'check_workbook_commit.py {audit}', commands)
+                    if not candidate:
+                        self.assertIn('native_bootstrap.py --soffice --test-state-catalog-runtime', commands)

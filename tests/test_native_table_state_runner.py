@@ -1,7 +1,12 @@
 """The plain catalog runner admits every state of the shared state tax table and no other."""
 
+import json
 import re
 import unittest
+from pathlib import Path
+from subprocess import run
+from sys import executable
+from tempfile import TemporaryDirectory
 
 from filing_risk_identity import FilingRiskIdentity
 from package_macro import SOURCE
@@ -11,6 +16,9 @@ from state_policy_runner import state_policy_runner_source
 import state_tax_table
 import tax_policy
 from test_native_filing_risk_worksheet import WorksheetPlan
+
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def runner() -> str:
@@ -116,3 +124,18 @@ class TableStateRunnerTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class StateColumnHeaderTests(unittest.TestCase):
+    """The release's state tax columns are named for no one state."""
+
+    def test_release_plan_state_tax_headers_are_state_neutral(self) -> None:
+        """A Kansas, Oregon or Missouri plan must not show California headers over its state tax."""
+        with TemporaryDirectory(prefix='state-headers-') as folder:
+            plan = Path(folder) / 'plan.json'
+            run([executable, str(ROOT / 'tools' / 'model_plan.py'), '--test-ordered-state-catalog-runtime',
+                 str(ROOT / 'workbook' / 'build-template.xlsx'), str(plan)], check=True, capture_output=True, text=True)
+            cells = json.loads(plan.read_text())['cells']
+        for sheet in ('Projection', 'Trial_Projection'):
+            with self.subTest(sheet=sheet):
+                self.assertEqual((cells[sheet]['AS4'], cells[sheet]['AT4']), ('State taxable income', 'State income tax'))

@@ -272,6 +272,14 @@ def check_schedule_layout(archive, parts):
     styles = ET.fromstring(archive.read('xl/styles.xml')).find(q('cellXfs'))
     for sheet, (area, key, address) in sheets.items():
         raw = ET.fromstring(archive.read(parts[sheet]))
+        if sheet in ('Funding_Calc', 'Targeting_Calc') and raw.find(f".//{q('c')}[@r='AR1']") is not None:
+            # The state return step columns end the solver tables at AS (Targeting_Calc at AT), and
+            # the per-year state amounts lengthen them: the stripe ends on the sheet's last row.
+            last = raw.find(q('dimension')).get('ref').split(':')[1].lstrip('ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+            end = 'AT' if sheet == 'Targeting_Calc' else 'AS'
+            rows = [int(cell.get('r')[1:]) for cell in raw.iter(q('c')) if cell.get('r', '').startswith('D')
+                    and cell.get('r')[1:].isdigit()]
+            area, address = f'A2:{end}{last}', f'D{max(rows)}'
         fmt = raw.find(f"{q('conditionalFormatting')}[@sqref='{area}']/{q('cfRule')}/{q('formula')}")
         assert fmt is not None and fmt.text == f'AND({key}<>"",MOD(ROW(),2)=1)', sheet
         if sheet in ('Funding_Calc', 'Targeting_Calc'):
