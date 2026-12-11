@@ -22,7 +22,7 @@ Start by reading the included plan, then try a one-input comparison. The lessons
 
 ## Test one change
 
-Open **Texas Single example** and save the first **Summary**. Change one input, such as retirement age, and compare the new result. [Try the example](docs/getting-started.md)
+Open **Example plan** and save the first **Summary**. Change one input, such as retirement age, and compare the new result. [Try the example](docs/getting-started.md)
 
 ## Follow the workbook
 
