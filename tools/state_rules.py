@@ -200,11 +200,28 @@ def federal_tax_subtraction(p: Resolve, single: str, col: Column) -> str:
     return f'MIN({cap},{federal_tax}*{rate})'
 
 
-def taxable_income(p: Resolve, single: str, col: Column) -> str:
-    """Return state taxable income from the candidate's state AGI (CaAgi)."""
+def state_deduction(p: Resolve, single: str, col: Column) -> str:
+    """Return the return's deduction step: Social Security from taxable income, the pension and the deduction.
+
+    It is 0 where the state levies no income tax (FL, TX) and #N/A before its first priced year.
+    """
     subtractions = (f'{_subtracted_from(col, True)}*{social_security(p, single, col)}'
-                    f'+{private_pension(p, single, col)}+{deduction(p, single, col)}'
-                    f'+{federal_tax_subtraction(p, single, col)}')
+                    f'+{private_pension(p, single, col)}+{deduction(p, single, col)}')
+    return _priced(p, col, f'{col("Levies an income tax")}*({subtractions})')
+
+
+def federal_tax_step(p: Resolve, single: str, col: Column) -> str:
+    """Return the return's federal tax subtraction step: 0 where the state levies no income tax."""
+    return _priced(p, col, f'{col("Levies an income tax")}*{federal_tax_subtraction(p, single, col)}')
+
+
+def taxable_income(p: Resolve, single: str, col: Column) -> str:
+    """Return state taxable income: state AGI (CaAgi) less the deduction and federal tax subtraction steps.
+
+    The steps are added before they are subtracted, as one sum of subtractions was before
+    the split, so taxable income keeps every bit.
+    """
+    subtractions = f'{p("StateDeduction")}+{p("FederalTaxSubtraction")}'
     return _priced(p, col, f'{col("Levies an income tax")}*MAX(0,{p("CaAgi")}-({subtractions}))')
 
 
@@ -266,12 +283,16 @@ def exemption_credit(p: Resolve, single: str, col: Column) -> str:
     return f'IF({p("AK")}<={col("Credit ends above federal AGI per filer")}*{filers},{credit},0)'
 
 
-def income_tax(p: Resolve, single: str, col: Column, share: str, credit: str | None = None) -> str:
-    """Return state income tax: brackets plus surtax, less the exemption credit, never below 0.
+def tax_before_credit(p: Resolve, single: str, col: Column, share: str) -> str:
+    """Return the return's tax before the credit: brackets plus surtax on taxable income (AS)."""
+    surtax = f'MAX(0,{p("AS")}-{col("Surtax threshold")})*{col("Surtax rate")}'
+    return _priced(p, col, f'{bracket_tax(p, single, col, share)}+{surtax}')
+
+
+def income_tax(p: Resolve, single: str, col: Column, credit: str | None = None) -> str:
+    """Return state income tax: the tax before credit step less the exemption credit, never below 0.
 
     ``credit`` is a reference to the exemption credit where a cell already holds it.
     """
-    surtax = f'MAX(0,{p("AS")}-{col("Surtax threshold")})*{col("Surtax rate")}'
     credit = credit or exemption_credit(p, single, col)
-    tax = f'MAX(0,{bracket_tax(p, single, col, share)}+{surtax}-{credit})'
-    return _priced(p, col, tax)
+    return _priced(p, col, f'MAX(0,{p("TaxBeforeCredit")}-{credit})')

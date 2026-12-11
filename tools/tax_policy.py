@@ -44,11 +44,22 @@ EXTRA_HEADERS = {
     "AmtTaxable": "AMT taxable after exemption",
     "AmtPreferential": "AMT income eligible for gain rates",
     "AmtTentative": "Tentative minimum tax",
-    "CaAgi": "California adjusted gross income",
-    "CaExemptionCredit": "California exemption credit",
+    "CaAgi": "State adjusted gross income",
+    "CaExemptionCredit": "State exemption credit",
+    # The state return's steps, the same columns for every state; append new keys, never insert.
+    "StateDeduction": "State deduction",
+    "FederalTaxSubtraction": "State federal tax subtraction",
+    "TaxBeforeCredit": "State tax before credit",
 }
 
-PROJECTION_EXTRA = dict(zip(EXTRA_HEADERS, ('BV','BW','BX','BY','BZ','CA','CB','CC','CD')))
+# The selected candidate's amounts posted on Projection. The state return steps stay on
+# the funding sheets; every extra key is posted or named here, so none is dropped silently.
+PROJECTION_EXTRA = {'FedCapitalIncome': 'BV', 'ClosingFedLoss': 'BW', 'CaCapitalIncome': 'BX',
+                    'ClosingCaLoss': 'BY', 'AmtTaxable': 'BZ', 'AmtPreferential': 'CA',
+                    'AmtTentative': 'CB', 'CaAgi': 'CC', 'CaExemptionCredit': 'CD'}
+CANDIDATE_ONLY = ('StateDeduction', 'FederalTaxSubtraction', 'TaxBeforeCredit')
+if set(PROJECTION_EXTRA) | set(CANDIDATE_ONLY) != set(EXTRA_HEADERS) or set(PROJECTION_EXTRA) & set(CANDIDATE_ONLY):
+    raise ValueError('Every extra candidate key is posted on Projection or named as candidate only.')
 KANSAS_CANDIDATE_HEADERS = {
     'KansasAgi': 'Kansas adjusted gross income',
     'KansasStandardDeduction': 'Kansas standard deduction',
@@ -307,13 +318,18 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
     ca_phaseout_threshold = f'ROUND({published_tax.indexed(ca_old,f"ROUND({ca_old}*{published_tax.CALIFORNIA_CREDIT_THRESHOLD_GROWTH_2026},0)",year,index,2026)},0)'
     ca_unit = f'ROUND({published_tax.indexed("Tax_Tables!$B$179","Tax_Tables!$B$244",year,index,2026)},0)'
     ca_steps = f'ROUNDUP(MAX(0,ROUND({agi},0)-{ca_phaseout_threshold})/{CA_CREDIT_STEP},0)'
+    # California's steps: no federal tax subtraction. Taxable income subtracts the deduction
+    # step plus 0, and tax subtracts the credit from the step before it, which keeps every bit.
     formulas = {
-        'AS': f'MAX(0,{p("CaAgi")}-{ca_std})',
-        'AT': f'MAX(0,{_bracket_tax(ca_taxable,single,index,(160,168),(30,38),year)}+MAX(0,{ca_taxable}-Tax_Tables!$B$45)*Tax_Tables!$B$44-{p("CaExemptionCredit")})',
+        'AS': f'MAX(0,{p("CaAgi")}-({p("StateDeduction")}+{p("FederalTaxSubtraction")}))',
+        'AT': f'MAX(0,{p("TaxBeforeCredit")}-{p("CaExemptionCredit")})',
         'CaCapitalIncome': capital_agi_expr(realized, p('OpeningCaLoss')),
         'ClosingCaLoss': _closing_loss(realized, p('OpeningCaLoss'), ca_cap, p('CaAgi'), ca_std),
         'CaAgi': f'SUM({p("AD")},{p("K")},{ca_cap},{p("AF")})',
         'CaExemptionCredit': f'{ca_count}*MAX(0,{ca_unit}-{CA_CREDIT_REDUCTION}*{ca_steps})',
+        'StateDeduction': ca_std,
+        'FederalTaxSubtraction': '0',
+        'TaxBeforeCredit': f'{_bracket_tax(ca_taxable,single,index,(160,168),(30,38),year)}+MAX(0,{ca_taxable}-Tax_Tables!$B$45)*Tax_Tables!$B$44',
     }
     build = inputs.build
     if build.multi_state and build.kansas is None and build.oregon is None:
@@ -359,10 +375,13 @@ def _table_quote(build: StateQuoteBuild, p: Callable[[str], str], single: str,
     share = missouri_state_quote.owner_share(p, single)
     return {
         'AS': state_rules.taxable_income(p, single, col),
-        'AT': state_rules.income_tax(p, single, col, share, credit=p('CaExemptionCredit')),
+        'AT': state_rules.income_tax(p, single, col, credit=p('CaExemptionCredit')),
         **carry,
         'CaAgi': agi,
         'CaExemptionCredit': state_rules.exemption_credit(p, single, col),
+        'StateDeduction': state_rules.state_deduction(p, single, col),
+        'FederalTaxSubtraction': state_rules.federal_tax_step(p, single, col),
+        'TaxBeforeCredit': state_rules.tax_before_credit(p, single, col, share),
     }
 
 

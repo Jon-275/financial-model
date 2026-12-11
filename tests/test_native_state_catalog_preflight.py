@@ -47,17 +47,18 @@ class StateCatalogPreflightTests(unittest.TestCase):
     def test_all_earlier_runner_sources_are_byte_for_byte_unchanged(self) -> None:
         """Pin the five generated sources from before the catalog was added."""
         for mode, expected in (
-            (None, 'b15cf5808d1ee1bd10509d5bc63e87512cf878a115faa9b0896a8b5bc55ef03f'),
-            ('state_policy_preflight', '2e5cffd0aa7434c7d57dcb05ac0534d87d20119a8e0aca07ff1485c9b5abe27a'),
-            ('filing_candidate', '81374ab21f28a096eccb6bf6b0dd31c7b3bec67f747d9793f6a6b2a051c3c98f'),
-            ('multi_state_preflight', 'b5ba4199b42f6dccd282682b0d875e5256a1c7b688d02aed788ced461f927837'),
-            ('state_filing_preflight', 'c4ee844ac9c37975d7d3ee6485d7ea06267285d5a68a551f435ea8109f5012ee'),
+            (None, '9ec31c0438f0661829d865b3587d6d0d6aa9996d13a730d3a58eddd0116ec78c'),
+            ('state_policy_preflight', '71d4f2ea8300c4992082f3b5b938c1cf9285ae63d29a42312f89aa2e25ba1b97'),
+            ('filing_candidate', '41cb8f315c11fbe45fecfa55fddde9ead51983c088adc6700074b37cf1b70735'),
+            ('multi_state_preflight', '4e15f3447fe40dc73f405411fe5a772607ed5594133d6b5645fecac9b384dfd1'),
+            ('state_filing_preflight', '9a76e49ef544a68055930e51efbc81985ec22e1e638562723310a4cd14f98278'),
         ):
             with self.subTest(mode=mode):
                 args = {} if mode in (None, 'state_policy_preflight') else {mode: True}
                 code = _runner_source(mode == 'state_policy_preflight', None, **args)
                 # Pinned when California was ca-individual-v1; only that literal has moved since. The multi-state
                 # sources now keep the placeholder funding refresh rows; packaging fits them to the workbook's bank.
+                # The state step columns widened the per-year solver range from A:AO to A:AR; nothing else changed.
                 self.assertEqual(sha256(runner_for(code, CALIFORNIA_POLICY_V1).encode('ascii')).hexdigest(), expected)
 
     def test_package_requires_dedicated_flag_and_raw_pairing(self) -> None:

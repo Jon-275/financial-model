@@ -8,8 +8,11 @@ from unittest.mock import patch
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
 from openpyxl import Workbook
+from openpyxl.utils.cell import column_index_from_string, get_column_letter, range_boundaries
 
+from native_funding_proof_overlay import CANARY_PROCEDURES, PROCEDURES
 from native_funding_proof_package import (
+    BANK, BREAKPOINT_BANK, FORMULA_BANDS, QUOTE_LAST, RESULT_COLUMN, RESULT_INDEX,
     bank_formulas, package_content_sha256, prepare_package, shift_formula, verify_package,
 )
 from xlsx_values import X, _read_xml_part, sheet_parts
@@ -22,7 +25,7 @@ def fixture(path: Path, *, overlap: bool = False) -> str:
     checks.title = 'Trial_Checks'
     checks['A1'] = 'Unrelated checks'
     checks['BA5'] = 'Before annual rows'
-    checks['CQ6'] = 'Beyond the proof bank'
+    checks['CT6'] = 'Beyond the proof bank'
     for row in range(6, 131):
         checks[f'Y{row}'] = '=1+1'
     if overlap:
@@ -35,10 +38,32 @@ def fixture(path: Path, *, overlap: bool = False) -> str:
 
 
 class NativeFundingProofPackageTests(unittest.TestCase):
+    def test_runner_reads_the_result_column_the_witness_writes(self) -> None:
+        """Keep the runner's bands, calculation ranges and result index on the generated bank."""
+        formulas = bank_formulas()
+        columns = {range_boundaries(address)[0] for address in formulas if range_boundaries(address)[1] == 6}
+        banded = {column for first, last in FORMULA_BANDS for column in
+                  range(column_index_from_string(first), column_index_from_string(last) + 1)}
+        self.assertEqual(banded, columns)
+        self.assertEqual(max(columns), column_index_from_string(RESULT_COLUMN))
+        self.assertIn('"earlier-feasible"', formulas[f'{RESULT_COLUMN}6'])
+        self.assertEqual(get_column_letter(BANK[0] + RESULT_INDEX - 1), RESULT_COLUMN)
+        for column in range(column_index_from_string(BREAKPOINT_BANK[0]), column_index_from_string(BREAKPOINT_BANK[1]) + 1):
+            self.assertIn(f'{get_column_letter(column)}6', formulas)
+        disposition = f"observed(year, {RESULT_INDEX}) ' {RESULT_COLUMN}"
+        for procedures in (PROCEDURES, CANARY_PROCEDURES):
+            for read in (f'"{RESULT_COLUMN}6:{RESULT_COLUMN}"', f'"BA6:{RESULT_COLUMN}"',
+                         f'"{BREAKPOINT_BANK[0]}6:{BREAKPOINT_BANK[1]}"', f'"BH6:{QUOTE_LAST}"'):
+                with self.subTest(read=read):
+                    self.assertIn(read, procedures)
+        self.assertIn(disposition, PROCEDURES)
+        self.assertIn(', '.join(f'"{first}6:{last}130"' for first, last in FORMULA_BANDS), PROCEDURES)
+
     def test_complete_bank_shape_and_live_claim_mapping(self) -> None:
         """Bind the first, canary and last year to the actual selected solver rows."""
         formulas = bank_formulas()
-        self.assertEqual(len(formulas), 125 * 39)
+        # 42 witness cells per year since the three state step columns joined the candidate quote.
+        self.assertEqual(len(formulas), 125 * 42)
         for row, selected in ((6, 124), (126, 14884), (130, 15376)):
             with self.subTest(row=row):
                 self.assertIn(f'Trial_Funding_Calc!$AC${selected}', formulas[f'BA{row}'])
@@ -49,7 +74,7 @@ class NativeFundingProofPackageTests(unittest.TestCase):
                 self.assertIn(',0,""),"")', formulas[f'BC{row}'])
                 self.assertIn(f'SUM(BH{row}:BJ{row})', formulas[f'BZ{row}'])
                 self.assertIn(f'Trial_Cash_Flow!$AB{row}', formulas[f'BZ{row}'])
-                self.assertIn(f'$BZ{row}>0.005', formulas[f'CP{row}'])
+                self.assertIn(f'$BZ{row}>0.005', formulas[f'CS{row}'])
                 self.assertNotIn(f'BE{row}', formulas)
                 self.assertNotIn(f'BF{row}', formulas)
                 self.assertNotIn(f'CC{row}', formulas)
@@ -81,7 +106,7 @@ class NativeFundingProofPackageTests(unittest.TestCase):
                     self.assertEqual(before.namelist(), after.namelist())
                     self.assertEqual([key for key in before.namelist() if before.read(key) != after.read(key)], [part])
                     sheet = _read_xml_part(after, part, worksheet=True)
-                    self.assertEqual(sheet.find(X + 'dimension').get('ref'), 'A1:CQ130')
+                    self.assertEqual(sheet.find(X + 'dimension').get('ref'), 'A1:CT130')
                     formulas = {cell.get('r'): cell.findtext(X + 'f') for cell in sheet.iter(X + 'c')}
                     self.assertEqual(formulas['Y126'], '1+1')
                     self.assertEqual(formulas['BZ126'], bank_formulas()['BZ126'][1:])

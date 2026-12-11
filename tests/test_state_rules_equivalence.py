@@ -35,12 +35,15 @@ SHEET = 'Quote'
 INFLATION = 0.025  # Missouri's cases index by 2.5% a year; the other states' rules do not read it.
 INPUTS = ('F', 'B', 'C', 'D', 'H', 'AK', 'AI', 'AN', 'AO', 'AQ', 'PremiumCredit', 'AL', 'W', 'AA', 'O', 'AC',
           'AF', 'I', 'BT', 'J', 'K', 'FedCapitalIncome', 'AD', 'AE', 'OpeningCaLoss', 'Owner')
-TODAY = ('CaAgi', 'AS', 'AT', 'CaCapitalIncome', 'ClosingCaLoss', 'CaExemptionCredit')
-GENERIC = ('CaAgi', 'AS', 'AT', 'Share')
+STEPS = ('StateDeduction', 'FederalTaxSubtraction', 'TaxBeforeCredit')
+TODAY = ('CaAgi', 'AS', 'AT', 'CaCapitalIncome', 'ClosingCaLoss', 'CaExemptionCredit', *STEPS)
+GENERIC = ('CaAgi', 'AS', 'AT', 'Share', *STEPS)
+# Taxable income and tax written as one formula each, with every step inline, as before the split.
+INLINE = ('AS', 'AT')
 COLUMNS = {key: get_column_letter(n) for n, key in
-           enumerate((*INPUTS, *TODAY, *(f'Generic{key}' for key in GENERIC)), 1)}
+           enumerate((*INPUTS, *TODAY, *(f'Generic{key}' for key in GENERIC), *(f'Inline{key}' for key in INLINE)), 1)}
 # Generic AGI is compared where it is generic; California and Missouri keep their own AGI helpers.
-COMPARED = {'CA': ('AS', 'AT'), 'MO': ('AS', 'AT'), 'KS': ('CaAgi', 'AS', 'AT'), 'OR': ('CaAgi', 'AS', 'AT'),
+COMPARED = {'CA': ('AS', 'AT', *STEPS), 'MO': ('AS', 'AT'), 'KS': ('CaAgi', 'AS', 'AT'), 'OR': ('CaAgi', 'AS', 'AT'),
             'FL': ('CaAgi', 'AS', 'AT'), 'TX': ('CaAgi', 'AS', 'AT')}
 ALLOWED_LITERALS = {0.0, 1.0, 2.0, 100.0}
 
@@ -108,8 +111,22 @@ def _generic(state: str, p: state_rules.Resolve, single: str) -> dict[str, str]:
     agi = {'CA': state_rules.california_agi(p),
            'MO': missouri_state_quote.state_agi(p, single, p('Owner'))}.get(state)
     return {'CaAgi': agi or state_rules.state_agi(p, single, col), 'AS': state_rules.taxable_income(p, single, col),
-            'AT': state_rules.income_tax(p, single, col, p('Share')),
-            'Share': missouri_state_quote.owner_share(p, single, p('Owner'))}
+            'AT': state_rules.income_tax(p, single, col),
+            'Share': missouri_state_quote.owner_share(p, single, p('Owner')),
+            'StateDeduction': state_rules.state_deduction(p, single, col),
+            'FederalTaxSubtraction': state_rules.federal_tax_step(p, single, col),
+            'TaxBeforeCredit': state_rules.tax_before_credit(p, single, col, p('Share'))}
+
+
+def _inline(state: str, p: state_rules.Resolve, single: str) -> dict[str, str]:
+    """Return taxable income and tax with each step's formula written in place of its cell."""
+    def inline(key: str) -> str:
+        """Resolve a step key to its own formula, and any other key to its cell."""
+        return f'({steps[key]})' if key in STEPS else p(key)
+
+    steps = _generic(state, p, single)
+    generic = _generic(state, inline, single)
+    return {key: generic[key] for key in INLINE}
 
 
 def quote_cells() -> dict[str, object]:
@@ -130,6 +147,8 @@ def quote_cells() -> dict[str, object]:
             cells[f'{COLUMNS[key]}{row}'] = '=' + formula
         for key, formula in _generic(state, generic, f'{generic("F")}="Single"').items():
             cells[f'{COLUMNS["Generic" + key]}{row}'] = '=' + formula
+        for key, formula in _inline(state, generic, f'{generic("F")}="Single"').items():
+            cells[f'{COLUMNS["Inline" + key]}{row}'] = '=' + formula
     return cells
 
 
@@ -180,6 +199,35 @@ class StateRulesEquivalenceTests(TestCase):
                     largest[state] = max(largest.get(state, 0.0), abs(generic - today))
         self.assertEqual(set(largest), set(COMPARED))
 
+    def test_step_columns_keep_every_bit(self) -> None:
+        """Taxable income and tax read from the step columns equal the formulas with every step inline."""
+        for row, (state, _) in enumerate(CASES, 2):
+            for key in INLINE:
+                stepped, inline = self.values[row, f'Generic{key}'], self.values[row, f'Inline{key}']
+                with self.subTest(row=row, state=state, key=key):
+                    if isinstance(inline, str):
+                        self.assertEqual(stepped, inline)
+                    else:
+                        self.assertEqual(float(stepped).hex(), float(inline).hex())
+
+    def test_step_columns_add_up(self) -> None:
+        """Each state's steps price its return: taxable income and tax follow from them, and FL and TX are 0."""
+        seen: set[str] = set()
+        for row, (state, _) in enumerate(CASES, 2):
+            agi, deduction, subtraction, taxable, before, tax = (self.values[row, f'Generic{key}'] for key in (
+                'CaAgi', 'StateDeduction', 'FederalTaxSubtraction', 'AS', 'TaxBeforeCredit', 'AT'))
+            if isinstance(taxable, str):
+                continue
+            with self.subTest(row=row, state=state):
+                expected = max(0.0, agi - (deduction + subtraction)) if state not in ('FL', 'TX') else 0
+                self.assertAlmostEqual(taxable, expected, delta=1e-6)
+                self.assertLessEqual(tax, before)
+                if state in ('FL', 'TX'):
+                    self.assertEqual((deduction, subtraction, before), (0, 0, 0))
+                elif before > 0:
+                    seen.add(state)
+        self.assertEqual(seen, {'CA', 'KS', 'OR', 'MO'})
+
     def test_cases_price_real_tax(self) -> None:
         """Each taxing state has cases with tax, so the comparison is not of zeros."""
         for state in ('CA', 'KS', 'OR', 'MO'):
@@ -194,7 +242,10 @@ class StateRulesLiteralTests(TestCase):
         p, single, col = (lambda key: f'({key})'), '(F)="Single"', state_rules.column()
         formulas = {'state_agi': state_rules.state_agi(p, single, col),
                     'taxable_income': state_rules.taxable_income(p, single, col),
-                    'income_tax': state_rules.income_tax(p, single, col, p('Share')),
+                    'income_tax': state_rules.income_tax(p, single, col),
+                    'state_deduction': state_rules.state_deduction(p, single, col),
+                    'federal_tax_step': state_rules.federal_tax_step(p, single, col),
+                    'tax_before_credit': state_rules.tax_before_credit(p, single, col, p('Share')),
                     'california_agi': state_rules.california_agi(p)}
         reference = re.compile(r"[A-Za-z_]+!\$?[A-Z]{1,3}\$?\d+(:\$?[A-Z]{1,3}\$?\d+)?")
         number = re.compile(r'(?<![A-Za-z_$\d.])\d+(\.\d+)?([Ee][+-]?\d+)?')

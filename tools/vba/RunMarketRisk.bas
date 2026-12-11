@@ -831,7 +831,7 @@ Private Sub UpdateInactiveFunding(ByVal book As Workbook, ByVal years As Long)
         lastRow = 1 + (mLastFundingYears - 1) * FUNDING_ROWS_PER_YEAR
         With book.Worksheets("Trial_Funding_Calc")
             .Range("BE2").Calculate
-            Set inactive = .Range("A" & firstRow & ":AO" & lastRow)
+            Set inactive = .Range("A" & firstRow & ":AR" & lastRow)
         End With
         inactive.Calculate
         ' COUNTBLANK accepts formulas returning empty text, and rejects zero, errors and other values.
@@ -904,7 +904,7 @@ Private Sub RecalculateTrialYears(ByVal book As Workbook, Optional ByVal restori
                 solver.Range("BE" & firstSourceRow & ":BE" & (firstSourceRow + 35)).Calculate
             End If
             firstSolverRow = 2 + (yearRow - 6) * 123
-            solver.Range("A" & firstSolverRow & ":AO" & (firstSolverRow + 122)).Calculate
+            solver.Range("A" & firstSolverRow & ":AR" & (firstSolverRow + 122)).Calculate
             projectionYear.Calculate
             cashYear.Calculate
             rothYear.Calculate

@@ -18,7 +18,7 @@ PYTHONPATH=tools:tests python3 -m unittest test_native_shared_refresh test_nativ
 | --- | --- | --- |
 | 6, first cash year | Columns A through CA, with BE held separately | BE2:BE373 |
 | 7–92 | Columns A through CA, with BE held separately | 91 slots per row, starting at BE374 |
-| 93–130 | Columns A through AO | 36 slots per row, starting at BE8200 |
+| 93–130 | Columns A through AR | 36 slots per row, starting at BE8200 |
 
 The solver uses 123 rows per cash year. Its later cache ranges are derived
 from the actual references. They may reuse only stable first-bank values.
@@ -29,7 +29,7 @@ The current v6 schedule fails on this workbook. In the first cash year its
 BE234 cutoff misses a common cash-flow dependency at BE243:BE246. That
 dependency is active in CA, FL and TX as well as OR. The second cash year
 uses BE374:BE464, where the old schedule expects BE235:BE270. The existing
-`A:AO` solver range misses the Oregon helper used by D2 at BA2.
+`A:AR` solver range misses the Oregon helper used by D2 at BA2.
 
 The dependency walk resolves with the widened logical stages. It does not
 specify how Excel should calculate an A:CA area with the BE cache interleaved.

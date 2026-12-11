@@ -468,7 +468,7 @@ def inactive_funding(book: Workbook) -> None:
         raise ValueError('Trial_Inputs!B70 is not a saved trial horizon.')
     first = 2 + max(0, int(horizon)-1)*FUNDING_ROWS_PER_YEAR
     last = 1 + (trials.ANNUAL_CAPACITY-1)*FUNDING_ROWS_PER_YEAR
-    width = column_index_from_string('AO')
+    width = column_index_from_string('AR')
     examples = []
     errors = 0
     for row, cells in book.iter_sheet_rows('Trial_Funding_Calc'):
@@ -479,7 +479,7 @@ def inactive_funding(book: Workbook) -> None:
                     if len(examples) < 5:
                         examples.append(cell.coordinate)
     if errors:
-        raise ValueError(f'Trial_Funding_Calc contains {errors:,} inactive values in A:AO. First: {", ".join(examples)}.')
+        raise ValueError(f'Trial_Funding_Calc contains {errors:,} inactive values in A:AR. First: {", ".join(examples)}.')
 
 
 def retained_after_edit(before: Workbook, after: Workbook, binary: bytes) -> tuple[str, int]:

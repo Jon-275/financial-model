@@ -659,7 +659,7 @@ def apply(name: str, root: E._Element, style_ids: dict, numbers: list[str], acti
             root.find(X + 'dimension').set('ref',
                 f'A1:{get_column_letter(last_column)}{int(data[-1].get("r"))}')
             last = int(data[-1].get('r'))
-            end_column = 'AP' if name == 'Targeting_Calc' else 'AO'
+            end_column = 'AS' if name == 'Targeting_Calc' else 'AR'
             _style_table(root, 2, end_column, style_ids, numbers, cents=style_ids['schedule', numbers[int(style_ids['cents'])]])
             _stripe(root, f'A2:{end_column}{last}', '$A2', active_fill + 2)
             install_solver_filter(root, end_column, last)

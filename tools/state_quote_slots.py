@@ -39,6 +39,9 @@ SLOTS: dict[str, str] = {
     'exemption_credit': 'CaExemptionCredit',
     'income_tax': 'AT',
     'closing_state_loss': 'ClosingCaLoss',
+    'state_deduction': 'StateDeduction',
+    'federal_tax_subtraction': 'FederalTaxSubtraction',
+    'tax_before_credit': 'TaxBeforeCredit',
 }
 NOT_SLOTTED: dict[str, str] = {
     'payroll': 'Employee state payroll is the same for every candidate, so Projection AU posts it outside the '

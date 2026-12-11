@@ -52,14 +52,14 @@ class OrderedCalculationTests(unittest.TestCase):
 
     def test_shared_solver_formula_cannot_read_a_future_year_at_its_far_end(self):
         with self.assertRaisesRegex(ValueError, 'reads outside its year'):
-            list(solver_references(2, 2, 'A3', 'B2:B124', 2, 41))
-        local = list(solver_references(2, 2, 'A2', 'B2:B124', 2, 41))
+            list(solver_references(2, 2, 'A3', 'B2:B124', 2, 44))
+        local = list(solver_references(2, 2, 'A2', 'B2:B124', 2, 44))
         self.assertEqual({ref.top for ref in local}, {2, 124})
 
     def test_later_funding_inputs_must_be_calculated_before_their_withdrawal_search(self):
         source = (Path(__file__).resolve().parents[1] / 'tools/vba/RunMarketRisk.bas').read_text()
         later_source = 'solver.Range("BE" & firstSourceRow & ":BE" & (firstSourceRow + 35)).Calculate'
-        solve = 'solver.Range("A" & firstSolverRow & ":AO" & (firstSolverRow + 122)).Calculate'
+        solve = 'solver.Range("A" & firstSolverRow & ":AR" & (firstSolverRow + 122)).Calculate'
         self.assertEqual(source.count(later_source), 1)
         self.assertEqual(source.count(solve), 1)
         unsafe = source.replace(later_source, '').replace(solve, solve + '\n            If yearRow > 6 Then ' + later_source)
@@ -73,15 +73,15 @@ class OrderedCalculationTests(unittest.TestCase):
     def test_inactive_solver_years_follow_the_model_horizon_and_full_table_width(self):
         vba = (Path(__file__).resolve().parents[1] / 'tools/vba/RunMarketRisk.bas').read_text()
         horizon, = references('Trial_Inputs!$B$70', 'Trial_Funding_Calc')
-        verify_funding_cleanup(vba, horizon, 41)
+        verify_funding_cleanup(vba, horizon, 44)
         for actual in (None, next(references('Inputs!$B$70', 'Trial_Funding_Calc'))):
             with self.subTest(horizon=actual), self.assertRaisesRegex(ValueError, 'horizon'):
-                verify_funding_cleanup(vba, actual, 41)
+                verify_funding_cleanup(vba, actual, 44)
         for old, new in (('FUNDING_ROWS_PER_YEAR As Long = 123', 'FUNDING_ROWS_PER_YEAR As Long = 122'),
-                         ('":AO" & lastRow', '":AN" & lastRow'),
+                         ('":AR" & lastRow', '":AQ" & lastRow'),
                          ('If years > 1 Then firstRow', 'If years > 2 Then firstRow')):
             with self.subTest(change=old), self.assertRaisesRegex(ValueError, 'Inactive funding'):
-                verify_funding_cleanup(vba.replace(old, new), horizon, 41)
+                verify_funding_cleanup(vba.replace(old, new), horizon, 44)
 
 if __name__=='__main__':
     unittest.main()

@@ -15,7 +15,7 @@ from openpyxl.formula.tokenizer import Tokenizer
 from openpyxl.utils.cell import column_index_from_string, get_column_letter, range_boundaries
 
 from funding_search import ROWS
-from native_funding_witness_formulas import FIRST_YEAR, LAST_YEAR, witness_formulas
+from native_funding_witness_formulas import BREAKPOINT_COLUMNS, FIRST_YEAR, LAST_YEAR, REPORT_COLUMN, witness_formulas
 from xlsx_values import X, _read_xml_part, sheet_parts
 
 
@@ -25,7 +25,36 @@ PINNED_INPUT_CONTENT_SHA256S = frozenset({
 })
 SHEET = 'Trial_Checks'
 OFFSET = 52
-BANK = (53, FIRST_YEAR, 94, LAST_YEAR)
+
+
+def _bank_column(local: str) -> str:
+    """Name the proof-bank column that holds one local witness column."""
+    return get_column_letter(column_index_from_string(local) + OFFSET)
+
+
+# Every bank position below is derived from the witness layout, so the runner that reads the
+# bank moves with it when the solver's candidate columns change.
+RESULT_COLUMN = _bank_column(REPORT_COLUMN)
+BREAKPOINT_BANK = (_bank_column(BREAKPOINT_COLUMNS[0]), _bank_column(BREAKPOINT_COLUMNS[-1]))
+QUOTE_LAST = get_column_letter(column_index_from_string(BREAKPOINT_BANK[0]) - 1)
+BANK = (OFFSET + 1, FIRST_YEAR, column_index_from_string(RESULT_COLUMN), LAST_YEAR)
+RESULT_INDEX = BANK[2] - BANK[0] + 1  # the result's position in a Value2 read of the whole bank
+
+
+def _formula_bands() -> tuple[tuple[str, str], ...]:
+    """Group the bank's formula columns into contiguous first and last column pairs."""
+    local = {'A', 'B', 'C', *(re.match('[A-Z]+', address)[0] for address in witness_formulas((FIRST_YEAR,)))}
+    columns = sorted(column_index_from_string(column) + OFFSET for column in local)
+    bands, start = [], columns[0]
+    for previous, column in zip(columns, columns[1:]):
+        if column != previous + 1:
+            bands.append((start, previous))
+            start = column
+    bands.append((start, columns[-1]))
+    return tuple((get_column_letter(first), get_column_letter(last)) for first, last in bands)
+
+
+FORMULA_BANDS = _formula_bands()
 CELL = re.compile(r'(\$?)([A-Z]{1,3})(\$?[1-9][0-9]*)')
 
 
@@ -39,7 +68,7 @@ def _shift_address(address: str) -> str:
 
 
 def shift_formula(formula: str) -> str:
-    """Move local proof cells to BA:CP without changing live qualified references."""
+    """Move local proof cells into the bank without changing live qualified references."""
     tokens = Tokenizer(formula)
     for token in tokens.items:
         if token.type == 'OPERAND' and token.subtype == 'RANGE' and '!' not in token.value:
