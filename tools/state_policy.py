@@ -155,6 +155,8 @@ MISSOURI_POLICY = StatePolicy(
 
 _MULTI_STATE_POLICIES = {policy.jurisdiction: policy for policy in (CALIFORNIA_POLICY, FLORIDA_POLICY)}
 _ENGINE_POLICIES = {**_MULTI_STATE_POLICIES, TEXAS_POLICY.jurisdiction: TEXAS_POLICY}
+# The states the Python annual model can price; the others are priced by the workbook alone.
+ENGINE_JURISDICTIONS = frozenset(_ENGINE_POLICIES)
 # Every state of the shared state tax table on Tax_Tables, in its column order (CA to MO).
 TABLE_POLICIES = (CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY, KANSAS_SHARED_POLICY, OREGON_SHARED_POLICY,
                   MISSOURI_POLICY)
