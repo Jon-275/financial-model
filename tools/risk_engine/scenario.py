@@ -42,7 +42,7 @@ from state_policy import (
     WORKBOOK_JURISDICTION_ERROR, WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_NOTE, WORKBOOK_JURISDICTION_ROW,
     WORKBOOK_STATE_POLICY_NATIVE_SCHEMA,
     WORKBOOK_STATE_POLICY_SCHEMA, WORKBOOK_STATE_POLICY_SCHEMA_CELL, WORKBOOK_STATE_POLICY_TABLE_LABELS,
-    WORKBOOK_STATE_POLICY_SELECTOR_FORMULA, StatePolicy, resolve_table_state_policy,
+    WORKBOOK_STATE_POLICY_SELECTOR_FORMULA, ENGINE_JURISDICTIONS, StatePolicy, resolve_table_state_policy,
     resolve_multi_state_policy, resolve_state_policy,
 )
 
@@ -376,8 +376,18 @@ def _multi_state_layout(raw: Workbook, *, selected: int, with_state_filing: bool
     versions = {policy.jurisdiction: policy.version for policy in policies} | {'CA': california.version}
     if not isinstance(jurisdiction, str) or jurisdiction not in versions:
         _invalid(f'Inputs!{location}', 'unsupported or missing state tax jurisdiction')
-    resolve = resolve_table_state_policy if with_state_catalog else resolve_multi_state_policy
-    return resolve(jurisdiction, versions[jurisdiction])
+    if with_state_catalog:
+        return engine_table_policy(jurisdiction, versions[jurisdiction], f'Inputs!{location}')
+    return resolve_multi_state_policy(jurisdiction, versions[jurisdiction])
+
+
+def engine_table_policy(jurisdiction: str, version: str, location: str) -> StatePolicy:
+    """Resolve a state of the shared table, refusing a state the Python annual model cannot price."""
+    policy = resolve_table_state_policy(jurisdiction, version)
+    if policy.jurisdiction not in ENGINE_JURISDICTIONS:
+        priced = ', '.join(sorted(ENGINE_JURISDICTIONS))
+        _invalid(location, f'Python analysis prices {priced} only; run market risk for this state in desktop Excel')
+    return policy
 
 
 def _state_filing_controls(raw: Workbook, selected: int) -> None:
