@@ -11,13 +11,13 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from lxml import etree as E
 
 import input_order
-from legacy_risk_fixture import legacy_risk_fixture
+from fresh_risk_fixture import fresh_risk_workbook
 from risk_engine.missouri_bracket_forecast import MissouriBracketBasis, MissouriBracketForecast
 from risk_engine.missouri_ordered_inputs import MissouriOrdered2027Facts, settle_missouri_ordered_2027
 from xlsx_values import X, sheet_parts, write_values
 
 
-SOURCE = legacy_risk_fixture(use_override=False)
+SOURCE = fresh_risk_workbook(ordered=True)
 _NO_EXTRA_CASH = (13, 14, 25, 27, 31, 32, 33, 34, 35, 38, 42, 43, 44, 46, 47, 51, 52, 59, 68, 101, 127, 128)
 _SINGLE = {
     'B4': 1, 'B130': 2026, **{f'D{row}': 0 for row in _NO_EXTRA_CASH},

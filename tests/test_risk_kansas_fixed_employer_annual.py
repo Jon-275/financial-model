@@ -6,7 +6,7 @@ from unittest import TestCase
 
 from contribution_policy import quote_workplace
 
-from legacy_risk_fixture import legacy_risk_fixture
+from fresh_risk_fixture import fresh_risk_workbook
 from risk_engine.kansas_savings_annual import KansasDatedSavingsModel, KansasOwnerElection
 from risk_engine.native_annual import price_path
 from risk_engine.scenario import Scenario, load_scenario
@@ -25,7 +25,7 @@ class KansasFixedEmployerAnnualTests(TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Use the published federal chart from the approved workbook."""
-        cls.source = load_scenario(legacy_risk_fixture(use_override=False))
+        cls.source = load_scenario(fresh_risk_workbook())
 
     def scenario(self, owners: tuple[KansasOwnerElection, ...]) -> Scenario:
         """Start at the frozen Kansas working and retired years."""

@@ -651,8 +651,13 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
     put('Inputs', 'B129', f'=IFERROR(IF(AND({checks}),{tax_inputs},{error}),{error})', 'note')
 
 
-def configure(m, wb, *, with_single_filing_profile=False, with_multi_state_policy=False, with_oregon_preview=False):
-    """Write Phase 2 tax inputs, sources, non-candidate payroll and basis ledger."""
+def configure(m, wb, *, with_single_filing_profile=False, with_multi_state_policy=False, with_oregon_preview=False,
+              with_state_table=False):
+    """Write Phase 2 tax inputs, sources, non-candidate payroll and basis ledger.
+
+    ``with_state_table`` prices employee state payroll (Projection AU) from the shared state
+    tax table for the selected state; otherwise only California charges SDI.
+    """
     if with_oregon_preview:
         from oregon_workbook import ACTIVE as oregon_active, payroll_wages
     s = 'Inputs'
@@ -703,6 +708,8 @@ def configure(m, wb, *, with_single_filing_profile=False, with_multi_state_polic
                       **{col:EXTRA_HEADERS[key] for key,col in PROJECTION_EXTRA.items()},
                       'CE':'Taxable basis removed','CF':'Basis added to retained investments'}.items():
         m.put(s,f'{col}4',label,'header')
+    if with_state_table:
+        m.put(s,'AU4','State payroll tax','header')
     for r in range(5,m.END+1):
         prev=r-1
         raw = {
@@ -727,7 +734,10 @@ def configure(m, wb, *, with_single_filing_profile=False, with_multi_state_polic
             sdi_rate = f'IF({published_tax.use(year, 2027)},Tax_Tables!$B$251,Tax_Tables!$B$46)'
             if with_multi_state_policy:
                 sdi_rate = f'IF({_CALIFORNIA_ACTIVE},{sdi_rate},0)'
-            raw['AU'] = f'IF(E{r}="Working",I{r}*{sdi_rate},0)'
+            state_payroll = f'I{r}*{sdi_rate}'
+            if with_state_table:
+                state_payroll = state_tax_table.employee_payroll(year, f'I{r}', f'BT{r}', f'BU{r}', wage_cap)
+            raw['AU'] = f'IF(E{r}="Working",{state_payroll},0)'
             std_joint=published_tax.indexed('Tax_Tables!$B$23','Tax_Tables!$B$231',year,idx)
             std_single=published_tax.indexed('Tax_Tables!$B$171','Tax_Tables!$B$232',year,idx)
             add_joint=published_tax.indexed('Tax_Tables!$B$24','Tax_Tables!$B$233',year,idx)

@@ -1,6 +1,5 @@
 """Presentation changes must leave the financial inputs and formulas intact."""
 from collections import defaultdict
-import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -9,7 +8,7 @@ from lxml import etree as E
 from openpyxl.utils.cell import range_boundaries, get_column_letter
 
 import decision_layout
-from legacy_risk_fixture import legacy_risk_fixture
+from fresh_risk_fixture import fresh_risk_workbook
 from xlsx_read import Workbook
 
 
@@ -61,8 +60,7 @@ class DecisionLayoutTests(unittest.TestCase):
         decision_layout.apply('Tax_Tables', root, LayoutStyles(numbers), numbers)
         row_path = f"{decision_layout.X}sheetData/{decision_layout.X}row[@r='3']"
         self.assertGreaterEqual(float(root.find(row_path).get('ht')), 20)
-        path = os.environ.get('RISK_TEST_WORKBOOK',
-                              Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm')
+        path = fresh_risk_workbook()
         with ZipFile(path) as archive:
             root = E.fromstring(archive.read(sheet_parts(archive)['Tax_Tables']))
             self.assertTrue(decision_layout._content(decision_layout._cell(root, 'G3')))
@@ -95,8 +93,7 @@ class DecisionLayoutTests(unittest.TestCase):
         self.assertEqual(actual['A41'].get('location'), "'Conversion Detail'!A1")
         self.assertEqual(actual['C40'].get(relationship), 'rId7')
         self.assertEqual(actual['H2'].get('location'), 'Summary!B3')
-        path = os.environ.get('RISK_TEST_WORKBOOK',
-                              Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm')
+        path = fresh_risk_workbook()
         with ZipFile(path) as archive:
             root = E.fromstring(archive.read(sheet_parts(archive)['Income_Targeting']))
             link = root.find(f"{decision_layout.X}hyperlinks/{decision_layout.X}hyperlink[@ref='A41']")
@@ -185,7 +182,7 @@ class DecisionLayoutTests(unittest.TestCase):
 
     def test_saved_example_can_prepare_a_scenario_calculation_copy(self):
         from prepare_native_cache import prepare_cache_copy
-        path = legacy_risk_fixture()
+        path = fresh_risk_workbook()
         with Workbook(path) as book:
             count = int(book['Risk_Settings']['B29'].value)
             context = book['Risk_Data']['Z8'].value
@@ -199,8 +196,7 @@ class DecisionLayoutTests(unittest.TestCase):
         changes = defaultdict(dict)
         decision_layout.configure(lambda sheet, address, value, style=None:
                                   changes[sheet].__setitem__(address, value))
-        path = Path(os.environ.get('RISK_TEST_WORKBOOK',
-                                   Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'))
+        path = fresh_risk_workbook()
         with Workbook(path) as book:
             for sheet, cells in changes.items():
                 for address, value in cells.items():
@@ -219,8 +215,7 @@ class DecisionLayoutTests(unittest.TestCase):
     def test_working_tab_merges_preserve_every_populated_cell(self):
         from zipfile import ZipFile
         from xlsx_read import sheet_parts
-        path = os.environ.get('RISK_TEST_WORKBOOK',
-                              Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm')
+        path = fresh_risk_workbook()
         with ZipFile(path) as archive:
             parts = sheet_parts(archive)
             for name in (*decision_layout.NAVIGATION, 'Inputs', 'Planning Metrics'):

@@ -25,6 +25,7 @@ from state_policy import FLORIDA_POLICY
 from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 SOFFICE = os.environ.get('SOFFICE_BIN') or which('soffice')
@@ -105,24 +106,18 @@ class OregonCandidateWorksheetTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        """Use the published federal tables already used by the workbook."""
-        path = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
-        with Workbook(path) as book:
+        """Use the workbook's federal tables and the v1.3 example's recorded 2027 federal row."""
+        with Workbook(fresh_risk_workbook()) as book:
             cells = {cell.coordinate: cell.value for row in book['Tax_Tables'].iter_rows()
                      for cell in row if type(cell.value) in (int, float)}
-            projection, healthcare = book['Projection'], book['Healthcare']
-            cls.release_year = {
-                'year': projection['B6'].value, 'filing': projection['F6'].value,
-                'primary_age': projection['C6'].value + 1,
-                'federal_agi': projection['AK6'].value,
-                'gross_social_security': projection['N6'].value,
-                'taxable_social_security': projection['AI6'].value,
-                'tax_exempt_interest': projection['AG6'].value,
-                'federal_income_tax': sum(projection[f'{column}6'].value for column in ('AN', 'AO', 'AQ')),
-                'niit': projection['AP6'].value, 'federal_payroll_tax': projection['AR6'].value,
-                'enrollment_premium': healthcare['M6'].value, 'benchmark_premium': healthcare['N6'].value,
-                'poverty_guideline': healthcare['O6'].value,
-            }
+        # Projection row 6 and Healthcare row 6 as saved for the Single example household.
+        cls.release_year = {
+            'year': 2027, 'filing': 'Single', 'primary_age': 37,
+            'federal_agi': 93601.24999999999, 'gross_social_security': 0, 'taxable_social_security': 0,
+            'tax_exempt_interest': 0, 'federal_income_tax': 11436.399999999996 + 30.9375 + 0,
+            'niit': 0, 'federal_payroll_tax': 7521.862499999998,
+            'enrollment_premium': 0, 'benchmark_premium': 0, 'poverty_guideline': 0,
+        }
         cls.cells = cells
         cls.tax_tables = TaxTables.from_cells(cells, state_policy=FLORIDA_POLICY)
 

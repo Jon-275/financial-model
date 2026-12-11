@@ -96,6 +96,27 @@ class AdmissionFromTheTableTests(TestCase):
         oregon = state_rule(with_state_catalog=True, with_oregon_preview=True)
         self.assertEqual(oregon.findtext(input_validation.X + 'formula1'), '"CA,FL,TX,OR"')
 
+    def test_input_record_names_every_table_state(self) -> None:
+        """Summary B132 and B164 name the selected state for every state the table admits."""
+        for address in ('B132', 'B164'):
+            record = self.cells['Summary'][address]
+            with self.subTest(cell=address):
+                self.assertIn(table.admitted(f'Inputs!B{WORKBOOK_JURISDICTION_ROW}'), record)
+                self.assertIn(table.selected('State name'), record)
+                self.assertNotIn(f'EXACT(Inputs!B{WORKBOOK_JURISDICTION_ROW},"CA")', record)
+
+    def test_report_wording_admits_every_table_state(self) -> None:
+        """The report's opening line reads the table's wording for every state the table admits."""
+        opening = self.cells['Summary']['B6']
+        self.assertIn(table.admitted(f'Inputs!{STATE}'), opening)
+        self.assertIn(table.selected('Report tax scope'), opening)
+        self.assertNotIn(f'EXACT(Inputs!{STATE},"CA")', opening)
+
+    def test_tax_tables_caption_names_no_single_state(self) -> None:
+        """The Tax_Tables caption covers federal and state tables, not California alone."""
+        self.assertEqual(self.cells['Tax_Tables']['A2'], table.CAPTION)
+        self.assertNotIn('California', table.CAPTION)
+
     def test_ordered_editor_keeps_the_table_reference(self) -> None:
         """Moving the rule to the ordered editor leaves a reference to another sheet unchanged."""
         origin = f'D{WORKBOOK_JURISDICTION_ROW}'
@@ -130,9 +151,12 @@ class PlainEngineAdmissionCalcTests(TestCase):
                     projection = book['Projection']
                     taxes = [projection[f'AT{row}'].value for row in range(6, 130)
                              if isinstance(projection[f'C{row}'].value, (int, float))]
+                    summary = book['Summary']
                     return name, {'gate': book['Inputs']['B129'].value, 'years': book['Inputs']['B70'].value,
                                   'trial': book['Market_Paths']['AL4'].value, 'taxes': taxes,
-                                  'last_age': projection[f'C{5 + len(taxes)}'].value}
+                                  'last_age': projection[f'C{5 + len(taxes)}'].value,
+                                  'record': [summary[address].value for address in ('B132', 'B164')],
+                                  'opening': summary['B6'].value}
 
             with ThreadPoolExecutor(worker_count()) as pool:
                 cls.results = dict(pool.map(run, cases))
@@ -147,6 +171,10 @@ class PlainEngineAdmissionCalcTests(TestCase):
                 self.assertEqual(result['years'], 105 - 62 + 1)
                 self.assertEqual(result['last_age'], 105)
                 self.assertTrue(all(isinstance(tax, (int, float)) for tax in result['taxes']), result['taxes'])
+                name = table.STATE_NAMES[code]
+                for record in result['record']:
+                    self.assertTrue(str(record).endswith(f' • {name}'), record)
+                self.assertTrue(str(result['opening']).startswith('Retire at age '), result['opening'])
                 if code in ('FL', 'TX'):
                     self.assertEqual(set(result['taxes']), {0})
                 else:

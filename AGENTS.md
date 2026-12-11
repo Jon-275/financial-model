@@ -30,8 +30,8 @@ design-only PR is not required. The council reviews the built result against tho
 criteria before merge.
 
 Release work lands through an `integration/<version>` branch. PRs into it run the
-three core workbook jobs (`structure_and_reports`, `published_workbook_calc`,
-`six_state_active`); run the Calc checks for the states you touched locally and
+four core workbook jobs (`fresh_workbooks`, `structure_and_reports`,
+`published_workbook_calc`, `six_state_active`); run the Calc checks for the states you touched locally and
 name them in the PR. The integration branch merges to `main` in one PR that runs
 all 24 jobs, then release qualification runs on `main`.
 

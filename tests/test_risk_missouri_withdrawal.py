@@ -1,7 +1,6 @@
 """Witness ownership, private pension treatment and cash liability on one draw."""
 
 from dataclasses import replace
-from pathlib import Path
 from unittest import TestCase
 
 from risk_engine.missouri_owner_handoff import MissouriIncomeByOwner
@@ -9,13 +8,14 @@ from risk_engine.missouri_withdrawal import price_missouri_private_withdrawal
 from risk_engine.tax import TaxInputs, TaxTables
 from state_policy import FLORIDA_POLICY
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 class MissouriPrivateWithdrawalTests(TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Use the repository's federal-only 2026 tax assumptions."""
-        path = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
+        path = fresh_risk_workbook()
         with Workbook(path) as workbook:
             cells = {cell.coordinate: cell.value for row in workbook['Tax_Tables'].iter_rows()
                      for cell in row if type(cell.value) in (int, float)}

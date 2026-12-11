@@ -3,7 +3,6 @@
 from dataclasses import FrozenInstanceError, replace
 from decimal import Decimal
 import json
-from pathlib import Path
 from unittest import TestCase
 
 from risk_engine.oregon_calendar import OregonCalendarYear, OregonPolicyCalendar
@@ -14,13 +13,14 @@ from risk_engine.oregon_tax import (
 from risk_engine.tax import TaxTables
 from state_policy import FLORIDA_POLICY
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 class OregonCalendarTests(TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Read the current fictional workbook's federal tax settings."""
-        workbook = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
+        workbook = fresh_risk_workbook()
         with Workbook(workbook) as book:
             cells = {cell.coordinate: cell.value for row in book['Tax_Tables'].iter_rows()
                      for cell in row if type(cell.value) in (int, float)}

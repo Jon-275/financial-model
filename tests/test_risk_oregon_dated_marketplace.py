@@ -23,6 +23,7 @@ from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
 from xlsx_read import Workbook, sheet_parts
 from workbook_protection import X
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 OPTION = '--test-oregon-dated-marketplace'
@@ -179,7 +180,7 @@ class OregonDatedMarketplaceTests(TestCase):
         members: tuple[tuple[int, int], tuple[int, int]], benchmarks: tuple[float, float],
     ) -> None:
         """Reconcile both paths against the independent signed funding calculation."""
-        with Workbook(ROOT / 'workbook' / 'retirement-model.xlsm') as released:
+        with Workbook(fresh_risk_workbook()) as released:
             cells = {cell.coordinate: cell.value for row in released['Tax_Tables'].iter_rows()
                      for cell in row if type(cell.value) in (int, float)}
         tables = TaxTables.from_cells(cells, state_policy=FLORIDA_POLICY)
