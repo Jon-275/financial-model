@@ -1345,6 +1345,8 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
                 _invalid('Risk_Data!Z2', 'the combined preview cannot produce a market run')
             explicit_policy = _state_pilot_policy(raw, cached, selected=selected, with_state_filing=True,
                                                   with_state_catalog=with_state_catalog)
+            if with_state_catalog:
+                require_engine_state(explicit_policy, f'Inputs!B{WORKBOOK_JURISDICTION_ROW}')
         else:
             explicit_policy = _workbook_state_policy(raw, cached, selected=selected, allow_state_pilot=allow_state_pilot)
     non_california = explicit_policy is not None and explicit_policy not in CALIFORNIA_POLICIES.values()

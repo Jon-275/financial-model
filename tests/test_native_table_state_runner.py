@@ -7,9 +7,11 @@ from pathlib import Path
 from subprocess import run
 from sys import executable
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from filing_risk_identity import FilingRiskIdentity
 from package_macro import SOURCE
+from risk_engine import scenario
 from risk_engine.scenario import ScenarioError, require_engine_state
 import state_catalog
 from state_filing import BATCH_STATUS_FORMULA
@@ -137,8 +139,52 @@ class PythonReaderStateTests(unittest.TestCase):
                         require_engine_state(policy, 'Inputs!B136')
 
 
-if __name__ == '__main__':
-    unittest.main()
+class _Cell:
+    """A saved cell: its value and openpyxl data type."""
+
+    def __init__(self, value: object = None) -> None:
+        self.value = value
+        self.data_type = 'n'
+
+
+class _Sheet(dict):
+    """A sheet whose unset cells are empty."""
+
+    def __missing__(self, address: str) -> _Cell:
+        """Return an empty cell."""
+        return _Cell()
+
+
+class _Book:
+    """The few cells the reader checks before it resolves the state policy."""
+
+    def __init__(self) -> None:
+        cells = {
+            'Risk_Data': {'Z2': state_catalog.PREVIEW_SCHEMA},
+            'Roth_Access': {'AP4': 'Roth net transfer'}, 'Healthcare': {'AF4': 'Healthcare paid from cash'},
+            'Cash_Flow': {'AC4': 'ACA premium credit', 'AR4': 'Opening unpaid spending'},
+            'Checks': {'M4': 'Taxable basis reconciliation'}, 'Inputs': {'A129': 'Tax inputs', 'B4': 1},
+            'Tax_Tables': {'A230': 'PUBLISHED TAX-YEAR AMOUNTS'}, 'Projection': {'CF4': 'Taxable basis added'},
+        }
+        self.sheets = {name: _Sheet({address: _Cell(value) for address, value in values.items()})
+                       for name, values in cells.items()}
+        self.sheetnames = list(self.sheets)
+
+    def __getitem__(self, name: str) -> _Sheet:
+        """Return a sheet by name."""
+        return self.sheets[name]
+
+
+class CatalogPreviewReaderTests(unittest.TestCase):
+    """The catalog preview reader also refuses a state the Python model cannot price."""
+
+    def test_preview_reader_refuses_states_priced_by_the_workbook_alone(self) -> None:
+        """A preview loaded with allow_state_filing_preview stops at the state input for KS, OR and MO."""
+        for policy in state_tax_table.TABLE_POLICIES[3:]:
+            with self.subTest(state=policy.jurisdiction), \
+                    patch.object(scenario, '_state_pilot_policy', return_value=policy):
+                with self.assertRaisesRegex(ScenarioError, r'^Inputs!B136: Python analysis prices CA, FL, TX only'):
+                    scenario._read(_Book(), _Book(), 'fixture', allow_state_filing_preview=True)
 
 
 class StateColumnHeaderTests(unittest.TestCase):
@@ -154,3 +200,7 @@ class StateColumnHeaderTests(unittest.TestCase):
         for sheet in ('Projection', 'Trial_Projection'):
             with self.subTest(sheet=sheet):
                 self.assertEqual((cells[sheet]['AS4'], cells[sheet]['AT4']), ('State taxable income', 'State income tax'))
+
+
+if __name__ == '__main__':
+    unittest.main()
