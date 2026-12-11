@@ -142,7 +142,8 @@ class StateQuoteDispatchCalcTests(TestCase):
 
     def test_the_zero_input_stays_zero(self) -> None:
         """Missing inputs read a literal zero: no generated output column covers the constants."""
-        outputs = {*DISPATCHED.values(), *REFERENCE.values(), *TABLE.values(), INDEX, *INPUTS.values(), 'A'}
+        outputs = {*DISPATCHED.values(), *REFERENCE.values(), *TABLE.values(), INDEX, *INPUTS.values(), 'A',
+                   SHARE, *(get_column_letter(BLOCK + row) for row in range(2, len(CASES) + 2))}
         self.assertNotIn(CONSTANTS, outputs)
         self.assertEqual(self.zero, 0)
 
