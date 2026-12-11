@@ -1,7 +1,6 @@
 """Verify owner-level Missouri facts reconcile to the federal funding candidate."""
 
 from dataclasses import replace
-from pathlib import Path
 import unittest
 
 from risk_engine.missouri_owner_handoff import MissouriIncomeByOwner, price_missouri_owner_income
@@ -9,13 +8,14 @@ from risk_engine.missouri_tax import estimate_missouri_tax
 from risk_engine.tax import TaxInputs, TaxTables
 from state_policy import FLORIDA_POLICY
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 class MissouriOwnerHandoffTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Build a fictional asymmetric 2026 Joint case using the workbook tax tables."""
-        path = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
+        path = fresh_risk_workbook()
         with Workbook(path) as workbook:
             cells = {cell.coordinate: cell.value for row in workbook['Tax_Tables'].iter_rows()
                      for cell in row if type(cell.value) in (int, float)}

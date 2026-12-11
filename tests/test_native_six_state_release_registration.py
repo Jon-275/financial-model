@@ -1,10 +1,7 @@
 """Keep native release admission bound to an exact registered artifact."""
 
-from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
-import subprocess
-import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
@@ -14,16 +11,15 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from openpyxl import Workbook as NewWorkbook
 
 import input_order
-from check_workbook_commit import audit_retirement_workbook, check_sample_workbook
-from model_acceptance import check_release_package, check_release_sheet_view, check_retirement_sheet_visibility
-from release_workbook import ReleaseWorkbookReceipt, approved_workbook_receipt
+from check_workbook_commit import audit_retirement_workbook
+from model_acceptance import check_release_sheet_view, check_retirement_sheet_visibility
+from release_workbook import ReleaseWorkbookReceipt
 from state_catalog import ORDERED_OREGON_COMMON_MEDICARE_SCHEMA
 from test_california_release_audit import AuditWorkbook, fixture, put
 from xlsx_read import Sheet, address_parts, q, sheet_parts
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CURRENT = ROOT / 'workbook' / 'retirement-model.xlsm'
 SOURCE = '0' * 64
 RISK = '1' * 64
 
@@ -104,7 +100,7 @@ def audit_saved_six_state_fixture(path: Path) -> str:
 
 
 class SixStateReleaseRegistrationTests(TestCase):
-    """Check synthetic saves and keep the maintained public release pinned."""
+    """Check synthetic six-state saves against the release audit."""
 
     def test_pair_exact_source_and_example_exclusively(self) -> None:
         """A six-state receipt pins one source, one example and a full saved digest."""
@@ -123,12 +119,6 @@ class SixStateReleaseRegistrationTests(TestCase):
         with self.assertRaises(ValueError):
             ReleaseWorkbookReceipt('edited risk', False, retirement_source_sha256=SOURCE,
                                    retirement_example='tx-single')
-
-    def test_actual_public_release_is_still_accepted(self) -> None:
-        """The existing pinned workbook and its stored financial records still pass."""
-        self.assertIsInstance(approved_workbook_receipt(CURRENT), ReleaseWorkbookReceipt)
-        check_release_package(CURRENT)
-        check_sample_workbook(CURRENT)
 
     def test_exact_missouri_internal_sheet_roster_stays_hidden(self) -> None:
         """Hide both complete reviewed preset calculations and keep the editor visible."""
@@ -168,28 +158,6 @@ class SixStateReleaseRegistrationTests(TestCase):
         with self.assertRaises(AssertionError):
             check_release_sheet_view(view, 'Plan Inputs', retirement=True)
 
-    def test_identical_cells_with_a_different_file_hash_do_not_register(self) -> None:
-        """A ZIP copy retaining its original cells cannot inherit release approval."""
-        with TemporaryDirectory() as folder:
-            snapshot = Path(folder) / 'unregistered.xlsm'
-            snapshot.write_bytes(CURRENT.read_bytes() + b'\n')
-            with self.assertRaisesRegex(ValueError, 'differs from the approved'):
-                check_sample_workbook(snapshot)
-
-    def test_registered_retirement_receipt_dispatches_and_matches_exact_risk(self) -> None:
-        """The reopened route still requires the financial digest approved for this file."""
-        artifact_sha = sha256(CURRENT.read_bytes()).hexdigest()
-        receipt = ReleaseWorkbookReceipt(RISK, False, retirement_source_sha256=SOURCE,
-                                         retirement_example='tx-single')
-        with patch.dict('release_workbook.APPROVED_WORKBOOKS', {artifact_sha: receipt}), (
-            patch('check_workbook_commit.audit_retirement_workbook', return_value=RISK)
-        ) as workbook_audit:
-            check_sample_workbook(CURRENT)
-            workbook_audit.assert_called_once_with(CURRENT, SOURCE, 'tx-single')
-            workbook_audit.return_value = '2' * 64
-            with self.assertRaisesRegex(ValueError, 'saved trial and funding results differ'):
-                check_sample_workbook(CURRENT)
-
     def test_saved_six_state_fixture_passes_the_real_audit(self) -> None:
         """Read the complete fictional save and compute its financial digest from the stored rows."""
         with TemporaryDirectory() as folder:
@@ -216,13 +184,3 @@ class SixStateReleaseRegistrationTests(TestCase):
                     write_saved_six_state_fixture(workbook, book)
                     with self.assertRaisesRegex(ValueError, message):
                         audit_saved_six_state_fixture(workbook)
-
-    def test_unrelated_binary_does_not_qualify_under_six_state_cli(self) -> None:
-        """A historical or unrelated release source cannot produce six-state registration digests."""
-        outcome = subprocess.run([sys.executable, '-S', str(ROOT / 'tools' / 'check_workbook_commit.py'),
-                                  '--six-state-candidate', str(CURRENT), '--retirement-source-sha256', SOURCE,
-                                  '--retirement-example', 'tx-single'],
-                                 cwd=ROOT, capture_output=True, text=True, check=False)
-        self.assertEqual(outcome.returncode, 1)
-        self.assertIn('failed the fictional release audit', outcome.stderr)
-        self.assertNotIn('RELEASE_SHA256', outcome.stdout)

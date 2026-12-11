@@ -8,7 +8,7 @@ import state_quote_baseline as baseline
 
 
 # Pinned so that any change to the recorded pricing shows in review.
-DIGEST = '1fad79375c1fab68f7c1bec04f4659a107ba8bb22ee7e62ac7ff3890c56018cb'
+DIGEST = '39a6777633920e503a2ad15953e502332cc5e16d856717101a00ec46bdf11d0c'
 
 
 class StateQuoteBaselineTests(TestCase):

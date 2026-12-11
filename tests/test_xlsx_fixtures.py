@@ -1,6 +1,5 @@
 """Preserve Excel namespace bindings while preparing disposable test inputs."""
 from hashlib import sha256
-import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -11,6 +10,7 @@ from zipfile import ZipFile
 from lxml import etree as E
 from openpyxl import Workbook as NewWorkbook
 
+from fresh_risk_fixture import fresh_risk_workbook
 import input_order
 from state_catalog import NATIVE_SCHEMA as CATALOG_SCHEMA
 from state_catalog import ORDERED_OREGON_COMMON_MEDICARE_SCHEMA as RETIREMENT_SCHEMA
@@ -188,8 +188,7 @@ class FixturePackageTests(unittest.TestCase):
             patch_xml(SHEET, {'B1': 7})
 
     def test_release_roundtrip_preserves_namespaces_formulas_and_other_parts(self):
-        default = Path(__file__).resolve().parents[1] / 'workbook/retirement-model.xlsm'
-        source = Path(os.environ.get('RISK_TEST_WORKBOOK', default))
+        source = fresh_risk_workbook()
         original_hash = sha256(source.read_bytes()).digest()
         with TemporaryDirectory() as directory:
             destination = Path(directory) / 'case.xlsx'

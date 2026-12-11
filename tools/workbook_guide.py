@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 
+import state_tax_table
 from risk_engine.scenario import ASSET_ROWS, asset_profile_start
 from start_here import STATE_FILING_COMPARISON
 
@@ -140,3 +141,6 @@ def configure(put: Callable[[str, str, str, str], None], *, with_state_filing: b
         put('Tax_Tables', f'A{row}', heading, 'detail_band')
     import decision_layout
     decision_layout.configure(put)
+    if with_state_catalog and not with_oregon_preview:
+        # The plain engine's Tax_Tables hold every state's rules, so the caption names no state.
+        put('Tax_Tables', 'A2', state_tax_table.CAPTION, 'report_caption')

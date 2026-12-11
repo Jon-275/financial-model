@@ -21,6 +21,7 @@ from test_risk_kansas_full_horizon import SINGLE
 from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 OPTION = '--test-kansas-live-trial'
@@ -39,7 +40,7 @@ class KansasLiveTrialTests(unittest.TestCase):
     def test_supported_live_trials_settle_and_market_capture_remains_disabled(self) -> None:
         """Match expected returns, fixed inflation, and age-105 longevity in the same quote flow."""
         with (TemporaryDirectory() as directory,
-              Workbook(dated.ROOT / 'workbook' / 'retirement-model.xlsm') as approved):
+              Workbook(fresh_risk_workbook()) as approved):
             cells = {cell.coordinate: cell.value for row in approved['Tax_Tables'].iter_rows()
                      for cell in row if type(cell.value) in (int, float)}
             taxes = TaxTables.from_cells(cells, state_policy=KANSAS_PLANNING_POLICY)

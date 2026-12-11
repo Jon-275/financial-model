@@ -11,7 +11,8 @@ from typing import NamedTuple
 from unittest import TestCase, skipUnless
 from zipfile import ZipFile
 
-from kansas_native_acceptance import TABLES, references
+from fresh_risk_fixture import fresh_risk_workbook
+from kansas_native_acceptance import references
 from model_plan import _arguments
 from package_macro import package_macro
 from risk_engine.native_paths import MarketPath, NativeReturnModel
@@ -100,7 +101,7 @@ def stress_path(inputs: dict, code: int, settings: dict) -> MarketPath:
 def oracle() -> tuple[TaxTables, annual.StressCosts]:
     """Use the approved fiscal tables for RMDs and legacy Medicare thresholds."""
     taxes, _ = references()
-    with Workbook(TABLES) as workbook:
+    with Workbook(fresh_risk_workbook()) as workbook:
         cells = workbook['Tax_Tables']
         divisors = {age: cells[f'B{99 + age - 73}'].value for age in range(73, 106)}
         medicare = tuple(tuple(cells[f'{col}{row}'].value for row in range(start, start + 6))
