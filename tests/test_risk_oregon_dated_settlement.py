@@ -25,6 +25,7 @@ from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
 from xlsx_read import Workbook
 import tax_policy
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -100,7 +101,7 @@ class OregonDatedSettlementTests(unittest.TestCase):
     @unittest.skipUnless(SOFFICE, 'LibreOffice is required for Oregon settlement parity')
     def test_working_shortfall_rolls_into_same_year_oregon_trial_settlement(self) -> None:
         """Recover unpaid working-year costs through a separately priced retirement draw."""
-        with Workbook(ROOT / 'workbook' / 'retirement-model.xlsm') as reference:
+        with Workbook(fresh_risk_workbook()) as reference:
             tax = {cell.coordinate: cell.value for row in reference['Tax_Tables'].iter_rows()
                    for cell in row if type(cell.value) in (int, float)}
         tables = TaxTables.from_cells(tax, state_policy=FLORIDA_POLICY)

@@ -13,7 +13,8 @@ from zipfile import ZipFile
 
 from lxml import etree
 
-from irmaa_return_history_acceptance import COMMON, ROOT, build
+from fresh_risk_fixture import fresh_risk_workbook
+from irmaa_return_history_acceptance import COMMON, build
 from native_bootstrap import MarketTapeReceipt, _read_plan, compare_filing_candidate, read_filing_candidate
 from native_capture import CAPACITY, FIRST, LAST, SHEET, SIGNATURE
 from native_funding_paths import DATA_SHEET, FIRST_ROW, LAST_ROW
@@ -114,7 +115,7 @@ def verify(draft: Path, root: Path, office: str, pairs: int = 100) -> None:
     saved = recalculate(source, calculated, root / 'saved-profile', office, 600)
     assert read_filing_candidate(saved).filing_identity == ('Single', 'MFJ', 'Single', 2025, 2026)
     reject(lambda: _read_plan(saved), 'Build the native template')
-    reject(lambda: read_filing_candidate(ROOT / 'workbook/retirement-model.xlsm'), 'v3 filing candidate')
+    reject(lambda: read_filing_candidate(fresh_risk_workbook()), 'v3 filing candidate')
     stale = root / 'stale.xlsx'
     stale_saved_status(saved, stale)
     reject(lambda: read_filing_candidate(stale), 'saved filing value differs')

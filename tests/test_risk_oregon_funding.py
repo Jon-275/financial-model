@@ -1,7 +1,6 @@
 """Reconcile Oregon wage cash and liability with federal funding candidates."""
 
 from dataclasses import replace
-from pathlib import Path
 import unittest
 
 from risk_engine.oregon_funding import (
@@ -11,13 +10,14 @@ from risk_engine.oregon_tax import OregonIncomeBasis
 from risk_engine.tax import TaxInputs, TaxTables
 from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 class OregonFundingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Use the workbook's federal tax tables with fictional wage inputs."""
-        path = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
+        path = fresh_risk_workbook()
         with Workbook(path) as workbook:
             cells = {cell.coordinate: cell.value for row in workbook['Tax_Tables'].iter_rows()
                      for cell in row if type(cell.value) in (int, float)}

@@ -2,7 +2,6 @@
 
 from dataclasses import replace
 from fractions import Fraction
-from pathlib import Path
 import unittest
 
 from risk_engine.funding import FundingInputs, _FundingSearch
@@ -11,13 +10,14 @@ from risk_engine.oregon_guarded_search import _Candidate, _search_points, solve_
 from risk_engine.tax import TaxInputs, TaxTables
 from state_policy import FLORIDA_POLICY
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 class OregonGuardedSearchTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Load the published federal settings from the fictional workbook."""
-        path = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
+        path = fresh_risk_workbook()
         with Workbook(path) as book:
             cls.cells = {cell.coordinate: cell.value for row in book['Tax_Tables'].iter_rows()
                          for cell in row if type(cell.value) in (int, float)}

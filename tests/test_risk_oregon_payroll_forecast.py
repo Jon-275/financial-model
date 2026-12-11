@@ -1,7 +1,6 @@
 """Verify Oregon employee payroll forecasts and their annual wage-cash effect."""
 
 from dataclasses import replace
-from pathlib import Path
 import unittest
 
 from risk_engine.oregon_funding import OregonWageInputs, quote_oregon_wage_cash
@@ -9,13 +8,14 @@ from risk_engine.oregon_tax import OregonEmployment, OregonPayrollForecast, esti
 from risk_engine.tax import TaxInputs, TaxTables
 from state_policy import FLORIDA_POLICY
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 class OregonPayrollForecastTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Use one fictional federal projection as the source of the future wage cap."""
-        path = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
+        path = fresh_risk_workbook()
         with Workbook(path) as book:
             cells = {cell.coordinate: cell.value for row in book['Tax_Tables'].iter_rows()
                      for cell in row if type(cell.value) in (int, float)}

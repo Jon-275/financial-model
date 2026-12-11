@@ -1,7 +1,6 @@
 """Protect report sequencing and prevent content from being merged away."""
 from collections import defaultdict
 from datetime import datetime
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -17,6 +16,7 @@ from openpyxl.formula.tokenizer import Tokenizer
 from openpyxl.utils.cell import column_index_from_string, get_column_letter, range_boundaries
 from openpyxl.utils.datetime import CALENDAR_MAC_1904, CALENDAR_WINDOWS_1900
 
+from fresh_risk_fixture import fresh_risk_workbook
 import funding_search
 import input_record
 import model_plan
@@ -350,8 +350,7 @@ class ReportStructureTests(unittest.TestCase):
                 self.assertEqual(table[address], style, address)
 
     def test_live_and_saved_trial_columns_share_display_units(self):
-        default = Path(__file__).resolve().parents[1] / 'workbook/retirement-model.xlsm'
-        with ZipFile(os.environ.get('RISK_TEST_WORKBOOK', default)) as archive:
+        with ZipFile(fresh_risk_workbook()) as archive:
             parts = sheet_parts(archive)
             formats = etree.fromstring(archive.read('xl/styles.xml')).find(X+'cellXfs')
             def format_id(style):

@@ -421,7 +421,11 @@ def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
             oregon_caption = 'Oregon forecasts for 2027 and 2028' if with_oregon_settlement else '2027 Oregon income forecast'
             caption = f'IF({oregon},"{oregon_caption}",{caption})'
         coverage = state_tax_table.selected('Report tax scope')
-        report_ok = f'AND(Report_Data!$Q$2>0,OR({",".join(states)}))'
+        admitted_state = f'OR({",".join(states)})'
+        if with_state_catalog and not with_oregon_preview:
+            # The plain engine admits every state the shared table lists, as the input check does.
+            admitted_state = state_tax_table.admitted(jurisdiction)
+        report_ok = f'AND(Report_Data!$Q$2>0,{admitted_state})'
         put(SUMMARY, 'B6', f'=IF({report_ok},"Retire at age "&Inputs!$B$10&" • Plan through age "'
             f'&Inputs!$B$53&" • "&{coverage}&" • Prepared "&TEXT(TODAY(),"mmm d, yyyy"),'
             '"Review the item below, then return to Inputs.")', 'report_caption')
