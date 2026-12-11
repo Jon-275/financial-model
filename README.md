@@ -4,15 +4,15 @@ Test whether income and savings can cover spending and taxes through retirement.
 
 California, Florida and Texas support editable Single and Joint plans for full-year residents. Kansas and Oregon support plans within narrower limits. Missouri offers two prepared market examples. [Check what the workbook covers before entering figures](docs/model-guide.md#state-choices)
 
-**[Download the workbook](https://github.com/Jon-275/financial-model/releases/download/v1.6.0/retirement-model.xlsm)** · **[View the website](https://jon-275.github.io/financial-model/)** · **[Preview the report](https://github.com/Jon-275/financial-model/releases/download/v1.6.0/retirement-plan-example.pdf)**
+**[Download the workbook](https://github.com/Jon-275/financial-model/releases/download/v1.7.0/retirement-model.xlsm)** · **[View the website](https://jon-275.github.io/financial-model/)** · **[Preview the report](https://github.com/Jon-275/financial-model/releases/download/v1.7.0/retirement-plan-example.pdf)**
 
-<a href="https://github.com/Jon-275/financial-model/releases/download/v1.6.0/retirement-plan-example.pdf"><img src="docs/images/summary.png" alt="Fictional retirement report showing the outlook and simulated portfolio balances" width="680"></a>
+<a href="https://github.com/Jon-275/financial-model/releases/download/v1.7.0/retirement-plan-example.pdf"><img src="docs/images/summary.png" alt="Fictional retirement report showing the outlook and simulated portfolio balances" width="680"></a>
 
 *Page 1 of the six-page report for a fictional single filer in Texas.*
 
 ## Before you start
 
-Use **desktop Excel for Mac** and save a private copy in `.xlsm` format. Keep calculation set to **Automatic**. Enable macros if you want to run market risk. Windows is unverified. [Release notes](https://github.com/Jon-275/financial-model/releases/tag/v1.6.0)
+Use **desktop Excel for Mac** and save a private copy in `.xlsm` format. Keep calculation set to **Automatic**. Enable macros if you want to run market risk. Windows is unverified. [Release notes](https://github.com/Jon-275/financial-model/releases/tag/v1.7.0)
 
 ## Learn with the fictional workbook
 

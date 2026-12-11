@@ -2,7 +2,7 @@
 
 Open the fictional Texas Single plan and see what changes when you retire five years later. Start with the base plan. Run market risk if you want to compare simulated results.
 
-[Download v1.6.0 for Excel for Mac](https://github.com/Jon-275/financial-model/releases/download/v1.6.0/retirement-model.xlsm) · [View the v1.6.0 example report](https://github.com/Jon-275/financial-model/releases/download/v1.6.0/retirement-plan-example.pdf)
+[Download v1.7.0 for Excel for Mac](https://github.com/Jon-275/financial-model/releases/download/v1.7.0/retirement-model.xlsm) · [View the v1.7.0 example report](https://github.com/Jon-275/financial-model/releases/download/v1.7.0/retirement-plan-example.pdf)
 
 ## Start Here: save a copy
 
