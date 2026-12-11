@@ -2,7 +2,7 @@
 import unittest
 from pathlib import Path
 from native_order_acceptance import (
-    annual_reference, public_input_link, read_stages, references, solver_references, verify_funding_cleanup,
+    amount_columns, annual_reference, public_input_link, read_stages, references, solver_references, verify_funding_cleanup,
     verify_state_preparation, walk_order,
 )
 
@@ -59,12 +59,24 @@ class OrderedCalculationTests(unittest.TestCase):
     def test_later_funding_inputs_must_be_calculated_before_their_withdrawal_search(self):
         source = (Path(__file__).resolve().parents[1] / 'tools/vba/RunMarketRisk.bas').read_text()
         later_source = 'solver.Range("BE" & firstSourceRow & ":BE" & (firstSourceRow + 35)).Calculate'
-        solve = 'solver.Range("A" & firstSolverRow & ":AR" & (firstSolverRow + 122)).Calculate'
+        solve = 'solver.Range("A" & firstSolverRow & ":AS" & (firstSolverRow + 122)).Calculate'
         self.assertEqual(source.count(later_source), 1)
         self.assertEqual(source.count(solve), 1)
         unsafe = source.replace(later_source, '').replace(solve, solve + '\n            If yearRow > 6 Then ' + later_source)
         with self.assertRaisesRegex(ValueError, 'funding source branches'):
             read_stages(unsafe)
+
+    def test_year_amounts_are_calculated_before_the_withdrawal_search(self):
+        """The year's state amounts (CC:CD) come before the candidates that read them in every later year."""
+        source = (Path(__file__).resolve().parents[1] / 'tools/vba/RunMarketRisk.bas').read_text()
+        self.assertEqual(amount_columns(source), (81, 82))
+        amounts = 'solver.Range("CC" & firstSolverRow & ":CD" & (firstSolverRow + 122)).Calculate'
+        solve = 'solver.Range("A" & firstSolverRow & ":AS" & (firstSolverRow + 122)).Calculate'
+        graph = {('amounts', 0): {('sources', 0)}, ('solve', 0): {('sources', 0), ('amounts', 0)}, ('sources', 0): set()}
+        walk_order(dict(graph), read_stages(source)[0][2])
+        late = source.replace(amounts + '\n', '').replace(solve, solve + '\n            ' + amounts)
+        with self.assertRaisesRegex(ValueError, 'unresolved'):
+            walk_order(dict(graph), read_stages(late)[0][2])
 
     def test_cumulative_index_endpoints_are_both_visible(self):
         rr=list(references('MAX(INDEX($G$5:G12,2):G12)','Trial_Projection'))
@@ -73,15 +85,15 @@ class OrderedCalculationTests(unittest.TestCase):
     def test_inactive_solver_years_follow_the_model_horizon_and_full_table_width(self):
         vba = (Path(__file__).resolve().parents[1] / 'tools/vba/RunMarketRisk.bas').read_text()
         horizon, = references('Trial_Inputs!$B$70', 'Trial_Funding_Calc')
-        verify_funding_cleanup(vba, horizon, 44)
+        verify_funding_cleanup(vba, horizon, 45)
         for actual in (None, next(references('Inputs!$B$70', 'Trial_Funding_Calc'))):
             with self.subTest(horizon=actual), self.assertRaisesRegex(ValueError, 'horizon'):
-                verify_funding_cleanup(vba, actual, 44)
+                verify_funding_cleanup(vba, actual, 45)
         for old, new in (('FUNDING_ROWS_PER_YEAR As Long = 123', 'FUNDING_ROWS_PER_YEAR As Long = 122'),
-                         ('":AR" & lastRow', '":AQ" & lastRow'),
+                         ('":AS" & lastRow', '":AR" & lastRow'),
                          ('If years > 1 Then firstRow', 'If years > 2 Then firstRow')):
             with self.subTest(change=old), self.assertRaisesRegex(ValueError, 'Inactive funding'):
-                verify_funding_cleanup(vba.replace(old, new), horizon, 44)
+                verify_funding_cleanup(vba.replace(old, new), horizon, 45)
 
 if __name__=='__main__':
     unittest.main()

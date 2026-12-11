@@ -6,17 +6,19 @@ then refine to a cent. Every evaluated draw has its own tax and ACA credit.
 from dataclasses import replace
 import re
 from types import ModuleType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import oregon_dated_settlement
 import oregon_ira_credit_worksheet
 import oregon_workbook
 import state_quote_slots
+import state_rules
 from openpyxl.formula.tokenizer import Tokenizer
 from openpyxl.utils.cell import column_index_from_string, coordinate_from_string, get_column_letter as L
 
 if TYPE_CHECKING:
     from oregon_shared_combined_route import Selection
+    from tax_policy import StateQuoteBuild
 
 POINTS = 9
 CLIFF_PROBES = 27
@@ -24,6 +26,9 @@ GRID = POINTS + CLIFF_PROBES
 ITERATIONS = 49
 ROWS = 2 * GRID + 1 + ITERATIONS + 1
 SHARED_KANSAS_SCOPE_COLUMN = 'DA'
+# The year's state amounts: a label and a value column beside the source bank, one row each
+# from the first row of the year's search (``state_rules.AMOUNTS``).
+YEAR_LABEL_COLUMN, YEAR_VALUE_COLUMN = 'CC', 'CD'
 
 BASE_COLUMNS = {'V':'E','W':'F','Y':'G','AA':'H','AE':'I','AD':'J','AH':'K','AI':'L','AJ':'M','AK':'N',
                 'AM':'O','AN':'P','AO':'Q','AP':'R','AQ':'S','AS':'T','AT':'U','AV':'V',
@@ -34,14 +39,18 @@ BASE_HEADERS = ['Requested draw','Lower draw','Upper draw','Allow conversion','T
                 'Federal gains','Investment income tax','AMT','State taxable income','State income tax','Current tax',
                 'Funding margin','ACA MAGI','Premium credit','Funding status']
 
-def _extra_headers(tax: ModuleType, kansas_2027: bool) -> dict[str, str]:
-    """Choose the extra result columns for the requested compiler mode."""
-    return {**tax.EXTRA_HEADERS, **tax.KANSAS_CANDIDATE_HEADERS} if kansas_2027 else tax.EXTRA_HEADERS
+def _extra_headers(tax: ModuleType, kansas_2027: bool, table: bool = False) -> dict[str, str]:
+    """Choose the extra result columns for the requested compiler mode.
+
+    A quote that reads the shared state tax table (``table``) adds its own columns last.
+    """
+    extra = {**tax.EXTRA_HEADERS, **tax.KANSAS_CANDIDATE_HEADERS} if kansas_2027 else tax.EXTRA_HEADERS
+    return {**extra, **tax.TABLE_HEADERS} if table else extra
 
 
-def columns(tax: ModuleType, *, kansas_2027: bool = False) -> dict[str, str]:
+def columns(tax: ModuleType, *, kansas_2027: bool = False, table: bool = False) -> dict[str, str]:
     """Keep legacy result addresses and append any opted-in state details."""
-    return {**BASE_COLUMNS,**{key:L(i) for i,key in enumerate(_extra_headers(tax, kansas_2027),27)}}
+    return {**BASE_COLUMNS,**{key:L(i) for i,key in enumerate(_extra_headers(tax, kansas_2027, table),27)}}
 
 
 def oregon_columns(tax: ModuleType, *, ira_credit: bool = False) -> dict[str, str]:
@@ -73,8 +82,30 @@ def _detail_formula(formula):
     return tokens.render()
 
 
+def year_amounts(m: ModuleType, sheet: str, first: int, c: dict[str, Any], quote: 'StateQuoteBuild',
+                 tax: ModuleType) -> state_rules.YearAmounts | None:
+    """Write the year's state amounts once, at the first rows of the year's search, and return where they are.
+
+    Only a quote that reads the shared state tax table has them. They read the year's
+    Projection codes and are blank where the year is inactive (``c['active']``). The
+    returned cells are in the solver's unshifted columns, like every candidate reference.
+    """
+    if not quote.reads_table():
+        return None
+    amounts = state_rules.YearAmounts(L(column_index_from_string(YEAR_VALUE_COLUMN) - 3), first)
+    m.put(sheet, f'{YEAR_LABEL_COLUMN}1', 'State amount for the year', 'header')
+    m.put(sheet, f'{YEAR_VALUE_COLUMN}1', 'Value', 'header')
+    for name, formula in tax.year_amounts(c['p'], quote, amounts).items():
+        row = amounts.row(name)
+        m.put(sheet, f'{YEAR_LABEL_COLUMN}{row}', name, 'label')
+        value = m.source_cache.localize(sheet, _detail_formula(f'IF({c["active"]},{formula},"")'), first)
+        state_quote_slots.check_formula_limits(name, value, state_quote_slots.MAX_AMOUNT_LENGTH)
+        m.put(sheet, f'{YEAR_VALUE_COLUMN}{row}', value, 'decimal' if 'factor' in name.lower() else 'cents')
+    return amounts
+
+
 def headers(m, sheet: str, tax: ModuleType, *, with_oregon_preview: bool = False, kansas_2027: bool = False,
-            with_kansas_state_columns: bool = False) -> None:
+            with_kansas_state_columns: bool = False, table: bool = False) -> None:
     """Label the result columns for the selected funding mode."""
     if with_oregon_preview and kansas_2027:
         raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
@@ -83,7 +114,7 @@ def headers(m, sheet: str, tax: ModuleType, *, with_oregon_preview: bool = False
         base = [name.replace('State taxable income', 'Kansas taxable income').replace('State income tax', 'Kansas income tax')
                 for name in base]
     guide_space = [''] if kansas_2027 else []
-    m.row(sheet, 1, ['Year', 'Age', 'Calculation step', *base, *_extra_headers(tax, kansas_2027).values(),
+    m.row(sheet, 1, ['Year', 'Age', 'Calculation step', *base, *_extra_headers(tax, kansas_2027, table).values(),
                     *guide_space, 'Candidate point or lower bound', 'Best funding margin', 'Best available draw'], 'header')
 
 
@@ -103,6 +134,9 @@ def emit(m,sheet,first,c,request,tax,health,*,quote=None, with_oregon_preview=Fa
          oregon_year: oregon_dated_settlement.Year | None = None,
          oregon_combined: 'Selection | None' = None, candidate_cells: list[str] | None = None):
     quote = quote if quote is not None else tax.StateQuoteBuild()
+    priced = replace(quote, oregon=oregon_year.quote_inputs() if oregon_year is not None else None)
+    if amounts := c.get('year_amounts') or year_amounts(m, sheet, first, c, priced, tax):
+        priced = replace(priced, amounts=amounts)
     kansas_2027 = quote.kansas
     kansas = kansas_2027 is not None
     shared_kansas = (kansas and quote.multi_state
@@ -113,9 +147,10 @@ def emit(m,sheet,first,c,request,tax,health,*,quote=None, with_oregon_preview=Fa
         if first != 2 and kansas_2027.planning_year is None:
             raise ValueError('The Kansas worksheet candidate supports one funding year.')
     with_kansas_details = kansas and not kansas_2027.with_state_columns
-    common_columns = columns(tax, kansas_2027=with_kansas_details)
+    table = priced.reads_table()
+    common_columns = columns(tax, kansas_2027=with_kansas_details, table=table)
     col = oregon_columns(tax, ira_credit=oregon_year.ira_credit) if oregon_year is not None else common_columns
-    extra_count = len(_extra_headers(tax, with_kansas_details))
+    extra_count = len(_extra_headers(tax, with_kansas_details, table))
     p,prev,cash,h=(c[k] for k in ('p','prev','cash','health'))
     base_enabled=c['active']; cap=cash('K'); mandatory=p('T'); trad_limit=cash('I'); broker_cap=cash('H')
     if kansas:
@@ -189,7 +224,9 @@ def emit(m,sheet,first,c,request,tax,health,*,quote=None, with_oregon_preview=Fa
         formula = m.source_cache.localize(sheet, _detail_formula(value), first)
         if limit_key is not None:
             # Check the formula as written, after every guard has wrapped it.
-            state_quote_slots.check_formula_limits(limit_key, formula)
+            step = table and limit_key in state_quote_slots.STEP_KEYS
+            state_quote_slots.check_formula_limits(
+                limit_key, formula, state_quote_slots.MAX_STEP_LENGTH if step else state_quote_slots.MAX_FORMULA_LENGTH)
         m.put(sheet, address, formula)
         if candidate_cells is not None:
             candidate_cells.append(address)
@@ -333,8 +370,7 @@ def emit(m,sheet,first,c,request,tax,health,*,quote=None, with_oregon_preview=Fa
         return p(k)
     old_ordinary=f'{p("I")}-{p("J")}-{p("K")}+F{t}+H{t}+{p("O")}+{p("AC")}'
     formulas={'V':taxable,'W':trad,'Y':roth,'AA':conversion,'AD':old_ordinary,
-              **tax.candidate_formulas(ref, replace(
-                  quote, oregon=oregon_year.quote_inputs() if oregon_year is not None else None))}
+              **tax.candidate_formulas(ref, priced)}
     # Keep state audit columns after the shared cash fields in the workbook plan.
     state_details = {key: formulas.pop(key) for key in col if key not in common_columns}
     formulas['AcaMagi']=f'N{t}+{p("N")}-L{t}+{p("AG")}'

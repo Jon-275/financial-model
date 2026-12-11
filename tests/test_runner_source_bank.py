@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 import json
 from pathlib import Path
 import re
@@ -11,7 +12,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from openpyxl import Workbook
-from openpyxl.utils.cell import coordinate_from_string
+from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
 
 from formula_sources import LocalSources, SourceBank, source_bank
 from funding_search import ROWS
@@ -51,6 +52,21 @@ def compile_plan(mode: str, directory: Path) -> dict[str, object]:
     return cells
 
 
+@cache
+def staged_plans() -> dict[str, dict[str, object]]:
+    """Compile every staged runner's build mode once and return its trial solver cells."""
+    with TemporaryDirectory() as temporary, ThreadPoolExecutor(4) as pool:
+        return dict(zip(STAGED_RUNNERS, pool.map(lambda mode: compile_plan(mode, Path(temporary)), STAGED_RUNNERS)))
+
+
+def calculated_columns(runner: str) -> set[int]:
+    """Return the trial solver columns the runner calculates in each cash year: its year ranges and the source bank."""
+    columns = {column_index_from_string('BE')}
+    for first, last in re.findall(r'solver\.Range\("([A-Z]+)" & firstSolverRow & ":([A-Z]+)"', runner):
+        columns.update(range(column_index_from_string(first), column_index_from_string(last) + 1))
+    return columns
+
+
 def rows_read_first_by_year(cells: dict[str, object]) -> tuple[dict[int, set[int]], set[int]]:
     """Group the written BE rows by the first cash year whose search formulas read them."""
     first: dict[int, int] = {}
@@ -86,8 +102,7 @@ def refreshed_by_year(runner: str, years: int) -> dict[int, set[int]]:
 class RunnerSourceBankTests(unittest.TestCase):
     def test_every_staged_runner_refreshes_exactly_its_written_source_rows(self) -> None:
         """Fail when a fixed refresh schedule misses or mistimes a linked value in any build."""
-        with TemporaryDirectory() as temporary, ThreadPoolExecutor(4) as pool:
-            plans = dict(zip(STAGED_RUNNERS, pool.map(lambda mode: compile_plan(mode, Path(temporary)), STAGED_RUNNERS)))
+        plans = staged_plans()
         for mode, options in STAGED_RUNNERS.items():
             with self.subTest(mode=mode):
                 cells = plans[mode]
@@ -97,6 +112,19 @@ class RunnerSourceBankTests(unittest.TestCase):
                 runner = _runner_source(options.get('state_policy_preflight', False), None,
                                         source_bank=lambda: source_bank(cells.items(), ROWS), **selection)
                 self.assertEqual(refreshed_by_year(runner, len(needed)), dict(needed))
+
+    def test_every_solver_formula_column_is_calculated_each_year(self) -> None:
+        """Fail when a trial solver formula, such as a year's state amount, sits outside the runner's year ranges."""
+        for mode, options in STAGED_RUNNERS.items():
+            cells = staged_plans()[mode]
+            formulas = {column_index_from_string(coordinate_from_string(address)[0])
+                        for address, value in cells.items()
+                        if isinstance(value, str) and value.startswith('=') and coordinate_from_string(address)[1] > 1}
+            selection = {name: value for name, value in options.items() if name != 'state_policy_preflight'}
+            runner = _runner_source(options.get('state_policy_preflight', False), None, **selection)
+            with self.subTest(mode=mode):
+                self.assertLessEqual(formulas, calculated_columns(runner))
+        self.assertIn(column_index_from_string('CD'), formulas)  # The last mode reads the state tax table.
 
     def test_full_calculation_runners_hold_no_source_rows(self) -> None:
         """Need no workbook bank where the runner recalculates the whole trial."""
