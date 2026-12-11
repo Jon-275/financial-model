@@ -47,16 +47,6 @@ since several Calc processes exhaust a hosted runner's memory; set
 PYTHONPATH=tools:tests python3 -m unittest test_docs_and_glossary test_workbook_ci_scope
 ```
 
-## Audit the released workbook
-
-Use the read-only audit for the published v1.6.0 workbook with the Texas Single example. It checks the workbook and VBA fingerprints, verifies that all saved trials are current, recomputes the three fixed-path ranks, and checks paired spending cuts against the saved paths.
-
-```sh
-PYTHONPATH=tools:tests python3 tests/audit_released_workbook.py workbook/retirement-model.xlsm
-```
-
-The JSON includes checks performed on the workbook and a separate reference to the recorded Mac comparison. The command does not open Excel, change the workbook, or replay the archived financial calculations. It returns exit code 1 for a failed audit and 2 for a registered workbook outside this audit's scope. To audit a v1.6.0 copy after another release becomes active, pass the path to the original published file.
-
 ## Check the shared editor before desktop qualification
 
 ```sh
