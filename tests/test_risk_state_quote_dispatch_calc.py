@@ -33,8 +33,10 @@ DISPATCHED, REFERENCE, TABLE = (
     for start in (14, 14 + len(SLOTS) + 1, 14 + 2 * len(SLOTS) + 2))
 INDEX = get_column_letter(14 + 3 * len(SLOTS) + 2)
 STEPS = ('StateDeduction', 'FederalTaxSubtraction', 'TaxBeforeCredit')
-BROKEN = '$Z$1'
-ZERO = 'Z2'
+# Constants live in their own column, past every generated output, so no output overwrites them.
+CONSTANTS = get_column_letter(14 + 3 * len(SLOTS) + 3)
+BROKEN = f'${CONSTANTS}$1'
+ZERO = f'{CONSTANTS}2'
 CASES = (
     # Jurisdiction, filing, primary age, spouse age, year, ordinary, dividends, gain, AGI.
     ('CA', 'Single', 62, 0, 2027, 140_000, 6_000, 30_000, 176_000),
@@ -62,7 +64,7 @@ def broken_kansas(row: int) -> KansasWorksheetInputs:
 
 def quote_cells() -> dict[str, object]:
     """Author each case twice: through the dispatch and as the plain California quote."""
-    cells: dict[str, object] = {'Z1': '=1/0', ZERO: 0}
+    cells: dict[str, object] = {f'{CONSTANTS}1': '=1/0', ZERO: 0}
     for row, (state, filing, primary, spouse, year, ordinary, dividends, gain, agi) in enumerate(CASES, 2):
         values = {'F': filing, 'C': primary, 'D': spouse, 'B': year, 'H': 1.03 ** (year - 2026),
                   'AD': ordinary, 'K': 0, 'AF': dividends, 'AE': gain, 'AK': agi, 'AI': 0, 'OpeningCaLoss': 5_000}
@@ -74,7 +76,7 @@ def quote_cells() -> dict[str, object]:
             def ref(key: str) -> str:
                 """One candidate's cell for the key; Missouri's other household amounts are zero."""
                 if key not in outputs and key not in INPUTS:
-                    return f'${ZERO[0]}${ZERO[1:]}'
+                    return f'${CONSTANTS}$2'
                 return f'{outputs.get(key) or INPUTS[key]}{row}'
             return ref
 
@@ -123,6 +125,13 @@ class StateQuoteDispatchCalcTests(TestCase):
                               for row in range(2, len(CASES) + 2) for key in SLOTS.values()}
                 cls.table = {(row, key): sheet[f'{TABLE[key]}{row}'].value
                              for row in range(2, len(CASES) + 2) for key in SLOTS.values()}
+                cls.zero = sheet[ZERO].value
+
+    def test_the_zero_input_stays_zero(self) -> None:
+        """Missing inputs read a literal zero: no generated output column covers the constants."""
+        outputs = {*DISPATCHED.values(), *REFERENCE.values(), *TABLE.values(), INDEX, *INPUTS.values(), 'A'}
+        self.assertNotIn(CONSTANTS, outputs)
+        self.assertEqual(self.zero, 0)
 
     def cases(self, *states: str) -> list[int]:
         """Rows of the named jurisdictions."""
