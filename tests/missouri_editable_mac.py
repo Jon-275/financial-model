@@ -20,7 +20,7 @@ from check_workbook_commit import check_native_package
 from desktop_benchmark import digest, read_json, write_json
 from desktop_evidence import vba_identity
 import input_order
-from mac_funding_proof_driver import MacExcel, copy_new, same_process
+from mac_funding_proof_driver import MacExcel, copy_new, discard_working_copy, excel_working_copy, same_process
 from multi_state_native_acceptance import check_hidden_risk_results
 from native_excel_acceptance import same_saved_value
 from native_filing_desktop_acceptance import compare_retained
@@ -178,13 +178,13 @@ def run_case(bundle: Path, profile: str, excel: MissouriMacExcel) -> dict:
     """Perform the before, edit, stale, rerun and reopen sequence in native Excel."""
     fixture, spec = verified_fixture(bundle, profile)
     directory = fixture.parent
-    working = directory / f'editable-mo-{profile.lower()}-session.xlsm'
     receipt = directory / 'native.json'
     if any(path.exists() or path.is_symlink() for path in
-           (working, receipt, *(directory / ARTIFACTS[key] for key in ARTIFACTS if key != 'fixture'),
+           (receipt, *(directory / ARTIFACTS[key] for key in ARTIFACTS if key != 'fixture'),
             *(directory / name for name in OBSERVATIONS))):
         raise ValueError('Use a fresh fixture directory for each Excel run.')
     previous_pid = excel.pid()
+    working = excel_working_copy(f'editable-mo-{profile.lower()}-session.xlsm')
     copy_new(fixture, working)
     response = excel.call('open', working, digest(fixture))
     policy, separator, application = response.partition('|')
@@ -229,6 +229,7 @@ def run_case(bundle: Path, profile: str, excel: MissouriMacExcel) -> dict:
     invoke('close')
     if reopened != before or digest(working) != digest(directory / ARTIFACTS['saved']):
         raise ValueError('Reopening the exact save changed the observed Excel result.')
+    discard_working_copy(working)
     for name, (values, _) in zip(OBSERVATIONS, (before, reopened), strict=True):
         with (directory / name).open('x', encoding='utf-8') as stream:
             stream.write(values)
