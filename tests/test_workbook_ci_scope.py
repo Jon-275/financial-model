@@ -240,18 +240,18 @@ class WorkbookCiMigrationTests(TestCase):
         self.assertIsNotNone(match)
         program = match[1]
         for route_name, focus, job_status, event, count, passed in (
-            ('docs', '', 'skipped', 'pull_request', 24, True),
-            ('gate-migration', 'gate-migration', 'skipped', 'pull_request', 24, True),
-            ('matrix-tools', 'matrix-tools', 'skipped', 'pull_request', 24, True),
-            ('matrix-tools', '', 'skipped', 'pull_request', 24, False),
-            ('matrix-tools', 'gate-migration', 'skipped', 'pull_request', 24, False),
-            ('matrix-tools', 'matrix-tools', 'skipped', 'pull_request', 23, False),
-            ('gate-migration', 'gate-migration', 'failure', 'pull_request', 24, False),
-            ('gate-migration', 'gate-migration', 'skipped', 'workflow_dispatch', 24, False),
-            ('full', '', 'success', 'workflow_dispatch', 24, True),
-            ('full', '', 'success', 'pull_request', 24, True),
-            ('full', '', 'failure', 'pull_request', 24, False),
-            ('full', '', 'skipped', 'workflow_dispatch', 24, False),
+            ('docs', '', 'skipped', 'pull_request', 22, True),
+            ('gate-migration', 'gate-migration', 'skipped', 'pull_request', 22, True),
+            ('matrix-tools', 'matrix-tools', 'skipped', 'pull_request', 22, True),
+            ('matrix-tools', '', 'skipped', 'pull_request', 22, False),
+            ('matrix-tools', 'gate-migration', 'skipped', 'pull_request', 22, False),
+            ('matrix-tools', 'matrix-tools', 'skipped', 'pull_request', 21, False),
+            ('gate-migration', 'gate-migration', 'failure', 'pull_request', 22, False),
+            ('gate-migration', 'gate-migration', 'skipped', 'workflow_dispatch', 22, False),
+            ('full', '', 'success', 'workflow_dispatch', 22, True),
+            ('full', '', 'success', 'pull_request', 22, True),
+            ('full', '', 'failure', 'pull_request', 22, False),
+            ('full', '', 'skipped', 'workflow_dispatch', 22, False),
         ):
             with self.subTest(route=route_name, focus=focus, result=job_status, event=event, count=count):
                 needs = {str(index): {'result': job_status} for index in range(count)}
@@ -265,15 +265,15 @@ class WorkbookCiMigrationTests(TestCase):
 
     @skipUnless(which('jq'), 'jq is required to verify the hosted aggregate')
     def test_integration_route_requires_exactly_the_core_jobs(self) -> None:
-        """Integration PRs pass only when the four core jobs pass and the rest skip."""
+        """Integration PRs pass only when the three core jobs pass and the rest skip."""
         workflow = (ROOT / WORKFLOW).read_text(encoding='utf-8')
         match = re.search(r'if ! jq -e --arg event "\$GITHUB_EVENT_NAME" \'\n(.*?)\n *\' <<<', workflow, re.S)
         self.assertIsNotNone(match)
         program = match[1]
         aggregate = workflow.partition('\n  workbook:\n')[2].partition('    if:')[0]
         jobs = [name for name in re.findall(r'^      - (\w+)$', aggregate, re.M) if name != 'scope']
-        core = {'fresh_workbooks', 'structure_and_reports', 'published_workbook_calc', 'six_state_active'}
-        self.assertEqual(len(jobs), 24)
+        core = {'fresh_workbooks', 'structure_and_reports', 'published_workbook_calc'}
+        self.assertEqual(len(jobs), 22)
         self.assertLessEqual(core, set(jobs))
 
         def passes(results: Mapping[str, str], *, event: str = 'pull_request', focus: str = '',
@@ -293,7 +293,7 @@ class WorkbookCiMigrationTests(TestCase):
         other = next(name for name in jobs if name not in core)
         for label, results in {
             'core job failed': {**expected, 'published_workbook_calc': 'failure'},
-            'core job skipped': {**expected, 'six_state_active': 'skipped'},
+            'core job skipped': {**expected, 'structure_and_reports': 'skipped'},
             'extra job ran': {**expected, other: 'success'},
             'extra job failed': {**expected, other: 'failure'},
         }.items():
@@ -316,7 +316,7 @@ class WorkbookCiMigrationTests(TestCase):
         self.assertIn("|| (startsWith(github.base_ref, 'integration/') && 'Integration workbook checks' "
                       "|| 'Workbook checks') }}", workflow)
         for job, needs in (('fresh_workbooks', 'scope'), ('structure_and_reports', '[scope, fresh_workbooks]'),
-                           ('published_workbook_calc', '[scope, fresh_workbooks]'), ('six_state_active', 'scope')):
+                           ('published_workbook_calc', '[scope, fresh_workbooks]')):
             with self.subTest(job=job):
                 self.assertIn(f"  {job}:\n    needs: {needs}\n    if: ${{{{ contains(fromJSON('[\"full\", "
                               f"\"integration\"]'), needs.scope.outputs.route) }}}}", workflow)

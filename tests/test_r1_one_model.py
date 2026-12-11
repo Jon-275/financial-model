@@ -15,13 +15,13 @@ from unittest import TestCase, expectedFailure, skipUnless
 
 from pyopenvba import ExcelFile
 
+from fresh_risk_fixture import fresh_risk_workbook
 from r1_one_model import (
     CASES, LAST_AGE, SOFFICE, Outcome, assess_all, release_sheets, runner_routines, state_sheets,
 )
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = ROOT / 'workbook' / 'retirement-model.xlsm'
 RECALCULATE = os.environ.get('R1_RECALCULATE') == '1'
 
 
@@ -46,10 +46,9 @@ class ReleaseStructureTests(TestCase):
             'BeginOregonReceipt', 'ReadOrderedKansasFacts', 'RebuildMissouriTrial', 'RefreshMissouriUnpaidCapture',
             'RequireMissouriDebtFormulas'])
 
-    @expectedFailure
     def test_release_runner_calls_no_state_routine(self) -> None:
-        """The committed runner declares no routine named for one state (45 today)."""
-        with ExcelFile(RELEASE) as workbook:
+        """The built runner declares no routine named for one state."""
+        with ExcelFile(fresh_risk_workbook()) as workbook:
             source = '\n'.join(workbook.vba_modules().values())
         self.assertEqual(runner_routines(source), [])
 

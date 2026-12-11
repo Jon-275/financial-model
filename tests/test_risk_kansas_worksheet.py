@@ -23,6 +23,7 @@ import tax_policy
 from test_risk_kansas_candidate import WAGES
 from workbook_recalc import recalculate
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 SOFFICE = os.environ.get('SOFFICE_BIN') or which('soffice')
@@ -143,7 +144,7 @@ class KansasWorksheetTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Read the published federal table used by both engines."""
-        source = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
+        source = fresh_risk_workbook()
         with Workbook(source) as workbook:
             cls.cells = {cell.coordinate: cell.value for row in workbook['Tax_Tables'].iter_rows()
                          for cell in row if type(cell.value) in (int, float)}
