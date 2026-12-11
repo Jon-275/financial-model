@@ -5,7 +5,7 @@ import unittest
 
 from filing_risk_identity import FilingRiskIdentity
 from package_macro import SOURCE
-from risk_engine.scenario import ScenarioError, engine_table_policy
+from risk_engine.scenario import ScenarioError, require_engine_state
 import state_catalog
 from state_filing import BATCH_STATUS_FORMULA
 from state_policy_runner import state_policy_runner_source
@@ -123,10 +123,10 @@ class PythonReaderStateTests(unittest.TestCase):
         for policy in state_tax_table.TABLE_POLICIES:
             with self.subTest(state=policy.jurisdiction):
                 if policy.jurisdiction in ('CA', 'FL', 'TX'):
-                    self.assertEqual(engine_table_policy(policy.jurisdiction, policy.version, 'Inputs!D136'), policy)
+                    self.assertEqual(require_engine_state(policy, 'Inputs!B136'), policy)
                 else:
-                    with self.assertRaisesRegex(ScenarioError, r'^Inputs!D136: Python analysis prices CA, FL, TX only'):
-                        engine_table_policy(policy.jurisdiction, policy.version, 'Inputs!D136')
+                    with self.assertRaisesRegex(ScenarioError, r'^Inputs!B136: Python analysis prices CA, FL, TX only'):
+                        require_engine_state(policy, 'Inputs!B136')
 
 
 if __name__ == '__main__':
