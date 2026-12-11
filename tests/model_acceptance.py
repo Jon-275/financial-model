@@ -260,8 +260,8 @@ def check_schedule_layout(archive, parts):
         'Cash_Flow': ('A5:AQ130', '$A5', 'C130'), 'Healthcare': ('A5:AF130', '$A5', 'C130'),
         'Checks': ('A5:M130', '$A5', 'C130'), 'Conversion Detail': ('A5:V55', '$A5', 'D55'),
         'Report_Data': ('A2:N127', '$A2', 'A127'), 'Risk_Data': ('A5:I130', '$A5', 'C130'),
-        'Funding_Calc': ('A2:AO15376', '$A2', 'D15376'),
-        'Targeting_Calc': ('A2:AP6397', '$A2', 'D6397'),
+        'Funding_Calc': ('A2:AR15376', '$A2', 'D15376'),
+        'Targeting_Calc': ('A2:AS6397', '$A2', 'D6397'),
     }
     cash = ET.fromstring(archive.read(parts['Cash_Flow']))
     if cash.find(f".//{q('c')}[@r='AR4']") is not None:

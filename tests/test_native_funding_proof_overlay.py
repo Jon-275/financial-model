@@ -13,6 +13,7 @@ from pyopenvba.exceptions import VBARuntimeError
 
 from desktop_guarded_calculation import overlay as guarded_overlay
 from native_funding_proof_overlay import DECLARATIONS, PROCEDURES, instrument, instrument_canary, parse_counts
+from native_funding_proof_package import FORMULA_BANDS, RESULT_COLUMN
 from package_macro import SOURCE
 
 
@@ -126,14 +127,14 @@ class NativeFundingProofOverlayTests(unittest.TestCase):
         workbook = Workbook()
         proof = workbook.active
         proof.title = 'Trial_Checks'
-        for first, last in (('BA', 'BD'), ('BG', 'CB'), ('CD', 'CP')):
+        for first, last in FORMULA_BANDS:
             for column in range(column_index_from_string(first), column_index_from_string(last) + 1):
                 for row in range(6, 131):
                     proof.cell(row, column, '=0')
         proof['BA6'], proof['BB6'], proof['BD6'] = '="Funded"', '=1000', '=999.99'
         proof['BC6'], proof['BG6'] = f'={mode}', f'={mode}'
         proof['BZ6'] = '=Risk_Trials!Z1'
-        proof['CP6'] = f'=IF(BZ6>0,"{disposition}","inconclusive")'
+        proof[f'{RESULT_COLUMN}6'] = f'=IF(BZ6>0,"{disposition}","inconclusive")'
         proof['N6'] = '=382897338.323041-382897338.323041'
         workbook.create_sheet('Trial_Inputs')['B70'] = 122 if canary else 2
         workbook.create_sheet('Market_Paths')['B3'] = 7
@@ -141,10 +142,10 @@ class NativeFundingProofOverlayTests(unittest.TestCase):
         trials['B3'], trials['C3'], trials['Z1'] = 3, '=42', margin
         if canary:
             trials['Z2'] = 3_761_432.87464338
-            proof['CP6'] = '="inconclusive"'
+            proof[f'{RESULT_COLUMN}6'] = '="inconclusive"'
             proof['BA126'], proof['BB126'], proof['BD126'] = '="Funded"', '=Risk_Trials!Z2', '=BB126-0.01'
             proof['BZ126'] = '=IF(BB126>3900000,200440.854289053,-0.00872003054246306)'
-            proof['CP126'] = '=IF(BZ126>0.005,"earlier-feasible","inconclusive")'
+            proof[f'{RESULT_COLUMN}126'] = '=IF(BZ126>0.005,"earlier-feasible","inconclusive")'
         with TemporaryDirectory() as directory:
             path = Path(directory) / 'proof.xlsx'
             workbook.save(path)
