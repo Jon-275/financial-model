@@ -13,6 +13,7 @@ import test_risk_kansas_standard_stresses as stresses
 from test_risk_ordered_state_catalog_preflight import build, calculate
 from test_risk_shared_kansas_catalog import KANSAS_DETAILS, kansas_inputs
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 OPTION = '--test-ordered-five-state-trials'
@@ -22,7 +23,7 @@ OPTION = '--test-ordered-five-state-trials'
 class SharedKansasLiveTests(TestCase):
     def test_trial_tax_source_limits_and_neighbor_inflation(self) -> None:
         """Use a fixed stress, a Joint path and age 105 without changing Florida trial scope."""
-        with TemporaryDirectory() as area, Workbook(dated.ROOT / 'workbook' / 'retirement-model.xlsm') as released:
+        with TemporaryDirectory() as area, Workbook(fresh_risk_workbook()) as released:
             desktop = Path(area)
             candidate = build(desktop / 'build', OPTION)
             federal = {cell.coordinate: cell.value for row in released['Tax_Tables'].iter_rows()

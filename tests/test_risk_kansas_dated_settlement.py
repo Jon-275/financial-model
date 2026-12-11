@@ -24,6 +24,7 @@ from state_policy import KANSAS_PLANNING_POLICY
 from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,7 +55,7 @@ class KansasDatedSettlementTests(unittest.TestCase):
     def test_packaged_kansas_years_settle_independently(self) -> None:
         """Match real annual rows, verify carryover, and reject unsupported workbook facts."""
         with (TemporaryDirectory() as directory,
-              Workbook(ROOT / 'workbook' / 'retirement-model.xlsm') as approved):
+              Workbook(fresh_risk_workbook()) as approved):
             federal = {cell.coordinate: cell.value for row in approved['Tax_Tables'].iter_rows()
                        for cell in row if type(cell.value) in (int, float)}
             taxes = TaxTables.from_cells(federal, state_policy=KANSAS_PLANNING_POLICY)
