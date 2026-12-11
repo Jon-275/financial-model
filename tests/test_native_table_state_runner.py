@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 
 from filing_risk_identity import FilingRiskIdentity
 from package_macro import SOURCE
+from risk_engine.scenario import ScenarioError, require_engine_state
 import state_catalog
 from state_filing import BATCH_STATUS_FORMULA
 from state_policy_runner import state_policy_runner_source
@@ -120,6 +121,20 @@ class TableStateRunnerTests(unittest.TestCase):
         policy = self.code.split('Private Function ReadWorkbookStatePolicy', 1)[1].split('End Function', 1)[0]
         self.assertLess(policy.index('RequireStateCatalog tables'), policy.index('TableState(tables, jurisdiction)'))
         self.assertEqual(self.code.count('StateCatalogSuffix(book.Worksheets("Tax_Tables"), jurisdiction)'), 2)
+
+
+class PythonReaderStateTests(unittest.TestCase):
+    """The Python reader admits only the table states its annual model can price."""
+
+    def test_reader_refuses_states_priced_by_the_workbook_alone(self) -> None:
+        """Kansas, Oregon and Missouri stop at the state input with a desktop Excel message."""
+        for policy in state_tax_table.TABLE_POLICIES:
+            with self.subTest(state=policy.jurisdiction):
+                if policy.jurisdiction in ('CA', 'FL', 'TX'):
+                    self.assertEqual(require_engine_state(policy, 'Inputs!B136'), policy)
+                else:
+                    with self.assertRaisesRegex(ScenarioError, r'^Inputs!B136: Python analysis prices CA, FL, TX only'):
+                        require_engine_state(policy, 'Inputs!B136')
 
 
 if __name__ == '__main__':

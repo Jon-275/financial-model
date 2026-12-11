@@ -8,8 +8,11 @@ from unittest.mock import patch
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
 from openpyxl import Workbook
+from openpyxl.utils.cell import column_index_from_string, get_column_letter, range_boundaries
 
+from native_funding_proof_overlay import CANARY_PROCEDURES, PROCEDURES
 from native_funding_proof_package import (
+    BANK, BREAKPOINT_BANK, FORMULA_BANDS, QUOTE_LAST, RESULT_COLUMN, RESULT_INDEX,
     bank_formulas, package_content_sha256, prepare_package, shift_formula, verify_package,
 )
 from xlsx_values import X, _read_xml_part, sheet_parts
@@ -35,6 +38,27 @@ def fixture(path: Path, *, overlap: bool = False) -> str:
 
 
 class NativeFundingProofPackageTests(unittest.TestCase):
+    def test_runner_reads_the_result_column_the_witness_writes(self) -> None:
+        """Keep the runner's bands, calculation ranges and result index on the generated bank."""
+        formulas = bank_formulas()
+        columns = {range_boundaries(address)[0] for address in formulas if range_boundaries(address)[1] == 6}
+        banded = {column for first, last in FORMULA_BANDS for column in
+                  range(column_index_from_string(first), column_index_from_string(last) + 1)}
+        self.assertEqual(banded, columns)
+        self.assertEqual(max(columns), column_index_from_string(RESULT_COLUMN))
+        self.assertIn('"earlier-feasible"', formulas[f'{RESULT_COLUMN}6'])
+        self.assertEqual(get_column_letter(BANK[0] + RESULT_INDEX - 1), RESULT_COLUMN)
+        for column in range(column_index_from_string(BREAKPOINT_BANK[0]), column_index_from_string(BREAKPOINT_BANK[1]) + 1):
+            self.assertIn(f'{get_column_letter(column)}6', formulas)
+        disposition = f"observed(year, {RESULT_INDEX}) ' {RESULT_COLUMN}"
+        for procedures in (PROCEDURES, CANARY_PROCEDURES):
+            for read in (f'"{RESULT_COLUMN}6:{RESULT_COLUMN}"', f'"BA6:{RESULT_COLUMN}"',
+                         f'"{BREAKPOINT_BANK[0]}6:{BREAKPOINT_BANK[1]}"', f'"BH6:{QUOTE_LAST}"'):
+                with self.subTest(read=read):
+                    self.assertIn(read, procedures)
+        self.assertIn(disposition, PROCEDURES)
+        self.assertIn(', '.join(f'"{first}6:{last}130"' for first, last in FORMULA_BANDS), PROCEDURES)
+
     def test_complete_bank_shape_and_live_claim_mapping(self) -> None:
         """Bind the first, canary and last year to the actual selected solver rows."""
         formulas = bank_formulas()

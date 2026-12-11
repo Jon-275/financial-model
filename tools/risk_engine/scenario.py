@@ -42,7 +42,7 @@ from state_policy import (
     WORKBOOK_JURISDICTION_ERROR, WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_NOTE, WORKBOOK_JURISDICTION_ROW,
     WORKBOOK_STATE_POLICY_NATIVE_SCHEMA,
     WORKBOOK_STATE_POLICY_SCHEMA, WORKBOOK_STATE_POLICY_SCHEMA_CELL, WORKBOOK_STATE_POLICY_TABLE_LABELS,
-    WORKBOOK_STATE_POLICY_SELECTOR_FORMULA, StatePolicy, resolve_table_state_policy,
+    WORKBOOK_STATE_POLICY_SELECTOR_FORMULA, ENGINE_JURISDICTIONS, StatePolicy, resolve_table_state_policy,
     resolve_multi_state_policy, resolve_state_policy,
 )
 
@@ -378,6 +378,14 @@ def _multi_state_layout(raw: Workbook, *, selected: int, with_state_filing: bool
         _invalid(f'Inputs!{location}', 'unsupported or missing state tax jurisdiction')
     resolve = resolve_table_state_policy if with_state_catalog else resolve_multi_state_policy
     return resolve(jurisdiction, versions[jurisdiction])
+
+
+def require_engine_state(policy: StatePolicy, location: str) -> StatePolicy:
+    """Refuse a table state the Python annual model cannot price; the workbook alone prices it."""
+    if policy.jurisdiction not in ENGINE_JURISDICTIONS:
+        priced = ', '.join(sorted(ENGINE_JURISDICTIONS))
+        _invalid(location, f'Python analysis prices {priced} only; run market risk for this state in desktop Excel')
+    return policy
 
 
 def _state_filing_controls(raw: Workbook, selected: int) -> None:
@@ -1327,6 +1335,9 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
     if state_runtime:
         explicit_policy = _state_runtime_policy(raw, cached, native_market=native_state_runtime,
                                                 with_state_filing=with_state_filing, with_state_catalog=catalog_runtime)
+        if catalog_runtime:
+            # Layout checks admit every table state; the annual model prices only its own states.
+            require_engine_state(explicit_policy, f'Inputs!B{WORKBOOK_JURISDICTION_ROW}')
     elif state_pilot:
         selected = _integer(_cell(raw['Inputs']['B4'], 'Inputs!B4'), 'Inputs!B4', 1, 3)
         if with_state_filing:
