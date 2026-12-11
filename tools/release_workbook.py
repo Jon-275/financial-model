@@ -48,8 +48,8 @@ class ReleaseWorkbookReceipt:
 APPROVED_WORKBOOKS = {
     # The release: the plain six-state engine (model_plan --test-ordered-state-catalog-runtime) packaged
     # by build_model.sh with the state catalog runner, saving the fictional Single Texas 1,000-pair run.
-    'b59f394a945d4a61e6db749c649ec0cb4a60191f4e804de3e98b20951605b2ba': ReleaseWorkbookReceipt(
-        '713666a460c11ad03ec7842972bdc452fa9832a18628b1ad8f11e8025f6eccdf', False, state_catalog_preflight=True,
+    '78cf9009ab03f7965d1ee0535acd5f4751fa2127c544efc4eaadead229a85ffa': ReleaseWorkbookReceipt(
+        '3aabf70ae0178e5f364ab94f2985546b9370dde20fd3df90d868e25d8ee70539', False, state_catalog_preflight=True,
     ),
 }
 

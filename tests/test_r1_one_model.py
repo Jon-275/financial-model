@@ -28,7 +28,6 @@ RECALCULATE = os.environ.get('R1_RECALCULATE') == '1'
 class ReleaseStructureTests(TestCase):
     """The release has one shared sheet set and one state-neutral runner."""
 
-    @expectedFailure
     def test_release_source_has_no_state_or_year_sheets(self) -> None:
         """No Oregon, Kansas or Missouri sheet, and no sheet named for one year."""
         self.assertEqual(state_sheets(release_sheets()), [])
