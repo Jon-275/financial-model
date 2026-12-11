@@ -39,10 +39,6 @@ INDEX = get_column_letter(14 + 3 * len(SLOTS) + 2)
 SHARE = get_column_letter(14 + 3 * len(SLOTS) + 3)
 BLOCK = 14 + 3 * len(SLOTS) + 3  # Case row r keeps its year amounts in column BLOCK + r, from row 2.
 STEPS = ('StateDeduction', 'FederalTaxSubtraction', 'TaxBeforeCredit')
-# Constants live in their own column, past every generated output, so no output overwrites them.
-CONSTANTS = get_column_letter(14 + 3 * len(SLOTS) + 3)
-BROKEN = f'${CONSTANTS}$1'
-ZERO = f'{CONSTANTS}2'
 CASES = (
     # Jurisdiction, filing, primary age, spouse age, year, ordinary, dividends, gain, AGI.
     ('CA', 'Single', 62, 0, 2027, 140_000, 6_000, 30_000, 176_000),
@@ -56,6 +52,12 @@ CASES = (
     ('', 'Single', 62, 0, 2027, 140_000, 6_000, 30_000, 176_000),
     ('NY', 'Single', 62, 0, 2027, 140_000, 6_000, 30_000, 176_000),
 )
+
+# Constants live in their own column, past the year-amount block (the last generated output),
+# so no output overwrites them. The owner-share column SHARE is BLOCK itself.
+CONSTANTS = get_column_letter(BLOCK + len(CASES) + 2)
+BROKEN = f'${CONSTANTS}$1'
+ZERO = f'{CONSTANTS}2'
 
 
 def broken_kansas(row: int) -> KansasWorksheetInputs:
@@ -140,7 +142,8 @@ class StateQuoteDispatchCalcTests(TestCase):
 
     def test_the_zero_input_stays_zero(self) -> None:
         """Missing inputs read a literal zero: no generated output column covers the constants."""
-        outputs = {*DISPATCHED.values(), *REFERENCE.values(), *TABLE.values(), INDEX, *INPUTS.values(), 'A'}
+        outputs = {*DISPATCHED.values(), *REFERENCE.values(), *TABLE.values(), INDEX, *INPUTS.values(), 'A',
+                   SHARE, *(get_column_letter(BLOCK + row) for row in range(2, len(CASES) + 2))}
         self.assertNotIn(CONSTANTS, outputs)
         self.assertEqual(self.zero, 0)
 
