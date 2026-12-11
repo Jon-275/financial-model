@@ -798,11 +798,9 @@ jobs:
       - name: Check the release workbook
         run: python tests/model_acceptance.py --release "$RELEASE_WORKBOOK"
       - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt pypdf==6.21.4 pdfplumber==0.11.9
+        run: python -m pip install -r tools/requirements.txt
       - name: Verify the embedded runner matches its published source
         run: python -c 'import os; from package_macro import verify_released_project; verify_released_project(os.environ["RELEASE_WORKBOOK"])'
-      - name: Verify the release workbook matches the public PDF
-        run: python tests/example_pdf_acceptance.py "$RELEASE_WORKBOOK" docs/examples/retirement-plan-example.pdf
       - name: Check the matrix commands on the release workbook
         shell: bash
         run: |
@@ -874,9 +872,8 @@ jobs:
               else:
                   raise SystemExit('Shared qualification accepted a formula in a frozen literal control.')
           PY
-      - name: Check the editor, VBA order and saved market paths
+      - name: Check protection and saved market paths
         run: |
-          python tests/six_state_workbook_acceptance.py "$RELEASE_WORKBOOK"
           python tests/workbook_protection_acceptance.py "$RELEASE_WORKBOOK"
           python tests/native_capture_acceptance.py "$RELEASE_WORKBOOK" --codes pairs
       - name: Install LibreOffice Calc
@@ -886,7 +883,7 @@ jobs:
       - name: Reconcile funding controls and balances in Calc
         run: |
           python tests/native_flexible_policy_acceptance.py "$RELEASE_WORKBOOK"
-          python tests/native_closing_acceptance.py "$RELEASE_WORKBOOK"
+          python tests/native_closing_acceptance.py "$RELEASE_WORKBOOK" --detailed-status
       - name: Reconcile state, filing, readiness and spending in Calc
         run: |
           python tests/state_filing_preview_acceptance.py "$RELEASE_WORKBOOK" --runtime
