@@ -19,6 +19,7 @@ import test_risk_kansas_dated_settlement as dated
 from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 OPTION = '--test-kansas-full-horizon'
@@ -53,7 +54,7 @@ class KansasFullHorizonTests(unittest.TestCase):
     def test_state_tax_and_owner_distributions_across_all_cash_years(self) -> None:
         """Match a long Single plan and a Joint plan with the spouse as account owner."""
         with (TemporaryDirectory() as scratch,
-              Workbook(dated.ROOT / 'workbook' / 'retirement-model.xlsm') as approved):
+              Workbook(fresh_risk_workbook()) as approved):
             federal = {cell.coordinate: cell.value for row in approved['Tax_Tables'].iter_rows()
                        for cell in row if type(cell.value) in (int, float)}
             taxes = TaxTables.from_cells(federal, state_policy=KANSAS_PLANNING_POLICY)

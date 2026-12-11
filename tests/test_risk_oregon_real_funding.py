@@ -2,7 +2,6 @@
 
 from dataclasses import replace
 from math import fsum
-from pathlib import Path
 import unittest
 
 from risk_engine.funding import FundingInputs
@@ -11,13 +10,14 @@ from risk_engine.oregon_real_funding import solve_oregon_funding_real
 from risk_engine.tax import TaxInputs, TaxTables
 from state_policy import FLORIDA_POLICY
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 class OregonRealFundingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Read the federal table from the tracked fictional workbook."""
-        path = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
+        path = fresh_risk_workbook()
         with Workbook(path) as book:
             cells = {cell.coordinate: cell.value for row in book['Tax_Tables'].iter_rows()
                      for cell in row if type(cell.value) in (int, float)}

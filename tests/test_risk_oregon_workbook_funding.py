@@ -17,6 +17,7 @@ from xlsx_read import Workbook
 
 import oregon_workbook
 from state_catalog import OREGON_STATUS
+from fresh_risk_fixture import fresh_risk_workbook
 
 SOFFICE = os.environ.get('SOFFICE_BIN') or which('soffice')
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,7 +64,7 @@ class OregonWorkbookFundingTests(unittest.TestCase):
     @unittest.skipUnless(SOFFICE, 'LibreOffice is required for Oregon formula parity')
     def test_calc_matches_independent_candidate_search(self) -> None:
         """Match the first feasible cent, or the earliest best shortfall."""
-        with Workbook(ROOT / 'workbook' / 'retirement-model.xlsm') as book:
+        with Workbook(fresh_risk_workbook()) as book:
             cells = {cell.coordinate: cell.value for row in book['Tax_Tables'].iter_rows()
                      for cell in row if type(cell.value) in (int, float)}
         cells['B219'] = 1

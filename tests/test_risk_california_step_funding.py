@@ -1,7 +1,6 @@
 """Reconcile dated California funding with exhaustive fictional cash tickets."""
 
 from dataclasses import replace
-from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -14,6 +13,7 @@ from risk_engine.state_quote import NoStateIncomeTax
 from risk_engine.tax import TaxInputs, TaxResult, TaxTables, YearTax
 from state_policy import FLORIDA_POLICY
 from test_risk_tax_funding import joint_2027
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 class CaliforniaStepFundingTests(unittest.TestCase):
@@ -182,7 +182,7 @@ class CaliforniaStepFundingTests(unittest.TestCase):
 
     def test_year_tables_require_explicit_opt_in_and_pin_the_california_schedule(self) -> None:
         """The released assumptions still use their existing estimate by default."""
-        path = Path(__file__).parents[1] / 'workbook' / 'retirement-model.xlsm'
+        path = fresh_risk_workbook()
         book = load_workbook(path, read_only=True, data_only=True)
         try:
             cells = {cell.coordinate: cell.value for row in book['Tax_Tables'] for cell in row if cell.value is not None}

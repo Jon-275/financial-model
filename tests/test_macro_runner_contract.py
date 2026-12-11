@@ -4,7 +4,6 @@ These source checks complement native Excel compilation and run tests. They do
 not establish that Excel executed the macro or that cancellation worked there.
 """
 from collections import defaultdict
-import os
 from pathlib import Path
 import re
 import sys
@@ -23,6 +22,7 @@ from pyopenvba.vba import compress, decompress
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 
+from fresh_risk_fixture import fresh_risk_workbook
 import native_balance_checks
 import native_capture
 import native_funding_paths
@@ -57,8 +57,7 @@ class _TaxSheet:
 class MacroPublicationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        default = ROOT / 'workbook' / 'retirement-model.xlsm'
-        with ZipFile(os.environ.get('RISK_TEST_WORKBOOK', default)) as archive:
+        with ZipFile(fresh_risk_workbook()) as archive:
             cls.payload = archive.read('xl/vbaProject.bin')
             book = ElementTree.fromstring(archive.read('xl/workbook.xml'))
         sheet_count = len(book.find('{*}sheets'))

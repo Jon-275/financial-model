@@ -1,7 +1,6 @@
 """Reconcile the opt-in Florida policy against independent cash and tax examples."""
 
 from dataclasses import replace
-from pathlib import Path
 import unittest
 
 from risk_engine.funding import FundingInputs, solve_funding
@@ -11,13 +10,14 @@ from state_policy import (
     MULTI_STATE_WORKBOOK_SCHEMA, resolve_multi_state_policy, resolve_state_policy,
 )
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 class FloridaPolicyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Use the workbook's numeric inputs with hand-calculated expected amounts."""
-        path = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
+        path = fresh_risk_workbook()
         with Workbook(path) as workbook:
             cls.cells = {cell.coordinate: cell.value for row in workbook['Tax_Tables'].iter_rows()
                          for cell in row if type(cell.value) in (int, float)}

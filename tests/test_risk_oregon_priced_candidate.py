@@ -2,7 +2,6 @@
 
 from dataclasses import replace
 from decimal import Decimal
-from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -12,13 +11,14 @@ from risk_engine.oregon_tax import OregonIncomeBasis
 from risk_engine.tax import TaxInputs, TaxTables, YearTax
 from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 class OregonPricedCandidateTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Use fictional annual brackets and eligibility bands from the workbook."""
-        path = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
+        path = fresh_risk_workbook()
         with Workbook(path) as book:
             cls.cells = {cell.coordinate: cell.value for row in book['Tax_Tables'].iter_rows()
                          for cell in row if type(cell.value) in (int, float)}
