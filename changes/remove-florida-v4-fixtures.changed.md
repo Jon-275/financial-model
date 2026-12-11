@@ -1,0 +1,1 @@
+The Florida v4 preview reader fixtures, `_write_preview` and the tests built on it in `tests/test_risk_florida_preview_reader.py` and `tests/test_risk_state_runtime.py`, are removed. They rebuilt a `workbook-state-policy-v2` pilot on top of the current build, a layout the six-state release no longer has.
