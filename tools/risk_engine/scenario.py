@@ -427,7 +427,7 @@ def _state_pilot_policy(raw: Workbook, cached: Workbook, *, selected: int, with_
     market, saved_market = raw['Market_Paths'], cached['Market_Paths']
     disabled = state_filing.PREVIEW_MARKET_DISABLED if with_state_filing else MULTI_STATE_PREVIEW_MARKET_DISABLED
     if with_state_catalog:
-        from native_risk import BATCH_HISTORY_HORIZON, filing_inspection_formula
+        from native_risk import BATCH_HISTORY_HORIZON
 
         disabled = state_catalog.PREVIEW_MARKET_DISABLED
         for address, expected in _multi_state_markers(with_state_catalog, _saved_california(raw['Tax_Tables'])):
@@ -436,12 +436,11 @@ def _state_pilot_policy(raw: Workbook, cached: Workbook, *, selected: int, with_
                 _invalid(location, 'saved state policy marker differs from the catalog')
         _matches(_cell(saved_risk['Z2'], 'Risk_Data!Z2'), state_catalog.PREVIEW_SCHEMA, 'Risk_Data!Z2')
         for address, expected in (
-            ('AL4', filing_inspection_formula(with_state_policy=True, with_irmaa_history=True, with_state_filing=True,
-                                              with_state_catalog=True, with_state_table=True)),
-            ('AL5', irmaa_history.workbook_status_formula(end_age='$F$3', prefix='Inputs!')),
-            ('AL6', irmaa_history.workbook_status_formula(end_age=BATCH_HISTORY_HORIZON, prefix='Inputs!')),
+            ('AL4', catalog_trial_gates(with_state_catalog=True)),
+            ('AL5', {irmaa_history.workbook_status_formula(end_age='$F$3', prefix='Inputs!')}),
+            ('AL6', {irmaa_history.workbook_status_formula(end_age=BATCH_HISTORY_HORIZON, prefix='Inputs!')}),
         ):
-            if market[address].value != expected:
+            if market[address].value not in expected:
                 _invalid(f'Market_Paths!{address}', 'expected the authored catalog inspection check formula')
     if _cell(market['AL3'], 'Market_Paths!AL3') != disabled:
         _invalid('Market_Paths!AL3', 'the preview must block saved market runs')
@@ -454,6 +453,19 @@ def _state_pilot_policy(raw: Workbook, cached: Workbook, *, selected: int, with_
 
     _validate_saved_multi_state_selection(cached, selected=selected, policy=policy)
     return policy
+
+
+def catalog_trial_gates(*, with_state_catalog: bool) -> set[str]:
+    """Return the annual trial gates a combined workbook may carry.
+
+    A catalog workbook built before the shared state table admitted its three states by
+    name; one built since admits every state the table lists. Both are accepted.
+    """
+    from native_risk import filing_inspection_formula
+
+    return {filing_inspection_formula(with_state_policy=True, with_irmaa_history=True, with_state_filing=True,
+                                      with_state_catalog=with_state_catalog, with_state_table=table)
+            for table in {False, with_state_catalog}}
 
 
 def _state_runtime_layout(raw: Workbook, *, with_state_filing: bool = False,
@@ -470,15 +482,10 @@ def _state_runtime_layout(raw: Workbook, *, with_state_filing: bool = False,
     gate_start = f'=IF(Inputs!B129="{WORKBOOK_JURISDICTION_ERROR}",Inputs!B129,'
     gate_inputs = ('Inputs!B70', 'Risk_Settings!B29', 'Risk_Settings!B30', 'Risk_Settings!B35', '"OK"')
     if with_state_filing:
-        from native_risk import BATCH_HISTORY_HORIZON, filing_inspection_formula
+        from native_risk import BATCH_HISTORY_HORIZON
 
         _state_filing_controls(raw, selected)
-        # A catalog workbook built before the shared table admitted its three states by name; one
-        # built since admits every state the table lists. Both trial gates are accepted.
-        inspections = {filing_inspection_formula(with_state_policy=True, with_irmaa_history=True,
-                                                 with_state_filing=True, with_state_catalog=with_state_catalog,
-                                                 with_state_table=table)
-                       for table in {False, with_state_catalog}}
+        inspections = catalog_trial_gates(with_state_catalog=with_state_catalog)
         for address, formulas in (
             ('AL3', {state_filing.BATCH_STATUS_FORMULA}),
             ('AL4', inspections),
