@@ -229,7 +229,6 @@ def run_case(bundle: Path, profile: str, excel: MissouriMacExcel) -> dict:
     invoke('close')
     if reopened != before or digest(working) != digest(directory / ARTIFACTS['saved']):
         raise ValueError('Reopening the exact save changed the observed Excel result.')
-    discard_working_copy(working)
     for name, (values, _) in zip(OBSERVATIONS, (before, reopened), strict=True):
         with (directory / name).open('x', encoding='utf-8') as stream:
             stream.write(values)
@@ -238,6 +237,7 @@ def run_case(bundle: Path, profile: str, excel: MissouriMacExcel) -> dict:
               'sha256': {name: digest(directory / name) for name in ARTIFACTS.values()},
               'observation_sha256': {name: digest(directory / name) for name in OBSERVATIONS}}
     write_json(receipt, native)
+    discard_working_copy(working)
     return native
 
 

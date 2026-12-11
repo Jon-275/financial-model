@@ -103,6 +103,16 @@ class SharedStateMacTests(TestCase):
         self.assertTrue((self.bundle / 'reopened.xlsm').is_file())
         self.assertFalse((self.bundle / 'native.json').exists())
 
+    def test_a_late_check_failure_keeps_the_working_copy(self) -> None:
+        """A failed batch check after the save leaves the Excel working copy for inspection."""
+        self.verify_batch.side_effect = ValueError('Ranks differ from the Python batch.')
+        with self.assertRaisesRegex(ValueError, 'Ranks differ'):
+            mac.run_case(self.bundle, 'or-joint', self.excel)
+        kept = list((self.excel_documents / mac_driver.RUNS).iterdir())
+        self.assertEqual(len(kept), 1)
+        self.assertTrue(any(kept[0].iterdir()))
+        self.assertFalse((self.bundle / 'native.json').exists())
+
     def test_cleanup_preserves_the_first_failure(self) -> None:
         """A close failure remains visible alongside the original runner error."""
         self.reject_run = self.reject_close = True

@@ -94,7 +94,6 @@ def run_case(bundle: Path, name: str, excel: MissouriMacExcel) -> dict[str, str 
         raise ValueError('Reopening the completed file changed the Summary captions.')
     if digest(fixture) != source_hash or digest(working) != saved_hash:
         raise ValueError('Opening or saving the workbook changed the verified artifact.')
-    discard_working_copy(working)
     ranked = verify_batch(fixture, saved, state, filing, slot, seed,
                           fixture_inputs=case_inputs(seed, name, case))
     observations(before, after, name, slot, seed, ranked)
@@ -105,6 +104,7 @@ def run_case(bundle: Path, name: str, excel: MissouriMacExcel) -> dict[str, str 
     native = {'input_sha256': source_hash, 'saved_sha256': saved_hash,
               'platform': 'mac', 'excel_build': build, 'seconds': seconds, 'summary_observation': after_summary}
     write_json(receipt, native)
+    discard_working_copy(working)
     return native
 
 
