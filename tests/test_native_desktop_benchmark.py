@@ -121,7 +121,7 @@ class EditedReferenceTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, error):
                         benchmark.load_fixture(output)
         rejected_source = folder / 'unsupported.xlsm'
-        unsupported_state = 'OR' if schema == 'v6' else 'TX'
+        unsupported_state = 'NV' if schema == 'v6' else 'TX'
         benchmark.write_values(source, rejected_source, {'Inputs': {'D136': unsupported_state}})
         with (patch.object(benchmark, 'check_source', return_value=rejected_source.read_bytes()),
               self.assertRaisesRegex(ValueError, 'must contain a supported literal state')):
