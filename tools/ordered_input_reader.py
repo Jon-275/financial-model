@@ -56,10 +56,9 @@ class OrderedInputs:
 class OrderedInputWorkbook:
     """Provide the logical Inputs sheet to the independent scenario reader."""
 
-    def __init__(self, workbook: Workbook, *, versions: tuple[str, ...] = (
-        input_order.VERSION, input_order.NATIVE_VERSION,
-    ), expected_layout: str | None = None) -> None:
-        """Require the explicit layout marker before admitting a reordered preview."""
+    def __init__(self, workbook: Workbook, *, versions: tuple[str, ...] = (input_order.NATIVE_VERSION,),
+                 expected_layout: str | None = None) -> None:
+        """Require the explicit layout marker before admitting an ordered workbook."""
         self.workbook = workbook
         self.sheetnames = workbook.sheetnames
         model = workbook['Inputs']

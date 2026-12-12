@@ -647,8 +647,6 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author a disposable CA and FL draft for desktop risk qualification.')
     states.add_argument('--test-state-filing-preview', action='store_true',
                         help='Author the combined state and household preview without saved results.')
-    states.add_argument('--test-ordered-inputs', action='store_true',
-                        help='Build the ordered Inputs preview with California and Florida base projections.')
     states.add_argument('--test-ordered-inputs-runtime', action='store_true',
                         help='Build the ordered workbook for Mac native qualification.')
     states.add_argument('--test-ordered-state-catalog-runtime', action='store_true',
@@ -676,7 +674,7 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                            options.test_single_native_candidate))
     if (options.test_florida_policy or options.test_multi_state_runtime) and old_filing_mode:
         parser.error('Use the Florida state pilot separately from the Single filing workbook.')
-    if (options.test_ordered_inputs or options.test_ordered_inputs_runtime or options.test_state_filing_preview or options.test_state_filing_runtime
+    if (options.test_ordered_inputs_runtime or options.test_state_filing_preview or options.test_state_filing_runtime
             or options.test_texas_annual_preview or options.test_state_catalog_runtime
             or options.test_ordered_state_catalog_runtime
             ) and old_filing_mode:
@@ -696,8 +694,7 @@ def main() -> None:
     catalog_runtime = options.test_state_catalog_runtime or options.test_ordered_state_catalog_runtime
     ordered_runtime = options.test_ordered_inputs_runtime or options.test_ordered_state_catalog_runtime
     with_state_catalog = options.test_texas_annual_preview or catalog_runtime
-    with_state_preview = (options.test_ordered_inputs or options.test_state_filing_preview
-                          or options.test_texas_annual_preview)
+    with_state_preview = options.test_state_filing_preview or options.test_texas_annual_preview
     with_state_runtime = ordered_runtime or options.test_state_filing_runtime or catalog_runtime
     with_state_filing = with_state_preview or with_state_runtime
     with_multi_state_policy = options.test_florida_policy or options.test_multi_state_runtime or with_state_filing
@@ -705,9 +702,8 @@ def main() -> None:
     with_history = options.test_single_irmaa_history or with_filing_identity or with_state_filing
     trial_diagnostic = options.test_single_native_profile or with_history
     diagnostic = options.test_single_filing_profile or trial_diagnostic
-    ordered_inputs = options.test_ordered_inputs or ordered_runtime
     inputs(wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history,
-           with_state_filing=with_state_filing, with_ordered_inputs=ordered_inputs)
+           with_state_filing=with_state_filing, with_ordered_inputs=ordered_runtime)
     cash_ledger()
     roth()
     funding(wb, with_multi_state_policy=with_multi_state_policy)
@@ -790,18 +786,17 @@ def main() -> None:
         put('Market_Paths', 'AL3', filing_profile.MARKET_DISABLED_REASON, 'report_caption')
     plan_report.configure_index(put)
     input_record.configure(put, with_single_filing_profile=diagnostic, with_state_filing=with_state_filing,
-                           with_state_catalog=with_state_catalog, with_ordered_inputs=ordered_inputs)
+                           with_state_catalog=with_state_catalog, with_ordered_inputs=ordered_runtime)
     workbook_guide.configure(put, with_state_filing=with_state_filing, with_state_catalog=with_state_catalog)
     workbook_layout.write_scenarios(put)
     extra_sheets = []
-    if ordered_inputs:
+    if ordered_runtime:
         put('Inputs', 'D136', 'TX' if options.test_ordered_state_catalog_runtime else 'FL')
         if options.test_ordered_state_catalog_runtime:
             put('Inputs', 'G128', 'California only. Other states ignore this amount.')
         put('Inputs', 'D137', 'Single')
         put('Inputs', 'D11', 1)
-        input_order.configure(put, cells['Inputs'], lambda address: wb['Inputs'][address].value,
-                              native=ordered_runtime)
+        input_order.configure(put, cells['Inputs'], lambda address: wb['Inputs'][address].value)
         for address, value in cells['Market_Paths'].items():
             if isinstance(value, str) and 'ISFORMULA(Inputs!' in value:
                 put('Market_Paths', address, input_order.entry_checks(value))
@@ -811,10 +806,6 @@ def main() -> None:
                     put(sheet, address, visible)
         for address, text in input_order.START_HERE.items():
             put('README', address, text)
-        if not ordered_runtime:
-            put('README', 'B14', 'Review and save the base plan')
-            put('README', 'B15', 'This preview shows the base projection. Save a PDF from Summary to keep a result.')
-            put('Summary', 'K22', 'Market risk is unavailable in this preview.')
         put('Summary', f'B{input_record.SECOND_ROW + 5}',
             'Input amounts use opening-year prices. See Plan Inputs for detailed healthcare settings.')
         put('Asset_Allocation', 'A2', 'Review the assumptions and choose both investment profiles on Plan Inputs.')
