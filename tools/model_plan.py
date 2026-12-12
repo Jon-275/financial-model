@@ -386,11 +386,11 @@ TAX_MAP={'AE':'I','AD':'J','AH':'K','AI':'L','AJ':'M','AK':'N','AM':'O','AN':'P'
 CANDIDATE={**TAX_MAP,'V':'E','W':'F','Y':'G','AA':'H'}
 
 def funding_headers(sheet: str, *, with_oregon_preview: bool = False, kansas_2027: bool = False,
-                    with_kansas_state_columns: bool = False) -> None:
-    """Write headings for the selected annual funding mode."""
+                    with_kansas_state_columns: bool = False, table: bool = False) -> None:
+    """Write headings for the selected annual funding mode; ``table`` when every year reads the state tax table."""
     funding_search.headers(sys.modules[__name__],sheet,tax_policy,
                            with_oregon_preview=with_oregon_preview, kansas_2027=kansas_2027,
-                           with_kansas_state_columns=with_kansas_state_columns)
+                           with_kansas_state_columns=with_kansas_state_columns, table=table)
 
 
 def emit_funding_group(sheet: str, first: int, context: dict[str, Callable[[str], str] | str],
@@ -415,7 +415,8 @@ def funding(wb: Workbook, *, with_multi_state_policy: bool = False, with_oregon_
     s="Funding_Calc"
     state_columns = bool(kansas_years and next(iter(kansas_years.values())).with_state_columns)
     funding_headers(s, with_oregon_preview=with_oregon_preview or bool(oregon_years),
-                    kansas_2027=bool(kansas_years) and not state_columns, with_kansas_state_columns=state_columns)
+                    kansas_2027=bool(kansas_years) and not state_columns, with_kansas_state_columns=state_columns,
+                    table=with_multi_state_policy and not oregon_years and not kansas_years)
     if oregon_years:
         labels = ('Oregon deduction', 'Eligible federal tax', 'Federal tax subtraction',
                   'Oregon tax before credit', 'Oregon exemption credit')
@@ -1163,7 +1164,8 @@ def main() -> None:
     published_tax.configure(m)
     roth_contributions.configure(m)
     tax_policy.bind_projection(m,lambda r,k:fd(funding_search.columns(tax_policy)[k],group(r)+STEPS-1))
-    if with_oregon_preview:
+    # Any workbook that admits several taxing states names the state columns for no one state.
+    if with_oregon_preview or catalog_runtime:
         put('Projection', 'AS4', 'State taxable income', 'header')
         put('Projection', 'AT4', 'State income tax', 'header')
     healthcare.configure(m,wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history)

@@ -44,7 +44,7 @@ class OregonFullHorizonTests(unittest.TestCase):
 
     def assert_inactive_funding_is_blank(self, book: Workbook, years: int) -> None:
         """Match the Excel runner's guard for idle or shortened withdrawals."""
-        width = column_index_from_string('AO')
+        width = column_index_from_string('AR')
         first_inactive = 2 + max(0, years - 1) * ROWS
         for row, cells in book.iter_sheet_rows('Trial_Funding_Calc'):
             if row >= first_inactive:

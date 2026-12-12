@@ -204,15 +204,15 @@ Private Sub VerifyInactiveFundingDetail()
         .Range("A2").Formula = "=IF(BE2>=2,17,"""")"
         .Range("A125").Formula = "=IF(BE2>=3,19,"""")"
         .Range("A248").Formula = "=IF(BE2>=4,23,"""")"
-        .Range("AO370").Formula = "=IF(BE2>=4,29,"""")"
+        .Range("AR370").Formula = "=IF(BE2>=4,29,"""")"
         .Range("A371").Formula = "=BZ1"
         .Calculate
         preserved = .Range("A248").Formula
-        AssertRunner .Range("AO370").Value2 = 29#, "Funding test did not start with a longer horizon."
+        AssertRunner .Range("AR370").Value2 = 29#, "Funding test did not start with a longer horizon."
         mLastFundingYears = 4
         .Range("BZ1").Value2 = 3#
         UpdateInactiveFunding probe, 3
-        AssertRunner .Range("A248").Value2 = "" And .Range("AO370").Value2 = "", "The deactivated solver year still displays values."
+        AssertRunner .Range("A248").Value2 = "" And .Range("AR370").Value2 = "", "The deactivated solver year still displays values."
         AssertRunner .Range("A125").Value2 = 19# And .Range("A371").Value2 = 4#, "Funding cleanup reached beyond the just-deactivated group."
         AssertRunner .Range("A248").Formula = preserved, "Funding cleanup changed a formula."
 

@@ -90,8 +90,11 @@ def cells(archive, path):
             del row.getparent()[0]
 
 
-def solver_references(col, row, formula, shared, first_row, width):
-    """Relative references in a shared formula can move at either edge of its range."""
+def solver_references(col, row, formula, shared, first_row, width, amounts=None):
+    """Relative references in a shared formula can move at either edge of its range.
+
+    ``amounts`` gives the columns of the year's state amounts, which a candidate reads in its own year.
+    """
     formulas = [formula]
     if shared:
         left, top, right, bottom = range_boundaries(shared)
@@ -104,7 +107,8 @@ def solver_references(col, row, formula, shared, first_row, width):
     for expression in formulas:
         for ref in references(expression, SOLVER):
             if ref.sheet == SOLVER and ref.left != number('BE'):
-                require(ref.right <= width and first_row <= ref.top <= ref.bottom < first_row + ROWS,
+                inside = ref.right <= width or amounts is not None and amounts[0] <= ref.left <= ref.right <= amounts[1]
+                require(inside and first_row <= ref.top <= ref.bottom < first_row + ROWS,
                         f'Solver reads outside its year at {letter(col)}{row}')
             yield ref
 
@@ -130,11 +134,14 @@ def read_stages(source):
     require(f'firstSourceRow + {stride - 1}' in later, 'Funding source width has changed')
     require(f'firstSolverRow = 2 + (yearRow - 6) * {ROWS}' in later and
             f'firstSolverRow + {ROWS - 1}' in later, 'Funding solver row count differs from its generator')
-    last_col = re.search(r'firstSolverRow & ":([A-Z]+)"', later)
+    last_col = re.search(r'solver\.Range\("A" & firstSolverRow & ":([A-Z]+)"', later)
     require(last_col, 'Funding solver range is missing')
     first_source = f'solver.Range("BE2:BE{prefix}").Calculate'
     later_source = f'solver.Range("BE" & firstSourceRow & ":BE" & (firstSourceRow + {stride - 1})).Calculate'
     solver = f'solver.Range("A" & firstSolverRow & ":{last_col[1]}" & (firstSolverRow + {ROWS - 1})).Calculate'
+    amounts = amount_columns(source)
+    amounts_line = (amounts and f'solver.Range("{letter(amounts[0])}" & firstSolverRow & ":{letter(amounts[1])}" '
+                    f'& (firstSolverRow + {ROWS - 1})).Calculate')
 
     def parse(part):
         steps = []
@@ -147,6 +154,8 @@ def read_stages(source):
                 steps.append(SHEETS[key])
             elif line in (first_source, later_source):
                 steps.append('sources')
+            elif line == amounts_line:
+                steps.append('amounts')
             elif line == solver:
                 steps.append('solve')
             else:
@@ -164,6 +173,13 @@ def read_stages(source):
     orders = (parse(opening), parse(before) + parse(initial) + parse(after),
               parse(before) + parse(following) + parse(after))
     return orders, widths, (prefix, next_source, base_row, stride), number(last_col[1])
+
+
+def amount_columns(source):
+    """Return the first and last column of the year's state amounts the runner calculates, if it does."""
+    found = re.search(r'solver\.Range\("([B-Z][A-Z]*)" & firstSolverRow & ":([A-Z]+)" & \(firstSolverRow \+ '
+                      rf'{ROWS - 1}\)\)\.Calculate', source)
+    return (number(found[1]), number(found[2])) if found else None
 
 
 def verify_funding_cleanup(source, linked_horizon, solver_width):
@@ -308,8 +324,10 @@ def verify_state_preparation(regions: list[tuple[str, tuple[int, int, int, int]]
 def audit(workbook, vba):
     source = order_runner(workbook, vba)
     orders, widths, (prefix, next_source, base_row, stride), solver_width = read_stages(source)
+    amounts = amount_columns(source)
     years = {y: {} for y in range(FIRST, LAST+1)}
     source_rows, solver_sources, solver_direct = {}, defaultdict(set), defaultdict(set)
+    amounts_direct, amounts_read, amounts_years = defaultdict(set), set(), set()
     terminals = {}
     captures = ((native_capture.SHEET, native_capture.FIRST - 1, native_capture.SIGNATURE_COLUMN),
                 (native_funding_paths.DATA_SHEET, native_funding_paths.CURRENT_ROW, native_funding_paths.SIGNATURE_COLUMN))
@@ -348,17 +366,24 @@ def audit(workbook, vba):
                 require(len(links) == 1 and links[0].sheet != SOLVER, f'Unexpected funding source BE{row}')
                 source_rows[row] = links[0]
                 continue
-            require(col <= solver_width, f'Funding formula outside the evaluated solver range: {letter(col)}{row}')
+            in_amounts = amounts is not None and amounts[0] <= col <= amounts[1]
+            require(col <= solver_width or in_amounts,
+                    f'Funding formula outside the evaluated solver range: {letter(col)}{row}')
             if formula is None:
                 continue
             y = 6 + (row - 2) // ROWS
             start = 2 + (y - 6) * ROWS
-            for ref in solver_references(col, row, formula, shared, start, solver_width):
+            if in_amounts:
+                amounts_years.add(y)
+            for ref in solver_references(col, row, formula, shared, start, solver_width, amounts):
                 if ref.sheet != SOLVER:
-                    solver_direct[y].add(ref)
+                    (amounts_direct[y] if in_amounts else solver_direct[y]).add(ref)
                 elif ref.left == ref.right == number('BE'):
                     require(ref.absolute, f'Relative funding source in {letter(col)}{row}')
                     solver_sources[y].update(range(ref.top, ref.bottom+1))
+                elif amounts is not None and amounts[0] <= ref.left:
+                    if not in_amounts:
+                        amounts_read.add(y)
                 else:
                     require(ref.right <= solver_width, f'Unclassified solver range at {letter(col)}{row}')
 
@@ -417,6 +442,10 @@ def audit(workbook, vba):
                     require(addr <= prefix, f'Unrefreshed first-year funding source BE{addr}')
             graph['sources',0] = set().union(*(current_deps(source_rows[i],y) for i in linked))
             graph['solve',0] = {('sources',0)} | set().union(*(current_deps(ref,y) for ref in solver_direct[y]))
+            if y in amounts_years:
+                # The year's state amounts read the sources; every candidate that reads them follows.
+                graph['amounts',0] = {('sources',0)} | set().union(*(current_deps(ref,y) for ref in amounts_direct[y]))
+                graph['solve',0] |= {('amounts',0)} if y in amounts_read else set()
         walk_order(graph, orders[min(y - FIRST, 2)])
     for sheet, trial_row, last_column in captures:
         graph = {}

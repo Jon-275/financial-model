@@ -16,11 +16,13 @@ from oregon_state_quote import OregonWorksheetInputs
 from risk_engine.state_quote import CONTRACT, StateQuoteResult
 import model_plan
 import state_quote_slots
+import state_rules
 import state_tax_table
 import tax_policy
 
 
-MULTI = tax_policy.StateQuoteBuild(multi_state=True)
+AMOUNTS = state_rules.YearAmounts('CA', 2)
+MULTI = tax_policy.StateQuoteBuild(multi_state=True, amounts=AMOUNTS)
 TABLE_CELL = re.compile(rf'{state_tax_table.SHEET}!\$([A-Z]+)\$\d+')
 
 
@@ -49,18 +51,29 @@ class StateQuoteContractTests(TestCase):
         """Taxable income, tax and the exemption credit are one formula for every state, read from column H.
 
         No state code and no CHOOSE: FL and TX come out 0 and an unknown state #N/A through
-        the table (proved in LibreOffice by test_risk_state_quote_dispatch_calc).
+        the table (proved in LibreOffice by test_risk_state_quote_dispatch_calc). Each reads
+        the year's amounts, and the tax before credit reads the owner share from its column.
         """
         quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, MULTI))
 
         self.assertEqual(set(quote), set(state_quote_slots.SLOTS.values()))
-        for key in ('AS', 'AT', 'CaExemptionCredit'):
+        for key in ('AS', 'AT', 'CaExemptionCredit', 'TaxBeforeCredit'):
             with self.subTest(key=key):
                 self.assertNotIn('CHOOSE(', quote[key])
                 self.assertNotIn('EXACT(', quote[key])
-                self.assertEqual({match[1] for match in TABLE_CELL.finditer(quote[key])}, {state_tax_table.SELECTED})
+                self.assertLessEqual({match[1] for match in TABLE_CELL.finditer(quote[key])}, {state_tax_table.SELECTED})
+                self.assertIn(AMOUNTS(state_rules.PRICED) if key != 'CaExemptionCredit' else AMOUNTS(state_rules.UNIT),
+                              quote[key])
         self.assertIn('(Ref_CaExemptionCredit)', quote['AT'])
         self.assertIn('(Ref_AK)', quote['CaExemptionCredit'])
+        self.assertEqual(quote['TaxBeforeCredit'].count('(Ref_StateOwnerShare)'), 10)
+        self.assertNotIn('(Ref_StateOwnerShare)', tax_policy.candidate_formulas(cell, MULTI)['StateOwnerShare'])
+        self.assertNotIn('StateOwnerShare', tax_policy.candidate_formulas(cell))
+
+    def test_a_table_quote_needs_its_year_amounts(self) -> None:
+        """A quote that reads the table without a year amounts block is refused, never priced inline."""
+        with self.assertRaisesRegex(ValueError, 'year amounts block'):
+            tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, tax_policy.StateQuoteBuild(True)))
 
     def test_only_agi_and_california_carry_stay_per_state(self) -> None:
         """State AGI picks California's or Missouri's own AGI, else the generic one; the carry is California's."""
@@ -83,12 +96,15 @@ class StateQuoteContractTests(TestCase):
         """A selector other than Inputs reads INDEX over the state columns, never the selected column H."""
         index = state_quote_slots.jurisdiction_index('A2')
         quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, tax_policy.StateQuoteBuild(
-            True, index=index)))
+            True, index=index, amounts=AMOUNTS)))
         for key, formula in quote.items():
             with self.subTest(key=key):
                 self.assertNotIn(f'!${state_tax_table.SELECTED}$', formula)
                 self.assertNotIn(f'${state_tax_table.INDEX_CELL[0]}${state_tax_table.INDEX_CELL[1:]}', formula)
-        self.assertIn(f'INDEX({state_tax_table.SHEET}!$B$', quote['AT'])
+        self.assertIn(f'INDEX({state_tax_table.SHEET}!$B$', quote['TaxBeforeCredit'])
+        amounts = tax_policy.year_amounts(cell, tax_policy.StateQuoteBuild(True, index=index), AMOUNTS)
+        self.assertTrue(all(f'!${state_tax_table.SELECTED}$' not in formula for formula in amounts.values()))
+        self.assertIn(f'INDEX({state_tax_table.SHEET}!$B$', amounts[state_rules.STANDARD])
         self.assertEqual(choose_arguments(quote['CaAgi'])[0], index)
 
     def test_every_multi_state_build_writes_the_table(self) -> None:
@@ -183,13 +199,27 @@ class StateQuoteContractTests(TestCase):
             state_quote_slots.check_formula_limits('AT', 'ABS(' * 65 + '1' + ')' * 65)
 
     def test_the_written_cell_formula_is_checked(self) -> None:
-        """The limits apply to each candidate cell as written, after its probe and stage guards."""
+        """The limits apply to each candidate cell as written, after its probe and stage guards.
+
+        A table-read quote's return steps are held to 1,500 characters and the year's amounts
+        to 400; the compiler applies the check in every build mode.
+        """
         checked, _ = release_compile()
-        self.assertIn('AT', {key for key, _ in checked})
-        for key, formula in checked:
+        self.assertIn('AT', {key for key, _, _ in checked})
+        self.assertEqual({key for key, _, _ in checked if key in state_rules.AMOUNTS}, set(state_rules.AMOUNTS))
+        for key, formula, limit in checked:
             with self.subTest(key=key):
                 self.assertTrue(formula.startswith('=IF('), formula[:80])
+                if key in state_rules.AMOUNTS:
+                    self.assertEqual(limit, state_quote_slots.MAX_AMOUNT_LENGTH)
+                    continue
                 self.assertIn('ROW()<>', formula)
+                # A step reads the year amounts (column CD) exactly where its quote reads the table.
+                table = key in state_quote_slots.STEP_KEYS and '$CD$' in formula
+                self.assertEqual(limit, state_quote_slots.MAX_STEP_LENGTH if table else 6_000)
+        self.assertIn(state_quote_slots.MAX_STEP_LENGTH, {limit for _, _, limit in checked})
+        with self.assertRaisesRegex(ValueError, '1,501 characters'):
+            state_quote_slots.check_formula_limits('AT', '1+' * 750 + '1', state_quote_slots.MAX_STEP_LENGTH)
 
     def test_release_state_slots_hold_no_state_amounts(self) -> None:
         """Every table-read state slot the release compiles holds only 0, 1, 2, 100 and years.
@@ -210,16 +240,16 @@ class StateQuoteContractTests(TestCase):
 
 
 @cache
-def release_compile() -> tuple[list[tuple[str, str]], list[dict[str, str]]]:
+def release_compile() -> tuple[list[tuple[str, str, int]], list[dict[str, str]]]:
     """Compile the release plan once; return each checked candidate formula and each table-read quote."""
-    checked: list[tuple[str, str]] = []
+    checked: list[tuple[str, str, int]] = []
     quotes: list[dict[str, str]] = []
     limits, table_quote = state_quote_slots.check_formula_limits, tax_policy._table_quote
 
-    def record(key: str, formula: str) -> None:
-        """Keep each checked formula, then apply the real limits."""
-        checked.append((key, formula))
-        limits(key, formula)
+    def record(key: str, formula: str, limit: int = state_quote_slots.MAX_FORMULA_LENGTH) -> None:
+        """Keep each checked formula and its limit, then apply the real limits."""
+        checked.append((key, formula, limit))
+        limits(key, formula, limit)
 
     def kept(*args: Any) -> dict[str, str]:
         """Keep each table-read quote as authored."""

@@ -58,7 +58,9 @@ class Case:
             ages[9] = self.age - 2
         merged = {sheet: dict(cells) for sheet, cells in _ordinary_controls(self.profile, SLOT).items()}
         for sheet, cells in (
-            *input_order.route_entries({'Inputs': {'F136': self.state, 'F137': self.profile}}, ordered=True).items(),
+            # The release opens on scenario 1; select the slot these cases edit.
+            *input_order.route_entries({'Inputs': {'B4': 3, 'F136': self.state, 'F137': self.profile}},
+                                       ordered=True).items(),
             ('Plan Inputs', input_order.fixture_entries({f'{SLOT}{row}': value for row, value in ages.items()})),
         ):
             merged.setdefault(sheet, {}).update(cells)

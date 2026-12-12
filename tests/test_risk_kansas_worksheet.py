@@ -155,7 +155,7 @@ class KansasWorksheetTests(unittest.TestCase):
         original = funding_search.columns(tax_policy)
         self.assertNotIn('KansasIncomeTax', original)
         self.assertEqual(original['AV'], 'V')
-        self.assertEqual(funding_search.columns(tax_policy, kansas_2027=True)['KansasIncomeTax'], 'AN')
+        self.assertEqual(funding_search.columns(tax_policy, kansas_2027=True)['KansasIncomeTax'], 'AQ')
         with self.assertRaisesRegex(ValueError, 'one funding year'):
             funding_search.emit(None, 'Funding_Calc', 2 + funding_search.ROWS, {}, None, tax_policy, healthcare,
                                 quote=tax_policy.StateQuoteBuild(kansas=MODE))

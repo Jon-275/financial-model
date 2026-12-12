@@ -67,9 +67,9 @@ class KansasAnnualPreviewTests(unittest.TestCase):
             for address in ('Inputs!$B$148', 'Inputs!$B$149'):
                 self.assertIn(address, print_record)
             solver = authored_cells['Funding_Calc']
-            self.assertIn('withdrawal amounts', solver['AR2'])
-            self.assertIn('SMALL($AS$2:$AS$10', solver['D2'])
-            self.assertTrue(solver['AS2'].startswith('=IF('))
+            self.assertIn('withdrawal amounts', solver['BF2'])
+            self.assertIn('SMALL($AV$2:$AV$10', solver['D2'])
+            self.assertTrue(solver['AV2'].startswith('=IF('))
             with ZipFile(preview) as package:
                 self.assertNotIn('xl/vbaProject.bin', package.namelist())
                 parts = paths(package)

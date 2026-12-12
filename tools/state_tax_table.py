@@ -45,18 +45,23 @@ from risk_engine.missouri_tax import (
 from risk_engine.oregon_indexed_forecast import _RATES as OREGON_RATES, _SINGLE_LOWER, _SINGLE_MIDDLE, _SINGLE_TOP
 from risk_engine.state_payroll import OREGON as OREGON_PAYROLL
 from state_policy import (
-    CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_SHARED_POLICY, MISSOURI_POLICY, OREGON_SHARED_POLICY, TEXAS_POLICY,
-    WORKBOOK_JURISDICTION_ROW,
+    CALIFORNIA_POLICY, KANSAS_SHARED_POLICY, MISSOURI_POLICY, STATE_TABLE_COLUMNS, STATE_TABLE_HEADER_ROW,
+    TABLE_POLICIES, WORKBOOK_JURISDICTION_ROW,
+    state_table_admission_note as admission_note, state_table_code_cell as code_cell,
+    state_table_version_cell as version_cell,
 )
 
 
 SHEET = 'Tax_Tables'
-FIRST_ROW = 280
+HEADER_ROW = STATE_TABLE_HEADER_ROW
+FIRST_ROW = HEADER_ROW - 2
 INDEX_CELL = f'B{FIRST_ROW + 1}'
-HEADER_ROW = FIRST_ROW + 2
 FIRST_DATA_ROW = FIRST_ROW + 3
 STATES = state_quote_slots.DISPATCH_ORDER
-STATE_COLUMNS = dict(zip(STATES, 'BCDEFG', strict=True))
+STATE_COLUMNS = STATE_TABLE_COLUMNS
+if tuple(STATE_COLUMNS) != STATES:
+    raise ValueError('The table policies must follow the state quote dispatch order.')
+POLICY_VERSION = 'Policy version'
 SELECTED, UNIT, SOURCE = 'H', 'I', 'J'
 BRACKETS, TIERS = 10, 6
 UNUSED_FLOOR = 10**15
@@ -321,10 +326,8 @@ def selected(name: str) -> str:
 
 def rows() -> tuple[TableRow, ...]:
     """Return every table row in sheet order."""
-    policies = (CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY, KANSAS_SHARED_POLICY, OREGON_SHARED_POLICY,
-                MISSOURI_POLICY)
     head = [
-        TableRow('Policy version', {policy.jurisdiction: policy.version for policy in policies}, _TEXT, 'policy'),
+        TableRow(POLICY_VERSION, {policy.jurisdiction: policy.version for policy in TABLE_POLICIES}, _TEXT, 'policy'),
         TableRow(FIRST_PRICED_YEAR,
                  {'KS': kansas_shared_quote.FIRST_YEAR, 'OR': oregon.FIRST_YEAR, 'MO': MISSOURI_PLAN_CHART.year},
                  _YEAR, 'policy'),
@@ -379,11 +382,6 @@ def employee_payroll(year: str, wages: str, primary: str, spouse: str, wage_base
     sdi = f'IF({published_tax.use(year, 2027)},{cell[SDI_2027]},{cell[SDI_2026]})'
     capped = f'IF({cell[PAID_LEAVE_CAPPED]},MIN({primary},{wage_base})+MIN({spouse},{wage_base}),{wages})'
     return f'{wages}*{sdi}+{wages}*{cell[TRANSIT]}+{cell[PAID_LEAVE]}*({capped})'
-
-
-def admission_note() -> str:
-    """Return the Inputs note that lists every state in the table."""
-    return f'Choose {", ".join(STATES[:-1])} or {STATES[-1]} for a full-year resident.'
 
 
 def configure(put: Callable[[str, str, Value, str], None]) -> None:

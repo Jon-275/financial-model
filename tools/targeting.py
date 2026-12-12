@@ -1,7 +1,7 @@
 """Selected-year Roth conversion comparison using the shared annual funding engine."""
 
 from openpyxl.utils.cell import get_column_letter as col_letter
-from funding_search import detail_column
+from funding_search import detail_column, year_amounts
 from oregon_workbook import ACTIVE as OREGON_ACTIVE
 
 VIEW = 'Income_Targeting'
@@ -167,8 +167,11 @@ def configure(m, wb, *, with_multi_state_policy=False, with_oregon_preview=False
     put('A22', 'Active plan and requested conversion')
     for col,title in zip('ABCD',('Selected-year result','Active plan','Requested scenario','Change')):
         put(f'{col}23',title,'header')
-    m.funding_headers(CALC)
+    m.funding_headers(CALC, table=with_multi_state_policy)
     context = _context(m)
+    # Every trial reads one block of the selected year's state amounts.
+    context['year_amounts'] = year_amounts(m, CALC, 2, context, m.tax_policy.StateQuoteBuild(with_multi_state_policy),
+                                           m.tax_policy)
     custom = _trial(m, 2, context, f'{VIEW}!$B$21', with_multi_state_policy=with_multi_state_policy)
     put('A31', 'Funding result', 'label')
     selected('B31', f'IF({HEALTH_READY},{cash("L")},"Check healthcare")', 'label')
