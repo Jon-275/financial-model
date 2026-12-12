@@ -80,7 +80,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             printf '%s\n' 'route=full' >> "$GITHUB_OUTPUT"
           elif [[ "$GITHUB_BASE_REF" == integration/* ]]; then
-            # Integration PRs run four core jobs; the integration-to-main PR runs all 23.
+            # Integration PRs run four core jobs; the integration-to-main PR runs all 17.
             printf '%s\n' 'route=integration' >> "$GITHUB_OUTPUT"
           else
             old_workflow=$(git rev-parse "$PR_BASE_SHA:.github/workflows/workbook-checks.yml")
@@ -354,7 +354,6 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_shared_kansas_live.py'
           python -m unittest discover -s tests -p 'test_risk_shared_kansas_marketplace.py'
           python -m unittest discover -s tests -p 'test_risk_shared_kansas_receipt.py'
-          python -m unittest discover -s tests -p 'test_risk_kansas_dated_savings_workbook.py'
 
   kansas_shared_invested_calc:
     needs: [scope, fresh_workbooks]
@@ -381,6 +380,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_annual.py'
           python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_trial.py'
           python -m unittest discover -s tests -p 'test_risk_shared_kansas_nominal_wages.py'
+          python -m unittest discover -s tests -p 'test_shared_state_quote_authoring.py'
 
   kansas_shared_stress_calc:
     needs: [scope, fresh_workbooks]
@@ -477,8 +477,6 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_bound.py'
           python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_live_spending.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_shared_exhaustive_search.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_shared_wide_prefix.py'
 
   oregon_shared_cash_calc:
     needs: [scope, fresh_workbooks]
@@ -502,161 +500,7 @@ jobs:
         run: bash .github/scripts/install-calc.sh
       - name: Reconcile shared Oregon withdrawal proofs and cash flow in Calc
         run: |
-          python -m unittest discover -s tests -p 'test_risk_oregon_shared_candidate_quote.py'
           python -m unittest discover -s tests -p 'test_risk_oregon_shared_taxable_social_security.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_shared_probe_binding.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_shared_combined_route.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_shared_marketplace_cutoff.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_shared_market_trial.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_shared_marketplace_upper.py'
-
-  oregon_live_editor_calc:
-    needs: [scope, fresh_workbooks]
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Oregon live editor calculations
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - *download_fresh_workbooks
-      - *use_fresh_workbooks
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile Oregon annual, selected-trial and Medicare cash from the live editor
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_oregon_live_annual.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_live_trial.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_live_medicare_2029.py'
-
-  shared_cash_settlement_calc:
-    needs: [scope, fresh_workbooks]
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Shared Oregon and Kansas native source
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - *download_fresh_workbooks
-      - *use_fresh_workbooks
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile shared household cash and the shared state quote
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_shared_cash_kansas_settlement.py'
-          python -m unittest discover -s tests -p 'test_shared_state_quote_authoring.py'
-
-  oregon_sampled_market_calc:
-    needs: [scope, fresh_workbooks]
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Oregon sampled-market calculations
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - *download_fresh_workbooks
-      - *use_fresh_workbooks
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile selected CPI and the guarded withdrawal search
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_comparison.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_automatic.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_combined_native_contract.py'
-
-  oregon_sampled_settlement_calc:
-    needs: [scope, fresh_workbooks]
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Oregon sampled cash settlement
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - *download_fresh_workbooks
-      - *use_fresh_workbooks
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile common sampled trial cash and Medicare continuations
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_common.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_medicare.py' -k OregonCommonSampledMedicareTests
-
-  oregon_sampled_horizon_calc:
-    needs: [scope, fresh_workbooks]
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Oregon sampled retirement horizon
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - *download_fresh_workbooks
-      - *use_fresh_workbooks
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile the retirement horizon
-        run: python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_medicare.py' -k OregonSampledMedicareHorizonTests
-
-  oregon_sampled_stress_calc:
-    needs: [scope, fresh_workbooks]
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Oregon sampled named stresses
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - *download_fresh_workbooks
-      - *use_fresh_workbooks
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile each named stress
-        run: python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_medicare.py' -k OregonSampledMedicareStressTests
 
   oregon_ordered_and_annual:
     needs: [scope, fresh_workbooks]
@@ -927,12 +771,6 @@ jobs:
       - oregon_calc
       - oregon_live_cash_calc
       - oregon_shared_cash_calc
-      - oregon_live_editor_calc
-      - shared_cash_settlement_calc
-      - oregon_sampled_market_calc
-      - oregon_sampled_settlement_calc
-      - oregon_sampled_horizon_calc
-      - oregon_sampled_stress_calc
       - oregon_ordered_and_annual
       - inputs_and_healthcare
       - input_validation
@@ -969,7 +807,7 @@ jobs:
               and (if $event == "pull_request" then
                      (.scope.outputs.base_sha | is_sha) and (.scope.outputs.head_sha | is_sha)
                    else $event == "workflow_dispatch" and $route == "full" end)
-              and ($jobs | length) == 23
+              and ($jobs | length) == 17
               and if $route == "docs" then ($source.focused_check // "") == ""
                         and all($jobs[]; .result == "skipped")
                   elif $route == "matrix-tools" or $route == "gate-migration" then

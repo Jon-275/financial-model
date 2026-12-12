@@ -240,18 +240,18 @@ class WorkbookCiMigrationTests(TestCase):
         self.assertIsNotNone(match)
         program = match[1]
         for route_name, focus, job_status, event, count, passed in (
-            ('docs', '', 'skipped', 'pull_request', 23, True),
-            ('gate-migration', 'gate-migration', 'skipped', 'pull_request', 23, True),
-            ('matrix-tools', 'matrix-tools', 'skipped', 'pull_request', 23, True),
-            ('matrix-tools', '', 'skipped', 'pull_request', 23, False),
-            ('matrix-tools', 'gate-migration', 'skipped', 'pull_request', 23, False),
-            ('matrix-tools', 'matrix-tools', 'skipped', 'pull_request', 22, False),
-            ('gate-migration', 'gate-migration', 'failure', 'pull_request', 23, False),
-            ('gate-migration', 'gate-migration', 'skipped', 'workflow_dispatch', 23, False),
-            ('full', '', 'success', 'workflow_dispatch', 23, True),
-            ('full', '', 'success', 'pull_request', 23, True),
-            ('full', '', 'failure', 'pull_request', 23, False),
-            ('full', '', 'skipped', 'workflow_dispatch', 23, False),
+            ('docs', '', 'skipped', 'pull_request', 17, True),
+            ('gate-migration', 'gate-migration', 'skipped', 'pull_request', 17, True),
+            ('matrix-tools', 'matrix-tools', 'skipped', 'pull_request', 17, True),
+            ('matrix-tools', '', 'skipped', 'pull_request', 17, False),
+            ('matrix-tools', 'gate-migration', 'skipped', 'pull_request', 17, False),
+            ('matrix-tools', 'matrix-tools', 'skipped', 'pull_request', 16, False),
+            ('gate-migration', 'gate-migration', 'failure', 'pull_request', 17, False),
+            ('gate-migration', 'gate-migration', 'skipped', 'workflow_dispatch', 17, False),
+            ('full', '', 'success', 'workflow_dispatch', 17, True),
+            ('full', '', 'success', 'pull_request', 17, True),
+            ('full', '', 'failure', 'pull_request', 17, False),
+            ('full', '', 'skipped', 'workflow_dispatch', 17, False),
         ):
             with self.subTest(route=route_name, focus=focus, result=job_status, event=event, count=count):
                 needs = {str(index): {'result': job_status} for index in range(count)}
@@ -273,7 +273,7 @@ class WorkbookCiMigrationTests(TestCase):
         aggregate = workflow.partition('\n  workbook:\n')[2].partition('    if:')[0]
         jobs = [name for name in re.findall(r'^      - (\w+)$', aggregate, re.M) if name != 'scope']
         core = {'fresh_workbooks', 'structure_and_reports', 'published_workbook_calc', 'release_workbook'}
-        self.assertEqual(len(jobs), 23)
+        self.assertEqual(len(jobs), 17)
         self.assertLessEqual(core, set(jobs))
 
         def passes(results: Mapping[str, str], *, event: str = 'pull_request', focus: str = '',

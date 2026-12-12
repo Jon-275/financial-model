@@ -28,7 +28,6 @@ from oregon_market_runner import (
     ORDERED_SCHEMA as OREGON_ORDERED_NATIVE_SCHEMA, SCHEMA as OREGON_NATIVE_SCHEMA,
     oregon_market_runner_source, require_oregon_market_layout,
 )
-from kansas_dated_savings_workbook import SCHEMA as KANSAS_DATED_SAVINGS_SCHEMA
 from release_workbook import approved_workbook_receipt
 from risk_engine.scenario import workbook_has_explicit_state_policy
 import state_catalog
@@ -260,9 +259,6 @@ def _require_compatible_layout(workbook: Workbook, *, multi_state_preflight: boo
     """Keep completed and partial schema markers with their own runner."""
     from risk_engine.scenario import workbook_has_multi_state_policy, workbook_has_state_catalog, workbook_has_state_filing
 
-    if ('Risk_Data' in workbook.sheetnames
-            and workbook['Risk_Data']['Z2'].value == KANSAS_DATED_SAVINGS_SCHEMA):
-        raise ValueError('The dated Kansas savings workbook is macro-free.')
     if ('Risk_Data' in workbook.sheetnames
             and workbook['Risk_Data']['Z2'].value in (
                 state_catalog.ORDERED_COMBINED_CREDIT_SCHEMA, state_catalog.ORDERED_COMBINED_CREDIT_BOUND_SCHEMA,
