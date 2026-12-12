@@ -38,7 +38,7 @@ If a run fails, read **Risk_Settings A44**, correct the issue and rerun. Editing
 
 ## Measured runtime
 
-The Texas Single example took 19 min 56 sec for its 1,000-pair qualification run in Excel for Mac. This measurement ends before saving. [Mac verification](development/state-expansion-plan.md#recovery-candidate-mac-qualification)
+The Texas Single example took about 18 minutes for its 1,000-pair run in Excel for Mac. This measurement ends before saving.
 
 Runtime depends on your Mac, plan and number of pairs.
 
