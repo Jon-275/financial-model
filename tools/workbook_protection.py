@@ -6,9 +6,6 @@ from lxml import etree as ET
 from openpyxl.utils.cell import get_column_letter, range_boundaries
 
 import input_order
-import oregon_combined_credit_path
-import oregon_combined_credit_quote
-import oregon_combined_credit_search
 import oregon_state_details
 import state_catalog
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
@@ -34,26 +31,6 @@ def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = Fals
                  with_kansas_invested_annual: bool = False, bound_oregon_credit: bool = False,
                  oregon_ira_editor: str | None = None) -> set[str]:
     """Return the editable coordinates for a worksheet in this package mode."""
-    if name in (oregon_combined_credit_quote.SHEET, oregon_combined_credit_path.QUOTE):
-        if bound_oregon_credit:
-            return set()
-        entries = set(oregon_combined_credit_quote.INPUTS)
-        if root.find(f'.//{X}c[@r="B23"]/{X}f') is not None:
-            entries.remove('B23')
-        if root.find(f'.//{X}c[@r="B15"]/{X}v') is not None:
-            entries.remove('B15')
-        if name == oregon_combined_credit_path.QUOTE:
-            entries.difference_update(('B16', 'B18', 'B19', 'B20'))
-        return entries
-    if name in (oregon_combined_credit_search.SHEET, oregon_combined_credit_path.SEARCH):
-        if bound_oregon_credit:
-            return set()
-        entries = set(oregon_combined_credit_search.INPUTS)
-        if root.find(f'.//{X}c[@r="B21"]') is not None:
-            entries.update(oregon_combined_credit_search.SETTLEMENT_INPUTS)
-        if name == oregon_combined_credit_path.SEARCH:
-            entries.difference_update(('B16', 'B17', 'B20', 'B21'))
-        return entries
     if name == input_order.SHEET:
         return set(input_order.ENTRIES.values())
     if name == oregon_state_details.SHEET:

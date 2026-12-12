@@ -86,7 +86,7 @@ class KansasStressTests(unittest.TestCase):
         paths = ['source.xlsx', 'plan.json']
         self.assertTrue(_arguments([FLAG, *paths]).test_kansas_standard_stresses)
         self.assertFalse(_arguments(paths).test_kansas_standard_stresses)
-        for previous in ('--test-kansas-market-receipt', '--test-oregon-native-market', '--test-single-native-profile'):
+        for previous in ('--test-kansas-market-receipt', '--test-texas-annual-preview', '--test-single-native-profile'):
             with self.subTest(previous=previous), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 _arguments([FLAG, previous, *paths])
         for sheet, address in (('Tax_Tables', 'B266'), ('Risk_Data', 'Z2')):

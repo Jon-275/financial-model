@@ -80,7 +80,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             printf '%s\n' 'route=full' >> "$GITHUB_OUTPUT"
           elif [[ "$GITHUB_BASE_REF" == integration/* ]]; then
-            # Integration PRs run four core jobs; the integration-to-main PR runs all 13.
+            # Integration PRs run four core jobs; the integration-to-main PR runs all 10.
             printf '%s\n' 'route=integration' >> "$GITHUB_OUTPUT"
           else
             old_workflow=$(git rev-parse "$PR_BASE_SHA:.github/workflows/workbook-checks.yml")
@@ -328,10 +328,10 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_kansas_invested_benefit_trials.py'
           python -m unittest discover -s tests -p 'test_native_kansas_invested_receipt.py'
 
-  oregon_calc:
+  oregon_shared_cash_calc:
     needs: [scope, fresh_workbooks]
     if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Oregon workbook calculations
+    name: Oregon quote calculations
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -349,100 +349,10 @@ jobs:
       - name: Install LibreOffice Calc
         run: bash .github/scripts/install-calc.sh
       - name: Reconcile Oregon income and ACA candidate quotes in Calc
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_oregon_candidate_worksheet.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_quote.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_search.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_settlement.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_path.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_combined_ordered_intake.py'
-      - name: Reconcile the dated Oregon Marketplace worksheet in Calc
-        run: python -m unittest discover -s tests -p 'test_risk_oregon_dated_marketplace.py'
-
-  oregon_live_cash_calc:
-    needs: [scope, fresh_workbooks]
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Oregon live cash and confirmed inputs
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - *download_fresh_workbooks
-      - *use_fresh_workbooks
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile confirmed inputs and live Oregon spending in Calc
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_bound.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_live_spending.py'
-
-  oregon_shared_cash_calc:
-    needs: [scope, fresh_workbooks]
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Oregon shared withdrawal and cash flow calculations
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - *download_fresh_workbooks
-      - *use_fresh_workbooks
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
+        run: python -m unittest discover -s tests -p 'test_risk_oregon_candidate_worksheet.py'
       - name: Reconcile shared Oregon withdrawal proofs and cash flow in Calc
         run: |
           python -m unittest discover -s tests -p 'test_risk_oregon_shared_taxable_social_security.py'
-
-  oregon_ordered_and_annual:
-    needs: [scope, fresh_workbooks]
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Oregon ordered and annual calculations
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - *download_fresh_workbooks
-      - *use_fresh_workbooks
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Verify ordered Oregon Marketplace worksheets in Calc
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_oregon_ordered_marketplace.py'
-          python -m unittest discover -s tests -p 'test_risk_shared_oregon_marketplace.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_retirement_credit_worksheet.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_ira_credit_worksheet.py'
-      - name: Reconcile the Oregon annual workbook and withdrawal boundaries in Calc
-        run: |
-          build_dir=$(mktemp -d "$RUNNER_TEMP/oregon-preview.XXXXXXXX")
-          python tools/model_plan.py --test-oregon-annual-preview workbook/build-template.xlsx "$build_dir/plan.json"
-          python tools/author_model.py "$build_dir/plan.json" "$build_dir/authored.xlsx"
-          python tools/package_model.py workbook/build-template.xlsx "$build_dir/plan.json" \
-            "$build_dir/authored.xlsx" "$build_dir/oregon-preview.xlsx"
-          python tests/oregon_annual_preview_acceptance.py verify-calc "$build_dir/oregon-preview.xlsx"
-          python -m unittest discover -s tests -p 'test_risk_oregon_workbook_funding.py'
 
   input_validation:
     needs: [scope, fresh_workbooks]
@@ -499,10 +409,6 @@ jobs:
           python tools/package_model.py workbook/build-template.xlsx "$build_dir/plan.json" \
             "$build_dir/authored.xlsx" "$build_dir/ordered.xlsx"
           python tests/ordered_inputs_acceptance.py "$build_dir/ordered.xlsx"
-      - name: Reconcile ordered Oregon worker hours and stress years in Calc
-        run: python -m unittest discover -s tests -p 'test_risk_oregon_ordered_preflight.py'
-      - name: Compare the four ordered state choices in Calc
-        run: python -m unittest discover -s tests -p 'test_risk_ordered_state_catalog_preflight.py'
 
   release_workbook:
     needs: scope
@@ -670,10 +576,7 @@ jobs:
       - kansas_calc
       - kansas_market_calc
       - kansas_invested_calc
-      - oregon_calc
-      - oregon_live_cash_calc
       - oregon_shared_cash_calc
-      - oregon_ordered_and_annual
       - inputs_and_healthcare
       - input_validation
     if: ${{ always() }}
@@ -709,7 +612,7 @@ jobs:
               and (if $event == "pull_request" then
                      (.scope.outputs.base_sha | is_sha) and (.scope.outputs.head_sha | is_sha)
                    else $event == "workflow_dispatch" and $route == "full" end)
-              and ($jobs | length) == 13
+              and ($jobs | length) == 10
               and if $route == "docs" then ($source.focused_check // "") == ""
                         and all($jobs[]; .result == "skipped")
                   elif $route == "matrix-tools" or $route == "gate-migration" then

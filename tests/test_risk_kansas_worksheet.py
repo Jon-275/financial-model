@@ -15,7 +15,6 @@ from author_model import author
 from formula_sources import LocalSources
 import funding_search
 import healthcare
-from oregon_dated_settlement import Year as OregonYear
 from risk_engine.funding import FundingInputs, FundingResult, solve_funding
 from risk_engine.tax import KansasTaxInputs, TaxTables
 from state_policy import KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY
@@ -130,8 +129,7 @@ def make_fixture(path: Path, tables: dict[str, float], *, filing: str, age: int,
     }
     request = str(cash.requested_conversion) if exact else None
     funding_search.headers(model, 'Funding_Calc', tax_policy,
-                           kansas_2027=kansas_mode is not None and not kansas_mode.with_state_columns,
-                           with_oregon_preview=shared)
+                           kansas_2027=kansas_mode is not None and not kansas_mode.with_state_columns)
     end, columns = funding_search.emit(
         model, 'Funding_Calc', 2, context, request, tax_policy, healthcare,
         quote=tax_policy.StateQuoteBuild(shared, kansas_mode),
@@ -159,11 +157,9 @@ class KansasWorksheetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'one funding year'):
             funding_search.emit(None, 'Funding_Calc', 2 + funding_search.ROWS, {}, None, tax_policy, healthcare,
                                 quote=tax_policy.StateQuoteBuild(kansas=MODE))
-        for multi_state, other_mode in ((True, {}), (False, {'with_oregon_preview': True}),
-                                        (False, {'oregon_year': OregonYear(2027, {})})):
-            with self.subTest(other_mode=other_mode), self.assertRaisesRegex(ValueError, 'separate worksheet mode'):
-                funding_search.emit(None, 'Funding_Calc', 2, {}, None, tax_policy, healthcare,
-                                    quote=tax_policy.StateQuoteBuild(multi_state, MODE), **other_mode)
+        with self.assertRaisesRegex(ValueError, 'separate worksheet mode'):
+            funding_search.emit(None, 'Funding_Calc', 2, {}, None, tax_policy, healthcare,
+                                quote=tax_policy.StateQuoteBuild(True, MODE))
 
     @unittest.skipUnless(SOFFICE, 'LibreOffice Calc is unavailable')
     def test_calc_uses_dated_kansas_only_for_the_selected_state(self) -> None:

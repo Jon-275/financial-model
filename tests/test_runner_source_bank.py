@@ -34,8 +34,6 @@ STAGED_RUNNERS: dict[str, dict[str, bool]] = {
 # The other runners calculate whole trials, so they hold no fixed source rows.
 FULL_CALCULATION_RUNNERS: tuple[dict[str, bool], ...] = (
     {'kansas_market_preflight': True}, {'kansas_variable_cpi_preflight': True}, {'kansas_invested_preflight': True},
-    {'oregon_market_preflight': True}, {'oregon_market_preflight': True, 'ordered': True},
-    {'ordered_catalog_preflight': True, 'ordered': True}, {'ordered_catalog_marketplace': True, 'ordered': True},
 )
 LINK = re.compile(r'\$BE\$(\d+)(?::\$[A-Z]+\$(\d+))?')
 

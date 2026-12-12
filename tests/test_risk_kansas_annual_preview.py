@@ -43,7 +43,7 @@ class KansasAnnualPreviewTests(unittest.TestCase):
         paths = ['template.xlsx', 'plan.json']
         self.assertTrue(_arguments([OPTION, *paths]).test_kansas_annual_preview)
         self.assertFalse(_arguments(paths).test_kansas_annual_preview)
-        for other in ('--test-oregon-annual-preview', '--test-single-filing-profile'):
+        for other in ('--test-texas-annual-preview', '--test-single-filing-profile'):
             with self.subTest(other=other), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 _arguments([OPTION, other, *paths])
 

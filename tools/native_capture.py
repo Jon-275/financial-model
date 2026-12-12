@@ -13,7 +13,6 @@ from filing_risk_identity import FILING_CONTEXT_REFS, FILING_NATIVE_CONTEXT
 from filing_profile import PROFILE_ROW, SINGLE_DORMANT_INPUTS
 import investment_results
 import state_catalog
-import state_quote_slots
 from native_capture_layout import (
     ANNUAL_CAPACITY, FIRST_CAPTURE_ROW as FIRST, TRIAL_ANNUAL_FIRST as ANNUAL_FIRST,
     TRIAL_RECORD_COLUMN as SIGNATURE_COLUMN,
@@ -61,8 +60,7 @@ FIELDS=(
 def write_context(put: Callable[[str, str, str], None], tax_value: Callable[[str], object], *,
                   with_state_policy: bool = False, with_filing_identity: bool = False,
                   with_multi_state_runtime: bool = False, with_state_filing_runtime: bool = False,
-                  with_state_catalog: bool = False, shared_catalog: bool = False, marketplace: bool = False,
-                  kansas: bool = False, kansas_invested: bool = False) -> int:
+                  with_state_catalog: bool = False) -> int:
     """Write the complete authored formula graph for the market assumption record."""
     if with_multi_state_runtime and (not with_state_policy or with_filing_identity):
         raise ValueError('The multi-state risk runtime requires the state policy without a filing identity.')
@@ -72,14 +70,6 @@ def write_context(put: Callable[[str, str, str], None], tax_value: Callable[[str
         raise ValueError('Use the dedicated combined filing and state risk context.')
     if with_state_catalog and not with_state_filing_runtime:
         raise ValueError('The native state catalog requires the combined filing and state risk context.')
-    if shared_catalog and not with_state_catalog:
-        raise ValueError('The shared risk context requires the native state catalog.')
-    if kansas and not marketplace:
-        raise ValueError('The Kansas context requires the dated Marketplace catalog.')
-    if kansas_invested and not kansas:
-        raise ValueError('The invested Kansas context requires the Kansas native layout.')
-    if marketplace and not shared_catalog:
-        raise ValueError('The dated Marketplace context requires the shared native state catalog.')
     refs=[('Active scenario','Inputs!B4')]
     for row in SCENARIO_INPUT_ROWS:
         if row == 7:
@@ -113,33 +103,6 @@ def write_context(put: Callable[[str, str, str], None], tax_value: Callable[[str
             value=tax_value(address)
             if type(value) in (int,float) or isinstance(value,str) and value.startswith('='):
                 refs.append((f'Tax data {address}',f'Tax_Tables!{address}'))
-    if shared_catalog:
-        from oregon_dated_settlement import CALENDAR_ID_ADDRESS, DATED_SCHEDULE, MARKETPLACE_BASIS_ADDRESS
-        from oregon_market_runner import POLICY_VERSION_CELL
-
-        oregon = 'EXACT(Inputs!$B$136,"OR")'
-        refs.extend((
-            ('Oregon market policy', f'IF({oregon},Tax_Tables!{absolute_coordinate(POLICY_VERSION_CELL)},"")'),
-            ('Oregon dated calendar', f'IF({oregon},{DATED_SCHEDULE}!{CALENDAR_ID_ADDRESS},"")'),
-        ))
-        if marketplace:
-            refs.append(('Oregon Marketplace basis', f'IF({oregon},{DATED_SCHEDULE}!{MARKETPLACE_BASIS_ADDRESS},"")'))
-    if kansas:
-        from kansas_market_receipt import SHEET as kansas_receipt
-
-        selected = 'EXACT(Inputs!$B$136,"KS")'
-        residence, pension = state_catalog.KANSAS_CANONICAL_ROWS
-        # The shared Kansas catalog is the one that writes the quote contract cell.
-        refs.append((state_quote_slots.IDENTITY_LABEL,
-                     f'Tax_Tables!{absolute_coordinate(state_quote_slots.IDENTITY_CELL)}'))
-        refs.extend((
-            ('Kansas full-year residence', f'IF({selected},Inputs!$B${residence},"")'),
-            ('Kansas exempt pension', f'IF({selected},Inputs!$B${pension},"")'),
-            ('Kansas fiscal receipt version', f'IF({selected},{kansas_receipt}!$H$1,"")'),
-        ))
-        if kansas_invested:
-            refs.append(('Kansas brokerage confirmation',
-                         f'IF({selected},Inputs!$B${state_catalog.KANSAS_BASIS_ROW},"")'))
     if with_filing_identity or with_state_filing_runtime:
         refs.extend(FILING_CONTEXT_REFS)
     if with_state_policy:
@@ -155,22 +118,12 @@ def write_context(put: Callable[[str, str, str], None], tax_value: Callable[[str
             ('State policy catalog', 'Tax_Tables!$B$270'),
             ('State policy count', 'Tax_Tables!$B$271'),
         ))
-        if shared_catalog:
-            policies = state_catalog.KANSAS_PREVIEW_POLICIES if kansas else state_catalog.OREGON_POLICIES
-            addresses = (*state_catalog.POLICY_VERSION_CELLS, state_catalog.OREGON_VERSION_CELL)
-            if kansas:
-                addresses += (state_catalog.KANSAS_VERSION_CELL,)
-            for policy, address in zip(policies, addresses, strict=True):
-                code = policy.jurisdiction
-                refs.extend(((f'State code {code}', f'"{code}"'),
-                             (f'State policy {code}', f'Tax_Tables!{absolute_coordinate(address)}')))
-        else:
-            # Each state's code and version are read from the shared state tax table.
-            for policy, code_cell, version_cell in zip(state_catalog.POLICIES, state_catalog.TABLE_CODE_CELLS,
-                                                       state_catalog.TABLE_VERSION_CELLS, strict=True):
-                code = policy.jurisdiction
-                refs.extend(((f'State code {code}', f'Tax_Tables!{absolute_coordinate(code_cell)}'),
-                             (f'State policy {code}', f'Tax_Tables!{absolute_coordinate(version_cell)}')))
+        # Each state's code and version are read from the shared state tax table.
+        for policy, code_cell, version_cell in zip(state_catalog.POLICIES, state_catalog.TABLE_CODE_CELLS,
+                                                   state_catalog.TABLE_VERSION_CELLS, strict=True):
+            code = policy.jurisdiction
+            refs.extend(((f'State code {code}', f'Tax_Tables!{absolute_coordinate(code_cell)}'),
+                         (f'State policy {code}', f'Tax_Tables!{absolute_coordinate(version_cell)}')))
     elif with_multi_state_runtime or with_state_filing_runtime:
         refs.append((WORKBOOK_FLORIDA_POLICY_VERSION_LABEL,
                      f'Tax_Tables!{absolute_coordinate(WORKBOOK_FLORIDA_POLICY_VERSION_CELL)}'))
@@ -198,20 +151,13 @@ def write_context(put: Callable[[str, str, str], None], tax_value: Callable[[str
         prefix = MULTI_STATE_NATIVE_CONTEXT
     if with_state_filing_runtime:
         prefix = state_catalog.NATIVE_CONTEXT if with_state_catalog else STATE_FILING_NATIVE_CONTEXT
-    if shared_catalog:
-        prefix = (state_catalog.ORDERED_FIVE_STATE_INVESTED_NATIVE_CONTEXT if kansas_invested else
-                  state_catalog.ORDERED_FIVE_STATE_NATIVE_CONTEXT if kansas else
-                  state_catalog.ORDERED_MARKETPLACE_NATIVE_CONTEXT if marketplace else
-                  state_catalog.ORDERED_NATIVE_CONTEXT)
     put('BB3', f'="{prefix}"&' + '&'.join(chunks),'report_caption')
     return len(refs)
 
 
 def _context(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
              with_filing_identity: bool = False, with_multi_state_runtime: bool = False,
-             with_state_filing_runtime: bool = False, with_state_catalog: bool = False,
-             shared_catalog: bool = False, marketplace: bool = False, kansas: bool = False,
-             kansas_invested: bool = False) -> int:
+             with_state_filing_runtime: bool = False, with_state_catalog: bool = False) -> int:
     """Bind the shared context formulas to the workbook compiler's effective tax cells."""
     def tax_value(address: str) -> object:
         """Use an authored override before reading the baseline."""
@@ -222,9 +168,7 @@ def _context(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fal
                          tax_value,
                          with_state_policy=with_state_policy, with_filing_identity=with_filing_identity,
                          with_multi_state_runtime=with_multi_state_runtime,
-                         with_state_filing_runtime=with_state_filing_runtime, with_state_catalog=with_state_catalog,
-                         shared_catalog=shared_catalog, marketplace=marketplace, kansas=kansas,
-                         kansas_invested=kansas_invested)
+                         with_state_filing_runtime=with_state_filing_runtime, with_state_catalog=with_state_catalog)
 
 
 def _outputs(m):
