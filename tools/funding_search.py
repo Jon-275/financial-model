@@ -130,7 +130,7 @@ def account_draws(request: str, *, mandatory: str, brokerage: str, traditional: 
 
 
 def emit(m,sheet,first,c,request,tax,health,*,quote=None, with_oregon_preview=False,
-         oregon_year: oregon_dated_settlement.Year | None = None, candidate_cells: list[str] | None = None):
+         oregon_year: oregon_dated_settlement.Year | None = None):
     quote = quote if quote is not None else tax.StateQuoteBuild()
     priced = replace(quote, oregon=oregon_year.quote_inputs() if oregon_year is not None else None)
     if amounts := c.get('year_amounts') or year_amounts(m, sheet, first, c, priced, tax):
@@ -214,8 +214,6 @@ def emit(m,sheet,first,c,request,tax,health,*,quote=None, with_oregon_preview=Fa
             state_quote_slots.check_formula_limits(
                 limit_key, formula, state_quote_slots.MAX_STEP_LENGTH if step else state_quote_slots.MAX_FORMULA_LENGTH)
         m.put(sheet, address, formula)
-        if candidate_cells is not None:
-            candidate_cells.append(address)
     def on(guard,formula): return f'IF({guard},{formula},"")'
     def at(letter,t): return f'${letter}${t}'
     def shared(letter,lo,hi,formula,limit_key=None):

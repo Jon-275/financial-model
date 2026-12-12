@@ -109,19 +109,13 @@ def desktop_vba(text: str, *, ordered: bool = False, shared: bool = False) -> tu
                          for i, token in enumerate(split.split(line))) for line in text.splitlines())
 
 
-def verify_saved_runner(binary: bytes, *, shared: bool = False, marketplace: bool = False,
-                        invested_kansas: bool = False) -> None:
+def verify_saved_runner(binary: bytes, *, shared: bool = False, marketplace: bool = False) -> None:
     """Check the Mac evidence archive without imposing pristine build metadata."""
     with ZipFile(BytesIO(binary)) as archive:
         layout = etree.fromstring(archive.read('xl/workbook.xml'))
         with closing(load_workbook(BytesIO(binary), read_only=True, keep_links=False)) as raw:
             ordered = input_order.SHEET in raw.sheetnames
-            if invested_kansas:
-                if not ordered:
-                    raise ValueError('The invested Kansas save requires ordered inputs.')
-                require_shared_layout(raw, layout, marketplace=True, kansas_invested=True,
-                                      require_empty_output=False)
-            elif shared or marketplace:
+            if shared or marketplace:
                 require_shared_layout(raw, layout, marketplace=marketplace)
             else:
                 require_oregon_market_layout(raw, layout, ordered=ordered)
@@ -142,10 +136,10 @@ def verify_saved_runner(binary: bytes, *, shared: bool = False, marketplace: boo
             modules, forms, refs = saved.vba_modules(), saved.forms(), saved.references()
     if set(modules) != expected or forms:
         raise ValueError('The Excel-saved VBA archive contains unexpected code or forms.')
-    reviewed = _runner_source(False, None, oregon_market_preflight=not (shared or marketplace or invested_kansas),
+    reviewed = _runner_source(False, None, oregon_market_preflight=not (shared or marketplace),
                               ordered_catalog_preflight=shared, ordered_catalog_marketplace=marketplace,
-                              ordered_five_state_invested_preflight=invested_kansas, ordered=ordered)
-    normalization = {'ordered': ordered, 'shared': shared or marketplace or invested_kansas}
+                              ordered=ordered)
+    normalization = {'ordered': ordered, 'shared': shared or marketplace}
     if desktop_vba(modules.pop(MODULE), **normalization) != desktop_vba(reviewed, **normalization):
         raise ValueError('The Excel-saved VBA source differs from the reviewed market runner.')
     if any(line.strip() and not line.startswith('Attribute VB_')

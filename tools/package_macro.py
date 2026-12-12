@@ -2,7 +2,6 @@
 
 from argparse import ArgumentParser
 from collections.abc import Callable
-from io import BytesIO
 from os import link
 from pathlib import Path
 import re
@@ -42,7 +41,7 @@ from state_policy_runner import (
 )
 from vba_declarations import audit_vba_declarations
 from xlsx_values import X, sheet_parts
-from vba_installation import MACRO_TYPE, WORKBOOK_TYPE, verify_installation_tree
+from vba_installation import MACRO_TYPE, WORKBOOK_TYPE
 
 
 SOURCE = Path(__file__).resolve().parent / 'vba' / 'RunMarketRisk.bas'
@@ -106,20 +105,16 @@ def _selected_runner_source(state_policy_preflight: bool, test_runner_source: st
                             oregon_market_preflight: bool = False, kansas_market_preflight: bool = False,
                             kansas_variable_cpi_preflight: bool = False, kansas_invested_preflight: bool = False,
                             ordered_catalog_preflight: bool = False, ordered_catalog_marketplace: bool = False,
-                            ordered_five_state_invested_preflight: bool = False, ordered: bool = False) -> str:
+                            ordered: bool = False) -> str:
     """Select one audited source without changing the published default."""
     kansas_modes = (kansas_market_preflight, kansas_variable_cpi_preflight, kansas_invested_preflight)
-    private_catalogs = (ordered_catalog_preflight, ordered_catalog_marketplace, ordered_five_state_invested_preflight)
+    private_catalogs = (ordered_catalog_preflight, ordered_catalog_marketplace)
     if any(private_catalogs):
         if (not ordered or state_policy_preflight or multi_state_preflight or state_filing_preflight
                 or state_catalog_preflight or oregon_market_preflight or any(kansas_modes)
                 or filing_candidate or test_runner_source is not None
                 or sum(private_catalogs) != 1):
             raise ValueError('Select the private ordered catalog preflight on its own.')
-        if ordered_five_state_invested_preflight:
-            from shared_kansas_invested_runner import runner_source
-
-            return runner_source(SOURCE.read_text(encoding='ascii'))
         return shared_runner_source(SOURCE.read_text(encoding='ascii'), marketplace=ordered_catalog_marketplace)
     if ordered and not (state_filing_preflight or state_catalog_preflight or oregon_market_preflight):
         raise ValueError('The ordered input layout requires the combined filing or state catalog preflight.')
@@ -168,7 +163,6 @@ def verify_project(
     state_catalog_preflight: bool = False, oregon_market_preflight: bool = False, kansas_market_preflight: bool = False,
     kansas_variable_cpi_preflight: bool = False, kansas_invested_preflight: bool = False,
     ordered_catalog_preflight: bool = False, ordered_catalog_marketplace: bool = False,
-    ordered_five_state_invested_preflight: bool = False,
 ) -> None:
     """Require the selected runner, exact document links, empty modules and approved references."""
     with ZipFile(path) as archive:
@@ -182,16 +176,15 @@ def verify_project(
             kansas_market_preflight=kansas_market_preflight, kansas_variable_cpi_preflight=kansas_variable_cpi_preflight,
             kansas_invested_preflight=kansas_invested_preflight,
             ordered_catalog_preflight=ordered_catalog_preflight, ordered_catalog_marketplace=ordered_catalog_marketplace,
-            ordered_five_state_invested_preflight=ordered_five_state_invested_preflight, ordered=ordered,
+            ordered=ordered,
         )
         if filing_candidate:
             verify_filing_candidate(path)
         else:
             raw = load_workbook(path, read_only=True, keep_links=False)
             try:
-                if ordered_catalog_preflight or ordered_catalog_marketplace or ordered_five_state_invested_preflight:
-                    require_shared_layout(raw, book, marketplace=ordered_catalog_marketplace or ordered_five_state_invested_preflight,
-                                          kansas_invested=ordered_five_state_invested_preflight)
+                if ordered_catalog_preflight or ordered_catalog_marketplace:
+                    require_shared_layout(raw, book, marketplace=ordered_catalog_marketplace)
                 elif oregon_market_preflight:
                     require_oregon_market_layout(raw, book, ordered=ordered)
                 elif kansas_market_preflight or kansas_variable_cpi_preflight or kansas_invested_preflight:
@@ -227,8 +220,6 @@ def verify_project(
         source_name = 'Oregon market preflight'
     if any((kansas_market_preflight, kansas_variable_cpi_preflight, kansas_invested_preflight)):
         source_name = 'Kansas market preflight'
-    if ordered_five_state_invested_preflight:
-        source_name = 'shared invested Kansas preflight'
     _audit_modules(path, expected, expected_runner, source_name)
 
 
@@ -364,7 +355,6 @@ def package_macro(
     state_catalog_preflight: bool = False, oregon_market_preflight: bool = False, kansas_market_preflight: bool = False,
     kansas_variable_cpi_preflight: bool = False, kansas_invested_preflight: bool = False,
     ordered_catalog_preflight: bool = False, ordered_catalog_marketplace: bool = False,
-    ordered_five_state_invested_preflight: bool = False,
 ) -> None:
     """Package the default released runner or an explicitly selected candidate."""
     source, destination = Path(source), Path(destination)
@@ -372,9 +362,7 @@ def package_macro(
         raise ValueError('Use an .xlsx calculation workbook and a new .xlsm destination.')
     if destination.exists():
         raise FileExistsError(destination)
-    audited_installation = ordered_five_state_invested_preflight
-    source_archive = BytesIO(source.read_bytes()) if audited_installation else source
-    with ZipFile(source_archive) as original:
+    with ZipFile(source) as original:
         book = etree.fromstring(original.read('xl/workbook.xml'))
         _reject_mfs_diagnostic(book)
     if book.find(f"{{*}}sheets/{{*}}sheet[@name='{OREGON_COMBINED_QUOTE_SHEET}']") is not None:
@@ -389,16 +377,14 @@ def package_macro(
                                  kansas_invested_preflight=kansas_invested_preflight,
                                  ordered_catalog_preflight=ordered_catalog_preflight,
                                  ordered_catalog_marketplace=ordered_catalog_marketplace,
-                                 ordered_five_state_invested_preflight=ordered_five_state_invested_preflight,
                                  ordered=ordered)
     if filing_candidate:
         verify_filing_candidate(source)
     else:
-        draft = load_workbook(source_archive, read_only=True, keep_links=False)
+        draft = load_workbook(source, read_only=True, keep_links=False)
         try:
-            if ordered_catalog_preflight or ordered_catalog_marketplace or ordered_five_state_invested_preflight:
-                require_shared_layout(draft, book, marketplace=ordered_catalog_marketplace or ordered_five_state_invested_preflight,
-                                      kansas_invested=ordered_five_state_invested_preflight)
+            if ordered_catalog_preflight or ordered_catalog_marketplace:
+                require_shared_layout(draft, book, marketplace=ordered_catalog_marketplace)
             elif oregon_market_preflight:
                 require_oregon_market_layout(draft, book, ordered=ordered)
             elif kansas_market_preflight or kansas_variable_cpi_preflight or kansas_invested_preflight:
@@ -420,11 +406,11 @@ def package_macro(
         verify_pairing(source, with_multi_state_runtime=multi_state_preflight,
                        with_state_filing_runtime=state_filing_preflight)
     # Fit the runner after the layout checks, so the source bank is read only from an admitted workbook.
-    source_text = _fitted_runner(source_text, test_runner_source, lambda: workbook_source_bank(source_archive))
+    source_text = _fitted_runner(source_text, test_runner_source, lambda: workbook_source_bank(source))
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=destination.parent) as directory:
         build = Path(directory) / 'retirement-model.xlsm'
-        with ZipFile(source_archive) as original, ZipFile(build, 'x', ZIP_DEFLATED, compresslevel=5) as output:
+        with ZipFile(source) as original, ZipFile(build, 'x', ZIP_DEFLATED, compresslevel=5) as output:
             if 'xl/vbaProject.bin' in original.namelist():
                 raise ValueError('Expected a calculation workbook without an embedded project.')
             for part in original.namelist():
@@ -448,11 +434,7 @@ def package_macro(
                        kansas_variable_cpi_preflight=kansas_variable_cpi_preflight,
                        kansas_invested_preflight=kansas_invested_preflight,
                        ordered_catalog_preflight=ordered_catalog_preflight,
-                       ordered_catalog_marketplace=ordered_catalog_marketplace,
-                       ordered_five_state_invested_preflight=ordered_five_state_invested_preflight)
-        if audited_installation:
-            with ZipFile(source_archive) as original, ZipFile(build) as installed:
-                verify_installation_tree(original, installed)
+                       ordered_catalog_marketplace=ordered_catalog_marketplace)
         # One filesystem operation publishes the complete file and refuses to overwrite another run.
         link(build, destination)
 
@@ -484,8 +466,6 @@ if __name__ == '__main__':
                            help='Package the private four-state ordered desktop runner.')
     preflight.add_argument('--ordered-catalog-marketplace', action='store_true',
                            help='Package the private dated Oregon Marketplace desktop runner.')
-    preflight.add_argument('--ordered-five-state-invested-preflight', action='store_true',
-                           help='Package the private shared runner with invested Kansas receipts.')
     args = parser.parse_args()
     package_macro(args.source, args.destination, state_policy_preflight=args.state_policy_preflight,
                   multi_state_preflight=args.multi_state_preflight, state_filing_preflight=args.state_filing_preflight,
@@ -494,5 +474,4 @@ if __name__ == '__main__':
                   kansas_variable_cpi_preflight=args.kansas_variable_cpi_preflight,
                   kansas_invested_preflight=args.kansas_invested_preflight,
                   ordered_catalog_preflight=args.ordered_catalog_preflight,
-                  ordered_catalog_marketplace=args.ordered_catalog_marketplace,
-                  ordered_five_state_invested_preflight=args.ordered_five_state_invested_preflight)
+                  ordered_catalog_marketplace=args.ordered_catalog_marketplace)

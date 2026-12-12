@@ -80,7 +80,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             printf '%s\n' 'route=full' >> "$GITHUB_OUTPUT"
           elif [[ "$GITHUB_BASE_REF" == integration/* ]]; then
-            # Integration PRs run four core jobs; the integration-to-main PR runs all 17.
+            # Integration PRs run four core jobs; the integration-to-main PR runs all 13.
             printf '%s\n' 'route=integration' >> "$GITHUB_OUTPUT"
           else
             old_workflow=$(git rev-parse "$PR_BASE_SHA:.github/workflows/workbook-checks.yml")
@@ -327,100 +327,6 @@ jobs:
           python -m unittest discover -s tests -p 'test_risk_kansas_invested_social_security.py'
           python -m unittest discover -s tests -p 'test_risk_kansas_invested_benefit_trials.py'
           python -m unittest discover -s tests -p 'test_native_kansas_invested_receipt.py'
-
-  kansas_shared_calc:
-    needs: [scope, fresh_workbooks]
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Shared Kansas calculations
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - *download_fresh_workbooks
-      - *use_fresh_workbooks
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Verify shared annual cash and fixed trials in Calc
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_shared_kansas_catalog.py'
-          python -m unittest discover -s tests -p 'test_risk_shared_kansas_live.py'
-          python -m unittest discover -s tests -p 'test_risk_shared_kansas_marketplace.py'
-          python -m unittest discover -s tests -p 'test_risk_shared_kansas_receipt.py'
-
-  kansas_shared_invested_calc:
-    needs: [scope, fresh_workbooks]
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Shared Kansas invested calculations
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - *download_fresh_workbooks
-      - *use_fresh_workbooks
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile shared Kansas invested brokerage in Calc
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_annual.py'
-          python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_trial.py'
-          python -m unittest discover -s tests -p 'test_risk_shared_kansas_nominal_wages.py'
-          python -m unittest discover -s tests -p 'test_shared_state_quote_authoring.py'
-
-  kansas_shared_stress_calc:
-    needs: [scope, fresh_workbooks]
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Shared Kansas invested stresses (Single)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      SHARED_KANSAS_STRESS_PROFILE: single
-    steps: &kansas_shared_stress_steps
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - *download_fresh_workbooks
-      - *use_fresh_workbooks
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile shared Kansas invested stresses in Calc
-        env:
-          SHARED_KANSAS_STRESS_WORKERS: '2'
-        run: python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_stresses.py'
-      - name: Reconcile shared Kansas invested settlement in Calc
-        if: env.SHARED_KANSAS_STRESS_PROFILE == 'single'
-        run: python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_settlement.py'
-
-  kansas_shared_stress_joint_calc:
-    needs: [scope, fresh_workbooks]
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Shared Kansas invested stresses (Joint)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      SHARED_KANSAS_STRESS_PROFILE: joint
-    steps: *kansas_shared_stress_steps
 
   oregon_calc:
     needs: [scope, fresh_workbooks]
@@ -764,10 +670,6 @@ jobs:
       - kansas_calc
       - kansas_market_calc
       - kansas_invested_calc
-      - kansas_shared_calc
-      - kansas_shared_invested_calc
-      - kansas_shared_stress_calc
-      - kansas_shared_stress_joint_calc
       - oregon_calc
       - oregon_live_cash_calc
       - oregon_shared_cash_calc
@@ -807,7 +709,7 @@ jobs:
               and (if $event == "pull_request" then
                      (.scope.outputs.base_sha | is_sha) and (.scope.outputs.head_sha | is_sha)
                    else $event == "workflow_dispatch" and $route == "full" end)
-              and ($jobs | length) == 17
+              and ($jobs | length) == 13
               and if $route == "docs" then ($source.focused_check // "") == ""
                         and all($jobs[]; .result == "skipped")
                   elif $route == "matrix-tools" or $route == "gate-migration" then

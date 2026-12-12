@@ -136,24 +136,20 @@ class ReportStructureTests(unittest.TestCase):
             self.cells[sheet][address] = value
 
         input_record.configure(put, with_single_filing_profile=True, with_state_filing=True,
-                               with_state_catalog=True, with_oregon_preview=True, with_shared_kansas=True)
+                               with_state_catalog=True)
         summary = self.cells['Summary']
         for address in ('B132', 'B164'):
             self.assertIn(state_tax_table.selected('State name'), summary[address])
-            for code in ('CA', 'FL', 'TX', 'OR', 'KS', 'MO'):
-                self.assertIn(f'EXACT(Inputs!B136,"{code}")', summary[address])
+            self.assertIn(state_tax_table.admitted('Inputs!B136'), summary[address])
             for name in state_tax_table.STATE_NAMES.values():
                 self.assertNotIn(name, summary[address])
-        plan_report.configure_policy_scope(put, with_state_filing=True, with_state_catalog=True,
-                                           with_oregon_preview=True, with_oregon_settlement=True,
-                                           with_oregon_full_horizon=True, with_shared_kansas=True)
+        plan_report.configure_policy_scope(put, with_state_filing=True, with_state_catalog=True)
         for sheet, address in (('Summary', 'B6'), ('Summary', 'B7'), ('Annual Detail', 'B4')):
             text = self.cells[sheet][address]
             with self.subTest(cell=address):
                 for name in state_tax_table.STATE_NAMES.values():
                     self.assertNotIn(name, text)
-        for code in ('CA', 'FL', 'TX', 'OR', 'KS', 'MO'):
-            self.assertIn(f'EXACT(Inputs!$B$136,"{code}")', self.cells['Summary']['B6'])
+        self.assertIn(state_tax_table.admitted('Inputs!$B$136'), self.cells['Summary']['B6'])
 
     def test_conversion_detail_names_the_state_tax_column(self) -> None:
         """Column P is the selected state's income tax in multi-state builds and California's otherwise."""
@@ -167,7 +163,7 @@ class ReportStructureTests(unittest.TestCase):
 
         version = state_tax_table.selected('Policy version')
         for flags in ({'with_state_catalog': True},
-                      {'with_state_catalog': True, 'with_oregon_preview': True, 'with_shared_kansas': True}):
+                      {'with_state_catalog': True, 'with_oregon_preview': True}):
             with self.subTest(**flags):
                 plan_report.configure_policy_scope(put, with_state_filing=True, **flags)
                 for sheet, address in (('Summary', 'B7'), ('Annual Detail', 'B3')):

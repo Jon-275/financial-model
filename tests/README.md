@@ -19,13 +19,13 @@ A pull request that only adds or edits the tested Markdown guides and
 development notes runs the documentation tests under the required
 `Workbook checks` result. Local links, glossary terms, and the workbook
 example are checked. Workbook code, tests, workflows, release files, and
-other changes run all 17 workbook jobs on the verified test merge.
+other changes run all 13 workbook jobs on the verified test merge.
 A pull request into an `integration/<version>` branch runs only the four
 core jobs: the current workbook builds, workbook structure and reports, the
 published workbook calculations, and the active six-state workbook. Their result is named
 `Integration workbook checks`, so a pull request retargeted to `main` has
 no passing `Workbook checks` until a new run. The pull request that
-merges the integration branch into `main` runs all 17.
+merges the integration branch into `main` runs all 13.
 A checkout that fails to match the GitHub event fails the required
 result before any of the full workbook jobs start.
 
@@ -748,92 +748,6 @@ The five-pair Single and Joint saves passed the [Mac evidence checks](../docs/de
 This candidate uses the ordinary-income and cash-brokerage scope of the
 existing Oregon native build. The shared state catalog and full release
 qualification are still in development.
-
-## Verify the shared invested Kansas annual preview
-
-Build with `--test-ordered-five-state-invested-annual` and keep the file as an `.xlsx`. On **Plan Inputs**, choose Kansas, then use the same scenario column on **State Details** to confirm full-year residence, exempt retirement income and brokerage tax facts. The brokerage confirmation covers long-term gains and losses, fully taxable yields, and matching federal and Kansas tax basis and loss history. Enter the annual Social Security benefit and its first full year if applicable.
-
-**Projection** shows the brokerage sale, signed gain or loss, remaining federal loss, federal benefit inclusion and Kansas tax. **Cash_Flow** shows the separate tax and cash settlement. Kansas uses the published 2027 tax figures and holds them in nominal dollars for later years. This preview covers the Kansas annual plan and preserves the existing annual and inspected paths for California, Florida, Texas and Oregon.
-
-Each Kansas cash year checks that the brokerage value and adjusted basis rolled forward from the selected sale and that the federal loss matches the selected prior funding calculation. A broken opening stops that year and later settlements. The package checks the length of authored formulas against Excel's limit. [Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits)
-
-```sh
-PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_annual.py'
-PYTHONPATH=tools:tests python3 tests/test_risk_shared_kansas_invested_annual.py single /path/to/single.xlsx --stage /path/to/authored.xlsx
-PYTHONPATH=tools:tests python3 tests/test_risk_shared_kansas_invested_annual.py single /path/to/single-save.xlsx
-```
-
-The Kansas scope check sits in a separate formula so the existing tax checks stay within Excel's limit.
-
-Calc matched eight annual Kansas years. At age 67 the brokerage sales increased the federally taxable benefit to $695.94 for Single and $7,183.54 for Joint. Kansas subtracted those amounts and calculated $278.12 and $409.84 of state tax, respectively. A changed retained basis or loss carry withheld the affected year and the years that followed. California, Florida, Texas and Oregon kept the same annual and inspected cash values with the Kansas confirmation set to No.
-
-An earlier development build was checked in Excel for Mac on November 30, 2026. Both fictional filing profiles matched the independent annual comparison. A literal No to the brokerage confirmation withheld the Kansas annual and inspected results.
-
-| Case | Source SHA-256 | Reopened workbook SHA-256 |
-| --- | --- | --- |
-| Single | `21720fb4d9c08c7b1b2f2bf642c690fd1186a51788cd6ccb278043563b5f4671` | `57e067302ad7b68decb546b8feaa2331288346f409478758832c2ef3dad199aa` |
-| Joint | `45cd554d323c3039047fc7668ff316d419f67f5768634a5ae2db41cf0fe7c9aa` | `ad019f054cf252350a65a4de23ac255f7ab446aca9a7547d9ac6620ef4fa45ed` |
-| Unconfirmed brokerage basis | `733d5100fead378a465377c796fe5784d35164cf63f9416db9082a0a3aa26a48` | `053251f22cddac1846a36be77f2442951ad839779417795b3b167a67ae364cea` |
-
-## Inspect a shared invested Kansas trial
-
-Build with `--test-ordered-five-state-invested-trial` and keep the workbook as an `.xlsx`. Use the same Kansas annual confirmations and select a seeded fixed or flexible pair on **Risk_Trials**. Both fixed and variable inflation are available. The inspected cash ledger uses that path's brokerage return and benefit price index. Each later year checks its opening basis and loss against the prior settlement before running the cash and tax calculations.
-
-At age 67, the fictional Single and Joint pairs carried forward $2,425.08 and $679.10 of federal loss before realizing the next gain. Calc and the independent comparison matched taxable benefits of $11,180.21 and $11,890.64 and Kansas tax of $1,077.23 and $691.14. The package check keeps formulas within Excel's length limit. One local funding check per year preserves the shared formula groups.
-
-```sh
-PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_trial.py'
-PYTHONPATH=tools:tests python3 tests/test_risk_shared_kansas_invested_trial.py single /path/to/single.xlsx --stage /path/to/authored.xlsx
-PYTHONPATH=tools:tests python3 tests/test_risk_shared_kansas_invested_trial.py single /path/to/single-save.xlsx
-```
-
-The checker also accepts `joint`, `flexible`, `fixed-cpi` and `bad-carry`. Standard stress selectors and saved batches remain unavailable in this private Kansas mode.
-
-The first edited-carry fixture exposed errors because annual cash formulas still ran after the affected trial year lost its settled opening. The opening check now stops the affected year and later dependent work. The checker verifies the prior annual plan still calculates and scans the detailed trial sheets for spreadsheet errors.
-
-Excel for Mac opened, recalculated, saved and reopened all three fixtures from an earlier development build on November 30, 2026. Both selected trials matched the independent calculation. The edited carry withheld trial tax and closing balance with no errors in the seven trial calculation sheets.
-
-| Case | Source SHA-256 | Reopened workbook SHA-256 |
-| --- | --- | --- |
-| Single, pair 2 | `953d27dfb555618e93f78c68295a0399305df09f716ff350d37d627a0cb5bcc9` | `0a5cf97227c620ca17635d2ff23dd529c0c576fbb2ca9e964ef22ad267cd92ca` |
-| Joint, pair 1002 | `3f68e5cd99fcdb2d37eba159d70a9c37a84d79b33fbc4cd8159db0d30cbce594` | `8d710decbcf3f99934d421fdf3bdb21db16546297d5edf316536844deb1acc5f` |
-| Edited loss carry | `e69cbc7cc03c4888a56038a21786fae154e46a044dc072b9b5fd8b115dd0f78e` | `a73ad32f866e51b2202769cc7526bf8379ebdf7814be14a8083122d8f7a14f82` |
-
-## Inspect the shared invested Kansas stress cases
-
-Build a private `.xlsx` with `--test-ordered-five-state-invested-stresses`. Use the same Kansas household and brokerage confirmations, then choose a listed pair or stress on **Risk_Trials**. This mode uses the same cash and tax checks as the seeded preview and adds the standard early market loss, inflation, longevity, lower return and medical reserve cases. Saved market batches stay unavailable.
-
-Use `--test-ordered-five-state-invested-settlement` to check the selected Kansas cash and tax before the trial can be captured. It checks the selected candidate, the benefit included in federal income, the released and retained brokerage basis, and the signed loss carried forward. The last year must pass the same checks as every earlier year. A failed year withholds the inspected result. This mode still uses a macro-free workbook.
-
-Use `--test-ordered-five-state-invested-native` to author the disposable native qualification workbook, then package it with `--ordered-five-state-invested-preflight`. Only this pairing admits the protected Kansas confirmation, typed household receipt and saved ranked-path tax evidence. A changed formula in the selected annual cash and tax check prevents packaging. The four-state native and dated Marketplace build commands still use their existing runners.
-
-To independently compare saved results from the protected private Kansas workbook, use the fictional fixture inputs in `shared_kansas_invested_acceptance.py` and run either filing profile with the number of pairs captured.
-
-```sh
-PYTHONPATH=tools:tests python3 tests/shared_kansas_invested_acceptance.py single /path/to/fictional-mac-save.xlsm --pairs 1000
-```
-
-The checker verifies the installed writer and exact receipt formulas before comparing the paired trials, all 33 stresses, and the ranked funding and tax histories. Earlier development saves were verified with the receipt rules at `a42d0ff546a4b1fda33c62c33f8cf3b4589993a7`. The current checker requires the strengthened receipt formula, including the pension amount and timing and Joint age checks.
-
-The independent comparison uses fictional Single and Joint households and checks each active year. The two extended fixtures reach age 105. In the Single fixture the first required distribution and Medicare income surcharge occur at ages 73 and 69. In the Joint fixture the traditional account belongs to the spouse, so the first required distribution occurs when the primary filer is 75. The first Medicare income surcharge occurs when the primary filer is 71.
-
-```sh
-PYTHONPATH=tools:tests SHARED_KANSAS_STRESS_MATRIX=all python3 -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_stresses.py'
-PYTHONPATH=tools:tests python3 tests/test_risk_shared_kansas_invested_stresses.py long-single-2204 /path/to/single.xlsx --stage /path/to/authored.xlsx
-PYTHONPATH=tools:tests python3 tests/test_risk_shared_kansas_invested_stresses.py long-single-2204 /path/to/single-save.xlsx
-```
-
-Use `long-joint-2205` for the Joint check and `wrong-stress-carry` to verify that an edited carry stops the affected year and the rest of the trial without spreadsheet errors.
-
-Calc matched all 33 selectors for each profile and both extended fixtures, covering 558 trial years. The four rejected cases and the California, Florida, Texas and Oregon regression comparisons also passed.
-
-Excel for Mac recalculated, saved and reopened three cases from an earlier development build on November 30, 2026. Both active cases matched the independent comparison in all 41 years. The changed carry withheld every later trial result with no formula errors across the seven trial calculation sheets.
-
-| Case | Source SHA-256 | Reopened workbook SHA-256 |
-| --- | --- | --- |
-| Single lifespan to 105 | `1195ae669714355b97658143c0a41f13214fd4438d1cea7bc8f6a9d0578616df` | `1e1178471f6e86bc29c1df3355d09bd061286b9a7007d8a1f2f945bec7709c42` |
-| Joint lower return and higher inflation to 105 | `acc1b277252bb0150a9cc5a75ce3528d0b0e054f6133a0bb08c53b16cbf78fdb` | `d86ed9635d91c2e91903270137b3d9e7c325a55c1510b14cb13da2cb089ea4aa` |
-| Edited loss carry | `e6cd791d0f9c6c102283746dccd28b7123d598a218265c5b84e487bc96fab0d4` | `dbb80fde77fd119bbd46c9f4a45828411bed9a9d68a6b278ee7d9f638ff04111` |
 
 ## Build the private shared native candidate
 

@@ -393,7 +393,7 @@ def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
                            with_multi_state_policy: bool = False,
                            with_state_filing: bool = False, with_state_catalog: bool = False,
                            with_oregon_preview: bool = False, with_oregon_settlement: bool = False,
-                           with_oregon_full_horizon: bool = False, with_shared_kansas: bool = False) -> None:
+                           with_oregon_full_horizon: bool = False) -> None:
     """Show the selected state policy and table provenance on the report."""
     with_multi_state_policy = with_multi_state_policy or with_state_filing
     jurisdiction = f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
@@ -405,8 +405,7 @@ def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
     if with_multi_state_policy:
         # The state's name, policy version and wording come from the shared state table on
         # Tax_Tables. Only the admitted states depend on the build mode.
-        admitted = ['FL', 'CA', *(['TX'] if with_state_catalog else []), *(['OR'] if with_oregon_preview else []),
-                    *(['KS', 'MO'] if with_shared_kansas else [])]
+        admitted = ['FL', 'CA', *(['TX'] if with_state_catalog else []), *(['OR'] if with_oregon_preview else [])]
         states = [f'EXACT({jurisdiction},"{state}")' for state in admitted]
         if with_state_catalog and not with_oregon_preview:
             # The plain catalog prices every state the shared state table lists.
