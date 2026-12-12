@@ -1,0 +1,1 @@
+The read-only audit of the published v1.6.0 workbook, `tests/audit_released_workbook.py`, and its section in the maintainer guide are removed. Old releases are out of scope, and the tool audited only the v1.6.0 receipt.
