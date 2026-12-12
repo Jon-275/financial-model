@@ -292,7 +292,6 @@ def scenario_source(source: Path, directory: Path) -> Path:
         if 'Funding_Path_Data' not in book.parts:
             return source
         results = book['Risk_Data']
-        schema = results['Z2'].value
         context = results['Z8'].value
         count = results['Z10'].value
         if results['Z6'].value != 'complete':
