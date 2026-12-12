@@ -161,6 +161,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_workbook_ci_scope.py'
           python -m unittest discover -s tests -p 'test_workbook_ci_receipt.py'
           python -m unittest discover -s tests -p 'test_workbook_protection.py'
+          python -m unittest discover -s tests -p 'test_state_table_required.py'
 
   fresh_workbooks:
     needs: scope
