@@ -10,7 +10,6 @@ from openpyxl.utils.cell import get_column_letter as L, coordinate_from_string, 
 import dashboard
 import filing_profile
 import state_filing
-from state_policy import KANSAS_SOCIAL_SECURITY_PREVIEW_SCHEMA, WORKBOOK_STATE_POLICY_SCHEMA_CELL
 from filing_risk_identity import (
     WORKBOOK_FILING_SCHEMA, WORKBOOK_FILING_SCHEMA_CELL, WORKBOOK_FILING_SCHEMA_LABEL,
     WORKBOOK_FILING_SCHEMA_LABEL_CELL,
@@ -22,12 +21,6 @@ import input_validation
 import investment_results
 import start_here
 import funding_search
-import kansas_annual_preview
-import kansas_invested_live
-import kansas_invested_native
-import kansas_market_receipt
-import kansas_market_workbook
-import kansas_variable_cpi
 import risk_cleanup
 import risk_presentation
 import risk_workbook
@@ -349,11 +342,9 @@ def roth(*, with_single_filing_profile=False):
 TAX_MAP={'AE':'I','AD':'J','AH':'K','AI':'L','AJ':'M','AK':'N','AM':'O','AN':'P','AO':'Q','AP':'R','AQ':'S','AS':'T','AT':'U','AV':'V'}
 CANDIDATE={**TAX_MAP,'V':'E','W':'F','Y':'G','AA':'H'}
 
-def funding_headers(sheet: str, *, kansas_2027: bool = False,
-                    with_kansas_state_columns: bool = False, table: bool = False) -> None:
+def funding_headers(sheet: str, *, table: bool = False) -> None:
     """Write headings for the selected annual funding mode; ``table`` when every year reads the state tax table."""
-    funding_search.headers(sys.modules[__name__],sheet,tax_policy, kansas_2027=kansas_2027,
-                           with_kansas_state_columns=with_kansas_state_columns, table=table)
+    funding_search.headers(sys.modules[__name__],sheet,tax_policy, table=table)
 
 
 def emit_funding_group(sheet: str, first: int, context: dict[str, Callable[[str], str] | str],
@@ -364,20 +355,17 @@ def emit_funding_group(sheet: str, first: int, context: dict[str, Callable[[str]
                                quote=quote)
 
 
-def funding(wb: Workbook, *, with_multi_state_policy: bool = False,
-            kansas_years: dict[int, tax_policy.KansasWorksheetInputs] | None = None) -> None:
+def funding(wb: Workbook, *, with_multi_state_policy: bool = False) -> None:
     """Author the baseline's search blocks and any admitted state-specific year."""
     del wb
     s="Funding_Calc"
-    state_columns = bool(kansas_years and next(iter(kansas_years.values())).with_state_columns)
-    funding_headers(s, kansas_2027=bool(kansas_years) and not state_columns, with_kansas_state_columns=state_columns,
-                    table=with_multi_state_policy and not kansas_years)
+    funding_headers(s, table=with_multi_state_policy)
     for r in range(6,END+1):
         p=lambda c:pj(c,r); prior=lambda c:pj(c,r-1)
         context={"p":p,"prev":prior,"cash":lambda c:cf("AB" if c=="C" else c,r),
                  "health":lambda c:hc(c,r),"active":f"NOT({outside(r)})",
                  "fed_loss":prior("BW"),"ca_loss":prior("BY")}
-        quote = tax_policy.StateQuoteBuild(with_multi_state_policy, kansas_years.get(r) if kansas_years else None)
+        quote = tax_policy.StateQuoteBuild(with_multi_state_policy)
         end,_=emit_funding_group(s,group(r),context,None,quote=quote)
         assert end==group(r)+STEPS-1
 
@@ -668,40 +656,6 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
                         help='Author the combined state and household candidate for native qualification.')
     states.add_argument('--test-texas-annual-preview', action='store_true',
                         help='Author an annual CA, FL and TX preview with no saved market runs.')
-    states.add_argument('--test-kansas-annual-preview', action='store_true',
-                        help='Author a macro-free Kansas annual preview for Single and Joint in 2027.')
-    states.add_argument('--test-kansas-dated-settlement', action='store_true',
-                        help='Author guarded Kansas cash years using published 2027 and forecast 2028 rates.')
-    states.add_argument('--test-kansas-full-horizon', action='store_true',
-                        help='Author a macro-free Kansas projection through age 105.')
-    states.add_argument('--test-kansas-live-trial', action='store_true',
-                        help='Author Kansas expected-return and fixed stress trial inspection.')
-    states.add_argument('--test-kansas-market-receipt', action='store_true',
-                        help='Author a macro-free Kansas policy and fiscal receipt diagnostic.')
-    states.add_argument('--test-kansas-standard-stresses', action='store_true',
-                        help='Inspect standard market stress paths in a macro-free Kansas workbook.')
-    states.add_argument('--test-kansas-native-market', action='store_true',
-                        help='Authorize a disposable Kansas workbook for desktop saved-batch verification.')
-    states.add_argument('--test-kansas-variable-cpi', action='store_true',
-                        help='Inspect cumulative inflation and market returns in a macro-free Kansas workbook.')
-    states.add_argument('--test-kansas-native-variable-cpi', action='store_true',
-                        help='Author the dedicated variable-CPI candidate for desktop batch verification.')
-    states.add_argument('--test-kansas-social-security', action='store_true',
-                        help='Inspect new Social Security claims after retirement in a macro-free Kansas workbook.')
-    states.add_argument('--test-kansas-positive-brokerage', action='store_true',
-                        help='Inspect taxable brokerage income and gains in a macro-free Kansas projection.')
-    states.add_argument('--test-kansas-signed-brokerage', action='store_true',
-                        help='Inspect long-term gains, losses and carryovers in a macro-free Kansas projection.')
-    states.add_argument('--test-kansas-invested-live-trial', action='store_true',
-                        help='Inspect a seeded Kansas path with invested brokerage and long-term loss carry.')
-    states.add_argument('--test-kansas-invested-stresses', action='store_true',
-                        help='Inspect standard stress paths with invested Kansas brokerage and signed losses.')
-    states.add_argument('--test-kansas-invested-native', action='store_true',
-                        help='Author the private invested Kansas workbook for native qualification.')
-    states.add_argument('--test-kansas-invested-social-security', action='store_true',
-                        help='Inspect Kansas retirement benefits and signed investments in a macro-free annual plan.')
-    states.add_argument('--test-kansas-invested-benefit-trials', action='store_true',
-                        help='Inspect seeded Kansas benefit and invested-brokerage paths and selected stresses.')
     states.add_argument('--test-state-catalog-runtime', action='store_true',
                         help='Author a disposable CA, FL and TX native runtime draft.')
     household = parser.add_mutually_exclusive_group()
@@ -724,15 +678,6 @@ def _arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
     if (options.test_ordered_inputs or options.test_ordered_inputs_runtime or options.test_state_filing_preview or options.test_state_filing_runtime
             or options.test_texas_annual_preview or options.test_state_catalog_runtime
             or options.test_ordered_state_catalog_runtime
-            or options.test_kansas_annual_preview
-            or options.test_kansas_dated_settlement or options.test_kansas_full_horizon
-            or options.test_kansas_live_trial or options.test_kansas_market_receipt
-            or options.test_kansas_standard_stresses or options.test_kansas_native_market
-            or options.test_kansas_variable_cpi or options.test_kansas_native_variable_cpi
-            or options.test_kansas_social_security or options.test_kansas_positive_brokerage
-            or options.test_kansas_signed_brokerage or options.test_kansas_invested_live_trial
-            or options.test_kansas_invested_stresses or options.test_kansas_invested_native
-            or options.test_kansas_invested_social_security or options.test_kansas_invested_benefit_trials
             ) and old_filing_mode:
         parser.error('Select the combined state and filing mode on its own.')
     return options
@@ -757,40 +702,14 @@ def main() -> None:
     with_multi_state_policy = options.test_florida_policy or options.test_multi_state_runtime or with_state_filing
     with_state_policy = options.test_california_policy or with_filing_identity or with_multi_state_policy
     with_history = options.test_single_irmaa_history or with_filing_identity or with_state_filing
-    with_kansas_native = options.test_kansas_native_market or options.test_kansas_native_variable_cpi
-    with_kansas_social_security = options.test_kansas_social_security
-    with_kansas_invested_social = options.test_kansas_invested_social_security
-    with_kansas_invested_benefit_trials = options.test_kansas_invested_benefit_trials
-    with_kansas_variable_cpi = (options.test_kansas_variable_cpi or options.test_kansas_native_variable_cpi
-                                or with_kansas_social_security)
-    with_kansas_stresses = options.test_kansas_standard_stresses or with_kansas_native or with_kansas_variable_cpi
-    with_kansas_invested_native = options.test_kansas_invested_native
-    with_kansas_receipt = options.test_kansas_market_receipt or with_kansas_stresses or with_kansas_invested_native
-    with_kansas_invested = (options.test_kansas_invested_live_trial or options.test_kansas_invested_stresses
-                            or with_kansas_invested_native or with_kansas_invested_benefit_trials)
-    with_kansas_trial = options.test_kansas_live_trial or with_kansas_receipt or with_kansas_invested
-    trial_diagnostic = options.test_single_native_profile or with_history or with_kansas_trial
-    kansas_brokerage: kansas_annual_preview.Brokerage | None = None
-    if options.test_kansas_signed_brokerage or with_kansas_invested or with_kansas_invested_social:
-        kansas_brokerage = 'signed'
-    elif options.test_kansas_positive_brokerage:
-        kansas_brokerage = 'positive'
-    with_kansas_full_horizon = options.test_kansas_full_horizon or with_kansas_trial or kansas_brokerage is not None
-    with_kansas_dated = options.test_kansas_dated_settlement or with_kansas_full_horizon
-    with_kansas_preview = options.test_kansas_annual_preview or with_kansas_dated
-    diagnostic = options.test_single_filing_profile or trial_diagnostic or with_kansas_preview
+    trial_diagnostic = options.test_single_native_profile or with_history
+    diagnostic = options.test_single_filing_profile or trial_diagnostic
     ordered_inputs = options.test_ordered_inputs or ordered_runtime
     inputs(wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history,
-           with_state_filing=with_state_filing or with_kansas_preview, with_ordered_inputs=ordered_inputs)
+           with_state_filing=with_state_filing, with_ordered_inputs=ordered_inputs)
     cash_ledger()
     roth()
-    kansas_years = (kansas_annual_preview.planning_facts(annual_end=END if with_kansas_full_horizon else None,
-                                                        with_market_receipt=with_kansas_receipt,
-                                                        native=with_kansas_native or with_kansas_invested_native,
-                                                        brokerage=kansas_brokerage)
-                    if with_kansas_dated
-                    else {6: kansas_annual_preview.facts()} if with_kansas_preview else None)
-    funding(wb, with_multi_state_policy=with_multi_state_policy, kansas_years=kansas_years)
+    funding(wb, with_multi_state_policy=with_multi_state_policy)
     projection(wb)
     reporting()
     risk_cleanup.configure(m, wb)
@@ -855,14 +774,6 @@ def main() -> None:
     risk_workbook.configure_freshness(put, is_tax_formula=is_tax_formula)
     if trial_diagnostic:
         _diagnostic_single_household(wb, with_irmaa_history=with_history)
-    kansas_display = ({(sheet, address): cells[sheet][address]
-                       for sheet, address in kansas_market_workbook.DISPLAY_FIELDS}
-                      if with_kansas_native or with_kansas_invested_native else {})
-    if with_kansas_trial:
-        kansas_annual_preview.configure(m, dated=True, full_horizon=True, with_live_trial=True,
-                                        with_market_receipt=with_kansas_receipt, with_standard_stresses=with_kansas_stresses,
-                                        social_security=with_kansas_social_security or with_kansas_invested_benefit_trials,
-                                        brokerage=kansas_brokerage)
     native_risk.configure(m, wb, with_state_policy=with_state_policy,
                           with_single_native_profile=trial_diagnostic, with_irmaa_history=with_history,
                           with_filing_identity=with_filing_identity, with_filing_candidate=with_filing_candidate,
@@ -870,10 +781,8 @@ def main() -> None:
                           with_multi_state_runtime=options.test_multi_state_runtime,
                           with_state_filing_preview=with_state_preview,
                           with_state_filing_runtime=with_state_runtime,
-                          with_state_catalog=with_state_catalog, with_kansas_trial=with_kansas_trial,
-                          with_kansas_stresses=with_kansas_stresses,
-                          with_kansas_native=with_kansas_native)
-    if options.test_single_filing_profile or (with_kansas_preview and not with_kansas_trial):
+                          with_state_catalog=with_state_catalog)
+    if options.test_single_filing_profile:
         _diagnostic_single_household(wb)
     if options.test_single_filing_profile:
         put('Trial_Inputs', 'B70', '=0', 'whole')
@@ -883,40 +792,6 @@ def main() -> None:
                            with_state_catalog=with_state_catalog, with_ordered_inputs=ordered_inputs)
     workbook_guide.configure(put, with_state_filing=with_state_filing, with_state_catalog=with_state_catalog)
     workbook_layout.write_scenarios(put)
-    if with_kansas_invested:
-        if kansas_years is None:
-            raise ValueError('Invested Kansas trials require a dated cash plan.')
-        kansas_invested_live.configure(
-            m, kansas_years, native_risk.filing_inspection_formula(with_state_policy=False, with_irmaa_history=False),
-            standard_selector=native_risk.listed_trial_codes('B3', with_diagnostic=False)
-            if options.test_kansas_invested_stresses or with_kansas_invested_native or with_kansas_invested_benefit_trials else None,
-            native=with_kansas_invested_native, social_security=with_kansas_invested_benefit_trials,
-        )
-        if with_kansas_invested_native:
-            kansas_invested_native.configure(m, kansas_display)
-    elif with_kansas_trial:
-        kansas_annual_preview.configure_live_trial(
-            m, native_risk.filing_inspection_formula(with_state_policy=False, with_irmaa_history=False),
-            with_market_receipt=with_kansas_receipt,
-            standard_codes=native_risk.listed_trial_codes('B3', with_diagnostic=False) if with_kansas_stresses else None,
-            native=with_kansas_native, variable_cpi=with_kansas_variable_cpi,
-        )
-        if with_kansas_receipt:
-            trial_end = native_risk.trial_end_age(native_risk.CONTROL, 'Inputs!$B$53') if with_kansas_stresses else None
-            kansas_market_receipt.configure(m, stress_end_age=trial_end, native=with_kansas_native,
-                                            variable_cpi=with_kansas_variable_cpi, social_security=with_kansas_social_security)
-        if with_kansas_variable_cpi:
-            if kansas_years is None:
-                raise ValueError('Kansas variable CPI requires a dated cash plan.')
-            kansas_variable_cpi.configure_trial_checks(m, kansas_years)
-        if with_kansas_social_security:
-            put('Tax_Tables', WORKBOOK_STATE_POLICY_SCHEMA_CELL, KANSAS_SOCIAL_SECURITY_PREVIEW_SCHEMA, 'note')
-            put('Risk_Data', 'Z2', KANSAS_SOCIAL_SECURITY_PREVIEW_SCHEMA, 'note')
-        if with_kansas_native:
-            kansas_market_workbook.configure(m, kansas_display, variable_cpi=with_kansas_variable_cpi)
-    elif with_kansas_preview:
-        kansas_annual_preview.configure(m, dated=with_kansas_dated, full_horizon=with_kansas_full_horizon,
-                                        brokerage=kansas_brokerage, social_security=with_kansas_invested_social)
     extra_sheets = []
     if ordered_inputs:
         put('Inputs', 'D136', 'TX' if options.test_ordered_state_catalog_runtime else 'FL')

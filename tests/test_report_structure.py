@@ -188,7 +188,7 @@ class ReportStructureTests(unittest.TestCase):
 
     def test_solver_guides_sit_past_every_candidate_column(self) -> None:
         """The solver guides' five columns start after every candidate, scratch and source column."""
-        logical = [*funding_search.columns(tax_policy, kansas_2027=True).values(),
+        logical = [*funding_search.columns(tax_policy).values(),
                    *funding_search.columns(tax_policy, table=True).values(),
                    get_column_letter(27 + len(tax_policy.EXTRA_HEADERS) + 3)]  # the conversion request
         last = max(column_index_from_string(funding_search.detail_column(column)) for column in logical)

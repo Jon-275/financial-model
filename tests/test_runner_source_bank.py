@@ -17,7 +17,7 @@ from openpyxl.utils.cell import column_index_from_string, coordinate_from_string
 from formula_sources import LocalSources, SourceBank, source_bank
 from funding_search import ROWS
 from package_macro import _runner_source
-from state_policy_runner import FIRST_YEAR_SOURCES, workbook_source_bank
+from state_policy_runner import workbook_source_bank
 
 ROOT = Path(__file__).resolve().parents[1]
 # Build modes whose runner keeps the released per-year refresh, with the package options that select it.
@@ -31,10 +31,6 @@ STAGED_RUNNERS: dict[str, dict[str, bool]] = {
     '--test-ordered-inputs-runtime': {'state_filing_preflight': True, 'ordered': True},
     '--test-ordered-state-catalog-runtime': {'state_catalog_preflight': True, 'ordered': True},
 }
-# The other runners calculate whole trials, so they hold no fixed source rows.
-FULL_CALCULATION_RUNNERS: tuple[dict[str, bool], ...] = (
-    {'kansas_market_preflight': True}, {'kansas_variable_cpi_preflight': True}, {'kansas_invested_preflight': True},
-)
 LINK = re.compile(r'\$BE\$(\d+)(?::\$[A-Z]+\$(\d+))?')
 
 
@@ -122,14 +118,6 @@ class RunnerSourceBankTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.assertLessEqual(formulas, calculated_columns(runner))
         self.assertIn(column_index_from_string('CD'), formulas)  # The last mode reads the state tax table.
-
-    def test_full_calculation_runners_hold_no_source_rows(self) -> None:
-        """Need no workbook bank where the runner recalculates the whole trial."""
-        for options in FULL_CALCULATION_RUNNERS:
-            with self.subTest(**options):
-                runner = _runner_source(False, None, **options)
-                self.assertNotIn(FIRST_YEAR_SOURCES, runner)
-                self.assertNotIn('firstSourceRow', runner)
 
     def test_packaging_reads_the_bank_from_the_workbook_formulas(self) -> None:
         """Read the same bank from a saved workbook as from the plan's cells."""
