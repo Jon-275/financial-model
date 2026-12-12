@@ -4,7 +4,7 @@ Use a fictional release and retain the workbook's **Start Here → Inputs → Su
 
 ## D2. First-use study (Canceled)
 
-The five-person study was canceled on November 28, 2026. No participant sessions remain planned. The staff checks, frozen v1.0.0 acquisition route, protocol and scorecard are historical preparation materials.
+The five-person study was canceled on November 28, 2026. No participant sessions remain planned. The staff checks, retired acquisition route, protocol and scorecard are historical preparation materials.
 
 ### Archived study protocol
 
@@ -12,7 +12,7 @@ Recruit five people who have never used the planner. Include at least two occasi
 
 **Invitation draft.** Would you be willing to spend 20 minutes trying a fictional retirement workbook? We’re testing how easy it is to compare scenarios in Excel. You’ll use made-up figures, and we won’t ask for personal financial information. Please tell us whether you can use desktop Excel and whether you’d like accessibility accommodations. Participation is optional.
 
-Prepare a checksum-verified copy of the [fictional release workbook](https://github.com/Jon-275/financial-model/releases/tag/v1.0.0) for each session. Leave **Example plan** active. Generate a separate shortfall workbook from the matching repository checkout. Confirm both workbooks and the answer key in desktop Excel before the sessions. Use the shortfall workbook for the deterministic interpretation probe and the release `.xlsm` for the main and risk tasks. [Fixture runner](../../tests/xlsx_acceptance.py)
+Prepare a checksum-verified copy of the fictional release workbook for each session. Leave **Example plan** active. Generate a separate shortfall workbook from the matching repository checkout. Confirm both workbooks and the answer key in desktop Excel before the sessions. Use the shortfall workbook for the deterministic interpretation probe and the release `.xlsm` for the main and risk tasks. [Fixture runner](../../tests/xlsx_acceptance.py)
 
 ```sh
 python3 tests/xlsx_acceptance.py workbook/retirement-model.xlsm tests/phase2-fixtures.json \
@@ -37,37 +37,11 @@ Use the same stopping point in the staff walkthrough and all five sessions. Ask 
 
 On November 25, 2026, Excel for Mac 16.115.26112215 reproduced both retirement answers and marked the saved risk stale after switching scenarios. The separate fixture showed the $100 spending shortfall at age 55 in 2027 and an ending portfolio of $1,300. Windows remains unverified.
 
-The moderator tabletop rehearsal tested a pass at the five-minute cutoff and an assisted completion during the eight-minute follow-up. On November 26, 2026, the live product page linked to the workbook published in the v1.0.0 release. The download matched the release checksum. [Public product page](https://jon-275.github.io/financial-model/) · [Release and checksums](https://github.com/Jon-275/financial-model/releases/tag/v1.0.0)
+The moderator tabletop rehearsal tested a pass at the five-minute cutoff and an assisted completion during the eight-minute follow-up. On November 26, 2026, the live product page linked to the workbook published in the v1.0.0 release. The download matched the release checksum. [Public product page](https://jon-275.github.io/financial-model/)
 
-### Freeze the acquisition route
+### Acquisition route (retired)
 
-Use the archived v1.0.0 product page and its pinned guides for all baseline sessions. These commands check out the exact released source and build the landing page. Guide links use the fixed v1.0.0-compatible revision whose downloads point to the v1.0.0 release. Leave the test site running on the participant's Mac for the session.
-
-```sh
-git worktree add --detach scratch/first-use-v1.0.0 6573e1e4bd86eb99bbce6678c6fdf9f575c2b681
-python3 scratch/first-use-v1.0.0/tools/build_site.py --output scratch/first-use-site
-python3 - <<'PYTHON'
-from pathlib import Path
-
-page = Path("scratch/first-use-site/index.html")
-repo = "https://github.com/Jon-275/financial-model"
-guide_revision = "e0eb4e6ab904512a7293f6196148b3538bc5990e"
-html = page.read_text(encoding="utf-8")
-html = html.replace(f"{repo}/blob/main/docs/", f"{repo}/blob/{guide_revision}/docs/")
-html = html.replace(f'{repo}/releases"', f'{repo}/releases/tag/v1.0.0"')
-page.write_text(html, encoding="utf-8")
-PYTHON
-(
-  cd scratch/first-use-site/downloads
-  printf '%s  %s\n' \
-    f5faea8318773c911800462d43488c5063dc20b9363f1121151454d5e8007af4 retirement-model.xlsm \
-    fb8a904de653e36f3b966f815a38087c81946889db56521ded3c87f517e1a2d9 retirement-plan-example.pdf \
-    | shasum -a 256 -c -
-)
-python3 -m http.server 8000 --bind 127.0.0.1 --directory scratch/first-use-site
-```
-
-Open `http://127.0.0.1:8000` for the baseline acquisition task. Stop setup if either checksum fails. Record that acquisition used a local snapshot. Check the live public URL separately and record any download failure or version difference. If the local route is unavailable, use the tagged release for the workbook tasks and mark the acquisition timing unavailable.
+The study froze an earlier product page and its guides for the baseline sessions. That route is retired and no longer reproducible, because the release it pointed to is not kept. Use the [live product page](https://jon-275.github.io/financial-model/) and the current [first-use guide](../getting-started.md) for any future session, and check the download against the current release checksum.
 
 The archived protocol called for a 20-minute native staff walkthrough with a moderator, note taker and stand-in outside the participant cohort, followed by five consented sessions. The scorecard below was prepared for those sessions.
 

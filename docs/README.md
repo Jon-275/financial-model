@@ -1,6 +1,6 @@
 # Documentation
 
-Use desktop Excel for Mac and keep a private `.xlsm` copy. Windows is unverified. [Download the workbook](https://github.com/Jon-275/financial-model/releases/tag/v1.7.0) · [Check state and filing options](model-guide.md#state-choices)
+Use desktop Excel for Mac and keep a private `.xlsm` copy. Windows is unverified. [Download the workbook](https://github.com/Jon-275/financial-model/releases/latest) · [Check state and filing options](model-guide.md#state-choices)
 
 ## Learn by doing
 

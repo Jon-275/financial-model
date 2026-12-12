@@ -98,7 +98,7 @@ states on identical inputs.
 
 ### December 1 integration evidence
 
-The shared dependency check merged. The checks below use fictional workbooks. Windows remains unverified. [Dependency check](https://github.com/Jon-275/financial-model/pull/182) · [Public release](https://github.com/Jon-275/financial-model/releases/tag/v1.5.0)
+The shared dependency check merged. The checks below use fictional workbooks. Windows remains unverified. [Dependency check](https://github.com/Jon-275/financial-model/pull/182)
 
 | State | Verified | Remaining release work |
 | --- | --- | --- |
