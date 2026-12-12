@@ -20,8 +20,9 @@ from check_workbook_commit import check_native_package
 from desktop_benchmark import digest, read_json, write_json
 from desktop_evidence import vba_identity
 import input_order
-from multi_state_native_acceptance import _completed_batch
+from multi_state_native_acceptance import _completed_batch, check_hidden_risk_results
 from native_excel_acceptance import positions, same_saved_value
+from native_filing_desktop_acceptance import compare_retained
 from risk_engine.paths import TrialOutcome
 from risk_engine.report import _representative_trials
 from xlsx_read import Cell, Workbook, q, scan_errors, sheet_parts
@@ -48,6 +49,10 @@ STRESSES = 33
 OUTCOMES = 2 * PAIRS + STRESSES
 EDITOR_SHEETS = ('Plan Inputs', 'Inputs', 'Asset_Allocation', 'Risk_Settings',
                  'Income_Targeting', 'Summary', 'Tax_Tables')
+# Before the measured run, Excel runs the case once with this scenario row raised by the step,
+# then restores it: the restore must withhold that result until the rerun completes.
+STALE_EDIT_ROW = 37  # Retirement annual spending
+STALE_EDIT_STEP = 1000
 SIMPLE_SHEET = re.compile(r"^'([A-Za-z_][A-Za-z0-9_.]*)'(?=!)")
 
 
@@ -325,6 +330,44 @@ def verified_fixture(bundle: Path, name: str) -> tuple[Path, dict]:
     return fixture, spec
 
 
+def stale_edit(fixture: Path, slot: int) -> tuple[str, int | float]:
+    """Return the selected scenario's Plan Inputs cell the stale check edits, and its staged value."""
+    address = input_order.ENTRIES[f'{"DEF"[slot - 1]}{STALE_EDIT_ROW}']
+    with Workbook(fixture) as book:
+        cell = book['Plan Inputs'][address]
+    if cell.formula is not None or type(cell.value) not in (int, float) or not isfinite(cell.value) or cell.value <= 0:
+        raise ValueError(f'Plan Inputs!{address} needs a positive literal amount for the stale check.')
+    return address, cell.value
+
+
+def verify_stale_transition(fixture: Path, slot: int, first: Path, stale: Path, saved: Path) -> None:
+    """Require the edited run, the withheld result after the restore and a rerun for the restored inputs."""
+    with Workbook(fixture) as book:
+        schema = book['Risk_Data']['Z2'].value
+    _completed_batch(first, schema=schema)
+    with Workbook(first) as before, Workbook(stale) as withheld, Workbook(saved) as after:
+        if withheld['Risk_Data']['Z1'].value != 'stale':
+            raise ValueError('Restoring the edited input did not mark the completed result stale.')
+        check_hidden_risk_results(before, withheld)
+        prior, rerun = before['Risk_Data'], after['Risk_Data']
+        if (rerun['Z7'].value <= prior['Z7'].value or rerun['Z8'].value == prior['Z8'].value
+                or withheld['Market_Paths']['BB3'].value != rerun['Z8'].value):
+            raise ValueError('The rerun does not belong to the restored inputs.')
+    compare_retained(first, stale)
+    address, value = stale_edit(fixture, slot)
+    for path in (first, stale):
+        if vba_identity(fixture) != vba_identity(path):
+            raise ValueError(f'The {path.name} save changed the embedded runner.')
+    with TemporaryDirectory() as temporary:
+        edited = Path(temporary) / 'edited.xlsm'
+        write_values(fixture, edited, {'Plan Inputs': {address: value + STALE_EDIT_STEP}})
+        verify_workbook_contents(edited, first)
+    verify_workbook_contents(fixture, stale)
+    for path in (first, stale):
+        with Workbook(path) as book:
+            scan_errors(book)
+
+
 def observations(before: str, reopened: str, name: str, slot: int, seed: int, ranked: tuple[int, ...]) -> None:
     """Verify before-close and reopened observations against the saved result."""
     if before != reopened:
@@ -511,8 +554,10 @@ def audit(bundle: Path, name: str) -> dict:
     if (directory / 'evidence.json').exists() or (directory / 'financial-audit.txt').exists():
         raise ValueError(f'{name} already has a recorded independent audit.')
     case, seed = spec['cases'][name], spec['seed']
+    first, stale = directory / 'first.xlsm', directory / 'stale.xlsm'
     native = read_json(directory / 'native.json')
-    if native.get('input_sha256') != digest(fixture) or native.get('saved_sha256') != digest(saved):
+    if any(native.get(f'{key}_sha256') != digest(path) for key, path in
+           (('input', fixture), ('first', first), ('stale', stale), ('saved', saved))):
         raise ValueError(f'{name}: the native session receipt does not identify these workbook bytes.')
     timing = native.get('seconds')
     if type(timing) not in (int, float) or not isfinite(timing) or timing <= 0 or not native.get('excel_build'):
@@ -522,6 +567,7 @@ def audit(bundle: Path, name: str) -> dict:
                           fixture_inputs=case_inputs(seed, name, case))
     observations(before.read_text(encoding='utf-8'), reopened.read_text(encoding='utf-8'),
                  name, case['slot'], seed, ranked)
+    verify_stale_transition(fixture, case['slot'], first, stale, saved)
     log = directory / 'financial-audit.txt'
     finance = run_comparison(bundle, directory, case['verify'], log)
     evidence = {'case': name, 'candidate_sha256': spec['candidate_sha256'], 'slot': case['slot'],
@@ -529,7 +575,7 @@ def audit(bundle: Path, name: str) -> dict:
                 'ranked_ids': list(ranked), 'seconds': timing, 'excel_build': native['excel_build'],
                 'independent': finance, 'spec_sha256': digest(bundle / 'spec.json'),
                 'artifact_sha256': {path.name: digest(path) for path in
-                                    (fixture, saved, before, reopened, log, directory / 'native.json')}}
+                                    (fixture, first, stale, saved, before, reopened, log, directory / 'native.json')}}
     write_json(directory / 'evidence.json', evidence)
     return evidence
 
@@ -553,8 +599,8 @@ def checked_matrix(bundle: Path) -> tuple[dict, list[dict]]:
         if any(receipt.get(key) != value for key, value in expected.items()):
             raise ValueError(f'{name}: the audit receipt differs from the approved matrix.')
         artifacts = receipt.get('artifact_sha256', {})
-        if (set(artifacts) != {'input.xlsm', 'reopened.xlsm', 'before.txt', 'reopened.txt',
-                               'financial-audit.txt', 'native.json'}
+        if (set(artifacts) != {'input.xlsm', 'first.xlsm', 'stale.xlsm', 'reopened.xlsm', 'before.txt',
+                               'reopened.txt', 'financial-audit.txt', 'native.json'}
                 or any(digest(directory / file) != sha for file, sha in artifacts.items())):
             raise ValueError(f'{name}: an audited artifact differs from the recorded bytes.')
         financial = independent_result((directory / 'financial-audit.txt').read_text(encoding='utf-8'))
@@ -569,6 +615,7 @@ def checked_matrix(bundle: Path) -> tuple[dict, list[dict]]:
                      name, case['slot'], spec['seed'], ranked)
         if receipt.get('ranked_ids') != list(ranked):
             raise ValueError(f'{name}: the audit receipt differs from the verified ranked histories.')
+        verify_stale_transition(fixture, case['slot'], directory / 'first.xlsm', directory / 'stale.xlsm', saved)
         records.append(receipt)
     if (len({r['excel_build'] for r in records}) != 1
             or len({r['artifact_sha256']['reopened.xlsm'] for r in records}) != len(CASES)):

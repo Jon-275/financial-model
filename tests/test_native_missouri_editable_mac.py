@@ -164,6 +164,8 @@ class FileExcel:
             return 'policy-unchanged|/Applications/Microsoft Excel.app'
         if action == 'select':
             self.profile, = args
+        if action == 'edit':
+            return 'edited|stale'
         if action == 'save':
             working.write_text('captured ' + ' '.join(self.calls))
         if action == 'inspect':

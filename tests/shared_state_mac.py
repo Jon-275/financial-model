@@ -13,42 +13,44 @@ from desktop_benchmark import digest, write_json
 from mac_funding_proof_driver import copy_new, discard_working_copy, excel_working_copy, same_process
 from missouri_editable_mac import MissouriMacExcel, live_observation
 from six_state_release_matrix import (
-    CASES, case_inputs, case_route, observations, verified_fixture, verify_batch,
+    CASES, STALE_EDIT_STEP, case_inputs, case_route, observations, stale_edit, verified_fixture,
+    verify_batch, verify_stale_transition,
 )
 
 
 def run_case(bundle: Path, name: str, excel: MissouriMacExcel) -> dict[str, str | float]:
-    """Record one fresh market batch and verify the observations against the saved file."""
+    """Run an edited batch, restore the input, rerun, and verify the stale state and the saved file."""
     if name not in CASES:
         raise ValueError('Choose a case from the twelve shared-state fixtures.')
     fixture, spec = verified_fixture(bundle.resolve(), name)
     directory = fixture.parent
-    saved = directory / 'reopened.xlsm'
+    first, stale, saved = (directory / filename for filename in ('first.xlsm', 'stale.xlsm', 'reopened.xlsm'))
     receipt = directory / 'native.json'
     before_path, after_path = (directory / filename for filename in ('before.txt', 'reopened.txt'))
-    if any(path.exists() or path.is_symlink() for path in (saved, receipt, before_path, after_path)):
+    if any(path.exists() or path.is_symlink() for path in (first, stale, saved, receipt, before_path, after_path)):
         raise ValueError('Use a fresh fixture directory for each Excel run.')
 
     state, filing = case_route(name)
     case, seed = spec['cases'][name], spec['seed']
     slot = case['slot']
+    address, staged = stale_edit(fixture, slot)
     source_hash = digest(fixture)
     previous_pid = excel.pid()
     working = excel_working_copy(f'{name}-session.xlsm')
     copy_new(fixture, working)
 
     @contextmanager
-    def opened_workbook(expected_hash: str, expected_pid: str | None) -> Iterator[tuple[str, str, Callable[[str], str]]]:
+    def opened_workbook(expected_hash: str, expected_pid: str | None) -> Iterator[tuple[str, str, Callable[..., str]]]:
         """Open and close the isolated copy and preserve any error from its run."""
         response = excel.call('open', working, expected_hash)
         pid = excel.pid()
         if pid is None:
             raise ValueError('Excel did not remain open for the native run.')
 
-        def invoke(operation: str) -> str:
+        def invoke(operation: str, *arguments: str) -> str:
             """Scope each call to the verified workbook and process."""
             same_process(excel, pid)
-            output = excel.call(operation, working)
+            output = excel.call(operation, working, *arguments)
             same_process(excel, pid)
             return output
 
@@ -72,6 +74,19 @@ def run_case(bundle: Path, name: str, excel: MissouriMacExcel) -> dict[str, str 
         build = excel.environment(Path(app), 'local Excel for Mac', 'not observed')['excel_build']
         if not isinstance(build, str) or not build:
             raise ValueError('Record the exact Excel build for the native matrix.')
+
+        def snapshot(path: Path) -> None:
+            """Save through Excel and keep a copy before changing anything else."""
+            invoke('save')
+            copy_new(working, path)
+
+        invoke('edit', address, str(staged + STALE_EDIT_STEP))
+        if invoke('run') != 'returned':
+            raise ValueError('Excel did not return from the edited market run.')
+        snapshot(first)
+        if invoke('edit', address, str(staged)) != 'edited|stale':
+            raise ValueError(f'Restoring Plan Inputs!{address} did not withhold the completed result as stale.')
+        snapshot(stale)
         started = perf_counter()
         returned = invoke('run')
         seconds = perf_counter() - started
@@ -80,8 +95,7 @@ def run_case(bundle: Path, name: str, excel: MissouriMacExcel) -> dict[str, str 
         before, before_summary = live_observation(invoke('inspect'), filing, seed, state=state, slot=slot)
         if not before_summary.startswith(('Base plan covers spending and taxes', 'First shortfall at age ')):
             raise ValueError('Summary does not show a current base projection.')
-        invoke('save')
-        copy_new(working, saved)
+        snapshot(saved)
     saved_hash = digest(saved)
 
     with opened_workbook(saved_hash, pid) as (reopen, _, invoke):
@@ -95,11 +109,13 @@ def run_case(bundle: Path, name: str, excel: MissouriMacExcel) -> dict[str, str 
     ranked = verify_batch(fixture, saved, state, filing, slot, seed,
                           fixture_inputs=case_inputs(seed, name, case))
     observations(before, after, name, slot, seed, ranked)
+    verify_stale_transition(fixture, slot, first, stale, saved)
 
     for path, report in ((before_path, before), (after_path, after)):
         with path.open('x', encoding='utf-8') as stream:
             stream.write(report)
-    native = {'input_sha256': source_hash, 'saved_sha256': saved_hash,
+    native = {'input_sha256': source_hash, 'first_sha256': digest(first), 'stale_sha256': digest(stale),
+              'saved_sha256': saved_hash,
               'platform': 'mac', 'excel_build': build, 'seconds': seconds, 'summary_observation': after_summary}
     write_json(receipt, native)
     discard_working_copy(working)

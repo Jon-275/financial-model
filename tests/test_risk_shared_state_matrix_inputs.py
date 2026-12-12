@@ -122,8 +122,8 @@ class MatchedMatrixInputsTests(TestCase):
                 result = {'outcomes': 2033, 'ranked_histories': 3, 'compared_fields': 50000,
                           'base_years': 43, 'base_compared_fields': 4200, 'return_tape_sha256': 'a' * 64,
                           'inflation_tape_sha256': ('c' if name == 'or-single' else 'b') * 64}
-                for file in ('reopened.xlsm', 'native.json'):
-                    (run / file).write_text(name, encoding='utf-8')
+                for file in ('first.xlsm', 'stale.xlsm', 'reopened.xlsm', 'native.json'):
+                    (run / file).write_text(f'{name} {file}', encoding='utf-8')
                 native = '\n'.join(map(str, (slot, state, profile, 1000, 2026, 'current', 'complete', 2033, 1, 2, 3))) + '\n'
                 for file in ('before.txt', 'reopened.txt'):
                     (run / file).write_text(native, encoding='utf-8')
@@ -137,9 +137,11 @@ class MatchedMatrixInputsTests(TestCase):
                 })
             with self.assertRaises(BadZipFile):
                 checked_matrix(bundle)
-            with patch('six_state_release_matrix.verify_batch', return_value=(1, 2, 3)):
+            with (patch('six_state_release_matrix.verify_batch', return_value=(1, 2, 3)),
+                  patch('six_state_release_matrix.verify_stale_transition') as transition):
                 with self.assertRaisesRegex(ValueError, 'Single.*different inflation tapes'):
                     checked_matrix(bundle)
+            self.assertEqual(transition.call_count, len(CASES))
 
     def test_compares_text_by_its_value_after_physical_reencoding(self) -> None:
         """Excel shared text and staged inline text represent the same entry."""
