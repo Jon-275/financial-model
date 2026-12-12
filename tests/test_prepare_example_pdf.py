@@ -115,10 +115,6 @@ class ExamplePdfTests(unittest.TestCase):
                                     ref.get_object()['/A']['/Scope'] == '/Column' for ref in kids(header)))
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class ReleasePdfTieTests(unittest.TestCase):
     """The PDF's plan content comes from the empty release and its market content from a run of it (R1)."""
 
@@ -180,3 +176,7 @@ class ReleasePdfTieTests(unittest.TestCase):
         first, second = 'Run 2026-12-12 12:29 • Prepared Dec 12, 2026', 'Run 2026-12-14 08:00 • Prepared Dec 14, 2026'
         self.assertEqual(words(first, volatile=True), words(second, volatile=True))
         self.assertNotEqual(words(first), words(second))
+
+
+if __name__ == '__main__':
+    unittest.main()
