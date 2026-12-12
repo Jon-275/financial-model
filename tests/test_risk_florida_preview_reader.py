@@ -1,34 +1,16 @@
 """Exercise the independent CA/FL preview admission and saved state assumptions."""
 
-from functools import cache
-from hashlib import sha256
-from io import BytesIO
-from pathlib import Path
-from subprocess import check_output
-from tempfile import TemporaryDirectory
 import unittest
-from zipfile import ZipFile
 
-from lxml import etree as E
 from openpyxl import Workbook
 
-from risk_engine.annual import AnnualModel
-from risk_engine.report import run_analysis
-from risk_engine.scenario import (
-    ScenarioError, _workbook_state_policy, load_scenario, validate_native_state_policy_format,
-)
+from risk_engine.scenario import ScenarioError, _workbook_state_policy, validate_native_state_policy_format
 from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY
-from xlsx_read import sheet_parts
-from xlsx_values import X, update_sheet
 
 
-_ROOT = Path(__file__).resolve().parents[1]
-_V4_RELEASE_COMMIT = 'a09b444cd62cff1906f77b86ec8584b6504ffb18'
-_V4_WORKBOOK_SHA256 = 'ea55c1c59b7e5bfb89510078af0802f29838fb4cabf44a03dacb936cc5c0208d'
 _STATE_SELECTOR = '=IFERROR(IF(ISBLANK(INDEX($D$136:$F$136,1,$B$4)),"",INDEX($D$136:$F$136,1,$B$4)),"")'
 _LOSS_SELECTOR = '=IF(EXACT(Inputs!$B$136,"CA"),INDEX($D128:$F128,1,$B$4),0)'
 _PREVIEW_STATUS = 'Saved market results are disabled in the Florida state pilot.'
-_STATE_OUTPUTS = ('AS', 'AT', 'AU', 'BX', 'BY', 'CC', 'CD')
 _MARKERS = {
     'A266': 'State tax workbook schema',
     'B266': 'workbook-state-policy-v2',
@@ -37,71 +19,6 @@ _MARKERS = {
     'A269': 'Florida state tax policy version',
     'B269': 'fl-individual-v1',
 }
-
-
-def _write_cached_formula(sheet: E._Element, address: str, formula: str, cache: str | int | float) -> None:
-    """Create or replace a formula with an explicit independent fixture cache."""
-    cell = sheet.find(f'.//{X}c[@r="{address}"]')
-    if cell is None:
-        update_sheet(sheet, {address: 0})
-        cell = sheet.find(f'.//{X}c[@r="{address}"]')
-    for part in list(cell):
-        cell.remove(part)
-    cell.set('t', 'str' if isinstance(cache, str) else 'n')
-    E.SubElement(cell, X + 'f').text = formula[1:]
-    E.SubElement(cell, X + 'v').text = str(cache)
-
-
-@cache
-def _florida_release_workbook() -> bytes:
-    """Keep v4 compatibility tests tied to the workbook shipped with that schema."""
-    workbook = check_output(['git', 'show', f'{_V4_RELEASE_COMMIT}:workbook/retirement-model.xlsm'], cwd=_ROOT)
-    if sha256(workbook).hexdigest() != _V4_WORKBOOK_SHA256:
-        raise AssertionError('The archived Florida workbook does not match its release checksum.')
-    return workbook
-
-
-def _write_preview(path: Path, *, state: str = 'FL', florida_opening_loss: float = 0.0) -> None:
-    """Create a reader fixture with edited caches and the tracked workbook's horizon."""
-    with ZipFile(BytesIO(_florida_release_workbook())) as original, ZipFile(path, 'x') as output:
-        parts = sheet_parts(original)
-        edits = {parts[name]: name for name in ('Inputs', 'Tax_Tables', 'Risk_Data', 'Market_Paths', 'Projection')}
-        for entry in original.infolist():
-            payload = original.read(entry)
-            if name := edits.get(entry.filename):
-                sheet = E.fromstring(payload)
-                if name == 'Inputs':
-                    update_sheet(sheet, {'A136': 'State tax jurisdiction', 'D136': state,
-                                         'E136': 'CA', 'F136': 'FL', 'D128': 12000})
-                    _write_cached_formula(sheet, 'B136', _STATE_SELECTOR, state)
-                    _write_cached_formula(sheet, 'B128', _LOSS_SELECTOR, 0 if state == 'FL' else 12000)
-                elif name == 'Tax_Tables':
-                    update_sheet(sheet, _MARKERS)
-                elif name == 'Risk_Data':
-                    update_sheet(sheet, {'Z2': 'retirement-risk-native-v4', 'Z6': None, 'Z7': None, 'Z8': None,
-                                         'Z9': None, 'Z10': None, 'Z11': None})
-                    _write_cached_formula(sheet, 'Z1', '=IF(Market_Paths!AL3<>"OK","invalid","missing")',
-                                          'invalid')
-                elif name == 'Market_Paths':
-                    for address in ('AL3', 'AL4', 'BB3'):
-                        cell = sheet.find(f'.//{X}c[@r="{address}"]')
-                        if cell is not None:
-                            for part in list(cell):
-                                cell.remove(part)
-                    update_sheet(sheet, {'AL3': _PREVIEW_STATUS, 'BB3': None})
-                    _write_cached_formula(sheet, 'AL4', '=Inputs!B129', 'OK')
-                else:
-                    for prefix in _STATE_OUTPUTS:
-                        for row in range(5, 131):
-                            value = sheet.find(f'.//{X}c[@r="{prefix}{row}"]/{X}v')
-                            if value is None or not value.text:
-                                continue
-                            if prefix == 'BY' and row == 5:
-                                value.text = str(florida_opening_loss if state == 'FL' else 12000)
-                            elif state == 'FL':
-                                value.text = '0'
-                payload = E.tostring(sheet, encoding='UTF-8', xml_declaration=True)
-            output.writestr(entry, payload)
 
 
 class FloridaPreviewReaderTests(unittest.TestCase):
@@ -201,36 +118,6 @@ class FloridaPreviewReaderTests(unittest.TestCase):
                             _workbook_state_policy(self.raw, self.saved, selected=1, allow_state_pilot=True)
                 finally:
                     view['Risk_Data'][address] = None
-
-    def test_load_uses_only_the_active_state_and_california_loss(self) -> None:
-        """Route the two preview copies into the annual engine without rewriting their inputs."""
-        with TemporaryDirectory() as directory:
-            root = Path(directory)
-            florida, california = root / 'fl.xlsx', root / 'ca.xlsx'
-            _write_preview(florida)
-            _write_preview(california, state='CA')
-            with self.assertRaisesRegex(ScenarioError, 'preview'):
-                load_scenario(florida)
-            fl = load_scenario(florida, allow_state_pilot=True)
-            ca = load_scenario(california, allow_state_pilot=True)
-        self.assertIs(AnnualModel(fl).tables.state_policy, FLORIDA_POLICY)
-        self.assertIs(ca.state_policy, CALIFORNIA_POLICY)
-        self.assertEqual((fl.inputs[128], fl.opening_projection['BY']), (0, 0))
-        self.assertEqual((ca.inputs[128], ca.opening_projection['BY']), (12000, 12000))
-        self.assertNotEqual(fl.digest, ca.digest)
-        for preview in (fl, ca):
-            self.assertTrue(preview.state_pilot)
-            with self.assertRaisesRegex(ValueError, 'Saved market results are disabled'):
-                run_analysis(preview, trials=1, seed=1, volatility=0, source_sha256='fixture',
-                             workbook_calculation='fixture')
-
-    def test_reject_florida_ledger_with_nonzero_opening_california_loss(self) -> None:
-        """Require an exact zero on the saved opening ledger for Florida."""
-        with TemporaryDirectory() as directory:
-            stale = Path(directory) / 'stale-florida.xlsx'
-            _write_preview(stale, florida_opening_loss=1e-9)
-            with self.assertRaisesRegex(ScenarioError, 'Projection!BY5'):
-                load_scenario(stale, allow_state_pilot=True)
 
 
 if __name__ == '__main__':

@@ -20,6 +20,7 @@ from state_policy import WORKBOOK_STATE_POLICY_SCHEMA_CELL
 import test_risk_kansas_dated_settlement as kansas
 from test_risk_ordered_state_catalog_preflight import OPTION as FOUR_STATE, build, calculate
 from xlsx_read import Workbook, col_letter
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 FIVE_STATE = '--test-ordered-five-state-preflight'
@@ -96,7 +97,7 @@ class SharedKansasCatalogTests(TestCase):
                 self.assertEqual(choices, ['"CA,FL,TX,OR,KS"'])
                 self.assertFalse(raw['State Details']['D17'].protection.locked)
                 self.assertTrue(raw['Inputs']['B156'].protection.locked)
-            with Workbook(kansas.ROOT / 'workbook' / 'retirement-model.xlsm') as released:
+            with Workbook(fresh_risk_workbook()) as released:
                 federal = {cell.coordinate: cell.value for row in released['Tax_Tables'].iter_rows()
                            for cell in row if type(cell.value) in (int, float)}
                 tables = TaxTables.from_cells(federal, state_policy=state_catalog.KANSAS_PREVIEW_POLICIES[-1])

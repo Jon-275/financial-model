@@ -155,16 +155,22 @@ def write_context(put: Callable[[str, str, str], None], tax_value: Callable[[str
             ('State policy catalog', 'Tax_Tables!$B$270'),
             ('State policy count', 'Tax_Tables!$B$271'),
         ))
-        policies = (state_catalog.KANSAS_PREVIEW_POLICIES if kansas else
-                    state_catalog.OREGON_POLICIES if shared_catalog else state_catalog.POLICIES)
-        addresses = (*state_catalog.POLICY_VERSION_CELLS, state_catalog.OREGON_VERSION_CELL) if shared_catalog else (
-            state_catalog.POLICY_VERSION_CELLS)
-        if kansas:
-            addresses += (state_catalog.KANSAS_VERSION_CELL,)
-        for policy, address in zip(policies, addresses, strict=True):
-            code = policy.jurisdiction
-            refs.extend(((f'State code {code}', f'"{code}"'),
-                         (f'State policy {code}', f'Tax_Tables!{absolute_coordinate(address)}')))
+        if shared_catalog:
+            policies = state_catalog.KANSAS_PREVIEW_POLICIES if kansas else state_catalog.OREGON_POLICIES
+            addresses = (*state_catalog.POLICY_VERSION_CELLS, state_catalog.OREGON_VERSION_CELL)
+            if kansas:
+                addresses += (state_catalog.KANSAS_VERSION_CELL,)
+            for policy, address in zip(policies, addresses, strict=True):
+                code = policy.jurisdiction
+                refs.extend(((f'State code {code}', f'"{code}"'),
+                             (f'State policy {code}', f'Tax_Tables!{absolute_coordinate(address)}')))
+        else:
+            # Each state's code and version are read from the shared state tax table.
+            for policy, code_cell, version_cell in zip(state_catalog.POLICIES, state_catalog.TABLE_CODE_CELLS,
+                                                       state_catalog.TABLE_VERSION_CELLS, strict=True):
+                code = policy.jurisdiction
+                refs.extend(((f'State code {code}', f'Tax_Tables!{absolute_coordinate(code_cell)}'),
+                             (f'State policy {code}', f'Tax_Tables!{absolute_coordinate(version_cell)}')))
     elif with_multi_state_runtime or with_state_filing_runtime:
         refs.append((WORKBOOK_FLORIDA_POLICY_VERSION_LABEL,
                      f'Tax_Tables!{absolute_coordinate(WORKBOOK_FLORIDA_POLICY_VERSION_CELL)}'))

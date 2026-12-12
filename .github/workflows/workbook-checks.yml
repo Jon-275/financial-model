@@ -21,7 +21,6 @@ concurrency:
 env:
   PYTHONDONTWRITEBYTECODE: '1'
   PYTHONPATH: tools
-  RISK_TEST_WORKBOOK: workbook/retirement-model.xlsm
 
 jobs:
   scope:
@@ -35,7 +34,7 @@ jobs:
       base_sha: ${{ steps.source.outputs.base_sha }}
       head_sha: ${{ steps.source.outputs.head_sha }}
       downloads: ${{ steps.source.outputs.downloads }}
-      focused_check: ${{ steps.gate_migration.outputs.verified || steps.matrix_tools.outputs.verified }}
+      focused_check: ${{ steps.gate_migration.outputs.verified }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,7 +80,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             printf '%s\n' 'route=full' >> "$GITHUB_OUTPUT"
           elif [[ "$GITHUB_BASE_REF" == integration/* ]]; then
-            # Integration PRs run three core jobs; the integration-to-main PR runs all 24.
+            # Integration PRs run four core jobs; the integration-to-main PR runs all 23.
             printf '%s\n' 'route=integration' >> "$GITHUB_OUTPUT"
           else
             old_workflow=$(git rev-parse "$PR_BASE_SHA:.github/workflows/workbook-checks.yml")
@@ -106,13 +105,703 @@ jobs:
           python -m unittest discover -s tests -p 'test_workbook_ci_scope.py'
           printf '%s\n' 'verified=gate-migration' >> "$GITHUB_OUTPUT"
 
-      - name: Install the matrix tooling dependencies
-        if: ${{ steps.classify.outputs.route == 'matrix-tools' }}
-        run: python -m pip install -r tools/requirements.txt
+  structure_and_reports:
+    needs: [scope, fresh_workbooks]
+    if: ${{ contains(fromJSON('["full", "integration"]'), needs.scope.outputs.route) }}
+    name: Workbook structure and reports
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Test Gemini review outcomes
+        run: node --test tests/gemini_review.test.mjs
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt pypdf==6.21.4 pdfplumber==0.11.9
+      - &download_fresh_workbooks
+        name: Download the current workbook builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fresh-workbooks
+          path: ${{ runner.temp }}/fresh-workbooks
+      - &use_fresh_workbooks
+        name: Use the current workbook builds in the standalone risk tests
+        run: |
+          printf 'RISK_FRESH_WORKBOOK=%s\nRISK_FRESH_ORDERED_WORKBOOK=%s\n' \
+            "$RUNNER_TEMP/fresh-workbooks/plain/retirement-model.xlsm" \
+            "$RUNNER_TEMP/fresh-workbooks/ordered/retirement-model.xlsm" >> "$GITHUB_ENV"
+      - name: Test workbook content privacy
+        run: |
+          python -m unittest discover -s tests -p 'test_workbook_privacy.py'
+          python -m unittest discover -s tests -p 'test_california_release_audit.py'
+      - name: Test workbook fixture and standalone script portability
+        run: |
+          python -m unittest discover -s tests -p 'test_xlsx_fixtures.py'
+          env -u PYTHONPATH python tests/test_native_capture_pairs.py
+          env -u PYTHONPATH python tests/test_macro_runner_contract.py
+          python -m unittest discover -s tests -p 'test_six_state_registry_native_dispatch.py'
+          python -m unittest discover -s tests -p 'test_six_state_release_matrix.py'
+      - name: Verify calculation order in the current workbook build
+        run: python tests/native_order_acceptance.py "$RISK_FRESH_WORKBOOK"
+      - name: Run financial, report and runner tests
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_*.py'
+          python -m unittest discover -s tests -p 'test_native_*.py'
+          python -m unittest discover -s tests -p 'test_shared_state_mac.py'
+          python -m unittest discover -s tests -p 'test_macro_runner_contract.py'
+          python -m unittest discover -s tests -p 'test_report_structure.py'
+          python -m unittest discover -s tests -p 'test_prepare_example_pdf.py'
+          python -m unittest discover -s tests -p 'test_decision_layout.py'
+          python -m unittest discover -s tests -p 'test_docs_and_glossary.py'
+          python -m unittest discover -s tests -p 'test_workbook_ci_scope.py'
+          python -m unittest discover -s tests -p 'test_workbook_ci_receipt.py'
+          python -m unittest discover -s tests -p 'test_workbook_protection.py'
 
-      - name: Check the matrix commands on a sealed workbook
-        id: matrix_tools
-        if: ${{ steps.classify.outputs.route == 'matrix-tools' }}
+  fresh_workbooks:
+    needs: scope
+    if: ${{ contains(fromJSON('["full", "integration"]'), needs.scope.outputs.route) }}
+    name: Current workbook builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Build the plain and ordered workbooks from this commit
+        run: |
+          PYTHON_BIN=python bash tools/build_model.sh workbook/build-template.xlsx \
+            "$RUNNER_TEMP/fresh-workbooks/plain/retirement-model.xlsm"
+          PYTHON_BIN=python bash tools/build_model.sh --ordered-inputs-candidate workbook/build-template.xlsx \
+            "$RUNNER_TEMP/fresh-workbooks/ordered/retirement-model.xlsm"
+      - name: Keep the builds for the standalone risk tests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fresh-workbooks
+          path: ${{ runner.temp }}/fresh-workbooks
+          if-no-files-found: error
+          retention-days: 1
+
+  # Keep the longer Calc checks within the existing job deadlines.
+  published_workbook_calc:
+    needs: [scope, fresh_workbooks]
+    if: ${{ contains(fromJSON('["full", "integration"]'), needs.scope.outputs.route) }}
+    name: Workbook calculations and report compatibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt pypdf==6.21.4 pdfplumber==0.11.9
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Verify market return formula precision in Calc
+        run: |
+          command -v soffice
+          python -m unittest discover -s tests -p 'test_native_return_precision_formulas.py'
+      - name: Check first shortfall reporting in Calc
+        run: python -m unittest discover -s tests -p 'test_first_shortfall_year.py'
+      - name: Reconcile the one-year separate-return workbook in Calc
+        run: |
+          command -v soffice
+          python -m unittest discover -s tests -p 'test_risk_mfs_workbook.py'
+      - name: Reconcile Texas annual workbooks in Calc
+        run: |
+          build_dir=$(mktemp -d "$RUNNER_TEMP/texas-preview.XXXXXXXX")
+          for mode in state-filing-preview texas-annual-preview; do
+            python tools/model_plan.py "--test-$mode" workbook/build-template.xlsx "$build_dir/$mode.json"
+            python tools/author_model.py "$build_dir/$mode.json" "$build_dir/$mode-authored.xlsx"
+            python tools/package_model.py workbook/build-template.xlsx "$build_dir/$mode.json" \
+              "$build_dir/$mode-authored.xlsx" "$build_dir/$mode.xlsx"
+          done
+          python tests/texas_annual_preview_acceptance.py \
+            "$build_dir/texas-annual-preview.xlsx" "$build_dir/state-filing-preview.xlsx"
+      - name: Reconcile guarded Missouri proposed draws and dated openings in Calc
+        run: python -m unittest discover -s tests -p 'test_risk_missouri_worksheet.py'
+      - name: Recalculate both prepared Missouri trial profiles in Calc
+        run: |
+          command -v soffice
+          PYTHONPATH=tools:tests python -m unittest \
+            test_risk_missouri_retirement_source_authorization.MissouriRetirementSourceAuthorizationTests.test_named_trials_match_the_independent_cash_results
+          PYTHONPATH=tools:tests python -m unittest test_risk_missouri_shared_capture.MissouriSharedCaptureCalculation
+      - name: Reprice prepared Missouri interval selections in Calc
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_missouri_interval_worksheet.py'
+          python -m unittest discover -s tests -p 'test_risk_missouri_shared_age65_donor.py'
+          python -m unittest discover -s tests -p 'test_risk_missouri_reusable_trial.py'
+          python -m unittest discover -s tests -p 'test_risk_missouri_later_cash_workbook.py'
+      - name: Verify survivor income and medical costs
+        run: |
+          python tests/single_profile_acceptance.py
+          python tests/single_native_profile_acceptance.py
+      - name: Verify market results and report formulas
+        run: |
+          python tests/report_formula_acceptance.py
+          python tests/native_integrity_acceptance.py
+
+  kansas_calc:
+    needs: [scope, fresh_workbooks]
+    if: ${{ needs.scope.outputs.route == 'full' }}
+    name: Kansas workbook calculations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile Kansas funding and annual workbooks in Calc
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_kansas_worksheet.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_annual_preview.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_dated_settlement.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_full_horizon.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_live_trial.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_market_receipt.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_social_security.py'
+
+  kansas_market_calc:
+    needs: [scope, fresh_workbooks]
+    if: ${{ needs.scope.outputs.route == 'full' }}
+    name: Kansas market stresses and native trials
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile Kansas market stresses and native trial cases in Calc
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_kansas_standard_stresses.py'
+          python -m unittest discover -s tests -p 'test_native_kansas_market.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_variable_cpi.py'
+          python -m unittest discover -s tests -p 'test_native_kansas_variable_cpi.py'
+
+  kansas_invested_calc:
+    needs: [scope, fresh_workbooks]
+    if: ${{ needs.scope.outputs.route == 'full' }}
+    name: Kansas brokerage and invested trial calculations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile Kansas brokerage and invested trial calculations in Calc
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_kansas_positive_brokerage.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_signed_brokerage.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_invested_live_trial.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_invested_stresses.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_invested_social_security.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_invested_benefit_trials.py'
+          python -m unittest discover -s tests -p 'test_native_kansas_invested_receipt.py'
+
+  kansas_shared_calc:
+    needs: [scope, fresh_workbooks]
+    if: ${{ needs.scope.outputs.route == 'full' }}
+    name: Shared Kansas calculations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Verify shared annual cash and fixed trials in Calc
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_shared_kansas_catalog.py'
+          python -m unittest discover -s tests -p 'test_risk_shared_kansas_live.py'
+          python -m unittest discover -s tests -p 'test_risk_shared_kansas_marketplace.py'
+          python -m unittest discover -s tests -p 'test_risk_shared_kansas_receipt.py'
+          python -m unittest discover -s tests -p 'test_risk_kansas_dated_savings_workbook.py'
+
+  kansas_shared_invested_calc:
+    needs: [scope, fresh_workbooks]
+    if: ${{ needs.scope.outputs.route == 'full' }}
+    name: Shared Kansas invested calculations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile shared Kansas invested brokerage in Calc
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_annual.py'
+          python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_trial.py'
+          python -m unittest discover -s tests -p 'test_risk_shared_kansas_nominal_wages.py'
+
+  kansas_shared_stress_calc:
+    needs: [scope, fresh_workbooks]
+    if: ${{ needs.scope.outputs.route == 'full' }}
+    name: Shared Kansas invested stresses (Single)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SHARED_KANSAS_STRESS_PROFILE: single
+    steps: &kansas_shared_stress_steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile shared Kansas invested stresses in Calc
+        env:
+          SHARED_KANSAS_STRESS_WORKERS: '2'
+        run: python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_stresses.py'
+      - name: Reconcile shared Kansas invested settlement in Calc
+        if: env.SHARED_KANSAS_STRESS_PROFILE == 'single'
+        run: python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_settlement.py'
+
+  kansas_shared_stress_joint_calc:
+    needs: [scope, fresh_workbooks]
+    if: ${{ needs.scope.outputs.route == 'full' }}
+    name: Shared Kansas invested stresses (Joint)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SHARED_KANSAS_STRESS_PROFILE: joint
+    steps: *kansas_shared_stress_steps
+
+  oregon_calc:
+    needs: [scope, fresh_workbooks]
+    if: ${{ needs.scope.outputs.route == 'full' }}
+    name: Oregon workbook calculations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile Oregon income and ACA candidate quotes in Calc
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_oregon_candidate_worksheet.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_quote.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_search.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_settlement.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_path.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_combined_ordered_intake.py'
+      - name: Reconcile the dated Oregon Marketplace worksheet in Calc
+        run: python -m unittest discover -s tests -p 'test_risk_oregon_dated_marketplace.py'
+
+  oregon_live_cash_calc:
+    needs: [scope, fresh_workbooks]
+    if: ${{ needs.scope.outputs.route == 'full' }}
+    name: Oregon live cash and confirmed inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile confirmed inputs and live Oregon spending in Calc
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_bound.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_live_spending.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_shared_exhaustive_search.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_shared_wide_prefix.py'
+
+  oregon_shared_cash_calc:
+    needs: [scope, fresh_workbooks]
+    if: ${{ needs.scope.outputs.route == 'full' }}
+    name: Oregon shared withdrawal and cash flow calculations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile shared Oregon withdrawal proofs and cash flow in Calc
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_oregon_shared_candidate_quote.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_shared_taxable_social_security.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_shared_probe_binding.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_shared_combined_route.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_shared_marketplace_cutoff.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_shared_market_trial.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_shared_marketplace_upper.py'
+
+  oregon_live_editor_calc:
+    needs: [scope, fresh_workbooks]
+    if: ${{ needs.scope.outputs.route == 'full' }}
+    name: Oregon live editor calculations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile Oregon annual, selected-trial and Medicare cash from the live editor
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_oregon_live_annual.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_live_trial.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_live_medicare_2029.py'
+
+  shared_cash_native_source_calc:
+    needs: [scope, fresh_workbooks]
+    if: ${{ needs.scope.outputs.route == 'full' }}
+    name: Shared Oregon and Kansas native source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile shared household cash and unmounted capture inputs
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_shared_cash_kansas_settlement.py'
+          python -m unittest discover -s tests -p 'test_risk_shared_cash_native_source.py'
+          python -m unittest discover -s tests -p 'test_private_six_state_stable_source.py'
+          python -m unittest discover -s tests -p 'test_risk_six_state_retirement_source.py'
+          python -m unittest discover -s tests -p 'test_shared_state_quote_authoring.py'
+          python -m unittest discover -s tests -p 'test_native_shared_retirement_writer.py'
+          python -m unittest discover -s tests -p 'test_native_missouri_receipt_recovery.py'
+
+  oregon_sampled_market_calc:
+    needs: [scope, fresh_workbooks]
+    if: ${{ needs.scope.outputs.route == 'full' }}
+    name: Oregon sampled-market calculations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile selected CPI and the guarded withdrawal search
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_comparison.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_automatic.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_combined_native_contract.py'
+
+  oregon_sampled_settlement_calc:
+    needs: [scope, fresh_workbooks]
+    if: ${{ needs.scope.outputs.route == 'full' }}
+    name: Oregon sampled cash settlement
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile common sampled trial cash and Medicare continuations
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_common.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_medicare.py' -k OregonCommonSampledMedicareTests
+
+  oregon_sampled_horizon_calc:
+    needs: [scope, fresh_workbooks]
+    if: ${{ needs.scope.outputs.route == 'full' }}
+    name: Oregon sampled retirement horizon
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile the retirement horizon
+        run: python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_medicare.py' -k OregonSampledMedicareHorizonTests
+
+  oregon_sampled_stress_calc:
+    needs: [scope, fresh_workbooks]
+    if: ${{ needs.scope.outputs.route == 'full' }}
+    name: Oregon sampled named stresses
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Reconcile each named stress
+        run: python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_medicare.py' -k OregonSampledMedicareStressTests
+
+  oregon_ordered_and_annual:
+    needs: [scope, fresh_workbooks]
+    if: ${{ needs.scope.outputs.route == 'full' }}
+    name: Oregon ordered and annual calculations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Verify ordered Oregon Marketplace worksheets in Calc
+        run: |
+          python -m unittest discover -s tests -p 'test_risk_oregon_ordered_marketplace.py'
+          python -m unittest discover -s tests -p 'test_risk_shared_oregon_marketplace.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_retirement_credit_worksheet.py'
+          python -m unittest discover -s tests -p 'test_risk_oregon_ira_credit_worksheet.py'
+      - name: Reconcile the Oregon annual workbook and withdrawal boundaries in Calc
+        run: |
+          build_dir=$(mktemp -d "$RUNNER_TEMP/oregon-preview.XXXXXXXX")
+          python tools/model_plan.py --test-oregon-annual-preview workbook/build-template.xlsx "$build_dir/plan.json"
+          python tools/author_model.py "$build_dir/plan.json" "$build_dir/authored.xlsx"
+          python tools/package_model.py workbook/build-template.xlsx "$build_dir/plan.json" \
+            "$build_dir/authored.xlsx" "$build_dir/oregon-preview.xlsx"
+          python tests/oregon_annual_preview_acceptance.py verify-calc "$build_dir/oregon-preview.xlsx"
+          python -m unittest discover -s tests -p 'test_risk_oregon_workbook_funding.py'
+
+  input_validation:
+    needs: [scope, fresh_workbooks]
+    if: ${{ needs.scope.outputs.route == 'full' }}
+    name: Workbook input validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Check input validation in Calc
+        run: |
+          python tests/input_validation_acceptance.py
+          python tests/irmaa_return_history_acceptance.py
+          python tests/native_filing_identity_acceptance.py
+          python tests/native_filing_bootstrap_acceptance.py
+
+  inputs_and_healthcare:
+    needs: [scope, fresh_workbooks]
+    if: ${{ needs.scope.outputs.route == 'full' }}
+    name: Workbook inputs and healthcare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - *download_fresh_workbooks
+      - *use_fresh_workbooks
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Verify ordered inputs in Calc
+        run: |
+          build_dir=$(mktemp -d "$RUNNER_TEMP/ordered-inputs.XXXXXXXX")
+          python tools/model_plan.py --test-ordered-inputs workbook/build-template.xlsx "$build_dir/plan.json"
+          python tools/author_model.py "$build_dir/plan.json" "$build_dir/authored.xlsx"
+          python tools/package_model.py workbook/build-template.xlsx "$build_dir/plan.json" \
+            "$build_dir/authored.xlsx" "$build_dir/ordered.xlsx"
+          python tests/ordered_inputs_acceptance.py "$build_dir/ordered.xlsx"
+      - name: Reconcile ordered Oregon worker hours and stress years in Calc
+        run: python -m unittest discover -s tests -p 'test_risk_oregon_ordered_preflight.py'
+      - name: Compare the four ordered state choices in Calc
+        run: python -m unittest discover -s tests -p 'test_risk_ordered_state_catalog_preflight.py'
+
+  release_workbook:
+    needs: scope
+    if: ${{ contains(fromJSON('["full", "integration"]'), needs.scope.outputs.route) }}
+    name: Release workbook
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      RELEASE_WORKBOOK: workbook/retirement-model.xlsm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Check the tracked workbook and its release receipt
+        run: python tools/check_workbook_commit.py --tracked
+      - name: Check the release workbook
+        run: python tests/model_acceptance.py --release "$RELEASE_WORKBOOK"
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt pypdf==6.21.4 pdfplumber==0.11.9
+      - name: Verify the embedded runner matches its published source
+        run: python -c 'import os; from package_macro import verify_released_project; verify_released_project(os.environ["RELEASE_WORKBOOK"])'
+      - name: Check the matrix commands on the release workbook
         shell: bash
         run: |
           PYTHONPATH=tools:tests python - <<'PY'
@@ -183,683 +872,32 @@ jobs:
               else:
                   raise SystemExit('Shared qualification accepted a formula in a frozen literal control.')
           PY
-          printf '%s\n' 'verified=matrix-tools' >> "$GITHUB_OUTPUT"
-
-  structure_and_reports:
-    needs: scope
-    if: ${{ contains(fromJSON('["full", "integration"]'), needs.scope.outputs.route) }}
-    name: Workbook structure and reports
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Restore the exact v1.5.0 compatibility fixture
-        run: bash .github/scripts/restore-ordered-workbook.sh
-      - name: Test Gemini review outcomes
-        run: node --test tests/gemini_review.test.mjs
-      - name: Test workbook content privacy
+      - name: Check protection and saved market paths
         run: |
-          python -m unittest discover -s tests -p 'test_workbook_privacy.py'
-          python -m unittest discover -s tests -p 'test_california_release_audit.py'
-      - name: Check tracked workbooks for private data
-        run: python tools/check_workbook_commit.py --tracked
-      - name: Check the published workbook
-        run: python tests/model_acceptance.py --release workbook/retirement-model.xlsm
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt pypdf==6.21.4 pdfplumber==0.11.9
-      - name: Test workbook fixture and standalone script portability
-        run: |
-          python -m unittest discover -s tests -p 'test_xlsx_fixtures.py'
-          env -u PYTHONPATH python tests/test_native_capture_pairs.py
-          env -u PYTHONPATH python tests/test_macro_runner_contract.py
-          python -m unittest discover -s tests -p 'test_six_state_registry_native_dispatch.py'
-          python -m unittest discover -s tests -p 'test_six_state_release_matrix.py'
-      - name: Verify the embedded runner matches its published source
-        run: python -c 'import os; from package_macro import verify_released_project; verify_released_project(os.environ["RISK_TEST_WORKBOOK"])'
-      - name: Verify the active workbook matches the public PDF
-        run: python tests/example_pdf_acceptance.py "$RISK_TEST_WORKBOOK" docs/examples/retirement-plan-example.pdf
-      - name: Verify calculation order in the v1.5.0 compatibility fixture
-        run: python tests/native_order_acceptance.py "$LEGACY_V150_WORKBOOK"
-      - name: Fetch pinned sources for workbook compatibility and benchmarks
-        run: >-
-          git fetch --no-tags --depth=1 origin
-          a09b444cd62cff1906f77b86ec8584b6504ffb18
-          0e36a087414103c9aa194ced069eb4d04f2da115
-      - name: Run financial, report and runner tests
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_*.py'
-          python -m unittest discover -s tests -p 'test_native_*.py'
-          python -m unittest discover -s tests -p 'test_shared_state_mac.py'
-          python -m unittest discover -s tests -p 'test_macro_runner_contract.py'
-          python -m unittest discover -s tests -p 'test_report_structure.py'
-          python -m unittest discover -s tests -p 'test_prepare_example_pdf.py'
-          python -m unittest discover -s tests -p 'test_decision_layout.py'
-          python -m unittest discover -s tests -p 'test_docs_and_glossary.py'
-          python -m unittest discover -s tests -p 'test_workbook_ci_scope.py'
-          python -m unittest discover -s tests -p 'test_workbook_ci_receipt.py'
-          python -m unittest discover -s tests -p 'test_workbook_protection.py'
-          python tests/workbook_protection_acceptance.py "$LEGACY_V150_WORKBOOK"
-
-  # Keep the longer Calc checks within the existing job deadlines.
-  published_workbook_calc:
-    needs: scope
-    if: ${{ contains(fromJSON('["full", "integration"]'), needs.scope.outputs.route) }}
-    name: Workbook calculations and report compatibility
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Restore the exact v1.5.0 compatibility fixture
-        run: bash .github/scripts/restore-ordered-workbook.sh
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt pypdf==6.21.4 pdfplumber==0.11.9
-      - name: Fetch the pinned workbook for v4 compatibility cases
-        run: git fetch --no-tags --depth=1 origin a09b444cd62cff1906f77b86ec8584b6504ffb18
+          python tests/workbook_protection_acceptance.py "$RELEASE_WORKBOOK"
+          python tests/native_capture_acceptance.py "$RELEASE_WORKBOOK" --codes pairs
       - name: Install LibreOffice Calc
         run: bash .github/scripts/install-calc.sh
-      - name: Verify market return formula precision in Calc
-        run: |
-          command -v soffice
-          python -m unittest discover -s tests -p 'test_native_return_precision_formulas.py'
-      - name: Check first shortfall reporting in Calc
-        run: python -m unittest discover -s tests -p 'test_first_shortfall_year.py'
-      - name: Reconcile the one-year separate-return workbook in Calc
-        run: |
-          command -v soffice
-          python -m unittest discover -s tests -p 'test_risk_mfs_workbook.py'
-      - name: Reconcile state and household choices in the release workbook
-        run: python tests/state_filing_preview_acceptance.py "$LEGACY_V150_WORKBOOK" --runtime
-      - name: Reconcile Texas annual workbooks in Calc
-        run: |
-          build_dir=$(mktemp -d "$RUNNER_TEMP/texas-preview.XXXXXXXX")
-          for mode in state-filing-preview texas-annual-preview; do
-            python tools/model_plan.py "--test-$mode" workbook/build-template.xlsx "$build_dir/$mode.json"
-            python tools/author_model.py "$build_dir/$mode.json" "$build_dir/$mode-authored.xlsx"
-            python tools/package_model.py workbook/build-template.xlsx "$build_dir/$mode.json" \
-              "$build_dir/$mode-authored.xlsx" "$build_dir/$mode.xlsx"
-          done
-          python tests/texas_annual_preview_acceptance.py \
-            "$build_dir/texas-annual-preview.xlsx" "$build_dir/state-filing-preview.xlsx"
-      - name: Reconcile guarded Missouri proposed draws and dated openings in Calc
-        run: python -m unittest discover -s tests -p 'test_risk_missouri_worksheet.py'
-      - name: Recalculate both prepared Missouri trial profiles in Calc
-        run: |
-          command -v soffice
-          PYTHONPATH=tools:tests python -m unittest \
-            test_risk_missouri_retirement_source_authorization.MissouriRetirementSourceAuthorizationTests.test_named_trials_match_the_independent_cash_results
-          PYTHONPATH=tools:tests python -m unittest test_risk_missouri_shared_capture.MissouriSharedCaptureCalculation
-      - name: Reprice prepared Missouri interval selections in Calc
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_missouri_interval_worksheet.py'
-          python -m unittest discover -s tests -p 'test_risk_missouri_shared_age65_donor.py'
-          python -m unittest discover -s tests -p 'test_risk_missouri_reusable_trial.py'
-          python -m unittest discover -s tests -p 'test_risk_missouri_later_cash_workbook.py'
-      - name: Verify survivor income and medical costs
-        run: |
-          python tests/survivor_floor_acceptance.py "$LEGACY_V150_WORKBOOK"
-          python tests/single_profile_acceptance.py
-          python tests/single_native_profile_acceptance.py
-      - name: Verify market results and report formulas
-        run: |
-          python tests/report_formula_acceptance.py
-          python tests/native_integrity_acceptance.py
-          python tests/native_closing_acceptance.py "$LEGACY_V150_WORKBOOK"
-          python tests/native_flexible_policy_acceptance.py "$LEGACY_V150_WORKBOOK"
-          python tests/native_capture_acceptance.py "$LEGACY_V150_WORKBOOK" --codes pairs
-          python tests/native_capture_acceptance.py "$LEGACY_V150_WORKBOOK" --codes 1,1001,2205
-
-  kansas_calc:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Kansas workbook calculations
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile Kansas funding and annual workbooks in Calc
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_kansas_worksheet.py'
-          python -m unittest discover -s tests -p 'test_risk_kansas_annual_preview.py'
-          python -m unittest discover -s tests -p 'test_risk_kansas_dated_settlement.py'
-          python -m unittest discover -s tests -p 'test_risk_kansas_full_horizon.py'
-          python -m unittest discover -s tests -p 'test_risk_kansas_live_trial.py'
-          python -m unittest discover -s tests -p 'test_risk_kansas_market_receipt.py'
-          python -m unittest discover -s tests -p 'test_risk_kansas_social_security.py'
-
-  kansas_market_calc:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Kansas market stresses and native trials
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile Kansas market stresses and native trial cases in Calc
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_kansas_standard_stresses.py'
-          python -m unittest discover -s tests -p 'test_native_kansas_market.py'
-          python -m unittest discover -s tests -p 'test_risk_kansas_variable_cpi.py'
-          python -m unittest discover -s tests -p 'test_native_kansas_variable_cpi.py'
-
-  kansas_invested_calc:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Kansas brokerage and invested trial calculations
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile Kansas brokerage and invested trial calculations in Calc
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_kansas_positive_brokerage.py'
-          python -m unittest discover -s tests -p 'test_risk_kansas_signed_brokerage.py'
-          python -m unittest discover -s tests -p 'test_risk_kansas_invested_live_trial.py'
-          python -m unittest discover -s tests -p 'test_risk_kansas_invested_stresses.py'
-          python -m unittest discover -s tests -p 'test_risk_kansas_invested_social_security.py'
-          python -m unittest discover -s tests -p 'test_risk_kansas_invested_benefit_trials.py'
-          python -m unittest discover -s tests -p 'test_native_kansas_invested_receipt.py'
-
-  kansas_shared_calc:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Shared Kansas calculations
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Verify shared annual cash and fixed trials in Calc
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_shared_kansas_catalog.py'
-          python -m unittest discover -s tests -p 'test_risk_shared_kansas_live.py'
-          python -m unittest discover -s tests -p 'test_risk_shared_kansas_marketplace.py'
-          python -m unittest discover -s tests -p 'test_risk_shared_kansas_receipt.py'
-          python -m unittest discover -s tests -p 'test_risk_kansas_dated_savings_workbook.py'
-
-  kansas_shared_invested_calc:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Shared Kansas invested calculations
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile shared Kansas invested brokerage in Calc
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_annual.py'
-          python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_trial.py'
-          python -m unittest discover -s tests -p 'test_risk_shared_kansas_nominal_wages.py'
-
-  kansas_shared_stress_calc:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Shared Kansas invested stresses (Single)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      SHARED_KANSAS_STRESS_PROFILE: single
-    steps: &kansas_shared_stress_steps
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile shared Kansas invested stresses in Calc
+      - name: Recalculate fixed, flexible and stress trials in Calc
+        run: python tests/native_capture_acceptance.py "$RELEASE_WORKBOOK" --codes 1,1001,2205
+      - name: Recalculate each state's payroll charges in Calc
         env:
-          SHARED_KANSAS_STRESS_WORKERS: '2'
-        run: python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_stresses.py'
-      - name: Reconcile shared Kansas invested settlement in Calc
-        if: env.SHARED_KANSAS_STRESS_PROFILE == 'single'
-        run: python -m unittest discover -s tests -p 'test_risk_shared_kansas_invested_settlement.py'
-
-  kansas_shared_stress_joint_calc:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Shared Kansas invested stresses (Joint)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      SHARED_KANSAS_STRESS_PROFILE: joint
-    steps: *kansas_shared_stress_steps
-
-  oregon_calc:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Oregon workbook calculations
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile Oregon income and ACA candidate quotes in Calc
+          R1_RECALCULATE: '1'
+        run: python -m unittest discover -s tests -p 'test_state_payroll.py'
+      - name: Reconcile funding controls and balances in Calc
         run: |
-          python -m unittest discover -s tests -p 'test_risk_oregon_candidate_worksheet.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_quote.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_search.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_settlement.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_path.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_combined_ordered_intake.py'
-      - name: Reconcile the dated Oregon Marketplace worksheet in Calc
-        run: python -m unittest discover -s tests -p 'test_risk_oregon_dated_marketplace.py'
-
-  oregon_live_cash_calc:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Oregon live cash and confirmed inputs
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile confirmed inputs and live Oregon spending in Calc
+          python tests/native_flexible_policy_acceptance.py "$RELEASE_WORKBOOK"
+          python tests/native_closing_acceptance.py "$RELEASE_WORKBOOK" --detailed-status
+      - name: Reconcile state, filing, readiness and spending in Calc
         run: |
-          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_bound.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_combined_credit_live_spending.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_shared_exhaustive_search.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_shared_wide_prefix.py'
-
-  oregon_shared_cash_calc:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Oregon shared withdrawal and cash flow calculations
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile shared Oregon withdrawal proofs and cash flow in Calc
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_oregon_shared_candidate_quote.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_shared_taxable_social_security.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_shared_probe_binding.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_shared_combined_route.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_shared_marketplace_cutoff.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_shared_market_trial.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_shared_marketplace_upper.py'
-
-  oregon_live_editor_calc:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Oregon live editor calculations
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile Oregon annual, selected-trial and Medicare cash from the live editor
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_oregon_live_annual.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_live_trial.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_live_medicare_2029.py'
-
-  shared_cash_native_source_calc:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Shared Oregon and Kansas native source
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile shared household cash and unmounted capture inputs
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_shared_cash_kansas_settlement.py'
-          python -m unittest discover -s tests -p 'test_risk_shared_cash_native_source.py'
-          python -m unittest discover -s tests -p 'test_private_six_state_stable_source.py'
-          python -m unittest discover -s tests -p 'test_risk_six_state_retirement_source.py'
-          python -m unittest discover -s tests -p 'test_shared_state_quote_authoring.py'
-          python -m unittest discover -s tests -p 'test_native_shared_retirement_writer.py'
-          python -m unittest discover -s tests -p 'test_native_missouri_receipt_recovery.py'
-
-  oregon_sampled_market_calc:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Oregon sampled-market calculations
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile selected CPI and the guarded withdrawal search
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_comparison.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_automatic.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_combined_native_contract.py'
-
-  oregon_sampled_settlement_calc:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Oregon sampled cash settlement
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile common sampled trial cash and Medicare continuations
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_common.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_medicare.py' -k OregonCommonSampledMedicareTests
-
-  oregon_sampled_horizon_calc:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Oregon sampled retirement horizon
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile the retirement horizon
-        run: python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_medicare.py' -k OregonSampledMedicareHorizonTests
-
-  oregon_sampled_stress_calc:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Oregon sampled named stresses
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile each named stress
-        run: python -m unittest discover -s tests -p 'test_risk_oregon_sampled_cpi_medicare.py' -k OregonSampledMedicareStressTests
-
-  oregon_ordered_and_annual:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Oregon ordered and annual calculations
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Verify ordered Oregon Marketplace worksheets in Calc
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_oregon_ordered_marketplace.py'
-          python -m unittest discover -s tests -p 'test_risk_shared_oregon_marketplace.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_retirement_credit_worksheet.py'
-          python -m unittest discover -s tests -p 'test_risk_oregon_ira_credit_worksheet.py'
-      - name: Reconcile the Oregon annual workbook and withdrawal boundaries in Calc
-        run: |
-          build_dir=$(mktemp -d "$RUNNER_TEMP/oregon-preview.XXXXXXXX")
-          python tools/model_plan.py --test-oregon-annual-preview workbook/build-template.xlsx "$build_dir/plan.json"
-          python tools/author_model.py "$build_dir/plan.json" "$build_dir/authored.xlsx"
-          python tools/package_model.py workbook/build-template.xlsx "$build_dir/plan.json" \
-            "$build_dir/authored.xlsx" "$build_dir/oregon-preview.xlsx"
-          python tests/oregon_annual_preview_acceptance.py verify-calc "$build_dir/oregon-preview.xlsx"
-          python -m unittest discover -s tests -p 'test_risk_oregon_workbook_funding.py'
-
-  input_validation:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Workbook input validation
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Restore the exact v1.5.0 workbook for compatibility tests
-        run: bash .github/scripts/restore-ordered-workbook.sh
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Check input validation in Calc
-        run: |
-          python tests/input_validation_acceptance.py
-          python tests/phase_readiness_acceptance.py "$LEGACY_V150_WORKBOOK"
-          python tests/irmaa_return_history_acceptance.py
-          python tests/native_filing_identity_acceptance.py
-          python tests/native_filing_bootstrap_acceptance.py
-
-  inputs_and_healthcare:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Workbook inputs and healthcare
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Restore the exact v1.5.0 workbook for compatibility tests
-        run: bash .github/scripts/restore-ordered-workbook.sh
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Verify ordered inputs in Calc
-        run: |
-          build_dir=$(mktemp -d "$RUNNER_TEMP/ordered-inputs.XXXXXXXX")
-          python tools/model_plan.py --test-ordered-inputs workbook/build-template.xlsx "$build_dir/plan.json"
-          python tools/author_model.py "$build_dir/plan.json" "$build_dir/authored.xlsx"
-          python tools/package_model.py workbook/build-template.xlsx "$build_dir/plan.json" \
-            "$build_dir/authored.xlsx" "$build_dir/ordered.xlsx"
-          python tests/ordered_inputs_acceptance.py "$build_dir/ordered.xlsx"
-      - name: Verify Marketplace credits under variable inflation
-        run: python tests/aca_inflation_acceptance.py "$LEGACY_V150_WORKBOOK"
-      - name: Reconcile ordered Oregon worker hours and stress years in Calc
-        run: python -m unittest discover -s tests -p 'test_risk_oregon_ordered_preflight.py'
-      - name: Compare the four ordered state choices in Calc
-        run: python -m unittest discover -s tests -p 'test_risk_ordered_state_catalog_preflight.py'
-
-  one_time_expenses:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Workbook one-time expenses
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Restore the exact v1.5.0 workbook for compatibility tests
-        run: bash .github/scripts/restore-ordered-workbook.sh
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Verify one-time expenses in market trials
-        run: python tests/one_time_expense_acceptance.py "$LEGACY_V150_WORKBOOK"
-
-  scenarios:
-    needs: scope
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Workbook representative scenarios
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Restore the exact v1.5.0 workbook for compatibility tests
-        run: bash .github/scripts/restore-ordered-workbook.sh
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
+          python tests/state_filing_preview_acceptance.py "$RELEASE_WORKBOOK" --runtime
+          python tests/survivor_floor_acceptance.py "$RELEASE_WORKBOOK"
+          python tests/phase_readiness_acceptance.py "$RELEASE_WORKBOOK"
+          python tests/aca_inflation_acceptance.py "$RELEASE_WORKBOOK"
+          python tests/one_time_expense_acceptance.py "$RELEASE_WORKBOOK"
       - name: Recalculate representative scenarios
-        env:
-          TEST_ARCHIVED_REPRESENTATIVE_WORKBOOK: '1'
-        run: &representative_workbook_checks |
-          workbook="$RISK_TEST_WORKBOOK"
-          if [[ "${TEST_ARCHIVED_REPRESENTATIVE_WORKBOOK:-}" == 1 ]]; then
-            workbook="${LEGACY_V150_WORKBOOK:?Restore the pinned archive}"
-          fi
+        run: |
+          workbook="$RELEASE_WORKBOOK"
           python tests/xlsx_acceptance.py "$workbook" tests/phase2-fixtures.json --compact --ledger \
             --case full_horizon_to125_dashboard \
             --case late_shortfall_reaches_dashboard \
@@ -883,51 +921,14 @@ jobs:
             --case social_security_does_not_fall_after_claim_during_deflation \
             --case existing_social_security_benefit_keeps_its_opening_level
           python tests/xlsx_acceptance.py "$workbook" tests/phase3-fixtures.json --compact --ledger
-      - name: Recalculate active representative scenarios
-        run: *representative_workbook_checks
-      - name: Check the active scenario selector
+      - name: Check the scenario selector
         run: |
-          python tests/xlsx_acceptance.py "$RISK_TEST_WORKBOOK" tests/phase2-fixtures.json --compact --ledger --jobs 1 \
+          python tests/xlsx_acceptance.py "$RELEASE_WORKBOOK" tests/phase2-fixtures.json --compact --ledger --jobs 1 \
             --case scenario_selector_uses_active_cash_controls
-
-  six_state_active:
-    needs: scope
-    if: ${{ contains(fromJSON('["full", "integration"]'), needs.scope.outputs.route) }}
-    name: Active six-state workbook
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Check the active editor, VBA order and saved market paths
-        run: |
-          python tests/six_state_workbook_acceptance.py "$RISK_TEST_WORKBOOK"
-          python tests/workbook_protection_acceptance.py "$RISK_TEST_WORKBOOK"
-          python tests/native_capture_acceptance.py "$RISK_TEST_WORKBOOK" --codes pairs
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Recalculate active fixed, flexible and stress trials in Calc
-        run: python tests/native_capture_acceptance.py "$RISK_TEST_WORKBOOK" --codes 1,1001,2205
-      - name: Reconcile active funding controls and balances in Calc
-        run: |
-          python tests/native_flexible_policy_acceptance.py "$RISK_TEST_WORKBOOK"
-          python tests/native_closing_acceptance.py "$RISK_TEST_WORKBOOK"
-      - name: Reconcile active state, filing, readiness and spending in Calc
-        run: |
-          python tests/state_filing_preview_acceptance.py "$RISK_TEST_WORKBOOK" --runtime
-          python tests/survivor_floor_acceptance.py "$RISK_TEST_WORKBOOK"
-          python tests/phase_readiness_acceptance.py "$RISK_TEST_WORKBOOK"
-          python tests/aca_inflation_acceptance.py "$RISK_TEST_WORKBOOK"
-          python tests/one_time_expense_acceptance.py "$RISK_TEST_WORKBOOK"
-      - name: Compare released CA, FL, TX and KS figures with the recorded baseline
+      - name: Compare the six states' released figures with the recorded baseline
         run: python -m unittest discover -s tests -p 'test_shared_state_baseline.py'
+      - name: Verify the release workbook matches the public PDF
+        run: python tests/example_pdf_acceptance.py "$RELEASE_WORKBOOK" docs/examples/retirement-plan-example.pdf
 
   workbook:
     # Keep these check names stable for the branch rulesets. Integration PRs use their own
@@ -935,8 +936,10 @@ jobs:
     name: ${{ github.event_name != 'pull_request' && 'Release workbook qualification' || (startsWith(github.base_ref, 'integration/') && 'Integration workbook checks' || 'Workbook checks') }}
     needs:
       - scope
+      - fresh_workbooks
       - structure_and_reports
       - published_workbook_calc
+      - release_workbook
       - kansas_calc
       - kansas_market_calc
       - kansas_invested_calc
@@ -956,9 +959,6 @@ jobs:
       - oregon_ordered_and_annual
       - inputs_and_healthcare
       - input_validation
-      - one_time_expenses
-      - scenarios
-      - six_state_active
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -992,7 +992,7 @@ jobs:
               and (if $event == "pull_request" then
                      (.scope.outputs.base_sha | is_sha) and (.scope.outputs.head_sha | is_sha)
                    else $event == "workflow_dispatch" and $route == "full" end)
-              and ($jobs | length) == 24
+              and ($jobs | length) == 23
               and if $route == "docs" then ($source.focused_check // "") == ""
                         and all($jobs[]; .result == "skipped")
                   elif $route == "matrix-tools" or $route == "gate-migration" then
@@ -1003,8 +1003,8 @@ jobs:
                   elif $route == "integration" then $event == "pull_request"
                         and ($source.focused_check // "") == ""
                         and all($jobs | to_entries[];
-                              if .key == "structure_and_reports" or .key == "published_workbook_calc"
-                                 or .key == "six_state_active"
+                              if .key == "fresh_workbooks" or .key == "structure_and_reports"
+                                 or .key == "published_workbook_calc" or .key == "release_workbook"
                               then .value.result == "success" else .value.result == "skipped" end)
                   else false end
           ' <<< "$CHECK_RESULTS" > /dev/null; then

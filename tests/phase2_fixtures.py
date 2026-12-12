@@ -57,7 +57,7 @@ PUBLISHED=[
                  out('Projection!CG8',1),survives('YES'))),
     case('published_2027_federal_and_2026_california_floors',{'D52':133200},
         {'Tax_Tables':{'B219':1,**{f'B{r}':v for r,v in enumerate((.10,.12,.22,.24,.32,.35,.37),6)},
-                       **{f'B{r}':v for r,v in enumerate((.01,.02,.04,.06,.08,.093,.103,.113,.123),30)}}},
+                       **{f'B{r}':v for r,v in enumerate((.01,.02,.04,.06,.08,.093,.103,.113,.123),160)}}},
         checks=(*by_age(55,AL=33200,AM=100000,AN=11488,AS=121400,AT=3986.24),survives('YES'))),
     case('published_2027_payroll_cap_by_earner',{'D10':56,'D11':2,'D12':300000,'D126':.9},
         {'Tax_Tables':{'B219':1,'B50':.062,'B52':.0145,'B53':.009}},

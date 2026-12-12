@@ -1,7 +1,6 @@
 """Verify Kansas schedule provenance and its independent annual funding inputs."""
 
 from dataclasses import replace
-from pathlib import Path
 import unittest
 
 from risk_engine.funding import FundingInputs, solve_funding
@@ -13,13 +12,14 @@ from state_policy import (
 )
 from test_risk_kansas_candidate import WAGES
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 class KansasPlanningYearsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Read the same federal tables as the combined workbook."""
-        source = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
+        source = fresh_risk_workbook()
         with Workbook(source) as workbook:
             cls.cells = {cell.coordinate: cell.value for row in workbook['Tax_Tables'].iter_rows()
                          for cell in row if type(cell.value) in (int, float)}

@@ -39,9 +39,13 @@ SLOTS: dict[str, str] = {
     'exemption_credit': 'CaExemptionCredit',
     'income_tax': 'AT',
     'closing_state_loss': 'ClosingCaLoss',
+    'state_deduction': 'StateDeduction',
+    'federal_tax_subtraction': 'FederalTaxSubtraction',
+    'tax_before_credit': 'TaxBeforeCredit',
 }
 NOT_SLOTTED: dict[str, str] = {
-    'payroll': 'SDI is the same for every candidate, so the payroll formula posts it outside the candidate rows.',
+    'payroll': 'Employee state payroll is the same for every candidate, so Projection AU posts it outside the '
+               'candidate rows.',
     'kansas': 'The Kansas return detail is a Python audit record with no candidate column.',
 }
 
@@ -50,6 +54,11 @@ DISPATCH_ORDER: tuple[str, ...] = ('CA', 'FL', 'TX', 'KS', 'OR', 'MO')
 
 MAX_FORMULA_LENGTH = 6_000
 MAX_NESTING = 64
+# A quote that reads the shared state tax table keeps each return step and each of the
+# year's state amounts short enough to read: the compiler checks them in every build mode.
+STEP_KEYS = ('CaAgi', 'StateDeduction', 'FederalTaxSubtraction', 'AS', 'TaxBeforeCredit', 'CaExemptionCredit', 'AT')
+MAX_STEP_LENGTH = 1_500
+MAX_AMOUNT_LENGTH = 400
 
 
 def jurisdiction_index(jurisdiction: str) -> str:
@@ -93,10 +102,10 @@ def nesting_depth(formula: str) -> int:
     return deepest
 
 
-def check_formula_limits(key: str, formula: str) -> None:
-    """Refuse a candidate formula longer than 6,000 characters or nested over 64 levels."""
-    if len(formula) > MAX_FORMULA_LENGTH:
+def check_formula_limits(key: str, formula: str, limit: int = MAX_FORMULA_LENGTH) -> None:
+    """Refuse a candidate formula longer than ``limit`` (6,000) characters or nested over 64 levels."""
+    if len(formula) > limit:
         raise ValueError(f'The {key} candidate formula has {len(formula):,} characters; '
-                         f'the limit is {MAX_FORMULA_LENGTH:,}. Give the state a dedicated slot.')
+                         f'the limit is {limit:,}. Give the state a dedicated slot.')
     if (depth := nesting_depth(formula)) > MAX_NESTING:
         raise ValueError(f'The {key} candidate formula nests {depth} levels; the limit is {MAX_NESTING}.')

@@ -20,18 +20,19 @@ development notes runs the documentation tests under the required
 `Workbook checks` result. Local links, glossary terms, and the workbook
 example are checked. Workbook code, tests, workflows, release files, and
 other changes run all 24 workbook jobs on the verified test merge.
-A pull request into an `integration/<version>` branch runs only the three
-core jobs: workbook structure and reports, the published workbook
-calculations, and the active six-state workbook. Their result is named
+A pull request into an `integration/<version>` branch runs only the four
+core jobs: the current workbook builds, workbook structure and reports, the
+published workbook calculations, and the active six-state workbook. Their result is named
 `Integration workbook checks`, so a pull request retargeted to `main` has
 no passing `Workbook checks` until a new run. The pull request that
 merges the integration branch into `main` runs all 24.
 A checkout that fails to match the GitHub event fails the required
 result before any of the full workbook jobs start.
 
-The active six-state job also compares the released California, Florida,
-Texas and Kansas annual figures with the baseline in
-`tests/golden/shared_state_v170/`. It rebuilds the release source,
+The shared-state baseline test compares the released California, Florida,
+Texas, Kansas, Oregon and Missouri annual figures with the baseline in
+`tests/golden/shared_state_v170/`. It rebuilds the release source (the plain
+six-state engine),
 recalculates scenario slot 3 for each state and filing profile in Calc,
 and names every cell that moved by more than the greater of $0.0000001
 and 8 units in the last place. The baseline is a regression check, not
@@ -912,9 +913,7 @@ python3 tests/model_acceptance.py --release "$workbook"
 RISK_TEST_WORKBOOK="$workbook" PYTHONPATH=tools python3 -m unittest discover -s tests -p 'test_*.py'
 ```
 
-Standalone Python risk tests use the pinned v1.5.0 workbook. The workbook CI separately runs the active six-state editor and checks its saved Excel results.
-
-The v4 compatibility tests load the workbook from the pinned v1.2.0 release commit and check its hash. For a shallow clone, run `git fetch --no-tags --depth=1 origin a09b444cd62cff1906f77b86ec8584b6504ffb18` first.
+Standalone Python risk tests read a workbook built from the current source. They build it once per run with `tools/build_model.sh`, which needs LibreOffice, or use the build named by `RISK_FRESH_WORKBOOK`. The workbook CI separately runs the active six-state editor and checks its saved Excel results.
 
 GitHub recalculates sample plans in LibreOffice and compares them with expected results. A failure lists the command and case. Follow the separate annual review for tax changes. [Workbook checks workflow](../.github/workflows/workbook-checks.yml) · [Annual tax review](../docs/annual-tax-review.md)
 

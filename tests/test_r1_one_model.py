@@ -15,20 +15,20 @@ from unittest import TestCase, expectedFailure, skipUnless
 
 from pyopenvba import ExcelFile
 
+from fresh_risk_fixture import fresh_risk_workbook
+import input_order
 from r1_one_model import (
     CASES, LAST_AGE, SOFFICE, Outcome, assess_all, release_sheets, runner_routines, state_sheets,
 )
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = ROOT / 'workbook' / 'retirement-model.xlsm'
 RECALCULATE = os.environ.get('R1_RECALCULATE') == '1'
 
 
 class ReleaseStructureTests(TestCase):
     """The release has one shared sheet set and one state-neutral runner."""
 
-    @expectedFailure
     def test_release_source_has_no_state_or_year_sheets(self) -> None:
         """No Oregon, Kansas or Missouri sheet, and no sheet named for one year."""
         self.assertEqual(state_sheets(release_sheets()), [])
@@ -46,12 +46,22 @@ class ReleaseStructureTests(TestCase):
             'BeginOregonReceipt', 'ReadOrderedKansasFacts', 'RebuildMissouriTrial', 'RefreshMissouriUnpaidCapture',
             'RequireMissouriDebtFormulas'])
 
-    @expectedFailure
     def test_release_runner_calls_no_state_routine(self) -> None:
-        """The committed runner declares no routine named for one state (45 today)."""
-        with ExcelFile(RELEASE) as workbook:
+        """The built runner declares no routine named for one state."""
+        with ExcelFile(fresh_risk_workbook()) as workbook:
             source = '\n'.join(workbook.vba_modules().values())
         self.assertEqual(runner_routines(source), [])
+
+
+class CaseSelectionTests(TestCase):
+    """Each case selects the scenario slot it edits."""
+
+    def test_every_case_selects_scenario_3(self) -> None:
+        """The release opens on scenario 1, so each case selects scenario 3 before its edits apply."""
+        sheet, field = input_order.literal_location('B4', ordered=True)
+        for case in CASES:
+            with self.subTest(case=case.name):
+                self.assertEqual(case.overrides()[sheet][field], 3)
 
 
 @skipUnless(SOFFICE and RECALCULATE, 'Set R1_RECALCULATE=1 with LibreOffice installed to recalculate every case')

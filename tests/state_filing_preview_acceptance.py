@@ -205,9 +205,8 @@ def main() -> None:
             state_sheet, state_address = input_order.literal_location('D136', ordered=ordered)
             assert state_sheet == sheet_name
             targets = [f'{column}{state_address[1:]}' for column in 'DEF'] if ordered else ['D136:F136']
-            # A catalog workbook built since the shared state table lists the table's header;
-            # one built before lists its three states by name.
-            choices = ({'"CA,FL,TX"', state_tax_table.state_codes()} if runtime_schema == state_catalog.NATIVE_SCHEMA
+            # A catalog workbook lists the shared state table's header.
+            choices = ({state_tax_table.state_codes()} if runtime_schema == state_catalog.NATIVE_SCHEMA
                        else {'"CA,FL"'})
             for target in targets:
                 state_rule, = (rule for rule in rules if rule.get('sqref') == target)

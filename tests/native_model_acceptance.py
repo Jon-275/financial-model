@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
-from legacy_risk_fixture import legacy_risk_fixture
+from fresh_risk_fixture import fresh_risk_workbook
 from native_risk import MODEL_SHEETS
 from risk_engine.native_annual import NativeAnnualModel,price_path
 from risk_engine.paths import Guardrail,RiskInputs
@@ -103,5 +103,5 @@ if __name__=='__main__':
     parser.add_argument('workbooks',type=Path,nargs='+')
     parser.add_argument('--reference',type=Path)
     args=parser.parse_args()
-    reference = args.reference or legacy_risk_fixture(use_override=False)
+    reference = args.reference or fresh_risk_workbook()
     for path in args.workbooks:validate_trial(path,reference)

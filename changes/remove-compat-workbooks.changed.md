@@ -1,0 +1,1 @@
+Removed the v1.5.0 and v1.2.0 compatibility workbooks from the checks. Tests of the standalone risk engine, the calculation order and the desktop benchmark now read a workbook built from the current source, and the duplicate acceptance runs on the old workbook and the one-time expense job are gone.

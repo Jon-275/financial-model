@@ -1,8 +1,8 @@
 """Record and compare the Python tax engine's state pricing before the state quote refactor.
 
 A seeded grid of fictional tax inputs is priced for California, Florida, Texas and Kansas,
-both filing statuses and several years, using the federal and state tables saved in the
-tracked v1.6.0 workbook. Every result field is stored as an exact hex float, so the
+both filing statuses and several years, using the federal and state tables of a workbook
+built from the current source. Every result field is stored as an exact hex float, so the
 refactor must reproduce the engine bit for bit. Write the file once with ``--write``; an
 existing file is never overwritten.
 """
@@ -25,10 +25,10 @@ from state_policy import (
     CALIFORNIA_POLICY_V1, FLORIDA_POLICY, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY, TEXAS_POLICY, StatePolicy,
 )
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKBOOK = ROOT / 'workbook' / 'retirement-model.xlsm'
 BASELINE = ROOT / 'tests' / 'golden' / 'state_quote_v1_tax.json.gz'
 SEED = 1700
 CANDIDATES_PER_YEAR = 12
@@ -52,8 +52,8 @@ class Setting:
 
 
 def tax_cells() -> dict[str, object]:
-    """Read the numeric Tax_Tables cells saved in the tracked workbook, with published tables on."""
-    with Workbook(WORKBOOK) as book:
+    """Read the numeric Tax_Tables cells of a fresh build, with published tables on."""
+    with Workbook(fresh_risk_workbook()) as book:
         cells: dict[str, object] = {cell.coordinate: cell.value for row in book['Tax_Tables'].iter_rows()
                                     for cell in row if type(cell.value) in (int, float)}
     cells['B219'] = 1

@@ -1,7 +1,6 @@
 """Protect report sequencing and prevent content from being merged away."""
 from collections import defaultdict
 from datetime import datetime
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -14,18 +13,24 @@ from zipfile import ZipFile
 from lxml import etree
 from openpyxl import Workbook, load_workbook
 from openpyxl.formula.tokenizer import Tokenizer
-from openpyxl.utils.cell import get_column_letter, range_boundaries
+from openpyxl.utils.cell import column_index_from_string, get_column_letter, range_boundaries
 from openpyxl.utils.datetime import CALENDAR_MAC_1904, CALENDAR_WINDOWS_1900
 
+from fresh_risk_fixture import fresh_risk_workbook
+import funding_search
 import input_record
 import model_plan
 import native_package
 import native_results
 import native_funding_paths
+import oregon_dated_settlement
 import plan_report
 import report_layout
 import risk_presentation
 import start_here
+import state_tax_table
+import targeting
+import tax_policy
 import workbook_guide
 from xlsx_values import X, sheet_parts
 
@@ -110,16 +115,18 @@ class ReportStructureTests(unittest.TestCase):
         self.assertIn('Married Filing Jointly', summary['B5'])
         self.assertIn('LEFT(Inputs!$B$7,22)', summary['B5'])
         self.assertIn('Report_Data!$Q$2>0', summary['B5'])
-        self.assertIn('Florida resident', summary['B6'])
+        self.assertIn(state_tax_table.selected('Report tax scope'), summary['B6'])
+        self.assertIn(state_tax_table.selected('Report tax tables, Summary'), summary['B7'])
         self.assertIn('State tax', summary['B7'])
         self.assertIn('single-filer tax rules from the first projected year', summary['B59'])
         for address in ('B132', 'B164'):
-            for label in ('Inputs!B136', 'Inputs!B137', 'California', 'Florida', 'Married Filing Jointly'):
+            for label in ('Inputs!B136', 'Inputs!B137', 'EXACT(Inputs!B136,"CA")', 'EXACT(Inputs!B136,"FL")',
+                          state_tax_table.selected('State name'), 'Married Filing Jointly'):
                 self.assertIn(label, summary[address])
         self.assertIn('EXACT(Inputs!$B$137,"Single")', summary['E138'])
         self.assertIn('Married Filing Jointly', self.cells['Annual Detail']['B3'])
         self.assertIn('LEFT(Inputs!$B$7,22)', self.cells['Annual Detail']['B3'])
-        self.assertIn('Published California tables', self.cells['Annual Detail']['B4'])
+        self.assertIn(state_tax_table.selected('Report tax tables, Annual Detail'), self.cells['Annual Detail']['B4'])
         self.assertIn(risk_presentation.CURRENT, self.cells['Risk Results']['B9'])
         self.assertNotIn('Single filer (diagnostic)', ' '.join(summary.values()))
 
@@ -132,9 +139,42 @@ class ReportStructureTests(unittest.TestCase):
                                with_state_catalog=True, with_oregon_preview=True, with_shared_kansas=True)
         summary = self.cells['Summary']
         for address in ('B132', 'B164'):
-            for code, name in (('CA', 'California'), ('FL', 'Florida'), ('TX', 'Texas'),
-                               ('OR', 'Oregon'), ('KS', 'Kansas'), ('MO', 'Missouri')):
-                self.assertIn(f'EXACT(Inputs!B136,"{code}"),"{name}"', summary[address])
+            self.assertIn(state_tax_table.selected('State name'), summary[address])
+            for code in ('CA', 'FL', 'TX', 'OR', 'KS', 'MO'):
+                self.assertIn(f'EXACT(Inputs!B136,"{code}")', summary[address])
+            for name in state_tax_table.STATE_NAMES.values():
+                self.assertNotIn(name, summary[address])
+        plan_report.configure_policy_scope(put, with_state_filing=True, with_state_catalog=True,
+                                           with_oregon_preview=True, with_oregon_settlement=True,
+                                           with_oregon_full_horizon=True, with_shared_kansas=True)
+        for sheet, address in (('Summary', 'B6'), ('Summary', 'B7'), ('Annual Detail', 'B4')):
+            text = self.cells[sheet][address]
+            with self.subTest(cell=address):
+                for name in state_tax_table.STATE_NAMES.values():
+                    self.assertNotIn(name, text)
+        for code in ('CA', 'FL', 'TX', 'OR', 'KS', 'MO'):
+            self.assertIn(f'EXACT(Inputs!$B$136,"{code}")', self.cells['Summary']['B6'])
+
+    def test_conversion_detail_names_the_state_tax_column(self) -> None:
+        """Column P is the selected state's income tax in multi-state builds and California's otherwise."""
+        self.assertEqual(targeting.detail_headers()[15], 'California income tax')
+        self.assertEqual(targeting.detail_headers(with_multi_state_policy=True)[15], 'State income tax')
+
+    def test_policy_version_is_the_table_version(self) -> None:
+        """Every multi-state build shows the selected state's version from the shared table."""
+        def put(sheet, address, value, style=None):
+            self.cells[sheet][address] = value
+
+        version = state_tax_table.selected('Policy version')
+        for flags in ({'with_state_catalog': True},
+                      {'with_state_catalog': True, 'with_oregon_preview': True, 'with_shared_kansas': True}):
+            with self.subTest(**flags):
+                plan_report.configure_policy_scope(put, with_state_filing=True, **flags)
+                for sheet, address in (('Summary', 'B7'), ('Annual Detail', 'B3')):
+                    text = self.cells[sheet][address]
+                    self.assertIn(version, text)
+                    for cell in ('$B$267', '$B$269', '$B$272', '$B$273', '$B$275'):
+                        self.assertNotIn(cell, text)
 
     def test_combined_guide_points_to_both_selectors(self) -> None:
         """Show how to hold tax and household assumptions constant in a comparison."""
@@ -150,6 +190,19 @@ class ReportStructureTests(unittest.TestCase):
         self.assertIn('B71<>"OK",B71', self.cells['Inputs']['A3'])
         self.assertIn('change only D10', self.cells['Inputs']['A3'])
         self.assertEqual(self.cells['Inputs']['J13'], 'Tax and shared settings')
+
+    def test_solver_guides_sit_past_every_candidate_column(self) -> None:
+        """The solver guides' five columns start after every candidate, scratch, Oregon and source column."""
+        logical = [*funding_search.oregon_columns(tax_policy, ira_credit=True).values(),
+                   *oregon_dated_settlement.SCORE_COLUMNS.values(), oregon_dated_settlement.GUARD_COLUMN,
+                   get_column_letter(27 + len(tax_policy.EXTRA_HEADERS) + 3)]  # the conversion request
+        last = max(column_index_from_string(funding_search.detail_column(column)) for column in logical)
+        sources = column_index_from_string('BE')  # The linked source values; the year amounts start at CB.
+        for sheet in ('Funding_Calc', 'Targeting_Calc'):
+            first = column_index_from_string(workbook_guide.TABLE_GUIDES[sheet][0])
+            with self.subTest(sheet=sheet):
+                self.assertGreater(first, max(last, sources))
+                self.assertLess(first + 4, column_index_from_string('CB'))
 
     def test_combined_input_rows_leave_room_for_wrapped_notes(self) -> None:
         """Increase height for combined choices and dated-return guidance only."""
@@ -297,8 +350,7 @@ class ReportStructureTests(unittest.TestCase):
                 self.assertEqual(table[address], style, address)
 
     def test_live_and_saved_trial_columns_share_display_units(self):
-        default = Path(__file__).resolve().parents[1] / 'workbook/retirement-model.xlsm'
-        with ZipFile(os.environ.get('RISK_TEST_WORKBOOK', default)) as archive:
+        with ZipFile(fresh_risk_workbook()) as archive:
             parts = sheet_parts(archive)
             formats = etree.fromstring(archive.read('xl/styles.xml')).find(X+'cellXfs')
             def format_id(style):

@@ -3,7 +3,6 @@
 from dataclasses import replace
 from decimal import Decimal
 from fractions import Fraction
-from pathlib import Path
 from unittest import TestCase
 
 from oregon_dated_settlement import full_horizon_calendar
@@ -13,6 +12,7 @@ from risk_engine.paths import ReturnModel, RiskInputs
 from oregon_actual_cash_reference import Sample, expected_years
 import test_risk_oregon_signed_funding as reference
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 class OregonActualPathTests(TestCase):
@@ -22,7 +22,7 @@ class OregonActualPathTests(TestCase):
         reference.OregonSignedFundingTests.setUpClass()
         cls.tables=reference.OregonSignedFundingTests.tables
         cls.calendar=full_horizon_calendar()
-        release=Path(__file__).resolve().parents[1]/'workbook'/'retirement-model.xlsm'
+        release=fresh_risk_workbook()
         with Workbook(release) as book:
             settings=book['Risk_Settings']
             cls.shocks={code:settings[f'B{14+code-2001}'].value for code in range(2001,2014)}

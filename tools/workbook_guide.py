@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 
+import state_tax_table
 from risk_engine.scenario import ASSET_ROWS, asset_profile_start
 from start_here import STATE_FILING_COMPARISON
 
@@ -12,14 +13,14 @@ TABLE_GUIDES = {
         'The source values use opening-year dollars. Chart values follow the Dollar view.',
         'Each modeled year has one row, including the opening year.',
     ), 'Summary!B3'),
-    'Funding_Calc': ('AR', 'Withdrawal calculation', (
+    'Funding_Calc': ('BF', 'Withdrawal calculation', (
         'The model tries different withdrawal amounts each year.',
         'A trial includes the tax and Marketplace credit it would produce.',
         'Skipped means the model did not need that trial. See Selected draw for the result.',
         'Cash_Flow shows the chosen result for each year.',
         'Linked sources begin in BD. Clear the trial filter to inspect every source row.',
     ), 'Cash_Flow!A1'),
-    'Targeting_Calc': ('AR', 'Conversion calculation', (
+    'Targeting_Calc': ('BF', 'Conversion calculation', (
         'These are the withdrawal and tax trials for one retirement year.',
         'Each run uses the same starting balances and tests a different conversion.',
         'Skipped means the model did not need that trial. The last column identifies the conversion request.',
@@ -140,3 +141,6 @@ def configure(put: Callable[[str, str, str, str], None], *, with_state_filing: b
         put('Tax_Tables', f'A{row}', heading, 'detail_band')
     import decision_layout
     decision_layout.configure(put)
+    if with_state_catalog and not with_oregon_preview:
+        # The plain engine's Tax_Tables hold every state's rules, so the caption names no state.
+        put('Tax_Tables', 'A2', state_tax_table.CAPTION, 'report_caption')

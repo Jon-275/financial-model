@@ -26,6 +26,7 @@ import test_risk_kansas_dated_settlement as dated
 from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 FLAG = '--test-kansas-standard-stresses'
@@ -99,7 +100,7 @@ class KansasStressTests(unittest.TestCase):
     def test_packaged_stresses_and_fixed_inflation_scope(self) -> None:
         """Exercise the shared trial model with market volatility and withheld invalid selectors."""
         with (TemporaryDirectory(dir=os.environ.get('KANSAS_STRESS_SCRATCH')) as directory,
-              Workbook(dated.ROOT / 'workbook' / 'retirement-model.xlsm') as approved):
+              Workbook(fresh_risk_workbook()) as approved):
             fiscal = {cell.coordinate: cell.value for row in approved['Tax_Tables'].iter_rows()
                       for cell in row if type(cell.value) in (int, float)}
             tables = TaxTables.from_cells(fiscal, state_policy=KANSAS_PLANNING_POLICY)
