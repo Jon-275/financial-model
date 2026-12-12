@@ -23,11 +23,8 @@ import state_quote_slots
 import state_rules
 import state_tax_table
 from filing_risk_identity import WORKBOOK_FILING_SCHEMA_CELL, WORKBOOK_FILING_SCHEMA_LABEL, WORKBOOK_FILING_SCHEMA_LABEL_CELL
-from risk_engine.kansas_tax import (
-    KANSAS_JOINT_AMOUNTS, KANSAS_LOWER_RATE, KANSAS_SINGLE_AMOUNTS, KANSAS_UPPER_RATE,
-)
 from state_policy import (
-    CALIFORNIA_POLICY, KANSAS_CANDIDATE_POLICY, KANSAS_PLANNING_POLICY, MISSOURI_POLICY,
+    CALIFORNIA_POLICY, MISSOURI_POLICY,
     WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_JURISDICTION_ERROR,
     FLORIDA_POLICY, MULTI_STATE_WORKBOOK_SCHEMA, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
     WORKBOOK_FLORIDA_POLICY_VERSION_LABEL,
@@ -63,36 +60,6 @@ if set(PROJECTION_EXTRA) | set(CANDIDATE_ONLY) != set(EXTRA_HEADERS) or set(PROJ
 # A quote that reads the shared state tax table also writes the primary owner's share of
 # state taxable income in its own column, since the tax before credit reads it many times.
 TABLE_HEADERS = {'StateOwnerShare': "Primary owner's share of state taxable income (%)"}
-KANSAS_CANDIDATE_HEADERS = {
-    'KansasAgi': 'Kansas adjusted gross income',
-    'KansasStandardDeduction': 'Kansas standard deduction',
-    'KansasPersonalExemption': 'Kansas personal exemption',
-    'KansasTaxable': 'Kansas taxable income',
-    'KansasIncomeTax': 'Kansas income tax',
-}
-KANSAS_CHECK_CELL = '$AX$1'
-KANSAS_READY = 'Kansas case ready'
-KANSAS_NEEDS_FACTS = 'Check Kansas year, policy and income facts'
-
-
-@dataclass(frozen=True, slots=True)
-class KansasWorksheetInputs:
-    """Resolve the required Kansas evidence inputs to worksheet addresses."""
-
-    jurisdiction: str
-    policy_version: str
-    full_year_residence: str
-    standard_deduction: str
-    matching_capital_basis: str
-    supported_items: str
-    exempt_retirement: str
-    us_obligation_interest: str
-    non_kansas_municipal_interest: str
-    kpers_contributions: str
-    planning_year: int | None = None
-    with_state_columns: bool = False
-    policy_ref: Callable[[str], str] | None = None
-    clear_dormant_check: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,27 +67,24 @@ class StateQuoteBuild:
     """The state quotes one compile year can price, chosen once by the compiler.
 
     ``multi_state`` dispatches every state amount through one CHOOSE slot.
-    ``kansas`` and ``oregon`` give those states' worksheet facts; a state with
+    ``oregon`` gives that state's worksheet facts; a state with
     none gets a declared zero entry. ``index`` replaces the Inputs jurisdiction
     index when the facts select the state from another cell. ``amounts`` is where
     the year's state amounts are (``year_amounts``) when the quote reads the table.
     """
 
     multi_state: bool = False
-    kansas: KansasWorksheetInputs | None = None
     oregon: oregon_state_quote.OregonWorksheetInputs | None = None
     index: str | None = None
     amounts: state_rules.YearAmounts | None = None
 
     def reads_table(self) -> bool:
         """Return whether the quote prices every state from the shared state tax table."""
-        return self.multi_state and self.kansas is None and self.oregon is None
+        return self.multi_state and self.oregon is None
 
     def selectors(self) -> tuple[str, ...]:
         """Return the jurisdiction cells the quoted states read, other than Inputs."""
         selectors = []
-        if self.kansas is not None and self.kansas.jurisdiction != _STATE:
-            selectors.append(self.kansas.jurisdiction)
         if self.oregon is not None and self.oregon.active != f'EXACT({_STATE},"OR")':
             selectors.append(self.oregon.active)
         return tuple(selectors)
@@ -139,77 +103,6 @@ class StateQuoteInputs:
     ref: Callable[[str], str]
     build: StateQuoteBuild = StateQuoteBuild()
 
-
-def kansas_candidate_scope(p: Callable[[str], str], federal_loss: str, california_loss: str,
-                           facts: KansasWorksheetInputs, *,
-                           index_check: Callable[[str], str] | None = None) -> str:
-    """Check tax year, filing and classified facts before any Kansas funding quote."""
-    filing, age, spouse, year, index = (p(field) for field in ('F', 'C', 'D', 'B', 'H'))
-    policy, fiscal_year, exponent = KANSAS_CANDIDATE_POLICY, KANSAS_CANDIDATE_POLICY.published_income_year, ''
-    if facts.planning_year is not None:
-        policy = KANSAS_PLANNING_POLICY
-        fiscal_year = facts.planning_year
-        exponent = f'^{fiscal_year - 2026}'
-    inflation, published = 'Inputs!$B$14', 'Tax_Tables!$B$219'
-    expected_index = f'(1+{inflation}){exponent}'
-    fixed_check = (f'ABS({index}-{expected_index})<=0.000000000001*MAX({index},{expected_index})'
-                   if exponent else f'ABS({index}-(1+{inflation}))<=0.000000000001*MAX({index},1+{inflation})')
-    ordinary = f'({p("I")}-{p("J")}-{p("K")}+{p("O")})'
-    positive_or_zero = (
-        facts.exempt_retirement, facts.us_obligation_interest, facts.non_kansas_municipal_interest,
-        facts.kpers_contributions, p('I'), p('J'), p('K'), p('O'), p('AC'), p('AF'), p('AG'), p('N'),
-        p('AR'), federal_loss, age, spouse,
-    )
-    checked = (*positive_or_zero, california_loss, p('AU'), year, index, inflation, published)
-    attestations = (facts.full_year_residence, facts.standard_deduction, facts.matching_capital_basis,
-                    facts.supported_items)
-    checks = (
-        f'EXACT({facts.jurisdiction},"{policy.jurisdiction}")',
-        f'EXACT({facts.policy_version},"{policy.version}")',
-        f'{year}={fiscal_year}', f'{published}=1', f'{inflation}>-1', f'{index}>0',
-        index_check(fixed_check) if index_check is not None else fixed_check,
-        f'OR(AND(EXACT({filing},"Single"),{spouse}=0),EXACT({filing},"MFJ"))',
-        f'{age}=INT({age})', f'{spouse}=INT({spouse})', f'{california_loss}=0', f'{p("AU")}=0',
-        *(f'ISLOGICAL({value})' for value in attestations),
-        *(f'{value}=TRUE()' for value in attestations),
-        *(f'ISNUMBER({value})' for value in checked),
-        *(f'{value}>=0' for value in positive_or_zero),
-        f'{p("J")}+{p("K")}<={p("I")}',
-        f'{facts.exempt_retirement}<={ordinary}',
-        f'{facts.us_obligation_interest}<={p("AC")}',
-        f'{facts.non_kansas_municipal_interest}<={p("AG")}',
-    )
-    return f'IFERROR(AND({",".join(checks)}),FALSE())'
-
-
-def _kansas_candidate_formulas(p: Callable[[str], str], single: str,
-                               facts: KansasWorksheetInputs) -> dict[str, str]:
-    """Use the signed federal AGI and the shared Kansas 2027 schedule."""
-    solo, joint = KANSAS_SINGLE_AMOUNTS, KANSAS_JOINT_AMOUNTS
-    def figure(key: str, value: int | float) -> str:
-        """Use the authorized policy table only in the receipt workbook."""
-        return facts.policy_ref(key) if facts.policy_ref is not None else str(value)
-
-    aged = f'--({p("C")}>=65)'
-    taxable = p('AS' if facts.with_state_columns else 'KansasTaxable')
-    threshold = f'IF({single},{figure("single_band", solo.lower_band_limit)},{figure("joint_band", joint.lower_band_limit)})'
-    agi = (f'{p("AK")}-{p("AI")}-{facts.exempt_retirement}-{facts.us_obligation_interest}'
-           f'+{facts.non_kansas_municipal_interest}+{facts.kpers_contributions}')
-    deduction = (f'IF({single},{figure("single_deduction", solo.standard_deduction)}+{figure("single_age", solo.age_addition)}*{aged},'
-                 f'{figure("joint_deduction", joint.standard_deduction)}+{figure("joint_age", joint.age_addition)}*'
-                 f'({aged}+--({p("D")}>=65)))')
-    exemption = f'IF({single},{figure("single_exemption", solo.personal_exemption)},{figure("joint_exemption", joint.personal_exemption)})'
-    tax = (f'{figure("lower_rate", KANSAS_LOWER_RATE)}*MIN({taxable},{threshold})'
-           f'+{figure("upper_rate", KANSAS_UPPER_RATE)}*MAX(0,{taxable}-{threshold})')
-    if facts.with_state_columns:
-        return {'AS': f'MAX(0,{agi}-{deduction}-{exemption})', 'AT': tax}
-    return {
-        'KansasAgi': agi,
-        'KansasStandardDeduction': deduction,
-        'KansasPersonalExemption': exemption,
-        'KansasTaxable': f'MAX(0,{p("KansasAgi")}-{p("KansasStandardDeduction")}-{p("KansasPersonalExemption")})',
-        'KansasIncomeTax': tax,
-    }
 
 LOSS_LIMIT = 'Tax_Tables!$B$190'
 MEDICARE_SINGLE = 'Tax_Tables!$B$191'
@@ -302,10 +195,9 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
 
     The shared annual and selected-trial compiler use the same quote. A
     California quote includes its own capital and exemption calculations.
-    Florida and Texas owe no state income tax. Keep the existing Kansas
-    diagnostic on its checked schedule while its settlement is migrated.
+    Florida and Texas owe no state income tax.
     The dated Oregon quote uses the same candidate's federal tax and credit.
-    A multi-state build without Kansas or Oregon worksheet facts prices every
+    A multi-state build without Oregon worksheet facts prices every
     state from the shared state tax table; with facts, each state keeps its entry.
     """
     def p(key: str) -> str:
@@ -353,8 +245,6 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
         if build.index is None and build.selectors():
             raise ValueError('A state selector other than Inputs needs its own state quote index.')
         return state_quote_slots.dispatch(build.index or STATE_INDEX, entries)
-    if build.kansas is not None:
-        formulas = dict.fromkeys(formulas, '0') | _kansas_candidate_formulas(p, single, build.kansas)
     if oregon := build.oregon:
         for key, formula in oregon_state_quote.quote_fields(oregon, inputs.ref).items():
             existing = formulas.get(key, '""')
@@ -416,13 +306,9 @@ def _table_quote(build: StateQuoteBuild, p: Callable[[str], str], single: str,
 
 def _kansas_entry(build: StateQuoteBuild, ref: Callable[[str], str], p: Callable[[str], str],
                   single: str) -> dict[str, str] | None:
-    """Price Kansas from the household's own figures, or from a preview's worksheet facts."""
-    del ref
-    if build.kansas is None:
-        return kansas_state_quote.quote_fields(p, single)
-    if not build.kansas.with_state_columns or build.kansas.planning_year is None:
-        raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
-    return _kansas_candidate_formulas(p, single, build.kansas)
+    """Price Kansas from the household's own figures in every year."""
+    del build, ref
+    return kansas_state_quote.quote_fields(p, single)
 
 
 def _oregon_entry(build: StateQuoteBuild, ref: Callable[[str], str], p: Callable[[str], str],
@@ -462,7 +348,6 @@ def candidate_formulas(ref: Callable[[str], str], build: StateQuoteBuild = State
     Existing Projection codes identify inputs and outputs. The extra keys are
     listed in EXTRA_HEADERS; OpeningFedLoss and OpeningCaLoss are input refs.
     AD is ordinary income before Social Security and before any capital loss.
-    The disposable Kansas mode requires a checked annual funding block.
     """
     def p(key: str) -> str:
         """Resolve the federal candidate field as a parenthesized reference."""
@@ -497,10 +382,6 @@ def candidate_formulas(ref: Callable[[str], str], build: StateQuoteBuild = State
     tax_exempt_interest = p('AG')
     common_tax = f'{ordinary_tax},{p("AO")},{p("AP")},{p("AQ")},{p("AR")}'
     total_tax = f'SUM({common_tax},{p("AT")},{p("AU")})'
-    if build.kansas is not None and not build.multi_state:
-        # The standalone Kansas diagnostic does not include the legacy AU line.
-        state_tax = p('AT' if build.kansas.with_state_columns else 'KansasIncomeTax')
-        total_tax = f'SUM({common_tax},{state_tax})'
 
     # Keep the expression order used by the compiler to assign shared cells.
     return {
