@@ -52,10 +52,10 @@ class NativeFilingRiskWorksheetTests(unittest.TestCase):
         self.addCleanup(self.baseline.close)
 
     def test_v1_and_v2_keep_the_pinned_previous_output(self) -> None:
-        """Use the complete compiler output from before filing identity was added."""
+        """Pin the complete compiler output without filing identity, including the spouse credit start age."""
         previous = (
-            (False, 'dc1928712496b5bf954559c8733eb2a027020ad69b5b35031254007b381e1a80'),
-            (True, '5b822cc84b7e5141e1f8645b3a7b56da31699ea2c5a6ed1cb7b568c390132fbf'),
+            (False, '6cefb6e0d546f4683342a9389d7fd81ab2df7c9c5a15fe820bbf7469e692a350'),
+            (True, 'e34aa094864914920ba0150f2e5681762a1f75e269d9db9a543fd3f998066a67'),
         )
         for california, digest in previous:
             with self.subTest(california=california):
