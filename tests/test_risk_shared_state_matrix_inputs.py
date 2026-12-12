@@ -63,10 +63,8 @@ def synthetic_candidate(path: Path) -> None:
                 asset[f'{column}{row}'] = weight
     trial = book.create_sheet('Risk_Trials')
     trial['B3'] = 0
-    details = book.create_sheet('State Details')
-    details['B37'] = 'Approved policy'
     for sheet, addresses in ((risk, ('B14', 'B29', 'B30', 'B32')), (asset, ('A24', 'B6', 'C16')),
-                             (trial, ('B3',)), (details, ('E39',))):
+                             (trial, ('B3',))):
         sheet.protection.sheet = True
         for address in addresses:
             sheet[address].protection = Protection(locked=False)
@@ -100,8 +98,7 @@ def specification(candidate: Path) -> dict:
             'slot': slot,
             'verify': ['comparison', '{saved}'],
             'overrides': {'Plan Inputs': {input_order.ENTRIES[f'{column}{row}']: value
-                                         for row, value in household.items()},
-                          'State Details': {f'{column}39': 90000} if state == 'mo' else {}},
+                                         for row, value in household.items()}},
         }
     return {'fixture_mode': 'shared-state-v1', 'candidate_sha256': digest(candidate), 'seed': 2026, 'cases': cases}
 
@@ -171,17 +168,17 @@ class MatchedMatrixInputsTests(TestCase):
                 stage(candidate, root / 'spec.json', root / 'bundle')
             self.assertTrue((root / 'bundle' / 'or-single' / 'input.xlsm').exists())
 
-    def test_rejects_editing_a_protected_state_literal(self) -> None:
-        """Do not let staging replace a fixed value presented as part of the state policy."""
+    def test_rejects_editing_a_protected_literal(self) -> None:
+        """Do not let staging replace a locked literal on an editor sheet."""
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             candidate = root / 'candidate.xlsm'
             synthetic_candidate(candidate)
             spec = specification(candidate)
-            spec['cases']['mo-joint']['overrides']['State Details']['B37'] = 1
+            spec['cases']['mo-joint']['overrides']['Asset_Allocation'] = {'B7': .06}
             write_json(root / 'spec.json', spec)
             with patch('six_state_release_matrix.check_native_package'), self.assertRaisesRegex(
-                ValueError, r'mo-joint.*State Details!B37.*editable'
+                ValueError, r'mo-joint.*Asset_Allocation!B7.*editable'
             ):
                 stage(candidate, root / 'spec.json', root / 'bundle')
             self.assertFalse((root / 'bundle').exists())
@@ -207,14 +204,13 @@ class MatchedMatrixInputsTests(TestCase):
     def test_shared_evidence_requires_the_independent_full_base(self) -> None:
         """Require the 43 cash years as well as complete saved trial coverage."""
         result = {'outcomes': 2033, 'ranked_histories': 3, 'compared_fields': 50000}
-        self.assertEqual(independent_result(dumps(result)), result)
         with self.assertRaisesRegex(ValueError, 'all 43 years'):
-            independent_result(dumps(result), shared=True)
+            independent_result(dumps(result))
         result.update(base_years=43, base_compared_fields=4200)
         with self.assertRaisesRegex(ValueError, 'return and inflation tapes'):
-            independent_result(dumps(result), shared=True)
+            independent_result(dumps(result))
         result.update(return_tape_sha256='a' * 64, inflation_tape_sha256='b' * 64)
-        self.assertEqual(independent_result(dumps(result), shared=True), result)
+        self.assertEqual(independent_result(dumps(result)), result)
 
     def test_stages_matched_inputs_across_different_slots(self) -> None:
         """Compare the selected scenario and keep legitimate state facts available."""

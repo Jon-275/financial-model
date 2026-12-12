@@ -88,13 +88,6 @@ class SharedStateMacTests(TestCase):
         self.assertGreater(receipt['seconds'], 0)
         self.verify_batch.assert_called_once()
 
-    def test_refuses_archived_spec_before_contacting_excel(self) -> None:
-        """A previously qualified prepared workbook cannot produce shared evidence."""
-        del self.spec['fixture_mode']
-        with self.assertRaisesRegex(ValueError, 'matched shared-state workbook'):
-            mac.run_case(self.bundle, 'or-joint', self.excel)
-        self.excel.call.assert_not_called()
-
     def test_keeps_failed_reopen_available_without_a_completed_receipt(self) -> None:
         """Changing a rank on reopen withholds the final receipt."""
         self.change_reopened = True

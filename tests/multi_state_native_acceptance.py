@@ -9,7 +9,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from filing_profile import PROFILE_ROW, SINGLE_DORMANT_INPUTS
 from native_capture_acceptance import check_refresh_date
-from native_excel_acceptance import assumptions, compare, funding, positions, same_saved_value, trials
+from native_excel_acceptance import assumptions, compared_fields, funding, positions, same_saved_value, trials
 from native_filing_desktop_acceptance import compare_retained
 from native_results import ENGINE
 from risk_engine.annual import reconcile
@@ -87,6 +87,14 @@ def compare_current(reference: Path, desktop: Path, *, state: str, pairs: int | 
                     expected_reused: int | None = None, profile: str | None = None,
                     catalog: bool = False) -> Batch:
     """Require a matched independent reference and reconcile the saved Mac batch."""
+    return reconcile_current(reference, desktop, state=state, pairs=pairs, expected_reused=expected_reused,
+                             profile=profile, catalog=catalog)[0]
+
+
+def reconcile_current(reference: Path, desktop: Path, *, state: str, pairs: int | None = None,
+                      expected_reused: int | None = None, profile: str | None = None,
+                      catalog: bool = False) -> tuple[Batch, dict[str, int]]:
+    """Reconcile the saved Mac batch and count what the base and trial comparisons covered."""
     if reference.samefile(desktop):
         raise AssertionError('Use separate independent reference and desktop workbooks.')
     if catalog and profile is None:
@@ -111,9 +119,12 @@ def compare_current(reference: Path, desktop: Path, *, state: str, pairs: int | 
     model = NativeAnnualModel(actual)
     receipt = reconcile(model, model.run(model.baseline_returns, audit=True))
     print(f'PASS {state} annual calculation across {receipt["values_compared"]:,} fields.')
-    if not compare(reference, desktop, expected_reused):
+    compared = compared_fields(reference, desktop, expected_reused)
+    if compared is None:
         raise AssertionError('The Mac trials or ranked funding histories differ from the independent reference.')
-    return actual_batch
+    return actual_batch, {'outcomes': compared.outcomes, 'ranked_histories': funding.LAST_ROW - funding.FIRST_ROW + 1,
+                          'compared_fields': sum(compared.fields.values()), 'base_years': receipt['years'],
+                          'base_compared_fields': receipt['values_compared']}
 
 
 def check_hidden_risk_results(before: Workbook, after: Workbook) -> None:
