@@ -46,7 +46,7 @@ SHARED_STRESS_RETURNS = (-.20, -.18, -.16, -.14, -.12, -.10, -.08, -.06, -.04, -
 PAIRS = 1000
 STRESSES = 33
 OUTCOMES = 2 * PAIRS + STRESSES
-EDITOR_SHEETS = ('Plan Inputs', 'Inputs', 'State Details', 'Asset_Allocation', 'Risk_Settings',
+EDITOR_SHEETS = ('Plan Inputs', 'Inputs', 'Asset_Allocation', 'Risk_Settings',
                  'Income_Targeting', 'Summary', 'Tax_Tables')
 SIMPLE_SHEET = re.compile(r"^'([A-Za-z_][A-Za-z0-9_.]*)'(?=!)")
 
@@ -85,7 +85,7 @@ def validate_spec(spec: dict) -> None:
 def case_inputs(seed: int, name: str, case: dict) -> dict[str, dict]:
     """Allow only fixture inputs and pin the actual active route and run settings."""
     stated = case.get('overrides', {})
-    allowed = {'Inputs', 'Plan Inputs', 'Asset_Allocation', 'Risk_Settings', 'Risk_Trials', 'State Details'}
+    allowed = {'Inputs', 'Plan Inputs', 'Asset_Allocation', 'Risk_Settings', 'Risk_Trials'}
     if (not isinstance(stated, dict) or not set(stated) <= allowed
             or not all(isinstance(cells, dict) for cells in stated.values())):
         raise ValueError(f'{name}: use literal editor and market fixture overrides.')

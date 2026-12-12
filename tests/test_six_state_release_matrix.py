@@ -13,10 +13,14 @@ from openpyxl import Workbook as DraftWorkbook
 from prepare_report_print import report_tax_scope
 from six_state_release_matrix import (
     CASES, EDITOR_SHEETS, SHARED_FIXTURE_MODE, _ordinary_controls, case_route, checked_matrix, digest, equal_package,
-    independent_result, observations, ordinary_spec, run_comparison, validate_spec, verify_workbook_contents,
-    worksheet_formulas, write_json,
+    independent_result, observations, ordinary_spec, run_comparison, validate_spec, verify_batch,
+    verify_workbook_contents, worksheet_formulas, write_json,
 )
 from xlsx_read import MAIN
+from xlsx_values import write_values
+
+
+RELEASE = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
 
 
 REPORT = dumps({'outcomes': 2033, 'ranked_histories': 3, 'compared_fields': 50000, 'base_years': 43,
@@ -54,6 +58,13 @@ class SixStateMatrixEvidenceTests(TestCase):
             spec = ordinary_spec(candidate, seed=7)
         self.assertEqual(spec['seed'], 7)
         self.assertEqual({case['overrides']['Risk_Settings']['B30'] for case in spec['cases'].values()}, {7})
+
+    def test_batch_check_reads_the_release_workbook(self) -> None:
+        """The check after each Excel save reads only sheets the release has (its Texas Single example)."""
+        with TemporaryDirectory() as temporary:
+            source = Path(temporary) / 'input.xlsm'
+            write_values(RELEASE, source, {'Risk_Data': {'Z7': 1.0}})
+            self.assertEqual(len(verify_batch(source, RELEASE, 'TX', 'Single', 1, 2026)), 3)
 
     def test_requires_all_twelve_and_literal_slots(self) -> None:
         """Reject a missing profile or a Boolean masquerading as a scenario."""
