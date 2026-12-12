@@ -239,9 +239,10 @@ REPORT_TEXT = {
            'Published California tables'),
     'FL': ('Florida', 'US federal taxes • Florida resident', 'No Florida individual income tax', 'Federal tables'),
     'TX': ('Texas', 'US federal taxes • Texas resident', 'No Texas individual income tax', 'Federal tables'),
-    'KS': ('Kansas', 'US federal and Kansas taxes', 'Kansas 2027 published and later nominal forecasts',
-           'Kansas 2027 published and later nominal forecasts'),
-    'OR': ('Oregon', 'US federal and Oregon taxes', 'Dated Oregon income forecasts', 'Oregon income forecast'),
+    'KS': ('Kansas', 'US federal and Kansas taxes', 'Kansas 2026 amounts, not indexed in later years',
+           'Kansas 2026 amounts, not indexed in later years'),
+    'OR': ('Oregon', 'US federal and Oregon taxes', 'Oregon 2026 amounts, indexed in later years',
+           'Oregon 2026 amounts, indexed in later years'),
     'MO': ('Missouri', 'US federal and Missouri taxes', 'Missouri 2027 chart forecast, indexed in later years',
            'Missouri 2027 chart forecast, indexed in later years'),
 }
@@ -254,6 +255,25 @@ class StateTaxTableReportTextTests(TestCase):
         for state, expected in REPORT_TEXT.items():
             with self.subTest(state=state):
                 self.assertEqual(tuple(ROWS[name].value(state) for name in REPORT_TEXT_ROWS), expected)
+
+    def test_captions_state_the_table_facts(self) -> None:
+        """Each priced state's captions name its first priced year and whether its brackets are indexed."""
+        first = ROWS[table.FIRST_PRICED_YEAR]
+        indexing = [ROWS[f'Indexing, {part}: index from year (0 = not indexed)']
+                    for part in ('brackets', 'standard deduction')]
+        stale = re.compile(r'forecasts|Dated|nominal|income forecast', re.IGNORECASE)
+        for state in ('KS', 'OR', 'MO'):
+            year = first.value(state)
+            from_years = {row.value(state) for row in indexing} - {0}
+            self.assertLessEqual(from_years, {year})
+            expected = f'{year} chart forecast, indexed' if state == 'MO' else (
+                f'{year} amounts, indexed' if from_years else f'{year} amounts, not indexed')
+            for name in ('Report tax tables, Summary', 'Report tax tables, Annual Detail'):
+                caption = str(ROWS[name].value(state))
+                with self.subTest(state=state, row=name):
+                    self.assertIn(f'{ROWS["State name"].value(state)} {expected} in later years', caption)
+                    if state != 'MO':
+                        self.assertNotRegex(caption, stale)
 
     def test_text_rows_follow_the_rule_rows(self) -> None:
         """The text rows are appended, so every earlier row keeps its number."""

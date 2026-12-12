@@ -45,7 +45,7 @@ from risk_engine.missouri_tax import (
 from risk_engine.oregon_indexed_forecast import _RATES as OREGON_RATES, _SINGLE_LOWER, _SINGLE_MIDDLE, _SINGLE_TOP
 from risk_engine.state_payroll import OREGON as OREGON_PAYROLL
 from state_policy import (
-    CALIFORNIA_POLICY, KANSAS_SHARED_POLICY, MISSOURI_POLICY, STATE_TABLE_COLUMNS, STATE_TABLE_HEADER_ROW,
+    CALIFORNIA_POLICY, MISSOURI_POLICY, STATE_TABLE_COLUMNS, STATE_TABLE_HEADER_ROW,
     TABLE_POLICIES, WORKBOOK_JURISDICTION_ROW,
     state_table_admission_note as admission_note, state_table_code_cell as code_cell,
     state_table_version_cell as version_cell,
@@ -298,15 +298,17 @@ def _rule_rows() -> list[TableRow]:
 
 def _report_rows() -> list[TableRow]:
     """The state's name and report wording, read by the Summary and Annual Detail formulas."""
-    kansas = f'Kansas {KANSAS_SHARED_POLICY.published_income_year} published and later nominal forecasts'
+    # Kansas does not index its amounts; Oregon indexes its 2026 amounts (rows 359 on).
+    kansas = f'Kansas {kansas_shared_quote.FIRST_YEAR} amounts, not indexed in later years'
+    oregon_text = f'Oregon {oregon.FIRST_YEAR} amounts, indexed in later years'
     missouri = f'Missouri {MISSOURI_PLAN_CHART.year} chart forecast, indexed in later years'
     california = CALIFORNIA_POLICY
     captions = {
         'CA': (f'Published tables ({california.published_income_year} income / '
                f'{california.published_sdi_year} SDI)'),
-        'KS': kansas, 'OR': 'Dated Oregon income forecasts', 'MO': missouri,
+        'KS': kansas, 'OR': oregon_text, 'MO': missouri,
     }
-    tables = {'CA': 'Published California tables', 'KS': kansas, 'OR': 'Oregon income forecast', 'MO': missouri}
+    tables = {'CA': 'Published California tables', 'KS': kansas, 'OR': oregon_text, 'MO': missouri}
     untaxed = {state: f'No {name} individual income tax' for state, name in STATE_NAMES.items() if state not in TAXED}
     return [
         TableRow('State name', STATE_NAMES, _TEXT, 'report'),
