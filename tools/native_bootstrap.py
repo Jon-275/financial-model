@@ -461,7 +461,7 @@ def verify_empty_results(path: Path) -> None:
             (trial.SHEET, trial.FIRST, trial.LAST, trial.SIGNATURE_COLUMN),
             (funding_paths.DATA_SHEET, funding_paths.FIRST_ROW, funding_paths.LAST_ROW, funding_paths.SIGNATURE_COLUMN),
         ):
-            for row in book[name].iter_rows(min_row=first, max_row=last, max_col=3, values_only=True):
+            for row in book[name].iter_rows(min_row=first, max_row=last, max_col=width, values_only=True):
                 if any(value not in (None, '') for value in row):
                     raise ValueError(f'The release must ship with empty market results; {name} has a stored path.')
         for name, cell in (('Summary', 'B31'), ('Risk Results', 'B3')):
