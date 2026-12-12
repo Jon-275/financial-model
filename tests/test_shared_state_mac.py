@@ -39,7 +39,7 @@ class SharedStateMacTests(TestCase):
         self.change_summary = False
         self.reject_run = False
         self.reject_close = False
-        self.excel = Mock(spec=mac.MissouriMacExcel)
+        self.excel = Mock(spec=mac.SharedMacExcel)
         self.excel.pid.return_value = '314'
         self.excel.call.side_effect = self.dispatch
         self.excel.environment.return_value = {'excel_build': '16.102.0'}
@@ -119,6 +119,20 @@ class SharedStateMacTests(TestCase):
         with self.assertRaisesRegex(ValueError, 'restored inputs'):
             mac.run_case(self.bundle, 'or-joint', self.excel)
         self.assertFalse((self.bundle / 'native.json').exists())
+
+    def test_live_observation_checks_route_seed_and_outcome_count(self) -> None:
+        """Keep real native controls in the matrix format and reject altered receipts."""
+        requested = ['2', 'OR', 'Joint', '1.000E+3', '4.294967295E+9', 'current', 'complete',
+                     '2.033E+3', '5', '6', '7', 'Visible base result', 'Risk results are current.']
+        matrix, summary = mac.live_observation('\n'.join(requested), 'Joint', 2**32 - 1, state='OR', slot=2)
+        self.assertEqual(matrix.splitlines(), ['2', 'OR', 'Joint', '1000', '4294967295',
+                                               'current', 'complete', '2033', '5', '6', '7'])
+        self.assertEqual(summary.splitlines(), requested[-2:])
+        for index, value in ((1, 'FL'), (3, 'NaN'), (4, '4294967294'), (7, '2032'), (9, '1.2'), (12, 'Stale')):
+            with self.subTest(index=index), self.assertRaises(ValueError):
+                changed = requested.copy()
+                changed[index] = value
+                mac.live_observation('\n'.join(changed), 'Joint', 2**32 - 1, state='OR', slot=2)
 
     def test_keeps_failed_reopen_available_without_a_completed_receipt(self) -> None:
         """Changing a rank on reopen withholds the final receipt."""
