@@ -67,12 +67,10 @@ on run argv
             end if
             if actionName is "edit" then
                 set editCell to item 4 of argv
-                if editCell is not "F32" then error "Edit only the scenario 3 retirement budget."
                 set editValue to item 5 of argv as real
                 set value of range editCell of planEditor to editValue
                 calculate full
-                if value of range "Z1" of riskData is not "stale" then error "The budget edit did not make the prior risk results stale."
-                return "edited"
+                return "edited|" & (value of range "Z1" of riskData as text)
             end if
             if actionName is "save" then
                 save book

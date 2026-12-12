@@ -32,6 +32,9 @@ class SharedStateMacTests(TestCase):
                                    '2033', '12', '300', '827', 'First shortfall at age 92',
                                    'Risk results are current.'))
         self.inspect_count = 0
+        self.saves = 0
+        self.edits: list[tuple[str, ...]] = []
+        self.restored_status = 'stale'
         self.change_reopened = False
         self.change_summary = False
         self.reject_run = False
@@ -46,6 +49,8 @@ class SharedStateMacTests(TestCase):
         self.addCleanup(verified.stop)
         fixture.start()
         self.verify_batch = verified.start()
+        self.enterContext(patch.object(mac, 'stale_edit', return_value=('F32', 54000)))
+        self.transition = self.enterContext(patch.object(mac, 'verify_stale_transition'))
 
     def dispatch(self, action: str, working: Path, *arguments: str) -> str:
         """Verify requested file hashes and simulate the native save."""
@@ -64,8 +69,12 @@ class SharedStateMacTests(TestCase):
                 if self.change_summary and self.inspect_count == 2:
                     return self.recorded.replace('age 92', 'age 93')
                 return self.recorded
+            case 'edit':
+                self.edits.append(arguments)
+                return 'edited|' + ('stale' if len(self.edits) == 1 else self.restored_status)
             case 'save':
-                working.write_text('completed workbook')
+                self.saves += 1
+                working.write_text(f'workbook save {self.saves}')
                 return 'saved'
             case 'close':
                 if self.reject_close:
@@ -78,15 +87,38 @@ class SharedStateMacTests(TestCase):
         """Record the receipt after a timed run, save, reopen and verification."""
         receipt = mac.run_case(self.bundle, 'or-joint', self.excel)
         self.assertEqual([call.args[0] for call in self.excel.call.call_args_list],
-                         ['open', 'run', 'inspect', 'save', 'close', 'open', 'inspect', 'close'])
+                         ['open', 'edit', 'run', 'save', 'edit', 'save', 'run', 'inspect', 'save', 'close',
+                          'open', 'inspect', 'close'])
+        self.assertEqual(self.edits, [('F32', '55000'), ('F32', '54000')])
         self.assertEqual(receipt['excel_build'], '16.102.0')
         self.assertEqual(receipt['input_sha256'], digest(self.fixture))
-        self.assertEqual(receipt['saved_sha256'], digest(self.bundle / 'reopened.xlsm'))
+        saves = {name: self.bundle / f'{name}.xlsm' for name in ('first', 'stale', 'reopened')}
+        self.assertEqual([path.read_text() for path in saves.values()],
+                         ['workbook save 1', 'workbook save 2', 'workbook save 3'])
+        self.assertEqual((receipt['first_sha256'], receipt['stale_sha256'], receipt['saved_sha256']),
+                         tuple(digest(path) for path in saves.values()))
+        self.transition.assert_called_once_with(self.fixture, 2, *saves.values())
         self.assertEqual(list((self.excel_documents / mac_driver.RUNS).iterdir()), [])
         self.assertEqual(receipt, read_json(self.bundle / 'native.json'))
         self.assertEqual((self.bundle / 'before.txt').read_text(), (self.bundle / 'reopened.txt').read_text())
         self.assertGreater(receipt['seconds'], 0)
         self.verify_batch.assert_called_once()
+
+    def test_a_restore_that_does_not_withhold_the_result_stops_the_case(self) -> None:
+        """Excel must report the completed result stale once the edited input is restored."""
+        self.restored_status = 'current'
+        with self.assertRaisesRegex(ValueError, 'did not withhold the completed result'):
+            mac.run_case(self.bundle, 'or-joint', self.excel)
+        self.assertTrue((self.bundle / 'first.xlsm').is_file())
+        self.assertFalse((self.bundle / 'stale.xlsm').exists())
+        self.assertFalse((self.bundle / 'native.json').exists())
+
+    def test_a_failed_stale_transition_withholds_the_receipt(self) -> None:
+        """The saved stale evidence is checked before the case is recorded."""
+        self.transition.side_effect = ValueError('The rerun does not belong to the restored inputs.')
+        with self.assertRaisesRegex(ValueError, 'restored inputs'):
+            mac.run_case(self.bundle, 'or-joint', self.excel)
+        self.assertFalse((self.bundle / 'native.json').exists())
 
     def test_keeps_failed_reopen_available_without_a_completed_receipt(self) -> None:
         """Changing a rank on reopen withholds the final receipt."""
@@ -117,7 +149,7 @@ class SharedStateMacTests(TestCase):
     def test_cleanup_pid_timeout_preserves_the_first_failure(self) -> None:
         """A timed-out process lookup during cleanup cannot replace the runner error."""
         self.reject_run = True
-        self.excel.pid.side_effect = ['314', '314', '314', TimeoutExpired('pgrep', 5)]
+        self.excel.pid.side_effect = [*['314'] * 5, TimeoutExpired('pgrep', 5)]
         with self.assertRaisesRegex(ValueError, 'prior market batch') as stopped:
             mac.run_case(self.bundle, 'or-joint', self.excel)
         self.assertIn('timed out', stopped.exception.__notes__[0])

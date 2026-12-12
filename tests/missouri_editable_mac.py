@@ -217,7 +217,8 @@ def run_case(bundle: Path, profile: str, excel: MissouriMacExcel) -> dict:
     snapshot('base')
     first_seconds = market_run()
     snapshot('first')
-    invoke('edit', BUDGET_CELL, str(spec['cases'][profile]['edited_budget']))
+    if invoke('edit', BUDGET_CELL, str(spec['cases'][profile]['edited_budget'])) != 'edited|stale':
+        raise ValueError('The budget edit did not make the prior risk results stale.')
     snapshot('stale')
     rerun_seconds = market_run()
     snapshot('saved')
