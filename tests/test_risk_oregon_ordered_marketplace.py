@@ -77,8 +77,8 @@ class OregonOrderedMarketplaceTests(TestCase):
             package = load_workbook(preview, read_only=True)
             try:
                 self.assertEqual(package['Inputs']['J1'].value, VERSION)
-                self.assertEqual(package[input_order.SHEET]['A118'].value, 'One-time expenses')
-                self.assertEqual(package[input_order.SHEET].max_row, 127)
+                self.assertEqual(package[input_order.SHEET]['A119'].value, 'One-time expenses')
+                self.assertEqual(package[input_order.SHEET].max_row, 128)
                 self.assertEqual(package[input_order.SHEET]['H19'].value, 'Oregon state details')
                 self.assertFalse(package[SHEET]['D6'].protection.locked)
                 self.assertTrue(package[SHEET]['B6'].protection.locked)

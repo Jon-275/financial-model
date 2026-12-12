@@ -59,7 +59,7 @@ Matrix = tuple[tuple[float, ...], ...]
 _OPENING_YEAR = 2026
 _FIRST_ROW = 5
 _LAST_ROW = 130
-SCENARIO_INPUT_ROWS = (*range(7, 17), *range(25, 63), 67, 68, 69,
+SCENARIO_INPUT_ROWS = (*range(7, 17), *range(25, 63), 67, 68, 69, input_order.SPOUSE_MARKETPLACE_START_ROW,
                        *range(86, 99), *range(101, 125), 126, 127, 128)
 CACHED_INPUT_ROWS = (*range(17, 25), *range(63, 67), 70, 71, 99, 125, 129)
 HSA_RETURN_ROWS = (134, 135)
@@ -792,6 +792,9 @@ def _inputs(raw, cached, *, allow_household_diagnostic: bool = False, with_state
         elif value is None and not detailed and 102 <= row <= 124:
             # INDEX returns zero for an unused blank legacy healthcare input.
             value = 0
+        elif value is None and row == input_order.SPOUSE_MARKETPLACE_START_ROW:
+            # Blank means the spouse's Marketplace credit starts at retirement; the selector shows 0.
+            value = 0
         else:
             _number(value, location)
         if modern and row == 55:
@@ -854,6 +857,10 @@ def _validate_assumptions(inputs: Mapping[int, Cell]) -> None:
     _matches(inputs[70], end - start + 1, 'Inputs!B70')
     for row in (9, 10, 45, 50, 67, 87, 88):
         integer(row, 0, 125)
+    # Like the workbook's healthcare check, judge the spouse credit start age only for a
+    # two-person plan with detailed healthcare; elsewhere the field is unused.
+    if inputs.get(101) == 1 and inputs.get(PROFILE_ROW) != 'Single':
+        integer(input_order.SPOUSE_MARKETPLACE_START_ROW, 0, 125)
     for row in (54, 58):
         if inputs[row] != 999:
             integer(row, 0, 125)

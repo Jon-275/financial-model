@@ -15,6 +15,9 @@ START_HERE = {
 SECTION_START = 7
 SHARED = frozenset((130, 131, 132))
 NUMERIC_PHASE_INPUTS = (8, 9, 10, 12, 36, 37, 53)
+# The spouse's Marketplace credit start age uses the one free calculation row
+# before the one-time expenses, so market trials clone it with rows 4-133.
+SPOUSE_MARKETPLACE_START_ROW = 72
 SECTIONS = (
     ('Household and plan dates', (130, 136, 137, 7, 8, 9, 10, 53)),
     ('Pay and retirement income', (11, 12, 44, 45)),
@@ -25,7 +28,8 @@ SECTIONS = (
     ('Other income and housing details', (52, 86, 87, 88, 46, 89, 38, 39, 40, 126)),
     ('Account access, withdrawals and taxes',
      (28, 29, 30, 51, 97, 90, 91, 92, 93, 94, 95, 96, 98, 48, 47, 49, 50, 67, 68, 69, 61, 127, 128)),
-    ('Detailed healthcare', (*range(101, 122), 62, 138, 140, 122, 139, 141, 123, 124)),
+    ('Detailed healthcare', (*range(101, 122), 62, 138, 140, 122, 139, 141, 123, 124,
+                             SPOUSE_MARKETPLACE_START_ROW)),
     ('Survivor and long-term care', tuple(range(54, 61))),
     ('One-time expenses', ()),
 )

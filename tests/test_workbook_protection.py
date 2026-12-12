@@ -7,6 +7,7 @@ from openpyxl.utils.cell import get_column_letter, range_boundaries
 
 import input_validation
 from example_inputs import example_cells
+from input_order import SPOUSE_MARKETPLACE_START_ROW
 from workbook_protection import WorksheetProtection, X, _entry_cells
 from workbook_protection_acceptance import _RETIRED_REFERENCE
 
@@ -73,7 +74,9 @@ class ProtectionTests(unittest.TestCase):
 
     def test_entry_contract_matches_the_scenarios_and_each_numeric_field_has_one_rule(self):
         root = ET.Element(X + 'worksheet')
-        self.assertEqual(_entry_cells('Inputs', root), set(example_cells()) - {'B83','C83'})
+        # The example leaves the optional spouse Marketplace credit start age blank.
+        spouse_start = {f'{column}{SPOUSE_MARKETPLACE_START_ROW}' for column in 'DEF'}
+        self.assertEqual(_entry_cells('Inputs', root), set(example_cells()) - {'B83','C83'} | spouse_start)
         for name, rules in input_validation.RULES.items():
             with self.subTest(sheet=name):
                 checked = Counter(cell for refs, *_ in rules for ref in refs.split() for cell in addresses(ref))
