@@ -6,9 +6,10 @@ from pathlib import Path
 import platform
 import plistlib
 import re
-from shutil import copyfileobj
+from shutil import copyfileobj, rmtree
 from subprocess import CalledProcessError, TimeoutExpired, check_output, run
 import sys
+from tempfile import mkdtemp
 from time import monotonic, perf_counter, sleep
 from typing import Any
 
@@ -25,6 +26,10 @@ SCRIPT = Path(__file__).with_suffix('.applescript')
 SESSION = 'native-mac-test-session.xlsm'
 CONFIRMED_SAVE = 'Risk results are current.'
 EXIT_TIMEOUT = 20.0
+# Excel for Mac is sandboxed: opening a file outside its own container asks for file access
+# for every new path, while its own Documents folder never asks.
+EXCEL_DOCUMENTS = Path.home() / 'Library' / 'Containers' / 'com.microsoft.Excel' / 'Data' / 'Documents'
+RUNS = 'financial-model-runs'
 
 
 @dataclass(frozen=True)
@@ -72,6 +77,21 @@ class MacExcel:
                 'macro_policy': 'existing Excel automation security', 'timing_method': MACRO_WALL_TIME}
 
 
+def excel_working_copy(name: str) -> Path:
+    """Return a path in a new folder inside Excel's container for the one workbook Excel opens."""
+    runs = EXCEL_DOCUMENTS / RUNS
+    runs.mkdir(parents=True, exist_ok=True)
+    return Path(mkdtemp(prefix='session-', dir=runs)).resolve(strict=True) / name
+
+
+def discard_working_copy(working: Path) -> None:
+    """Remove a finished working copy's folder, and only a folder this harness made."""
+    folder = working.parent
+    if folder.parent != (EXCEL_DOCUMENTS / RUNS).resolve() or not folder.name.startswith('session-'):
+        raise ValueError("Only a harness session folder in Excel's container can be removed.")
+    rmtree(folder)
+
+
 def copy_new(source: Path, destination: Path) -> None:
     """Copy without overwriting an existing input, capture, or session."""
     with source.open('rb') as original, destination.open('xb') as copy:
@@ -104,7 +124,7 @@ def prepare(source: Path, destination: Path, arm: str) -> Session:
         copy_new(artifact, directory / name)
     if any(digest(directory / name) != expected for name, expected in hashes.items()):
         raise ValueError('An input artifact changed while the benchmark was being prepared.')
-    working = directory / SESSION
+    working = excel_working_copy(SESSION)
     copy_new(directory / template, working)
     if digest(working) != hashes[template]:
         raise ValueError('The working copy differs from the verified synthetic candidate.')
@@ -226,6 +246,7 @@ def run_session(source: Path, destination: Path, arm: str, *, machine: str, chan
     if session.working.is_symlink() or digest(session.working) != preceding_hash:
         raise ValueError('The closed-session handoff requires the exact final saved workbook.')
     close_session(excel, session.working, pid)
+    discard_working_copy(session.working)
     return records
 
 

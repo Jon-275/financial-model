@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
+import mac_funding_proof_driver as mac_driver
 import shared_state_mac as mac
 from desktop_benchmark import digest, read_json
 from six_state_release_matrix import SHARED_FIXTURE_MODE
@@ -17,6 +18,10 @@ class SharedStateMacTests(TestCase):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.bundle = Path(directory.name)
+        excel_documents = TemporaryDirectory()
+        self.addCleanup(excel_documents.cleanup)
+        self.excel_documents = Path(excel_documents.name).resolve()
+        self.enterContext(patch.object(mac_driver, 'EXCEL_DOCUMENTS', self.excel_documents))
         self.fixture = self.bundle / 'input.xlsm'
         self.fixture.write_text('exact staged input')
         self.spec = {
@@ -77,6 +82,7 @@ class SharedStateMacTests(TestCase):
         self.assertEqual(receipt['excel_build'], '16.102.0')
         self.assertEqual(receipt['input_sha256'], digest(self.fixture))
         self.assertEqual(receipt['saved_sha256'], digest(self.bundle / 'reopened.xlsm'))
+        self.assertEqual(list((self.excel_documents / mac_driver.RUNS).iterdir()), [])
         self.assertEqual(receipt, read_json(self.bundle / 'native.json'))
         self.assertEqual((self.bundle / 'before.txt').read_text(), (self.bundle / 'reopened.txt').read_text())
         self.assertGreater(receipt['seconds'], 0)
@@ -95,6 +101,16 @@ class SharedStateMacTests(TestCase):
         with self.assertRaisesRegex(ValueError, 'reopen observation differs'):
             mac.run_case(self.bundle, 'or-joint', self.excel)
         self.assertTrue((self.bundle / 'reopened.xlsm').is_file())
+        self.assertFalse((self.bundle / 'native.json').exists())
+
+    def test_a_late_check_failure_keeps_the_working_copy(self) -> None:
+        """A failed batch check after the save leaves the Excel working copy for inspection."""
+        self.verify_batch.side_effect = ValueError('Ranks differ from the Python batch.')
+        with self.assertRaisesRegex(ValueError, 'Ranks differ'):
+            mac.run_case(self.bundle, 'or-joint', self.excel)
+        kept = list((self.excel_documents / mac_driver.RUNS).iterdir())
+        self.assertEqual(len(kept), 1)
+        self.assertTrue(any(kept[0].iterdir()))
         self.assertFalse((self.bundle / 'native.json').exists())
 
     def test_cleanup_preserves_the_first_failure(self) -> None:

@@ -9,6 +9,7 @@ from openpyxl import Workbook
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from desktop_benchmark import read_json
+import mac_funding_proof_driver as mac_driver
 import missouri_editable_mac as mac
 
 
@@ -22,6 +23,11 @@ def specification() -> dict:
 
 
 class MissouriEditableMacTests(TestCase):
+    def setUp(self) -> None:
+        """Keep the working copies Excel opens in a disposable stand-in for Excel's container."""
+        self.excel_documents = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.enterContext(patch.object(mac_driver, 'EXCEL_DOCUMENTS', self.excel_documents))
+
     def test_route_differs_from_prerun_and_changes_only_the_budget_between_runs(self) -> None:
         """Verify literal input overlays before opening Excel."""
         spec = specification()

@@ -10,7 +10,7 @@ from subprocess import SubprocessError
 from time import perf_counter
 
 from desktop_benchmark import digest, write_json
-from mac_funding_proof_driver import copy_new, same_process
+from mac_funding_proof_driver import copy_new, discard_working_copy, excel_working_copy, same_process
 from missouri_editable_mac import MissouriMacExcel, live_observation
 from six_state_release_matrix import (
     CASES, SHARED_FIXTURE_MODE, case_inputs, case_route, observations, verified_fixture, verify_batch,
@@ -25,11 +25,10 @@ def run_case(bundle: Path, name: str, excel: MissouriMacExcel) -> dict[str, str 
     if spec.get('fixture_mode') != SHARED_FIXTURE_MODE:
         raise ValueError('Stage the matched shared-state workbook before running Excel.')
     directory = fixture.parent
-    working = directory / f'{name}-session.xlsm'
     saved = directory / 'reopened.xlsm'
     receipt = directory / 'native.json'
     before_path, after_path = (directory / filename for filename in ('before.txt', 'reopened.txt'))
-    if any(path.exists() or path.is_symlink() for path in (working, saved, receipt, before_path, after_path)):
+    if any(path.exists() or path.is_symlink() for path in (saved, receipt, before_path, after_path)):
         raise ValueError('Use a fresh fixture directory for each Excel run.')
 
     state, filing = case_route(name)
@@ -37,6 +36,7 @@ def run_case(bundle: Path, name: str, excel: MissouriMacExcel) -> dict[str, str 
     slot = case['slot']
     source_hash = digest(fixture)
     previous_pid = excel.pid()
+    working = excel_working_copy(f'{name}-session.xlsm')
     copy_new(fixture, working)
 
     @contextmanager
@@ -104,6 +104,7 @@ def run_case(bundle: Path, name: str, excel: MissouriMacExcel) -> dict[str, str 
     native = {'input_sha256': source_hash, 'saved_sha256': saved_hash,
               'platform': 'mac', 'excel_build': build, 'seconds': seconds, 'summary_observation': after_summary}
     write_json(receipt, native)
+    discard_working_copy(working)
     return native
 
 
