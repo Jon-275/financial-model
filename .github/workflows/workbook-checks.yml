@@ -798,7 +798,7 @@ jobs:
       - name: Check the release workbook
         run: python tests/model_acceptance.py --release "$RELEASE_WORKBOOK"
       - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
+        run: python -m pip install -r tools/requirements.txt pypdf==6.21.4 pdfplumber==0.11.9
       - name: Verify the embedded runner matches its published source
         run: python -c 'import os; from package_macro import verify_released_project; verify_released_project(os.environ["RELEASE_WORKBOOK"])'
       - name: Check the matrix commands on the release workbook
@@ -927,6 +927,8 @@ jobs:
             --case scenario_selector_uses_active_cash_controls
       - name: Compare the six states' released figures with the recorded baseline
         run: python -m unittest discover -s tests -p 'test_shared_state_baseline.py'
+      - name: Verify the release workbook matches the public PDF
+        run: python tests/example_pdf_acceptance.py "$RELEASE_WORKBOOK" docs/examples/retirement-plan-example.pdf
 
   workbook:
     # Keep these check names stable for the branch rulesets. Integration PRs use their own

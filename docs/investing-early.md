@@ -19,7 +19,7 @@ are for the exercise. Actual returns vary.
 ## Test one savings decision in the planner
 
 1. Open a fresh private copy of the fictional workbook. On **Plan Inputs**, select
-   scenario **3**, **Texas Single example**. Open **Summary** and record the base result.
+   scenario **1**, **Example plan**. Open **Summary** and record the base result.
 2. Find **Annual pre-tax 401(k) contributions** under **Savings and contributions**.
    Change the contribution from **$5,000** to **$6,000** in the example scenario. Keep retirement age, spending,
    state and filing profile fixed.
