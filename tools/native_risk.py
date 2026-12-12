@@ -1,7 +1,6 @@
 """Build a native Excel trial model from the same annual financial compiler."""
 import investment_results
 import irmaa_history
-from kansas_annual_preview import TRIAL_BASIS_COLUMNS
 import state_catalog
 import state_filing
 import state_tax_table
@@ -15,7 +14,7 @@ from openpyxl.utils.cell import get_column_letter as L
 from filing_profile import HOUSEHOLD_COLUMN, MARKET_DISABLED_REASON, PROFILE_ROW
 from risk_engine.scenario import ONE_TIME_EXPENSE_ROWS
 from state_policy import (
-    CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_PREVIEW_INPUT_ROWS, MULTI_STATE_NATIVE_SCHEMA, MULTI_STATE_PREVIEW_MARKET_DISABLED,
+    CALIFORNIA_POLICY, FLORIDA_POLICY, MULTI_STATE_NATIVE_SCHEMA, MULTI_STATE_PREVIEW_MARKET_DISABLED,
     WORKBOOK_JURISDICTION_ERROR,
     WORKBOOK_JURISDICTION_ROW,
 )
@@ -85,8 +84,7 @@ def _settings(m):
 
 
 def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = False,
-                  with_single_native_profile: bool = False, with_irmaa_history: bool = False,
-                  with_kansas_trial: bool = False) -> None:
+                  with_single_native_profile: bool = False, with_irmaa_history: bool = False) -> None:
     """Instantiate the compiled financial formulas; do not maintain a second policy."""
     for source, target in MODEL_SHEETS.items():
         if source == 'Inputs':
@@ -95,8 +93,6 @@ def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool 
                 rows = (*rows, PROFILE_ROW)
             if with_irmaa_history:
                 rows = (*rows, *irmaa_history.HISTORY_ENTRY_ROWS)
-            if with_kansas_trial:
-                rows = (*rows, WORKBOOK_JURISDICTION_ROW, *KANSAS_PREVIEW_INPUT_ROWS)
             for row in rows:
                 if row in investment_results.RETIRED_ROWS:
                     continue
@@ -118,9 +114,6 @@ def _clone_annual(m: ModuleType, baseline: Workbook, *, with_state_policy: bool 
             row = int(''.join(c for c in address if c.isdigit()))
             style = m.styles[source].get(address,
                 'header' if row==4 else 'report_caption' if row in (2,3) else 'money')
-            if with_kansas_trial and source == 'Projection':
-                column = address.rstrip('0123456789')
-                address = f'{TRIAL_BASIS_COLUMNS.get(column, column)}{row}'
             m.put(target,address,_rename(value),style)
         m.shared[target] = deepcopy(m.shared[source])
     trial_inputs = MODEL_SHEETS['Inputs']
@@ -181,14 +174,13 @@ def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
                           with_single_native_profile: bool = False, with_irmaa_history: bool = False,
                           with_filing_identity: bool = False, with_filing_candidate: bool = False,
                           with_multi_state_pilot: bool = False, with_state_filing_preview: bool = False,
-                          with_state_filing_runtime: bool = False, with_state_catalog: bool = False,
-                          with_kansas_stresses: bool = False) -> None:
+                          with_state_filing_runtime: bool = False, with_state_catalog: bool = False) -> None:
     """Author the selected trial calendar and the applicable input checks."""
     put = lambda a,v,s=None:m.put(MARKET,a,v,s)
     put('A1','Market path and annual prices','detail_title')
     put('A2','Inspect the selected trial. Fixed and flexible policies share its returns and inflation.','report_caption')
     # AL3 reports an invalid path count. Keep invalid trial IDs distinguishable.
-    listed = listed_trial_codes('B3', with_diagnostic=not with_kansas_stresses)
+    listed = listed_trial_codes('B3', with_diagnostic=True)
     annual_status = 'AL4' if with_single_native_profile or with_multi_state_pilot else 'AL3'
     for address,label,value in (
         ('A3','Trial',f'={CONTROL}'),('C3','Modeled years',f'=IF(OR({CONTROL}<=0,Inputs!B70=0),0,F3-Inputs!B8+1)'),
@@ -302,8 +294,6 @@ def _calendar_and_returns(m: ModuleType, *, with_state_policy: bool = False,
             nominal=f'IF(D{row}="Working",{investment_results.reference(working)},{investment_results.reference(retired)})'
             sample=f'(({"+".join(terms)})/({"+".join(expected)}))*(1+{nominal})-1'
             result = f'IF(AND({random},Risk_Settings!$B$31=0),{nominal},{sample})'
-            if account == 0 and with_kansas_stresses:
-                result = '0'
             emit(L(27+account),result,'percent_active')
         # The cut formula is bound after the trial engine has been instantiated.
         emit('AE','0','money');emit('AF',f'AE{row}/G{row}','money')
@@ -458,8 +448,7 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
               with_filing_identity: bool = False, with_filing_candidate: bool = False,
               with_multi_state_pilot: bool = False, with_multi_state_runtime: bool = False,
               with_state_filing_preview: bool = False, with_state_filing_runtime: bool = False,
-              with_state_catalog: bool = False, with_kansas_trial: bool = False,
-              with_kansas_stresses: bool = False, with_kansas_native: bool = False) -> None:
+              with_state_catalog: bool = False) -> None:
     """Build the trial ledger while retaining the release guard in verification mode."""
     if with_filing_identity and not (with_state_policy and with_single_native_profile and with_irmaa_history):
         raise ValueError('Native filing identity requires the guarded California diagnostic with dated Medicare history.')
@@ -475,22 +464,14 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
             raise ValueError('Use one combined mode with state, household and dated Medicare inputs.')
     if with_state_catalog and not (with_state_filing_preview or with_state_filing_runtime):
         raise ValueError('The state catalog requires the combined workbook.')
-    if with_kansas_trial and (with_state_policy or not with_single_native_profile or with_irmaa_history):
-        raise ValueError('Use the separate Kansas household trial preview.')
-    if with_kansas_stresses and not with_kansas_trial:
-        raise ValueError('Kansas stresses require the separate Kansas household trial preview.')
-    if with_kansas_native and not with_kansas_stresses:
-        raise ValueError('Native Kansas requires the qualified standard stress workbook.')
     _settings(m)
     _clone_annual(m, baseline, with_state_policy=with_state_policy,
-                  with_single_native_profile=with_single_native_profile, with_irmaa_history=with_irmaa_history,
-                  with_kansas_trial=with_kansas_trial)
+                  with_single_native_profile=with_single_native_profile, with_irmaa_history=with_irmaa_history)
     _calendar_and_returns(m, with_state_policy=with_state_policy, with_single_native_profile=with_single_native_profile,
                           with_irmaa_history=with_irmaa_history, with_filing_identity=with_filing_identity,
                           with_filing_candidate=with_filing_candidate, with_multi_state_pilot=with_multi_state_pilot,
                           with_state_filing_preview=with_state_filing_preview,
-                          with_state_filing_runtime=with_state_filing_runtime, with_state_catalog=with_state_catalog,
-                          with_kansas_stresses=with_kansas_stresses)
+                          with_state_filing_runtime=with_state_filing_runtime, with_state_catalog=with_state_catalog)
     _bind_annual(m, with_single_native_profile=with_single_native_profile)
     native_balance_checks.configure(m)
     native_random.configure(m.put)
@@ -526,7 +507,7 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
         m.put(TRIAL, 'A2', 'Enter a trial number in B3 to inspect it. Enter 0 to return to the main plan.',
               'report_caption')
     if with_single_native_profile and not (with_filing_candidate or with_state_filing_preview
-                                           or with_state_filing_runtime or with_kansas_native):
+                                           or with_state_filing_runtime):
         # Inspection is available before a filing-aware runner can save a batch.
         m.put(TRIAL, 'A2', 'Select a trial in B3 to inspect the live annual calculation. Saved results are disabled.',
               'report_caption')

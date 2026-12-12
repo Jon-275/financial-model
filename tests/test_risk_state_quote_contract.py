@@ -161,33 +161,14 @@ class StateQuoteContractTests(TestCase):
             """A stand-in quote that prices only income tax."""
             return {'AT': '7'}
 
+        oregon = OregonWorksheetInputs(2027, f'EXACT({tax_policy._STATE},"OR")', lambda address: f'Schedule!{address}')
         with patch.dict(tax_policy.STATE_ENTRIES, {'TX': priced}):
             quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, tax_policy.StateQuoteBuild(
-                True, kansas=kansas_facts())))
+                True, oregon=oregon)))
         for key, formula in quote.items():
             with self.subTest(key=key):
                 by_state = dict(zip(state_quote_slots.DISPATCH_ORDER, choose_arguments(formula)[1:], strict=True))
                 self.assertEqual(by_state['TX'], '7' if key == 'AT' else '0')
-
-    def test_kansas_facts_fill_only_the_kansas_slots(self) -> None:
-        """A build with Kansas facts prices KS taxable income and tax; other states keep their entries."""
-        build = tax_policy.StateQuoteBuild(True, kansas=kansas_facts())
-        quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, build))
-        california = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell))
-
-        def p(key: str) -> str:
-            """Resolve a key as the quote does."""
-            return f'({cell(key)})'
-
-        others = {code: entry(build, cell, p, f'{p("F")}="Single"')
-                  for code, entry in tax_policy.STATE_ENTRIES.items() if code != 'KS'}
-        for key in quote:
-            with self.subTest(key=key):
-                with_kansas = dict(zip(state_quote_slots.DISPATCH_ORDER, choose_arguments(quote[key])[1:], strict=True))
-                self.assertEqual(with_kansas['KS'] != '0', key in ('AS', 'AT'))
-                expected = {'CA': california[key], 'FL': '0', 'TX': '0'} | {
-                    code: (formulas or {}).get(key, '0') for code, formulas in others.items()}
-                self.assertEqual({code: entry for code, entry in with_kansas.items() if code != 'KS'}, expected)
 
     def test_long_or_deep_formulas_are_refused(self) -> None:
         """The compiler stops at 6,000 characters or 64 nested levels, below Excel's limits."""
@@ -265,14 +246,6 @@ def release_compile() -> tuple[list[tuple[str, str, int]], list[dict[str, str]]]
               patch.object(tax_policy, '_table_quote', kept)):
             model_plan.main()
     return checked, quotes
-
-
-def kansas_facts() -> tax_policy.KansasWorksheetInputs:
-    """Symbolic Kansas worksheet facts for a preview build."""
-    return tax_policy.KansasWorksheetInputs(
-        jurisdiction=tax_policy._STATE, policy_version='PV', full_year_residence='R', standard_deduction='SD',
-        matching_capital_basis='B', supported_items='S', exempt_retirement='ER', us_obligation_interest='US',
-        non_kansas_municipal_interest='MU', kpers_contributions='KP', planning_year=2027, with_state_columns=True)
 
 
 def choose_arguments(formula: str) -> list[str]:

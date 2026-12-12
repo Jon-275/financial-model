@@ -21,7 +21,6 @@ CLIFF_PROBES = 27
 GRID = POINTS + CLIFF_PROBES
 ITERATIONS = 49
 ROWS = 2 * GRID + 1 + ITERATIONS + 1
-SHARED_KANSAS_SCOPE_COLUMN = 'DA'
 # The year's state amounts: a label and a value column beside the source bank, one row each
 # from the first row of the year's search (``state_rules.AMOUNTS``).
 YEAR_LABEL_COLUMN, YEAR_VALUE_COLUMN = 'CC', 'CD'
@@ -35,18 +34,17 @@ BASE_HEADERS = ['Requested draw','Lower draw','Upper draw','Allow conversion','T
                 'Federal gains','Investment income tax','AMT','State taxable income','State income tax','Current tax',
                 'Funding margin','ACA MAGI','Premium credit','Funding status']
 
-def _extra_headers(tax: ModuleType, kansas_2027: bool, table: bool = False) -> dict[str, str]:
+def _extra_headers(tax: ModuleType, table: bool = False) -> dict[str, str]:
     """Choose the extra result columns for the requested compiler mode.
 
     A quote that reads the shared state tax table (``table``) adds its own columns last.
     """
-    extra = {**tax.EXTRA_HEADERS, **tax.KANSAS_CANDIDATE_HEADERS} if kansas_2027 else tax.EXTRA_HEADERS
-    return {**extra, **tax.TABLE_HEADERS} if table else extra
+    return {**tax.EXTRA_HEADERS, **tax.TABLE_HEADERS} if table else tax.EXTRA_HEADERS
 
 
-def columns(tax: ModuleType, *, kansas_2027: bool = False, table: bool = False) -> dict[str, str]:
+def columns(tax: ModuleType, *, table: bool = False) -> dict[str, str]:
     """Keep legacy result addresses and append any opted-in state details."""
-    return {**BASE_COLUMNS,**{key:L(i) for i,key in enumerate(_extra_headers(tax, kansas_2027, table),27)}}
+    return {**BASE_COLUMNS,**{key:L(i) for i,key in enumerate(_extra_headers(tax, table),27)}}
 
 
 def detail_column(column):
@@ -89,16 +87,10 @@ def year_amounts(m: ModuleType, sheet: str, first: int, c: dict[str, Any], quote
     return amounts
 
 
-def headers(m, sheet: str, tax: ModuleType, *, kansas_2027: bool = False,
-            with_kansas_state_columns: bool = False, table: bool = False) -> None:
+def headers(m, sheet: str, tax: ModuleType, *, table: bool = False) -> None:
     """Label the result columns for the selected funding mode."""
-    base = BASE_HEADERS
-    if with_kansas_state_columns:
-        base = [name.replace('State taxable income', 'Kansas taxable income').replace('State income tax', 'Kansas income tax')
-                for name in base]
-    guide_space = [''] if kansas_2027 else []
-    m.row(sheet, 1, ['Year', 'Age', 'Calculation step', *base, *_extra_headers(tax, kansas_2027, table).values(),
-                    *guide_space, 'Candidate point or lower bound', 'Best funding margin', 'Best available draw'], 'header')
+    m.row(sheet, 1, ['Year', 'Age', 'Calculation step', *BASE_HEADERS, *_extra_headers(tax, table).values(),
+                    'Candidate point or lower bound', 'Best funding margin', 'Best available draw'], 'header')
 
 
 def account_draws(request: str, *, mandatory: str, brokerage: str, traditional: str, roth: str,
@@ -118,40 +110,12 @@ def emit(m,sheet,first,c,request,tax,health,*,quote=None):
     priced = quote
     if amounts := c.get('year_amounts') or year_amounts(m, sheet, first, c, priced, tax):
         priced = replace(priced, amounts=amounts)
-    kansas_2027 = quote.kansas
-    kansas = kansas_2027 is not None
-    shared_kansas = (kansas and quote.multi_state
-                     and kansas_2027.with_state_columns and kansas_2027.planning_year is not None)
-    if kansas:
-        if not shared_kansas and quote.multi_state:
-            raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
-        if first != 2 and kansas_2027.planning_year is None:
-            raise ValueError('The Kansas worksheet candidate supports one funding year.')
-    with_kansas_details = kansas and not kansas_2027.with_state_columns
     table = priced.reads_table()
-    common_columns = columns(tax, kansas_2027=with_kansas_details, table=table)
+    common_columns = columns(tax, table=table)
     col = common_columns
-    extra_count = len(_extra_headers(tax, with_kansas_details, table))
+    extra_count = len(_extra_headers(tax, table))
     p,prev,cash,h=(c[k] for k in ('p','prev','cash','health'))
     base_enabled=c['active']; cap=cash('K'); mandatory=p('T'); trad_limit=cash('I'); broker_cap=cash('H')
-    if kansas:
-        scope = tax.kansas_candidate_scope(p, c['fed_loss'], c['ca_loss'], kansas_2027)
-        cell = tax.KANSAS_CHECK_CELL
-        if shared_kansas:
-            cell = f'${SHARED_KANSAS_SCOPE_COLUMN}${first}'
-        elif kansas_2027.planning_year is not None:
-            column, _ = coordinate_from_string(cell.replace('$', ''))
-            cell = f'${column}${first}'
-        ready = f'IF({scope},"{tax.KANSAS_READY}","{tax.KANSAS_NEEDS_FACTS}")'
-        qualified = f'EXACT({cell},"{tax.KANSAS_READY}")'
-        if shared_kansas:
-            state = f'EXACT({kansas_2027.jurisdiction},"KS")'
-            ready = f'IF({state},{ready},"")'
-            qualified = f'IF({state},{qualified},TRUE())'
-        elif kansas_2027.clear_dormant_check:
-            ready = f'IF({base_enabled},{ready},"")'
-        m.put(sheet, detail_address(cell.replace('$', '')), '=' + ready, 'note')
-        base_enabled = f'AND({base_enabled},{qualified})'
     enabled = base_enabled
     room=f'MAX(0,{trad_limit}-{mandatory})'
     pref=f'IF(Inputs!$B$48=2,MIN({room},{p("U")}),0)'
@@ -165,8 +129,7 @@ def emit(m,sheet,first,c,request,tax,health,*,quote=None):
            f'AND({p("E")}<>"Working",{p("R")}=0,IF(Inputs!$B$97=1,{p("C")},{p("D")})<=Inputs!$B$50)')
     control=first+2*GRID
     search=control+1; final=first+ROWS-1
-    # The shorter Kansas previews keep one blank column after their quote details.
-    scratch_start=27+extra_count+int(with_kansas_details)
+    scratch_start=27+extra_count
     scratch=L(scratch_start)
     best=L(scratch_start+1)
     scratch_cell=lambda t:f'${scratch}${t}'
