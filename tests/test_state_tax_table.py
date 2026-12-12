@@ -26,7 +26,7 @@ from risk_engine.missouri_editable_tax import MISSOURI_PLAN_CHART
 from risk_engine.oregon_indexed_forecast import _RATES as OREGON_RATES, _SINGLE_LOWER, _SINGLE_MIDDLE, _SINGLE_TOP
 from risk_engine.missouri_tax import _FEDERAL_DEDUCTION_BOUNDS, _FEDERAL_DEDUCTION_RATES, _PRIVATE_PENSION_CAP
 from state_policy import CALIFORNIA_POLICY, MISSOURI_POLICY
-from test_risk_oregon_candidate_worksheet import SOFFICE
+from shared_state_baseline import SOFFICE
 from workbook_recalc import recalculate
 from xlsx_read import Workbook
 

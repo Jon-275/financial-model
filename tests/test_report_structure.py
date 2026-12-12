@@ -161,15 +161,12 @@ class ReportStructureTests(unittest.TestCase):
             self.cells[sheet][address] = value
 
         version = state_tax_table.selected('Policy version')
-        for flags in ({'with_state_catalog': True},
-                      {'with_state_catalog': True, 'with_oregon_preview': True}):
-            with self.subTest(**flags):
-                plan_report.configure_policy_scope(put, with_state_filing=True, **flags)
-                for sheet, address in (('Summary', 'B7'), ('Annual Detail', 'B3')):
-                    text = self.cells[sheet][address]
-                    self.assertIn(version, text)
-                    for cell in ('$B$267', '$B$269', '$B$272', '$B$273', '$B$275'):
-                        self.assertNotIn(cell, text)
+        plan_report.configure_policy_scope(put, with_state_filing=True, with_state_catalog=True)
+        for sheet, address in (('Summary', 'B7'), ('Annual Detail', 'B3')):
+            text = self.cells[sheet][address]
+            self.assertIn(version, text)
+            for cell in ('$B$267', '$B$269', '$B$272', '$B$273', '$B$275'):
+                self.assertNotIn(cell, text)
 
     def test_combined_guide_points_to_both_selectors(self) -> None:
         """Show how to hold tax and household assumptions constant in a comparison."""

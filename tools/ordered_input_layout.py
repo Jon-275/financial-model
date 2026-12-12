@@ -52,8 +52,7 @@ def _validations(root: ET._Element, model: ET._Element) -> None:
     section.set('count', str(len(section)))
 
 
-def apply(root: ET._Element, model: ET._Element, styles: dict, numbers: list[str], active_fill: int,
-          *, state_details_sheet: str | None = None) -> None:
+def apply(root: ET._Element, model: ET._Element, styles: dict, numbers: list[str], active_fill: int) -> None:
     """Apply the editor's layout, number formats, navigation and validation."""
     report_layout._columns(root, (39, 16, 13, 15, 15, 16, 43, 31))
     view = root.find(f'{X}sheetViews/{X}sheetView')
@@ -98,7 +97,6 @@ def apply(root: ET._Element, model: ET._Element, styles: dict, numbers: list[str
         f"A{headings['Review your plan'] + 1}": 'Summary!B3',
         **{f'H{row}': f'{sheet}A{heading}' for row, heading in enumerate(headings.values(), 8)},
         f'H{7 + len(headings)}': f'{sheet}G{last}',
-        **({'H19': f"'{state_details_sheet}'!A1"} if state_details_sheet else {}),
     })
     _validations(root, model)
     addresses = ' '.join(target for source, target in input_order.ENTRIES.items()

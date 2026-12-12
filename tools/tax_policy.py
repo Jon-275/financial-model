@@ -12,10 +12,7 @@ from dataclasses import dataclass
 from openpyxl.utils.cell import absolute_coordinate
 
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
-import kansas_state_quote
 import missouri_state_quote
-import oregon_shared_quote
-import oregon_state_quote
 import published_tax
 import state_catalog
 import state_filing
@@ -66,28 +63,19 @@ TABLE_HEADERS = {'StateOwnerShare': "Primary owner's share of state taxable inco
 class StateQuoteBuild:
     """The state quotes one compile year can price, chosen once by the compiler.
 
-    ``multi_state`` dispatches every state amount through one CHOOSE slot.
-    ``oregon`` gives that state's worksheet facts; a state with
-    none gets a declared zero entry. ``index`` replaces the Inputs jurisdiction
-    index when the facts select the state from another cell. ``amounts`` is where
-    the year's state amounts are (``year_amounts``) when the quote reads the table.
+    ``multi_state`` prices every state from the shared state tax table; otherwise
+    the quote is California's. ``index`` replaces the Inputs jurisdiction index when
+    the state is selected from another cell. ``amounts`` is where the year's state
+    amounts are (``year_amounts``).
     """
 
     multi_state: bool = False
-    oregon: oregon_state_quote.OregonWorksheetInputs | None = None
     index: str | None = None
     amounts: state_rules.YearAmounts | None = None
 
     def reads_table(self) -> bool:
         """Return whether the quote prices every state from the shared state tax table."""
-        return self.multi_state and self.oregon is None
-
-    def selectors(self) -> tuple[str, ...]:
-        """Return the jurisdiction cells the quoted states read, other than Inputs."""
-        selectors = []
-        if self.oregon is not None and self.oregon.active != f'EXACT({_STATE},"OR")':
-            selectors.append(self.oregon.active)
-        return tuple(selectors)
+        return self.multi_state
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,7 +99,6 @@ CA_CREDIT_SINGLE_THRESHOLD = 'Tax_Tables!$B$193'
 CA_CREDIT_STEP = 'Tax_Tables!$B$194'
 CA_CREDIT_REDUCTION = 'Tax_Tables!$B$195'
 _STATE = f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
-STATE_INDEX = state_quote_slots.jurisdiction_index(_STATE)
 _CALIFORNIA_ACTIVE = f'EXACT({_STATE},"{CALIFORNIA_POLICY.jurisdiction}")'
 
 def _tax_input_check(*, with_single_filing_profile=False, with_multi_state_policy=False):
@@ -196,9 +183,7 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
     The shared annual and selected-trial compiler use the same quote. A
     California quote includes its own capital and exemption calculations.
     Florida and Texas owe no state income tax.
-    The dated Oregon quote uses the same candidate's federal tax and credit.
-    A multi-state build without Oregon worksheet facts prices every
-    state from the shared state tax table; with facts, each state keeps its entry.
+    A multi-state build prices every state from the shared state tax table.
     """
     def p(key: str) -> str:
         """Resolve a reference without changing its precedence in a formula."""
@@ -235,20 +220,6 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
     build = inputs.build
     if build.reads_table():
         return _table_quote(build, p, single, formulas)
-    if build.multi_state:
-        # One CHOOSE per slot: FL and TX owe no income tax, so their quotes are empty;
-        # a state without a quote in this year gives #N/A rather than a zero tax.
-        entries = {CALIFORNIA_POLICY.jurisdiction: formulas, 'FL': {}, 'TX': {}}
-        for code, entry in STATE_ENTRIES.items():
-            if (quoted := entry(build, inputs.ref, p, single)) is not None:
-                entries[code] = quoted
-        if build.index is None and build.selectors():
-            raise ValueError('A state selector other than Inputs needs its own state quote index.')
-        return state_quote_slots.dispatch(build.index or STATE_INDEX, entries)
-    if oregon := build.oregon:
-        for key, formula in oregon_state_quote.quote_fields(oregon, inputs.ref).items():
-            existing = formulas.get(key, '""')
-            formulas[key] = f'IF({oregon.active},{formula},{existing})'
     return formulas
 
 
@@ -302,44 +273,6 @@ def _table_quote(build: StateQuoteBuild, p: Callable[[str], str], single: str,
         'FederalTaxSubtraction': state_rules.federal_tax_step(p, col, y),
         'TaxBeforeCredit': state_rules.tax_before_credit(p, col, y, share),
     }
-
-
-def _kansas_entry(build: StateQuoteBuild, ref: Callable[[str], str], p: Callable[[str], str],
-                  single: str) -> dict[str, str] | None:
-    """Price Kansas from the household's own figures in every year."""
-    del build, ref
-    return kansas_state_quote.quote_fields(p, single)
-
-
-def _oregon_entry(build: StateQuoteBuild, ref: Callable[[str], str], p: Callable[[str], str],
-                  single: str) -> dict[str, str]:
-    """Price Oregon from the household's own figures, or from a preview's dated schedule."""
-    if build.oregon is None:
-        return oregon_shared_quote.quote_fields(p, single)
-    return oregon_state_quote.quote_fields(build.oregon, ref)
-
-
-def _missouri_entry(build: StateQuoteBuild, ref: Callable[[str], str], p: Callable[[str], str],
-                    single: str) -> dict[str, str]:
-    """Price Missouri from the household's own figures in every year."""
-    del build, ref
-    return missouri_state_quote.quote_fields(p, single)
-
-
-# The quote registry: every state other than California that prices its own slots.
-# FL and TX owe no income tax.
-STATE_ENTRIES: dict[str, Callable[[StateQuoteBuild, Callable[[str], str], Callable[[str], str], str],
-                                  dict[str, str] | None]] = {
-    'KS': _kansas_entry, 'OR': _oregon_entry, 'MO': _missouri_entry,
-}
-
-def unquoted_states(build: StateQuoteBuild) -> tuple[str, ...]:
-    """Return the dispatch states that have no quote in this build; their slots are #N/A."""
-    if not build.multi_state:
-        return ()
-    quoted = {CALIFORNIA_POLICY.jurisdiction, 'FL', 'TX'} | {
-        code for code, entry in STATE_ENTRIES.items() if entry(build, str, str, '') is not None}
-    return tuple(code for code in state_quote_slots.DISPATCH_ORDER if code not in quoted)
 
 
 def candidate_formulas(ref: Callable[[str], str], build: StateQuoteBuild = StateQuoteBuild()) -> dict[str, str]:

@@ -4,7 +4,6 @@ from lxml import etree
 
 from example_inputs import example_cells
 import input_order
-import oregon_state_details
 from plan_report import DECISION_TABS, DETAIL_GROUPS, INDEX
 from workbook_metadata import make_sheets_visible
 
@@ -12,8 +11,7 @@ _MAIN = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
 _PROPS = '{http://schemas.openxmlformats.org/officeDocument/2006/extended-properties}'
 _VT = '{http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes}'
 _TAB_ORDER = (
-    'Start Here', input_order.SHEET,
-    oregon_state_details.SHEET, 'Inputs',
+    'Start Here', input_order.SHEET, 'Inputs',
     'Summary', *DECISION_TABS, INDEX,
     *(name for _, schedules in DETAIL_GROUPS for name, _, _ in schedules),
 )

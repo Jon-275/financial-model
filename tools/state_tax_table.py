@@ -384,23 +384,48 @@ def employee_payroll(year: str, wages: str, primary: str, spouse: str, wage_base
     return f'{wages}*{sdi}+{wages}*{cell[TRANSIT]}+{cell[PAID_LEAVE]}*({capped})'
 
 
-def configure(put: Callable[[str, str, Value, str], None]) -> None:
-    """Write the table, its header and the selected-state column on Tax_Tables."""
-    put(SHEET, f'A{FIRST_ROW}', 'STATE TAX PARAMETERS', 'band')
-    put(SHEET, f'A{FIRST_ROW + 1}', 'Selected state column (1 = CA ... 6 = MO)', 'label')
-    put(SHEET, INDEX_CELL, '=' + state_quote_slots.jurisdiction_index(f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'),
-        'whole')
-    put(SHEET, f'D{FIRST_ROW + 1}', 'Each state column holds that state\'s rules. Column H shows the selected '
-        'state, and the state tax formulas read it.', 'note')
+def _cells() -> list[tuple[str, Value, str]]:
+    """Return the table's cells on Tax_Tables in writing order: address, value and style."""
+    cells: list[tuple[str, Value, str]] = [
+        (f'A{FIRST_ROW}', 'STATE TAX PARAMETERS', 'band'),
+        (f'A{FIRST_ROW + 1}', 'Selected state column (1 = CA ... 6 = MO)', 'label'),
+        (INDEX_CELL, '=' + state_quote_slots.jurisdiction_index(f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'), 'whole'),
+        (f'D{FIRST_ROW + 1}', 'Each state column holds that state\'s rules. Column H shows the selected '
+         'state, and the state tax formulas read it.', 'note'),
+    ]
     for column, title in (('A', 'Parameter'), *((STATE_COLUMNS[state], state) for state in STATES),
                           (SELECTED, 'Selected state'), (UNIT, 'Unit'), (SOURCE, 'Source')):
-        put(SHEET, f'{column}{HEADER_ROW}', title, 'header')
+        cells.append((f'{column}{HEADER_ROW}', title, 'header'))
     for number, row in enumerate(rows(), FIRST_DATA_ROW):
         style = _STYLES[row.unit]
-        put(SHEET, f'A{number}', row.name, 'label')
+        cells.append((f'A{number}', row.name, 'label'))
         for state in STATES:
-            put(SHEET, f'{STATE_COLUMNS[state]}{number}', row.value(state), style)
-        put(SHEET, f'{SELECTED}{number}', f'=INDEX($B{number}:$G{number},1,${INDEX_CELL[0]}${INDEX_CELL[1:]})',
-            style)
-        put(SHEET, f'{UNIT}{number}', row.unit, 'note')
-        put(SHEET, f'{SOURCE}{number}', _SOURCES[row.source], 'note')
+            cells.append((f'{STATE_COLUMNS[state]}{number}', row.value(state), style))
+        cells.append((f'{SELECTED}{number}', f'=INDEX($B{number}:$G{number},1,${INDEX_CELL[0]}${INDEX_CELL[1:]})',
+                      style))
+        cells.append((f'{UNIT}{number}', row.unit, 'note'))
+        cells.append((f'{SOURCE}{number}', _SOURCES[row.source], 'note'))
+    return cells
+
+
+def configure(put: Callable[[str, str, Value, str], None]) -> None:
+    """Write the table, its header and the selected-state column on Tax_Tables."""
+    for address, value, style in _cells():
+        put(SHEET, address, value, style)
+
+
+def require(cells: Mapping[str, Mapping[str, object]]) -> None:
+    """Raise unless a plan's cells hold the whole table exactly as ``configure`` writes it.
+
+    The state quotes read their rates and amounts from the table. A spreadsheet reads a
+    missing cell as 0, so a plan with a missing or changed table cell would tax the selected
+    state at 0 rather than fail. Call this on the finished plan of any build whose quotes
+    read the table.
+    """
+    authored = cells.get(SHEET, {})
+    expected = _cells()
+    wrong = [address for address, value, _ in expected if authored.get(address) != value]
+    if wrong:
+        raise ValueError(f'The state quotes read the shared state tax table, but {len(wrong)} of its '
+                         f'{len(expected)} cells on {SHEET} are missing or changed: {", ".join(wrong[:10])}'
+                         f'{" and others" if len(wrong) > 10 else ""}.')

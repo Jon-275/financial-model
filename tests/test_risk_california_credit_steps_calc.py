@@ -13,7 +13,7 @@ from risk_engine.tax import TaxTables
 from state_policy import CALIFORNIA_POLICY
 from state_quote_baseline import tax_cells
 from tax_policy import StateQuoteInputs, state_quote_v1
-from test_risk_oregon_candidate_worksheet import SOFFICE
+from shared_state_baseline import SOFFICE
 from workbook_recalc import recalculate
 from xlsx_read import Workbook
 

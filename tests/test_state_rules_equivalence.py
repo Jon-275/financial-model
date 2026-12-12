@@ -31,7 +31,7 @@ import test_risk_kansas_state_quote_calc as kansas_cases
 import test_risk_missouri_state_quote_calc as missouri_cases
 import test_risk_oregon_shared_quote_calc as oregon_cases
 import test_risk_state_quote_dispatch_calc as dispatch_cases
-from test_risk_oregon_candidate_worksheet import SOFFICE
+from shared_state_baseline import SOFFICE
 from workbook_recalc import recalculate
 from xlsx_read import Workbook
 
