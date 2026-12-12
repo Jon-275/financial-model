@@ -12,6 +12,8 @@ from lxml import etree
 import input_order
 from risk_engine.annual import AnnualModel, reconcile
 from risk_engine.scenario import SCENARIO_INPUT_ROWS, load_scenario
+from six_state_release_matrix import STATES
+from state_policy import STATE_TABLE_COLUMNS, STATE_TABLE_HEADER_ROW
 from workbook_protection_acceptance import check as check_protection
 from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
@@ -20,6 +22,9 @@ from xlsx_values import X, sheet_parts
 
 
 ROOF = {'A75': 'Roof replacement', 'B75': 2032, 'C75': 12000}
+# The state dropdowns list the shared state table's header, one column per state (CA to MO).
+STATE_HEADER = tuple(f'{STATE_TABLE_COLUMNS[state]}{STATE_TABLE_HEADER_ROW}' for state in STATES)
+STATE_LIST = f'Tax_Tables!${STATE_HEADER[0][0]}${STATE_TABLE_HEADER_ROW}:${STATE_HEADER[-1][0]}${STATE_TABLE_HEADER_ROW}'
 
 
 def verify_layout(path: Path) -> None:
@@ -33,7 +38,7 @@ def verify_layout(path: Path) -> None:
         rows = editor.find(X + 'sheetData')
         assert int(rows[-1].get('r')) == input_order.EXPENSE_FIRST + 7
         controls = {rule.get('sqref'): rule for rule in editor.find(X + 'dataValidations')}
-        for original, choices in (('D136', '"CA,FL"'), ('D137', '"Joint,Single"')):
+        for original, choices in (('D136', STATE_LIST), ('D137', '"Joint,Single"')):
             rule = controls[input_order.ENTRIES[original]]
             assert rule.get('type') == 'list' and rule.findtext(X + 'formula1') == choices
         root = etree.fromstring(archive.read(parts['Inputs']))
@@ -45,6 +50,7 @@ def verify_layout(path: Path) -> None:
         assert sheet['B8'].value == 2026 and sheet['C8'].value == 'Shared'
         assert sheet['A9'].value == 'State tax jurisdiction' and sheet['A10'].value == 'Household filing profile'
         assert sheet[f'A{input_order.EXPENSE_HEADING}'].value == 'One-time expenses'
+        assert tuple(book['Tax_Tables'][address].value for address in STATE_HEADER) == STATES
         assert sheet[f'G{input_order.EXPENSE_FIRST}'].value == input_order.EXPENSE_EXAMPLE
         assert all(sheet[field].value is None for field in input_order.fixture_entries(ROOF))
 
@@ -60,11 +66,11 @@ def calculate(source: Path, root: Path, name: str, changes: dict, office: str) -
 
 def verify_result(path: Path, scenario_id: int, roof: bool) -> float:
     """Check the base plan against the independent reader and expected expense year."""
-    scenario = load_scenario(path, allow_state_filing_preview=True)
+    scenario = load_scenario(path)
     model = AnnualModel(scenario)
     receipt = reconcile(model, model.run(model.baseline_returns, audit=True))
     assert receipt['years'] == 60
-    state, profile = ('FL', 'Single') if scenario_id == 1 else ('CA', 'Joint')
+    state, profile = ('TX', 'Single') if scenario_id == 1 else ('CA', 'Joint')
     with Workbook(path) as book:
         view, model_inputs, projection = book[input_order.SHEET], book['Inputs'], book['Projection']
         assert view['A3'].value == 'Ready to review'
@@ -75,9 +81,10 @@ def verify_result(path: Path, scenario_id: int, roof: bool) -> float:
         assert projection['B11'].value == 2032
         expected = 12000 * (1.025 ** 6) if roof else 0
         assert isclose(projection['AX11'].value, expected, abs_tol=.001)
-        assert view[input_order.ENTRIES['D136']].value == 'FL'
+        assert view[input_order.ENTRIES['D136']].value == 'TX'
         assert view[input_order.ENTRIES['E136']].value == 'CA'
-        assert book['Risk_Data']['Z1'].value == 'invalid'
+        # The release build has valid market settings and no saved market run yet.
+        assert book['Risk_Data']['Z1'].value == 'missing'
         end = book['Summary']['B12'].value
     print(f'PASS {state} {profile}, roof={roof}: {receipt["values_compared"]:,} values, ending portfolio {end:.2f}.',
           flush=True)
@@ -86,7 +93,7 @@ def verify_result(path: Path, scenario_id: int, roof: bool) -> float:
 
 def verify_unused_phase(path: Path) -> None:
     """A plan ending before retirement can leave retirement spending blank."""
-    scenario = load_scenario(path, allow_state_filing_preview=True)
+    scenario = load_scenario(path)
     assert scenario.inputs[37] == 0
     with Workbook(path) as book:
         editor = book[input_order.SHEET]
@@ -130,7 +137,9 @@ def main() -> None:
                    (pool.submit(run, 'spouse-age', {'B4': 2, 'E9': None}), 'Enter your spouse’s age')]
         phase = pool.submit(run, 'unused-retirement', {'D53': 37, 'D37': None, 'D9': ''})
         zero = pool.submit(run, 'explicit-zero', {'D9': 0})
-        for scenario, benchmark in ((1, 1957047.44343761), (2, 3733243.35615218)):
+        # CA Joint moved by -$8.88 (from 3733243.35615218) when #410 rounded the California exemption
+        # credit to whole dollars (ca-individual-v2); the owner approved the change on Dec 12, 2026.
+        for scenario, benchmark in ((1, 1957047.44343761), (2, 3733234.47493281)):
             clear = verify_result(cases[scenario, False].result(), scenario, False)
             with_roof = verify_result(cases[scenario, True].result(), scenario, True)
             assert isclose(clear, benchmark, rel_tol=0, abs_tol=.01) and with_roof < clear

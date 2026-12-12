@@ -1,8 +1,6 @@
 """Check that partial or mismatched runs cannot qualify the six-state release."""
 
-from contextlib import redirect_stderr
-from io import StringIO
-from json import dumps, loads
+from json import dumps
 from pathlib import Path
 from sys import executable
 from tempfile import TemporaryDirectory
@@ -12,100 +10,69 @@ from zipfile import ZipFile
 
 from openpyxl import Workbook as DraftWorkbook
 
-from materialize_six_state_release_spec import PATHS, TEMPLATE, materialize, portable_spec
-from materialize_six_state_release_spec import main as materialize_cli
 from prepare_report_print import report_tax_scope
 from six_state_release_matrix import (
-    CASES, EDITOR_SHEETS, checked_matrix, digest, equal_package, independent_result, observations, run_comparison,
-    validate_spec, verify_workbook_contents, worksheet_formulas, write_json,
+    CASES, EDITOR_SHEETS, SHARED_FIXTURE_MODE, _ordinary_controls, case_route, checked_matrix, digest, equal_package,
+    independent_result, observations, ordinary_spec, run_comparison, validate_spec, verify_batch,
+    verify_workbook_contents, worksheet_formulas, write_json,
 )
 from xlsx_read import MAIN
+from xlsx_values import write_values
+
+
+RELEASE = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
+
+
+REPORT = dumps({'outcomes': 2033, 'ranked_histories': 3, 'compared_fields': 50000, 'base_years': 43,
+                'base_compared_fields': 5000, 'return_tape_sha256': 'a' * 64, 'inflation_tape_sha256': 'b' * 64},
+               separators=(',', ':'))
 
 
 def specification() -> dict:
     """Return a complete synthetic input map without running desktop Excel."""
-    return {'candidate_sha256': 'a' * 64, 'seed': 2026,
+    return {'candidate_sha256': 'a' * 64, 'seed': 2026, 'fixture_mode': SHARED_FIXTURE_MODE,
             'cases': {name: {'slot': 1, 'verify': ['verified-comparator.py', '{saved}']}
                       for name in CASES}}
 
 
 class SixStateMatrixEvidenceTests(TestCase):
-    def test_materializes_archived_inputs_and_commands(self) -> None:
-        """Substitute command paths while keeping every qualified input literal."""
-        archived = portable_spec()
-        paths = {
-            'python': '/archive/python',
-            'audit_worktree': '/archive/audit checkout',
-            'neighbor_comparator': '/archive/compare_six_state_release_case.py',
-            'oregon_reference': '/archive/oregon',
-            'missouri_sources': '/archive/missouri',
-            'missouri_python': '/archive/missouri/../python',
-        }
-        result = materialize(archived, paths)
-        spec = loads(result)
-        validate_spec(spec)
-        self.assertEqual(result, (dumps(spec, indent=2) + '\n').encode())
-        self.assertEqual(spec['candidate_sha256'], archived['candidate_sha256'])
-        self.assertEqual(spec['seed'], archived['seed'])
-        for name in CASES:
-            with self.subTest(case=name):
-                original, rebuilt = archived['cases'][name], spec['cases'][name]
-                self.assertEqual(rebuilt['slot'], original['slot'])
-                self.assertEqual(rebuilt.get('overrides'), original.get('overrides'))
-                self.assertIn('{saved}', rebuilt['verify'])
-                self.assertNotIn('$', ''.join(rebuilt['verify']))
-        self.assertIn(paths['missouri_python'], spec['cases']['mo-single']['verify'])
-        self.assertIn(paths['neighbor_comparator'], spec['cases']['ks-single']['verify'])
-        self.assertIn(paths['oregon_reference'], spec['cases']['or-joint']['verify'])
+    def test_ordinary_spec_checks_each_case_with_the_shared_verifier(self) -> None:
+        """Pin the candidate, the ordinary household of each profile and the verifier's case."""
+        with TemporaryDirectory() as temporary:
+            candidate = Path(temporary) / 'candidate.xlsm'
+            candidate.write_bytes(b'reviewed release')
+            spec = ordinary_spec(candidate)
+            self.assertEqual((spec['candidate_sha256'], spec['seed'], spec['fixture_mode']),
+                             (digest(candidate), 2026, SHARED_FIXTURE_MODE))
+        for name, case in spec['cases'].items():
+            state, profile = case_route(name)
+            self.assertEqual(case['overrides'], _ordinary_controls(profile, 'F'))
+            self.assertEqual(Path(case['verify'][2]).name, 'shared_state_verify.py')
+            self.assertEqual(case['verify'][3:], ['{input}', '{saved}', state, profile])
 
-    def test_materializes_corrected_candidate_without_replacing_archived_inputs(self) -> None:
-        """Select the corrected spec and keep the complete historical replay intact."""
-        baseline = portable_spec()
-        reviewed = 'c8affba89dce940e055c4b2169e385c2cd3aa1c6f412e54c5bcc03d49700c177'
-        self.assertNotEqual(reviewed, baseline['candidate_sha256'])
-        self.assertNotRegex(TEMPLATE.read_text(), r'/Users/|/private/var/|file://')
-        paths = {key: f'/reference archive/{key}' for key in PATHS}
-        args = [arg for key, value in paths.items() for arg in ('--' + key.replace('_', '-'), value)]
-        with TemporaryDirectory() as folder:
-            output = Path(folder) / 'corrected.json'
-            with patch('sys.argv', ['materialize', str(output), '--candidate-sha256', reviewed, *args]):
-                materialize_cli()
-            self.assertEqual(output.read_bytes(), materialize(baseline, paths, candidate_sha256=reviewed))
-            restored = loads(output.read_bytes())
-        validate_spec(restored)
-        self.assertEqual(restored['candidate_sha256'], reviewed)
-        self.assertEqual(restored, {**loads(materialize(baseline, paths)), 'candidate_sha256': reviewed})
+    def test_ordinary_spec_pins_the_requested_seed(self) -> None:
+        """Another seed is written to both the spec and every case's market setting."""
+        with TemporaryDirectory() as temporary:
+            candidate = Path(temporary) / 'candidate.xlsm'
+            candidate.write_bytes(b'reviewed release')
+            spec = ordinary_spec(candidate, seed=7)
+        self.assertEqual(spec['seed'], 7)
+        self.assertEqual({case['overrides']['Risk_Settings']['B30'] for case in spec['cases'].values()}, {7})
 
-    def test_materializer_rejects_unreviewable_candidate_hash(self) -> None:
-        paths = {key: '/archive/path' for key in PATHS}
-        for candidate in ('', 'a' * 63, 'F' * 64):
-            with self.subTest(candidate=candidate), self.assertRaisesRegex(ValueError, 'reviewed candidate SHA-256'):
-                materialize(portable_spec(), paths, candidate_sha256=candidate)
-
-    def test_materializer_cli_leaves_output_untouched_for_invalid_candidate(self) -> None:
-        """Reject a malformed override before creating or replacing an output file."""
-        paths = [argument for name in PATHS for argument in ('--' + name.replace('_', '-'), '/archive/path')]
-        with TemporaryDirectory() as directory:
-            existing = Path(directory) / 'existing.json'
-            missing = Path(directory) / 'missing.json'
-            original = b'previous qualification spec'
-            existing.write_bytes(original)
-            for candidate in ('', 'a' * 63, 'F' * 64):
-                for output in (existing, missing):
-                    argv = ['materialize', str(output), '--candidate-sha256', candidate, *paths]
-                    errors = StringIO()
-                    with (self.subTest(candidate=candidate, output=output.name),
-                          patch('sys.argv', argv), redirect_stderr(errors), self.assertRaises(SystemExit) as exit_code):
-                        materialize_cli()
-                    self.assertEqual(exit_code.exception.code, 2)
-                    self.assertIn('reviewed candidate SHA-256', errors.getvalue())
-                    self.assertEqual(existing.read_bytes(), original)
-                    self.assertFalse(missing.exists())
+    def test_batch_check_reads_the_release_workbook(self) -> None:
+        """The check after each Excel save reads only sheets the release has (its Texas Single example)."""
+        with TemporaryDirectory() as temporary:
+            source = Path(temporary) / 'input.xlsm'
+            write_values(RELEASE, source, {'Risk_Data': {'Z7': 1.0}})
+            self.assertEqual(len(verify_batch(source, RELEASE, 'TX', 'Single', 1, 2026)), 3)
 
     def test_requires_all_twelve_and_literal_slots(self) -> None:
         """Reject a missing profile or a Boolean masquerading as a scenario."""
         spec = specification()
         validate_spec(spec)
+        archived = {key: value for key, value in spec.items() if key != 'fixture_mode'}
+        with self.assertRaisesRegex(ValueError, 'fixture mode'):
+            validate_spec(archived)
         spec['cases']['ks-single']['slot'] = True
         with self.assertRaisesRegex(ValueError, 'ks-single'):
             validate_spec(spec)
@@ -185,9 +152,10 @@ class SixStateMatrixEvidenceTests(TestCase):
 
     def test_financial_comparison_must_cover_the_complete_batch(self) -> None:
         """Require the verifier to report actual compared paths and positive field counts."""
-        full = '{"outcomes":2033,"ranked_histories":3,"compared_fields":50000}'
+        full = REPORT
         self.assertEqual(independent_result(full)['compared_fields'], 50000)
-        for incomplete in (full.replace('2033', '2032'), full.replace(':3,', ':2,'), 'Passed'):
+        for incomplete in (full.replace('2033', '2032'), full.replace(':3,', ':2,'), full.replace(':43,', ':42,'),
+                           full.replace('"' + 'b' * 64, '"' + 'b' * 63), 'Passed'):
             with self.assertRaisesRegex(ValueError, 'Independent'):
                 independent_result(incomplete)
 
@@ -200,8 +168,12 @@ class SixStateMatrixEvidenceTests(TestCase):
             spec = specification()
             spec['candidate_sha256'] = digest(candidate)
             write_json(bundle / 'spec.json', spec)
-            with self.assertRaisesRegex(ValueError, 'Missing audited case ca-single'):
+            with (patch('six_state_release_matrix.verify_shared_editor') as editor,
+                  patch('six_state_release_matrix.verify_shared_households') as households,
+                  self.assertRaisesRegex(ValueError, 'Missing audited case ca-single')):
                 checked_matrix(bundle)
+            editor.assert_called_once()
+            households.assert_called_once()
 
     def test_comparison_failure_keeps_diagnostic_and_allows_retry(self) -> None:
         """A failed independent command cannot install the successful audit transcript."""
@@ -213,7 +185,6 @@ class SixStateMatrixEvidenceTests(TestCase):
                 run_comparison(directory, directory, failure, log)
             self.assertFalse(log.exists())
             self.assertEqual(len(tuple(directory.glob('financial-attempt-*.txt'))), 1)
-            report = '{"outcomes":2033,"ranked_histories":3,"compared_fields":50000}'
-            recipe = [executable, '-c', f'print({report!r})']
+            recipe = [executable, '-c', f'print({REPORT!r})']
             self.assertEqual(run_comparison(directory, directory, recipe, log)['compared_fields'], 50000)
-            self.assertEqual(log.read_text().strip(), report)
+            self.assertEqual(log.read_text().strip(), REPORT)

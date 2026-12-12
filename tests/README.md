@@ -99,14 +99,14 @@ To build a Florida v4 candidate, follow the [state-policy build and comparison](
 
 ## Verify ordered inputs
 
-Build the macro-free preview from the fictional template to test the layout and
-base projection. Use the [ordered workbook build](#build-the-workbook) for
-native runner checks.
+Build the release workbook, without its macros, from the fictional template to
+test the Plan Inputs layout and base projection. Use the
+[ordered workbook build](#build-the-workbook) for native runner checks.
 
 ```sh
 mkdir -p scratch
 build_dir=$(mktemp -d scratch/ordered-inputs.XXXXXXXX)
-python3 tools/model_plan.py --test-ordered-inputs workbook/build-template.xlsx "$build_dir/plan.json"
+python3 tools/model_plan.py --test-ordered-state-catalog-runtime workbook/build-template.xlsx "$build_dir/plan.json"
 python3 tools/author_model.py "$build_dir/plan.json" "$build_dir/authored.xlsx"
 python3 tools/package_model.py workbook/build-template.xlsx "$build_dir/plan.json" "$build_dir/authored.xlsx" "$build_dir/ordered.xlsx"
 PYTHONPATH=tools python3 tests/ordered_inputs_acceptance.py "$build_dir/ordered.xlsx"
@@ -210,69 +210,29 @@ The comparison checks the cancellation message, suppressed report figures, retai
 
 ### Qualify the six-state Mac release
 
-Use the [historical replay](../docs/development/six-state-mac-release-replay.md) for the December 2 candidate. Use the [corrected replay](../docs/development/six-state-mac-release-corrected-replay.md) to stage the later candidate from the same portable inputs and an explicit candidate SHA-256.
-
-Use one exact, reviewed `.xlsm` with fictional inputs for all 12 state and filing cases. Supply its SHA-256, the common seed and a spec with the cases `ca-single` through `mo-joint`. Each case needs a scenario `slot` from 1 to 3, a `verify` command array and any case-specific literal editor `overrides`. The tool replaces the `{saved}`, `{input}` and `{bundle}` arguments with the audited paths. Use a reviewed independent verifier that reports its actual comparison counts as the last line of JSON with keys `outcomes`, `ranked_histories` and `compared_fields`.
-
-For the [shared ordinary plans](../docs/development/shared-state-fixture-design.md), set `fixture_mode` to `shared-state-v1`. Stage values only in editable controls. The stager checks the shared editor and compares the selected household inputs within each profile, even when the slots differ. Both profiles use the same asset and market settings. The verifier must report `base_years` and `base_compared_fields` for all 43 cash years. Record `return_tape_sha256` and `inflation_tape_sha256` from the typed tapes used for the market comparison. They must agree across states within each profile. Keep the archived release specs in their original format.
+The release is qualified by 12 [shared ordinary plans](../docs/development/shared-state-fixture-design.md), Single and Joint for each state, run in Excel for Mac with 1,000 pairs and 33 stresses. Write the spec for the exact release workbook, then stage one input per case. Staging checks the shared editor, including that every scenario's state dropdown lists the state table header `Tax_Tables!$B$282:$G$282`, and that each profile's household matches across states.
 
 ```sh
-PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py stage "$candidate" "$spec" "$bundle"
-PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py ready "$bundle" tx-single
+cd tests
+export PYTHONPATH=../tools:.
+python3 six_state_release_matrix.py spec ../workbook/retirement-model.xlsm "$spec"
+python3 six_state_release_matrix.py stage ../workbook/retirement-model.xlsm "$spec" "$bundle"
 ```
 
-For every case, open its pinned disposable input in isolated Mac Excel, run 1,000 pairs and all 33 stresses, save, close and reopen. Record the selected scenario, state, filing, pair count, seed, current and complete status, outcome count and three ranked IDs as one value per line in `before.txt` and `reopened.txt`. Save the reopened copy as `reopened.xlsm` and record the exact input and saved SHA-256, Excel build and elapsed macro seconds as `input_sha256`, `saved_sha256`, `excel_build` and `seconds` in `native.json`. The audit checks the staged build, reopened values, trial IDs, VBA source, rankings, and independent financial comparison.
+Run each case in an Excel session with no open workbooks, one case at a time. The [Mac session command](shared_state_mac.py) first runs the case with the selected scenario's retirement spending raised by 1,000 and saves `first.xlsm`. It restores the staged amount, requires Excel to mark that result stale, and saves `stale.xlsm`. It then reruns, saves, closes and reopens `reopened.xlsm` and records `before.txt`, `reopened.txt` and `native.json`.
 
-For a staged shared-state bundle, the Mac session command performs the run, save and reopen and records those files. Choose a case such as `tx-single` and start with an isolated Excel session with no open workbooks. Run the independent audit as the next step. [Mac session command](shared_state_mac.py)
-
-```sh
-python3 tests/shared_state_mac.py "$bundle" tx-single
-```
+The audit checks the saved files and runs the case's verifier, [shared_state_verify.py](shared_state_verify.py). The verifier builds an independent reference from the staged input in LibreOffice, then compares the saved base projection, every outcome and the three ranked funding histories with it. Its last line reports `outcomes`, `ranked_histories`, `compared_fields`, `base_years` (43), `base_compared_fields` and the two market tape hashes, which must agree across states within each profile. The Python annual model prices California, Florida and Texas only, so the verifier fails the Kansas, Oregon and Missouri cases until it prices them.
 
 ```sh
-PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py audit "$bundle" tx-single
-PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py verify-matrix "$bundle"
+for case in ca-single ca-joint fl-single fl-joint tx-single tx-joint \
+            ks-single ks-joint or-single or-joint mo-single mo-joint; do
+  python3 shared_state_mac.py "$bundle" "$case" &&
+  python3 six_state_release_matrix.py audit "$bundle" "$case" || break
+done
+python3 six_state_release_matrix.py verify-matrix "$bundle"
 ```
 
 After every case passes, prepare the public workbook and its tagged PDF as described in [Audit an updated workbook](#audit-an-updated-workbook) and [Prepare a tagged fictional example PDF](#prepare-a-tagged-fictional-example-pdf). Windows remains unverified.
-
-### Verify editable Missouri in Excel for Mac
-
-Use a review build whose **Plan Inputs** dropdowns already offer Missouri and
-both filing profiles in scenario 3. Create a JSON spec with the workbook's
-`candidate_sha256`, a common `seed` and `cases` for `Single` and `Joint`.
-Each case supplies fictional `overrides`, a different starting retirement
-budget in scenario 3 (`Inputs!F37` or its **Plan Inputs** location), a
-different `edited_budget` and a reviewed `verify` command array. The command
-takes `{base}`, `{first}`, `{stale}`, and `{saved}` as separate arguments.
-It can also take `{fixture}` for the staged workbook.
-
-Run both cases in desktop Excel with an empty session and automatic
-calculation. The driver opens only the disposable copy with the current
-macro settings. It selects Missouri and the filing profile, saves the base
-plan, runs 1,000 pairs and 33 stresses, edits the retirement budget, saves
-the stale batch, reruns, and verifies the same report after reopening.
-The driver saves the live controls, outcome count and path IDs in
-`before.txt` and `reopened.txt` using the six-state matrix format. The
-edited market run starts from the actual `stale.xlsm` workbook.
-
-```sh
-PYTHONPATH=tools:tests python3 tests/missouri_editable_mac.py stage "$candidate" "$spec" "$bundle"
-PYTHONPATH=tools:tests python3 tests/missouri_editable_mac.py run "$bundle" Single
-PYTHONPATH=tools:tests python3 tests/missouri_editable_mac.py audit "$bundle" Single
-PYTHONPATH=tools:tests python3 tests/missouri_editable_mac.py run "$bundle" Joint
-PYTHONPATH=tools:tests python3 tests/missouri_editable_mac.py audit "$bundle" Joint
-```
-
-The independent verifier reads the fictional assumptions and calculates both
-versions of the annual plan, every outcome and the three ranked funding
-histories in each batch. Its last output line is a JSON object with
-`base` and `edited_base` objects containing `years` and `compared_fields`
-and `first_batch` and `rerun` objects containing `outcomes`,
-`ranked_histories` and `compared_fields`. An audit records the exact hashes,
-Excel build, timings and comparison counts only after the saved results match.
-Keep personal workbooks outside the bundle. Use the matching tagged PDF and
-release checks before publishing.
 
 ### Audit an updated workbook
 

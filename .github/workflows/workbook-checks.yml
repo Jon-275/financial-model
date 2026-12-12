@@ -305,7 +305,7 @@ jobs:
       - name: Verify ordered inputs in Calc
         run: |
           build_dir=$(mktemp -d "$RUNNER_TEMP/ordered-inputs.XXXXXXXX")
-          python tools/model_plan.py --test-ordered-inputs workbook/build-template.xlsx "$build_dir/plan.json"
+          python tools/model_plan.py --test-ordered-state-catalog-runtime workbook/build-template.xlsx "$build_dir/plan.json"
           python tools/author_model.py "$build_dir/plan.json" "$build_dir/authored.xlsx"
           python tools/package_model.py workbook/build-template.xlsx "$build_dir/plan.json" \
             "$build_dir/authored.xlsx" "$build_dir/ordered.xlsx"

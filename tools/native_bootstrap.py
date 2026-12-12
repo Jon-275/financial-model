@@ -473,8 +473,9 @@ def verify_empty_results(path: Path) -> None:
 
 def bootstrap(source: Path, destination: Path, executable: str, timeout: int,
               *, multi_state_candidate: bool = False, state_filing_candidate: bool = False,
-              state_catalog_candidate: bool = False, empty_results: bool = False) -> None:
-    """Build independent results for one guarded workbook layout.
+              state_catalog_candidate: bool = False, tape: MarketTapeReceipt | None = None,
+              empty_results: bool = False) -> None:
+    """Build independent results for one guarded workbook layout, fingerprinting its tapes if asked.
 
     With empty_results the annual plan is still reconciled with the independent model, but no
     market run is stored: the release opens with empty market results (R1).
@@ -520,7 +521,7 @@ def bootstrap(source: Path, destination: Path, executable: str, timeout: int,
             verify_empty_results(final)
             os.link(final, destination)
             return
-        changes = build_captures(model, settings, end_age, context, to_excel(datetime.now(), epoch))
+        changes = build_captures(model, settings, end_age, context, to_excel(datetime.now(), epoch), tape=tape)
         filled = work / 'captured.xlsx'
         write_values(source, filled, changes, shared_strings=(context,))
         cache_input = work / 'cache-input.xlsx'

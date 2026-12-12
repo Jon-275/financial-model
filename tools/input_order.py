@@ -1,11 +1,10 @@
-"""Versioned entry locations for the ordered Inputs preview."""
+"""Versioned entry locations for the ordered Plan Inputs editor."""
 
 from collections.abc import Callable, Mapping
 import re
 
 SHEET = 'Plan Inputs'
 MARKER = 'J1'
-VERSION = 'ordered-inputs-preview-v1'
 NATIVE_VERSION = 'ordered-inputs-native-v1'
 START_HERE = {
     'B8': 'Open Plan Inputs and confirm Example plan. Use Summary to read the base result.',
@@ -130,7 +129,7 @@ def editor_instructions(text: str) -> str:
 
 
 def configure(put: Callable[[str, str, object, str | None], None], values: Mapping[str, object],
-              template: Callable[[str], object], *, native: bool = False) -> None:
+              template: Callable[[str], object]) -> None:
     """Author the visible form and move its individual entry values out of the model grid."""
     def front(address: str, value: object, style: str) -> None:
         """Write a cell to the visible input sheet."""
@@ -194,7 +193,7 @@ def configure(put: Callable[[str, str, object, str | None], None], values: Mappi
         visible_checks = editor_instructions(visible_checks)
         visible_checks = visible_checks.replace('on One-time expenses', 'in One-time expenses')
         put('Inputs', address, visible_checks, None)
-    put('Inputs', MARKER, NATIVE_VERSION if native else VERSION, 'note')
+    put('Inputs', MARKER, NATIVE_VERSION, 'note')
 
 
 def literal_location(address: str, *, ordered: bool) -> tuple[str, str]:
