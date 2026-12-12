@@ -2,7 +2,6 @@
 import investment_results
 import irmaa_history
 from kansas_annual_preview import TRIAL_BASIS_COLUMNS
-import kansas_dated_savings_workbook
 import oregon_dated_settlement
 import oregon_state_details
 import oregon_workbook
@@ -503,8 +502,7 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
               with_oregon_marketplace: bool = False, with_oregon_state_details: bool = False,
               with_oregon_ira_credit: bool = False, with_kansas_trial: bool = False,
               with_kansas_stresses: bool = False, with_kansas_native: bool = False,
-              with_shared_kansas_trial: bool = False, with_invested_kansas_trial: bool = False,
-              with_kansas_dated_savings: bool = False) -> None:
+              with_shared_kansas_trial: bool = False, with_invested_kansas_trial: bool = False) -> None:
     """Build the trial ledger while retaining the release guard in verification mode."""
     if with_filing_identity and not (with_state_policy and with_single_native_profile and with_irmaa_history):
         raise ValueError('Native filing identity requires the guarded California diagnostic with dated Medicare history.')
@@ -532,8 +530,6 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
         raise ValueError('Kansas stresses require the separate Kansas household trial preview.')
     if with_invested_kansas_trial and not with_shared_kansas_trial:
         raise ValueError('Use the macro-free shared Kansas inspection.')
-    if with_kansas_dated_savings and (not with_invested_kansas_trial or with_kansas_native):
-        raise ValueError('Dated Kansas savings require the macro-free shared Kansas inspection.')
     if with_kansas_native and not with_kansas_stresses:
         raise ValueError('Native Kansas requires the qualified standard stress workbook.')
     if with_shared_kansas_trial and not (with_oregon_full_horizon and with_state_filing_preview and not with_kansas_trial):
@@ -559,8 +555,6 @@ def configure(m: ModuleType, baseline: Workbook, *, with_state_policy: bool = Fa
               with_full_horizon=with_oregon_full_horizon,with_marketplace=with_oregon_marketplace,
               with_state_details=with_oregon_state_details),'report_caption')
     _bind_annual(m, with_single_native_profile=with_single_native_profile)
-    if with_kansas_dated_savings:
-        kansas_dated_savings_workbook.bind_projection(m, baseline)
     native_balance_checks.configure(m)
     native_random.configure(m.put)
     m.put(TRIAL,'A1','Market trial results','detail_title')

@@ -11,8 +11,6 @@ from openpyxl.utils.cell import get_column_letter, range_boundaries
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import input_order
 import investment_results
-import oregon_state_details
-from state_catalog import ORDERED_OREGON_COMMON_MEDICARE_EDITOR
 from start_here import LINKS as START_HERE_LINKS
 from workbook_protection import X, _entry_cells
 from xlsx_values import sheet_parts
@@ -38,13 +36,6 @@ def check(archive):
                 unlocked.add(str(i))
     formula_count = edit_count = 0
     parts = sheet_parts(archive)
-    state_details = {}
-    if 'Missouri Retirement Receipt' in parts:
-        # The six-state release adds these literal entries to the existing editor.
-        editor = ORDERED_OREGON_COMMON_MEDICARE_EDITOR
-        state_details = dict(oregon_hours_only=editor in oregon_state_details.PAYROLL_VERSIONS,
-                             with_oregon_ira_credit=True, oregon_ira_editor=editor,
-                             with_shared_kansas=True, with_kansas_invested_annual=True)
     for name, path in parts.items():
         root = ET.fromstring(archive.read(path))
         flags = root.find(X + 'sheetProtection')
@@ -67,7 +58,7 @@ def check(archive):
                 expected_links['B12'] = f"'{input_order.SHEET}'!A{input_order.SECTION_START}"
             if links != expected_links or next(root.iter(X + 'dataValidation'), None) is not None:
                 raise AssertionError('Start Here must link directly to Inputs, Summary and Appendix without entry fields.')
-        expected = _entry_cells(name, root, **(state_details if name == oregon_state_details.SHEET else {}))
+        expected = _entry_cells(name, root)
         for merge in root.iter(X + 'mergeCell'):
             ref = merge.get('ref')
             if ref.split(':')[0] in expected:

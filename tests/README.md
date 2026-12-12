@@ -19,13 +19,13 @@ A pull request that only adds or edits the tested Markdown guides and
 development notes runs the documentation tests under the required
 `Workbook checks` result. Local links, glossary terms, and the workbook
 example are checked. Workbook code, tests, workflows, release files, and
-other changes run all 24 workbook jobs on the verified test merge.
+other changes run all 17 workbook jobs on the verified test merge.
 A pull request into an `integration/<version>` branch runs only the four
 core jobs: the current workbook builds, workbook structure and reports, the
 published workbook calculations, and the active six-state workbook. Their result is named
 `Integration workbook checks`, so a pull request retargeted to `main` has
 no passing `Workbook checks` until a new run. The pull request that
-merges the integration branch into `main` runs all 24.
+merges the integration branch into `main` runs all 17.
 A checkout that fails to match the GitHub event fails the required
 result before any of the full workbook jobs start.
 
@@ -835,14 +835,6 @@ Excel for Mac recalculated, saved and reopened three cases from an earlier devel
 | Joint lower return and higher inflation to 105 | `acc1b277252bb0150a9cc5a75ce3528d0b0e054f6133a0bb08c53b16cbf78fdb` | `d86ed9635d91c2e91903270137b3d9e7c325a55c1510b14cb13da2cb089ea4aa` |
 | Edited loss carry | `e6cd791d0f9c6c102283746dccd28b7123d598a218265c5b84e487bc96fab0d4` | `dbb80fde77fd119bbd46c9f4a45828411bed9a9d68a6b278ee7d9f638ff04111` |
 
-## Review Oregon and Kansas in one private workbook
-
-Build with `--test-ordered-oregon-kansas-cash-settlement` and confirm the selected household on **State Details**. Oregon can inspect a supported two-year path or review the confirmed third Medicare year. Kansas can inspect a selected path after its annual settlement and fiscal receipt verify. The private workbook remains macro-free.
-
-```sh
-PYTHONPATH=tools:tests python3 -m unittest discover -s tests -p 'test_risk_shared_cash_kansas_settlement.py'
-```
-
 ## Build the private shared native candidate
 
 Build into a scratch directory and keep the generated package out of the public download.
@@ -1084,190 +1076,6 @@ after account exhaustion.
 
 ```sh
 PYTHONPATH=tools:tests python -m unittest test_risk_shared_oregon_combined_annual
-```
-
-### Compare shared Oregon candidate quotes and cutoff probes
-
-Run the following Calc test to check the shared funding grid's cutoff
-neighbors and each supplied combined quote against the independent
-reference. The quote accepts confirmed ordinary income and the actual
-IRA payout in $0.0001 units. Fractional carry retains its full value.
-The quote withholds uncertain statutory comparisons near discontinuities.
-
-```sh
-PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_candidate_quote
-```
-
-This test covers an individual probe and its account allocation. A shared
-funding search must use the validated quote for every evaluated request
-and independently reconcile the selected draw and unpaid amounts.
-
-The candidate binding test uses the common account formulas and matches
-each candidate's dated year, filing, owner, coverage and ordinary income
-to the verified facts. It checks the inclusive cutoff and its neighboring
-requests, exact account endpoints, and fractional brokerage carried from
-an earlier year. A separate check blocks a region when any required quote
-or its reachability proof is unresolved.
-
-```sh
-PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_probe_binding
-```
-
-The bounded Oregon withdrawal check fits the complete request domain into
-the shared 72-row grid. It checks zero and the three account endpoints,
-then every interior whole cent above mandatory withdrawals. Requests
-below mandatory have the same payout and tax as zero. Only a fully verified
-domain can return the earliest funded request or the best verified shortfall.
-The check withholds a larger domain, a reachable unready quote, or a margin
-whose sign or ordering remains ambiguous.
-
-```sh
-PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_exhaustive_search
-```
-
-Excel for Mac 16.115.26112215 recalculated, saved and reopened the 13-case fictional worksheet on December 1, 2026. Eight selections and five refusals matched the independent calculation, including the exact fractional endpoint. The source SHA-256 was `bfe82a3a771a0c7852601287584ffaa1e53e4a338f3f7d50e10c8241f5c3a1c5`. The reopened save SHA-256 was `65404d2a378e64cd410a19a3b62fd84fea7305d29379cf3df598e14794c1c7c2`. Windows remains unverified.
-
-The wide Oregon prefix checks a continuous funding region beyond the small
-exhaustive grid. It proves the ordinary-income cash margin increases between
-the matched ACA, federal AGI and Oregon taxable-income cutoffs. An exact
-integer-cent search and adjacent quote find the first funded request, with
-separate checks for fractional account endpoints. A funded result can stop
-within the verified prefix. A shortfall needs proof across the entire
-available account range.
-
-```sh
-PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_wide_prefix
-```
-
-Excel for Mac 16.115.26112215 saved and reopened the 19-case wide-prefix fixture on December 1, 2026. Nine results matched the independent calculation, including the linked 2027 and 2028 withdrawals of $2,319.90 and $2,673.72. Ten unresolved cases withheld cash and tax figures. The source SHA-256 was `0c60c84836e4fb2494d5dac26f65a88d3ef78cadbf1243fe94ffae4d1b6a246a`. The reopened save SHA-256 was `dc3bcc95a575e56c285460ef7c8f9d711352a7ad95270c5c7a98c74f8d3b7b34`. Windows remains unverified.
-
-The private `--test-ordered-state-catalog-shared-combined-credit` workbook
-uses the certified selection in `Funding_Calc`, `Projection`, `Cash_Flow`
-and `Healthcare`. Enter a fictional retired Single or Joint household for
-2027 and 2028 on Plan Inputs and State Details. Use the ordered refresh
-command to write a separate confirmed workbook. Recalculate and read both
-cash years. The second year uses the previous year's unrounded brokerage
-balance and labels policy figures as forecasts.
-
-```sh
-python tools/oregon_combined_credit_bound.py entered.xlsx confirmed.xlsx
-PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_combined_route
-```
-
-The shared route currently needs one verified funding region per year.
-Stale facts or unresolved cutoffs withhold the corresponding cash results
-and the combined report. The existing ordinary Oregon path is available
-when the selected inputs establish no opening IRA or contributions and
-satisfy its usual checks. This private mode is macro-free and keeps trial
-inspection disabled for combined scenarios. Windows is unverified.
-
-Excel for Mac 16.115.26112215 saved and reopened four fictional cases on December 1, 2026. Both filing choices matched the independent two-year funding, tax, retirement credit, and premium credit checks. The stale owner and unverified cutoff withheld both years.
-
-| Case | Source SHA-256 | Reopened SHA-256 |
-| --- | --- | --- |
-| single | `4b75963a4482c5ff36f338b67e7ebd07de4950bdd61f1b126c53f58f28b03826` | `491339e48a8624c3633ea60aff050845d703ee95d857b7f69534abedaf4f3fd1` |
-| joint | `cd78458d8ca6762444aac9e6922b94a2106c466867777db8274d08fdcc0c86a4` | `6f22c9f0394b87be0337ef5b9ea4b08d29ee91707361547cafc1ff852a3d2ca6` |
-| stale-owner | `3d869df5273bc982feb416e0bc59564df77bf791de455a445f76d32b35f32155` | `4a55db3f65e7eea9601de1cfeb13718655c41fb418d12108f3f1c8d77cab252f` |
-| crosses-cutoff | `dfde8f14a7f1052852c0eddcb9e4b49d6f9e6e7f2477457857781c9bbd9b59a6` | `4953aee34cdb9485d74dc93906fdecfa67a4c72d1cfb04550e58dea3bd621a15` |
-
-Use `--test-ordered-state-catalog-shared-combined-credit-133` to exercise two
-verified intervals when income crosses the 133% Marketplace threshold. The
-first cent on or above that amount uses the higher contribution rate.
-Other unresolved cutoffs still withhold the result. The Calc check covers a
-funded request on each side, a full shortfall and carry, and exact fractional
-capacity when there is no whole cent on the right.
-
-```sh
-PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_marketplace_cutoff
-```
-
-Excel for Mac 16.115.26112215 saved and reopened three fictional shared cases on December 1, 2026. The independent check matched funding before and after the cutoff. The full shortfall carried the remaining unpaid expenses into 2028. Windows remains unverified.
-
-| Case | Source SHA-256 | Reopened SHA-256 |
-| --- | --- | --- |
-| funded-left | `35cfd144680cf264ee087900c7f13c9db14e80cc21f7993db03ee23cb8de32cf` | `f700e00d5355431b0353bca874d61ebf62713de1d1fece86f92a0f0e3ff14e81` |
-| funded-right | `223a68f23a349310f78a8f7969fab40cededfec0480773ccef7f3f8b8a1147d9` | `e5fbeac00f21ec17614e5308a552f0c59a5adf4e897af6b880d7ae45f90afb37` |
-| full-shortfall | `d9d1fd9e6668488fb2521f434dbcffee77793939088dd82b82714e74135a0101` | `b78ef3c8580020f63e02af7d705e50b01b4bbea56232a3096f88d5b666d053a4` |
-
-The private `--test-ordered-state-catalog-shared-combined-credit-trial`
-workbook lets you inspect both confirmed Oregon years on **Oregon Trial
-Detail**. Refresh the ordered facts first. On **Risk_Settings**, set market
-variation and variable inflation to zero. Enter 1 for the base path,
-2201 for 4% inflation with matching starting medical and general rates,
-or 2001 for a first-year equity loss. The latter uses a one-year loss
-and an equity-only traditional account. Both adverse paths require the
-dated prices and first-year IRA closing balance to fit the model's precision.
-The workbook shows both years only after the selected trial reconciles.
-Saved batches are unavailable. Windows is unverified.
-
-```sh
-PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_market_trial
-```
-
-Use `--test-ordered-state-catalog-shared-combined-credit-upper` to check the
-400% Marketplace cutoff in the shared annual and trial ledgers. When
-income at the zero request already reaches 133%, a crossing at 400% can
-use two verified funding intervals. Income at exactly 400% remains
-eligible, and a request above it uses the next interval. Additional
-unresolved cutoffs still withhold the corresponding report. The separate
-trial inspection rules and saved-batch limits apply.
-
-```sh
-PYTHONPATH=tools:tests python -m unittest test_risk_oregon_shared_marketplace_upper
-```
-
-Use `--test-ordered-oregon-kansas-live-annual` for a private annual preview
-with the existing Kansas invested cash calculations. Enter Kansas residency,
-exempt retirement income and brokerage confirmation on State Details rows
-17–19. Enter the Oregon IRA and owner-age confirmations on rows 22–25.
-Oregon reads the selected Plan Inputs and separate 2027 and 2028 coverage
-confirmations each time it calculates.
-
-The Oregon preview covers retired Single and Joint households with one
-traditional IRA, cash held at cost, zero returns and yield, matching
-general and medical inflation, and no one-time costs. It withholds an
-annual result when the withdrawal falls outside the verified funding
-intervals. The 2028 policy values are forecasts. Saved market runs are
-unavailable in this preview.
-
-```sh
-PYTHONPATH=tools:tests python -m unittest test_risk_oregon_live_annual
-```
-
-Use `--test-ordered-oregon-kansas-live-trial` to inspect two years of Oregon
-trial cash from the same editor. Confirm both Oregon years. On Risk Settings,
-set market and inflation variation to zero. On Risk Trials, choose 1 for the
-base path, 2201 for 4% inflation, or 2001 for a first-year equity loss in an
-equity-only traditional account. Open Oregon Trial Detail to see the draw,
-cash costs, taxes and credits in each trial year's dollars.
-
-Both years appear only after the inputs, cash and closing IRA balance
-reconcile. This workbook does not save market batches.
-
-```sh
-PYTHONPATH=tools:tests python -m unittest test_risk_oregon_live_trial
-```
-
-Use `--test-ordered-oregon-kansas-live-medicare` for a private Single
-projection that opens at age 62 and reaches age 65 in 2029. Confirm full
-Medicare coverage on State Details and enter the Medicare costs on Plan
-Inputs. The 2029 projection carries forward the earlier cash, IRA balance
-and unpaid costs. It requires no Marketplace coverage or Medicare surcharge
-in that year. This is a macro-free annual preview.
-
-```sh
-PYTHONPATH=tools:tests python -m unittest test_risk_oregon_live_medicare_2029
-```
-
-Use `--test-ordered-oregon-sampled-cpi-comparison` to check two proposed
-withdrawals in whole cents against the selected two-year inflation path.
-Use `--test-ordered-oregon-sampled-cpi-automatic` to find the first funded
-request within the verified range. Both private modes require zero market
-variation and separate observed inflation for both Marketplace years.
-The existing annual results remain separate from the sampled figures.
-
-```sh
-PYTHONPATH=tools:tests python -m unittest test_risk_oregon_sampled_cpi_comparison test_risk_oregon_sampled_cpi_automatic
 ```
 
 ### Build the native Oregon Marketplace candidate

@@ -18,10 +18,7 @@ import oregon_combined_credit_path
 import oregon_combined_credit_quote
 import oregon_combined_credit_search
 import oregon_combined_credit_settlement
-import oregon_sampled_cpi_comparison
 import oregon_state_details
-import kansas_dated_savings_workbook
-from oregon_trial_medicare import SHEET as OREGON_TRIAL_MEDICARE
 import input_validation
 import ordered_input_layout
 from irmaa_history import HISTORY_CHECK_ROW
@@ -146,23 +143,7 @@ def main() -> None:
         with_kansas_brokerage = state_schema in (*KANSAS_BROKERAGE_PREVIEW_SCHEMAS, KANSAS_INVESTED_NATIVE_WORKBOOK_SCHEMA)
         with_shared_kansas = state_schema == state_catalog.KANSAS_WORKBOOK_SCHEMA
         risk_schema = plan['cells'].get('Risk_Data', {}).get('Z2')
-        kansas_dated_savings = risk_schema == kansas_dated_savings_workbook.SCHEMA
-        sampled_preview = {
-            state_catalog.ORDERED_OREGON_SAMPLED_CPI_SCHEMA: oregon_sampled_cpi_comparison.SHEET,
-            state_catalog.ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA: oregon_sampled_cpi_comparison.AUTOMATIC_SHEET,
-            state_catalog.ORDERED_OREGON_COMMON_CPI_SCHEMA: oregon_sampled_cpi_comparison.AUTOMATIC_SHEET,
-            state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA: oregon_sampled_cpi_comparison.AUTOMATIC_SHEET,
-        }.get(risk_schema)
-        private_oregon_annual = kansas_dated_savings or risk_schema in (
-            state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA,
-            state_catalog.ORDERED_SHARED_OR_KS_TRIAL_SCHEMA,
-            *state_catalog.ORDERED_OR_KS_MEDICARE_SCHEMAS,
-            state_catalog.ORDERED_OREGON_SAMPLED_CPI_SCHEMA,
-            state_catalog.ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA,
-            state_catalog.ORDERED_OREGON_COMMON_CPI_SCHEMA,
-            state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA,
-        )
-        with_kansas_invested_annual = private_oregon_annual or risk_schema in (
+        with_kansas_invested_annual = risk_schema in (
             state_catalog.KANSAS_INVESTED_ANNUAL_SCHEMA, state_catalog.KANSAS_INVESTED_TRIAL_SCHEMA,
             state_catalog.KANSAS_INVESTED_STRESS_SCHEMA, state_catalog.KANSAS_INVESTED_SETTLEMENT_SCHEMA,
             state_catalog.ORDERED_FIVE_STATE_INVESTED_NATIVE_SCHEMA,
@@ -221,11 +202,6 @@ def main() -> None:
                 for col in range(1,max(column_index_from_string(coordinate_from_string(a)[0]) for a in edits)+1):
                     w=10 if col<=2 and n not in {'Funding_Calc','Targeting_Calc'} else (27 if n=='Checks' and col==9 or n=='Cash_Flow' and col==12 or n=='Healthcare' and col==20 else 19)
                     if n == 'Risk_Settings' and col <= 3: w = (35, 16, 67)[col - 1]
-                    if n == sampled_preview and col <= 3:
-                        w = (40, 24, 24)[col - 1]
-                    if (n == OREGON_TRIAL_MEDICARE and col <= 5
-                            and risk_schema == state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA):
-                        w = (40, 32, 24, 24, 36)[col - 1]
                     E.SubElement(cols,x('col'),min=str(col),max=str(col),width=str(w),customWidth='1')
                     if n == 'Cash_Flow' and 30 <= col <= 39:
                         cols[-1].set('hidden', '1')
@@ -338,20 +314,12 @@ def main() -> None:
                 if continuation:
                     last = continuation[-1].visible
                     heights[last] = 41
-                if kansas_dated_savings:
-                    last = kansas_dated_savings_workbook.ENTRY_ROWS[-1]
-                    heights.update({30: 31, 34: 40, 38: 40})
                 report_layout._rows(root, last, 29, heights)
                 scope_rows = ('A6:G6', 'A7:G7') if oregon_hours_only else ()
                 if with_oregon_ira_credit or with_shared_kansas:
                     scope_rows += ('A16:G16',)
-                if private_oregon_annual:
-                    scope_rows += ('A21:G21',)
                 if continuation:
                     heading = continuation[0].visible - 1
-                    scope_rows += (f'A{heading}:G{heading}',)
-                if kansas_dated_savings:
-                    heading = kansas_dated_savings_workbook.HEADING
                     scope_rows += (f'A{heading}:G{heading}',)
                 report_layout._merges(root, ['A2:G2', 'A3:C3', 'D3:G3', *scope_rows, 'A10:G10', 'A11:G11'])
                 report_layout._link(root, {'A3': f"'{input_order.SHEET}'!A7"})
@@ -382,17 +350,12 @@ def main() -> None:
             protection.apply(n, root, oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit,
                              with_shared_kansas=with_shared_kansas,
                              with_kansas_invested_annual=with_kansas_invested_annual,
-                             bound_oregon_credit=bound_oregon_credit, oregon_ira_editor=editor,
-                             with_kansas_dated_savings=kansas_dated_savings)
+                             bound_oregon_credit=bound_oregon_credit, oregon_ira_editor=editor)
             workbook_metadata.clear_revision_ids(root)
             changes[part]=pack(root); print(n,len(edits),flush=True)
         changes['xl/styles.xml'] = pack(style_root)
         app = read(src, 'docProps/app.xml')
-        private_oregon_trial = risk_schema in (
-            state_catalog.ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
-        )
-        workbook_layout.apply_tab_order(wb, app, private_oregon_trial=private_oregon_trial,
-                                        private_oregon_annual=private_oregon_annual)
+        workbook_layout.apply_tab_order(wb, app)
         report_layout.install_print_names(wb)
         install_dashboard(src, authored, wb, changes, sp['Summary'], ap['Summary'])
         native_package.install(wb, changes, plan.get('native_names', {}),

@@ -17,8 +17,7 @@ from fresh_risk_fixture import fresh_risk_workbook
 import state_tax_table
 import input_order
 from state_catalog import NATIVE_SCHEMA as CATALOG_SCHEMA
-from state_catalog import ORDERED_OREGON_COMMON_MEDICARE_SCHEMA as RETIREMENT_SCHEMA
-from xlsx_acceptance import joint_fixture_selection, patch_xml, prepare_xlsx, select_fixture_state, use_editable_scenario
+from xlsx_acceptance import joint_fixture_selection, patch_xml, prepare_xlsx, select_fixture_state
 from xlsx_read import Workbook, q, sheet_parts
 from xlsx_values import update_sheet, write_values
 
@@ -63,23 +62,6 @@ class FixturePackageTests(unittest.TestCase):
             overrides = {'Inputs': {'B4': 2}}
             select_fixture_state(artifact, overrides, 'FL')
             self.assertEqual(overrides['Inputs'], {'B4': 2, 'E136': 'FL'})
-
-    def test_six_state_fixture_uses_editable_slot_with_shared_inputs(self) -> None:
-        """Preserve the chosen household and shared costs without editing the Missouri presets."""
-        with TemporaryDirectory() as directory:
-            artifact = Path(directory) / 'retirement-six-state.xlsx'
-            book = NewWorkbook()
-            book.active.title = 'Inputs'
-            book.active['B4'] = 3
-            book.create_sheet('Risk_Data')['Z2'] = RETIREMENT_SCHEMA
-            book.save(artifact)
-            book.close()
-            overrides = {'Inputs': {'B4': 2, 'D8': 55, 'E8': 47, 'F8': 43, 'E55': .6, 'B75': 2030}}
-            use_editable_scenario(overrides)
-            self.assertEqual(overrides['Inputs'], {'B4': 3, 'F8': 47, 'F55': .6, 'B75': 2030,
-                                                  'F136': 'CA', 'F137': 'Joint'})
-            select_fixture_state(artifact, overrides, 'FL')
-            self.assertEqual(overrides['Inputs']['F136'], 'FL')
 
     def test_writing_an_empty_sheet_with_and_without_dimensions(self):
         for has_dimension in (False, True):
