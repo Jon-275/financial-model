@@ -29,9 +29,10 @@ merges the integration branch into `main` runs all 24.
 A checkout that fails to match the GitHub event fails the required
 result before any of the full workbook jobs start.
 
-The active six-state job also compares the released California, Florida,
-Texas and Kansas annual figures with the baseline in
-`tests/golden/shared_state_v170/`. It rebuilds the release source,
+The shared-state baseline test compares the released California, Florida,
+Texas, Kansas, Oregon and Missouri annual figures with the baseline in
+`tests/golden/shared_state_v170/`. It rebuilds the release source (the plain
+six-state engine),
 recalculates scenario slot 3 for each state and filing profile in Calc,
 and names every cell that moved by more than the greater of $0.0000001
 and 8 units in the last place. The baseline is a regression check, not

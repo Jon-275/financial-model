@@ -127,13 +127,14 @@ def texas_fixture() -> dict[str, Sheet]:
     old_record = book['Risk_Data']['Z8'].value
     record = ('native-risk-v6|n1.00000000000000E+00|n0.00000000000000E+00|'
               'tSingle|b|b|b|b|tworkbook-filing-profile-v2|tTX|tworkbook-state-policy-v3|'
-              'tstate-policy-catalog-v1|n3.00000000000000E+00|tCA|tca-individual-v2|'
-              'tFL|tfl-individual-v1|tTX|ttx-individual-v1|')
+              'tstate-policy-catalog-table-v1|n6.00000000000000E+00|tCA|tca-individual-v2|'
+              'tFL|tfl-individual-v1|tTX|ttx-individual-v1|tKS|tks-individual-v1|tOR|tor-individual-v1|'
+              'tMO|tmo-individual-v1|')
     inputs = book['Inputs']
     put(inputs, 'D136', 'TX')
-    put(inputs, 'G136', 'Choose California, Florida or Texas for a full-year resident.')
+    put(inputs, 'G136', 'Choose CA, FL, TX, KS, OR or MO for a full-year resident.')
     put(inputs, 'B136', 'TX', inputs['B136'].formula)
-    put(inputs, 'B129', 'OK', 'IF(EXACT($B$136,"TX"),"OK","Check state tax jurisdiction")')
+    put(inputs, 'B129', 'OK', 'IF(SUMPRODUCT(--EXACT($B$136,Tax_Tables!$B$282:$G$282))=1,"OK","Check state")')
     for address, value in {'A137': 'Household filing profile', 'D137': 'Single', 'E137': 'Joint', 'F137': 'Joint'}.items():
         put(inputs, address, value)
     put(inputs, 'B137', 'Single', 'INDEX($D$137:$F$137,1,$B$4)')
@@ -142,8 +143,8 @@ def texas_fixture() -> dict[str, Sheet]:
     put(book['Projection'], 'CH5', 'Single', 'Household')
     for address, value in {'B266': 'workbook-state-policy-v3', 'A268': 'Household filing workbook schema',
                            'B268': 'workbook-filing-profile-v2', 'A270': 'State tax policy catalog',
-                           'B270': 'state-policy-catalog-v1', 'A271': 'State tax policy count', 'B271': 3,
-                           'A272': 'Texas state tax policy version', 'B272': 'tx-individual-v1'}.items():
+                           'B270': 'state-policy-catalog-table-v1', 'A271': 'State tax policy count', 'B271': 6,
+                           'A272': 'State tax policy states', 'B272': 'CA,FL,TX,KS,OR,MO'}.items():
         put(book['Tax_Tables'], address, value)
     put(book['Risk_Data'], 'Z2', 'retirement-risk-native-v6')
     put(book['Risk_Data'], 'Z8', record)
@@ -217,10 +218,17 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
             ReleaseWorkbookReceipt('saved-risk-digest', True, multi_state_preflight=True)
 
     def test_exact_texas_release_receipt(self) -> None:
-        """Pin the separately verified Texas workbook and saved market digest."""
-        receipt = APPROVED_WORKBOOKS['8607700f2d45a42551abcd093f69008b7b659dcb5ce807dd8a3ba83ca292740b']
-        self.assertEqual(receipt.risk_sha256, '2a0a824a4d11dee893ac537de026717ab0002d0e292b75392a6ed3408ae6cdf4')
+        """Approve only the tracked release workbook, with its saved market digest and catalog runner."""
+        release = sha256((ROOT / 'workbook/retirement-model.xlsm').read_bytes()).hexdigest()
+        self.assertEqual(release, '8cefefcdbbf6842844e8f4d77728ba021509706a805b123f94579de2e8a22086')
+        self.assertEqual(list(APPROVED_WORKBOOKS), [release])
+        receipt = APPROVED_WORKBOOKS[release]
+        self.assertEqual(receipt.risk_sha256, '605c574a240555178cc6ce676b6b3f6264ce076b6e1f9ba31b597b4f536d91cd')
         self.assertTrue(receipt.state_catalog_preflight)
+        # The earlier Texas workbook and the v1.6.0 download are no longer approved.
+        for old in ('8607700f2d45a42551abcd093f69008b7b659dcb5ce807dd8a3ba83ca292740b',
+                    'e474699f1b745fc4a56700aeaa5984b5e5e2001101abe2c8e82ef8fbe71fdd00'):
+            self.assertNotIn(old, APPROVED_WORKBOOKS)
         with self.assertRaisesRegex(ValueError, 'one workbook runner'):
             ReleaseWorkbookReceipt('saved-risk-digest', False, state_filing_preflight=True, state_catalog_preflight=True)
 
@@ -232,7 +240,7 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
             ('Risk_Data', 'Z2', 'retirement-risk-native-v7', 'policy markers'),
             ('Inputs', 'E136', 'OR', 'policy markers'),
             ('Tax_Tables', 'B271', 4, 'policy markers'),
-            ('Tax_Tables', 'B272', 'tx-individual-v2', 'policy markers'),
+            ('Tax_Tables', 'B272', 'CA,FL,TX', 'policy markers'),
             ('Tax_Tables', 'B273', 'or-annual-preview-v1', 'unexpected state policy data'),
             ('Market_Paths', 'AL3', 'Disabled preview', 'assumption record'),
             ('Risk_Data', 'Z8', book['Risk_Data']['Z8'].value.replace('tTX|ttx-', 'tOR|ttx-'), 'assumption record'),
@@ -370,7 +378,8 @@ else:
             tool.chmod(0o700)
             env = dict(os.environ, PYTHON_BIN=str(tool), BUILD_PYTHON=sys.executable, BUILD_DRIVER=str(driver),
                        BUILD_COMMANDS=str(log))
-            for candidate, reject in ((False, False), (True, False), (True, True)):
+            # With no flag the build is the release: the plain six-state engine and its catalog runner.
+            for candidate, reject in ((False, False), (False, True), (True, False), (True, True)):
                 with self.subTest(candidate=candidate, reject=reject):
                     env['FAIL_CANDIDATE_AUDIT'] = '1' if reject else '0'
                     options = ['--california-candidate'] if candidate else []
@@ -383,7 +392,11 @@ else:
                     self.assertEqual(result.returncode, int(reject), result.stderr)
                     self.assertEqual(output.exists(), not reject)
                     commands = log.read_text(encoding='utf-8').splitlines()
-                    self.assertEqual(commands[0].strip(), 'model_plan.py' + (' --test-california-policy' if candidate else ''))
-                    package = 'package_macro.py' + (' --state-policy-preflight' if candidate else '')
+                    self.assertEqual(commands[0].strip(), 'model_plan.py ' + (
+                        '--test-california-policy' if candidate else '--test-ordered-state-catalog-runtime'))
+                    package = 'package_macro.py ' + ('--state-policy-preflight' if candidate else '--release')
                     self.assertIn(package, (line.strip() for line in commands))
-                    self.assertEqual('check_workbook_commit.py --california-candidate' in commands, candidate)
+                    audit = '--california-candidate' if candidate else '--state-catalog-candidate'
+                    self.assertIn(f'check_workbook_commit.py {audit}', commands)
+                    if not candidate:
+                        self.assertIn('native_bootstrap.py --soffice --test-state-catalog-runtime', commands)

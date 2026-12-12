@@ -173,6 +173,7 @@ def _audit_multi_state_candidate(workbook: Workbook, *, state_filing_candidate: 
         MULTI_STATE_WORKBOOK_SCHEMA, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
         WORKBOOK_FLORIDA_POLICY_VERSION_LABEL, WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_ROW,
         WORKBOOK_STATE_POLICY_SCHEMA_CELL, WORKBOOK_STATE_POLICY_SELECTOR_FORMULA, WORKBOOK_STATE_POLICY_TABLE_LABELS,
+        STATE_TABLE_COLUMNS, STATE_TABLE_HEADER_ROW, state_table_admission_note,
     )
 
     inputs, tables, results = (workbook[name] for name in ('Inputs', 'Tax_Tables', 'Risk_Data'))
@@ -195,7 +196,7 @@ def _audit_multi_state_candidate(workbook: Workbook, *, state_filing_candidate: 
     if state_catalog_candidate:
         workbook_schema, native_schema = state_catalog.WORKBOOK_SCHEMA, state_catalog.NATIVE_SCHEMA
         native_context = state_catalog.NATIVE_CONTEXT
-        note = 'Choose California, Florida or Texas for a full-year resident.'
+        note = state_table_admission_note()
     elif state_filing_candidate:
         native_schema, native_context = state_filing.NATIVE_SCHEMA, state_filing.NATIVE_CONTEXT
     literals = (
@@ -233,9 +234,16 @@ def _audit_multi_state_candidate(workbook: Workbook, *, state_filing_candidate: 
             raise ValueError(f'{sheet.title} row {number} contains unexpected state policy data.')
 
     selector, gate, loss = inputs[f'B{row}'], inputs['B129'], inputs['B128']
+    admitted = f'EXACT($B${row},"{jurisdiction}")'
+    if state_catalog_candidate:
+        # The catalog admits the states the shared state tax table's header lists.
+        first, last = STATE_TABLE_COLUMNS[state_catalog.POLICIES[0].jurisdiction], STATE_TABLE_COLUMNS[
+            state_catalog.POLICIES[-1].jurisdiction]
+        header = f'Tax_Tables!${first}${STATE_TABLE_HEADER_ROW}:${last}${STATE_TABLE_HEADER_ROW}'
+        admitted = f'SUMPRODUCT(--EXACT($B${row},{header}))=1'
     if (selector.value != jurisdiction or selector.formula != WORKBOOK_STATE_POLICY_SELECTOR_FORMULA
             or gate.value != 'OK' or not gate.formula
-            or f'EXACT($B${row},"{jurisdiction}")' not in gate.formula
+            or admitted not in gate.formula
             or loss.formula != f'IF(EXACT(Inputs!$B${row},"CA"),INDEX($D128:$F128,1,$B$4),0)'
             or type(loss.value) not in (int, float) or loss.value != 0
             or not inputs['B7'].formula or inputs['B7'].value != inputs['D7'].value):

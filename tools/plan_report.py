@@ -408,6 +408,9 @@ def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
         admitted = ['FL', 'CA', *(['TX'] if with_state_catalog else []), *(['OR'] if with_oregon_preview else []),
                     *(['KS', 'MO'] if with_shared_kansas else [])]
         states = [f'EXACT({jurisdiction},"{state}")' for state in admitted]
+        if with_state_catalog and not with_oregon_preview:
+            # The plain catalog prices every state the shared state table lists.
+            states = [state_tax_table.admitted(jurisdiction)]
         oregon = f'EXACT({jurisdiction},"OR")'
         version = state_tax_table.selected('Policy version')
         baseline = (f'AND({state_tax_table.selected("Levies an income tax")}=1,'

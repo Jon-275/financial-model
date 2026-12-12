@@ -1164,7 +1164,8 @@ def main() -> None:
     published_tax.configure(m)
     roth_contributions.configure(m)
     tax_policy.bind_projection(m,lambda r,k:fd(funding_search.columns(tax_policy)[k],group(r)+STEPS-1))
-    if with_oregon_preview:
+    # Any workbook that admits several taxing states names the state columns for no one state.
+    if with_oregon_preview or catalog_runtime:
         put('Projection', 'AS4', 'State taxable income', 'header')
         put('Projection', 'AT4', 'State income tax', 'header')
     healthcare.configure(m,wb, with_single_filing_profile=diagnostic, with_irmaa_history=with_history)
