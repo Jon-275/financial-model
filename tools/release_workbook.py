@@ -3,22 +3,6 @@
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
-import re
-
-
-RETIREMENT_INSTALL_MARKER = 'retirement-risk-six-state-retirement-writer-v1'
-RETIREMENT_RECOVERY_MARKER = 'retirement-risk-six-state-retirement-writer-v2'
-RETIREMENT_EXAMPLES = frozenset(
-    f'{state}-{filing}' for state in ('ca', 'fl', 'tx', 'ks', 'or', 'mo') for filing in ('single', 'joint')
-)
-
-
-def require_retirement_release_identity(source: str | None, example: str | None) -> None:
-    """Require a named qualified case and the exact source used to install its runner."""
-    if not isinstance(source, str) or not re.fullmatch(r'[0-9a-f]{64}', source):
-        raise ValueError('Use the exact six-state retirement source SHA-256.')
-    if not isinstance(example, str) or example not in RETIREMENT_EXAMPLES:
-        raise ValueError('Select a qualified six-state release example.')
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,19 +14,12 @@ class ReleaseWorkbookReceipt:
     multi_state_preflight: bool = False
     state_filing_preflight: bool = False
     state_catalog_preflight: bool = False
-    retirement_source_sha256: str | None = None
-    retirement_example: str | None = None
 
     def __post_init__(self) -> None:
         """Allow only one state-specific runner per exact release."""
-        retirement = self.retirement_source_sha256 is not None or self.retirement_example is not None
         if sum((self.state_policy_preflight, self.multi_state_preflight, self.state_filing_preflight,
-                self.state_catalog_preflight, retirement)) > 1:
+                self.state_catalog_preflight)) > 1:
             raise ValueError('Select only one workbook runner for this release.')
-        if retirement:
-            require_retirement_release_identity(self.retirement_source_sha256, self.retirement_example)
-            if not isinstance(self.risk_sha256, str) or not re.fullmatch(r'[0-9a-f]{64}', self.risk_sha256):
-                raise ValueError('Use the exact saved six-state financial results SHA-256.')
 
 
 APPROVED_WORKBOOKS = {

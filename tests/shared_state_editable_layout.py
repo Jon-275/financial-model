@@ -12,7 +12,6 @@ from openpyxl.worksheet.cell_range import CellRange, MultiCellRange
 
 import input_order
 from six_state_release_matrix import FILINGS, STATES
-from six_state_workbook_acceptance import blank_safe
 from xlsx_read import Workbook, address_parts, q, sheet_parts
 
 
@@ -21,6 +20,11 @@ _CHOICE_ROWS = ((136, STATES), (137, FILINGS))
 _SELECTOR = input_order.ENTRIES['B4']
 _CONTROL_CELLS = (_SELECTOR, *(input_order.ENTRIES[f'{column}{row}']
                               for column in 'DEF' for row, _ in _CHOICE_ROWS))
+
+
+def blank_safe(ref: str) -> str:
+    """Keep the distinction between a missing entry and numeric zero."""
+    return f'IF(ISBLANK({ref}),"",{ref})'
 
 
 def _control_findings(archive: ZipFile, editor: etree._Element) -> Iterator[str]:

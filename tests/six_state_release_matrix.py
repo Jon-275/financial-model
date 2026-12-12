@@ -1,4 +1,4 @@
-"""Stage, audit and assemble the native Mac evidence for a six-state release."""
+"""Stage and audit the native Mac evidence for a six-state release."""
 
 from argparse import ArgumentParser
 from decimal import Decimal, ROUND_DOWN
@@ -9,13 +9,13 @@ import re
 from shutil import copyfile
 from subprocess import Popen, PIPE, STDOUT
 from tempfile import NamedTemporaryFile, TemporaryDirectory
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZipFile
 
 from lxml import etree
 from openpyxl.formula.tokenizer import Tokenizer
 from openpyxl.formula.translate import Translator
 
-from check_workbook_commit import check_native_package, risk_snapshot_digest
+from check_workbook_commit import check_native_package
 from desktop_benchmark import digest, read_json, write_json
 from desktop_evidence import vba_identity
 import input_order
@@ -23,15 +23,11 @@ from multi_state_native_acceptance import _completed_batch
 from native_excel_acceptance import positions, same_saved_value
 from risk_engine.paths import TrialOutcome
 from risk_engine.report import _representative_trials
-from six_state_workbook_acceptance import verify as verify_active_workbook
-from workbook_privacy import audit_package
-import workbook_metadata
 from xlsx_read import Cell, Workbook, q, scan_errors, sheet_parts
 from xlsx_values import write_values
 
 
 STATES = ('CA', 'FL', 'TX', 'KS', 'OR', 'MO')
-STATE_NAMES = dict(zip(STATES, ('California', 'Florida', 'Texas', 'Kansas', 'Oregon', 'Missouri'), strict=True))
 FILINGS = ('Single', 'Joint')
 CASES = tuple(f'{state.lower()}-{filing.lower()}' for state in STATES for filing in FILINGS)
 SCHEMA = 'SixStateReleaseEvidence/v1'
@@ -51,9 +47,7 @@ STRESSES = 33
 OUTCOMES = 2 * PAIRS + STRESSES
 EDITOR_SHEETS = ('Plan Inputs', 'Inputs', 'State Details', 'Asset_Allocation', 'Risk_Settings',
                  'Income_Targeting', 'Summary', 'Tax_Tables')
-PUBLISHED_REPORT_SHEETS = (*EDITOR_SHEETS, 'Report_Data')
 SIMPLE_SHEET = re.compile(r"^'([A-Za-z_][A-Za-z0-9_.]*)'(?=!)")
-METADATA_PARTS = ('xl/workbook.xml', 'docProps/app.xml', '[Content_Types].xml', 'xl/_rels/workbook.xml.rels')
 
 
 def case_route(name: str) -> tuple[str, str]:
@@ -529,49 +523,6 @@ def audit(bundle: Path, name: str) -> dict:
     return evidence
 
 
-def report_match(example: Path, workbook: Path) -> None:
-    """Allow privacy cleanup while requiring the exact verified report and capture values."""
-    audit_package(workbook)
-    check_native_package(workbook)
-    if vba_identity(example) != vba_identity(workbook):
-        raise ValueError('The release workbook has a different runner from the qualified example.')
-    with Workbook(example) as before, Workbook(workbook) as after:
-        if risk_snapshot_digest(before) != risk_snapshot_digest(after):
-            raise ValueError('The release workbook has a different saved market batch from the qualified example.')
-        for sheet in PUBLISHED_REPORT_SHEETS:
-            if before[sheet].rows != after[sheet].rows:
-                raise ValueError(f'The release workbook changed {sheet} from the qualified example.')
-    with ZipFile(example) as before, ZipFile(workbook) as after:
-        if before.read('xl/styles.xml') != after.read('xl/styles.xml'):
-            raise ValueError('The release workbook changed its cell styles or locks.')
-        left, right = sheet_parts(before), sheet_parts(after)
-        for name in EDITOR_SHEETS:
-            left_controls, left_styles = editor_controls(before, left[name])
-            right_controls, right_styles = editor_controls(after, right[name])
-            if left_controls != right_controls:
-                raise ValueError(f'The release workbook changed the protection or validation on {name}.')
-            if left_styles != right_styles:
-                raise ValueError(f'The release workbook changed the style assignments on {name}.')
-
-
-def editor_controls(archive: ZipFile, part: str) -> tuple[tuple[bytes, ...], dict[str, tuple]]:
-    """Read editor protection, dropdowns, and style references including blank cells."""
-    root = etree.fromstring(archive.read(part))
-    control_elements = {q('sheetProtection'), q('dataValidations')}
-    controls = tuple(etree.tostring(node, method='c14n', exclusive=True)
-                     for node in root if node.tag in control_elements)
-    data = root.find(q('sheetData'))
-    styles = {
-        'cells': tuple((cell.get('r'), cell.get('s'))
-                       for cell in data.iter(q('c')) if 's' in cell.attrib),
-        'rows': tuple((row.get('r'), row.get('s'), row.get('customFormat'))
-                      for row in data.iter(q('row')) if 's' in row.attrib),
-        'columns': tuple((col.get('min'), col.get('max'), col.get('style'))
-                         for col in root.iter(q('col')) if 'style' in col.attrib),
-    }
-    return controls, styles
-
-
 def checked_matrix(bundle: Path) -> tuple[dict, list[dict]]:
     """Require all 12 current receipts with their exact supporting files."""
     candidate, spec = candidate_and_spec(bundle)
@@ -623,102 +574,8 @@ def checked_matrix(bundle: Path) -> tuple[dict, list[dict]]:
     return spec, records
 
 
-def qualified_report_source(bundle: Path, example: str, workbook: Path) -> str:
-    """Verify the full matrix and return the report scope from the qualified example."""
-    if example not in CASES:
-        raise ValueError('Select an example from the six-state evidence matrix.')
-    checked_matrix(bundle)
-    match_recorded_report(bundle, example, workbook)
-    state, filing = case_route(example)
-    profile = 'Single filer' if filing == 'Single' else 'Joint filers'
-    if state in ('FL', 'TX'):
-        residents = 'resident' if filing == 'Single' else 'residents'
-        return f'{profile} · US federal taxes · {STATE_NAMES[state]} {residents}'
-    return f'{profile} · US federal and {STATE_NAMES[state]} taxes'
-
-
-def match_recorded_report(bundle: Path, example: str, workbook: Path) -> None:
-    """Bind the report to the audited native save and any subsequent metadata cleanup."""
-    reopened = bundle / example / 'reopened.xlsm'
-    source_sha, release_sha = digest(reopened), digest(workbook)
-    if source_sha != release_sha:
-        receipt = read_json(bundle / 'report-workbook.json')
-        expected = {'case': example, 'reopened_sha256': source_sha, 'workbook_sha256': release_sha}
-        if receipt != expected:
-            raise ValueError('The release workbook must match the recorded cleaned and verified example.')
-    report_match(reopened, workbook)
-
-
-def clean_qualified_example(candidate: Path, source: Path, cleaned: Path, example: str) -> None:
-    """Clean one audited sample and restore its exact source-built VBA project."""
-    from package_macro import retirement_publication_project
-
-    with Workbook(candidate) as reviewed:
-        identity = reviewed['Risk_Data']['Z13']
-        source_sha256 = identity.value
-        if identity.formula is not None or not isinstance(source_sha256, str):
-            raise ValueError('The reviewed candidate needs its literal source SHA-256.')
-    project = retirement_publication_project(candidate, source, source_sha256)
-    with ZipFile(source) as original:
-        metadata = {name: etree.fromstring(original.read(name)) for name in METADATA_PARTS}
-        changes = {'xl/vbaProject.bin': project}
-        removed = workbook_metadata.clean_metadata(original, *metadata.values(), changes)
-        workbook_metadata.compact_shared_strings(original, sheet_parts(original).values(), changes)
-        changes.update({name: workbook_metadata._pack(tree) for name, tree in metadata.items()})
-        with ZipFile(cleaned, 'x', ZIP_DEFLATED, compresslevel=5) as saved:
-            for item in original.infolist():
-                if item.filename not in removed:
-                    saved.writestr(item, changes.get(item.filename, original.read(item)))
-    verify_active_workbook(cleaned, source_sha256, example)
-    report_match(source, cleaned)
-
-
-def report_workbook(bundle: Path, example: str, output: Path) -> None:
-    """Prepare a checked sample only after the complete matrix has been verified."""
-    if example not in CASES:
-        raise ValueError('Select an example from the six-state evidence matrix.')
-    if output.suffix != '.xlsm' or output.exists() or output.is_symlink():
-        raise ValueError('Use a new .xlsm release workbook path.')
-    record = bundle / 'report-workbook.json'
-    if record.exists() or record.is_symlink():
-        raise ValueError('A report workbook is already recorded for this qualification bundle.')
-    spec, records = checked_matrix(bundle)
-    candidate = bundle / 'candidate.xlsm'
-    source = bundle / example / 'reopened.xlsm'
-    approved_save = next(row['artifact_sha256']['reopened.xlsm'] for row in records if row['case'] == example)
-    with TemporaryDirectory(dir=output.parent) as scratch, TemporaryDirectory(dir=bundle) as receipts:
-        cleaned = Path(scratch) / 'cleaned.xlsm'
-        clean_qualified_example(candidate, source, cleaned, example)
-        if digest(source) != approved_save or digest(candidate) != spec['candidate_sha256']:
-            raise ValueError('The native save or candidate changed during release cleanup.')
-        evidence = {'case': example, 'reopened_sha256': approved_save, 'workbook_sha256': digest(cleaned)}
-        pending = Path(receipts) / record.name
-        write_json(pending, evidence)
-        output.hardlink_to(cleaned)
-        try:
-            record.hardlink_to(pending)
-        except OSError:
-            if output.exists() and output.samefile(cleaned):
-                output.unlink()
-            raise
-
-
-def assemble(bundle: Path, workbook: Path, pdf: Path, example: str) -> dict:
-    """Qualify the pair only after proving the complete same-candidate Mac matrix."""
-    from example_pdf_acceptance import check
-
-    spec, records = checked_matrix(bundle)
-    match_recorded_report(bundle, example, workbook)
-    check(workbook, pdf)
-    result = {'schema': SCHEMA, 'candidate_sha256': spec['candidate_sha256'], 'example': example,
-              'reconciled_runs': len(records), 'windows': 'unverified', 'mac_excel_build': records[0]['excel_build'],
-              'workbook_sha256': digest(workbook), 'pdf_sha256': digest(pdf), 'cases': records}
-    write_json(bundle / 'release-evidence.json', result)
-    return result
-
-
 def main() -> None:
-    """Run a single stage, native evidence audit or release-assembly check."""
+    """Run a single stage, native evidence audit or matrix check."""
     parser = ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
     prepare = sub.add_parser('stage')
@@ -733,15 +590,6 @@ def main() -> None:
     verify.add_argument('case', choices=CASES)
     matrix = sub.add_parser('verify-matrix')
     matrix.add_argument('bundle', type=Path)
-    report = sub.add_parser('report-workbook')
-    report.add_argument('bundle', type=Path)
-    report.add_argument('case', choices=CASES)
-    report.add_argument('output', type=Path)
-    complete = sub.add_parser('assemble')
-    complete.add_argument('bundle', type=Path)
-    complete.add_argument('workbook', type=Path)
-    complete.add_argument('pdf', type=Path)
-    complete.add_argument('--example', choices=CASES, required=True)
     args = parser.parse_args()
     if args.command == 'stage':
         stage(args.candidate, args.spec, args.bundle)
@@ -750,13 +598,9 @@ def main() -> None:
         print(*case_route(args.case), spec['cases'][args.case]['slot'], spec['seed'], digest(fixture))
     elif args.command == 'audit':
         audit(args.bundle, args.case)
-    elif args.command == 'verify-matrix':
+    else:
         _, records = checked_matrix(args.bundle)
         print(f'Verified {len(records)} audited state and filing cases.')
-    elif args.command == 'report-workbook':
-        report_workbook(args.bundle, args.case, args.output)
-    else:
-        assemble(args.bundle, args.workbook, args.pdf, args.example)
 
 
 if __name__ == '__main__':

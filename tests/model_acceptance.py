@@ -18,14 +18,6 @@ from xlsx_read import Workbook, col_letter, q, scan_errors, sheet_parts
 
 # Match the workbook's funding decision independently of comparison tolerance.
 SHORTFALL_THRESHOLD = 0.01
-# The reviewed Missouri Single and Joint presets mount 186 and 190 calculation
-# sheets, respectively, plus one shared receipt for their Plan Inputs selections.
-RETIREMENT_HIDDEN_SHEETS = frozenset((
-    "Inputs", "Missouri Retirement Receipt",
-    *(f"MS {index:03d}" for index in range(1, 187)),
-    *(f"MJ {index:03d}" for index in range(1, 191)),
-))
-
 
 REQUIRED_CASH_HEADERS = {
     "cash income", "required spending", "hsa paid", "opening tax payable", "current tax", "tax paid",
@@ -94,24 +86,8 @@ def check_chart_structure(workbook: Path) -> None:
                     raise AssertionError(f"Broken chart formula in {path}")
 
 
-def check_retirement_sheet_visibility(sheets: list[ET.Element]) -> None:
-    """Require the complete reviewed roster of hidden Missouri calculation sheets."""
-    tabs = {sheet.get("name", ""): sheet.get("state", "visible") for sheet in sheets}
-    assert "" not in tabs and len(tabs) == len(sheets), "Six-state release worksheets must have distinct names."
-    hidden = {name: state for name, state in tabs.items() if state != "visible"}
-    unexpected = hidden.keys() - RETIREMENT_HIDDEN_SHEETS
-    mounted = {name for name in tabs if name.startswith(("MS ", "MJ "))}
-    unexpected |= mounted - RETIREMENT_HIDDEN_SHEETS
-    missing = RETIREMENT_HIDDEN_SHEETS - {name for name, state in hidden.items() if state == "hidden"}
-    assert not unexpected and not missing, (
-        f"Six-state release tabs are not in their reviewed visibility states. "
-        f"Unexpected tabs: {sorted(unexpected)}. Expected hidden: {sorted(missing)}."
-    )
-
-
-def check_release_package(workbook: Path, *, retirement_source_sha256: str | None = None) -> bool:
-    """Check release structure and report whether its six-state lineage is verified."""
-    retirement = False
+def check_release_package(workbook: Path) -> None:
+    """Check release structure, sheet visibility and document metadata."""
     with ZipFile(workbook) as archive:
         book = ET.fromstring(archive.read("xl/workbook.xml"))
         sheets = book.findall(f"{q('sheets')}/{q('sheet')}")
@@ -119,32 +95,9 @@ def check_release_package(workbook: Path, *, retirement_source_sha256: str | Non
         ordered = any(sheet.get("name") == "Plan Inputs" for sheet in sheets)
         if ordered:
             with Workbook(workbook) as model:
-                from state_catalog import ORDERED_OREGON_COMMON_MEDICARE_EDITOR
-
                 marker = model["Inputs"]["J1"].value
-                retirement = marker == ORDERED_OREGON_COMMON_MEDICARE_EDITOR or retirement_source_sha256 is not None
-                if retirement:
-                    if retirement_source_sha256 is None:
-                        from release_workbook import approved_workbook_receipt
-
-                        retirement_source_sha256 = approved_workbook_receipt(workbook).retirement_source_sha256
-                    assert retirement_source_sha256 is not None, "Expected a registered six-state release."
-                    for tab, address, expected in (
-                        ("Inputs", "J1", ORDERED_OREGON_COMMON_MEDICARE_EDITOR),
-                        ("Plan Inputs", "J1", ORDERED_OREGON_COMMON_MEDICARE_EDITOR),
-                        ("State Details", "H1", ORDERED_OREGON_COMMON_MEDICARE_EDITOR),
-                        ("Risk_Data", "Z13", retirement_source_sha256),
-                    ):
-                        cell = model[tab][address]
-                        assert cell.formula is None and cell.value == expected, (
-                            f"{tab}!{address} does not match the six-state release lineage."
-                        )
-                    check_retirement_sheet_visibility(sheets)
-                else:
-                    assert hidden == ["Inputs"], f"Unexpected hidden release tabs: {hidden}"
-                    assert marker == "ordered-inputs-native-v1"
-        elif retirement_source_sha256 is not None:
-            raise AssertionError("A six-state release needs the ordered plan editor.")
+            assert hidden == ["Inputs"], f"Unexpected hidden release tabs: {hidden}"
+            assert marker == "ordered-inputs-native-v1"
         elif not sheets or hidden:
             raise AssertionError(f"Unexpected hidden release tabs: {hidden}")
         for view in book.findall(f"{q('bookViews')}/{q('workbookView')}"):
@@ -162,18 +115,15 @@ def check_release_package(workbook: Path, *, retirement_source_sha256: str | Non
                     raise AssertionError(f"Release workbook still references removed metadata in {part}.")
         if len(ET.fromstring(archive.read("docProps/core.xml"))) or book.find("{*}revisionPtr") is not None:
             raise AssertionError("Release workbook contains document history or author properties.")
-    return retirement
 
 
-def check_release_sheet_view(view: ET.Element, sheet: str, *, retirement: bool) -> None:
-    """Keep the expected zoom and gridline setting through a native Excel save."""
-    # Excel omits the default 100% zoom after a native save.
+def check_release_sheet_view(view: ET.Element, sheet: str) -> None:
+    """Keep the expected zoom and gridline setting."""
     zoom = '90' if sheet == 'Plan Inputs' else '100'
-    zoom_default = '100' if retirement else None
-    assert view.get('zoomScale', zoom_default) == zoom and view.get('showGridLines') == '0', sheet
+    assert view.get('zoomScale') == zoom and view.get('showGridLines') == '0', sheet
 
 
-def check_plan_print_layout(workbook: Path, *, retirement: bool = False) -> None:
+def check_plan_print_layout(workbook: Path) -> None:
     """Check the released tab order and printable report setup."""
     with ZipFile(workbook) as archive:
         parts = sheet_parts(archive)
@@ -185,8 +135,6 @@ def check_plan_print_layout(workbook: Path, *, retirement: bool = False) -> None
             model_inputs = book.find(f"{q('sheets')}/{q('sheet')}[@name='Inputs']")
             assert model_inputs.get('state') == 'hidden'
             editor_tabs = ['Start Here', 'Plan Inputs']
-            if retirement:
-                editor_tabs.append('State Details')
             assert tabs[:len(editor_tabs) + 1] == [*editor_tabs, 'Inputs']
         names = {(tabs[int(name.get('localSheetId'))], name.get('name')): name.text
                  for name in book.find(q('definedNames')) if name.get('localSheetId') is not None}
@@ -197,8 +145,6 @@ def check_plan_print_layout(workbook: Path, *, retirement: bool = False) -> None
             expected_tabs = ['Start Here', expected_input, 'Summary', 'Planning Metrics', 'Asset_Allocation',
                              'Income_Targeting', 'Risk_Settings', 'Tax_Tables', 'Appendix',
                              'Annual Detail', 'Risk Results']
-            if retirement:
-                expected_tabs.insert(2, 'State Details')
             assert visible_tabs[:len(expected_tabs)] == expected_tabs
             technical = ('Cash_Flow', 'Projection', 'Roth_Access', 'Healthcare', 'Checks', 'Conversion Detail',
                          'Report_Data', 'Funding_Calc', 'Targeting_Calc', 'Risk_Data', 'Risk_Trials',
@@ -218,11 +164,9 @@ def check_plan_print_layout(workbook: Path, *, retirement: bool = False) -> None
         else:
             assert tabs[:5] == ['Start Here', 'Inputs', 'Summary', 'Annual Detail', 'Appendix']
         for sheet, part in parts.items():
-            if retirement and sheet != 'Inputs' and sheet in RETIREMENT_HIDDEN_SHEETS:
-                continue
             view = ET.fromstring(archive.read(part)).find(f'{q("sheetViews")}/{q("sheetView")}')
             assert view is not None, sheet
-            check_release_sheet_view(view, sheet, retirement=retirement)
+            check_release_sheet_view(view, sheet)
         printed = {'Summary', 'Annual Detail'} if consolidated else {'Inputs', 'Summary', 'Annual Detail'}
         assert {sheet for sheet, name in names if name == '_xlnm.Print_Area'} == printed
         if not consolidated:
@@ -513,8 +457,8 @@ def main() -> int:
     parser.add_argument("--release", action="store_true", help="Check published sheet visibility and document metadata.")
     args = parser.parse_args()
     if args.release:
-        retirement = check_release_package(args.workbook)
-        check_plan_print_layout(args.workbook, retirement=retirement)
+        check_release_package(args.workbook)
+        check_plan_print_layout(args.workbook)
     with Workbook(args.workbook) as wb:
         scan_errors(wb)
         result = validate_model(wb, args.tolerance)

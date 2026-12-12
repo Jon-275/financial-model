@@ -86,11 +86,7 @@ ORDERED_SHARED_OR_KS_MEDICARE_EDITOR = 'ordered-catalog-oregon-kansas-live-medic
 ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA = 'retirement-risk-ordered-catalog-oregon-kansas-live-medicare-v1'
 ORDERED_SHARED_CASH_SETTLEMENT_EDITOR = 'ordered-catalog-private-cash-settlement-v1'
 ORDERED_SHARED_CASH_SETTLEMENT_SCHEMA = 'retirement-risk-ordered-catalog-private-cash-settlement-v1'
-ORDERED_SHARED_NATIVE_SOURCE_EDITOR = 'ordered-catalog-private-six-state-native-source-v1'
-ORDERED_SHARED_NATIVE_SOURCE_SCHEMA = 'retirement-risk-private-six-state-native-source-v1'
-ORDERED_OR_KS_MEDICARE_SCHEMAS = (
-    ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA, ORDERED_SHARED_CASH_SETTLEMENT_SCHEMA, ORDERED_SHARED_NATIVE_SOURCE_SCHEMA,
-)
+ORDERED_OR_KS_MEDICARE_SCHEMAS = (ORDERED_SHARED_OR_KS_MEDICARE_SCHEMA, ORDERED_SHARED_CASH_SETTLEMENT_SCHEMA)
 ORDERED_OREGON_SAMPLED_CPI_EDITOR = 'ordered-catalog-private-oregon-sampled-cpi-comparison-v1'
 ORDERED_OREGON_SAMPLED_CPI_SCHEMA = 'retirement-risk-ordered-catalog-private-oregon-sampled-cpi-comparison-v1'
 ORDERED_OREGON_AUTOMATIC_CPI_EDITOR = 'ordered-catalog-private-oregon-sampled-cpi-funding-v1'

@@ -41,7 +41,7 @@ from formula_sources import SourceBank
 from state_policy_runner import (
     FIRST_YEAR_SOURCES, state_policy_runner_source, verify_pairing, with_source_bank, workbook_source_bank,
 )
-from vba_declarations import audit_vba_declarations, desktop_vba
+from vba_declarations import audit_vba_declarations
 from xlsx_values import X, sheet_parts
 from vba_installation import MACRO_TYPE, WORKBOOK_TYPE, verify_installation_tree
 
@@ -107,25 +107,16 @@ def _selected_runner_source(state_policy_preflight: bool, test_runner_source: st
                             oregon_market_preflight: bool = False, kansas_market_preflight: bool = False,
                             kansas_variable_cpi_preflight: bool = False, kansas_invested_preflight: bool = False,
                             ordered_catalog_preflight: bool = False, ordered_catalog_marketplace: bool = False,
-                            ordered_five_state_invested_preflight: bool = False, ordered: bool = False,
-                            retirement_source_sha256: str | None = None, retirement_receipt_recovery: bool = False) -> str:
+                            ordered_five_state_invested_preflight: bool = False, ordered: bool = False) -> str:
     """Select one audited source without changing the published default."""
-    if retirement_receipt_recovery and retirement_source_sha256 is None:
-        raise ValueError('Select the six-state retirement source with the receipt recovery writer.')
     kansas_modes = (kansas_market_preflight, kansas_variable_cpi_preflight, kansas_invested_preflight)
-    private_catalogs = (ordered_catalog_preflight, ordered_catalog_marketplace, ordered_five_state_invested_preflight,
-                        retirement_source_sha256 is not None)
+    private_catalogs = (ordered_catalog_preflight, ordered_catalog_marketplace, ordered_five_state_invested_preflight)
     if any(private_catalogs):
         if (not ordered or state_policy_preflight or multi_state_preflight or state_filing_preflight
                 or state_catalog_preflight or oregon_market_preflight or any(kansas_modes)
                 or filing_candidate or test_runner_source is not None
                 or sum(private_catalogs) != 1):
             raise ValueError('Select the private ordered catalog preflight on its own.')
-        if retirement_source_sha256 is not None:
-            from shared_cash_retirement_writer import runner_source
-
-            return runner_source(SOURCE.read_text(encoding='ascii'), retirement_source_sha256,
-                                 receipt_recovery=retirement_receipt_recovery)
         if ordered_five_state_invested_preflight:
             from shared_kansas_invested_runner import runner_source
 
@@ -178,18 +169,13 @@ def verify_project(
     state_catalog_preflight: bool = False, oregon_market_preflight: bool = False, kansas_market_preflight: bool = False,
     kansas_variable_cpi_preflight: bool = False, kansas_invested_preflight: bool = False,
     ordered_catalog_preflight: bool = False, ordered_catalog_marketplace: bool = False,
-    ordered_five_state_invested_preflight: bool = False, retirement_source_sha256: str | None = None,
+    ordered_five_state_invested_preflight: bool = False,
 ) -> None:
     """Require the selected runner, exact document links, empty modules and approved references."""
     with ZipFile(path) as archive:
         book = etree.fromstring(archive.read('xl/workbook.xml'))
         _reject_mfs_diagnostic(book)
         ordered = book.find(f"{{*}}sheets/{{*}}sheet[@name='{input_order.SHEET}']") is not None
-        recovery = False
-        if retirement_source_sha256 is not None:
-            from shared_cash_retirement_writer import RECEIPT_RECOVERY_MARKER, installed_writer_marker
-
-            recovery = installed_writer_marker(archive) == RECEIPT_RECOVERY_MARKER
         expected_runner = _runner_source(
             state_policy_preflight, test_runner_source, filing_candidate=filing_candidate,
             multi_state_preflight=multi_state_preflight, state_filing_preflight=state_filing_preflight,
@@ -198,18 +184,13 @@ def verify_project(
             kansas_invested_preflight=kansas_invested_preflight,
             ordered_catalog_preflight=ordered_catalog_preflight, ordered_catalog_marketplace=ordered_catalog_marketplace,
             ordered_five_state_invested_preflight=ordered_five_state_invested_preflight, ordered=ordered,
-            retirement_source_sha256=retirement_source_sha256, retirement_receipt_recovery=recovery
         )
         if filing_candidate:
             verify_filing_candidate(path)
         else:
             raw = load_workbook(path, read_only=True, keep_links=False)
             try:
-                if retirement_source_sha256 is not None:
-                    from shared_cash_retirement_writer import verify_layout
-
-                    verify_layout(raw, book, archive, retirement_source_sha256)
-                elif ordered_catalog_preflight or ordered_catalog_marketplace or ordered_five_state_invested_preflight:
+                if ordered_catalog_preflight or ordered_catalog_marketplace or ordered_five_state_invested_preflight:
                     require_shared_layout(raw, book, marketplace=ordered_catalog_marketplace or ordered_five_state_invested_preflight,
                                           kansas_invested=ordered_five_state_invested_preflight)
                 elif oregon_market_preflight:
@@ -249,25 +230,17 @@ def verify_project(
         source_name = 'Kansas market preflight'
     if ordered_five_state_invested_preflight:
         source_name = 'shared invested Kansas preflight'
-    if retirement_source_sha256 is not None:
-        source_name = 'six-state retirement'
     _audit_modules(path, expected, expected_runner, source_name)
 
 
-def _audit_modules(path: str | Path, expected: set[str], expected_runner: str, source_name: str, *,
-                   excel_saved: bool = False) -> None:
+def _audit_modules(path: str | Path, expected: set[str], expected_runner: str, source_name: str) -> None:
     """Check the one reviewed VBA module and all empty Excel document modules."""
     with ExcelFile(path) as workbook:
         modules = workbook.vba_modules()
         if set(modules) != expected or workbook.forms():
             raise ValueError('The VBA project contains unexpected modules or forms.')
         runner = modules.pop(MODULE)
-        if excel_saved:
-            options = {'ordered': True, 'shared': True, 'retirement': True}
-            equal = desktop_vba(runner, **options) == desktop_vba(expected_runner, **options)
-        else:
-            equal = runner.splitlines() == expected_runner.splitlines()
-        if not equal:
+        if runner.splitlines() != expected_runner.splitlines():
             raise ValueError(f'The embedded runner differs from its {source_name} source.')
         audit_vba_declarations(runner)
         for source in modules.values():
@@ -381,50 +354,9 @@ def _saved_california(path: str | Path) -> StatePolicy:
     return saved_california(version)
 
 
-def _verify_retirement_project(path: str | Path, source_sha256: str, *, excel_saved: bool) -> str:
-    from shared_cash_retirement_writer import RECEIPT_RECOVERY_MARKER, installed_writer_marker
-
-    with ZipFile(path) as archive:
-        expected = {MODULE, *_vba_codenames(archive).values()}
-        recovery = installed_writer_marker(archive) == RECEIPT_RECOVERY_MARKER
-        audit_project_metadata(archive.read('xl/vbaProject.bin'), expected, excel_saved=excel_saved)
-    expected_runner = runner_for(_runner_source(False, None, ordered=True, retirement_source_sha256=source_sha256,
-                                                retirement_receipt_recovery=recovery), _saved_california(path))
-    _audit_modules(path, expected, expected_runner, 'six-state retirement release', excel_saved=excel_saved)
-    return expected_runner
-
-
-def verify_retirement_release_project(path: str | Path, source_sha256: str) -> str:
-    """Verify and return the exact runner from a reviewed six-state build."""
-    return _verify_retirement_project(path, source_sha256, excel_saved=False)
-
-
-def verify_retirement_desktop_project(path: str | Path, source_sha256: str) -> str:
-    """Verify a raw Excel save, allowing the known Excel cache records and recasing."""
-    return _verify_retirement_project(path, source_sha256, excel_saved=True)
-
-
-def retirement_publication_project(candidate: Path, saved: Path, source_sha256: str) -> bytes:
-    """Restore the source build only after verifying the completed Mac workbook's VBA and codenames."""
-    from shared_cash_retirement_writer import installed_writer_marker
-
-    verify_retirement_release_project(candidate, source_sha256)
-    with ZipFile(candidate) as reviewed, ZipFile(saved) as desktop:
-        if installed_writer_marker(reviewed) != installed_writer_marker(desktop):
-            raise ValueError('The Mac workbook changed the installed retirement writer version.')
-        if _vba_codenames(reviewed) != _vba_codenames(desktop):
-            raise ValueError('The Mac workbook changed its VBA document codenames.')
-        binary = reviewed.read('xl/vbaProject.bin')
-    verify_retirement_desktop_project(saved, source_sha256)
-    return binary
-
-
 def verify_released_project(path: str | Path) -> None:
     """Verify the source and VBA metadata for the exact approved release workbook."""
     receipt = approved_workbook_receipt(path)
-    if receipt.retirement_source_sha256 is not None:
-        verify_retirement_release_project(path, receipt.retirement_source_sha256)
-        return
     verify_project(path, state_policy_preflight=receipt.state_policy_preflight,
                    multi_state_preflight=receipt.multi_state_preflight, state_filing_preflight=receipt.state_filing_preflight,
                    state_catalog_preflight=receipt.state_catalog_preflight)
@@ -436,8 +368,7 @@ def package_macro(
     state_catalog_preflight: bool = False, oregon_market_preflight: bool = False, kansas_market_preflight: bool = False,
     kansas_variable_cpi_preflight: bool = False, kansas_invested_preflight: bool = False,
     ordered_catalog_preflight: bool = False, ordered_catalog_marketplace: bool = False,
-    ordered_five_state_invested_preflight: bool = False, retirement_source_sha256: str | None = None,
-    retirement_receipt_recovery: bool = False,
+    ordered_five_state_invested_preflight: bool = False,
 ) -> None:
     """Package the default released runner or an explicitly selected candidate."""
     source, destination = Path(source), Path(destination)
@@ -445,7 +376,7 @@ def package_macro(
         raise ValueError('Use an .xlsx calculation workbook and a new .xlsm destination.')
     if destination.exists():
         raise FileExistsError(destination)
-    audited_installation = ordered_five_state_invested_preflight or retirement_source_sha256 is not None
+    audited_installation = ordered_five_state_invested_preflight
     source_archive = BytesIO(source.read_bytes()) if audited_installation else source
     with ZipFile(source_archive) as original:
         book = etree.fromstring(original.read('xl/workbook.xml'))
@@ -463,16 +394,8 @@ def package_macro(
                                  ordered_catalog_preflight=ordered_catalog_preflight,
                                  ordered_catalog_marketplace=ordered_catalog_marketplace,
                                  ordered_five_state_invested_preflight=ordered_five_state_invested_preflight,
-                                 ordered=ordered, retirement_source_sha256=retirement_source_sha256,
-                                 retirement_receipt_recovery=retirement_receipt_recovery)
-    overrides = {}
-    if retirement_source_sha256 is not None:
-        from shared_cash_retirement_writer import installed_parts, prepare_installation
-
-        installation = prepare_installation(source_archive.getvalue(), retirement_source_sha256,
-                                            receipt_recovery=retirement_receipt_recovery)
-        overrides = installed_parts(installation)
-    elif filing_candidate:
+                                 ordered=ordered)
+    if filing_candidate:
         verify_filing_candidate(source)
     else:
         draft = load_workbook(source_archive, read_only=True, keep_links=False)
@@ -509,7 +432,7 @@ def package_macro(
             if 'xl/vbaProject.bin' in original.namelist():
                 raise ValueError('Expected a calculation workbook without an embedded project.')
             for part in original.namelist():
-                content = overrides[part] if part in overrides else original.read(part)
+                content = original.read(part)
                 if part == '[Content_Types].xml':
                     root = etree.fromstring(content)
                     main = root.find("{*}Override[@PartName='/xl/workbook.xml']")
@@ -530,11 +453,10 @@ def package_macro(
                        kansas_invested_preflight=kansas_invested_preflight,
                        ordered_catalog_preflight=ordered_catalog_preflight,
                        ordered_catalog_marketplace=ordered_catalog_marketplace,
-                       ordered_five_state_invested_preflight=ordered_five_state_invested_preflight,
-                       retirement_source_sha256=retirement_source_sha256)
+                       ordered_five_state_invested_preflight=ordered_five_state_invested_preflight)
         if audited_installation:
             with ZipFile(source_archive) as original, ZipFile(build) as installed:
-                verify_installation_tree(original, installed, overrides=overrides)
+                verify_installation_tree(original, installed)
         # One filesystem operation publishes the complete file and refuses to overwrite another run.
         link(build, destination)
 
@@ -568,10 +490,6 @@ if __name__ == '__main__':
                            help='Package the private dated Oregon Marketplace desktop runner.')
     preflight.add_argument('--ordered-five-state-invested-preflight', action='store_true',
                            help='Package the private shared runner with invested Kansas receipts.')
-    preflight.add_argument('--retirement-source-sha256',
-                           help='Package the exact reviewed six-state retirement source.')
-    parser.add_argument('--retirement-receipt-recovery', action='store_true',
-                        help='Install the six-state writer with bounded Missouri receipt recovery.')
     args = parser.parse_args()
     package_macro(args.source, args.destination, state_policy_preflight=args.state_policy_preflight,
                   multi_state_preflight=args.multi_state_preflight, state_filing_preflight=args.state_filing_preflight,
@@ -581,6 +499,4 @@ if __name__ == '__main__':
                   kansas_invested_preflight=args.kansas_invested_preflight,
                   ordered_catalog_preflight=args.ordered_catalog_preflight,
                   ordered_catalog_marketplace=args.ordered_catalog_marketplace,
-                  ordered_five_state_invested_preflight=args.ordered_five_state_invested_preflight,
-                  retirement_source_sha256=args.retirement_source_sha256,
-                  retirement_receipt_recovery=args.retirement_receipt_recovery)
+                  ordered_five_state_invested_preflight=args.ordered_five_state_invested_preflight)
