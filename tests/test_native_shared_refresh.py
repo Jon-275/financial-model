@@ -52,7 +52,7 @@ class NativeSharedRefreshTests(TestCase):
         self.assertTrue(set(range(243, 247)) <= first.source_rows)
         self.assertTrue(set(range(373, 465)) <= next_slot.source_rows)
         self.assertTrue({(2, row) for row in range(143, 147)} <= contract.trial_inputs)
-        self.assertEqual(len(contract.trial_inputs), 114)
+        self.assertEqual(len(contract.trial_inputs), 115)  # Inputs row 72, the spouse Marketplace credit start age, is a trial input.
         # The three state step columns add 3 x 123 solver rows x 125 years = 46,125 formulas. Each of the
         # 38 table-read years adds 36 state amounts, 123 owner shares and 9 links: 38 x 168 = 6,384.
         self.assertEqual(contract.formula_count, 739_957)
