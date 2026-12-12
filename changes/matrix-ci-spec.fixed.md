@@ -1,0 +1,1 @@
+- The release workbook CI step writes its six-state matrix spec with the matrix's own `spec` command, so it stages the shared-state cases the harness now requires.
