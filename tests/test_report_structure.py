@@ -23,7 +23,6 @@ import model_plan
 import native_package
 import native_results
 import native_funding_paths
-import oregon_dated_settlement
 import plan_report
 import report_layout
 import risk_presentation
@@ -188,9 +187,9 @@ class ReportStructureTests(unittest.TestCase):
         self.assertEqual(self.cells['Inputs']['J13'], 'Tax and shared settings')
 
     def test_solver_guides_sit_past_every_candidate_column(self) -> None:
-        """The solver guides' five columns start after every candidate, scratch, Oregon and source column."""
-        logical = [*funding_search.oregon_columns(tax_policy, ira_credit=True).values(),
-                   *oregon_dated_settlement.SCORE_COLUMNS.values(), oregon_dated_settlement.GUARD_COLUMN,
+        """The solver guides' five columns start after every candidate, scratch and source column."""
+        logical = [*funding_search.columns(tax_policy, kansas_2027=True).values(),
+                   *funding_search.columns(tax_policy, table=True).values(),
                    get_column_letter(27 + len(tax_policy.EXTRA_HEADERS) + 3)]  # the conversion request
         last = max(column_index_from_string(funding_search.detail_column(column)) for column in logical)
         sources = column_index_from_string('BE')  # The linked source values; the year amounts start at CB.

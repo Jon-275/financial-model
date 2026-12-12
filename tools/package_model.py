@@ -14,10 +14,6 @@ from targeting import FIRST_TRIAL, LAST_TRIAL
 import workbook_layout
 import workbook_metadata
 import input_order
-import oregon_combined_credit_path
-import oregon_combined_credit_quote
-import oregon_combined_credit_search
-import oregon_combined_credit_settlement
 import oregon_state_details
 import input_validation
 import ordered_input_layout
@@ -102,33 +98,6 @@ def main() -> None:
             xf=deepcopy(xfs[int(style_ids[source] or 0)]); xf.set('numFmtId',str(fmt)); xf.set('applyNumberFormat','1')
             style_ids[name]=str(len(xfs)); xfs.append(xf)
         active_fill, number_formats = report_layout.install_styles(style_root, style_ids)
-        if oregon_combined_credit_quote.SHEET in plan['cells']:
-            identifier = str(max(int(item.get('numFmtId')) for item in numfmts) + 1)
-            E.SubElement(numfmts, x('numFmt'), numFmtId=identifier, formatCode='#,##0.00##')
-            numfmts.set('count', str(len(numfmts)))
-            style = deepcopy(xfs[int(style_ids['input'])])
-            style.set('numFmtId', identifier)
-            style.set('applyNumberFormat', '1')
-            style_ids['quote_amount_input'] = str(len(xfs))
-            xfs.append(style)
-            xfs.set('count', str(len(xfs)))
-            if oregon_combined_credit_search.SHEET in plan['cells']:
-                style = deepcopy(xfs[int(style_ids['money'])])
-                style.set('numFmtId', identifier)
-                style.set('applyNumberFormat', '1')
-                style_ids['quote_amount'] = str(len(xfs))
-                xfs.append(style)
-                xfs.set('count', str(len(xfs)))
-        if oregon_combined_credit_settlement.SHEET in plan['cells']:
-            identifier = str(max(int(item.get('numFmtId')) for item in numfmts) + 1)
-            E.SubElement(numfmts, x('numFmt'), numFmtId=identifier, formatCode='#,##0.00######')
-            numfmts.set('count', str(len(numfmts)))
-            style = deepcopy(xfs[int(style_ids['money'])])
-            style.set('numFmtId', identifier)
-            style.set('applyNumberFormat', '1')
-            style_ids['settlement_amount'] = str(len(xfs))
-            xfs.append(style)
-            xfs.set('count', str(len(xfs)))
         protection = WorksheetProtection(style_root)
         overlay = {}
         revised_sst = []
@@ -323,28 +292,6 @@ def main() -> None:
                     scope_rows += (f'A{heading}:G{heading}',)
                 report_layout._merges(root, ['A2:G2', 'A3:C3', 'D3:G3', *scope_rows, 'A10:G10', 'A11:G11'])
                 report_layout._link(root, {'A3': f"'{input_order.SHEET}'!A7"})
-            if n in (oregon_combined_credit_quote.SHEET, oregon_combined_credit_path.QUOTE):
-                report_layout._columns(root, (49, 37, 63))
-                report_layout._rows(root, 49, 22, {1: 34, 2: 29, 21: 36, 30: 30})
-                data.find(x('row') + '[@r="3"]').set('hidden', '1')
-                report_layout._merges(root, ['A1:C1', 'A2:C2', 'A4:C4', 'B5:C5', 'A14:C14', 'A25:C25', 'A32:C32'])
-            if n in (oregon_combined_credit_search.SHEET, oregon_combined_credit_path.SEARCH):
-                report_layout._columns(root, (46, 35, 66, 2, 2) if n == oregon_combined_credit_path.SEARCH else (46, 35, 66))
-                if n == oregon_combined_credit_path.SEARCH:
-                    root.find(x('cols'))[4].set('hidden', '1')
-                report_layout._rows(root, 21 if oregon_combined_credit_settlement.SHEET in plan['cells'] else 19,
-                                    24, {1: 34, 2: 34})
-                report_layout._merges(root, ['A1:C1', 'A2:C2', 'A4:C4', 'B5:C5', 'A13:C13'])
-            if n in (oregon_combined_credit_settlement.SHEET, oregon_combined_credit_path.SETTLEMENT):
-                report_layout._columns(root, (48, 42, 44, 3, 3))
-                root.find(x('cols'))[4].set('hidden', '1')
-                report_layout._rows(root, 37, 23, {1: 34, 2: 32, 7: 30, 8: 30, 9: 30, 37: 34})
-                report_layout._merges(root, ['A1:C1', 'A2:C2', 'A4:C4', 'B5:C5', 'B7:C7', 'B8:C8', 'B9:C9',
-                                             'A11:C11', 'A27:C27', 'A37:C37'])
-                following = n == oregon_combined_credit_path.SETTLEMENT
-                search_sheet = oregon_combined_credit_path.SEARCH if following else oregon_combined_credit_search.SHEET
-                quote_sheet = oregon_combined_credit_path.QUOTE if following else oregon_combined_credit_quote.SHEET
-                report_layout._link(root, {'A3': f"'{search_sheet}'!B14", 'C3': f"'{quote_sheet}'!B15"})
             if input_order.SHEET in plan['cells']:
                 ordered_input_layout.retarget_links(root)
             protection.apply(n, root, oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit,

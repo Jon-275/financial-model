@@ -2,6 +2,7 @@
 
 from argparse import ArgumentParser, ArgumentTypeError
 from pathlib import Path
+import re
 from xml.etree.ElementTree import fromstring
 from zipfile import ZipFile
 
@@ -17,7 +18,6 @@ from native_capture_layout import (
     ANNUAL_CAPACITY, FUNDING_ANNUAL_FIRST, FUNDING_RECORD_COLUMN, FUNDING_YEAR_WIDTH,
     TRIAL_ANNUAL_FIRST, TRIAL_RECORD_COLUMN,
 )
-from oregon_native_acceptance import desktop_vba
 from risk_engine.paths import TrialOutcome
 from risk_engine.report import _representative_trials
 from risk_engine.tax import TaxTables
@@ -26,6 +26,14 @@ from test_risk_kansas_standard_stresses import ALLOCATION, INPUTS, SETTINGS, Kan
 from xlsx_read import Workbook, col_letter
 from fresh_risk_fixture import fresh_risk_workbook
 
+
+
+def desktop_vba(text: str) -> tuple[str, ...]:
+    """Normalize only the casing Excel rewrites in reviewed members and built-ins."""
+    split = re.compile(r'("(?:[^"\n]|"")*")')
+    cases = re.compile(r'\.(?:count|hasformula|column|name|areas)\b|\b(?:left)(?=\$\()', re.IGNORECASE)
+    return tuple(''.join(token if i % 2 else cases.sub(lambda match: match[0].lower(), token)
+                         for i, token in enumerate(split.split(line))) for line in text.splitlines())
 
 CASES = {
     'single-2': (INPUTS, 2205),

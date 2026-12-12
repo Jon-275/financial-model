@@ -14,12 +14,11 @@ from zipfile import ZipFile
 from author_model import author
 from kansas_market_receipt import configure
 from model_plan import _arguments
-from openpyxl.utils.cell import range_boundaries
+from openpyxl.utils.cell import get_column_letter, range_boundaries
 from risk_engine.scenario import ScenarioError, load_scenario
 from state_policy import KANSAS_PLANNING_POLICY, KANSAS_RECEIPT_PREVIEW_SCHEMA
 import test_risk_kansas_dated_settlement as dated
 from test_risk_kansas_full_horizon import SINGLE
-from test_risk_oregon_year_context import Author
 from workbook_recalc import recalculate
 from xlsx_acceptance import prepare_xlsx
 from xlsx_read import Workbook, col_letter
@@ -27,6 +26,24 @@ from xlsx_read import Workbook, col_letter
 
 FLAG = '--test-kansas-market-receipt'
 SHEET = 'Kansas_Market_Receipt'
+
+
+class Author:
+    """Capture the same worksheet additions accepted by the model packager."""
+
+    def __init__(self) -> None:
+        """Build a disposable, empty workbook plan."""
+        self.MODULES: list[str] = []
+        self.cells: dict[str, dict[str, str | int | float]] = {}
+
+    def put(self, sheet: str, address: str, value: str | int | float, _style: str | None = None) -> None:
+        """Store the authored cell."""
+        self.cells.setdefault(sheet, {})[address] = value
+
+    def row(self, sheet: str, row: int, values: tuple[str | int | float, ...], style: str) -> None:
+        """Store a table heading row accepted by the healthcare author."""
+        for column, value in enumerate(values, 1):
+            self.put(sheet, f'{get_column_letter(column)}{row}', value, style)
 
 
 def receipt_fields(book: Workbook, names: dict[str, str]) -> dict:
@@ -46,7 +63,7 @@ class KansasMarketReceiptTests(unittest.TestCase):
         paths = ['source.xlsx', 'plan.json']
         self.assertFalse(_arguments(paths).test_kansas_market_receipt)
         self.assertTrue(_arguments([FLAG, *paths]).test_kansas_market_receipt)
-        for existing in ('--test-kansas-live-trial', '--test-oregon-market-receipt', '--test-state-catalog-runtime'):
+        for existing in ('--test-kansas-live-trial', '--test-texas-annual-preview', '--test-state-catalog-runtime'):
             with self.subTest(existing=existing), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 _arguments([FLAG, existing, *paths])
 

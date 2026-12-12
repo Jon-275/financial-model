@@ -531,18 +531,14 @@ def candidate_formulas(ref: Callable[[str], str], build: StateQuoteBuild = State
 
 def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
                                     *, with_single_filing_profile: bool = False, with_multi_state_policy: bool = False,
-                                    with_state_filing: bool = False, with_state_catalog: bool = False,
-                                    with_oregon_preview: bool = False) -> None:
+                                    with_state_filing: bool = False, with_state_catalog: bool = False) -> None:
     """Author the state selector and verify the policy before annual calculations run."""
-    # A catalog build without the Oregon preview prices every state from the shared table,
-    # so it admits every state the table lists.
-    table_states = with_state_catalog and not with_oregon_preview
+    # A catalog build prices every state from the shared table, so it admits every state the table lists.
+    table_states = with_state_catalog
     if with_state_filing and not (with_single_filing_profile and with_multi_state_policy):
         raise ValueError('The combined tax gate requires both state and household filing inputs.')
     if with_state_catalog and not with_state_filing:
         raise ValueError('The state catalog requires the combined filing controls.')
-    if with_oregon_preview and not with_state_catalog:
-        raise ValueError('The Oregon preview requires the state catalog.')
     row = WORKBOOK_JURISDICTION_ROW
     code = CALIFORNIA_POLICY.jurisdiction
     selected = WORKBOOK_STATE_POLICY_SELECTION
@@ -553,8 +549,6 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
     note = 'Use CA for California or FL for Florida. The household must live there all year.'
     if with_state_catalog:
         note = 'Choose California, Florida or Texas for a full-year resident.'
-    if with_oregon_preview:
-        note = 'Choose the state you lived in all year. OR uses the Oregon annual preview.'
     if table_states:
         note = state_tax_table.admission_note()
     put('Inputs', f'G{row}', note if with_multi_state_policy else WORKBOOK_JURISDICTION_NOTE, 'note')
@@ -564,8 +558,6 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
     schema = MULTI_STATE_WORKBOOK_SCHEMA if with_multi_state_policy else WORKBOOK_STATE_POLICY_SCHEMA
     if with_state_catalog:
         schema = state_catalog.WORKBOOK_SCHEMA
-    if with_oregon_preview:
-        schema = state_catalog.OREGON_WORKBOOK_SCHEMA
     put('Tax_Tables', WORKBOOK_STATE_POLICY_SCHEMA_CELL, schema, 'note')
     put('Tax_Tables', WORKBOOK_CA_POLICY_VERSION_CELL, CALIFORNIA_POLICY.version, 'note')
     for cell, label in WORKBOOK_STATE_POLICY_TABLE_LABELS:
@@ -576,8 +568,6 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
     expected_selection = f'"{code}"'
     if with_multi_state_policy:
         policies = state_catalog.POLICIES if with_state_catalog else (CALIFORNIA_POLICY, FLORIDA_POLICY)
-        if with_oregon_preview:
-            policies = state_catalog.OREGON_POLICIES
         admitted = 'OR(' + ','.join(f'EXACT($B${row},"{policy.jurisdiction}")' for policy in policies) + ')'
         if table_states:
             admitted = state_tax_table.admitted(f'$B${row}')
@@ -595,8 +585,7 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
         checks += (f',NOT(_xlfn.ISFORMULA({florida_ref})),'
                    f'EXACT({florida_ref},"{FLORIDA_POLICY.version}")')
     if with_state_catalog:
-        markers = state_catalog.OREGON_MARKERS if with_oregon_preview else state_catalog.MARKERS
-        for cell, value in markers:
+        for cell, value in state_catalog.MARKERS:
             put('Tax_Tables', cell, value, 'label' if cell.startswith('A') else 'note')
             reference = f'Tax_Tables!{absolute_coordinate(cell)}'
             match = (f'EXACT({reference},"{value}")' if isinstance(value, str)
@@ -623,24 +612,15 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
     if table_states:
         tax_inputs = (f'IF({state_tax_table.unpriced_plan("$B$130")},{state_tax_table.unpriced_message()},'
                       f'{tax_inputs})')
-    if with_oregon_preview:
-        oregon_status = absolute_coordinate(state_catalog.OREGON_STATUS)
-        oregon_check = (f'IF(AND(_xlfn.ISFORMULA({oregon_status}),ISTEXT({oregon_status})),'
-                        f'{oregon_status},"Check Oregon preview inputs")')
-        tax_inputs = (f'IF(EXACT($B${row},"OR"),IF(EXACT({oregon_check},"OK"),'
-                      f'{tax_inputs},{oregon_check}),{tax_inputs})')
     put('Inputs', 'B129', f'=IFERROR(IF(AND({checks}),{tax_inputs},{error}),{error})', 'note')
 
 
-def configure(m, wb, *, with_single_filing_profile=False, with_multi_state_policy=False, with_oregon_preview=False,
-              with_state_table=False):
+def configure(m, wb, *, with_single_filing_profile=False, with_multi_state_policy=False, with_state_table=False):
     """Write Phase 2 tax inputs, sources, non-candidate payroll and basis ledger.
 
     ``with_state_table`` prices employee state payroll (Projection AU) from the shared state
     tax table for the selected state; otherwise only California charges SDI.
     """
-    if with_oregon_preview:
-        from oregon_workbook import ACTIVE as oregon_active, payroll_wages
     s = 'Inputs'
     m.put(s,'A125','TAX AND TAXABLE ACCOUNT','band')
     for r,label,default,note in (
@@ -658,8 +638,6 @@ def configure(m, wb, *, with_single_filing_profile=False, with_multi_state_polic
         m.put(s, 'B128', f'=IF({_CALIFORNIA_ACTIVE},INDEX($D128:$F128,1,$B$4),0)', 'input_active')
         m.put(s, 'G128', 'For California, enter the unused loss from the prior state return. Florida does not use this amount.',
               'note')
-    if with_oregon_preview:
-        m.put(s, 'G128', 'For California only. Enter the unused loss from the prior California return.', 'note')
     m.put(s,'A129','Tax inputs','label')
     m.put(s,'B129','='+_tax_input_check(with_single_filing_profile=with_single_filing_profile,
                                        with_multi_state_policy=with_multi_state_policy),'note')
@@ -706,12 +684,6 @@ def configure(m, wb, *, with_single_filing_profile=False, with_multi_state_polic
             wage_cap=published_tax.indexed('Tax_Tables!$B$51','Tax_Tables!$B$240',year,idx)
             limit=f'IF(F{r}="Single",{MEDICARE_SINGLE},Tax_Tables!$B$54)'
             raw['AR'] = f'IF(E{r}="Working",Tax_Tables!$B$50*(MIN(BT{r},{wage_cap})+MIN(BU{r},{wage_cap}))+Tax_Tables!$B$52*I{r}+Tax_Tables!$B$53*MAX(0,I{r}-{limit}),0)'
-            if with_oregon_preview and r == 6:
-                primary, spouse = payroll_wages(f'BT{r}', f'BU{r}', f'K{r}')
-                covered = f'({primary}+{spouse})'
-                oregon_fica = (f'IF(E{r}="Working",Tax_Tables!$B$50*(MIN({primary},{wage_cap})+MIN({spouse},{wage_cap}))'
-                               f'+Tax_Tables!$B$52*{covered}+Tax_Tables!$B$53*MAX(0,{covered}-{limit}),0)')
-                raw['AR'] = f'IF({oregon_active},{oregon_fica},{raw["AR"]})'
             sdi_rate = f'IF({published_tax.use(year, 2027)},Tax_Tables!$B$251,Tax_Tables!$B$46)'
             if with_multi_state_policy:
                 sdi_rate = f'IF({_CALIFORNIA_ACTIVE},{sdi_rate},0)'

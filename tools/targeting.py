@@ -2,7 +2,6 @@
 
 from openpyxl.utils.cell import get_column_letter as col_letter
 from funding_search import detail_column, year_amounts
-from oregon_workbook import ACTIVE as OREGON_ACTIVE
 
 VIEW = 'Income_Targeting'
 CALC = 'Targeting_Calc'
@@ -78,7 +77,7 @@ def detail_headers(*, with_multi_state_policy: bool = False) -> list[str]:
     return headers
 
 
-def configure(m, wb, *, with_multi_state_policy=False, with_oregon_preview=False):
+def configure(m, wb, *, with_multi_state_policy=False):
     """Replace the frozen sweep, preserving its chart ranges and worksheet."""
     del wb  # All selected-year data is drawn from the compiled workbook.
     m.MODULES.append(DETAIL)
@@ -102,8 +101,6 @@ def configure(m, wb, *, with_multi_state_policy=False, with_oregon_preview=False
     put('A1', 'Roth conversion comparison')
     text = 'Compares one retirement year. Each trial recalculates draws, tax and ACA credit.'
     description = f'"{text}"'
-    if with_oregon_preview:
-        description = f'IF({OREGON_ACTIVE},"Roth conversion comparisons are unavailable in the Oregon preview.",{description})'
     # A state with no quote in the comparison would price #N/A in every trial: say so and run none.
     unquoted = [f'EXACT(Inputs!$B$136,"{code}")' for code in
                 m.tax_policy.unquoted_states(m.tax_policy.StateQuoteBuild(with_multi_state_policy))]
@@ -118,9 +115,6 @@ def configure(m, wb, *, with_multi_state_policy=False, with_oregon_preview=False
     age = f'IF($B$5=0,{start},$B$5)'
     selection = f'IFERROR(IF(AND(Inputs!$B$70>0,ISNUMBER($B$5),$B$5=INT($B$5),{age}>={start},{age}<=Inputs!$B$53),{age}-Inputs!$B$8+1,0),0)'
     filing = f'IF(Inputs!$B$70=0,"Check Inputs",IF($B$6=0,"Check retirement age",{p("F")}))'
-    if with_oregon_preview:
-        selection = f'IF({OREGON_ACTIVE},0,{selection})'
-        filing = f'IF({OREGON_ACTIVE},"Unavailable for Oregon",{filing})'
     for chosen in unquoted:
         selection = f'IF({chosen},0,{selection})'
         filing = f'IF({chosen},"Unavailable for "&Inputs!$B$136,{filing})'

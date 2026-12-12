@@ -27,10 +27,10 @@ class KansasMarketRunnerTests(unittest.TestCase):
         flag = '--test-kansas-native-market'
         self.assertTrue(_arguments([flag, *paths]).test_kansas_native_market)
         self.assertFalse(_arguments(paths).test_kansas_native_market)
-        for other in ('--test-kansas-standard-stresses', '--test-oregon-native-market', '--test-single-native-profile'):
+        for other in ('--test-kansas-standard-stresses', '--test-texas-annual-preview', '--test-single-native-profile'):
             with self.subTest(other=other), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 _arguments([flag, other, *paths])
-        for other in ('oregon_market_preflight', 'state_filing_preflight', 'state_catalog_preflight'):
+        for other in ('multi_state_preflight', 'state_filing_preflight', 'state_catalog_preflight'):
             with self.subTest(other=other), self.assertRaisesRegex(ValueError, 'Kansas'):
                 _runner_source(False, None, kansas_market_preflight=True, **{other: True})
 

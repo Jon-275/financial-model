@@ -8,9 +8,6 @@ import re
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
-import oregon_dated_settlement
-import oregon_ira_credit_worksheet
-import oregon_workbook
 import state_quote_slots
 import state_rules
 from openpyxl.formula.tokenizer import Tokenizer
@@ -50,17 +47,6 @@ def _extra_headers(tax: ModuleType, kansas_2027: bool, table: bool = False) -> d
 def columns(tax: ModuleType, *, kansas_2027: bool = False, table: bool = False) -> dict[str, str]:
     """Keep legacy result addresses and append any opted-in state details."""
     return {**BASE_COLUMNS,**{key:L(i) for i,key in enumerate(_extra_headers(tax, kansas_2027, table),27)}}
-
-
-def oregon_columns(tax: ModuleType, *, ira_credit: bool = False) -> dict[str, str]:
-    """Add separate probe columns for the Oregon quote's intermediate amounts."""
-    base = columns(tax)
-    extra = oregon_dated_settlement.QUOTE_COLUMNS.copy()
-    if ira_credit:
-        extra[oregon_ira_credit_worksheet.CREDIT_KEY] = oregon_ira_credit_worksheet.CREDIT_COLUMN
-    if base.keys() & extra.keys() or set(base.values()) & set(extra.values()):
-        raise ValueError('Oregon quote intermediates must use distinct probe columns.')
-    return base | extra
 
 
 def detail_column(column):
@@ -103,11 +89,9 @@ def year_amounts(m: ModuleType, sheet: str, first: int, c: dict[str, Any], quote
     return amounts
 
 
-def headers(m, sheet: str, tax: ModuleType, *, with_oregon_preview: bool = False, kansas_2027: bool = False,
+def headers(m, sheet: str, tax: ModuleType, *, kansas_2027: bool = False,
             with_kansas_state_columns: bool = False, table: bool = False) -> None:
     """Label the result columns for the selected funding mode."""
-    if with_oregon_preview and kansas_2027:
-        raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
     base = BASE_HEADERS
     if with_kansas_state_columns:
         base = [name.replace('State taxable income', 'Kansas taxable income').replace('State income tax', 'Kansas income tax')
@@ -129,10 +113,9 @@ def account_draws(request: str, *, mandatory: str, brokerage: str, traditional: 
     return taxable, pretax, aftertax
 
 
-def emit(m,sheet,first,c,request,tax,health,*,quote=None, with_oregon_preview=False,
-         oregon_year: oregon_dated_settlement.Year | None = None):
+def emit(m,sheet,first,c,request,tax,health,*,quote=None):
     quote = quote if quote is not None else tax.StateQuoteBuild()
-    priced = replace(quote, oregon=oregon_year.quote_inputs() if oregon_year is not None else None)
+    priced = quote
     if amounts := c.get('year_amounts') or year_amounts(m, sheet, first, c, priced, tax):
         priced = replace(priced, amounts=amounts)
     kansas_2027 = quote.kansas
@@ -140,14 +123,14 @@ def emit(m,sheet,first,c,request,tax,health,*,quote=None, with_oregon_preview=Fa
     shared_kansas = (kansas and quote.multi_state
                      and kansas_2027.with_state_columns and kansas_2027.planning_year is not None)
     if kansas:
-        if not shared_kansas and (quote.multi_state or with_oregon_preview or oregon_year is not None):
+        if not shared_kansas and quote.multi_state:
             raise ValueError('The Kansas annual candidate uses a separate worksheet mode.')
         if first != 2 and kansas_2027.planning_year is None:
             raise ValueError('The Kansas worksheet candidate supports one funding year.')
     with_kansas_details = kansas and not kansas_2027.with_state_columns
     table = priced.reads_table()
     common_columns = columns(tax, kansas_2027=with_kansas_details, table=table)
-    col = oregon_columns(tax, ira_credit=oregon_year.ira_credit) if oregon_year is not None else common_columns
+    col = common_columns
     extra_count = len(_extra_headers(tax, with_kansas_details, table))
     p,prev,cash,h=(c[k] for k in ('p','prev','cash','health'))
     base_enabled=c['active']; cap=cash('K'); mandatory=p('T'); trad_limit=cash('I'); broker_cap=cash('H')
@@ -169,9 +152,7 @@ def emit(m,sheet,first,c,request,tax,health,*,quote=None, with_oregon_preview=Fa
             ready = f'IF({base_enabled},{ready},"")'
         m.put(sheet, detail_address(cell.replace('$', '')), '=' + ready, 'note')
         base_enabled = f'AND({base_enabled},{qualified})'
-    oregon = oregon_workbook.ACTIVE if with_oregon_preview else None
-    state = oregon_workbook.ACTIVE if oregon_year is not None else oregon
-    enabled = f'AND({base_enabled},NOT({state}))' if state else base_enabled
+    enabled = base_enabled
     room=f'MAX(0,{trad_limit}-{mandatory})'
     pref=f'IF(Inputs!$B$48=2,MIN({room},{p("U")}),0)'
     # Use the exact traditional balance when the preferred draw exhausts it.
@@ -195,17 +176,7 @@ def emit(m,sheet,first,c,request,tax,health,*,quote=None, with_oregon_preview=Fa
     broker_hi = scratch_cell(first+2)
     trad_hi = scratch_cell(first+3)
     short_draw=L(scratch_start+2)
-    overrides = {}
-    scores = {}
-    if oregon_year is not None:
-        overrides, scores = oregon_dated_settlement.search_fields(
-            oregon_year, first, GRID, control, final, p=p, cash=cash, health=h, prior_tax_index=prev('H'),
-            active=base_enabled,
-            lower=scratch, best=best, short=short_draw,
-        )
     def put(addr,value,limit_key=None):
-        if addr in overrides:
-            value = f'IF({state},{overrides[addr]},{value})'
         address = detail_address(addr)
         formula = m.source_cache.localize(sheet, _detail_formula(value), first)
         if limit_key is not None:
@@ -238,8 +209,6 @@ def emit(m,sheet,first,c,request,tax,health,*,quote=None, with_oregon_preview=Fa
     ):
         row = f'C{start}'
         label_text = f'"{label}"'
-        if oregon_year is not None and start in (first, first+GRID):
-            label_text = f'IF({state},"Oregon withdrawal probe",{label_text})'
         m.put(sheet, row, f'=IF(ISNUMBER($A{start}),IF(ISNUMBER($D{start}),{label_text},"Skipped"),"")', 'label')
         if stop > start:
             m.shared[sheet][row] = f'{row}:C{stop}'
@@ -326,10 +295,6 @@ def emit(m,sheet,first,c,request,tax,health,*,quote=None, with_oregon_preview=Fa
     final_lo = f'IF({search_needed},IF(W{final-1}<0,A{final-1},B{final-1}),0)'
     final_hi = f'IF({search_needed},IF(W{final-1}>=0,A{final-1},C{final-1}),IF({feasible},{hi0},{at(short_draw,control)}))'
     final_mode = at('D',control)
-    if oregon:
-        final_lo = f'IF({oregon},{oregon_workbook.DRAW},{final_lo})'
-        final_hi = f'IF({oregon},{oregon_workbook.DRAW},{final_hi})'
-        final_mode = f'IF({oregon},0,{final_mode})'
     put(f'B{final}',on(base_enabled,final_lo))
     put(f'C{final}',on(base_enabled,final_hi))
     put(f'A{final}',on(base_enabled,f'C{final}'))
@@ -362,16 +327,9 @@ def emit(m,sheet,first,c,request,tax,health,*,quote=None, with_oregon_preview=Fa
     formulas['FundingMargin']=f'{cash("C")}+SUM(E{t}:G{t})-{cash("D")}+{cash("E")}-{cash("F")}-V{t}+Y{t}'
     formulas.update(state_details)
     probe=f'AND(ISNUMBER(A{t}),ROW()<>{control})'
-    if oregon:
-        for key, source in oregon_workbook.SELECTED_QUOTE.items():
-            formulas[key] = f'IF({oregon},{source},{formulas[key]})'
     for key,formula in formulas.items():
         assert key in col,(key,formula)
         shared(col[key],first,final,on(probe,formula.lstrip('=')),key)
-    for address, formula in scores.items():
-        put(address, on(state, formula))
     status = f'IF(AND({feasible},OR(C{final}-B{final}>0.005,W{final}<-0.005),{search_needed}),"Check funding convergence",IF(W{final}<-0.009999,"Unfunded","Funded"))'
-    if oregon:
-        status = f'IF({oregon},{oregon_workbook.STATUS},{status})'
     put(f'Z{final}',on(base_enabled,status))
     return final,col
