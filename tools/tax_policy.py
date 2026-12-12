@@ -532,14 +532,8 @@ def candidate_formulas(ref: Callable[[str], str], build: StateQuoteBuild = State
 def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
                                     *, with_single_filing_profile: bool = False, with_multi_state_policy: bool = False,
                                     with_state_filing: bool = False, with_state_catalog: bool = False,
-                                    with_oregon_preview: bool = False, with_shared_kansas: bool = False,
-                                    with_shared_quote: bool = False) -> None:
-    """Author the state selector and verify the policy before annual calculations run.
-
-    ``with_shared_quote`` admits every state of the shared state quote (Missouri among
-    them) and checks the quote contract and version literals; the Kansas preview implies it.
-    """
-    with_shared_quote = with_shared_quote or with_shared_kansas
+                                    with_oregon_preview: bool = False) -> None:
+    """Author the state selector and verify the policy before annual calculations run."""
     # A catalog build without the Oregon preview prices every state from the shared table,
     # so it admits every state the table lists.
     table_states = with_state_catalog and not with_oregon_preview
@@ -549,8 +543,6 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
         raise ValueError('The state catalog requires the combined filing controls.')
     if with_oregon_preview and not with_state_catalog:
         raise ValueError('The Oregon preview requires the state catalog.')
-    if with_shared_quote and not with_oregon_preview:
-        raise ValueError('The shared state quote requires the Oregon catalog.')
     row = WORKBOOK_JURISDICTION_ROW
     code = CALIFORNIA_POLICY.jurisdiction
     selected = WORKBOOK_STATE_POLICY_SELECTION
@@ -563,8 +555,6 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
         note = 'Choose California, Florida or Texas for a full-year resident.'
     if with_oregon_preview:
         note = 'Choose the state you lived in all year. OR uses the Oregon annual preview.'
-    if with_shared_kansas:
-        note = 'Choose the state you lived in all year. Use State Details for Oregon or Kansas.'
     if table_states:
         note = state_tax_table.admission_note()
     put('Inputs', f'G{row}', note if with_multi_state_policy else WORKBOOK_JURISDICTION_NOTE, 'note')
@@ -576,8 +566,6 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
         schema = state_catalog.WORKBOOK_SCHEMA
     if with_oregon_preview:
         schema = state_catalog.OREGON_WORKBOOK_SCHEMA
-    if with_shared_kansas:
-        schema = state_catalog.KANSAS_WORKBOOK_SCHEMA
     put('Tax_Tables', WORKBOOK_STATE_POLICY_SCHEMA_CELL, schema, 'note')
     put('Tax_Tables', WORKBOOK_CA_POLICY_VERSION_CELL, CALIFORNIA_POLICY.version, 'note')
     for cell, label in WORKBOOK_STATE_POLICY_TABLE_LABELS:
@@ -590,8 +578,6 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
         policies = state_catalog.POLICIES if with_state_catalog else (CALIFORNIA_POLICY, FLORIDA_POLICY)
         if with_oregon_preview:
             policies = state_catalog.OREGON_POLICIES
-        if with_shared_quote:
-            policies = (*state_catalog.KANSAS_PREVIEW_POLICIES, MISSOURI_POLICY)
         admitted = 'OR(' + ','.join(f'EXACT($B${row},"{policy.jurisdiction}")' for policy in policies) + ')'
         if table_states:
             admitted = state_tax_table.admitted(f'$B${row}')
@@ -610,8 +596,6 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
                    f'EXACT({florida_ref},"{FLORIDA_POLICY.version}")')
     if with_state_catalog:
         markers = state_catalog.OREGON_MARKERS if with_oregon_preview else state_catalog.MARKERS
-        if with_shared_kansas:
-            markers = state_catalog.KANSAS_CATALOG_MARKERS
         for cell, value in markers:
             put('Tax_Tables', cell, value, 'label' if cell.startswith('A') else 'note')
             reference = f'Tax_Tables!{absolute_coordinate(cell)}'
@@ -624,15 +608,6 @@ def configure_workbook_state_policy(put: Callable[[str, str, str, str], None],
             states, count = (f'Tax_Tables!{absolute_coordinate(cell)}'
                              for cell in (state_catalog.STATES_CELL, state_catalog.COUNT_CELL))
             checks += f',EXACT({states},{joined}),{count}=COUNTA({state_tax_table.state_codes()})'
-    if with_shared_quote:
-        put('Tax_Tables', state_quote_slots.IDENTITY_LABEL_CELL, state_quote_slots.IDENTITY_LABEL, 'label')
-        put('Tax_Tables', state_quote_slots.IDENTITY_CELL, state_quote_slots.CONTRACT, 'note')
-        identity = f'Tax_Tables!{absolute_coordinate(state_quote_slots.IDENTITY_CELL)}'
-        checks += f',NOT(_xlfn.ISFORMULA({identity})),EXACT({identity},"{state_quote_slots.CONTRACT}")'
-        put('Tax_Tables', state_quote_slots.MISSOURI_VERSION_LABEL_CELL, state_quote_slots.MISSOURI_VERSION_LABEL, 'label')
-        put('Tax_Tables', state_quote_slots.MISSOURI_VERSION_CELL, MISSOURI_POLICY.version, 'note')
-        missouri = f'Tax_Tables!{absolute_coordinate(state_quote_slots.MISSOURI_VERSION_CELL)}'
-        checks += f',NOT(_xlfn.ISFORMULA({missouri})),EXACT({missouri},"{MISSOURI_POLICY.version}")'
     if with_multi_state_policy:
         # The dispatched state slots read the shared table, so every multi-state build has it.
         state_tax_table.configure(put)

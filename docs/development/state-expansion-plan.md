@@ -85,7 +85,7 @@ The tagged Calc report and native Mac PDF for the private Kansas Single case ret
 
 The age-105 Oregon Joint run finished in 240.060 seconds and kept a
 matching receipt after reopening. It matched 4,214 annual values and
-579,405 saved trial fields. The current five-state runner also matched
+579,405 saved trial fields. The five-state runner also matched
 California Joint, Florida Single and Texas Single against their
 independent five-pair controls. Both new state receipts stayed empty.
 
@@ -407,30 +407,6 @@ On December 1, Mac Excel reran all four cases from the protected-main integratio
 | 2028 bracket edge, best shortfall | `1d97e59c43b01f7d50bf3cf57ffdf4c021b9b42c4f9857243362da219d72f74b` | `77d6e8116766dfbfcbd9f7bf3253f891743d6755c03f6ce01439430f35d6548e` |
 
 A local integration rehearsal combined the planned tax, worksheet, runner and report changes. The combined set passed 267 risk tests, 175 native tests, the report and documentation checks, and the Kansas, Oregon and separate-return Calc fixtures. The Texas Calc comparison also matched Florida and legacy California and exercised two Roth conversion amounts.
-
-### Shared Kansas annual preview
-
-The private five-state workbook adds Kansas to **Plan Inputs** and keeps its residence and exempt retirement inputs on **State Details**. It uses published 2027 Kansas amounts and clearly labels later years as nominal forecasts. It shows annual Kansas results for Single and Joint. Kansas trial inspection and saved market results remain unavailable in this preview.
-
-Calc matched both Kansas profiles against the independent tax, withdrawal and cash settlement. The missing Kansas fact withheld all corresponding annual cash results. California, Florida, Texas and Oregon retained their existing annual and live trial values with invalid dormant Kansas inputs. The released v1.5.0 and private shared v8 compiler plans also matched their archived builds byte for byte. The full Kansas native evidence stays with the dedicated candidate. [Kansas Mac evidence](https://github.com/Jon-275/financial-model/pull/187)
-
-Mac Excel 16.115.26112215 recalculated, saved and reopened the five annual-preview fixtures on November 30, 2026. The independent Kansas quote matched both annual settlements. Windows remains unverified.
-
-| Case | Outcome | Source SHA-256 | Reopened workbook SHA-256 |
-| --- | --- | --- | --- |
-| Kansas Single | Matched published and forecast cash years | `0ea2d95faa9aa144c144b12c2fa8c8ba645b4c5c8a3b96f516f8a4116c9887c4` | `652fc948e53370d2e7bd5ad3bb620cc5ca4b0a8799bc1430832ca2c8c94682c4` |
-| Kansas Joint | Matched published and forecast cash years | `5c488d46e2440cb77cf7cc0e86aad0107a8448ba458bc871b7c662e6fd349327` | `252a7fd8da32cf8d8de61f8265ae1c674b6046d157b84049f30cb0e488b51fde` |
-| Kansas, missing exempt retirement amount | Withheld the annual settlement | `5c78bac3219b0c33b928a71c6209e838e1363538d476f2f36b80351a55d9d776` | `aeb11586b2c7430ec5155ef7d9fe4b94b5107dc53995c43243517094c231d399` |
-| Texas, invalid dormant Kansas inputs | Preserved the base calculation and trial | `499185d8eb85cf327c65d6b500db4df49248ce202602f126b76ed643450776ab` | `6ce1b3228cf0d864ca73a47416e5b82f9bf6298da770cb23af36b55d6bcbd8ad` |
-| Oregon, invalid dormant Kansas inputs | Preserved the base calculation and trial | `6cd34c5ca536ef1dab01d098966ce0f472464274bd1b7046dc2b5238dcdfd8b4` | `9a79f5eed9850b69d9a200e718b077c3cde6c87b1db106d85d8f35ae5b0bf37a` |
-
-The next private shared preview adds Kansas trial inspection with fixed inflation. Calc independently matched a Single inflation stress, a Joint paired path, and Single required distributions through age 105. The preview withheld Kansas variable inflation and kept the Florida variable path available. Saved market results remain unavailable.
-
-### Shared Kansas and Oregon trial preview
-
-The private ordered workbook can inspect Oregon Marketplace cases and Kansas trial paths with variable inflation. The Kansas trial verifies each year's CPI against the previous cumulative index and the selected market path before it prices funding. A corrupt index leaves the affected cash amount blank and withholds the whole trial result. Calc matched the independent Kansas and Oregon prices. It also kept Florida separate when both sets of unused state facts were invalid. This preview keeps saved market results disabled.
-
-The next private build adds separate Kansas and Oregon policy receipts to the shared preview. Calc checks the active Kansas policy figures and cash years, rejects altered figures and a stale exemption receipt, and keeps Oregon available when the unused Kansas figures are invalid. Matching a fiscal receipt does not enable saved market results.
 
 ## Build in this order
 

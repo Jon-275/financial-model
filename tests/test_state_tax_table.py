@@ -269,7 +269,7 @@ class StateTaxTablePlanTests(TestCase):
         self.assertLess(load_workbook(TEMPLATE)[table.SHEET].max_row, table.FIRST_ROW)
         with TemporaryDirectory(prefix='state-tax-table-') as folder:
             plan_path = Path(folder) / 'plan.json'
-            subprocess.run([sys.executable, '-W', 'ignore', 'tools/model_plan.py', '--test-ordered-five-state-preflight',
+            subprocess.run([sys.executable, '-W', 'ignore', 'tools/model_plan.py', '--test-ordered-state-catalog-runtime',
                             str(TEMPLATE), str(plan_path)], cwd=ROOT, check=True, capture_output=True,
                            env={'PYTHONPATH': 'tools', 'PATH': '/usr/bin:/bin'})
             plan = json.loads(plan_path.read_text())

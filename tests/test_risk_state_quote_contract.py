@@ -108,18 +108,18 @@ class StateQuoteContractTests(TestCase):
         self.assertEqual(choose_arguments(quote['CaAgi'])[0], index)
 
     def test_every_multi_state_build_writes_the_table(self) -> None:
-        """The slots read the table, so a multi-state build without the shared quote still writes it."""
-        for shared in (False, True):
+        """The slots read the table, so every multi-state build writes it."""
+        for catalog in (False, True):
             written: dict[tuple[str, str], object] = {}
 
             def put(sheet: str, address: str, value: object, style: str) -> None:
                 """Keep each authored cell."""
                 written[sheet, address] = value
 
-            flags = dict(with_state_filing=True, with_state_catalog=True, with_oregon_preview=True) if shared else {}
+            flags = dict(with_state_filing=True, with_state_catalog=True) if catalog else {}
             tax_policy.configure_workbook_state_policy(put, with_single_filing_profile=True,
-                                                      with_multi_state_policy=True, with_shared_quote=shared, **flags)
-            with self.subTest(shared=shared):
+                                                      with_multi_state_policy=True, **flags)
+            with self.subTest(catalog=catalog):
                 self.assertIn((state_tax_table.SHEET, state_tax_table.INDEX_CELL), written)
                 rows = state_tax_table.row_numbers()
                 self.assertIn((state_tax_table.SHEET, f'{state_tax_table.SELECTED}{rows["Surtax rate"]}'), written)
