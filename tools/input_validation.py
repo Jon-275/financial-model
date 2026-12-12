@@ -3,6 +3,7 @@
 from lxml import etree as ET
 
 from filing_profile import PROFILE_ROW as WORKBOOK_HOUSEHOLD_PROFILE_ROW
+from input_order import SPOUSE_MARKETPLACE_START_ROW
 from irmaa_history import HISTORY
 import oregon_state_details
 import state_catalog
@@ -56,6 +57,8 @@ _INPUT_RULES = (
     _between('D60:F60', 0, 125, 'Enter a whole number of years from 0 to 125.', whole=True),
     _between(_rows(68, 98, 101, 116, 117), 0, 1, 'Enter 0 or 1 as shown in the row note.', whole=True),
     _ages('D95:F96 D104:F105', 126),
+    _between(_rows(SPOUSE_MARKETPLACE_START_ROW), 0, 125, 'Enter a whole age from 0 to 125, or leave blank.',
+             whole=True, optional=True),
     _between('D102:F103', 0, 4, 'Enter a coverage code from 0 to 4.', whole=True),
     _share(_rows(55, 61, 69, 86, 89, 90, 91, 124, 126)),
     _minimum(_rows(12, *range(25, 28), *range(30, 39), 41, 42, 43, 44, 46, 47, 49, 51, 52, 56, 57, 59, 62,

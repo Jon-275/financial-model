@@ -65,8 +65,8 @@ class OregonOrderedPreflightTests(TestCase):
             try:
                 self.assertEqual(layout['Inputs']['J1'].value, MARKET_PREFLIGHT_VERSION)
                 self.assertEqual(layout['Risk_Data']['Z2'].value, PREFLIGHT_SCHEMA)
-                self.assertEqual(layout['Plan Inputs']['A118'].value, 'One-time expenses')
-                self.assertEqual(layout['Plan Inputs'].max_row, 127)
+                self.assertEqual(layout['Plan Inputs']['A119'].value, 'One-time expenses')
+                self.assertEqual(layout['Plan Inputs'].max_row, 128)
                 self.assertIsNone(layout[SHEET]['D6'].value)
                 self.assertFalse(layout[SHEET]['D12'].protection.locked)
             finally:

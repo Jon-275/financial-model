@@ -69,9 +69,9 @@ class OrderedCatalogPreflightTests(TestCase):
             self.assertEqual(book['Inputs']['J1'].value, ORDERED_PREVIEW_EDITOR)
             self.assertEqual(book['State Details']['H1'].value, ORDERED_PREVIEW_EDITOR)
             self.assertEqual(book['Risk_Data']['Z2'].value, ORDERED_PREVIEW_SCHEMA)
-            self.assertEqual(book[input_order.SHEET]['A118'].value, 'One-time expenses')
+            self.assertEqual(book[input_order.SHEET]['A119'].value, 'One-time expenses')
         with closing(load_workbook(path, read_only=True)) as book:
-            self.assertEqual(book[input_order.SHEET].max_row, 127)
+            self.assertEqual(book[input_order.SHEET].max_row, 128)
         for flags, message in (
             ({'state_filing_preflight': True}, 'macro-free'),
             ({'oregon_market_preflight': True}, 'native v7'),

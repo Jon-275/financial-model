@@ -121,7 +121,7 @@ The opening Roth balance and its currently available amount use the same owner s
 
 ### Healthcare by person
 
-**Rows 101–124.**
+**Rows 101–124 and 72.**
 
 Keep row 101 at **0** to use household budgets in rows 42–43. Set it to **1** to enter costs for each person. Use annual costs at opening-year prices.
 
@@ -137,6 +137,7 @@ Keep row 101 at **0** to use household budgets in rows 42–43. Set it to **1** 
 | 121 | The HSA owner. |
 | 122–123 | Federal adjusted gross income plus tax-exempt interest for the year before the opening year, then the opening year. Use **-1** if unknown or **0** if it was zero. |
 | 124 | The share of long-term care costs confirmed eligible for HSA reimbursement. Use **0%** if unsure. |
+| 72 | Your spouse's age in the first year their Marketplace credit applies, for example after employer coverage ends. Leave blank or **0** to start it at retirement. Row 117 must still be **1**. |
 
 | Coverage code | Meaning |
 | --- | --- |
