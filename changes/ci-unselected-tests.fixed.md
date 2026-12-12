@@ -1,0 +1,1 @@
+Workbook CI now runs six test files that no workflow selected: the state tax table, state rules equivalence and spouse Marketplace start checks in the Calc job, and the runner source bank, six-state admission and one-model guard checks in the structure job.
