@@ -36,7 +36,7 @@ def verify_case(fixture: Path, saved: Path, state: str, profile: str, *,
         batch, counts = reconcile_current(reference, saved, state=state, pairs=PAIRS, profile=profile, catalog=True)
     result = {'state': state, 'profile': profile, 'pairs': batch.count, 'seed': batch.seed,
               **counts, **tape.fingerprints(OUTCOMES)}
-    independent_result(json.dumps(result), shared=True)
+    independent_result(json.dumps(result))
     return result
 
 

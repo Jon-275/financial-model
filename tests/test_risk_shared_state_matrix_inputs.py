@@ -207,14 +207,13 @@ class MatchedMatrixInputsTests(TestCase):
     def test_shared_evidence_requires_the_independent_full_base(self) -> None:
         """Require the 43 cash years as well as complete saved trial coverage."""
         result = {'outcomes': 2033, 'ranked_histories': 3, 'compared_fields': 50000}
-        self.assertEqual(independent_result(dumps(result)), result)
         with self.assertRaisesRegex(ValueError, 'all 43 years'):
-            independent_result(dumps(result), shared=True)
+            independent_result(dumps(result))
         result.update(base_years=43, base_compared_fields=4200)
         with self.assertRaisesRegex(ValueError, 'return and inflation tapes'):
-            independent_result(dumps(result), shared=True)
+            independent_result(dumps(result))
         result.update(return_tape_sha256='a' * 64, inflation_tape_sha256='b' * 64)
-        self.assertEqual(independent_result(dumps(result), shared=True), result)
+        self.assertEqual(independent_result(dumps(result)), result)
 
     def test_stages_matched_inputs_across_different_slots(self) -> None:
         """Compare the selected scenario and keep legitimate state facts available."""

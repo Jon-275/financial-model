@@ -13,7 +13,7 @@ from desktop_benchmark import digest, write_json
 from mac_funding_proof_driver import copy_new, discard_working_copy, excel_working_copy, same_process
 from missouri_editable_mac import MissouriMacExcel, live_observation
 from six_state_release_matrix import (
-    CASES, SHARED_FIXTURE_MODE, case_inputs, case_route, observations, verified_fixture, verify_batch,
+    CASES, case_inputs, case_route, observations, verified_fixture, verify_batch,
 )
 
 
@@ -22,8 +22,6 @@ def run_case(bundle: Path, name: str, excel: MissouriMacExcel) -> dict[str, str 
     if name not in CASES:
         raise ValueError('Choose a case from the twelve shared-state fixtures.')
     fixture, spec = verified_fixture(bundle.resolve(), name)
-    if spec.get('fixture_mode') != SHARED_FIXTURE_MODE:
-        raise ValueError('Stage the matched shared-state workbook before running Excel.')
     directory = fixture.parent
     saved = directory / 'reopened.xlsm'
     receipt = directory / 'native.json'

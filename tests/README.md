@@ -210,11 +210,9 @@ The comparison checks the cancellation message, suppressed report figures, retai
 
 ### Qualify the six-state Mac release
 
-Use the [historical replay](../docs/development/six-state-mac-release-replay.md) for the December 2 candidate. Use the [corrected replay](../docs/development/six-state-mac-release-corrected-replay.md) to stage the later candidate from the same portable inputs and an explicit candidate SHA-256.
-
 Use one exact, reviewed `.xlsm` with fictional inputs for all 12 state and filing cases. Supply its SHA-256, the common seed and a spec with the cases `ca-single` through `mo-joint`. Each case needs a scenario `slot` from 1 to 3, a `verify` command array and any case-specific literal editor `overrides`. The tool replaces the `{saved}`, `{input}` and `{bundle}` arguments with the audited paths. Use a reviewed independent verifier that reports its actual comparison counts as the last line of JSON with keys `outcomes`, `ranked_histories` and `compared_fields`.
 
-For the [shared ordinary plans](../docs/development/shared-state-fixture-design.md), set `fixture_mode` to `shared-state-v1`. Stage values only in editable controls. The stager checks the shared editor and compares the selected household inputs within each profile, even when the slots differ. Both profiles use the same asset and market settings. The verifier must report `base_years` and `base_compared_fields` for all 43 cash years. Record `return_tape_sha256` and `inflation_tape_sha256` from the typed tapes used for the market comparison. They must agree across states within each profile. Keep the archived release specs in their original format.
+For the [shared ordinary plans](../docs/development/shared-state-fixture-design.md), set `fixture_mode` to `shared-state-v1`. Stage values only in editable controls. The stager checks the shared editor and compares the selected household inputs within each profile, even when the slots differ. Both profiles use the same asset and market settings. The verifier must report `base_years` and `base_compared_fields` for all 43 cash years. Record `return_tape_sha256` and `inflation_tape_sha256` from the typed tapes used for the market comparison. They must agree across states within each profile.
 
 ```sh
 PYTHONPATH=tools:tests python3 tests/six_state_release_matrix.py stage "$candidate" "$spec" "$bundle"
