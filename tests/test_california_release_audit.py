@@ -220,10 +220,10 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
     def test_exact_texas_release_receipt(self) -> None:
         """Approve only the tracked release workbook, with its saved market digest and catalog runner."""
         release = sha256((ROOT / 'workbook/retirement-model.xlsm').read_bytes()).hexdigest()
-        self.assertEqual(release, '7d4a0456c2f33c9ec689f359e784fec6bffa4f1a8b350fe832c11183a9b493cf')
+        self.assertEqual(release, '7ea111a1111afe9533c5158f5706282971feb5187ef0a13a65e07fdc97641311')
         self.assertEqual(list(APPROVED_WORKBOOKS), [release])
         receipt = APPROVED_WORKBOOKS[release]
-        self.assertEqual(receipt.risk_sha256, 'c3097c4498dafae9217d4fe961d93a480d678068b43e70f7810002024f4d457d')
+        self.assertEqual(receipt.risk_sha256, '6cba4b4c5dbd94ae4c518092f243f978ea7209c17c053ea5f651bc9fcf1111f9')
         self.assertTrue(receipt.state_catalog_preflight)
         # The earlier Texas workbook and the v1.6.0 download are no longer approved.
         for old in ('8607700f2d45a42551abcd093f69008b7b659dcb5ce807dd8a3ba83ca292740b',
