@@ -17,6 +17,7 @@ from pyopenvba import ExcelFile
 
 from fresh_risk_fixture import fresh_risk_workbook
 import input_order
+from xlsx_read import Workbook
 from r1_one_model import (
     CASES, LAST_AGE, SOFFICE, Outcome, assess_all, release_sheets, runner_routines, state_sheets,
 )
@@ -51,6 +52,52 @@ class ReleaseStructureTests(TestCase):
         with ExcelFile(fresh_risk_workbook()) as workbook:
             source = '\n'.join(workbook.vba_modules().values())
         self.assertEqual(runner_routines(source), [])
+
+
+class ReleaseMarketResultsTests(TestCase):
+    """The tracked release opens with empty market results: the user runs the market analysis first."""
+
+    NOT_RUN = 'Market risk has not been run. Run market risk to include results.'
+    ERRORS = ('#N/A', '#VALUE!', '#REF!', '#DIV/0!', '#NUM!', '#NAME?', '#NULL!')
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        """Read the tracked release workbook's saved values once."""
+        with Workbook(ROOT / 'workbook/retirement-model.xlsm') as book:
+            cls.book = {name: book[name] for name in (
+                'Risk_Data', 'Risk_Trials', 'Funding_Path_Data', 'Summary', 'Risk Results')}
+
+    def values(self, sheet: str, first: int, last: int, columns: range) -> list[object]:
+        """Return the saved values of one block of rows and column numbers."""
+        rows = self.book[sheet].rows
+        return [cell.value for number in range(first, last + 1)
+                for column, cell in rows.get(number, {}).items() if column in columns]
+
+    def test_no_market_run_is_stored(self) -> None:
+        """No completed run, run status, stamps, trials or ranked funding paths are saved."""
+        self.assertEqual([value for value in self.values('Risk_Data', 6, 11, range(26, 27))
+                          if value not in (None, '')], [])
+        self.assertEqual(self.book['Risk_Data']['Z1'].value, 'missing')
+        self.assertEqual(self.book['Risk_Data']['AB3'].value, 0)
+        self.assertIn(self.book['Risk_Data']['BB2'].value, (None, ''))
+        for sheet, last in (('Risk_Trials', 2040), ('Funding_Path_Data', 10)):
+            with self.subTest(sheet=sheet):
+                self.assertEqual({value for value in self.values(sheet, 8, last, range(1, 4))
+                                  if value not in (None, '')}, set())
+
+    def test_reports_ask_for_the_market_analysis(self) -> None:
+        """Summary and Risk Results show their not-run state, with no stamps, figures or errors."""
+        self.assertEqual(self.book['Summary']['B31'].value, self.NOT_RUN)
+        self.assertEqual(self.book['Risk Results']['B3'].value, self.NOT_RUN)
+        for sheet, address in (('Summary', 'K24'), ('Summary', 'F12'), ('Risk Results', 'N5'),
+                               ('Risk Results', 'B7')):
+            with self.subTest(cell=f'{sheet}!{address}'):
+                self.assertIn(self.book[sheet][address].value, (None, ''))
+        for sheet in ('Summary', 'Risk Results'):
+            with self.subTest(sheet=sheet):
+                errors = [cell.coordinate for row in self.book[sheet].rows.values() for cell in row.values()
+                          if cell.data_type == 'e' or (isinstance(cell.value, str) and cell.value in self.ERRORS)]
+                self.assertEqual(errors, [])
 
 
 class CaseSelectionTests(TestCase):

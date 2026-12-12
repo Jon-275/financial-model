@@ -66,10 +66,10 @@ build_dir=$(mktemp -d scratch/build.XXXXXXXX)
 bash tools/build_model.sh --ordered-state-catalog-candidate workbook/build-template.xlsx "$build_dir/retirement-model.xlsm"
 ```
 
-The ordered state catalog build produces an audited Texas Single example with 1,000 paired paths. The other two examples are California Joint. Use the release candidate to compare all six state and filing combinations in Calc. The `--ordered-inputs-candidate` mode builds the CA/FL v1.4.0 layout, and `--state-filing-candidate` builds the v1.3.0 layout.
+The release and the ordered state catalog build produce an audited Texas Single plan with empty market results (owner rule R1). The other two scenarios are California Joint. To check a completed 1,000-pair run, run the market analysis on the build with the independent runner: `python3 tests/release_example_run.py "$build_dir/retirement-model.xlsm" "$build_dir/run.xlsx"`. Use the release candidate to compare all six state and filing combinations in Calc. The `--ordered-inputs-candidate` mode builds the CA/FL v1.4.0 layout, and `--state-filing-candidate` builds the v1.3.0 layout.
 
 ```sh
-PYTHONPATH=tools python3 tests/state_filing_preview_acceptance.py "$build_dir/retirement-model.xlsm" --runtime
+PYTHONPATH=tools python3 tests/state_filing_preview_acceptance.py "$build_dir/run.xlsx" --runtime
 ```
 
 ## Check owner brokerage calculations
@@ -236,7 +236,7 @@ After every case passes, prepare the public workbook and its tagged PDF as descr
 
 ### Audit an updated workbook
 
-Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. Verify the ordered state catalog runner and calculate both release checksums.
+Use a fresh workbook with fictional inputs. Set `workbook` to that file and inspect its inputs and file properties. The audit requires empty market results (owner rule R1). Verify the ordered state catalog runner and calculate the release checksum.
 
 ```sh
 python3 -S -B tools/check_workbook_commit.py --state-catalog-candidate "$workbook"
@@ -248,18 +248,19 @@ verify_project(sys.argv[1], state_catalog_preflight=True)
 PY
 ```
 
-Review the results, then record the matching values and reviewed runner mode in `tools/release_workbook.py`. Stage the files and run `python3 -S -B tools/check_workbook_commit.py --tracked` to verify the staged workbook and template. [Workbook privacy check](../tools/check_workbook_commit.py) · [VBA verification](../tools/package_macro.py)
+Review the results, then record the release checksum and reviewed runner mode in `tools/release_workbook.py`. Stage the files and run `python3 -S -B tools/check_workbook_commit.py --tracked` to verify the staged workbook and template. [Workbook privacy check](../tools/check_workbook_commit.py) · [VBA verification](../tools/package_macro.py)
 
-Print the sample PDF from the same workbook and compare it with the saved Summary. Include the license with shared workbooks. [Apache License 2.0](../LICENSE)
+Print the sample PDF from a run of the same workbook. The check compares the plan content with the release and the market content with the independent run of the release, which must use the release's assumption record, pair count and seed. Run times and the preparation date are not compared. Include the license with shared workbooks. [Apache License 2.0](../LICENSE)
 
 ```sh
 python3 -m pip install pypdf==6.21.4 pdfplumber==0.11.9
-python3 tests/example_pdf_acceptance.py "$workbook" docs/examples/retirement-plan-example.pdf
+python3 tests/release_example_run.py "$workbook" "$scratch/release-run.xlsx"
+python3 tests/example_pdf_acceptance.py "$workbook" docs/examples/retirement-plan-example.pdf --run "$scratch/release-run.xlsx"
 ```
 
 ### Prepare a tagged fictional example PDF
 
-Use the completed fictional workbook as `workbook` and the source checkout that produced it. The temporary print workbook keeps the saved preparation date with only **Summary** visible. For Calc, the projection verifies and encodes duplicate saved assumption records. It uses the cached chart values and sets sparse age labels on the temporary chart. LibreOffice exports the projection offline with tagged content. The final pass preserves the page streams, adds section bookmarks, headings, column headers and a chart description, and checks the printed values, age labels and vectors against the saved workbook.
+Use the independent run of the release workbook (`tests/release_example_run.py`) as `workbook` and the source checkout that produced it. The temporary print workbook keeps the saved preparation date with only **Summary** visible. For Calc, the projection verifies and encodes duplicate saved assumption records. It uses the cached chart values and sets sparse age labels on the temporary chart. LibreOffice exports the projection offline with tagged content. The final pass preserves the page streams, adds section bookmarks, headings, column headers and a chart description, and checks the printed values, age labels and vectors against the saved workbook.
 
 Save the desired **Dollar view** on **Summary** before preparing a Calc export. Calc export uses the saved chart values in that view. For the Texas example, set `mac_capture` to the separate, reconciled 1,000-pair Texas Single workbook saved by Mac Excel. Use the **Annual Detail** and dollar-view override options for native Excel previews that can recalculate the chart.
 

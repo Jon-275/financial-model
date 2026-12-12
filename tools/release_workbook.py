@@ -1,4 +1,4 @@
-"""Pin the approved fictional workbooks, saved risk receipts and runner modes."""
+"""Pin the approved release workbook and its runner mode."""
 
 from dataclasses import dataclass
 from hashlib import sha256
@@ -7,9 +7,11 @@ from pathlib import Path
 
 @dataclass(frozen=True, slots=True)
 class ReleaseWorkbookReceipt:
-    """Bind an approved workbook's saved results to its reviewed runner mode."""
+    """Bind an approved workbook to its reviewed runner mode.
 
-    risk_sha256: str
+    The release ships with empty market results (R1), so there is no saved run to pin.
+    """
+
     state_policy_preflight: bool
     multi_state_preflight: bool = False
     state_filing_preflight: bool = False
@@ -24,9 +26,9 @@ class ReleaseWorkbookReceipt:
 
 APPROVED_WORKBOOKS = {
     # The release: the plain six-state engine (model_plan --test-ordered-state-catalog-runtime) packaged
-    # by build_model.sh with the state catalog runner, saving the fictional Single Texas 1,000-pair run.
-    '7ea111a1111afe9533c5158f5706282971feb5187ef0a13a65e07fdc97641311': ReleaseWorkbookReceipt(
-        '6cba4b4c5dbd94ae4c518092f243f978ea7209c17c053ea5f651bc9fcf1111f9', False, state_catalog_preflight=True,
+    # by build_model.sh with the state catalog runner and empty market results (R1).
+    '5c48442f07e7a2335d95228bf6378728d8e97143bdb12a6753fb3082de5e0ab2': ReleaseWorkbookReceipt(
+        False, state_catalog_preflight=True,
     ),
 }
 

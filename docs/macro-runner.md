@@ -35,9 +35,11 @@ The six named ranges below belong to **Risk_Trials**. The funding ranges point t
 
 On **Risk_Data**, Z1 gives the report status. Z6 through Z11 hold the run state, completion time, assumptions, message, pair count and seed. Each saved trial includes up to 126 annual balances in each dollar view. Each of the three funding examples stores 38 values per year, including the opening year.
 
-From the repository root, use these commands to compare representative saved trials with recalculated worksheets and check how the report handles incomplete results. They require the project dependencies and LibreOffice. Desktop Excel checks cover the macro itself, including refresh, cancellation and recovery. [Test instructions](../tests/README.md)
+The release workbook ships with empty market results. From the repository root, use these commands to run the market analysis on it with the independent runner, compare representative saved trials with recalculated worksheets and check how the report handles incomplete results. They require the project dependencies and LibreOffice. Desktop Excel checks cover the macro itself, including refresh, cancellation and recovery. [Test instructions](../tests/README.md)
 
 ```sh
-python3 tests/native_capture_acceptance.py workbook/retirement-model.xlsm --codes 1,1001,2001,2101,2205
+run=$(mktemp -d)/release-run.xlsx
+python3 tests/release_example_run.py workbook/retirement-model.xlsm "$run"
+python3 tests/native_capture_acceptance.py "$run" --codes 1,1001,2001,2101,2205
 python3 tests/native_integrity_acceptance.py
 ```

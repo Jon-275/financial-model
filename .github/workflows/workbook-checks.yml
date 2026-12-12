@@ -132,9 +132,10 @@ jobs:
       - &use_fresh_workbooks
         name: Use the current workbook builds in the standalone risk tests
         run: |
-          printf 'RISK_FRESH_WORKBOOK=%s\nRISK_FRESH_ORDERED_WORKBOOK=%s\n' \
+          printf 'RISK_FRESH_WORKBOOK=%s\nRISK_FRESH_ORDERED_WORKBOOK=%s\nRISK_FRESH_RUN=%s\n' \
             "$RUNNER_TEMP/fresh-workbooks/plain/retirement-model.xlsm" \
-            "$RUNNER_TEMP/fresh-workbooks/ordered/retirement-model.xlsm" >> "$GITHUB_ENV"
+            "$RUNNER_TEMP/fresh-workbooks/ordered/retirement-model.xlsm" \
+            "$RUNNER_TEMP/fresh-workbooks/plain/release-run.xlsx" >> "$GITHUB_ENV"
       - name: Test workbook content privacy
         run: |
           python -m unittest discover -s tests -p 'test_workbook_privacy.py'
@@ -190,6 +191,10 @@ jobs:
             "$RUNNER_TEMP/fresh-workbooks/plain/retirement-model.xlsm"
           PYTHON_BIN=python bash tools/build_model.sh --ordered-inputs-candidate workbook/build-template.xlsx \
             "$RUNNER_TEMP/fresh-workbooks/ordered/retirement-model.xlsm"
+      - name: Run market risk on the plain build, which ships with empty market results
+        run: |
+          python tests/release_example_run.py "$RUNNER_TEMP/fresh-workbooks/plain/retirement-model.xlsm" \
+            "$RUNNER_TEMP/fresh-workbooks/plain/release-run.xlsx"
       - name: Keep the builds for the standalone risk tests
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -399,14 +404,20 @@ jobs:
               else:
                   raise SystemExit('Shared qualification accepted a formula in a frozen literal control.')
           PY
-      - name: Check protection and saved market paths
-        run: |
-          python tests/workbook_protection_acceptance.py "$RELEASE_WORKBOOK"
-          python tests/native_capture_acceptance.py "$RELEASE_WORKBOOK" --codes pairs
+      - name: Check protection
+        run: python tests/workbook_protection_acceptance.py "$RELEASE_WORKBOOK"
       - name: Install LibreOffice Calc
         run: bash .github/scripts/install-calc.sh
+      # The release ships with empty market results (R1). The checks that read a completed run use
+      # the release with the independent runner's 1,000-pair run of its own inputs.
+      - name: Run market risk on the release with the independent runner
+        run: |
+          printf 'RELEASE_RUN=%s\n' "$RUNNER_TEMP/release-run.xlsx" >> "$GITHUB_ENV"
+          python tests/release_example_run.py "$RELEASE_WORKBOOK" "$RUNNER_TEMP/release-run.xlsx"
+      - name: Check the run's saved market paths
+        run: python tests/native_capture_acceptance.py "$RELEASE_RUN" --codes pairs
       - name: Recalculate fixed, flexible and stress trials in Calc
-        run: python tests/native_capture_acceptance.py "$RELEASE_WORKBOOK" --codes 1,1001,2205
+        run: python tests/native_capture_acceptance.py "$RELEASE_RUN" --codes 1,1001,2205
       - name: Recalculate each state's payroll charges in Calc
         env:
           R1_RECALCULATE: '1'
@@ -417,7 +428,7 @@ jobs:
           python tests/native_closing_acceptance.py "$RELEASE_WORKBOOK" --detailed-status
       - name: Reconcile state, filing, readiness and spending in Calc
         run: |
-          python tests/state_filing_preview_acceptance.py "$RELEASE_WORKBOOK" --runtime
+          python tests/state_filing_preview_acceptance.py "$RELEASE_RUN" --runtime
           python tests/survivor_floor_acceptance.py "$RELEASE_WORKBOOK"
           python tests/phase_readiness_acceptance.py "$RELEASE_WORKBOOK"
           python tests/aca_inflation_acceptance.py "$RELEASE_WORKBOOK"
@@ -454,8 +465,10 @@ jobs:
             --case scenario_selector_uses_active_cash_controls
       - name: Compare the six states' released figures with the recorded baseline
         run: python -m unittest discover -s tests -p 'test_shared_state_baseline.py'
-      - name: Verify the release workbook matches the public PDF
-        run: python tests/example_pdf_acceptance.py "$RELEASE_WORKBOOK" docs/examples/retirement-plan-example.pdf
+      - name: Verify the public PDF matches the release plan and a run of the release
+        run: |
+          python tests/example_pdf_acceptance.py "$RELEASE_WORKBOOK" docs/examples/retirement-plan-example.pdf \
+            --run "$RELEASE_RUN"
 
   workbook:
     # Keep these check names stable for the branch rulesets. Integration PRs use their own
