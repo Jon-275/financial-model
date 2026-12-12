@@ -116,6 +116,15 @@ class TestDocsAndGlossary(unittest.TestCase):
                 first_paragraph = text.split(section + '\n\n', 1)[1].split('\n\n', 1)[0]
                 self.assertIn('**Plan Inputs**', first_paragraph)
 
+    def test_guides_name_the_release_example_scenario(self) -> None:
+        """The release opens on scenario 1, and every scenario has the state and filing dropdowns."""
+        for filename in (*USER_DOCS, 'site/index.html'):
+            with self.subTest(filename=filename):
+                text = (ROOT / filename).read_text(encoding='utf-8')
+                self.assertNotRegex(text, r'(?i)\bscenario 3\b')
+        site = (ROOT / 'site/index.html').read_text(encoding='utf-8')
+        self.assertIn('Confirm scenario 1, the fictional Texas Single example plan.', site)
+
     def test_user_hub_keeps_maintainer_roadmaps_in_tests_readme(self):
         hub = (ROOT / 'docs/README.md').read_text(encoding='utf-8')
         self.assertIn('(glossary.md)', hub)
