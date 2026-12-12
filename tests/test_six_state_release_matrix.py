@@ -10,20 +10,16 @@ from unittest import TestCase
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from lxml import etree
 from openpyxl import Workbook as DraftWorkbook
-from openpyxl.styles import Protection
-from openpyxl.worksheet.datavalidation import DataValidation
 
 from materialize_six_state_release_spec import PATHS, TEMPLATE, materialize, portable_spec
 from materialize_six_state_release_spec import main as materialize_cli
-from prepare_report_print import freeze_saved_print_cells, report_tax_scope
+from prepare_report_print import report_tax_scope
 from six_state_release_matrix import (
-    CASES, EDITOR_SHEETS, checked_matrix, digest, equal_package, independent_result, observations, report_match,
-    report_workbook, run_comparison,
+    CASES, EDITOR_SHEETS, checked_matrix, digest, equal_package, independent_result, observations, run_comparison,
     validate_spec, verify_workbook_contents, worksheet_formulas, write_json,
 )
-from xlsx_read import MAIN, q, sheet_parts
+from xlsx_read import MAIN
 
 
 def specification() -> dict:
@@ -195,21 +191,6 @@ class SixStateMatrixEvidenceTests(TestCase):
             with self.assertRaisesRegex(ValueError, 'Independent'):
                 independent_result(incomplete)
 
-    def test_disposable_report_retains_format_and_exact_caches(self) -> None:
-        """Only the print copy discards formulas, leaving caches and styles intact."""
-        sheet = etree.Element(q('worksheet'))
-        value = etree.SubElement(sheet, q('c'), r='B4', s='2')
-        etree.SubElement(value, q('f')).text = 'A1/3'
-        etree.SubElement(value, q('v')).text = '326.64'
-        quote = etree.SubElement(sheet, q('c'), r='B5', t='str')
-        etree.SubElement(quote, q('f')).text = '"Reviewed"'
-        etree.SubElement(quote, q('v')).text = 'Reviewed'
-        freeze_saved_print_cells(sheet)
-        self.assertIsNone(value.find(q('f')))
-        self.assertIsNone(quote.find(q('f')))
-        self.assertEqual((value.findtext(q('v')), value.get('s')), ('326.64', '2'))
-        self.assertEqual((quote.findtext(f'{q("is")}/{q("t")}'), quote.get('t')), ('Reviewed', 'inlineStr'))
-
     def test_report_gate_refuses_a_bundle_without_native_receipts(self) -> None:
         """An exact candidate and all staged fixtures still require native evidence."""
         with TemporaryDirectory() as directory:
@@ -221,115 +202,6 @@ class SixStateMatrixEvidenceTests(TestCase):
             write_json(bundle / 'spec.json', spec)
             with self.assertRaisesRegex(ValueError, 'Missing audited case ca-single'):
                 checked_matrix(bundle)
-
-    def test_report_publication_keeps_a_concurrent_receipt_and_removes_its_own_output(self) -> None:
-        """A competing receipt must not leave an unmatched report workbook behind."""
-        with TemporaryDirectory() as directory:
-            bundle = Path(directory)
-            candidate, output = bundle / 'candidate.xlsm', bundle / 'release.xlsm'
-            reopened = bundle / 'tx-single' / 'reopened.xlsm'
-            reopened.parent.mkdir()
-            candidate.write_bytes(b'reviewed candidate')
-            reopened.write_bytes(b'audited native save')
-            record = bundle / 'report-workbook.json'
-            verified = ({'candidate_sha256': digest(candidate)},
-                        [{'case': 'tx-single', 'artifact_sha256': {'reopened.xlsm': digest(reopened)}}])
-
-            def competing_receipt(original: Path, source: Path, cleaned: Path, example: str) -> None:
-                """Simulate another completed receipt while the temporary report is verified."""
-                self.assertEqual((original, source, example), (candidate, reopened, 'tx-single'))
-                write_json(record, {'first_report': 'preserved'})
-                cleaned.write_bytes(b'cleaned report')
-
-            with (patch('six_state_release_matrix.checked_matrix', return_value=verified),
-                  patch('six_state_release_matrix.clean_qualified_example', side_effect=competing_receipt)):
-                with self.assertRaises(FileExistsError):
-                    report_workbook(bundle, 'tx-single', output)
-            self.assertFalse(output.exists())
-            self.assertEqual(loads(record.read_bytes()), {'first_report': 'preserved'})
-
-    def test_report_publication_checks_native_bytes_again_before_writing(self) -> None:
-        """Never publish a cleaned workbook if the candidate or audited save changes."""
-        with TemporaryDirectory() as directory:
-            bundle = Path(directory)
-            candidate, output = bundle / 'candidate.xlsm', bundle / 'release.xlsm'
-            reopened = bundle / 'tx-single' / 'reopened.xlsm'
-            reopened.parent.mkdir()
-            for changed in (candidate, reopened):
-                with self.subTest(changed=changed.name):
-                    candidate.write_bytes(b'reviewed candidate')
-                    reopened.write_bytes(b'audited native save')
-                    verified = ({'candidate_sha256': digest(candidate)},
-                                [{'case': 'tx-single', 'artifact_sha256': {'reopened.xlsm': digest(reopened)}}])
-
-                    def changed_input(_candidate: Path, _source: Path, cleaned: Path, _example: str) -> None:
-                        """Change one of the sources after its initial evidence check."""
-                        changed.write_bytes(b'altered source')
-                        cleaned.write_bytes(b'cleaned report')
-
-                    with (patch('six_state_release_matrix.checked_matrix', return_value=verified),
-                          patch('six_state_release_matrix.clean_qualified_example', side_effect=changed_input)):
-                        with self.assertRaisesRegex(ValueError, 'changed during release cleanup'):
-                            report_workbook(bundle, 'tx-single', output)
-                    self.assertFalse(output.exists())
-                    self.assertFalse((bundle / 'report-workbook.json').exists())
-
-    def test_report_preserves_inactive_missouri_presets_and_selection_controls(self) -> None:
-        """A Texas report leaves both editable Missouri scenario presets and their controls intact."""
-        draft = DraftWorkbook()
-        draft.remove(draft.active)
-        for name in (*EDITOR_SHEETS, 'Report_Data'):
-            draft.create_sheet(name)
-        plan = draft['Plan Inputs']
-        plan['B4'], plan['D9'], plan['D10'], plan['E9'], plan['E10'] = 3, 'MO', 'Single', 'MO', 'Joint'
-        plan.protection.sheet = True
-        for address in ('D9', 'B5'):
-            plan[address].protection = Protection(locked=False)
-        choices = DataValidation(type='list', formula1='"MO"')
-        choices.add('D9:E9')
-        plan.add_data_validation(choices)
-        with (
-            TemporaryDirectory() as directory,
-            patch('six_state_release_matrix.audit_package'),
-            patch('six_state_release_matrix.check_native_package'),
-            patch('six_state_release_matrix.vba_identity', return_value='same runner'),
-            patch('six_state_release_matrix.risk_snapshot_digest', return_value='same Texas results'),
-        ):
-            example, released = (Path(directory) / f'{name}.xlsx' for name in ('example', 'released'))
-            draft.save(example)
-            draft.save(released)
-            report_match(example, released)
-
-            for address in ('D9', 'B5'):
-                with self.subTest(locked=address), ZipFile(example) as original:
-                    part = sheet_parts(original)['Plan Inputs']
-                    sheet = etree.fromstring(original.read(part))
-                    cell = sheet.find(f".//{q('c')}[@r='{address}']")
-                    self.assertNotEqual(cell.get('s'), '0')
-                    cell.set('s', '0')
-                    with ZipFile(released, 'w') as changed:
-                        for member in original.infolist():
-                            payload = etree.tostring(sheet) if member.filename == part else original.read(member)
-                            changed.writestr(member, payload)
-                    with self.assertRaisesRegex(ValueError, 'changed the style assignments on Plan Inputs'):
-                        report_match(example, released)
-
-            plan['E10'] = 'Single'
-            draft.save(released)
-            with self.assertRaisesRegex(ValueError, 'changed Plan Inputs'):
-                report_match(example, released)
-            plan['E10'] = 'Joint'
-
-            plan.protection.sheet = False
-            draft.save(released)
-            with self.assertRaisesRegex(ValueError, 'changed the protection or validation on Plan Inputs'):
-                report_match(example, released)
-            plan.protection.sheet = True
-
-            choices.formula1 = '"CA,MO"'
-            draft.save(released)
-            with self.assertRaisesRegex(ValueError, 'changed the protection or validation on Plan Inputs'):
-                report_match(example, released)
 
     def test_comparison_failure_keeps_diagnostic_and_allows_retry(self) -> None:
         """A failed independent command cannot install the successful audit transcript."""

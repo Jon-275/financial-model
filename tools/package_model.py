@@ -14,7 +14,6 @@ from targeting import FIRST_TRIAL, LAST_TRIAL
 import workbook_layout
 import workbook_metadata
 import input_order
-import native_return_precision
 import oregon_combined_credit_path
 import oregon_combined_credit_quote
 import oregon_combined_credit_search
@@ -27,7 +26,6 @@ import input_validation
 import ordered_input_layout
 from irmaa_history import HISTORY_CHECK_ROW
 from workbook_protection import WorksheetProtection
-import missouri_brokerage_intake
 from workbook_plan import read_plan
 import native_risk
 import native_layout
@@ -155,15 +153,6 @@ def main() -> None:
             state_catalog.ORDERED_OREGON_COMMON_CPI_SCHEMA: oregon_sampled_cpi_comparison.AUTOMATIC_SHEET,
             state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA: oregon_sampled_cpi_comparison.AUTOMATIC_SHEET,
         }.get(risk_schema)
-        retirement_source = (
-            risk_schema == state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA
-            and plan['cells'].get('Market_Paths', {}).get(native_return_precision.MARKER_CELL)
-                == native_return_precision.MARKER
-        )
-        missouri_intake = (plan['cells'].get(missouri_brokerage_intake.DETAILS, {})
-                           .get(missouri_brokerage_intake.MARKER_CELL) == missouri_brokerage_intake.VERSION)
-        if missouri_intake and not retirement_source:
-            raise ValueError('Use the shared retirement source for Missouri brokerage intake.')
         private_oregon_annual = kansas_dated_savings or risk_schema in (
             state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA,
             state_catalog.ORDERED_SHARED_OR_KS_TRIAL_SCHEMA,
@@ -232,9 +221,9 @@ def main() -> None:
                 for col in range(1,max(column_index_from_string(coordinate_from_string(a)[0]) for a in edits)+1):
                     w=10 if col<=2 and n not in {'Funding_Calc','Targeting_Calc'} else (27 if n=='Checks' and col==9 or n=='Cash_Flow' and col==12 or n=='Healthcare' and col==20 else 19)
                     if n == 'Risk_Settings' and col <= 3: w = (35, 16, 67)[col - 1]
-                    if not retirement_source and n == sampled_preview and col <= 3:
+                    if n == sampled_preview and col <= 3:
                         w = (40, 24, 24)[col - 1]
-                    if (not retirement_source and n == OREGON_TRIAL_MEDICARE and col <= 5
+                    if (n == OREGON_TRIAL_MEDICARE and col <= 5
                             and risk_schema == state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA):
                         w = (40, 32, 24, 24, 36)[col - 1]
                     E.SubElement(cols,x('col'),min=str(col),max=str(col),width=str(w),customWidth='1')
@@ -332,14 +321,11 @@ def main() -> None:
                                    with_kansas_preview=with_kansas_preview, with_oregon_state_details=ordered_oregon,
                                    oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit,
                                    with_kansas_brokerage=with_kansas_brokerage, with_shared_kansas=with_shared_kansas,
-                                   with_kansas_invested_annual=with_kansas_invested_annual, oregon_ira_editor=editor,
-                                   group_oregon_coverage=retirement_source)
+                                   with_kansas_invested_annual=with_kansas_invested_annual, oregon_ira_editor=editor)
             if n == input_order.SHEET:
                 model_inputs = E.fromstring(changes[sp['Inputs']])
                 ordered_input_layout.apply(root, model_inputs, style_ids, number_formats, active_fill,
-                                           state_details_sheet=oregon_state_details.SHEET if ordered_oregon else None,
-                                           prepared_missouri=retirement_source and not missouri_intake,
-                                           missouri_intake=missouri_intake)
+                                           state_details_sheet=oregon_state_details.SHEET if ordered_oregon else None)
             if n == oregon_state_details.SHEET:
                 report_layout._columns(root, (12, 15, 25, 16, 16, 16, 45, 2, 2))
                 for column in root.find(x('cols'))[7:]:
@@ -352,9 +338,6 @@ def main() -> None:
                 if continuation:
                     last = continuation[-1].visible
                     heights[last] = 41
-                if missouri_intake:
-                    last = 44
-                    heights.update({38: 31, 39: 40, 41: 40})
                 if kansas_dated_savings:
                     last = kansas_dated_savings_workbook.ENTRY_ROWS[-1]
                     heights.update({30: 31, 34: 40, 38: 40})
@@ -367,8 +350,6 @@ def main() -> None:
                 if continuation:
                     heading = continuation[0].visible - 1
                     scope_rows += (f'A{heading}:G{heading}',)
-                if missouri_intake:
-                    scope_rows += ('A38:G38',)
                 if kansas_dated_savings:
                     heading = kansas_dated_savings_workbook.HEADING
                     scope_rows += (f'A{heading}:G{heading}',)
@@ -402,7 +383,7 @@ def main() -> None:
                              with_shared_kansas=with_shared_kansas,
                              with_kansas_invested_annual=with_kansas_invested_annual,
                              bound_oregon_credit=bound_oregon_credit, oregon_ira_editor=editor,
-                             with_missouri_brokerage=missouri_intake, with_kansas_dated_savings=kansas_dated_savings)
+                             with_kansas_dated_savings=kansas_dated_savings)
             workbook_metadata.clear_revision_ids(root)
             changes[part]=pack(root); print(n,len(edits),flush=True)
         changes['xl/styles.xml'] = pack(style_root)
@@ -411,7 +392,7 @@ def main() -> None:
             state_catalog.ORDERED_SHARED_CREDIT_TRIAL_SCHEMA, state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
         )
         workbook_layout.apply_tab_order(wb, app, private_oregon_trial=private_oregon_trial,
-                                        private_oregon_annual=private_oregon_annual and not retirement_source)
+                                        private_oregon_annual=private_oregon_annual)
         report_layout.install_print_names(wb)
         install_dashboard(src, authored, wb, changes, sp['Summary'], ap['Summary'])
         native_package.install(wb, changes, plan.get('native_names', {}),

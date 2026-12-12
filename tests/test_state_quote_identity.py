@@ -1,4 +1,4 @@
-"""The release workbook names its state quote contract once, checks it and records it."""
+"""The shared native Kansas workbook names its state quote contract once, checks it and records it."""
 
 from __future__ import annotations
 
@@ -13,14 +13,14 @@ import model_plan
 import state_quote_slots
 
 ROOT = Path(__file__).resolve().parents[1]
-OPTION = '--test-ordered-six-state-retirement-native-source'
+OPTION = '--test-ordered-five-state-invested-native'
 IDENTITY = f'Tax_Tables!$B${state_quote_slots.IDENTITY_CELL[1:]}'
 
 
 class StateQuoteIdentityTests(TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        """Compile the release source plan once."""
+        """Compile the shared native Kansas plan once."""
         with TemporaryDirectory(prefix='state-quote-identity-') as folder:
             plan = Path(folder) / 'plan.json'
             argv = ['model_plan.py', OPTION, str(ROOT / 'workbook' / 'build-template.xlsx'), str(plan)]

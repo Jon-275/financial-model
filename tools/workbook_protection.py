@@ -6,7 +6,6 @@ from lxml import etree as ET
 from openpyxl.utils.cell import get_column_letter, range_boundaries
 
 import input_order
-import missouri_brokerage_intake
 import oregon_combined_credit_path
 import oregon_combined_credit_quote
 import oregon_combined_credit_search
@@ -35,7 +34,7 @@ def _grid(columns, rows):
 def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = False,
                  with_oregon_ira_credit: bool = False, with_shared_kansas: bool = False,
                  with_kansas_invested_annual: bool = False, bound_oregon_credit: bool = False,
-                 oregon_ira_editor: str | None = None, with_missouri_brokerage: bool = False,
+                 oregon_ira_editor: str | None = None,
                  with_kansas_dated_savings: bool = False) -> set[str]:
     """Return the editable coordinates for a worksheet in this package mode."""
     if name in (oregon_combined_credit_quote.SHEET, oregon_combined_credit_path.QUOTE):
@@ -72,8 +71,6 @@ def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = Fals
             rows.extend(state_catalog.KANSAS_ENTRY_ROWS)
         if with_kansas_invested_annual:
             rows.append(state_catalog.KANSAS_BASIS_ENTRY)
-        if with_missouri_brokerage:
-            rows.extend(missouri_brokerage_intake.ENTRY_ROWS)
         if with_kansas_dated_savings:
             rows.extend(kansas_dated_savings_workbook.ENTRY_ROWS)
         return _grid('DEF', rows)
@@ -176,7 +173,7 @@ class WorksheetProtection:
     def apply(self, name: str, root: ET._Element, *, oregon_hours_only: bool = False,
               with_oregon_ira_credit: bool = False, with_shared_kansas: bool = False,
               with_kansas_invested_annual: bool = False, bound_oregon_credit: bool = False,
-              oregon_ira_editor: str | None = None, with_missouri_brokerage: bool = False,
+              oregon_ira_editor: str | None = None,
               with_kansas_dated_savings: bool = False) -> None:
         """Unlock only approved literal fields and enable sheet protection."""
         data = root.find(X + 'sheetData')
@@ -185,7 +182,6 @@ class WorksheetProtection:
                                with_shared_kansas=with_shared_kansas,
                                with_kansas_invested_annual=with_kansas_invested_annual,
                                bound_oregon_credit=bound_oregon_credit, oregon_ira_editor=oregon_ira_editor,
-                               with_missouri_brokerage=with_missouri_brokerage,
                                with_kansas_dated_savings=with_kansas_dated_savings)
         if entries:
             # Excel treats a merged entry as one field. Unlock every component, including blank cells.

@@ -17,7 +17,6 @@ from zipfile import BadZipFile
 import investment_results
 import input_order
 from ordered_input_reader import OrderedInputWorkbook
-from release_workbook import RETIREMENT_INSTALL_MARKER, RETIREMENT_RECOVERY_MARKER
 import irmaa_history
 import state_catalog
 import state_filing
@@ -1289,10 +1288,6 @@ def read_state_runtime_scenario(raw: Workbook, cached: Workbook, workbook_sha256
 def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool = False,
           max_stress_age: int | None = None, allow_state_pilot: bool = False,
           native_state_runtime: bool = False, allow_state_filing_preview: bool = False) -> Scenario:
-    if ('Risk_Data' in raw.sheetnames
-            and raw['Risk_Data']['Z2'].value == state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA
-            and raw['Risk_Data']['Z12'].value in (RETIREMENT_INSTALL_MARKER, RETIREMENT_RECOVERY_MARKER)):
-        _invalid('Risk_Data!Z2', 'use Run market risk on Summary in desktop Excel for this workbook')
     if input_order.SHEET in raw.sheetnames:
         raw = _ordered_workbook(raw)
         if raw.version == input_order.VERSION and (not allow_state_filing_preview or native_state_runtime):

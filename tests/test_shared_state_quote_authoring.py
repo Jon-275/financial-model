@@ -17,7 +17,6 @@ from openpyxl.workbook import Workbook
 
 from funding_search import detail_column, oregon_columns
 import model_plan
-from shared_cash_native_source import RETIREMENT_SOURCE_ONLY, require_retirement_source_bytes
 from state_quote_slots import jurisdiction_index
 import tax_policy
 
@@ -26,7 +25,7 @@ if TYPE_CHECKING:
 
 
 ROOT = Path(__file__).resolve().parents[1]
-OPTION = '--test-ordered-six-state-retirement-native-source'
+OPTION = '--test-ordered-five-state-invested-native'
 QUOTES = {'AS': ('AS', 'W'), 'AT': ('AT', 'X'), 'ClosingCaLoss': ('BY', 'AG')}
 OREGON_FEDERAL = 'OregonFederal'
 
@@ -65,12 +64,10 @@ class SharedStateQuoteAuthoringTests(TestCase):
                              capture_output=True, text=True, timeout=180)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
-            require_retirement_source_bytes(ready.read_bytes())
             with ZipFile(ready) as archive:
                 self.assertNotIn('xl/vbaProject.bin', archive.namelist())
 
             with closing(load_workbook(ready, read_only=True)) as workbook:
-                self.assertEqual(workbook['Market_Paths']['AL3'].value, RETIREMENT_SOURCE_ONLY)
                 for prefix in ('', 'Trial_'):
                     with self.subTest(route=prefix or 'base'):
                         self.assert_selected_quote(workbook, prefix)

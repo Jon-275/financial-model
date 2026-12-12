@@ -259,7 +259,7 @@ def release_compile() -> tuple[list[tuple[str, str, int]], list[dict[str, str]]]
 
     root = Path(__file__).resolve().parents[1]
     with TemporaryDirectory(prefix='state-quote-limits-') as folder:
-        argv = ['model_plan.py', '--test-ordered-six-state-retirement-native-source',
+        argv = ['model_plan.py', '--test-ordered-state-catalog-runtime',
                 str(root / 'workbook' / 'build-template.xlsx'), str(Path(folder) / 'plan.json')]
         with (patch.object(sys, 'argv', argv), patch.object(state_quote_slots, 'check_formula_limits', record),
               patch.object(tax_policy, '_table_quote', kept)):

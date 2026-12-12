@@ -19,7 +19,7 @@ from native_capture_layout import (
     FUNDING_RECORD_COLUMN, FUNDING_YEAR_WIDTH, TRIAL_ANNUAL_FIRST, TRIAL_RECORD_COLUMN,
 )
 import input_order
-from release_workbook import approved_workbook_receipt, require_retirement_release_identity
+from release_workbook import approved_workbook_receipt
 from workbook_privacy import audit_fixture, audit_package
 
 
@@ -456,79 +456,6 @@ def audit_sample_workbook(path: Path, *, california_candidate: bool = False, flo
         return risk_snapshot_digest(workbook)
 
 
-def audit_retirement_workbook(path: Path, source_sha256: str, example: str) -> str:
-    """Audit the reopened, fully captured fictional six-state release workbook."""
-    from release_workbook import RETIREMENT_INSTALL_MARKER, RETIREMENT_RECOVERY_MARKER
-    from state_catalog import ORDERED_OREGON_COMMON_MEDICARE_SCHEMA
-
-    require_retirement_release_identity(source_sha256, example)
-    check_release_package(path, retirement_source_sha256=source_sha256)
-    check_native_package(path)
-    audit_package(path)
-    with Workbook(path) as workbook:
-        plan, inputs, settings, results, market = (
-            workbook[name] for name in ('Plan Inputs', 'Inputs', 'Risk_Settings', 'Risk_Data', 'Market_Paths')
-        )
-        state, profile = example.split('-')
-        slot = plan['B4'].value
-        if type(slot) is not int or slot not in (1, 2, 3):
-            raise ValueError('The fictional six-state example needs a selected scenario.')
-        column = 'DEF'[slot - 1]
-        route = (('B4', slot), ('B136', state.upper()), ('B137', profile.title()))
-        literal_controls = ((plan, 'B4', slot), (plan, input_order.ENTRIES[f'{column}136'], state.upper()),
-                            (plan, input_order.ENTRIES[f'{column}137'], profile.title()))
-        writer = results['Z12']
-        if writer.formula is not None or writer.value not in (RETIREMENT_INSTALL_MARKER, RETIREMENT_RECOVERY_MARKER):
-            raise ValueError('Risk_Data!Z12 differs from the registered six-state release.')
-        registration = (
-            ('Z2', ORDERED_OREGON_COMMON_MEDICARE_SCHEMA), ('Z4', 'Excel 1.0'),
-            ('Z6', 'complete'), ('Z10', 1000), ('Z11', 2026),
-            ('Z13', source_sha256),
-            ('Z15', 'retirement-risk-six-state-retirement-report-v1'),
-        )
-        literals = (*literal_controls, (settings, 'B29', 1000), (settings, 'B30', 2026),
-                    *((results, address, value) for address, value in registration))
-        for sheet, address, expected in literals:
-            cell = sheet[address]
-            if cell.formula is not None or type(cell.value) is not type(expected) or cell.value != expected:
-                raise ValueError(f'{sheet.title}!{address} differs from the registered six-state release.')
-        for address, expected in route:
-            if inputs[address].value != expected:
-                raise ValueError(f'Inputs!{address} differs from the selected fictional example.')
-        for sheet, address, expected in (
-            (results, 'Z1', 'current'), (results, 'Z5', 'current'), (results, 'AB3', 2033),
-            (results, 'AA5', True), (results, 'AA6', True), (market, 'AL3', 'OK'),
-        ):
-            cell = sheet[address]
-            if not cell.formula or type(cell.value) is not type(expected) or cell.value != expected:
-                raise ValueError(f'{sheet.title}!{address} does not show the current completed six-state batch.')
-        stamp, saved, current = results['Z7'], results['Z8'], market['BB3']
-        if (stamp.formula is not None or type(stamp.value) not in (int, float) or not 0 < stamp.value < 2958466
-                or saved.formula is not None or not isinstance(saved.value, str) or not 1 <= len(saved.value) <= 32767
-                or not current.formula or saved.value != current.value):
-            raise ValueError('The saved six-state results must match the live assumptions and carry a run date.')
-        calendar = [plan[input_order.ENTRIES[address]] for address in (f'{column}8', f'{column}53', 'B130')]
-        if any(cell.formula is not None or cell.data_type != 'n' or type(cell.value) is not int for cell in calendar):
-            raise ValueError('The fictional six-state plan needs literal ages and an opening year.')
-        _audit_saved_batch(workbook, saved.value, *(cell.value for cell in calendar))
-        return risk_snapshot_digest(workbook)
-
-
-def audit_retirement_candidate(path: Path, source_sha256: str, example: str) -> int:
-    """Print the reviewed artifact and saved-batch digests for release registration."""
-    try:
-        risk = audit_retirement_workbook(path, source_sha256, example)
-        release = sha256(path.read_bytes()).hexdigest()
-    except (AssertionError, BadZipFile, ElementTree.ParseError, IndexError, KeyError, OSError, ValueError):
-        print('The six-state candidate failed the fictional release audit.', file=sys.stderr)
-        return 1
-    print(f'EXAMPLE_RISK_SHA256 {risk}')
-    print(f'RELEASE_SHA256 {release}')
-    print(f'RETIREMENT_SOURCE_SHA256 {source_sha256}')
-    print(f'RETIREMENT_EXAMPLE {example}')
-    return 0
-
-
 def audit_candidate_file(path: Path, *, florida_candidate: bool = False, state_filing_candidate: bool = False,
                          state_catalog_candidate: bool = False) -> int:
     """Print digests for an audited fictional candidate or a redacted error."""
@@ -552,13 +479,10 @@ def audit_candidate_file(path: Path, *, florida_candidate: bool = False, state_f
 def check_sample_workbook(path: Path) -> None:
     """Check the approved package, privacy and the exact saved risk batch."""
     receipt = approved_workbook_receipt(path)
-    if receipt.retirement_source_sha256 is not None and receipt.retirement_example is not None:
-        risk = audit_retirement_workbook(path, receipt.retirement_source_sha256, receipt.retirement_example)
-    else:
-        risk = audit_sample_workbook(path, california_candidate=receipt.state_policy_preflight,
-                                     florida_candidate=receipt.multi_state_preflight,
-                                     state_filing_candidate=receipt.state_filing_preflight,
-                                     state_catalog_candidate=receipt.state_catalog_preflight)
+    risk = audit_sample_workbook(path, california_candidate=receipt.state_policy_preflight,
+                                 florida_candidate=receipt.multi_state_preflight,
+                                 state_filing_candidate=receipt.state_filing_preflight,
+                                 state_catalog_candidate=receipt.state_catalog_preflight)
     if risk != receipt.risk_sha256:
         raise ValueError('The saved trial and funding results differ from the verified fictional example.')
 
@@ -616,18 +540,7 @@ if __name__ == '__main__':
                       help='Audit a fictional Single Florida v5 candidate and print its digests.')
     mode.add_argument('--state-catalog-candidate', type=Path, metavar='WORKBOOK',
                       help='Audit the fictional Single Texas v6 candidate and print its digests.')
-    mode.add_argument('--six-state-candidate', type=Path, metavar='WORKBOOK',
-                      help='Audit the qualified six-state example and print its registration digests.')
-    parser.add_argument('--retirement-source-sha256', help='Exact assembled source SHA-256 of the reviewed runner.')
-    parser.add_argument('--retirement-example', help='Qualified example case key, such as tx-single.')
     args = parser.parse_args()
-    if args.six_state_candidate is not None:
-        if args.retirement_source_sha256 is None or args.retirement_example is None:
-            parser.error('The six-state candidate needs its source SHA-256 and qualified case key.')
-        raise SystemExit(audit_retirement_candidate(args.six_state_candidate, args.retirement_source_sha256,
-                                                    args.retirement_example))
-    if args.retirement_source_sha256 is not None or args.retirement_example is not None:
-        parser.error('Retirement registration options require --six-state-candidate.')
     if args.california_candidate is not None:
         raise SystemExit(audit_candidate_file(args.california_candidate))
     if args.florida_candidate is not None:
