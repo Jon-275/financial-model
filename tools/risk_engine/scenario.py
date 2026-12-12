@@ -1282,8 +1282,6 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
           native_state_runtime: bool = False, allow_state_filing_preview: bool = False) -> Scenario:
     if input_order.SHEET in raw.sheetnames:
         raw = _ordered_workbook(raw)
-        if raw.version == input_order.VERSION and (not allow_state_filing_preview or native_state_runtime):
-            _invalid(input_order.SHEET, 'the ordered Inputs preview cannot produce a market run')
         if raw.version == input_order.NATIVE_VERSION and (allow_state_filing_preview or not _has_state_runtime_schema(raw)):
             _invalid(input_order.SHEET, 'use the native market route for this ordered workbook')
     # Stable model headers guard fixed-coordinate reads against moved or replaced sheets.

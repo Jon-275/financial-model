@@ -105,7 +105,6 @@ def main() -> None:
                     overlay[n]={c.get('r'):c for c in read(revised,p).iter(x('c'))}
         with_state_policy = f'B{WORKBOOK_JURISDICTION_ROW}' in plan['cells'].get('Inputs', {})
         state_schema = plan['cells'].get('Tax_Tables', {}).get(WORKBOOK_STATE_POLICY_SCHEMA_CELL)
-        editor = plan['cells']['Inputs'].get(input_order.MARKER)
         with_state_catalog = state_schema == state_catalog.WORKBOOK_SCHEMA
         with_multi_state_policy = state_schema == MULTI_STATE_WORKBOOK_SCHEMA or with_state_catalog
         with_state_filing = (plan['cells'].get('Tax_Tables', {}).get(WORKBOOK_FILING_SCHEMA_CELL)
@@ -234,8 +233,7 @@ def main() -> None:
         workbook_layout.apply_tab_order(wb, app)
         report_layout.install_print_names(wb)
         install_dashboard(src, authored, wb, changes, sp['Summary'], ap['Summary'])
-        native_package.install(wb, changes, plan.get('native_names', {}),
-                               with_buttons=editor != input_order.VERSION)
+        native_package.install(wb, changes, plan.get('native_names', {}))
         # Keep the native conversion charts below the comparison controls.
         part = 'xl/drawings/drawing2.xml'
         drawing = read(src, part)

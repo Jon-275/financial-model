@@ -99,14 +99,14 @@ To build a Florida v4 candidate, follow the [state-policy build and comparison](
 
 ## Verify ordered inputs
 
-Build the macro-free preview from the fictional template to test the layout and
-base projection. Use the [ordered workbook build](#build-the-workbook) for
-native runner checks.
+Build the release workbook, without its macros, from the fictional template to
+test the Plan Inputs layout and base projection. Use the
+[ordered workbook build](#build-the-workbook) for native runner checks.
 
 ```sh
 mkdir -p scratch
 build_dir=$(mktemp -d scratch/ordered-inputs.XXXXXXXX)
-python3 tools/model_plan.py --test-ordered-inputs workbook/build-template.xlsx "$build_dir/plan.json"
+python3 tools/model_plan.py --test-ordered-state-catalog-runtime workbook/build-template.xlsx "$build_dir/plan.json"
 python3 tools/author_model.py "$build_dir/plan.json" "$build_dir/authored.xlsx"
 python3 tools/package_model.py workbook/build-template.xlsx "$build_dir/plan.json" "$build_dir/authored.xlsx" "$build_dir/ordered.xlsx"
 PYTHONPATH=tools python3 tests/ordered_inputs_acceptance.py "$build_dir/ordered.xlsx"
