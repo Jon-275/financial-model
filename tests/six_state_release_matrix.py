@@ -7,6 +7,7 @@ from math import isfinite
 from pathlib import Path
 import re
 from shutil import copyfile
+import sys
 from subprocess import Popen, PIPE, STDOUT
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from zipfile import ZipFile
@@ -150,8 +151,8 @@ def shared_household_cells(book: Workbook, slot: int) -> dict[tuple[str, str], t
     return cells
 
 
-def _ordinary_controls(profile: str, column: str) -> dict[str, dict[str, int | float | None]]:
-    """Pin common workbook controls. The independent audit must verify owner and state facts."""
+def _ordinary_controls(profile: str, column: str, seed: int = 2026) -> dict[str, dict[str, int | float | None]]:
+    """Pin common workbook controls and the market seed. The independent audit must verify owner and state facts."""
     household = {
         8: 62, 10: 67, 13: .03, 14: .02, 15: 1, 16: 2, 28: 1, 29: 2015, 31: 0, 34: 0,
         38: 12000, 39: 2030, 40: 5, 41: .04, 45: 68, 46: 0, 47: 0, 48: 1, 52: 0,
@@ -188,7 +189,7 @@ def _ordinary_controls(profile: str, column: str) -> dict[str, dict[str, int | f
         'Risk_Settings': {
             'B5': 5, 'B6': .8, 'B7': .15, 'B8': .3, 'B9': 1,
             **{f'B{row}': value for row, value in enumerate(SHARED_STRESS_RETURNS, 14)},
-            'B29': PAIRS, 'B30': 2026, 'B31': 1, 'B32': 1, 'B33': .015,
+            'B29': PAIRS, 'B30': seed, 'B31': 1, 'B32': 1, 'B33': .015,
             'B34': .5, 'B35': -.02, 'B36': .1,
         },
     }
@@ -203,7 +204,7 @@ def verify_shared_households(bundle: Path, spec: dict) -> None:
         slot = spec['cases'][name]['slot']
         column = 'DEF'[slot - 1]
         with Workbook(bundle / name / 'input.xlsm') as book:
-            for sheet, expectations in _ordinary_controls(profile, column).items():
+            for sheet, expectations in _ordinary_controls(profile, column, spec['seed']).items():
                 for address, expected in expectations.items():
                     cell = book[sheet][address]
                     valid = (cell.value in (None, '') if expected is None
@@ -269,6 +270,19 @@ def candidate_and_spec(bundle: Path) -> tuple[Path, dict]:
     if digest(candidate) != spec['candidate_sha256']:
         raise ValueError('The bundle candidate differs from its reviewed input.')
     return candidate, spec
+
+
+def ordinary_spec(candidate: Path, seed: int = 2026, slot: int = 3) -> dict:
+    """Write the 12 ordinary shared-state cases, each checked by shared_state_verify.py."""
+    verifier = Path(__file__).resolve().with_name('shared_state_verify.py')
+    cases = {}
+    for name in CASES:
+        state, profile = case_route(name)
+        cases[name] = {'slot': slot, 'overrides': _ordinary_controls(profile, 'DEF'[slot - 1], seed),
+                       'verify': [sys.executable, '-u', str(verifier), '{input}', '{saved}', state, profile]}
+    spec = {'candidate_sha256': digest(candidate), 'seed': seed, 'fixture_mode': SHARED_FIXTURE_MODE, 'cases': cases}
+    validate_spec(spec)
+    return spec
 
 
 def stage(candidate: Path, spec_file: Path, bundle: Path) -> None:
@@ -578,6 +592,9 @@ def main() -> None:
     """Run a single stage, native evidence audit or matrix check."""
     parser = ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
+    write = sub.add_parser('spec', help='Write the 12 ordinary shared-state cases for a candidate')
+    write.add_argument('candidate', type=Path)
+    write.add_argument('spec', type=Path)
     prepare = sub.add_parser('stage')
     prepare.add_argument('candidate', type=Path)
     prepare.add_argument('spec', type=Path)
@@ -591,7 +608,9 @@ def main() -> None:
     matrix = sub.add_parser('verify-matrix')
     matrix.add_argument('bundle', type=Path)
     args = parser.parse_args()
-    if args.command == 'stage':
+    if args.command == 'spec':
+        write_json(args.spec, ordinary_spec(args.candidate))
+    elif args.command == 'stage':
         stage(args.candidate, args.spec, args.bundle)
     elif args.command == 'ready':
         fixture, spec = verified_fixture(args.bundle, args.case)

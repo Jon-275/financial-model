@@ -446,8 +446,8 @@ def verify_calculated(path, settings, context):
 
 def bootstrap(source: Path, destination: Path, executable: str, timeout: int,
               *, multi_state_candidate: bool = False, state_filing_candidate: bool = False,
-              state_catalog_candidate: bool = False) -> None:
-    """Build independent results for one guarded workbook layout."""
+              state_catalog_candidate: bool = False, tape: MarketTapeReceipt | None = None) -> None:
+    """Build independent results for one guarded workbook layout, fingerprinting its tapes if asked."""
     source, destination = Path(source), Path(destination)
     if destination.exists() or source.resolve() == destination.resolve():
         raise ValueError('Use a new output path for the release workbook.')
@@ -482,7 +482,7 @@ def bootstrap(source: Path, destination: Path, executable: str, timeout: int,
         model = NativeAnnualModel(read(calendar))
         reconciled = reconcile(model, model.run(model.baseline_returns, audit=True))
         print(f'Checked {reconciled["values_compared"]:,} annual amounts against the workbook.', flush=True)
-        changes = build_captures(model, settings, end_age, context, to_excel(datetime.now(), epoch))
+        changes = build_captures(model, settings, end_age, context, to_excel(datetime.now(), epoch), tape=tape)
         filled = work / 'captured.xlsx'
         write_values(source, filled, changes, shared_strings=(context,))
         cache_input = work / 'cache-input.xlsx'

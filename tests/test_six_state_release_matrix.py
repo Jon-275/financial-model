@@ -16,8 +16,9 @@ from materialize_six_state_release_spec import PATHS, TEMPLATE, materialize, por
 from materialize_six_state_release_spec import main as materialize_cli
 from prepare_report_print import report_tax_scope
 from six_state_release_matrix import (
-    CASES, EDITOR_SHEETS, checked_matrix, digest, equal_package, independent_result, observations, run_comparison,
-    validate_spec, verify_workbook_contents, worksheet_formulas, write_json,
+    CASES, EDITOR_SHEETS, SHARED_FIXTURE_MODE, _ordinary_controls, case_route, checked_matrix, digest, equal_package,
+    independent_result, observations, ordinary_spec, run_comparison, validate_spec, verify_workbook_contents,
+    worksheet_formulas, write_json,
 )
 from xlsx_read import MAIN
 
@@ -101,6 +102,29 @@ class SixStateMatrixEvidenceTests(TestCase):
                     self.assertIn('reviewed candidate SHA-256', errors.getvalue())
                     self.assertEqual(existing.read_bytes(), original)
                     self.assertFalse(missing.exists())
+
+    def test_ordinary_spec_checks_each_case_with_the_shared_verifier(self) -> None:
+        """Pin the candidate, the ordinary household of each profile and the verifier's case."""
+        with TemporaryDirectory() as temporary:
+            candidate = Path(temporary) / 'candidate.xlsm'
+            candidate.write_bytes(b'reviewed release')
+            spec = ordinary_spec(candidate)
+            self.assertEqual((spec['candidate_sha256'], spec['seed'], spec['fixture_mode']),
+                             (digest(candidate), 2026, SHARED_FIXTURE_MODE))
+        for name, case in spec['cases'].items():
+            state, profile = case_route(name)
+            self.assertEqual(case['overrides'], _ordinary_controls(profile, 'F'))
+            self.assertEqual(Path(case['verify'][2]).name, 'shared_state_verify.py')
+            self.assertEqual(case['verify'][3:], ['{input}', '{saved}', state, profile])
+
+    def test_ordinary_spec_pins_the_requested_seed(self) -> None:
+        """Another seed is written to both the spec and every case's market setting."""
+        with TemporaryDirectory() as temporary:
+            candidate = Path(temporary) / 'candidate.xlsm'
+            candidate.write_bytes(b'reviewed release')
+            spec = ordinary_spec(candidate, seed=7)
+        self.assertEqual(spec['seed'], 7)
+        self.assertEqual({case['overrides']['Risk_Settings']['B30'] for case in spec['cases'].values()}, {7})
 
     def test_requires_all_twelve_and_literal_slots(self) -> None:
         """Reject a missing profile or a Boolean masquerading as a scenario."""
