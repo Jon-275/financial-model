@@ -1,4 +1,4 @@
-"""Check the recorded CA, FL, TX and KS baseline and the rules that protect it."""
+"""Check the recorded six-state baseline (CA, FL, TX, KS, OR, MO) and the rules that protect it."""
 
 from __future__ import annotations
 
@@ -17,14 +17,14 @@ import shared_state_baseline as baseline
 
 # Pinned so that any change to a recorded file shows in review. Recording a new baseline
 # means deleting the old file and changing this value in the same reviewed change.
-MANIFEST = 'ac0f513055a16b031fe0ea3cb02385bd11c5a91c1871be985d8d638473114377'
+MANIFEST = '793e833c38f073ae6485e16f98b2a6d6aea66eca3c57167a853bac78feb09fb6'
 
 
 class BaselineRecordTests(TestCase):
     """Keep the stored figures complete, pinned and impossible to overwrite by accident."""
 
     def test_every_case_is_recorded_and_the_manifest_is_pinned(self) -> None:
-        """All eight cases exist and their bytes match the reviewed manifest."""
+        """All twelve cases exist and their bytes match the reviewed manifest."""
         for case in baseline.CASES:
             self.assertTrue(baseline.path(case).is_file(), case.name)
         self.assertEqual(baseline.manifest(), MANIFEST)
@@ -40,12 +40,14 @@ class BaselineRecordTests(TestCase):
             self.assertEqual(set(record['sheets']), set(baseline.SHEETS))
 
     def test_released_full_horizon_cases_cover_every_year(self) -> None:
-        """CA, FL and TX record 43 or more annual rows; Kansas keeps its released short horizon."""
+        """Each case records its plan's years: 40 or more, Oregon's 36 (ages 63 to 98), Kansas's short horizon."""
         for case in baseline.CASES:
             years = [address for address in baseline.read(case)['Projection']
                      if address.startswith('A') and address[1:].isdigit() and int(address[1:]) >= 6]
             if case.state == 'KS':
                 self.assertLess(len(years), 10, case.name)
+            elif case.state == 'OR':
+                self.assertEqual(len(years), 36, case.name)
             else:
                 self.assertGreaterEqual(len(years), 40, case.name)
 
@@ -157,7 +159,7 @@ class RecalculatedBaselineTests(TestCase):
     """Rebuild the release source from this checkout and compare every recorded figure."""
 
     def test_this_checkout_reproduces_every_recorded_figure(self) -> None:
-        """Every CA, FL, TX and KS annual figure matches the recorded baseline."""
+        """Every annual figure of the six states matches the recorded baseline."""
         captured = baseline.capture_all(baseline.CASES)
         for case in baseline.CASES:
             with self.subTest(case=case.name):

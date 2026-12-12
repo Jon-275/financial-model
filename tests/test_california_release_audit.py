@@ -218,10 +218,17 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
             ReleaseWorkbookReceipt('saved-risk-digest', True, multi_state_preflight=True)
 
     def test_exact_texas_release_receipt(self) -> None:
-        """Pin the separately verified Texas workbook and saved market digest."""
-        receipt = APPROVED_WORKBOOKS['8607700f2d45a42551abcd093f69008b7b659dcb5ce807dd8a3ba83ca292740b']
-        self.assertEqual(receipt.risk_sha256, '2a0a824a4d11dee893ac537de026717ab0002d0e292b75392a6ed3408ae6cdf4')
+        """Approve only the tracked release workbook, with its saved market digest and catalog runner."""
+        release = sha256((ROOT / 'workbook/retirement-model.xlsm').read_bytes()).hexdigest()
+        self.assertEqual(release, '8cefefcdbbf6842844e8f4d77728ba021509706a805b123f94579de2e8a22086')
+        self.assertEqual(list(APPROVED_WORKBOOKS), [release])
+        receipt = APPROVED_WORKBOOKS[release]
+        self.assertEqual(receipt.risk_sha256, '605c574a240555178cc6ce676b6b3f6264ce076b6e1f9ba31b597b4f536d91cd')
         self.assertTrue(receipt.state_catalog_preflight)
+        # The earlier Texas workbook and the v1.6.0 download are no longer approved.
+        for old in ('8607700f2d45a42551abcd093f69008b7b659dcb5ce807dd8a3ba83ca292740b',
+                    'e474699f1b745fc4a56700aeaa5984b5e5e2001101abe2c8e82ef8fbe71fdd00'):
+            self.assertNotIn(old, APPROVED_WORKBOOKS)
         with self.assertRaisesRegex(ValueError, 'one workbook runner'):
             ReleaseWorkbookReceipt('saved-risk-digest', False, state_filing_preflight=True, state_catalog_preflight=True)
 
@@ -371,7 +378,8 @@ else:
             tool.chmod(0o700)
             env = dict(os.environ, PYTHON_BIN=str(tool), BUILD_PYTHON=sys.executable, BUILD_DRIVER=str(driver),
                        BUILD_COMMANDS=str(log))
-            for candidate, reject in ((False, False), (True, False), (True, True)):
+            # With no flag the build is the release: the plain six-state engine and its catalog runner.
+            for candidate, reject in ((False, False), (False, True), (True, False), (True, True)):
                 with self.subTest(candidate=candidate, reject=reject):
                     env['FAIL_CANDIDATE_AUDIT'] = '1' if reject else '0'
                     options = ['--california-candidate'] if candidate else []
@@ -384,7 +392,11 @@ else:
                     self.assertEqual(result.returncode, int(reject), result.stderr)
                     self.assertEqual(output.exists(), not reject)
                     commands = log.read_text(encoding='utf-8').splitlines()
-                    self.assertEqual(commands[0].strip(), 'model_plan.py' + (' --test-california-policy' if candidate else ''))
-                    package = 'package_macro.py' + (' --state-policy-preflight' if candidate else '')
+                    self.assertEqual(commands[0].strip(), 'model_plan.py ' + (
+                        '--test-california-policy' if candidate else '--test-ordered-state-catalog-runtime'))
+                    package = 'package_macro.py ' + ('--state-policy-preflight' if candidate else '--release')
                     self.assertIn(package, (line.strip() for line in commands))
-                    self.assertEqual('check_workbook_commit.py --california-candidate' in commands, candidate)
+                    audit = '--california-candidate' if candidate else '--state-catalog-candidate'
+                    self.assertIn(f'check_workbook_commit.py {audit}', commands)
+                    if not candidate:
+                        self.assertIn('native_bootstrap.py --soffice --test-state-catalog-runtime', commands)

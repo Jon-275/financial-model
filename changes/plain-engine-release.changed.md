@@ -1,0 +1,5 @@
+The release is now the plain six-state engine. `build_model.sh` with no option, `package_macro.py --release`, the release receipt and the tracked-workbook audit all build or check `model_plan --test-ordered-state-catalog-runtime` with the state catalog runner, and `workbook/retirement-model.xlsm` is rebuilt from it. The recorded six-state figures in `tests/golden/shared_state_v170` now cover California, Florida, Texas, Kansas, Oregon and Missouri, captured from that engine. The older preview workbooks' trial gates are no longer accepted.
+
+A new Release workbook CI job checks the tracked release workbook on every full and integration run: the tracked-file audit and receipt, release acceptance, the embedded runner, the matrix commands, protection and saved market paths, the Calc trial, funding, state, filing, readiness and spending reconciliations, the representative scenarios, and the six-state figure baseline.
+
+The synthetic "no state tax" test setup now zeroes each state's bracket and surtax rates in the shared state table, which the plain engine reads, instead of the older California rate cells.

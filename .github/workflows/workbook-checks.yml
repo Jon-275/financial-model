@@ -80,7 +80,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             printf '%s\n' 'route=full' >> "$GITHUB_OUTPUT"
           elif [[ "$GITHUB_BASE_REF" == integration/* ]]; then
-            # Integration PRs run three core jobs; the integration-to-main PR runs all 22.
+            # Integration PRs run four core jobs; the integration-to-main PR runs all 23.
             printf '%s\n' 'route=integration' >> "$GITHUB_OUTPUT"
           else
             old_workflow=$(git rev-parse "$PR_BASE_SHA:.github/workflows/workbook-checks.yml")
@@ -777,6 +777,157 @@ jobs:
       - name: Compare the four ordered state choices in Calc
         run: python -m unittest discover -s tests -p 'test_risk_ordered_state_catalog_preflight.py'
 
+  release_workbook:
+    needs: scope
+    if: ${{ contains(fromJSON('["full", "integration"]'), needs.scope.outputs.route) }}
+    name: Release workbook
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      RELEASE_WORKBOOK: workbook/retirement-model.xlsm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.tested_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Check the tracked workbook and its release receipt
+        run: python tools/check_workbook_commit.py --tracked
+      - name: Check the release workbook
+        run: python tests/model_acceptance.py --release "$RELEASE_WORKBOOK"
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/requirements.txt
+      - name: Verify the embedded runner matches its published source
+        run: python -c 'import os; from package_macro import verify_released_project; verify_released_project(os.environ["RELEASE_WORKBOOK"])'
+      - name: Check the matrix commands on the release workbook
+        shell: bash
+        run: |
+          PYTHONPATH=tools:tests python - <<'PY'
+          from hashlib import file_digest
+          import json
+          from pathlib import Path
+          import subprocess
+          import sys
+          from tempfile import TemporaryDirectory
+          from zipfile import ZipFile
+          from openpyxl import Workbook, load_workbook
+          from six_state_release_matrix import _ordinary_controls, verify_shared_households
+
+          command = [sys.executable, 'tests/six_state_release_matrix.py']
+          candidate = Path('workbook/retirement-model.xlsm')
+          with candidate.open('rb') as file:
+              candidate_hash = file_digest(file, 'sha256').hexdigest()
+          cases = {
+              f'{state}-{filing}': {'slot': 3, 'overrides': {}, 'verify': ['unused-verifier', '{saved}']}
+              for state in ('ca', 'fl', 'ks', 'mo', 'or', 'tx') for filing in ('single', 'joint')
+          }
+          with TemporaryDirectory() as temporary:
+              root = Path(temporary)
+              spec, bundle = root / 'spec.json', root / 'bundle'
+              spec.write_text(json.dumps({'candidate_sha256': candidate_hash, 'seed': 2026, 'cases': cases}),
+                              encoding='utf-8')
+              subprocess.run([*command, 'stage', candidate, spec, bundle], check=True)
+              ready = [*command, 'ready', bundle, 'tx-single']
+              result = subprocess.run(ready, capture_output=True, text=True, check=True)
+              fixture = bundle / 'tx-single' / 'input.xlsm'
+              with fixture.open('rb') as file:
+                  staged_hash = file_digest(file, 'sha256').hexdigest()
+              if result.stdout.strip() != f'TX Single 3 2026 {staged_hash}':
+                  raise SystemExit('The matrix CLI did not identify the exact staged case.')
+              with ZipFile(fixture, 'a') as archive:
+                  archive.writestr('workbook-ci-tamper.txt', 'Altered after staging')
+              rejected = subprocess.run(ready, capture_output=True, text=True)
+              if rejected.returncode == 0 or 'differs from the approved candidate' not in rejected.stderr:
+                  raise SystemExit('The matrix CLI did not reject a changed staged package.')
+
+              shared = root / 'shared'
+              for name in cases:
+                  folder = shared / name
+                  folder.mkdir(parents=True)
+                  workbook = Workbook()
+                  workbook.remove(workbook.active)
+                  profile = 'Joint' if name.endswith('-joint') else 'Single'
+                  for title, controls in _ordinary_controls(profile, 'F').items():
+                      sheet = workbook.create_sheet(title)
+                      for address, value in controls.items():
+                          sheet[address] = value
+                  workbook.create_sheet('Risk_Trials')['B3'] = 0
+                  workbook.save(folder / 'input.xlsm')
+                  workbook.close()
+              verify_shared_households(shared, {'cases': cases})
+              changed = shared / 'ca-single' / 'input.xlsm'
+              workbook = load_workbook(changed)
+              if workbook['Risk_Settings']['B33'].value != .015:
+                  raise SystemExit('The approved inflation volatility is 1.5%.')
+              workbook['Risk_Settings']['B33'] = '=0.015'
+              workbook.save(changed)
+              workbook.close()
+              try:
+                  verify_shared_households(shared, {'cases': cases})
+              except ValueError as error:
+                  if 'ca-single: Risk_Settings!B33 differs from the approved ordinary matrix' not in str(error):
+                      raise
+              else:
+                  raise SystemExit('Shared qualification accepted a formula in a frozen literal control.')
+          PY
+      - name: Check protection and saved market paths
+        run: |
+          python tests/workbook_protection_acceptance.py "$RELEASE_WORKBOOK"
+          python tests/native_capture_acceptance.py "$RELEASE_WORKBOOK" --codes pairs
+      - name: Install LibreOffice Calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Recalculate fixed, flexible and stress trials in Calc
+        run: python tests/native_capture_acceptance.py "$RELEASE_WORKBOOK" --codes 1,1001,2205
+      - name: Recalculate each state's payroll charges in Calc
+        env:
+          R1_RECALCULATE: '1'
+        run: python -m unittest discover -s tests -p 'test_state_payroll.py'
+      - name: Reconcile funding controls and balances in Calc
+        run: |
+          python tests/native_flexible_policy_acceptance.py "$RELEASE_WORKBOOK"
+          python tests/native_closing_acceptance.py "$RELEASE_WORKBOOK" --detailed-status
+      - name: Reconcile state, filing, readiness and spending in Calc
+        run: |
+          python tests/state_filing_preview_acceptance.py "$RELEASE_WORKBOOK" --runtime
+          python tests/survivor_floor_acceptance.py "$RELEASE_WORKBOOK"
+          python tests/phase_readiness_acceptance.py "$RELEASE_WORKBOOK"
+          python tests/aca_inflation_acceptance.py "$RELEASE_WORKBOOK"
+          python tests/one_time_expense_acceptance.py "$RELEASE_WORKBOOK"
+      - name: Recalculate representative scenarios
+        run: |
+          workbook="$RELEASE_WORKBOOK"
+          python tests/xlsx_acceptance.py "$workbook" tests/phase2-fixtures.json --compact --ledger \
+            --case full_horizon_to125_dashboard \
+            --case late_shortfall_reaches_dashboard \
+            --case report_explains_missing_retirement_age \
+            --case invalid_age126 \
+            --case targeting_aca_cliff_preserves_earliest_fundable_branch \
+            --case wage_growth_includes_inflation_and_stops_at_retirement \
+            --case hsa_uses_its_own_mix_in_both_stages \
+            --case working_year_cost_uses_roth_ira_basis \
+            --case partial_roth_basis_leaves_visible_spending_obligation \
+            --case unpaid_spending_rolls_forward_without_double_counting \
+            --case later_cash_repays_prior_spending_before_deposits \
+            --case confirmed_qualified_workplace_roth_available_while_working
+          python tests/xlsx_acceptance.py "$workbook" tests/phase2-fixtures.json --compact --ledger \
+            --case legacy_medical_surcharge_allows_negative_joint_magi \
+            --case legacy_medical_surcharge_allows_negative_single_magi \
+            --case complete_brokerage_liquidation_removes_its_cost_basis \
+            --case partial_brokerage_sale_retains_only_its_share_of_investment_income \
+            --case liquidated_brokerage_reopens_with_only_the_new_deposit_basis \
+            --case unsold_brokerage_retains_income_and_new_deposits \
+            --case social_security_does_not_fall_after_claim_during_deflation \
+            --case existing_social_security_benefit_keeps_its_opening_level
+          python tests/xlsx_acceptance.py "$workbook" tests/phase3-fixtures.json --compact --ledger
+      - name: Check the scenario selector
+        run: |
+          python tests/xlsx_acceptance.py "$RELEASE_WORKBOOK" tests/phase2-fixtures.json --compact --ledger --jobs 1 \
+            --case scenario_selector_uses_active_cash_controls
+      - name: Compare the six states' released figures with the recorded baseline
+        run: python -m unittest discover -s tests -p 'test_shared_state_baseline.py'
+
   workbook:
     # Keep these check names stable for the branch rulesets. Integration PRs use their own
     # name, so a PR retargeted to main without a new run never shows a 'Workbook checks' pass.
@@ -786,6 +937,7 @@ jobs:
       - fresh_workbooks
       - structure_and_reports
       - published_workbook_calc
+      - release_workbook
       - kansas_calc
       - kansas_market_calc
       - kansas_invested_calc
@@ -838,7 +990,7 @@ jobs:
               and (if $event == "pull_request" then
                      (.scope.outputs.base_sha | is_sha) and (.scope.outputs.head_sha | is_sha)
                    else $event == "workflow_dispatch" and $route == "full" end)
-              and ($jobs | length) == 22
+              and ($jobs | length) == 23
               and if $route == "docs" then ($source.focused_check // "") == ""
                         and all($jobs[]; .result == "skipped")
                   elif $route == "matrix-tools" or $route == "gate-migration" then
@@ -850,7 +1002,7 @@ jobs:
                         and ($source.focused_check // "") == ""
                         and all($jobs | to_entries[];
                               if .key == "fresh_workbooks" or .key == "structure_and_reports"
-                                 or .key == "published_workbook_calc"
+                                 or .key == "published_workbook_calc" or .key == "release_workbook"
                               then .value.result == "success" else .value.result == "skipped" end)
                   else false end
           ' <<< "$CHECK_RESULTS" > /dev/null; then

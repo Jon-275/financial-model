@@ -550,8 +550,10 @@ if __name__ == '__main__':
                            help='Package the CA and FL preflight for desktop qualification.')
     preflight.add_argument('--state-filing-preflight', action='store_true',
                            help='Package the combined Joint, Single, CA and FL preflight for desktop qualification.')
+    preflight.add_argument('--release', action='store_true',
+                           help='Package the release: the plain six-state engine with its state catalog runner.')
     preflight.add_argument('--state-catalog-preflight', action='store_true',
-                           help='Package the CA, FL and TX state catalog preflight for desktop qualification.')
+                           help='Package the six-state catalog runner (the same runner as --release).')
     preflight.add_argument('--oregon-market-preflight', action='store_true',
                            help='Package the Oregon native market runner for desktop qualification.')
     preflight.add_argument('--kansas-market-preflight', action='store_true',
@@ -573,7 +575,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     package_macro(args.source, args.destination, state_policy_preflight=args.state_policy_preflight,
                   multi_state_preflight=args.multi_state_preflight, state_filing_preflight=args.state_filing_preflight,
-                  state_catalog_preflight=args.state_catalog_preflight,
+                  state_catalog_preflight=args.state_catalog_preflight or args.release,
                   oregon_market_preflight=args.oregon_market_preflight, kansas_market_preflight=args.kansas_market_preflight,
                   kansas_variable_cpi_preflight=args.kansas_variable_cpi_preflight,
                   kansas_invested_preflight=args.kansas_invested_preflight,

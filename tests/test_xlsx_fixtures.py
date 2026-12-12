@@ -10,7 +10,11 @@ from zipfile import ZipFile
 from lxml import etree as E
 from openpyxl import Workbook as NewWorkbook
 
+import json
+
+from fixtures import COMMON
 from fresh_risk_fixture import fresh_risk_workbook
+import state_tax_table
 import input_order
 from state_catalog import NATIVE_SCHEMA as CATALOG_SCHEMA
 from state_catalog import ORDERED_OREGON_COMMON_MEDICARE_SCHEMA as RETIREMENT_SCHEMA
@@ -245,6 +249,35 @@ class FixturePackageTests(unittest.TestCase):
                 with self.subTest(destination=destination.name), self.assertRaisesRegex(ValueError, 'separate destination'):
                     prepare_xlsx(source, destination, {})
             self.assertEqual(source.read_bytes(), b'original')
+
+
+class NoStateTaxSetupTests(unittest.TestCase):
+    """The synthetic tax setup removes every state's income tax from the shared state table."""
+
+    def test_every_state_rate_in_the_shared_table_is_zero_under_the_setup(self) -> None:
+        """Each bracket and surtax rate of each state resolves to 0 after the common overrides."""
+        overrides = COMMON['Tax_Tables']
+        numbers = state_tax_table.row_numbers()
+        rates = [row for row in state_tax_table.rows() if row.name.startswith('Bracket rate') or row.name == 'Surtax rate']
+        self.assertEqual(len(rates), 11)
+        for row in rates:
+            for state, column in state_tax_table.STATE_COLUMNS.items():
+                value = row.value(state)
+                with self.subTest(row=row.name, state=state):
+                    if isinstance(value, str) and value.startswith('='):
+                        self.assertEqual(overrides.get(value.removeprefix('=').replace('$', '')), 0)
+                    elif value:
+                        self.assertEqual(overrides.get(f'{column}{numbers[row.name]}'), 0)
+
+    def test_the_recorded_fixture_files_carry_the_setup(self) -> None:
+        """Phase 1, 2 and 3 fixtures apply the same state-table zeros as the generator."""
+        root = Path(__file__).resolve().parent
+        for phase in (1, 2, 3):
+            with self.subTest(phase=phase):
+                recorded = json.loads((root / f'phase{phase}-fixtures.json').read_text())['common_overrides']['Tax_Tables']
+                for address, value in COMMON['Tax_Tables'].items():
+                    if value == 0:
+                        self.assertEqual(recorded.get(address), 0, address)
 
 
 if __name__ == '__main__':
