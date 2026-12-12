@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 ENVIRONMENT = 'RISK_FRESH_WORKBOOK'
 ORDERED_ENVIRONMENT = 'RISK_FRESH_ORDERED_WORKBOOK'
+RUN_ENVIRONMENT = 'RISK_FRESH_RUN'
 
 
 @cache
@@ -33,6 +34,23 @@ def fresh_risk_workbook(*, ordered: bool = False) -> Path:
         check=True, stdout=subprocess.DEVNULL,
     )
     return workbook_path
+
+
+@cache
+def fresh_risk_run() -> Path:
+    """Use CI's run of the fresh release build, or run market risk on it with the independent runner.
+
+    The release ships with empty market results (R1), so tests that read a completed run use this copy.
+    """
+    if workbook := os.environ.get(RUN_ENVIRONMENT):
+        return Path(workbook)
+    from release_example_run import run_release_example
+
+    directory = TemporaryDirectory(prefix='fresh-risk-run-')
+    atexit.register(directory.cleanup)
+    run = Path(directory.name) / 'release-run.xlsx'
+    run_release_example(fresh_risk_workbook(), run, os.environ.get('SOFFICE_BIN', 'soffice'))
+    return run
 
 
 FRESH_COMMIT = 'f' * 40

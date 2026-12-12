@@ -1,4 +1,9 @@
-"""Compare the published PDF's six pages and vector chart with the saved Summary."""
+"""Compare the published PDF's six pages and vector chart with the release workbook.
+
+The release ships with empty market results (R1), so the PDF is checked against two workbooks:
+the shipped release for the plan content, and a run of that same release with the independent
+runner for the market content. The run is tied to the release by its saved assumption record.
+"""
 
 import argparse
 from collections import Counter
@@ -7,17 +12,27 @@ import re
 from unicodedata import normalize
 
 from openpyxl import load_workbook
+from openpyxl.utils import get_column_letter
 import pdfplumber
 from pypdf import PdfReader
 from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, TextStringObject
 
+from xlsx_read import Workbook
 
+
+# The run time and the TODAY() preparation date differ between any two runs of one workbook.
+VOLATILE = re.compile(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}|Prepared [A-Z][a-z]{2} \d{1,2}, \d{4}')
+SUMMARY_ROWS, SUMMARY_COLUMNS = (1, 190), (2, 9)
 PRIVATE_TEXT = re.compile(r'(?:/users/|/home/|[a-z]:[\\/]|macintosh hd|[\w.+-]+@[\w.-]+\.[a-z]{2,})', re.I)
 CHART_LABELS = 'Portfolio balance by age Age Middle 80% of balances Base projection Simulated median'
 
 
-def words(text):
-    return re.findall(r'[\w$%]+|[^\w\s]', normalize('NFKC', text))
+def words(text, volatile=False):
+    """Split text into the tokens compared with the PDF; optionally mask run and preparation dates."""
+    text = normalize('NFKC', text)
+    if volatile:
+        text = VOLATILE.sub('VOLATILEDATE', text)
+    return re.findall(r'[\w$%]+|[^\w\s]', text)
 
 
 def printed_value(cell):
@@ -84,11 +99,13 @@ def check_chart(page, data):
     return 4 * count, max_delta
 
 
-def check(workbook, pdf):
+def check(workbook, pdf, volatile=False):
+    """Compare every page with the Summary saved in the workbook that has the market run."""
     book = load_workbook(workbook, read_only=True, data_only=True)
     try:
         summary = book['Summary']
-        rows = list(summary.iter_rows(min_row=1, max_row=190, min_col=2, max_col=9))
+        rows = list(summary.iter_rows(min_row=SUMMARY_ROWS[0], max_row=SUMMARY_ROWS[1],
+                                      min_col=SUMMARY_COLUMNS[0], max_col=SUMMARY_COLUMNS[1]))
         reader = PdfReader(pdf)
         check_document(reader)
         cell_count = 0
@@ -101,8 +118,8 @@ def check(workbook, pdf):
                 assert not PRIVATE_TEXT.search(content) and '#' not in content
                 start = (number - 1) * 32
                 cells = [cell for row in rows[start:start + 32] for cell in row if cell.value not in (None,'')]
-                expected = Counter(token for cell in cells for token in words(printed_value(cell)))
-                actual = Counter(words(content))
+                expected = Counter(token for cell in cells for token in words(printed_value(cell), volatile))
+                actual = Counter(words(content, volatile))
                 assert not expected - actual, f'Page {number} omits saved Summary content'
                 if number == 1:
                     chart = check_chart(page, book['Report_Data'])
@@ -113,7 +130,10 @@ def check(workbook, pdf):
                     assert actual == expected, f'Page {number} contains unexpected content'
                 for row in {2: range(41,54), 3: range(71,74)}.get(number, ()):
                     row_text = ' '.join(printed_value(c) for c in rows[row - 1] if c.value not in (None,''))
-                    assert ' '.join(row_text.split()) in content, f'Values differ on Summary row {row}'
+                    row_text = ' '.join(row_text.split())
+                    if volatile:
+                        row_text, content = VOLATILE.sub('VOLATILEDATE', row_text), VOLATILE.sub('VOLATILEDATE', content)
+                    assert row_text in content, f'Values differ on Summary row {row}'
                 cell_count += len(cells)
         print(f'PASS six pages, {cell_count} Summary cells, {chart[0]} chart values. '
               f'Largest chart difference {chart[1]:.3f} PDF points.')
@@ -121,9 +141,64 @@ def check(workbook, pdf):
         book.close()
 
 
+def market_cells(release):
+    """Name the Summary and chart cells whose formulas read the market run on Risk_Data."""
+    with Workbook(release) as book:
+        cells = {('Summary', cell.coordinate) for row in book['Summary'].rows.values() for cell in row.values()
+                 if cell.formula and 'Risk_Data!' in cell.formula}
+        cells |= {('Report_Data', cell.coordinate) for row in book['Report_Data'].rows.values()
+                  for cell in row.values() if cell.formula and 'Risk_Data!' in cell.formula}
+    return cells
+
+
+def check_run_of_release(release, run):
+    """Require the run to be a complete run of the release's own inputs, with the same plan figures.
+
+    Returns the number of plan cells compared. Only cells whose formulas read the market run may
+    differ, and the release itself must show no stored run.
+    """
+    market = market_cells(release)
+    shipped = load_workbook(release, read_only=True, data_only=True)
+    example = load_workbook(run, read_only=True, data_only=True)
+    try:
+        status, results = shipped['Risk_Data']['Z1'].value, example['Risk_Data']
+        assert status == 'missing', f'The release must ship with empty market results, not {status!r}'
+        assert results['Z1'].value == 'current' and results['Z6'].value == 'complete', 'The run is not complete'
+        live = shipped['Market_Paths']['BB3'].value
+        assert isinstance(live, str) and live and results['Z8'].value == live, \
+            'The run used different assumptions from the release'
+        settings = shipped['Risk_Settings']
+        assert (results['Z10'].value, results['Z11'].value) == (settings['B29'].value, settings['B30'].value), \
+            'The run used a different pair count or seed from the release'
+        compared = 0
+        for name, first, last, columns in (('Summary', *SUMMARY_ROWS, SUMMARY_COLUMNS),
+                                           ('Report_Data', 1, 127, (31, 34))):
+            pairs = zip(shipped[name].iter_rows(min_row=first, max_row=last, min_col=columns[0], max_col=columns[1],
+                                                values_only=True),
+                        example[name].iter_rows(min_row=first, max_row=last, min_col=columns[0], max_col=columns[1],
+                                                values_only=True), strict=True)
+            for number, (plan_row, run_row) in enumerate(pairs, first):
+                for column, (plan, ran) in enumerate(zip(plan_row, run_row, strict=True), columns[0]):
+                    coordinate = f'{get_column_letter(column)}{number}'
+                    if (name, coordinate) in market:
+                        continue
+                    plan_text = VOLATILE.sub('VOLATILEDATE', str(plan))
+                    assert plan_text == VOLATILE.sub('VOLATILEDATE', str(ran)), \
+                        f'{name}!{coordinate} differs between the release and its run'
+                    compared += 1
+        return compared
+    finally:
+        shipped.close()
+        example.close()
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('workbook', type=Path)
+    parser.add_argument('release', type=Path, help='The shipped release workbook, with empty market results')
     parser.add_argument('pdf', type=Path)
+    parser.add_argument('--run', type=Path, required=True,
+                        help='The release with the independent market run of its inputs (tests/release_example_run.py)')
     args = parser.parse_args()
-    check(args.workbook, args.pdf)
+    plan = check_run_of_release(args.release, args.run)
+    print(f'PASS the run matches the release on {plan} plan cells and uses its assumption record.')
+    check(args.run, args.pdf, volatile=True)
