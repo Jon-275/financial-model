@@ -391,9 +391,7 @@ def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_p
 def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
                            with_single_filing_profile: bool = False,
                            with_multi_state_policy: bool = False,
-                           with_state_filing: bool = False, with_state_catalog: bool = False,
-                           with_oregon_preview: bool = False, with_oregon_settlement: bool = False,
-                           with_oregon_full_horizon: bool = False) -> None:
+                           with_state_filing: bool = False, with_state_catalog: bool = False) -> None:
     """Show the selected state policy and table provenance on the report."""
     with_multi_state_policy = with_multi_state_policy or with_state_filing
     jurisdiction = f'Inputs!$B${WORKBOOK_JURISDICTION_ROW}'
@@ -405,23 +403,19 @@ def configure_policy_scope(put: Callable[[str, str, str, str], None], *,
     if with_multi_state_policy:
         # The state's name, policy version and wording come from the shared state table on
         # Tax_Tables. Only the admitted states depend on the build mode.
-        admitted = ['FL', 'CA', *(['TX'] if with_state_catalog else []), *(['OR'] if with_oregon_preview else [])]
+        admitted = ['FL', 'CA', *(['TX'] if with_state_catalog else [])]
         states = [f'EXACT({jurisdiction},"{state}")' for state in admitted]
-        if with_state_catalog and not with_oregon_preview:
+        if with_state_catalog:
             # The plain catalog prices every state the shared state table lists.
             states = [state_tax_table.admitted(jurisdiction)]
-        oregon = f'EXACT({jurisdiction},"OR")'
         version = state_tax_table.selected('Policy version')
         baseline = (f'AND({state_tax_table.selected("Levies an income tax")}=1,'
                     f'{state_tax_table.selected("Published amounts in use (0 = 2025 baseline)")}<>1)')
         caption = (f'IF({baseline},"{state_tax_table.BASELINE_CAPTION}",'
                    f'{state_tax_table.selected("Report tax tables, Summary")})')
-        if with_oregon_preview and not with_oregon_full_horizon:
-            oregon_caption = 'Oregon forecasts for 2027 and 2028' if with_oregon_settlement else '2027 Oregon income forecast'
-            caption = f'IF({oregon},"{oregon_caption}",{caption})'
         coverage = state_tax_table.selected('Report tax scope')
         admitted_state = f'OR({",".join(states)})'
-        if with_state_catalog and not with_oregon_preview:
+        if with_state_catalog:
             # The plain engine admits every state the shared table lists, as the input check does.
             admitted_state = state_tax_table.admitted(jurisdiction)
         report_ok = f'AND(Report_Data!$Q$2>0,{admitted_state})'

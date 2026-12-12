@@ -2,8 +2,6 @@
 
 from copy import deepcopy
 import investment_results
-import state_catalog
-from state_policy import KANSAS_BROKERAGE_FACTS_ROW
 
 from lxml import etree as E
 from openpyxl.utils.cell import coordinate_from_string, column_index_from_string, get_column_letter
@@ -288,7 +286,7 @@ def _link(root, destinations):
 
 
 def _print(root: E._Element, pages: tuple[int, ...] = (), *, appendix: bool = False,
-           with_multi_state_policy: bool = False, print_tax_scope: str | None = None) -> None:
+           with_multi_state_policy: bool = False) -> None:
     """Keep the print footer valid for every selectable state."""
     _replace(root, 'printOptions', ('pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', *_AFTER_PRINT),
              gridLines='0', headings='0', horizontalCentered='1')
@@ -305,9 +303,7 @@ def _print(root: E._Element, pages: tuple[int, ...] = (), *, appendix: bool = Fa
              paperSize='1', orientation='portrait', **settings)
     footer = _replace(root, 'headerFooter', ('rowBreaks', 'colBreaks', *_AFTER_PRINT))
     note = 'Planning estimate.'
-    if print_tax_scope:
-        note += f' {print_tax_scope}'
-    elif not with_multi_state_policy:
+    if not with_multi_state_policy:
         note += ' US federal and California taxes.'
     E.SubElement(footer, X + 'oddFooter').text = f'&L&"Arial,Regular"&9{note}&R&"Arial,Regular"&9Page &P of &N'
     if pages:
@@ -342,9 +338,7 @@ def _collapse_empty_return_rows(root):
             row.set('customHeight', '1')
 
 
-def _style_inputs(root, styles, number_formats, active_fill, *, with_state_filing: bool = False,
-                  with_oregon_preview: bool = False, with_oregon_marketplace: bool = False,
-                  with_kansas_brokerage: bool = False):
+def _style_inputs(root, styles, number_formats, active_fill, *, with_state_filing: bool = False):
     """Lay out editable scenario cells and their validation messages."""
     view = root.find(f'{X}sheetViews/{X}sheetView')
     view.set('showGridLines', '0')
@@ -355,19 +349,13 @@ def _style_inputs(root, styles, number_formats, active_fill, *, with_state_filin
     }
     headers = {6, 74}
     sections = {7, 15, 25, 32, 36, 42, 44, 46, 53, 58, 70, 73, 85, 100, 130}
-    oregon_rows = state_catalog.OREGON_PAYROLL_ROWS if with_oregon_preview else ()
-    if with_oregon_marketplace:
-        oregon_rows = (*oregon_rows, *state_catalog.OREGON_MARKETPLACE_INPUT_ROWS)
-    oregon_status_row = int(state_catalog.OREGON_STATUS[1:])
     editable = []
     for row in root.find(X + 'sheetData'):
         row_index = int(row.get('r'))
         if row_index <= 135:
             row.set('ht', str({1: 38, 2: 28, 4: 25, 6: 30}.get(row_index, 30 if row_index in sections else 27)))
             row.set('customHeight', '1')
-        elif (with_state_filing and 136 <= row_index <= 142
-              or with_oregon_preview and (row_index in oregon_rows or row_index == oregon_status_row)
-              or with_kansas_brokerage and row_index == KANSAS_BROKERAGE_FACTS_ROW):
+        elif with_state_filing and 136 <= row_index <= 142:
             row.set('ht', '34')
             row.set('customHeight', '1')
         for cell in row:
@@ -381,7 +369,7 @@ def _style_inputs(root, styles, number_formats, active_fill, *, with_state_filin
                 if row_index in headers:
                     style = 'report_table_head'
                 elif (column in 'DEF' and not formula
-                      and (content or row_index in (8, 10, 12, 36, 37, 53, *oregon_rows))):
+                      and (content or row_index in (8, 10, 12, 36, 37, 53))):
                     style = ('input_value', code)
                     editable.append(coordinate)
                 elif not formula and ((column in 'ABC' and 75 <= row_index <= 82)
@@ -396,10 +384,7 @@ def _style_inputs(root, styles, number_formats, active_fill, *, with_state_filin
             if style:
                 cell.set('s', styles[style])
     _collapse_empty_return_rows(root)
-    merges = ['A2:G2', 'A3:G3', 'C4:F4']
-    if with_oregon_preview:
-        merges.append(f'{state_catalog.OREGON_STATUS}:F{oregon_status_row}')
-    _merges(root, merges)
+    _merges(root, ['A2:G2', 'A3:G3', 'C4:F4'])
     _link(root, {
         'G4': "'Summary'!B3", 'J5': 'Inputs!A8', 'J6': 'Inputs!A25',
         'J7': 'Inputs!A36', 'J8': 'Inputs!A44', 'J9': 'Inputs!A53',
@@ -447,10 +432,8 @@ def summary_merges():
 
 
 def apply(name: str, root: E._Element, style_ids: dict, numbers: list[str], active_fill: int,
-          *, print_tax_scope: str | None = None,
-          with_state_policy: bool = False, with_multi_state_policy: bool = False,
-          with_state_filing: bool = False, with_oregon_preview: bool = False,
-          with_oregon_marketplace: bool = False, with_kansas_brokerage: bool = False) -> None:
+          *, with_state_policy: bool = False, with_multi_state_policy: bool = False,
+          with_state_filing: bool = False) -> None:
     """Apply report presentation, including reserved caption cells on explicit candidates."""
     view = root.find(f'{X}sheetViews/{X}sheetView')
     view.set('showGridLines', '0')
@@ -473,9 +456,7 @@ def apply(name: str, root: E._Element, style_ids: dict, numbers: list[str], acti
         _link(root, LINKS)
         root.find(X + 'dimension').set('ref', 'A1:I20')
     elif name == 'Inputs':
-        _style_inputs(root, style_ids, numbers, active_fill, with_state_filing=with_state_filing,
-                      with_oregon_preview=with_oregon_preview, with_oregon_marketplace=with_oregon_marketplace,
-                      with_kansas_brokerage=with_kansas_brokerage)
+        _style_inputs(root, style_ids, numbers, active_fill, with_state_filing=with_state_filing)
     elif name == 'Summary':
         _columns(root, (3, 8, 7, 12.5, 12.5, 12.5, 12.5, 12.5, 12.5, 3, 28))
         _rows(root, input_record.LAST_ROW, 18, {3: 37, 8: 30, 9: 28, 12: 32, 34: 37, 40: 31, 55: 27,
@@ -521,7 +502,7 @@ def apply(name: str, root: E._Element, style_ids: dict, numbers: list[str], acti
         E.SubElement(dollar_view, X + 'formula1').text = f'"{TODAY_DOLLARS},{FUTURE_DOLLARS}"'
         validations.set('count', str(len(validations)))
         _select_top(root, 'B3')
-        _print(root, REPORT_PAGE_BREAKS, with_multi_state_policy=with_multi_state_policy, print_tax_scope=print_tax_scope)
+        _print(root, REPORT_PAGE_BREAKS, with_multi_state_policy=with_multi_state_policy)
     elif name == METRICS:
         _columns(root, (49, 23, 75, 4, 24))
         _rows(root, 50, 25, {1: 36, 2: 23, 3: 34, 6: 32, 8: 32, 17: 32, 18: 32,
@@ -538,7 +519,7 @@ def apply(name: str, root: E._Element, style_ids: dict, numbers: list[str], acti
         _merges(root, [f'B{row}:J{row}' for row in (2, 3, 4)])
         _stripe(root, 'B6:J131', '$B6', active_fill + 2)
         _link(root, {'L2': 'Summary!B3'})
-        _print(root, appendix=True, with_multi_state_policy=with_multi_state_policy, print_tax_scope=print_tax_scope)
+        _print(root, appendix=True, with_multi_state_policy=with_multi_state_policy)
     elif name == INDEX:
         _columns(root, (3, 13, 13, 13, 13, 13, 13, 13, 13))
         _rows(root, INDEX_LINK_ROW, 23, {3: 39, 5: 27})

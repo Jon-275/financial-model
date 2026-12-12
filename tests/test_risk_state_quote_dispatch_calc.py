@@ -21,7 +21,7 @@ from state_quote_baseline import tax_cells
 from state_quote_slots import SLOTS, jurisdiction_index
 import state_tax_table
 from tax_policy import StateQuoteBuild, StateQuoteInputs, state_quote_v1, year_amounts
-from test_risk_oregon_candidate_worksheet import SOFFICE
+from shared_state_baseline import SOFFICE
 from workbook_recalc import recalculate
 from xlsx_read import Workbook
 

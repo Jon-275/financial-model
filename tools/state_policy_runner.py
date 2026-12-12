@@ -22,7 +22,7 @@ from state_filing import NATIVE_CONTEXT as STATE_FILING_CONTEXT, NATIVE_SCHEMA a
 from state_filing import PROFILE_LABEL as STATE_FILING_PROFILE_LABEL
 from state_policy import (
     CALIFORNIA_POLICY, FLORIDA_POLICY, LEGACY_CA_POLICY_HEADERS, MULTI_STATE_NATIVE_CONTEXT, MULTI_STATE_NATIVE_SCHEMA,
-    MULTI_STATE_WORKBOOK_SCHEMA, TEXAS_POLICY, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
+    MULTI_STATE_WORKBOOK_SCHEMA, WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
     WORKBOOK_FLORIDA_POLICY_VERSION_LABEL, WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_NOTE,
     WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_NATIVE_CONTEXT, WORKBOOK_STATE_POLICY_NATIVE_SCHEMA,
     WORKBOOK_STATE_POLICY_NATIVE_SUFFIX, WORKBOOK_STATE_POLICY_SCHEMA, WORKBOOK_STATE_POLICY_SCHEMA_CELL,
@@ -132,18 +132,11 @@ def declarations(*, with_multi_state_runtime: bool = False, with_state_filing_ru
 
 
 def state_policy_runner_source(source: str, *, with_multi_state_runtime: bool = False,
-                               with_state_filing_runtime: bool = False, with_state_catalog: bool = False,
-                               shared_catalog: bool = False, marketplace: bool = False, kansas: bool = False) -> str:
+                               with_state_filing_runtime: bool = False, with_state_catalog: bool = False) -> str:
     """Add state-policy validation ahead of the released runner's mutations."""
     source = source.replace('\r\n', '\n').rstrip() + '\n'
     if with_multi_state_runtime and with_state_filing_runtime:
         raise ValueError('Select one native state runner.')
-    if kansas and not marketplace:
-        raise ValueError('The shared Kansas runner requires the dated Marketplace catalog.')
-    if marketplace and not shared_catalog:
-        raise ValueError('Use the shared state catalog for dated Marketplace results.')
-    if shared_catalog and not with_state_catalog:
-        raise ValueError('The shared runner requires the four-state catalog.')
     if with_state_catalog:
         if with_multi_state_runtime or with_state_filing_runtime:
             raise ValueError('Select the native state catalog on its own.')
@@ -182,16 +175,14 @@ def state_policy_runner_source(source: str, *, with_multi_state_runtime: bool = 
     fragment = MULTI_STATE_FRAGMENT if multi_state else FRAGMENT
     result = source + '\n' + fragment.read_text(encoding='ascii')
     if with_state_filing_runtime:
-        gate = (state_catalog.ORDERED_FIVE_STATE_NATIVE_BATCH_GATE if kansas else
-                state_catalog.ORDERED_NATIVE_BATCH_GATE if shared_catalog else BATCH_STATUS_FORMULA)
-        result = _with_state_filing_preflight(result, gate=gate)
+        result = _with_state_filing_preflight(result)
     if with_state_catalog:
-        result = _with_state_catalog_preflight(result, shared=shared_catalog, marketplace=marketplace, kansas=kansas)
+        result = _with_table_catalog_preflight(result)
     audit_vba_declarations(result)
     return result
 
 
-def _with_state_filing_preflight(source: str, *, gate: str = BATCH_STATUS_FORMULA) -> str:
+def _with_state_filing_preflight(source: str) -> str:
     """Combine the CA/FL guard with dated household identity and trial preparation."""
     from filing_policy_runner import FRAGMENT as filing_fragment, _declarations, _selectors
     from filing_risk_identity import FILING_NATIVE_CONTEXT, FILING_NATIVE_SCHEMA, WORKBOOK_FILING_SCHEMA
@@ -201,7 +192,7 @@ def _with_state_filing_preflight(source: str, *, gate: str = BATCH_STATUS_FORMUL
     for previous, current in ((FILING_NATIVE_SCHEMA, STATE_FILING_SCHEMA_ID), (FILING_NATIVE_CONTEXT, STATE_FILING_CONTEXT),
                               (WORKBOOK_FILING_SCHEMA, STATE_FILING_SCHEMA)):
         filing_declarations = filing_declarations.replace(f'"{previous}"', f'"{current}"')
-    for name, value in (('PROFILE_LABEL', STATE_FILING_PROFILE_LABEL), ('BATCH_GATE', gate),
+    for name, value in (('PROFILE_LABEL', STATE_FILING_PROFILE_LABEL), ('BATCH_GATE', BATCH_STATUS_FORMULA),
                         ('CA_LOSS', _MULTI_STATE_CA_LOSS_FORMULA)):
         escaped = value.replace('"', '""')
         filing_declarations += f'Private Const STATE_FILING_{name} As String = "{escaped}"\n'
@@ -265,69 +256,6 @@ def _with_state_filing_preflight(source: str, *, gate: str = BATCH_STATUS_FORMUL
         result = result.replace(before, after, 1)
     return result.replace('The v3 assumption record', 'The combined filing and state assumption record').replace(
         'selected filing and California identity', 'selected filing and state identity')
-
-
-def _with_state_catalog_preflight(source: str, *, shared: bool = False, marketplace: bool = False,
-                                  kansas: bool = False) -> str:
-    """Enforce the state catalog before starting or publishing a run.
-
-    The plain catalog (``shared`` off) is state neutral: it admits the states the shared state
-    tax table lists on Tax_Tables and builds the record's catalog tail from the table's header
-    and version row. The shared Oregon and Kansas previews keep their own named lists.
-    """
-    if not shared:
-        return _with_table_catalog_preflight(source)
-    from filing_risk_identity import _typed
-
-    values = state_catalog.ORDERED_FIVE_STATE_NATIVE_VALUES if kansas else state_catalog.ORDERED_NATIVE_VALUES
-    catalog_suffix = ''.join(_typed(value) for value in values)
-    markers = state_catalog.ORDERED_FIVE_STATE_NATIVE_MARKERS if kansas else state_catalog.OREGON_MARKERS
-    schema = (state_catalog.ORDERED_FIVE_STATE_NATIVE_SCHEMA if kansas else
-              state_catalog.ORDERED_MARKETPLACE_NATIVE_SCHEMA if marketplace else state_catalog.ORDERED_NATIVE_SCHEMA)
-    context = (state_catalog.ORDERED_FIVE_STATE_NATIVE_CONTEXT if kansas else
-               state_catalog.ORDERED_MARKETPLACE_NATIVE_CONTEXT if marketplace else state_catalog.ORDERED_NATIVE_CONTEXT)
-    table_schema = state_catalog.KANSAS_WORKBOOK_SCHEMA if kansas else state_catalog.OREGON_WORKBOOK_SCHEMA
-    state_choices = 'CA, FL, TX, OR or KS' if kansas else 'CA, FL, TX or OR'
-    last_guard = ('        And Not SameStateText(jurisdiction, STATE_TEXAS_JURISDICTION) _'
-                  '\n        And Not SameStateText(jurisdiction, "OR")')
-    last_guard += ' _\n        And Not SameStateText(jurisdiction, "KS") Then _' if kansas else ' Then _'
-    constants = (
-        f'Private Const STATE_TEXAS_JURISDICTION As String = "{TEXAS_POLICY.jurisdiction}"\n'
-        f'Private Const STATE_CATALOG_COUNT As Long = {values[1]}\n'
-        f'Private Const STATE_CATALOG_SUFFIX As String = "{catalog_suffix}"\n'
-        'Private Const STATE_CATALOG_ERROR As String = "Check the state tax policy catalog on Tax_Tables."\n'
-    )
-    literal_checks = '\n'.join(
-        f'    RequireStateLiteral tables.Range("{address}"), "{value}", STATE_CATALOG_ERROR'
-        for address, value in markers if isinstance(value, str)
-    )
-    catalog_checks = f'''
-Private Sub RequireStateCatalog(ByVal tables As Worksheet)
-{literal_checks}
-    With tables.Range("B271")
-        If .HasFormula Or Not IsNumericInput(.Value2) Then RaiseRunError STATE_CATALOG_ERROR
-        If CDbl(.Value2) <> STATE_CATALOG_COUNT Then RaiseRunError STATE_CATALOG_ERROR
-    End With
-End Sub
-
-Private Function StateCatalogSuffix(ByVal jurisdiction As String) As String
-    StateCatalogSuffix = "t" & jurisdiction & "|t" & STATE_SCHEMA & "|" & STATE_CATALOG_SUFFIX
-End Function
-'''
-    edits = (
-        ('Option Explicit\n', 'Option Explicit\n\n' + constants, 1),
-        (f'"{STATE_FILING_SCHEMA_ID}"', f'"{schema}"', 2),
-        (f'"{STATE_FILING_CONTEXT}"', f'"{context}"', 2),
-        (f'"{MULTI_STATE_WORKBOOK_SCHEMA}"', f'"{table_schema}"', 1),
-        ('    RequireStateLiteral inputs.Cells(STATE_INPUT_ROW, 1)',
-         '    RequireStateCatalog tables\n    RequireStateLiteral inputs.Cells(STATE_INPUT_ROW, 1)', 1),
-        ('"Choose CA or FL as a literal state on Inputs."', f'"Choose {state_choices} as a literal state on Inputs."', 2),
-        (_TWO_STATE_GUARD, '    If Not SameStateText(jurisdiction, STATE_JURISDICTION) _\n'
-         '        And Not SameStateText(jurisdiction, STATE_FLORIDA_JURISDICTION) _\n' + last_guard, 1),
-        (_PRIOR_SUFFIX, 'StateCatalogSuffix(jurisdiction)', 2),
-        *_NON_CALIFORNIA_LOSS,
-    )
-    return _edited(source, edits) + catalog_checks
 
 
 _TWO_STATE_GUARD = ('    If Not SameStateText(jurisdiction, STATE_JURISDICTION) '

@@ -15,7 +15,7 @@ import oregon_shared_quote
 from risk_engine.oregon_indexed_forecast import OregonIndexedIncomeForecast
 from risk_engine.oregon_shared_quote import CPI_2026, EXEMPTION_CREDIT, OregonYearFacts, price
 from risk_engine.oregon_tax import OregonFederalTaxInputs, OregonIncomeInputs, estimate_oregon_income_tax
-from test_risk_oregon_candidate_worksheet import SOFFICE
+from shared_state_baseline import SOFFICE
 from workbook_recalc import recalculate
 from xlsx_read import Workbook
 

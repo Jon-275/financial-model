@@ -80,7 +80,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             printf '%s\n' 'route=full' >> "$GITHUB_OUTPUT"
           elif [[ "$GITHUB_BASE_REF" == integration/* ]]; then
-            # Integration PRs run four core jobs; the integration-to-main PR runs all 7.
+            # Integration PRs run four core jobs; the integration-to-main PR runs all 6.
             printf '%s\n' 'route=integration' >> "$GITHUB_OUTPUT"
           else
             old_workflow=$(git rev-parse "$PR_BASE_SHA:.github/workflows/workbook-checks.yml")
@@ -161,6 +161,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_workbook_ci_scope.py'
           python -m unittest discover -s tests -p 'test_workbook_ci_receipt.py'
           python -m unittest discover -s tests -p 'test_workbook_protection.py'
+          python -m unittest discover -s tests -p 'test_state_table_required.py'
 
   fresh_workbooks:
     needs: scope
@@ -240,32 +241,6 @@ jobs:
         run: |
           python tests/report_formula_acceptance.py
           python tests/native_integrity_acceptance.py
-
-  oregon_shared_cash_calc:
-    needs: [scope, fresh_workbooks]
-    if: ${{ needs.scope.outputs.route == 'full' }}
-    name: Oregon quote calculations
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.scope.outputs.tested_sha }}
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-      - *download_fresh_workbooks
-      - *use_fresh_workbooks
-      - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
-      - name: Install LibreOffice Calc
-        run: bash .github/scripts/install-calc.sh
-      - name: Reconcile Oregon income and ACA candidate quotes in Calc
-        run: python -m unittest discover -s tests -p 'test_risk_oregon_candidate_worksheet.py'
-      - name: Reconcile shared Oregon withdrawal proofs and cash flow in Calc
-        run: |
-          python -m unittest discover -s tests -p 'test_risk_oregon_shared_taxable_social_security.py'
 
   input_validation:
     needs: [scope, fresh_workbooks]
@@ -486,7 +461,6 @@ jobs:
       - structure_and_reports
       - published_workbook_calc
       - release_workbook
-      - oregon_shared_cash_calc
       - inputs_and_healthcare
       - input_validation
     if: ${{ always() }}
@@ -522,7 +496,7 @@ jobs:
               and (if $event == "pull_request" then
                      (.scope.outputs.base_sha | is_sha) and (.scope.outputs.head_sha | is_sha)
                    else $event == "workflow_dispatch" and $route == "full" end)
-              and ($jobs | length) == 7
+              and ($jobs | length) == 6
               and if $route == "docs" then ($source.focused_check // "") == ""
                         and all($jobs[]; .result == "skipped")
                   elif $route == "matrix-tools" or $route == "gate-migration" then

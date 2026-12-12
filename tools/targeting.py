@@ -100,13 +100,7 @@ def configure(m, wb, *, with_multi_state_policy=False):
 
     put('A1', 'Roth conversion comparison')
     text = 'Compares one retirement year. Each trial recalculates draws, tax and ACA credit.'
-    description = f'"{text}"'
-    # A state with no quote in the comparison would price #N/A in every trial: say so and run none.
-    unquoted = [f'EXACT(Inputs!$B$136,"{code}")' for code in
-                m.tax_policy.unquoted_states(m.tax_policy.StateQuoteBuild(with_multi_state_policy))]
-    for chosen in unquoted:
-        description = f'IF({chosen},"Roth conversion comparisons are not yet available for "&Inputs!$B$136&".",{description})'
-    put('A2', text if description == f'"{text}"' else '=' + description)
+    put('A2', text)
     put('A4', 'Comparison settings')
     label(5, 'Retirement age to compare', 'Enter a retirement age in the plan. Enter 0 for the first retirement year.')
     put('B5', 0)  # The legacy age 54 was outside the current retirement window.
@@ -115,9 +109,6 @@ def configure(m, wb, *, with_multi_state_policy=False):
     age = f'IF($B$5=0,{start},$B$5)'
     selection = f'IFERROR(IF(AND(Inputs!$B$70>0,ISNUMBER($B$5),$B$5=INT($B$5),{age}>={start},{age}<=Inputs!$B$53),{age}-Inputs!$B$8+1,0),0)'
     filing = f'IF(Inputs!$B$70=0,"Check Inputs",IF($B$6=0,"Check retirement age",{p("F")}))'
-    for chosen in unquoted:
-        selection = f'IF({chosen},0,{selection})'
-        filing = f'IF({chosen},"Unavailable for "&Inputs!$B$136,{filing})'
     put('B6', '=' + selection)
     label(7, 'Filing status', 'Uses the active scenario’s filing status for this year.')
     put('B7', '=' + filing)

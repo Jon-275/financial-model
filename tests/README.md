@@ -19,7 +19,7 @@ A pull request that only adds or edits the tested Markdown guides and
 development notes runs the documentation tests under the required
 `Workbook checks` result. Local links, glossary terms, and the workbook
 example are checked. Workbook code, tests, workflows, release files, and
-other changes run all 7 workbook jobs on the verified test merge.
+other changes run all 6 workbook jobs on the verified test merge.
 A pull request into an `integration/<version>` branch runs only the four
 core jobs: the current workbook builds, workbook structure and reports, the
 published workbook calculations, and the active six-state workbook. Their result is named
@@ -205,19 +205,6 @@ python3 tests/native_filing_desktop_acceptance.py "$scratch/expected.json" "$scr
 ```
 
 The comparison checks the cancellation message, suppressed report figures, retained batch and inspection, and the newly completed retry. It compares the retry’s displayed trial and funding figures with the same independently verified captures. Excel for Windows remains unverified.
-
-## Verify the Oregon candidate worksheet
-
-For the Oregon 2027 candidate worksheet, run the fictional tax and ACA comparison with Calc.
-The check covers the nominal legislative basis and a named CPI-U forecast. The worksheet calculates
-tax due for supplied candidate inputs. Withdrawal selection and release qualification are separate.
-
-```sh
-PYTHONPATH=tools python3 -m unittest discover -s tests -p 'test_risk_oregon_candidate_worksheet.py'
-```
-
-The [Oregon retirement-income credit contract](oregon-retirement-income-credit-contract.md)
-records the authority and the facts a production workbook must establish.
 
 ## Share an updated workbook
 

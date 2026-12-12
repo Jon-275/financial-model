@@ -12,7 +12,6 @@ from unittest.mock import patch
 
 from openpyxl.formula.tokenizer import Tokenizer
 
-from oregon_state_quote import OregonWorksheetInputs
 from risk_engine.state_quote import CONTRACT, StateQuoteResult
 import model_plan
 import state_quote_slots
@@ -124,11 +123,6 @@ class StateQuoteContractTests(TestCase):
                 rows = state_tax_table.row_numbers()
                 self.assertIn((state_tax_table.SHEET, f'{state_tax_table.SELECTED}{rows["Surtax rate"]}'), written)
 
-    def test_states_without_a_quote_are_named(self) -> None:
-        """Every dispatch state now has a quote, so no state is named as unquoted."""
-        self.assertEqual(tax_policy.unquoted_states(MULTI), ())
-        self.assertEqual(tax_policy.unquoted_states(tax_policy.StateQuoteBuild()), ())
-
     def test_the_index_matches_case_and_refuses_unknown_states(self) -> None:
         """The index uses EXACT for every listed state and ends in #N/A, never in a zero-tax state."""
         index = state_quote_slots.jurisdiction_index('S')
@@ -143,32 +137,6 @@ class StateQuoteContractTests(TestCase):
         self.assertEqual(python, set(state_quote_slots.SLOTS) | set(state_quote_slots.NOT_SLOTTED))
         self.assertFalse(set(state_quote_slots.SLOTS) & set(state_quote_slots.NOT_SLOTTED))
         self.assertEqual(state_quote_slots.CONTRACT, CONTRACT)
-
-    def test_a_different_selector_needs_its_own_index(self) -> None:
-        """A row-level Oregon selector cannot silently dispatch on the Inputs jurisdiction."""
-        oregon = OregonWorksheetInputs(2027, 'EXACT(A2,"OR")', lambda address: f'Schedule!{address}')
-        with self.assertRaisesRegex(ValueError, 'needs its own state quote index'):
-            tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, tax_policy.StateQuoteBuild(True, oregon=oregon)))
-        quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, tax_policy.StateQuoteBuild(
-            True, oregon=oregon, index=state_quote_slots.jurisdiction_index('A2'))))
-        self.assertTrue(quote['AT'].startswith('CHOOSE(IF(EXACT(A2,"CA"),1,'))
-
-    def test_every_quoted_state_comes_from_the_registry(self) -> None:
-        """In a preview build the registry is where a state joins the dispatch; its entry lands in its slot."""
-        self.assertLessEqual(set(tax_policy.STATE_ENTRIES), set(state_quote_slots.DISPATCH_ORDER) - {'CA'})
-
-        def priced(build: tax_policy.StateQuoteBuild, ref: object, p: object, single: str) -> dict[str, str]:
-            """A stand-in quote that prices only income tax."""
-            return {'AT': '7'}
-
-        oregon = OregonWorksheetInputs(2027, f'EXACT({tax_policy._STATE},"OR")', lambda address: f'Schedule!{address}')
-        with patch.dict(tax_policy.STATE_ENTRIES, {'TX': priced}):
-            quote = tax_policy.state_quote_v1(tax_policy.StateQuoteInputs(cell, tax_policy.StateQuoteBuild(
-                True, oregon=oregon)))
-        for key, formula in quote.items():
-            with self.subTest(key=key):
-                by_state = dict(zip(state_quote_slots.DISPATCH_ORDER, choose_arguments(formula)[1:], strict=True))
-                self.assertEqual(by_state['TX'], '7' if key == 'AT' else '0')
 
     def test_long_or_deep_formulas_are_refused(self) -> None:
         """The compiler stops at 6,000 characters or 64 nested levels, below Excel's limits."""

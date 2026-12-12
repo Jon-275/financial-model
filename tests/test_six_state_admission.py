@@ -89,12 +89,10 @@ class AdmissionFromTheTableTests(TestCase):
         self.assertNotIn('EXACT(Inputs!$B$136,"CA")', gate)
 
     def test_dropdown_lists_the_table_header(self) -> None:
-        """The plain engine's state list points at the table; the Oregon preview keeps its own."""
+        """The plain engine's state list points at the table."""
         rule = state_rule(with_state_catalog=True)
         self.assertEqual(rule.findtext(input_validation.X + 'formula1'), table.state_codes())
         self.assertEqual(rule.get('error'), table.admission_note())
-        oregon = state_rule(with_state_catalog=True, with_oregon_preview=True)
-        self.assertEqual(oregon.findtext(input_validation.X + 'formula1'), '"CA,FL,TX,OR"')
 
     def test_input_record_names_every_table_state(self) -> None:
         """Summary B132 and B164 name the selected state for every state the table admits."""

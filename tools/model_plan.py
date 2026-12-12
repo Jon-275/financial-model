@@ -32,6 +32,7 @@ from risk_engine.scenario import HSA_RETURN_ROWS
 import healthcare
 import irmaa_history
 import published_tax
+import state_tax_table
 import tax_policy
 import targeting
 from example_inputs import example_asset_cells
@@ -821,6 +822,9 @@ def main() -> None:
     order = workbook_layout.sheet_order(
         [s for s in wb.sheetnames if s not in risk_cleanup.LEGACY_SHEETS] + MODULES + extra_sheets,
     )
+    if tax_policy.StateQuoteBuild(with_multi_state_policy).reads_table():
+        # A missing table cell reads as 0, so a quote priced from it would tax the state at 0.
+        state_tax_table.require(cells)
     if plan_digest(options.source) != template_sha256:
         raise ValueError('The workbook template changed while the plan was compiling.')
     write_plan(options.output, {'order': order, 'cells': cells, 'styles': styles, 'shared': shared,
