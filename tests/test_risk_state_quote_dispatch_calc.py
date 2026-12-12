@@ -2,6 +2,8 @@
 
 Each case is priced three ways: through the dispatch with Kansas worksheet facts, through
 the shared state tax table selected by the row's own index, and as the plain California quote.
+The table pricing reads its year amounts from the case's own column and its owner share
+from its own cell, as the funding sheets do.
 """
 
 from __future__ import annotations
@@ -10,11 +12,15 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
 
+from openpyxl.utils import get_column_letter
+
 from author_model import author
+import missouri_state_quote
+import state_rules
 from state_quote_baseline import tax_cells
 from state_quote_slots import SLOTS, jurisdiction_index
 import state_tax_table
-from tax_policy import KansasWorksheetInputs, StateQuoteBuild, StateQuoteInputs, state_quote_v1
+from tax_policy import KansasWorksheetInputs, StateQuoteBuild, StateQuoteInputs, state_quote_v1, year_amounts
 from test_risk_oregon_candidate_worksheet import SOFFICE
 from workbook_recalc import recalculate
 from xlsx_read import Workbook
@@ -25,12 +31,14 @@ SHEET = 'Quote'
 # realized gain, federal AGI and taxable Social Security, opening CA loss.
 INPUTS = {'F': 'B', 'C': 'C', 'D': 'D', 'B': 'E', 'H': 'F', 'AD': 'G', 'K': 'H', 'AF': 'I',
           'AE': 'J', 'AK': 'K', 'AI': 'L', 'OpeningCaLoss': 'M'}
-DISPATCHED = dict(zip(SLOTS.values(), ('N', 'O', 'P', 'Q', 'R', 'S'), strict=True))
-REFERENCE = dict(zip(SLOTS.values(), ('T', 'U', 'V', 'W', 'X', 'Y'), strict=True))
-TABLE = dict(zip(SLOTS.values(), ('AA', 'AB', 'AC', 'AD', 'AE', 'AF'), strict=True))
-INDEX = 'AG'
-BROKEN = '$Z$1'
-ZERO = 'Z2'
+# Each pricing gets one column per slot: dispatched from N, the plain quote, then the table quote.
+DISPATCHED, REFERENCE, TABLE = (
+    {key: get_column_letter(start + offset) for offset, key in enumerate(SLOTS.values())}
+    for start in (14, 14 + len(SLOTS) + 1, 14 + 2 * len(SLOTS) + 2))
+INDEX = get_column_letter(14 + 3 * len(SLOTS) + 2)
+SHARE = get_column_letter(14 + 3 * len(SLOTS) + 3)
+BLOCK = 14 + 3 * len(SLOTS) + 3  # Case row r keeps its year amounts in column BLOCK + r, from row 2.
+STEPS = ('StateDeduction', 'FederalTaxSubtraction', 'TaxBeforeCredit')
 CASES = (
     # Jurisdiction, filing, primary age, spouse age, year, ordinary, dividends, gain, AGI.
     ('CA', 'Single', 62, 0, 2027, 140_000, 6_000, 30_000, 176_000),
@@ -45,6 +53,12 @@ CASES = (
     ('NY', 'Single', 62, 0, 2027, 140_000, 6_000, 30_000, 176_000),
 )
 
+# Constants live in their own column, past the year-amount block (the last generated output),
+# so no output overwrites them. The owner-share column SHARE is BLOCK itself.
+CONSTANTS = get_column_letter(BLOCK + len(CASES) + 2)
+BROKEN = f'${CONSTANTS}$1'
+ZERO = f'{CONSTANTS}2'
+
 
 def broken_kansas(row: int) -> KansasWorksheetInputs:
     """Kansas facts that are all errors, so any evaluation of them would surface."""
@@ -58,7 +72,7 @@ def broken_kansas(row: int) -> KansasWorksheetInputs:
 
 def quote_cells() -> dict[str, object]:
     """Author each case twice: through the dispatch and as the plain California quote."""
-    cells: dict[str, object] = {'Z1': '=1/0', ZERO: 0}
+    cells: dict[str, object] = {f'{CONSTANTS}1': '=1/0', ZERO: 0}
     for row, (state, filing, primary, spouse, year, ordinary, dividends, gain, agi) in enumerate(CASES, 2):
         values = {'F': filing, 'C': primary, 'D': spouse, 'B': year, 'H': 1.03 ** (year - 2026),
                   'AD': ordinary, 'K': 0, 'AF': dividends, 'AE': gain, 'AK': agi, 'AI': 0, 'OpeningCaLoss': 5_000}
@@ -70,7 +84,7 @@ def quote_cells() -> dict[str, object]:
             def ref(key: str) -> str:
                 """One candidate's cell for the key; Missouri's other household amounts are zero."""
                 if key not in outputs and key not in INPUTS:
-                    return f'${ZERO[0]}${ZERO[1:]}'
+                    return f'${CONSTANTS}$2'
                 return f'{outputs.get(key) or INPUTS[key]}{row}'
             return ref
 
@@ -78,7 +92,12 @@ def quote_cells() -> dict[str, object]:
             True, kansas=broken_kansas(row), index=jurisdiction_index(f'A{row}'))))
         reference = state_quote_v1(StateQuoteInputs(resolve(REFERENCE)))
         cells[f'{INDEX}{row}'] = '=' + jurisdiction_index(f'A{row}')
-        table = state_quote_v1(StateQuoteInputs(resolve(TABLE), StateQuoteBuild(True, index=f'${INDEX}${row}')))
+        amounts = state_rules.YearAmounts(get_column_letter(BLOCK + row), 2)
+        build, ref = StateQuoteBuild(True, index=f'${INDEX}${row}', amounts=amounts), resolve(TABLE | {'StateOwnerShare': SHARE})
+        table = state_quote_v1(StateQuoteInputs(ref, build))
+        cells[f'{SHARE}{row}'] = '=' + missouri_state_quote.owner_share(lambda key: f'({ref(key)})', f'({ref("F")})="Single"')
+        for name, formula in year_amounts(ref, build, amounts).items():
+            cells[f'{amounts.column}{amounts.row(name)}'] = '=' + formula
         for key in SLOTS.values():
             cells[f'{DISPATCHED[key]}{row}'] = '=' + dispatched[key]
             cells[f'{REFERENCE[key]}{row}'] = '=' + reference[key]
@@ -119,6 +138,14 @@ class StateQuoteDispatchCalcTests(TestCase):
                               for row in range(2, len(CASES) + 2) for key in SLOTS.values()}
                 cls.table = {(row, key): sheet[f'{TABLE[key]}{row}'].value
                              for row in range(2, len(CASES) + 2) for key in SLOTS.values()}
+                cls.zero = sheet[ZERO].value
+
+    def test_the_zero_input_stays_zero(self) -> None:
+        """Missing inputs read a literal zero: no generated output column covers the constants."""
+        outputs = {*DISPATCHED.values(), *REFERENCE.values(), *TABLE.values(), INDEX, *INPUTS.values(), 'A',
+                   SHARE, *(get_column_letter(BLOCK + row) for row in range(2, len(CASES) + 2))}
+        self.assertNotIn(CONSTANTS, outputs)
+        self.assertEqual(self.zero, 0)
 
     def cases(self, *states: str) -> list[int]:
         """Rows of the named jurisdictions."""
@@ -142,7 +169,7 @@ class StateQuoteDispatchCalcTests(TestCase):
                     self.assertEqual(self.values[row, key][0], 0)
 
     def test_missouri_and_oregon_price_their_own_tax(self) -> None:
-        """A Missouri or Oregon row prices its own income tax; only its unused slots are zeros."""
+        """A Missouri or Oregon row prices its own income tax; only its unused slots, the steps among them, are zeros."""
         for row in self.cases('MO', 'OR'):
             for key in SLOTS.values():
                 with self.subTest(row=row, key=key):
@@ -179,10 +206,24 @@ class StateQuoteDispatchCalcTests(TestCase):
             for key in SLOTS.values():
                 with self.subTest(row=row, key=key):
                     value = self.table[row, key]
-                    if key in ('AT', 'AS', 'CaAgi'):
+                    if key in ('AT', 'AS', 'CaAgi', 'TaxBeforeCredit'):
                         self.assertGreater(value, 0)
-                    elif key != 'CaExemptionCredit':
+                    elif key not in ('CaExemptionCredit', *STEPS):
                         self.assertEqual(value, 0)
+
+    def test_taxable_income_and_tax_follow_the_step_columns(self) -> None:
+        """In every priced row and pricing, taxable income and tax follow from their steps."""
+        pricings = {'table': lambda row, key: self.table[row, key],
+                    'plain': lambda row, key: self.values[row, key][1]}
+        rows = self.cases('CA', 'FL', 'TX', 'MO', 'OR')
+        for name, value in pricings.items():
+            for row in rows if name == 'table' else self.cases('CA'):
+                agi, deduction, subtraction, taxable, before, credit, tax = (value(row, key) for key in (
+                    'CaAgi', 'StateDeduction', 'FederalTaxSubtraction', 'AS', 'TaxBeforeCredit', 'CaExemptionCredit', 'AT'))
+                with self.subTest(pricing=name, row=row):
+                    self.assertAlmostEqual(taxable, max(0.0, agi - (deduction + subtraction)), delta=1e-6)
+                    self.assertAlmostEqual(tax, max(0.0, before - credit), delta=1e-6)
+        self.assertGreater(self.table[self.cases('CA')[0], 'StateDeduction'], 0)
 
     def test_the_table_quote_refuses_unknown_jurisdictions(self) -> None:
         """A lower-case, blank or unlisted state gives #N/A in every table-read slot."""

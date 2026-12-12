@@ -1,6 +1,7 @@
-"""Record and compare the released CA, FL, TX and KS annual figures before the state quote refactor.
+"""Record and compare the released annual figures of all six states.
 
-The baseline is the release source build recalculated in LibreOffice for scenario slot 3.
+The baseline is the release build (the plain six-state engine) recalculated in LibreOffice for
+scenario slot 3.
 It is a regression oracle: it proves later changes leave these figures unchanged, not that
 the figures are right. Write a case once with ``--write``; an existing file is never
 overwritten, so a changed figure needs a reviewed deletion and a new file.
@@ -32,7 +33,7 @@ from xlsx_read import Workbook
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / 'tests' / 'golden' / 'shared_state_v170'
 SPEC = ROOT / 'docs' / 'development' / 'six-state-mac-release-spec.json'
-OPTION = '--test-ordered-six-state-retirement-native-source'
+OPTION = '--test-ordered-state-catalog-runtime'
 SHEETS = ('Projection', 'Cash_Flow', 'Healthcare', 'Roth_Access')
 SOFFICE = os.environ.get('SOFFICE_BIN') or which('soffice')
 ABSOLUTE = 1e-7
@@ -59,13 +60,17 @@ class Case:
         cases = json.loads(SPEC.read_text())['cases']
         recorded = cases[self.name].get('overrides')
         logical = dict(recorded) if recorded else {}
+        # The release has no state sheet: the old preview's State Details answers (Kansas residence
+        # and pension, Oregon dated Marketplace) have no cell in it and are not applied.
+        logical.pop('State Details', None)
         inputs = dict(logical.get('Inputs', {}))
-        inputs.update({'F136': self.state, 'F137': self.profile})
+        # Slot 3 is the recorded case; the release opens on slot 1, so select it explicitly.
+        inputs.update({'B4': 3, 'F136': self.state, 'F137': self.profile})
         logical['Inputs'] = inputs
         return input_order.route_entries(logical, ordered=True)
 
 
-CASES = tuple(Case(state, profile) for state in ('CA', 'FL', 'TX', 'KS') for profile in ('Single', 'Joint'))
+CASES = tuple(Case(state, profile) for state in ('CA', 'FL', 'TX', 'KS', 'OR', 'MO') for profile in ('Single', 'Joint'))
 
 
 def build_source(directory: Path, option: str | None = None) -> Path:

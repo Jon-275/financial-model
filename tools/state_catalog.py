@@ -1,14 +1,19 @@
 """Define the guarded workbook state catalog and versioned risk contracts."""
 
 from state_policy import (
-    CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_PLANNING_POLICY, TEXAS_POLICY, StatePolicy,
-    WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL,
+    CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_PLANNING_POLICY, TABLE_POLICIES, TEXAS_POLICY, StatePolicy,
+    WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL, state_table_code_cell,
+    state_table_version_cell,
 )
 
 
-POLICIES = (CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY)
+# The CA, FL and TX catalog that the Oregon and Kansas previews extend.
+PREVIEW_POLICIES = (CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY)
+# The catalog workbook admits every state of the shared state tax table, so its list,
+# count and versions are the table's header and version row (state_tax_table).
+POLICIES = TABLE_POLICIES
 WORKBOOK_SCHEMA = 'workbook-state-policy-v3'
-CATALOG = 'state-policy-catalog-v1'
+CATALOG = 'state-policy-catalog-table-v1'
 PREVIEW_SCHEMA = 'retirement-risk-state-catalog-preview-v1'
 PREVIEW_MARKET_DISABLED = 'This state preview can inspect trials. It cannot save market results.'
 NATIVE_SCHEMA = 'retirement-risk-native-v6'
@@ -17,15 +22,22 @@ TEXAS_VERSION_CELL = 'B272'
 TEXAS_MARKERS = (
     ('A272', 'Texas state tax policy version'), (TEXAS_VERSION_CELL, TEXAS_POLICY.version),
 )
+# The preview catalogs' version cells for CA, FL and TX.
 POLICY_VERSION_CELLS = (
     WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL, TEXAS_VERSION_CELL,
 )
+COUNT_CELL = 'B271'
+STATES_CELL = 'B272'
+STATES_LABEL = 'State tax policy states'
+TABLE_STATES = ','.join(policy.jurisdiction for policy in POLICIES)
+TABLE_CODE_CELLS = tuple(state_table_code_cell(policy.jurisdiction) for policy in POLICIES)
+TABLE_VERSION_CELLS = tuple(state_table_version_cell(policy.jurisdiction) for policy in POLICIES)
 CONTEXT_VALUES = (CATALOG, len(POLICIES), *(value for policy in POLICIES
                                          for value in (policy.jurisdiction, policy.version)))
 MARKERS = (
     ('A270', 'State tax policy catalog'), ('B270', CATALOG),
-    ('A271', 'State tax policy count'), ('B271', len(POLICIES)),
-    *TEXAS_MARKERS,
+    ('A271', 'State tax policy count'), (COUNT_CELL, len(POLICIES)),
+    ('A272', STATES_LABEL), (STATES_CELL, TABLE_STATES),
 )
 
 OREGON_POLICY = StatePolicy(
@@ -36,7 +48,7 @@ OREGON_POLICY = StatePolicy(
     income_source='https://www.oregonlegislature.gov/lro/Documents/Basic%20Facts%202026.pdf',
     sdi_source='',
 )
-OREGON_POLICIES = (*POLICIES, OREGON_POLICY)
+OREGON_POLICIES = (*PREVIEW_POLICIES, OREGON_POLICY)
 OREGON_WORKBOOK_SCHEMA = 'workbook-state-policy-v4'
 KANSAS_PREVIEW_POLICIES = (*OREGON_POLICIES, KANSAS_PLANNING_POLICY)
 KANSAS_WORKBOOK_SCHEMA = 'workbook-state-policy-five-state-preview-v1'

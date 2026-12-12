@@ -6,6 +6,11 @@ key to a parenthesised reference, ``single`` is the candidate's Single-filing te
 state's column (``column('E')`` is Kansas). The formulas hold no state amount: only 0, 1,
 2, 100, year numbers and references.
 
+The amounts that depend only on the year (year, tax index, filing, ages and the federal
+deduction) are written once per year by ``year_amounts``, one cell each down one column,
+and ``y`` (a ``YearAmounts``) gives the step builders their cells. Each amount is the
+expression the step held before, so every figure keeps every bit.
+
 The same formulas price every state:
 
 - Federal AGI less taxable Social Security (from each owner at the minimum age) gives the
@@ -69,6 +74,30 @@ class Column:
     def span(self, first: str, last: str) -> str:
         """Return the range of parameters ``first`` to ``last``."""
         return self._rows(first, last)
+
+
+class YearAmounts:
+    """Where the year's amounts are: one cell each, down one column from ``first``.
+
+    Numbered amounts sit in consecutive cells, so ``span`` gives the vertical range the
+    array formulas read, the same shape as the table rows they read before.
+    """
+
+    def __init__(self, column: str, first: int) -> None:
+        """Place the first amount at row ``first`` of ``column``."""
+        self.column, self.first = column, first
+
+    def row(self, name: str) -> int:
+        """Return the row of the named amount."""
+        return self.first + AMOUNTS.index(name)
+
+    def __call__(self, name: str) -> str:
+        """Return the absolute reference of the named amount."""
+        return f'${self.column}${self.row(name)}'
+
+    def span(self, first: str, last: str) -> str:
+        """Return the range of amounts ``first`` to ``last``."""
+        return f'{self(first)}:{self(last)}'
 
 
 def column(letter: str = table.SELECTED) -> Column:
@@ -136,17 +165,43 @@ def indexed(p: Resolve, col: Column, group: str, published: str, baseline: str =
     return _rounded(amount, col, group)
 
 
-def social_security(p: Resolve, single: str, col: Column) -> str:
-    """Return the Social Security subtraction: each owner's half on a Joint return, from the minimum age."""
+PRICED = 'Priced and levies an income tax (#N/A before the first priced year)'
+FACTOR = 'Bracket index factor'
+PUBLISHED_FACTOR = 'Factor on published bracket floors'
+BASELINE_FACTOR = 'Factor on 2025 baseline bracket floors'
+FLOOR = 'Indexed bracket floor'
+JOINT = 'Joint bracket multiplier'
+STANDARD = 'Standard deduction'
+AGE_ADDITIONS = 'Age additions'
+DEDUCTION = 'Standard or federal deduction with age additions'
+EXEMPTION = 'Personal exemption'
+SOCIAL_AGI = 'Share of taxable Social Security subtracted from AGI'
+SOCIAL_TAXABLE = 'Share of taxable Social Security subtracted from taxable income'
+PENSION_LIMIT = 'Private pension phase-out AGI'
+TIER_FLOOR = 'Federal tax subtraction tier floor for the filers'
+CAP = 'Indexed federal tax subtraction cap'
+COUNT = 'Exemption credit count'
+UNIT = 'Exemption credit per exemption'
+START = 'Credit phase-out start'
+CLIFF = 'Credit ends above federal AGI'
+AMOUNTS: tuple[str, ...] = (
+    PRICED, FACTOR, PUBLISHED_FACTOR, BASELINE_FACTOR, *(f'{FLOOR} {n}' for n in range(2, table.BRACKETS + 1)),
+    JOINT, STANDARD, AGE_ADDITIONS, DEDUCTION, EXEMPTION, SOCIAL_AGI, SOCIAL_TAXABLE, PENSION_LIMIT,
+    *(f'{TIER_FLOOR} {n}' for n in range(2, table.TIERS + 1)), *(f'{CAP} {n}' for n in range(1, table.TIERS + 1)),
+    COUNT, UNIT, START, CLIFF,
+)
+
+
+def _social_share(p: Resolve, single: str, col: Column, taxable: bool) -> str:
+    """Return the share of taxable Social Security a step subtracts: each owner's half on a Joint return.
+
+    The step multiplies it by taxable Social Security (AI); each factor is 0, 1/2 or 1, so
+    the product keeps every bit of the subtraction written in one formula.
+    """
     age = col('Social Security subtraction minimum age')
     primary = f'--({p("C")}>={age})'
-    return (f'{col("Subtract taxable Social Security")}*IF({single},{p("AI")}*{primary},'
-            f'{p("AI")}/2*({primary}+--({p("D")}>={age})))')
-
-
-def _priced(p: Resolve, col: Column, formula: str) -> str:
-    """Give #N/A in a year before the state's first priced year."""
-    return f'IF({p("B")}<{col("First priced year (0 = every year)")},NA(),{formula})'
+    return (f'{_subtracted_from(col, taxable)}*{col("Subtract taxable Social Security")}'
+            f'*IF({single},{primary},({primary}+--({p("D")}>={age}))/2)')
 
 
 def _subtracted_from(col: Column, taxable: bool) -> str:
@@ -155,10 +210,54 @@ def _subtracted_from(col: Column, taxable: bool) -> str:
     return switch if taxable else f'(1-{switch})'
 
 
-def state_agi(p: Resolve, single: str, col: Column) -> str:
+def year_amounts(p: Resolve, single: str, col: Column, y: YearAmounts) -> dict[str, str]:
+    """Return the formula of every amount that depends only on the year, in ``AMOUNTS`` order.
+
+    They read the year (B), tax index (H), filing (F), ages (C, D) and the federal
+    deduction (AL), and earlier amounts through ``y``. Each is the expression a step held
+    before the split, so the steps that read them keep every bit.
+    """
+    filers, aged = _filers(single), _aged(p, single, col('Age at which a filer counts as aged'))
+    brackets = _published(p, col, 'brackets')
+    amounts = {
+        PRICED: f'IF({p("B")}<{col("First priced year (0 = every year)")},NA(),{col("Levies an income tax")})',
+        FACTOR: _factor(p, col, 'brackets'),
+        PUBLISHED_FACTOR: f'IF({brackets},{y(FACTOR)},0)',
+        BASELINE_FACTOR: f'IF({brackets},0,{p("H")})',
+        **{f'{FLOOR} {n}': _rounded(f'({col(f"Bracket floor {n}")}*{y(PUBLISHED_FACTOR)}'
+                                    f'+{col(f"2025 baseline bracket floor {n}")}*{y(BASELINE_FACTOR)})', col, 'brackets')
+           for n in range(2, table.BRACKETS + 1)},
+        JOINT: f'IF({single},1,MAX(1,{col("Joint bracket multiplier")}))',  # FL and TX leave it empty
+        STANDARD: indexed(p, col, 'standard deduction', _pick(single, col, 'Standard deduction'),
+                          _pick(single, col, '2025 baseline standard deduction')),
+        AGE_ADDITIONS: f'{_pick(single, col, "Age addition per aged filer")}*{aged}',
+        DEDUCTION: f'IF({col("Use the federal standard deduction")}=1,{p("AL")},{y(STANDARD)}+{y(AGE_ADDITIONS)})',
+        EXEMPTION: _pick(single, col, 'Personal exemption'),
+        SOCIAL_AGI: _social_share(p, single, col, False),
+        SOCIAL_TAXABLE: _social_share(p, single, col, True),
+        PENSION_LIMIT: _pick(single, col, 'Private pension phase-out AGI'),
+        **{f'{TIER_FLOOR} {n}': (f'{col(f"Federal tax subtraction tier floor {n}")}'
+                                 f'*IF({col("Tier floors multiply by the number of filers")}=1,{filers},1)')
+           for n in range(2, table.TIERS + 1)},
+        **{f'{CAP} {n}': (f'{indexed(p, col, "federal tax subtraction caps", col(f"Federal tax subtraction cap, Single {n}"))}'
+                          f'*IF({single},1,{col("Federal tax subtraction cap joint multiplier")})')
+           for n in range(1, table.TIERS + 1)},
+        COUNT: (f'{filers}*{col("Exemption credit counts each filer")}+'
+                f'{aged}*{col("Exemption credit counts each aged filer")}'),
+        UNIT: indexed(p, col, 'exemption credit', col('Exemption credit per exemption'),
+                      col('2025 baseline exemption credit per exemption')),
+        START: indexed(p, col, 'credit phase-out', _pick(single, col, 'Credit phase-out start'),
+                       _pick(single, col, '2025 baseline credit phase-out start')),
+        CLIFF: f'{col("Credit ends above federal AGI per filer")}*{filers}',
+    }
+    if tuple(amounts) != AMOUNTS:
+        raise ValueError('The year amounts must be written in AMOUNTS order.')
+    return amounts
+
+
+def state_agi(p: Resolve, y: YearAmounts) -> str:
     """Return state AGI where it is federal AGI less the Social Security subtraction (KS, OR; 0 in FL, TX)."""
-    agi = f'{col("Levies an income tax")}*({p("AK")}-{_subtracted_from(col, False)}*{social_security(p, single, col)})'
-    return _priced(p, col, agi)
+    return f'{y(PRICED)}*({p("AK")}-{p("AI")}*{y(SOCIAL_AGI)})'
 
 
 def california_agi(p: Resolve) -> str:
@@ -166,112 +265,102 @@ def california_agi(p: Resolve) -> str:
     return f'SUM({p("AD")},{p("K")},{p("CaCapitalIncome")},{p("AF")})'
 
 
-def deduction(p: Resolve, single: str, col: Column) -> str:
-    """Return the standard deduction with its age additions, or the federal one, plus the personal exemption."""
-    standard = indexed(p, col, 'standard deduction', _pick(single, col, 'Standard deduction'),
-                       _pick(single, col, '2025 baseline standard deduction'))
-    aged = _aged(p, single, col('Age at which a filer counts as aged'))
-    state = f'{standard}+{_pick(single, col, "Age addition per aged filer")}*{aged}'
-    return (f'IF({col("Use the federal standard deduction")}=1,{p("AL")},{state})'
-            f'+{_pick(single, col, "Personal exemption")}')
-
-
-def private_pension(p: Resolve, single: str, col: Column) -> str:
+def private_pension(p: Resolve, col: Column, y: YearAmounts) -> str:
     """Return the private pension subtraction: draws up to the cap, less the AGI over the limit."""
-    limit = _pick(single, col, 'Private pension phase-out AGI')
     return (f'MAX(0,MIN({col("Private pension subtraction cap per owner")},{p("W")})'
-            f'-MAX(0,{p("CaAgi")}-{p("AI")}-{limit}))')
+            f'-MAX(0,{p("CaAgi")}-{p("AI")}-{y(PENSION_LIMIT)}))')
 
 
-def federal_tax_subtraction(p: Resolve, single: str, col: Column) -> str:
+def federal_tax_subtraction(p: Resolve, col: Column, y: YearAmounts) -> str:
     """Return the federal tax subtraction: the tier's rate of federal tax, up to the tier's indexed cap."""
-    name = 'Federal tax subtraction tier floor'
     agi = f'IF({col("Tier uses federal AGI (0 = state AGI)")}=1,{p("AK")},{p("CaAgi")})'
-    floors = (f'{_span(col, name, 2, table.TIERS)}'
-              f'*IF({col("Tier floors multiply by the number of filers")}=1,{_filers(single)},1)')
+    floors = y.span(f'{TIER_FLOOR} 2', f'{TIER_FLOOR} {table.TIERS}')
     above = f'SUMPRODUCT(--({agi}>{floors}))'
     equal = f'{col("AGI equal to a tier floor falls in the higher tier")}*SUMPRODUCT(--({agi}={floors}))'
     tier = f'(1+{above}+{equal})'
     rate = f'INDEX({_span(col, "Federal tax subtraction rate", 1, table.TIERS)},{tier})'
-    single_cap = f'INDEX({_span(col, "Federal tax subtraction cap, Single", 1, table.TIERS)},{tier})'
-    cap = (f'{indexed(p, col, "federal tax subtraction caps", single_cap)}'
-           f'*IF({single},1,{col("Federal tax subtraction cap joint multiplier")})')
+    cap = f'INDEX({y.span(f"{CAP} 1", f"{CAP} {table.TIERS}")},{tier})'
     federal_tax = f'MAX(0,{p("AN")}+{p("AO")}+{p("AQ")}-{p("PremiumCredit")})'
     return f'MIN({cap},{federal_tax}*{rate})'
 
 
-def taxable_income(p: Resolve, single: str, col: Column) -> str:
-    """Return state taxable income from the candidate's state AGI (CaAgi)."""
-    subtractions = (f'{_subtracted_from(col, True)}*{social_security(p, single, col)}'
-                    f'+{private_pension(p, single, col)}+{deduction(p, single, col)}'
-                    f'+{federal_tax_subtraction(p, single, col)}')
-    return _priced(p, col, f'{col("Levies an income tax")}*MAX(0,{p("CaAgi")}-({subtractions}))')
+def state_deduction(p: Resolve, col: Column, y: YearAmounts) -> str:
+    """Return the return's deduction step: Social Security from taxable income, the pension and the deduction.
+
+    It is 0 where the state levies no income tax (FL, TX) and #N/A before its first priced year.
+    """
+    subtractions = (f'{p("AI")}*{y(SOCIAL_TAXABLE)}+{private_pension(p, col, y)}'
+                    f'+{y(DEDUCTION)}+{y(EXEMPTION)}')
+    return f'{y(PRICED)}*({subtractions})'
 
 
-def _floors(p: Resolve, col: Column, first: int) -> str:
-    """Return bracket floors ``first`` to 10 for the year, indexed and rounded, before the cap."""
-    published, factor = _published(p, col, 'brackets'), _factor(p, col, 'brackets')
-    floors = (f'({_span(col, "Bracket floor", first, table.BRACKETS)}*IF({published},{factor},0)'
-              f'+{_span(col, "2025 baseline bracket floor", first, table.BRACKETS)}*IF({published},0,{p("H")}))')
-    return _rounded(floors, col, 'brackets')
+def federal_tax_step(p: Resolve, col: Column, y: YearAmounts) -> str:
+    """Return the return's federal tax subtraction step: 0 where the state levies no income tax."""
+    return f'{y(PRICED)}*{federal_tax_subtraction(p, col, y)}'
 
 
-def _chart_rounding(owner: str, p: Resolve, col: Column) -> str:
+def taxable_income(p: Resolve, y: YearAmounts) -> str:
+    """Return state taxable income: state AGI (CaAgi) less the deduction and federal tax subtraction steps.
+
+    The steps are added before they are subtracted, as one sum of subtractions was before
+    the split, so taxable income keeps every bit.
+    """
+    subtractions = f'{p("StateDeduction")}+{p("FederalTaxSubtraction")}'
+    return f'{y(PRICED)}*MAX(0,{p("CaAgi")}-({subtractions}))'
+
+
+def _chart_rounding(owner: str, col: Column, y: YearAmounts) -> str:
     """Return one owner's chart base tax rounding: the base tax below their band, rounded to the dollar."""
-    floors, factor = _span(col, 'Bracket floor', 2, table.BRACKETS), _factor(p, col, 'brackets')
+    floors = _span(col, 'Bracket floor', 2, table.BRACKETS)
     widths = f'{floors}-{_span(col, "Bracket floor", 1, table.BRACKETS - 1)}'
-    base = f'SUMPRODUCT(--({floors}<{owner}/{factor}),{widths},{_span(col, "Bracket rate", 1, table.BRACKETS - 1)})'
+    base = f'SUMPRODUCT(--({floors}<{owner}/{y(FACTOR)}),{widths},{_span(col, "Bracket rate", 1, table.BRACKETS - 1)})'
     return f'(1/2-MOD({base}+1/2,1))'  # ROUND(base,0)-base, with the base written once
 
 
-def bracket_tax(p: Resolve, single: str, col: Column, share: str) -> str:
+def bracket_tax(p: Resolve, col: Column, y: YearAmounts, share: str) -> str:
     """Return tax on the brackets for taxable income (AS), both owners at once.
 
     ``share`` is the primary owner's whole-percent share of taxable income, read only when
     the table splits a Joint return by owner. Each owner's part u is compared with the
     floors r capped at c, using sum(dR * (u - MIN(r, c))+) = sum(dR * (MIN(u, c) - r)+)
     + (u - c)+ * sum(dR). MIN(u, c) is written (u > c) * c + (u <= c) * u, exact and with
-    u twice, since u holds the owner share and the formula reads it many times.
+    u twice, since u holds the owner share and the formula reads it many times. The
+    year's floors are a vertical range, so each comparison spans floors by owners.
     """
     taxable = p('AS')
     percent = f'IF({col("Joint return splits taxable income by owner share")}=1,{share},100)'
-    joint = f'IF({single},1,MAX(1,{col("Joint bracket multiplier")}))'  # FL and TX leave it empty
-    owners = f'({taxable}*({{0,1}}+{{1,-1}}*{percent}/100)/{joint})'
+    owners = f'({taxable}*({{0,1}}+{{1,-1}}*{percent}/100)/{y(JOINT)})'
     cap = col('Bracket floor cap before the joint multiplier')
     capped = f'(({owners}>{cap})*{cap}+({owners}<={cap})*{owners})'
-    floors = _floors(p, col, 2)
+    floors = y.span(f'{FLOOR} 2', f'{FLOOR} {table.BRACKETS}')
     first, last = col('Bracket rate 1'), col(f'Bracket rate {table.BRACKETS}')
     steps = f'{_span(col, "Bracket rate", 2, table.BRACKETS)}-{_span(col, "Bracket rate", 1, table.BRACKETS - 1)}'
     above = (f'SUMPRODUCT(({capped}>{floors})*({capped}-{floors})*({steps}))'
              f'+SUMPRODUCT(({owners}>{cap})*({owners}-{cap}))*({last}-{first})')
     owner_parts = (f'{taxable}*({percent}/100)', f'{taxable}*(1-{percent}/100)')
-    rounding = '+'.join(_chart_rounding(part, p, col) for part in owner_parts)
-    return (f'{first}*{taxable}+{joint}*({above})'
-            f'+{col("Chart base tax rounded to the nearest dollar")}*{_factor(p, col, "brackets")}*({rounding})')
+    rounding = '+'.join(_chart_rounding(part, col, y) for part in owner_parts)
+    return (f'{first}*{taxable}+{y(JOINT)}*({above})'
+            f'+{col("Chart base tax rounded to the nearest dollar")}*{y(FACTOR)}*({rounding})')
 
 
-def exemption_credit(p: Resolve, single: str, col: Column) -> str:
+def exemption_credit(p: Resolve, col: Column, y: YearAmounts) -> str:
     """Return the exemption credit: per filer and aged filer, less steps over the phase-out, none past the cliff."""
-    filers = _filers(single)
-    count = (f'({filers}*{col("Exemption credit counts each filer")}+'
-             f'{_aged(p, single, col("Age at which a filer counts as aged"))}'
-             f'*{col("Exemption credit counts each aged filer")})')
-    unit = indexed(p, col, 'exemption credit', col('Exemption credit per exemption'),
-                   col('2025 baseline exemption credit per exemption'))
-    start = indexed(p, col, 'credit phase-out', _pick(single, col, 'Credit phase-out start'),
-                    _pick(single, col, '2025 baseline credit phase-out start'))
     step = col('Credit phase-out step of AGI')
-    steps = f'IF({step}>0,ROUNDUP(MAX(0,ROUND({p("AK")},0)-{start})/{step},0),0)'
-    credit = f'{count}*MAX(0,{unit}-{col("Credit reduction per exemption and step")}*{steps})'
-    return f'IF({p("AK")}<={col("Credit ends above federal AGI per filer")}*{filers},{credit},0)'
+    steps = f'IF({step}>0,ROUNDUP(MAX(0,ROUND({p("AK")},0)-{y(START)})/{step},0),0)'
+    credit = f'{y(COUNT)}*MAX(0,{y(UNIT)}-{col("Credit reduction per exemption and step")}*{steps})'
+    return f'IF({p("AK")}<={y(CLIFF)},{credit},0)'
 
 
-def income_tax(p: Resolve, single: str, col: Column, share: str, credit: str | None = None) -> str:
-    """Return state income tax: brackets plus surtax, less the exemption credit, never below 0.
+def tax_before_credit(p: Resolve, col: Column, y: YearAmounts, share: str) -> str:
+    """Return the return's tax before the credit: brackets plus surtax on taxable income (AS)."""
+    surtax = f'MAX(0,{p("AS")}-{col("Surtax threshold")})*{col("Surtax rate")}'
+    return f'{y(PRICED)}*({bracket_tax(p, col, y, share)}+{surtax})'
+
+
+def income_tax(p: Resolve, col: Column, y: YearAmounts, credit: str | None = None) -> str:
+    """Return state income tax: the tax before credit step less the exemption credit, never below 0.
 
     ``credit`` is a reference to the exemption credit where a cell already holds it.
     """
-    surtax = f'MAX(0,{p("AS")}-{col("Surtax threshold")})*{col("Surtax rate")}'
-    credit = credit or exemption_credit(p, single, col)
-    tax = f'MAX(0,{bracket_tax(p, single, col, share)}+{surtax}-{credit})'
-    return _priced(p, col, tax)
+    credit = credit or exemption_credit(p, col, y)
+    return f'{y(PRICED)}*MAX(0,{p("TaxBeforeCredit")}-{credit})'
