@@ -104,12 +104,12 @@ class SharedStateVerifyTests(TestCase):
             with self.subTest(state=state, profile=profile), self.assertRaises(AssertionError):
                 shared_state_verify.verify_case(RELEASE, self.excel, state, profile)
 
-    def test_stops_before_the_reference_for_states_python_does_not_price(self) -> None:
-        """Kansas, Oregon and Missouri cannot pass until the Python model prices them."""
-        for state in ('KS', 'OR', 'MO'):
-            with self.subTest(state=state), self.assertRaisesRegex(ValueError, f'cannot verify {state}'):
+    def test_checks_kansas_oregon_and_missouri_against_the_reference(self) -> None:
+        """Kansas, Oregon and Missouri reach the Python reference; a Texas save fails on its state."""
+        for count, state in enumerate(('KS', 'OR', 'MO'), 1):
+            with self.subTest(state=state), self.assertRaisesRegex(AssertionError, 'use the requested state'):
                 shared_state_verify.verify_case(RELEASE, self.excel, state, 'Single')
-        self.assertEqual(self.tapes, [])
+            self.assertEqual(len(self.tapes), count)
 
     def test_requires_the_full_shared_base_projection(self) -> None:
         """A run that does not cover the matrix's 43 base years cannot pass."""

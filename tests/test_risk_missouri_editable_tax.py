@@ -4,7 +4,8 @@ from dataclasses import replace
 from decimal import Decimal
 import unittest
 
-from risk_engine.missouri_editable_tax import MISSOURI_PLAN_CHART, quote_missouri_plan_tax
+from risk_engine.missouri_bracket_forecast import MISSOURI_PLAN_CHART
+from risk_engine.missouri_editable_tax import quote_missouri_plan_tax
 from risk_engine.missouri_owner_handoff import MissouriIncomeByOwner, price_missouri_owner_income
 from risk_engine.missouri_tax import estimate_missouri_tax
 from risk_engine.missouri_tax_forecast import estimate_missouri_2027_tax

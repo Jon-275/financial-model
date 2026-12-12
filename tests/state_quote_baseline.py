@@ -127,7 +127,11 @@ def candidates(rng: random.Random, setting: Setting, tax: YearTax) -> Iterator[t
 def _plain(value: object) -> object:
     """Turn numbers into exact hex strings and dataclasses into dictionaries."""
     if is_dataclass(value) and not isinstance(value, type):
-        return _plain(asdict(value))
+        record = asdict(value)
+        # The recorded states read no shared-state household, so the record keeps the form it was written in.
+        if isinstance(value, TaxInputs) and record.pop('household') is not None:
+            raise TypeError('Cannot record a shared-state household.')
+        return _plain(record)
     if isinstance(value, dict):
         return {key: _plain(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):

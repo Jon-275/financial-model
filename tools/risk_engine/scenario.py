@@ -32,6 +32,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
 
+from .shared_state_quote import SHARED_POLICIES
 from state_policy import (
     CALIFORNIA_POLICY, FLORIDA_POLICY, LEGACY_CA_POLICY_HEADERS,
     MULTI_STATE_NATIVE_CONTEXT, MULTI_STATE_NATIVE_SCHEMA,
@@ -40,7 +41,7 @@ from state_policy import (
     WORKBOOK_JURISDICTION_ERROR, WORKBOOK_JURISDICTION_LABEL, WORKBOOK_JURISDICTION_NOTE, WORKBOOK_JURISDICTION_ROW,
     WORKBOOK_STATE_POLICY_NATIVE_SCHEMA,
     WORKBOOK_STATE_POLICY_SCHEMA, WORKBOOK_STATE_POLICY_SCHEMA_CELL, WORKBOOK_STATE_POLICY_TABLE_LABELS,
-    WORKBOOK_STATE_POLICY_SELECTOR_FORMULA, ENGINE_JURISDICTIONS, StatePolicy, resolve_table_state_policy,
+    WORKBOOK_STATE_POLICY_SELECTOR_FORMULA, StatePolicy, resolve_table_state_policy,
     resolve_multi_state_policy, resolve_state_policy,
 )
 
@@ -75,6 +76,8 @@ _MODEL_TEXT = {'Projection': frozenset(('E', 'F')), 'Cash_Flow': frozenset(('L',
                'Healthcare': frozenset(('D', 'E', 'T', 'Z')), 'Roth_Access': frozenset()}
 _MULTI_STATE_CA_LOSS_FORMULA = '=IF(EXACT(Inputs!$B$136,"CA"),INDEX($D128:$F128,1,$B$4),0)'
 _CALIFORNIA_ONLY_OUTPUTS = ('AS', 'AT', 'AU', 'BX', 'BY', 'CC', 'CD')
+# A state with its own income tax shows state amounts; only California's capital columns stay zero.
+_CALIFORNIA_CAPITAL_OUTPUTS = ('BX', 'BY')
 _FLORIDA_POLICY_LABEL_CELL = f'A{WORKBOOK_FLORIDA_POLICY_VERSION_CELL[1:]}'
 _MULTI_STATE_SHEETS = ('Inputs', 'Tax_Tables', 'Risk_Data', 'Market_Paths')
 _MULTI_STATE_MARKERS = (
@@ -369,14 +372,6 @@ def _multi_state_layout(raw: Workbook, *, selected: int, with_state_filing: bool
         _invalid(f'Inputs!{location}', 'unsupported or missing state tax jurisdiction')
     resolve = resolve_table_state_policy if with_state_catalog else resolve_multi_state_policy
     return resolve(jurisdiction, versions[jurisdiction])
-
-
-def require_engine_state(policy: StatePolicy, location: str) -> StatePolicy:
-    """Refuse a table state the Python annual model cannot price; the workbook alone prices it."""
-    if policy.jurisdiction not in ENGINE_JURISDICTIONS:
-        priced = ', '.join(sorted(ENGINE_JURISDICTIONS))
-        _invalid(location, f'Python analysis prices {priced} only; run market risk for this state in desktop Excel')
-    return policy
 
 
 def _state_filing_controls(raw: Workbook, selected: int) -> None:
@@ -1098,7 +1093,7 @@ def _validate_year(row, p, cash, health, roth, checks, inputs, one_offs, real_wa
 
 
 def _model_rows(cached, inputs, one_offs, *, real_wage_growth, benefit_floor,
-                non_california: bool = False) -> tuple[YearSnapshot, ...]:
+                non_california: bool = False, state_income_tax: bool = False) -> tuple[YearSnapshot, ...]:
     household_profile = PROFILE_ROW in inputs
     columns_by_sheet = dict(_MODEL_RANGES)
     columns_by_sheet['Projection'] += int(benefit_floor) + int(household_profile)
@@ -1114,7 +1109,8 @@ def _model_rows(cached, inputs, one_offs, *, real_wage_growth, benefit_floor,
                     _invalid(f'{sheet}!{row}', 'saved results extend beyond the active horizon')
             continue
         if non_california:
-            columns = ('BY',) if row == _FIRST_ROW else _CALIFORNIA_ONLY_OUTPUTS
+            columns = ('BY',) if row == _FIRST_ROW else (
+                _CALIFORNIA_CAPITAL_OUTPUTS if state_income_tax else _CALIFORNIA_ONLY_OUTPUTS)
             for column in columns:
                 if _number(p[column], f'Projection!{column}{row}') != 0:
                     _invalid(f'Projection!{column}{row}', 'expected zero California amounts outside California')
@@ -1321,9 +1317,6 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
     if state_runtime:
         explicit_policy = _state_runtime_policy(raw, cached, native_market=native_state_runtime,
                                                 with_state_filing=with_state_filing, with_state_catalog=catalog_runtime)
-        if catalog_runtime:
-            # Layout checks admit every table state; the annual model prices only its own states.
-            require_engine_state(explicit_policy, f'Inputs!B{WORKBOOK_JURISDICTION_ROW}')
     elif state_pilot:
         selected = _integer(_cell(raw['Inputs']['B4'], 'Inputs!B4'), 'Inputs!B4', 1, 3)
         if with_state_filing:
@@ -1331,8 +1324,6 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
                 _invalid('Risk_Data!Z2', 'the combined preview cannot produce a market run')
             explicit_policy = _state_pilot_policy(raw, cached, selected=selected, with_state_filing=True,
                                                   with_state_catalog=with_state_catalog)
-            if with_state_catalog:
-                require_engine_state(explicit_policy, f'Inputs!B{WORKBOOK_JURISDICTION_ROW}')
         else:
             explicit_policy = _workbook_state_policy(raw, cached, selected=selected, allow_state_pilot=allow_state_pilot)
     non_california = explicit_policy is not None and explicit_policy not in CALIFORNIA_POLICIES.values()
@@ -1379,7 +1370,8 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
         _invalid('Projection!CG4', 'missing Social Security benefit index for the diagnostic household profile')
     benefit_floor = benefit_header is not None
     opening, *years = _model_rows(cached, inputs, one_offs, real_wage_growth=real_wage_growth,
-                                 benefit_floor=benefit_floor, non_california=non_california)
+                                 benefit_floor=benefit_floor, non_california=non_california,
+                                 state_income_tax=explicit_policy in SHARED_POLICIES)
     return Scenario(selected, MappingProxyType(inputs), MappingProxyType(tax), allocation,
                     MappingProxyType(sequence), stress_returns, return_basis,
                     opening.projection, opening.cash, opening.health, opening.roth, tuple(years),

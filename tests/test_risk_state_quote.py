@@ -85,7 +85,7 @@ class StateQuoteContractTests(TestCase):
         for state in ('FL', 'TX'):
             quote = self.quotes()[state]
             self.assertEqual(quote.price(request(), detail=True).income_tax, 0.0)
-            self.assertEqual(quote.payroll(300_000.0), 0.0)
+            self.assertEqual(quote.payroll(200_000.0, 100_000.0), 0.0)
             self.assertFalse(quote.charges_state_tax)
             self.assertIsInstance(quote.search_boundaries(), LegacyGrid)
 
@@ -213,7 +213,7 @@ class CaliforniaThresholdTests(TestCase):
         """SDI is the rate on all wages, is the same for every candidate, and stays out of income tax."""
         rate = self.quote.sdi_rate
         assert rate is not None
-        self.assertEqual(self.quote.payroll(300_000.0), 300_000.0 * rate)
+        self.assertEqual(self.quote.payroll(200_000.0, 100_000.0), 300_000.0 * rate)
         _, sdi = self.year.payroll_taxes(250_000.0, 50_000.0)
         self.assertEqual(sdi, 300_000.0 * rate)
         income = TaxInputs(300_000.0, sdi=sdi)

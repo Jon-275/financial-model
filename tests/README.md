@@ -43,6 +43,9 @@ reviewed change, then run
 an existing file is never overwritten. The cases recalculate one at a time,
 since several Calc processes exhaust a hosted runner's memory; set
 `SHARED_STATE_BASELINE_WORKERS` to run more at once on a larger machine.
+The same test then reads the recalculated Kansas, Oregon and Missouri
+cases with the Python annual model, which must match every audited field
+of every year, state taxable income, tax, AGI and credit included.
 
 ```sh
 PYTHONPATH=tools:tests python3 -m unittest test_docs_and_glossary test_workbook_ci_scope
@@ -221,7 +224,7 @@ python3 six_state_release_matrix.py stage ../workbook/retirement-model.xlsm "$sp
 
 Run each case in an Excel session with no open workbooks, one case at a time. The [Mac session command](shared_state_mac.py) first runs the case with the selected scenario's retirement spending raised by 1,000 and saves `first.xlsm`. It restores the staged amount, requires Excel to mark that result stale, and saves `stale.xlsm`. It then reruns, saves, closes and reopens `reopened.xlsm` and records `before.txt`, `reopened.txt` and `native.json`.
 
-The audit checks the saved files and runs the case's verifier, [shared_state_verify.py](shared_state_verify.py). The verifier builds an independent reference from the staged input in LibreOffice, then compares the saved base projection, every outcome and the three ranked funding histories with it. Its last line reports `outcomes`, `ranked_histories`, `compared_fields`, `base_years` (43), `base_compared_fields` and the two market tape hashes, which must agree across states within each profile. The Python annual model prices California, Florida and Texas only, so the verifier fails the Kansas, Oregon and Missouri cases until it prices them.
+The audit checks the saved files and runs the case's verifier, [shared_state_verify.py](shared_state_verify.py). The verifier builds an independent reference from the staged input in LibreOffice, then compares the saved base projection, every outcome and the three ranked funding histories with it. Its last line reports `outcomes`, `ranked_histories`, `compared_fields`, `base_years` (43), `base_compared_fields` and the two market tape hashes, which must agree across states within each profile. The Python annual model prices all six states, so the verifier checks every case.
 
 ```sh
 for case in ca-single ca-joint fl-single fl-joint tx-single tx-joint \

@@ -94,3 +94,9 @@ class MissouriBracketForecast:
         lower = self.upper_bounds[bracket - 1] if bracket else 0
         amount = decimal_sum(taxable_income, Decimal(-lower))
         return decimal_sum(Decimal(self.base_tax[bracket]), decimal_product(amount, self.rates[bracket]))
+
+
+# The 2027 chart the plan prices Missouri on: the CPI forecast of the published 2026 chart.
+MISSOURI_PLAN_CHART = MissouriBracketForecast(
+    year=2027, basis=MissouriBracketBasis.INDEXED_AT_2026_RATES, assumed_october_2025_cpi=Decimal('324.800'),
+)
