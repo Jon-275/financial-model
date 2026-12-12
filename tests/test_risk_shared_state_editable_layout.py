@@ -12,9 +12,14 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from shared_state_editable_layout import verify_layout
 
 
+RELEASE = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
+STATE_LIST = 'Tax_Tables!$B$282:$G$282'
+
+
 def stage(path: Path, *, fixed_missouri: bool = False, mounted: bool = False, trial_state: str = 'B136',
           locked: bool = False, one_slot: bool = False, hidden: bool = False,
-          hidden_row: bool = False, merged: bool = False) -> None:
+          hidden_row: bool = False, merged: bool = False, state_list: str = STATE_LIST,
+          header: tuple[str, ...] = ('CA', 'FL', 'TX', 'KS', 'OR', 'MO'), header_formula: bool = False) -> None:
     """Write the smallest workbook that presents the shared editor and relays."""
     book = Workbook()
     editor = book.active
@@ -23,6 +28,9 @@ def stage(path: Path, *, fixed_missouri: bool = False, mounted: bool = False, tr
     editor['B4'].protection = Protection(locked=False)
     inputs = book.create_sheet('Inputs')
     trial = book.create_sheet('Trial_Inputs')
+    tables = book.create_sheet('Tax_Tables')
+    for column, state in zip('BCDEFG', header, strict=True):
+        tables[f'{column}282'] = f'="{state}"' if header_formula and column == 'B' else state
     if hidden:
         editor.sheet_state = 'hidden'
         book.active = inputs
@@ -33,9 +41,9 @@ def stage(path: Path, *, fixed_missouri: bool = False, mounted: bool = False, tr
         book.create_sheet('MS 001').sheet_state = 'veryHidden'
         book.create_sheet('MJ 001').sheet_state = 'veryHidden'
     for column in 'DEF':
-        state_options = 'MO' if fixed_missouri and column == 'D' else 'CA,FL,TX,KS,OR,MO'
-        for row, choices in ((9, state_options), (10, 'Joint,Single')):
-            rule = DataValidation(type='list', formula1=f'"{choices}"')
+        state_options = 'Tax_Tables!$G$282' if fixed_missouri and column == 'D' else state_list
+        for row, choices in ((9, state_options), (10, '"Joint,Single"')):
+            rule = DataValidation(type='list', formula1=choices)
             editor.add_data_validation(rule)
             address = f'{column}{row}'
             rule.add(address)
@@ -63,6 +71,24 @@ class SharedEditorLayoutTests(TestCase):
             candidate = Path(temporary) / 'shared.xlsx'
             stage(candidate)
             verify_layout(candidate)
+
+    def test_release_workbook_offers_the_state_table(self) -> None:
+        """The tracked release workbook passes the check run before every Excel case."""
+        verify_layout(RELEASE)
+
+    def test_state_dropdowns_must_list_exactly_the_state_table_header(self) -> None:
+        """Reject a typed list, another range and a header that is not the six states in order."""
+        for flags, message in (({'state_list': '"CA,FL,TX,KS,OR,MO"'}, r'Plan Inputs!D9 must offer'),
+                               ({'state_list': 'Tax_Tables!$B$282:$F$282'}, r'Plan Inputs!D9 must offer'),
+                               ({'state_list': 'Tax_Tables!$B$283:$G$283'}, r'Plan Inputs!D9 must offer'),
+                               ({'header': ('CA', 'FL', 'TX', 'KS', 'MO', 'OR')}, r'Tax_Tables!F282 must hold OR'),
+                               ({'header': ('CA', 'FL', 'TX', 'KS', 'OR', 'NV')}, r'Tax_Tables!G282 must hold MO'),
+                               ({'header_formula': True}, r'Tax_Tables!B282 must hold CA')):
+            with self.subTest(flags=flags), TemporaryDirectory() as temporary:
+                candidate = Path(temporary) / 'changed.xlsx'
+                stage(candidate, **flags)
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_layout(candidate)
 
     def test_rejects_prepared_slots_and_banks_independently(self) -> None:
         """Catch each legacy Missouri feature even if all other controls match."""
