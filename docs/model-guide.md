@@ -1,6 +1,6 @@
 # Workbook guide
 
-Check the [state and filing choices](#state-choices) before entering figures. For an editable plan, start with **Plan Inputs**, use **State Details** for Kansas or Oregon, then read **Summary**. The later tabs show assumptions and detailed calculations.
+Check the [state and filing choices](#state-choices) before entering figures. For your own plan, start with **Plan Inputs**, then read **Summary**. The later tabs show assumptions and detailed calculations.
 
 [Try the example first](getting-started.md) · [Detailed input reference](input-reference.md) · [All documentation](README.md)
 
@@ -18,18 +18,24 @@ Save a private copy in the workbook's original Excel format. Open it in desktop 
 
 ## Inputs
 
+<a id="state-details"></a>
+<a id="kansas"></a>
+<a id="oregon"></a>
+
 ### State choices
 
-Check the state and filing options before entering your figures. Choose the state where everyone in the household lives for the full year.
+Choose the state where everyone in the household lives for the full year. Every scenario has its own **State tax jurisdiction** and **Household filing profile**. Choose **Single** or **Joint**.
 
-| State | Base projection | Market risk |
+| State | Code | State income tax |
 | --- | --- | --- |
-| California (`CA`), Florida (`FL`), Texas (`TX`) | Enter your figures in scenario **3** for Single or Joint. | Run from **Summary** after the base plan is ready. |
-| Kansas (`KS`) | Enter your figures in scenario **3** for a [supported Kansas plan](#kansas). | Confirm the brokerage details and check the readiness message on **Summary**. |
-| Oregon (`OR`) | Enter your figures in scenario **3** for a [supported Oregon plan](#oregon). | The released market checks cover the combined-credit and Medicare path. Follow the readiness message on **Summary**. |
-| Missouri (`MO`) | Prepared examples have no base projection. | Open scenario **1** for Single or **2** for Joint and run from **Summary** with the supplied figures. |
+| California | `CA` | Yes |
+| Florida | `FL` | None |
+| Texas | `TX` | None |
+| Kansas | `KS` | Yes |
+| Oregon | `OR` | Yes |
+| Missouri | `MO` | Yes |
 
-Use a fresh copy for the Missouri examples after changing shared settings such as fees or one-time expenses. [Market risk steps](risk-analysis.md#run-the-analysis)
+All six states use the same inputs, the same base projection and the same market risk run. The only state-specific input is the opening California capital loss carryforward, which other states ignore. Each state's rates and thresholds are in one table on **Tax_Tables**. [State tax rules](model-methods.md#tax-rates-and-healthcare-credits)
 
 If you plan to retire before age 60, check [when traditional savings become available](model-methods.md#traditional-savings-before-age-60). Use [the healthcare input guide](input-reference.md#detailed-healthcare-and-medicare-returns) to choose between annual budgets and a detailed estimate.
 
@@ -37,9 +43,9 @@ If you plan to retire before age 60, check [when traditional savings become avai
 
 ### Plan Inputs
 
-Choose scenario **3** on **Plan Inputs** to enter your own figures. Check the active scenario before comparing results. Fields marked **Shared** apply to every scenario. Use **Section index** to find any group.
+Scenario 1 holds the fictional example plan. Enter your own figures in any scenario on **Plan Inputs** and give it a **Scenario name**. Check the active scenario before comparing results. Fields marked **Shared** apply to every scenario. Use **Section index** to find any group.
 
-1. In **Household and plan dates**, set the opening year and ages. The forecast starts the next year. In the scenario **3** column, choose **State tax jurisdiction** and **Household filing profile** from their dropdowns.
+1. In **Household and plan dates**, set the opening year and ages. The forecast starts the next year. In the active scenario's column, choose **State tax jurisdiction** and **Household filing profile** from their dropdowns.
 2. Work through **Pay and retirement income**, **Savings and contributions**, and **Spending and healthcare**. Use annual amounts at opening-year prices unless the field says otherwise.
 3. At **Review your plan**, resolve any input message. Review advanced assumptions if they apply. Enter **One-time expenses** in the final section.
 4. Open **Summary**. Confirm the state, starting filing status and ages.
@@ -48,23 +54,7 @@ Choose **Single** for one filer or **Joint** for Married Filing Jointly. For a j
 
 ### Compare one choice
 
-Save the first **Summary** and change one input in the same scenario. Compare retirement age, spending or savings. For market comparisons, run market risk for each set of inputs when your workbook supports it. **View input decisions** opens the account and spending assumptions used in the report.
-
-## State Details
-
-Open **State Details** from **Plan Inputs**. For Kansas and Oregon, use **2026** as the opening year and **105** or lower for **Plan through age**. Enter the facts for the active state, then resolve the input messages before reading **Summary**.
-
-### Kansas
-
-The Kansas plan covers level nominal wages, invested brokerage, eligible Social Security and retirement income. For Social Security, enter a new claim between ages 62 and 70 after retirement. The forecast uses the 2027 Kansas amounts and rates in later years. Confirm full-year residence, any exempt retirement income and the brokerage tax facts on **State Details**.
-
-Use the annual healthcare budgets. The supported plan excludes Roth and health savings balances, retirement and health savings contributions, Roth conversions, and Marketplace credits. Keep both people in a Joint plan through the end age and the longer market stresses.
-
-### Oregon
-
-Use brokerage held at cost with zero returns and investment income. The supported plans exclude Social Security, Roth balances and contributions, health savings contributions and Roth conversions.
-
-The combined-credit and Medicare path starts retirement by the first projected year with no wages. Enter the requested Marketplace and Medicare facts. The alternate wage path requires work to end by the 2029 cash year and uses the requested worker hours. Review the state and coverage messages for your scenario.
+Save the first **Summary** and change one input in the same scenario. Compare retirement age, spending or savings. For market comparisons, run market risk for each set of inputs. **View input decisions** opens the account and spending assumptions used in the report.
 
 <a id="read-the-results"></a>
 

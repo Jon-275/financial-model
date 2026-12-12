@@ -12,12 +12,12 @@ On **Start Here**, choose **Open Plan Inputs** or use the **Plan Inputs** sheet 
 
 ## Plan Inputs and Summary
 
-1. Confirm that **Scenario to view or edit (1–3)** shows **3**, **Texas Single example**. In **Household and plan dates**, confirm Texas (`TX`), `Single`, the opening year and the ages.
+1. Confirm that **Scenario to view or edit (1–3)** shows **1** and **Example plan · `TX` · Single**. In **Household and plan dates**, confirm Texas (`TX`), `Single`, the opening year and the ages.
 2. Keep the fictional figures in the next three sections. At **Review your plan**, choose **Open Summary** and record whether the base plan covers costs through the end age.
-3. Return to **Household and plan dates**. Change only **Retirement age** from **60** to **65** in **Texas Single example**. [Compare the base results](model-guide.md#compare-one-choice) on **Summary**. If you want to compare market results, run market risk again after the edit.
+3. Return to **Household and plan dates**. Change only **Retirement age** from **60** to **65** in **Example plan**. [Compare the base results](model-guide.md#compare-one-choice) on **Summary**. If you want to compare market results, run market risk again after the edit.
 4. Restore the retirement age or close your practice copy. For a second one-input comparison, change one savings contribution. [Investing early lesson](investing-early.md)
 
-Before entering your own figures, check the [state and filing choices](model-guide.md#state-choices). Kansas and Oregon have narrower input limits. Use scenario **3** for an eligible editable plan. Fields marked **Shared** apply to all scenarios.
+Before entering your own figures, check the [state and filing choices](model-guide.md#state-choices). Every state uses the same inputs. Scenario 1 holds the example, so enter your own figures in any scenario and rename it. Fields marked **Shared** apply to all scenarios.
 
 If a plan shows a shortfall, find the first unpaid cost and the age and year it occurs. [Read the first-shortfall example](model-guide.md#first-shortfall)
 

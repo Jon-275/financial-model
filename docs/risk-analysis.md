@@ -1,6 +1,6 @@
 # Market risk
 
-Use market risk to test whether the plan pays its bills when returns change. Check the [coverage for your state](model-guide.md#state-choices), then complete **Plan Inputs** in scenario **3** and read the base result on **Summary**. The prepared Missouri examples show market paths only and use the supplied figures.
+Use market risk to test whether the plan pays its bills when returns change. Market risk works the same way for all [six states](model-guide.md#state-choices). Complete **Plan Inputs** for the active scenario and read the base result on **Summary**.
 
 [Workbook guide](model-guide.md) · [How the Monte Carlo simulation works](model-methods.md#how-the-monte-carlo-simulation-works) · [Return assumptions](model-methods.md#market-returns-and-inflation)
 
@@ -28,7 +28,7 @@ Use a cut you could sustain. Read the number of paths and years needing cuts alo
 
 ## Run the analysis
 
-1. Keep Excel calculation set to **Automatic**. In scenario **3**, resolve any input and calculation messages.
+1. Keep Excel calculation set to **Automatic**. In the active scenario, resolve any input and calculation messages.
 2. Use desktop Excel for Mac and close other workbooks. Enable macros if you trust the workbook. On **Summary**, choose **Run market risk**.
 3. Watch the status bar. Wait for **Risk results are current** before reading or printing the results.
 

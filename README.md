@@ -2,7 +2,7 @@
 
 Test whether income and savings can cover spending and taxes through retirement. Compare retirement ages, budgets and market returns.
 
-California, Florida and Texas support editable Single and Joint plans for full-year residents. Kansas and Oregon support plans within narrower limits. Missouri offers two prepared market examples. [Check what the workbook covers before entering figures](docs/model-guide.md#state-choices)
+Plan as a Single or Joint filer living all year in California, Florida, Texas, Kansas, Oregon or Missouri. Every state uses the same inputs and can run market risk. [Check what the workbook covers before entering figures](docs/model-guide.md#state-choices)
 
 **[Download the workbook](https://github.com/Jon-275/financial-model/releases/latest/download/retirement-model.xlsm)** · **[View the website](https://jon-275.github.io/financial-model/)** · **[Preview the report](https://github.com/Jon-275/financial-model/releases/latest/download/retirement-plan-example.pdf)**
 
@@ -22,11 +22,11 @@ Start by reading the included plan, then try a one-input comparison. The lessons
 
 ## Test one change
 
-Open **Texas Single example** and save the first **Summary**. Change one input, such as retirement age, and compare the new result. [Try the example](docs/getting-started.md)
+Open **Example plan**, scenario 1, and save the first **Summary**. Change one input, such as retirement age, and compare the new result. [Try the example](docs/getting-started.md)
 
 ## Follow the workbook
 
-Start with **Start Here**, edit **Plan Inputs** and use **State Details** if you select Kansas or Oregon. Read the results on **Summary**. [Find help for each tab](docs/README.md#follow-the-workbook)
+Start with **Start Here**, edit **Plan Inputs** and read the results on **Summary**. [Find help for each tab](docs/README.md#follow-the-workbook)
 
 ## Help
 

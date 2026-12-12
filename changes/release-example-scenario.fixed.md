@@ -1,0 +1,1 @@
+The user guides, README and website describe the v1.7 workbook: one engine for California, Florida, Texas, Kansas, Oregon and Missouri, with the same inputs for every state and no State Details sheet. They send readers to scenario 1, the example plan the release opens on, and let them enter their own figures in any scenario.

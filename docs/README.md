@@ -19,7 +19,6 @@ Use desktop Excel for Mac and keep a private `.xlsm` copy. Windows is unverified
 | --- | --- |
 | Start Here | [Save a workbook copy](getting-started.md#start-here-save-a-copy) |
 | Plan Inputs | [Find an input by section](input-reference.md) |
-| State Details | [Enter Kansas or Oregon information](model-guide.md#state-details) |
 | Summary | [Read the six-page report](model-guide.md#summary) |
 | Planning Metrics | [Review the supporting figures](model-guide.md#planning-metrics) |
 | Asset_Allocation | [Review investment assumptions](model-guide.md#asset_allocation) |
