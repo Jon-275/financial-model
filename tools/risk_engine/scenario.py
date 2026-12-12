@@ -33,8 +33,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
 
 from state_policy import (
-    CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_MARKET_NATIVE_SCHEMAS, KANSAS_MARKET_WORKBOOK_SCHEMAS,
-    KANSAS_PREVIEW_SCHEMAS, LEGACY_CA_POLICY_HEADERS,
+    CALIFORNIA_POLICY, FLORIDA_POLICY, LEGACY_CA_POLICY_HEADERS,
     MULTI_STATE_NATIVE_CONTEXT, MULTI_STATE_NATIVE_SCHEMA,
     MULTI_STATE_PREVIEW_MARKET_DISABLED, MULTI_STATE_WORKBOOK_SCHEMA, CALIFORNIA_POLICIES, saved_california,
     WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_CELL, WORKBOOK_FLORIDA_POLICY_VERSION_LABEL,
@@ -191,28 +190,21 @@ def _cell(cell, location: str) -> Cell:
 def workbook_has_state_catalog(raw: Workbook) -> bool:
     """Recognize the catalog even when some of its markers are missing."""
     if 'Risk_Data' in raw.sheetnames and raw['Risk_Data']['Z2'].value in (
-            state_catalog.PREVIEW_SCHEMA, state_catalog.NATIVE_SCHEMA, state_catalog.OREGON_PREVIEW_SCHEMA,
-            state_catalog.KANSAS_RISK_SCHEMA, state_catalog.KANSAS_TRIAL_SCHEMA,
-            state_catalog.KANSAS_MARKETPLACE_TRIAL_SCHEMA, state_catalog.KANSAS_RECEIPT_SCHEMA,
-            state_catalog.KANSAS_INVESTED_ANNUAL_SCHEMA, state_catalog.KANSAS_INVESTED_TRIAL_SCHEMA,
-            state_catalog.KANSAS_INVESTED_STRESS_SCHEMA, state_catalog.KANSAS_INVESTED_SETTLEMENT_SCHEMA,
-            state_catalog.ORDERED_FIVE_STATE_INVESTED_NATIVE_SCHEMA):
+            state_catalog.PREVIEW_SCHEMA, state_catalog.NATIVE_SCHEMA):
         return True
     if 'Market_Paths' in raw.sheetnames:
         market = raw['Market_Paths']
         context = market['BB3'].value
-        if (market['AL3'].value in (state_catalog.PREVIEW_MARKET_DISABLED, state_catalog.OREGON_MARKET_DISABLED)
+        if (market['AL3'].value == state_catalog.PREVIEW_MARKET_DISABLED
                 or isinstance(context, str) and context.startswith((
                     state_catalog.NATIVE_CONTEXT, f'="{state_catalog.NATIVE_CONTEXT}"',
                 ))):
             return True
     if 'Tax_Tables' in raw.sheetnames:
         tables = raw['Tax_Tables']
-        return (tables[WORKBOOK_STATE_POLICY_SCHEMA_CELL].value in (
-                    state_catalog.WORKBOOK_SCHEMA, state_catalog.OREGON_WORKBOOK_SCHEMA,
-                    state_catalog.KANSAS_WORKBOOK_SCHEMA)
+        return (tables[WORKBOOK_STATE_POLICY_SCHEMA_CELL].value == state_catalog.WORKBOOK_SCHEMA
                 or any(isinstance(value, str) and tables[cell].value == value
-                       for cell, value in (*state_catalog.MARKERS, *state_catalog.OREGON_MARKERS)))
+                       for cell, value in state_catalog.MARKERS))
     return False
 
 
@@ -1294,14 +1286,6 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
             _invalid(input_order.SHEET, 'the ordered Inputs preview cannot produce a market run')
         if raw.version == input_order.NATIVE_VERSION and (allow_state_filing_preview or not _has_state_runtime_schema(raw)):
             _invalid(input_order.SHEET, 'use the native market route for this ordered workbook')
-    if (('Tax_Tables' in raw.sheetnames
-         and raw['Tax_Tables'][WORKBOOK_STATE_POLICY_SCHEMA_CELL].value in KANSAS_PREVIEW_SCHEMAS)
-            or ('Risk_Data' in raw.sheetnames and raw['Risk_Data']['Z2'].value in KANSAS_PREVIEW_SCHEMAS)):
-        _invalid('Risk_Data!Z2', 'the Kansas annual preview cannot produce a market run')
-    if (('Tax_Tables' in raw.sheetnames
-         and raw['Tax_Tables'][WORKBOOK_STATE_POLICY_SCHEMA_CELL].value in KANSAS_MARKET_WORKBOOK_SCHEMAS)
-            or ('Risk_Data' in raw.sheetnames and raw['Risk_Data']['Z2'].value in KANSAS_MARKET_NATIVE_SCHEMAS)):
-        _invalid('Risk_Data!Z2', 'use the Kansas desktop qualification route for this candidate')
     # Stable model headers guard fixed-coordinate reads against moved or replaced sheets.
     for sheet, cell, expected in (
         ('Roth_Access', 'AP4', 'Roth net transfer'),

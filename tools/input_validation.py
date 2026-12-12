@@ -5,12 +5,9 @@ from lxml import etree as ET
 from filing_profile import PROFILE_ROW as WORKBOOK_HOUSEHOLD_PROFILE_ROW
 from input_order import SPOUSE_MARKETPLACE_START_ROW
 from irmaa_history import HISTORY
-import oregon_state_details
 import state_catalog
 import state_tax_table
-from state_policy import (
-    CALIFORNIA_POLICY, FLORIDA_POLICY, KANSAS_BROKERAGE_FACTS_ROW, KANSAS_PREVIEW_INPUT_ROWS, WORKBOOK_JURISDICTION_ROW,
-)
+from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY, WORKBOOK_JURISDICTION_ROW
 
 X = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
 
@@ -117,44 +114,9 @@ RULES = {
 def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
           with_single_filing_profile: bool = False, with_irmaa_history: bool = False,
           with_multi_state_policy: bool = False, with_state_filing: bool = False,
-          with_state_catalog: bool = False, with_oregon_preview: bool = False,
-          with_oregon_marketplace: bool = False, with_kansas_preview: bool = False,
-          with_oregon_state_details: bool = False, oregon_hours_only: bool = False,
-          with_oregon_ira_credit: bool = False, with_kansas_brokerage: bool = False,
-          with_shared_kansas: bool = False, with_kansas_invested_annual: bool = False,
-          oregon_ira_editor: str | None = None) -> None:
+          with_state_catalog: bool = False) -> None:
     """Attach the input rules for this worksheet and authored policy schema."""
     rules = RULES.get(name)
-    if name == oregon_state_details.SHEET:
-        coverage = tuple(entry.visible for entry in oregon_state_details.ENTRIES if entry.canonical >= 160)
-        continuation = tuple(entry.visible for entry in oregon_state_details.continuation_entries(oregon_ira_editor))
-        hours = tuple(entry.visible for entry in oregon_state_details.ENTRIES if entry.canonical < 160)
-        rules = (
-            _between(_rows(*hours), 0, 8784, 'Enter assessable hours from 0 to 8,784.', optional=True),
-        )
-        if with_oregon_ira_credit:
-            confirmation, primary, spouse, ordinary = (
-                entry.visible for entry in oregon_state_details.ira_entries(oregon_ira_editor)
-            )
-            rules += (
-                _between(_rows(confirmation, ordinary), 0, 1, 'Enter the requested confirmation.',
-                         whole=True, optional=True),
-                _between(_rows(primary, spouse), 0, 120, 'Enter the whole year-end age.',
-                         whole=True, optional=True),
-            )
-        if not oregon_hours_only:
-            rules = (_between(_rows(*coverage), 0, 1, 'Enter 0 or 1 for this adult and year.',
-                              whole=True, optional=True), *rules)
-        if continuation:
-            rules = (*rules, _between(_rows(*continuation), 0, 1, 'Enter the Medicare confirmation.',
-                                     whole=True, optional=True))
-        if with_shared_kansas:
-            residence, exemption = state_catalog.KANSAS_ENTRY_ROWS
-            rules = (*rules, (_rows(residence), 'list', None, '"Yes,No"', None, 'Choose Yes or No.', True),
-                     _minimum(_rows(exemption), 0, 'Enter exempt retirement income of 0 or more.', optional=True))
-        if with_kansas_invested_annual:
-            rules = (*rules, (_rows(state_catalog.KANSAS_BASIS_ENTRY), 'list', None, '"Yes,No"', None,
-                              'Choose Yes to confirm the reviewed brokerage treatment, or No.', True))
     if not rules:
         return
     if name == 'Inputs' and with_state_policy:
@@ -164,46 +126,16 @@ def apply(name: str, root: ET._Element, *, with_state_policy: bool = False,
                                  f'AND(EXACT({selected},"{CALIFORNIA_POLICY.jurisdiction}"),'
                                  f'NOT(_xlfn.ISFORMULA({selected})))',
                                  'Enter CA for a full-year California household.')
-        if with_kansas_preview:
-            rule = (_rows(row), 'list', None, '"KS"', None, 'Choose KS for the Kansas preview.', False)
         if with_multi_state_policy:
             policies = state_catalog.POLICIES if with_state_catalog else (CALIFORNIA_POLICY, FLORIDA_POLICY)
             message = ('Choose CA for California, FL for Florida or TX for Texas.' if with_state_catalog
                        else 'Choose CA for California or FL for Florida.')
-            if with_oregon_preview:
-                policies = state_catalog.OREGON_POLICIES
-                message = 'Choose CA (California), FL (Florida), TX (Texas), or OR (Oregon).'
-            if with_shared_kansas:
-                policies = state_catalog.KANSAS_PREVIEW_POLICIES
-                message = 'Choose CA, FL, TX, OR or KS for a full-year resident.'
             options = '"' + ','.join(policy.jurisdiction for policy in policies) + '"'
-            if with_state_catalog and not with_oregon_preview:
+            if with_state_catalog:
                 # The shared table prices every state it lists, so the list is the table's header.
                 options, message = state_tax_table.state_codes(), state_tax_table.admission_note()
             rule = (_rows(row), 'list', None, options, None, message, False)
         rules = (*rules, rule)
-    if name == 'Inputs' and with_kansas_preview:
-        residence, exempt_retirement = KANSAS_PREVIEW_INPUT_ROWS
-        rules = (
-            *rules,
-            (_rows(residence), 'list', None, '"Yes,No"', None, 'Choose Yes or No.', False),
-            _minimum(_rows(exempt_retirement), 0, 'Enter Kansas-exempt retirement income of 0 or more.'),
-        )
-    if name == 'Inputs' and with_kansas_brokerage:
-        rules = (*rules, (_rows(KANSAS_BROKERAGE_FACTS_ROW), 'list', None, '"Yes,No"', None, 'Choose Yes or No.', False))
-    if name == 'Inputs' and with_oregon_preview and not with_oregon_state_details:
-        primary_wages, primary_hours, spouse_wages, spouse_hours = state_catalog.OREGON_PAYROLL_ROWS
-        rules = (
-            *rules,
-            _minimum(_rows(primary_wages, spouse_wages), 0, 'Enter taxable Oregon transit wages of 0 or more.',
-                     optional=True),
-            _between(_rows(primary_hours, spouse_hours), 0, 8784, 'Enter assessable hours from 0 to 8,784.',
-                     optional=True),
-        )
-    if name == 'Inputs' and with_oregon_marketplace:
-        rules = (*rules, _between(_rows(*state_catalog.OREGON_MARKETPLACE_INPUT_ROWS), 0, 1,
-                                 'Enter 0 for no credit or 1 for confirmed Marketplace eligibility.',
-                                 whole=True, optional=True))
     if name == 'Inputs' and with_single_filing_profile:
         row = WORKBOOK_HOUSEHOLD_PROFILE_ROW
         selected = f'D{row}'

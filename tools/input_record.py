@@ -61,7 +61,7 @@ def _on_inputs(expression: str) -> str:
 
 def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_profile: bool = False,
               with_state_filing: bool = False, with_state_catalog: bool = False,
-              with_oregon_preview: bool = False, with_ordered_inputs: bool = False) -> None:
+              with_ordered_inputs: bool = False) -> None:
     """Author the two printable input decision pages."""
     def display(address: str, value: str, style: str = 'report_body') -> None:
         """Write a cell to the printed summary."""
@@ -85,9 +85,9 @@ def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_p
     if with_state_filing:
         filing = opening_filing_label(f'B{PROFILE_ROW}')
         jurisdiction = f'B{WORKBOOK_JURISDICTION_ROW}'
-        admitted = ['CA', 'FL', *(['TX'] if with_state_catalog else []), *(['OR'] if with_oregon_preview else [])]
+        admitted = ['CA', 'FL', *(['TX'] if with_state_catalog else [])]
         admitted_state = 'OR(' + ','.join(f'EXACT({jurisdiction},"{state}")' for state in admitted) + ')'
-        if with_state_catalog and not with_oregon_preview:
+        if with_state_catalog:
             # The plain engine admits every state the shared table lists, as the input check does.
             admitted_state = state_tax_table.admitted(jurisdiction)
         state = f'IF({admitted_state},{state_tax_table.selected("State name")},"")'

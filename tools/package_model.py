@@ -14,7 +14,6 @@ from targeting import FIRST_TRIAL, LAST_TRIAL
 import workbook_layout
 import workbook_metadata
 import input_order
-import oregon_state_details
 import input_validation
 import ordered_input_layout
 from irmaa_history import HISTORY_CHECK_ROW
@@ -28,8 +27,6 @@ import state_catalog
 import state_filing
 from filing_risk_identity import WORKBOOK_FILING_SCHEMA_CELL
 from state_policy import (
-    KANSAS_BROKERAGE_PREVIEW_SCHEMAS, KANSAS_INVESTED_NATIVE_WORKBOOK_SCHEMA, KANSAS_MARKET_WORKBOOK_SCHEMAS,
-    KANSAS_PREVIEW_SCHEMAS,
     MULTI_STATE_WORKBOOK_SCHEMA,
     WORKBOOK_JURISDICTION_ROW, WORKBOOK_STATE_POLICY_SCHEMA_CELL,
 )
@@ -108,43 +105,8 @@ def main() -> None:
                     overlay[n]={c.get('r'):c for c in read(revised,p).iter(x('c'))}
         with_state_policy = f'B{WORKBOOK_JURISDICTION_ROW}' in plan['cells'].get('Inputs', {})
         state_schema = plan['cells'].get('Tax_Tables', {}).get(WORKBOOK_STATE_POLICY_SCHEMA_CELL)
-        with_kansas_preview = state_schema in (*KANSAS_PREVIEW_SCHEMAS, *KANSAS_MARKET_WORKBOOK_SCHEMAS)
-        with_kansas_brokerage = state_schema in (*KANSAS_BROKERAGE_PREVIEW_SCHEMAS, KANSAS_INVESTED_NATIVE_WORKBOOK_SCHEMA)
-        with_shared_kansas = state_schema == state_catalog.KANSAS_WORKBOOK_SCHEMA
-        risk_schema = plan['cells'].get('Risk_Data', {}).get('Z2')
-        with_kansas_invested_annual = risk_schema in (
-            state_catalog.KANSAS_INVESTED_ANNUAL_SCHEMA, state_catalog.KANSAS_INVESTED_TRIAL_SCHEMA,
-            state_catalog.KANSAS_INVESTED_STRESS_SCHEMA, state_catalog.KANSAS_INVESTED_SETTLEMENT_SCHEMA,
-            state_catalog.ORDERED_FIVE_STATE_INVESTED_NATIVE_SCHEMA,
-        )
-        if with_kansas_invested_annual:
-            for sheet, cells in plan['cells'].items():
-                for address, value in cells.items():
-                    if isinstance(value, str) and value.startswith('=') and len(value) > 8192:
-                        raise ValueError(f'{sheet}!{address} exceeds the Excel formula length limit.')
-        with_oregon_preview = state_schema == state_catalog.OREGON_WORKBOOK_SCHEMA or with_shared_kansas
         editor = plan['cells']['Inputs'].get(input_order.MARKER)
-        ordered_oregon = editor in oregon_state_details.VERSIONS
-        oregon_hours_only = editor in oregon_state_details.PAYROLL_VERSIONS
-        with_oregon_ira_credit = editor in oregon_state_details.IRA_EDITOR_VERSIONS
-        bound_oregon_credit = risk_schema in (
-            state_catalog.ORDERED_COMBINED_CREDIT_BOUND_SCHEMA, state_catalog.ORDERED_COMBINED_CREDIT_LIVE_SPENDING_SCHEMA,
-            state_catalog.ORDERED_SHARED_COMBINED_CREDIT_SCHEMA,
-            state_catalog.ORDERED_SHARED_CREDIT_CUTOFF_SCHEMA,
-            state_catalog.ORDERED_SHARED_CREDIT_TRIAL_SCHEMA,
-            state_catalog.ORDERED_SHARED_CREDIT_UPPER_SCHEMA,
-            state_catalog.ORDERED_SHARED_OR_KS_LIVE_SCHEMA,
-            state_catalog.ORDERED_SHARED_OR_KS_TRIAL_SCHEMA,
-            *state_catalog.ORDERED_OR_KS_MEDICARE_SCHEMAS,
-            state_catalog.ORDERED_OREGON_SAMPLED_CPI_SCHEMA,
-            state_catalog.ORDERED_OREGON_AUTOMATIC_CPI_SCHEMA,
-            state_catalog.ORDERED_OREGON_COMMON_CPI_SCHEMA,
-            state_catalog.ORDERED_OREGON_COMMON_MEDICARE_SCHEMA,
-        )
-        with_oregon_marketplace = with_oregon_preview and all(
-            f'B{row}' in plan['cells']['Inputs'] for row in state_catalog.OREGON_MARKETPLACE_INPUT_ROWS
-        )
-        with_state_catalog = state_schema == state_catalog.WORKBOOK_SCHEMA or with_oregon_preview
+        with_state_catalog = state_schema == state_catalog.WORKBOOK_SCHEMA
         with_multi_state_policy = state_schema == MULTI_STATE_WORKBOOK_SCHEMA or with_state_catalog
         with_state_filing = (plan['cells'].get('Tax_Tables', {}).get(WORKBOOK_FILING_SCHEMA_CELL)
                              == state_filing.FILING_SCHEMA)
@@ -249,55 +211,22 @@ def main() -> None:
             layout_name = native_risk.BASE_LAYOUT.get(n, n)
             workbook_layout.apply_sheet_layout(layout_name, root)
             report_layout.apply(layout_name, root, style_ids, number_formats, active_fill,
-                                print_tax_scope='US federal and Kansas taxes.' if with_kansas_preview else None,
                                 with_state_policy=with_state_policy, with_multi_state_policy=with_multi_state_policy,
-                                with_state_filing=with_state_filing, with_oregon_preview=with_oregon_preview,
-                                with_oregon_marketplace=with_oregon_marketplace,
-                                with_kansas_brokerage=with_kansas_brokerage)
+                                with_state_filing=with_state_filing)
             native_layout.apply(n, root, style_ids, number_formats, active_fill)
             decision_layout.apply(n, root, style_ids, number_formats, baseline_strings)
             input_validation.apply(n, root, with_state_policy=with_state_policy,
                                    with_single_filing_profile=with_single_filing_profile,
                                    with_irmaa_history=with_irmaa_history,
                                    with_multi_state_policy=with_multi_state_policy,
-                                   with_state_filing=with_state_filing or with_kansas_preview,
-                                   with_state_catalog=with_state_catalog, with_oregon_preview=with_oregon_preview,
-                                   with_oregon_marketplace=with_oregon_marketplace,
-                                   with_kansas_preview=with_kansas_preview, with_oregon_state_details=ordered_oregon,
-                                   oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit,
-                                   with_kansas_brokerage=with_kansas_brokerage, with_shared_kansas=with_shared_kansas,
-                                   with_kansas_invested_annual=with_kansas_invested_annual, oregon_ira_editor=editor)
+                                   with_state_filing=with_state_filing,
+                                   with_state_catalog=with_state_catalog)
             if n == input_order.SHEET:
                 model_inputs = E.fromstring(changes[sp['Inputs']])
-                ordered_input_layout.apply(root, model_inputs, style_ids, number_formats, active_fill,
-                                           state_details_sheet=oregon_state_details.SHEET if ordered_oregon else None)
-            if n == oregon_state_details.SHEET:
-                report_layout._columns(root, (12, 15, 25, 16, 16, 16, 45, 2, 2))
-                for column in root.find(x('cols'))[7:]:
-                    column.set('hidden', '1')
-                last = (oregon_state_details.ira_entries(editor)[-1].visible
-                        if with_oregon_ira_credit else state_catalog.KANSAS_BASIS_ENTRY
-                        if with_kansas_invested_annual else 18 if with_shared_kansas else 15)
-                heights = {1: 37, 2: 33, 5: 30, 10: 32}
-                continuation = oregon_state_details.continuation_entries(editor)
-                if continuation:
-                    last = continuation[-1].visible
-                    heights[last] = 41
-                report_layout._rows(root, last, 29, heights)
-                scope_rows = ('A6:G6', 'A7:G7') if oregon_hours_only else ()
-                if with_oregon_ira_credit or with_shared_kansas:
-                    scope_rows += ('A16:G16',)
-                if continuation:
-                    heading = continuation[0].visible - 1
-                    scope_rows += (f'A{heading}:G{heading}',)
-                report_layout._merges(root, ['A2:G2', 'A3:C3', 'D3:G3', *scope_rows, 'A10:G10', 'A11:G11'])
-                report_layout._link(root, {'A3': f"'{input_order.SHEET}'!A7"})
+                ordered_input_layout.apply(root, model_inputs, style_ids, number_formats, active_fill)
             if input_order.SHEET in plan['cells']:
                 ordered_input_layout.retarget_links(root)
-            protection.apply(n, root, oregon_hours_only=oregon_hours_only, with_oregon_ira_credit=with_oregon_ira_credit,
-                             with_shared_kansas=with_shared_kansas,
-                             with_kansas_invested_annual=with_kansas_invested_annual,
-                             bound_oregon_credit=bound_oregon_credit, oregon_ira_editor=editor)
+            protection.apply(n, root)
             workbook_metadata.clear_revision_ids(root)
             changes[part]=pack(root); print(n,len(edits),flush=True)
         changes['xl/styles.xml'] = pack(style_root)
@@ -306,7 +235,7 @@ def main() -> None:
         report_layout.install_print_names(wb)
         install_dashboard(src, authored, wb, changes, sp['Summary'], ap['Summary'])
         native_package.install(wb, changes, plan.get('native_names', {}),
-                               with_buttons=editor not in (input_order.VERSION, *oregon_state_details.DIAGNOSTIC_VERSIONS))
+                               with_buttons=editor != input_order.VERSION)
         # Keep the native conversion charts below the comparison controls.
         part = 'xl/drawings/drawing2.xml'
         drawing = read(src, part)

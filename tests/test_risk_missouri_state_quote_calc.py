@@ -12,7 +12,7 @@ from openpyxl.utils import get_column_letter
 from author_model import author
 import missouri_state_quote
 from risk_engine.missouri_shared_quote import MissouriYearFacts, price
-from test_risk_oregon_candidate_worksheet import SOFFICE
+from shared_state_baseline import SOFFICE
 from workbook_recalc import recalculate
 from xlsx_read import Workbook
 
