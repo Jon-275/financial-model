@@ -37,7 +37,7 @@ import state_quote_slots
 from missouri_state_quote import SOCIAL_SECURITY_AGE, _JOINT_DEDUCTION_CAP, _SINGLE_DEDUCTION_CAP
 from risk_engine import kansas_shared_quote, oregon_shared_quote as oregon
 from risk_engine.kansas_tax import KANSAS_JOINT_AMOUNTS, KANSAS_LOWER_RATE, KANSAS_SINGLE_AMOUNTS, KANSAS_UPPER_RATE
-from risk_engine.missouri_editable_tax import MISSOURI_PLAN_CHART
+from risk_engine.missouri_bracket_forecast import MISSOURI_PLAN_CHART
 from risk_engine.missouri_tax import (
     _FEDERAL_DEDUCTION_BOUNDS, _FEDERAL_DEDUCTION_RATES, _PRIVATE_PENSION_CAP, _PRIVATE_PENSION_COMBINED_LIMIT,
     _PRIVATE_PENSION_SINGLE_LIMIT,

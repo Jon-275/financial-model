@@ -51,28 +51,12 @@ on run argv
             set planEditor to worksheet "Plan Inputs" of book
             set riskData to worksheet "Risk_Data" of book
             set reportSheet to worksheet "Summary" of book
-            if actionName is "select" then
-                set filingProfile to item 4 of argv
-                if filingProfile is not "Single" and filingProfile is not "Joint" then error "Use a supported Missouri profile."
-                set value of range "B4" of planEditor to 3
-                set value of range "F9" of planEditor to "MO"
-                set value of range "F10" of planEditor to filingProfile
-                calculate full
-                set routeSheet to worksheet "Market_Paths" of book
-                set routeStatus to value of range "AL3" of routeSheet as text
-                if routeStatus is not "OK" then error "Missouri inputs are not ready. " & routeStatus
-                set planStatus to value of range "B8" of reportSheet as text
-                if planStatus does not start with "Base plan covers spending and taxes" and planStatus does not start with "First shortfall at age " then error "No Missouri base result. " & planStatus
-                return "selected"
-            end if
             if actionName is "edit" then
                 set editCell to item 4 of argv
-                if editCell is not "F32" then error "Edit only the scenario 3 retirement budget."
                 set editValue to item 5 of argv as real
                 set value of range editCell of planEditor to editValue
                 calculate full
-                if value of range "Z1" of riskData is not "stale" then error "The budget edit did not make the prior risk results stale."
-                return "edited"
+                return "edited|" & (value of range "Z1" of riskData as text)
             end if
             if actionName is "save" then
                 save book
@@ -96,7 +80,7 @@ on run argv
                 set AppleScript's text item delimiters to linefeed
                 return observed as text
             end if
-            error "Unknown Missouri desktop action."
+            error "Unknown shared-state desktop action."
         end tell
     end timeout
 end run

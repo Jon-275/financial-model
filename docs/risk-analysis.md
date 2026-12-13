@@ -28,6 +28,8 @@ Use a cut you could sustain. Read the number of paths and years needing cuts alo
 
 ## Run the analysis
 
+The download has no market results. Summary and Risk Results show **Market risk has not been run** until you run it.
+
 1. Keep Excel calculation set to **Automatic**. In the active scenario, resolve any input and calculation messages.
 2. Use desktop Excel for Mac and close other workbooks. Enable macros if you trust the workbook. On **Summary**, choose **Run market risk**.
 3. Watch the status bar. Wait for **Risk results are current** before reading or printing the results.
@@ -48,13 +50,13 @@ Start with the base result on page 1 if your plan has one. When the saved run is
 
 | Result | Meaning |
 | --- | --- |
-| Success rate | Read the count with the percentage. The fictional example shows 996 of 1,000 random fixed-spending paths paying every bill and tax on time through age 95 under the example assumptions. Even one cent unpaid counts as a shortfall. Flexible spending and the separate stresses have their own results. |
+| Success rate | Read the count with the percentage. The example report shows 996 of 1,000 random fixed-spending paths paying every bill and tax on time through age 95 under the example assumptions. Even one cent unpaid counts as a shortfall. Flexible spending and the separate stresses have their own results. |
 | Middle 80% of balances | At each age, about 10% of balances fall below the chart band and 10% above it. Different paths can set its edges at different ages. The solid line is the simulated median. The dashed line is the base projection. Balances are before estimated tax on traditional savings. |
 | Low, median and high paths | Three complete fixed-spending paths near the 10th, 50th and 90th percentiles of ending balances in today's dollars. Their identities stay the same in either dollar view. |
 | First shortfall | The age and unpaid amount in the first year bills or taxes were not paid on time. A positive ending portfolio can still have an earlier shortfall. |
-| Fixed and flexible spending | Results under the same markets, with and without the spending-cut rule. In the fictional example, 483 of 1,000 flexible paths needed cuts. Across all 1,000 paths, the median was zero years because most paths needed no cuts. |
+| Fixed and flexible spending | Results under the same markets, with and without the spending-cut rule. In the example report, 483 of 1,000 flexible paths needed cuts. Across all 1,000 paths, the median was zero years because most paths needed no cuts. |
 
-The fictional chart shows a simulated median of **$2,458,646** at age 95. The representative middle path on page 3 ends at **$2,463,935**. The chart takes the median across paths at a given age. Page 3 follows one complete path selected by its ending balance. For chart values by age in your workbook, open **Risk Results** and find **Fixed-spending balances by age**.
+The example report's chart shows a simulated median of **$2,458,646** at age 95. The representative middle path on page 3 ends at **$2,463,935**. The chart takes the median across paths at a given age. Page 3 follows one complete path selected by its ending balance. For chart values by age in your workbook, open **Risk Results** and find **Fixed-spending balances by age**.
 
 More paths reduce sampling variation. The results still depend on the plan's assumptions. To repeat a run, keep the workbook version, inputs, settings, path count and seed the same.
 

@@ -9,7 +9,7 @@ from zipfile import ZipFile
 from openpyxl import Workbook, load_workbook
 
 import risk_workbook
-from fresh_risk_fixture import fresh_risk_workbook
+from fresh_risk_fixture import fresh_risk_run, fresh_risk_workbook
 from risk_engine.report import run_analysis
 from risk_engine.scenario import load_scenario
 from run_risk import _check_closed, _encode_completed_native_source, _publish
@@ -141,12 +141,10 @@ class NativeRiskRecalculationTests(unittest.TestCase):
 
     def test_native_cache_encoding_preserves_the_prior_run_and_rejects_corruption(self) -> None:
         """Use the completed run count after user edits and verify every stored record."""
-        source = fresh_risk_workbook()
+        source = fresh_risk_run()
         saved = load_workbook(source, read_only=True, data_only=True)
         try:
-            if ('Risk_Data' not in saved.sheetnames or 'Funding_Path_Data' not in saved.sheetnames
-                    or saved['Risk_Data']['Z6'].value != 'complete'):
-                self.skipTest('A completed native workbook is required for the capture encoding check.')
+            self.assertEqual(saved['Risk_Data']['Z6'].value, 'complete')
             prior = saved['Risk_Data']['Z8'].value
             count = saved['Risk_Data']['Z10'].value
         finally:

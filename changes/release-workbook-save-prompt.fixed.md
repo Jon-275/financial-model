@@ -1,0 +1,1 @@
+The release workbook no longer sets "remove personal information from file properties on save", so Excel for Mac stops asking about it on every save and unattended Mac runs can save. The build drops the flag that the template carries. Only the flag and the run-time stamps change; no figure changes.

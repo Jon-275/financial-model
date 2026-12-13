@@ -14,7 +14,7 @@ from bisect import bisect_left
 from dataclasses import dataclass
 from math import isfinite
 
-from .missouri_editable_tax import MISSOURI_PLAN_CHART
+from .missouri_bracket_forecast import MISSOURI_PLAN_CHART
 from .missouri_tax import MissouriOwner, MissouriTaxQuote, _estimate_owner_tax
 
 

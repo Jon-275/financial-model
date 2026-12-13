@@ -7,6 +7,7 @@ from math import isfinite
 from pathlib import Path
 import re
 from shutil import copyfile
+import sys
 from subprocess import Popen, PIPE, STDOUT
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from zipfile import ZipFile
@@ -19,8 +20,9 @@ from check_workbook_commit import check_native_package
 from desktop_benchmark import digest, read_json, write_json
 from desktop_evidence import vba_identity
 import input_order
-from multi_state_native_acceptance import _completed_batch
+from multi_state_native_acceptance import _completed_batch, check_hidden_risk_results
 from native_excel_acceptance import positions, same_saved_value
+from native_filing_desktop_acceptance import compare_retained
 from risk_engine.paths import TrialOutcome
 from risk_engine.report import _representative_trials
 from xlsx_read import Cell, Workbook, q, scan_errors, sheet_parts
@@ -45,8 +47,12 @@ SHARED_STRESS_RETURNS = (-.20, -.18, -.16, -.14, -.12, -.10, -.08, -.06, -.04, -
 PAIRS = 1000
 STRESSES = 33
 OUTCOMES = 2 * PAIRS + STRESSES
-EDITOR_SHEETS = ('Plan Inputs', 'Inputs', 'State Details', 'Asset_Allocation', 'Risk_Settings',
+EDITOR_SHEETS = ('Plan Inputs', 'Inputs', 'Asset_Allocation', 'Risk_Settings',
                  'Income_Targeting', 'Summary', 'Tax_Tables')
+# Before the measured run, Excel runs the case once with this scenario row raised by the step,
+# then restores it: the restore must withhold that result until the rerun completes.
+STALE_EDIT_ROW = 37  # Retirement annual spending
+STALE_EDIT_STEP = 1000
 SIMPLE_SHEET = re.compile(r"^'([A-Za-z_][A-Za-z0-9_.]*)'(?=!)")
 
 
@@ -58,9 +64,9 @@ def case_route(name: str) -> tuple[str, str]:
 
 def validate_spec(spec: dict) -> None:
     """Require exact scope and executable verifier recipes from the release operator."""
-    if not isinstance(spec, dict) or set(spec) - {'fixture_mode'} != {'candidate_sha256', 'seed', 'cases'}:
-        raise ValueError('Supply the reviewed candidate SHA-256, common seed and cases.')
-    if 'fixture_mode' in spec and spec['fixture_mode'] != SHARED_FIXTURE_MODE:
+    if not isinstance(spec, dict) or set(spec) != {'candidate_sha256', 'seed', 'cases', 'fixture_mode'}:
+        raise ValueError('Supply the reviewed candidate SHA-256, common seed, fixture mode and cases.')
+    if spec['fixture_mode'] != SHARED_FIXTURE_MODE:
         raise ValueError('Use the recognized shared-state fixture mode.')
     sha, seed, cases = (spec[key] for key in ('candidate_sha256', 'seed', 'cases'))
     if (not isinstance(sha, str) or not re.fullmatch(r'[a-f0-9]{64}', sha)
@@ -84,7 +90,7 @@ def validate_spec(spec: dict) -> None:
 def case_inputs(seed: int, name: str, case: dict) -> dict[str, dict]:
     """Allow only fixture inputs and pin the actual active route and run settings."""
     stated = case.get('overrides', {})
-    allowed = {'Inputs', 'Plan Inputs', 'Asset_Allocation', 'Risk_Settings', 'Risk_Trials', 'State Details'}
+    allowed = {'Inputs', 'Plan Inputs', 'Asset_Allocation', 'Risk_Settings', 'Risk_Trials'}
     if (not isinstance(stated, dict) or not set(stated) <= allowed
             or not all(isinstance(cells, dict) for cells in stated.values())):
         raise ValueError(f'{name}: use literal editor and market fixture overrides.')
@@ -150,8 +156,8 @@ def shared_household_cells(book: Workbook, slot: int) -> dict[tuple[str, str], t
     return cells
 
 
-def _ordinary_controls(profile: str, column: str) -> dict[str, dict[str, int | float | None]]:
-    """Pin common workbook controls. The independent audit must verify owner and state facts."""
+def _ordinary_controls(profile: str, column: str, seed: int = 2026) -> dict[str, dict[str, int | float | None]]:
+    """Pin common workbook controls and the market seed. The independent audit must verify owner and state facts."""
     household = {
         8: 62, 10: 67, 13: .03, 14: .02, 15: 1, 16: 2, 28: 1, 29: 2015, 31: 0, 34: 0,
         38: 12000, 39: 2030, 40: 5, 41: .04, 45: 68, 46: 0, 47: 0, 48: 1, 52: 0,
@@ -188,7 +194,7 @@ def _ordinary_controls(profile: str, column: str) -> dict[str, dict[str, int | f
         'Risk_Settings': {
             'B5': 5, 'B6': .8, 'B7': .15, 'B8': .3, 'B9': 1,
             **{f'B{row}': value for row, value in enumerate(SHARED_STRESS_RETURNS, 14)},
-            'B29': PAIRS, 'B30': 2026, 'B31': 1, 'B32': 1, 'B33': .015,
+            'B29': PAIRS, 'B30': seed, 'B31': 1, 'B32': 1, 'B33': .015,
             'B34': .5, 'B35': -.02, 'B36': .1,
         },
     }
@@ -203,7 +209,7 @@ def verify_shared_households(bundle: Path, spec: dict) -> None:
         slot = spec['cases'][name]['slot']
         column = 'DEF'[slot - 1]
         with Workbook(bundle / name / 'input.xlsm') as book:
-            for sheet, expectations in _ordinary_controls(profile, column).items():
+            for sheet, expectations in _ordinary_controls(profile, column, spec['seed']).items():
                 for address, expected in expectations.items():
                     cell = book[sheet][address]
                     valid = (cell.value in (None, '') if expected is None
@@ -271,6 +277,19 @@ def candidate_and_spec(bundle: Path) -> tuple[Path, dict]:
     return candidate, spec
 
 
+def ordinary_spec(candidate: Path, seed: int = 2026, slot: int = 3) -> dict:
+    """Write the 12 ordinary shared-state cases, each checked by shared_state_verify.py."""
+    verifier = Path(__file__).resolve().with_name('shared_state_verify.py')
+    cases = {}
+    for name in CASES:
+        state, profile = case_route(name)
+        cases[name] = {'slot': slot, 'overrides': _ordinary_controls(profile, 'DEF'[slot - 1], seed),
+                       'verify': [sys.executable, '-u', str(verifier), '{input}', '{saved}', state, profile]}
+    spec = {'candidate_sha256': digest(candidate), 'seed': seed, 'fixture_mode': SHARED_FIXTURE_MODE, 'cases': cases}
+    validate_spec(spec)
+    return spec
+
+
 def stage(candidate: Path, spec_file: Path, bundle: Path) -> None:
     """Derive each disposable input from a single exact macro-enabled build."""
     spec = read_json(spec_file)
@@ -278,8 +297,7 @@ def stage(candidate: Path, spec_file: Path, bundle: Path) -> None:
     if candidate.suffix != '.xlsm' or digest(candidate) != spec['candidate_sha256']:
         raise ValueError('Use the exact reviewed macro-enabled workbook candidate.')
     check_native_package(candidate)
-    if spec.get('fixture_mode') == SHARED_FIXTURE_MODE:
-        verify_shared_editor(candidate, spec)
+    verify_shared_editor(candidate, spec)
     if bundle.exists() or bundle.is_symlink():
         raise ValueError('Use a new qualification bundle path.')
     with TemporaryDirectory(dir=bundle.parent) as temporary:
@@ -293,17 +311,15 @@ def stage(candidate: Path, spec_file: Path, bundle: Path) -> None:
             write_values(staged / 'candidate.xlsm', directory / 'input.xlsm',
                          case_inputs(spec['seed'], name, spec['cases'][name]))
         candidate_and_spec(staged)
-        if spec.get('fixture_mode') == SHARED_FIXTURE_MODE:
-            verify_shared_households(staged, spec)
+        verify_shared_households(staged, spec)
         staged.rename(bundle)
 
 
 def verified_fixture(bundle: Path, name: str) -> tuple[Path, dict]:
     """Check the exact tested inputs before running any workbook macro."""
     source, spec = candidate_and_spec(bundle)
-    if spec.get('fixture_mode') == SHARED_FIXTURE_MODE:
-        verify_shared_editor(source, spec)
-        verify_shared_households(bundle, spec)
+    verify_shared_editor(source, spec)
+    verify_shared_households(bundle, spec)
     fixture = bundle / name / 'input.xlsm'
     case = spec['cases'][name]
     with TemporaryDirectory() as temporary:
@@ -312,6 +328,44 @@ def verified_fixture(bundle: Path, name: str) -> tuple[Path, dict]:
         if not equal_package(fixture, recreated):
             raise ValueError(f'{name}: the native fixture differs from the approved candidate and literal overlays.')
     return fixture, spec
+
+
+def stale_edit(fixture: Path, slot: int) -> tuple[str, int | float]:
+    """Return the selected scenario's Plan Inputs cell the stale check edits, and its staged value."""
+    address = input_order.ENTRIES[f'{"DEF"[slot - 1]}{STALE_EDIT_ROW}']
+    with Workbook(fixture) as book:
+        cell = book['Plan Inputs'][address]
+    if cell.formula is not None or type(cell.value) not in (int, float) or not isfinite(cell.value) or cell.value <= 0:
+        raise ValueError(f'Plan Inputs!{address} needs a positive literal amount for the stale check.')
+    return address, cell.value
+
+
+def verify_stale_transition(fixture: Path, slot: int, first: Path, stale: Path, saved: Path) -> None:
+    """Require the edited run, the withheld result after the restore and a rerun for the restored inputs."""
+    with Workbook(fixture) as book:
+        schema = book['Risk_Data']['Z2'].value
+    _completed_batch(first, schema=schema)
+    with Workbook(first) as before, Workbook(stale) as withheld, Workbook(saved) as after:
+        if withheld['Risk_Data']['Z1'].value != 'stale':
+            raise ValueError('Restoring the edited input did not mark the completed result stale.')
+        check_hidden_risk_results(before, withheld)
+        prior, rerun = before['Risk_Data'], after['Risk_Data']
+        if (rerun['Z7'].value <= prior['Z7'].value or rerun['Z8'].value == prior['Z8'].value
+                or withheld['Market_Paths']['BB3'].value != rerun['Z8'].value):
+            raise ValueError('The rerun does not belong to the restored inputs.')
+    compare_retained(first, stale)
+    address, value = stale_edit(fixture, slot)
+    for path in (first, stale):
+        if vba_identity(fixture) != vba_identity(path):
+            raise ValueError(f'The {path.name} save changed the embedded runner.')
+    with TemporaryDirectory() as temporary:
+        edited = Path(temporary) / 'edited.xlsm'
+        write_values(fixture, edited, {'Plan Inputs': {address: value + STALE_EDIT_STEP}})
+        verify_workbook_contents(edited, first)
+    verify_workbook_contents(fixture, stale)
+    for path in (first, stale):
+        with Workbook(path) as book:
+            scan_errors(book)
 
 
 def observations(before: str, reopened: str, name: str, slot: int, seed: int, ranked: tuple[int, ...]) -> None:
@@ -324,7 +378,7 @@ def observations(before: str, reopened: str, name: str, slot: int, seed: int, ra
         raise ValueError(f'{name}: the native observations differ from the requested completed capture.')
 
 
-def independent_result(output: str, *, shared: bool = False) -> dict:
+def independent_result(output: str) -> dict:
     """Require a machine-readable result covering all paths after financial comparison."""
     lines = output.strip().splitlines()
     try:
@@ -336,11 +390,11 @@ def independent_result(output: str, *, shared: bool = False) -> dict:
                    for key, count in (('outcomes', OUTCOMES), ('ranked_histories', 3)))
             or type(result.get('compared_fields')) is not int or result['compared_fields'] <= 0):
         raise ValueError('Independent verification must report 2,033 outcomes, three ranked histories and compared fields.')
-    if shared and (type(result.get('base_years')) is not int or result['base_years'] != SHARED_BASE_YEARS
+    if (type(result.get('base_years')) is not int or result['base_years'] != SHARED_BASE_YEARS
                    or type(result.get('base_compared_fields')) is not int
                    or result['base_compared_fields'] < SHARED_BASE_YEARS):
         raise ValueError('Independent verification must cover all 43 years of the shared base projection.')
-    if shared and any(not isinstance(result.get(key), str) or not re.fullmatch(r'[a-f0-9]{64}', result[key])
+    if any(not isinstance(result.get(key), str) or not re.fullmatch(r'[a-f0-9]{64}', result[key])
                       for key in SHARED_MARKET_TAPES):
         raise ValueError('Independent verification must identify the compared return and inflation tapes.')
     return result
@@ -469,7 +523,7 @@ def verify_batch(source: Path, saved: Path, state: str, filing: str, slot: int, 
         return ranked
 
 
-def run_comparison(bundle: Path, directory: Path, recipe: list[str], log: Path, *, shared: bool = False) -> dict:
+def run_comparison(bundle: Path, directory: Path, recipe: list[str], log: Path) -> dict:
     """Capture a reviewed verifier's actual exit code and complete output."""
     arguments = {'{saved}': str(directory / 'reopened.xlsm'), '{input}': str(directory / 'input.xlsm'),
                  '{bundle}': str(bundle)}
@@ -485,7 +539,7 @@ def run_comparison(bundle: Path, directory: Path, recipe: list[str], log: Path, 
                 transcript.flush()
             if verifier.wait() != 0:
                 raise ValueError(f'The independent financial comparison failed. See {attempt.name}.')
-    result = independent_result(attempt.read_text(encoding='utf-8'), shared=shared)
+    result = independent_result(attempt.read_text(encoding='utf-8'))
     log.hardlink_to(attempt)
     attempt.unlink()
     return result
@@ -500,8 +554,10 @@ def audit(bundle: Path, name: str) -> dict:
     if (directory / 'evidence.json').exists() or (directory / 'financial-audit.txt').exists():
         raise ValueError(f'{name} already has a recorded independent audit.')
     case, seed = spec['cases'][name], spec['seed']
+    first, stale = directory / 'first.xlsm', directory / 'stale.xlsm'
     native = read_json(directory / 'native.json')
-    if native.get('input_sha256') != digest(fixture) or native.get('saved_sha256') != digest(saved):
+    if any(native.get(f'{key}_sha256') != digest(path) for key, path in
+           (('input', fixture), ('first', first), ('stale', stale), ('saved', saved))):
         raise ValueError(f'{name}: the native session receipt does not identify these workbook bytes.')
     timing = native.get('seconds')
     if type(timing) not in (int, float) or not isfinite(timing) or timing <= 0 or not native.get('excel_build'):
@@ -511,14 +567,15 @@ def audit(bundle: Path, name: str) -> dict:
                           fixture_inputs=case_inputs(seed, name, case))
     observations(before.read_text(encoding='utf-8'), reopened.read_text(encoding='utf-8'),
                  name, case['slot'], seed, ranked)
+    verify_stale_transition(fixture, case['slot'], first, stale, saved)
     log = directory / 'financial-audit.txt'
-    finance = run_comparison(bundle, directory, case['verify'], log, shared=spec.get('fixture_mode') == SHARED_FIXTURE_MODE)
+    finance = run_comparison(bundle, directory, case['verify'], log)
     evidence = {'case': name, 'candidate_sha256': spec['candidate_sha256'], 'slot': case['slot'],
                 'pairs': PAIRS, 'seed': seed, 'stresses': STRESSES, 'outcomes': OUTCOMES,
                 'ranked_ids': list(ranked), 'seconds': timing, 'excel_build': native['excel_build'],
                 'independent': finance, 'spec_sha256': digest(bundle / 'spec.json'),
                 'artifact_sha256': {path.name: digest(path) for path in
-                                    (fixture, saved, before, reopened, log, directory / 'native.json')}}
+                                    (fixture, first, stale, saved, before, reopened, log, directory / 'native.json')}}
     write_json(directory / 'evidence.json', evidence)
     return evidence
 
@@ -526,10 +583,8 @@ def audit(bundle: Path, name: str) -> dict:
 def checked_matrix(bundle: Path) -> tuple[dict, list[dict]]:
     """Require all 12 current receipts with their exact supporting files."""
     candidate, spec = candidate_and_spec(bundle)
-    shared = spec.get('fixture_mode') == SHARED_FIXTURE_MODE
-    if shared:
-        verify_shared_editor(candidate, spec)
-        verify_shared_households(bundle, spec)
+    verify_shared_editor(candidate, spec)
+    verify_shared_households(bundle, spec)
     spec_sha = digest(bundle / 'spec.json')
     records = []
     for name in CASES:
@@ -544,33 +599,32 @@ def checked_matrix(bundle: Path) -> tuple[dict, list[dict]]:
         if any(receipt.get(key) != value for key, value in expected.items()):
             raise ValueError(f'{name}: the audit receipt differs from the approved matrix.')
         artifacts = receipt.get('artifact_sha256', {})
-        if (set(artifacts) != {'input.xlsm', 'reopened.xlsm', 'before.txt', 'reopened.txt',
-                               'financial-audit.txt', 'native.json'}
+        if (set(artifacts) != {'input.xlsm', 'first.xlsm', 'stale.xlsm', 'reopened.xlsm', 'before.txt',
+                               'reopened.txt', 'financial-audit.txt', 'native.json'}
                 or any(digest(directory / file) != sha for file, sha in artifacts.items())):
             raise ValueError(f'{name}: an audited artifact differs from the recorded bytes.')
-        financial = independent_result((directory / 'financial-audit.txt').read_text(encoding='utf-8'), shared=shared)
+        financial = independent_result((directory / 'financial-audit.txt').read_text(encoding='utf-8'))
         if receipt.get('independent') != financial:
             raise ValueError(f'{name}: the audit receipt differs from the independent comparison output.')
-        if shared:
-            case = spec['cases'][name]
-            fixture, saved = directory / 'input.xlsm', directory / 'reopened.xlsm'
-            ranked = verify_batch(fixture, saved, *case_route(name), case['slot'], spec['seed'],
-                                  fixture_inputs=case_inputs(spec['seed'], name, case))
-            before, reopened = (directory / file for file in ('before.txt', 'reopened.txt'))
-            observations(before.read_text(encoding='utf-8'), reopened.read_text(encoding='utf-8'),
-                         name, case['slot'], spec['seed'], ranked)
-            if receipt.get('ranked_ids') != list(ranked):
-                raise ValueError(f'{name}: the audit receipt differs from the verified ranked histories.')
+        case = spec['cases'][name]
+        fixture, saved = directory / 'input.xlsm', directory / 'reopened.xlsm'
+        ranked = verify_batch(fixture, saved, *case_route(name), case['slot'], spec['seed'],
+                              fixture_inputs=case_inputs(spec['seed'], name, case))
+        before, reopened = (directory / file for file in ('before.txt', 'reopened.txt'))
+        observations(before.read_text(encoding='utf-8'), reopened.read_text(encoding='utf-8'),
+                     name, case['slot'], spec['seed'], ranked)
+        if receipt.get('ranked_ids') != list(ranked):
+            raise ValueError(f'{name}: the audit receipt differs from the verified ranked histories.')
+        verify_stale_transition(fixture, case['slot'], directory / 'first.xlsm', directory / 'stale.xlsm', saved)
         records.append(receipt)
     if (len({r['excel_build'] for r in records}) != 1
             or len({r['artifact_sha256']['reopened.xlsm'] for r in records}) != len(CASES)):
         raise ValueError('Use one exact Mac Excel build and separate reopened files for all twelve cases.')
-    if shared:
-        for profile in FILINGS:
-            for tape in SHARED_MARKET_TAPES:
-                hashes = {record['independent'][tape] for record in records if case_route(record['case'])[1] == profile}
-                if len(hashes) != 1:
-                    raise ValueError(f'The {profile} state cases used different {tape.removesuffix("_sha256").replace("_", " ")}s.')
+    for profile in FILINGS:
+        for tape in SHARED_MARKET_TAPES:
+            hashes = {record['independent'][tape] for record in records if case_route(record['case'])[1] == profile}
+            if len(hashes) != 1:
+                raise ValueError(f'The {profile} state cases used different {tape.removesuffix("_sha256").replace("_", " ")}s.')
     return spec, records
 
 
@@ -578,6 +632,9 @@ def main() -> None:
     """Run a single stage, native evidence audit or matrix check."""
     parser = ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
+    write = sub.add_parser('spec', help='Write the 12 ordinary shared-state cases for a candidate')
+    write.add_argument('candidate', type=Path)
+    write.add_argument('spec', type=Path)
     prepare = sub.add_parser('stage')
     prepare.add_argument('candidate', type=Path)
     prepare.add_argument('spec', type=Path)
@@ -591,7 +648,9 @@ def main() -> None:
     matrix = sub.add_parser('verify-matrix')
     matrix.add_argument('bundle', type=Path)
     args = parser.parse_args()
-    if args.command == 'stage':
+    if args.command == 'spec':
+        write_json(args.spec, ordinary_spec(args.candidate))
+    elif args.command == 'stage':
         stage(args.candidate, args.spec, args.bundle)
     elif args.command == 'ready':
         fixture, spec = verified_fixture(args.bundle, args.case)

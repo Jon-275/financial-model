@@ -1,5 +1,6 @@
 """Keep the Texas report proof separate from all existing release formats."""
 
+from collections import Counter
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import input_order
+from native_excel_acceptance import Compared
 from prepare_report_print import TEXAS_REPORT_TAX_SCOPE, verify_catalog_report, verify_report_source
 from filing_profile import PROFILE_ROW
 from state_policy import TEXAS_POLICY
@@ -45,7 +47,7 @@ class CatalogReportAdmissionTests(unittest.TestCase):
                 mocks.enter_context(patch(dependency))
             for dependency, result in (
                 ('load_state_runtime_scenario', scenario), ('_completed_batch', batch),
-                ('reconcile', {'values_compared': 1}), ('compare', True),
+                ('reconcile', {'years': 1, 'values_compared': 1}), ('compared_fields', Compared(1, Counter(trial=1))),
             ):
                 mocks.enter_context(patch(f'multi_state_native_acceptance.{dependency}', return_value=result))
             model = mocks.enter_context(patch('multi_state_native_acceptance.NativeAnnualModel'))

@@ -32,6 +32,7 @@ from math import inf
 from sys import float_info
 
 from .oregon_indexed_forecast import OregonIndexedIncomeForecast
+from .state_payroll import _PAID_LEAVE_EMPLOYEE_MAX_SHARE, _PAID_LEAVE_TOTAL_RATE, _STATEWIDE_TRANSIT_RATE
 from .tax import YearTax
 
 
@@ -41,10 +42,7 @@ SINGLE_AGE_OR_BLIND_INCREASE = 1_200
 JOINT_AGE_OR_BLIND_INCREASE = 1_000
 # Published annual wage cap per employee and employer, and total hourly WBF/BEF rate.
 _EMPLOYEE_PAYROLL_RULES = {2026: (184_500, .018), 2027: (192_300, .024)}
-_STATEWIDE_TRANSIT_RATE = .001
-_PAID_LEAVE_TOTAL_RATE = .01
 _PAID_LEAVE_MAX_RATE = .01
-_PAID_LEAVE_EMPLOYEE_MAX_SHARE = .6
 
 
 class OregonIncomeBasis(StrEnum):

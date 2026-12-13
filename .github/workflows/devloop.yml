@@ -13,6 +13,6 @@ permissions:
 
 jobs:
   hygiene:
-    uses: Jon-275/dev-loop/.github/workflows/pr-hygiene.yml@017bc7c1e3bee10ee79461345dd20d30f9495f30
+    uses: Jon-275/dev-loop/.github/workflows/pr-hygiene.yml@48e3ed7581be038dc700e461b5082390190a6666 # v0.15.0
     with:
-      devloop: git+https://github.com/Jon-275/dev-loop@017bc7c1e3bee10ee79461345dd20d30f9495f30
+      devloop: git+https://github.com/Jon-275/dev-loop@48e3ed7581be038dc700e461b5082390190a6666 # v0.15.0

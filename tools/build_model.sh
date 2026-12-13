@@ -52,7 +52,8 @@ elif [[ "$candidate_mode" == --ordered-inputs-candidate ]]; then
   # The draft already has the ordered editor and uses the combined market schema.
   set -- --test-state-filing-runtime
 elif [[ "$candidate_mode" == --release || "$candidate_mode" == --ordered-state-catalog-candidate ]]; then
-  set -- --test-state-catalog-runtime
+  # R1: the release ships with empty market results; the user runs the market analysis first.
+  set -- --test-state-catalog-runtime --empty-market-results
 fi
 "$python_bin" "$tool_dir/native_bootstrap.py" "$draft" \
   "$temp_dir/example/retirement-model.xlsx" --soffice "$office_bin" "$@"

@@ -1,0 +1,1 @@
+The six-state Mac runner checks every case for stale results: it runs the case with the selected scenario's retirement spending raised, restores it, requires Excel to withhold that result as stale, then reruns, and the audit checks all three saves.

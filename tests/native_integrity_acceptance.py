@@ -11,6 +11,7 @@ from openpyxl import Workbook, load_workbook
 import native_capture as trial
 import native_funding_paths as funding
 from native_results import _ranks, _status
+from risk_engine.report import ending_cents
 
 
 def fixture(path, n, edit=None):
@@ -39,12 +40,14 @@ def fixture(path, n, edit=None):
         primary[f'B{r}'] = primary[f'{trial.SIGNATURE}{r}'] = 'synthetic-context'
         primary[f'C{r}'] = 1
         if offset < n:
-            balance = (0 if offset % 4 == 0 else rng.random()*900_000) if n == 1000 else n-offset
+            # Half the empty paths keep sub-cent float residue, which must tie with zero.
+            empty = 0 if offset % 8 == 0 else 4.344041527678507e-12
+            balance = (empty if offset % 4 == 0 else rng.random()*900_000) if n == 1000 else n-offset
             age = 65+offset%12 if n == 1000 and offset%4 == 0 else None
             gap = rng.random()*20_000 if age else 0
             for col, value in (('G',balance),('E',age),('F',gap)):
                 primary[f'{col}{r}'] = value
-            keys.append((balance, age if age is not None else float('inf'), -gap, code))
+            keys.append((ending_cents(balance), age if age is not None else float('inf'), -gap, code))
     class Writer:
         def put(self, sheet, address, value, _style):
             wb[sheet][address] = value

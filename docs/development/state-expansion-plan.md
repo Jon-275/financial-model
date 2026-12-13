@@ -34,11 +34,11 @@ The candidate reserves scenarios 1 and 2 for the prepared Missouri Single and Jo
 | Missouri Single | 534.299 s | 769, 879, 84 | 593,781 fields | `39fe22d6d59a8ba8b9cfce1394bba0d4b175a085b68d9854563c887a95d585c8` |
 | Missouri Joint | 1,355.030 s | 831, 494, 638 | 593,781 fields | `2d587c1cbead083d8210f3540684a5b6a72fa6ae47534f39899d129d94ad2f85` |
 
-The native Excel Summary printed all six pages with 324 saved Summary cells and the Texas Single footers. The matching tagged PDF passed all 324 Summary cells and 244 chart values. This is the earlier workbook and report. The corrected v1.6.0 qualification follows below. [Exact workbook, PDF and case hashes](six-state-mac-release-evidence.json) · [Repeat the candidate matrix](six-state-mac-release-replay.md)
+The native Excel Summary printed all six pages with 324 saved Summary cells and the Texas Single footers. The matching tagged PDF passed all 324 Summary cells and 244 chart values. This is the earlier workbook and report. The corrected v1.6.0 qualification follows below. [Exact workbook, PDF and case hashes](six-state-mac-release-evidence.json) · [Repeat the candidate matrix](https://github.com/Jon-275/financial-model/blob/d8fb12a476df8465943fd726322fe28a5ebcc728/docs/development/six-state-mac-release-replay.md)
 
 ### Corrected Mac candidate matrix
 
-The corrected candidate checks Oregon's indexed amounts before evaluating the four-decimal price limits. Its Mac qualification uses the same twelve fictional cases and independent comparisons. The [corrected replay guide](six-state-mac-release-corrected-replay.md) identifies the new candidate, source and portable inputs. The December 2 matrix above records the earlier workbook.
+The corrected candidate checks Oregon's indexed amounts before evaluating the four-decimal price limits. Its Mac qualification uses the same twelve fictional cases and independent comparisons. The [corrected replay guide](https://github.com/Jon-275/financial-model/blob/d8fb12a476df8465943fd726322fe28a5ebcc728/docs/development/six-state-mac-release-corrected-replay.md) identifies the new candidate, source and portable inputs. The December 2 matrix above records the earlier workbook.
 
 ### Recovery candidate Mac qualification
 
@@ -46,7 +46,7 @@ On December 3, 2026, Excel for Mac 16.115.26112215 saved and reopened all twelve
 
 The native Excel print and tagged Texas Single report each have six US Letter pages. The tagged report matched 324 Summary cells and 244 chart values (0.032 PDF points maximum difference). The native print matched those Summary values and 228 plotted values (0.715 PDF points maximum difference). The [qualification receipt](six-state-mac-release-recovery-evidence.json) records the exact audited input, reopened workbook and calculation evidence for every case.
 
-For another run, use the [portable matrix inputs](six-state-mac-release-spec.json) and [replay steps](six-state-mac-release-corrected-replay.md#stage-and-compare-the-mac-saves) with the candidate SHA-256 below.
+For another run, use the [portable matrix inputs](six-state-mac-release-spec.json) and [replay steps](https://github.com/Jon-275/financial-model/blob/d8fb12a476df8465943fd726322fe28a5ebcc728/docs/development/six-state-mac-release-corrected-replay.md#stage-and-compare-the-mac-saves) with the candidate SHA-256 below.
 
 | Qualified item | SHA-256 |
 | --- | --- |

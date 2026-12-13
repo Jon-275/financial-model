@@ -1,0 +1,1 @@
+In Excel, the first shortfall year on Planning Metrics, and the Summary and report cells that use it, no longer show #N/A when the base plan has a cash shortfall. The lookup no longer puts IF over the projection range, which Excel reduced to a single row in an ordinary formula. LibreOffice already gave the right year, and the year is unchanged there.

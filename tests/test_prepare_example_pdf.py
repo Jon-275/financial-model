@@ -115,5 +115,68 @@ class ExamplePdfTests(unittest.TestCase):
                                     ref.get_object()['/A']['/Scope'] == '/Column' for ref in kids(header)))
 
 
+class ReleasePdfTieTests(unittest.TestCase):
+    """The PDF's plan content comes from the empty release and its market content from a run of it (R1)."""
+
+    RECORD = 'native-risk-v6|n1|tTX|'
+
+    def book(self, folder: Path, name: str, *, status: str, run: bool, plan: object = 1_234_567,
+             prepared: str = 'Prepared Dec 12, 2026', note: str = '', seed: int = 2026, record: str = RECORD) -> Path:
+        """Write a small workbook with the cells the tie reads."""
+        from openpyxl import Workbook
+
+        book = Workbook()
+        book.remove(book.active)
+        summary = book.create_sheet('Summary')
+        summary['B6'] = f'Retire at age 60 • {prepared}'
+        summary['B8'] = plan
+        summary['B31'] = note
+        book.create_sheet('Report_Data')['AE2'] = 43_000
+        results = book.create_sheet('Risk_Data')
+        results['Z1'] = status
+        if run:
+            for address, value in {'Z6': 'complete', 'Z8': record, 'Z10': 1000, 'Z11': seed}.items():
+                results[address] = value
+        book.create_sheet('Market_Paths')['BB3'] = self.RECORD
+        settings = book.create_sheet('Risk_Settings')
+        settings['B29'], settings['B30'] = 1000, 2026
+        path = folder / f'{name}.xlsx'
+        book.save(path)
+        return path
+
+    def test_run_must_be_a_run_of_the_release_with_its_plan_figures(self) -> None:
+        """Only market cells may differ; the run must use the release's assumptions, count and seed."""
+        from example_pdf_acceptance import check_run_of_release
+
+        with TemporaryDirectory() as directory, patch('example_pdf_acceptance.market_cells',
+                                                      return_value={('Summary', 'B31')}):
+            folder = Path(directory)
+            release = self.book(folder, 'release', status='missing', run=False, note='Market risk has not been run.')
+            run = self.book(folder, 'run', status='current', run=True, prepared='Prepared Dec 14, 2026',
+                            note='Risk results are current. Run 2026-12-14 08:00')
+            self.assertGreater(check_run_of_release(release, run), 0)
+            for name, options, error in (
+                ('moved-plan', {'plan': 1_234_568}, 'Summary!B8 differs'),
+                ('other-seed', {'seed': 7}, 'pair count or seed'),
+                ('other-inputs', {'record': 'native-risk-v6|n1|tOR|'}, 'different assumptions'),
+                ('not-run', {'status': 'stale'}, 'not complete'),
+            ):
+                with self.subTest(case=name):
+                    changed = self.book(folder, name, **{'status': 'current', 'run': True, **options})
+                    with self.assertRaisesRegex(AssertionError, error):
+                        check_run_of_release(release, changed)
+            shipped_run = self.book(folder, 'shipped-run', status='current', run=True)
+            with self.assertRaisesRegex(AssertionError, 'empty market results'):
+                check_run_of_release(shipped_run, run)
+
+    def test_volatile_dates_are_masked_only_when_asked(self) -> None:
+        """Run times and the preparation date may differ between two runs of one release."""
+        from example_pdf_acceptance import words
+
+        first, second = 'Run 2026-12-12 12:29 • Prepared Dec 12, 2026', 'Run 2026-12-14 08:00 • Prepared Dec 14, 2026'
+        self.assertEqual(words(first, volatile=True), words(second, volatile=True))
+        self.assertNotEqual(words(first), words(second))
+
+
 if __name__ == '__main__':
     unittest.main()

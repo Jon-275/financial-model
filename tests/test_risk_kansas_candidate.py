@@ -111,8 +111,9 @@ class KansasCandidateTests(unittest.TestCase):
             tables.for_year(2027, 0, 1, 'Single', 45, 0)
         with self.assertRaisesRegex(ValueError, 'first projection year'):
             self.kansas.for_year(2027, .025, 1.05, 'Single', 45, 0)
-        for resolver in (resolve_multi_state_policy, resolve_engine_state_policy):
-            with self.subTest(resolver=resolver), self.assertRaisesRegex(ValueError, 'Unsupported state tax jurisdiction'):
+        # The workbook resolver has no Kansas; the engine prices only the shared table's Kansas version.
+        for resolver, reason in ((resolve_multi_state_policy, 'jurisdiction'), (resolve_engine_state_policy, 'policy version')):
+            with self.subTest(resolver=resolver), self.assertRaisesRegex(ValueError, f'Unsupported state tax {reason}'):
                 resolver('KS', KANSAS_CANDIDATE_POLICY.version)
         with self.assertRaisesRegex(ValueError, 'metadata'):
             TaxTables.from_cells(self.cells, state_policy=replace(KANSAS_CANDIDATE_POLICY, published_income_year=2028))

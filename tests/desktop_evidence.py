@@ -102,8 +102,12 @@ def compare_capture(directory: Path, fixture: dict[str, Any], reference: Path, c
     check_workbook(capture, fixture, pairs=fixture['pairs'])
     with Workbook(directory / INPUT) as before, Workbook(capture) as after:
         old_stamp, new_stamp = (book['Risk_Data']['Z7'].value for book in (before, after))
-        if (not all(type(stamp) in (int, float) and isfinite(stamp) for stamp in (old_stamp, new_stamp))
-                or new_stamp <= old_stamp):
+        # The release ships with no stored run, so its input has no batch stamp to beat.
+        if old_stamp in (None, ''):
+            old_stamp = float('-inf')
+        elif not (type(old_stamp) in (int, float) and isfinite(old_stamp)):
+            raise ValueError('The benchmark input has an unreadable batch stamp.')
+        if not (type(new_stamp) in (int, float) and isfinite(new_stamp)) or new_stamp <= old_stamp:
             raise ValueError('The capture must contain a newly completed Excel batch.')
     if vba_identity(capture) != vba_identity(candidate if candidate is not None else directory / INPUT):
         raise ValueError('The capture VBA source or libraries differ from the pinned runner.')

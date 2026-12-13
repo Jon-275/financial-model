@@ -53,9 +53,10 @@ class NativeFilingRiskWorksheetTests(unittest.TestCase):
 
     def test_v1_and_v2_keep_the_pinned_previous_output(self) -> None:
         """Pin the complete compiler output without filing identity, including the spouse credit start age."""
+        # The rank formulas compare ending balances in whole cents since the residue fix.
         previous = (
-            (False, '6cefb6e0d546f4683342a9389d7fd81ab2df7c9c5a15fe820bbf7469e692a350'),
-            (True, 'e34aa094864914920ba0150f2e5681762a1f75e269d9db9a543fd3f998066a67'),
+            (False, 'd7879893e883865a9ce244287eb28f7b21076874021dc2237afb1cc97e1cc6c0'),
+            (True, '006387eff433d38b188c48d31b6065c1e185d720e011f4228ac5577fbf3a5c1a'),
         )
         for california, digest in previous:
             with self.subTest(california=california):

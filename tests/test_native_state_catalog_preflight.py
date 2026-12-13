@@ -48,11 +48,11 @@ class StateCatalogPreflightTests(unittest.TestCase):
     def test_all_earlier_runner_sources_are_byte_for_byte_unchanged(self) -> None:
         """Pin the five generated sources from before the catalog was added."""
         for mode, expected in (
-            (None, 'd9e1750084905f4f44a55c85504640a060d1e81880dfad206ea3e7af3d1776e1'),
-            ('state_policy_preflight', '67d6af9e24d10efdce1a93ba74158230c139743e90091ecb7aae5c5d52ddd8ba'),
-            ('filing_candidate', '411fed38f5277f04982bbe80583dcb457d8ea3c781e5a1c5f4d49751553d5ba8'),
-            ('multi_state_preflight', '05711d89727a8311468cd668e2cebcf0bdf25c38777263ce8d69fc555f9a28b0'),
-            ('state_filing_preflight', 'c75c88429fce494ad9bad2c0b9d86a06fe55b2305417e78f2ecfdadc89aec2a6'),
+            (None, '39d7941accca2ac108b52ebff1059ccba5245e031fc21b09b7ae00df7f82e090'),
+            ('state_policy_preflight', 'ba16173ea3b1f21173df7a0648c327a23a611132c790a37e4de44f52734be56d'),
+            ('filing_candidate', '2b6781a73ae2b94c5c9bb2375987a44c4af24439f022a4db8db69c835a2d2472'),
+            ('multi_state_preflight', '6a58633850e6801ac0330318b682f0fa94185048e719173f0a6e1d5007c14362'),
+            ('state_filing_preflight', '94e2216efb6019fe52264489d5c365da3d8156ec0fc016949c8dd0f91966eb0d'),
         ):
             with self.subTest(mode=mode):
                 args = {} if mode in (None, 'state_policy_preflight') else {mode: True}
@@ -61,6 +61,7 @@ class StateCatalogPreflightTests(unittest.TestCase):
                 # sources now keep the placeholder funding refresh rows; packaging fits them to the workbook's bank.
                 # The state step columns widened the per-year solver range from A:AO to A:AR, and the year's state
                 # amounts made it A:AS after a CC:CD calculation, with a blank check of CD in inactive years.
+                # ComparePaths then ranked ending balances in whole cents (EndingCents).
                 self.assertEqual(sha256(runner_for(code, CALIFORNIA_POLICY_V1).encode('ascii')).hexdigest(), expected)
 
     def test_package_requires_dedicated_flag_and_raw_pairing(self) -> None:
