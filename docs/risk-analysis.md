@@ -40,7 +40,7 @@ If a run fails, read **Risk_Settings A44**, correct the issue and rerun. Editing
 
 ## Measured runtime
 
-The Texas Single example took about 18 minutes for its 1,000-pair run in Excel for Mac. This measurement ends before saving.
+The **Example plan** scenario took about 18 minutes for its 1,000-pair run in Excel for Mac. This measurement ends before saving.
 
 Runtime depends on your Mac, plan and number of pairs.
 
