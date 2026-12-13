@@ -96,8 +96,8 @@ def _cell(value: object) -> Value | None:
     return str(value)
 
 
-def capture(source: Path, case: Case, directory: Path) -> Sheets:
-    """Recalculate one case in its own LibreOffice profile and read the annual sheets."""
+def recalculate_case(source: Path, case: Case, directory: Path) -> Path:
+    """Recalculate one case in its own LibreOffice profile and return the saved workbook."""
     if SOFFICE is None:
         raise RuntimeError('LibreOffice Calc is required: install it or set SOFFICE_BIN.')
     work = directory / case.name
@@ -106,7 +106,11 @@ def capture(source: Path, case: Case, directory: Path) -> Sheets:
     prepare_xlsx(source, fixture, case.overrides(), compact=True)
     saved = work / 'saved'
     saved.mkdir()
-    calculated = recalculate(fixture, saved, work / 'profile', SOFFICE, 600)
+    return recalculate(fixture, saved, work / 'profile', SOFFICE, 600)
+
+
+def read_sheets(calculated: Path) -> Sheets:
+    """Read the annual sheets of a recalculated case."""
     sheets: Sheets = {}
     with Workbook(calculated) as book:
         for name in SHEETS:
@@ -118,6 +122,11 @@ def capture(source: Path, case: Case, directory: Path) -> Sheets:
                         cells[cell.coordinate] = value
             sheets[name] = cells
     return sheets
+
+
+def capture(source: Path, case: Case, directory: Path) -> Sheets:
+    """Recalculate one case and read the annual sheets."""
+    return read_sheets(recalculate_case(source, case, directory))
 
 
 WORKERS_VARIABLE = 'SHARED_STATE_BASELINE_WORKERS'

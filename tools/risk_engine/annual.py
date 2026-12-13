@@ -21,6 +21,8 @@ from .owned_brokerage import BrokerageOwnership, BrokeragePosting, BrokerageSale
 from .scenario import Scenario, YearSnapshot, is_joint_plan_survivor
 from roth_contributions import annual_limits, reduced_limit
 
+from .shared_state_quote import SharedStateQuote
+from .state_quote import SharedHousehold
 from .tax import TaxInputs, TaxResult, TaxTables, YearTax
 
 SHORTFALL = 0.01
@@ -95,6 +97,7 @@ class Period:
     savings_share: float
     rmd_divisor: float
     sepp_window: bool
+    primary_wages: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -303,7 +306,7 @@ class AnnualModel:
             i[35] * p['G'] if working else 0,
             (limit + (catchup if age >= 50 else 0),
              limit + (catchup if spouse_age >= 50 else 0) if has_spouse else 0), roth_phaseout,
-            i[91] if has_spouse else 1, divisor, sepp,
+            i[91] if has_spouse else 1, divisor, sepp, p['BT'],
         )
 
     def _surcharge(self, state, period):
@@ -445,6 +448,10 @@ class AnnualModel:
             investment_interest=interest, tax_exempt_interest=p.exempt, social_security=p.social_security,
             hsa_contribution=ca_addback, payroll_tax=payroll, sdi=sdi,
             opening_federal_loss=state.federal_loss, opening_ca_loss=state.ca_loss,
+            household=SharedHousehold(
+                wages=p.wages, primary_wages=p.primary_wages, deferral=deferral, hsa_contribution=hsa,
+                other_income=p.other_income, account_owner=self.owner + 1, marketplace=p.aca,
+            ) if isinstance(p.year_tax.state, SharedStateQuote) else None,
         )
         opening_payable = amount(state.payable)
         opening_taxable = state.taxable
@@ -596,6 +603,8 @@ class AnnualModel:
                 checks['Projection'].update(J=deferral, K=hsa, L=employer)
             if funding.state_income is not None:
                 checks['Projection']['AS'], checks['Projection']['AT'] = funding.state_income
+            if isinstance(p.year_tax.state, SharedStateQuote):
+                checks['Projection'].update(CC=tax.california_agi, CD=tax.california_exemption_credit)
             if ownership is not None:
                 for values in checks.values():
                     for key, value in values.items():

@@ -32,6 +32,34 @@ class KansasFacts:
     federal_excluded_kpers_contributions: float
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SharedHousehold:
+    """The household amounts the shared rows read besides the federal return.
+
+    Wages are the household's and the primary earner's; ``deferral`` and
+    ``hsa_contribution`` are the household's pre-tax savings. ``account_owner`` owns the
+    traditional account (1 primary, 2 spouse). ``marketplace`` is the year's actual
+    premium, benchmark premium and poverty line, which price the premium tax credit.
+    """
+
+    wages: float
+    primary_wages: float
+    deferral: float
+    hsa_contribution: float
+    other_income: float
+    account_owner: int
+    marketplace: tuple[float, float, float]
+
+    def __post_init__(self) -> None:
+        """Refuse an unknown account owner and non-finite amounts."""
+        if self.account_owner not in (1, 2):
+            raise ValueError('The traditional account owner is 1 (primary) or 2 (spouse).')
+        amounts = (self.wages, self.primary_wages, self.deferral, self.hsa_contribution, self.other_income,
+                   *self.marketplace)
+        if len(self.marketplace) != 3 or not all(isfinite(value) for value in amounts):
+            raise ValueError('Shared state household amounts must be finite.')
+
+
 @dataclass(frozen=True, slots=True)
 class StateQuoteRequest:
     """Final federal facts for one candidate, plus the state's opening carry and facts."""
@@ -49,6 +77,12 @@ class StateQuoteRequest:
     traditional_draw: float
     conversion: float
     kansas: KansasFacts | None = None
+    # The shared Kansas, Oregon and Missouri rows also read these candidate amounts.
+    interest: float = 0.0
+    federal_capital_income: float = 0.0
+    federal_tax_without_niit: float = 0.0
+    premium_credit: float = 0.0
+    household: SharedHousehold | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,8 +139,8 @@ class StateQuote(Protocol):
         """True when this quote can produce any state income tax or payroll charge."""
         ...
 
-    def payroll(self, wages: float) -> float:
-        """Return the employee state payroll charge on the year's wages."""
+    def payroll(self, primary_wages: float, spouse_wages: float) -> float:
+        """Return the employee state payroll charge on the two earners' wages."""
         ...
 
     def price(self, request: StateQuoteRequest, *, detail: bool) -> StateQuoteResult:
@@ -144,7 +178,7 @@ class NoStateIncomeTax:
         """This quote never charges state tax."""
         return False
 
-    def payroll(self, wages: float) -> float:
+    def payroll(self, primary_wages: float, spouse_wages: float) -> float:
         """No employee state payroll charge."""
         return 0.0
 
@@ -184,9 +218,9 @@ class CaliforniaQuote:
         """California always prices income tax."""
         return True
 
-    def payroll(self, wages: float) -> float:
+    def payroll(self, primary_wages: float, spouse_wages: float) -> float:
         """Employee SDI on all wages, with no wage cap."""
-        return wages * self.sdi_rate if self.sdi_rate is not None else 0.0
+        return (primary_wages + spouse_wages) * self.sdi_rate if self.sdi_rate is not None else 0.0
 
     def price(self, request: StateQuoteRequest, *, detail: bool) -> StateQuoteResult:
         """Price California AGI from income before Social Security, with its own loss carry."""
@@ -251,7 +285,7 @@ class KansasQuote:
         """Kansas prices income tax."""
         return True
 
-    def payroll(self, wages: float) -> float:
+    def payroll(self, primary_wages: float, spouse_wages: float) -> float:
         """Kansas has no employee state payroll charge in this model."""
         return 0.0
 

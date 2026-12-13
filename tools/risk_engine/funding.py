@@ -8,6 +8,7 @@ from .cash_precision import decimal_sum
 from .funding_domain import CashQuote, FundingCutoff, Money, select_funding_cent
 from .missouri_editable_tax import MissouriAtParFacts, MissouriAtParQuote
 from .owned_brokerage import BrokerageOwnership, BrokerageSale
+from .shared_state_quote import SharedStateQuote
 from .state_quote import LegacyGrid
 from .tax import TaxInputs, TaxResult, YearTax
 
@@ -359,6 +360,8 @@ class _FundingSearch:
             tax = self.tax.evaluate(self.income, traditional, conversion, realized)
             credit = self._credit(tax.aca_magi)
             total_tax = tax.total_tax
+            if isinstance(self.tax.state, SharedStateQuote):
+                state_income = (tax.california_taxable, tax.state_income_tax)
         else:
             candidate = self.missouri_quote
             tax, credit = candidate.federal, 0.

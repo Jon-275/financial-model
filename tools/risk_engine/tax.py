@@ -14,8 +14,10 @@ from state_policy import (
 from .california_exemption import CaliforniaExemptionPolicy
 from .funding_domain import FundingCutoff
 from .kansas_tax import KansasTaxQuote, resolve_kansas_year
+from .shared_state_quote import SHARED_POLICIES, SharedStateQuote
 from .state_quote import (
-    CaliforniaQuote, KansasFacts, KansasQuote, LegacyGrid, NoStateIncomeTax, StateQuote, StateQuoteRequest,
+    CaliforniaQuote, KansasFacts, KansasQuote, LegacyGrid, NoStateIncomeTax, SharedHousehold, StateQuote,
+    StateQuoteRequest,
 )
 from .tax_charts import _Brackets, _closing_loss
 
@@ -34,6 +36,7 @@ class TaxInputs:
     sdi: float = 0.0
     opening_federal_loss: float = 0.0
     opening_ca_loss: float = 0.0
+    household: SharedHousehold | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -183,7 +186,7 @@ class YearTax:
             + self._payroll_medicare_rate * wages
             + self._payroll_add_medicare_rate * max(0.0, wages - self._payroll_add_medicare_threshold)
         )
-        return payroll, self.state.payroll(wages)
+        return payroll, self.state.payroll(primary_wages, spouse_wages)
 
     def premium_credit(self, magi: float, actual: float, benchmark: float, fpl: float) -> float:
         """ACA contribution bands, with inclusive 100% and 400% boundaries."""
@@ -339,6 +342,9 @@ class YearTax:
                 stacked = self._gains.tax(ordinary_taxable + amt_preferential) - self._gains.tax(ordinary_taxable)
                 tentative = min(tentative, self._amt_rates(amt_taxable - amt_preferential) + stacked)
         amt = max(0.0, tentative - federal_ordinary - federal_gains)
+        aca_magi = agi + social - taxable_ss + exempt
+        household = inputs.household
+        credit = self.premium_credit(aca_magi, *household.marketplace) if household is not None else 0.0
 
         state = self.state.price(StateQuoteRequest(
             ordinary_before_ss=ordinary_before_ss, hsa_contribution=inputs.hsa_contribution,
@@ -346,12 +352,13 @@ class YearTax:
             federal_agi=agi, federal_taxable_social_security=taxable_ss,
             federal_income_tax=federal_ordinary + federal_gains + niit + amt, sdi=inputs.sdi,
             opening_state_loss=inputs.opening_ca_loss, traditional_draw=traditional_draw, conversion=conversion,
-            kansas=kansas,
+            kansas=kansas, interest=interest, federal_capital_income=fed_cap,
+            federal_tax_without_niit=federal_ordinary + federal_gains + amt, premium_credit=credit,
+            household=household,
         ), detail=detail)
         state_income_tax = state.income_tax
         state_payroll = state.payroll
         total = federal_ordinary + federal_gains + niit + amt + inputs.payroll_tax + state_income_tax + state_payroll
-        aca_magi = agi + social - taxable_ss + exempt
         if not detail:
             return total, aca_magi, agi
         return TaxResult(
@@ -394,7 +401,7 @@ class TaxTables:
         """Protect the policy version from a conflicting metadata record."""
         if not isinstance(self.state_policy, StatePolicy):
             raise ValueError('State tax policy metadata is invalid.')
-        if self.state_policy.jurisdiction == KANSAS_CANDIDATE_POLICY.jurisdiction:
+        if self.state_policy.version in (KANSAS_CANDIDATE_POLICY.version, KANSAS_PLANNING_POLICY.version):
             supported = (KANSAS_PLANNING_POLICY if self.state_policy.version == KANSAS_PLANNING_POLICY.version
                          else KANSAS_CANDIDATE_POLICY)
         else:
@@ -509,6 +516,9 @@ class TaxTables:
             raise ValueError('Only the California policy charges state disability insurance.')
         elif kansas_filers is not None:
             state = KansasQuote(*kansas_filers, policy=self.state_policy)
+        elif self.state_policy in SHARED_POLICIES:
+            state = SharedStateQuote(self.state_policy, year, not single, primary_age, spouse_age, tax_index, inflation,
+                                     federal_deduction, fed(51, 240))
         else:
             state = NoStateIncomeTax(self.state_policy)
         aca_first = 221 if year >= 2027 else 204

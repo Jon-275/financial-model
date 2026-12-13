@@ -3,7 +3,7 @@
 Every state's payroll rates live in the shared state tax table (``tools/state_tax_table.py``).
 A rate on all wages applies to the household's wages; a capped rate applies to each
 earner's wages up to the Social Security wage base for the year. A state with no rates
-owes nothing. Rates come from the reference engines' constants:
+owes nothing. The rates:
 
 - California State Disability Insurance: every wage, with no cap since 2024 (the rate is a
   Tax_Tables input, so the caller passes it).
@@ -19,7 +19,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .oregon_tax import _PAID_LEAVE_EMPLOYEE_MAX_SHARE, _PAID_LEAVE_TOTAL_RATE, _STATEWIDE_TRANSIT_RATE
+
+# Oregon's employee rates, which ``oregon_tax`` also prices: the statewide transit tax, and
+# Paid Leave Oregon's total rate with the employee's largest share of it.
+_STATEWIDE_TRANSIT_RATE = .001
+_PAID_LEAVE_TOTAL_RATE = .01
+_PAID_LEAVE_EMPLOYEE_MAX_SHARE = .6
 
 
 @dataclass(frozen=True, slots=True)

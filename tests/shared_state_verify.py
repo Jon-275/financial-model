@@ -14,7 +14,6 @@ from multi_state_native_acceptance import reconcile_current
 from native_bootstrap import MarketTapeReceipt, bootstrap
 from risk_engine.scenario import ScenarioError
 from six_state_release_matrix import FILINGS, OUTCOMES, PAIRS, STATES, independent_result
-from state_policy import ENGINE_JURISDICTIONS
 from xlsx_values import write_values
 
 
@@ -23,9 +22,6 @@ def verify_case(fixture: Path, saved: Path, state: str, profile: str, *,
     """Build a Python reference from the staged input, then reconcile the saved Excel run with it."""
     if state not in STATES or profile not in FILINGS:
         raise ValueError('Choose one of the six states and Single or Joint.')
-    if state not in ENGINE_JURISDICTIONS:
-        priced = ', '.join(sorted(ENGINE_JURISDICTIONS))
-        raise ValueError(f'The Python annual model prices {priced} only, so it cannot verify {state}.')
     tape = MarketTapeReceipt()
     with TemporaryDirectory() as directory:
         # The bootstrap builds only from empty market results; a staged input may keep the
