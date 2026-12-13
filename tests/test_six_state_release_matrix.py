@@ -2,6 +2,7 @@
 
 from json import dumps
 from pathlib import Path
+from shutil import copyfile
 from sys import executable
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -18,6 +19,7 @@ from six_state_release_matrix import (
 )
 from xlsx_read import MAIN
 from xlsx_values import write_values
+from fresh_risk_fixture import fresh_risk_run
 
 
 RELEASE = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
@@ -60,11 +62,13 @@ class SixStateMatrixEvidenceTests(TestCase):
         self.assertEqual({case['overrides']['Risk_Settings']['B30'] for case in spec['cases'].values()}, {7})
 
     def test_batch_check_reads_the_release_workbook(self) -> None:
-        """The check after each Excel save reads only sheets the release has (its Texas Single example)."""
+        """The check after each Excel save reads only sheets the release has (a run of its Texas Single example)."""
         with TemporaryDirectory() as temporary:
+            # Excel saves each Mac case as an .xlsm, which the runner's identity check reads.
+            release = Path(copyfile(fresh_risk_run(), Path(temporary) / 'release-run.xlsm'))
             source = Path(temporary) / 'input.xlsm'
-            write_values(RELEASE, source, {'Risk_Data': {'Z7': 1.0}})
-            self.assertEqual(len(verify_batch(source, RELEASE, 'TX', 'Single', 1, 2026)), 3)
+            write_values(release, source, {'Risk_Data': {'Z7': 1.0}})
+            self.assertEqual(len(verify_batch(source, release, 'TX', 'Single', 1, 2026)), 3)
 
     def test_requires_all_twelve_and_literal_slots(self) -> None:
         """Reject a missing profile or a Boolean masquerading as a scenario."""

@@ -1,6 +1,7 @@
 """Check the shared-state verifier against the saved release run and a changed copy of it."""
 
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
@@ -13,17 +14,17 @@ from native_bootstrap import MarketTapeReceipt
 from six_state_release_matrix import OUTCOMES
 from xlsx_read import Workbook, q, sheet_parts
 from xlsx_values import write_values
+from fresh_risk_fixture import fresh_risk_run
 
 
-RELEASE = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
 # Excel's runner reports how many flexible paths reused their fixed result; the Python bootstrap does not.
 EXCEL_NOTE = 'Updated 1,000 paired paths and 33 stress cases. 0 flexible paths used their verified fixed results.'
 
 
-def excel_save(destination: Path) -> None:
-    """Copy the release run with the note Excel writes and Risk_Settings!A44 displays from its formula."""
+def excel_save(run: Path, destination: Path) -> None:
+    """Copy a completed run with the note Excel writes and Risk_Settings!A44 displays from its formula."""
     staged = destination.with_suffix('.staged.xlsm')
-    write_values(RELEASE, staged, {'Risk_Data': {'Z9': EXCEL_NOTE}})
+    write_values(run, staged, {'Risk_Data': {'Z9': EXCEL_NOTE}})
     with ZipFile(staged) as source, ZipFile(destination, 'w') as archive:
         part = sheet_parts(source)['Risk_Settings']
         for entry in source.infolist():
@@ -38,16 +39,18 @@ def excel_save(destination: Path) -> None:
 
 
 class SharedStateVerifyTests(TestCase):
-    """The release workbook saves a complete Texas Single 1,000-pair run to compare with itself."""
+    """A completed Texas Single 1,000-pair run of the release workbook, compared with itself."""
 
     @classmethod
     def setUpClass(cls) -> None:
         """Save the run as Excel reports it, and read its length: the example does not run to age 105."""
         directory = TemporaryDirectory()
         cls.addClassCleanup(directory.cleanup)
+        # The run is saved as Excel saves a Mac case: an .xlsm, which the runner's identity check reads.
+        cls.release = Path(copyfile(fresh_risk_run(), Path(directory.name) / 'release-run.xlsm'))
         cls.excel = Path(directory.name) / 'excel.xlsm'
-        excel_save(cls.excel)
-        with Workbook(RELEASE) as book:
+        excel_save(cls.release, cls.excel)
+        with Workbook(cls.release) as book:
             inputs = book['Inputs']
             cls.years = inputs['B53'].value - inputs['B8'].value
             cls.trial = book['Risk_Trials']['G8'].value
@@ -66,7 +69,7 @@ class SharedStateVerifyTests(TestCase):
             with Workbook(source) as book:
                 self.assertIsNone(book['Risk_Data']['Z6'].value)
             self.assertTrue(state_catalog_candidate)
-            write_values(RELEASE, destination, {'Risk_Data': {'Z7': 1.0}})
+            write_values(self.release, destination, {'Risk_Data': {'Z7': 1.0}})
             for index in range(OUTCOMES):
                 tape.record(index, index + 1, ((2026, 1.0),), ((0.0, 0.0, 0.0, 0.0),))
             self.tapes.append(tape)
@@ -77,7 +80,7 @@ class SharedStateVerifyTests(TestCase):
 
     def verify(self, saved: Path) -> dict:
         """Run the verifier for the release example's state and profile."""
-        return shared_state_verify.verify_case(RELEASE, saved, 'TX', 'Single')
+        return shared_state_verify.verify_case(self.release, saved, 'TX', 'Single')
 
     def test_reports_every_count_the_matrix_audit_requires(self) -> None:
         """A matching save reports outcomes, ranked histories, base years and both tapes."""
@@ -102,13 +105,13 @@ class SharedStateVerifyTests(TestCase):
         """The saved run must be for the case's state and profile."""
         for state, profile in (('FL', 'Single'), ('TX', 'Joint')):
             with self.subTest(state=state, profile=profile), self.assertRaises(AssertionError):
-                shared_state_verify.verify_case(RELEASE, self.excel, state, profile)
+                shared_state_verify.verify_case(self.release, self.excel, state, profile)
 
     def test_checks_kansas_oregon_and_missouri_against_the_reference(self) -> None:
         """Kansas, Oregon and Missouri reach the Python reference; a Texas save fails on its state."""
         for count, state in enumerate(('KS', 'OR', 'MO'), 1):
             with self.subTest(state=state), self.assertRaisesRegex(AssertionError, 'use the requested state'):
-                shared_state_verify.verify_case(RELEASE, self.excel, state, 'Single')
+                shared_state_verify.verify_case(self.release, self.excel, state, 'Single')
             self.assertEqual(len(self.tapes), count)
 
     def test_requires_the_full_shared_base_projection(self) -> None:

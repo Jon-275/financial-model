@@ -1,6 +1,7 @@
 """Check the saved stale-result evidence of a shared-state Mac case against the release workbook."""
 
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from zipfile import ZipFile
@@ -11,9 +12,9 @@ import input_order
 from six_state_release_matrix import STALE_EDIT_ROW, STALE_EDIT_STEP, stale_edit, verify_stale_transition
 from xlsx_read import Workbook, q, sheet_parts
 from xlsx_values import write_values
+from fresh_risk_fixture import fresh_risk_run
 
 
-RELEASE = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
 SLOT = 1  # The release example selects scenario 1.
 NEW_RECORD = 'native-risk-v6|restored inputs'
 # What Excel shows once the restore withholds the completed result: a stale status, hidden figures
@@ -46,7 +47,7 @@ def with_cached_values(source: Path, destination: Path, values: dict[str, dict[s
 
 
 class StaleTransitionTests(TestCase):
-    """The release example's saved run stands in for the edited run Excel saves first."""
+    """A completed run of the release example stands in for the edited run Excel saves first."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -54,24 +55,26 @@ class StaleTransitionTests(TestCase):
         directory = TemporaryDirectory()
         cls.addClassCleanup(directory.cleanup)
         cls.root = Path(directory.name)
-        cls.address, cls.staged = stale_edit(RELEASE, SLOT)
+        # The run is saved as Excel saves a Mac case: an .xlsm, which the runner's identity check reads.
+        cls.release = Path(copyfile(fresh_risk_run(), cls.root / 'release-run.xlsm'))
+        cls.address, cls.staged = stale_edit(cls.release, SLOT)
         cls.first = cls.root / 'first.xlsm'
-        write_values(RELEASE, cls.first, {'Plan Inputs': {cls.address: cls.staged + STALE_EDIT_STEP}})
+        write_values(cls.release, cls.first, {'Plan Inputs': {cls.address: cls.staged + STALE_EDIT_STEP}})
         cls.stale = cls.root / 'stale.xlsm'
-        with_cached_values(RELEASE, cls.stale, WITHHELD)
-        with Workbook(RELEASE) as book:
+        with_cached_values(cls.release, cls.stale, WITHHELD)
+        with Workbook(cls.release) as book:
             cls.stamp = book['Risk_Data']['Z7'].value
         cls.saved = cls.root / 'reopened.xlsm'
-        write_values(RELEASE, cls.saved, {'Risk_Data': {'Z7': cls.stamp + 1, 'Z8': NEW_RECORD}})
+        write_values(cls.release, cls.saved, {'Risk_Data': {'Z7': cls.stamp + 1, 'Z8': NEW_RECORD}})
 
     def check(self, *, first: Path | None = None, stale: Path | None = None, saved: Path | None = None) -> None:
         """Verify the transition with any of the three saves replaced."""
-        verify_stale_transition(RELEASE, SLOT, first or self.first, stale or self.stale, saved or self.saved)
+        verify_stale_transition(self.release, SLOT, first or self.first, stale or self.stale, saved or self.saved)
 
     def test_edits_the_selected_scenarios_retirement_spending(self) -> None:
         """Use the layout's row for the selected slot, not a fixed cell."""
         self.assertEqual(self.address, input_order.ENTRIES[f'D{STALE_EDIT_ROW}'])
-        self.assertEqual(stale_edit(RELEASE, 3)[0], input_order.ENTRIES[f'F{STALE_EDIT_ROW}'])
+        self.assertEqual(stale_edit(self.release, 3)[0], input_order.ENTRIES[f'F{STALE_EDIT_ROW}'])
 
     def test_accepts_a_withheld_result_and_a_rerun_for_the_restored_inputs(self) -> None:
         """The restore hides the retained batch, and the rerun matches the restored record."""
@@ -80,16 +83,16 @@ class StaleTransitionTests(TestCase):
     def test_rejects_a_restore_that_leaves_the_result_current(self) -> None:
         """A result still shown as current after the input changed is not withheld."""
         current = self.root / 'current.xlsm'
-        with_cached_values(RELEASE, current, {sheet: cells for sheet, cells in WITHHELD.items() if sheet != 'Risk_Data'})
+        with_cached_values(self.release, current, {sheet: cells for sheet, cells in WITHHELD.items() if sheet != 'Risk_Data'})
         with self.assertRaisesRegex(ValueError, 'did not mark the completed result stale'):
             self.check(stale=current)
 
     def test_rejects_a_withheld_save_that_lost_the_completed_batch(self) -> None:
         """The restore keeps the prior batch's cells; it only hides them."""
-        with Workbook(RELEASE) as book:
+        with Workbook(self.release) as book:
             trial = book['Risk_Trials']['G8'].value
         cleared = self.root / 'cleared-source.xlsm'
-        write_values(RELEASE, cleared, {'Risk_Trials': {'G8': trial + 1}})
+        write_values(self.release, cleared, {'Risk_Trials': {'G8': trial + 1}})
         changed = self.root / 'changed-batch.xlsm'
         with_cached_values(cleared, changed, WITHHELD)
         with self.assertRaisesRegex(AssertionError, 'changed the prior batch'):
@@ -98,7 +101,7 @@ class StaleTransitionTests(TestCase):
     def test_rejects_a_stale_status_that_still_shows_figures(self) -> None:
         """The report must hide the prior figures, not only mark them stale."""
         shown = self.root / 'shown.xlsm'
-        with_cached_values(RELEASE, shown, {**WITHHELD, 'Summary': {'K24': ''}})
+        with_cached_values(self.release, shown, {**WITHHELD, 'Summary': {'K24': ''}})
         with self.assertRaisesRegex(AssertionError, r'Summary!F12 did not hide'):
             self.check(stale=shown)
 
@@ -109,7 +112,7 @@ class StaleTransitionTests(TestCase):
                              ('old-stamp', {'Risk_Data': {'Z8': NEW_RECORD}})):
             with self.subTest(case=name):
                 saved = self.root / f'{name}.xlsm'
-                write_values(RELEASE, saved, values)
+                write_values(self.release, saved, values)
                 with self.assertRaisesRegex(ValueError, 'does not belong to the restored inputs'):
                     self.check(saved=saved)
 
@@ -123,7 +126,7 @@ class StaleTransitionTests(TestCase):
     def test_requires_exactly_one_edited_input_and_its_restore(self) -> None:
         """The first run uses only the raised amount, and the withheld save has the staged amount back."""
         with self.assertRaisesRegex(ValueError, 'changed an editor value'):
-            self.check(first=RELEASE)
+            self.check(first=self.release)
         unrestored = self.root / 'unrestored.xlsm'
         with_cached_values(self.first, unrestored, WITHHELD)
         with self.assertRaisesRegex(ValueError, 'changed an editor value'):
