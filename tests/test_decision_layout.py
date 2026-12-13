@@ -8,7 +8,7 @@ from lxml import etree as E
 from openpyxl.utils.cell import range_boundaries, get_column_letter
 
 import decision_layout
-from fresh_risk_fixture import fresh_risk_workbook
+from fresh_risk_fixture import fresh_risk_run, fresh_risk_workbook
 from xlsx_read import Workbook
 
 
@@ -182,7 +182,7 @@ class DecisionLayoutTests(unittest.TestCase):
 
     def test_saved_example_can_prepare_a_scenario_calculation_copy(self):
         from prepare_native_cache import prepare_cache_copy
-        path = fresh_risk_workbook()
+        path = fresh_risk_run()
         with Workbook(path) as book:
             count = int(book['Risk_Settings']['B29'].value)
             context = book['Risk_Data']['Z8'].value
