@@ -48,11 +48,11 @@ class StateCatalogPreflightTests(unittest.TestCase):
     def test_all_earlier_runner_sources_are_byte_for_byte_unchanged(self) -> None:
         """Pin the five generated sources from before the catalog was added."""
         for mode, expected in (
-            (None, '39d7941accca2ac108b52ebff1059ccba5245e031fc21b09b7ae00df7f82e090'),
-            ('state_policy_preflight', 'ba16173ea3b1f21173df7a0648c327a23a611132c790a37e4de44f52734be56d'),
-            ('filing_candidate', '2b6781a73ae2b94c5c9bb2375987a44c4af24439f022a4db8db69c835a2d2472'),
-            ('multi_state_preflight', '6a58633850e6801ac0330318b682f0fa94185048e719173f0a6e1d5007c14362'),
-            ('state_filing_preflight', '94e2216efb6019fe52264489d5c365da3d8156ec0fc016949c8dd0f91966eb0d'),
+            (None, 'ed7f4efe95e65ecbb384b030ccb0ae7df3cc22cf292711c4180d6398b5eeaf9e'),
+            ('state_policy_preflight', '036fdfe5eac8088fa3d3a21ad2d0b06804ce68580ba103789973bbe6eb34c8a2'),
+            ('filing_candidate', '85f2bcf7c5e43cb4d28efe429a950d79f6ef1d45e345b852a5791293ad927f16'),
+            ('multi_state_preflight', 'e98d73df899bc47edd78aeaa8aba5f17c977f1fe88688ee7bf576deb1bbf3ccf'),
+            ('state_filing_preflight', '6d86591d728b6bbc0ce9fa071d82df68834427929a47ba28436fc347f50ea49d'),
         ):
             with self.subTest(mode=mode):
                 args = {} if mode in (None, 'state_policy_preflight') else {mode: True}
@@ -62,6 +62,8 @@ class StateCatalogPreflightTests(unittest.TestCase):
                 # The state step columns widened the per-year solver range from A:AO to A:AR, and the year's state
                 # amounts made it A:AS after a CC:CD calculation, with a blank check of CD in inactive years.
                 # ComparePaths then ranked ending balances in whole cents (EndingCents).
+                # A primary capture then rechecked its unpaid chain (UnpaidChainAgree), and each later year
+                # ended with a projection and checks calculation after its final cash calculation.
                 self.assertEqual(sha256(runner_for(code, CALIFORNIA_POLICY_V1).encode('ascii')).hexdigest(), expected)
 
     def test_package_requires_dedicated_flag_and_raw_pairing(self) -> None:
