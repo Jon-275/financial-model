@@ -1,0 +1,1 @@
+- The desktop timing evidence accepts a capture from a release that ships with no stored market run: any completed batch is new when the input has no batch stamp, and a stamped input still needs a newer one.
