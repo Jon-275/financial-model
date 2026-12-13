@@ -1,0 +1,1 @@
+- The decision layout's scenario-copy test reads a completed run of the release, since the release ships with no stored market run.
