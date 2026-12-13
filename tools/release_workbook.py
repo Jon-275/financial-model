@@ -27,7 +27,7 @@ class ReleaseWorkbookReceipt:
 APPROVED_WORKBOOKS = {
     # The release: the plain six-state engine (model_plan --test-ordered-state-catalog-runtime) packaged
     # by build_model.sh with the state catalog runner and empty market results (R1).
-    '5c48442f07e7a2335d95228bf6378728d8e97143bdb12a6753fb3082de5e0ab2': ReleaseWorkbookReceipt(
+    'b4b883f4d695542adaeb1c95ce33aea936821fcc035f1f4872fe7a8085ec4f19': ReleaseWorkbookReceipt(
         False, state_catalog_preflight=True,
     ),
 }
