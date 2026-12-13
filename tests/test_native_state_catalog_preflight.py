@@ -48,11 +48,11 @@ class StateCatalogPreflightTests(unittest.TestCase):
     def test_all_earlier_runner_sources_are_byte_for_byte_unchanged(self) -> None:
         """Pin the five generated sources from before the catalog was added."""
         for mode, expected in (
-            (None, 'ed7f4efe95e65ecbb384b030ccb0ae7df3cc22cf292711c4180d6398b5eeaf9e'),
-            ('state_policy_preflight', '036fdfe5eac8088fa3d3a21ad2d0b06804ce68580ba103789973bbe6eb34c8a2'),
-            ('filing_candidate', '85f2bcf7c5e43cb4d28efe429a950d79f6ef1d45e345b852a5791293ad927f16'),
-            ('multi_state_preflight', 'e98d73df899bc47edd78aeaa8aba5f17c977f1fe88688ee7bf576deb1bbf3ccf'),
-            ('state_filing_preflight', '6d86591d728b6bbc0ce9fa071d82df68834427929a47ba28436fc347f50ea49d'),
+            (None, '2bc80997e1673cfb399ba93ed6197ed1997490e1705619a54a5c1afba0c7bfbf'),
+            ('state_policy_preflight', '38f352a4dfd467a63fc71541299005ad84de39b5e19fd7bf059232446855f9ea'),
+            ('filing_candidate', 'a5b9189ce507a3e4447c139963a9bc4252391c15dbedf6ab0dd6c1c3fec14448'),
+            ('multi_state_preflight', '79777fa5972bb8cdcce6dd85d88c925689aa28288349e5854bcd7096594eaaaf'),
+            ('state_filing_preflight', 'e1d84def9338147acc4af7ac283168dba6cfb43f2652634392a9810db1afa8f3'),
         ):
             with self.subTest(mode=mode):
                 args = {} if mode in (None, 'state_policy_preflight') else {mode: True}
@@ -64,6 +64,7 @@ class StateCatalogPreflightTests(unittest.TestCase):
                 # ComparePaths then ranked ending balances in whole cents (EndingCents).
                 # A primary capture then rechecked its unpaid chain (UnpaidChainAgree), and each later year
                 # ended with a projection and checks calculation after its final cash calculation.
+                # Ranked funding paths then checked the unpaid chain and their outstanding tax and spending too.
                 self.assertEqual(sha256(runner_for(code, CALIFORNIA_POLICY_V1).encode('ascii')).hexdigest(), expected)
 
     def test_package_requires_dedicated_flag_and_raw_pairing(self) -> None:

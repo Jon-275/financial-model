@@ -36,6 +36,10 @@ STALE_NOMINAL = 1070936.1117698648
 FIRST_YEAR_FIELD = 33
 ANNUAL_CAPACITY = 126
 WIDTH = FIRST_YEAR_FIELD + 2 * ANNUAL_CAPACITY
+# A ranked funding path: each year holds 38 fields; the closing portfolio, then outstanding tax and spending.
+PATH_YEAR_WIDTH = 38
+PATH_BALANCE_FIELD = 2 + 28
+PATH_WIDTH = 2 + YEARS * PATH_YEAR_WIDTH
 
 HARNESS = '''
 Private mLastFundingYears As Long
@@ -49,6 +53,17 @@ Public Function Check() As String
         Check = "OK"
     Else
         Check = detail
+    End If
+End Function
+
+Public Function CheckPath() As String
+    Dim values As Variant, batch As Variant, detail As String
+    values = ThisWorkbook.Worksheets("Risk_Paths").Range("A1").Resize(1, PATH_WIDTH).Value2
+    batch = ThisWorkbook.Worksheets("Risk_Trials").Range("A1").Resize(1, WIDTH).Value2
+    If CaptureBalancesAgree(ThisWorkbook, values, False, batch, 1, detail) Then
+        CheckPath = "OK"
+    Else
+        CheckPath = detail
     End If
 End Function
 
@@ -116,6 +131,7 @@ def constants() -> str:
     declared = '\n'.join(line for line in RUNNER.splitlines()
                          if line.startswith('Private Const ') and 'vbObjectError' not in line)
     return '\n'.join((declared, f'Private Const WIDTH As Long = {WIDTH}',
+                      f'Private Const PATH_WIDTH As Long = {PATH_WIDTH}',
                       f'Private Const FRESH_NOMINAL As Double = {FRESH_NOMINAL!r}',
                       f'Private Const FRESH_REAL As Double = {FRESH_REAL!r}'))
 
@@ -153,12 +169,15 @@ def fixture(*, stale: bool) -> ExcelApplication:
         cells += [('Trial_Projection', f'{column}{row}', value) for column, value in (
             ('G', amounts['G']), ('Z', amounts['V']), ('BR', amounts['V']), ('CJ', amounts['CJ']),
             ('BH', nominal), ('BN', real))]
+        balance = PATH_BALANCE_FIELD + (row - 5) * PATH_YEAR_WIDTH
+        cells += [('Risk_Paths', f'{get_column_letter(balance + offset)}1', value) for offset, value in (
+            (0, nominal), (1, amounts['O']), (2, amounts['Q']))]
         cells += [('Risk_Trials', f'{get_column_letter(FIRST_YEAR_FIELD + row - 5)}1', real),
                   ('Risk_Trials', f'{get_column_letter(FIRST_YEAR_FIELD + ANNUAL_CAPACITY + row - 5)}1', nominal)]
     captured = STALE_REAL if stale else FRESH_REAL
     cells += [('Risk_Trials', f'{get_column_letter(field)}1', value) for field, value in (
         (5, captured), (6, ledger[-1][1]), (7, ledger[-1][0]), (28, 0.0), (29, captured))]
-    for sheet in ('Trial_Cash_Flow', 'Trial_Projection', 'Risk_Trials'):
+    for sheet in ('Trial_Cash_Flow', 'Trial_Projection', 'Risk_Trials', 'Risk_Paths'):
         book.create_sheet(sheet)
     with TemporaryDirectory() as directory:
         path = Path(directory) / 'trial.xlsx'
@@ -198,6 +217,19 @@ class CaptureUnpaidChainTests(unittest.TestCase):
                 app = fixture(stale=False)
                 app.run('SetCell', sheet, address, value)
                 self.assertEqual(app.run('Check'), f'{label} did not reconcile at age {age}.')
+
+    def test_ranked_path_checks_the_unpaid_chain(self) -> None:
+        """A ranked funding path with a stale unpaid tail, or stale outstanding amounts, does not verify."""
+        final = OPENING_AGE + YEARS - 1
+        self.assertEqual(fixture(stale=False).run('CheckPath'), 'OK')
+        self.assertEqual(fixture(stale=True).run('CheckPath'),
+                         f'The unpaid spending balance did not reconcile at age {final}.')
+        last = PATH_BALANCE_FIELD + (YEARS - 1) * PATH_YEAR_WIDTH
+        for offset, label in ((1, 'The ranked outstanding tax'), (2, 'The ranked outstanding spending')):
+            with self.subTest(label=label):
+                app = fixture(stale=False)
+                app.run('SetCell', 'Risk_Paths', f'{get_column_letter(last + offset)}1', STALE_NOMINAL)
+                self.assertEqual(app.run('CheckPath'), f'{label} did not reconcile at age {final}.')
 
     def test_unpaid_spending_allows_only_sub_cent_differences(self) -> None:
         """Q = MAX(0, D-E-P) takes two subtractions; half a cent is the limit."""

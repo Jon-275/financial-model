@@ -397,8 +397,8 @@ Private Function CaptureBalancesAgree(ByVal book As Workbook, ByRef values As Va
     detail = ""
     If Not AnnualClosingsAgree(book, years, detail) Then Exit Function
     ledger = book.Worksheets("Trial_Projection").Range("BH5").Resize(years, 7).Value2
+    If Not UnpaidChainAgree(book, values, years, primary, detail) Then Exit Function
     If primary Then
-        If Not UnpaidChainAgree(book, values, years, detail) Then Exit Function
         ' BH is the closing portfolio; BN is the same balance in opening-year dollars.
         For period = 1 To years
             field = FIRST_YEAR_FIELD + period - 1
@@ -494,11 +494,12 @@ Private Function AnnualClosingsAgree(ByVal book As Workbook, ByVal years As Long
     AnnualClosingsAgree = True
 End Function
 
-Private Function UnpaidChainAgree(ByVal book As Workbook, ByRef values As Variant, ByVal years As Long, ByRef detail As String) As Boolean
+Private Function UnpaidChainAgree(ByVal book As Workbook, ByRef values As Variant, ByVal years As Long, ByVal primary As Boolean, ByRef detail As String) As Boolean
     ' A full calculation can leave the end of the unpaid chain from the previous trial.
     ' Recheck each link from the cash ledger to the captured unpaid fields.
+    ' Primary captures hold the largest and ending unpaid; ranked paths hold each year's outstanding amounts.
     ' Cash D:V and AR, projection G:CJ: one block each.
-    Dim cash As Variant, carried As Variant, projection As Variant, period As Long, largest As Long
+    Dim cash As Variant, carried As Variant, projection As Variant, period As Long, largest As Long, field As Long
     Dim spending As Double, tax As Double, unpaid As Double, price As Double
     cash = book.Worksheets("Trial_Cash_Flow").Range("D5").Resize(years, 19).Value2
     carried = book.Worksheets("Trial_Cash_Flow").Range("AR5").Resize(years, 1).Value2
@@ -546,12 +547,27 @@ Private Function UnpaidChainAgree(ByVal book As Workbook, ByRef values As Varian
                 Exit Function
             End If
         End If
+        If Not primary Then
+            field = 2 + FUNDING_BALANCE_FIELD + (period - 1) * FUNDING_YEAR_WIDTH
+            If Not SameCaptureValue(values(1, field + 1), cash(period, 12)) Then
+                detail = AtTrialAge(book, period, "The ranked outstanding tax")
+                Exit Function
+            End If
+            If Not SameCaptureValue(values(1, field + 2), cash(period, 14)) Then
+                detail = AtTrialAge(book, period, "The ranked outstanding spending")
+                Exit Function
+            End If
+        End If
         If largest = 0 Then
             largest = period
         ElseIf projection(period, 82) > projection(largest, 82) Then
             largest = period
         End If
     Next period
+    If Not primary Then
+        UnpaidChainAgree = True
+        Exit Function
+    End If
     If Not SameCaptureValue(values(1, MAX_UNPAID_FIELD), projection(largest, 82)) Then
         detail = AtTrialAge(book, largest, "The largest unpaid balance in today's dollars")
         Exit Function
