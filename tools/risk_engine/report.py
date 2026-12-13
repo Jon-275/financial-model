@@ -1,7 +1,7 @@
 """Compare identical market paths under fixed and flexible spending."""
 
 from dataclasses import asdict
-from math import sqrt
+from math import floor, sqrt
 import platform
 from statistics import median
 
@@ -70,11 +70,20 @@ def _quantiles(values):
     return [percentile(ordered, fraction) for fraction in (.1, .5, .9)]
 
 
+def ending_cents(balance: float) -> int:
+    """Return an ending balance in whole cents, rounded half up: the first ranking key.
+
+    The VBA runner (EndingCents) and the Risk_Trials rank formulas use the same
+    floor(balance * 100 + 0.5), so sub-cent float residue ties and the tie-breakers decide.
+    """
+    return floor(balance * 100 + .5)
+
+
 def _representative_trials(trials):
-    """Choose observed ranks, ordering balance ties by first gap, worst gap, then trial ID."""
+    """Choose observed ranks, ordering whole-cent balance ties by first gap, worst gap, then trial ID."""
     def rank(trial):
         age = trial.first_failure_age
-        return (trial.ending_balance_real, age if age is not None else float('inf'),
+        return (ending_cents(trial.ending_balance_real), age if age is not None else float('inf'),
                 -trial.max_cash_shortfall, trial.trial)
 
     ordered = sorted(trials, key=rank)

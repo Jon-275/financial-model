@@ -319,8 +319,11 @@ def roth(*, with_single_filing_profile=False):
             acc[3] = f'IF({solo},0,{acc[3]})'
         y=p('Y'); m=p('M'); cv=p('AA'); rate=f'IF({p("E")}="Working",{investment_results.reference(21)},{investment_results.reference(22)})'
         alloc=primary_share(r, with_single_filing_profile=with_single_filing_profile)
-        moves=['0']*8 if r==5 else [f'MIN({y},P{r})',f'MIN(MAX(0,{y}-U{r}),Q{r})',
-            f'MIN(MAX(0,{y}-SUM(U{r}:V{r})),R{r})',f'MIN(MAX(0,{y}-SUM(U{r}:W{r})),S{r})',
+        # A layer pays its whole access once the draw covers the access through it, as the
+        # funding draws do at each breakpoint; the remainder alone can fall an ulp short.
+        moves=['0']*8 if r==5 else [f'MIN({y},P{r})',f'IF({y}>=SUM(P{r}:Q{r}),Q{r},MIN(MAX(0,{y}-U{r}),Q{r}))',
+            f'IF({y}>=SUM(P{r}:R{r}),R{r},MIN(MAX(0,{y}-SUM(U{r}:V{r})),R{r}))',
+            f'IF({y}>=SUM(P{r}:S{r}),S{r},MIN(MAX(0,{y}-SUM(U{r}:W{r})),S{r}))',
             f'{m}*{alloc}',
             f'{m}-Y{r}',f'IF(Inputs!$B$97=1,{cv},0)',f'IF(Inputs!$B$97=2,{cv},0)']
         basis=[f'MAX(0,H{r}-U{r})+Y{r}',f'MAX(0,I{r}-V{r})+Z{r}',

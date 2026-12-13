@@ -234,7 +234,7 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
     def test_exact_texas_release_receipt(self) -> None:
         """Approve only the tracked release workbook, with its catalog runner and no saved market run."""
         release = sha256((ROOT / 'workbook/retirement-model.xlsm').read_bytes()).hexdigest()
-        self.assertEqual(release, 'b4b883f4d695542adaeb1c95ce33aea936821fcc035f1f4872fe7a8085ec4f19')
+        self.assertEqual(release, 'f84aa30dead5ea5b031806b8e747683f401a1b256a1f38c9d8b89dd2b16650ae')
         self.assertEqual(list(APPROVED_WORKBOOKS), [release])
         receipt = APPROVED_WORKBOOKS[release]
         self.assertTrue(receipt.state_catalog_preflight)
@@ -243,7 +243,9 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
                     '8607700f2d45a42551abcd093f69008b7b659dcb5ce807dd8a3ba83ca292740b',
                     'e474699f1b745fc4a56700aeaa5984b5e5e2001101abe2c8e82ef8fbe71fdd00',
                     # The first v1.7 release candidate, whose first shortfall year showed #N/A in Excel.
-                    '5c48442f07e7a2335d95228bf6378728d8e97143bdb12a6753fb3082de5e0ab2'):
+                    '5c48442f07e7a2335d95228bf6378728d8e97143bdb12a6753fb3082de5e0ab2',
+                    # The second, whose Roth layers kept float residue that reordered Excel's ranked paths.
+                    'b4b883f4d695542adaeb1c95ce33aea936821fcc035f1f4872fe7a8085ec4f19'):
             self.assertNotIn(old, APPROVED_WORKBOOKS)
         with self.assertRaisesRegex(ValueError, 'one workbook runner'):
             ReleaseWorkbookReceipt(False, state_filing_preflight=True, state_catalog_preflight=True)
