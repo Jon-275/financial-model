@@ -452,6 +452,15 @@ class MacroRunnerContractTests(unittest.TestCase):
         self.assertIn('For period = 1 To years', compare)
         self.assertIn('batch(pairedRow, field)', compare)
         self.assertIn('If Not AnnualClosingsAgree(book, years, detail) Then Exit Function', compare)
+        # Every capture, primary or ranked path, also rechecks the unpaid chain, whose stale tail no closing covers.
+        unpaid = 'If Not UnpaidChainAgree(book, values, years, primary, detail) Then Exit Function'
+        self.assertEqual(compare.count(unpaid), 1)
+        self.assertLess(compare.index('If Not AnnualClosingsAgree('), compare.index(unpaid))
+        self.assertLess(compare.index(unpaid), compare.index('If primary Then'))
+        # Each later year ends by reading its final cash values into Z, BR, CJ and BJ.
+        later = procedure('RecalculateTrialYears').split('If yearRow Mod 8 = 0', 1)[0]
+        self.assertTrue(re.search(r'cashYear\.Calculate\n(?:\s*\'.*\n)?\s*projectionYear\.Calculate\n'
+                                  r'\s*checksYear\.Calculate\n\s*End If\n\s*$', later), later[-300:])
         balances = procedure('AnnualClosingsAgree')
         self.assertEqual(int(constant('CLOSING_CHECKS')), len(native_balance_checks.CLOSINGS))
         first_check = native_balance_checks.FIRST_COLUMN

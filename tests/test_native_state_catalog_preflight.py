@@ -48,11 +48,11 @@ class StateCatalogPreflightTests(unittest.TestCase):
     def test_all_earlier_runner_sources_are_byte_for_byte_unchanged(self) -> None:
         """Pin the five generated sources from before the catalog was added."""
         for mode, expected in (
-            (None, '39d7941accca2ac108b52ebff1059ccba5245e031fc21b09b7ae00df7f82e090'),
-            ('state_policy_preflight', 'ba16173ea3b1f21173df7a0648c327a23a611132c790a37e4de44f52734be56d'),
-            ('filing_candidate', '2b6781a73ae2b94c5c9bb2375987a44c4af24439f022a4db8db69c835a2d2472'),
-            ('multi_state_preflight', '6a58633850e6801ac0330318b682f0fa94185048e719173f0a6e1d5007c14362'),
-            ('state_filing_preflight', '94e2216efb6019fe52264489d5c365da3d8156ec0fc016949c8dd0f91966eb0d'),
+            (None, '2bc80997e1673cfb399ba93ed6197ed1997490e1705619a54a5c1afba0c7bfbf'),
+            ('state_policy_preflight', '38f352a4dfd467a63fc71541299005ad84de39b5e19fd7bf059232446855f9ea'),
+            ('filing_candidate', 'a5b9189ce507a3e4447c139963a9bc4252391c15dbedf6ab0dd6c1c3fec14448'),
+            ('multi_state_preflight', '79777fa5972bb8cdcce6dd85d88c925689aa28288349e5854bcd7096594eaaaf'),
+            ('state_filing_preflight', 'e1d84def9338147acc4af7ac283168dba6cfb43f2652634392a9810db1afa8f3'),
         ):
             with self.subTest(mode=mode):
                 args = {} if mode in (None, 'state_policy_preflight') else {mode: True}
@@ -62,6 +62,9 @@ class StateCatalogPreflightTests(unittest.TestCase):
                 # The state step columns widened the per-year solver range from A:AO to A:AR, and the year's state
                 # amounts made it A:AS after a CC:CD calculation, with a blank check of CD in inactive years.
                 # ComparePaths then ranked ending balances in whole cents (EndingCents).
+                # A primary capture then rechecked its unpaid chain (UnpaidChainAgree), and each later year
+                # ended with a projection and checks calculation after its final cash calculation.
+                # Ranked funding paths then checked the unpaid chain and their outstanding tax and spending too.
                 self.assertEqual(sha256(runner_for(code, CALIFORNIA_POLICY_V1).encode('ascii')).hexdigest(), expected)
 
     def test_package_requires_dedicated_flag_and_raw_pairing(self) -> None:
