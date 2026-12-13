@@ -28,6 +28,18 @@ from .tax import TaxInputs, TaxResult, TaxTables, YearTax
 SHORTFALL = 0.01
 
 
+def roth_layer_draws(draw: float, access: tuple[float, ...]) -> tuple[float, ...]:
+    """Split a Roth draw across the access layers in order, as Roth_Access!U:X does.
+
+    A layer pays its whole access once the draw covers the access through it, the same
+    breakpoint rule the funding draws use. Subtracting the earlier layers from the draw
+    can fall an ulp short and leave a residue that compounds to the end of the plan.
+    """
+    through = tuple(accumulate(access))
+    return tuple(limit if draw >= covered else min(limit, max(0, draw - used))
+                 for limit, used, covered in zip(access, (0,) + through, through))
+
+
 @dataclass(slots=True)
 class State:
     taxable: float
@@ -530,8 +542,7 @@ class AnnualModel:
             state.traditional = max(0, state.traditional + deferral + match - draws[1]
                                     - funding.conversion) * (1 + rates[1])
         state.hsa = max(0, state.hsa + hsa - hsa_paid) * (1 + rates[3])
-        paid_roth = tuple(min(limit, max(0, draws[2] - used))
-                          for limit, used in zip(access, accumulate((0,) + access)))
+        paid_roth = roth_layer_draws(draws[2], access)
         primary = roth_savings * p.savings_share
         saved = primary, roth_savings - primary
         converted = (funding.conversion, 0) if self.owner == 0 else (0, funding.conversion)

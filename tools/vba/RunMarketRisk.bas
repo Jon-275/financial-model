@@ -585,7 +585,7 @@ End Sub
 Private Function ComparePaths(ByVal a As Long, ByVal b As Long, ByRef data As Variant, ByRef ids As Variant) As Long
     Dim difference As Double
     If Not IsNumericInput(data(a, ENDING_REAL_FIELD)) Or Not IsNumericInput(data(b, ENDING_REAL_FIELD)) Then RaiseRunError "A fixed path has no numeric ending balance."
-    difference = CDbl(data(a, ENDING_REAL_FIELD)) - CDbl(data(b, ENDING_REAL_FIELD))
+    difference = EndingCents(data(a, ENDING_REAL_FIELD)) - EndingCents(data(b, ENDING_REAL_FIELD))
     If difference = 0 Then difference = FailureAge(data(a, FAILURE_AGE_FIELD)) - FailureAge(data(b, FAILURE_AGE_FIELD))
     If difference = 0 Then
         If Not IsNumericInput(data(a, MAX_UNPAID_FIELD)) Or Not IsNumericInput(data(b, MAX_UNPAID_FIELD)) Then RaiseRunError "A fixed path has no numeric unpaid-cost measure."
@@ -599,6 +599,11 @@ Private Function ComparePaths(ByVal a As Long, ByVal b As Long, ByRef data As Va
     Else
         ComparePaths = 0
     End If
+End Function
+
+Private Function EndingCents(ByVal value As Variant) As Double
+    ' Whole cents, rounded half up, as Python and the rank formulas compare: residue ties.
+    EndingCents = Int(CDbl(value) * 100# + 0.5)
 End Function
 
 Private Function FailureAge(ByVal value As Variant) As Double
