@@ -1,1 +1,0 @@
-Compiling a multi-state workbook now fails when the shared state tax table is missing or incomplete, instead of writing state tax formulas that read blank cells and price the state at 0. The release always builds the whole table, so its workbook and figures are unchanged.

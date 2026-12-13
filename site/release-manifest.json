@@ -1,22 +1,22 @@
 {
   "schema_version": 1,
-  "version": "v1.6.0",
-  "source_commit": "5d66bef78b9f265066ccec6f8c9db449d579a8fa",
-  "guides_revision": "f8160e49de1b897ff48a0af6f15c8a25b2ead9c3",
+  "version": "v1.7.0",
+  "source_commit": "91eaccc8ee8eea41ef6209a45cae1e1aa02b1e6b",
+  "guides_revision": "fd38c65df627b79d02ee167c7c11ccb31a07b8d0",
   "compatibility": {
     "mac": {
       "status": "supported",
       "label": "Desktop Excel for Mac",
       "evidence": {
-        "date": "2026-12-03",
+        "date": "2026-12-13",
         "architecture": "Apple Silicon",
         "chip": "Apple M5 Pro",
         "macos": "26.7.3 (25G342)",
-        "excel_build": "16.115.26112215",
+        "excel_build": "16.115.26112915",
         "excel_update_channel": "unobserved",
-        "reconciled_runs": 12,
+        "reconciled_runs": 0,
         "total_runs": 12,
-        "record": "https://github.com/Jon-275/financial-model/blob/5d66bef78b9f265066ccec6f8c9db449d579a8fa/docs/development/state-expansion-plan.md#recovery-candidate-mac-qualification"
+        "record": "PENDING: link the v1.7.0 Mac matrix record (run4, 12 cases)"
       }
     },
     "windows": {
@@ -26,8 +26,8 @@
   },
   "downloads": {
     "LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    "retirement-model.xlsm": "e474699f1b745fc4a56700aeaa5984b5e5e2001101abe2c8e82ef8fbe71fdd00",
-    "retirement-plan-example.pdf": "560656b4dac87e0f146e65371d3606d84ef11b43b5fdb85cb93550171fd4eeef"
+    "retirement-model.xlsm": "046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495",
+    "retirement-plan-example.pdf": "770a27671b7c912428167d0b2a302165274fcbabef11a831ee501afb3cc0d453"
   },
   "previews": {
     "input-decisions.png": "5cbe6e4151a452467b3d1a2d78600711ea6c6f5fbf5f7ec228d78967f990d715",

@@ -1,1 +1,0 @@
-Add `tests/shared_state_verify.py`, which compares a saved Excel run of a shared-state case with the independent Python calculation and reports the outcomes, ranked histories, base years, compared fields and market tape fingerprints the six-state audit requires, and a `spec` command that writes the 12 ordinary cases with that verifier.
