@@ -263,7 +263,9 @@ def _audit_multi_state_candidate(workbook: Workbook, *, state_filing_candidate: 
             raise ValueError('The combined fixture needs a Single opening household and blank dormant return history.')
         suffix = f'|tSingle|b|b|b|b|t{state_filing.FILING_SCHEMA}' + suffix
     market, saved = workbook['Market_Paths'], results['Z8']
-    record, current, admission = saved.value, market['BB3'], market['AL3']
+    current, admission = market['BB3'], market['AL3']
+    # The release ships with no stored run (R1), so its live record is checked on its own.
+    record = current.value if state_catalog_candidate else saved.value
     if (not isinstance(record, str) or not record.startswith(prefix) or not record.endswith(suffix)
             or not len(prefix) + len(suffix) < len(record) <= 32767 or saved.formula is not None
             or current.value != record or not current.formula
@@ -291,6 +293,11 @@ def _audit_multi_state_candidate(workbook: Workbook, *, state_filing_candidate: 
             raise ValueError('The combined fixture is missing its market and return-history gate.')
     for name, address, expected in captions:
         caption = workbook[name][address]
+        if state_catalog_candidate and name == 'Risk Results':
+            # Risk Results captions only a current run; the release ships with none (R1).
+            if not caption.formula or caption.value not in (None, ''):
+                raise ValueError(f'{name}!{address} must be blank until market risk is run.')
+            continue
         if not caption.formula or caption.value != expected:
             raise ValueError(f'{name}!{address} is missing the {state_name} candidate policy caption.')
     context = workbook['Summary']['B6']
@@ -303,6 +310,8 @@ def _audit_multi_state_candidate(workbook: Workbook, *, state_filing_candidate: 
     except ValueError:
         raise ValueError(f'Summary!B6 is missing the {state_name} candidate preparation caption.') from None
 
+    if state_catalog_candidate:
+        return
     stamp = results['Z7']
     if (stamp.formula is not None or type(stamp.value) not in (int, float) or not 0 < stamp.value < 2958466
             or any(results[address].formula is not None for address in ('Z6', 'Z10', 'Z11'))):
@@ -311,6 +320,32 @@ def _audit_multi_state_candidate(workbook: Workbook, *, state_filing_candidate: 
     if any(cell.formula is not None or cell.data_type != 'n' or type(cell.value) is not int for cell in calendar):
         raise ValueError(f'The {state_name} candidate needs literal whole ages and an opening year.')
     _audit_saved_batch(workbook, record, *(cell.value for cell in calendar))
+
+
+NOT_RUN = 'Market risk has not been run. Run market risk to include results.'
+
+
+def _audit_empty_results(workbook: Workbook) -> None:
+    """Require the release to open with no stored market run and no run stamps (R1)."""
+    results = workbook['Risk_Data']
+    for row in range(6, 12):
+        cell = results.rows.get(row, {}).get(26)
+        if cell is not None and (cell.formula is not None or cell.value not in (None, '')):
+            raise ValueError(f'Risk_Data!Z{row} must be empty: the release ships with no stored market run.')
+    for address, expected in {'Z1': 'missing', 'AB3': 0}.items():
+        if results[address].formula is None or results[address].value != expected:
+            raise ValueError(f'Risk_Data!{address} must show that market risk has not been run.')
+    for name in ('Risk_Trials', 'Funding_Path_Data'):
+        for number, row in workbook[name].rows.items():
+            if number >= FIRST_CAPTURE_ROW and any(
+                    cell.formula is None and cell.value not in (None, '') for cell in row.values()):
+                raise ValueError(f'{name} row {number} holds a stored market path; the release ships empty.')
+    for name, address, expected in (('Summary', 'B31', NOT_RUN), ('Risk Results', 'B3', NOT_RUN),
+                                    ('Risk_Data', 'BB2', None), ('Summary', 'K24', None),
+                                    ('Risk Results', 'N5', None)):
+        cell = workbook[name][address]
+        if cell.formula is None or cell.value not in ((None, '') if expected is None else (expected,)):
+            raise ValueError(f'{name}!{address} must show that market risk has not been run.')
 
 
 def _audit_saved_batch(workbook: Workbook, record: str, opening_age: int, ending_age: int, opening_year: int) -> None:
@@ -419,8 +454,12 @@ def _audit_capture(sheet: Sheet, row: int, record: str, identifiers: range, last
 
 
 def audit_sample_workbook(path: Path, *, california_candidate: bool = False, florida_candidate: bool = False,
-                          state_filing_candidate: bool = False, state_catalog_candidate: bool = False) -> str:
-    """Check package and example content independently of the approved checksums."""
+                          state_filing_candidate: bool = False, state_catalog_candidate: bool = False) -> str | None:
+    """Check package and example content independently of the approved checksums.
+
+    The state catalog release ships with empty market results (R1), so it has no saved-run digest;
+    the older candidates return the digest of their saved example run.
+    """
     candidate_modes = (california_candidate, florida_candidate, state_filing_candidate, state_catalog_candidate)
     if sum(candidate_modes) > 1:
         raise ValueError('Select only one state candidate audit.')
@@ -446,14 +485,18 @@ def audit_sample_workbook(path: Path, *, california_candidate: bool = False, flo
                         'Z6': 'complete', 'Z10': 1000, 'Z11': 2026, 'AB3': 2033}
         if not any(candidate_modes):
             expected_run['Z2'] = 'retirement-risk-native-v1'
-        if any(results[address].value != value for address, value in expected_run.items()):
+        if state_catalog_candidate:
+            if results['Z4'].value != 'Excel 1.0':
+                raise ValueError('Risk_Data!Z4 differs from the native runner engine.')
+            _audit_empty_results(workbook)
+        elif any(results[address].value != value for address, value in expected_run.items()):
             raise ValueError('The fictional example requires a current, complete 1,000-pair run.')
         if california_candidate:
             _audit_california_candidate(workbook)
         if florida_candidate or state_filing_candidate or state_catalog_candidate:
             _audit_multi_state_candidate(workbook, state_filing_candidate=state_filing_candidate,
                                          state_catalog_candidate=state_catalog_candidate)
-        return risk_snapshot_digest(workbook)
+        return None if state_catalog_candidate else risk_snapshot_digest(workbook)
 
 
 def audit_candidate_file(path: Path, *, florida_candidate: bool = False, state_filing_candidate: bool = False,
@@ -471,20 +514,18 @@ def audit_candidate_file(path: Path, *, florida_candidate: bool = False, state_f
                  else 'Florida' if florida_candidate else 'California')
         print(f'The {state} candidate failed the fictional release audit.', file=sys.stderr)
         return 1
-    print(f'EXAMPLE_RISK_SHA256 {risk}')
+    if risk is not None:
+        print(f'EXAMPLE_RISK_SHA256 {risk}')
     print(f'RELEASE_SHA256 {release}')
     return 0
 
 
 def check_sample_workbook(path: Path) -> None:
-    """Check the approved package, privacy and the exact saved risk batch."""
+    """Check the approved package and privacy, and that the release ships with empty market results (R1)."""
     receipt = approved_workbook_receipt(path)
-    risk = audit_sample_workbook(path, california_candidate=receipt.state_policy_preflight,
-                                 florida_candidate=receipt.multi_state_preflight,
-                                 state_filing_candidate=receipt.state_filing_preflight,
-                                 state_catalog_candidate=receipt.state_catalog_preflight)
-    if risk != receipt.risk_sha256:
-        raise ValueError('The saved trial and funding results differ from the verified fictional example.')
+    if not receipt.state_catalog_preflight:
+        raise ValueError('The release uses the state catalog runner and ships with empty market results.')
+    audit_sample_workbook(path, state_catalog_candidate=True)
 
 
 def main(*, tracked=False):

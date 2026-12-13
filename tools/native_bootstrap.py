@@ -444,10 +444,42 @@ def verify_calculated(path, settings, context):
         book.close()
 
 
+EMPTY_STATUS = {'Z1': 'missing', 'Z5': 'incomplete', 'AB3': 0,
+                **{f'Z{row}': None for row in range(6, 12)}}
+NOT_RUN = 'Market risk has not been run. Run market risk to include results.'
+
+
+def verify_empty_results(path: Path) -> None:
+    """Require a workbook that opens with no stored market run and asks the user to run it (R1)."""
+    book = load_workbook(path, read_only=True, data_only=True, keep_links=False)
+    try:
+        results = book['Risk_Data']
+        for cell, value in EMPTY_STATUS.items():
+            if results[cell].value not in ((None, '') if value is None else (value,)):
+                raise ValueError(f'The release must ship with empty market results; Risk_Data!{cell} is not.')
+        for name, first, last, width in (
+            (trial.SHEET, trial.FIRST, trial.LAST, trial.SIGNATURE_COLUMN),
+            (funding_paths.DATA_SHEET, funding_paths.FIRST_ROW, funding_paths.LAST_ROW, funding_paths.SIGNATURE_COLUMN),
+        ):
+            for row in book[name].iter_rows(min_row=first, max_row=last, max_col=width, values_only=True):
+                if any(value not in (None, '') for value in row):
+                    raise ValueError(f'The release must ship with empty market results; {name} has a stored path.')
+        for name, cell in (('Summary', 'B31'), ('Risk Results', 'B3')):
+            if book[name][cell].value != NOT_RUN:
+                raise ValueError(f'{name}!{cell} must ask the user to run the market analysis.')
+    finally:
+        book.close()
+
+
 def bootstrap(source: Path, destination: Path, executable: str, timeout: int,
               *, multi_state_candidate: bool = False, state_filing_candidate: bool = False,
-              state_catalog_candidate: bool = False, tape: MarketTapeReceipt | None = None) -> None:
-    """Build independent results for one guarded workbook layout, fingerprinting its tapes if asked."""
+              state_catalog_candidate: bool = False, tape: MarketTapeReceipt | None = None,
+              empty_results: bool = False) -> None:
+    """Build independent results for one guarded workbook layout, fingerprinting its tapes if asked.
+
+    With empty_results the annual plan is still reconciled with the independent model, but no
+    market run is stored: the release opens with empty market results (R1).
+    """
     source, destination = Path(source), Path(destination)
     if destination.exists() or source.resolve() == destination.resolve():
         raise ValueError('Use a new output path for the release workbook.')
@@ -482,6 +514,13 @@ def bootstrap(source: Path, destination: Path, executable: str, timeout: int,
         model = NativeAnnualModel(read(calendar))
         reconciled = reconcile(model, model.run(model.baseline_returns, audit=True))
         print(f'Checked {reconciled["values_compared"]:,} annual amounts against the workbook.', flush=True)
+        if empty_results:
+            final = work / 'release.xlsx'
+            subprocess.run([sys.executable, str(Path(__file__).with_name('cache_model.py')), str(source),
+                            str(baseline), str(final)], check=True)
+            verify_empty_results(final)
+            os.link(final, destination)
+            return
         changes = build_captures(model, settings, end_age, context, to_excel(datetime.now(), epoch), tape=tape)
         filled = work / 'captured.xlsx'
         write_values(source, filled, changes, shared_strings=(context,))
@@ -576,6 +615,8 @@ def main(argv: Sequence[str] | None = None) -> None:
                            help='Build the independent reference for the combined state and filing workbook.')
     candidate.add_argument('--test-state-catalog-runtime', action='store_true',
                            help='Build the independent reference for the native state catalog workbook.')
+    parser.add_argument('--empty-market-results', action='store_true',
+                        help='Reconcile the annual plan but store no market run, as the release ships (R1).')
     args = parser.parse_args(argv)
     if args.test_filing_candidate:
         try:
@@ -586,7 +627,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         bootstrap(args.source, args.destination, args.soffice, args.timeout,
                   multi_state_candidate=args.test_multi_state_runtime,
                   state_filing_candidate=args.test_state_filing_runtime,
-                  state_catalog_candidate=args.test_state_catalog_runtime)
+                  state_catalog_candidate=args.test_state_catalog_runtime,
+                  empty_results=args.empty_market_results)
 
 
 if __name__ == '__main__':

@@ -122,7 +122,7 @@ def florida_fixture() -> dict[str, Sheet]:
 
 
 def texas_fixture() -> dict[str, Sheet]:
-    """Apply the Texas Single selection and complete v6 receipt to the saved batch."""
+    """Apply the Texas Single selection to the release, which ships with empty market results (R1)."""
     book = florida_fixture()
     old_record = book['Risk_Data']['Z8'].value
     record = ('native-risk-v6|n1.00000000000000E+00|n0.00000000000000E+00|'
@@ -162,6 +162,21 @@ def texas_fixture() -> dict[str, Sheet]:
             for cell in row.values():
                 if cell.value == old_record:
                     put(book[name], cell.coordinate, record)
+    results = book['Risk_Data']
+    for row in range(6, 12):
+        results.rows.get(row, {}).pop(26, None)
+    put(results, 'Z1', 'missing', 'RunStatus')
+    put(results, 'Z5', 'incomplete', 'BatchStatus')
+    put(results, 'AB3', 0, 'COUNTIF(Risk_Trials!C8:C2040,1)')
+    put(results, 'BB2', '', 'RunStamp')
+    for name in ('Risk_Trials', 'Funding_Path_Data'):
+        book[name].rows.clear()
+    not_run = 'Market risk has not been run. Run market risk to include results.'
+    put(book['Summary'], 'B31', not_run, 'RiskStatus')
+    put(book['Risk Results'], 'B3', not_run, 'RiskStatus')
+    put(book['Summary'], 'K24', '', 'RunStamp')
+    put(book['Risk Results'], 'N5', '', 'RunStamp')
+    put(book['Risk Results'], 'B9', '', 'PolicyCaption')
     return book
 
 
@@ -179,7 +194,7 @@ def audit(book: dict[str, Sheet], *, candidate: bool = True, florida: bool = Fal
 
 class CaliforniaReleaseAuditTests(unittest.TestCase):
     def test_tracked_release_selects_the_audit_from_the_approved_bytes(self) -> None:
-        """A declared schema alone cannot select the release audit or admit new bytes."""
+        """Only approved bytes with the catalog runner are admitted, through the empty-results audit (R1)."""
         with TemporaryDirectory() as folder:
             workbook = Path(folder) / 'release.xlsm'
             for label, california, florida, combined, catalog in (
@@ -192,19 +207,18 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
                     workbook.write_bytes(content)
                     with (patch.dict('release_workbook.APPROVED_WORKBOOKS', {
                             release: ReleaseWorkbookReceipt(
-                                'saved-risk-digest', california, multi_state_preflight=florida,
+                                california, multi_state_preflight=florida,
                                 state_filing_preflight=combined, state_catalog_preflight=catalog,
                             ),
                     }, clear=True), patch('check_workbook_commit.audit_sample_workbook') as audit_contents):
-                        audit_contents.return_value = 'saved-risk-digest'
+                        if not catalog:
+                            # A release with a saved example run is no longer admitted.
+                            with self.assertRaisesRegex(ValueError, 'empty market results'):
+                                check_sample_workbook(workbook)
+                            audit_contents.assert_not_called()
+                            continue
                         check_sample_workbook(workbook)
-                        audit_contents.assert_called_once_with(workbook, california_candidate=california,
-                                                               florida_candidate=florida, state_filing_candidate=combined,
-                                                               state_catalog_candidate=catalog)
-
-                        audit_contents.return_value = 'changed-risk-digest'
-                        with self.assertRaisesRegex(ValueError, 'saved trial and funding results'):
-                            check_sample_workbook(workbook)
+                        audit_contents.assert_called_once_with(workbook, state_catalog_candidate=True)
 
                         audit_contents.reset_mock()
                         workbook.write_bytes(content + b' modified')
@@ -215,27 +229,27 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
     def test_receipt_cannot_mix_california_and_v4_runners(self) -> None:
         """Reject a configuration that asks for two incompatible runners."""
         with self.assertRaisesRegex(ValueError, 'one workbook runner'):
-            ReleaseWorkbookReceipt('saved-risk-digest', True, multi_state_preflight=True)
+            ReleaseWorkbookReceipt(True, multi_state_preflight=True)
 
     def test_exact_texas_release_receipt(self) -> None:
-        """Approve only the tracked release workbook, with its saved market digest and catalog runner."""
+        """Approve only the tracked release workbook, with its catalog runner and no saved market run."""
         release = sha256((ROOT / 'workbook/retirement-model.xlsm').read_bytes()).hexdigest()
-        self.assertEqual(release, '7ea111a1111afe9533c5158f5706282971feb5187ef0a13a65e07fdc97641311')
+        self.assertEqual(release, '5c48442f07e7a2335d95228bf6378728d8e97143bdb12a6753fb3082de5e0ab2')
         self.assertEqual(list(APPROVED_WORKBOOKS), [release])
         receipt = APPROVED_WORKBOOKS[release]
-        self.assertEqual(receipt.risk_sha256, '6cba4b4c5dbd94ae4c518092f243f978ea7209c17c053ea5f651bc9fcf1111f9')
         self.assertTrue(receipt.state_catalog_preflight)
-        # The earlier Texas workbook and the v1.6.0 download are no longer approved.
-        for old in ('8607700f2d45a42551abcd093f69008b7b659dcb5ce807dd8a3ba83ca292740b',
+        # The earlier Texas workbooks, which shipped a saved run, and the v1.6.0 download are no longer approved.
+        for old in ('7ea111a1111afe9533c5158f5706282971feb5187ef0a13a65e07fdc97641311',
+                    '8607700f2d45a42551abcd093f69008b7b659dcb5ce807dd8a3ba83ca292740b',
                     'e474699f1b745fc4a56700aeaa5984b5e5e2001101abe2c8e82ef8fbe71fdd00'):
             self.assertNotIn(old, APPROVED_WORKBOOKS)
         with self.assertRaisesRegex(ValueError, 'one workbook runner'):
-            ReleaseWorkbookReceipt('saved-risk-digest', False, state_filing_preflight=True, state_catalog_preflight=True)
+            ReleaseWorkbookReceipt(False, state_filing_preflight=True, state_catalog_preflight=True)
 
     def test_texas_catalog_rejects_nonrelease_scope_and_stale_results(self) -> None:
         """Keep the exact three-state registry and the current saved result binding."""
         book = texas_fixture()
-        self.assertRegex(audit(book, candidate=False, catalog=True), '^[0-9a-f]{64}$')
+        self.assertIsNone(audit(book, candidate=False, catalog=True))
         for sheet, address, value, error in (
             ('Risk_Data', 'Z2', 'retirement-risk-native-v7', 'policy markers'),
             ('Inputs', 'E136', 'OR', 'policy markers'),
@@ -243,7 +257,8 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
             ('Tax_Tables', 'B272', 'CA,FL,TX', 'policy markers'),
             ('Tax_Tables', 'B273', 'or-annual-preview-v1', 'unexpected state policy data'),
             ('Market_Paths', 'AL3', 'Disabled preview', 'assumption record'),
-            ('Risk_Data', 'Z8', book['Risk_Data']['Z8'].value.replace('tTX|ttx-', 'tOR|ttx-'), 'assumption record'),
+            ('Market_Paths', 'BB3', book['Market_Paths']['BB3'].value.replace('tTX|ttx-', 'tOR|ttx-'),
+             'assumption record'),
             ('Summary', 'B7', SCOPE, 'policy caption'),
         ):
             row, _ = address_parts(address)
@@ -256,6 +271,33 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
         put(book['Market_Paths'], 'AL3', 'OK', '"OK"')
         with self.assertRaisesRegex(ValueError, 'assumption record'):
             audit(book, candidate=False, catalog=True)
+
+    def test_release_audit_rejects_a_stored_market_run(self) -> None:
+        """R1: a saved run, its stamps or any stored path fails the release audit."""
+        record = texas_fixture()['Market_Paths']['BB3'].value
+        for sheet, address, value, formula, error in (
+            ('Risk_Data', 'Z6', 'complete', None, 'Risk_Data!Z6 must be empty'),
+            ('Risk_Data', 'Z7', 46368.5, None, 'Risk_Data!Z7 must be empty'),
+            ('Risk_Data', 'Z8', record, None, 'Risk_Data!Z8 must be empty'),
+            ('Risk_Data', 'Z10', 1000, None, 'Risk_Data!Z10 must be empty'),
+            ('Risk_Data', 'Z1', 'current', 'RunStatus', 'Risk_Data!Z1'),
+            ('Risk_Data', 'AB3', 2033, 'COUNTIF(Risk_Trials!C8:C2040,1)', 'Risk_Data!AB3'),
+            ('Risk_Data', 'BB2', '2026-12-12 12:29', 'RunStamp', 'Risk_Data!BB2'),
+            ('Risk_Trials', 'A8', 1, None, 'Risk_Trials row 8 holds a stored market path'),
+            ('Risk_Trials', 'JZ2040', record, None, 'Risk_Trials row 2040 holds a stored market path'),
+            ('Funding_Path_Data', 'B10', record, None, 'Funding_Path_Data row 10 holds a stored market path'),
+            ('Summary', 'B31', 'Risk results are current. Run 2026-12-12 12:29', 'RiskStatus', 'Summary!B31'),
+            ('Summary', 'K24', 'Last completed: 2026-12-12 12:29', 'RunStamp', 'Summary!K24'),
+            ('Risk Results', 'B3', '#N/A', 'RiskStatus', 'Risk Results!B3'),
+            ('Risk Results', 'N5', '2026-12-12 12:29', 'RunStamp', 'Risk Results!N5'),
+            ('Risk Results', 'B9', 'Opening year 2026 • Single • State TX • tx-individual-v1', 'PolicyCaption',
+             'Risk Results!B9 must be blank'),
+        ):
+            with self.subTest(cell=f'{sheet}!{address}'):
+                book = texas_fixture()
+                put(book[sheet], address, value, formula)
+                with self.assertRaisesRegex(ValueError, error):
+                    audit(book, candidate=False, catalog=True)
 
     def test_florida_audit_requires_both_versions_and_a_matching_saved_batch(self) -> None:
         """Reject cross-state signatures, damaged registry markers and false report scope."""
@@ -399,4 +441,5 @@ else:
                     audit = '--california-candidate' if candidate else '--state-catalog-candidate'
                     self.assertIn(f'check_workbook_commit.py {audit}', commands)
                     if not candidate:
-                        self.assertIn('native_bootstrap.py --soffice --test-state-catalog-runtime', commands)
+                        self.assertIn('native_bootstrap.py --soffice --test-state-catalog-runtime --empty-market-results',
+                                      commands)

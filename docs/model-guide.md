@@ -10,7 +10,7 @@ Check the [state and filing choices](#state-choices) before entering figures. Fo
 
 Save a private copy in the workbook's original Excel format. Open it in desktop Excel for Mac and keep calculation set to **Automatic**. Choose **Open Plan Inputs**.
 
-**Run market risk** needs macros in desktop Excel. You can review the base plan with macros off. Excel for the web can show saved results. Windows is unverified.
+**Run market risk** needs macros in desktop Excel. You can review the base plan with macros off. The download has no market results, so run market risk in desktop Excel first. Excel for the web can then show the results you saved. Windows is unverified.
 
 <a id="enter-income-spending-and-savings"></a>
 <a id="enter-retirement-account-details"></a>

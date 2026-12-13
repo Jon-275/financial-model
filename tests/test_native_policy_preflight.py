@@ -274,7 +274,7 @@ class PolicyPreflightTests(unittest.TestCase):
                 with self.subTest(explicit=explicit):
                     digest = sha256(artifact.read_bytes()).hexdigest()
                     with patch.dict('release_workbook.APPROVED_WORKBOOKS', {
-                        digest: ReleaseWorkbookReceipt('saved-risk-digest', explicit),
+                        digest: ReleaseWorkbookReceipt(explicit),
                     }, clear=True):
                         verify_released_project(artifact)
                         different_artifact = published if explicit else candidate
