@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 from io import BytesIO, StringIO
 from pathlib import Path
-from shutil import copyfile
+from shutil import copyfile, copytree
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -184,8 +184,20 @@ class DesktopBenchmarkTests(unittest.TestCase):
             self.assertEqual(benchmark.load_fixture(self.directory)['commit'], pinned)
 
     def test_prior_batch_cannot_be_recorded_as_a_native_run(self) -> None:
+        """An unrun capture, or one no newer than a stamped input, is not a native run."""
         with self.assertRaisesRegex(ValueError, 'newly completed'):
             evidence.evidence(self.directory, self.capture.name, self.run_metadata)
+        with TemporaryDirectory() as folder:
+            stamped = Path(folder) / 'case'
+            copytree(self.directory, stamped)
+            (stamped / benchmark.INPUT).unlink()
+            benchmark.write_values(self.directory / benchmark.INPUT, stamped / benchmark.INPUT,
+                                   {'Risk_Data': {'Z7': 50000.0}})
+            for name, stamp in (('same.xlsm', 50000.0), ('older.xlsm', 40000.0)):
+                benchmark.write_values(self.capture, stamped / name, {'Risk_Data': {'Z7': stamp}})
+                with self.subTest(capture=name), self.assertRaisesRegex(ValueError, 'newly completed'):
+                    evidence.compare_capture(stamped, benchmark.load_fixture(self.directory),
+                                             stamped / 'reference.xlsm', stamped / name)
 
     def test_replays_complete_evidence_and_rejects_wrong_or_missing_data(self) -> None:
         with patch.object(evidence, 'compare_capture', return_value=('233 outcomes.', 50000.0)) as compare:
