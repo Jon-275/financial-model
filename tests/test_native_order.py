@@ -52,14 +52,14 @@ class OrderedCalculationTests(unittest.TestCase):
 
     def test_shared_solver_formula_cannot_read_a_future_year_at_its_far_end(self):
         with self.assertRaisesRegex(ValueError, 'reads outside its year'):
-            list(solver_references(2, 2, 'A3', 'B2:B124', 2, 44))
-        local = list(solver_references(2, 2, 'A2', 'B2:B124', 2, 44))
-        self.assertEqual({ref.top for ref in local}, {2, 124})
+            list(solver_references(2, 2, 'A3', 'B2:B140', 2, 44))
+        local = list(solver_references(2, 2, 'A2', 'B2:B140', 2, 44))
+        self.assertEqual({ref.top for ref in local}, {2, 140})
 
     def test_later_funding_inputs_must_be_calculated_before_their_withdrawal_search(self):
         source = (Path(__file__).resolve().parents[1] / 'tools/vba/RunMarketRisk.bas').read_text()
         later_source = 'solver.Range("BE" & firstSourceRow & ":BE" & (firstSourceRow + 35)).Calculate'
-        solve = 'solver.Range("A" & firstSolverRow & ":AS" & (firstSolverRow + 122)).Calculate'
+        solve = 'solver.Range("A" & firstSolverRow & ":AS" & (firstSolverRow + 138)).Calculate'
         self.assertEqual(source.count(later_source), 1)
         self.assertEqual(source.count(solve), 1)
         unsafe = source.replace(later_source, '').replace(solve, solve + '\n            If yearRow > 6 Then ' + later_source)
@@ -70,8 +70,8 @@ class OrderedCalculationTests(unittest.TestCase):
         """The year's state amounts (CC:CD) come before the candidates that read them in every later year."""
         source = (Path(__file__).resolve().parents[1] / 'tools/vba/RunMarketRisk.bas').read_text()
         self.assertEqual(amount_columns(source), (81, 82))
-        amounts = 'solver.Range("CC" & firstSolverRow & ":CD" & (firstSolverRow + 122)).Calculate'
-        solve = 'solver.Range("A" & firstSolverRow & ":AS" & (firstSolverRow + 122)).Calculate'
+        amounts = 'solver.Range("CC" & firstSolverRow & ":CD" & (firstSolverRow + 138)).Calculate'
+        solve = 'solver.Range("A" & firstSolverRow & ":AS" & (firstSolverRow + 138)).Calculate'
         graph = {('amounts', 0): {('sources', 0)}, ('solve', 0): {('sources', 0), ('amounts', 0)}, ('sources', 0): set()}
         walk_order(dict(graph), read_stages(source)[0][2])
         late = source.replace(amounts + '\n', '').replace(solve, solve + '\n            ' + amounts)
@@ -99,7 +99,7 @@ class OrderedCalculationTests(unittest.TestCase):
         for actual in (None, next(references('Inputs!$B$70', 'Trial_Funding_Calc'))):
             with self.subTest(horizon=actual), self.assertRaisesRegex(ValueError, 'horizon'):
                 verify_funding_cleanup(vba, actual, 45)
-        for old, new in (('FUNDING_ROWS_PER_YEAR As Long = 123', 'FUNDING_ROWS_PER_YEAR As Long = 122'),
+        for old, new in (('FUNDING_ROWS_PER_YEAR As Long = 139', 'FUNDING_ROWS_PER_YEAR As Long = 138'),
                          ('":AS" & lastRow', '":AR" & lastRow'),
                          ('If years > 1 Then firstRow', 'If years > 2 Then firstRow')):
             with self.subTest(change=old), self.assertRaisesRegex(ValueError, 'Inactive funding'):

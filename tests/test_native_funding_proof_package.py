@@ -64,7 +64,7 @@ class NativeFundingProofPackageTests(unittest.TestCase):
         formulas = bank_formulas()
         # 42 witness cells per year since the three state step columns joined the candidate quote.
         self.assertEqual(len(formulas), 125 * 42)
-        for row, selected in ((6, 124), (126, 14884), (130, 15376)):
+        for row, selected in ((6, 140), (126, 16820), (130, 17376)):
             with self.subTest(row=row):
                 self.assertIn(f'Trial_Funding_Calc!$AC${selected}', formulas[f'BA{row}'])
                 self.assertIn(f'Trial_Funding_Calc!$D${selected}', formulas[f'BB{row}'])
