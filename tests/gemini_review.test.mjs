@@ -570,12 +570,23 @@ test('expiration of the shared deadline between batches fails before another req
   t.mock.method(Date, 'now', () => time);
   const result = await run({
     files: largeFiles, reply: cleanBatchReply,
-    afterLog: () => { time += 25 * 60_000; },
+    afterLog: () => { time += 60 * 60_000; },
   });
   assert.equal(result.sent.length, 1);
   assert.equal(result.statuses[1].state, 'failure');
   assert.match(result.errors[0], /before the deadline/);
   assert.equal(result.reviews.length, 0);
+});
+
+test('a review that has run 59 minutes still finishes, so a large pull request is reviewed in full', async t => {
+  let time = 1_000;
+  t.mock.method(Date, 'now', () => time);
+  const result = await run({
+    files: largeFiles, reply: cleanBatchReply,
+    afterLog: () => { time += 59 * 60_000 / 3; },
+  });
+  assert.equal(result.statuses[1].state, 'success');
+  assert.equal(result.errors.length, 0);
 });
 
 test('a patch fits exactly at the 40,000-character limit and splits above it', () => {
@@ -603,11 +614,12 @@ test('a request receives up to four minutes and caps its timeout at the remainin
   });
   const files = Array.from({ length: 7 }, (_, i) => newFile('tools/part-' + i + '.py', ['x'.repeat(24_000)]));
   const result = await run({ files, reply: cleanBatchReply, beforeResponse: (_signal, i) => {
-    time += i < 7 ? 230_000 : 10_000;
+    time += i === 1 ? 35 * 60_000 + 230_000 : i < 7 ? 230_000 : 10_000;
   } });
   assert.deepEqual(timeouts, [240_000,240_000,240_000,240_000,240_000,240_000,120_000,110_000]);
   assert.equal(result.statuses[1].state, 'success');
-  assert.deepEqual(result.logs, [...Array.from({ length: 6 }, (_, i) => 'Patch batch ' + (i+1) + '/7: 230000 ms.'),
+  assert.deepEqual(result.logs, ['Patch batch 1/7: 2330000 ms.',
+    ...Array.from({ length: 5 }, (_, i) => 'Patch batch ' + (i+2) + '/7: 230000 ms.'),
     'Patch batch 7/7: 10000 ms.', 'Cross-file batch 1/1: 10000 ms.']);
 });
 
@@ -615,7 +627,7 @@ test('a request receives up to four minutes and caps its timeout at the remainin
 test('a final response arriving at the shared deadline cannot publish a successful review', async t => {
   let time = 0;
   t.mock.method(Date, 'now', () => time);
-  const result = await run({ beforeResponse: () => { time = 25 * 60_000; } });
+  const result = await run({ beforeResponse: () => { time = 60 * 60_000; } });
   assert.equal(result.sent.length, 1);
   assert.equal(result.statuses[1].state, 'failure');
   assert.equal(result.reviews.length, 0);
