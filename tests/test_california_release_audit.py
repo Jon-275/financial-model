@@ -234,7 +234,7 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
     def test_exact_texas_release_receipt(self) -> None:
         """Approve only the tracked release workbook, with its catalog runner and no saved market run."""
         release = sha256((ROOT / 'workbook/retirement-model.xlsm').read_bytes()).hexdigest()
-        self.assertEqual(release, '046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495')
+        self.assertEqual(release, '367979ddde1a56b223b77ba31d7183ff4ec3db23e552ddf55fcd9fd16842d395')
         self.assertEqual(list(APPROVED_WORKBOOKS), [release])
         receipt = APPROVED_WORKBOOKS[release]
         self.assertTrue(receipt.state_catalog_preflight)
@@ -249,7 +249,9 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
                     # The third, whose runner could publish a stale unpaid balance from the previous trial.
                     'f84aa30dead5ea5b031806b8e747683f401a1b256a1f38c9d8b89dd2b16650ae',
                     # The fourth, whose ranked funding paths skipped the unpaid chain check.
-                    '5e9b8de5ae1505984b27f4e67aa445aa0bf3dc07f05bf440e3b9165ff1b2ef09'):
+                    '5e9b8de5ae1505984b27f4e67aa445aa0bf3dc07f05bf440e3b9165ff1b2ef09',
+                    # The fifth, whose search missed a draw just below a state tax step under full capacity.
+                    '046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495'):
             self.assertNotIn(old, APPROVED_WORKBOOKS)
         with self.assertRaisesRegex(ValueError, 'one workbook runner'):
             ReleaseWorkbookReceipt(False, state_filing_preflight=True, state_catalog_preflight=True)

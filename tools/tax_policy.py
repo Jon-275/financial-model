@@ -223,7 +223,7 @@ def state_quote_v1(inputs: StateQuoteInputs) -> dict[str, str]:
     return formulas
 
 
-def _table_column(build: StateQuoteBuild) -> state_rules.Column:
+def table_column(build: StateQuoteBuild) -> state_rules.Column:
     """Return the table column the build reads: H, or the state at the build's own index."""
     return state_rules.column() if build.index is None else state_rules.selected_by(build.index)
 
@@ -237,7 +237,7 @@ def year_amounts(ref: Callable[[str], str], build: StateQuoteBuild, amounts: sta
         """Resolve a reference without changing its precedence in a formula."""
         return f'({ref(key)})'
 
-    return state_rules.year_amounts(p, f'{p("F")}="Single"', _table_column(build), amounts)
+    return state_rules.year_amounts(p, f'{p("F")}="Single"', table_column(build), amounts)
 
 
 def _table_quote(build: StateQuoteBuild, p: Callable[[str], str], single: str,
@@ -253,7 +253,7 @@ def _table_quote(build: StateQuoteBuild, p: Callable[[str], str], single: str,
     if (y := build.amounts) is None:
         raise ValueError('A quote that reads the state tax table needs its year amounts block.')
     index = build.index or f'{state_tax_table.SHEET}!{absolute_coordinate(state_tax_table.INDEX_CELL)}'
-    col = _table_column(build)
+    col = table_column(build)
     agis = {CALIFORNIA_POLICY.jurisdiction: state_rules.california_agi(p),
             MISSOURI_POLICY.jurisdiction: missouri_state_quote.state_agi(p, single)}
     generic_agi = state_rules.state_agi(p, y)

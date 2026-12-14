@@ -364,3 +364,38 @@ def income_tax(p: Resolve, col: Column, y: YearAmounts, credit: str | None = Non
     """
     credit = credit or exemption_credit(p, col, y)
     return f'{y(PRICED)}*MAX(0,{p("TaxBeforeCredit")}-{credit})'
+
+
+DROP_MARGIN = 0.0001  # How far inside a step the search aims, in AGI dollars: well above the search's rounding.
+
+
+def drop_axis_is_state_agi(col: Column) -> str:
+    """Return whether the state's tax drops along state AGI (Missouri's tiers) rather than federal AGI.
+
+    A state whose federal tax subtraction tiers read state AGI has no exemption credit, so
+    one income axis carries every drop the search aims at.
+    """
+    return (f'AND({col("Tier uses federal AGI (0 = state AGI)")}<>1,'
+            f'{col("Federal tax subtraction rate 1")}>0)')
+
+
+def drop_target(agi: str, state_axis: str, col: Column, y: YearAmounts) -> str:
+    """Return the AGI just below the last place under ``agi`` where the state tax jumps up, or 0.
+
+    The state tax rises in a step, not a slope, where AGI crosses an exemption credit
+    phase-out step (CA), the credit cliff (OR) or a federal tax subtraction tier floor
+    (OR, MO). ``agi`` is the AGI on the state's axis (``state_axis`` is 1 for state AGI) at
+    full capacity. The answer is ``DROP_MARGIN`` inside the lower side of the last such step
+    below it: for a phase-out step, below the half dollar where rounded AGI reaches the step. Above that step the tax is higher by the drop, so the draw just
+    below it can fund a year that full capacity cannot.
+    """
+    step, reduction = col('Credit phase-out step of AGI'), col('Credit reduction per exemption and step')
+    start, unit = y(START), y(UNIT)
+    rounded = f'ROUND({agi},0)'
+    steps = f'MIN(ROUNDUP(({rounded}-{start})/{step},0),ROUNDUP({unit}/{reduction},0))'
+    phase_out = (f'IF(AND({step}>0,{reduction}>0,{unit}>0,{rounded}>{start}),'
+                 f'{start}+({steps}-1)*{step}+{0.5 - DROP_MARGIN},0)')
+    cliff = f'IF(AND({unit}>0,{agi}>{y(CLIFF)}),{y(CLIFF)}-{DROP_MARGIN},0)'
+    tiers = ','.join(f'IF(AND({y(floor)}>0,{agi}>{y(floor)}-{DROP_MARGIN}),{y(floor)}-{DROP_MARGIN},0)'
+                     for floor in (f'{TIER_FLOOR} {n}' for n in range(2, table.TIERS + 1)))
+    return f'IF({state_axis},MAX({tiers}),MAX({phase_out},{cliff},{tiers}))'

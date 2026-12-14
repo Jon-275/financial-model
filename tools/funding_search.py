@@ -6,7 +6,7 @@ then refine to a cent. Every evaluated draw has its own tax and ACA credit.
 from dataclasses import replace
 import re
 from types import ModuleType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
 import state_quote_slots
 import state_rules
@@ -18,7 +18,10 @@ if TYPE_CHECKING:
 
 POINTS = 9
 CLIFF_PROBES = 27
-GRID = POINTS + CLIFF_PROBES
+# Rows that find the draw just below the last state tax step under full capacity
+# (``drop_search``); only a year neither zero nor capacity funds uses them.
+DROP_PROBES = 8
+GRID = POINTS + CLIFF_PROBES + DROP_PROBES
 ITERATIONS = 49
 ROWS = 2 * GRID + 1 + ITERATIONS + 1
 # The year's state amounts: a label and a value column beside the source bank, one row each
@@ -103,6 +106,71 @@ def account_draws(request: str, *, mandatory: str, brokerage: str, traditional: 
               f'MIN({traditional},MAX({brokerage_start},{request}-{brokerage}))))')
     aftertax = f'IF({request}>={capacity},{roth},MIN({roth},MAX(0,{request}-{traditional_end})))'
     return taxable, pretax, aftertax
+
+
+def drop_search(put: Callable[..., None], g: int, guard: str, col: dict[str, str], setup: str, high: str,
+                low: str, quote: 'StateQuoteBuild', tax: ModuleType) -> str:
+    """Write one conversion pass's search for the draw just below the last state tax step, and return its trigger.
+
+    A state tax that jumps up where AGI crosses a credit phase-out step, the credit cliff or
+    a tier floor (``state_rules.drop_target``) makes the cash margin fall there, so a year
+    that zero (row ``g``) and full capacity (the last structural row) both leave short can
+    still be funded by a draw just below the step. Only then, the returned trigger turns on
+    the other structural rows, and the ``DROP_PROBES`` rows after the Marketplace probes find
+    that draw: the last structural pair whose AGI brackets the target, then Illinois
+    regula falsi steps on AGI. Every row is a full candidate, so the existing choice reads
+    it; in every other year the rows stay blank and the search is unchanged.
+
+    Columns of the drop rows: A the draw, B and C the bracketing draws, ``low`` and
+    ``high`` their AGI less the target. The ``setup`` column of the first four rows holds
+    the axis (1 = state AGI), the target at capacity, the target once no probe funds the
+    year, and the bracketing pair.
+    """
+    first, last, h = g, g + POINTS - 1, g + POINTS + CLIFF_PROBES
+    axis_flag, raw, target, pair = (f'${setup}${h + k}' for k in range(4))
+    y = quote.amounts
+    assert y is not None and DROP_PROBES >= 4
+
+    def axis(t: int | str) -> str:
+        """Return the AGI on the state's axis at row ``t``."""
+        return f'IF({axis_flag}=1,{col["CaAgi"]}{t},N{t})'
+
+    def on(condition: str, formula: str) -> str:
+        """Leave the cell blank unless ``condition`` holds."""
+        return f'IF({condition},{formula},"")'
+
+    table = tax.table_column(quote)
+    put(f'{setup}{h}', on(guard, f'IF({state_rules.drop_axis_is_state_agi(table)},1,0)'))
+    short = f'AND({guard},ISNUMBER(W{first}),W{first}<0,ISNUMBER(W{last}),W{last}<0)'
+    put(f'{setup}{h + 1}', on(short, state_rules.drop_target(axis(last), f'{axis_flag}=1', table, y)))
+    trigger = f'AND(ISNUMBER({raw}),{raw}>0)'
+    put(f'{setup}{h + 2}', on(f'AND({trigger},MAX(W{first}:W{h - 1})<0)', raw))
+    pairs = ','.join(f'AND(A{t + 1}>A{t},{axis(t)}<={target},{axis(t + 1)}>{target})*{t - first + 1}'
+                     for t in range(first, last))
+    put(f'{setup}{h + 3}', on(f'ISNUMBER({target})', f'MAX({pairs})'))
+    ready = f'AND(ISNUMBER({pair}),{pair}>0)'
+
+    def at(column: str, offset: str) -> str:
+        """Return the bracketing pair's value of ``column``."""
+        return f'INDEX({column}{first}:{column}{last},{pair}{offset})'
+
+    put(f'B{h}', on(ready, at('A', '')))
+    put(f'C{h}', on(ready, at('A', '+1')))
+    put(f'{low}{h}', on(ready, f'IF({axis_flag}=1,{at(col["CaAgi"], "")},{at("N", "")})-{target}'))
+    put(f'{high}{h}', on(ready, f'IF({axis_flag}=1,{at(col["CaAgi"], "+1")},{at("N", "+1")})-{target}'))
+    for t in range(h, h + DROP_PROBES):
+        if t > h:
+            r = t - 1
+            moved = f'{axis(r)}-{target}<=0'  # The last draw is on the low side: it becomes the lower end.
+            twice = f'{axis(r - 1)}-{target}<=0' if t > h + 1 else None
+            put(f'B{t}', on(ready, f'IF({moved},A{r},B{r})'))
+            put(f'C{t}', on(ready, f'IF({moved},C{r},A{r})'))
+            keep_low = f'{low}{r}*IF(NOT({twice}),0.5,1)' if twice else f'{low}{r}'
+            keep_high = f'{high}{r}*IF({twice},0.5,1)' if twice else f'{high}{r}'
+            put(f'{low}{t}', on(ready, f'IF({moved},{axis(r)}-{target},{keep_low})'))
+            put(f'{high}{t}', on(ready, f'IF({moved},{keep_high},{axis(r)}-{target})'))
+        put(f'A{t}', on(ready, f'(B{t}*{high}{t}-C{t}*{low}{t})/({high}{t}-{low}{t})'))
+    return trigger
 
 
 def emit(m,sheet,first,c,request,tax,health,*,quote=None):
@@ -205,11 +273,13 @@ def emit(m,sheet,first,c,request,tax,health,*,quote=None):
         if exact_conversion and mode==0:
             # A request is tested as a policy, not silently replaced with zero.
             guard='FALSE()'
-        # Stable sort nodes; default legacy coverage evaluates just zero and capacity.
+        # Stable sort nodes. Without Marketplace coverage only zero and capacity are evaluated,
+        # unless both leave the year short below a state tax step (``drop_search``).
         for j,node in enumerate(base_points):
             put(f'{scratch}{g+j}',on(guard,node))
+        drop = drop_search(put, g, guard, col, short_draw, best, scratch, priced, tax) if table else None
         for j in range(POINTS):
-            run=guard if j in (0,POINTS-1) else f'AND({guard},{aca})'
+            run=guard if j in (0,POINTS-1) else f'AND({guard},OR({aca},{drop}))' if drop else f'AND({guard},{aca})'
             put(f'A{g+j}',on(run,f'SMALL({scratch_cell(g)}:{scratch_cell(g+POINTS-1)},{j+1})'))
         phase_ranges=[('0',broker_lo),(broker_lo,broker_hi),(broker_hi,cap)]
         t=g+POINTS
@@ -227,7 +297,7 @@ def emit(m,sheet,first,c,request,tax,health,*,quote=None):
                 for k,x in enumerate((f'MAX({low},{cross}-{eps})',cross,f'MIN({high},{cross}+{eps})')):
                     put(f'A{t+k}',on(f'AND(ISNUMBER({cross}),{cross}<={cap})',x))
                 t+=3
-        assert t==g+GRID
+        assert t==g+GRID-DROP_PROBES
         shared('D',g,g+GRID-1,on('ISNUMBER($A'+str(g)+')',str(mode)))
 
     put(f'A{control}',on(enabled,min_feasible(first,grid_1_end)))

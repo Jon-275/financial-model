@@ -252,7 +252,7 @@ class CaliforniaQuote:
     def search_boundaries(self) -> SearchBoundaries | LegacyGrid:
         """The dated Form 540 credit steps; a forecast year keeps the workbook's grid search."""
         if self.exemption is None:
-            return LegacyGrid(f'the workbook search for {self.policy.version} does not test both sides of each credit step')
+            return LegacyGrid(f'the workbook search for {self.policy.version} aims only at the last credit step below capacity')
         return SearchBoundaries(self.exemption.agi_cutoffs())
 
     def chart_rates(self) -> tuple[float, ...]:

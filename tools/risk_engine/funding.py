@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from math import isfinite
 
+from . import drop_search
 from .cash_precision import decimal_sum
 from .funding_domain import CashQuote, FundingCutoff, Money, select_funding_cent
 from .missouri_editable_tax import MissouriAtParFacts, MissouriAtParQuote
@@ -11,6 +12,9 @@ from .owned_brokerage import BrokerageOwnership, BrokerageSale
 from .shared_state_quote import SharedStateQuote
 from .state_quote import LegacyGrid
 from .tax import TaxInputs, TaxResult, YearTax
+
+# The workbook's drop rows per conversion pass (``funding_search.DROP_PROBES``).
+DROP_PROBES = 8
 
 
 @dataclass(frozen=True, slots=True)
@@ -255,17 +259,58 @@ class _FundingSearch:
         grid = {0.0: margin_zero}
         if margin_zero >= 0 or self.capacity == 0:
             return grid
-        if not self.aca:
-            grid[self.capacity] = self._quote(self.capacity, convert)[0]
+        grid[self.capacity] = self._quote(self.capacity, convert)[0]
+        state_axis = drop_search.on_state_agi(self.tax.state)
+        target = (drop_search.target(self.tax.state, self._axis(self.capacity, convert, state_axis))
+                  if grid[self.capacity] < 0 else 0.0)
+        if not self.aca and target <= 0:
             return grid
         structural = self._structural_nodes()
         magis = [magi_zero]
         for draw in structural[1:]:
             grid[draw], magi = self._quote(draw, convert)
             magis.append(magi)
-        for draw in self._aca_nodes(structural, magis) - grid.keys():
-            grid[draw] = self._quote(draw, convert)[0]
+        if self.aca:
+            for draw in self._aca_nodes(structural, magis) - grid.keys():
+                grid[draw] = self._quote(draw, convert)[0]
+        if target > 0 and max(grid.values()) < 0:
+            for draw in self._drop_probes(structural, target, convert, state_axis):
+                grid[draw] = self._quote(draw, convert)[0]
         return grid
+
+    def _axis(self, draw: float, convert: bool, state_axis: bool) -> float:
+        """Return the candidate's AGI on the state's drop axis: state AGI or federal AGI."""
+        taxable, traditional, _, conversion = self._draws(draw, convert)
+        realized, _ = self._brokerage_sale(draw, taxable)
+        result = self.tax.evaluate(self.income, traditional, conversion, realized)
+        return result.california_agi if state_axis else result.agi
+
+    def _drop_probes(self, structural: list[float], target: float, convert: bool, state_axis: bool) -> list[float]:
+        """Return the workbook's drop rows: Illinois regula falsi on AGI from the last bracketing structural pair.
+
+        The rows of ``funding_search.drop_search``, step by step, so both searches price the same draws.
+        """
+        axes = [self._axis(draw, convert, state_axis) for draw in structural]
+        pairs = [j for j in range(len(structural) - 1)
+                 if structural[j + 1] > structural[j] and axes[j] <= target < axes[j + 1]]
+        if not pairs:
+            return []
+        j = pairs[-1]
+        low, high = structural[j], structural[j + 1]
+        f_low, f_high = axes[j] - target, axes[j + 1] - target
+        draws: list[float] = []
+        changes: list[float] = []
+        for row in range(DROP_PROBES):
+            if row:
+                change = self._axis(draws[-1], convert, state_axis) - target
+                twice = row > 1 and changes[-1] <= 0
+                if change <= 0:
+                    low, f_low, f_high = draws[-1], change, f_high * (0.5 if twice else 1)
+                else:
+                    high, f_high, f_low = draws[-1], change, f_low * (0.5 if row > 1 and not twice else 1)
+                changes.append(change)
+            draws.append((low * f_high - high * f_low) / (f_high - f_low))
+        return draws
 
     def _credit_cutoffs(self) -> tuple[FundingCutoff, ...]:
         """Locate the common Marketplace changes on actual candidate income."""
