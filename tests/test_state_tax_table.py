@@ -34,7 +34,7 @@ from xlsx_read import Workbook
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / 'workbook' / 'build-template.xlsx'
 ROWS = {row.name: row for row in table.rows()}
-REFERENCE = re.compile(r'\$([A-Z]+)\$(\d+)')
+REFERENCE = re.compile(r'(?<!!)\$([A-Z]+)\$(\d+)')
 
 
 def written_cells() -> dict[str, tuple[object, str]]:

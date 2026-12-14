@@ -124,7 +124,7 @@ class PolicyPreflightTests(unittest.TestCase):
             ('Inputs', 'B129', '="OK"', 'state tax gate'),
             ('Tax_Tables', 'B266', None, 'state tax workbook schema'),
             ('Tax_Tables', 'B267', '="ca-individual-v2"', 'California state tax policy version'),
-            ('Tax_Tables', 'B267', 'CA-INDIVIDUAL-V1', 'California state tax policy version'),
+            ('Tax_Tables', 'B267', 'CA-INDIVIDUAL-V2', 'California state tax policy version'),
             ('Risk_Data', 'Z2', LEGACY_SCHEMA, 'explicit state policy'),
             ('Risk_Data', 'Z2', f'="{POLICY_SCHEMA}"', 'native risk schema'),
             ('Market_Paths', 'BB3', f'="{LEGACY_CONTEXT}"', 'assumption record version'),

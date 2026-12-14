@@ -1,1 +1,0 @@
-- **Give the hosted Gemini review time to finish a large pull request.** It now has 60 minutes, up from 25, and its job 70, up from 30, so a pull request of about 140 patch batches, such as an integration branch, is reviewed in full instead of timing out.
