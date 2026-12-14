@@ -22,10 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = '.github/workflows/workbook-checks.yml'
 CLASSIFIER = 'tools/workbook_ci_scope.py'
 APPROVAL = 'docs/development/workbook-ci-matrix-tools-design.md'
-MATRIX_FILES = {'tests/six_state_release_matrix.py': 'M', 'tests/test_risk_shared_state_matrix_inputs.py': 'M',
-                'changes/shared-state-mac-frozen-inputs.added.md': 'A'}
-MIGRATION_FILES = {WORKFLOW: 'M', CLASSIFIER: 'M', 'tests/test_workbook_ci_scope.py': 'M',
-                   'changes/workbook-matrix-tools-gate.changed.md': 'A'}
+MATRIX_FILES = {'tests/six_state_release_matrix.py': 'M', 'tests/test_risk_shared_state_matrix_inputs.py': 'M'}
+MIGRATION_FILES = {WORKFLOW: 'M', CLASSIFIER: 'M', 'tests/test_workbook_ci_scope.py': 'M'}
 
 
 def record(path: bytes, status: bytes = b'M', modes: bytes = b'100644 100644') -> bytes:

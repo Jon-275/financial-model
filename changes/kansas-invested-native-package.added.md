@@ -1,1 +1,0 @@
-Pair the private invested Kansas workbook with its dedicated native receipt runner. Check the exact fiscal and settlement formulas during packaging and compare saved batches with independent calculations.

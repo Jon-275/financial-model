@@ -1,1 +1,0 @@
-The six-state Mac qualification accepts the release's state dropdowns, which list the shared state table header (`Tax_Tables!$B$282:$G$282`), and requires that header to name CA, FL, TX, KS, OR and MO in order.

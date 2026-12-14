@@ -1,1 +1,0 @@
-The release workbook now opens with empty market results, as owner rule R1 requires: no stored market run, trials, funding paths or run stamps. Summary and Risk Results ask you to run market risk first. The plan figures do not change. The example PDF is still checked against the release plan and against a fresh run of the release.

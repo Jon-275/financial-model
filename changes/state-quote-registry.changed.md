@@ -1,1 +1,0 @@
-Every state other than California now joins the workbook state quote through one registry, and each funding year passes its state settings as one bundle. The compiled workbook is unchanged in every build mode.

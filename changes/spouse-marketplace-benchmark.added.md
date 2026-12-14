@@ -1,1 +1,0 @@
-Add a shared input, Spouse Marketplace credit starts at age (Inputs row 72, Plan Inputs under Detailed healthcare), so the federal premium tax credit can include your spouse from a later age in every state. Blank or 0 keeps today's figures.

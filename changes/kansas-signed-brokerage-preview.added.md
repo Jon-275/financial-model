@@ -1,1 +1,0 @@
-Add a guarded Kansas annual preview that carries unused long-term brokerage losses into later years. Reconcile the sale, federal carryover, Kansas tax and cash settlement across a decline and recovery.
