@@ -2,8 +2,8 @@
 import unittest
 from pathlib import Path
 from native_order_acceptance import (
-    amount_columns, annual_reference, public_input_link, read_stages, references, solver_references, verify_funding_cleanup,
-    verify_state_preparation, walk_order,
+    amount_columns, annual_reference, public_input_link, read_stages, references, solver_read_kind, solver_references,
+    verify_funding_cleanup, verify_state_preparation, walk_order,
 )
 
 
@@ -77,6 +77,16 @@ class OrderedCalculationTests(unittest.TestCase):
         late = source.replace(amounts + '\n', '').replace(solve, solve + '\n            ' + amounts)
         with self.assertRaisesRegex(ValueError, 'unresolved'):
             walk_order(dict(graph), read_stages(late)[0][2])
+
+    def test_state_amounts_cannot_read_the_withdrawal_search(self):
+        """A state amount reading a search column would need the search first, which the order graph cannot see."""
+        amounts, width = (81, 82), 45
+        search, = references('Trial_Funding_Calc!D2', 'Trial_Funding_Calc')
+        own, = references('Trial_Funding_Calc!CC2', 'Trial_Funding_Calc')
+        self.assertEqual(solver_read_kind(search, 'D2', False, amounts, width), 'solve')
+        self.assertEqual(solver_read_kind(own, 'CD2', True, amounts, width), 'amounts')
+        with self.assertRaisesRegex(ValueError, 'State amounts read the withdrawal search at CC2'):
+            solver_read_kind(search, 'CC2', True, amounts, width)
 
     def test_cumulative_index_endpoints_are_both_visible(self):
         rr=list(references('MAX(INDEX($G$5:G12,2):G12)','Trial_Projection'))

@@ -142,8 +142,8 @@ class ScenarioWorkbookTests(unittest.TestCase):
             with self.assertRaisesRegex(ScenarioError, error):
                 load_scenario(changed)
             if self.state_catalog:
-                missing_version = Path(folder) / 'missing-catalog-version.xlsx'
-                write_values(_WORKBOOK, missing_version, {'Tax_Tables': {state_catalog.TEXAS_VERSION_CELL: None}})
+                missing_version = Path(folder) / 'missing-catalog-states.xlsx'
+                write_values(_WORKBOOK, missing_version, {'Tax_Tables': {state_catalog.STATES_CELL: None}})
                 with self.assertRaisesRegex(ScenarioError, 'Tax_Tables!B272: missing or unsupported multi-state'):
                     load_scenario(missing_version)
 
