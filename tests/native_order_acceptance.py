@@ -113,6 +113,25 @@ def solver_references(col, row, formula, shared, first_row, width, amounts=None)
             yield ref
 
 
+def solver_read_kind(ref, cell, in_amounts, amounts, solver_width):
+    """Classify one funding-sheet reference as direct, source, amounts or solve.
+
+    The year's state amounts are calculated before the withdrawal search, so they may read
+    the sources and each other but never a search column: that read would need the search
+    first, and the order graph would not see it.
+    """
+    if ref.sheet != SOLVER:
+        return 'direct'
+    if ref.left == ref.right == number('BE'):
+        require(ref.absolute, f'Relative funding source in {cell}')
+        return 'source'
+    if amounts is not None and amounts[0] <= ref.left:
+        return 'amounts'
+    require(ref.right <= solver_width, f'Unclassified solver range at {cell}')
+    require(not in_amounts, f'State amounts read the withdrawal search at {cell}')
+    return 'solve'
+
+
 def read_stages(source):
     body = source.split('Private Sub RecalculateTrialYears(', 1)[1].split('End Sub', 1)[0]
     setup, annual = body.split('If yearRow = 5 Then', 1)
@@ -376,16 +395,13 @@ def audit(workbook, vba):
             if in_amounts:
                 amounts_years.add(y)
             for ref in solver_references(col, row, formula, shared, start, solver_width, amounts):
-                if ref.sheet != SOLVER:
+                kind = solver_read_kind(ref, f'{letter(col)}{row}', in_amounts, amounts, solver_width)
+                if kind == 'direct':
                     (amounts_direct[y] if in_amounts else solver_direct[y]).add(ref)
-                elif ref.left == ref.right == number('BE'):
-                    require(ref.absolute, f'Relative funding source in {letter(col)}{row}')
+                elif kind == 'source':
                     solver_sources[y].update(range(ref.top, ref.bottom+1))
-                elif amounts is not None and amounts[0] <= ref.left:
-                    if not in_amounts:
-                        amounts_read.add(y)
-                else:
-                    require(ref.right <= solver_width, f'Unclassified solver range at {letter(col)}{row}')
+                elif kind == 'amounts' and not in_amounts:
+                    amounts_read.add(y)
 
     verify_funding_cleanup(source, source_rows.get(2), solver_width)
     checked_inputs = set()
