@@ -49,6 +49,7 @@
 
 ### Changed
 
+- **Give the hosted Gemini review time to finish a large pull request.** It now has 60 minutes, up from 25, and its job 70, up from 30, so a pull request of about 140 patch batches, such as an integration branch, is reviewed in full instead of timing out.
 - California's exemption credit now falls in steps, as on Form 540: $6 per exemption for each $2,500 of federal AGI over the threshold, or part of one, in every projected year. The forecast threshold and credit are indexed and rounded to whole dollars. Workbooks now name California policy `ca-individual-v2`; a workbook built for `ca-individual-v1` still loads and is checked against its own continuous phaseout. California figures near and above the phaseout threshold change.
 - Move the development workflow to dev-loop 0.15.0: both shared workflows use one pinned release, the PR size check fails when it cannot judge a pull request, test lines count half, documentation images are excluded from the size count, and sessions start with `devloop status`.
 - Documentation no longer links to or depends on older release pages, downloads or tags. Download links use the latest release, and the earlier timing table is removed.

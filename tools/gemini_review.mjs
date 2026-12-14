@@ -7,7 +7,7 @@ const requestedNoteLength = 2_400;
 // Two complete notes and their labels must fit together so each integration round shrinks.
 const maxNoteLength = Math.floor(patchLimit / 3);
 const requestLimitMs = 4 * 60_000;
-const reviewLimitMs = 25 * 60_000;
+const reviewLimitMs = 60 * 60_000;
 const severities = ['critical', 'high', 'medium', 'low'];
 const stringFields = ['path', 'issue', 'evidence', 'fix'];
 
