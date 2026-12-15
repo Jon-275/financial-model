@@ -59,6 +59,34 @@ PYTHONPATH=tools:tests python3 tests/shared_state_editable_layout.py path/to/can
 
 The check verifies the state and filing dropdowns in all three slots and traces both calculations to the same active scenario. It rejects the prepared Missouri worksheet banks. The v1.6.0 workbook is the negative control. Use the [shared calculation design](../docs/development/shared-state-calculation-design.md#verification-criteria) for the remaining financial and native checks.
 
+## Check the workbook budget
+
+`tests/workbook_budget.json` holds two sets of ceilings. `tracked` limits the released workbook
+in the repository. `build` limits a workbook built from the current source, which CI measures
+through `RISK_FRESH_WORKBOOK`; that test is skipped when the variable is not set. Both start at
+the v1.7.0 values.
+
+The figures are file size, worksheet XML, formula cells, the longest formula, formulas over 500
+characters, total formula characters, array and data-table formulas, formulas that call a
+function Excel recalculates on every change, and the sheet count. A build is not held to file
+size, because its compressed size depends on the machine that built it.
+
+`test_workbook_budget` fails when a workbook exceeds a ceiling and names the longest formulas.
+It also fails when a figure is more than 2% under its ceiling: lower the ceiling in the same
+change, so the gain cannot be lost. Raise one only with a stated reason in the pull request.
+
+```sh
+python3 tools/workbook_budget.py workbook/retirement-model.xlsm
+PYTHONPATH=tools:tests python3 -m unittest test_workbook_budget
+```
+
+The first command prints each sheet's size and formula counts. A formula cell is any cell with
+a formula, including each cell that repeats a shared formula. A formula's length is its stored
+text, counted once. Only cell formulas are counted: names, conditional formats and validations
+show up in the byte figures alone. The measure stops with an error on a worksheet it cannot
+read in full, because a missed formula would lower the figures and pass. The budget limits
+size, not calculation time; the Mac stage profile measures that.
+
 ## Build the workbook
 
 Rebuild after changing the source or template. The builder uses the fictional `workbook/build-template.xlsx` and LibreOffice Calc. Put `soffice` on your path or set `SOFFICE_BIN` to its executable.
