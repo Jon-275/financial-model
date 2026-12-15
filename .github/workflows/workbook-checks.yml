@@ -140,6 +140,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_workbook_privacy.py'
           python -m unittest discover -s tests -p 'test_preflight.py'
+          python -m unittest discover -s tests -p 'test_commit_hook.py'
           python -m unittest discover -s tests -p 'test_california_release_audit.py'
       - name: Test workbook fixture and standalone script portability
         run: |
