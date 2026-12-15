@@ -10,6 +10,8 @@ from openpyxl import Workbook
 import input_validation
 import model_plan
 import native_risk
+import state_catalog
+import state_tax_table
 from package_macro import _require_compatible_layout
 from risk_engine.scenario import (
     ScenarioError, _state_pilot_policy, validate_state_filing_layout, workbook_has_state_catalog,
@@ -25,12 +27,7 @@ def preview(state: str, profile: str) -> tuple[Workbook, Workbook]:
     raw = workbook(state, profile)
     saved = workbook(state, profile)
     for book in (raw, saved):
-        for address, value in (
-            ('B266', 'workbook-state-policy-v3'),
-            ('A270', 'State tax policy catalog'), ('B270', 'state-policy-catalog-v1'),
-            ('A271', 'State tax policy count'), ('B271', 3),
-            ('A272', 'Texas state tax policy version'), ('B272', 'tx-individual-v1'),
-        ):
+        for address, value in (('B266', 'workbook-state-policy-v3'), *state_catalog.MARKERS):
             book['Tax_Tables'][address] = value
         book['Risk_Data']['Z2'] = 'retirement-risk-state-catalog-preview-v1'
         book['Market_Paths']['AL3'] = 'This state preview can inspect trials. It cannot save market results.'
@@ -38,7 +35,7 @@ def preview(state: str, profile: str) -> tuple[Workbook, Workbook]:
     raw['Risk_Data']['Z1'] = '="invalid"'
     raw['Market_Paths']['AL4'] = native_risk.filing_inspection_formula(
         with_state_policy=True, with_irmaa_history=True, with_state_filing=True,
-        with_state_catalog=True,
+        with_state_catalog=True, with_state_table=True,
     )
     saved['Risk_Data']['Z1'] = 'invalid'
     saved['Inputs']['B136'] = state
@@ -65,8 +62,9 @@ class TexasAnnualPreviewTests(unittest.TestCase):
         )
         cells = plan.cells
         self.assertEqual(cells['Tax_Tables']['B266'], 'workbook-state-policy-v3')
-        self.assertEqual(cells['Tax_Tables']['B271'], 3)
-        self.assertIn('EXACT($B$136,"TX")', cells['Inputs']['B129'])
+        self.assertEqual(cells['Tax_Tables']['B271'], len(state_catalog.POLICIES))
+        # The catalog prices every state from the shared table, so it admits the table's states.
+        self.assertIn(state_tax_table.admitted('$B$136'), cells['Inputs']['B129'])
         for address in ('B270', 'B271', 'B272'):
             reference = f'Tax_Tables!${address[0]}${address[1:]}'
             self.assertIn(f'NOT(_xlfn.ISFORMULA({reference}))', cells['Inputs']['B129'])
@@ -76,7 +74,7 @@ class TexasAnnualPreviewTests(unittest.TestCase):
         )
         market = cells['Market_Paths']
         self.assertIn('AL4', market['J3'])
-        self.assertIn('EXACT(Inputs!$B$136,"TX")', market['AL4'])
+        self.assertIn(state_tax_table.admitted('Inputs!$B$136'), market['AL4'])
         self.assertIn('EXACT(Inputs!$B$136,Trial_Inputs!$B$136)', market['AL4'])
         self.assertIn('cannot save market results', market['AL3'])
         root = etree.Element(f'{input_validation.X}worksheet')
@@ -85,7 +83,7 @@ class TexasAnnualPreviewTests(unittest.TestCase):
         rules = root.find(f'{input_validation.X}dataValidations')
         rule = next(control for control in rules if control.get('sqref') == 'D136:F136')
         self.assertEqual(rule.get('type'), 'list')
-        self.assertEqual(rule.findtext(f'{input_validation.X}formula1'), '"CA,FL,TX"')
+        self.assertEqual(rule.findtext(f'{input_validation.X}formula1'), state_tax_table.state_codes())
 
     def test_reader_admits_exact_preview_for_both_household_profiles(self) -> None:
         """Admit only the new preview path, keeping v5 runtime dispatch exact."""
@@ -98,11 +96,22 @@ class TexasAnnualPreviewTests(unittest.TestCase):
                     with self.assertRaises(ScenarioError):
                         validate_state_filing_layout(raw)
 
+    def test_reader_refuses_a_preview_built_before_the_table_gate(self) -> None:
+        """A preview whose trial gate predates the shared state table no longer loads, for any state."""
+        older = native_risk.filing_inspection_formula(with_state_policy=True, with_irmaa_history=True,
+                                                      with_state_filing=True, with_state_catalog=True)
+        for policy in (CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY):
+            with self.subTest(state=policy.jurisdiction):
+                raw, cached = preview(policy.jurisdiction, 'Single')
+                raw['Market_Paths']['AL4'] = older
+                with self.assertRaisesRegex(ScenarioError, 'Market_Paths!AL4'):
+                    _state_pilot_policy(raw, cached, selected=1, with_state_filing=True, with_state_catalog=True)
+
     def test_catalog_detection_recognizes_its_markers_and_keeps_v5(self) -> None:
         """Classify a partial catalog by its identity rather than scratch values."""
         raw = workbook('FL', 'Single')
         raw['Tax_Tables']['A270'] = 'My note'
-        raw['Tax_Tables']['B271'] = 3
+        raw['Tax_Tables']['B271'] = len(state_catalog.POLICIES)
         self.assertFalse(workbook_has_state_catalog(raw))
         self.assertIs(validate_state_filing_layout(raw), FLORIDA_POLICY)
         raw['Tax_Tables']['A270'] = 'State tax policy catalog'
@@ -118,11 +127,11 @@ class TexasAnnualPreviewTests(unittest.TestCase):
         for view, sheet, address, value in (
             (0, 'Tax_Tables', 'B266', 'workbook-state-policy-v2'),
             (0, 'Tax_Tables', 'B270', None),
-            (0, 'Tax_Tables', 'B271', '3'),
-            (0, 'Tax_Tables', 'B272', '="tx-individual-v1"'),
-            (1, 'Tax_Tables', 'B272', 'tx-individual-v2'),
+            (0, 'Tax_Tables', 'B271', str(len(state_catalog.POLICIES))),
+            (0, 'Tax_Tables', 'B272', f'="{state_catalog.TABLE_STATES}"'),
+            (1, 'Tax_Tables', 'B272', 'CA,FL,TX'),
             (0, 'Inputs', 'D136', 'tx'),
-            (0, 'Inputs', 'D136', 'OR'),
+            (0, 'Inputs', 'D136', 'NV'),
             (0, 'Inputs', 'D136', '="TX"'),
             (1, 'Inputs', 'B128', 123),
             (1, 'Inputs', 'B136', 'FL'),

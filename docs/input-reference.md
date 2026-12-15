@@ -12,7 +12,7 @@ Choose the scenario before entering figures. Check the active values as you work
 
 | Section | What to enter or review |
 | --- | --- |
-| Household and plan dates | Set the opening year, current age, retirement age and **Plan through age**. Enter a spouse's age for **Joint**. In scenario 3, use the **State tax jurisdiction** and **Household filing profile** dropdowns. [Available states and prepared Missouri examples](model-guide.md#state-choices). |
+| Household and plan dates | Set the opening year, current age, retirement age and **Plan through age**. Enter a spouse's age for **Joint**. In each scenario, use the **State tax jurisdiction** and **Household filing profile** dropdowns. [Available states](model-guide.md#state-choices). |
 | Pay and retirement income | Enter wages before taxes and deductions. Set the number of earners for a Joint plan. Enter estimated Social Security at the selected claim age. For a plan that starts in retirement, leave pay blank. Use one earner for a Single plan and enter spouse information for Joint. |
 | Savings and contributions | Enter account balances at the start of the plan. Enter annual contributions and any employer match separately. |
 | Spending and healthcare | Include healthcare in working-year spending. Enter retirement living costs and retirement healthcare budgets separately. Use **0** for a period you model with no spending. |
@@ -121,7 +121,7 @@ The opening Roth balance and its currently available amount use the same owner s
 
 ### Healthcare by person
 
-**Rows 101–124.**
+**Rows 101–124 and 72.**
 
 Keep row 101 at **0** to use household budgets in rows 42–43. Set it to **1** to enter costs for each person. Use annual costs at opening-year prices.
 
@@ -137,6 +137,7 @@ Keep row 101 at **0** to use household budgets in rows 42–43. Set it to **1** 
 | 121 | The HSA owner. |
 | 122–123 | Federal adjusted gross income plus tax-exempt interest for the year before the opening year, then the opening year. Use **-1** if unknown or **0** if it was zero. |
 | 124 | The share of long-term care costs confirmed eligible for HSA reimbursement. Use **0%** if unsure. |
+| 72 | Your spouse's age in the first year their Marketplace credit applies, for example after employer coverage ends. Leave blank or **0** to start it at retirement. Row 117 must still be **1**. |
 
 | Coverage code | Meaning |
 | --- | --- |

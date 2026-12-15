@@ -1,7 +1,6 @@
 """Reconcile dated California funding with exhaustive fictional cash tickets."""
 
 from dataclasses import replace
-from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -10,8 +9,11 @@ from openpyxl import load_workbook
 from risk_engine.california_exemption import CaliforniaExemptionPolicy
 from risk_engine.funding import FundingInputs, _FundingSearch, solve_funding
 from risk_engine.funding_domain import CashQuote, select_funding_cent
+from risk_engine.state_quote import NoStateIncomeTax
 from risk_engine.tax import TaxInputs, TaxResult, TaxTables, YearTax
+from state_policy import FLORIDA_POLICY
 from test_risk_tax_funding import joint_2027
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 class CaliforniaStepFundingTests(unittest.TestCase):
@@ -19,9 +21,10 @@ class CaliforniaStepFundingTests(unittest.TestCase):
 
     def setUp(self) -> None:
         """Use fictional federal amounts and the dated California credit."""
+        joint = joint_2027()
         self.year = replace(
-            joint_2027(), tax_year=2026,
-            california_exemption=CaliforniaExemptionPolicy(2026, 'MFJ', personal=2),
+            joint, tax_year=2026,
+            state=replace(joint.state, exemption=CaliforniaExemptionPolicy(2026, 'MFJ', personal=2)),
         )
         self.income = TaxInputs(521551)
         self.cash = FundingInputs(
@@ -125,7 +128,7 @@ class CaliforniaStepFundingTests(unittest.TestCase):
 
     def test_funding_requirements_can_admit_a_quote_without_california_rules(self) -> None:
         """Choose the first funded cent for a neutral quote with an exact domain."""
-        neutral = replace(self.year, california_exemption=None, _california=None, _sdi_rate=None)
+        neutral = replace(self.year, state=NoStateIncomeTax(FLORIDA_POLICY))
         cash = replace(self.cash, cash_income=0, required_spending=3.141)
         self.assertLess(solve_funding(neutral, TaxInputs(0), cash).requested_draw, 3.15)
         with patch.object(type(neutral), 'funding_requirements', return_value=()):
@@ -179,7 +182,7 @@ class CaliforniaStepFundingTests(unittest.TestCase):
 
     def test_year_tables_require_explicit_opt_in_and_pin_the_california_schedule(self) -> None:
         """The released assumptions still use their existing estimate by default."""
-        path = Path(__file__).parents[1] / 'workbook' / 'retirement-model.xlsm'
+        path = fresh_risk_workbook()
         book = load_workbook(path, read_only=True, data_only=True)
         try:
             cells = {cell.coordinate: cell.value for row in book['Tax_Tables'] for cell in row if cell.value is not None}
@@ -190,8 +193,8 @@ class CaliforniaStepFundingTests(unittest.TestCase):
         policy = CaliforniaExemptionPolicy(2026, 'MFJ', personal=2)
         active = table.for_year(2026, .04, 1.05, 'MFJ', 60, 60, california_exemption=policy)
         self.assertIsNone(baseline.california_exemption)
-        self.assertEqual(baseline.california_deduction, 12390)
-        self.assertEqual(active.california_deduction, 11800)
+        self.assertEqual(baseline.state.deduction, 12390)
+        self.assertEqual(active.state.deduction, 11800)
         self.assertEqual(active.evaluate(TaxInputs(521562), 0, 0, 0).california_exemption_credit, 304)
 
 

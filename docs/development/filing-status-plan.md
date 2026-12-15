@@ -171,8 +171,7 @@ remains unverified.
 | Annual Detail, A4 | 2 | `525196500d32855e20bf8504be3698d9af9bbb7e3b5ec6ae6c536fdb2c8f2fc3` |
 
 [Build and verification instructions](../../tests/README.md) ·
-[Release PR](https://github.com/Jon-275/financial-model/pull/118) ·
-[Release downloads](https://github.com/Jon-275/financial-model/releases/tag/v1.3.0)
+[Release PR](https://github.com/Jon-275/financial-model/pull/118)
 
 ## Primary sources
 

@@ -9,9 +9,9 @@ from irmaa_history import HISTORY, HISTORY_CHECK_ROW, selector_formula
 import state_catalog
 from state_filing import FILING_SCHEMA as STATE_FILING_SCHEMA
 from state_policy import (
-    CALIFORNIA_POLICY, FLORIDA_POLICY, MULTI_STATE_WORKBOOK_SCHEMA,
-    WORKBOOK_STATE_POLICY_NATIVE_CONTEXT, WORKBOOK_STATE_POLICY_NATIVE_SCHEMA,
-    WORKBOOK_STATE_POLICY_NATIVE_SUFFIX,
+    CALIFORNIA_POLICIES, CALIFORNIA_POLICY, FLORIDA_POLICY, MULTI_STATE_WORKBOOK_SCHEMA,
+    WORKBOOK_CA_POLICY_VERSION_CELL, WORKBOOK_STATE_POLICY_NATIVE_CONTEXT, WORKBOOK_STATE_POLICY_NATIVE_SCHEMA,
+    StatePolicy, native_suffix, saved_california,
 )
 
 
@@ -32,7 +32,6 @@ FILING_ROWS = (
 _LEGACY_NATIVE_SCHEMA = 'retirement-risk-native-v1'
 _LEGACY_NATIVE_CONTEXT = 'native-risk-v1|'
 _CONTEXT_LIMIT = 32767
-_FILING_AND_STATE_MARKERS = f't{WORKBOOK_FILING_SCHEMA}|{WORKBOOK_STATE_POLICY_NATIVE_SUFFIX}'
 
 
 FILING_SELECTOR_FORMULAS = (
@@ -79,21 +78,27 @@ class FilingRiskIdentity:
     @property
     def context_suffix(self) -> str:
         """Return the exact ordered filing and unchanged California identity tail."""
-        return ''.join(_typed(value) for value in self.values) + _FILING_AND_STATE_MARKERS
+        return self.context_suffix_for(CALIFORNIA_POLICY)
 
-    def state_filing_context_suffix(self, jurisdiction: str) -> str:
+    def context_suffix_for(self, california: StatePolicy) -> str:
+        """Return the filing tail of a record built for the named California policy."""
+        return ''.join(_typed(value) for value in self.values) + f't{WORKBOOK_FILING_SCHEMA}|{native_suffix(california)}'
+
+    def state_filing_context_suffix(self, jurisdiction: str, california: StatePolicy = CALIFORNIA_POLICY) -> str:
         """Bind the same filed facts and both versioned state policies to a v5 record."""
         if jurisdiction not in (CALIFORNIA_POLICY.jurisdiction, FLORIDA_POLICY.jurisdiction):
             raise ValueError('Choose the literal state tax jurisdiction CA or FL.')
-        state = (jurisdiction, MULTI_STATE_WORKBOOK_SCHEMA, CALIFORNIA_POLICY.version, FLORIDA_POLICY.version)
+        state = (jurisdiction, MULTI_STATE_WORKBOOK_SCHEMA, california.version, FLORIDA_POLICY.version)
         return ''.join(_typed(value) for value in (*self.values, STATE_FILING_SCHEMA, *state))
 
 
-    def state_catalog_context_suffix(self, jurisdiction: str) -> str:
+    def state_catalog_context_suffix(self, jurisdiction: str, california: StatePolicy = CALIFORNIA_POLICY) -> str:
         """Bind the selected jurisdiction and every approved policy to a v6 record."""
         if jurisdiction not in {policy.jurisdiction for policy in state_catalog.POLICIES}:
             raise ValueError('Choose a literal state tax jurisdiction in the workbook catalog.')
-        state = (jurisdiction, state_catalog.WORKBOOK_SCHEMA, *state_catalog.CONTEXT_VALUES)
+        registry = tuple(california.version if value == CALIFORNIA_POLICY.version else value
+                         for value in state_catalog.CONTEXT_VALUES)
+        state = (jurisdiction, state_catalog.WORKBOOK_SCHEMA, *registry)
         return ''.join(_typed(value) for value in (*self.values, STATE_FILING_SCHEMA, *state))
 
 
@@ -201,12 +206,14 @@ def validate_native_filing_context(
 
     if schema != FILING_NATIVE_SCHEMA:
         if (filing_layout_present or filing_identity is not None or has_filing_layout_markers({}, raw_tables)
-                or context.endswith(_FILING_AND_STATE_MARKERS)):
+                or any(context.endswith(f't{WORKBOOK_FILING_SCHEMA}|{native_suffix(policy)}')
+                       for policy in CALIFORNIA_POLICIES.values())):
             raise ValueError('An older native risk schema cannot contain the filing profile layout or identity.')
-        explicit_ca = context.endswith(WORKBOOK_STATE_POLICY_NATIVE_SUFFIX)
+        suffix = native_suffix(saved_california(raw_tables.get(WORKBOOK_CA_POLICY_VERSION_CELL)))
+        explicit_ca = context.endswith(suffix)
         if explicit_ca != (schema == WORKBOOK_STATE_POLICY_NATIVE_SCHEMA):
             raise ValueError('Market_Paths!BB3 California policy identity does not match the native risk schema.')
-        if explicit_ca and len(context) <= len(prefix) + len(WORKBOOK_STATE_POLICY_NATIVE_SUFFIX):
+        if explicit_ca and len(context) <= len(prefix) + len(suffix):
             raise ValueError('Market_Paths!BB3 California assumption record is incomplete.')
         return
 
@@ -219,6 +226,6 @@ def validate_native_filing_context(
     if filing_identity is None:
         raise ValueError('A v3 record needs the validated selected filing identity.')
     start = prefix + _typed(filing_identity.selected)
-    tail = filing_identity.context_suffix
+    tail = filing_identity.context_suffix_for(saved_california(raw_tables.get(WORKBOOK_CA_POLICY_VERSION_CELL)))
     if not context.startswith(start) or not context.endswith(tail) or len(context) < len(start) + len(tail):
         raise ValueError('Market_Paths!BB3 does not match the selected filing and California identity.')

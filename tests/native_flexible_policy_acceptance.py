@@ -10,7 +10,6 @@ from openpyxl import Workbook as NewWorkbook
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from state_catalog import NATIVE_SCHEMA as STATE_CATALOG_NATIVE_SCHEMA
-from state_catalog import ORDERED_OREGON_COMMON_MEDICARE_SCHEMA
 from state_filing import NATIVE_SCHEMA as STATE_FILING_NATIVE_SCHEMA
 from workbook_recalc import recalculate
 from xlsx_read import Workbook
@@ -62,9 +61,7 @@ def check(path, office):
     first_extra = 6 + base_positions
     with Workbook(path) as release:
         source = release['Market_Paths']
-        state_filing = release['Risk_Data']['Z2'].value in (
-            STATE_FILING_NATIVE_SCHEMA, STATE_CATALOG_NATIVE_SCHEMA, ORDERED_OREGON_COMMON_MEDICARE_SCHEMA,
-        )
+        state_filing = release['Risk_Data']['Z2'].value in (STATE_FILING_NATIVE_SCHEMA, STATE_CATALOG_NATIVE_SCHEMA)
 
         def projected_row(row, year, filing, living):
             trial[f'B{row}'], trial[f'F{row}'] = year, filing

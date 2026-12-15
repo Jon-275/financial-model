@@ -15,7 +15,7 @@ from risk_engine.mfs_tax import Mfs2026Return, fund_mfs_2026, price_mfs_2026_ret
 class Mfs2026PricingTests(unittest.TestCase):
     def setUp(self) -> None:
         """Supply the fictional owners and classified pool used in the oracle."""
-        self.household = MfsHousehold(2026, 'CA', 'ca-individual-v1', True, True, ())
+        self.household = MfsHousehold(2026, 'CA', 'ca-individual-v2', True, True, ())
         self.owners = (
             FilingOwner('A', 45, 'MFS', 'MFS', 'standard', 'community', D('175000'),
                         JurisdictionAmounts(D('2000'), D('5000')), True),

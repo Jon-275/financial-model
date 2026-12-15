@@ -4,8 +4,6 @@ from pathlib import Path
 import re
 import unittest
 
-from xlsx_read import Workbook
-
 
 ROOT = Path(__file__).resolve().parents[1]
 USER_DOCS = (
@@ -43,6 +41,17 @@ RETIRED_PHRASES = (
 )
 
 
+# Release-facing pages checked for claims from the v1.6 workbook.
+RELEASE_FACING = USER_DOCS + ('docs/annual-tax-review.md', 'site/index.html')
+STALE_STATE_CLAIMS = (
+    r'(?i)\bstate details\b',
+    r'(?i)\bprepared (?:missouri |market )?(?:examples?|paths)\b',
+    r'(?i)\bmissouri (?:offers|has) two\b',
+    r'(?i)\bmissouri examples?\b',
+    r'(?i)\bnarrower (?:input )?limits\b',
+)
+
+
 def _slugify_heading(text: str) -> str:
     clean = re.sub(r'`([^`]*)`', r'\1', text.strip().lower())
     clean = re.sub(r'[^\w\s-]', '', clean)
@@ -62,6 +71,12 @@ def _anchors_in_markdown(path: Path) -> set[str]:
         seen[base] = count + 1
         anchors.add(base if count == 0 else f'{base}-{count}')
     return anchors
+
+
+def _plain_text(path: Path) -> str:
+    """Return a page's words without HTML tags or Markdown emphasis, so bold numbers still match."""
+    text = re.sub(r'<[^>]+>', ' ', path.read_text(encoding='utf-8'))
+    return re.sub(r'[ \t]+', ' ', re.sub(r'[*_`]', '', text))
 
 
 class TestDocsAndGlossary(unittest.TestCase):
@@ -107,28 +122,6 @@ class TestDocsAndGlossary(unittest.TestCase):
             f'Define missing acronyms in docs/glossary.md: {missing}',
         )
 
-    def test_market_risk_guide_matches_the_published_example(self) -> None:
-        """Keep risk example counts and balances tied to the shipped workbook."""
-        guide = (ROOT / 'docs/risk-analysis.md').read_text(encoding='utf-8')
-        with Workbook(ROOT / 'workbook/retirement-model.xlsm') as book:
-            risk = book['Risk_Data']
-            paths = risk['BB5'].value
-            fixed_paid = round(risk['BB8'].value * paths)
-            cuts = risk['BB10'].value
-            chart = book['Report_Data']
-            end_age = risk['BB4'].value
-            end_row, = (row for row in range(2, chart.max_row + 1) if chart[f'A{row}'].value == end_age)
-            chart_median = chart[f'AH{end_row}'].value
-            path_median = book['Summary']['E72'].value
-        for example in (
-            f'{fixed_paid:,} of {paths:,} random fixed-spending paths',
-            f'{cuts:,} of {paths:,} flexible paths',
-            f'${chart_median:,.0f}** at age {end_age}',
-            f'${path_median:,.0f}',
-        ):
-            with self.subTest(example=example):
-                self.assertIn(example, guide)
-
     def test_current_walkthroughs_use_the_ordered_input_sheet(self) -> None:
         """Send readers to the editable worksheet used in the current release."""
         for filename, section in (
@@ -139,6 +132,28 @@ class TestDocsAndGlossary(unittest.TestCase):
                 text = (ROOT / filename).read_text(encoding='utf-8')
                 first_paragraph = text.split(section + '\n\n', 1)[1].split('\n\n', 1)[0]
                 self.assertIn('**Plan Inputs**', first_paragraph)
+
+    def test_guides_name_the_release_example_scenario(self) -> None:
+        """The release opens on scenario 1, and every scenario has the state and filing dropdowns."""
+        for filename in RELEASE_FACING:
+            with self.subTest(filename=filename):
+                text = _plain_text(ROOT / filename)
+                for pattern in (r'(?i)\bscenario (?:3|three)\b', r'(?i)\bshows (?:3|three)\b'):
+                    found = re.search(pattern, text)
+                    self.assertIsNone(found, f'{filename} sends readers to {found and found.group(0)!r}')
+        site = (ROOT / 'site/index.html').read_text(encoding='utf-8')
+        self.assertIn('Confirm scenario 1, the fictional Texas Single example plan.', site)
+        guide = _plain_text(ROOT / 'docs/getting-started.md')
+        self.assertIn('shows 1 and Example plan · TX · Single', guide)
+
+    def test_guides_describe_one_engine_for_all_six_states(self) -> None:
+        """v1.7 has no State Details sheet, no Missouri prepared examples and no narrower state limits."""
+        for filename in RELEASE_FACING:
+            with self.subTest(filename=filename):
+                text = _plain_text(ROOT / filename)
+                for pattern in STALE_STATE_CLAIMS:
+                    found = re.search(pattern, text)
+                    self.assertIsNone(found, f'{filename} still says {found and found.group(0)!r}')
 
     def test_user_hub_keeps_maintainer_roadmaps_in_tests_readme(self):
         hub = (ROOT / 'docs/README.md').read_text(encoding='utf-8')

@@ -43,6 +43,9 @@ def clean_metadata(archive, workbook, app, content_types, workbook_rels, changes
     for tag in _WORKBOOK_METADATA:
         for element in workbook.findall(tag):
             workbook.remove(element)
+    # The template sets "remove personal information on save"; Excel for Mac then prompts on every save.
+    for properties in workbook.findall(MAIN + 'workbookPr'):
+        properties.attrib.pop('filterPrivacy', None)
     for element in list(app):
         if element.tag not in (_EXTENDED + 'HeadingPairs', _EXTENDED + 'TitlesOfParts'):
             app.remove(element)

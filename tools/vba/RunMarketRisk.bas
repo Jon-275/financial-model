@@ -19,6 +19,9 @@ Private Const ANNUAL_CAPACITY As Long = 126
 Private Const CLOSING_CHECKS As Long = 12
 Private Const FUNDING_YEAR_WIDTH As Long = 38
 Private Const FUNDING_BALANCE_FIELD As Long = 28
+Private Const ENDING_UNPAID_TAX_FIELD As Long = 28
+Private Const ENDING_UNPAID_SPENDING_FIELD As Long = 29
+Private Const UNPAID_TOLERANCE As Double = 0.005
 Private Const RUN_ERROR As Long = vbObjectError + 5200
 
 Private Type ExcelState
@@ -394,6 +397,7 @@ Private Function CaptureBalancesAgree(ByVal book As Workbook, ByRef values As Va
     detail = ""
     If Not AnnualClosingsAgree(book, years, detail) Then Exit Function
     ledger = book.Worksheets("Trial_Projection").Range("BH5").Resize(years, 7).Value2
+    If Not UnpaidChainAgree(book, values, years, primary, detail) Then Exit Function
     If primary Then
         ' BH is the closing portfolio; BN is the same balance in opening-year dollars.
         For period = 1 To years
@@ -488,6 +492,96 @@ Private Function AnnualClosingsAgree(ByVal book As Workbook, ByVal years As Long
         Next field
     Next period
     AnnualClosingsAgree = True
+End Function
+
+Private Function UnpaidChainAgree(ByVal book As Workbook, ByRef values As Variant, ByVal years As Long, ByVal primary As Boolean, ByRef detail As String) As Boolean
+    ' A full calculation can leave the end of the unpaid chain from the previous trial.
+    ' Recheck each link from the cash ledger to the captured unpaid fields.
+    ' Primary captures hold the largest and ending unpaid; ranked paths hold each year's outstanding amounts.
+    ' Cash D:V and AR, projection G:CJ: one block each.
+    Dim cash As Variant, carried As Variant, projection As Variant, period As Long, largest As Long, field As Long
+    Dim spending As Double, tax As Double, unpaid As Double, price As Double
+    cash = book.Worksheets("Trial_Cash_Flow").Range("D5").Resize(years, 19).Value2
+    carried = book.Worksheets("Trial_Cash_Flow").Range("AR5").Resize(years, 1).Value2
+    projection = book.Worksheets("Trial_Projection").Range("G5").Resize(years, 82).Value2
+    For period = 1 To years
+        If Not (IsNumericInput(cash(period, 1)) And IsNumericInput(cash(period, 2)) And IsNumericInput(cash(period, 3)) _
+                And IsNumericInput(cash(period, 12)) And IsNumericInput(cash(period, 13)) And IsNumericInput(cash(period, 14)) _
+                And IsNumericInput(cash(period, 19)) And IsNumericInput(carried(period, 1)) And IsNumericInput(projection(period, 1)) _
+                And IsNumericInput(projection(period, 20)) And IsNumericInput(projection(period, 64)) And IsNumericInput(projection(period, 82))) Then
+            detail = AtTrialAge(book, period, "An amount in the unpaid balance chain")
+            Exit Function
+        End If
+        tax = cash(period, 12): unpaid = cash(period, 14): price = projection(period, 1)
+        If price <= 0 Then
+            detail = AtTrialAge(book, period, "The price index for the unpaid balance")
+            Exit Function
+        End If
+        ' Q = MAX(0, D - E - P) takes two subtractions, so allow a sub-cent difference.
+        spending = cash(period, 1) - cash(period, 2) - cash(period, 13)
+        If spending < 0 Then spending = 0
+        If Abs(unpaid - spending) >= UNPAID_TOLERANCE Then
+            detail = AtTrialAge(book, period, "The unpaid spending balance")
+            Exit Function
+        End If
+        ' Each remaining link is one reference or one operation Excel performs identically.
+        If Not SameCaptureValue(cash(period, 19), tax + unpaid) Then
+            detail = AtTrialAge(book, period, "The unpaid balance in future dollars")
+            Exit Function
+        End If
+        If Not SameCaptureValue(projection(period, 20), cash(period, 19)) Or Not SameCaptureValue(projection(period, 64), projection(period, 20)) Then
+            detail = AtTrialAge(book, period, "The essential funding shortfall")
+            Exit Function
+        End If
+        If Not SameCaptureValue(projection(period, 82), projection(period, 64) / price) Then
+            detail = AtTrialAge(book, period, "The unpaid balance in today's dollars")
+            Exit Function
+        End If
+        If period > 1 Then
+            If Not SameCaptureValue(cash(period, 3), cash(period - 1, 12)) Then
+                detail = AtTrialAge(book, period, "The unpaid tax carried from the prior year")
+                Exit Function
+            End If
+            If Not SameCaptureValue(carried(period, 1), cash(period - 1, 14)) Then
+                detail = AtTrialAge(book, period, "The unpaid spending carried from the prior year")
+                Exit Function
+            End If
+        End If
+        If Not primary Then
+            field = 2 + FUNDING_BALANCE_FIELD + (period - 1) * FUNDING_YEAR_WIDTH
+            If Not SameCaptureValue(values(1, field + 1), cash(period, 12)) Then
+                detail = AtTrialAge(book, period, "The ranked outstanding tax")
+                Exit Function
+            End If
+            If Not SameCaptureValue(values(1, field + 2), cash(period, 14)) Then
+                detail = AtTrialAge(book, period, "The ranked outstanding spending")
+                Exit Function
+            End If
+        End If
+        If largest = 0 Then
+            largest = period
+        ElseIf projection(period, 82) > projection(largest, 82) Then
+            largest = period
+        End If
+    Next period
+    If Not primary Then
+        UnpaidChainAgree = True
+        Exit Function
+    End If
+    If Not SameCaptureValue(values(1, MAX_UNPAID_FIELD), projection(largest, 82)) Then
+        detail = AtTrialAge(book, largest, "The largest unpaid balance in today's dollars")
+        Exit Function
+    End If
+    price = projection(years, 1)
+    If Not SameCaptureValue(values(1, ENDING_UNPAID_TAX_FIELD), cash(years, 12) / price) Then
+        detail = AtTrialAge(book, years, "The ending unpaid tax in today's dollars")
+        Exit Function
+    End If
+    If Not SameCaptureValue(values(1, ENDING_UNPAID_SPENDING_FIELD), cash(years, 14) / price) Then
+        detail = AtTrialAge(book, years, "The ending unpaid spending in today's dollars")
+        Exit Function
+    End If
+    UnpaidChainAgree = True
 End Function
 
 Private Function RepeatsPriorEnding(ByRef values As Variant, ByRef batch As Variant, ByVal previousRow As Long) As Boolean
@@ -585,7 +679,7 @@ End Sub
 Private Function ComparePaths(ByVal a As Long, ByVal b As Long, ByRef data As Variant, ByRef ids As Variant) As Long
     Dim difference As Double
     If Not IsNumericInput(data(a, ENDING_REAL_FIELD)) Or Not IsNumericInput(data(b, ENDING_REAL_FIELD)) Then RaiseRunError "A fixed path has no numeric ending balance."
-    difference = CDbl(data(a, ENDING_REAL_FIELD)) - CDbl(data(b, ENDING_REAL_FIELD))
+    difference = EndingCents(data(a, ENDING_REAL_FIELD)) - EndingCents(data(b, ENDING_REAL_FIELD))
     If difference = 0 Then difference = FailureAge(data(a, FAILURE_AGE_FIELD)) - FailureAge(data(b, FAILURE_AGE_FIELD))
     If difference = 0 Then
         If Not IsNumericInput(data(a, MAX_UNPAID_FIELD)) Or Not IsNumericInput(data(b, MAX_UNPAID_FIELD)) Then RaiseRunError "A fixed path has no numeric unpaid-cost measure."
@@ -599,6 +693,11 @@ Private Function ComparePaths(ByVal a As Long, ByVal b As Long, ByRef data As Va
     Else
         ComparePaths = 0
     End If
+End Function
+
+Private Function EndingCents(ByVal value As Variant) As Double
+    ' Whole cents, rounded half up, as Python and the rank formulas compare: residue ties.
+    EndingCents = Int(CDbl(value) * 100# + 0.5)
 End Function
 
 Private Function FailureAge(ByVal value As Variant) As Double
@@ -824,6 +923,7 @@ End Sub
 
 Private Sub UpdateInactiveFunding(ByVal book As Workbook, ByVal years As Long)
     Dim firstRow As Long, lastRow As Long, inactive As Range
+    Dim amounts As Range
     ' The opening position has no withdrawal search. Each later year owns 123 rows.
     If years < mLastFundingYears And mLastFundingYears > 1 Then
         firstRow = 2
@@ -831,12 +931,18 @@ Private Sub UpdateInactiveFunding(ByVal book As Workbook, ByVal years As Long)
         lastRow = 1 + (mLastFundingYears - 1) * FUNDING_ROWS_PER_YEAR
         With book.Worksheets("Trial_Funding_Calc")
             .Range("BE2").Calculate
-            Set inactive = .Range("A" & firstRow & ":AO" & lastRow)
+            Set inactive = .Range("A" & firstRow & ":AS" & lastRow)
         End With
         inactive.Calculate
         ' COUNTBLANK accepts formulas returning empty text, and rejects zero, errors and other values.
         If Application.WorksheetFunction.CountBlank(inactive) <> inactive.CountLarge Then
             RaiseRunError "The inactive detail on Trial_Funding_Calc did not clear after the plan horizon changed."
+        End If
+        ' The year's state amounts sit beside the search, in column CD.
+        Set amounts = inactive.Parent.Range("CD" & firstRow & ":CD" & lastRow)
+        amounts.Calculate
+        If Application.WorksheetFunction.CountBlank(amounts) <> amounts.CountLarge Then
+            RaiseRunError "The inactive state amounts on Trial_Funding_Calc did not clear after the plan horizon changed."
         End If
     End If
     mLastFundingYears = years
@@ -904,7 +1010,9 @@ Private Sub RecalculateTrialYears(ByVal book As Workbook, Optional ByVal restori
                 solver.Range("BE" & firstSourceRow & ":BE" & (firstSourceRow + 35)).Calculate
             End If
             firstSolverRow = 2 + (yearRow - 6) * 123
-            solver.Range("A" & firstSolverRow & ":AO" & (firstSolverRow + 122)).Calculate
+            ' The year's state amounts (CC:CD) come first: every candidate in A:AS reads them.
+            solver.Range("CC" & firstSolverRow & ":CD" & (firstSolverRow + 122)).Calculate
+            solver.Range("A" & firstSolverRow & ":AS" & (firstSolverRow + 122)).Calculate
             projectionYear.Calculate
             cashYear.Calculate
             rothYear.Calculate
@@ -916,6 +1024,8 @@ Private Sub RecalculateTrialYears(ByVal book As Workbook, Optional ByVal restori
             checksYear.Calculate
             healthYear.Calculate
             cashYear.Calculate
+            ' The shortfall columns (Z, BR, CJ) and BJ read the year's final cash values.
+            projectionYear.Calculate
             checksYear.Calculate
         End If
         If yearRow Mod 8 = 0 And Not restoringInspection Then

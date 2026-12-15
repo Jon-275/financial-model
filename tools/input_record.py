@@ -4,6 +4,7 @@ from collections.abc import Callable
 
 from openpyxl.formula.tokenizer import Tokenizer
 
+import state_tax_table
 from filing_profile import PROFILE_ROW
 from plan_report import opening_filing_label
 from risk_presentation import short_scenario_name
@@ -49,18 +50,18 @@ EACH_PAGE = (
 )
 
 
-def _on_inputs(expression):
+def _on_inputs(expression: str) -> str:
+    """Point every unqualified cell reference in ``expression`` at Inputs."""
     formula = Tokenizer('=' + expression)
     for token in formula.items:
-        if token.type == 'OPERAND' and token.subtype == 'RANGE':
+        if token.type == 'OPERAND' and token.subtype == 'RANGE' and '!' not in token.value:
             token.value = 'Inputs!' + token.value
     return formula.render()
 
 
 def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_profile: bool = False,
               with_state_filing: bool = False, with_state_catalog: bool = False,
-              with_oregon_preview: bool = False, with_ordered_inputs: bool = False,
-              with_shared_kansas: bool = False) -> None:
+              with_ordered_inputs: bool = False) -> None:
     """Author the two printable input decision pages."""
     def display(address: str, value: str, style: str = 'report_body') -> None:
         """Write a cell to the printed summary."""
@@ -84,13 +85,12 @@ def configure(put: Callable[[str, str, str, str], None], *, with_single_filing_p
     if with_state_filing:
         filing = opening_filing_label(f'B{PROFILE_ROW}')
         jurisdiction = f'B{WORKBOOK_JURISDICTION_ROW}'
-        state = f'IF(EXACT({jurisdiction},"CA"),"California",IF(EXACT({jurisdiction},"FL"),"Florida",""))'
+        admitted = ['CA', 'FL', *(['TX'] if with_state_catalog else [])]
+        admitted_state = 'OR(' + ','.join(f'EXACT({jurisdiction},"{state}")' for state in admitted) + ')'
         if with_state_catalog:
-            state = f'IF(EXACT({jurisdiction},"TX"),"Texas",{state})'
-        if with_oregon_preview:
-            state = f'IF(EXACT({jurisdiction},"OR"),"Oregon",{state})'
-        if with_shared_kansas:
-            state = f'IF(EXACT({jurisdiction},"KS"),"Kansas",{state})'
+            # The plain engine admits every state the shared table lists, as the input check does.
+            admitted_state = state_tax_table.admitted(jurisdiction)
+        state = f'IF({admitted_state},{state_tax_table.selected("State name")},"")'
         context = (f'IF(AND({valid},{filing}<>"",{state}<>""),'
                    f'"Opening year "&B130&" • "&{filing}&" • "&{state},'
                    '"Review filing and state on Inputs.")')

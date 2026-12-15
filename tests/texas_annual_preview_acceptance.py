@@ -13,6 +13,7 @@ from risk_engine.annual import AnnualModel, reconcile
 from risk_engine.scenario import Scenario, ScenarioError, load_state_runtime_scenario
 from state_catalog import PREVIEW_MARKET_DISABLED, PREVIEW_SCHEMA
 from state_filing_preview_acceptance import BASE_INPUTS, preview_scenario, verify_annual, verify_invalid
+from state_tax_table import state_codes
 from state_policy import CALIFORNIA_POLICY, FLORIDA_POLICY, TEXAS_POLICY, WORKBOOK_JURISDICTION_ERROR
 from xlsx_read import Workbook, q, sheet_parts
 
@@ -107,14 +108,15 @@ def main() -> None:
         inputs = ElementTree.fromstring(archive.read(sheet_parts(archive)['Inputs']))
         validations = inputs.find(q('dataValidations'))
         rule, = (rule for rule in validations if rule.get('sqref') == 'D136:F136')
-        assert rule.get('type') == 'list' and rule.findtext(q('formula1')) == '"CA,FL,TX"'
+        # The preview prices every state from the shared table, so its list is the table's header.
+        assert rule.get('type') == 'list' and rule.findtext(q('formula1')) == state_codes()
     with TemporaryDirectory(prefix='texas-annual-preview-') as directory, ThreadPoolExecutor(max_workers=2) as pool:
         root = Path(directory)
         jobs = [pool.submit(check_household, args.workbook, args.baseline, root, args.soffice, profile, trial)
                 for profile, trial in (('Joint', 1), ('Single', 1001))]
         jobs.append(pool.submit(check_conversion, args.workbook, root, args.soffice))
         invalid = calculate(args.workbook, root, 'unsupported-state', args.soffice,
-                            inputs={**BASE_INPUTS, 'D136': 'KS'}, trial=1)
+                            inputs={**BASE_INPUTS, 'D136': 'NY'}, trial=1)
         verify_invalid(invalid, WORKBOOK_JURISDICTION_ERROR, 'Inputs!D136')
         for job in jobs:
             job.result()

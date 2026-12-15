@@ -42,7 +42,7 @@ class SyntheticManifestTest(unittest.TestCase):
         self.assertEqual([item['taxpayer_id'] for item in successful['returns']], ['A', 'B'])
         self.assertEqual([item['actual_covered_wages'] for item in successful['returns']], ['175000', '65000'])
         self.assertEqual([item['income_tax_wages'] for item in successful['returns']], ['120000', '120000'])
-        self.assertEqual(successful['policy']['state_policy_version'], 'ca-individual-v1')
+        self.assertEqual(successful['policy']['state_policy_version'], 'ca-individual-v2')
 
         manifest['max_draw'] = 25_000
         shortfall = run_manifest(encode(manifest))

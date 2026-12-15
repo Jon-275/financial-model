@@ -1,1 +1,0 @@
-Move the development workflow to dev-loop 0.15.0: both shared workflows use one pinned release, the PR size check fails when it cannot judge a pull request, test lines count half, documentation images are excluded from the size count, and sessions start with `devloop status`.

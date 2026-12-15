@@ -1,1 +1,0 @@
-Add an independent 2026 and 2027 Kansas resident income tax estimate for Single and Married Filing Jointly, including age-65 deductions and eligible Social Security, retirement, and interest adjustments.

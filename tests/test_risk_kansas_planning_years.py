@@ -1,7 +1,6 @@
 """Verify Kansas schedule provenance and its independent annual funding inputs."""
 
 from dataclasses import replace
-from pathlib import Path
 import unittest
 
 from risk_engine.funding import FundingInputs, solve_funding
@@ -13,13 +12,14 @@ from state_policy import (
 )
 from test_risk_kansas_candidate import WAGES
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 class KansasPlanningYearsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Read the same federal tables as the combined workbook."""
-        source = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
+        source = fresh_risk_workbook()
         with Workbook(source) as workbook:
             cls.cells = {cell.coordinate: cell.value for row in workbook['Tax_Tables'].iter_rows()
                          for cell in row if type(cell.value) in (int, float)}
@@ -133,8 +133,9 @@ class KansasPlanningYearsTests(unittest.TestCase):
         candidate = TaxTables.from_cells(self.cells, state_policy=KANSAS_CANDIDATE_POLICY)
         with self.assertRaisesRegex(ValueError, 'only tax year 2027'):
             candidate.for_year(2028, .02, 1.02**2, 'Single', 45, 0)
-        for resolver in (resolve_multi_state_policy, resolve_engine_state_policy):
-            with self.subTest(resolver=resolver), self.assertRaisesRegex(ValueError, 'Unsupported state tax jurisdiction'):
+        # The workbook resolver has no Kansas; the engine prices only the shared table's Kansas version.
+        for resolver, reason in ((resolve_multi_state_policy, 'jurisdiction'), (resolve_engine_state_policy, 'policy version')):
+            with self.subTest(resolver=resolver), self.assertRaisesRegex(ValueError, f'Unsupported state tax {reason}'):
                 resolver('KS', KANSAS_PLANNING_POLICY.version)
         with self.assertRaisesRegex(ValueError, 'metadata'):
             TaxTables.from_cells(self.cells, state_policy=replace(KANSAS_PLANNING_POLICY, published_income_year=2028))

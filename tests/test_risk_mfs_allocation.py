@@ -20,7 +20,7 @@ class MfsAllocationTests(unittest.TestCase):
             FilingOwner('B', 44, 'MFS', 'MFS', 'standard', 'community', D('65000'),
                         JurisdictionAmounts(D(0), D(0)), True),
         )
-        self.household = MfsHousehold(2026, 'CA', 'ca-individual-v1', True, True, ())
+        self.household = MfsHousehold(2026, 'CA', 'ca-individual-v2', True, True, ())
         self.pool = BrokeragePool('pool-001', 'community', None, D('100000'),
                                   JurisdictionAmounts(D('20000'), D('20000')), True)
 

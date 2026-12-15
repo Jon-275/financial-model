@@ -1,11 +1,10 @@
-"""Versioned entry locations for the ordered Inputs preview."""
+"""Versioned entry locations for the ordered Plan Inputs editor."""
 
 from collections.abc import Callable, Mapping
 import re
 
 SHEET = 'Plan Inputs'
 MARKER = 'J1'
-VERSION = 'ordered-inputs-preview-v1'
 NATIVE_VERSION = 'ordered-inputs-native-v1'
 START_HERE = {
     'B8': 'Open Plan Inputs and confirm Example plan. Use Summary to read the base result.',
@@ -15,6 +14,9 @@ START_HERE = {
 SECTION_START = 7
 SHARED = frozenset((130, 131, 132))
 NUMERIC_PHASE_INPUTS = (8, 9, 10, 12, 36, 37, 53)
+# The spouse's Marketplace credit start age uses the one free calculation row
+# before the one-time expenses, so market trials clone it with rows 4-133.
+SPOUSE_MARKETPLACE_START_ROW = 72
 SECTIONS = (
     ('Household and plan dates', (130, 136, 137, 7, 8, 9, 10, 53)),
     ('Pay and retirement income', (11, 12, 44, 45)),
@@ -25,7 +27,8 @@ SECTIONS = (
     ('Other income and housing details', (52, 86, 87, 88, 46, 89, 38, 39, 40, 126)),
     ('Account access, withdrawals and taxes',
      (28, 29, 30, 51, 97, 90, 91, 92, 93, 94, 95, 96, 98, 48, 47, 49, 50, 67, 68, 69, 61, 127, 128)),
-    ('Detailed healthcare', (*range(101, 122), 62, 138, 140, 122, 139, 141, 123, 124)),
+    ('Detailed healthcare', (*range(101, 122), 62, 138, 140, 122, 139, 141, 123, 124,
+                             SPOUSE_MARKETPLACE_START_ROW)),
     ('Survivor and long-term care', tuple(range(54, 61))),
     ('One-time expenses', ()),
 )
@@ -126,7 +129,7 @@ def editor_instructions(text: str) -> str:
 
 
 def configure(put: Callable[[str, str, object, str | None], None], values: Mapping[str, object],
-              template: Callable[[str], object], *, native: bool = False) -> None:
+              template: Callable[[str], object]) -> None:
     """Author the visible form and move its individual entry values out of the model grid."""
     def front(address: str, value: object, style: str) -> None:
         """Write a cell to the visible input sheet."""
@@ -190,7 +193,7 @@ def configure(put: Callable[[str, str, object, str | None], None], values: Mappi
         visible_checks = editor_instructions(visible_checks)
         visible_checks = visible_checks.replace('on One-time expenses', 'in One-time expenses')
         put('Inputs', address, visible_checks, None)
-    put('Inputs', MARKER, NATIVE_VERSION if native else VERSION, 'note')
+    put('Inputs', MARKER, NATIVE_VERSION, 'note')
 
 
 def literal_location(address: str, *, ordered: bool) -> tuple[str, str]:

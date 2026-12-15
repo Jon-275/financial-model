@@ -7,6 +7,7 @@ The funding solver evaluates the same credit formula at each candidate MAGI.
 
 from types import ModuleType
 
+from input_order import SPOUSE_MARKETPLACE_START_ROW as SPOUSE_START_ROW
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
 import irmaa_history
 
@@ -39,6 +40,14 @@ CONTROL_ROWS = (
     ('Medicare surcharge income, opening year', -1, 'Enter income for the year in row 130. Use -1 if unknown.', 'dollar'),
     ('HSA-qualified share of long-term care', 0, 'Enter the share of care costs your HSA can cover. Use 0% if unsure.', 'percent'),
 )
+
+SPOUSE_START_LABEL = 'Spouse Marketplace credit starts at age'
+SPOUSE_START_NOTE = ('Leave blank or 0 if your spouse’s credit starts at retirement. '
+                     'Otherwise enter your spouse’s age in the first credit year.')
+SPOUSE_START_ACTIVE = (f'=IF(INDEX($D{SPOUSE_START_ROW}:$F{SPOUSE_START_ROW},1,$B$4)="",0,'
+                       f'INDEX($D{SPOUSE_START_ROW}:$F{SPOUSE_START_ROW},1,$B$4))')
+SPOUSE_START_CHECK = (f'ISNUMBER(B{SPOUSE_START_ROW}),B{SPOUSE_START_ROW}=INT(B{SPOUSE_START_ROW}),'
+                      f'B{SPOUSE_START_ROW}>=0,B{SPOUSE_START_ROW}<=125')
 
 HEADERS = (
     'Year', 'Primary age', 'Spouse age', 'Primary coverage', 'Spouse coverage',
@@ -138,6 +147,7 @@ def _inputs(m, *, with_single_filing_profile=False, with_irmaa_history=False):
             m.put(s, f'{col}{row}', default, editable_style)
         m.put(s, f'G{row}', note, 'note')
         m.put(s, f'H{row}', f'=IF(AND(D{row}=E{row},E{row}=F{row}),"","VARIES")', 'note')
+    _spouse_start_input(m)
 
     ints = tuple((row, low, high) for row, low, high in (
         (102, 0, 4), (103, 0, 4), (104, 0, 126), (105, 0, 126),
@@ -151,7 +161,7 @@ def _inputs(m, *, with_single_filing_profile=False, with_irmaa_history=False):
         *(f'B{row}=INT(B{row}),B{row}>={low},B{row}<={high}' for row, low, high in ints),
         'MIN(B106:B115,B118:B120)>=0', *history_minimum,
         'B124>=0', 'B124<=1',
-        'OR(B116=0,B102=1,B102=4)', 'OR(B117=0,B103=1,B103=4)',
+        'OR(B116=0,B102=1,B102=4)', 'OR(B117=0,B103=1,B103=4)', SPOUSE_START_CHECK,
     ))
     ready = f'AND(B101=1,{checks})'
     if with_single_filing_profile:
@@ -175,6 +185,17 @@ def _inputs(m, *, with_single_filing_profile=False, with_irmaa_history=False):
     m.put(s, 'G125', 'Check Healthcare for missing quotes or Medicare income.', 'note')
     if with_irmaa_history:
         _return_history_inputs(m)
+
+
+def _spouse_start_input(m: ModuleType) -> None:
+    """Add the spouse's first Marketplace credit age; blank or 0 keeps the credit from retirement."""
+    row = SPOUSE_START_ROW
+    m.put('Inputs', f'A{row}', SPOUSE_START_LABEL, 'label')
+    m.put('Inputs', f'B{row}', SPOUSE_START_ACTIVE, 'input_active')
+    for column in 'DEF':
+        m.put('Inputs', f'{column}{row}', 0, 'input')
+    m.put('Inputs', f'G{row}', SPOUSE_START_NOTE, 'note')
+    m.put('Inputs', f'H{row}', f'=IF(AND(D{row}=E{row},E{row}=F{row}),"","VARIES")', 'note')
 
 
 def _return_history_inputs(m: ModuleType) -> None:
@@ -306,7 +327,8 @@ def _healthcare_rows(m, *, with_single_filing_profile=False, with_irmaa_history=
                f'IF({absent},Tax_Tables!$B$214,Tax_Tables!$C$214),'
                f'IF({absent},Tax_Tables!$B$215,Tax_Tables!$C$215)*{prior_year_prices}),0)')
         actual_magi = magi(p('AK'), p('N'), p('AI'), p('AG'))
-        spouse_credit = f'--AND(E{row}="Marketplace",Inputs!$B$117=1,OR({spouse}<65,Inputs!$B$103=4))'
+        spouse_credit = (f'--AND(E{row}="Marketplace",Inputs!$B$117=1,OR({spouse}<65,Inputs!$B$103=4),'
+                         f'{spouse}>=Inputs!$B${SPOUSE_START_ROW})')
         spouse_enrolled = f'--AND({retired},{living},Inputs!$B$105<126,{spouse}>=Inputs!$B$105)'
         spouse_medicare = f'X{row}*Inputs!$B$109'
         if with_single_filing_profile:

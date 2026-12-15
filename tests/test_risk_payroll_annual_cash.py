@@ -7,7 +7,7 @@ from contribution_policy import (
     HSACoverage, HSAContributionRequest, HSAMonth, WorkplaceContributionRequest, quote_workplace,
 )
 from filing_profile import PROFILE_ROW
-from legacy_risk_fixture import legacy_risk_fixture
+from fresh_risk_fixture import fresh_risk_workbook
 from payroll_policy import CaliforniaMatchSDI, PayrollEarnerRequest, PayrollReturnQuote, quote_payroll_return
 from risk_engine.annual import AnnualModel
 from risk_engine.scenario import load_scenario
@@ -18,9 +18,12 @@ class AnnualPayrollCashTests(TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Keep one fictional working year with published contribution and payroll limits."""
-        loaded = load_scenario(legacy_risk_fixture(use_override=False))
-        cls.scenario = replace(loaded, years=loaded.years[:1], state_policy=CALIFORNIA_POLICY,
-                               inputs={**loaded.inputs, 136: 'CA'})
+        loaded = load_scenario(fresh_risk_workbook())
+        # The built example is a Joint household; these cases quote one Single earner.
+        first = loaded.years[0]
+        first = replace(first, projection=first.projection | {'D': 0, 'F': 'Single', 'BT': 98325, 'BU': 0})
+        cls.scenario = replace(loaded, years=(first,), state_policy=CALIFORNIA_POLICY,
+                               inputs={**loaded.inputs, 9: 0, 136: 'CA', PROFILE_ROW: 'Single'})
         cls.year = cls.scenario.years[0].year
 
     def make_quote(self, wages: int = 9_832_500, *, california: bool = True) -> PayrollReturnQuote:

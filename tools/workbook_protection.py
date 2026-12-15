@@ -6,14 +6,6 @@ from lxml import etree as ET
 from openpyxl.utils.cell import get_column_letter, range_boundaries
 
 import input_order
-import missouri_brokerage_intake
-import oregon_combined_credit_path
-import oregon_combined_credit_quote
-import oregon_combined_credit_search
-import oregon_sampled_cpi_comparison
-import oregon_state_details
-import kansas_dated_savings_workbook
-import state_catalog
 from input_validation import WORKBOOK_HOUSEHOLD_PROFILE_ROW
 from irmaa_history import HISTORY_CHECK_ROW, HISTORY_ENTRY_ROWS
 from plan_report import DOLLAR_VIEW_CELL
@@ -22,8 +14,7 @@ from risk_engine.scenario import (
     RISK_RETURN_BASIS_ROW, RISK_STRESS_ROWS, SCENARIO_INPUT_ROWS, TAX_TABLE_LAST_ROW,
     asset_profile_start,
 )
-from state_policy import KANSAS_BROKERAGE_FACTS_ROW, KANSAS_PREVIEW_INPUT_ROWS, WORKBOOK_JURISDICTION_ROW
-from state_catalog import OREGON_MARKETPLACE_INPUT_ROWS, OREGON_PAYROLL_ROWS, OREGON_STATUS
+from state_policy import WORKBOOK_JURISDICTION_ROW
 
 X = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
 
@@ -32,51 +23,10 @@ def _grid(columns, rows):
     return {f'{column}{row}' for row in rows for column in columns}
 
 
-def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = False,
-                 with_oregon_ira_credit: bool = False, with_shared_kansas: bool = False,
-                 with_kansas_invested_annual: bool = False, bound_oregon_credit: bool = False,
-                 oregon_ira_editor: str | None = None, with_missouri_brokerage: bool = False,
-                 with_kansas_dated_savings: bool = False) -> set[str]:
+def _entry_cells(name: str, root: ET._Element) -> set[str]:
     """Return the editable coordinates for a worksheet in this package mode."""
-    if name in (oregon_combined_credit_quote.SHEET, oregon_combined_credit_path.QUOTE):
-        if bound_oregon_credit:
-            return set()
-        entries = set(oregon_combined_credit_quote.INPUTS)
-        if root.find(f'.//{X}c[@r="B23"]/{X}f') is not None:
-            entries.remove('B23')
-        if root.find(f'.//{X}c[@r="B15"]/{X}v') is not None:
-            entries.remove('B15')
-        if name == oregon_combined_credit_path.QUOTE:
-            entries.difference_update(('B16', 'B18', 'B19', 'B20'))
-        return entries
-    if name in (oregon_combined_credit_search.SHEET, oregon_combined_credit_path.SEARCH):
-        if bound_oregon_credit:
-            return set()
-        entries = set(oregon_combined_credit_search.INPUTS)
-        if root.find(f'.//{X}c[@r="B21"]') is not None:
-            entries.update(oregon_combined_credit_search.SETTLEMENT_INPUTS)
-        if name == oregon_combined_credit_path.SEARCH:
-            entries.difference_update(('B16', 'B17', 'B20', 'B21'))
-        return entries
     if name == input_order.SHEET:
         return set(input_order.ENTRIES.values())
-    if name == oregon_sampled_cpi_comparison.SHEET:
-        return set(oregon_sampled_cpi_comparison.ENTRIES)
-    if name == oregon_state_details.SHEET:
-        fields = oregon_state_details.WORKER_ENTRIES if oregon_hours_only else oregon_state_details.ENTRIES
-        if with_oregon_ira_credit:
-            fields = (*fields, *oregon_state_details.ira_entries(oregon_ira_editor))
-        fields = (*fields, *oregon_state_details.continuation_entries(oregon_ira_editor))
-        rows = [entry.visible for entry in fields]
-        if with_shared_kansas:
-            rows.extend(state_catalog.KANSAS_ENTRY_ROWS)
-        if with_kansas_invested_annual:
-            rows.append(state_catalog.KANSAS_BASIS_ENTRY)
-        if with_missouri_brokerage:
-            rows.extend(missouri_brokerage_intake.ENTRY_ROWS)
-        if with_kansas_dated_savings:
-            rows.extend(kansas_dated_savings_workbook.ENTRY_ROWS)
-        return _grid('DEF', rows)
     if name == 'Inputs':
         selector = root.findtext(f'.//{X}c[@r="B4"]/{X}f')
         if selector == input_order.relay('B4')[1:]:
@@ -88,16 +38,6 @@ def _entry_cells(name: str, root: ET._Element, *, oregon_hours_only: bool = Fals
                 entries.update(_grid('DEF', (row,)))
         if root.find(f'.//{X}c[@r="B{HISTORY_CHECK_ROW}"]/{X}f') is not None:
             entries.update(_grid('DEF', HISTORY_ENTRY_ROWS))
-        if root.find(f'.//{X}c[@r="{OREGON_STATUS}"]/{X}f') is not None:
-            entries.update(_grid('DEF', OREGON_PAYROLL_ROWS))
-            for row in OREGON_MARKETPLACE_INPUT_ROWS:
-                if root.find(f'.//{X}c[@r="B{row}"]/{X}f') is not None:
-                    entries.update(_grid('DEF', (row,)))
-        if root.find(f'.//{X}c[@r="B{KANSAS_PREVIEW_INPUT_ROWS[0]}"]/{X}f') is not None:
-            entries.update(_grid('DEF', KANSAS_PREVIEW_INPUT_ROWS))
-            row = KANSAS_BROKERAGE_FACTS_ROW
-            if root.find(f'.//{X}c[@r="B{row}"]/{X}f') is not None:
-                entries.update(_grid('DEF', (row,)))
         return entries
     if name == 'Summary':
         return {DOLLAR_VIEW_CELL, 'D90'}
@@ -173,20 +113,10 @@ class WorksheetProtection:
             self.xfs.set('count', str(len(self.xfs)))
         return self.variants[source]
 
-    def apply(self, name: str, root: ET._Element, *, oregon_hours_only: bool = False,
-              with_oregon_ira_credit: bool = False, with_shared_kansas: bool = False,
-              with_kansas_invested_annual: bool = False, bound_oregon_credit: bool = False,
-              oregon_ira_editor: str | None = None, with_missouri_brokerage: bool = False,
-              with_kansas_dated_savings: bool = False) -> None:
+    def apply(self, name: str, root: ET._Element) -> None:
         """Unlock only approved literal fields and enable sheet protection."""
         data = root.find(X + 'sheetData')
-        entries = _entry_cells(name, root, oregon_hours_only=oregon_hours_only,
-                               with_oregon_ira_credit=with_oregon_ira_credit,
-                               with_shared_kansas=with_shared_kansas,
-                               with_kansas_invested_annual=with_kansas_invested_annual,
-                               bound_oregon_credit=bound_oregon_credit, oregon_ira_editor=oregon_ira_editor,
-                               with_missouri_brokerage=with_missouri_brokerage,
-                               with_kansas_dated_savings=with_kansas_dated_savings)
+        entries = _entry_cells(name, root)
         if entries:
             # Excel treats a merged entry as one field. Unlock every component, including blank cells.
             for merge in root.iter(X + 'mergeCell'):

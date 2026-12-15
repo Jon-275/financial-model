@@ -4,7 +4,7 @@ from bisect import bisect_left
 from dataclasses import dataclass
 from decimal import Decimal as D
 
-from state_policy import CALIFORNIA_POLICY
+from state_policy import CALIFORNIA_POLICIES
 
 from .mfs_allocation import (
     LOSS_LIMIT, ZERO, BrokeragePool, FilingOwner, JurisdictionAmounts, MfsCashTrial, MfsHousehold, ReturnAllocation,
@@ -71,7 +71,7 @@ def price_mfs_2026_return(allocation: ReturnAllocation) -> Mfs2026Return:
     """
     if type(allocation.tax_year) is not int or allocation.tax_year != 2026:
         raise UnsupportedMfsCase('tax_year', 'This return pricer supports only tax year 2026.')
-    if allocation.state_policy != CALIFORNIA_POLICY:
+    if allocation.state_policy not in CALIFORNIA_POLICIES.values():
         raise UnsupportedMfsCase('state_policy', 'This return pricer requires the supported California policy.')
     if type(allocation.age) is not int or not 25 <= allocation.age <= 64:
         raise UnsupportedMfsCase('age', 'This return pricer requires taxpayers age 25 through 64.')

@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 from io import BytesIO, StringIO
 from pathlib import Path
-from shutil import copyfile
+from shutil import copyfile, copytree
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -18,7 +18,7 @@ from pyopenvba import ExcelFile
 import input_order
 import desktop_benchmark as benchmark
 import desktop_evidence as evidence
-from legacy_risk_fixture import V150_SOURCE_REVISION, legacy_risk_fixture
+from fresh_risk_fixture import FRESH_COMMIT, fresh_risk_workbook, git_with_fresh_workbook
 from xlsx_read import Workbook
 
 
@@ -121,7 +121,7 @@ class EditedReferenceTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, error):
                         benchmark.load_fixture(output)
         rejected_source = folder / 'unsupported.xlsm'
-        unsupported_state = 'OR' if schema == 'v6' else 'TX'
+        unsupported_state = 'NV' if schema == 'v6' else 'TX'
         benchmark.write_values(source, rejected_source, {'Inputs': {'D136': unsupported_state}})
         with (patch.object(benchmark, 'check_source', return_value=rejected_source.read_bytes()),
               self.assertRaisesRegex(ValueError, 'must contain a supported literal state')):
@@ -133,13 +133,16 @@ class EditedReferenceTests(unittest.TestCase):
 class DesktopBenchmarkTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        """Build a real 100-pair input from the pinned v1.5.0 workbook."""
-        cls.source = legacy_risk_fixture(use_override=False)
+        """Build a real 100-pair input from a freshly built workbook pinned as a tracked commit."""
+        cls.source = fresh_risk_workbook()
+        git = patch.object(benchmark, 'git', side_effect=git_with_fresh_workbook)
+        git.start()
+        cls.addClassCleanup(git.stop)
         cls.temporary = TemporaryDirectory()
         cls.addClassCleanup(cls.temporary.cleanup)
         cls.directory = Path(cls.temporary.name) / 'case'
         cls.source_hash = benchmark.digest(cls.source)
-        benchmark.prepare(cls.source, V150_SOURCE_REVISION, cls.source_hash, cls.directory, 'example-95', 100)
+        benchmark.prepare(cls.source, FRESH_COMMIT, cls.source_hash, cls.directory, 'example-95', 100)
         benchmark.make_reference(cls.directory, 'unused-for-published-reference')
         cls.capture = cls.directory / 'capture.xlsm'
         copyfile(cls.directory / benchmark.INPUT, cls.capture)
@@ -164,7 +167,7 @@ class DesktopBenchmarkTests(unittest.TestCase):
     def test_wrong_release_hash_does_not_create_fixture(self) -> None:
         output = self.directory / 'rejected'
         with self.assertRaisesRegex(ValueError, 'pinned source'):
-            benchmark.prepare(self.source, V150_SOURCE_REVISION, '0' * 64, output, 'example-95', 100)
+            benchmark.prepare(self.source, FRESH_COMMIT, '0' * 64, output, 'example-95', 100)
         self.assertFalse(output.exists())
 
     def test_fixture_replays_after_the_source_ref_moves(self) -> None:
@@ -181,8 +184,20 @@ class DesktopBenchmarkTests(unittest.TestCase):
             self.assertEqual(benchmark.load_fixture(self.directory)['commit'], pinned)
 
     def test_prior_batch_cannot_be_recorded_as_a_native_run(self) -> None:
+        """An unrun capture, or one no newer than a stamped input, is not a native run."""
         with self.assertRaisesRegex(ValueError, 'newly completed'):
             evidence.evidence(self.directory, self.capture.name, self.run_metadata)
+        with TemporaryDirectory() as folder:
+            stamped = Path(folder) / 'case'
+            copytree(self.directory, stamped)
+            (stamped / benchmark.INPUT).unlink()
+            benchmark.write_values(self.directory / benchmark.INPUT, stamped / benchmark.INPUT,
+                                   {'Risk_Data': {'Z7': 50000.0}})
+            for name, stamp in (('same.xlsm', 50000.0), ('older.xlsm', 40000.0)):
+                benchmark.write_values(self.capture, stamped / name, {'Risk_Data': {'Z7': stamp}})
+                with self.subTest(capture=name), self.assertRaisesRegex(ValueError, 'newly completed'):
+                    evidence.compare_capture(stamped, benchmark.load_fixture(self.directory),
+                                             stamped / 'reference.xlsm', stamped / name)
 
     def test_replays_complete_evidence_and_rejects_wrong_or_missing_data(self) -> None:
         with patch.object(evidence, 'compare_capture', return_value=('233 outcomes.', 50000.0)) as compare:

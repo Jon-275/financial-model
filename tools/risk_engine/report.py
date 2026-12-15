@@ -1,7 +1,7 @@
 """Compare identical market paths under fixed and flexible spending."""
 
 from dataclasses import asdict
-from math import sqrt
+from math import floor, sqrt
 import platform
 from statistics import median
 
@@ -11,6 +11,7 @@ from state_policy import MULTI_STATE_PREVIEW_MARKET_DISABLED
 
 from . import __version__
 from .annual import AnnualModel, SHORTFALL, reconcile
+from .state_quote import CONTRACT as STATE_QUOTE_CONTRACT
 from .paths import Guardrail, ReturnModel, RiskInputs, TrialOutcome, percentile, summarize
 
 ACCOUNT_NAMES = ('Taxable', 'Traditional', 'Roth', 'HSA')
@@ -69,11 +70,20 @@ def _quantiles(values):
     return [percentile(ordered, fraction) for fraction in (.1, .5, .9)]
 
 
+def ending_cents(balance: float) -> int:
+    """Return an ending balance in whole cents, rounded half up: the first ranking key.
+
+    The VBA runner (EndingCents) and the Risk_Trials rank formulas use the same
+    floor(balance * 100 + 0.5), so sub-cent float residue ties and the tie-breakers decide.
+    """
+    return floor(balance * 100 + .5)
+
+
 def _representative_trials(trials):
-    """Choose observed ranks, ordering balance ties by first gap, worst gap, then trial ID."""
+    """Choose observed ranks, ordering whole-cent balance ties by first gap, worst gap, then trial ID."""
     def rank(trial):
         age = trial.first_failure_age
-        return (trial.ending_balance_real, age if age is not None else float('inf'),
+        return (ending_cents(trial.ending_balance_real), age if age is not None else float('inf'),
                 -trial.max_cash_shortfall, trial.trial)
 
     ordered = sorted(trials, key=rank)
@@ -192,7 +202,8 @@ def run_analysis(scenario, *, trials, seed, volatility, source_sha256, workbook_
                        'trials': trials, 'volatility_multiplier': volatility,
                        'return_basis': scenario.return_basis,
                        'state_jurisdiction': model.tables.state_policy.jurisdiction,
-                       'state_policy_version': model.tables.state_policy.version},
+                       'state_policy_version': model.tables.state_policy.version,
+                       'state_quote': STATE_QUOTE_CONTRACT},
         'timeline': {'opening_year': model.opening_year, 'opening_age': model.opening_age,
                      'retirement_age': retirement, 'end_year': base.years[-1].year, 'end_age': age[-1]},
         'controls': {'trigger': controls[6], 'cut': controls[7], 'flexible_share': controls[8],

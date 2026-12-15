@@ -28,13 +28,15 @@ _MAX_DOC_BYTES = 2 * 1024 * 1024
 _APPROVAL = 'docs/development/workbook-ci-matrix-tools-design.md'
 _WORKFLOW = '.github/workflows/workbook-checks.yml'
 _CLASSIFIER = 'tools/workbook_ci_scope.py'
+# The one-time approvals for PR #382 also listed the changelog fragments that
+# change added; the v1.7.0 release consumed and deleted them, so they are not
+# named here. Those approvals are spent: their recorded old hashes no longer
+# match main, so neither route can be selected again and the full suite runs.
 _MIGRATION_FILES = frozenset({
     _WORKFLOW, _CLASSIFIER, 'tests/test_workbook_ci_scope.py',
-    'changes/workbook-matrix-tools-gate.changed.md',
 })
 _MATRIX_FILES = frozenset({
     'tests/six_state_release_matrix.py', 'tests/test_risk_shared_state_matrix_inputs.py',
-    'changes/shared-state-mac-frozen-inputs.added.md',
 })
 _APPROVAL_BLOCK = re.compile(rb'(?m)^<!-- workbook-gate-approval\n([\s\S]+?)\n-->$')
 

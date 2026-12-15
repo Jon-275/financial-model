@@ -12,15 +12,23 @@ from openpyxl.worksheet.cell_range import CellRange, MultiCellRange
 
 import input_order
 from six_state_release_matrix import FILINGS, STATES
-from six_state_workbook_acceptance import blank_safe
+from state_policy import STATE_TABLE_COLUMNS, STATE_TABLE_HEADER_ROW
 from xlsx_read import Workbook, address_parts, q, sheet_parts
 
 
 _PREPARED_TAB = re.compile(r'M[JS] [0-9]{3}', re.IGNORECASE)
 _CHOICE_ROWS = ((136, STATES), (137, FILINGS))
 _SELECTOR = input_order.ENTRIES['B4']
+# The state dropdowns list the shared state table's header, one column per state (CA to MO).
+_STATE_HEADER = tuple(f'{STATE_TABLE_COLUMNS[state]}{STATE_TABLE_HEADER_ROW}' for state in STATES)
+_STATE_LIST = f'Tax_Tables!${_STATE_HEADER[0][0]}${STATE_TABLE_HEADER_ROW}:${_STATE_HEADER[-1][0]}${STATE_TABLE_HEADER_ROW}'
 _CONTROL_CELLS = (_SELECTOR, *(input_order.ENTRIES[f'{column}{row}']
                               for column in 'DEF' for row, _ in _CHOICE_ROWS))
+
+
+def blank_safe(ref: str) -> str:
+    """Keep the distinction between a missing entry and numeric zero."""
+    return f'IF(ISBLANK({ref}),"",{ref})'
 
 
 def _control_findings(archive: ZipFile, editor: etree._Element) -> Iterator[str]:
@@ -50,6 +58,26 @@ def _control_findings(archive: ZipFile, editor: etree._Element) -> Iterator[str]
             yield f'Plan Inputs!{address} must be editable on the protected sheet.'
 
 
+def _offers(rule: etree._Element, row: int, wanted: tuple[str, ...]) -> bool:
+    """Accept the state table's header for states and the typed filing list for filings."""
+    if rule.get('type') != 'list' or rule.get('showDropDown') in ('true', '1'):
+        return False
+    source = rule.findtext(q('formula1'), '')
+    if row == 136:
+        return source == _STATE_LIST
+    choices = source[1:-1].split(',') if source.startswith('"') and source.endswith('"') else []
+    return len(choices) == len(wanted) and set(choices) == set(wanted)
+
+
+def _state_table_findings(book: Workbook) -> Iterator[str]:
+    """Require the state table's header to name exactly the six states, in order, as literals."""
+    tables = book['Tax_Tables']
+    for address, state in zip(_STATE_HEADER, STATES, strict=True):
+        cell = tables[address]
+        if cell.formula is not None or cell.value != state:
+            yield f'Tax_Tables!{address} must hold {state} for the state dropdowns.'
+
+
 def _dropdown_findings(archive: ZipFile, part: str) -> Iterator[str]:
     """Require the same state and filing lists in all three physical slots."""
     editor = etree.fromstring(archive.read(part))
@@ -65,13 +93,8 @@ def _dropdown_findings(archive: ZipFile, part: str) -> Iterator[str]:
         for row, wanted in _CHOICE_ROWS:
             address = input_order.ENTRIES[f'{column}{row}']
             candidates = [rule for cells, rule in rules if address in cells]
-            if len(candidates) == 1:
-                rule = candidates[0]
-                literal = rule.findtext(q('formula1'), '')
-                choices = literal[1:-1].split(',') if literal.startswith('"') and literal.endswith('"') else []
-                if (rule.get('type') == 'list' and rule.get('showDropDown') not in ('true', '1')
-                        and len(choices) == len(wanted) and set(choices) == set(wanted)):
-                    continue
+            if len(candidates) == 1 and _offers(candidates[0], row, wanted):
+                continue
             yield f'Plan Inputs!{address} must offer all choices: {", ".join(wanted)}.'
 
 
@@ -93,7 +116,7 @@ def verify_layout(path: Path) -> None:
     """Reject fixed Missouri slots, legacy sheet banks and divergent input relays."""
     with ZipFile(path) as archive:
         parts = sheet_parts(archive)
-        required = {'Plan Inputs', 'Inputs', 'Trial_Inputs'}
+        required = {'Plan Inputs', 'Inputs', 'Trial_Inputs', 'Tax_Tables'}
         if missing := required - parts.keys():
             raise ValueError(f'Missing shared editor sheets: {", ".join(sorted(missing))}.')
         findings = list(_dropdown_findings(archive, parts['Plan Inputs']))
@@ -105,6 +128,7 @@ def verify_layout(path: Path) -> None:
         if count:
             findings.append(f'Workbook contains a prepared Missouri worksheet bank ({count} tabs).')
     with Workbook(path) as book:
+        findings.extend(_state_table_findings(book))
         findings.extend(_route_findings(book))
     if findings:
         raise ValueError('\n'.join(findings))

@@ -21,9 +21,23 @@ from .owned_brokerage import BrokerageOwnership, BrokeragePosting, BrokerageSale
 from .scenario import Scenario, YearSnapshot, is_joint_plan_survivor
 from roth_contributions import annual_limits, reduced_limit
 
+from .shared_state_quote import SharedStateQuote
+from .state_quote import SharedHousehold
 from .tax import TaxInputs, TaxResult, TaxTables, YearTax
 
 SHORTFALL = 0.01
+
+
+def roth_layer_draws(draw: float, access: tuple[float, ...]) -> tuple[float, ...]:
+    """Split a Roth draw across the access layers in order, as Roth_Access!U:X does.
+
+    A layer pays its whole access once the draw covers the access through it, the same
+    breakpoint rule the funding draws use. Subtracting the earlier layers from the draw
+    can fall an ulp short and leave a residue that compounds to the end of the plan.
+    """
+    through = tuple(accumulate(access))
+    return tuple(limit if draw >= covered else min(limit, max(0, draw - used))
+                 for limit, used, covered in zip(access, (0,) + through, through))
 
 
 @dataclass(slots=True)
@@ -95,6 +109,7 @@ class Period:
     savings_share: float
     rmd_divisor: float
     sepp_window: bool
+    primary_wages: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -303,7 +318,7 @@ class AnnualModel:
             i[35] * p['G'] if working else 0,
             (limit + (catchup if age >= 50 else 0),
              limit + (catchup if spouse_age >= 50 else 0) if has_spouse else 0), roth_phaseout,
-            i[91] if has_spouse else 1, divisor, sepp,
+            i[91] if has_spouse else 1, divisor, sepp, p['BT'],
         )
 
     def _surcharge(self, state, period):
@@ -445,6 +460,10 @@ class AnnualModel:
             investment_interest=interest, tax_exempt_interest=p.exempt, social_security=p.social_security,
             hsa_contribution=ca_addback, payroll_tax=payroll, sdi=sdi,
             opening_federal_loss=state.federal_loss, opening_ca_loss=state.ca_loss,
+            household=SharedHousehold(
+                wages=p.wages, primary_wages=p.primary_wages, deferral=deferral, hsa_contribution=hsa,
+                other_income=p.other_income, account_owner=self.owner + 1, marketplace=p.aca,
+            ) if isinstance(p.year_tax.state, SharedStateQuote) else None,
         )
         opening_payable = amount(state.payable)
         opening_taxable = state.taxable
@@ -523,8 +542,7 @@ class AnnualModel:
             state.traditional = max(0, state.traditional + deferral + match - draws[1]
                                     - funding.conversion) * (1 + rates[1])
         state.hsa = max(0, state.hsa + hsa - hsa_paid) * (1 + rates[3])
-        paid_roth = tuple(min(limit, max(0, draws[2] - used))
-                          for limit, used in zip(access, accumulate((0,) + access)))
+        paid_roth = roth_layer_draws(draws[2], access)
         primary = roth_savings * p.savings_share
         saved = primary, roth_savings - primary
         converted = (funding.conversion, 0) if self.owner == 0 else (0, funding.conversion)
@@ -596,6 +614,8 @@ class AnnualModel:
                 checks['Projection'].update(J=deferral, K=hsa, L=employer)
             if funding.state_income is not None:
                 checks['Projection']['AS'], checks['Projection']['AT'] = funding.state_income
+            if isinstance(p.year_tax.state, SharedStateQuote):
+                checks['Projection'].update(CC=tax.california_agi, CD=tax.california_exemption_credit)
             if ownership is not None:
                 for values in checks.values():
                     for key, value in values.items():

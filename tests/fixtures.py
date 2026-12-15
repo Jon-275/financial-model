@@ -7,6 +7,29 @@ The only inputs supplied to the test runner are model scenario and tax assumptio
 import json
 from pathlib import Path
 
+import state_tax_table
+
+
+def no_state_tax() -> dict[str, float]:
+    """Zero every state's income tax rates (brackets and surtax) in the shared state tax table on Tax_Tables.
+
+    Payroll rates stay as published: the payroll cases check them.
+
+    A literal table rate becomes 0. A California rate links to its published cell, so that cell becomes 0.
+    """
+    cells: dict[str, float] = {}
+    numbers = state_tax_table.row_numbers()
+    for row in state_tax_table.rows():
+        if not (row.name.startswith('Bracket rate') or row.name == 'Surtax rate'):
+            continue
+        for state, column in state_tax_table.STATE_COLUMNS.items():
+            value = row.value(state)
+            if isinstance(value, str) and value.startswith('='):
+                cells[value.removeprefix('=').replace('$', '')] = 0
+            elif value:
+                cells[f'{column}{numbers[row.name]}'] = 0
+    return cells
+
 
 COMMON = {
     "Inputs": {
@@ -21,7 +44,8 @@ COMMON = {
     "Asset_Allocation": {f"{col}{r}": 0 for col in "BCDE" for r in range(6, 11)},
     "Tax_Tables": {
         **{f"B{r}": 0.2 for r in (*range(6, 13), 17, 18, 19)},
-        **{f"B{r}": 0 for r in (*range(30, 39), 23, 24, 44, 46, 50, 52, 53, 74, 83, 84)},
+        **{f"B{r}": 0 for r in (23, 24, 44, 46, 50, 52, 53, 74, 83, 84)},
+        **no_state_tax(),
     },
 }
 
@@ -163,7 +187,7 @@ CASES = [
     case("scenario_selector_uses_active_cash_controls", {
         **{"E" + address[1:]: value for address, value in COMMON["Inputs"].items() if address.startswith("D")},
         "B4": 2, "E10": 56, "E12": 10000, "E36": 10000, "E52": 30000, "E86": .5,
-    }, checks=(out("Inputs!B86", .5), *by_age(55, O=30000, AV=8000, BB=7000, Z=0), survives("YES"))),
+    }, checks=(out("Inputs!B86", .5), *by_age(55, O=30000, AT=0, AV=8000, BB=7000, Z=0), survives("YES"))),
 ]
 
 

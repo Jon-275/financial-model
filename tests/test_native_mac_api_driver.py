@@ -22,6 +22,7 @@ class MemoryExcel(driver.MacExcel):
         self.runs = 0
         self.failure = ''
         self.closed = False
+        self.working: Path | None = None
 
     def pid(self) -> str | None:
         """Return the simulated host identity."""
@@ -37,7 +38,9 @@ class MemoryExcel(driver.MacExcel):
 
     def call(self, action: str, workbook: Path, expected_identity: str = '') -> str:
         """Refuse alternate paths and write only the emulated session workbook."""
-        assert workbook == self.directory / driver.SESSION
+        assert workbook.name == driver.SESSION and workbook.parent.parent == driver.EXCEL_DOCUMENTS / driver.RUNS
+        assert self.working in (None, workbook)
+        self.working = workbook
         self.actions.append(action)
         if action == 'open':
             assert digest(workbook) == expected_identity
@@ -93,6 +96,7 @@ class MacDriverTests(unittest.TestCase):
                      driver.PROOF, driver.BANK):
             (self.source / name).write_text(name, encoding='ascii')
         self.destination = self.root / 'output'
+        self.enterContext(patch.object(driver, 'EXCEL_DOCUMENTS', self.root / 'excel'))
         self.fixture = self.enterContext(patch.object(driver, 'full_scale_fixture', return_value={'pairs': 1000}))
         self.reference = self.enterContext(patch.object(driver, 'reference_file'))
         self.proof_package = self.enterContext(patch.object(driver, 'verify_candidate'))
@@ -147,6 +151,9 @@ class MacDriverTests(unittest.TestCase):
                     self.assertEqual(read_json(directory / f'save-{label}.json')['capture_sha256'], preceding)
                     self.assertEqual(read_json(directory / f'{prefix}-{label}.json')['capture_sha256'], preceding)
                 self.assertEqual(digest(directory / candidate), digest(self.source / candidate))
+                self.assertFalse((directory / driver.SESSION).exists())
+                self.assertIsNotNone(excel.working)
+                self.assertFalse(excel.working.parent.exists())
         self.control_package.assert_called_once_with(self.source)
         self.proof_package.assert_called_once_with(self.source)
         self.assertEqual((self.control_replay.call_count, self.proof_replay.call_count), (4, 4))
@@ -189,7 +196,8 @@ class MacDriverTests(unittest.TestCase):
         def replay_then_change(directory: Path, capture: Path, raw: dict, **context: object) -> dict:
             """Simulate a separate edit after the first completed evidence check."""
             record = self.reconcile(directory, capture, raw, **context)
-            (directory / driver.SESSION).write_text('different saved workbook', encoding='ascii')
+            assert excel.working is not None
+            excel.working.write_text('different saved workbook', encoding='ascii')
             return record
 
         self.proof_replay.side_effect = replay_then_change
@@ -197,6 +205,32 @@ class MacDriverTests(unittest.TestCase):
             self.execute(excel)
         self.assertEqual(excel.runs, 1)
         self.assertNotIn('close', excel.actions)
+
+    def test_excel_opens_only_a_copy_inside_its_own_container(self) -> None:
+        """Each session gets a new folder in Excel's Documents, so Excel never asks for file access."""
+        first, second = (driver.excel_working_copy(driver.SESSION) for _ in range(2))
+        runs = (self.root / 'excel' / driver.RUNS).resolve()
+        self.assertEqual((first.parent.parent, second.parent.parent), (runs, runs))
+        self.assertNotEqual(first.parent, second.parent)
+        self.assertEqual(first.name, driver.SESSION)
+
+    def test_a_failed_session_keeps_its_working_copy(self) -> None:
+        """Only a completed session removes its folder; a failure leaves the workbook to inspect."""
+        excel = MemoryExcel(self.destination, 'funding-proof')
+        excel.failure = 'save'
+        with self.assertRaises(ValueError):
+            self.execute(excel)
+        self.assertIsNotNone(excel.working)
+        self.assertTrue(excel.working.is_file())
+
+    def test_discard_refuses_a_folder_the_harness_did_not_make(self) -> None:
+        """Removal is limited to harness session folders inside Excel's container."""
+        outside = self.root / 'session-elsewhere'
+        outside.mkdir()
+        (outside / driver.SESSION).write_text('keep', encoding='ascii')
+        with self.assertRaisesRegex(ValueError, 'harness session folder'):
+            driver.discard_working_copy(outside / driver.SESSION)
+        self.assertTrue((outside / driver.SESSION).is_file())
 
     def test_handoff_refuses_a_different_process_after_close(self) -> None:
         """Leave the replacement process alone and preserve all verified files."""

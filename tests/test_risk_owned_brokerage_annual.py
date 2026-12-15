@@ -4,7 +4,6 @@ from collections.abc import Iterator
 from dataclasses import replace
 from decimal import Decimal, localcontext
 from fractions import Fraction
-from pathlib import Path
 from sys import float_info
 from unittest import TestCase
 
@@ -19,6 +18,7 @@ from risk_engine.scenario import Allocation, Scenario, YearSnapshot
 from risk_engine.tax import TaxInputs
 from state_policy import TEXAS_POLICY
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 D = Decimal
@@ -29,7 +29,7 @@ ZERO = ((0., 0., 0., 0.),) * 2
 
 def scenario() -> Scenario:
     """Build two fictional years through the normal shared annual input type."""
-    with Workbook(Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm') as book:
+    with Workbook(fresh_risk_workbook()) as book:
         tax = {cell.coordinate: cell.value for row in book['Tax_Tables'].iter_rows() for cell in row
                if type(cell.value) in (int, float)}
     inputs = BASE_SCENARIO | {

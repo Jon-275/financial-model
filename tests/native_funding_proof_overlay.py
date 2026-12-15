@@ -10,7 +10,9 @@ from desktop_benchmark import digest
 from desktop_evidence import vba_identity
 from desktop_guarded_calculation import overlay as guarded_overlay
 from desktop_stage_profile import RUNNER, VBA_PART
-from native_funding_proof_package import prepare_package, verify_package
+from native_funding_proof_package import (BREAKPOINT_BANK, FORMULA_BANDS, QUOTE_LAST, RESULT_COLUMN, RESULT_INDEX,
+                                          prepare_package, verify_package)
+from native_funding_witness_formulas import FIRST_YEAR, LAST_YEAR
 from pyopenvba import ExcelFile
 from vba_declarations import audit_vba_declarations
 
@@ -23,14 +25,16 @@ Private mProofInconclusive As Long, mProofGrid As Long, mProofBlank As Long, mPr
 Private mProofSelectorSkips As Long
 '''
 
-PROCEDURES = '''
+BANDS = ', '.join(f'"{first}{FIRST_YEAR}:{last}{LAST_YEAR}"' for first, last in FORMULA_BANDS)
+
+PROCEDURES = f'''
 Private Sub ValidateFundingProofBank(ByVal book As Workbook)
     Dim proof As Worksheet, band As Variant, formulas As Variant
     mFundingProofReady = False
     mProofAttempts = 0: mProofRows = 0: mProofRejected = 0: mProofFindings = 0
     mProofInconclusive = 0: mProofGrid = 0: mProofBlank = 0: mProofMalformed = 0: mProofSelectorSkips = 0
     Set proof = book.Worksheets("Trial_Checks")
-    For Each band In Array("BA6:BD130", "BG6:CB130", "CD6:CP130")
+    For Each band In Array({BANDS})
         formulas = proof.Range(CStr(band)).HasFormula
         If VarType(formulas) <> vbBoolean Then RaiseRunError "The test funding proof bank has missing formulas."
         If Not CBool(formulas) Then RaiseRunError "The test funding proof bank has missing formulas."
@@ -71,10 +75,10 @@ Private Function FundingProofFinding(ByVal book As Workbook, ByVal code As Long)
     With proof
         .Range("BA6:BC" & lastRow).Calculate
         .Range("BD6:BG" & lastRow).Calculate
-        .Range("CM6:CO" & lastRow).Calculate
-        .Range("BH6:CL" & lastRow).Calculate
-        .Range("CP6:CP" & lastRow).Calculate
-        observed = .Range("BA6:CP" & lastRow).Value2
+        .Range("{BREAKPOINT_BANK[0]}6:{BREAKPOINT_BANK[1]}" & lastRow).Calculate
+        .Range("BH6:{QUOTE_LAST}" & lastRow).Calculate
+        .Range("{RESULT_COLUMN}6:{RESULT_COLUMN}" & lastRow).Calculate
+        observed = .Range("BA6:{RESULT_COLUMN}" & lastRow).Value2
     End With
     If Not FundingProofTrialMatches(book, code) Then
         mProofSelectorSkips = mProofSelectorSkips + 1
@@ -82,7 +86,7 @@ Private Function FundingProofFinding(ByVal book As Workbook, ByVal code As Long)
     End If
     For year = 1 To UBound(observed, 1)
         mProofRows = mProofRows + 1
-        disposition = observed(year, 42) ' CP
+        disposition = observed(year, {RESULT_INDEX}) ' {RESULT_COLUMN}
         If IsEmpty(disposition) Then
             mProofBlank = mProofBlank + 1
         ElseIf VarType(disposition) <> vbString Then
@@ -117,7 +121,7 @@ End Function
 '''
 
 
-CANARY_PROCEDURES = '''
+CANARY_PROCEDURES = f'''
 Private Function ReadProofWithStaleClaim(ByVal proof As Worksheet, ByVal lastRow As Long) As Variant
     Dim claim As Range, priorFormula As String, shield As Variant, protectedForTest As Boolean, written As Boolean
     Dim failure As Long, failureText As String, protectionError As String, cleanupFailure As Long
@@ -129,10 +133,10 @@ Private Function ReadProofWithStaleClaim(ByVal proof As Worksheet, ByVal lastRow
     claim.Value2 = 3991289.26141221
     written = True
     proof.Range("BD6:BG" & lastRow).Calculate
-    proof.Range("CM6:CO" & lastRow).Calculate
-    proof.Range("BH6:CL" & lastRow).Calculate
-    proof.Range("CP6:CP" & lastRow).Calculate
-    ReadProofWithStaleClaim = proof.Range("BA6:CP" & lastRow).Value2
+    proof.Range("{BREAKPOINT_BANK[0]}6:{BREAKPOINT_BANK[1]}" & lastRow).Calculate
+    proof.Range("BH6:{QUOTE_LAST}" & lastRow).Calculate
+    proof.Range("{RESULT_COLUMN}6:{RESULT_COLUMN}" & lastRow).Calculate
+    ReadProofWithStaleClaim = proof.Range("BA6:{RESULT_COLUMN}" & lastRow).Value2
     GoTo CleanupClaim
 TestError:
     failure = Err.Number

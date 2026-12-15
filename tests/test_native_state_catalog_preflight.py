@@ -11,6 +11,7 @@ from openpyxl import Workbook
 from package_macro import SOURCE, _runner_source, package_macro
 import state_catalog
 from state_policy_runner import state_policy_runner_source
+from state_policy import CALIFORNIA_POLICY_V1, runner_for
 
 
 class StateCatalogPreflightTests(unittest.TestCase):
@@ -20,22 +21,23 @@ class StateCatalogPreflightTests(unittest.TestCase):
         self.assertEqual(code, _runner_source(False, None, state_catalog_preflight=True))
         self.assertIn(f'STATE_NATIVE_SCHEMA As String = "{state_catalog.NATIVE_SCHEMA}"', code)
         self.assertIn(f'FILING_NATIVE_CONTEXT As String = "{state_catalog.NATIVE_CONTEXT}"', code)
-        self.assertIn('STATE_TEXAS_JURISDICTION As String = "TX"', code)
-        self.assertIn('STATE_CATALOG_COUNT As Long = 3', code)
-        self.assertIn('"tstate-policy-catalog-v1|n3.00000000000000E+00|'
-                      'tCA|tca-individual-v1|tFL|tfl-individual-v1|tTX|ttx-individual-v1|"', code)
+        self.assertNotIn('STATE_TEXAS_JURISDICTION', code)
+        self.assertIn('STATE_CATALOG_COUNT As Long = 6', code)
+        self.assertIn('STATE_CATALOG_HEAD As String = "tstate-policy-catalog-table-v1|n6.00000000000000E+00|"', code)
         policy = code.split('Private Function ReadWorkbookStatePolicy', 1)[1].split('End Function', 1)[0]
         self.assertIn('RequireStateCatalog tables', policy)
-        self.assertIn('If .HasFormula Then RaiseRunError "Choose CA, FL or TX as a literal state on Inputs."', policy)
-        self.assertIn('Not SameStateText(jurisdiction, STATE_TEXAS_JURISDICTION)', policy)
+        self.assertIn('If .HasFormula Then RaiseRunError "Choose a state listed on Tax_Tables row 282 as a literal '
+                      'state on Inputs."', policy)
+        self.assertIn('If Not TableState(tables, jurisdiction) Then', policy)
         checks = code.split('Private Sub RequireStateCatalog', 1)[1].split('End Sub', 1)[0]
         for address in ('A270', 'B270', 'A271', 'A272', 'B272'):
             self.assertIn(f'RequireStateLiteral tables.Range("{address}")', checks)
         self.assertIn('With tables.Range("B271")', checks)
         self.assertIn('.HasFormula Or Not IsNumericInput(.Value2)', checks)
         self.assertIn('CDbl(.Value2) <> STATE_CATALOG_COUNT', checks)
+        self.assertIn('RequireText tables.Range("B272").Value2, states, STATE_CATALOG_ERROR', checks)
         self.assertIn('If Not SameStateText(jurisdiction, STATE_JURISDICTION) Then', code)
-        self.assertEqual(code.count('StateCatalogSuffix(jurisdiction)'), 2)
+        self.assertEqual(code.count('StateCatalogSuffix(book.Worksheets("Tax_Tables"), jurisdiction)'), 2)
         run = code.split('Public Sub RunMarketRisk()', 1)[1].split('RunFailed:', 1)[0]
         self.assertLess(run.index('ReadWorkbookStatePolicy(book)'), run.index('Application.Calculation = xlCalculationManual'))
         self.assertLess(run.index('RequireStatePolicyContext book, jurisdiction, context'),
@@ -46,16 +48,24 @@ class StateCatalogPreflightTests(unittest.TestCase):
     def test_all_earlier_runner_sources_are_byte_for_byte_unchanged(self) -> None:
         """Pin the five generated sources from before the catalog was added."""
         for mode, expected in (
-            (None, 'b15cf5808d1ee1bd10509d5bc63e87512cf878a115faa9b0896a8b5bc55ef03f'),
-            ('state_policy_preflight', '2e5cffd0aa7434c7d57dcb05ac0534d87d20119a8e0aca07ff1485c9b5abe27a'),
-            ('filing_candidate', '81374ab21f28a096eccb6bf6b0dd31c7b3bec67f747d9793f6a6b2a051c3c98f'),
-            ('multi_state_preflight', 'ff1496be0e8ac5a6a3597c7bb6cbdd03b33d56befff9f28c44a44d2438b005ef'),
-            ('state_filing_preflight', '115333311da0dea6b22b28e03da3aa8a28fa6c1da6e92449ef815de742e51292'),
+            (None, '2bc80997e1673cfb399ba93ed6197ed1997490e1705619a54a5c1afba0c7bfbf'),
+            ('state_policy_preflight', '38f352a4dfd467a63fc71541299005ad84de39b5e19fd7bf059232446855f9ea'),
+            ('filing_candidate', 'a5b9189ce507a3e4447c139963a9bc4252391c15dbedf6ab0dd6c1c3fec14448'),
+            ('multi_state_preflight', '79777fa5972bb8cdcce6dd85d88c925689aa28288349e5854bcd7096594eaaaf'),
+            ('state_filing_preflight', 'e1d84def9338147acc4af7ac283168dba6cfb43f2652634392a9810db1afa8f3'),
         ):
             with self.subTest(mode=mode):
                 args = {} if mode in (None, 'state_policy_preflight') else {mode: True}
                 code = _runner_source(mode == 'state_policy_preflight', None, **args)
-                self.assertEqual(sha256(code.encode('ascii')).hexdigest(), expected)
+                # Pinned when California was ca-individual-v1; only that literal has moved since. The multi-state
+                # sources now keep the placeholder funding refresh rows; packaging fits them to the workbook's bank.
+                # The state step columns widened the per-year solver range from A:AO to A:AR, and the year's state
+                # amounts made it A:AS after a CC:CD calculation, with a blank check of CD in inactive years.
+                # ComparePaths then ranked ending balances in whole cents (EndingCents).
+                # A primary capture then rechecked its unpaid chain (UnpaidChainAgree), and each later year
+                # ended with a projection and checks calculation after its final cash calculation.
+                # Ranked funding paths then checked the unpaid chain and their outstanding tax and spending too.
+                self.assertEqual(sha256(runner_for(code, CALIFORNIA_POLICY_V1).encode('ascii')).hexdigest(), expected)
 
     def test_package_requires_dedicated_flag_and_raw_pairing(self) -> None:
         """Keep v6 out of older routes and validate v6 raw formulas before creating output."""

@@ -31,11 +31,11 @@ class NativeFundingWitnessFormulaTests(unittest.TestCase):
         generated = witness_formulas(rows)
         for row in rows:
             with self.subTest(row=row):
-                self.assertIn(f'$AM{row}', generated[f'H{row}'])
-                self.assertIn(f'$AN{row}', generated[f'I{row}'])
-                self.assertIn(f'$AO{row}', generated[f'I{row}'])
-                self.assertIn(f'Trial_Cash_Flow!$H{row}', generated[f'AN{row}'])
-                self.assertIn(f'Trial_Cash_Flow!$I{row}', generated[f'AO{row}'])
+                self.assertIn(f'$AP{row}', generated[f'H{row}'])
+                self.assertIn(f'$AQ{row}', generated[f'I{row}'])
+                self.assertIn(f'$AR{row}', generated[f'I{row}'])
+                self.assertIn(f'Trial_Cash_Flow!$H{row}', generated[f'AQ{row}'])
+                self.assertIn(f'Trial_Cash_Flow!$I{row}', generated[f'AR{row}'])
                 self.assertIn(f'{row}-4<=Trial_Inputs!$B$70', generated[f'D{row}'])
                 self.assertEqual(generated[f'G{row}'], f'=IF(ISNUMBER($D{row}),$C{row},"")')
                 self.assertNotIn('ROW()', generated[f'Z{row}'])
@@ -73,7 +73,7 @@ class NativeFundingWitnessFormulaTests(unittest.TestCase):
         self.assertIn('$B126<=Trial_Cash_Flow!$K126', draw)
         self.assertIn('$B126-($B126-0.01)>0.005', draw)
         self.assertIn('$B126-0.01', draw)
-        report = generated['AP126']
+        report = generated['AS126']
         self.assertIn('EXACT($A126,"Unfunded"),"grid-required"', report)
         self.assertIn('ISNUMBER($D126),ISNUMBER($Z126),$Z126>0.005', report)
         self.assertIn('"earlier-feasible","inconclusive"', report)

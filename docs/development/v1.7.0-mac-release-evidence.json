@@ -1,0 +1,599 @@
+{
+  "candidate_sha256": "046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495",
+  "cases": [
+    {
+      "evidence": {
+        "artifact_sha256": {
+          "before.txt": "5588455056f6f3a0a65f6732f596eeb5c64fe7ede197f6e3f0978a5972f33419",
+          "financial-audit.txt": "7bb27d73c659b131b3fd6a49558b99f67486c1a83a86e57fbb30a984e3d4be3d",
+          "first.xlsm": "8c9a0a6a8234133d80e56b50699ec756cf71fada5caba3e010484c9a265d11a1",
+          "input.xlsm": "c91f3b5da02958559a6e0fa9c208e218eed5b440077307cef3dc64c16543d78a",
+          "native.json": "2c3e5c413df97e61200bef59463c3c975240b64193add8e3fc722778ae86b107",
+          "reopened.txt": "5588455056f6f3a0a65f6732f596eeb5c64fe7ede197f6e3f0978a5972f33419",
+          "reopened.xlsm": "1484b2d1fa609a6ee51e82c96559ad0a5a276759ff141ad72e2fb36a7249367d",
+          "stale.xlsm": "bf60d1a33ebc8a170497ec6001f40a04738f3006740695b38e0d82cd01d5fe2a"
+        },
+        "candidate_sha256": "046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495",
+        "case": "ca-single",
+        "excel_build": "16.115.26112915",
+        "independent": {
+          "base_compared_fields": 4128,
+          "base_years": 43,
+          "compared_fields": 588054,
+          "inflation_tape_sha256": "49be3abfdb5d20f195586583c975a15a74b5a038ef171fa845e9ae76cf27d5cd",
+          "outcomes": 2033,
+          "pairs": 1000,
+          "profile": "Single",
+          "ranked_histories": 3,
+          "return_tape_sha256": "7f06a4e6d7542d61512d30dbbb2b184689ec5411f1db1db6c8ddc09836e56db9",
+          "seed": 2026,
+          "state": "CA"
+        },
+        "outcomes": 2033,
+        "pairs": 1000,
+        "ranked_ids": [
+          268,
+          908,
+          131
+        ],
+        "seconds": 5085.075207334012,
+        "seed": 2026,
+        "slot": 3,
+        "spec_sha256": "5c8462a0c9c34b28f3062d7787c7335ddc10ab06e14698125762b8d67a579082",
+        "stresses": 33
+      },
+      "evidence_json_sha256": "d9cb6a32f021d22906bc734f39e13efd392ffb1be90ee5d49d42032363620122",
+      "flexible_paths": {
+        "total": 591,
+        "verified": 591
+      },
+      "summary_observation": "First shortfall at age 90 (2054).\nRisk results are current."
+    },
+    {
+      "evidence": {
+        "artifact_sha256": {
+          "before.txt": "b0c1178edd485614c8c58daae46f0ecca5d5f22ec4eead315724ee2c0110ee8c",
+          "financial-audit.txt": "274f524d8a449d975d17caa9ca3ca591af58a01dac14208df5e027d0fb229a97",
+          "first.xlsm": "dd188788f53291cfbcaec690323f8cfe040cce245505207f918ada2f7641974a",
+          "input.xlsm": "5a1b5d5f5ed79bad098becc31eece90203e13f3635204ab615dfdc21c39daf97",
+          "native.json": "e7eefd1850395332a37cf435e8170ca4521ae34376258a4fea2d8535356a5c46",
+          "reopened.txt": "b0c1178edd485614c8c58daae46f0ecca5d5f22ec4eead315724ee2c0110ee8c",
+          "reopened.xlsm": "6c7328e8e3c169bb0565b2c259be9344eb05ea48ca19f3fada2db79adb6d2377",
+          "stale.xlsm": "a00da81f79b3209eb8ac9dd3b20574726174c16886eb3353512dfbc3f3179386"
+        },
+        "candidate_sha256": "046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495",
+        "case": "ca-joint",
+        "excel_build": "16.115.26112915",
+        "independent": {
+          "base_compared_fields": 4128,
+          "base_years": 43,
+          "compared_fields": 588054,
+          "inflation_tape_sha256": "49be3abfdb5d20f195586583c975a15a74b5a038ef171fa845e9ae76cf27d5cd",
+          "outcomes": 2033,
+          "pairs": 1000,
+          "profile": "Joint",
+          "ranked_histories": 3,
+          "return_tape_sha256": "7f06a4e6d7542d61512d30dbbb2b184689ec5411f1db1db6c8ddc09836e56db9",
+          "seed": 2026,
+          "state": "CA"
+        },
+        "outcomes": 2033,
+        "pairs": 1000,
+        "ranked_ids": [
+          980,
+          908,
+          896
+        ],
+        "seconds": 1077.677136000013,
+        "seed": 2026,
+        "slot": 3,
+        "spec_sha256": "5c8462a0c9c34b28f3062d7787c7335ddc10ab06e14698125762b8d67a579082",
+        "stresses": 33
+      },
+      "evidence_json_sha256": "44b7c1a10d9bebbe72f51efea522d9d2d1b2444c801dbacd2978eda8a33eed8c",
+      "flexible_paths": {
+        "total": 593,
+        "verified": 593
+      },
+      "summary_observation": "First shortfall at age 90 (2054).\nRisk results are current."
+    },
+    {
+      "evidence": {
+        "artifact_sha256": {
+          "before.txt": "370da4b5004eccf4ae2d409b83bf8a57ea0c207a034778f9d6450925439a6010",
+          "financial-audit.txt": "603d2e018e2cbe38a429734d6085af4459f026f5e2f4380f49db28534a13d91c",
+          "first.xlsm": "3399bcfc40d567fbe4669a47f464047f3eab1e91de79f72a4536bfc61a36a4d7",
+          "input.xlsm": "c67e653c33c518ae80bebdea6ddc089d2f3e3ccc6e99b80e7ace4603ba17d1a0",
+          "native.json": "f56f7995a538e05aedbb5535531b254272be81737e7dad319dbf7abde5dfc8e9",
+          "reopened.txt": "370da4b5004eccf4ae2d409b83bf8a57ea0c207a034778f9d6450925439a6010",
+          "reopened.xlsm": "947c79093ae773ce0b35e9f08ec20f62ae0fc3a5662574ca67739fb75e2efe05",
+          "stale.xlsm": "08477efae5c76a5becd42b78ee416cf611e63c947c30037ab22ffe02130a4711"
+        },
+        "candidate_sha256": "046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495",
+        "case": "fl-single",
+        "excel_build": "16.115.26112915",
+        "independent": {
+          "base_compared_fields": 4128,
+          "base_years": 43,
+          "compared_fields": 588054,
+          "inflation_tape_sha256": "49be3abfdb5d20f195586583c975a15a74b5a038ef171fa845e9ae76cf27d5cd",
+          "outcomes": 2033,
+          "pairs": 1000,
+          "profile": "Single",
+          "ranked_histories": 3,
+          "return_tape_sha256": "7f06a4e6d7542d61512d30dbbb2b184689ec5411f1db1db6c8ddc09836e56db9",
+          "seed": 2026,
+          "state": "FL"
+        },
+        "outcomes": 2033,
+        "pairs": 1000,
+        "ranked_ids": [
+          271,
+          546,
+          729
+        ],
+        "seconds": 1106.8089615000063,
+        "seed": 2026,
+        "slot": 3,
+        "spec_sha256": "5c8462a0c9c34b28f3062d7787c7335ddc10ab06e14698125762b8d67a579082",
+        "stresses": 33
+      },
+      "evidence_json_sha256": "b8eea3511347945836e495b3ffb8146e0bb747e39727f5e18d6fdc413a2d303a",
+      "flexible_paths": {
+        "total": 597,
+        "verified": 597
+      },
+      "summary_observation": "First shortfall at age 92 (2056).\nRisk results are current."
+    },
+    {
+      "evidence": {
+        "artifact_sha256": {
+          "before.txt": "76748ebabfc6cae4b46e7a5b2ec4866982479fbee1e76257ec62d9a679805efe",
+          "financial-audit.txt": "b89155857bb3987356400e80efedc2f59392a1e2266b353109c2627b5a9e7ce8",
+          "first.xlsm": "09b650d3d0cf87c649740b9999d6a5b70181c138eb4f92953e2525886cec3f55",
+          "input.xlsm": "4e4e826fca6ca612768165b505896059efdcddbe92f94d4dbfc9aa6838518315",
+          "native.json": "f6a5e742919802d6a46292c29e0186317557efbc21ba2dfd8341ac34c2805631",
+          "reopened.txt": "76748ebabfc6cae4b46e7a5b2ec4866982479fbee1e76257ec62d9a679805efe",
+          "reopened.xlsm": "396a7cc32534a47c77e05f74f8f8ecbae26b52eb55cd16ac71077b3df856b649",
+          "stale.xlsm": "771207d0c1169d28d33bd2a1fd3a697e69e0f0049ccd9f8b0e04c599cd5719eb"
+        },
+        "candidate_sha256": "046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495",
+        "case": "fl-joint",
+        "excel_build": "16.115.26112915",
+        "independent": {
+          "base_compared_fields": 4128,
+          "base_years": 43,
+          "compared_fields": 588054,
+          "inflation_tape_sha256": "49be3abfdb5d20f195586583c975a15a74b5a038ef171fa845e9ae76cf27d5cd",
+          "outcomes": 2033,
+          "pairs": 1000,
+          "profile": "Joint",
+          "ranked_histories": 3,
+          "return_tape_sha256": "7f06a4e6d7542d61512d30dbbb2b184689ec5411f1db1db6c8ddc09836e56db9",
+          "seed": 2026,
+          "state": "FL"
+        },
+        "outcomes": 2033,
+        "pairs": 1000,
+        "ranked_ids": [
+          712,
+          908,
+          903
+        ],
+        "seconds": 1092.2971746660187,
+        "seed": 2026,
+        "slot": 3,
+        "spec_sha256": "5c8462a0c9c34b28f3062d7787c7335ddc10ab06e14698125762b8d67a579082",
+        "stresses": 33
+      },
+      "evidence_json_sha256": "1b317795705da660f92850aff62611728e9eb1e973a3f8fac46711d77fa9d2f5",
+      "flexible_paths": {
+        "total": 601,
+        "verified": 601
+      },
+      "summary_observation": "First shortfall at age 91 (2055).\nRisk results are current."
+    },
+    {
+      "evidence": {
+        "artifact_sha256": {
+          "before.txt": "450057bd1053bc1c4a273ca85ec628eda30258d1d963a593c6d22eb8b1a1f4bc",
+          "financial-audit.txt": "3645e0dbc76c07478df6fc74cbf4d599acb146381c87ebf52e3745cceecaa723",
+          "first.xlsm": "73ee968c92648750f4b6f962dfee16efb136fd01ef4a6a3204543224044bff02",
+          "input.xlsm": "8e050c53906a8973d2dd4a2abf6b613bdf6108e9314d0902d8f6eb8d9c47d537",
+          "native.json": "1848577c5051b6596abe39730f78d0ed564db02814da7919b1b1c8c555556c62",
+          "reopened.txt": "450057bd1053bc1c4a273ca85ec628eda30258d1d963a593c6d22eb8b1a1f4bc",
+          "reopened.xlsm": "7d1f199a9ec448ae3ada19e28c7bfa5201bb28b2c8f9e23a9d3c74dd2bcf9649",
+          "stale.xlsm": "5c09a417246088be7d495b1ac1650867683d958c7b1b3e37b42fad551a98abed"
+        },
+        "candidate_sha256": "046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495",
+        "case": "tx-single",
+        "excel_build": "16.115.26112915",
+        "independent": {
+          "base_compared_fields": 4128,
+          "base_years": 43,
+          "compared_fields": 588054,
+          "inflation_tape_sha256": "49be3abfdb5d20f195586583c975a15a74b5a038ef171fa845e9ae76cf27d5cd",
+          "outcomes": 2033,
+          "pairs": 1000,
+          "profile": "Single",
+          "ranked_histories": 3,
+          "return_tape_sha256": "7f06a4e6d7542d61512d30dbbb2b184689ec5411f1db1db6c8ddc09836e56db9",
+          "seed": 2026,
+          "state": "TX"
+        },
+        "outcomes": 2033,
+        "pairs": 1000,
+        "ranked_ids": [
+          271,
+          546,
+          729
+        ],
+        "seconds": 1071.372246666986,
+        "seed": 2026,
+        "slot": 3,
+        "spec_sha256": "5c8462a0c9c34b28f3062d7787c7335ddc10ab06e14698125762b8d67a579082",
+        "stresses": 33
+      },
+      "evidence_json_sha256": "b0c72893120e87ed60117c5e40d07c4bd17a43af15666ced35b626a8f0221f22",
+      "flexible_paths": {
+        "total": 597,
+        "verified": 597
+      },
+      "summary_observation": "First shortfall at age 92 (2056).\nRisk results are current."
+    },
+    {
+      "evidence": {
+        "artifact_sha256": {
+          "before.txt": "9c3b6c662821ac911b21867fb51973341d8d951457ac2f4b45189d5c843709bd",
+          "financial-audit.txt": "10c215d28ad5d963092a3204065e86ca8fcd978d9951fcde0704f194d25518d4",
+          "first.xlsm": "ee92f5f7922aa4354bf7dc514097b7e9734e9349437ffc89fdc6ef216d426a3d",
+          "input.xlsm": "709eac35aa0bc3fd5c71d573342807e6e6e672ddb4ef3e4024e725c2bf431bc8",
+          "native.json": "3c0e1d62a2922b8fb4b55e3702cd2c2e6f02e2864f028c058ff0c44dac84e567",
+          "reopened.txt": "9c3b6c662821ac911b21867fb51973341d8d951457ac2f4b45189d5c843709bd",
+          "reopened.xlsm": "57b021e80a3b2d6397eabf9ea5f584203b6b5904aa1ab525cf23a5a310055a2a",
+          "stale.xlsm": "3107c5fb4e25f3c0c371ba41f86b6925308ff231ae3cdab33c6177ed40328601"
+        },
+        "candidate_sha256": "046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495",
+        "case": "tx-joint",
+        "excel_build": "16.115.26112915",
+        "independent": {
+          "base_compared_fields": 4128,
+          "base_years": 43,
+          "compared_fields": 588054,
+          "inflation_tape_sha256": "49be3abfdb5d20f195586583c975a15a74b5a038ef171fa845e9ae76cf27d5cd",
+          "outcomes": 2033,
+          "pairs": 1000,
+          "profile": "Joint",
+          "ranked_histories": 3,
+          "return_tape_sha256": "7f06a4e6d7542d61512d30dbbb2b184689ec5411f1db1db6c8ddc09836e56db9",
+          "seed": 2026,
+          "state": "TX"
+        },
+        "outcomes": 2033,
+        "pairs": 1000,
+        "ranked_ids": [
+          712,
+          908,
+          903
+        ],
+        "seconds": 1052.245512084046,
+        "seed": 2026,
+        "slot": 3,
+        "spec_sha256": "5c8462a0c9c34b28f3062d7787c7335ddc10ab06e14698125762b8d67a579082",
+        "stresses": 33
+      },
+      "evidence_json_sha256": "910bad981172473db5938a4ff6653660edac17d19a6c922d9418dfacfc02190d",
+      "flexible_paths": {
+        "total": 601,
+        "verified": 601
+      },
+      "summary_observation": "First shortfall at age 91 (2055).\nRisk results are current."
+    },
+    {
+      "evidence": {
+        "artifact_sha256": {
+          "before.txt": "147f7e547401693d61ea5ca2676f683210b5ac20ec3c12914518c938214e85b3",
+          "financial-audit.txt": "32fe9ccb592a5b476dc1adb024fdb4a9e5245ab4de76c86d31c9460cfca26fcc",
+          "first.xlsm": "d842a4be6dff5b53d6bf8e9430e25e93b6ef3099f7ccd1e520305dfa8338cb23",
+          "input.xlsm": "50e133fce88484a030c3de67aba8f0efd752286931cec8065d184ec2d3bf70ce",
+          "native.json": "3889794bfce432be5c0ccdc06eaab3dcdc7499aa1b5ed9b4c8ca0745abd77e1b",
+          "reopened.txt": "147f7e547401693d61ea5ca2676f683210b5ac20ec3c12914518c938214e85b3",
+          "reopened.xlsm": "2e2b9efb8c0e53831d4c678023cb026cf622f83007605936b23736b9a2c94317",
+          "stale.xlsm": "7dd04077ff8dbaa74d777b3ea5d382a1f2af9d4765f4987677b5133997920da7"
+        },
+        "candidate_sha256": "046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495",
+        "case": "ks-single",
+        "excel_build": "16.115.26112915",
+        "independent": {
+          "base_compared_fields": 4300,
+          "base_years": 43,
+          "compared_fields": 588054,
+          "inflation_tape_sha256": "49be3abfdb5d20f195586583c975a15a74b5a038ef171fa845e9ae76cf27d5cd",
+          "outcomes": 2033,
+          "pairs": 1000,
+          "profile": "Single",
+          "ranked_histories": 3,
+          "return_tape_sha256": "7f06a4e6d7542d61512d30dbbb2b184689ec5411f1db1db6c8ddc09836e56db9",
+          "seed": 2026,
+          "state": "KS"
+        },
+        "outcomes": 2033,
+        "pairs": 1000,
+        "ranked_ids": [
+          301,
+          48,
+          131
+        ],
+        "seconds": 1088.5254457499832,
+        "seed": 2026,
+        "slot": 3,
+        "spec_sha256": "5c8462a0c9c34b28f3062d7787c7335ddc10ab06e14698125762b8d67a579082",
+        "stresses": 33
+      },
+      "evidence_json_sha256": "6f9fead8d2d768d08d1babc8d3e97fb0d4cd016c4a7505424cf8cac9f9f047ce",
+      "flexible_paths": {
+        "total": 593,
+        "verified": 593
+      },
+      "summary_observation": "First shortfall at age 90 (2054).\nRisk results are current."
+    },
+    {
+      "evidence": {
+        "artifact_sha256": {
+          "before.txt": "423d2df341a12a5167824d0d4b4dc65e4016f6128364b9fc1efc6995e0969858",
+          "financial-audit.txt": "6c8a7c21afeb05bc4dea0c67e814415d540ec12545a103e1d0567ccf0983e043",
+          "first.xlsm": "60a1e47d90ffbf55a9788ad9f256c24a3f81dc65f5dd85f6010105ac381877ce",
+          "input.xlsm": "e2fb9656f6d9ff4f34554b6ed1db7bbf6cf66a293e2889570a5f4e38de7b7fca",
+          "native.json": "7c31f9e1323f4f67d7f736004ac9f8cc390c8382f3cbd961a2ac2f36d5b07f9d",
+          "reopened.txt": "423d2df341a12a5167824d0d4b4dc65e4016f6128364b9fc1efc6995e0969858",
+          "reopened.xlsm": "ee43370e7d99b0f8ba96559ddcac523c5d6707a6e632efd39353f3248e39b3bf",
+          "stale.xlsm": "a59170d536bce56c06e7271897ba2cfdbbfe205f883e3e1dd4666a00d9dce2d4"
+        },
+        "candidate_sha256": "046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495",
+        "case": "ks-joint",
+        "excel_build": "16.115.26112915",
+        "independent": {
+          "base_compared_fields": 4300,
+          "base_years": 43,
+          "compared_fields": 588054,
+          "inflation_tape_sha256": "49be3abfdb5d20f195586583c975a15a74b5a038ef171fa845e9ae76cf27d5cd",
+          "outcomes": 2033,
+          "pairs": 1000,
+          "profile": "Joint",
+          "ranked_histories": 3,
+          "return_tape_sha256": "7f06a4e6d7542d61512d30dbbb2b184689ec5411f1db1db6c8ddc09836e56db9",
+          "seed": 2026,
+          "state": "KS"
+        },
+        "outcomes": 2033,
+        "pairs": 1000,
+        "ranked_ids": [
+          754,
+          580,
+          394
+        ],
+        "seconds": 1110.6427879169933,
+        "seed": 2026,
+        "slot": 3,
+        "spec_sha256": "5c8462a0c9c34b28f3062d7787c7335ddc10ab06e14698125762b8d67a579082",
+        "stresses": 33
+      },
+      "evidence_json_sha256": "571b26de347cf29a5cd9f0f001300e90e6701262bb98734bd0269954d25b29fb",
+      "flexible_paths": {
+        "total": 595,
+        "verified": 595
+      },
+      "summary_observation": "First shortfall at age 89 (2053).\nRisk results are current."
+    },
+    {
+      "evidence": {
+        "artifact_sha256": {
+          "before.txt": "5da3e6993a0600169214b8e454a788367f1e8cde66f8dd6e296c60f53d557035",
+          "financial-audit.txt": "4e1bb09ea9939cf92c981341a070e8b43598f412176c6592978b091a1e81b7aa",
+          "first.xlsm": "3f7cb47c8f9dafb2d58322b923d4af1f488e1ab36d4f6359dc510d7e46fd3e21",
+          "input.xlsm": "a76d9017baf39860afae720c31419c47d1abaadddbd05675f9c9f69df94c3e93",
+          "native.json": "1ce6c5411856f25f4ce5fb107bdc79bac8676d71682ce206673f17e01976ea0a",
+          "reopened.txt": "5da3e6993a0600169214b8e454a788367f1e8cde66f8dd6e296c60f53d557035",
+          "reopened.xlsm": "247984b9143a759fea961819fdcb02bfc41c12f2cadc26d466ae1d847e1423a9",
+          "stale.xlsm": "fe04fdca77c2d3adb88ba68a56ca7bcd99565ac25a8d5baed7662e2d1d9b6d8e"
+        },
+        "candidate_sha256": "046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495",
+        "case": "or-single",
+        "excel_build": "16.115.26112915",
+        "independent": {
+          "base_compared_fields": 4300,
+          "base_years": 43,
+          "compared_fields": 588054,
+          "inflation_tape_sha256": "49be3abfdb5d20f195586583c975a15a74b5a038ef171fa845e9ae76cf27d5cd",
+          "outcomes": 2033,
+          "pairs": 1000,
+          "profile": "Single",
+          "ranked_histories": 3,
+          "return_tape_sha256": "7f06a4e6d7542d61512d30dbbb2b184689ec5411f1db1db6c8ddc09836e56db9",
+          "seed": 2026,
+          "state": "OR"
+        },
+        "outcomes": 2033,
+        "pairs": 1000,
+        "ranked_ids": [
+          906,
+          368,
+          940
+        ],
+        "seconds": 1088.920743042021,
+        "seed": 2026,
+        "slot": 3,
+        "spec_sha256": "5c8462a0c9c34b28f3062d7787c7335ddc10ab06e14698125762b8d67a579082",
+        "stresses": 33
+      },
+      "evidence_json_sha256": "b03b8fb25e64226f1a86b111dae08f74892eef9803e6748a61b3fd7a08e8f9c9",
+      "flexible_paths": {
+        "total": 593,
+        "verified": 593
+      },
+      "summary_observation": "First shortfall at age 88 (2052).\nRisk results are current."
+    },
+    {
+      "evidence": {
+        "artifact_sha256": {
+          "before.txt": "6e8fafdc09d38ba34cfc4eed8a2e6eeee350d12211ee16da2e4ff55048ff7793",
+          "financial-audit.txt": "29257541e7bd73b15d8b4685806eb6941471421154f8203863f23bf25b54642c",
+          "first.xlsm": "55e0898f97b4785da6f8da75bd81371a34a1adbf897ce192ff45880de0cdf2d6",
+          "input.xlsm": "c9cca53c6d9fce6cf77d089c52f0771a3f7a98bc32dbe02130e2fef867589293",
+          "native.json": "80e27b0ef2202fe5e83793e6489606fafb6e04bfd45996e66500cc5de277257d",
+          "reopened.txt": "6e8fafdc09d38ba34cfc4eed8a2e6eeee350d12211ee16da2e4ff55048ff7793",
+          "reopened.xlsm": "b4748d3e1d7a40e992e973b0d47f4716f993f94506da03e5fd601b986b0c583f",
+          "stale.xlsm": "470913a898dbc6b4b0bcbaf41c3a095d20404cd2e90a797b067c916a1c61601d"
+        },
+        "candidate_sha256": "046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495",
+        "case": "or-joint",
+        "excel_build": "16.115.26112915",
+        "independent": {
+          "base_compared_fields": 4300,
+          "base_years": 43,
+          "compared_fields": 588054,
+          "inflation_tape_sha256": "49be3abfdb5d20f195586583c975a15a74b5a038ef171fa845e9ae76cf27d5cd",
+          "outcomes": 2033,
+          "pairs": 1000,
+          "profile": "Joint",
+          "ranked_histories": 3,
+          "return_tape_sha256": "7f06a4e6d7542d61512d30dbbb2b184689ec5411f1db1db6c8ddc09836e56db9",
+          "seed": 2026,
+          "state": "OR"
+        },
+        "outcomes": 2033,
+        "pairs": 1000,
+        "ranked_ids": [
+          906,
+          135,
+          596
+        ],
+        "seconds": 1056.0537034579902,
+        "seed": 2026,
+        "slot": 3,
+        "spec_sha256": "5c8462a0c9c34b28f3062d7787c7335ddc10ab06e14698125762b8d67a579082",
+        "stresses": 33
+      },
+      "evidence_json_sha256": "2c03bb4e036cae9dfcf93bde4446ac3240752a9d385b303acbc4a06e84610d07",
+      "flexible_paths": {
+        "total": 594,
+        "verified": 594
+      },
+      "summary_observation": "First shortfall at age 88 (2052).\nRisk results are current."
+    },
+    {
+      "evidence": {
+        "artifact_sha256": {
+          "before.txt": "798e1ee0cf57bf353d9144fb9911359c0bdd3d531bb919822e6dd56723cbc1ed",
+          "financial-audit.txt": "0ca22f70ec2db551da966cbe77c5828afbd5538a3e0b2e507921198d782b8250",
+          "first.xlsm": "beb31d7a077b45e8cc19a861b6d0f1458de64ffe037f6e0ee07df7fb219ab402",
+          "input.xlsm": "54e5b204da5352d425ab6bc08cdef5bd721251b2d2c1f75673e65bad973ac066",
+          "native.json": "8b136814c9e8954c0aaa3ec8480cb0da1d854291f05d701f60587a1cb71d3368",
+          "reopened.txt": "798e1ee0cf57bf353d9144fb9911359c0bdd3d531bb919822e6dd56723cbc1ed",
+          "reopened.xlsm": "a12487caa80f60643041067de81f6bf0798dfe23d31200605723cc070b34c9f1",
+          "stale.xlsm": "69821ac7f7b4dc80e7486fb65b378b8e5e3c9bd26e2eec43f6d0e1feafce0b52"
+        },
+        "candidate_sha256": "046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495",
+        "case": "mo-single",
+        "excel_build": "16.115.26112915",
+        "independent": {
+          "base_compared_fields": 4300,
+          "base_years": 43,
+          "compared_fields": 588054,
+          "inflation_tape_sha256": "49be3abfdb5d20f195586583c975a15a74b5a038ef171fa845e9ae76cf27d5cd",
+          "outcomes": 2033,
+          "pairs": 1000,
+          "profile": "Single",
+          "ranked_histories": 3,
+          "return_tape_sha256": "7f06a4e6d7542d61512d30dbbb2b184689ec5411f1db1db6c8ddc09836e56db9",
+          "seed": 2026,
+          "state": "MO"
+        },
+        "outcomes": 2033,
+        "pairs": 1000,
+        "ranked_ids": [
+          219,
+          48,
+          903
+        ],
+        "seconds": 1075.7224559999886,
+        "seed": 2026,
+        "slot": 3,
+        "spec_sha256": "5c8462a0c9c34b28f3062d7787c7335ddc10ab06e14698125762b8d67a579082",
+        "stresses": 33
+      },
+      "evidence_json_sha256": "eb27dd48f3c121fcdaa8f2df82a85d19dc86ddaa8b8c70e02bb5f9aceece7000",
+      "flexible_paths": {
+        "total": 591,
+        "verified": 591
+      },
+      "summary_observation": "First shortfall at age 91 (2055).\nRisk results are current."
+    },
+    {
+      "evidence": {
+        "artifact_sha256": {
+          "before.txt": "4e6bebed168b08db0977d8250b4b7c555bc60e12dc4b821e67eafcd0de684816",
+          "financial-audit.txt": "1861faf90861772f1d450e377adb41ab466c04e1a31f2d4401b1c059f1b7c4c6",
+          "first.xlsm": "2361f5b8315afc907cec0e4c75c9fd41865abf5794bed9462eb3ba4a0d2c8f8a",
+          "input.xlsm": "a42edfeb236ec2a251eab1655618cfaf4f065e38d4300e13e3d523160ed84335",
+          "native.json": "ae9574cf3a70af2d24d574b3fd7e6047aa7892921b32449a046817f216750321",
+          "reopened.txt": "4e6bebed168b08db0977d8250b4b7c555bc60e12dc4b821e67eafcd0de684816",
+          "reopened.xlsm": "542d3b2ff604eada53e1b02ff914dcea03d441d99265508f9d35a79a28fa8f49",
+          "stale.xlsm": "313c7631b2feda7d689e37a7018669fbd5cbb20bead88e1ced1f019a2b878e35"
+        },
+        "candidate_sha256": "046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495",
+        "case": "mo-joint",
+        "excel_build": "16.115.26112915",
+        "independent": {
+          "base_compared_fields": 4300,
+          "base_years": 43,
+          "compared_fields": 588054,
+          "inflation_tape_sha256": "49be3abfdb5d20f195586583c975a15a74b5a038ef171fa845e9ae76cf27d5cd",
+          "outcomes": 2033,
+          "pairs": 1000,
+          "profile": "Joint",
+          "ranked_histories": 3,
+          "return_tape_sha256": "7f06a4e6d7542d61512d30dbbb2b184689ec5411f1db1db6c8ddc09836e56db9",
+          "seed": 2026,
+          "state": "MO"
+        },
+        "outcomes": 2033,
+        "pairs": 1000,
+        "ranked_ids": [
+          325,
+          396,
+          896
+        ],
+        "seconds": 1084.7151110830018,
+        "seed": 2026,
+        "slot": 3,
+        "spec_sha256": "5c8462a0c9c34b28f3062d7787c7335ddc10ab06e14698125762b8d67a579082",
+        "stresses": 33
+      },
+      "evidence_json_sha256": "766f146d1aae5a3a16c498662e80db6d1d47157f11414ff1d719f9ebb37d74c4",
+      "flexible_paths": {
+        "total": 596,
+        "verified": 596
+      },
+      "summary_observation": "First shortfall at age 90 (2054).\nRisk results are current."
+    }
+  ],
+  "chip": "Apple M5 Pro",
+  "date": "2026-12-13",
+  "mac_excel_build": "16.115.26112915",
+  "mac_excel_version": "16.115.3",
+  "macos": "26.7.3 (25G342)",
+  "pdf_sha256": "770a27671b7c912428167d0b2a302165274fcbabef11a831ee501afb3cc0d453",
+  "portable_spec": "v1.7.0-mac-release-spec.json",
+  "portable_spec_note": "The portable spec is the staged spec with the two local paths in each verify command replaced by $python and $verifier (tests/shared_state_verify.py). spec_sha256 is the staged file the receipts name.",
+  "reconciled_runs": 12,
+  "release": "v1.7.0",
+  "run": "run4",
+  "schema": "SixStateReleaseEvidence/v1",
+  "source_commit": "91eaccc8ee8eea41ef6209a45cae1e1aa02b1e6b",
+  "spec_sha256": "5c8462a0c9c34b28f3062d7787c7335ddc10ab06e14698125762b8d67a579082",
+  "total_runs": 12,
+  "verify_matrix": "Verified 12 audited state and filing cases.",
+  "windows": "unverified",
+  "workbook_sha256": "046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495"
+}

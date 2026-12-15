@@ -8,6 +8,8 @@ from .cash_precision import decimal_sum
 from .funding_domain import CashQuote, FundingCutoff, Money, select_funding_cent
 from .missouri_editable_tax import MissouriAtParFacts, MissouriAtParQuote
 from .owned_brokerage import BrokerageOwnership, BrokerageSale
+from .shared_state_quote import SharedStateQuote
+from .state_quote import LegacyGrid
 from .tax import TaxInputs, TaxResult, YearTax
 
 
@@ -124,7 +126,7 @@ class _FundingSearch:
         # With no other income and nonnegative basis, sale proceeds bound the
         # largest possible AGI and AMT income on this account over the whole range.
         deductions = min(tax.federal_deduction, tax._amt_exemption, tax._amt_phaseout, tax._niit_threshold)
-        if (tax._california is not None or tax._kansas_filers is not None or tax._sdi_rate
+        if (tax.state.charges_state_tax
                 or opening.value > Decimal(str(deductions)) or income.ordinary_income):
             raise ValueError('This owned brokerage check requires a federal-only, tax-free funding range.')
         return None
@@ -320,8 +322,9 @@ class _FundingSearch:
     def solve(self, exact: bool) -> FundingResult:
         """Choose one conversion pass and settle using the supported search."""
         requirements = () if self.ownership is not None else self.tax.funding_requirements(self.income, marketplace=self.aca)
+        certified = not isinstance(requirements, LegacyGrid)
         search = self._legacy_selection
-        if requirements is not None:
+        if not isinstance(requirements, LegacyGrid):
             self._check_certified_inputs()
             capacity = self.ownership.pool.value if self.ownership is not None else self.capacity
             owned_endpoints = (self.ownership.first_limit,) if self.ownership is not None else ()
@@ -343,7 +346,7 @@ class _FundingSearch:
         if not selected.funded and convert and not exact:
             convert = False
             selected = search(convert)
-        return self._settle(selected, convert, certified=requirements is not None)
+        return self._settle(selected, convert, certified=certified)
 
     def _settle(
         self, selected: _Selection, convert: bool, *, certified: bool,
@@ -357,6 +360,8 @@ class _FundingSearch:
             tax = self.tax.evaluate(self.income, traditional, conversion, realized)
             credit = self._credit(tax.aca_magi)
             total_tax = tax.total_tax
+            if isinstance(self.tax.state, SharedStateQuote):
+                state_income = (tax.california_taxable, tax.state_income_tax)
         else:
             candidate = self.missouri_quote
             tax, credit = candidate.federal, 0.

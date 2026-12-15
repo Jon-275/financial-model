@@ -16,10 +16,7 @@ from native_bootstrap import _read_plan
 from native_capture_acceptance import prepare_trial_copy
 from risk_engine.scenario import ScenarioError, load_scenario
 from workbook_recalc import recalculate
-from xlsx_acceptance import (
-    fixture_bootstrap_mode, is_retirement_fixture, joint_fixture_selection,
-    prepare_xlsx, use_editable_scenario,
-)
+from xlsx_acceptance import fixture_bootstrap_mode, joint_fixture_selection, prepare_xlsx
 import input_order
 from xlsx_read import Workbook, q, sheet_parts
 
@@ -80,7 +77,7 @@ def replace_input(source, destination, address, value, *, cache=False):
             output.writestr(entry, data)
 
 
-def check_case(source, folder, case, office, *, active=False):
+def check_case(source, folder, case, office):
     label, retirement, blanks, base, market = case
     with Workbook(source) as package:
         if input_order.SHEET in package.parts:
@@ -92,8 +89,6 @@ def check_case(source, folder, case, office, *, active=False):
     # Clear the previous run's metadata as well as its saved trial rows before testing bootstrap.
     changes = {'Inputs': inputs, 'Risk_Settings': {'B29': 1},
                'Risk_Data': {f'Z{row}': None for row in range(6, 12)}}
-    if active:
-        use_editable_scenario(changes)
     prepare_xlsx(source, in_file, changes, compact=True)
     directory = folder / 'calculated'
     directory.mkdir()
@@ -106,18 +101,6 @@ def check_case(source, folder, case, office, *, active=False):
         if market != 'OK':
             equal('User-facing market message', status, market)
         schema = book['Risk_Data']['Z2'].value
-        if active:
-            selected = book['Inputs']
-            equal('Editable scenario, state and filing',
-                  tuple(selected[cell].value for cell in ('B4', 'B136', 'B137')),
-                  (3, 'TX', 'Joint'))
-            for row in (12, 36, 37):
-                expected = inputs[f'D{row}']
-                actual = selected[f'B{row}'].value
-                equal(f'Selected input {row}', actual, 0 if expected is None else expected)
-    if active:
-        print(f'PASS active {label}: base check {base!r}, market check {market!r}.', flush=True)
-        return
     read_plan = partial(_read_plan, **fixture_bootstrap_mode(schema))
     if market == 'OK':
         read_plan(result)
@@ -175,17 +158,11 @@ def check_entry_rules(workbook):
     equal('Excel entry rules for pay and spending', observed, expected)
 
 
-def check_trial_numbers(workbook, office, root, *, active=False):
+def check_trial_numbers(workbook, office, root):
     with Workbook(workbook) as source:
         selection = source['Market_Paths']['J3'].formula
     book = NewWorkbook()
     book.remove(book.active)
-    if active:
-        # Keep the ordinary editable jurisdiction selected in the authored dispatch.
-        # Calc needs sheet names from the inactive Missouri branches to parse the formula.
-        book.create_sheet('Inputs')['B136'] = 'TX'
-        for name in ('Plan Inputs', 'MS 020', 'MJ 020'):
-            book.create_sheet(name)
     expected = {}
     invalid_id = 'Enter a listed trial number'
     review = 'Review risk assumptions'
@@ -219,16 +196,15 @@ def check_trial_numbers(workbook, office, root, *, active=False):
 
 def verify(workbook, office):
     check_entry_rules(workbook)
-    active = is_retirement_fixture(workbook)
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
-        check_trial_numbers(workbook, office, root, active=active)
+        check_trial_numbers(workbook, office, root)
         cleared = root / ('source' + workbook.suffix)
         prepare_trial_copy(workbook, cleared)
         for index, case in enumerate(CASES):
             directory = root / str(index)
             directory.mkdir()
-            check_case(cleared, directory, case, office, active=active)
+            check_case(cleared, directory, case, office)
 
 
 if __name__ == '__main__':

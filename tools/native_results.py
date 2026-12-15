@@ -62,10 +62,12 @@ def write_rank_formulas(put: Callable[[str, str, str], None]) -> None:
         put(f'{FAILURE_RANK}{row}',f'=IF({row-FIRST+1}<=Risk_Settings!$B$29,IF(ISNUMBER(E{row}),E{row},1000000000),"")','whole')
         # Numeric comparisons retain the full stored value. COUNTIFS string
         # criteria can round a balance and count the current trial against itself.
-        balance,age,gap,trial_id = (p(col) for col in ('G',FAILURE_RANK,'F','A'))
+        # Balances compare in whole cents, as the runner and Python rank, so residue ties.
+        age,gap,trial_id = (p(col) for col in (FAILURE_RANK,'F','A'))
+        balance,own=f'INT({p("G")}*100+0.5)',f'INT(G{row}*100+0.5)'
         later_tiebreak=(f'({gap}>F{row})+({gap}=F{row})*({trial_id}<A{row})')
         tied_balance=(f'({age}<{FAILURE_RANK}{row})+({age}={FAILURE_RANK}{row})*({later_tiebreak})')
-        precedes=f'({balance}<G{row})+({balance}=G{row})*({tied_balance})'
+        precedes=f'({balance}<{own})+({balance}={own})*({tied_balance})'
         count=f'SUMPRODUCT(--({p("C")}=1),{precedes})'
         put(f'{RANK}{row}',f'=IF(AND({row-FIRST+1}<=Risk_Settings!$B$29,C{row}=1),1+{count},"")','whole')
 

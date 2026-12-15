@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+from dataclasses import dataclass
 from math import isclose, ulp
 from pathlib import Path
 import re
@@ -216,7 +217,21 @@ def reduced_funding_rows(reference, expected, ref_rows, count):
     return rows
 
 
+@dataclass(frozen=True, slots=True)
+class Compared:
+    """The saved outcomes and the fields of each kind that matched the reference."""
+
+    outcomes: int
+    fields: Counter[str]
+
+
 def compare(reference, desktop, expected_reused=None):
+    """Return whether every saved trial and ranked funding field matches the reference."""
+    return compared_fields(reference, desktop, expected_reused) is not None
+
+
+def compared_fields(reference: Path, desktop: Path, expected_reused: int | None = None) -> Compared | None:
+    """Count the trial and ranked funding fields compared, or return None when any differ."""
     with Workbook(reference) as expected, Workbook(desktop) as actual:
         ref_rows, test_rows = positions(expected), positions(actual)
         if expected_reused is not None or actual['Market_Paths']['AH7'].formula:
@@ -283,8 +298,8 @@ def compare(reference, desktop, expected_reused=None):
         if differences:
             print(f'{sum(differences.values()):,} differences in {len(differences)} comparisons by trial or path. '
                   + 'Examples: ' + ' / '.join(samples), file=sys.stderr)
-            return False
-        return True
+            return None
+        return Compared(len(test_rows), compared)
 
 
 if __name__ == '__main__':

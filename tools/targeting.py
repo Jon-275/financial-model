@@ -1,8 +1,7 @@
 """Selected-year Roth conversion comparison using the shared annual funding engine."""
 
 from openpyxl.utils.cell import get_column_letter as col_letter
-from funding_search import detail_column
-from oregon_workbook import ACTIVE as OREGON_ACTIVE
+from funding_search import detail_column, year_amounts
 
 VIEW = 'Income_Targeting'
 CALC = 'Targeting_Calc'
@@ -54,7 +53,7 @@ def _context(m):
 def _trial(m, start, context, requested, *, with_multi_state_policy=False):
     active = f'AND({context["active"]},ISNUMBER({requested}),{requested}>=0)'
     final, columns = m.emit_funding_group(CALC, start, {**context, 'active': active}, requested,
-                                         with_multi_state_policy=with_multi_state_policy)
+                                         quote=m.tax_policy.StateQuoteBuild(with_multi_state_policy))
 
     def result(key):
         return f'{CALC}!${detail_column(columns[key])}${final}'
@@ -62,7 +61,23 @@ def _trial(m, start, context, requested, *, with_multi_state_policy=False):
     return result
 
 
-def configure(m, wb, *, with_multi_state_policy=False, with_oregon_preview=False):
+def detail_headers(*, with_multi_state_policy: bool = False) -> list[str]:
+    """Return the Conversion Detail row 4 headers; column P is the selected state's tax in multi-state builds."""
+    headers = [
+        'Requested conversion','Modeled conversion','Funding result','Federal AGI','ACA MAGI',
+        'Income as % of poverty guideline','Taxable Social Security','Taxable account draw',
+        'Traditional draw','Roth draw','ACA premium credit','Net healthcare','Federal regular tax',
+        'Alternative minimum tax','Investment income tax','California income tax','Current-year tax',
+        'Required cash shortfall','Tax and net healthcare','Cost change vs no conversion',
+        'Incremental cost per dollar','Traditional balance before growth',
+    ]
+    if with_multi_state_policy:
+        # Column P reads Projection AT, the selected state's income tax.
+        headers[headers.index('California income tax')] = 'State income tax'
+    return headers
+
+
+def configure(m, wb, *, with_multi_state_policy=False):
     """Replace the frozen sweep, preserving its chart ranges and worksheet."""
     del wb  # All selected-year data is drawn from the compiled workbook.
     m.MODULES.append(DETAIL)
@@ -84,10 +99,8 @@ def configure(m, wb, *, with_multi_state_policy=False, with_oregon_preview=False
     health = lambda c: _index('Healthcare', c)
 
     put('A1', 'Roth conversion comparison')
-    description = 'Compares one retirement year. Each trial recalculates draws, tax and ACA credit.'
-    if with_oregon_preview:
-        description = f'=IF({OREGON_ACTIVE},"Roth conversion comparisons are unavailable in the Oregon preview.","{description}")'
-    put('A2', description)
+    text = 'Compares one retirement year. Each trial recalculates draws, tax and ACA credit.'
+    put('A2', text)
     put('A4', 'Comparison settings')
     label(5, 'Retirement age to compare', 'Enter a retirement age in the plan. Enter 0 for the first retirement year.')
     put('B5', 0)  # The legacy age 54 was outside the current retirement window.
@@ -96,9 +109,6 @@ def configure(m, wb, *, with_multi_state_policy=False, with_oregon_preview=False
     age = f'IF($B$5=0,{start},$B$5)'
     selection = f'IFERROR(IF(AND(Inputs!$B$70>0,ISNUMBER($B$5),$B$5=INT($B$5),{age}>={start},{age}<=Inputs!$B$53),{age}-Inputs!$B$8+1,0),0)'
     filing = f'IF(Inputs!$B$70=0,"Check Inputs",IF($B$6=0,"Check retirement age",{p("F")}))'
-    if with_oregon_preview:
-        selection = f'IF({OREGON_ACTIVE},0,{selection})'
-        filing = f'IF({OREGON_ACTIVE},"Unavailable for Oregon",{filing})'
     put('B6', '=' + selection)
     label(7, 'Filing status', 'Uses the active scenario’s filing status for this year.')
     put('B7', '=' + filing)
@@ -142,8 +152,11 @@ def configure(m, wb, *, with_multi_state_policy=False, with_oregon_preview=False
     put('A22', 'Active plan and requested conversion')
     for col,title in zip('ABCD',('Selected-year result','Active plan','Requested scenario','Change')):
         put(f'{col}23',title,'header')
-    m.funding_headers(CALC)
+    m.funding_headers(CALC, table=with_multi_state_policy)
     context = _context(m)
+    # Every trial reads one block of the selected year's state amounts.
+    context['year_amounts'] = year_amounts(m, CALC, 2, context, m.tax_policy.StateQuoteBuild(with_multi_state_policy),
+                                           m.tax_policy)
     custom = _trial(m, 2, context, f'{VIEW}!$B$21', with_multi_state_policy=with_multi_state_policy)
     put('A31', 'Funding result', 'label')
     selected('B31', f'IF({HEALTH_READY},{cash("L")},"Check healthcare")', 'label')
@@ -192,14 +205,7 @@ def configure(m, wb, *, with_multi_state_policy=False, with_oregon_preview=False
     detail('A2', 'Costs and withdrawals for each request in the selected retirement year. Amounts use that year’s dollars.', 'report_caption')
     detail('A3', 'Back to Roth conversion comparison', 'report_link')
     detail('D3', f'=IF({VIEW}!$B$6=0,"Choose a retirement age on Income_Targeting","Age "&{VIEW}!$B$9&" in "&{VIEW}!$B$8)', 'report_caption')
-    headers = [
-        'Requested conversion','Modeled conversion','Funding result','Federal AGI','ACA MAGI',
-        'Income as % of poverty guideline','Taxable Social Security','Taxable account draw',
-        'Traditional draw','Roth draw','ACA premium credit','Net healthcare','Federal regular tax',
-        'Alternative minimum tax','Investment income tax','California income tax','Current-year tax',
-        'Required cash shortfall','Tax and net healthcare','Cost change vs no conversion',
-        'Incremental cost per dollar','Traditional balance before growth',
-    ]
+    headers = detail_headers(with_multi_state_policy=with_multi_state_policy)
     for i,title in enumerate(headers,1): detail(f'{col_letter(i)}4',title,'header')
 
     p = lambda column: _index('Projection', column, selector=f'{VIEW}!{BASE_INDEX}')

@@ -19,6 +19,8 @@ CALIFORNIA = {
     30: (0, 22912, 54314, 85722, 118996, 150394, 768218, 921854, 1536426),
     160: (0, 11456, 27157, 42861, 59498, 75197, 384109, 460927, 768213),
 }
+# FTB indexing from 2025 to 2026 of the exemption credit phase-out thresholds (Tax_Tables B192:B193).
+CALIFORNIA_CREDIT_THRESHOLD_GROWTH_2026 = 1.034
 # Base and additional amount per age or blindness qualification, from IRS Rev. Proc. 2026-35 §3.15.
 FEDERAL_STANDARD_DEDUCTIONS_2027 = {'MFJ': (33_200, 1_700), 'Single': (16_600, 2_100)}
 SCALARS = {

@@ -12,7 +12,7 @@ from filing_risk_identity import (
 
 LEGACY_SCHEMA = 'retirement-risk-native-v1'
 STATE_SCHEMA = 'retirement-risk-native-v2'
-STATE_TAIL = 'tCA|tworkbook-state-policy-v1|tca-individual-v1|'
+STATE_TAIL = 'tCA|tworkbook-state-policy-v1|tca-individual-v2|'
 V3_TAIL = (
     'tSingle|tMFJ|tSingle|n2.02500000000000E+03|n2.02600000000000E+03|'
     'tworkbook-filing-profile-v1|' + STATE_TAIL

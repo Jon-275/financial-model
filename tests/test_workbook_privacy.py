@@ -10,8 +10,12 @@ from io import StringIO
 from xml.etree import ElementTree as E
 from zipfile import ZipFile
 
+from lxml import etree
+
+import workbook_metadata
 import workbook_privacy
 from workbook_privacy import audit_fixture, audit_package, audit_start_here
+from fresh_risk_fixture import fresh_risk_workbook
 from check_workbook_commit import check_native_package, check_sample_workbook, main as check_index
 from start_here import CONTENT
 from xlsx_read import Cell, Sheet, Workbook, address_parts, sheet_parts
@@ -43,8 +47,26 @@ class WorkbookPrivacyTests(unittest.TestCase):
                 output.writestr(part, payload)
         return destination
 
+    def test_release_workbook_saves_without_the_privacy_prompt(self):
+        """Excel for Mac asks about personal information on every save when filterPrivacy is set."""
+        with ZipFile(ROOT / 'workbook/retirement-model.xlsm') as archive:
+            properties = E.fromstring(archive.read('xl/workbook.xml')).find(X + 'workbookPr')
+        self.assertIsNotNone(properties)
+        self.assertNotIn('filterPrivacy', properties.attrib)
+
+    def test_clean_metadata_drops_the_template_privacy_flag(self):
+        """The template sets filterPrivacy; the packaged workbook must not inherit it."""
+        with ZipFile(TEMPLATE) as archive:
+            workbook = etree.fromstring(archive.read('xl/workbook.xml'))
+            self.assertEqual(workbook.find(X + 'workbookPr').get('filterPrivacy'), '1')
+            app = etree.fromstring(archive.read('docProps/app.xml'))
+            content_types = etree.fromstring(archive.read('[Content_Types].xml'))
+            relationships = etree.fromstring(archive.read('xl/_rels/workbook.xml.rels'))
+            workbook_metadata.clean_metadata(archive, workbook, app, content_types, relationships, {})
+        self.assertNotIn('filterPrivacy', workbook.find(X + 'workbookPr').attrib)
+
     def test_saved_summary_buttons_call_the_macro_on_their_label(self):
-        release = ROOT / 'workbook/retirement-model.xlsm'
+        release = fresh_risk_workbook()
         check_native_package(release)
         with ZipFile(release) as archive:
             summary = sheet_parts(archive)['Summary']
@@ -201,7 +223,7 @@ class WorkbookPrivacyTests(unittest.TestCase):
                     audit_package(path, template=True)
 
     def test_added_notes_outside_known_ranges_are_rejected(self):
-        release = ROOT / 'workbook/retirement-model.xlsm'
+        release = fresh_risk_workbook()
         with ZipFile(release) as source:
             part = sheet_parts(source)['Summary']
             root = E.fromstring(source.read(part))

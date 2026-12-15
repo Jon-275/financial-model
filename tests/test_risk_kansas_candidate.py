@@ -1,13 +1,13 @@
 """Reconcile the Kansas candidate with independent taxes and funding arithmetic."""
 
 from dataclasses import replace
-from pathlib import Path
 import unittest
 
 from risk_engine.funding import FundingInputs, solve_funding
 from risk_engine.tax import KansasTaxInputs, TaxInputs, TaxTables
 from state_policy import FLORIDA_POLICY, KANSAS_CANDIDATE_POLICY, resolve_engine_state_policy, resolve_multi_state_policy
 from xlsx_read import Workbook
+from fresh_risk_fixture import fresh_risk_workbook
 
 
 WAGES = KansasTaxInputs(
@@ -27,7 +27,7 @@ class KansasCandidateTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         """Read the existing 2027 federal tables from the fictional workbook."""
-        path = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
+        path = fresh_risk_workbook()
         with Workbook(path) as workbook:
             cls.cells = {cell.coordinate: cell.value for row in workbook['Tax_Tables'].iter_rows()
                          for cell in row if type(cell.value) in (int, float)}
@@ -111,8 +111,9 @@ class KansasCandidateTests(unittest.TestCase):
             tables.for_year(2027, 0, 1, 'Single', 45, 0)
         with self.assertRaisesRegex(ValueError, 'first projection year'):
             self.kansas.for_year(2027, .025, 1.05, 'Single', 45, 0)
-        for resolver in (resolve_multi_state_policy, resolve_engine_state_policy):
-            with self.subTest(resolver=resolver), self.assertRaisesRegex(ValueError, 'Unsupported state tax jurisdiction'):
+        # The workbook resolver has no Kansas; the engine prices only the shared table's Kansas version.
+        for resolver, reason in ((resolve_multi_state_policy, 'jurisdiction'), (resolve_engine_state_policy, 'policy version')):
+            with self.subTest(resolver=resolver), self.assertRaisesRegex(ValueError, f'Unsupported state tax {reason}'):
                 resolver('KS', KANSAS_CANDIDATE_POLICY.version)
         with self.assertRaisesRegex(ValueError, 'metadata'):
             TaxTables.from_cells(self.cells, state_policy=replace(KANSAS_CANDIDATE_POLICY, published_income_year=2028))
