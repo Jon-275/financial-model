@@ -4,7 +4,13 @@ Add four full-year resident state options alongside California and Florida. Keep
 
 ## Published workbook and pilot
 
-The v1.6.0 workbook offers editable Single and Joint plans for full-year California, Florida, Texas, Kansas and Oregon residents in scenario 3. Choose the state in **Household and plan dates** on **Plan Inputs**. Scenarios 1 and 2 contain the prepared Missouri Single and Joint market examples. Windows remains unverified. [v1.6.0 release notes](../releases/v1.6.0.md) · [Mac matrix](#recovery-candidate-mac-qualification)
+v1.7.0 replaced the v1.6.0 pilot. Every state (California, Florida, Texas, Kansas, Oregon and Missouri) is edited as a Single or Joint plan on **Plan Inputs** and priced by one engine from the shared state table on **Tax_Tables**. There is no **State Details** sheet and no prepared Missouri example. Windows remains unverified. [v1.7.0 release notes](../releases/v1.7.0.md) · [v1.7.0 Mac verification](v1.7.0-mac-qualification.md)
+
+The rest of this page is the expansion record through v1.6.0, kept for its evidence. It describes the v1.6.0 workbook, not the current one.
+
+### v1.6.0 pilot
+
+The v1.6.0 workbook offered editable Single and Joint plans for full-year California, Florida, Texas, Kansas and Oregon residents in scenario 3. Its state was chosen in **Household and plan dates** on **Plan Inputs**. Scenarios 1 and 2 contained the prepared Missouri Single and Joint market examples. Windows remains unverified. [v1.6.0 release notes](../releases/v1.6.0.md) · [Mac matrix](#recovery-candidate-mac-qualification)
 
 | State | What the Mac qualification covered | Follow-up |
 | --- | --- | --- |

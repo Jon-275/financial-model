@@ -1,16 +1,16 @@
 """The workbook side of state-quote-v1: one field list, one dispatch, one length limit.
 
-Every multi-state candidate cell that holds a state amount is a slot. A slot is
-``CHOOSE(index, CA, FL, TX, KS, OR, MO)``, where the index matches the jurisdiction
-inside the slot: a separate index cell would widen every year's native refresh
-window. CHOOSE evaluates only the selected entry, so
-an inactive state's formulas and inputs cannot change a result. A state with no
-quote in this compile or year gives #N/A in every slot, never a zero tax. A state
-that has a quote declares the slots it does not use as ``0`` (Florida and Texas
-owe no income tax, so their quote is empty). A jurisdiction outside the list
-also gives #N/A. Without Kansas or Oregon worksheet facts the slots read the shared
-state tax table instead (``tax_policy._table_quote``): only state AGI and the California
-capital loss carry still CHOOSE by state.
+Every multi-state candidate cell that holds a state amount is a slot. The release
+prices every state with one set of formulas that read the shared state tax table
+(``tax_policy._table_quote``). Only what truly differs by state is a dispatch,
+``CHOOSE(index, CA, FL, TX, KS, OR, MO)``: state AGI (California and Missouri have
+their own) and the California capital loss carry. CHOOSE evaluates only the selected
+entry, so an inactive state's formulas cannot change a result, and a state outside the
+list gives #N/A through the index, never a zero tax.
+
+Builds that do not read the table dispatch every slot this way (``dispatch``): a state
+with no quote gives #N/A in every slot, and a state with a quote declares the slots it
+does not use as ``0`` (Florida and Texas owe no income tax, so their quote is empty).
 """
 
 from __future__ import annotations
@@ -21,14 +21,6 @@ from openpyxl.formula.tokenizer import Tokenizer
 
 
 CONTRACT = 'state-quote-v1'
-# The workbook states the contract its formulas were authored for in one literal
-# cell. The input gate checks it, and the market assumption record includes it.
-IDENTITY_LABEL_CELL = 'A276'
-IDENTITY_CELL = 'B276'
-IDENTITY_LABEL = 'State quote contract'
-MISSOURI_VERSION_LABEL_CELL = 'A277'
-MISSOURI_VERSION_CELL = 'B277'
-MISSOURI_VERSION_LABEL = 'Missouri state tax policy version'
 
 # Python result field -> workbook candidate key. The Python StateQuoteResult must
 # list exactly these fields plus NOT_SLOTTED; a test checks the two agree.
