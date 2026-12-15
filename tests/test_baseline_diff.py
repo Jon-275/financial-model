@@ -61,16 +61,30 @@ class ReceiptTests(TestCase):
         self.assertEqual(receipt['compiled_plan_sha256']['tag'], receipt['compiled_plan_sha256']['main'])
 
     def test_the_baseline_loads_clean_and_nothing_has_moved(self) -> None:
-        """At CP0 there are thirteen cases, no error cells and no move files.
+        """There are thirteen stored cases with no error cells, and a snapshot does not move against itself.
 
         The snapshot is compared with itself, so this proves only that the baseline loads with no
         error cells and that the checker accepts an empty move set. The real comparisons with a
-        fresh run are ``state_problems`` (Calc) and ``texas_problems`` (Python).
+        fresh run are ``state_problems`` (Calc) and ``texas_problems`` (Python), which read the
+        move files, so adding a move file does not fail this test.
         """
         stored = diff.load()
         self.assertEqual(len(stored), 13)
-        self.assertEqual(diff.load_expected(), {})
         self.assertEqual(diff.check(diff.moves(stored, stored), {}), [])
+
+    def test_a_partial_run_accepts_a_listed_move_and_names_an_unlisted_one(self) -> None:
+        """A test that recalculates some cases passes a listed move and fails an unlisted or mislisted one."""
+        stored = {'tx-single': baseline.read(baseline.CASES[4])}
+        fresh = deepcopy(stored)
+        old = baseline._number(stored['tx-single']['Cash_Flow']['B9'])
+        fresh['tx-single']['Cash_Flow']['B9'] = (old + 1).hex()
+        (move,) = diff.moves(stored, fresh)
+        entry = {'case': move.case, 'path': move.path, 'years': [move.year], 'field': move.field,
+                 'old': [move.old], 'new': [move.new]}
+        self.assertEqual(diff.unlisted(stored, fresh, {'unit.json': {'moves': [entry]}}), [])
+        self.assertEqual(len(diff.unlisted(stored, fresh, {})), 1)
+        wrong = {**entry, 'new': [(old + 2).hex()]}
+        self.assertEqual(len(diff.unlisted(stored, fresh, {'unit.json': {'moves': [wrong]}})), 1)
 
     def test_a_change_just_above_the_tolerance_in_a_stored_case_is_a_move(self) -> None:
         """One recorded amount nudged past the shared tolerance is found, by year, and fails unlisted."""

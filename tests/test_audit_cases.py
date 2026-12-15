@@ -78,14 +78,16 @@ def pay_check(record: dict[str, Any]) -> dict[str, Any]:
 class Record(TestCase):
     """The committed record is complete, valid and tied to the evidence kit."""
 
-    def test_record_is_valid_and_nothing_is_fixed_yet(self) -> None:
+    def test_record_is_valid_and_only_listed_checks_are_fixed(self) -> None:
+        """The fixed checks are exactly those the expected-moves files name; a later unit adds both together."""
         self.assertEqual(audit.problems(RECORD, audit.listed_fixes()), [])
         checks = [item for entry in RECORD['cases'] for item in entry['checks']]
         counts = Counter(item['correct_basis'] for item in checks)
         print(f'\naudit record: {len(checks)} checks, by basis {dict(sorted(counts.items()))}, '
               f'by status {dict(Counter(item["status"] for item in checks))}')
-        self.assertEqual(Counter(item['status'] for item in checks), {'open': len(checks)})
-        self.assertEqual(audit.listed_fixes(), set())
+        fixed = {f'{entry["id"]}:{item["cell"]}' for entry in RECORD['cases'] for item in entry['checks']
+                 if item['status'] == 'fixed'}
+        self.assertEqual(fixed, set(audit.listed_fixes()))
 
     def test_the_shape_of_the_record_is_pinned(self) -> None:
         """Deleting a check, or downgrading its basis or status, changes one of these counts."""
@@ -93,7 +95,8 @@ class Record(TestCase):
         self.assertEqual(len(checks), 190)
         self.assertEqual(Counter(item['correct_basis'] for item in checks),
                          {'none': 160, 'needs_decision': 16, 'recorded': 8, 'derived': 6})
-        self.assertEqual(Counter(item['status'] for item in checks), {'open': 190})
+        fixed = len(audit.listed_fixes())
+        self.assertEqual(+Counter(item['status'] for item in checks), +Counter(open=190 - fixed, fixed=fixed))
         self.assertEqual({entry['id']: len(entry['checks']) for entry in RECORD['cases']}, {
             'age/base': 5, 'age/45': 5, 'age/65': 5, 'age/67': 5, 'age/all': 5, 'age/excess': 5, 'age/rmd': 6,
             'age/early': 5, 'age/cpi': 5, 'edge/oregon': 9, 'edge/pay': 9, 'edge/senior': 9, 'edge/liquidate': 9,
@@ -173,9 +176,9 @@ class Schema(TestCase):
     """Each rule of the record rejects the mutation it exists for."""
 
     def broken(self, expected: str, listed: tuple[str, ...] = (), **changes: Any) -> None:
-        """Apply changes to the 401(k) check of edge/pay and expect one named problem."""
+        """Apply changes to the 401(k) check of edge/pay, taken as open, and expect one named problem."""
         record = deepcopy(RECORD)
-        pay_check(record).update(changes)
+        pay_check(record).update({'status': 'open', **changes})
         found = audit.problems(record, listed)
         self.assertTrue(any(expected in text for text in found), found)
 

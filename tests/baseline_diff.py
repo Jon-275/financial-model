@@ -264,6 +264,19 @@ def _problems(stored: Snapshot, fresh: Snapshot, files: Mapping[str, Mapping[str
     return problems and [*problems[:20], f'{len(problems)} problems in all.\n{report(found, stored, fresh)}']
 
 
+def unlisted(stored: Snapshot, fresh: Snapshot, files: Mapping[str, Mapping[str, object]] | None = None) -> list[str]:
+    """Name each figure that moved in these cases without a listed move showing its new value.
+
+    For a test that recalculates only some cases. It does not report a listed move that did not
+    happen: ``state_problems``, which sees all twelve cases, does.
+    """
+    listed = {(entry['case'], entry['path'], year, entry['field']): new
+              for record in (load_expected() if files is None else files).values()
+              for entry in record.get('moves', ()) for year, new in zip(entry['years'], entry['new'])}
+    return [f'{move.key} moved ({move.old!r} -> {move.new!r}) but no file lists it with that new value.'
+            for move in moves(stored, fresh) if move.key not in listed or not _same(listed[move.key], move.new)]
+
+
 def state_problems(captured: Snapshot, files: Mapping[str, Mapping[str, object]] | None = None) -> list[str]:
     """Compare a fresh capture of the twelve state cases with the stored ones, apart from listed moves."""
     return _problems({case.name: baseline.read(case) for case in baseline.CASES}, captured, files, False)

@@ -184,8 +184,9 @@ class PythonEngineTests(TestCase):
                     lambda case: baseline.recalculate_case(source, case, directory), cases), strict=True))
             for case, path in calculated.items():
                 with self.subTest(case=case.name):
-                    found = baseline.differences(baseline.read(case), baseline.read_sheets(path))
-                    self.assertEqual(found[:20], [], f'{len(found)} figures moved')
+                    found = baseline_diff.unlisted({case.name: baseline.read(case)},
+                                                   {case.name: baseline.read_sheets(path)})
+                    self.assertEqual(found[:20], [], f'{len(found)} figures moved without a listed move')
                     scenario = load_state_runtime_scenario(path)
                     self.assertEqual(scenario.state_policy.jurisdiction, case.state)
                     model = NativeAnnualModel(scenario)
