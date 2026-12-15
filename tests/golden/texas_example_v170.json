@@ -1,0 +1,22 @@
+{
+ "schema": 1,
+ "case": "texas-example",
+ "tag": "v1.7.0",
+ "workbook_sha256": "046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495",
+ "seed": 2026,
+ "pairs": 1000,
+ "real_end": "0x1.ddcb771852090p+20",
+ "real_end_dollars": "1957047.4434376098",
+ "fixed_successes": 996,
+ "fixed_failed": [
+  154,
+  403,
+  734,
+  849
+ ],
+ "flexible_successes": 999,
+ "flexible_failed": [
+  403
+ ],
+ "outcomes_sha256": "f18a2dc35990960d48452ab90b95d1f5441c944f9c5902f27dab466a757269a8"
+}

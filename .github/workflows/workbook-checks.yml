@@ -158,6 +158,10 @@ jobs:
           python -m unittest discover -s tests -p 'test_report_structure.py'
           python -m unittest discover -s tests -p 'test_prepare_example_pdf.py'
           python -m unittest discover -s tests -p 'test_decision_layout.py'
+          python -m unittest discover -s tests -p 'test_audit_cases.py'
+          python -m unittest discover -s tests -p 'test_baseline_diff.py'
+          python -m unittest discover -s tests -p 'test_reference_tables.py'
+          env -u PYTHONPATH python -I -m unittest discover -s tests/reference -p 'test_*.py'
           python -m unittest discover -s tests -p 'test_docs_and_glossary.py'
           python -m unittest discover -s tests -p 'test_workbook_ci_scope.py'
           python -m unittest discover -s tests -p 'test_workbook_ci_receipt.py'
@@ -254,6 +258,11 @@ jobs:
         run: |
           python tests/report_formula_acceptance.py
           python tests/native_integrity_acceptance.py
+      - name: Replay the recorded v1.7.0 audit cases in Calc
+        env:
+          AUDIT_REQUIRE_CALC: '1'
+          AUDIT_CASE_WORKERS: '2'
+        run: python -m unittest discover -s tests -p 'test_audit_cases.py'
 
   input_validation:
     needs: [scope, fresh_workbooks]

@@ -1,0 +1,241 @@
+{"schema": 1, "tag": "v1.7.0", "commit": "daa3c5618e70bf5820f2cc2790839da5d31c2545",
+ "workbook_sha256": "046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495",
+ "cases": [
+  {"id": "age/base", "log": "age", "name": "base", "finding": null, "inputs": {}, "recalculate": false, "engine": {"first_failure_age": null, "years": 60, "values_compared": 5760}, "checks": [
+   {"cell": "Summary!B8", "v170": "Base plan covers spending and taxes through age 95.", "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!J6", "v170": 5125, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!Z6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!BN65", "v170": 1957047.44343761, "status": "open", "findings": ["H2"], "correct": null, "correct_basis": "none", "source": "audit §3: BN65 = BH65 / G65; audit §1 H2 attributes $13,825.42 of real income to sold capital. No corrected value recorded.", "decision": null}
+  ]},
+  {"id": "age/45", "log": "age", "name": "45", "finding": null, "inputs": {"D10": 45}, "recalculate": true, "engine": {"first_failure_age": 48, "years": 60, "values_compared": 5760}, "checks": [
+   {"cell": "Summary!B8", "v170": "First shortfall at age 48 (2039).", "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!J6", "v170": 5125, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!Z6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!BN65", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "age/65", "log": "age", "name": "65", "finding": null, "inputs": {"D10": 65}, "recalculate": true, "engine": {"first_failure_age": null, "years": 60, "values_compared": 5760}, "checks": [
+   {"cell": "Summary!B8", "v170": "Base plan covers spending and taxes through age 95.", "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!J6", "v170": 5125, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!Z6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!BN65", "v170": 3171593.02535186, "status": "open", "findings": ["H2"], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "age/67", "log": "age", "name": "67", "finding": null, "inputs": {"D10": 67}, "recalculate": true, "engine": {"first_failure_age": null, "years": 60, "values_compared": 5760}, "checks": [
+   {"cell": "Summary!B8", "v170": "Base plan covers spending and taxes through age 95.", "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!J6", "v170": 5125, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!Z6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!BN65", "v170": 3594467.65670655, "status": "open", "findings": ["H2"], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "age/all", "log": "age", "name": "all", "finding": null, "inputs": {"D10": 36, "D37": 43000}, "recalculate": true, "engine": {"first_failure_age": 36, "years": 60, "values_compared": 5760}, "checks": [
+   {"cell": "Summary!B8", "v170": "First shortfall at age 36 (2027).", "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!J6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!Z6", "v170": 36375, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": "audit §5 stress table; the v1.7.0 value is right by hand: 43,000 x 1.025 + 12,000 x 1.025 - 15,000 - 5,000 = 36,375", "decision": null},
+   {"cell": "Projection!BN65", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "age/excess", "log": "age", "name": "excess", "finding": "H4", "inputs": {"D32": 50000, "D34": 15000}, "recalculate": true, "engine": {"first_failure_age": 36, "years": 60, "values_compared": 5760}, "checks": [
+   {"cell": "Summary!B8", "v170": "First shortfall at age 36 (2027).", "status": "open", "findings": ["H4"], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!J6", "v170": 51250, "status": "open", "findings": ["H4"], "correct": 25500, "correct_basis": "derived", "source": "audit §1 H4 (IRS 2027 elective deferral limit 25,500); tools/contribution_policy.py:39-42 (2,550,000 cents); one earner aged 36, so min(51,250, 25,500) = 25,500", "decision": null},
+   {"cell": "Projection!K6", "v170": 15375, "status": "open", "findings": ["H4"], "correct": null, "correct_basis": "needs_decision", "source": null, "decision": "HSA coverage type is not an input: the 2027 limit is 4,500 self-only or 9,000 family (audit §1 H4; tools/contribution_policy.py:39-42). Owner decision: which limit applies, and the payroll-tax base for payroll versus direct contributions."},
+   {"cell": "Projection!Z6", "v170": 16851.2625, "status": "open", "findings": ["H4"], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!BN65", "v170": 4210135.95230511, "status": "open", "findings": ["H4", "H2"], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "age/rmd", "log": "age", "name": "rmd", "finding": "H7", "inputs": {"D67": 73}, "recalculate": true, "engine": {"first_failure_age": null, "years": 60, "values_compared": 5760}, "checks": [
+   {"cell": "Summary!B8", "v170": "Base plan covers spending and taxes through age 95.", "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!J6", "v170": 5125, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!Z6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!S43", "v170": 47332.0147825759, "status": "open", "findings": ["H7"], "correct": null, "correct_basis": "none", "source": "audit §3 RMD row: 75 fits the example's 1991 cohort, so this case is a labeled hypothetical override to 73", "decision": null},
+   {"cell": "Projection!BN65", "v170": 1950884.32803491, "status": "open", "findings": ["H7", "H2"], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "age/early", "log": "age", "name": "early", "finding": null, "inputs": {"D10": 45, "D25": 0, "D51": 0, "D26": 1000000, "D27": 0, "D30": 0, "D37": 30000}, "recalculate": true, "engine": {"first_failure_age": 49, "years": 60, "values_compared": 5760}, "checks": [
+   {"cell": "Summary!B8", "v170": "First shortfall at age 49 (2040).", "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!J6", "v170": 5125, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!Z6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!BN65", "v170": 3949672.86144779, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "age/cpi", "log": "age", "name": "cpi", "finding": null, "inputs": {"D14": 0.05}, "recalculate": true, "engine": {"first_failure_age": 66, "years": 60, "values_compared": 5760}, "checks": [
+   {"cell": "Summary!B8", "v170": "First shortfall at age 66 (2057).", "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!J6", "v170": 5250, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!Z6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!BN65", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "edge/oregon", "log": "edge", "name": "oregon", "finding": "H3", "inputs": {"D8": 65, "D9": 65, "D10": 65, "D53": 70, "D14": 0, "D25": 0, "D26": 760, "D27": 0, "D30": 0, "D31": 0, "D51": 0, "D44": 0, "D42": 0, "D43": 0, "D52": 199250, "D37": 159600, "D136": "OR", "D137": "Joint", "D32": 0, "D33": 0, "D35": 0}, "recalculate": true, "engine": {"first_failure_age": 66, "years": 5, "values_compared": 500}, "checks": [
+   {"cell": "Summary!B8", "v170": "First shortfall at age 66 (2027).", "status": "open", "findings": ["H3"], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!J6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!W6", "v170": 760, "status": "open", "findings": ["H3", "M1"], "correct": null, "correct_basis": "needs_decision", "source": null, "decision": "Request precision A8 (cents or whole dollars) is an open owner decision: the smallest paying draw is $52.71 at cent precision and $53 in whole dollars (margin at no draw -36.50, each dollar drawn keeps 0.6925; enumerated with tests/reference/cash.py h3_margin at spending 159,600; plan D.7). M1 also moves this cell: both filers are 66 on a joint return inside the senior-deduction phase-out. No value after M1 is recorded."},
+   {"cell": "Projection!Z6", "v170": 36.2000000000116, "status": "open", "findings": ["H3"], "correct": 0, "correct_basis": "derived", "source": "audit §1 H3 rule at spending 159,600 (the audit margin table is for 160,063): margin at no draw 199,250 - 24,866.00 - 14,820.50 - 159,600 = -36.50; each dollar drawn keeps 1 - 0.22 - 0.0875 = 0.6925 and 36.50 / 0.6925 = 52.71; a $52.71 draw leaves +0.001675 and a $53 draw +0.2025 (enumerated with tests/reference/cash.py h3_margin), and $760 is available, so nothing is unpaid at either request precision", "decision": null},
+   {"cell": "Projection!AC6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AF6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AV6", "v170": 40446.2, "status": "open", "findings": ["H3", "M1"], "correct": null, "correct_basis": "needs_decision", "source": null, "decision": "Follows the selected draw. Request precision A8 (cents or whole dollars) is an open owner decision: the smallest paying draw is $52.71 at cent precision and $53 in whole dollars (margin at no draw -36.50, each dollar drawn keeps 0.6925; enumerated with tests/reference/cash.py h3_margin at spending 159,600; plan D.7). M1 also moves this cell: both filers are 66 on a joint return inside the senior-deduction phase-out. No value after M1 is recorded."},
+   {"cell": "Projection!AZ6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "edge/pay", "log": "edge", "name": "pay", "finding": "H4", "inputs": {"D32": 30000}, "recalculate": true, "engine": {"first_failure_age": 41, "years": 60, "values_compared": 5760}, "checks": [
+   {"cell": "Summary!B8", "v170": "First shortfall at age 41 (2032).", "status": "open", "findings": ["H4"], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!J6", "v170": 30750, "status": "open", "findings": ["H4"], "correct": 25500, "correct_basis": "recorded", "source": "audit §1 H4 (IRS 2027 elective deferral limit 25,500, excess 5,250); plan D.5 (audit pay: 25,500, excess 5,250); tools/contribution_policy.py:39-42", "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!W6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!Z6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AC6", "v170": 195, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AF6", "v170": 206.25, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AV6", "v170": 13431.0125, "status": "open", "findings": ["H4"], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AZ6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "edge/senior", "log": "edge", "name": "senior", "finding": "M1", "inputs": {"D8": 65, "D9": 65, "D10": 65, "D53": 70, "D14": 0, "D25": 0, "D26": 760, "D27": 0, "D30": 0, "D31": 0, "D51": 0, "D44": 0, "D42": 0, "D43": 0, "D52": 60000, "D37": 42000, "D136": "TX", "D137": "Single", "D32": 0, "D33": 0, "D35": 0}, "recalculate": true, "engine": {"first_failure_age": null, "years": 5, "values_compared": 480}, "checks": [
+   {"cell": "Summary!B8", "v170": "Base plan covers spending and taxes through age 70.", "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!J6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!W6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!Z6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AC6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AF6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AV6", "v170": 4700, "status": "open", "findings": ["M1"], "correct": 3980, "correct_basis": "derived", "source": "audit §3 Federal seniors (roughly $3,980, $720 less); plan D.9 M1; tools/published_tax.py:8,13,25: 60,000 - 18,700 - 6,000 = 35,300; 12,800 x 10% + 22,500 x 12% = 1,280 + 2,700 = 3,980; the $6,000 senior deduction and who is eligible for it come from the audit only and have no fixture in tests/reference", "decision": null},
+   {"cell": "Projection!AZ6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "edge/liquidate", "log": "edge", "name": "liquidate", "finding": "H2", "inputs": {"D10": 36, "D37": 43000}, "recalculate": true, "engine": {"first_failure_age": 36, "years": 60, "values_compared": 5760}, "checks": [
+   {"cell": "Summary!B8", "v170": "First shortfall at age 36 (2027).", "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!J6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!W6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!Z6", "v170": 36375, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": "same inputs as age/all: 44,075 + 12,300 - 15,000 - 5,000 = 36,375", "decision": null},
+   {"cell": "Projection!AC6", "v170": 288.75, "status": "open", "findings": ["H2"], "correct": 0, "correct_basis": "derived", "source": "audit §1 H2; plan D.6 (full sale: no income): the sale V6 15,000 equals the opening balance BC5 15,000, so retained 0 x 1.925% = 0", "decision": null},
+   {"cell": "Projection!AF6", "v170": 162.75, "status": "open", "findings": ["H2"], "correct": 0, "correct_basis": "derived", "source": "audit §1 H2; plan D.6 (full sale: no income): retained 0 x 1.085% = 0", "decision": null},
+   {"cell": "Projection!AV6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AZ6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "other/oregon", "log": "other", "name": "oregon", "finding": "H3", "inputs": {"D8": 65, "D9": 65, "D10": 65, "D53": 70, "D14": 0, "D25": 0, "D26": 760, "D27": 0, "D30": 0, "D31": 0, "D51": 0, "D44": 0, "D42": 0, "D43": 0, "D52": 199250, "D37": 160063, "D136": "OR", "D137": "Joint", "D32": 0, "D33": 0, "D35": 0}, "recalculate": true, "engine": {"first_failure_age": 66, "years": 5, "values_compared": 500}, "checks": [
+   {"cell": "Summary!B8", "v170": "First shortfall at age 66 (2027).", "status": "open", "findings": ["H3"], "correct": null, "correct_basis": "none", "source": "plan D.7: confirm the following year independently before asserting a lifetime result", "decision": null},
+   {"cell": "Projection!J6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!W6", "v170": 760, "status": "open", "findings": ["H3", "M1"], "correct": null, "correct_basis": "needs_decision", "source": null, "decision": "Request precision A8 (cents or whole dollars) is an open owner decision: the smallest paying draw is $721.30 at cent precision and $722 in whole dollars (audit §1 H3 margin table; plan D.7). M1 also moves this cell: both filers are 66 on a joint return inside the senior-deduction phase-out. No value after M1 is recorded."},
+   {"cell": "Projection!Z6", "v170": 499.200000000012, "status": "open", "findings": ["H3"], "correct": 0, "correct_basis": "derived", "source": "audit §1 H3 margin table: a $725 draw leaves +2.5625 after tax and spending and $760 is available, so nothing is unpaid; this holds at either request precision ($721.30 leaves +0.00025, $722 leaves +0.485)", "decision": null},
+   {"cell": "Projection!AC6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AF6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AV6", "v170": 40446.2, "status": "open", "findings": ["H3", "M1"], "correct": null, "correct_basis": "needs_decision", "source": null, "decision": "Follows the selected draw. Request precision A8 (cents or whole dollars) is an open owner decision: the smallest paying draw is $721.30 at cent precision and $722 in whole dollars (audit §1 H3 margin table; plan D.7). M1 also moves this cell: both filers are 66 on a joint return inside the senior-deduction phase-out. No value after M1 is recorded."},
+   {"cell": "Projection!AZ6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "other/large", "log": "other", "name": "large", "finding": "H2", "inputs": {"D10": 36, "D14": 0, "D37": 1000000, "D42": 0, "D25": 1000000, "D51": 1000000, "D26": 0, "D27": 0, "D30": 0, "D44": 0}, "recalculate": true, "engine": {"first_failure_age": 36, "years": 60, "values_compared": 5760}, "checks": [
+   {"cell": "Summary!B8", "v170": "First shortfall at age 36 (2027).", "status": "open", "findings": ["H2"], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!J6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!W6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!Z6", "v170": 265, "status": "open", "findings": ["H2"], "correct": 0, "correct_basis": "recorded", "source": "audit §6 step 05 (H2 closes with zero gain, interest, dividends, tax and gap); plan D.6 (audit full sale, Texas: income 0, tax 0, shortfall 0)", "decision": null},
+   {"cell": "Projection!AC6", "v170": 19250, "status": "open", "findings": ["H2"], "correct": 0, "correct_basis": "recorded", "source": "audit §6 step 05 (H2 closes with zero gain, interest, dividends, tax and gap); plan D.6 (audit full sale, Texas: income 0, tax 0, shortfall 0)", "decision": null},
+   {"cell": "Projection!AF6", "v170": 10850, "status": "open", "findings": ["H2"], "correct": 0, "correct_basis": "recorded", "source": "audit §6 step 05 (H2 closes with zero gain, interest, dividends, tax and gap); plan D.6 (audit full sale, Texas: income 0, tax 0, shortfall 0)", "decision": null},
+   {"cell": "Projection!AV6", "v170": 265, "status": "open", "findings": ["H2"], "correct": 0, "correct_basis": "recorded", "source": "audit §6 step 05 (H2 closes with zero gain, interest, dividends, tax and gap); plan D.6 (audit full sale, Texas: income 0, tax 0, shortfall 0)", "decision": null},
+   {"cell": "Projection!AZ6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "other/health", "log": "other", "name": "health", "finding": "H4", "inputs": {"D32": 5000, "D34": 10000}, "recalculate": true, "engine": {"first_failure_age": null, "years": 60, "values_compared": 5760}, "checks": [
+   {"cell": "Summary!B8", "v170": "Base plan covers spending and taxes through age 95.", "status": "open", "findings": ["H4"], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!J6", "v170": 5125, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 10250, "status": "open", "findings": ["H4"], "correct": null, "correct_basis": "needs_decision", "source": null, "decision": "HSA coverage type is not an input: the 2027 limit is 4,500 self-only or 9,000 family (audit §1 H4; tools/contribution_policy.py:39-42). Owner decision: which limit applies, and the payroll-tax base for payroll versus direct contributions."},
+   {"cell": "Projection!W6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!Z6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AC6", "v170": 195, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AF6", "v170": 206.25, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AV6", "v170": 16734.2, "status": "open", "findings": ["H4"], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AZ6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "claim/claim45", "log": "claim", "name": "claim45", "finding": "H1", "inputs": {"D10": 45, "D45": 45}, "recalculate": true, "engine": {"first_failure_age": 92, "years": 60, "values_compared": 5760}, "checks": [
+   {"cell": "Summary!B8", "v170": "First shortfall at age 92 (2083).", "status": "open", "findings": ["H1"], "correct": null, "correct_basis": "needs_decision", "source": null, "decision": "A rejected input has no first-shortfall age; with the claim at 67 the same plan fails at 48 (age/45). Depends on the claim-age decision (plan D.3)."},
+   {"cell": "Projection!J6", "v170": 5125, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!N6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!N15", "v170": 51203.3817678543, "status": "open", "findings": ["H1"], "correct": null, "correct_basis": "needs_decision", "source": null, "decision": "Owner decision between rejecting the claim age (plan D.3 H1-1: rejected at input, so no benefit at 45), clamping it to 62, or a separate disability or survivor input (audit §1 H1)."},
+   {"cell": "Projection!P6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!W6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!Z6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AC6", "v170": 195, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AF6", "v170": 206.25, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AV6", "v170": 18989.2, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AZ6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "claim/employed62", "log": "claim", "name": "employed62", "finding": "H1", "inputs": {"D8": 61, "D10": 67, "D45": 62, "D14": 0, "D13": 0}, "recalculate": true, "engine": {"first_failure_age": null, "years": 34, "values_compared": 3264}, "checks": [
+   {"cell": "Summary!B8", "v170": "Base plan covers spending and taxes through age 95.", "status": "open", "findings": ["H1"], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!J6", "v170": 5000, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!N6", "v170": 40000, "status": "open", "findings": ["H1"], "correct": null, "correct_basis": "needs_decision", "source": null, "decision": "Ledger decision (plan D.3 H1-2, H1-4): whether N6 is the gross entitlement 40,000 or cash received, about 5,280 after (95,000 - 25,560) / 2 = 34,720 is withheld (audit §1 H1, with its caveats: covered wages, unadjusted gross benefit, a full year below full retirement age)."},
+   {"cell": "Projection!N15", "v170": 40000, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!P6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!W6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!Z6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AC6", "v170": 195, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AF6", "v170": 206.25, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AV6", "v170": 25510.8375, "status": "open", "findings": ["H1"], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AZ6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "cohort/default75", "log": "cohort", "name": "default75", "finding": "H7", "inputs": {"D8": 72, "D9": 65, "D10": 72, "D53": 80, "D14": 0, "D25": 0, "D26": 1000000, "D27": 0, "D30": 0, "D31": 0, "D51": 0, "D44": 0, "D42": 0, "D43": 0, "D52": 60000, "D37": 42000, "D136": "TX", "D137": "Single", "D32": 0, "D33": 0, "D35": 0}, "recalculate": true, "engine": {"first_failure_age": null, "years": 8, "values_compared": 768}, "checks": [
+   {"cell": "Summary!B8", "v170": "Base plan covers spending and taxes through age 80.", "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!J6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!P6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!S6", "v170": 0, "status": "open", "findings": ["H7"], "correct": 37735.8490566038, "correct_basis": "recorded", "source": "audit §1 H7; plan D.4 (audit cohort73 before M1, to the cent: 37,735.85, 39,951.76, 42,125.84); the correct value is the full-precision figure cohort/cohort73 shows in this cell", "decision": null},
+   {"cell": "Projection!S7", "v170": 0, "status": "open", "findings": ["H7"], "correct": 39951.7570754717, "correct_basis": "recorded", "source": "audit §1 H7; plan D.4 (audit cohort73 before M1, to the cent: 37,735.85, 39,951.76, 42,125.84); the correct value is the full-precision figure cohort/cohort73 shows in this cell", "decision": null},
+   {"cell": "Projection!S8", "v170": 45564.6888984732, "status": "open", "findings": ["H7"], "correct": 42125.8444533054, "correct_basis": "recorded", "source": "audit §1 H7; plan D.4 (audit cohort73 before M1, to the cent: 37,735.85, 39,951.76, 42,125.84); the correct value is the full-precision figure cohort/cohort73 shows in this cell", "decision": null},
+   {"cell": "Projection!W6", "v170": 0, "status": "open", "findings": ["H7"], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!Z6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AC6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AF6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AV6", "v170": 4700, "status": "open", "findings": ["H7", "M1"], "correct": null, "correct_basis": "none", "source": "audit §1 H7 gives 11,929.39 before M1; the value after M1 is not recorded (plan D.4: reprice after M1)", "decision": null},
+   {"cell": "Projection!AZ6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "cohort/cohort73", "log": "cohort", "name": "cohort73", "finding": null, "inputs": {"D8": 72, "D9": 65, "D10": 72, "D53": 80, "D14": 0, "D25": 0, "D26": 1000000, "D27": 0, "D30": 0, "D31": 0, "D51": 0, "D44": 0, "D42": 0, "D43": 0, "D52": 60000, "D37": 42000, "D136": "TX", "D137": "Single", "D32": 0, "D33": 0, "D35": 0, "D67": 73}, "recalculate": true, "engine": {"first_failure_age": null, "years": 8, "values_compared": 768}, "checks": [
+   {"cell": "Summary!B8", "v170": "Base plan covers spending and taxes through age 80.", "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!J6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!P6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!S6", "v170": 37735.8490566038, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": "the v1.7.0 value is right for the stated facts: 1,000,000 / 26.5 = 37,735.849 (audit §1 H7)", "decision": null},
+   {"cell": "Projection!S7", "v170": 39951.7570754717, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!S8", "v170": 42125.8444533054, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!W6", "v170": 37735.8490566038, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!Z6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AC6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AF6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AV6", "v170": 11929.3867924528, "status": "open", "findings": ["M1"], "correct": null, "correct_basis": "none", "source": "11,929.39 = 1,280 + 4,707 + 22% x 27,010.85 before M1; the value after M1 is not recorded", "decision": null},
+   {"cell": "Projection!AZ6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "control/smaller", "log": "control", "name": "smaller", "finding": "H3", "inputs": {"D8": 65, "D9": 65, "D10": 65, "D53": 70, "D14": 0, "D25": 0, "D26": 750, "D27": 0, "D30": 0, "D31": 0, "D51": 0, "D44": 0, "D42": 0, "D43": 0, "D52": 199250, "D37": 160063, "D136": "OR", "D137": "Joint", "D32": 0, "D33": 0, "D35": 0}, "recalculate": true, "engine": {"first_failure_age": 67, "years": 5, "values_compared": 500}, "checks": [
+   {"cell": "Summary!B8", "v170": "First shortfall at age 67 (2028).", "status": "open", "findings": ["M1"], "correct": null, "correct_basis": "none", "source": "audit §1 H3: the control shows a one-year error, without implying lifetime solvency; M1 lowers the 2027 tax of two filers aged 66 inside the senior-deduction phase-out, so this line can move (no value after M1 is recorded)", "decision": null},
+   {"cell": "Projection!J6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!P6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!W6", "v170": 721.29963898896, "status": "open", "findings": ["H3", "M1"], "correct": null, "correct_basis": "needs_decision", "source": null, "decision": "Under whole-dollar requests (A8) the draw becomes $722 (plan D.7); at cent or continuous precision the v1.7.0 draw 721.2996 is right before M1: 199,250 + 721.2996 - 39,908.2996 - 160,063 = 0. Open owner decision. M1 also moves this cell: both filers are 66 on a joint return inside the senior-deduction phase-out. No value after M1 is recorded. Unconfirmed reviewer arithmetic puts the draw at 0 and the tax (AV6) at about 38,346.70 after M1."},
+   {"cell": "Projection!Z6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AC6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AF6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AV6", "v170": 39908.2996389891, "status": "open", "findings": ["H3", "M1"], "correct": null, "correct_basis": "needs_decision", "source": null, "decision": "Follows the selected draw: 39,908.2996 at the v1.7.0 draw, before M1. Depends on request precision A8. M1 also moves this cell: both filers are 66 on a joint return inside the senior-deduction phase-out. No value after M1 is recorded."},
+   {"cell": "Projection!AZ6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null}
+  ]},
+  {"id": "control/nonqualified", "log": "control", "name": "nonqualified", "finding": "C1", "inputs": {"D10": 36, "D14": 0, "D37": 0, "D42": 0, "D25": 0, "D51": 0, "D26": 0, "D27": 0, "D30": 0, "D44": 0, "D31": 50000, "D58": 36, "D59": 50000, "D60": 1, "D124": 0}, "recalculate": true, "engine": {"first_failure_age": 65, "years": 60, "values_compared": 5760}, "checks": [
+   {"cell": "Summary!B8", "v170": "First shortfall at age 65 (2056).", "status": "open", "findings": ["C1"], "correct": null, "correct_basis": "needs_decision", "source": null, "decision": "Under plan D.1 the first shortfall is at age 36 (2027); depends on the same decision. Owner decision (audit §1 C1; plan D.1): with a 0% qualified share the plan records qualified 0, reimbursement 0 and a 50,000 shortfall in 2027; the audit leaves open paying the bill by a taxable nonqualified HSA distribution."},
+   {"cell": "Projection!J6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!P6", "v170": 50000, "status": "open", "findings": ["C1"], "correct": null, "correct_basis": "needs_decision", "source": null, "decision": "Owner decision (audit §1 C1; plan D.1): with a 0% qualified share the plan records qualified 0, reimbursement 0 and a 50,000 shortfall in 2027; the audit leaves open paying the bill by a taxable nonqualified HSA distribution."},
+   {"cell": "Projection!W6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!Z6", "v170": 0, "status": "open", "findings": ["C1"], "correct": null, "correct_basis": "needs_decision", "source": null, "decision": "Owner decision (audit §1 C1; plan D.1): with a 0% qualified share the plan records qualified 0, reimbursement 0 and a 50,000 shortfall in 2027; the audit leaves open paying the bill by a taxable nonqualified HSA distribution."},
+   {"cell": "Projection!AC6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AF6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AV6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AZ6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Healthcare!Q6", "v170": 50000, "status": "open", "findings": ["C1"], "correct": null, "correct_basis": "needs_decision", "source": null, "decision": "Owner decision (audit §1 C1; plan D.1): with a 0% qualified share the plan records qualified 0, reimbursement 0 and a 50,000 shortfall in 2027; the audit leaves open paying the bill by a taxable nonqualified HSA distribution."}
+  ]},
+  {"id": "control/medicare", "log": "control", "name": "medicare", "finding": "H5", "inputs": {"D8": 65, "D9": 65, "D10": 65, "D53": 70, "D14": 0.025, "D25": 0, "D26": 760, "D27": 0, "D30": 0, "D31": 0, "D51": 0, "D44": 0, "D42": 0, "D43": 0, "D52": 60000, "D37": 42000, "D136": "TX", "D137": "Single", "D32": 0, "D33": 0, "D35": 0, "D101": 1, "D108": 2600, "D122": 140500, "D123": 140500, "D138": "Single", "D139": "Single", "D140": 2025, "D141": 2026}, "recalculate": true, "engine": {"first_failure_age": null, "years": 5, "values_compared": 480}, "checks": [
+   {"cell": "Summary!B8", "v170": "Base plan covers spending and taxes through age 70.", "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!J6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!K6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!P6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!W6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!Z6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AC6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AF6", "v170": 0, "status": "open", "findings": [], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AV6", "v170": 4880, "status": "open", "findings": ["M1"], "correct": null, "correct_basis": "none", "source": null, "decision": null},
+   {"cell": "Projection!AZ6", "v170": 2956.92, "status": "open", "findings": ["H5"], "correct": null, "correct_basis": "needs_decision", "source": null, "decision": "Assumes enrollment in both Part B and Part D: (83.70 + 15.40) x 12 = 1,189.20 for 2027 (audit §1 H5, CMS tables; plan D.2). The model has no enrollment flags yet: owner decision."}
+  ]}
+ ]
+}

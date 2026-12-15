@@ -100,6 +100,35 @@ For the archived California v2 format, use `--california-candidate`. The tracked
 
 To build a Florida v4 candidate, follow the [state-policy build and comparison](../docs/development/model-contracts.md#florida-native-qualification). Use the full Florida fictional inputs for the release example.
 
+## Check a change against v1.7.0
+
+Three records freeze what v1.7.0 does, so a later change can show exactly what it moved.
+
+- `tests/audit/v170_cases.json` holds the 23 audit cases: inputs, the v1.7.0 value of each
+  checked cell, and the correct value where the audit records one or arithmetic gives one. A check marked `open` must still
+  show the v1.7.0 value. A check marked `fixed` must show the correct value and be listed in a
+  move file. A correct value that waits on an owner decision is recorded as `needs_decision`
+  with no number. `PYTHONPATH=tools python tests/audit_cases.py` replays the cases in LibreOffice
+  Calc (about 15 minutes) and prints `reproduced / fixed / failed / skipped`. Each Calc process
+  needs about 5 GB of memory, so CI runs two at a time.
+- `tests/golden/shared_state_v170/` holds twelve state cases and `confirmation.json`, the
+  receipt that they match the v1.7.0 tag. `tests/golden/texas_example_v170.json` records the
+  Example plan's market result. `tests/baseline_diff.py` lists every figure that moved by case,
+  path, year and field. A move must be listed in `tests/golden/expected_moves/<unit>.json`, and a
+  listed move must happen.
+- `tests/reference/` prices law fixtures and cash equations by hand and enumerates funding
+  requests, using only the standard library. It never imports `tools/`. Every law fixture is
+  marked `repo_asserted` until a person checks it against the primary source and records the
+  file hash and their name. `tests/test_reference_tables.py` lists each difference between the
+  fixtures and `Tax_Tables`.
+
+```sh
+PYTHONPATH=tools:tests python3 -m unittest test_audit_cases test_baseline_diff test_reference_tables
+env -u PYTHONPATH python3 -I -m unittest discover -s tests/reference -p 'test_*.py'
+```
+
+Without Calc the audit replay is skipped; set `AUDIT_REQUIRE_CALC=1` to make that a failure.
+
 ## Verify ordered inputs
 
 Build the release workbook, without its macros, from the fictional template to

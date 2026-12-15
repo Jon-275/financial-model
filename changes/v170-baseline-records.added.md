@@ -1,0 +1,1 @@
+Three test records now freeze what v1.7.0 does: the 23 audit cases with the value each checked cell shows, a receipt that the twelve state baselines match the v1.7.0 tag with a record of the Example plan's market result, and hand-priced reference checks that never import the planner's own code. A later change must list every figure it moves. No workbook figure changes.
