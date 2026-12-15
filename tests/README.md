@@ -64,7 +64,9 @@ The check verifies the state and filing dropdowns in all three slots and traces 
 `tests/workbook_budget.json` holds two sets of ceilings. `tracked` limits the released workbook
 in the repository. `build` limits a workbook built from the current source, which CI measures
 through `RISK_FRESH_WORKBOOK`; that test is skipped when the variable is not set. Both start at
-the v1.7.0 values.
+the v1.7.0 values, except the worksheet XML ceiling for a build: the CI build stores 80 more
+bytes of worksheet XML than the released file (153,736,317 against 153,736,237) with every
+formula figure equal, so that ceiling is 153,740,000.
 
 The figures are file size, worksheet XML, formula cells, the longest formula, formulas over 500
 characters, total formula characters, array and data-table formulas, formulas that call a
