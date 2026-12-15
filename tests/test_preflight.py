@@ -1,5 +1,6 @@
 """Check the dependency locks and the preflight report that reads them."""
 
+import ast
 from pathlib import Path
 import re
 from unittest import TestCase
@@ -68,11 +69,30 @@ class PreflightTests(TestCase):
         self.assertEqual(findings, ['lxml 6.0.0 is installed; the lock names 6.1.1',
                                     'pypdf is not installed; the lock names 6.21.4'])
 
-    def test_a_marked_package_may_be_absent(self) -> None:
-        text = "cffi==2.1.1 ; platform_python_implementation != 'PyPy' \\\n    --hash=sha256:aa\n"
-        self.assertEqual(preflight.locked_versions(text), {'cffi': '2.1.1'})
-        self.assertEqual(preflight.conditional(text), {'cffi'})
-        self.assertEqual(preflight.package_findings({'cffi': '2.1.1'}, {}.get, optional={'cffi'}), [])
+    def test_a_marked_package_may_be_absent_only_where_its_condition_is_false(self) -> None:
+        text = ("cffi==2.1.1 ; platform_python_implementation != 'PyPy' \\\n    --hash=sha256:aa\n"
+                "pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy' \\\n"
+                "    --hash=sha256:bb\n"
+                "odd==1.0 ; python_version < '3.13' or extra == 'x' \\\n    --hash=sha256:cc\n")
+        locked = preflight.locked_versions(text)
+        self.assertEqual(locked, {'cffi': '2.1.1', 'pycparser': '3.12', 'odd': '1.0'})
+        cpython = {'platform_python_implementation': 'CPython', 'implementation_name': 'cpython'}
+        pypy = {'platform_python_implementation': 'PyPy', 'implementation_name': 'pypy'}
+        self.assertEqual(preflight.not_required(text, cpython), set())
+        # A condition this tool cannot read keeps its package required.
+        self.assertEqual(preflight.not_required(text, pypy), {'cffi', 'pycparser'})
+        missing = preflight.package_findings(locked, {}.get, optional=preflight.not_required(text, cpython))
+        self.assertEqual(len(missing), 3)
+        self.assertEqual(preflight.package_findings(locked, {'odd': '1.0'}.get,
+                                                    optional=preflight.not_required(text, pypy)), [])
+        self.assertEqual(preflight.not_required(text), preflight.not_required(text, preflight.environment()))
+
+    def test_the_tool_starts_on_the_stock_python_so_it_can_say_what_is_needed(self) -> None:
+        """Python 3.9 must reach the version finding: no syntax or dataclass option it lacks."""
+        tree = ast.parse((ROOT / 'tools' / 'preflight.py').read_text(), feature_version=(3, 9))
+        options = {keyword.arg for node in ast.walk(tree) if isinstance(node, ast.Call)
+                   and getattr(node.func, 'id', '') == 'dataclass' for keyword in node.keywords}
+        self.assertEqual(options - {'frozen'}, set())
 
     def test_the_calc_version_is_read_from_its_banner(self) -> None:
         self.assertEqual(preflight.calc_version('LibreOffice 26.8.3.2 abcdef0123\n'), '26.8.3.2')

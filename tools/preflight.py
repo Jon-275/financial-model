@@ -15,6 +15,7 @@ from hashlib import sha256
 from importlib.metadata import PackageNotFoundError, version
 import os
 from pathlib import Path
+import platform
 import re
 from shutil import which
 from subprocess import run
@@ -26,6 +27,7 @@ LOCKS = (ROOT / 'tools' / 'requirements.txt', ROOT / 'tools' / 'requirements-tes
 TRACKED = ('workbook/build-template.xlsx', 'workbook/retirement-model.xlsm')
 MINIMUM_PYTHON = (3, 11)
 _PIN = re.compile(r'^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)\s*(;[^\\]*)?', re.MULTILINE)
+_CLAUSE = re.compile(r'''(\w+)\s*(==|!=)\s*['"]([^'"]*)['"]''')
 
 
 def _name(raw: str) -> str:
@@ -38,9 +40,29 @@ def locked_versions(text: str) -> dict[str, str]:
     return {_name(match[1]): match[2] for match in _PIN.finditer(text)}
 
 
-def conditional(text: str) -> set[str]:
-    """Return the packages a lock installs only on some interpreters or platforms."""
-    return {_name(match[1]) for match in _PIN.finditer(text) if match[3]}
+def environment() -> dict[str, str]:
+    """Return the facts about this interpreter and platform that a lock's conditions may name."""
+    return {'platform_python_implementation': platform.python_implementation(),
+            'implementation_name': sys.implementation.name, 'sys_platform': sys.platform,
+            'os_name': os.name, 'platform_system': platform.system()}
+
+
+def _holds(condition: str, facts: Mapping[str, str]) -> bool:
+    """Say whether a lock condition is true here; one this tool cannot read counts as true."""
+    for clause in condition.split(' and '):
+        match = _CLAUSE.fullmatch(clause.strip())
+        if not match or match[1] not in facts:
+            return True
+        if (facts[match[1]] == match[3]) is not (match[2] == '=='):
+            return False
+    return True
+
+
+def not_required(text: str, facts: Mapping[str, str] | None = None) -> set[str]:
+    """Return the packages a lock leaves out here because their condition is false."""
+    facts = environment() if facts is None else facts
+    return {_name(match[1]) for match in _PIN.finditer(text)
+            if match[3] and not _holds(match[3].lstrip(';'), facts)}
 
 
 def unhashed(text: str) -> list[str]:
@@ -92,7 +114,7 @@ def calc_version(banner: str) -> str | None:
     return match[1] if match else None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class Report:
     """What preflight found: the Python, package findings, the Calc build and file hashes."""
 
@@ -150,7 +172,7 @@ def _calc() -> str | None:
 def inspect(root: Path = ROOT) -> Report:
     """Inspect this checkout and interpreter against the test lock."""
     lock = LOCKS[-1].read_text()
-    packages = package_findings(locked_versions(lock), _installed, optional=conditional(lock))
+    packages = package_findings(locked_versions(lock), _installed, optional=not_required(lock))
     hashes = {path: sha256((root / path).read_bytes()).hexdigest()
               for path in TRACKED if (root / path).is_file()}
     return Report(sys.version_info[:3], packages, _calc(), hashes)
