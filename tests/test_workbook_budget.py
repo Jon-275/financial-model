@@ -69,6 +69,17 @@ class MeasureTests(TestCase):
         self.assertEqual((measured.formula_cells, measured.array_formulas, measured.volatile_formulas), (4, 2, 1))
         self.assertEqual(measured.formula_characters, len('B1:B9*2') + len('today()+1') + len('INFORM(1)'))
 
+    def test_an_array_formula_is_counted_with_either_quote_style(self) -> None:
+        measured = measure_sheet(sheet("""<c r="A1"><f t='array' ref="A1:A2">B1:B2*2</f></c>""",
+                                       """<c r="C1"><f ref="C1:D4" t='dataTable' r1="A1"/></c>"""), 0)
+        self.assertEqual((measured.formula_cells, measured.array_formulas), (2, 2))
+
+    def test_a_volatile_name_inside_text_or_a_sheet_name_is_not_a_call(self) -> None:
+        measured = measure_sheet(sheet('<c r="A1"><f>IF(A1=&quot;NOW()&quot;,1,0)</f></c>',
+                                       "<c r=\"B1\"><f>'RAND('!A1+1</f></c>",
+                                       '<c r="C1"><f>IF(A1=&quot;a&quot;&quot;b&quot;,RAND(),&quot;x&quot;)</f></c>'), 0)
+        self.assertEqual((measured.formula_cells, measured.volatile_formulas), (3, 1))
+
     def test_a_formula_the_measure_cannot_read_is_refused(self) -> None:
         for cell in (f'<c s="3" r="A1"><f>{LONG}</f></c>', f'<x:c r="A1"><x:f>{LONG}</x:f></x:c>',
                      f"<c r='A1'><f>{LONG}</f></c>", f'<c r="A1"><v>1</v><f>{LONG}</f></c>',

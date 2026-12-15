@@ -37,8 +37,9 @@ SHEET_FOLDERS = ('xl/worksheets/', 'xl/chartsheets/')
 _FORMULA = re.compile(rb'<f[\s>/]')
 _EMPTY = re.compile(rb'<f(?:\s[^>]*)?(?:/>|>\s*</f>)')
 _TEXT = re.compile(rb'<c r="([A-Z]+[0-9]+)"[^>]*>\s*<f(?:\s[^>]*)?>([^<]+)</f>')
-_ARRAY = re.compile(rb'<f\s[^>]*\bt="(?:array|dataTable)"')
+_ARRAY = re.compile(rb'<f\s[^>]*\bt=["\'](?:array|dataTable)["\']')
 _PREFIXED = re.compile(rb'<\w+:[cf][\s>/]')
+_QUOTED = re.compile(r'"(?:[^"]|"")*"|\'(?:[^\']|\'\')*\'')  # Text and quoted sheet names.
 _VOLATILE = re.compile(r'\b(?:NOW|TODAY|RAND|RANDBETWEEN|RANDARRAY|OFFSET|INDIRECT|CELL|INFO)\(', re.IGNORECASE)
 
 
@@ -95,7 +96,7 @@ def measure_sheet(xml: bytes, compressed_bytes: int) -> SheetMeasure:
         texts += 1
         characters += len(text)
         long_formulas += len(text) > LONG_FORMULA
-        volatile += _VOLATILE.search(text) is not None
+        volatile += _VOLATILE.search(_QUOTED.sub('', text)) is not None
         if len(text) > longest:
             longest, cell = len(text), match[1].decode()
     formula_cells = len(_FORMULA.findall(xml))
