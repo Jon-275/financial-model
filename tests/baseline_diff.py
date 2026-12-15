@@ -1,0 +1,328 @@
+"""Name every figure that moved from the v1.7.0 baseline, by case, path, calendar year and field.
+
+The baseline is the twelve stored state cases plus the shipped Texas example's market record.
+A later change lists the moves it means to make in ``tests/golden/expected_moves/<slug>.json``;
+``check`` fails on a move that is not listed and on a listed move that did not happen.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+from argparse import ArgumentParser
+from collections import Counter
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
+
+import shared_state_baseline as baseline
+from risk_engine.annual import SHORTFALL
+from risk_engine.native_annual import NativeAnnualModel
+from risk_engine.native_paths import NativeReturnModel
+from risk_engine.paths import Guardrail, RiskInputs
+from risk_engine.scenario import load_state_runtime_scenario
+from xlsx_read import Workbook
+
+
+ROOT = baseline.ROOT
+CONFIRMATION = baseline.BASELINE / 'confirmation.json'
+TEXAS_FILE = ROOT / 'tests' / 'golden' / 'texas_example_v170.json'
+EXPECTED = ROOT / 'tests' / 'golden' / 'expected_moves'
+TEXAS = 'texas-example'
+HEADER_ROW = 4
+YEAR_HEADERS = ('Calendar year', 'Year')
+SHORTFALL_HEADER = 'Essential funding shortfall'
+REQUIRED = ('unit', 'base', 'reviewer', 'reason', 'moves', 'counts', 'audit_checks')
+
+Value = baseline.Value
+Key = tuple[str, str, int | None, str]
+Snapshot = Mapping[str, Mapping[str, object]]
+
+
+@dataclass(frozen=True)
+class Move:
+    """One figure that differs: ``kind`` is ``changed``, ``added`` or ``removed``."""
+
+    case: str
+    path: str
+    year: int | None
+    field: str
+    kind: str
+    old: Value | None
+    new: Value | None
+
+    @property
+    def key(self) -> Key:
+        """Return the case, path, calendar year and field that identify the figure."""
+        return self.case, self.path, self.year, self.field
+
+
+def _split(address: str) -> tuple[str, int]:
+    """Split a cell address into its column letters and row number."""
+    letters, row = re.fullmatch(r'([A-Z]+)(\d+)', address).groups()
+    return letters, int(row)
+
+
+def _year_rows(sheet: str, cells: Mapping[str, Value]) -> dict[int, int]:
+    """Map each annual row to the calendar year in its year column."""
+    columns = {_split(address)[0] for address, value in cells.items()
+               if _split(address)[1] == HEADER_ROW and value in YEAR_HEADERS}
+    rows: dict[int, int] = {}
+    for address, value in cells.items():
+        letters, row = _split(address)
+        number = baseline._number(value)
+        if letters in columns and row > HEADER_ROW and number is not None and math.isfinite(number) and number == int(number):
+            rows[row] = int(number)
+    if len(columns) > 1 or len(set(rows.values())) != len(rows):
+        raise ValueError(f'{sheet}: the year column must be single and must not repeat a year: {sorted(rows.values())}')
+    return rows
+
+
+def _texas_figures(record: Mapping[str, object]) -> dict[Key, Value]:
+    """Key the Texas record: plan figures on ``base``, each failing trial on its policy path."""
+    names = ('seed', 'pairs', 'real_end', 'fixed_successes', 'flexible_successes', 'outcomes_sha256')
+    figures: dict[Key, Value] = {
+        (TEXAS, 'base', None, name): record[name] if isinstance(record[name], str) else float(record[name]).hex()
+        for name in names}
+    for policy in ('fixed', 'flexible'):
+        for trial in record[f'{policy}_failed']:
+            figures[(TEXAS, f'{policy}:{trial}', None, 'failed')] = 1.0.hex()
+    return figures
+
+
+def figures(snapshot: Snapshot) -> dict[Key, Value]:
+    """Key every stored value; a cell outside the year rows keeps its full address and has no year."""
+    found: dict[Key, Value] = {}
+    for case, record in snapshot.items():
+        if case == TEXAS:
+            found.update(_texas_figures(record))
+            continue
+        for sheet, cells in record.items():
+            years = _year_rows(sheet, cells)
+            for address, value in cells.items():
+                letters, row = _split(address)
+                name = letters if row in years else address
+                found[(case, 'base', years.get(row), f'{sheet}!{name}')] = value
+    return found
+
+
+def unsound(value: Value | None) -> bool:
+    """Say whether a stored value is spreadsheet error text or a non-finite number."""
+    return isinstance(value, str) and (
+        value.startswith(('#', 'Err:')) or value.lstrip('+-').lower() in ('nan', 'inf', 'infinity'))
+
+
+def _same(old: Value | None, new: Value | None) -> bool:
+    """Compare two values with the baseline's own tolerance; an unsound value equals nothing."""
+    if old is None or new is None or unsound(old) or unsound(new):
+        return old is None and new is None
+    numbers = baseline._number(old), baseline._number(new)
+    return old == new or (None not in numbers and baseline._close(*numbers))
+
+
+def moves(before: Snapshot, after: Snapshot) -> list[Move]:
+    """List every figure that was added, removed or changed beyond the tolerance."""
+    if before.keys() != after.keys():
+        raise ValueError(f'The case sets differ: {sorted(before.keys() ^ after.keys())} appear on one side only.')
+    old, new = figures(before), figures(after)
+    found: list[Move] = []
+    for key in sorted(old.keys() | new.keys(), key=lambda key: (key[0], key[1], key[2] or 0, key[3])):
+        first, second = old.get(key), new.get(key)
+        if not _same(first, second):
+            kind = 'added' if first is None else 'removed' if second is None else 'changed'
+            found.append(Move(*key, kind, first, second))
+    return found
+
+
+def load() -> dict[str, Mapping[str, object]]:
+    """Load the twelve state cases and the Texas record, refusing error and non-finite values."""
+    stored: dict[str, Mapping[str, object]] = {case.name: baseline.read(case) for case in baseline.CASES}
+    stored[TEXAS] = json.loads(TEXAS_FILE.read_text())
+    bad = sorted(key[:2] + (key[3],) for key, value in figures(stored).items() if unsound(value))
+    if bad:
+        raise ValueError(f'{len(bad)} error or non-finite values in the baseline, the first at {bad[0]}.')
+    return stored
+
+
+def coverage(sheets: Mapping[str, Mapping[str, Value]]) -> tuple[int, int, int]:
+    """Return the first year, last year and number of years a case holds, the same on every sheet."""
+    years = {sheet: sorted(_year_rows(sheet, cells).values()) for sheet, cells in sheets.items()}
+    (covered,) = {tuple(found) for found in years.values()}
+    return covered[0], covered[-1], len(covered)
+
+
+def first_shortfall(sheets: Mapping[str, Mapping[str, Value]]) -> int | None:
+    """Return the first calendar year whose essential funding shortfall is a cent or more."""
+    cells = sheets['Projection']
+    years = _year_rows('Projection', cells)
+    column = next(_split(address)[0] for address, value in cells.items()
+                  if _split(address)[1] == HEADER_ROW and value == SHORTFALL_HEADER)
+    short = [year for row, year in years.items()
+             if (baseline._number(cells.get(f'{column}{row}', '')) or 0) >= SHORTFALL]
+    return min(short, default=None)
+
+
+def report(found: Iterable[Move], before: Snapshot, after: Snapshot) -> str:
+    """Describe the moves case by case: counts by year, first changed year, shortfalls and success counts."""
+    found, lines = list(found), []
+    for case in sorted(before):
+        mine = [move for move in found if move.case == case]
+        by_year = Counter(move.year for move in mine)
+        first = min((year for year in by_year if year is not None), default='none')
+        lines.append(f'{case}: {len(mine)} moved fields, first changed year {first}')
+        if case == TEXAS:
+            for policy in ('fixed', 'flexible'):
+                old, new = (set(record[case][f'{policy}_failed']) for record in (before, after))
+                lines.append(f'  {policy}: {before[case][f"{policy}_successes"]} -> {after[case][f"{policy}_successes"]}'
+                             f' of {after[case]["pairs"]}; newly failing {sorted(new - old)},'
+                             f' newly passing {sorted(old - new)}')
+        else:
+            shortfalls = (first_shortfall(record[case]) or 'none' for record in (before, after))
+            lines.append('  first shortfall {} -> {}'.format(*shortfalls))
+        lines += [f'  {"no year" if year is None else year}: {count}'
+                  for year, count in sorted(by_year.items(), key=lambda item: item[0] or 0)]
+    return '\n'.join(lines)
+
+
+def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Build a JSON object, refusing a name that appears twice."""
+    names = Counter(name for name, _ in pairs)
+    if max(names.values(), default=1) > 1:
+        raise ValueError(f'Repeated names in one JSON object: {sorted(name for name in names if names[name] > 1)}')
+    return dict(pairs)
+
+
+def load_expected(folder: Path = EXPECTED) -> dict[str, dict[str, object]]:
+    """Read every expected-moves file in the folder, keyed by file name."""
+    return {path.name: json.loads(path.read_text(), object_pairs_hook=_unique) for path in sorted(folder.glob('*.json'))}
+
+
+def _in_scope(case: str, texas: bool | None) -> bool:
+    """Say whether a case belongs to the comparison: the Texas example only, the state cases only, or all."""
+    return texas is None or (case == TEXAS) is texas
+
+
+def check(found: Iterable[Move], files: Mapping[str, Mapping[str, object]], *, texas: bool | None = None) -> list[str]:
+    """Return every way the observed moves and the listed moves disagree; an empty list passes.
+
+    ``texas=True`` considers only the Texas example's moves and entries and ``texas=False`` only
+    the others, so the two comparisons between them check each listed entry exactly once.
+    """
+    observed = {move.key: move for move in found if _in_scope(move.case, texas)}
+    problems: list[str] = []
+    owner: dict[Key, str] = {}
+    for name, record in files.items():
+        absent = [field for field in REQUIRED if record.get(field) in (None, '')]
+        if absent:
+            problems.append(f'{name}: needs {", ".join(absent)}.')
+            continue
+        matched, outside, listed = 0, 0, Counter()
+        for entry in record['moves']:
+            if not _in_scope(entry['case'], texas):
+                outside += 1
+                continue
+            years = entry['years']
+            if not years or any(type(year) is not int and year is not None for year in years):
+                problems.append(f'{name}: years must be an explicit list of whole years (null for a cell outside the year rows).')
+                continue
+            if not len(entry.get('old', ())) == len(entry.get('new', ())) == len(years):
+                problems.append(f'{name}: {entry["field"]} needs one old and one new value for each year.')
+                continue
+            for year, old, new in zip(years, entry['old'], entry['new']):
+                key = (entry['case'], entry['path'], year, entry['field'])
+                if key in owner:
+                    problems.append(f'{name}: {key} is listed twice (first in {owner[key]}).')
+                    continue
+                owner[key] = name
+                listed[key[0]] += 1
+                move = observed.get(key)
+                if move is None:
+                    problems.append(f'{name}: {key} is listed but did not happen.')
+                    continue
+                matched += 1
+                if not _same(old, move.old):
+                    problems.append(f'{name}: {key} old value {old!r} is not the baseline {move.old!r}.')
+                if not _same(new, move.new):
+                    problems.append(f'{name}: {key} new value {new!r} is not the run {move.new!r}.')
+        counts = {case: count for case, count in record['counts'].items() if _in_scope(case, texas)}
+        if dict(listed) != counts:
+            problems.append(f'{name}: counts {counts} do not match the listed moves {dict(listed)}.')
+        if not matched and not outside and not (record['audit_checks'] and not record['moves']):
+            problems.append(f'{name}: matches no observed move.')
+    problems += [f'{key} moved ({observed[key].old!r} -> {observed[key].new!r}) but no file lists it.'
+                 for key in observed.keys() - owner.keys()]
+    return problems
+
+
+def _problems(stored: Snapshot, fresh: Snapshot, files: Mapping[str, Mapping[str, object]] | None,
+              texas: bool) -> list[str]:
+    """Check a fresh run against the stored figures and the move files; add the count and the report on failure."""
+    found = moves(stored, fresh)
+    problems = check(found, load_expected() if files is None else files, texas=texas)
+    return problems and [*problems[:20], f'{len(problems)} problems in all.\n{report(found, stored, fresh)}']
+
+
+def state_problems(captured: Snapshot, files: Mapping[str, Mapping[str, object]] | None = None) -> list[str]:
+    """Compare a fresh capture of the twelve state cases with the stored ones, apart from listed moves."""
+    return _problems({case.name: baseline.read(case) for case in baseline.CASES}, captured, files, False)
+
+
+def texas_problems(record: Mapping[str, object], files: Mapping[str, Mapping[str, object]] | None = None) -> list[str]:
+    """Compare a fresh Texas example record with the stored one, apart from listed moves."""
+    return _problems({TEXAS: json.loads(TEXAS_FILE.read_text())}, {TEXAS: record}, files, True)
+
+
+def texas_record() -> dict[str, object]:
+    """Price the shipped Example plan and its paired market paths in Python, the way the release run does.
+
+    The outcomes digest covers each trial's first failure age and real ending balance to the cent,
+    so a last-digit difference between machines' math libraries does not read as a move.
+    """
+    workbook = ROOT / 'workbook' / 'retirement-model.xlsm'
+    with Workbook(workbook) as book:
+        pairs, seed, volatility, vary = (book['Risk_Settings'][f'B{row}'].value for row in range(29, 33))
+    if vary:
+        raise ValueError('The recorded example holds inflation fixed.')
+    scenario = load_state_runtime_scenario(workbook)
+    plan = NativeAnnualModel(scenario)
+    base = plan.run(plan.baseline_returns)
+    mix = scenario.allocation
+    market = NativeReturnModel(RiskInputs(mix.means, mix.volatilities, mix.correlation, mix.working, mix.retirement))
+    flexible = {'guardrail': Guardrail(*(scenario.sequence[row] for row in (6, 7, 8))),
+                'planned_openings': plan.planned_openings(base)}
+    failed: dict[str, list[int]] = {'fixed': [], 'flexible': []}
+    digest = sha256()
+    for trial in range(1, int(pairs) + 1):
+        returns = market.market_path(plan.ages, plan.retirement_age, int(seed), trial - 1, volatility,
+                                     scenario.return_basis, plan.baseline_returns, inflation=scenario.inputs[14]).returns
+        for policy, options in (('fixed', {}), ('flexible', flexible)):
+            path = plan.run(returns, **options)
+            digest.update(f'{policy}:{trial}:{path.first_failure_age}:{path.ending_balance_real:.2f}\n'.encode())
+            if path.first_failure_age is not None:
+                failed[policy].append(trial)
+    return {
+        'schema': 1, 'case': TEXAS, 'tag': 'v1.7.0', 'workbook_sha256': sha256(workbook.read_bytes()).hexdigest(),
+        'seed': int(seed), 'pairs': int(pairs), 'real_end': base.ending_balance_real.hex(),
+        'real_end_dollars': repr(base.ending_balance_real),
+        'fixed_successes': int(pairs) - len(failed['fixed']), 'fixed_failed': failed['fixed'],
+        'flexible_successes': int(pairs) - len(failed['flexible']), 'flexible_failed': failed['flexible'],
+        'outcomes_sha256': digest.hexdigest(),
+    }
+
+
+def main() -> None:
+    """Print each stored case's year coverage, or write the Texas record once with ``--write-texas``."""
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument('--write-texas', action='store_true', help='record the Texas example; never overwrites')
+    if parser.parse_args().write_texas:
+        with TEXAS_FILE.open('x') as stream:
+            stream.write(json.dumps(texas_record(), indent=1) + '\n')
+        return
+    for case in baseline.CASES:
+        print(case.name, *coverage(baseline.read(case)))
+
+
+if __name__ == '__main__':
+    main()

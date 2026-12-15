@@ -1,0 +1,41 @@
+{
+ "schema": 1,
+ "statement": "The twelve stored cases were recalculated from the v1.7.0 tag and compared with the stored files.",
+ "tag": "v1.7.0",
+ "tag_commit": "daa3c5618e70bf5820f2cc2790839da5d31c2545",
+ "recorded_commit": "4392210a09c46919cfb01e7770a562167baff376",
+ "commits_from_recorded_to_tag": 172,
+ "manifest": "793e833c38f073ae6485e16f98b2a6d6aea66eca3c57167a853bac78feb09fb6",
+ "build_option": "--test-ordered-state-catalog-runtime",
+ "procedure": "git archive v1.7.0 | tar -x -C <empty folder>; there: PYTHONPATH=tools:tests python tests/shared_state_baseline.py",
+ "date": "2026-12-15",
+ "libreoffice": "LibreOffice 26.8.3.1 082986e0cae7a351ff1aec9515dba3c453aec5c0",
+ "python": "3.12.16",
+ "platform": "macOS arm64",
+ "wall_time": "7:49.97",
+ "exit_status": 0,
+ "cases_matching": 12,
+ "differences": 0,
+ "tolerance": "the greater of 1e-07 dollars and 8 units in the last place",
+ "coverage_note": "Years are calendar years in each sheet's year column, opening year included. Kansas holds 5 years and Oregon 37 (a partial horizon); the other eight hold 61.",
+ "compiled_plan_sha256": {
+  "tag": "31f57a403bb7789efc6a1560d5c52464d5c196479dc195403f88833d4529409f",
+  "main": "31f57a403bb7789efc6a1560d5c52464d5c196479dc195403f88833d4529409f",
+  "main_commit": "b0aef6a0fe7ed00dcf6fd73fcb50a6b00ae5c6f9",
+  "note": "tools/model_plan.py with the build option on workbook/build-template.xlsx; tools/state_quote_slots.py is the only tools file that differs from the tag."
+ },
+ "cases": {
+  "ca-single": {"differences": 0, "first_year": 2026, "last_year": 2086, "years": 61},
+  "ca-joint": {"differences": 0, "first_year": 2026, "last_year": 2086, "years": 61},
+  "fl-single": {"differences": 0, "first_year": 2026, "last_year": 2086, "years": 61},
+  "fl-joint": {"differences": 0, "first_year": 2026, "last_year": 2086, "years": 61},
+  "tx-single": {"differences": 0, "first_year": 2026, "last_year": 2086, "years": 61},
+  "tx-joint": {"differences": 0, "first_year": 2026, "last_year": 2086, "years": 61},
+  "ks-single": {"differences": 0, "first_year": 2026, "last_year": 2030, "years": 5},
+  "ks-joint": {"differences": 0, "first_year": 2026, "last_year": 2030, "years": 5},
+  "or-single": {"differences": 0, "first_year": 2026, "last_year": 2062, "years": 37},
+  "or-joint": {"differences": 0, "first_year": 2026, "last_year": 2062, "years": 37},
+  "mo-single": {"differences": 0, "first_year": 2026, "last_year": 2086, "years": 61},
+  "mo-joint": {"differences": 0, "first_year": 2026, "last_year": 2086, "years": 61}
+ }
+}

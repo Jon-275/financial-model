@@ -16,6 +16,7 @@ from unittest.mock import patch
 from risk_engine.annual import reconcile
 from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.scenario import load_state_runtime_scenario
+import baseline_diff
 import shared_state_baseline as baseline
 
 
@@ -163,12 +164,9 @@ class RecalculatedBaselineTests(TestCase):
     """Rebuild the release source from this checkout and compare every recorded figure."""
 
     def test_this_checkout_reproduces_every_recorded_figure(self) -> None:
-        """Every annual figure of the six states matches the recorded baseline."""
-        captured = baseline.capture_all(baseline.CASES)
-        for case in baseline.CASES:
-            with self.subTest(case=case.name):
-                found = baseline.differences(baseline.read(case), captured[case.name])
-                self.assertEqual(found[:20], [], f'{len(found)} figures moved')
+        """Every annual figure of the six states matches the recorded baseline, apart from listed moves."""
+        problems = baseline_diff.state_problems(baseline.capture_all(baseline.CASES))
+        self.assertEqual(problems, [], '\n'.join(problems))
 
 
 @skipUnless(baseline.SOFFICE, 'LibreOffice Calc is required to recalculate the release source')
