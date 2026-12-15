@@ -234,7 +234,7 @@ class CaliforniaReleaseAuditTests(unittest.TestCase):
     def test_exact_texas_release_receipt(self) -> None:
         """Approve only the tracked release workbook, with its catalog runner and no saved market run."""
         release = sha256((ROOT / 'workbook/retirement-model.xlsm').read_bytes()).hexdigest()
-        self.assertEqual(release, '367979ddde1a56b223b77ba31d7183ff4ec3db23e552ddf55fcd9fd16842d395')
+        self.assertEqual(release, '34e7559b0c170fa1c2d9f5f9e783768b1017eaa444c6f4eada6f19d467e02905')
         self.assertEqual(list(APPROVED_WORKBOOKS), [release])
         receipt = APPROVED_WORKBOOKS[release]
         self.assertTrue(receipt.state_catalog_preflight)

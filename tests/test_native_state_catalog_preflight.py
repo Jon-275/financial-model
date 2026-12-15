@@ -48,11 +48,11 @@ class StateCatalogPreflightTests(unittest.TestCase):
     def test_all_earlier_runner_sources_are_byte_for_byte_unchanged(self) -> None:
         """Pin the five generated sources from before the catalog was added."""
         for mode, expected in (
-            (None, '334c701a31535264d4cdca0a066faa7bdd06e3f7edeaa3236ab1587912d3349c'),
-            ('state_policy_preflight', 'bea6398c794c878f6375e45fe72c23c4caad3f3c6304263269f62ca394303d1f'),
-            ('filing_candidate', 'ef5228236339f345a3e7bf781bd73120e95c8414966f846f1488cf5e66a769eb'),
-            ('multi_state_preflight', 'c44573e4e24b88627b47ec39d0933200f8971fec363e530b4b813b77a33479b5'),
-            ('state_filing_preflight', 'ba3e4014f500245d92a3685dd5f16544958101394e429be50b1c7a5dce275c89'),
+            (None, 'a61b18302de00a1f30a6a8ffc6b8a8820460d289ec2f5762d42c4da9786ef543'),
+            ('state_policy_preflight', '22b658fc45bbdf052a9a76d113c48f9bc68af3f0b270159825f25e7781f38af7'),
+            ('filing_candidate', '343a3aa67b0f45457f4c3036fba0c7964ee188299f6500fe10c6d61ef7b2365f'),
+            ('multi_state_preflight', 'dc44d7e93377a31edae8efe2ad6772ce9955e3bbae76d7b7e0905bed4cd2686f'),
+            ('state_filing_preflight', '5250c1997d8f8f46311fffdaa0c3c7e62147db16d878524e08c799af631c0c13'),
         ):
             with self.subTest(mode=mode):
                 args = {} if mode in (None, 'state_policy_preflight') else {mode: True}
@@ -65,7 +65,7 @@ class StateCatalogPreflightTests(unittest.TestCase):
                 # A primary capture then rechecked its unpaid chain (UnpaidChainAgree), and each later year
                 # ended with a projection and checks calculation after its final cash calculation.
                 # Ranked funding paths then checked the unpaid chain and their outstanding tax and spending too.
-                # The drop search below a state tax step then grew each year's search from 123 to 139 rows.
+                # The drop search below a state tax step then grew each year's search from 123 to 187 rows.
                 self.assertEqual(sha256(runner_for(code, CALIFORNIA_POLICY_V1).encode('ascii')).hexdigest(), expected)
 
     def test_package_requires_dedicated_flag_and_raw_pairing(self) -> None:

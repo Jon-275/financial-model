@@ -19,8 +19,10 @@ if TYPE_CHECKING:
 POINTS = 9
 CLIFF_PROBES = 27
 # Rows that find the draw just below the last state tax step under full capacity
-# (``drop_search``); only a year neither zero nor capacity funds uses them.
-DROP_PROBES = 8
+# (``drop_search``); only a year neither zero nor capacity funds uses them. Halving the
+# bracket 31 times reaches a cent below the step from any bracket up to $10.7 million,
+# and the last row's straight line then lands on it when AGI is straight there.
+DROP_PROBES = 32
 GRID = POINTS + CLIFF_PROBES + DROP_PROBES
 ITERATIONS = 49
 ROWS = 2 * GRID + 1 + ITERATIONS + 1
@@ -117,9 +119,11 @@ def drop_search(put: Callable[..., None], g: int, guard: str, col: dict[str, str
     that zero (row ``g``) and full capacity (the last structural row) both leave short can
     still be funded by a draw just below the step. Only then, the returned trigger turns on
     the other structural rows, and the ``DROP_PROBES`` rows after the Marketplace probes find
-    that draw: the last structural pair whose AGI brackets the target, then Illinois
-    regula falsi steps on AGI. Every row is a full candidate, so the existing choice reads
-    it; in every other year the rows stay blank and the search is unchanged.
+    that draw: from the last structural pair whose AGI brackets the target, each row but the
+    last halves the bracket on its evaluated AGI, so the lower end ends within a cent of the
+    step whatever kinks AGI has (taxable benefits reaching their cap, for one); the last row
+    takes the straight line between the ends. Every row is a full candidate, so the existing
+    choice reads it; in every other year the rows stay blank and the search is unchanged.
 
     Columns of the drop rows: A the draw, B and C the bracketing draws, ``low`` and
     ``high`` their AGI less the target. The ``setup`` column of the first four rows holds
@@ -130,6 +134,7 @@ def drop_search(put: Callable[..., None], g: int, guard: str, col: dict[str, str
     axis_flag, raw, target, pair = (f'${setup}${h + k}' for k in range(4))
     y = quote.amounts
     assert y is not None and DROP_PROBES >= 4
+    last_probe = h + DROP_PROBES - 1
 
     def axis(t: int | str) -> str:
         """Return the AGI on the state's axis at row ``t``."""
@@ -162,14 +167,13 @@ def drop_search(put: Callable[..., None], g: int, guard: str, col: dict[str, str
         if t > h:
             r = t - 1
             moved = f'{axis(r)}-{target}<=0'  # The last draw is on the low side: it becomes the lower end.
-            twice = f'{axis(r - 1)}-{target}<=0' if t > h + 1 else None
             put(f'B{t}', on(ready, f'IF({moved},A{r},B{r})'))
             put(f'C{t}', on(ready, f'IF({moved},C{r},A{r})'))
-            keep_low = f'{low}{r}*IF(NOT({twice}),0.5,1)' if twice else f'{low}{r}'
-            keep_high = f'{high}{r}*IF({twice},0.5,1)' if twice else f'{high}{r}'
-            put(f'{low}{t}', on(ready, f'IF({moved},{axis(r)}-{target},{keep_low})'))
-            put(f'{high}{t}', on(ready, f'IF({moved},{keep_high},{axis(r)}-{target})'))
-        put(f'A{t}', on(ready, f'(B{t}*{high}{t}-C{t}*{low}{t})/({high}{t}-{low}{t})'))
+            put(f'{low}{t}', on(ready, f'IF({moved},{axis(r)}-{target},{low}{r})'))
+            put(f'{high}{t}', on(ready, f'IF({moved},{high}{r},{axis(r)}-{target})'))
+        draw = (f'(B{t}*{high}{t}-C{t}*{low}{t})/({high}{t}-{low}{t})' if t == last_probe
+                else f'(B{t}+C{t})/2')
+        put(f'A{t}', on(ready, draw))
     return trigger
 
 

@@ -117,10 +117,12 @@ class DropSearchTests(unittest.TestCase):
 
     def calculate(self, state: str, income: float, traditional: float, spending: float,
                   draws: tuple[float, ...] = (), social: float = 0.0,
-                  marketplace: tuple[float, float, float] = (0.0, 0.0, 0.0)) -> dict[str, dict[str, object]]:
-        """Build, recalculate and read the year for a retired Joint household aged 66 in 2027, the first year every state prices.
+                  marketplace: tuple[float, float, float] = (0.0, 0.0, 0.0), single: bool = False,
+                  index: float = 1.0) -> dict[str, dict[str, object]]:
+        """Build, recalculate and read the year for a retired household aged 66 in 2027, the first year every state prices.
 
         ``income`` is other taxable income and ``social`` gross Social Security; both are cash.
+        The household is Joint unless ``single``; ``index`` is the year's inflation and tax index.
         """
         book = Workbook()
         book.remove(book.active)
@@ -133,9 +135,10 @@ class DropSearchTests(unittest.TestCase):
         tables[table.INDEX_CELL] = state_quote_slots.DISPATCH_ORDER.index(state) + 1
         book['Inputs']['B47'] = 0  # No conversion request.
         projection = book.create_sheet('P')
-        for column, value in {'B': 2027, 'C': 66, 'D': 66, 'E': 'Retired', 'F': 'Joint', 'G': 1, 'H': 1,
+        for column, value in {'B': 2027, 'C': 66, 'D': 0 if single else 66, 'E': 'Retired',
+                              'F': 'Single' if single else 'Joint', 'G': index, 'H': index,
                               'N': social, 'O': income, 'AB': 1,
-                              'AL': self.year_tax(state).federal_deduction}.items():
+                              'AL': self.year_tax(state, single, index).federal_deduction}.items():
             projection[f'{column}{YEAR}'] = value
         projection[f'BE{YEAR - 1}'] = traditional
         cash = book.create_sheet('K')
@@ -168,22 +171,24 @@ class DropSearchTests(unittest.TestCase):
         return {name: {cell.coordinate: cell.value for row in result[name].iter_rows() for cell in row
                        if cell.value is not None} for name in (SOLVER,)}
 
-    def year_tax(self, state: str) -> YearTax:
+    def year_tax(self, state: str, single: bool = False, index: float = 1.0) -> YearTax:
         """Return the annual model's tax year for the same household."""
         policy = next(policy for policy in TABLE_POLICIES if policy.jurisdiction == state)
-        return TaxTables.from_cells(self.tables, state_policy=policy).for_year(2027, self.inflation, 1.0, 'MFJ', 66, 66)
+        return TaxTables.from_cells(self.tables, state_policy=policy).for_year(
+            2027, self.inflation, index, 'Single' if single else 'MFJ', 66, 0 if single else 66)
 
     def python_result(self, state: str, income: float, social: float, spending: float,
-                      marketplace: tuple[float, float, float]) -> tuple[str, float]:
+                      marketplace: tuple[float, float, float], traditional: float = 5.0, single: bool = False,
+                      index: float = 1.0) -> tuple[str, float]:
         """Solve the same year with the annual model, the workbook's independent twin."""
         household = SharedHousehold(wages=0.0, primary_wages=0.0, deferral=0.0, hsa_contribution=0.0,
                                     other_income=income, account_owner=1, marketplace=marketplace)
         cash = FundingInputs(cash_income=income + social, required_spending=spending, hsa_paid=0, opening_tax_payable=0,
-                             taxable_available=0, traditional_available=5.0, roth_available=0, mandatory=0,
-                             headroom=0, opening_traditional=5.0, basis_ratio=1, requested_conversion=0, order=1,
+                             taxable_available=0, traditional_available=traditional, roth_available=0, mandatory=0,
+                             headroom=0, opening_traditional=traditional, basis_ratio=1, requested_conversion=0, order=1,
                              conversion_allowed=False, aca_actual=marketplace[0],
                              aca_benchmark=marketplace[1], aca_fpl=marketplace[2])
-        result = solve_funding(self.year_tax(state), TaxInputs(income, social_security=social, household=household), cash)
+        result = solve_funding(self.year_tax(state, single, index), TaxInputs(income, social_security=social, household=household), cash)
         return result.status, float(result.requested_draw)
 
     def amounts(self, values: dict[str, object]) -> dict[str, float]:
@@ -249,7 +254,7 @@ class DropSearchTests(unittest.TestCase):
     def test_taxable_social_security_bends_agi_before_the_cliff(self) -> None:
         """Taxable benefits reach their cap at a $1 draw, so AGI bends before the $3 cliff draw.
 
-        The structural bracket's straight line misses the cliff; the regula falsi steps find it.
+        The structural bracket's straight line misses the cliff; halving the bracket finds it.
         """
         cliff = self.amounts(self.calculate('OR', 150_000, 5.0, 0)[SOLVER])['Credit ends above federal AGI']
         tables = self.release[table.SHEET]
@@ -260,6 +265,35 @@ class DropSearchTests(unittest.TestCase):
         social = (cliff - 2 - high + band / most) / (1 + most - half)
         provisional = high + (most * social - band) / most
         self.check_step('OR', provisional - half * social - 1, social)
+
+    def test_bisection_reaches_the_cliff_past_a_benefit_kink_in_a_wide_bracket(self) -> None:
+        """A Single Oregon household with $1,100 of capacity whose taxable benefits reach their cap inside the bracket.
+
+        AGI bends inside the structural bracket, so straight-line steps from its ends crept toward
+        the cliff and stopped 6 cents short of the funded draws just below it. Halving the
+        bracket on AGI reaches them whatever the bend.
+        """
+        facts = {'state': 'OR', 'income': 54_311.11477777778, 'traditional': 1_100.0, 'social': 52_810.464849673204,
+                 'marketplace': (0.0, 0.0, 0.0), 'single': True, 'index': 1.025}
+        spending = 92_417.72
+        draws = (0.0, 1_100.0, *(cent / 100 for cent in range(79_950, 80_011)))
+        margins = self.calculate(spending=0, draws=draws, **facts)[SOLVER]
+        margin = self.columns['FundingMargin']
+        free = [margins[f'{margin}{ORACLE + offset}'] for offset in range(len(draws))]
+        self.assertLess(free[0] - spending, 0)
+        self.assertLess(free[1] - spending, 0)
+        self.assertLess(free[2] - spending, 0)
+        earliest = next(draw for draw, value in zip(draws[2:], free[2:]) if value - spending >= 0)
+        values = self.calculate(spending=spending, **facts)[SOLVER]
+        final = self.final
+        self.assertEqual(values[f'{self.columns["FundingStatus"]}{final}'], 'Funded')
+        selected = values[f'{self.columns["draw"]}{final}']
+        self.assertGreater(selected, earliest - .01)
+        self.assertLessEqual(selected, earliest + 1e-6)
+        twin = self.python_result(facts['state'], facts['income'], facts['social'], spending, facts['marketplace'],
+                                  facts['traditional'], True, 1.025)
+        self.assertEqual(twin[0], 'Funded')
+        self.assertAlmostEqual(twin[1], selected, delta=1e-9)
 
 
 if __name__ == '__main__':

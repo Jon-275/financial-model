@@ -14,7 +14,7 @@ from .state_quote import LegacyGrid
 from .tax import TaxInputs, TaxResult, YearTax
 
 # The workbook's drop rows per conversion pass (``funding_search.DROP_PROBES``).
-DROP_PROBES = 8
+DROP_PROBES = 32
 
 
 @dataclass(frozen=True, slots=True)
@@ -286,7 +286,7 @@ class _FundingSearch:
         return result.california_agi if state_axis else result.agi
 
     def _drop_probes(self, structural: list[float], target: float, convert: bool, state_axis: bool) -> list[float]:
-        """Return the workbook's drop rows: Illinois regula falsi on AGI from the last bracketing structural pair.
+        """Return the workbook's drop rows: halve the last bracketing structural pair on AGI, then one straight line.
 
         The rows of ``funding_search.drop_search``, step by step, so both searches price the same draws.
         """
@@ -299,17 +299,15 @@ class _FundingSearch:
         low, high = structural[j], structural[j + 1]
         f_low, f_high = axes[j] - target, axes[j + 1] - target
         draws: list[float] = []
-        changes: list[float] = []
         for row in range(DROP_PROBES):
             if row:
                 change = self._axis(draws[-1], convert, state_axis) - target
-                twice = row > 1 and changes[-1] <= 0
                 if change <= 0:
-                    low, f_low, f_high = draws[-1], change, f_high * (0.5 if twice else 1)
+                    low, f_low = draws[-1], change
                 else:
-                    high, f_high, f_low = draws[-1], change, f_low * (0.5 if row > 1 and not twice else 1)
-                changes.append(change)
-            draws.append((low * f_high - high * f_low) / (f_high - f_low))
+                    high, f_high = draws[-1], change
+            last = row == DROP_PROBES - 1
+            draws.append((low * f_high - high * f_low) / (f_high - f_low) if last else (low + high) / 2)
         return draws
 
     def _credit_cutoffs(self) -> tuple[FundingCutoff, ...]:

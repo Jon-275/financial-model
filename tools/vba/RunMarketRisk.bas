@@ -34,7 +34,7 @@ Private Type ExcelState
     Cursor As XlMousePointer
 End Type
 
-Private Const FUNDING_ROWS_PER_YEAR As Long = 139
+Private Const FUNDING_ROWS_PER_YEAR As Long = 187
 Private mLastFundingYears As Long
 Private mRunning As Boolean
 Private mCancelRequested As Boolean
@@ -924,7 +924,7 @@ End Sub
 Private Sub UpdateInactiveFunding(ByVal book As Workbook, ByVal years As Long)
     Dim firstRow As Long, lastRow As Long, inactive As Range
     Dim amounts As Range
-    ' The opening position has no withdrawal search. Each later year owns 139 rows.
+    ' The opening position has no withdrawal search. Each later year owns 187 rows.
     If years < mLastFundingYears And mLastFundingYears > 1 Then
         firstRow = 2
         If years > 1 Then firstRow = firstRow + (years - 1) * FUNDING_ROWS_PER_YEAR
@@ -1009,10 +1009,10 @@ Private Sub RecalculateTrialYears(ByVal book As Workbook, Optional ByVal restori
                 firstSourceRow = 234 + (yearRow - 7) * 36
                 solver.Range("BE" & firstSourceRow & ":BE" & (firstSourceRow + 35)).Calculate
             End If
-            firstSolverRow = 2 + (yearRow - 6) * 139
+            firstSolverRow = 2 + (yearRow - 6) * 187
             ' The year's state amounts (CC:CD) come first: every candidate in A:AS reads them.
-            solver.Range("CC" & firstSolverRow & ":CD" & (firstSolverRow + 138)).Calculate
-            solver.Range("A" & firstSolverRow & ":AS" & (firstSolverRow + 138)).Calculate
+            solver.Range("CC" & firstSolverRow & ":CD" & (firstSolverRow + 186)).Calculate
+            solver.Range("A" & firstSolverRow & ":AS" & (firstSolverRow + 186)).Calculate
             projectionYear.Calculate
             cashYear.Calculate
             rothYear.Calculate
