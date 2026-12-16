@@ -375,7 +375,7 @@ cases run in headless LibreOffice on every pull request and in Excel for Mac whe
 | `test_engine_state_mac` | The Mac driver sends each case's steps in order and closes the workbook on every exit. A receipt verifies only for this commit, these sources and every case passed. Excel is not started (15 tests). | Python |
 | `test_engine_state_calc` | The 18 run-state cases on the fixture workbook. The sheet reader loads each cell as its own type. A cell of every kind shows the context marker of the kind the reader loads. A workbook from another engine version is refused. Every ledger is written by some case (22 tests). | Calc |
 | `test_engine_status_formulas` | The `none`, `current` and `stale` status formulas, and the market batch following the base. What a LibreOffice save does to exact numbers (3 tests). | Calc |
-| `test_engine_facts_export` | The registry `contracts/engine_facts.json` lists every field of the engine's facts in order with its kind, and the two generated files of constants are fresh. The facts fixture: its households and every count, computed by the exporter and pinned; every household reloaded from its files gives the same inputs and recomputes the same facts bit for bit; every exported field varies or is named as constant with its reason; each federal policy value is read from the year's quote; the lines and branch arms of `facts.py` and `plan_inputs.py` that no household runs are named by rule. The `facts` mode in Calc is an expected failure until the facts modules are written (2 tests in Calc, 1 of them an expected failure; 3 tests that need no Calc). | Python; Calc for 2 |
+| `test_engine_facts_export` | The registry `contracts/engine_facts.json` lists every field of the engine's facts in order with its kind, and the two generated files of constants are fresh. The facts fixture: its 61 households (52 recorded, 3 older-layout, 6 constructed) and every count, computed by the exporter and pinned; every household reloaded from its files gives the same inputs and recomputes the same facts bit for bit; every exported field varies or is named as constant with its reason; each federal policy value is read from the year's quote; the constructed households change only the rows they name and hold negative zero, subnormal values, the largest and smallest doubles, every household and filing code and every entered coverage choice for each person; the lines and branch arms of `facts.py` and `plan_inputs.py` that no household runs are named by rule. In Calc, the VBA facts modules (`EnginePlan`, `EngineFacts`, `EnginePolicy`, with the harness module `ParityFacts`) run every household, and all 538,418 values equal Python's bit for bit, none missing, extra or repeated, within the 300-second limit; five seeded VBA mutants each fail by the field they move. A stand-in host shows that only that result passes (2 tests in Calc; 19 tests that need no Calc). | Python; Calc for 2 |
 | `test_engine_kernel_parity` | Every input block passes the typed store unchanged. A cell read as another type is an error. The four kernel modes fail only because the kernel is not built (9 tests in Calc, 4 of them expected failures). The assertions of the four red tests pass only for the right files (6 tests that need no Calc). | Calc for 9 |
 
 ```sh
@@ -388,7 +388,11 @@ python3 tools/engine_fields.py --check
 python3 tests/parity_fields.py
 ```
 
-The first two lines need no LibreOffice, and the `structure_and_reports` job runs them: 172 tests. The third line needs LibreOffice for 2 of its 19 tests and is in no CI job yet.
+The first two lines need no LibreOffice, and the `structure_and_reports` job runs them: 172 tests. The third line
+needs LibreOffice for 2 of its 21 tests. `structure_and_reports` runs it without LibreOffice, where the 2 are
+skipped by name, and `published_workbook_calc` runs the 2 with `ENGINE_PARITY_REQUIRE_CALC=1`
+(`-k FactsInLibreOffice`). The facts parity prints its count and its time: on a Mac the 61 households took
+63 to 65 seconds in two runs and the five mutants about 5 seconds each.
 Without `soffice` the 11 Calc tests of `test_engine_parity` are skipped and each skip names its
 reason. One test of `test_engine_fixture` is also skipped on a file system that tells casings apart,
 such as the CI runner's. The fourth line is a step of `published_workbook_calc`: 91 tests, 4 of them
@@ -492,6 +496,25 @@ value shared its segment with the number one instead. Without the markers, the c
 the context segment and the test of the cell kinds fail there. Only Excel shows the status itself
 stay `current`.
 Excel for Mac is the authority for all of these.
+
+### The facts parity
+
+The VBA facts are compared with Python's on every value of the facts fixture: each household's
+facts on the entered inflation rate and on its price path, the 54 federal policy values of each
+year, and the opening, assumption and law values. The comparison is exact to the last bit, so a
+negative zero written as zero fails. The fixture is exported once by `tests/engine_fixture.py` and
+is the same for both sides. Five constructed households take facts branches no recorded household
+takes: rows 130 to 132 absent, Marketplace cover past 65 with Medicare never started, a zero
+benchmark, a guideline year after which some plan years fall, a Medicare owner who dies while the
+budget is detailed, early withdrawals planned from age 62, a constant price path off the entered
+rate, and signed zeros and extreme magnitudes. The branch arms of `facts.py` that still no household
+takes are named in `NOT_TAKEN` with their reason: the refusals, `saved_rows`, the `end_age` override,
+an empty price path and a plan year at step 0.
+
+The seeded mutants show what the comparison catches: `Int` in place of `Fix`, `max` keeping its
+second argument on a tie, the spouse's dental premium priced for the primary, the spouse dropped
+from the legacy Medicare count, and a price index one year short. The first two are caught only by
+the signed-zero household.
 
 ### The tests that stay red until the kernel exists
 

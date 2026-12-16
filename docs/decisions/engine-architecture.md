@@ -234,7 +234,7 @@ What follows for the engine:
 
 None of this was built in the spikes. The tooling was built afterwards, and then the six engine modules as a skeleton:
 
-- `tools/vba_modules.py` lists the six engine modules and the three harness modules, each with its file and where it may run. All nine have a source file, and none is marked as not written. One harness module, `ParityLoader`, names the engine's kernel modules and is installed only beside them. The other two compile and run without the engine.
+- `tools/vba_modules.py` lists the engine modules and the harness modules, each with its file and where it may run: six skeleton modules and three harness modules at first, and since K-3 the facts modules `EnginePlan`, `EngineFacts` and `EnginePolicy` and the harness module `ParityFacts` too. Every listed module has a source file, and none is marked as not written. Two harness modules, `ParityLoader` and `ParityFacts`, name the engine's kernel modules and are installed only beside them. The other two compile and run without the engine.
 - `tools/package_macro.py` packages the engine list beside the runner when its caller passes `engine=True`, and `verify_project` then requires each module to equal its own source and to pass the port-rule lint. The default is unchanged: the runner alone. The flag is never read from the workbook, so a workbook that carries an engine module fails the default audit.
 - The lint refuses a public name that two modules declare and an identifier spelled with two casings, since Excel keeps one casing per project. The old runner's five casing findings are counted and left out. Any other finding in the old runner is refused.
 - The packaging tests use two sample modules. The skeleton tests package the six engine modules beside the runner into a fixture workbook (`tests/engine_fixture_workbook.py`). The product workbook holds no engine module, and `test_engine_skeleton` fails if one appears there. Excel for Mac opened and ran an earlier commit's fixture workbook. [The skeleton results say what has run](#skeleton-results).
@@ -844,7 +844,7 @@ Each rule says how it is checked:
 - **Review**: a person reads the code.
 - **Review list**: `tools/vba_lint.py --review-sites` prints each place the lint cannot decide, by module, line and rule, and counts them. A person still reads each one.
 
-`tools/vba_lint.py` now holds the token lint and the raw-text scan. It leaves 13 rules to review in whole or in part: 2, 3, 5, 8, 9, 10, 12, 13, 14, 16, 17, 19 and 23. It runs on the six engine modules and the three harness modules: 0 findings and 76 review sites. The kernel modules are a typed store and a stub, so the kernel-only rules have not met financial code. The old runner is excluded: the rules would find 54 things there (rule 3: 5, rule 6: 1, rule 10: 3, rule 21: 40, casing: 5).
+`tools/vba_lint.py` now holds the token lint and the raw-text scan. It leaves 13 rules to review in whole or in part: 2, 3, 5, 8, 9, 10, 12, 13, 14, 16, 17, 19 and 23. It runs on the nine engine modules and the four harness modules: 0 findings and 110 review sites. Since K-3 the kernel-only rules have met financial code: the facts modules (`EnginePlan`, `EngineFacts`, `EnginePolicy`). The old runner is excluded: the rules would find 54 things there (rule 3: 5, rule 6: 1, rule 10: 3, rule 21: 40, casing: 5).
 
 Rules marked "26.8 only" rest on behaviour seen in LibreOffice 26.8.3 on macOS. They have not been seen on the CI image.
 
@@ -962,6 +962,25 @@ The skeleton's Calc tests have not run on Linux. This pull request's CI run is t
 Excel for Mac is the authority for the Runner and the Writer. An earlier commit of the skeleton, with 11 of today's 18 cases, ran through the Mac driver in Excel 16.115 on December 15, 2026, and all 11 passed. That receipt does not verify for this code, because a receipt verifies only for its own commit and sources. The receipt for this code:
 
 On commit `2df728a7` (the commit after it changes only this paragraph), Excel for Mac 16.115.26112915 on macOS 26.7.3 (arm64), started cold, passed 18 of 18 run-state cases: 16,568 cells compared with 0 differing; 6 settings and the protection of 13 sheets were the same after every run as before it; the cursor was not checked; Excel's own save changed 1 module, the old runner `MarketRiskRunner`, and no engine or harness module; the receipt verified against that commit. No parity run is in the receipt, because the kernel is a stub.
+
+### Facts results (K-3)
+
+Plan unit K-3 ports the facts to VBA: `EnginePlan` reads the eight input blocks of the typed store into typed arrays and refuses a block out of place, a label that differs or a number where none belongs; `EngineFacts` computes each year's facts, the opening position, the assumptions and the computed law cells; `EnginePolicy` computes the 54 federal policy values of a year, as `TaxTables.for_year` quotes them. Every procedure names the Python function it ports. The harness module `ParityFacts` runs them on each household of the facts fixture and writes every value through the exact transport, keyed as the expected file is: path, year, field. They ran in LibreOffice 26.8.3.1, headless, on macOS, on December 16, 2026, one process at a time.
+
+| What ran | Result | Evidence |
+| --- | --- | --- |
+| The facts of every household of the fixture | 61 households (52 recorded, 3 older-layout, 6 constructed), 538,418 of 538,418 values compared, 0 differing, 0 missing, 0 extra, 0 repeated, in 63 to 65 s over two runs, under the 300 s limit, in one LibreOffice process | `test_the_vba_facts_equal_python_for_every_value_of_every_household` |
+| Five seeded VBA mutants on 4 households | Each fails, by the field it moves: `Int` for `Fix` and `max` keeping its second argument on a tie are caught only by the signed-zero household | `test_a_port_wrong_by_one_seeded_change_fails_by_the_field_it_moves` |
+| The port-rule lint on 13 modules | 0 findings; 110 review sites, 34 of them new: 28 in the facts modules (20 `ReDim` of a module array with explicit bounds, 6 divisions by a sum of one and a rate above -100% or by a named constant, `Fix` in the whole-number rule and `CLng` on a value already whole), and 6 in the harness (three entry points under rule 17, two `ReDim` and one `CLng` of a whole year) | `python tools/vba_lint.py --review-sites` |
+
+What the parity proves: for every value the fixture holds, the VBA facts and Python's are the same double, on two paths per household, through the same input blocks. The constructed households take the branches of `facts.py` no recorded household takes. The branch arms still untaken are named in the fixture's coverage test with their reason: the refusals, `saved_rows`, the `end_age` override, an empty price path and a plan year at step 0. A wrong port on a branch no household takes would still pass.
+
+What it does not prove:
+
+- Excel. The facts have not run in Excel for Mac or on Windows, so how Excel computes them is unmeasured.
+- Linux. The figures are from the Mac. The CI image runs the same test in `published_workbook_calc`, where a missing `soffice` or a timeout fails, but its time is not recorded here.
+- The raw-sheet reader. The facts read the typed store, filled by the harness from text files. Filling it from the workbook's sheets, with the 15-digit and `Range.Value2` limits [rule 8](#parity-contract) names, is left for the cutover unit (K-6).
+- The state policy. `EnginePolicy` ports the federal quote; the state tax is computed later by the kernel.
 
 ### What LibreOffice cannot show
 
@@ -1446,7 +1465,7 @@ Each item is a gap a spike or the review named. None may be assumed closed.
 | Stresses | Not ported | The 33 stresses in VBA, and their time |
 | Rest of the engine in VBA | Federal slice only | State tax, Marketplace, detailed health, owned brokerage, confirmed payroll, variable prices, the conversion comparison |
 | Packaging several modules | Built and tested with two sample modules: `tools/package_macro.py` packages the listed engine modules when its caller asks, and the verifier compares each with its own source and with the port rules ([packaging and hosts](#packaging-and-hosts)). | The skeleton's six modules are packaged into a fixture workbook by the tests. Still missing: the real kernel, and the product workbook packaged with the engine (the cutover unit). |
-| Port-rule checks | `tools/vba_lint.py` holds the token lint and the raw-text scan and prints a counted review list for 13 rules. It runs on the six skeleton modules and the three harness modules: 0 findings, 76 review sites. | A symbol-table check: rules 5, 8 and 14 and the operand types of rule 2 rest on review and the Mac fixture run. A run on kernel modules that hold financial code. |
+| Port-rule checks | `tools/vba_lint.py` holds the token lint and the raw-text scan and prints a counted review list for 13 rules. It runs on the nine engine modules and the four harness modules: 0 findings, 110 review sites. The facts modules are the first kernel modules with financial code. | A symbol-table check: rules 5, 8 and 14 and the operand types of rule 2 rest on review and the Mac fixture run. The lint on the funding kernel (K-5). |
 | Run states, fingerprint, cancel | Built as a skeleton over a stub kernel and tested by [18 cases](#the-run-state-cases) on a fixture workbook, in LibreOffice on every pull request and in Excel for Mac by a driver. | The 16 items no case shows, a real click on Cancel among them. A context that holds more than 15 digits of a number, and the per-kind markers in the product workbook's context formula (K-6). The same in the product workbook. A state for `Path_Ledger` (K-6). |
 | The write across 11 sheets | Built in the skeleton and tested on the fixture workbook: the write is stopped after each count of sheets, the restore is read back, and a failed restore and an abandoned write are not `current`. | The write into the real workbook with its real dependents. A clear that fails, and a restore that fails without an error. |
 | The banner's signature | The formula banner ships today for the market run. Its text has 15 significant digits and may follow the locale. | A base-result banner. A test under another locale. |
