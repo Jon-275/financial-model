@@ -133,8 +133,8 @@ class KernelInLibreOffice(TestCase):
         self.assertGreater(counts['years'], 0)
         return counts
 
-    def test_the_kernel_modules_are_the_three_that_touch_no_sheet(self) -> None:
-        self.assertEqual(list(parity.kernel_sources()), ['EngineTypes', 'EngineInputs', 'EngineKernel'])
+    def test_the_kernel_modules_are_the_four_that_touch_no_sheet(self) -> None:
+        self.assertEqual(list(parity.kernel_sources()), ['EngineTypes', 'EngineFactFields', 'EngineInputs', 'EngineKernel'])
 
     def test_every_block_passes_the_typed_store_unchanged(self) -> None:
         values = parity.sample_values(2001)

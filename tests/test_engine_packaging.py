@@ -259,7 +259,8 @@ class EnginePackagingTests(unittest.TestCase):
 class ModuleListTests(unittest.TestCase):
     def test_engine_and_harness_lists(self) -> None:
         self.assertEqual([(module.name, module.kind) for module in vba_modules.ENGINE], [
-            ('EngineTypes', 'kernel'), ('EngineInputs', 'kernel'), ('EngineKernel', 'kernel'),
+            ('EngineTypes', 'kernel'), ('EngineFactFields', 'kernel'), ('EngineInputs', 'kernel'),
+            ('EngineKernel', 'kernel'),
             ('EngineSheetRead', 'excel'), ('EngineRunner', 'excel'), ('EngineWriter', 'excel'),
         ])
         self.assertEqual([(module.name, module.kind) for module in vba_modules.HARNESS],

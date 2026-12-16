@@ -460,7 +460,7 @@ class Profile(TestCase):
     def test_every_name_the_loader_uses_is_declared_in_the_modules_installed_with_it(self) -> None:
         # The loader is installed beside the kernel modules, so the check is given their sources.
         sources = parity.loader_sources()
-        self.assertEqual(list(sources), ['EngineTypes', 'EngineInputs', 'EngineKernel',
+        self.assertEqual(list(sources), ['EngineTypes', 'EngineFactFields', 'EngineInputs', 'EngineKernel',
                                          'ParityCodec', 'ParityHarness', 'ParityLoader'])
         self.assertEqual([str(finding) for finding in undeclared_names(sources)], [])
         for entry in ('ParityLoader_Run', 'ParityLoader_RunIn'):

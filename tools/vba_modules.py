@@ -36,6 +36,7 @@ class VbaModule:
 
 ENGINE: tuple[VbaModule, ...] = (
     VbaModule('EngineTypes', VBA / 'engine' / 'EngineTypes.bas', 'kernel'),
+    VbaModule('EngineFactFields', VBA / 'engine' / 'EngineFactFields.bas', 'kernel'),
     VbaModule('EngineInputs', VBA / 'engine' / 'EngineInputs.bas', 'kernel'),
     VbaModule('EngineKernel', VBA / 'engine' / 'EngineKernel.bas', 'kernel'),
     VbaModule('EngineSheetRead', VBA / 'engine' / 'EngineSheetRead.bas', 'excel'),
