@@ -13,6 +13,7 @@ path.insert(0, str(ROOT / 'tools'))
 
 from filing_profile import MARKET_DISABLED_REASON
 from risk_engine.annual import AnnualModel, reconcile
+from risk_engine.facts import plan_facts, scenario_inputs
 from risk_engine.report import run_analysis
 from risk_engine.scenario import ScenarioError, load_scenario
 from workbook_recalc import recalculate
@@ -55,9 +56,10 @@ def verify_profile(path: Path, *, solo: bool) -> None:
     else:
         raise AssertionError('The diagnostic workbook produced a market-risk report.')
     model = AnnualModel(scenario)
-    assert [p.sheet.projection['CH'] for p in model.periods] == (
-        ['Single'] * 4 if solo else ['Joint', 'Survivor', 'Survivor', 'Survivor']
-    )
+    # The model holds no saved row: compare the computed facts and the workbook's saved cells with the plan.
+    facts = plan_facts(scenario_inputs(scenario)).years
+    households = ['Single'] * 4 if solo else ['Joint', 'Survivor', 'Survivor', 'Survivor']
+    assert [year.household for year in facts] == [row.projection['CH'] for row in scenario.years] == households
     assert [p.filing_status for p in model.periods] == (['Single'] * 4 if solo else ['MFJ', 'Single', 'Single', 'Single'])
     period = model.periods[1]
     assert period.social_security == (40_000 if solo else 24_000)
@@ -66,7 +68,7 @@ def verify_profile(path: Path, *, solo: bool) -> None:
     assert scenario.opening_roth['E'] == (0 if solo else 4_000)
     if solo:
         assert all(not p.has_spouse and not p.survivor for p in model.periods)
-        assert period.sheet.health['O'] == 15_960
+        assert facts[1].aca[2] == scenario.years[1].health['O'] == 15_960
     rollforward = model.run(model.baseline_returns, audit=True)
     receipt = reconcile(model, rollforward)
     assert receipt['years'] == 4 and receipt['values_compared'] >= 384

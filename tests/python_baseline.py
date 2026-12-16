@@ -446,13 +446,18 @@ def _columns(rows: Sequence[_Read], sheet: str) -> list[str]:
     return sorted(seen, key=lambda column: (len(column), column))
 
 
-def capture(workbook: Path, household: Household) -> Record:
-    """Load one recalculated workbook with the v1.7.0 loader, run the engine and build its record."""
+def capture(workbook: Path, household: Household, *, load: Callable[[Path], Scenario] = load_state_runtime_scenario,
+            made: Record | None = None) -> Record:
+    """Load one recalculated workbook with the v1.7.0 loader, run the engine and build its record.
+
+    ``load`` and ``made`` serve ``tests/older_layout_baseline.py``, whose workbooks are older
+    layouts that another reader of the v1.7.0 loader admits and that are built another way.
+    """
     pairs: list[tuple[str, float, float]] = []
     same = [0]
     seen: dict[str, Any] = {}
     with _observed(pairs, same, seen):
-        loaded = load_state_runtime_scenario(workbook)
+        loaded = load(workbook)
     opening = {name: _Read(getattr(loaded, f'opening_{name}')) for name in SNAPSHOT_FIELDS}
     tracked = replace(loaded, years=tuple(_tracked(year) for year in loaded.years),
                       opening_projection=opening['projection'], opening_cash=opening['cash'],
@@ -486,7 +491,7 @@ def capture(workbook: Path, household: Household) -> Record:
                              if row in loaded.inputs)
     record: Record = {
         'schema': SCHEMA, 'household': household.name, 'kind': household.kind, 'key': household.key,
-        'entered': entered(household),
+        'entered': entered(household) if made is None else made,
         'input_digest': loaded.digest,
         'scenario': {
             'selected': loaded.selected,

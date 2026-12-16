@@ -60,6 +60,22 @@ def projected_return_status(inputs: Mapping[int, Cell], step: int) -> str | None
     return 'Single' if single else 'MFJ'
 
 
+def older_return_status(inputs: Mapping[int, Cell], step: int, *, covered: bool) -> str | None:
+    """Give the lookback return's status for a workbook that has no dated return history.
+
+    This is the formula of the ledger field ``healthcare.irmaa_lookback_filing_status`` in every layout
+    before the dated history, which the v1.7.0 engine read as a saved cell: blank in a year
+    when nobody has Medicare; otherwise Single for a one-person household, or when the
+    primary's age two years before the premium year is past the age at first death, and joint
+    if not. The two returns before the first plan year follow the same rule, so a couple's
+    are joint unless the first death came first.
+    """
+    if not covered:
+        return None
+    single = inputs.get(PROFILE_ROW) == 'Single' or int(inputs[8]) + step - 2 > int(inputs[54])
+    return 'Single' if single else 'MFJ'
+
+
 def record_error(magi: Cell, filing: Cell, year: Cell, expected_year: int, beneficiaries: int) -> str | None:
     """Name the invalid field only when Medicare coverage uses the record."""
     if beneficiaries == 0:

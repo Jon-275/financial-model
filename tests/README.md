@@ -207,6 +207,18 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   Marketplace coverage at age 65 or later (0 years), coverage of the "Other" kind (0 years),
   more than one one-time expense in a plan (0 plans), and a funding year that selects
   through the cent search (0 years; `test_risk_funding_quote_count` counts them).
+- `tests/golden/older_layout_v170/` holds what the v1.7.0 engine computes for three fictional
+  plans with detailed healthcare on workbook layouts older than the dated Medicare return
+  history: a couple with survivor years, a couple both living, and a one-person plan on the
+  `--test-single-filing-profile` layout. The v1.7.0 engine read the filing status of each
+  lookback return from a saved cell (ledger field `healthcare.irmaa_lookback_filing_status`); the
+  engine now computes it from entered inputs (`irmaa_history.older_return_status`). `tests/test_risk_older_layout.py` requires
+  every ledger and funding number by hex, the computed status of all 26 years to equal the
+  saved cell, and each year's status to decide a recorded figure. It needs no LibreOffice.
+  `tests/older_layout_baseline.py` records under the rule above: copy it and
+  `tests/python_baseline.py` into a scratch checkout of the v1.7.0 engine and run it with
+  `--write` there. `tests/single_profile_acceptance.py` and
+  `tests/single_native_profile_acceptance.py` run the engine on such workbooks in Calc.
 - `tests/golden/price_routes_v170.json` holds what the v1.7.0 price route gives the same 46
   households on six price paths each (the entered rate, 4%, 5%, two medical reserves and one
   drawn inflation path): 276 paths, each with its first shortfall age, its real ending

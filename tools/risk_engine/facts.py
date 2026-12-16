@@ -29,7 +29,7 @@ from math import isfinite
 from types import MappingProxyType
 
 from filing_profile import PROFILE_ROW
-from irmaa_history import HISTORY, projected_return_status
+from irmaa_history import HISTORY, older_return_status, projected_return_status
 from roth_contributions import annual_limits
 
 from .paths import AccountReturns
@@ -167,6 +167,10 @@ def scenario_inputs(scenario: Scenario) -> PlanInputs:
     inputs by the release's rules: one without the Social Security price index when the entered
     inflation rate is negative, and one without a health savings account return when that
     account's mix differs from the Roth mix.
+
+    A layout without the dated Medicare return history is not refused. Its saved status of
+    each lookback return followed from entered inputs, and ``_year_facts`` computes it with
+    ``irmaa_history.older_return_status``.
     """
     calculated = {*CACHED_INPUT_ROWS, *HSA_RETURN_ROWS}
     values = {row: value for row, value in scenario.inputs.items() if row not in calculated}
@@ -611,10 +615,11 @@ def _year_facts(inputs: PlanInputs, cells: Cells, rates: Mapping[int, float], ta
     cash_income = wages - deferral - hsa_contribution + ss + other * entered(86) + exempt * entered(89)
     qualified: float
     if entered(101) == 1:
-        if HISTORY[0].status not in i:
-            raise ValueError('Detailed healthcare needs the dated Medicare return history.')
         medicare_count = int(h('W') + h('X'))
-        irmaa_single = projected_return_status(i, step) == 'Single'
+        # A workbook without the dated return history saved the status its own formula gave.
+        return_status = (projected_return_status(i, step) if HISTORY[0].status in i
+                         else older_return_status(i, step, covered=medicare_count > 0))
+        irmaa_single = return_status == 'Single'
         medical = sum(h(c) for c in 'FGHIJK')
         owner_alive = entered(121) == 1 or has_spouse
         surcharge_qualifies = not working and owner_alive and (age if entered(121) == 1 else spouse_age) >= 65
