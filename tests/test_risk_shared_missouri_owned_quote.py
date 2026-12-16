@@ -11,12 +11,12 @@ from risk_engine.facts import plan_facts, scenario_inputs
 from risk_engine.funding import FundingInputs, solve_funding
 from risk_engine.missouri_editable_tax import MISSOURI_OWNER_PREVIEW, MissouriAtParFacts
 from risk_engine.missouri_owner_handoff import MissouriIncomeByOwner
-from risk_engine.native_annual import NativeAnnualModel, price_path
+from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.owned_brokerage import BrokerageAmounts, BrokerageOwnership
 from risk_engine.scenario import Scenario
 from risk_engine.tax import TaxInputs
 from state_policy import TEXAS_POLICY
-from test_risk_owned_brokerage_annual import scenario
+from test_risk_owned_brokerage_annual import repriced, scenario
 
 
 D = Decimal
@@ -78,7 +78,7 @@ class SharedMissouriOwnedQuoteTests(TestCase):
         selected_draw = solve_funding(schedule, TaxInputs(60_000), request)
         self.assertEqual((selected_draw.lower_draw, selected_draw.requested_draw), (expected - D('.01'), expected))
         base = model.run(ZERO, audit=True)
-        self.assertEqual(price_path(model, (0.,)).run(ZERO, audit=True), base)
+        self.assertEqual(repriced(model, (0.,)).run(ZERO, audit=True), base)
         year = base.years[0]
         self.assertGreaterEqual(expected - need, 0)
         self.assertLess(expected - D('.01') - need, 0)
@@ -89,7 +89,7 @@ class SharedMissouriOwnedQuoteTests(TestCase):
         self.assertAlmostEqual(year.audit['Projection']['AT'], float(state), delta=1e-7)
         self.assertAlmostEqual(year.audit['Projection']['AV'], float(federal + state), delta=1e-7)
         self.assertEqual(year.nominal_shortfall, 0)
-        selected = price_path(model, (0.,)).run(((-.1, 0., 0., 0.),), audit=True).years[0]
+        selected = repriced(model, (0.,)).run(((-.1, 0., 0., 0.),), audit=True).years[0]
         self.assertEqual(selected.brokerage.sales, year.brokerage.sales)
         self.assertLess(selected.brokerage.closing[1].value, year.brokerage.closing[1].value)
         texas = replace(self.source, state_policy=TEXAS_POLICY, brokerage_ownership=None, missouri_at_par=None)

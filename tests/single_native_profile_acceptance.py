@@ -11,7 +11,8 @@ from single_profile_acceptance import BASE, ROOT
 from native_model_acceptance import TrialScope
 from filing_profile import MARKET_DISABLED_REASON
 from model_acceptance import validate_model
-from risk_engine.native_annual import NativeAnnualModel, price_path
+from risk_engine.market import PathSpec, path_model
+from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.native_paths import NativeReturnModel
 from risk_engine.paths import Guardrail, RiskInputs
 from risk_engine.scenario import load_scenario
@@ -97,7 +98,8 @@ def compare_trial(path: Path, profile: str, trial: int) -> None:
         years = end_age - calendar.opening_age
         constant_rate = .04 if trial == 2201 else scenario.inputs[14]
         medical_floor = 18_000 if trial == 2206 else 0
-        annual = price_path(calendar, [constant_rate] * years, end_age=end_age, medical_floor=medical_floor)
+        annual = path_model(calendar.plan_inputs,
+                            PathSpec(trial, (), (constant_rate,) * years, end_age, float(medical_floor), False))
         if trial in (2001, 2101):
             allocation = scenario.allocation
             engine = NativeReturnModel(RiskInputs(allocation.means, allocation.volatilities,

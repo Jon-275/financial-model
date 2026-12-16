@@ -16,7 +16,7 @@ from state_policy import FLORIDA_POLICY
 from .annual_payroll import AnnualPay
 from .cash_precision import decimal_sum, owned_cash_tape
 from .facts import (
-    PlanFacts, YearFacts, input_rows, law_cells, plan_facts, saved_budget_by_tier, scenario_inputs,
+    OpeningFacts, PlanFacts, YearFacts, input_rows, law_cells, plan_facts, saved_budget_by_tier, scenario_inputs,
 )
 from .funding import FundingInputs, solve_funding
 from .funding_domain import Money
@@ -249,12 +249,18 @@ class AnnualModel:
         self.irmaa_joint = tuple(tax[f'B{row}'] for row in range(89, 95))
         self.rmd_divisors = (27.4, *(tax[f'B{row}'] for row in range(99, 132)),
                              *(tax[f'H{row}'] for row in range(99, 114)))
+        self.plan_inputs = inputs
         self._opening = facts.opening
         self._bind(tuple(self._period_of(year) for year in facts.years),
                    {year.year: (year.primary_wages, year.spouse_wages) for year in facts.years}, confirmed_payroll)
         tiers = {year.year: costs for year in facts.years if (costs := saved_budget_by_tier(inputs, year)) is not None}
         if tiers and scenario.brokerage_ownership is None:
             self._settle_saved_budgets(tiers)
+
+    @property
+    def opening_facts(self) -> OpeningFacts:
+        """Return the balances and carried amounts the plan opens with."""
+        return self._opening
 
     def _settle_saved_budgets(self, tiers: Mapping[int, tuple[tuple[float, float], ...]]) -> None:
         """Give each simple-budget year the healthcare cost v1.7.0 read, on every market path.
@@ -285,10 +291,9 @@ class AnnualModel:
         year_tax = self.tables.for_year(year.year, year.dating_rate, year.tax_index, year.filing_status,
                                         year.age, year.spouse_age)
         payroll, sdi = year_tax.payroll_taxes(year.primary_wages, year.spouse_wages)
-        # The market stresses still read these three amounts by their v1.7.0 cell.
-        sheet = YearSnapshot(5 + year.step, year.year,
-                             MappingProxyType({'BT': year.primary_wages, 'BU': year.spouse_wages}),
-                             MappingProxyType({}), MappingProxyType({'K': year.long_term_care}), MappingProxyType({}))
+        # ``sheet`` gives the year its place in the calendar; it holds no cell.
+        empty: Mapping[str, Any] = MappingProxyType({})
+        sheet = YearSnapshot(5 + year.step, year.year, empty, empty, empty, empty)
         return Period(
             sheet, year_tax, year.age, year.spouse_age, year.owner_age, year.working, year.filing_status,
             year.survivor, year.has_spouse, year.cpi, year.tax_index, year.baseline, year.wages, year.deferral,

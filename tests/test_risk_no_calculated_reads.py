@@ -40,7 +40,7 @@ SHARED_SHEETS = ('cash', 'roth')
 SAVED_ROW_NAMES = ('sheet', 'source', 'row', 'snapshot')
 CELL_ROWS = ('projection', 'cash', 'health', 'roth', 'p', 'h', 'r')
 LOADER_FUNCTIONS = ('_model_rows', '_validate_year', '_validate_irmaa_year')
-# Module and function: the reads it may hold. Seven functions, 41 reads; nothing else may hold one.
+# Module and function: the reads it may hold. Six functions, 38 reads; nothing else may hold one.
 ALLOWED: dict[tuple[str, str], int] = {
     # Compares results with the saved rows; computes nothing from them.
     ('annual', 'reconcile'): 5,
@@ -49,8 +49,6 @@ ALLOWED: dict[tuple[str, str], int] = {
     ('scenario', '_validate_irmaa_year'): 5,
     ('scenario', '_model_rows'): 4,
     ('scenario', '_read'): 3,
-    # The v1.7.0 price path, until the market paths stop calling it.
-    ('native_annual', 'price_path'): 3,
     # Not saved cells: the engine's own audited results of a year, kept under the workbook's column letters.
     ('report', '_first_shortfall'): 16,
 }

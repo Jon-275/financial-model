@@ -5,7 +5,8 @@ import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 from fresh_risk_fixture import fresh_risk_workbook
 from native_risk import MODEL_SHEETS
-from risk_engine.native_annual import NativeAnnualModel,price_path
+from risk_engine.market import PathSpec,path_model
+from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.paths import Guardrail,RiskInputs
 from risk_engine.native_paths import NativeReturnModel
 from risk_engine.scenario import load_scenario
@@ -27,6 +28,11 @@ def validate_trial(path, reference, *, allow_state_pilot: bool = False, allow_st
     scenario=load_scenario(reference, allow_state_pilot=allow_state_pilot,
                            allow_state_filing_preview=allow_state_filing_preview)
     calendar=NativeAnnualModel(scenario)
+
+    def price_path(rates,*,end_age,medical_floor=0):
+        """Price the plan's facts on an inflation path to a last age, with an optional medical reserve."""
+        return path_model(calendar.plan_inputs,PathSpec(0,(),tuple(rates),end_age,float(medical_floor),False))
+
     allocation=scenario.allocation
     returns=NativeReturnModel(RiskInputs(allocation.means,allocation.volatilities,allocation.correlation,
                                         allocation.working,allocation.retirement))
@@ -40,9 +46,9 @@ def validate_trial(path, reference, *, allow_state_pilot: bool = False, allow_st
         end_age=int(scope['Inputs']['B53'].value)
         years=end_age-calendar.opening_age
         rate=.04 if trial==2201 else .05 if trial in (2202,2205) else scenario.inputs[14]
-        annual=price_path(calendar,[rate]*years,end_age=end_age,
+        annual=price_path([rate]*years,end_age=end_age,
                           medical_floor=18000 if trial==2206 else 25000 if trial==2207 else 0)
-        baseline=price_path(calendar,[scenario.inputs[14]]*(int(book['Inputs']['B53'].value)-calendar.opening_age),
+        baseline=price_path([scenario.inputs[14]]*(int(book['Inputs']['B53'].value)-calendar.opening_age),
                             end_age=int(book['Inputs']['B53'].value))
         planned=baseline.planned_openings(baseline.run(baseline.baseline_returns))
         flexible=1001<=trial<=2000 or 2101<=trial<=2113
@@ -54,7 +60,7 @@ def validate_trial(path, reference, *, allow_state_pilot: bool = False, allow_st
                                       inflation=scenario.inputs[14],vary_inflation=settings['B32'].value==1,
                                       inflation_sd=settings['B33'].value,persistence=settings['B34'].value,
                                       lower=settings['B35'].value,upper=settings['B36'].value)
-            annual=price_path(calendar,path.inflation,end_age=end_age)
+            annual=price_path(path.inflation,end_age=end_age)
             market=path.returns
         elif 2001<=trial<=2013 or 2101<=trial<=2113:
             market=returns.sequence_path(annual.ages,max(annual.opening_age+1,annual.retirement_age),

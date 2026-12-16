@@ -178,14 +178,18 @@ class LedgerTests(TestCase):
         """Each year's period is the one the v1.7.0 model built, field by field, but for the saved row itself."""
         for name in ('ca-joint', 'audit-age-67', 'x-ca-single-high-conv'):
             old, new = saved_ledger.model(record(name)), model_of(name)
+            years = facts.plan_facts(inputs_of(name)).years
             self.assertEqual(len(old.periods), len(new.periods))
-            for before, after in zip(old.periods, new.periods):
+            for before, after, year in zip(old.periods, new.periods, years, strict=True):
                 for field in fields(before):
                     if field.name not in ('sheet', 'medical', 'qualified_medical'):
                         self.assertEqual(getattr(before, field.name), getattr(after, field.name), (name, field.name))
                 self.assertEqual(before.sheet.year, after.sheet.year)
-                for sheet, column in (('projection', 'BT'), ('projection', 'BU'), ('health', 'K')):
-                    self.assertEqual(getattr(before.sheet, sheet)[column], getattr(after.sheet, sheet)[column])
+                # The three saved amounts the price paths read are facts of the year; the period holds no cell.
+                self.assertEqual((before.sheet.projection['BT'], before.sheet.projection['BU'], before.sheet.health['K']),
+                                 (year.primary_wages, year.spouse_wages, year.long_term_care))
+                self.assertEqual((after.sheet.projection, after.sheet.cash, after.sheet.health, after.sheet.roth),
+                                 ({}, {}, {}, {}))
 
 
 class FactTests(TestCase):

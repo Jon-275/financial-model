@@ -3,15 +3,17 @@
 The record ``golden/price_routes_v170.json`` was measured while both routes existed:
 ``price_routes.py`` says what it holds. Invariants:
 
-1. On each of the 43 recorded households and six price paths, the two routes give the same
+1. On each of the 43 recorded households and six price paths, the two routes gave the same
    first shortfall age and every audited yearly amount within half a cent.
-2. On each of the Example plan's 33 stress codes, they give the same first shortfall age,
+2. On each of the Example plan's 33 stress codes, they gave the same first shortfall age,
    the same number of years with a spending cut, and a real ending balance within half a cent.
-3. Both routes still give the recorded values: by hex on the machine that recorded them,
-   to the cent on any other.
+3. Facts still give their recorded values: by hex on the machine that recorded them, to the
+   cent on any other.
 
-Not compared, and named: the v1.7.0 route cannot run codes 2203, 2204 and 2205 here, so their
-v1.7.0 side is the seed's release run (first shortfall age and ending balance; no cut count).
+Not compared, and named: the v1.7.0 route could not run codes 2203, 2204 and 2205 without a
+second recalculated workbook, so their v1.7.0 side is the seed's release run (first shortfall
+age and ending balance; no cut count). The v1.7.0 route is deleted, so its side of the record
+is no longer measured; invariant 3 keeps the facts side from moving away from it.
 """
 
 from __future__ import annotations
@@ -92,24 +94,26 @@ class RecordTests(TestCase):
 
 
 class RouteTests(TestCase):
-    """Both routes still give what the record holds."""
+    """Facts still give what the record holds."""
 
     def same(self, measured: dict[str, Any], recorded: dict[str, Any]) -> None:
         """Require the recorded ages and counts, and the recorded amounts by hex here or to the cent elsewhere."""
         exact = baseline.machine() == record()['machine']
+        self.assertEqual(measured.keys(), recorded.keys())
         for key, expected in recorded.items():
             if isinstance(expected, dict):
                 self.same(measured[key], expected)
             elif key == 'end' and not exact:
                 self.assertLessEqual(cents_apart(measured[key], expected), price_routes.CENT)
                 SEEN['cent'] += 1
-            elif key == 'largest_difference' and not exact:
-                self.assertLessEqual(measured[key], price_routes.CENT)
             else:
                 self.assertEqual(measured[key], expected, key)
                 SEEN['hex'] += key == 'end'
-        self.assertEqual(measured.keys(), recorded.keys())
 
-    def test_the_two_routes_give_the_recorded_values(self) -> None:
-        """Each route's first shortfall ages, cut years and ending balances are the recorded ones."""
-        self.same(price_routes.measured(), record())
+    def test_facts_give_the_recorded_values(self) -> None:
+        """Each household path and stress code has its recorded first shortfall age, cut years and ending."""
+        measured = price_routes.measured()
+        self.same(measured['households'], {name: {label: entry['facts'] for label, entry in paths.items()}
+                                           for name, paths in record()['households'].items()})
+        self.same(measured['example_stresses'], record()['example_stresses']['facts'])
+        self.assertEqual(SEEN['hex'] + SEEN['cent'], 258 + 33)

@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Sequence
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from hashlib import sha256
 from io import BytesIO
@@ -28,16 +28,17 @@ from openpyxl.utils.datetime import to_excel
 
 import native_capture as trial
 import native_funding_paths as funding_paths
-import input_order
 import state_catalog
 import state_filing
 from filing_profile import MARKET_DISABLED_REASON
 from native_results import ENGINE, SCHEMA
 from prepare_native_cache import prepare_cache_copy
-from risk_engine.annual import SHORTFALL, reconcile
-from risk_engine.native_annual import NativeAnnualModel, price_path
-from risk_engine.native_paths import NativeReturnModel
-from risk_engine.paths import Guardrail, ReturnPath, RiskInputs
+from risk_engine.annual import SHORTFALL, AnnualModel, PathResult, reconcile
+from risk_engine.facts import assumptions
+from risk_engine.market import PathSpec, path_model, path_specs, price_tape
+from risk_engine.native_annual import NativeAnnualModel
+from risk_engine.paths import Guardrail, ReturnPath
+from risk_engine.plan_inputs import PlanInputs
 from risk_engine.report import _first_shortfall, _outcome, _representative_trials
 from risk_engine.scenario import (
     Scenario, load_scenario, load_state_runtime_scenario, read_filing_candidate_scenario, validate_native_state_policy_format,
@@ -281,10 +282,29 @@ def _funding_year(p, cash, health, cut):
             cash['U'], cash['M'])
 
 
+class _Unset(dict[str, float]):
+    """Hold the amounts of a ledger row that has no flow: every amount not set is zero."""
+
+    def __missing__(self, column: str) -> float:
+        """Return zero for an amount the row does not set."""
+        return 0
+
+
+def _opening_year(annual: AnnualModel) -> tuple[object, ...]:
+    """Return the opening row of a funding ledger: the year, the age, the balances and no flow.
+
+    The workbook's opening row holds the same: its year, age, a price index of one, the four
+    account balances and their total, and zero in every other amount.
+    """
+    opening = annual.opening_facts
+    roth = sum(opening.roth)
+    balances = {'BC': opening.taxable, 'BE': opening.traditional, 'BF': roth, 'BG': opening.hsa,
+                'BH': opening.taxable + opening.traditional + roth + opening.hsa}
+    return _funding_year(_Unset({'B': opening.year, 'C': annual.opening_age, 'G': 1, **balances}), _Unset(), _Unset(), 0)
+
+
 def _funding_row(code, annual, path, context):
-    scenario = annual.scenario
-    fields = [code, context, 1, *_funding_year(
-        scenario.opening_projection, scenario.opening_cash, scenario.opening_health, 0)]
+    fields = [code, context, 1, *_opening_year(annual)]
     for year, period in zip(path.years, annual.periods, strict=True):
         cut = year.real_cut * period.cpi
         projection = {**year.audit['Projection'], 'B': year.year, 'C': year.age, 'G': period.cpi,
@@ -345,72 +365,59 @@ class MarketTapeReceipt:
         }
 
 
+def _run_inputs(calendar: NativeAnnualModel, settings: RunSettings) -> PlanInputs:
+    """Return the plan's entered inputs with the settings of this market run."""
+    inputs = calendar.plan_inputs
+    return replace(inputs, risk=replace(
+        inputs.risk, pairs=settings.count, seed=settings.seed, volatility=settings.volatility,
+        vary_inflation=settings.vary_inflation, inflation_sd=settings.inflation_sd, persistence=settings.persistence,
+        inflation_lower=settings.lower, inflation_upper=settings.upper))
+
+
 def build_captures(
     calendar: NativeAnnualModel, settings: RunSettings, end_age: int, context: str, timestamp: float,
     progress: Callable[[str], None] | None = print, *, tape: MarketTapeReceipt | None = None,
 ) -> dict[str, dict[str, object]]:
-    """Capture each paired path, required stress and ranked funding ledger."""
-    scenario = calendar.scenario
-    base_rate = scenario.inputs[14]
-    def priced(end, rate, *, floor=0):
-        return price_path(calendar, (rate,) * (end - calendar.opening_age), end_age=end, medical_floor=floor)
+    """Capture each paired path, required stress and ranked funding ledger.
 
-    baseline = priced(end_age, base_rate)
-    alloc = scenario.allocation
-    returns = NativeReturnModel(RiskInputs(alloc.means, alloc.volatilities, alloc.correlation,
-                                          alloc.working, alloc.retirement))
-    planned = baseline.planned_openings(baseline.run(baseline.baseline_returns))
-    guardrail = Guardrail(*(scenario.sequence[row] for row in (6, 7, 8)))
-    flexible = {'guardrail': guardrail, 'planned_openings': planned}
+    ``calendar`` is the plan on its entered prices to ``end_age``. Each path is one of
+    ``market.path_specs`` and is priced from the plan's entered inputs at its own prices and
+    to its own last age, so the stresses to ages 100 and 105 need no second recalculation.
+    """
+    if end_age != calendar.ages[-1]:
+        raise ValueError('The market run must end at the plan\'s own last age.')
+    inputs = _run_inputs(calendar, settings)
+    n = settings.count
+    specs = tuple(path_specs(inputs, assumptions(inputs), pairs=n))
+    planned = calendar.planned_openings(calendar.run(calendar.baseline_returns))
+    flexible = {'guardrail': Guardrail(*inputs.risk.guardrail), 'planned_openings': planned}
 
-    inflation_settings = ({
-        'vary_inflation': True, 'inflation_sd': settings.inflation_sd, 'persistence': settings.persistence,
-        'lower': settings.lower, 'upper': settings.upper,
-    } if settings.vary_inflation else {})
+    primary: dict[str, object] = {}
+    secondary: dict[str, object] = {}
+    outcomes = []
 
-    def random_path(code):
-        paths = returns.market_path(baseline.ages, baseline.retirement_age, settings.seed, code - 1,
-            settings.volatility, scenario.return_basis, baseline.baseline_returns, inflation=base_rate,
-            **inflation_settings)
-        annual = price_path(calendar, paths.inflation, end_age=end_age) if settings.vary_inflation else baseline
-        return annual, paths.returns
-
-    primary, secondary, outcomes = {}, {}, []
-    def capture(index, code, annual, market, **kwargs):
-        path = annual.run(market, audit=True, **kwargs)
+    def capture(index: int, spec: PathSpec, annual: AnnualModel) -> PathResult:
+        """Run one path on its priced model and store its row and tape."""
+        path = annual.run(spec.returns, audit=True, **(flexible if spec.flexible else {}))
         if tape is not None:
-            tape.record(index, code, tuple((period.sheet.year, period.cpi) for period in annual.periods), market)
-        _stored_row(primary, trial.FIRST + index, _trial_row(code, annual, path, context, timestamp))
+            tape.record(index, spec.code, price_tape(inputs, spec), spec.returns)
+        _stored_row(primary, trial.FIRST + index, _trial_row(spec.code, annual, path, context, timestamp))
         return path
 
-    n = settings.count
     for index in range(n):
-        code = index + 1
-        annual, market = random_path(code)
-        path = capture(index, code, annual, market)
-        outcomes.append(_outcome(path, code))
-        capture(n + index, 1000 + code, annual, market, **flexible)
-        if progress and (code % 100 == 0 or code == n):
-            progress(f'Calculated {code:,} of {n:,} paired paths.')
-    for index, stock_return in enumerate(scenario.stress_returns):
-        market = returns.sequence_path(baseline.ages, max(baseline.opening_age + 1, baseline.retirement_age),
-                                       int(scenario.sequence[5]), stock_return, baseline.baseline_returns)
-        capture(2 * n + index, 2001 + index, baseline, market)
-        capture(2 * n + 13 + index, 2101 + index, baseline, market, **flexible)
-    for index, code in enumerate(range(2201, 2208)):
-        end = max(end_age, 100 if code == 2203 else 105 if code in (2204, 2205) else end_age)
-        rate = .04 if code == 2201 else .05 if code in (2202, 2205) else base_rate
-        floor = {2206: 18_000, 2207: 25_000}.get(code, 0)
-        annual = priced(end, rate, floor=floor)
-        market = annual.baseline_returns
-        if code == 2205:
-            gross = tuple(1 + max(-1, mean - .02) for mean in alloc.means)
-            market = tuple(returns._apply(age >= annual.retirement_age, original, gross)
-                           for age, original in zip(annual.ages, market, strict=True))
-        capture(2 * n + 26 + index, code, annual, market)
+        spec = specs[index]
+        # A fixed path and its flexible pair share prices, so one model serves both.
+        annual = path_model(inputs, spec)
+        outcomes.append(_outcome(capture(index, spec, annual), spec.code))
+        capture(n + index, specs[n + index], annual)
+        if progress and (spec.code % 100 == 0 or spec.code == n):
+            progress(f'Calculated {spec.code:,} of {n:,} paired paths.')
+    for index in range(2 * n, len(specs)):
+        capture(index, specs[index], path_model(inputs, specs[index]))
     for offset, (_, _, code) in enumerate(_representative_trials(outcomes)):
-        annual, market = random_path(code)
-        path = annual.run(market, audit=True)
+        spec = specs[code - 1]
+        annual = path_model(inputs, spec)
+        path = annual.run(spec.returns, audit=True)
         _stored_row(secondary, funding_paths.FIRST_ROW + offset, _funding_row(code, annual, path, context))
     return {trial.SHEET: primary, funding_paths.DATA_SHEET: secondary, 'Risk_Data': {
         'Z6': 'complete', 'Z7': timestamp, 'Z8': context,
@@ -495,23 +502,16 @@ def bootstrap(source: Path, destination: Path, executable: str, timeout: int,
     with TemporaryDirectory(dir=destination.parent) as directory:
         work = Path(directory)
         baseline = _calculate(source, work, 'baseline', executable, timeout)
-        settings, context, selected, end_age, epoch = _read_plan(
+        settings, context, _, end_age, epoch = _read_plan(
             baseline, multi_state_candidate=multi_state_candidate, state_filing_candidate=state_filing_candidate,
             state_catalog_candidate=state_catalog_candidate,
         )
         if state_filing_candidate or state_catalog_candidate:
             load_state_runtime_scenario(baseline)
-        calendar = baseline
-        if end_age < 105:
-            extended = work / 'extended.xlsx'
-            with closing(load_workbook(source, read_only=True, keep_links=False)) as draft:
-                ordered = input_order.SHEET in draft.sheetnames
-            extension = {'Inputs': {f'{get_column_letter(3 + selected)}53': 105}}
-            write_values(source, extended, input_order.route_entries(extension, ordered=ordered))
-            calendar = _calculate(extended, work, 'extended', executable, timeout)
         guarded = multi_state_candidate or state_filing_candidate or state_catalog_candidate
         read = load_state_runtime_scenario if guarded else load_scenario
-        model = NativeAnnualModel(read(calendar))
+        # The stresses to ages 100 and 105 are priced from the entered inputs: no second recalculation.
+        model = NativeAnnualModel(read(baseline))
         reconciled = reconcile(model, model.run(model.baseline_returns, audit=True))
         print(f'Checked {reconciled["values_compared"]:,} annual amounts against the workbook.', flush=True)
         if empty_results:
@@ -554,17 +554,9 @@ def compare_filing_candidate(source: Path, destination: Path, executable: str, t
         horizon = max(end_age, MAX_STRESS_END_AGE)
         model = NativeAnnualModel(base.scenario)
         baseline_receipt = reconcile(model, model.run(model.baseline_returns, audit=True))
+        # The stress calendar past the plan's last age is priced from the entered inputs, so the
+        # workbook amounts it is checked against are those of the plan's own years.
         stress_receipt = baseline_receipt
-        if horizon > end_age:
-            extended = work / 'extended.xlsx'
-            selected_age = f'{get_column_letter(3 + base.scenario.selected)}53'
-            write_values(frozen, extended, {'Inputs': {selected_age: horizon}})
-            calendar = read_filing_candidate(_calculate(extended, work, 'extended', executable, timeout))
-            if (calendar.scenario.selected != base.scenario.selected or calendar.filing_identity != base.filing_identity
-                    or calendar.settings != base.settings or calendar.scenario.inputs[53] != horizon):
-                raise ValueError('The stress calendar must retain the selected filing identity and run controls.')
-            model = NativeAnnualModel(calendar.scenario)
-            stress_receipt = reconcile(model, model.run(model.baseline_returns, audit=True))
 
         # Use a hash for context comparisons and omit clock-dependent capture dates.
         tape = MarketTapeReceipt()

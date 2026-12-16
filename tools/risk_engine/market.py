@@ -21,7 +21,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 
 from .annual import AnnualModel, PathResult
-from .facts import Assumptions, plan_facts
+from .facts import BASE_YEAR, Assumptions, plan_facts
 from .native_annual import NativeAnnualModel
 from .native_paths import NativeReturnModel
 from .paths import Guardrail, ReturnPath, RiskInputs
@@ -33,7 +33,7 @@ FLEXIBLE_PAIR = 1000
 RETURN_STRESS = 2001
 FLEXIBLE_RETURN_STRESS = 2101
 RETURN_STRESSES = 13
-OPENING_AGE_ROW, RETIREMENT_AGE_ROW, INFLATION_ROW, END_AGE_ROW = 8, 10, 14, 53
+OPENING_AGE_ROW, RETIREMENT_AGE_ROW, INFLATION_ROW, END_AGE_ROW, OPENING_YEAR_ROW = 8, 10, 14, 53, 130
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +153,23 @@ def path_specs(inputs: PlanInputs, base: Assumptions, *, pairs: int) -> Iterator
                             for age, plan_rates in zip(stress_ages, returns, strict=True))
         inflation = (rate if stress.inflation is None else stress.inflation,) * len(stress_ages)
         yield PathSpec(stress.code, returns, inflation, stress_ages[-1], stress.medical_floor, False)
+
+
+def price_tape(inputs: PlanInputs, spec: PathSpec) -> tuple[tuple[int, float], ...]:
+    """Return each year of a path and its cumulative price factor, for the run's tape fingerprint.
+
+    These are the factors v1.7.0 fingerprinted: a power of the rate when the path repeats one
+    rate, otherwise the running product, in both cases unrounded. The ledger itself is priced
+    by ``plan_facts``, whose factors are rounded as a saved cell held them; the fingerprint
+    keeps the unrounded ones so that the same paths keep the same fingerprint.
+    """
+    opening_year = int(_entered(inputs, OPENING_YEAR_ROW)) if OPENING_YEAR_ROW in inputs.values else BASE_YEAR
+    constant = len(set(spec.inflation)) == 1
+    factor, tape = 1.0, []
+    for step, rate in enumerate(spec.inflation, 1):
+        factor = (1 + rate) ** step if constant else factor * (1 + rate)
+        tape.append((opening_year + step, factor))
+    return tuple(tape)
 
 
 @dataclass(frozen=True, slots=True)

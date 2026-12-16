@@ -68,7 +68,9 @@ def verify_report(source: Path, output: Path, original_digest: str, *, pairs: in
     assert result['base_end_age'] == end_age and result['stress_end_age'] == 105
     assert result['base_years'] == end_age - 62
     assert result['base_values_compared'] == 96 * (end_age - 62)
-    assert result['stress_values_compared'] == 4_128
+    # The stress calendar past the plan's last age is priced from entered inputs, with no second
+    # recalculation, so the workbook amounts it is checked against are the plan's own years.
+    assert result['stress_values_compared'] == result['base_values_compared']
     for key in ('return_tape_sha256', 'inflation_tape_sha256'):
         assert fullmatch(r'[0-9a-f]{64}', result[key]), key
     context = result['context_sha256']

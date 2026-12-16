@@ -1,12 +1,12 @@
 """Hold the market path specifications to v1.7.0: codes, return tapes, stresses and the guardrail.
 
-The oracle is the v1.7.0 route (``price_path`` on saved cells and the unchanged generator),
-kept here until the engine runs on facts from entered inputs. Its values were recorded from
-the unchanged code before ``market.py`` was written. No test starts LibreOffice.
+The oracle for returns is the v1.7.0 model on saved cells and the unchanged generator. The
+oracle for outcomes is ``golden/price_routes_v170.json``, measured against the v1.7.0 price
+route before that route was deleted: ``price_routes.py`` says what it holds. Each path here
+runs on facts computed from the entered inputs at its own prices. No test starts LibreOffice.
 
-Not compared here, and named: stresses 2203, 2204 and 2205 cannot be run by the v1.7.0 route
-without a workbook recalculated to age 105. Their recorded values come from the release run
-of the seed commit and wait for facts from entered inputs.
+Stresses 2203, 2204 and 2205 run to ages 100 and 105 from the entered inputs; the v1.7.0 side
+of their record is the release run of the seed commit.
 """
 
 from __future__ import annotations
@@ -14,15 +14,14 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Iterator, Sequence
-from contextlib import ExitStack
 from dataclasses import replace
 from functools import cache
 from hashlib import sha256
-from types import SimpleNamespace
 from typing import Any
 from unittest import TestCase
 from unittest.mock import patch
 
+import price_routes
 import python_baseline
 import python_baseline_model
 import saved_ledger
@@ -30,12 +29,13 @@ from baseline_diff import ROOT, TEXAS_FILE
 from native_bootstrap import MarketTapeReceipt
 from risk_engine import market
 from risk_engine.annual import PathResult
-from risk_engine.facts import Assumptions
-from risk_engine.market import PathSpec, base_returns, path_specs, plan_ages, run_path
-from risk_engine.native_annual import NativeAnnualModel, price_path
+from risk_engine import facts as facts_unit
+from risk_engine.facts import Assumptions, PlanFacts, plan_facts
+from risk_engine.market import PathSpec, base_returns, path_model, path_specs, plan_ages, price_tape, run_path
+from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.native_paths import NativeReturnModel
 from risk_engine.paths import Guardrail, RiskInputs
-from risk_engine.plan_inputs import Conventions, PlanInputs, RiskSettings
+from risk_engine.plan_inputs import Conventions, PlanInputs, RiskSettings, load_plan_inputs
 from risk_engine.scenario import Scenario, load_state_runtime_scenario
 from xlsx_read import Workbook
 
@@ -46,9 +46,8 @@ PAIRS = 1000
 SCENARIO_DIGEST = '1a22fd107bd2ba221b7d0f2fad61fb9625fba3329b3555cc5bf1d5a41ce7584f'
 OUTCOMES_SHA256 = 'f18a2dc35990960d48452ab90b95d1f5441c944f9c5902f27dab466a757269a8'
 # Return and inflation tapes of the example, hashed as the release run hashes them. The first
-# two rows are the v1.7.0 route's own output. The third adds the seven fixed stresses; its
-# years past age 95 follow the v1.7.0 rule (retired returns, compounded entered rate) because
-# the v1.7.0 route needs a recalculated workbook to price them.
+# two rows were the v1.7.0 route's own output. The third adds the seven fixed stresses; its
+# years past age 95 follow the v1.7.0 rule (retired returns, compounded entered rate).
 TAPES = {
     2000: ('4f49dd898f5b9ede063cdfb3829f478e19f8f8b6aede250182a84d5380e34b37',
            'da7db8a317198ac8d8dbd453f4ac23adb114cdc893ba28ce21170c9d58e0c108'),
@@ -59,50 +58,11 @@ TAPES = {
 }
 # Guardrail cut years of the 1,000 flexible paths: digest, cut years and trials with a cut.
 CUTS = ('141cf8253cfa9f791ffb809fbc2195ca225f3153f5a028d790ac875a4ea9a05c', 10_071, 483)
-# Stress code: first shortfall age, real ending balance, years with a spending cut.
-# Recorded by hex from the v1.7.0 route on darwin-arm64; each equals the seed's release run.
-STRESSES: dict[int, tuple[int | None, str, int]] = {
-    2001: (None, '0x1.a92fc8da8f996p+18', 0),
-    2002: (None, '0x1.f944358346573p+18', 0),
-    2003: (None, '0x1.25f626e7e1742p+19', 0),
-    2004: (None, '0x1.5077a10766cd9p+19', 0),
-    2005: (None, '0x1.7d494151674fcp+19', 0),
-    2006: (None, '0x1.adae37fff2e7fp+19', 0),
-    2007: (None, '0x1.e13036ea1a43cp+19', 0),
-    2008: (None, '0x1.0bb2e62e02a58p+20', 0),
-    2009: (None, '0x1.274b0ff5b1823p+20', 0),
-    2010: (None, '0x1.43de91222f069p+20', 0),
-    2011: (None, '0x1.61cceafb26a59p+20', 0),
-    2012: (None, '0x1.9121b889528b7p+20', 0),
-    2013: (None, '0x1.c384a1e4810d3p+20', 0),
-    2101: (None, '0x1.09755027f67b4p+19', 34),
-    2102: (None, '0x1.3177136920810p+19', 34),
-    2103: (None, '0x1.5a75dcd830981p+19', 34),
-    2104: (None, '0x1.85113ecf891ffp+19', 34),
-    2105: (None, '0x1.b0566ed79d74ap+19', 33),
-    2106: (None, '0x1.e15c622677a98p+19', 33),
-    2107: (None, '0x1.0aa289a37d065p+20', 33),
-    2108: (None, '0x1.254fb3d5c4e41p+20', 33),
-    2109: (None, '0x1.3fa4207eceef9p+20', 32),
-    2110: (None, '0x1.5b30f3897df51p+20', 31),
-    2111: (None, '0x1.77f6c777893a7p+20', 30),
-    2112: (None, '0x1.9121b889528b7p+20', 0),
-    2113: (None, '0x1.c384a1e4810d3p+20', 0),
-    2201: (None, '0x1.95889c801ee5dp+15', 0),
-    2202: (66, '0x0.0p+0', 0),
-    2206: (None, '0x1.5007a1622eca3p+20', 0),
-    2207: (None, '0x1.c204920320b10p+19', 0),
-}
-# The three stresses the v1.7.0 route prices on a workbook recalculated to age 105: first
-# shortfall age and real ending balance as the seed's release run stored them. They are the
-# baseline for the facts route, to the cent, and nothing here can run them yet.
-EXTENDED_STRESSES: dict[int, tuple[int | None, float]] = {
-    2203: (None, 2174782.062840372),
-    2204: (None, 2430152.8268083697),
-    2205: (64, 0.0),
-}
-# The example with a long-term care cost of 12,000 a year from age 85 written into its saved
-# cells: real ending balance of stresses 2206 and 2207, recorded by hex from the v1.7.0 route.
+# The 33 stress codes: the v1.7.0 route's outcomes and those of facts priced at each path's prices.
+ROUTES = json.loads(price_routes.RECORD.read_text())['example_stresses']
+# The example with a long-term care cost of 12,000 a year from age 85 as a fact of each year:
+# real ending balance of stresses 2206 and 2207, recorded by hex from the v1.7.0 route, which
+# had the cost written into its saved cells. Facts give them to the cent.
 # Long-term care is outside the reserve, so these differ from the example's own 2206 and 2207.
 CARE_FROM_AGE, CARE_COST = 85, 12_000.0
 CARE_STRESSES = {2206: (None, '0x1.4572b167bc910p+20', 0), 2207: (None, '0x1.acb6df4744a3ep+19', 0)}
@@ -116,8 +76,8 @@ def tearDownModule() -> None:
     """Say what was compared and name what was not."""
     print(f'\nmarket paths: {COMPARED["specs"]} specifications and {COMPARED["returns"]} yearly return sets equal '
           f'to the v1.7.0 route by hex; {COMPARED["households"]} household calendars equal; '
-          f'{COMPARED["stresses"]} of 33 stresses equal by hex; not compared: {len(EXTENDED_STRESSES)} '
-          f'({", ".join(map(str, EXTENDED_STRESSES))}: they need a calendar to age 105); '
+          f'{COMPARED["stresses"]} of 33 stresses equal to their record ({COMPARED["stress_hex"]} by hex, the rest to '
+          f'the cent) and within half a cent of the v1.7.0 route; '
           f'{COMPARED["cut_years"]} guardrail cut years in {COMPARED["cut_trials"]} trials equal')
 
 
@@ -166,21 +126,52 @@ def old_plan() -> NativeAnnualModel:
     return saved_ledger.SavedModel(example()[0])
 
 
+def entered() -> PlanInputs:
+    """Load the shipped example's entered inputs, as a market run reads them."""
+    return saved_ledger.plan_inputs(python_baseline.read(python_baseline.EXAMPLE))
+
+
 @cache
-def care_plan() -> NativeAnnualModel:
-    """Return the v1.7.0 model of the example with a long-term care cost in its later years."""
-    scenario = example()[0]
-    years = tuple(replace(year, health={**year.health, 'K': CARE_COST}) if year.projection['C'] >= CARE_FROM_AGE else year
-                  for year in scenario.years)
-    return saved_ledger.SavedModel(replace(scenario, years=years))
+def planned_openings() -> tuple[float, ...]:
+    """Return the example's opening balance of each year on its own returns."""
+    plan = NativeAnnualModel.from_facts(entered(), plan_facts(entered()))
+    return tuple(plan.planned_openings(plan.run(plan.baseline_returns)))
 
 
-def old_priced(rate: float | None = None, floor: float = 0, plan: NativeAnnualModel | None = None) -> NativeAnnualModel:
-    """Price a plan by the v1.7.0 route at one inflation rate, to its entered last age."""
-    plan = plan or old_plan()
-    rates = (plan.inputs[14] if rate is None else rate,) * len(plan.periods)
-    priced: NativeAnnualModel = price_path(plan, rates, end_age=plan.ages[-1], medical_floor=floor)
-    return priced
+class Asked:
+    """Count the facts a run asks for, and optionally give each late year the test's long-term care cost.
+
+    The care cost is the one the v1.7.0 test wrote into saved cells: 12,000 from age 85 at the
+    entered prices, repriced with the medical index on another price path.
+    """
+
+    def __init__(self, *, care: bool = False) -> None:
+        """Start with nothing asked."""
+        self.asked: list[tuple[tuple[float, ...], int]] = []
+        self.care = care
+
+    def plan_facts(self, inputs: PlanInputs, inflation: Sequence[float], *, end_age: int) -> PlanFacts:
+        """Record the request and compute the facts."""
+        self.asked.append((tuple(inflation), end_age))
+        computed = plan_facts(inputs, inflation, end_age=end_age)
+        if not self.care:
+            return computed
+        medical = 1 + float(inputs.values[132])
+        return replace(computed, years=tuple(
+            replace(year, long_term_care=CARE_COST * year.medical_index / facts_unit.power(medical, year.step))
+            if year.age >= CARE_FROM_AGE else year for year in computed.years))
+
+    def __enter__(self) -> Asked:
+        """Replace the call ``path_model`` makes, and forget any model kept from another test."""
+        market._last_priced.clear()
+        self._patch = patch.object(market, 'plan_facts', self.plan_facts)
+        self._patch.start()
+        return self
+
+    def __exit__(self, *unused: object) -> None:
+        """Put the facts back and forget the models built on the test's own."""
+        self._patch.stop()
+        market._last_priced.clear()
 
 
 def old_generator() -> NativeReturnModel:
@@ -192,7 +183,7 @@ def old_generator() -> NativeReturnModel:
 def old_returns() -> Iterator[tuple[int, Sequence[Sequence[float]]]]:
     """Yield the v1.7.0 route's return path of each code it can price: 2,000 pairs and 26 return stresses."""
     scenario, inputs, _ = example()
-    plan, generator = old_priced(), old_generator()
+    plan, generator = old_plan(), old_generator()
     drawn = [generator.market_path(plan.ages, plan.retirement_age, inputs.risk.seed, trial, inputs.risk.volatility,
                                    scenario.return_basis, plan.baseline_returns, inflation=scenario.inputs[14]).returns
              for trial in range(PAIRS)]
@@ -205,18 +196,11 @@ def old_returns() -> Iterator[tuple[int, Sequence[Sequence[float]]]]:
     yield from ((2101 + index, returns) for index, returns in enumerate(stressed))
 
 
-def price_tape(spec: PathSpec) -> tuple[tuple[int, float], ...]:
-    """Return each year and its cumulative price factor as the v1.7.0 route computes them for a fixed rate."""
-    (rate,) = set(spec.inflation)
-    first = old_plan().periods[0].sheet.year
-    return tuple((first + step, (1 + rate) ** (step + 1)) for step in range(len(spec.inflation)))
-
-
 def tapes(specs: Sequence[PathSpec]) -> tuple[str, str]:
     """Hash the specifications' returns and prices in their saved order, as the release run does."""
     receipt = MarketTapeReceipt()
     for index, spec in enumerate(specs):
-        receipt.record(index, spec.code, price_tape(spec), spec.returns)
+        receipt.record(index, spec.code, price_tape(example()[1], spec), spec.returns)
     hashes = receipt.fingerprints(len(specs))
     return hashes['return_tape_sha256'], hashes['inflation_tape_sha256']
 
@@ -229,6 +213,12 @@ def hexes(path: Sequence[Sequence[float]]) -> list[str]:
 def outcome(path: PathResult) -> tuple[int | None, str, int]:
     """Return a path's first shortfall age, real ending balance by hex and count of cut years."""
     return path.first_failure_age, path.ending_balance_real.hex(), sum(year.real_cut > 0 for year in path.years)
+
+
+def recorded(code: int, route: str = 'facts') -> tuple[int | None, str, int]:
+    """Return a stress code's recorded outcome on one route, in the form ``outcome`` gives."""
+    entry = ROUTES[route][str(code)]
+    return entry['first_shortfall_age'], entry['end'], entry['cut_years']
 
 
 class PinTests(TestCase):
@@ -301,6 +291,25 @@ class SpecificationTests(TestCase):
         for outcomes, expected in TAPES.items():
             with self.subTest(outcomes=outcomes):
                 self.assertEqual(tapes(specs[:outcomes]), expected)
+
+    def test_the_tape_holds_unrounded_price_factors(self) -> None:
+        """A repeated rate is fingerprinted as its power and a varied path as its running product, unrounded."""
+        _, inputs, base = example()
+        fixed = example_specs()[2026]
+        self.assertEqual((fixed.code, set(fixed.inflation)), (2201, {.04}))
+        self.assertEqual(price_tape(inputs, fixed)[:3], ((2027, 1.04), (2028, 1.04 ** 2), (2029, 1.04 ** 3)))
+        varied = next(iter(path_specs(replace(inputs, risk=replace(inputs.risk, vary_inflation=True)), base, pairs=1)))
+        factor, expected = 1.0, []
+        for year, rate in enumerate(varied.inflation, 2027):
+            factor *= 1 + rate
+            expected.append((year, factor))
+        self.assertGreater(len(set(varied.inflation)), 1)
+        self.assertEqual(price_tape(inputs, varied), tuple(expected))
+        # The ledger's own factors are rounded as a saved cell held them, so some differ in the last digits.
+        ledger = [year.cpi for year in plan_facts(entered(), fixed.inflation).years]
+        taped = [factor for _, factor in price_tape(inputs, fixed)]
+        self.assertNotEqual(ledger, taped)
+        self.assertLess(max(abs(a - b) / b for a, b in zip(ledger, taped, strict=True)), 1e-14)
 
     def test_fewer_pairs_and_a_shorter_plan_draw_the_same_trials(self) -> None:
         """Trial 7 has the same returns in a run of 7 pairs, and its first 45 years in a plan ending at 80."""
@@ -384,121 +393,89 @@ class CalendarTests(TestCase):
                 self.assertNotIn('sixty', str(refused.exception))
 
 
-class StandIn:
-    """Stand in for facts from entered inputs with the v1.7.0 route, until those facts exist.
-
-    ``plan_facts`` returns a record of what was asked, with each year's reserve prices, and
-    ``from_facts`` returns the v1.7.0 model priced for it. This tests what ``run_path`` passes
-    on; it says nothing about the facts themselves.
-    """
-
-    def __init__(self, plan: NativeAnnualModel | None = None) -> None:
-        """Start with no facts asked for."""
-        self.plan = plan or old_plan()
-        self.asked: list[tuple[tuple[float, ...], int]] = []
-
-    def plan_facts(self, inputs: PlanInputs, inflation: Sequence[float], *, end_age: int) -> Any:
-        """Record the request and price the reserve by the v1.7.0 route."""
-        self.asked.append((tuple(inflation), end_age))
-        reserve = price_path(self.plan, inflation, end_age=end_age, medical_floor=1).medical_reserve
-        years = tuple(SimpleNamespace(age=period.age, working=period.working,
-                                      medical_index=reserve.get(period.age, (None, None))[0],
-                                      long_term_care=reserve.get(period.age, (None, None))[1])
-                      for period in self.plan.periods)
-        return SimpleNamespace(years=years, inflation=tuple(inflation), end_age=end_age)
-
-    def from_facts(self, inputs: PlanInputs, facts: Any) -> NativeAnnualModel:
-        """Return the v1.7.0 model priced for the stand-in facts."""
-        priced: NativeAnnualModel = price_path(self.plan, facts.inflation, end_age=facts.end_age)
-        return priced
-
-    def patches(self) -> ExitStack:
-        """Replace the two calls ``run_path`` makes, and forget any model kept from another test."""
-        market._last_priced.clear()
-        stack = ExitStack()
-        stack.enter_context(patch.object(market, 'plan_facts', self.plan_facts))
-        stack.enter_context(patch.object(NativeAnnualModel, 'from_facts', self.from_facts))
-        return stack
-
-
 class RunPathTests(TestCase):
     """``run_path`` prices a path's own inflation and last age, and applies its policy and nothing else."""
 
-    def test_the_stresses_the_v170_route_can_price_run_to_its_recorded_results(self) -> None:
-        """30 of 33 stress codes give the recorded first shortfall age, ending balance by hex and cut years."""
-        _, inputs, _ = example()
-        base = old_priced()
-        planned = base.planned_openings(base.run(base.baseline_returns))
-        specs = {spec.code: spec for spec in example_specs()}
-        stand_in = StandIn()
-        with stand_in.patches():
-            for code, expected in STRESSES.items():
-                with self.subTest(code=code):
-                    self.assertEqual(outcome(run_path(inputs, specs[code], planned if specs[code].flexible else None)), expected)
-                    COMPARED['stresses'] += 1
-        self.assertEqual(sorted(set(specs) - set(STRESSES) - set(range(1, 2001))), sorted(EXTENDED_STRESSES))
-        # 26 return stresses share the base prices; 2201 and 2202 have their own; 2206 and 2207 are never shared.
-        self.assertEqual(stand_in.asked, [((.025,) * 60, 95), ((.04,) * 60, 95), ((.05,) * 60, 95),
-                                          ((.025,) * 60, 95), ((.025,) * 60, 95)])
+    def close(self, measured: tuple[int | None, str, int], expected: tuple[int | None, str, int]) -> None:
+        """Require the same first shortfall age and cut years, and an ending balance within half a cent."""
+        self.assertEqual((measured[0], measured[2]), (expected[0], expected[2]))
+        self.assertLessEqual(abs(float.fromhex(measured[1]) - float.fromhex(expected[1])), price_routes.CENT)
 
-    def test_the_v170_route_itself_still_gives_the_recorded_stresses(self) -> None:
-        """``price_path`` with a medical reserve, which the release tools still call, has not moved."""
-        for code, floor in ((2206, 18_000), (2207, 25_000)):
-            priced = old_priced(floor=floor)
-            self.assertEqual(outcome(priced.run(priced.baseline_returns)), STRESSES[code])
-        self.assertEqual(old_plan().medical_floor, 0)
-        self.assertEqual(old_priced().medical_reserve, {})
+    def test_each_of_the_33_stresses_runs_to_its_recorded_result(self) -> None:
+        """Each code gives its recorded outcome: by hex on the recording machine, to the cent elsewhere."""
+        inputs = entered()
+        specs = {spec.code: spec for spec in example_specs()}
+        exact = python_baseline.machine() == json.loads(price_routes.RECORD.read_text())['machine']
+        with Asked() as facts:
+            for code in sorted(set(specs) - set(range(1, 2001))):
+                with self.subTest(code=code):
+                    spec = specs[code]
+                    measured = outcome(run_path(inputs, spec, planned_openings() if spec.flexible else None))
+                    if exact:
+                        self.assertEqual(measured, recorded(code))
+                    self.close(measured, recorded(code))
+                    COMPARED['stresses'] += 1
+                    COMPARED['stress_hex'] += measured == recorded(code)
+        self.assertEqual(COMPARED['stresses'], 33)
+        # 26 return stresses share the base prices; each fixed stress but 2203 and 2204 has its own
+        # prices or last age, those two have their own last age, and 2206 and 2207 are never shared.
+        self.assertEqual(facts.asked, [((.025,) * 60, 95), ((.04,) * 60, 95), ((.05,) * 60, 95), ((.025,) * 65, 100),
+                                       ((.025,) * 70, 105), ((.05,) * 70, 105), ((.025,) * 60, 95), ((.025,) * 60, 95)])
+
+    def test_a_path_at_the_entered_prices_is_the_plan_itself(self) -> None:
+        """Facts asked for at the entered rate are the plan's own, so the model holds no reserve."""
+        inputs = entered()
+        spec = {spec.code: spec for spec in example_specs()}[2011]
+        self.assertEqual(plan_facts(inputs, spec.inflation, end_age=spec.end_age), plan_facts(inputs))
+        model = path_model(inputs, spec)
+        assert isinstance(model, NativeAnnualModel)
+        self.assertEqual((model.medical_floor, model.medical_reserve), (0, {}))
 
     def test_a_fixed_path_ignores_the_guardrail_and_a_flexible_one_needs_openings(self) -> None:
         """Paths 1 and 1001 share returns; only 1001 cuts, and it is refused without the base plan's openings."""
-        _, inputs, _ = example()
-        base = old_priced()
-        planned = base.planned_openings(base.run(base.baseline_returns))
+        inputs, planned = entered(), planned_openings()
+        base = NativeAnnualModel.from_facts(inputs, plan_facts(inputs))
         fixed, flexible = example_specs()[402], example_specs()[1402]
-        with StandIn().patches():
-            self.assertEqual(outcome(run_path(inputs, fixed, planned)), outcome(base.run(fixed.returns)))
-            self.assertEqual(outcome(run_path(inputs, flexible, planned)), outcome(base.run(
-                fixed.returns, guardrail=Guardrail(*inputs.risk.guardrail), planned_openings=planned)))
-            self.assertGreater(outcome(run_path(inputs, flexible, planned))[2], 0)
-            self.assertEqual(outcome(run_path(inputs, fixed, None))[2], 0)
+        self.assertEqual(outcome(run_path(inputs, fixed, planned)), outcome(base.run(fixed.returns)))
+        self.assertEqual(outcome(run_path(inputs, flexible, planned)), outcome(base.run(
+            fixed.returns, guardrail=Guardrail(*inputs.risk.guardrail), planned_openings=planned)))
+        self.assertGreater(outcome(run_path(inputs, flexible, planned))[2], 0)
+        self.assertEqual(outcome(run_path(inputs, fixed, None))[2], 0)
+        with self.assertRaises(ValueError):
+            run_path(inputs, flexible, None)
+        for wrong in (replace(fixed, inflation=fixed.inflation[:-1]), replace(fixed, end_age=96)):
             with self.assertRaises(ValueError):
-                run_path(inputs, flexible, None)
-            for wrong in (replace(fixed, inflation=fixed.inflation[:-1]), replace(fixed, end_age=96)):
-                with self.assertRaises(ValueError):
-                    run_path(inputs, wrong, None)
+                run_path(inputs, wrong, None)
 
     def test_a_reserve_path_never_changes_the_model_other_paths_share(self) -> None:
         """After 2206 runs, a path at the base prices still runs with no reserve."""
-        _, inputs, _ = example()
+        inputs = entered()
         specs = {spec.code: spec for spec in example_specs()}
-        stand_in = StandIn()
-        with stand_in.patches():
+        with Asked() as facts:
             before = outcome(run_path(inputs, specs[2011], None))
-            self.assertEqual(outcome(run_path(inputs, specs[2206], None)), STRESSES[2206])
+            self.close(outcome(run_path(inputs, specs[2206], None)), recorded(2206))
             self.assertEqual(outcome(run_path(inputs, specs[2011], None)), before)
-        self.assertEqual(before, STRESSES[2011])
-        self.assertEqual(len(stand_in.asked), 2)
+        self.close(before, recorded(2011))
+        self.assertNotEqual(recorded(2206)[1], recorded(2011)[1])
+        self.assertEqual(len(facts.asked), 2)
 
-    def test_long_term_care_stays_outside_the_reserve_on_both_routes(self) -> None:
-        """With care costs from age 85, 2206 and 2207 give the recorded results by ``price_path`` and by ``run_path``."""
-        _, inputs, _ = example()
+    def test_long_term_care_stays_outside_the_reserve(self) -> None:
+        """With care costs from age 85, 2206 and 2207 give the v1.7.0 route's results to the cent."""
+        inputs = entered()
         specs = {spec.code: spec for spec in example_specs()}
-        self.assertEqual(sum(cost == CARE_COST for _, cost in old_priced(floor=1, plan=care_plan()).medical_reserve.values()), 11)
-        for code, expected in CARE_STRESSES.items():
-            with self.subTest(code=code):
-                self.assertNotEqual(expected, STRESSES[code])
-                priced = old_priced(floor=specs[code].medical_floor, plan=care_plan())
-                self.assertEqual(outcome(priced.run(priced.baseline_returns)), expected)
-                with StandIn(care_plan()).patches():
-                    self.assertEqual(outcome(run_path(inputs, specs[code], None)), expected)
-        repriced = old_priced(rate=.03, floor=18_000, plan=care_plan())
-        self.assertEqual(outcome(repriced.run(repriced.baseline_returns)), CARE_AT_THREE_PERCENT)
-        with StandIn(care_plan()).patches():
-            self.assertEqual(outcome(run_path(inputs, replace(specs[2206], inflation=(.03,) * 60), None)), CARE_AT_THREE_PERCENT)
+        with Asked(care=True) as facts:
+            cared = facts.plan_facts(inputs, specs[2206].inflation, end_age=95)
+            self.assertEqual(sum(year.long_term_care > 0 for year in cared.years), 11)
+            for code, expected in CARE_STRESSES.items():
+                with self.subTest(code=code):
+                    self.assertGreater(abs(float.fromhex(expected[1]) - float.fromhex(recorded(code, 'v170')[1])), 1)
+                    self.close(outcome(run_path(inputs, specs[code], None)), expected)
+            self.close(outcome(run_path(inputs, replace(specs[2206], inflation=(.03,) * 60), None)), CARE_AT_THREE_PERCENT)
 
     def test_a_reserve_needs_a_price_for_every_year_after_work_ends(self) -> None:
         """A negative reserve and a year with no price are refused."""
-        priced = old_priced()
+        priced = NativeAnnualModel.from_facts(entered(), plan_facts(entered()))
+        assert isinstance(priced, NativeAnnualModel)
         with self.assertRaises(ValueError):
             priced.hold_medical_reserve(-1, {})
         priced.hold_medical_reserve(18_000, {})
