@@ -692,7 +692,7 @@ def first_yielding_sale(projection_rows: Sequence[Mapping[str, Any]], tolerance:
     return None
 
 
-def _yields(model: Any, position: int) -> bool:
+def pays_yield(model: Any, position: int) -> bool:
     """Say whether the brokerage account of one plan year pays interest or dividends, from the entered yields."""
     offset = 0 if model.periods[position].working else 1
     return bool(model.inputs[65 + offset] or model.inputs[63 + offset])
@@ -719,7 +719,7 @@ def reconcile(model: Any, base: PathResult, *, tolerance: float = SHORTFALL) -> 
         raise ValueError('The run and the workbook do not hold the same plan years.')
     first = first_yielding_sale([source.projection for source in saved_years], tolerance)
     engine_first = first_yielding_sale([result.audit['Projection'] for result in result_years], tolerance,
-                                       lambda position: _yields(model, position))
+                                       lambda position: pays_yield(model, position))
     if engine_first != first:
         def named(position: int | None) -> str:
             """Name a position as its calendar year, or say there is none."""

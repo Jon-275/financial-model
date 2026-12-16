@@ -1,4 +1,11 @@
-"""Compare disposable Single and survivor annual trials with the Python model."""
+"""Compare disposable Single and survivor annual trials with the Python model.
+
+The trial sheets' formulas tax brokerage income on the whole opening value; the engine taxes it
+on what a sale leaves invested (H2). As ``annual.reconcile`` does (owner ruling of 2026-12-16),
+each trial is compared value by value in the years before its first brokerage sale with a
+yield, read from the trial's own sale column, and the later years are counted and printed as
+known H2 differences. An engine whose first yielding sale is another year is refused.
+"""
 
 import argparse
 from pathlib import Path
@@ -11,6 +18,7 @@ from single_profile_acceptance import BASE, ROOT
 from native_model_acceptance import TrialScope
 from filing_profile import MARKET_DISABLED_REASON
 from model_acceptance import validate_model
+from risk_engine.annual import SHORTFALL, first_yielding_sale, pays_yield
 from risk_engine.market import PathSpec, path_model
 from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.native_paths import NativeReturnModel
@@ -117,8 +125,24 @@ def compare_trial(path: Path, profile: str, trial: int) -> None:
                 'planned_openings': calendar.planned_openings(baseline),
             }
         expected = annual.run(returns, audit=True, **options)
-        cuts = reserves = count = 0
-        for row, (year, period) in enumerate(zip(expected.years, annual.periods, strict=True), 6):
+        sold = [{column: scope['Projection'][f'{column}{row}'].value or 0 for column in ('V', 'AC', 'AF')}
+                for row in range(6, 6 + len(expected.years))]
+        first = first_yielding_sale(sold)
+        engine_first = first_yielding_sale([year.audit['Projection'] for year in expected.years], SHORTFALL,
+                                           lambda position: pays_yield(annual, position))
+        assert engine_first == first, (path.stem, 'first yielding sale', engine_first, first)
+        prefix = len(expected.years) if first is None else first
+        cuts = reserves = count = later = differing = 0
+        for position, (row, (year, period)) in enumerate(enumerate(zip(expected.years, annual.periods, strict=True), 6)):
+            cuts += year.real_cut > 0
+            reserves += scope['Healthcare'][f'AH{row}'].value > 0
+            if position >= prefix:
+                for sheet, values in year.audit.items():
+                    for column, value in values.items():
+                        later += 1
+                        actual = scope[sheet][f'{column}{row}'].value
+                        differing += not isinstance(actual, (int, float)) or abs(value - actual) > .01
+                continue
             identity = 'Single' if profile == 'Single' else 'Survivor' if period.survivor else 'Joint'
             projection = scope['Projection']
             assert projection[f'CH{row}'].value == identity
@@ -126,9 +150,6 @@ def compare_trial(path: Path, profile: str, trial: int) -> None:
             assert projection[f'D{row}'].value == market[f'C{row + 1}'].value == period.spouse_age
             close(period.core_spending, projection[f'CK{row}'].value, ('pre-cut living costs', row))
             close(year.real_cut * period.cpi, market[f'AE{row + 1}'].value, ('spending cut', row))
-            cuts += year.real_cut > 0
-            reserve = scope['Healthcare'][f'AH{row}'].value
-            reserves += reserve > 0
             if medical_floor and not period.working:
                 scale = scenario.inputs[57] if period.survivor else 1
                 full_cost = scope['Healthcare'][f'P{row}'].value - scope['Healthcare'][f'K{row}'].value
@@ -139,8 +160,10 @@ def compare_trial(path: Path, profile: str, trial: int) -> None:
                     count += 1
         assert (cuts > 0) == (trial == 2101), (path.stem, cuts)
         assert (reserves > 0) == bool(medical_floor), (path.stem, reserves)
-        assert count >= 384, (path.stem, count)
-        print(f'PASS {path.stem}: {count} annual values, {cuts} years with cuts, {reserves} with a reserve.', flush=True)
+        assert count + later >= 384, (path.stem, count, later)
+        print(f'PASS {path.stem}: {count} annual values in {prefix} years, {cuts} years with cuts, {reserves} with a '
+              f'reserve; {later} values in {len(expected.years) - prefix} years from the first brokerage sale with a '
+              f'yield are known H2 differences ({differing} differ by more than a cent).', flush=True)
 
 
 def main() -> None:
