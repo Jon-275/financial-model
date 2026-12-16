@@ -184,6 +184,15 @@ jobs:
           python -m unittest discover -s tests -p 'test_runner_source_bank.py'
           python -m unittest discover -s tests -p 'test_six_state_admission.py'
           python -m unittest discover -s tests -p 'test_r1_one_model.py'
+      - name: Lint the VBA port rules and test the engine packaging and parity harness
+        # No LibreOffice here: test_engine_parity skips its ten Calc tests by name, and
+        # test_engine_fixture skips one test on a file system that tells casings apart.
+        run: |
+          python tools/vba_lint.py
+          python -m unittest discover -s tests -p 'test_vba_lint.py'
+          python -m unittest discover -s tests -p 'test_engine_packaging.py'
+          python -m unittest discover -s tests -p 'test_engine_fixture.py'
+          python -m unittest discover -s tests -p 'test_engine_parity.py'
 
   fresh_workbooks:
     needs: scope
@@ -277,6 +286,11 @@ jobs:
           AUDIT_REQUIRE_CALC: '1'
           AUDIT_CASE_WORKERS: '2'
         run: python -m unittest discover -s tests -p 'test_audit_cases.py'
+      - name: Run the parity harness in Calc
+        # A missing soffice or a timeout fails here; it is never a skip.
+        env:
+          ENGINE_PARITY_REQUIRE_CALC: '1'
+        run: python -m unittest discover -s tests -p 'test_engine_parity.py'
 
   input_validation:
     needs: [scope, fresh_workbooks]

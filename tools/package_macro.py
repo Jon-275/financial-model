@@ -1,7 +1,7 @@
 """Build the desktop workbook's VBA project from its reviewed text source."""
 
 from argparse import ArgumentParser
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from os import link
 from pathlib import Path
 import re
@@ -30,6 +30,9 @@ from state_policy_runner import (
     FIRST_YEAR_SOURCES, state_policy_runner_source, verify_pairing, with_source_bank, workbook_source_bank,
 )
 from vba_declarations import audit_vba_declarations
+from vba_lint import lint_module, lint_project, old_runner_counted
+import vba_modules
+from vba_modules import VbaModule
 from xlsx_values import X, sheet_parts
 from vba_installation import MACRO_TYPE, WORKBOOK_TYPE
 
@@ -126,9 +129,15 @@ def _selected_runner_source(state_policy_preflight: bool, test_runner_source: st
 def verify_project(
     path: str | Path, *, state_policy_preflight: bool = False, test_runner_source: str | None = None,
     filing_candidate: bool = False, multi_state_preflight: bool = False, state_filing_preflight: bool = False,
-    state_catalog_preflight: bool = False,
+    state_catalog_preflight: bool = False, engine: bool = False,
 ) -> None:
-    """Require the selected runner, exact document links, empty modules and approved references."""
+    """Require the selected runner, exact document links, empty modules and approved references.
+
+    With `engine` the project must also hold every engine module, each equal to its own
+    source. The caller sets the flag. It is never read from the workbook being audited, so
+    a workbook that carries engine modules fails the default audit.
+    """
+    engine_modules = vba_modules.ENGINE if engine else ()
     with ZipFile(path) as archive:
         book = etree.fromstring(archive.read('xl/workbook.xml'))
         _reject_mfs_diagnostic(book)
@@ -157,8 +166,9 @@ def verify_project(
         elif state_policy_preflight or multi_state_preflight or state_filing_preflight:
             verify_pairing(Path(path), with_multi_state_runtime=multi_state_preflight,
                            with_state_filing_runtime=state_filing_preflight)
-        expected = {MODULE, *_vba_codenames(archive).values()}
-        audit_project_metadata(archive.read('xl/vbaProject.bin'), expected)
+        engine_sources = _engine_sources(engine_modules)
+        document_modules = set(_vba_codenames(archive).values())
+        audit_project_metadata(archive.read('xl/vbaProject.bin'), document_modules | {MODULE, *engine_sources})
     source_name = 'state-policy preflight' if state_policy_preflight else 'published'
     if filing_candidate:
         source_name = 'filing qualification'
@@ -168,19 +178,57 @@ def verify_project(
         source_name = 'combined filing and state preflight'
     if state_catalog_preflight:
         source_name = 'state catalog preflight'
-    _audit_modules(path, expected, expected_runner, source_name)
+    _audit_modules(path, document_modules, {MODULE: expected_runner, **engine_sources}, source_name,
+                   engine=engine_modules)
 
 
-def _audit_modules(path: str | Path, expected: set[str], expected_runner: str, source_name: str) -> None:
-    """Check the one reviewed VBA module and all empty Excel document modules."""
+def _engine_sources(engine: Sequence[VbaModule]) -> dict[str, str]:
+    """Read the engine sources and require each to carry its own module name."""
+    sources = vba_modules.sources(engine)
+    for name, source in sources.items():
+        if name == MODULE:
+            raise ValueError(f'An engine module may not take the name of the runner, {MODULE}.')
+        if source.splitlines()[:1] != [f'Attribute VB_Name = "{name}"']:
+            raise ValueError(f'Engine module {name} must start with its own Attribute VB_Name line.')
+    return sources
+
+
+def _findings_text(findings: Sequence[object]) -> str:
+    """Count the findings and show the first few in an error message."""
+    shown = '; '.join(str(finding) for finding in findings[:5])
+    return f'{len(findings)} findings: {shown}' + ('; ...' if len(findings) > 5 else '')
+
+
+def _audit_modules(path: str | Path, document_modules: set[str], expected: Mapping[str, str], source_name: str,
+                   *, engine: Sequence[VbaModule] = ()) -> None:
+    """Check each reviewed VBA module against its own source, and all empty Excel document modules.
+
+    `expected` maps each standard module to its source text. `engine` lists the expected
+    modules that are engine modules: each must also pass the port-rule lint, and all
+    packaged modules together must pass the project checks. Of the project findings only
+    the old runner's own counted casing findings are left out (`vba_lint.old_runner_counted`);
+    any other finding in the runner, such as a call to the engine's test entry, is refused.
+    """
     with ExcelFile(path) as workbook:
         modules = workbook.vba_modules()
-        if set(modules) != expected or workbook.forms():
+        if (set(modules) != document_modules | expected.keys() or document_modules & expected.keys()
+                or workbook.forms()):
             raise ValueError('The VBA project contains unexpected modules or forms.')
-        runner = modules.pop(MODULE)
-        if runner.splitlines() != expected_runner.splitlines():
-            raise ValueError(f'The embedded runner differs from its {source_name} source.')
-        audit_vba_declarations(runner)
+        embedded = {name: modules.pop(name) for name in expected}
+        for name, source in expected.items():
+            if embedded[name].splitlines() != source.splitlines():
+                if name == MODULE:
+                    raise ValueError(f'The embedded runner differs from its {source_name} source.')
+                raise ValueError(f'The embedded module {name} differs from its source.')
+            audit_vba_declarations(embedded[name])
+        for module in engine:
+            if findings := lint_module(module, embedded[module.name]):
+                raise ValueError(f'Engine module {module.name} breaks the VBA port rules. {_findings_text(findings)}')
+        if engine:
+            # The old runner's casing findings are not new: Excel already re-cases five of its
+            # identifiers, and `desktop_vba` allows for them. `tools/vba_lint.py` counts them.
+            if findings := [finding for finding in lint_project(embedded) if not old_runner_counted(finding)]:
+                raise ValueError(f'The VBA modules cannot be packaged together. {_findings_text(findings)}')
         for source in modules.values():
             if any(line.strip() and not line.startswith('Attribute VB_') for line in source.splitlines()):
                 raise ValueError('Unexpected code in a workbook or worksheet module.')
@@ -258,9 +306,13 @@ def verify_released_project(path: str | Path) -> None:
 def package_macro(
     source: str | Path, destination: str | Path, *, state_policy_preflight: bool = False, test_runner_source: str | None = None,
     filing_candidate: bool = False, multi_state_preflight: bool = False, state_filing_preflight: bool = False,
-    state_catalog_preflight: bool = False,
+    state_catalog_preflight: bool = False, engine: bool = False,
 ) -> None:
-    """Package the default released runner or an explicitly selected candidate."""
+    """Package the default released runner or an explicitly selected candidate.
+
+    With `engine` the engine modules are added beside the runner, each as its own text.
+    They are never patched: one text serves every workbook variant.
+    """
     source, destination = Path(source), Path(destination)
     if source.suffix.lower() != '.xlsx' or destination.suffix.lower() != '.xlsm':
         raise ValueError('Use an .xlsx calculation workbook and a new .xlsm destination.')
@@ -313,11 +365,15 @@ def package_macro(
                 output.writestr(part, content)
         with ExcelFile(build) as workbook:
             code = source_text.replace('\n', '\r\n')
-            workbook.add_vba_project().add_module(MODULE, code)
+            project = workbook.add_vba_project()
+            project.add_module(MODULE, code)
+            for name, text in _engine_sources(vba_modules.ENGINE if engine else ()).items():
+                project.add_module(name, text.replace('\n', '\r\n'))
             workbook.save()
         verify_project(build, state_policy_preflight=state_policy_preflight, test_runner_source=test_runner_source,
                        filing_candidate=filing_candidate, multi_state_preflight=multi_state_preflight,
-                       state_filing_preflight=state_filing_preflight, state_catalog_preflight=state_catalog_preflight)
+                       state_filing_preflight=state_filing_preflight, state_catalog_preflight=state_catalog_preflight,
+                       engine=engine)
         # One filesystem operation publishes the complete file and refuses to overwrite another run.
         link(build, destination)
 
