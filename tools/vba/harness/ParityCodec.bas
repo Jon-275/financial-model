@@ -1,0 +1,200 @@
+Option Explicit
+
+' Exact number transport for the parity harness. Never packaged into a workbook.
+'
+' A number travels as four integers: sign, high, low, exponent. The value is
+' (-1)^sign * (high * 2^26 + low) * 2^exponent (parity rule 6). There is one text for
+' each double, the same one tests/engine_fixture.py writes:
+'   zero is "0 0 0 0" and negative zero is "1 0 0 0";
+'   a normal number has 2^52 <= high * 2^26 + low < 2^53;
+'   a subnormal number has exponent -1074 and a smaller mantissa.
+' Infinity and NaN have no text and are refused. Any text that is not the one text of
+' a double is refused as well.
+'
+' No decimal text of a fractional number is printed or parsed here: only whole numbers
+' pass through CStr and CLng. Every constant is built from whole numbers of at most
+' eight digits.
+
+Private Const PARITY_REFUSED As Long = 20701
+Private Const MIN_EXPONENT As Long = -1074
+Private Const MAX_EXPONENT As Long = 971
+Private Const HIGH_LIMIT As Long = 134217728
+Private Const LOW_LIMIT As Long = 67108864
+
+Private mReady As Boolean
+Private mPow2(-1074 To 971) As Double
+Private mTwo26 As Double
+Private mTwo52 As Double
+Private mTwo53 As Double
+Private mTwo79 As Double
+Private mLargest As Double
+Private mScratch As Integer
+Private mScratchPath As String
+
+' Build the powers of two and the limits once. Every step is exact.
+Private Sub Prepare()
+    Dim k As Long
+    Dim p As Double
+    If mReady Then Exit Sub
+    mTwo26 = LOW_LIMIT
+    mTwo52 = mTwo26 * mTwo26
+    mTwo53 = mTwo52 * 2
+    mTwo79 = mTwo53 * mTwo26
+    p = 1
+    For k = 0 To MAX_EXPONENT
+        mPow2(k) = p
+        p = p * 2
+    Next k
+    p = 1
+    For k = -1 To MIN_EXPONENT Step -1
+        p = p / 2
+        mPow2(k) = p
+    Next k
+    mLargest = (mTwo53 - 1) * mPow2(MAX_EXPONENT)
+    mReady = True
+End Sub
+
+' Stop with the harness's own error number and a plain reason.
+Private Sub Refuse(ByVal reason As String)
+    Err.Raise PARITY_REFUSED, "ParityCodec", reason
+End Sub
+
+' Open the scratch file that tells zero from negative zero. Call once before encoding.
+Public Sub ParityCodec_Begin(ByVal folderName As String)
+    Prepare
+    If mScratch <> 0 Then Refuse "ParityCodec_Begin was called twice."
+    mScratchPath = folderName & "/parity-scratch.bin"
+    mScratch = FreeFile
+    Open mScratchPath For Binary As #mScratch
+End Sub
+
+' Close and delete the scratch file. Safe to call when it is not open.
+Public Sub ParityCodec_End()
+    If mScratch = 0 Then Exit Sub
+    Close #mScratch
+    mScratch = 0
+    Kill mScratchPath
+End Sub
+
+' True when a zero carries the sign bit. Arithmetic cannot tell the two zeros apart
+' without producing infinity, so the eight bytes are written and the top four read back.
+Private Function ZeroIsNegative(ByVal x As Double) As Boolean
+    Dim topHalf As Long
+    If mScratch = 0 Then Refuse "ParityCodec_Begin was not called before a zero was encoded."
+    Put #mScratch, 1, x
+    Get #mScratch, 5, topHalf
+    ZeroIsNegative = (topHalf < 0)
+End Function
+
+' The double for four integers. Refuses anything but the one text of a double.
+Public Function ParityCodec_Decode(ByVal signBit As Long, ByVal high As Long, ByVal low As Long, _
+                                   ByVal binaryExponent As Long) As Double
+    Dim mantissa As Double
+    Dim x As Double
+    Dim allowed As Boolean
+    Prepare
+    If signBit < 0 Or signBit > 1 Or high < 0 Or high >= HIGH_LIMIT Or low < 0 Or low >= LOW_LIMIT Then
+        Refuse "A transport integer is out of range."
+    End If
+    mantissa = CDbl(high) * mTwo26 + CDbl(low)
+    If mantissa = 0 Then
+        allowed = (binaryExponent = 0)
+    ElseIf mantissa < mTwo52 Then
+        allowed = (binaryExponent = MIN_EXPONENT)
+    Else
+        allowed = (binaryExponent >= MIN_EXPONENT And binaryExponent <= MAX_EXPONENT)
+    End If
+    If Not allowed Then Refuse "Four integers that are not the one text of a double."
+    x = mantissa * mPow2(binaryExponent)
+    If signBit = 1 Then x = -x
+    ParityCodec_Decode = x
+End Function
+
+' The one text of a finite double. Refuses infinity and NaN.
+Public Function ParityCodec_Encode(ByVal x As Double) As String
+    Dim signBit As Long
+    Dim e As Long
+    Dim a As Double
+    Dim high As Double
+    Dim low As Double
+    Prepare
+    If x = 0 Then
+        If ZeroIsNegative(x) Then
+            ParityCodec_Encode = "1 0 0 0"
+        Else
+            ParityCodec_Encode = "0 0 0 0"
+        End If
+        Exit Function
+    End If
+    a = Abs(x)
+    If Not (a <= mLargest) Then Refuse "The exact transport does not carry infinity or NaN."
+    If x < 0 Then signBit = 1
+    Do While a >= mTwo79
+        a = a / mTwo26
+        e = e + 26
+    Loop
+    Do While a >= mTwo53
+        a = a / 2
+        e = e + 1
+    Loop
+    Do While a < mTwo26 And e - 26 >= MIN_EXPONENT
+        a = a * mTwo26
+        e = e - 26
+    Loop
+    Do While a < mTwo52 And e > MIN_EXPONENT
+        a = a * 2
+        e = e - 1
+    Loop
+    high = Int(a / mTwo26)
+    low = a - high * mTwo26
+    ParityCodec_Encode = CStr(signBit) & " " & CStr(CLng(high)) & " " & CStr(CLng(low)) & " " & CStr(e)
+End Function
+
+' A plain whole number from its text. Refuses any text CStr would not print for it.
+Public Function ParityCodec_Whole(ByVal token As String) As Long
+    Dim n As Long
+    n = CLng(token)
+    If CStr(n) <> token Then Refuse "Not a plain whole number: " & token
+    ParityCodec_Whole = n
+End Function
+
+' The double held in tokens(first) to tokens(first + 3).
+Public Function ParityCodec_FromTokens(ByRef tokens() As String, ByVal first As Long) As Double
+    If UBound(tokens) < first + 3 Then Refuse "A number is four integers."
+    ParityCodec_FromTokens = ParityCodec_Decode(ParityCodec_Whole(tokens(first)), _
+        ParityCodec_Whole(tokens(first + 1)), ParityCodec_Whole(tokens(first + 2)), _
+        ParityCodec_Whole(tokens(first + 3)))
+End Function
+
+' Read a values file: a "count n" line, then one number per line. Fills v(1 To n).
+Public Function ParityCodec_ReadValues(ByVal path As String, ByRef v() As Double) As Long
+    Dim f As Integer
+    Dim textLine As String
+    Dim tokens() As String
+    Dim n As Long
+    Dim k As Long
+    f = FreeFile
+    Open path For Input As #f
+    Line Input #f, textLine
+    tokens = Split(textLine, " ")
+    If UBound(tokens) <> 1 Then Refuse "The values file does not start with a count."
+    If tokens(0) <> "count" Then Refuse "The values file does not start with a count."
+    n = ParityCodec_Whole(tokens(1))
+    If n > 0 Then ReDim v(1 To n)
+    For k = 1 To n
+        Line Input #f, textLine
+        tokens = Split(textLine, " ")
+        If UBound(tokens) <> 3 Then Refuse "A values line is four integers."
+        v(k) = ParityCodec_FromTokens(tokens, 0)
+    Next k
+    If Not EOF(f) Then Refuse "The values file holds more numbers than its count."
+    Close #f
+    ParityCodec_ReadValues = n
+End Function
+
+' One ledger line: trial, policy, year and 1-based field index, then the number.
+Public Function ParityCodec_LedgerLine(ByVal trial As Long, ByVal policy As Long, ByVal planYear As Long, _
+                                       ByVal fieldIndex As Long, ByVal x As Double) As String
+    ParityCodec_LedgerLine = CStr(trial) & " " & CStr(policy) & " " & CStr(planYear) & " " & _
+        CStr(fieldIndex) & " " & ParityCodec_Encode(x)
+End Function
