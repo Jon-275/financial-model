@@ -39,3 +39,5 @@ Use desktop Excel for Mac and keep a private `.xlsm` copy. Windows is unverified
 ## Development
 
 For maintainers, see the [build, tax review and release guide](../tests/README.md).
+
+For the planned engine design, see the [engine architecture record](decisions/engine-architecture.md).
