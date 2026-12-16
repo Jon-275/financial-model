@@ -385,9 +385,10 @@ class CensusTests(TestCase):
         pinned = json.loads(ledger_fields.CENSUS.read_text())
         self.assertLessEqual(sum(pinned['files'].values()), CENSUS_START)
         self.assertTrue(all(type(count) is int and count > 0 for count in pinned['files'].values()))
-        self.assertEqual(sum(rise['count'] for rise in pinned['raised'].values()), 70)
+        self.assertEqual(sum(rise['count'] for rise in pinned['raised'].values()), 75)
         self.assertEqual(sorted(pinned['raised']), [
-            'tests/golden/facts_reconciliation.json', 'tests/test_risk_facts.py', 'tools/risk_engine/facts.py',
+            'tests/golden/facts_reconciliation.json', 'tests/test_engine_fixture.py', 'tests/test_risk_facts.py',
+            'tools/risk_engine/facts.py',
             'tools/risk_engine/plan_inputs.py'])
 
     def test_the_ratchet_lets_a_count_fall_and_refuses_a_rise_or_a_new_file(self) -> None:

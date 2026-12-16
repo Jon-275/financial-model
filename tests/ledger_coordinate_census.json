@@ -67,6 +67,10 @@
   "tests/test_risk_facts.py": {
    "count": 7,
    "reason": "New in v1.8.0. The reconciliation test names the two simple-budget healthcare cells of v1.7.0 that are results and not facts."
+  },
+  "tests/test_engine_fixture.py": {
+   "count": 5,
+   "reason": "New in v1.8.0. The parity fixture test checks that a ledger keyed by v1.7.0 sheet and column text is read into the parity field list and that an unknown coordinate is refused; the coordinate text is what it tests."
   }
  }
 }
