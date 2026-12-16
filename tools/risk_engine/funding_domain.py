@@ -3,7 +3,6 @@
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from decimal import Decimal
-from functools import cache
 from typing import Literal
 
 from .cash_precision import decimal_product, decimal_sum
@@ -121,9 +120,8 @@ def select_funding_cent(
         """Keep cent and fractional liquidation requests distinct when using exact cash."""
         return Decimal(f'{cent}e-2') if isinstance(capacity, Decimal) else cent / 100
 
-    @cache
     def quote(cent: int) -> CashQuote:
-        """Reprice a representable cent once per conversion policy."""
+        """Price a representable cent. A quote is a pure function of its draw, so none is remembered."""
         return quote_draw(amount(cent))
 
     best_tick, best_margin = 0, quote(0).margin
