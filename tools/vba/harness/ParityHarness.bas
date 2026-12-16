@@ -1,7 +1,7 @@
 Option Explicit
 
 ' Entry points of the parity harness. Never packaged into a workbook. Needs ParityCodec
-' and, for the loader mode, the engine's kernel modules EngineTypes and EngineInputs.
+' and no engine module: every name used here is declared in the two harness modules.
 '
 ' Parity_Run takes its folder from the ENGINE_PARITY_DIR environment variable (headless
 ' LibreOffice in CI). Parity_RunIn takes it as an argument (the Mac route). Both read the
@@ -19,10 +19,8 @@ Option Explicit
 '   codec      read values.txt and write the same numbers to echo.txt;
 '   transform  a stub kernel: read values.txt and write to actual.txt each number, its
 '              square root, logarithm and exponential, and a running sum in file order.
-'   loader     read inputs.txt into the typed store of EngineInputs and write the store
-'              back to inputs_echo.txt, so the two files must be equal.
-' The modes base, audit, paths and full wait for the real kernel and are refused by name
-' until then.
+' The modes loader, base, audit, paths and full need the engine's modules and are refused
+' by name until then.
 
 Private Const PARITY_NOT_BUILT As Long = 20702
 Private Const PARITY_OTHER_FIELDS As Long = 20703
@@ -122,82 +120,6 @@ Private Sub RunTransform(ByVal folderName As String)
     Close #f
 End Sub
 
-' One input cell from its token: b, l 0|1, t <quoted text> or n and four integers.
-Private Sub LoadToken(ByVal blockIndex As Long, ByVal r As Long, ByVal c As Long, ByVal token As String)
-    Dim tokens() As String
-    tokens = Split(token, " ")
-    If token = "b" Then
-        ' A blank cell stays blank.
-    ElseIf token = "l 1" Then
-        EngineInputs_PutFlag blockIndex, r, c, True
-    ElseIf token = "l 0" Then
-        EngineInputs_PutFlag blockIndex, r, c, False
-    ElseIf Left(token, 2) = "t " Then
-        EngineInputs_PutText blockIndex, r, c, ParityCodec_Unquote(Mid(token, 3))
-    ElseIf Left(token, 2) = "n " And UBound(tokens) = 4 Then
-        EngineInputs_PutNumber blockIndex, r, c, ParityCodec_FromTokens(tokens, 1)
-    Else
-        Err.Raise PARITY_NOT_BUILT, "ParityHarness", "Not a cell token: " & token
-    End If
-End Sub
-
-' The token of one cell of the typed store.
-Private Function StoreToken(ByVal blockIndex As Long, ByVal r As Long, ByVal c As Long) As String
-    Select Case EngineInputs_Kind(blockIndex, r, c)
-        Case ENGINE_CELL_BLANK
-            StoreToken = "b"
-        Case ENGINE_CELL_NUMBER
-            StoreToken = "n " & ParityCodec_Encode(EngineInputs_Number(blockIndex, r, c))
-        Case ENGINE_CELL_TEXT
-            StoreToken = "t " & ParityCodec_Quote(EngineInputs_Text(blockIndex, r, c))
-        Case Else
-            If EngineInputs_Flag(blockIndex, r, c) Then
-                StoreToken = "l 1"
-            Else
-                StoreToken = "l 0"
-            End If
-    End Select
-End Function
-
-' Mode loader: every block is read into the typed store, then written back from it.
-Private Sub RunLoader(ByVal folderName As String)
-    Dim f As Integer
-    Dim textLine As String
-    Dim tokens() As String
-    Dim blockIndex As Long
-    Dim r As Long
-    Dim c As Long
-    EngineInputs_Clear
-    f = FreeFile
-    Open folderName & "/inputs.txt" For Input As #f
-    Do While Not EOF(f)
-        Line Input #f, textLine
-        tokens = Split(textLine, " ")
-        If UBound(tokens) <> 3 Then Err.Raise PARITY_NOT_BUILT, "ParityHarness", "Not a block header: " & textLine
-        If tokens(0) <> "block" Then Err.Raise PARITY_NOT_BUILT, "ParityHarness", "Not a block header: " & textLine
-        blockIndex = EngineInputs_AddBlock(tokens(1), ParityCodec_Whole(tokens(2)), ParityCodec_Whole(tokens(3)))
-        For r = 1 To EngineInputs_RowTotal(blockIndex)
-            For c = 1 To EngineInputs_ColumnTotal(blockIndex)
-                Line Input #f, textLine
-                LoadToken blockIndex, r, c, textLine
-            Next c
-        Next r
-    Loop
-    Close #f
-    f = FreeFile
-    Open folderName & "/inputs_echo.txt" For Output As #f
-    For blockIndex = 1 To EngineInputs_BlockTotal()
-        Print #f, "block " & EngineInputs_BlockLabel(blockIndex) & " " & CStr(EngineInputs_RowTotal(blockIndex)) & _
-            " " & CStr(EngineInputs_ColumnTotal(blockIndex))
-        For r = 1 To EngineInputs_RowTotal(blockIndex)
-            For c = 1 To EngineInputs_ColumnTotal(blockIndex)
-                Print #f, StoreToken(blockIndex, r, c)
-            Next c
-        Next r
-    Next blockIndex
-    Close #f
-End Sub
-
 ' Run the mode the manifest names. A mode that is not built yet is an error, not a pass.
 Private Sub RunMode(ByVal folderName As String)
     Dim modeName As String
@@ -207,8 +129,6 @@ Private Sub RunMode(ByVal folderName As String)
         RunCodec folderName
     ElseIf modeName = "transform" Then
         RunTransform folderName
-    ElseIf modeName = "loader" Then
-        RunLoader folderName
     Else
         Err.Raise PARITY_NOT_BUILT, "ParityHarness", "Parity mode " & modeName & " is not built yet."
     End If

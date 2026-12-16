@@ -67,9 +67,10 @@ Code references are to the repository at the time of writing. Line numbers will 
 
 **Measured by the parity harness in LibreOffice 26.8.3.1 on macOS**
 
-- The four-integer transport carried 100,000 doubles through the VBA reader and writer with none changed, and a stub kernel returned 362,745 values with 0 differing from Python. [The harness results are below](#harness-results).
+- The four-integer transport carried 100,000 doubles through the VBA reader and writer with none changed, negative zero included. A stub in place of the kernel returned 362,745 values with 0 differing from Python. [The harness results are below](#harness-results).
+- The stub holds no financial rule. The six engine modules now exist as a skeleton, and its kernel is a stub too. So these figures show the transport and the runner, not the engine.
 - LibreOffice's VBA `Range.Value2` changed 2 of 2,001 doubles that the cells held exactly. [Parity rule 8 names them](#parity-contract).
-- This code has not run on Linux or in Excel.
+- The transport and the stub have since run on the CI image, in the Calc job of pull request 471. The skeleton's own Calc tests have not run on Linux or on CI's LibreOffice 24.2 yet. In Excel for Mac the skeleton's run-state cases run through a driver. [The skeleton results have the receipt](#skeleton-results).
 
 **Still open**
 
@@ -198,10 +199,10 @@ VBA and Python each have these modules, with the same step names, so the two can
 | Funding | Choose the withdrawal by the interval walk. | Shared | The walk for the Texas slice, in VBA and Python (S6). The walk with jumps, quadratic pieces and cent edges, in Python only (S8). |
 | Settle | Post the chosen transaction, update balances, basis and payables, run the identities. | Shared | Ported for the slice. |
 | Paths | Generate market paths with the existing generator and seeds. Apply stresses and the spending guardrail. | Shared | Generator ported (S4). Guardrail ported, and run on the Texas Example only. Return paths were imported. Stresses not ported. |
-| Runner | Orchestrate base plan, trials and conversion comparison. Own the run states, cancellation and Excel settings. | Excel only | Not built. |
-| Writer | Write ledgers and results. | Excel only | One-assignment write of a 60-year ledger in a small spike workbook (S7). |
+| Runner | Orchestrate base plan, trials and conversion comparison. Own the run states, cancellation and Excel settings. | Excel only | Not built in the spikes. [The skeleton](#the-engine-skeleton) now holds its run control over a stub kernel. |
+| Writer | Write ledgers and results. | Excel only | One-assignment write of a 60-year ledger in a small spike workbook (S7). The skeleton now holds the all-or-nothing write. |
 
-"Shared" modules are the kernel. The same source text runs in Excel and in headless LibreOffice, and CI runs it. "Excel only" code touches sheets, events or Excel settings. CI never runs it. Only an Excel for Mac run can test it.
+"Shared" modules are the kernel. The same source text runs in Excel and in headless LibreOffice, and CI runs it. "Excel only" code touches sheets, events or Excel settings. CI runs its control flow in headless LibreOffice on a fixture workbook, through the [run-state cases](#the-run-state-cases). What only Excel does is tested by an Excel for Mac run alone. [The list is below](#what-libreoffice-cannot-show).
 
 The plan's ten design rules (its section 3.1) stand. The ones later reviews lean on most:
 
@@ -231,7 +232,12 @@ What follows for the engine:
 - **Shared and Excel-only modules are separate files.** The kernel modules hold no sheet access, so the same files install in LibreOffice. The Runner, the Writer and the sheet read live in Excel-only modules.
 - **The CI harness is not packaged.** Its entry points exist only in CI.
 
-None of this was built in the spikes.
+None of this was built in the spikes. The tooling was built afterwards, and then the six engine modules as a skeleton:
+
+- `tools/vba_modules.py` lists the six engine modules and the three harness modules, each with its file and where it may run. All nine have a source file, and none is marked as not written. One harness module, `ParityLoader`, names the engine's kernel modules and is installed only beside them. The other two compile and run without the engine.
+- `tools/package_macro.py` packages the engine list beside the runner when its caller passes `engine=True`, and `verify_project` then requires each module to equal its own source and to pass the port-rule lint. The default is unchanged: the runner alone. The flag is never read from the workbook, so a workbook that carries an engine module fails the default audit.
+- The lint refuses a public name that two modules declare and an identifier spelled with two casings, since Excel keeps one casing per project. The old runner's five casing findings are counted and left out. Any other finding in the old runner is refused.
+- The packaging tests use two sample modules. The skeleton tests package the six engine modules beside the runner into a fixture workbook (`tests/engine_fixture_workbook.py`). The product workbook holds no engine module, and `test_engine_skeleton` fails if one appears there. Excel for Mac opened and ran an earlier commit's fixture workbook. [The skeleton results say what has run](#skeleton-results).
 
 ## Run states and invariants
 
@@ -255,8 +261,105 @@ Invariants. Each gets an end-state test written before the code.
 5. Every year posts exactly one transaction. Opening balance plus flows equals closing balance and basis, for every account and owner.
 6. If any required market path ends `Needs review`, the batch is incomplete. It is not counted as a failure, it is not dropped from the denominator, and it does not replace a prior valid batch.
 7. Viewing a path writes only to `Path_Ledger`.
+8. One run at a time. A request made while a run is in progress is refused as busy, and the running run finishes as it was requested. This rule was added with the skeleton: the table above names the `running` state, and the Runner needed a rule for a second request.
 
-The spikes did not build or test the run states. They are a design, not a measurement.
+The spikes did not build or test the run states. The skeleton below builds them over a stub kernel and tests them on a fixture workbook.
+
+### The engine skeleton
+
+Six modules in `tools/vba/engine/`. They are packaged only into a fixture workbook that the tests build, never into the product workbook.
+
+| Module | Runs in | What it holds |
+| --- | --- | --- |
+| `EngineTypes` | Kernel | Constants only: the engine version, the run kinds, the outcomes, the fault stages and the ledger order. |
+| `EngineInputs` | Kernel | The typed input store. Each cell is a blank, a number, a text or a flag, and reading a cell as another type is an error. |
+| `EngineKernel` | Kernel | A stub, marked as one. It holds no financial rule. Every value it returns is a whole number built from the loaded inputs, so a test knows every cell in advance. |
+| `EngineSheetRead` | Excel only | Reads each named input block with one `Range.Value2` into the typed store. |
+| `EngineRunner` | Excel only | The buttons (`CalculatePlan`, `CalculateMarket`, `ViewPath`, `CancelCalculate`), the claim of a request, cancel between market paths, the freshness check before the write, and Excel's settings saved and restored on every exit. |
+| `EngineWriter` | Excel only | The only code that assigns a cell or names a stored context. It holds [the all-or-nothing write](#the-write-is-not-atomic) and sheet protection. |
+
+The fixture workbook (`tests/engine_fixture_workbook.py`) has the parts those modules touch and nothing else: `Engine_Inputs`, `Engine_State` (the engine version, the live context, two stored contexts, two status formulas and the banner) and the eleven value-only ledger sheets. Every sheet is protected. All its data is fictional. Two variants are faulty on purpose, each for one case: one whose status formula never shows `current`, and one with a formula inside a result range.
+
+**The test seam.** `EngineTest_Run` runs with a fault at one stage and shows no dialog. Only it may pass a fault to the run, and no code calls it. The lint checks both, also through a module-qualified call, a one-line `If` and a name built at run time. The stages:
+
+| Stage | What it does |
+| --- | --- |
+| `READ` | The run stops after the inputs were read. |
+| `COMPUTE` | One path stops with an error. The base plan is path 0. |
+| `CANCEL` | Cancel is requested before one path. |
+| `REVIEW` | One path returns `Needs review`. |
+| `WRITE` | The write stops after a number of sheets, and the prior results are restored. |
+| `RESTORE` | The write stops, and the restore fails too. |
+| `BUSY` | A second request arrives while the run is in progress. It must be refused as busy, and the run goes on. This is how invariant 8 is tested, because no driver clicks a button during a run. |
+| `ABANDON` | The write stops and nothing is put back, as when Excel itself stops part way through a write. Only the emptied stored context then tells a half-written result from a current one. |
+
+**The restore reads back.** After a failed write the Writer puts the prior values back, then the prior context, and then reads every cell. It says "restored" only when each cell holds what it held. A cell that was blank is cleared first, because a host may ignore an empty value in an assignment. This closed a defect the new cases found: a failed write over blank prior results had reported a restore that had not happened.
+
+### The run-state cases
+
+`tests/engine_state_cases.py` holds 17 cases. Each is a list of steps on a fresh copy of the fixture workbook and a check of what the steps left behind: the outcome and message of every run, and every cell and the protection of every sheet in every saved copy. Two drivers perform the same cases: `tests/engine_state_calc.py` in headless LibreOffice on every pull request, and `tests/engine_state_mac.py` in Excel for Mac when a person runs it.
+
+| Case | Invariant | What must hold |
+| --- | --- | --- |
+| `base-success` | 3 | The Calculate button's macro writes the eight base ledgers and the base result shows `current`. Nothing else changes. |
+| `edit-turns-stale` | 3 | An edited input turns the result `stale` and shows the banner. A new run makes it `current`. |
+| `market-success` | 3 and 4 | The market button's macro writes the two market ledgers, and the batch shows `current` under a `current` base. |
+| `market-needs-current-base` | 4 | A market run with no base result is refused and changes no cell. |
+| `base-rerun-leaves-market-stale` | 4 | After an edit and a new base run, the base is `current` and the old batch is `stale`. |
+| `base-stops-before-write` | 1 | A stop after the read, an error in the base plan and a cancel each change no cell. |
+| `market-stops-before-write` | 1 and 6 | A market run under a stale base, a stop after the read, an error on a path, a cancel and a path that needs review each leave the prior batch as it was. |
+| `review-from-none` | 6 | With no prior batch, a path that needs review ends the run `incomplete` and the batch stays `none`. |
+| `input-changes-during-run` | 1 and 3 | An input that changes while the run computes stops the run at its own freshness check, before the write. |
+| `formula-in-a-result-range-is-refused` | 1 | The Writer refuses a result range that holds a formula before it changes anything. |
+| `written-result-must-show-current` | 2 and 3 | When the workbook's own status formula does not show the written result as `current`, the write fails and the prior results are restored. |
+| `write-fails-and-restores` | 2 | The write stops after 0, 1, half, all but one and all of the base sheets, and after 0, 1 and 2 market sheets. Each time every cell is back. |
+| `restore-brings-back-blank-cells` | 2 | A failed write over no result, and a failed larger batch over a smaller one, leave the blank cells blank again. |
+| `restore-fails-too` | 2 | When the restore fails as well, the stored context is empty and the result is not `current`. |
+| `stopped-write-is-not-current` | 2 | A write that stops with nothing put back is not `current`, at the first sheet and at the last. |
+| `second-request-is-busy` | 8 | A second request during a base run and during a market run is refused as busy. Each run finishes as requested. |
+| `view-writes-only-the-path-ledger` | 7 | A path view changes only `Path_Ledger`, is refused without a batch, and a failed view never marks the batch. |
+
+No case tests invariant 5: it belongs to the kernel, and a red test holds it until the kernel exists.
+
+**The checker is shown to fail.** A case passes only when `judge` finds nothing wrong, so `test_engine_skeleton` feeds `judge` evidence written out by hand, with no host: once right, and once wrong for each thing it checks (an outcome, a message, protection, a status, the banner, a stored context, a cell, an outcome no check read, a missing copy).
+
+**What no case shows.** 13 items, named in `UNTESTED` in `tests/engine_state_cases.py`, counted by a test and carried in the Mac receipt:
+
+1. `cancel-by-a-click`: cancel and a second request reach the Runner only through the test seam. A real click during a run is not driven.
+2. `excel-stops-mid-write`: the `ABANDON` stage stands in for Excel stopping a write. Excel is not killed.
+3. `only-the-writer-sets-current`: held by a scan of the sources and by the cases that stop before the write.
+4. `fault-only-from-the-test-entry`: a scan only, by the lint and the skeleton test.
+5. `stub-holds-no-rule`: a scan only. The kernel is marked as a stub and its public names are pinned.
+6. `a-clear-that-fails`: no case makes `ClearContents` fail, so that message is never produced.
+7. `a-restore-that-silently-fails`: the Writer reads the restored cells back, but no case makes a host leave a cell unrestored without an error.
+8. `protection-or-settings-not-restored`: no case makes `Protect` or an Excel setting fail to restore.
+9. `detail-unreadable-in-excel`: no case makes Excel fail to read a sheet's detailed protection settings.
+10. `write-to-a-protected-sheet`: LibreOffice lets a macro write to a protected sheet, so only the Excel run shows that the Writer must unprotect.
+11. `excel-settings-in-libreoffice`: Excel's settings are compared before and after every run in Excel only. The cursor is not read at all.
+12. `path-ledger-has-no-state`: see the open point below.
+13. `two-runners-in-one-workbook`: the old runner has its own running flag, so it and the engine could nest. No case runs both.
+
+**Open: `Path_Ledger` has no state of its own.** A path view has no stored context. After a new batch, `Path_Ledger` still shows the path of the old batch, and nothing marks it. Whether it gets a state, is cleared by a new batch or is marked another way is a decision for the cutover unit (K-6). The same unit decides how the old runner and the engine share one workbook.
+
+### The tests that stay red until the kernel exists
+
+`test_engine_kernel_parity` holds four expected failures, and the test runner counts them:
+
+- `test_red_until_the_kernel_base_plan_equals_python`
+- `test_red_until_the_kernel_every_year_posts_one_transaction_and_balances_close`
+- `test_red_until_the_kernel_a_path_that_cannot_post_returns_needs_review`
+- `test_red_until_the_kernel_the_full_batch_equals_python`
+
+They are red because the kernel is a stub and the harness refuses the modes `base`, `audit`, `paths` and `full` by name. Each test already holds the assertions it must pass, so a harness that only answers "done" stays red. Tests that need no LibreOffice show that those assertions pass only for the right files. A red test that starts to pass fails the run, so the marker cannot outlive the stub. A run that does not finish (a timeout, or no `soffice`) is never the expected failure. Plan unit K-5 builds the kernel and removes the markers.
+
+The files each mode must write are provisional. K-5 must confirm them, and the path export of CP2 fixes the path files:
+
+| Mode | What the harness must write |
+| --- | --- |
+| `base` | `actual_base.txt`, the base plan's ledger in the ledger transport. It must equal `expected_base.txt` bit for bit, over the plan's years times the fields of `parity_fields.FIELDS`. |
+| `audit` | `audit.txt`, as `name count` lines: `years`, `transactions` (one a year), `balances_checked` (at least one a year) and `balances_open` (none). This is invariant 5. |
+| `paths` | `paths.txt`, one `path <n> <outcome>` line per path. The path the manifest names as unable to post ends `review`, and every other path ends `posted`. This is the kernel part of invariant 6. |
+| `full` | `batch.txt` saying `pairs 1000`, and `actual_full.txt` equal to `expected_full.txt` bit for bit. |
 
 ### Reuse the banner that ships today
 
@@ -312,9 +415,9 @@ One consequence was measured afterwards ([parity rule 8](#parity-contract)). A L
 
 | Invariant | Tested in |
 | --- | --- |
-| 1, 2, 3, 4, 7 and the write | Excel for Mac only. They belong to the Runner and the Writer, which CI never runs. |
+| 1, 2, 3, 4, 7, 8 and the write | The control flow in CI, in headless LibreOffice on the fixture workbook, on every pull request. Excel for Mac for what only Excel shows, and Excel for Mac stays the authority. [What LibreOffice does not show](#what-libreoffice-cannot-show). |
 | 5 | Python, and VBA in CI. It belongs to the kernel. |
-| 6 | The kernel part (a path returns `Needs review`) in Python and in CI. The batch part in Excel for Mac only. |
+| 6 | The kernel part (a path returns `Needs review`) in Python and in CI, once the kernel exists: a red test holds it today. The batch part in CI on the fixture workbook and in Excel for Mac. |
 
 ## Recalculation trigger (decision A11)
 
@@ -690,27 +793,30 @@ Each rule says how it is checked:
 - **Raw-text scan**: a check on the source text itself. The tokenizer in use drops comments and rewrites hex and suffixed literals, so it cannot see them.
 - **Symbol table**: a check that needs the declared type of each operand. No such tool exists today. Until one does, these rules are checked by review and by the Mac fixture run.
 - **Review**: a person reads the code.
+- **Review list**: `tools/vba_lint.py --review-sites` prints each place the lint cannot decide, by module, line and rule, and counts them. A person still reads each one.
+
+`tools/vba_lint.py` now holds the token lint and the raw-text scan. It leaves 13 rules to review in whole or in part: 2, 3, 5, 8, 9, 10, 12, 13, 14, 16, 17, 19 and 23. It runs on the six engine modules and the three harness modules: 0 findings and 76 review sites. The kernel modules are a typed store and a stub, so the kernel-only rules have not met financial code. The old runner is excluded: the rules would find 54 things there (rule 3: 5, rule 6: 1, rule 10: 3, rule 21: 40, casing: 5).
 
 Rules marked "26.8 only" rest on behaviour seen in LibreOffice 26.8.3 on macOS. They have not been seen on the CI image.
 
 | # | Rule | How it is checked |
 | ---: | --- | --- |
 | 1 | Start every module with `Option Explicit`. | Token lint |
-| 2 | Kernel arithmetic uses `Double` and `Long` only. `Boolean` and `String` are allowed for flags and names. A `Variant` is allowed only where the host returns one, such as a `Range.Value2` block, and it is copied into typed arrays before any arithmetic. | Symbol table |
-| 3 | No `WorksheetFunction` and no `Declare`. | Token lint |
+| 2 | Kernel arithmetic uses `Double` and `Long` only. `Boolean` and `String` are allowed for flags and names. A `Variant` is allowed only where the host returns one, such as a `Range.Value2` block, and it is copied into typed arrays before any arithmetic. | Token lint in the kernel for a built-in type other than the four, a declaration with no type and a `Def` statement. Review list for each `Variant` and narrow type outside the kernel and each type name the lint does not know. The types of operands still need the symbol table. |
+| 3 | No `WorksheetFunction` and no `Declare`. | Token lint, which also refuses any member of `Application` outside a short allowed list. Review list for each `Evaluate` and each bracket outside the kernel. Review for a worksheet function reached through a `With` block or a variable. |
 | 4 | No `LongLong`. It does not compile in 32-bit Excel and LibreOffice does not have it. | Token lint |
 | 5 | No integer arithmetic that can overflow. Never multiply a `Long` by a `Long`. Never add two `Long` values that can pass 2,147,483,647. Never multiply two whole-number literals such as `1000 * 60`, which VBA computes as 16-bit `Integer`. Excel raises error 6 on each. LibreOffice silently returns a `Double`, so CI cannot catch it (26.8 only). Convert one side first, as in `CDbl(half) * 65536#`. | Symbol table. Proven only by the Mac fixture run. |
 | 6 | No `IIf`. It evaluates both branches. Use nested `If` wherever Python short-circuits, and place a comparison before any division it guards. | Token lint for `IIf`. Review for the rest. |
 | 7 | No `Round` and no `^`. A power is a repeated multiplication, written in the same order in Python. | Token lint in VBA. Review in Python. |
 | 8 | `Mod` and `\` only on `Long` operands. On a `Double` they convert to `Long` and overflow above 2,147,483,647. Take a `Double` remainder as `x - Int(x / p) * p`. | Symbol table |
-| 9 | Match Python's rounding function exactly. `Int` rounds toward minus infinity, like Python's `math.floor`. `Fix` rounds toward zero, like Python's `int()`. A ceiling is `-Int(-x)`. `CLng` and `CInt` round halves to the even number: use them only on a value that is already whole. | Review |
-| 10 | A decimal literal must be exactly representable: a whole number, or a fraction such as `0.5` or `0.25`. Build every other constant once from variables, or read it from law data. LibreOffice folds constant expressions to 16 significant digits (26.8 only). | Raw-text scan |
+| 9 | Match Python's rounding function exactly. `Int` rounds toward minus infinity, like Python's `math.floor`. `Fix` rounds toward zero, like Python's `int()`. A ceiling is `-Int(-x)`. `CLng` and `CInt` round halves to the even number: use them only on a value that is already whole. | Token lint refuses `CCur`, `CSng`, `CByte` and `CDec`. Review list for each `Int`, `Fix`, `CLng` and `CInt`. Review for a `Double` assigned to a `Long`. |
+| 10 | A decimal literal must be exactly representable: a whole number, or a fraction such as `0.5` or `0.25`. Build every other constant once from variables, or read it from law data. LibreOffice folds constant expressions to 16 significant digits (26.8 only). | Raw-text scan for a literal that is not exact, a `Single` or `Currency` literal, and one literal divided by another. Review list for each `/` with a literal on one side. |
 | 11 | No hex literals: `&HCA6B` is a negative 16-bit `Integer` in VBA. No literal with more than 15 significant digits: the VBA editor rewrites longer ones and changes their value. | Raw-text scan |
 | 12 | Never produce infinity. LibreOffice raises Overflow (26.8 only). Use a large finite number for "no further change". | Review |
 | 13 | Python's `sum()` of floats is a compensated sum: either write the same compensated sum in VBA or stop using `sum()` in Python. Python's `max` and `min` return the first argument on a tie: do the same. | Review |
 | 14 | Hold a 32-bit word in a `Double` as a whole number from 0 to 4,294,967,295. Apply `Xor` only to 16-bit halves held in `Long`. Multiply by a large constant through 16-bit partial products. No intermediate may reach 2^53. | Symbol table and review |
 | 15 | The kernel has no worksheet access. Excel-only modules read inputs with one `Range.Value2` and write results with one assignment per range. Use `.Value2`, never `.Value`. | Token lint |
-| 16 | Exchange numbers through the exact integer transport. The kernel never turns a number into text or text into a number: no `CStr`, `Str`, `Format`, `Val` or `Print #` of a number. These follow the user's locale. | Token lint |
+| 16 | Exchange numbers through the exact integer transport. The kernel never turns a number into text or text into a number: no `CStr`, `Str`, `Format`, `Val` or `Print #` of a number. These follow the user's locale. | Token lint in the kernel for the named functions and the `Format` family. Review list for each `CDbl` and each `&` in the kernel. No kernel module exists yet, so this check has run only on test snippets. |
 | 17 | Every harness entry point traps its own errors, writes a result file and a done-file, and shows no dialog. This applies to the CI harness, which is not packaged into the workbook. A compile error stops the run before any handler exists, so the harness also needs the timeout described under [how it runs](#how-the-vba-engine-is-checked-decision-a9). | Review, and a harness test with a failing module |
 | 18 | Keep one source text for both hosts, in ASCII. The CI installer adds `Option VBASupport 1`; it is never in the Excel source (26.8 only). | Raw-text scan |
 | 19 | Do not time a single call. `Timer` counts whole seconds in LibreOffice (26.8 only) and ticks every 1/256 s in Excel for Mac. | Review |
@@ -754,11 +860,11 @@ A9 follows from spike S3. It is to be confirmed on the CI image. It is not decid
 
 ### What CI needs that it does not have
 
-- **A job.** The parity check needs a job with Calc installed. `structure_and_reports` has none. Either a new job hosts the check, or `published_workbook_calc` does.
+- **A job.** The parity check needs a job with Calc installed. `structure_and_reports` has none. Either a new job hosts the check, or `published_workbook_calc` does. Built: `published_workbook_calc` runs the harness tests in Calc, and `structure_and_reports` runs the lint and the tests that need no LibreOffice.
 - **A place in the core jobs.** The workflow has six workbook jobs, plus the `scope` job and the `workbook` job that reports the required result. Pull requests into an integration branch run only the four core jobs (`fresh_workbooks`, `structure_and_reports`, `published_workbook_calc`, `release_workbook`), unless they change documentation alone. The pull request that merges the integration branch into `main` runs all six. The job that hosts parity must be one of the four, or the list in `AGENTS.md` and `tests/README.md` must grow.
 - **A route.** `tools/workbook_ci_scope.py` decides which jobs a change runs. It needs a route for engine changes. Its documentation route now covers Markdown in `docs/decisions/` and `changes/` as well as the tested guides and development notes, and applies on integration branches as well as on `main`. A pull request that only adds or edits such files, this record included, runs the documentation tests and none of the workbook jobs. The base branch's copy of the classifier decides.
 - **A schedule.** The workflow starts only on a pull request or by hand. The owner approved a nightly full-parity run on the integration branch only. It needs a `schedule` trigger, which the workflow does not have today. The CI unit adds it. A scheduled workflow runs from the default branch's workflow file, so that unit must also make the run check out the integration branch.
-- **Failure, not a skip.** In CI, a missing LibreOffice or a timeout fails the check. It is never skipped. The audit replay's `AUDIT_REQUIRE_CALC` setting is the pattern.
+- **Failure, not a skip.** In CI, a missing LibreOffice or a timeout fails the check. It is never skipped. The audit replay's `AUDIT_REQUIRE_CALC` setting is the pattern. Built: with `ENGINE_PARITY_REQUIRE_CALC=1` a missing `soffice` or a timeout fails the harness tests, and the Calc job sets it. Without it the tests are skipped and each skip names its reason.
 
 ### How it runs
 
@@ -771,23 +877,54 @@ Plan unit K-2 picks the route. Either way the runner needs a hard time limit. An
 
 ### Harness results
 
-K-2 picked Route A. The harness (`tests/engine_parity.py`, `tools/vba/harness/`) ran in LibreOffice 26.8.3.1, headless, on macOS. The kernel is a stub with no financial rule, so these figures show the transport and the runner, not the engine.
+K-2 picked Route A. The harness (`tests/engine_parity.py`, `tools/vba/harness/`) ran in LibreOffice 26.8.3.1, headless, on macOS, on December 15, 2026. The kernel it runs is a stub inside the harness that holds no financial rule: it echoes each number and returns its square root, logarithm, exponential and one ordered sum. So these figures show the transport and the runner, not the engine.
 
 | What ran | Result | Evidence |
 | --- | --- | --- |
-| 100,000 doubles through the VBA reader and writer in the four-integer transport | 0 changed, in 16.7 s: 0.16 s per 1,000 doubles after a 0.7 s start. The build reported about 0.14 s. | `python tests/engine_parity.py --count 100000`, rerun. The test on every pull request sends 10,000. |
-| The stub kernel on the same 100,000 doubles, against Python | 362,745 values compared, 0 differing, 0 missing, 0 extra, 0 repeated, in 49.7 s. None of the host-math fields (`Log`, `Exp`) differed on this Mac. The build reported 350,207 values with 0 differing; that count was not reproduced. | The same command, rerun. The test on every pull request compares 7,260 values from 2,001 doubles. |
-| A module with a compile error | LibreOffice hangs and the macro never starts. The runner sees that no start file appears within 10 s, stops the process tree and reports a failure, not a timeout. No process is left. | `test_a_compile_error_in_any_module_is_failed_and_leaves_no_process` |
-| Infinity and NaN | The transport refuses them, and the refusals are counted. | `test_infinity_and_nan_are_refused_and_counted` (Python side) |
+| Doubles through the four-integer transport, in both directions: Python writes, the VBA reader decodes, the VBA writer encodes, Python reads | 100,000 sent, 0 changed, negative zero kept. The test on every pull request sends 10,000 and also requires the returned file to equal the sent file line for line. | `python tests/engine_parity.py --count 100000`; `test_ten_thousand_doubles_pass_the_vba_reader_and_writer_unchanged` |
+| Time of that round trip | 18.7 s for 100,000 doubles after a 0.75 s start with no values: 0.180 s per 1,000 doubles. A run of 2,001 doubles gave 0.117 s per 1,000. One run each, on a machine doing other work. | The same command, with and without `--count 100000` |
+| The stub on the same doubles, against Python | 362,745 values compared for 100,000 doubles, in 54.5 s: 0 differing, 0 missing, 0 extra, 0 repeated. The test on every pull request compares 7,260 values from 2,001 doubles (2,001 echoes, 2,001 square roots, 1,999 logarithms, 1,258 exponentials and 1 sum), all equal. | The same command; `test_the_stub_kernel_equals_python_bit_for_bit` |
+| `Log` and `Exp` | Gated like every other field, because Python and VBA run on the same host in the same job ([parity rule 1](#parity-contract)). The JSON report names the gated fields (all five) and the not-gated fields (none). A field leaves the gate only by a decision recorded here that names it and its cause (parity rule 5). None has. On this Mac, 0 of 1,999 logarithms and 0 of 1,258 exponentials differed. | `test_every_field_gates_unless_a_decision_names_it`; the report written by `--report` |
+| A comparison of no values | Never exact and never a pass. | `test_a_comparison_of_no_values_is_never_exact` |
+| A stub that is wrong by one unit in the last place, and by the sign of zero | Both differences reported, with year, field and both values. | `test_a_wrong_stub_is_caught_to_the_last_bit` |
+| Infinity and NaN | Refused on both sides. Python refuses and counts them. VBA reads the exponent bits from the number's bytes and refuses plus and minus infinity and a NaN of each sign (error 20701). The largest finite exponent is accepted. | `test_infinity_and_nan_are_refused_and_counted`; `test_infinity_and_nan_are_refused_by_their_exponent_bits` |
+| A manifest whose field-list digest differs | The VBA side refuses it before it writes any value (error 20703): the same fields in another order, the list of another mode, and a manifest with no digest. The harness holds the digests as constants, and a test fails when they are not those of today's lists. | `test_a_manifest_for_another_field_list_is_refused_by_the_harness`; `test_the_harness_holds_the_digests_of_todays_field_lists` |
+| A module with a compile error | LibreOffice hangs and the macro never starts. The macro's first act is to write a start file. The runner sees that no start file appears within the start limit (10 s in the test, 60 s by default), stops the process tree and reports a failure, not a timeout. No process is left. | `test_a_compile_error_in_any_module_is_failed_and_leaves_no_process` |
+| An endless loop | A timeout at the run limit. No process is left. | `test_an_endless_loop_is_a_timeout_and_leaves_no_process` |
 
-Linux and Excel are unmeasured for this code. The CI image runs it for the first time in the pull request that adds it. In Excel it runs only when a person runs [the Mac driver](#what-the-mac-must-show), `tests/engine_state_mac.py`.
+The figures above are from the Mac. The CI image (Linux, with the LibreOffice it installs) ran the same tests in the Calc job of pull request 471, where a missing `soffice` or a timeout is a failure, and they passed. No timing or count from that run is recorded here. The harness does not run in Excel. The first step named above, the rerun of S3, S4 and S6 on the CI image, has not been done: the harness's stub is not the S4 generator or the S6 kernel.
+
+### Skeleton results
+
+[The engine skeleton](#the-engine-skeleton) ran in LibreOffice 26.8.3.1, headless, on macOS, on December 16, 2026, one process at a time. Its kernel is a stub, so nothing here is a financial result.
+
+| What ran | Result | Evidence |
+| --- | --- | --- |
+| The port-rule lint on all nine modules (six engine, three harness) | 0 findings. No module is marked as not written. Left to review: 13 rules, 76 listed sites (EngineInputs 14, EngineKernel 10, EngineSheetRead 3, EngineRunner 15, EngineWriter 9, ParityCodec 19, ParityHarness 4, ParityLoader 2, EngineTypes 0). The old runner is excluded: the rules would find 54 things there. | `python tools/vba_lint.py`, with `--review-sites` for the list |
+| The 17 run-state cases on the fixture workbook | 17 passed. Every cell of every saved copy is compared, and every sheet must keep its protection. | `test_engine_state_calc` |
+| The sheet reader on 2,001 doubles | Every cell loads as its own type. LibreOffice holds all 2,001 exactly, and one `Range.Value2` returns 2 changed: negative zero as zero, and the double next above one as one. Any other change fails the test. | `test_the_sheet_reader_loads_every_cell_as_its_own_type_and_every_number_exactly` |
+| The typed input store, through the loader mode | 2,012 cells in 3 blocks (numbers, texts, blanks and both flags) came back with 0 lines changed. A text cell read as a number is an error, not a zero. | `test_every_block_passes_the_typed_store_unchanged`; `test_a_cell_read_as_another_type_is_an_error_not_a_zero` |
+| The status formulas | `none`, `current` and `stale` for the base result; the market batch `current` only under a `current` base with the same context; the engine version is part of the live context. | `test_engine_status_formulas` |
+| The four kernel modes `base`, `audit`, `paths` and `full` | Each fails, and only because the mode is not built. Four tests are expected failures until the kernel exists. | `test_engine_kernel_parity`, [the red tests](#the-tests-that-stay-red-until-the-kernel-exists) |
+
+The skeleton's Calc tests have not run on Linux. This pull request's CI run is the first.
+
+Excel for Mac is the authority for the Runner and the Writer. An earlier commit of the skeleton, with 11 of today's 17 cases, ran through the Mac driver in Excel 16.115 on December 15, 2026, and all 11 passed. That receipt does not verify for this code, because a receipt verifies only for its own commit and sources. The receipt for this code:
+
+EXCEL-RECEIPT-PLACEHOLDER
 
 ### What LibreOffice cannot show
 
 - **Overflow.** `Long * Long` becomes a `Double` without error. Excel raises error 6.
 - **`LongLong`.** Not available.
 - **Speed.** Excel VBA ran the kernel 22 to 28 times faster than headless LibreOffice.
-- **Excel's own behaviour.** The editor's rewriting of long literals, sheet reads and writes, events, undo, sheet protection, the run states and Excel's math functions.
+- **Excel's own behaviour.** The editor's rewriting of long literals, events, undo and Excel's math functions.
+- **What the run-state cases do not show in LibreOffice.** The cases run there on every pull request, and these still need Excel:
+  - A write to a protected sheet. LibreOffice lets a macro write to one, so the cases pass there even if the Writer never unprotects.
+  - The detailed protection settings. LibreOffice has no `Protection` object. The Writer reports that on every run there, and the cases require that note. In Excel the same note means the read failed.
+  - An input cell that holds a calculation error. LibreOffice reads it as a number.
+  - Excel's settings: calculation, events, screen updating, the status bar and the cancel key. Nothing compares them in LibreOffice.
+  - What `Range.Value2` returns. In LibreOffice it changed 2 of 2,001 doubles ([parity rule 8](#parity-contract)).
 
 LibreOffice is stricter than Excel in two ways, which is why port rules 10 and 12 exist: it folds constant expressions to 16 significant digits, and it raises Overflow on infinity.
 
@@ -802,7 +939,26 @@ Linux was not tried. All LibreOffice runs were on the Mac. Using LibreOffice for
 - The run uses the existing drivers: `tests/shared_state_mac.py`, which already records the Excel build, and `tests/mac_funding_proof_driver.py`. `tests/six_state_release_matrix.py` stays the release-time matrix.
 - Today the owner runs these drivers by hand. Nothing in CI can run them.
 
-The Runner and Writer invariants can be tested nowhere else. [See where each invariant can be tested](#where-each-invariant-can-be-tested).
+For the Runner and the Writer the driver is `tests/engine_state_mac.py`. It builds the fixture workbook, takes the 17 run-state cases through Excel one workbook at a time, and writes `receipt.json`:
+
+```sh
+PYTHONPATH=tools:tests python3 tests/engine_state_mac.py OUT_DIR
+PYTHONPATH=tools:tests python3 tests/engine_state_mac.py --verify OUT_DIR/receipt.json
+```
+
+The receipt holds:
+
+- the commit, the Excel build, the macOS build and the architecture;
+- the SHA-256 of every module source, of the four files that decide what a case is (the cases, the driver, its script and the fixture builder) and of each fixture workbook;
+- for each case its id, its invariant, its result, the cells compared, the cells differing and any failure;
+- whether Excel's settings and each sheet's protection were the same after every run: the six settings compared, the one not checked (the cursor, which the script cannot read) and every differing line with its value before and after;
+- the name of every packaged module that Excel's own save changed;
+- the 13 untested items;
+- the parity counts, which are zero while the kernel is a stub.
+
+`--verify` exits 0 only for a receipt of this commit and these files in which every case passed with cells compared and no failure listed, the settings and the protection of all 13 fixture sheets were compared and restored, Excel's save changed no module but the old runner (which it is known to re-case), and the parity counts are the stub's. `test_engine_state_mac` checks the driver and the verifier on any machine, against receipts written out by hand. It does not start Excel.
+
+CI runs the same cases in LibreOffice. [What only the Mac run shows is listed above](#what-libreoffice-cannot-show). [See where each invariant can be tested](#where-each-invariant-can-be-tested).
 
 ### The Windows trial
 
@@ -1205,7 +1361,7 @@ Each item is a gap a spike or the review named. None may be assumed closed.
 | Port rules seen on 26.8 only | Silent `Long` overflow, constant folding, Overflow on infinity, `Option VBASupport 1`, the whole-second `Timer` | The same behaviour on the CI image |
 | Windows and 32-bit Excel | Nothing was run there, and no Windows machine is available. `LongLong` will not compile on 32-bit Excel. The documentation will say Excel for Mac is the tested platform. | [The Windows trial](#the-windows-trial) after release: the parity self-check on the reference words, undo behaviour and a full Calculate. The last bits of floating-point results on 32-bit Excel. Memory use. The self-check itself is not built. |
 | Another math library | `Log`, `Cos`, `Sin` and `Sqr` match Python and the worksheet on one Mac | Normal draws on any other host or processor. This is why draws are gated on the 32-bit words. |
-| Linux LibreOffice | All headless runs were on the Mac | The CI platform itself |
+| Linux LibreOffice | All headless runs were on the Mac, [the parity harness](#harness-results) included | The CI platform itself. The harness's first run on the CI image is the CI run of the pull request that adds it. |
 | Shipped base-plan fields that depend on the math library (A10) | Decided: the Python engine writes the shipped values on the owner's Mac, base plan only. Market results ship empty (R1 unchanged). | The list of base-plan fields free of log, cos, sin, exp and power. Only those can be compared exactly in CI on Linux. The CI check that names and counts the rest. |
 | Cell values through the build | Measured with LibreOffice 26.8.3.1 on 2,001 test doubles: `tools/xlsx_values.write_values` writes exact text, and the LibreOffice re-save keeps 15 significant digits ([parity rule 8](#parity-contract)). | The same measurement on the CI image's LibreOffice. How Excel, on the Mac or on Windows, writes and parses 17-digit text. What Excel's `Range.Value2` returns for negative zero and for a number one unit in the last place from a whole number: LibreOffice's VBA layer changed both (2 of 2,001 doubles). |
 | Shipped values against a LibreOffice-built file (A10) | A value Excel saves on the owner's Mac may hold 17 digits (documentation, unmeasured). A LibreOffice-built file holds 15. Whole dollars and cents need 15 or fewer and match. | A measurement of what Excel for Mac saves. The list of shipped fields that need more than 15 digits, with its count. |
@@ -1239,12 +1395,12 @@ Each item is a gap a spike or the review named. None may be assumed closed.
 | Cent sweeps | Bounded in S8: 2 dollars below the answer to 0.50 above it when funded, 5 dollars either side when unfunded. The reference enumerator sweeps cents of the total draw, up to 1,000,000 points a call. | A wider sweep on real quotes. A window that holds no whole cent stays invisible. |
 | Stresses | Not ported | The 33 stresses in VBA, and their time |
 | Rest of the engine in VBA | Federal slice only | State tax, Marketplace, detailed health, owned brokerage, confirmed payroll, variable prices, the conversion comparison |
-| Packaging several modules | The packager, its verifier and the casing normaliser handle one module | A multi-module design and its tests |
-| Port-rule checks | The token lint exists for declarations. No raw-text scan and no symbol-table check exists. | The checks named in the port rules |
-| Run states, fingerprint, cancel | Designed | Any build or test. These can be tested in Excel for Mac only. |
-| The write across 11 sheets | Designed: clear the fingerprint, write, restore on failure | A build, and a test that fails the write part way |
+| Packaging several modules | Built and tested with two sample modules: `tools/package_macro.py` packages the listed engine modules when its caller asks, and the verifier compares each with its own source and with the port rules ([packaging and hosts](#packaging-and-hosts)). | The skeleton's six modules are packaged into a fixture workbook by the tests. Still missing: the real kernel, and the product workbook packaged with the engine (the cutover unit). |
+| Port-rule checks | `tools/vba_lint.py` holds the token lint and the raw-text scan and prints a counted review list for 13 rules. It runs on the six skeleton modules and the three harness modules: 0 findings, 76 review sites. | A symbol-table check: rules 5, 8 and 14 and the operand types of rule 2 rest on review and the Mac fixture run. A run on kernel modules that hold financial code. |
+| Run states, fingerprint, cancel | Built as a skeleton over a stub kernel and tested by [17 cases](#the-run-state-cases) on a fixture workbook, in LibreOffice on every pull request and in Excel for Mac by a driver. | The 13 items no case shows, a real click on Cancel among them. The same in the product workbook. A state for `Path_Ledger` (K-6). |
+| The write across 11 sheets | Built in the skeleton and tested on the fixture workbook: the write is stopped after each count of sheets, the restore is read back, and a failed restore and an abandoned write are not `current`. | The write into the real workbook with its real dependents. A clear that fails, and a restore that fails without an error. |
 | The banner's signature | The formula banner ships today for the market run. Its text has 15 significant digits and may follow the locale. | A base-result banner. A test under another locale. |
-| The recorded Mac fixture run | The drivers exist and the owner runs them by hand | The fixture run for the engine, and its record format |
+| The recorded Mac fixture run | The drivers exist and the owner runs them by hand. For the run states, `tests/engine_state_mac.py` writes a receipt and verifies it ([what the Mac must show](#what-the-mac-must-show)). | The fixture run for the kernel: its parity counts are zero while the kernel is a stub. |
 | The ledger write into the full workbook | 7.6 ms into a spike workbook with 5,880 dependents (reported by the run; output not kept) | The real workbook with its real dependents |
 | Undo, the two limits | Observed in Excel for Mac 16.115.3: a typed edit stayed undoable after the Calculate macro wrote the ledger on another sheet, and the macro's writes were not undoable | A typed edit on the same sheet as the macro write. Windows Excel, where Microsoft documents that a macro clears the undo history. |
 | Trigger timing from a keystroke, and on an idle machine | Timed through scripted calls on a busy machine | Both |

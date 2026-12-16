@@ -25,6 +25,7 @@ from unittest.mock import patch
 
 import engine_parity as parity
 import parity_fields
+from vba_lint import undeclared_names
 from engine_fixture import Key, Manifest, bits, read_ledger, write_ledger, write_manifest, write_values
 
 STAND_IN = '''#!{python}
@@ -51,6 +52,12 @@ elif mode == 'loop':
     write('started.txt', 'started'), child(), time.sleep(600)
 elif mode == 'never_started':
     child(), time.sleep(600)
+elif mode == 'orphans':
+    write('started.txt', 'started'), child()
+elif mode == 'orphans_after_done':
+    write('started.txt', 'started'), write('done.txt', 'done'), child()
+elif mode == 'orphans_after_crash':
+    write('started.txt', 'started'), child(), os.kill(os.getpid(), 9)
 elif mode == 'linger':
     write('started.txt', 'started'), write('done.txt', 'done'), child(), time.sleep(20)
 '''
@@ -355,6 +362,17 @@ class Runner(TestCase):
         self.assertLess(time.monotonic() - began, 10)
         self.assertTrue(gone(self.pids()))
 
+    def test_a_process_that_ends_or_crashes_before_its_children_leaves_none_of_them(self) -> None:
+        for mode, status in (('orphans', 'failed'), ('orphans_after_done', 'done'), ('orphans_after_crash', 'failed')):
+            with self.subTest(mode=mode):
+                self.stop_stand_ins()  # those of the mode before, when its check failed
+                (self.folder / 'pids.txt').unlink(missing_ok=True)
+                outcome = self.run_as(mode)
+                self.assertEqual(outcome.status, status, outcome.detail)
+                self.assertEqual(len(self.pids()), 3)
+                self.assertTrue(gone(self.pids()), 'a child of the ended process is still alive')
+                self.assertEqual(parity.holders(self.profile), [])
+
     def test_an_interrupted_run_leaves_no_process(self) -> None:
         wait, interrupted = time.sleep, []
 
@@ -424,6 +442,19 @@ class Profile(TestCase):
                         self.assertTrue(rows[number - 1].startswith("'"), f'{row} has no header comment')
         for entry in ('Parity_Run', 'Parity_RunIn'):
             self.assertRegex(sources['ParityHarness'], rf'(?m)^Public Sub {entry}\(')
+
+    def test_every_name_the_harness_uses_is_declared_in_the_modules_installed_with_it(self) -> None:
+        # A strict host refuses to compile a module that names a constant or a procedure of a module that is
+        # not installed, and then no mode can start. The engine's modules are not installed here.
+        sources = parity.harness_sources()
+        self.assertEqual([str(finding) for finding in undeclared_names(sources)], [])
+        loader = sources['ParityHarness'] + (
+            "\n' The token of one cell.\nPrivate Function StoreToken(ByVal r As Long) As String\n"
+            '    If EngineInputs_Kind(1, r, 1) = ENGINE_CELL_BLANK Then StoreToken = "b"\nEnd Function\n')
+        self.assertEqual([(finding.module, finding.rule, finding.message.split()[0])
+                          for finding in undeclared_names({**sources, 'ParityHarness': loader})],
+                         [('ParityHarness', 'undeclared', 'ENGINE_CELL_BLANK'),
+                          ('ParityHarness', 'undeclared', 'EngineInputs_Kind')])
 
     def test_the_harness_holds_the_digests_of_todays_field_lists(self) -> None:
         rows = parity.harness_sources()['ParityHarness'].splitlines()
@@ -521,16 +552,12 @@ class Report(TestCase):
                           'gated_differing': 0, 'not_gated_fields': ['Stub!c'], 'not_gated_compared': 2,
                           'not_gated_differing': 1})
 
-    def test_a_number_or_a_line_that_came_back_changed_missing_or_extra_is_counted(self) -> None:
+    def test_a_number_that_came_back_changed_missing_or_extra_is_counted(self) -> None:
         self.assertEqual(parity.changed_values([0.0, 1.0, 0.1], [0.0, 1.0, 0.1]), 0)
         self.assertEqual(parity.changed_values([0.0, 1.0], [-0.0, 1.0]), 1)
         self.assertEqual(parity.changed_values([0.1], [math.nextafter(0.1, 1.0)]), 1)
         self.assertEqual(parity.changed_values([1.0, 2.0, 3.0], [1.0]), 2)
         self.assertEqual(parity.changed_values([1.0], [1.0, 2.0]), 1)
-        self.assertEqual(parity.changed_lines(['block a 1 1', 'b'], ['block a 1 1', 'b']), 0)
-        self.assertEqual(parity.changed_lines(['block a 1 1', 'b'], ['block a 1 1', 'l 1']), 1)
-        self.assertEqual(parity.changed_lines(['block a 1 1', 'b'], ['block a 1 1']), 1)
-        self.assertEqual(parity.changed_lines(['block a 1 1'], ['block a 1 1', 'b', 'b']), 2)
 
     def test_one_unit_in_the_last_place_and_the_sign_of_zero_are_differences(self) -> None:
         expected: dict[Key, float] = {(0, 0, 2027, 1): 0.1, (0, 0, 2027, 2): 0.0, (0, 0, 2028, 1): 100.0}
