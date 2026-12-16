@@ -15,7 +15,7 @@ from itertools import accumulate
 from math import ulp
 from typing import TYPE_CHECKING
 
-from .schedule import Local, Schedule, Trace, lookup, max2, min2, sub
+from .schedule import T0, Local, Schedule, Trace, lookup, max2, min2, sub
 
 if TYPE_CHECKING:
     from .funding import FundingInputs
@@ -180,6 +180,40 @@ def local_draws(tr: Trace, a: AllocationFacts, d: Local, convert: bool) -> tuple
         unused = max2(tr, CONVERSION_RULES[2], zero, sub((a.headroom, 0.0, 0.0), used))
         conversion = min2(tr, CONVERSION_RULES[2], conversion, unused)
     return brokerage, traditional, roth, _valued(plain[3], conversion)
+
+
+def split_knots(a: AllocationFacts, convert: bool) -> tuple[float, ...]:
+    """Return, ascending, every total draw at which a draw or the conversion changes piece.
+
+    These are the knots of the three account schedules and, when converting, the draws at
+    which the traditional draw reaches a conversion cap: what is left of the opening balance
+    runs out or falls to the request and, in the second order, the unused headroom meets the
+    request. A traditional amount maps to a draw on the two pieces where the traditional
+    account pays dollar for dollar.
+    """
+    found = {knot for schedule in schedules(a) for knot in schedule.knots}
+    if convert:
+        targets = [a.opening_traditional, a.opening_traditional - a.requested_conversion]
+        if a.order == 2:
+            targets += [a.mandatory + a.headroom, a.mandatory + a.headroom - a.requested_conversion]
+        for target in targets:
+            if a.mandatory < target < a.broker_low:
+                found.add(target)
+            elif a.broker_low < target < a.traditional:
+                found.add(target + a.taxable)
+    return tuple(sorted(knot for knot in found if a.mandatory <= knot <= a.capacity))
+
+
+def knot_ahead(a: AllocationFacts, pos: float, side: int, convert: bool) -> float | None:
+    """Return the nearest split knot strictly between ``pos`` and ``T0`` past it, or ``None``.
+
+    The local draws choose their piece ``T0`` past the position, so a knot inside that gap
+    is already behind them while the released split at ``pos`` has not reached it. Their
+    values and slopes would then come from two pieces; the local quote describes such a
+    position from the knot instead.
+    """
+    inside = [knot for knot in split_knots(a, convert) if 0.0 < side * (knot - pos) < T0]
+    return min(inside, key=lambda knot: side * (knot - pos)) if inside else None
 
 
 def exhaustion(a: AllocationFacts, access: tuple[float, ...] = ()) -> tuple[Exhaustion, ...]:
