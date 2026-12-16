@@ -170,13 +170,17 @@ def recased_modules(saved: Path) -> list[str]:
                   if embedded.get(name, '').splitlines() != source.splitlines())
 
 
+def macos_build() -> str:
+    """The macOS version and build of this host, as `platform` reports them without starting a program."""
+    version = platform.mac_ver()[0]
+    return f'{version} ({platform.version()})' if version else f'not macOS ({platform.system()})'
+
+
 def receipt(fixture: Path, results: Sequence[CaseResult], *, excel_build: str, recased: Sequence[str],
             settings_restored: bool, settings_checked: Sequence[str] = SETTINGS, sheets_checked: int = 0,
             settings_differences: Sequence[str] = ()) -> dict[str, object]:
     """The receipt for one run of every case."""
-    version, build = (check_output(['/usr/bin/sw_vers', option], text=True).strip()
-                      for option in ('-productVersion', '-buildVersion'))
-    return {'commit': commit(), 'excel_build': excel_build, 'macos_build': f'{version} ({build})',
+    return {'commit': commit(), 'excel_build': excel_build, 'macos_build': macos_build(),
             'architecture': platform.machine(), 'modules': module_hashes(), 'fixture_sha256': digest(fixture),
             'tests': [asdict(result) for result in results], 'settings_restored': settings_restored,
             'settings_checked': list(settings_checked), 'sheets_checked': sheets_checked,

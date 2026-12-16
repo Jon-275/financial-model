@@ -229,7 +229,7 @@ has the measured results.
 | `test_engine_fixture` | The four-integer transport round-trips every sample double; infinity and NaN are refused and counted; fixture files are refused inside the repository. | Python |
 | `test_engine_parity` | The runner's time limits, the fail-not-skip rule and the difference report, with a stand-in process (20 tests). In Calc (7 tests): 10,000 doubles unchanged, the stub kernel equal to Python, and a wrong stub, a run-time error, a compile error and an endless loop each reported and no process left. | Python; Calc for 7 |
 | `test_engine_skeleton` | Only the Writer changes a sheet or names the stored contexts; a fault reaches the Runner only from the test entry; the product workbook holds no engine module. | Python |
-| `test_engine_state_mac` | The Mac driver sends each case's steps in order and closes the workbook on every exit; a receipt verifies only for this commit, these sources and every case passed. Excel is not started, but the receipt tests read the macOS build with `sw_vers`, so this module runs on a Mac and is not in the Linux jobs. | Python on macOS |
+| `test_engine_state_mac` | The Mac driver sends each case's steps in order and closes the workbook on every exit; a receipt verifies only for this commit, these sources and every case passed. Excel is not started. | Python only |
 | `test_engine_state_calc` | The run-state cases on the fixture workbook, every cell of every saved copy compared; the sheet reader loads each cell as its own type. | Calc |
 | `test_engine_status_formulas` | The `none`, `current` and `stale` status formulas; what a LibreOffice save does to exact numbers. | Calc |
 | `test_engine_kernel_parity` | Every input block passes the typed store unchanged; the four kernel modes fail only because the kernel is not built. | Calc |
@@ -241,8 +241,7 @@ ENGINE_PARITY_REQUIRE_CALC=1 PYTHONPATH=tools:tests python3 -m unittest test_eng
 PYTHONPATH=tools:tests python3 tests/engine_parity.py --count 100000
 ```
 
-The first two lines need no LibreOffice, and the `structure_and_reports` job runs them without
-`test_engine_state_mac`. The third line is a step of `published_workbook_calc` and took about one
+The first two lines need no LibreOffice, and the `structure_and_reports` job runs them. The third line is a step of `published_workbook_calc` and took about one
 minute on a Mac. Without `soffice`, the Calc tests are skipped and each skip names its reason;
 `ENGINE_PARITY_REQUIRE_CALC=1` makes a missing `soffice` or a timeout a failure. Run one
 LibreOffice process at a time.

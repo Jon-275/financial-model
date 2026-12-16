@@ -193,6 +193,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_engine_fixture.py'
           python -m unittest discover -s tests -p 'test_engine_parity.py'
           python -m unittest discover -s tests -p 'test_engine_skeleton.py'
+          python -m unittest discover -s tests -p 'test_engine_state_mac.py'
 
   fresh_workbooks:
     needs: scope
