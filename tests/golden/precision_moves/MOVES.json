@@ -5871,6 +5871,767 @@
     "outcomes_after_sha256": "f026786c1e499e5f8e2753c5d0372e72e78b73865f2e985d246bb1e5d04a526d",
     "outcome_digest_moved": false
    }
+  },
+  "S2": {
+   "what": "The brokerage income rule (H2): a year taxes the interest and dividends of what a sale leaves invested, and the basis grows by exactly that income.",
+   "against": "S1c",
+   "file": "S2.json.gz",
+   "file_sha256": "8b311785ec443f9414b4042cdc633316c97c025d3bb0494b1857dbfa43558caf",
+   "households": {
+    "plans": 52,
+    "plans_with_a_move": 41,
+    "amounts": 293712,
+    "moved": 40129,
+    "largest_move": "999999.9999999983",
+    "largest_move_at": "audit-other-large funding[0].lower_draw",
+    "largest_relative_move_of_a_dollar_or_more": "1.8798309643329225",
+    "largest_relative_move_at": "x-or-single-loss-late-open funding[2].tax.ordinary_income",
+    "moved_amounts_under_a_dollar": 3144,
+    "moves_of_half_a_cent_or_more": 32535,
+    "zero_to_nonzero": {
+     "count": 120,
+     "each_by": "precision_moves.py --name"
+    },
+    "nonzero_to_zero": {
+     "count": 587,
+     "each_by": "precision_moves.py --name"
+    },
+    "largest_amount_crossing_zero": "999999.9999999983",
+    "sign_changes": {
+     "count": 13,
+     "each": [
+      "x-mo-joint-o2-conv-aca ledger.years[36].audit.Cash_Flow.AW: 1.4551915228366852e-11 -> -1.4551915228366852e-11",
+      "x-ca-single-high-conv funding[21].margin: -39350.51409008977 -> 1.7462298274040222e-10",
+      "x-ca-single-high-conv ledger.years[21].audit.Projection.BJ: -39350.51409008977 -> 20968.7302314734",
+      "x-or-single-loss-late-open funding[2].tax.ordinary_income: 620.9587444743643 -> -705.770505525647",
+      "x-or-single-loss-late-open funding[3].tax.agi: 797.9949131021747 -> -265.19766314784636",
+      "x-or-single-loss-late-open funding[3].tax.california_agi: 797.9949131021747 -> -265.19766314784636",
+      "x-or-single-loss-late-open ledger.years[3].audit.Projection.AK: 797.9949131021747 -> -265.19766314784636",
+      "x-or-single-loss-late-open ledger.years[3].audit.Projection.CC: 797.9949131021747 -> -265.19766314784636",
+      "x-ca-single-loss-carry funding[5].tax.ordinary_income: 899.1014493985517 -> -60.83477752719591",
+      "x-ca-single-loss-carry funding[6].tax.ordinary_income: 111.75759678209624 -> -872.1770358168005",
+      "x-ca-single-loss-carry funding[7].tax.agi: 522.5163016228564 -> -1054.4625686243035",
+      "x-ca-single-loss-carry funding[7].tax.california_agi: 522.5163016228564 -> -1054.4625686243035",
+      "x-ca-single-loss-carry ledger.years[7].audit.Projection.AK: 522.5163016228564 -> -1054.4625686243035"
+     ]
+    },
+    "cent_flips": {
+     "count": 32536,
+     "each_by": "precision_moves.py --name"
+    },
+    "dollar_flips": {
+     "count": 32165,
+     "each_by": "precision_moves.py --name"
+    },
+    "worst_share_of_the_bound": "0.0",
+    "worst_share_of_the_bound_at": "",
+    "moves_outside_the_bound": 0,
+    "statuses_moved": 2,
+    "first_shortfall_ages_moved": 2,
+    "other_values_moved": [
+     "audit-other-large funding[0].status: 'Unfunded' -> 'Funded'",
+     "audit-other-large ledger.first_failure_age: 36 -> 37",
+     "x-ca-single-high-conv funding[21].status: 'Unfunded' -> 'Funded'",
+     "x-ca-single-high-conv ledger.first_failure_age: 84 -> 85"
+    ],
+    "places_added": 6507,
+    "fields_added": [
+     "funding[].brokerage_basis_sold",
+     "funding[].dividends",
+     "funding[].interest"
+    ],
+    "plans_with_a_yielding_sale": 41,
+    "years_before_the_first_sale": 611,
+    "moved_before_first_sale": {
+     "count": 0,
+     "each": []
+    },
+    "earlier_shortfalls": {
+     "count": 0,
+     "each": []
+    },
+    "moved_by_plan": {
+     "ca-single": 1264,
+     "ca-joint": 930,
+     "fl-single": 1035,
+     "fl-joint": 989,
+     "tx-single": 1035,
+     "tx-joint": 989,
+     "ks-single": 179,
+     "ks-joint": 180,
+     "mo-single": 1206,
+     "mo-joint": 1078,
+     "texas-example": 1029,
+     "audit-age-base": 1029,
+     "audit-age-45": 40,
+     "audit-age-65": 1063,
+     "audit-age-67": 1007,
+     "audit-age-all": 10,
+     "audit-age-excess": 1706,
+     "audit-age-rmd": 999,
+     "audit-age-early": 280,
+     "audit-age-cpi": 998,
+     "audit-edge-pay": 2180,
+     "audit-edge-liquidate": 10,
+     "audit-other-large": 619,
+     "audit-other-health": 174,
+     "audit-claim-claim45": 614,
+     "audit-claim-employed62": 864,
+     "x-or-joint-o2-conv": 1363,
+     "x-or-single-o2-conv": 945,
+     "x-mo-joint-o2-conv-aca": 1665,
+     "x-ca-single-high-conv": 1286,
+     "x-tx-single-aca": 1631,
+     "x-or-joint-retry": 466,
+     "x-tx-single-retry": 437,
+     "x-tx-single-late-open": 1532,
+     "x-fl-joint-sepp-spouse-owner": 2001,
+     "x-tx-single-zero-basis-exempt": 1290,
+     "x-or-single-loss-late-open": 518,
+     "x-ca-single-loss-carry": 1242,
+     "x-ks-joint-save-cobra-sell": 1728,
+     "x-mo-joint-survivor-sales": 1529,
+     "x-fl-joint-hsa-limit-aca": 989
+    },
+    "values_by_plan": {
+     "audit-age-45": 180,
+     "audit-age-65": 180,
+     "audit-age-67": 180,
+     "audit-age-all": 180,
+     "audit-age-base": 180,
+     "audit-age-cpi": 180,
+     "audit-age-early": 180,
+     "audit-age-excess": 180,
+     "audit-age-rmd": 180,
+     "audit-claim-claim45": 180,
+     "audit-claim-employed62": 102,
+     "audit-cohort-cohort73": 24,
+     "audit-cohort-default75": 24,
+     "audit-control-medicare": 15,
+     "audit-control-nonqualified": 180,
+     "audit-control-smaller": 15,
+     "audit-edge-liquidate": 180,
+     "audit-edge-oregon": 15,
+     "audit-edge-pay": 180,
+     "audit-edge-senior": 15,
+     "audit-other-health": 180,
+     "audit-other-large": 182,
+     "audit-other-oregon": 15,
+     "ca-joint": 180,
+     "ca-single": 180,
+     "fl-joint": 180,
+     "fl-single": 180,
+     "ks-joint": 12,
+     "ks-single": 12,
+     "mo-joint": 180,
+     "mo-single": 180,
+     "or-joint": 108,
+     "or-single": 108,
+     "texas-example": 180,
+     "tx-joint": 180,
+     "tx-single": 180,
+     "x-ca-single-high-conv": 101,
+     "x-ca-single-loss-carry": 99,
+     "x-fl-joint-hsa-limit-aca": 99,
+     "x-fl-joint-sepp-spouse-owner": 165,
+     "x-ks-joint-save-cobra-sell": 129,
+     "x-ks-joint-survivor-health": 87,
+     "x-mo-joint-o2-conv-aca": 111,
+     "x-mo-joint-survivor-sales": 93,
+     "x-or-joint-o2-conv": 99,
+     "x-or-joint-retry": 99,
+     "x-or-single-loss-late-open": 96,
+     "x-or-single-o2-conv": 96,
+     "x-tx-single-aca": 117,
+     "x-tx-single-late-open": 126,
+     "x-tx-single-retry": 105,
+     "x-tx-single-zero-basis-exempt": 102
+    },
+    "plan_tax": {
+     "lower": [
+      "ca-single",
+      "ca-joint",
+      "fl-single",
+      "fl-joint",
+      "tx-single",
+      "tx-joint",
+      "ks-single",
+      "ks-joint",
+      "mo-single",
+      "mo-joint",
+      "texas-example",
+      "audit-age-base",
+      "audit-age-65",
+      "audit-age-67",
+      "audit-age-rmd",
+      "audit-age-cpi",
+      "audit-edge-pay",
+      "audit-other-large",
+      "audit-claim-claim45",
+      "audit-claim-employed62",
+      "x-or-joint-o2-conv",
+      "x-or-single-o2-conv",
+      "x-mo-joint-o2-conv-aca",
+      "x-ca-single-high-conv",
+      "x-or-joint-retry",
+      "x-tx-single-retry",
+      "x-tx-single-late-open",
+      "x-tx-single-zero-basis-exempt",
+      "x-or-single-loss-late-open",
+      "x-ca-single-loss-carry",
+      "x-ks-joint-save-cobra-sell",
+      "x-mo-joint-survivor-sales",
+      "x-fl-joint-hsa-limit-aca"
+     ],
+     "same": [
+      "or-single",
+      "or-joint",
+      "audit-age-45",
+      "audit-age-all",
+      "audit-age-early",
+      "audit-edge-oregon",
+      "audit-edge-senior",
+      "audit-edge-liquidate",
+      "audit-other-oregon",
+      "audit-other-health",
+      "audit-cohort-default75",
+      "audit-cohort-cohort73",
+      "audit-control-smaller",
+      "audit-control-nonqualified",
+      "audit-control-medicare",
+      "x-ks-joint-survivor-health"
+     ],
+     "higher": [
+      "audit-age-excess",
+      "x-tx-single-aca",
+      "x-fl-joint-sepp-spouse-owner"
+     ],
+     "counts": {
+      "lower": 33,
+      "same": 16,
+      "higher": 3
+     },
+     "shortfall_age": {
+      "later": 2,
+      "none": 33,
+      "same": 17
+     },
+     "contrary_tax_years": 493,
+     "higher_explained": {
+      "audit-age-excess": {
+       "tax_lower_in_years": "-37.14",
+       "tax_higher_in_years": "37.58",
+       "last_brokerage_year": [
+        2086,
+        2086
+       ],
+       "last_traditional_year": [
+        2086,
+        2086
+       ],
+       "contrary_years_by_cause": {
+        "larger traditional draw (another opening state)": 4,
+        "larger traditional draw and larger realized gain (another opening state)": 1,
+        "larger traditional draw and more brokerage interest and dividends (another opening state)": 20
+       },
+       "cause": "larger traditional draws, and more brokerage income from what stays invested, in the years whose tax rose; no premium credit is involved; both accounts last to 2086 at both stages: larger accounts, not longer ones"
+      },
+      "x-tx-single-aca": {
+       "tax_lower_in_years": "-291.19",
+       "tax_higher_in_years": "648.94",
+       "last_brokerage_year": [
+        2065,
+        2064
+       ],
+       "last_traditional_year": [
+        2053,
+        2054
+       ],
+       "contrary_years_by_cause": {
+        "larger traditional draw (another opening state)": 3,
+        "larger traditional draw and larger realized gain and more taxable Social Security (another opening state)": 3,
+        "larger traditional draw and more taxable Social Security (another opening state)": 4
+       },
+       "cause": "the traditional account lasts a year longer (2053 to 2054) and the brokerage account ends a year earlier (2065 to 2064); the premium credit rose in early years, and the later years draw more from the traditional account and are taxed more"
+      },
+      "x-fl-joint-sepp-spouse-owner": {
+       "tax_lower_in_years": "-935.23",
+       "tax_higher_in_years": "3864.08",
+       "last_brokerage_year": [
+        2081,
+        2081
+       ],
+       "last_traditional_year": [
+        2081,
+        2081
+       ],
+       "contrary_years_by_cause": {
+        "larger traditional draw (another opening state)": 5,
+        "larger traditional draw and larger realized gain (another opening state)": 1,
+        "larger traditional draw and more brokerage interest and dividends (another opening state)": 28,
+        "larger traditional draw and more taxable Social Security (another opening state)": 3
+       },
+       "cause": "larger traditional draws and more brokerage income in the years whose tax rose; both accounts end in 2081 at both stages: larger accounts, not longer ones"
+      }
+     }
+    }
+   },
+   "older_plans": {
+    "plans": 3,
+    "plans_with_a_move": 0,
+    "amounts": 3493,
+    "moved": 0,
+    "largest_move": "0.0",
+    "largest_move_at": "",
+    "largest_relative_move_of_a_dollar_or_more": "0.0",
+    "largest_relative_move_at": "",
+    "moved_amounts_under_a_dollar": 0,
+    "moves_of_half_a_cent_or_more": 0,
+    "zero_to_nonzero": {
+     "count": 0,
+     "each": []
+    },
+    "nonzero_to_zero": {
+     "count": 0,
+     "each": []
+    },
+    "largest_amount_crossing_zero": "0.0",
+    "sign_changes": {
+     "count": 0,
+     "each": []
+    },
+    "cent_flips": {
+     "count": 0,
+     "each": []
+    },
+    "dollar_flips": {
+     "count": 0,
+     "each": []
+    },
+    "worst_share_of_the_bound": "0.0",
+    "worst_share_of_the_bound_at": "",
+    "moves_outside_the_bound": 0,
+    "statuses_moved": 0,
+    "first_shortfall_ages_moved": 0,
+    "other_values_moved": [],
+    "places_added": 78,
+    "fields_added": [
+     "funding[].brokerage_basis_sold",
+     "funding[].dividends",
+     "funding[].interest"
+    ],
+    "plans_with_a_yielding_sale": 0,
+    "years_before_the_first_sale": 26,
+    "moved_before_first_sale": {
+     "count": 0,
+     "each": []
+    },
+    "earlier_shortfalls": {
+     "count": 0,
+     "each": []
+    },
+    "moved_by_plan": {},
+    "values_by_plan": {
+     "older-joint-both-living": 24,
+     "older-joint-survivor": 30,
+     "older-single-profile": 24
+    },
+    "plan_tax": {
+     "lower": [],
+     "same": [
+      "older-joint-survivor",
+      "older-joint-both-living",
+      "older-single-profile"
+     ],
+     "higher": [],
+     "counts": {
+      "lower": 0,
+      "same": 3,
+      "higher": 0
+     },
+     "shortfall_age": {
+      "none": 3
+     },
+     "contrary_tax_years": 0,
+     "higher_explained": {}
+    }
+   },
+   "release_endings": {
+    "machine": "darwin-arm64",
+    "plans": 1,
+    "plans_with_a_move": 1,
+    "amounts": 2000,
+    "moved": 1836,
+    "largest_move": "23644.23721657321",
+    "largest_move_at": "fixed:263",
+    "largest_relative_move_of_a_dollar_or_more": "0.002306256525006163",
+    "largest_relative_move_at": "fixed:80",
+    "moved_amounts_under_a_dollar": 0,
+    "moves_of_half_a_cent_or_more": 1828,
+    "zero_to_nonzero": {
+     "count": 0,
+     "each": []
+    },
+    "nonzero_to_zero": {
+     "count": 0,
+     "each": []
+    },
+    "largest_amount_crossing_zero": "0.0",
+    "sign_changes": {
+     "count": 0,
+     "each": []
+    },
+    "cent_flips": {
+     "count": 1828,
+     "each_by": "precision_moves.py --name"
+    },
+    "dollar_flips": {
+     "count": 1826,
+     "each_by": "precision_moves.py --name"
+    },
+    "worst_share_of_the_bound": "0.0",
+    "worst_share_of_the_bound_at": "",
+    "moves_outside_the_bound": 0,
+    "statuses_moved": 0,
+    "first_shortfall_ages_moved": 0,
+    "other_values_moved": [],
+    "places_added": 0,
+    "fields_added": [],
+    "moved_before_first_sale": {
+     "count": 0,
+     "each": []
+    },
+    "earlier_shortfalls": {
+     "count": 0,
+     "each": []
+    },
+    "failing_trials_moved": 0,
+    "outcome_digest_moved": true,
+    "before": {
+     "endings_sha256": "62be62fb631d70646a7bba5d55e46a0f4c8cd8072e29fb6a0116e5fa3291040e",
+     "outcomes_sha256": "f18a2dc35990960d48452ab90b95d1f5441c944f9c5902f27dab466a757269a8",
+     "fixed_failed": 4,
+     "flexible_failed": 1
+    },
+    "after": {
+     "endings_sha256": "2d6cc6826abaa782dd7dcab01d39236bed4278a8b245647fde5001f8f4fc6bf5",
+     "outcomes_sha256": "95d11021a9651160611b5c57fafa2282051e28fb7041be275509fe5235bca677",
+     "fixed_failed": 4,
+     "flexible_failed": 1
+    },
+    "moved_by_plan": {
+     "texas-example": 1836
+    },
+    "failing_trials": {
+     "before": {
+      "fixed": [
+       154,
+       403,
+       734,
+       849
+      ],
+      "flexible": [
+       403
+      ]
+     },
+     "after": {
+      "fixed": [
+       154,
+       403,
+       734,
+       849
+      ],
+      "flexible": [
+       403
+      ]
+     }
+    },
+    "failing_trials_changed": {
+     "now_failing": [],
+     "no_longer_failing": []
+    },
+    "sale_prefix": {
+     "paths": 2000,
+     "paths_with_a_yielding_sale": 2000,
+     "years_before_the_first_sale": 48000,
+     "moved_before_first_sale": {
+      "count": 0,
+      "each": []
+     }
+    },
+    "values_by_plan": {}
+   },
+   "price_paths": {
+    "machine": "darwin-arm64",
+    "plans": 52,
+    "plans_with_a_move": 43,
+    "amounts": 1261296,
+    "moved": 143625,
+    "largest_move": "222931.63987032324",
+    "largest_move_at": "x-fl-joint-sepp-spouse-owner drawn.2081:Projection:BH",
+    "largest_relative_move_of_a_dollar_or_more": "1.8862820413839405",
+    "largest_relative_move_at": "x-or-single-loss-late-open 4%.2034:Projection:AK",
+    "moved_amounts_under_a_dollar": 20841,
+    "moves_of_half_a_cent_or_more": 104003,
+    "zero_to_nonzero": {
+     "count": 617,
+     "each_by": "precision_moves.py --name"
+    },
+    "nonzero_to_zero": {
+     "count": 4302,
+     "each_by": "precision_moves.py --name"
+    },
+    "largest_amount_crossing_zero": "39350.51409008977",
+    "sign_changes": {
+     "count": 47,
+     "each": [
+      "audit-age-45 drawn.2037:Healthcare:AC: 424.7727260748338 -> -1707.0792343617818",
+      "audit-age-45 drawn.2037:Projection:AK: 424.7727260748338 -> -1707.0792343617818",
+      "audit-age-45 drawn.2037:Projection:BL: 424.7727260748338 -> -1707.0792343617818",
+      "audit-age-65 5%.2084:Cash_Flow:AW: 1.1641532182693481e-10 -> -1.1641532182693481e-10",
+      "audit-age-excess 4%.2028:Cash_Flow:AW: -1.4551915228366852e-11 -> 7.275957614183426e-12",
+      "audit-age-early drawn.2037:Healthcare:AC: 255.67689458598556 -> -1402.4301857536097",
+      "audit-age-early drawn.2037:Projection:AK: 255.67689458598556 -> -1402.4301857536097",
+      "audit-age-early drawn.2037:Projection:BL: 255.67689458598556 -> -1402.4301857536097",
+      "audit-edge-pay 4%.2030:Cash_Flow:AW: 7.275957614183426e-12 -> -7.275957614183426e-12",
+      "audit-edge-pay 4%.2035:Cash_Flow:AW: 1.4551915228366852e-11 -> -1.4551915228366852e-11",
+      "audit-other-health 5%.2043:Cash_Flow:AW: -1.4551915228366852e-11 -> 1.4551915228366852e-11",
+      "audit-other-health 5%.2056:Cash_Flow:AW: -1.1641532182693481e-10 -> 1.1641532182693481e-10",
+      "audit-other-health 5%.2063:Cash_Flow:AW: -1.1641532182693481e-10 -> 1.1641532182693481e-10",
+      "audit-other-health 5%.2085:Cash_Flow:AW: 2.3283064365386963e-10 -> -2.3283064365386963e-10",
+      "x-or-joint-o2-conv drawn.2048:Projection:BJ: -498.6672558292339 -> 6924.234676419158",
+      "x-or-single-o2-conv reserve 25,000.2036:Projection:BJ: -982.6402622019232 -> 2153.7866941052557",
+      "x-mo-joint-o2-conv-aca entered.2063:Cash_Flow:AW: 1.4551915228366852e-11 -> -1.4551915228366852e-11",
+      "x-ca-single-high-conv entered.2048:Projection:BJ: -39350.51409008977 -> 20968.7302314734",
+      "x-tx-single-aca 4%.2054:Projection:BJ: -478.8794219388801 -> 4609.623823929972",
+      "x-or-joint-retry drawn.2030:Projection:AK: 3.2195761832777626e-13 -> -1.18015272570053e-12",
+      "x-or-joint-retry drawn.2030:Projection:CC: 3.2195761832777626e-13 -> -1.18015272570053e-12",
+      "x-fl-joint-sepp-spouse-owner 4%.2073:Projection:BJ: -15880.183925906429 -> 27026.9776393664",
+      "x-fl-joint-sepp-spouse-owner 5%.2063:Cash_Flow:AW: -1.1641532182693481e-10 -> 5.820766091346741e-11",
+      "x-or-single-loss-late-open 4%.2034:Projection:AK: 597.3697147459875 -> -529.438050246016",
+      "x-or-single-loss-late-open 4%.2034:Projection:CC: 597.3697147459875 -> -529.438050246016",
+      "x-or-single-loss-late-open 5%.2034:Projection:AK: 461.4914840873437 -> -709.2841359127013",
+      "x-or-single-loss-late-open 5%.2034:Projection:CC: 461.4914840873437 -> -709.2841359127013",
+      "x-or-single-loss-late-open drawn.2034:Projection:AK: 957.4004298932828 -> -68.84082361080482",
+      "x-or-single-loss-late-open drawn.2034:Projection:CC: 957.4004298932828 -> -68.84082361080482",
+      "x-or-single-loss-late-open drawn.2035:Projection:AK: 218.7948887084774 -> -837.3306293475829",
+      "x-or-single-loss-late-open drawn.2035:Projection:CC: 218.7948887084774 -> -837.3306293475829",
+      "x-or-single-loss-late-open entered.2034:Projection:AK: 797.9949131021747 -> -265.19766314784636",
+      "x-or-single-loss-late-open entered.2034:Projection:CC: 797.9949131021747 -> -265.19766314784636",
+      "x-or-single-loss-late-open reserve 18,000.2033:Healthcare:AC: 1948.8523153779352 -> -514.6426783721054",
+      "x-or-single-loss-late-open reserve 18,000.2033:Projection:AK: 1948.8523153779352 -> -514.6426783721054",
+      "x-or-single-loss-late-open reserve 18,000.2033:Projection:BL: 1948.8523153779352 -> -514.6426783721054",
+      "x-or-single-loss-late-open reserve 18,000.2033:Projection:CC: 1948.8523153779352 -> -514.6426783721054",
+      "x-or-single-loss-late-open reserve 25,000.2033:Healthcare:AC: 1472.4105281403338 -> -1217.9853202972126",
+      "x-or-single-loss-late-open reserve 25,000.2033:Projection:AK: 1472.4105281403338 -> -1217.9853202972126",
+      "x-or-single-loss-late-open reserve 25,000.2033:Projection:BL: 1472.4105281403338 -> -1217.9853202972126",
+      "x-or-single-loss-late-open reserve 25,000.2033:Projection:CC: 1472.4105281403338 -> -1217.9853202972126",
+      "x-ca-single-loss-carry 4%.2033:Projection:AK: 1123.938740047816 -> -579.2717618172092",
+      "x-ca-single-loss-carry 5%.2033:Projection:AK: 611.8986604781405 -> -1209.3114165658549",
+      "x-ca-single-loss-carry drawn.2034:Projection:AK: 665.3242081823569 -> -868.7093275030466",
+      "x-ca-single-loss-carry entered.2034:Projection:AK: 522.5163016228564 -> -1054.4625686243035",
+      "x-ca-single-loss-carry reserve 18,000.2032:Projection:AK: 1301.9837214871266 -> -582.9819604761675",
+      "x-ca-single-loss-carry reserve 25,000.2031:Projection:AK: 1867.7657173156533 -> -209.61290237284106"
+     ]
+    },
+    "cent_flips": {
+     "count": 104002,
+     "each_by": "precision_moves.py --name"
+    },
+    "dollar_flips": {
+     "count": 103070,
+     "each_by": "precision_moves.py --name"
+    },
+    "worst_share_of_the_bound": "0.0",
+    "worst_share_of_the_bound_at": "",
+    "moves_outside_the_bound": 0,
+    "statuses_moved": 0,
+    "first_shortfall_ages_moved": 6,
+    "other_values_moved": [
+     "audit-other-large entered.first_shortfall_age: 36 -> 37",
+     "x-or-joint-o2-conv drawn.first_shortfall_age: 84 -> 85",
+     "x-or-single-o2-conv reserve 25,000.first_shortfall_age: 73 -> 74",
+     "x-ca-single-high-conv entered.first_shortfall_age: 84 -> 85",
+     "x-tx-single-aca 4%.first_shortfall_age: 84 -> 85",
+     "x-fl-joint-sepp-spouse-owner 4%.first_shortfall_age: 97 -> 98"
+    ],
+    "places_added": 0,
+    "fields_added": [],
+    "plans_with_a_yielding_sale": 249,
+    "years_before_the_first_sale": 3503,
+    "moved_before_first_sale": {
+     "count": 0,
+     "each": []
+    },
+    "earlier_shortfalls": {
+     "count": 0,
+     "each": []
+    },
+    "moved_by_plan": {
+     "ca-single": 4564,
+     "ca-joint": 3380,
+     "fl-single": 4032,
+     "fl-joint": 3467,
+     "tx-single": 4032,
+     "tx-joint": 3467,
+     "ks-single": 590,
+     "ks-joint": 605,
+     "mo-single": 4579,
+     "mo-joint": 3414,
+     "texas-example": 3690,
+     "audit-age-base": 3690,
+     "audit-age-45": 98,
+     "audit-age-65": 4248,
+     "audit-age-67": 4167,
+     "audit-age-all": 30,
+     "audit-age-excess": 6345,
+     "audit-age-rmd": 3715,
+     "audit-age-early": 865,
+     "audit-age-cpi": 4409,
+     "audit-edge-pay": 8228,
+     "audit-edge-liquidate": 30,
+     "audit-other-large": 2589,
+     "audit-other-health": 3254,
+     "audit-claim-claim45": 1030,
+     "audit-claim-employed62": 2567,
+     "audit-cohort-default75": 78,
+     "x-or-joint-o2-conv": 4396,
+     "x-or-single-o2-conv": 2883,
+     "x-mo-joint-o2-conv-aca": 4848,
+     "x-ca-single-high-conv": 3616,
+     "x-tx-single-aca": 4697,
+     "x-or-joint-retry": 1917,
+     "x-tx-single-retry": 1726,
+     "x-ks-joint-survivor-health": 74,
+     "x-tx-single-late-open": 5886,
+     "x-fl-joint-sepp-spouse-owner": 7014,
+     "x-tx-single-zero-basis-exempt": 4337,
+     "x-or-single-loss-late-open": 3281,
+     "x-ca-single-loss-carry": 3922,
+     "x-ks-joint-save-cobra-sell": 5820,
+     "x-mo-joint-survivor-sales": 4501,
+     "x-fl-joint-hsa-limit-aca": 3544
+    },
+    "outcomes_before_sha256": "98e218c34797ac174dade522a111dd88601bc1af86ce2ae818b2635522229443",
+    "outcomes_after_sha256": "8025a513cde42ff41b28ed4f1230458610d8e4c968133efbf3006c7fbe328a07",
+    "outcome_digest_moved": true,
+    "values_by_plan": {
+     "audit-other-large": 1,
+     "x-or-joint-o2-conv": 1,
+     "x-or-single-o2-conv": 1,
+     "x-ca-single-high-conv": 1,
+     "x-tx-single-aca": 1,
+     "x-fl-joint-sepp-spouse-owner": 1
+    },
+    "path_returns_moved": {
+     "count": 0,
+     "each": []
+    }
+   },
+   "stress_codes": {
+    "machine": "darwin-arm64",
+    "plans": 1,
+    "plans_with_a_move": 1,
+    "amounts": 33,
+    "moved": 19,
+    "largest_move": "2879.3070157256443",
+    "largest_move_at": "texas-example 2207.end",
+    "largest_relative_move_of_a_dollar_or_more": "0.0031143943651771",
+    "largest_relative_move_at": "texas-example 2207.end",
+    "moved_amounts_under_a_dollar": 0,
+    "moves_of_half_a_cent_or_more": 18,
+    "zero_to_nonzero": {
+     "count": 0,
+     "each": []
+    },
+    "nonzero_to_zero": {
+     "count": 0,
+     "each": []
+    },
+    "largest_amount_crossing_zero": "0.0",
+    "sign_changes": {
+     "count": 0,
+     "each": []
+    },
+    "cent_flips": {
+     "count": 18,
+     "each": [
+      "texas-example 2001.end: 435391.13833989896 -> 435406.8980956294",
+      "texas-example 2002.end: 517392.8361373743 -> 517397.43613804644",
+      "texas-example 2008.end: 1096494.3862329898 -> 1096781.6704026794",
+      "texas-example 2009.end: 1209520.9974837354 -> 1210277.5853546967",
+      "texas-example 2010.end: 1326569.0708456251 -> 1327339.76036594",
+      "texas-example 2011.end: 1449166.6863161498 -> 1449945.0426869115",
+      "texas-example 2012.end: 1643035.533525982 -> 1643834.5909103218",
+      "texas-example 2013.end: 1849418.1182871314 -> 1850229.418294762",
+      "texas-example 2108.end: 1201403.239689721 -> 1201746.8503080409",
+      "texas-example 2109.end: 1309250.0309590646 -> 1309864.9655550618",
+      "texas-example 2110.end: 1422095.2210673848 -> 1422721.484791196",
+      "texas-example 2111.end: 1539948.4666836015 -> 1540585.587748789",
+      "texas-example 2112.end: 1643035.533525982 -> 1643834.5909103218",
+      "texas-example 2113.end: 1849418.1182871314 -> 1850229.418294762",
+      "texas-example 2203.end: 2174782.062840366 -> 2175741.473908889",
+      "texas-example 2204.end: 2430152.8268083627 -> 2431401.607052053",
+      "texas-example 2206.end: 1376378.0864703993 -> 1378034.9022605242",
+      "texas-example 2207.end: 921636.5628817955 -> 924515.8698975211"
+     ]
+    },
+    "dollar_flips": {
+     "count": 18,
+     "each": [
+      "texas-example 2001.end: 435391.13833989896 -> 435406.8980956294",
+      "texas-example 2002.end: 517392.8361373743 -> 517397.43613804644",
+      "texas-example 2008.end: 1096494.3862329898 -> 1096781.6704026794",
+      "texas-example 2009.end: 1209520.9974837354 -> 1210277.5853546967",
+      "texas-example 2010.end: 1326569.0708456251 -> 1327339.76036594",
+      "texas-example 2011.end: 1449166.6863161498 -> 1449945.0426869115",
+      "texas-example 2012.end: 1643035.533525982 -> 1643834.5909103218",
+      "texas-example 2013.end: 1849418.1182871314 -> 1850229.418294762",
+      "texas-example 2108.end: 1201403.239689721 -> 1201746.8503080409",
+      "texas-example 2109.end: 1309250.0309590646 -> 1309864.9655550618",
+      "texas-example 2110.end: 1422095.2210673848 -> 1422721.484791196",
+      "texas-example 2111.end: 1539948.4666836015 -> 1540585.587748789",
+      "texas-example 2112.end: 1643035.533525982 -> 1643834.5909103218",
+      "texas-example 2113.end: 1849418.1182871314 -> 1850229.418294762",
+      "texas-example 2203.end: 2174782.062840366 -> 2175741.473908889",
+      "texas-example 2204.end: 2430152.8268083627 -> 2431401.607052053",
+      "texas-example 2206.end: 1376378.0864703993 -> 1378034.9022605242",
+      "texas-example 2207.end: 921636.5628817955 -> 924515.8698975211"
+     ]
+    },
+    "worst_share_of_the_bound": "0.0",
+    "worst_share_of_the_bound_at": "",
+    "moves_outside_the_bound": 0,
+    "statuses_moved": 0,
+    "first_shortfall_ages_moved": 0,
+    "other_values_moved": [],
+    "places_added": 0,
+    "fields_added": [],
+    "moved_before_first_sale": {
+     "count": 0,
+     "each": []
+    },
+    "earlier_shortfalls": {
+     "count": 0,
+     "each": []
+    },
+    "moved_by_plan": {
+     "texas-example": 19
+    },
+    "outcomes_before_sha256": "f026786c1e499e5f8e2753c5d0372e72e78b73865f2e985d246bb1e5d04a526d",
+    "outcomes_after_sha256": "a5728f6884155f614ce89471820365ea93b64e8abcb131f384cf63089e92a3c9",
+    "outcome_digest_moved": true,
+    "values_by_plan": {},
+    "sale_prefix": {
+     "paths": 33,
+     "paths_with_a_yielding_sale": 33,
+     "years_before_the_first_sale": 774,
+     "moved_before_first_sale": {
+      "count": 0,
+      "each": []
+     }
+    }
+   }
   }
  }
 }

@@ -102,18 +102,25 @@ class RecordTests(TestCase):
 class NoMovementTests(TestCase):
     """The engine reproduces the v1.7.0 route on every recorded household path."""
 
-    def test_no_path_changes_its_first_shortfall_age_without_the_v170_arithmetic(self) -> None:
-        """312 paths on the engine as it is: the recorded first shortfall age and count of audited amounts."""
-        paths = 0
+    def test_no_path_changes_its_first_shortfall_age_but_where_stage_s2_names_it(self) -> None:
+        """312 paths on the engine as it is: the recorded first shortfall age, or the one the S2 section names, and the count of audited amounts.
+
+        The precision stages move no first shortfall age. Stage S2 (H2) moves six, each set in
+        its file and named in its section; every other path keeps its recorded age.
+        """
+        paths, named = 0, 0
+        values = precision_moves.stage_values('S2')['price_paths']
         for name, expected in record()['households'].items():
             with self.subTest(household=name):
                 found = measured(name)
                 for label, entry in expected.items():
                     paths += 1
+                    age = values.get(name, {}).get(f'{label}.first_shortfall_age', entry['first_shortfall_age'])
+                    named += age != entry['first_shortfall_age']
                     # The path's own returns start from the plan's account returns, a fact, so its digest moves too.
                     self.assertEqual((found[label]['first_shortfall_age'], found[label]['amounts']),
-                                     (entry['first_shortfall_age'], entry['amounts']), label)
-        self.assertEqual(paths, 312)
+                                     (age, entry['amounts']), label)
+        self.assertEqual((paths, named), (312, 6))
 
     @v170_precision.reapplied()
     def test_every_household_path_is_the_v170_routes_by_hex(self) -> None:

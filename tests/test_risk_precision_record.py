@@ -11,8 +11,8 @@ Invariants:
    record, number for number, by hex. Neither was made from the other: the sections were
    measured before the record was written, and the record is the engine's own output.
 4. The engine in this checkout gives the record with the movement sections of every later
-   stage applied, by hex. Stage S1c, the only later one, moves no base plan, so today it
-   gives the record itself.
+   stage applied, by hex: stage S1c moves no base plan, and stage S2 (H2) moves numbers and
+   sets the values its section names.
 """
 
 from __future__ import annotations
@@ -132,7 +132,8 @@ class RecordTests(TestCase):
                 with self.subTest(population=population, plan=name):
                     expected = record.read(population, name)
                     for stage in later:
-                        expected = moves.shifted(expected, moves.stage_file(stage)[population].get(name, {}))
+                        expected = moves.placed(moves.shifted(expected, moves.stage_file(stage)[population].get(name, {})),
+                                                moves.stage_values(stage).get(population, {}).get(name, {}))
                     self.assertEqual(moved(expected, moves.computed(population, name))[:12], [])
                     COMPARED['engine_plans'] += 1
                     COMPARED['engine_numbers'] += numbers(expected)

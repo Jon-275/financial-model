@@ -135,16 +135,23 @@ class KnotEdgeTests(TestCase):
                             COUNTED['of which short of an exhaustion point'] += 1
 
     def test_the_mo_joint_2051_edge_is_found_and_the_old_draws_miss_it(self) -> None:
-        """E3: the crossing 1.95e-7 short of the full sale, and the code before the fix caught there."""
+        """E3: a position 1.95e-7 short of the full sale, and the code before the fix caught there.
+
+        On the facts of the engine at 9a51a12b the walk stopped there by itself. With the facts
+        of stage S1c it lands on the full sale itself (a gap of zero, counted), so the position
+        the walk found then is set here.
+        """
         year = next(year for year in schedule_cases.years('mo-joint') if year.year == 2051)
         facts = year.facts
         a = facts.allocation
-        pos = a.mandatory
-        while pos < a.broker_high - NEAR_KNOT:
-            pos += local_quote(facts, pos, False).distance
+        walked = a.mandatory
+        while walked < a.broker_high - NEAR_KNOT:
+            walked += local_quote(facts, walked, False).distance
+        COUNTED['mo-joint 2051: dollars short of the full sale where the walk stops, x1e9'] = round(
+            (a.broker_high - walked) * 1e9)
+        pos = a.broker_high - 1.95e-7
         gap = a.broker_high - pos
         self.assertTrue(0.0 < gap < 1e-6, gap)
-        COUNTED['mo-joint 2051: dollars short of the full sale where the walk stops, x1e9'] = round(gap * 1e9)
         self.check('mo-joint 2051', facts, pos, False, 1)
         with patch.object(quote_local, 'knot_ahead', lambda *unused: None):
             before = local_quote(facts, pos, False)

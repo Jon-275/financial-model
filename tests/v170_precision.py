@@ -22,10 +22,16 @@ arithmetic of v1.7.0 (stage S0):
   entered rate, rescaled for the path's inflation by ``price_path`` with the host's power
   function (``v170_price_path``); the engine now prices each path from facts at its own prices.
 
+- the brokerage income rule of v1.7.0 (``h2_undone``): a year taxes the income of the whole
+  opening brokerage value, whatever a sale takes; the engine now taxes what a sale leaves
+  invested (stage S2).
+
 The engine with the oracle reapplied must equal the frozen v1.7.0 record by hex. That is
 what shows each counted movement to be these changes and nothing else.
-``old_route()`` puts back the last item alone: the engine of stage S1b.
-``one_rule_undone()`` puts back the last two: the engine of stage S1a.
+``h2_undone.undone()`` puts back the brokerage rule alone: the engine of stage S1c.
+``old_route()`` puts back the price route alone, and ``one_rule_undone()`` the price route
+and the one rule; with the brokerage rule put back too (``precision_moves.ENGINE``) they are
+the engines of stages S1b and S1a.
 """
 
 from __future__ import annotations
@@ -40,6 +46,7 @@ from math import isfinite
 from typing import Any
 from unittest import mock
 
+import h2_undone
 import v170_price_path
 from risk_engine import annual, facts, market
 from risk_engine.annual import AnnualModel
@@ -209,6 +216,7 @@ def reapplied() -> Iterator[None]:
         (facts, '_year_cells', saved_year_cells), (AnnualModel, '_set_up', saved_set_up),
     )
     with ExitStack() as stack:
+        stack.enter_context(h2_undone.undone())
         stack.enter_context(one_rule_undone())
         for owner, name, replacement in changes:
             stack.enter_context(mock.patch.object(owner, name, replacement))

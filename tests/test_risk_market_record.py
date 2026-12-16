@@ -15,7 +15,8 @@ Invariants:
    this record, number for number, by hex: the 2,000 endings, the 33 stress codes and every
    audited amount of the 312 household price paths. Stage S1c moves no base plan, so the S1b
    record with that section applied is the S1b record (``test_risk_precision_record``).
-5. The engine in this checkout gives the record, by hex on the recording machine. On any
+5. The engine at stage S1c (the engine in this checkout with the brokerage rule before H2 put
+   back, ``precision_moves.ENGINE``) gives the record, by hex on the recording machine. On any
    other machine first shortfall ages, cut years and counts must match and endings must be
    within half a cent, for the 2,000 endings, the 33 stress codes and the 312 household price
    paths; the numbers not compared by hex are counted.
@@ -156,8 +157,9 @@ class MovementTests(TestCase):
         expected = record.read()['price_paths'][baseline.EXAMPLE]
         self.assertEqual(record.path_entries(figures), expected)
         # The record's form is the price-route record's: the same entry from the audited runs themselves.
-        self.assertEqual({label: price_routes.entry(path, returns, inflation)
-                          for label, path, returns, inflation in moves.household_paths(baseline.EXAMPLE)}, expected)
+        with moves.ENGINE[record.STAGE]():
+            self.assertEqual({label: price_routes.entry(path, returns, inflation)
+                              for label, path, returns, inflation in moves.household_paths(baseline.EXAMPLE)}, expected)
         place = next(place for place in figures if place.startswith('entered.') and baseline.is_hex(figures[place])
                      and not place.endswith('.end'))
         planted = record.path_entries(moves.moved_figures(figures, {place: 1}))

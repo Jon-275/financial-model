@@ -7,9 +7,9 @@ households and returns, for each household, what stayed, what moved and in which
 
 Each side is a mapping from household name to ``{'ledger': ..., 'funding': ...}`` in the
 stored form of ``python_baseline.computed``: every number a hex float, so two values are
-equal only when every bit is. Nothing here has a tolerance. ``commit_results`` runs the
-engine of one commit (``BASE_COMMIT``, the engine without the fix), read from git with its
-workbook, in its own process, so ``compare(commit_results(), <this engine>)`` measures the fix.
+equal only when every bit is. Nothing here has a tolerance. ``precision_moves`` compares the
+stage S1c figures (the engine without the fix) with the stage S2 figures through
+``compare`` and files the result in the stage S2 section of ``golden/precision_moves``.
 
 Words used:
 - first sale year: the first year whose brokerage draw (the ledger's taxable withdrawal) is
@@ -30,36 +30,15 @@ Words used:
 
 from __future__ import annotations
 
-import json
-import subprocess
-import sys
-import tarfile
-import tempfile
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from io import BytesIO
-from pathlib import Path
 from typing import Any
 
 from ledger_fields import Field
 from risk_engine import ledger as fields
 
 Entry = Mapping[str, Any]
-
-# The engine without the fix: full-precision facts, before the brokerage transaction (H2-1).
-BASE_COMMIT = '9a51a12b'
-ROOT = Path(__file__).resolve().parent.parent
-_DUMP = (
-    'import json, sys\n'
-    'import python_baseline as baseline, python_baseline_model\n'
-    'out = {}\n'
-    'for household in baseline.households():\n'
-    '    ledger, funding = baseline.computed(python_baseline_model.model(baseline.read(household.name)))\n'
-    '    out[household.name] = {"ledger": ledger, "funding": funding}\n'
-    'json.dump(out, sys.stdout, sort_keys=True)\n'
-)
-
 
 def audited(field: Field) -> str:
     """Return the name a ledger field has in ``year_fields``."""
@@ -278,26 +257,3 @@ def compare(before: Mapping[str, Entry], after: Mapping[str, Entry], households:
     if set(names) - before.keys() or set(names) - after.keys() or (households is None and before.keys() != after.keys()):
         raise ValueError('The two engines must hold the same households.')
     return Report(tuple(movement(name, before[name], after[name]) for name in names))
-
-
-def engine_results(tree: Path) -> dict[str, Entry]:
-    """Run every recorded household on the engine in ``tree`` (its ``tools`` and ``tests``) in a fresh process.
-
-    The result is the stored form of ``python_baseline.computed`` for each household. A fresh
-    process keeps the two engines' modules apart.
-    """
-    path = f'{tree / "tools"}:{tree / "tests"}'
-    done = subprocess.run([sys.executable, '-W', 'ignore', '-c', _DUMP], capture_output=True, text=True, check=True,
-                          cwd=tree, env={'PYTHONPATH': path, 'PATH': '/usr/bin:/bin'})
-    found: dict[str, Entry] = json.loads(done.stdout)
-    return found
-
-
-def commit_results(commit: str = BASE_COMMIT) -> dict[str, Entry]:
-    """Run every recorded household on the engine of one commit of this repository, read from git with its workbook."""
-    archive = subprocess.run(['git', 'archive', '--format=tar', commit, 'tools', 'tests', 'workbook'], cwd=ROOT,
-                             capture_output=True, check=True).stdout
-    with tempfile.TemporaryDirectory() as folder:
-        with tarfile.open(fileobj=BytesIO(archive)) as tar:
-            tar.extractall(folder, filter='data')
-        return engine_results(Path(folder))
