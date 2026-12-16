@@ -1,0 +1,459 @@
+"""Count what each stage of the precision change moves, against the stage before it.
+
+Stages of the engine's arithmetic, each measured against the one before:
+
+- S0: the v1.7.0 engine, held by the frozen records ``golden/python_v170`` and
+  ``golden/older_layout_v170``.
+- S1a: the saved rounding removed. Every fact is computed at full precision.
+- S1b: one rule for each operation. A price index is ``compound(base, n)`` and a total is
+  added left to right.
+
+``golden/precision_moves/`` holds one file a stage (``S1a.json.gz``, ``S1b.json.gz``) and the
+summary ``MOVES.json``. A stage file names every moved number of every base plan: for each
+household of ``python_baseline`` and each plan of ``older_layout_baseline``, the place of
+the number in the plan's ledger or funding results and how far it moved, as a whole count of
+representable doubles (``ordinal``). The previous stage's value moved by that count is the
+new value exactly, so the v1.7.0 record with the stage files applied in order is the
+engine's every figure by hex. The summary holds, for each stage and population, the counts a
+reviewer reads. ``test_risk_precision_moves`` recomputes every count from the files and holds the
+engine to them.
+
+Populations: ``households`` and ``older_plans`` (every ledger and funding number of the base
+plan), and ``release_endings`` (the Example plan's 2,000 market endings on the release
+route). The v1.7.0 record holds a digest of the endings, not the endings, so their stage S0
+values are those of the engine with the v1.7.0 arithmetic put back
+(``v170_precision.reapplied``), which must give the recorded digest. Endings pass through
+the host's power function and exponential, so they are measured on the recording machine
+only, and the summary says which machine that is.
+
+What a stage of the precision change may move: the last digits of a number. What it may not:
+a text value, a status, a first shortfall age, a failing trial or the cent-level outcome
+digest. ``Counts.defects`` counts those, and a stage with any is refused. Each move must
+also be within the bound ``BOUND * year * largest``, where ``year`` is the plan year counted
+from one and ``largest`` is the plan's largest audited amount up to that year: fifteen
+digits is at most five parts in 10**15 of a fact, and one fact of each kind enters a year.
+
+Displayed values: a cent flip is a number whose value to two decimals changes, a dollar flip
+one whose value to no decimals changes, both rounded half away from zero on the shortest
+decimal text of the double, as a spreadsheet displays it. Every flip is named, and so is
+every number that moves to or from zero or changes sign.
+
+Write a stage once, from the engine in this checkout, with no LibreOffice:
+
+    PYTHONPATH=tools:tests python tests/precision_moves.py --write S1a
+
+A stage file that exists is never overwritten.
+"""
+
+from __future__ import annotations
+
+import gzip
+import json
+import re
+import struct
+from argparse import ArgumentParser
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
+from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
+from functools import cache
+from hashlib import sha256
+from pathlib import Path
+from typing import Any
+
+import older_layout_baseline as older
+import python_baseline as baseline
+import python_baseline_model
+import saved_ledger
+import v170_precision
+from risk_engine.annual import PathResult
+from risk_engine.facts import assumptions
+from risk_engine.market import PathSpec, path_model, path_specs, plan_ages, run_path
+from risk_engine.native_annual import NativeAnnualModel
+
+FOLDER = Path(__file__).resolve().parent / 'golden' / 'precision_moves'
+SUMMARY = FOLDER / 'MOVES.json'
+SCHEMA = 1
+STAGES = ('S1a',)
+RECORDED = ('households', 'older_plans')
+ENDINGS = 'release_endings'
+BOUND = 5e-15
+HALF_CENT = 0.005
+DOLLAR = 1.0
+# The moves a reviewer reads one by one: each is stored with its place and both values.
+NAMED = ('cent_flips', 'dollar_flips', 'zero_to_nonzero', 'nonzero_to_zero', 'sign_changes')
+YEAR = re.compile(r'^(?:ledger\.years|funding)\[(\d+)\]')
+WHAT = {
+    'S1a': 'The saved rounding of v1.7.0 is removed: every fact is computed at full precision.',
+    'S1b': 'One rule for each operation: a price index is compound(base, n) and a total is added left to right.',
+}
+Parts = dict[str, Any]
+Shifts = dict[str, int]
+Stage = Callable[[], AbstractContextManager[None]]
+# The engine in this checkout is the last stage. An earlier stage is this engine with the later changes put back.
+ENGINE: dict[str, Stage] = {'S0': v170_precision.reapplied, 'S1a': nullcontext}
+
+
+def ordinal(value: float) -> int:
+    """Number the doubles in order: 0 for zero, -1 for minus zero, one apart for neighbours."""
+    bits: int = struct.unpack('<Q', struct.pack('<d', value))[0]
+    return bits if bits < 1 << 63 else -(bits - (1 << 63)) - 1
+
+
+def from_ordinal(number: int) -> float:
+    """Return the double an ordinal names."""
+    bits = number if number >= 0 else (-number - 1) + (1 << 63)
+    found: float = struct.unpack('<d', struct.pack('<Q', bits))[0]
+    return found
+
+
+def displayed(value: float, places: int) -> Decimal:
+    """Round a double as a spreadsheet displays it: half away from zero on its shortest decimal text."""
+    return Decimal(repr(value)).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+
+
+def flat(stored: Any, where: str = '') -> Iterator[tuple[str, Any]]:
+    """Yield each leaf of a stored structure with its place, in the form the gate names a difference."""
+    if isinstance(stored, Mapping):
+        for key in sorted(stored):
+            yield from flat(stored[key], f'{where}.{key}')
+    elif isinstance(stored, list):
+        for position, item in enumerate(stored):
+            yield from flat(item, f'{where}[{position}]')
+    else:
+        yield where.lstrip('.'), stored
+
+
+def shifted(stored: Any, shifts: Mapping[str, int], where: str = '') -> Any:
+    """Return a stored structure with each named number moved by its count of doubles."""
+    if isinstance(stored, Mapping):
+        return {key: shifted(item, shifts, f'{where}.{key}') for key, item in stored.items()}
+    if isinstance(stored, list):
+        return [shifted(item, shifts, f'{where}[{position}]') for position, item in enumerate(stored)]
+    place = where.lstrip('.')
+    if place not in shifts:
+        return stored
+    if not baseline.is_hex(stored):
+        raise ValueError(f'{place} is not a number and cannot be moved.')
+    return from_ordinal(ordinal(float.fromhex(stored)) + shifts[place]).hex()
+
+
+def parts(record: Mapping[str, Any]) -> Parts:
+    """Return the two compared parts of a plan's record: the ledger and the funding results."""
+    return {'ledger': record['ledger'], 'funding': record['funding']}
+
+
+@dataclass
+class Counts:
+    """What one population moved in one stage, as the summary holds it."""
+
+    plans: int = 0
+    plans_with_a_move: int = 0
+    amounts: int = 0
+    moved: int = 0
+    largest_move: float = 0.0
+    largest_move_at: str = ''
+    largest_relative_move_of_a_dollar_or_more: float = 0.0
+    largest_relative_move_at: str = ''
+    moved_amounts_under_a_dollar: int = 0
+    moves_of_half_a_cent_or_more: int = 0
+    zero_to_nonzero: list[str] = field(default_factory=list)
+    nonzero_to_zero: list[str] = field(default_factory=list)
+    largest_amount_crossing_zero: float = 0.0
+    sign_changes: list[str] = field(default_factory=list)
+    cent_flips: list[str] = field(default_factory=list)
+    dollar_flips: list[str] = field(default_factory=list)
+    worst_share_of_the_bound: float = 0.0
+    worst_share_of_the_bound_at: str = ''
+    moves_outside_the_bound: int = 0
+    statuses_moved: int = 0
+    first_shortfall_ages_moved: int = 0
+    other_values_moved: list[str] = field(default_factory=list)
+
+    def stored(self) -> dict[str, Any]:
+        """Return the counts in the summary's form: each number by its decimal text, each flip and crossing named."""
+        found: dict[str, Any] = {}
+        for name, value in vars(self).items():
+            found[name] = repr(value) if isinstance(value, float) else value
+        for name in NAMED:
+            found[name] = {'count': len(getattr(self, name)), 'each': getattr(self, name)}
+        return found
+
+    def defects(self) -> int:
+        """Count what a precision stage may not move, and each move outside the bound."""
+        return (self.statuses_moved + self.first_shortfall_ages_moved + len(self.other_values_moved)
+                + self.moves_outside_the_bound)
+
+    def move(self, place: str, old: float, new: float, bound: float) -> None:
+        """Count one moved number."""
+        size, larger = abs(new - old), max(abs(old), abs(new))
+        self.moved += 1
+        if size > self.largest_move:
+            self.largest_move, self.largest_move_at = size, place
+        if larger < DOLLAR:
+            self.moved_amounts_under_a_dollar += 1
+        elif size / larger > self.largest_relative_move_of_a_dollar_or_more:
+            self.largest_relative_move_of_a_dollar_or_more, self.largest_relative_move_at = size / larger, place
+        self.moves_of_half_a_cent_or_more += size >= HALF_CENT
+        named = f'{place}: {old!r} -> {new!r}'
+        if old == 0 or new == 0:
+            (self.zero_to_nonzero if old == 0 else self.nonzero_to_zero).append(named)
+            self.largest_amount_crossing_zero = max(self.largest_amount_crossing_zero, larger)
+        elif (old < 0) != (new < 0):
+            self.sign_changes.append(named)
+        for places, flips in ((2, self.cent_flips), (0, self.dollar_flips)):
+            if displayed(old, places) != displayed(new, places):
+                flips.append(named)
+        share = size / bound if bound else float('inf')
+        if share > self.worst_share_of_the_bound:
+            self.worst_share_of_the_bound, self.worst_share_of_the_bound_at = share, place
+        self.moves_outside_the_bound += share > 1
+
+
+def largest_to_date(ledger: Mapping[str, Any]) -> list[float]:
+    """Return, for each plan year, the largest audited amount of the plan up to and including that year."""
+    found, largest = [], 0.0
+    for year in ledger['years']:
+        for cells in year['audit'].values():
+            for value in cells.values():
+                if baseline.is_hex(value):
+                    largest = max(largest, abs(float.fromhex(value)))
+        found.append(largest)
+    return found
+
+
+def compare(name: str, old: Parts, new: Parts, counts: Counts) -> Shifts:
+    """Count every difference between two stages of one plan and return each moved number's shift."""
+    before, after = dict(flat(old)), dict(flat(new))
+    largest = largest_to_date(old['ledger'])
+    shifts: Shifts = {}
+    counts.plans += 1
+    for place in sorted(before.keys() | after.keys()):
+        was, now = before.get(place, '<absent>'), after.get(place, '<absent>')
+        if baseline.is_hex(was):
+            counts.amounts += 1
+        if was == now:
+            continue
+        if not (baseline.is_hex(was) and baseline.is_hex(now)):
+            if place.endswith('.status'):
+                counts.statuses_moved += 1
+            elif place == 'ledger.first_failure_age':
+                counts.first_shortfall_ages_moved += 1
+            counts.other_values_moved.append(f'{name} {place}: {was!r} -> {now!r}')
+            continue
+        year = YEAR.match(place)
+        position = int(year.group(1)) if year else len(largest) - 1
+        a, b = float.fromhex(was), float.fromhex(now)
+        counts.move(f'{name} {place}', a, b, BOUND * (position + 1) * largest[position])
+        shifts[place] = ordinal(b) - ordinal(a)
+    counts.plans_with_a_move += bool(shifts)
+    return shifts
+
+
+def names(population: str) -> tuple[str, ...]:
+    """Return the plans of a recorded population, in recording order."""
+    if population == 'households':
+        return tuple(household.name for household in baseline.households())
+    return tuple(older.PLANS)
+
+
+@cache
+def recorded(population: str, name: str) -> Parts:
+    """Read one plan's stage S0 figures from its frozen v1.7.0 record."""
+    return parts(baseline.read(name) if population == 'households' else baseline.read(name, older.GOLDEN))
+
+
+def stage_path(stage: str) -> Path:
+    """Return the file of one stage's moves."""
+    return FOLDER / f'{stage}.json.gz'
+
+
+@cache
+def stage_file(stage: str) -> dict[str, dict[str, Shifts]]:
+    """Read one stage's moves: by population and plan, each moved place and its shift."""
+    with gzip.open(stage_path(stage), 'rt', encoding='utf-8') as stream:
+        found: dict[str, dict[str, Shifts]] = json.load(stream)
+    return found
+
+
+@cache
+def at_stage(population: str, name: str, stage: str) -> Parts:
+    """Return one plan's figures at a stage: the v1.7.0 record with each stage's moves applied in order."""
+    found = recorded(population, name)
+    if stage == 'S0':
+        return found
+    for step in STAGES[:STAGES.index(stage) + 1]:
+        moved: Parts = shifted(found, stage_file(step)[population].get(name, {}))
+        found = moved
+    return found
+
+
+def computed(population: str, name: str) -> Parts:
+    """Run one plan's base plan on the engine as it is now and return its figures in stored form."""
+    if population == 'households':
+        model = python_baseline_model.model(baseline.read(name))
+    else:
+        model = NativeAnnualModel(saved_ledger.scenario(baseline.read(name, older.GOLDEN)))
+    ledger, funding = baseline.computed(model)
+    return {'ledger': ledger, 'funding': funding}
+
+
+def previous(stage: str) -> str:
+    """Name the stage a stage is measured against."""
+    return ('S0', *STAGES)[STAGES.index(stage)]
+
+
+def counted(stage: str, population: str) -> tuple[Counts, dict[str, Shifts]]:
+    """Recount one stage of one population from the files alone: no engine runs."""
+    counts, moves = Counts(), {}
+    for name in names(population):
+        shifts = compare(name, at_stage(population, name, previous(stage)), at_stage(population, name, stage), counts)
+        if shifts:
+            moves[name] = shifts
+    return counts, moves
+
+
+@dataclass(frozen=True)
+class Ending:
+    """One market path's outcome, with what its bound needs."""
+
+    policy: str
+    trial: int
+    first_shortfall_age: int | None
+    real_end: float
+    years: int
+    largest: float
+
+
+def endings() -> Iterator[tuple[str, int, PathResult]]:
+    """Run the Example's 2,000 paired paths on the release route, on the engine as it is now."""
+    record = baseline.read(baseline.EXAMPLE)
+    inputs = saved_ledger.plan_inputs(record)
+    settings = record['risk_settings']
+    if (inputs.risk.pairs, inputs.risk.seed, inputs.risk.volatility.hex()) != (
+            settings['pairs'], settings['seed'], settings['volatility']) or inputs.risk.vary_inflation:
+        raise ValueError('The Example\'s entered run settings are not the recorded ones.')
+    ages = plan_ages(inputs)
+    base = path_model(inputs, PathSpec(0, (), (float(inputs.values[14]),) * len(ages), ages[-1], 0.0, False))
+    planned = base.planned_openings(base.run(base.baseline_returns))
+    specs = tuple(path_specs(inputs, assumptions(inputs), pairs=inputs.risk.pairs))
+    for trial in range(1, inputs.risk.pairs + 1):
+        yield 'fixed', trial, run_path(inputs, specs[trial - 1], None)
+        yield 'flexible', trial, run_path(inputs, specs[inputs.risk.pairs + trial - 1], planned)
+
+
+def endings_at(stage: str) -> tuple[Ending, ...]:
+    """Return the 2,000 endings at a stage: the engine with every later stage's change put back."""
+    with ENGINE[stage]():
+        v170_precision.forget_priced_plans()
+        found = tuple(Ending(policy, trial, path.first_failure_age, path.ending_balance_real, len(path.years),
+                             max([abs(path.opening_balance), *(abs(year.nominal_balance) for year in path.years)]))
+                      for policy, trial, path in endings())
+    return found
+
+
+def endings_digests(found: Sequence[Ending]) -> dict[str, Any]:
+    """Digest endings by hex, as the v1.7.0 record does, and to the cent, as the outcome digest does."""
+    by_hex, to_the_cent = sha256(), sha256()
+    failed = {'fixed': 0, 'flexible': 0}
+    for ending in found:
+        by_hex.update(f'{ending.policy}:{ending.trial}:{ending.first_shortfall_age}:{ending.real_end.hex()}\n'.encode())
+        to_the_cent.update(f'{ending.policy}:{ending.trial}:{ending.first_shortfall_age}:{ending.real_end:.2f}\n'.encode())
+        failed[ending.policy] += ending.first_shortfall_age is not None
+    return {'endings_sha256': by_hex.hexdigest(), 'outcomes_sha256': to_the_cent.hexdigest(),
+            'fixed_failed': failed['fixed'], 'flexible_failed': failed['flexible']}
+
+
+def endings_counted(old: Sequence[Ending], new: Sequence[Ending]) -> dict[str, Any]:
+    """Count what a stage moved in the 2,000 endings, and say whether any outcome moved."""
+    counts = Counts(plans=1)
+    failing = 0
+    for was, now in zip(old, new, strict=True):
+        place = f'{was.policy}:{was.trial}'
+        counts.amounts += 1
+        if (was.policy, was.trial) != (now.policy, now.trial):
+            raise ValueError('The endings of two stages are not the same paths.')
+        if was.first_shortfall_age != now.first_shortfall_age:
+            counts.first_shortfall_ages_moved += 1
+            failing += (was.first_shortfall_age is None) != (now.first_shortfall_age is None)
+        if was.real_end.hex() != now.real_end.hex():
+            counts.move(place, was.real_end, now.real_end, BOUND * was.years * was.largest)
+    counts.plans_with_a_move = int(counts.moved > 0)
+    before, after = endings_digests(old), endings_digests(new)
+    return {'machine': baseline.machine(), **counts.stored(), 'failing_trials_moved': failing,
+            'outcome_digest_moved': before['outcomes_sha256'] != after['outcomes_sha256'],
+            'before': before, 'after': after}
+
+
+def summary() -> dict[str, Any]:
+    """Read the summary."""
+    found: dict[str, Any] = json.loads(SUMMARY.read_text())
+    return found
+
+
+def file_digest(path: Path) -> str:
+    """Hash a file."""
+    return sha256(path.read_bytes()).hexdigest()
+
+
+def section(stage: str) -> dict[str, Any]:
+    """Describe one stage from its file: what it is, what it is measured against and each population's counts."""
+    found: dict[str, Any] = {'what': WHAT[stage], 'against': previous(stage), 'file': stage_path(stage).name,
+                             'file_sha256': file_digest(stage_path(stage))}
+    for population in RECORDED:
+        counts, moves = counted(stage, population)
+        found[population] = {**counts.stored(), 'moved_by_plan': {name: len(shifts) for name, shifts in moves.items()}}
+    return found
+
+
+def write(stage: str) -> None:
+    """Measure a stage on the engine in this checkout and write its file and its section of the summary."""
+    if stage != STAGES[-1]:
+        raise SystemExit(f'Only the last stage, {STAGES[-1]}, is the engine in this checkout.')
+    target = stage_path(stage)
+    if target.exists():
+        raise SystemExit(f'{target.name} exists. Delete it in a reviewed change before measuring again.')
+    moves: dict[str, dict[str, Shifts]] = {}
+    for population in RECORDED:
+        moves[population] = {}
+        for name in names(population):
+            counts = Counts()
+            shifts = compare(name, at_stage(population, name, previous(stage)), computed(population, name), counts)
+            if counts.defects():
+                raise SystemExit(f'{stage} moves what a precision stage may not, or moves outside the bound: '
+                                 f'{counts.other_values_moved[:3]} {counts.worst_share_of_the_bound_at}')
+            if shifts:
+                moves[population][name] = shifts
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(moves, sort_keys=True, separators=(',', ':')).encode()
+    with target.open('xb') as raw, gzip.GzipFile(fileobj=raw, mode='wb', mtime=0, compresslevel=9) as stream:
+        stream.write(payload)
+    stage_file.cache_clear()
+    at_stage.cache_clear()
+    found = section(stage)
+    found[ENDINGS] = endings_counted(endings_at(previous(stage)), endings_at(stage))
+    stored = summary() if SUMMARY.exists() else {'schema': SCHEMA, 'bound': repr(BOUND), 'stages': {}}
+    stored['stages'][stage] = found
+    SUMMARY.write_text(json.dumps(stored, indent=1) + '\n')
+
+
+def main() -> None:
+    """Print each stage's counts, or with ``--write`` measure the last stage once."""
+    parser = ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--write', metavar='STAGE', help='measure this stage on the engine in this checkout')
+    arguments = parser.parse_args()
+    if arguments.write:
+        write(arguments.write)
+    for stage, found in summary()['stages'].items():
+        for population in (*RECORDED, ENDINGS):
+            counts = found[population]
+            print(f'{stage} {population}: {counts["moved"]} of {counts["amounts"]} amounts moved in '
+                  f'{counts["plans_with_a_move"]} of {counts["plans"]} plans; largest {counts["largest_move"]}; '
+                  f'cent flips {counts["cent_flips"]["count"]}, dollar flips {counts["dollar_flips"]["count"]}; '
+                  f'zero to nonzero {counts["zero_to_nonzero"]["count"]}, nonzero to zero '
+                  f'{counts["nonzero_to_zero"]["count"]}, sign changes {counts["sign_changes"]["count"]}; half a cent or more {counts["moves_of_half_a_cent_or_more"]}; '
+                  f'worst share of the bound {counts["worst_share_of_the_bound"]}')
+
+
+if __name__ == '__main__':
+    main()

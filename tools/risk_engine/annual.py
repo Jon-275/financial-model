@@ -16,7 +16,7 @@ from state_policy import FLORIDA_POLICY
 from .annual_payroll import AnnualPay
 from .cash_precision import decimal_sum, owned_cash_tape
 from .facts import (
-    OpeningFacts, PlanFacts, YearFacts, input_rows, law_cells, plan_facts, saved_budget_by_tier, scenario_inputs,
+    OpeningFacts, PlanFacts, YearFacts, input_rows, law_cells, plan_facts, scenario_inputs,
 )
 from .funding import FundingInputs, solve_funding
 from .funding_domain import Money
@@ -214,7 +214,7 @@ class AnnualModel:
         The policy step binds each year's tax quote through ``TaxTables.for_year`` and turns
         the year's facts into a ``Period``. ``run`` and its results are the same as for a
         model built from a loaded scenario. The tax table and the calculated ``Inputs`` rows
-        are computed from ``inputs`` at saved precision; the inflation rate the policy step
+        are computed from ``inputs`` at full precision; the inflation rate the policy step
         dates published tax amounts with is each year's ``dating_rate``.
         """
         model = cls.__new__(cls)
@@ -253,38 +253,11 @@ class AnnualModel:
         self._opening = facts.opening
         self._bind(tuple(self._period_of(year) for year in facts.years),
                    {year.year: (year.primary_wages, year.spouse_wages) for year in facts.years}, confirmed_payroll)
-        tiers = {year.year: costs for year in facts.years if (costs := saved_budget_by_tier(inputs, year)) is not None}
-        if tiers and scenario.brokerage_ownership is None:
-            self._settle_saved_budgets(tiers)
 
     @property
     def opening_facts(self) -> OpeningFacts:
         """Return the balances and carried amounts the plan opens with."""
         return self._opening
-
-    def _settle_saved_budgets(self, tiers: Mapping[int, tuple[tuple[float, float], ...]]) -> None:
-        """Give each simple-budget year the healthcare cost v1.7.0 read, on every market path.
-
-        The saved budget cell included the year's Medicare surcharge and the engine subtracted
-        the saved surcharge again, so the cost's last bits follow the surcharge tier of the
-        saved plan: the plan on its base returns. That tier comes from running the plan here,
-        again until it no longer changes. This goes when ``saved_precision`` goes.
-        """
-        for _ in range(4):
-            state, periods = self._opening_state(), []
-            for position, (period, rates) in enumerate(zip(self.periods, self.baseline_returns), 1):
-                if position == self.sepp_start:
-                    state.sepp_balance = state.traditional
-                costs = tiers.get(period.sheet.year)
-                if costs is not None:
-                    cost = costs[self._legacy_tier(state, period)][0]
-                    period = replace(period, medical=cost, qualified_medical=cost)
-                periods.append(period)
-                self._advance(state, period, rates, 0, False)
-            if tuple(periods) == self.periods:
-                return
-            self.periods = tuple(periods)
-        raise ValueError('The saved healthcare budget did not settle on one surcharge tier a year.')
 
     def _period_of(self, year: YearFacts) -> 'Period':
         """Bind one year's tax quote and payroll taxes to its facts."""

@@ -3,8 +3,11 @@
 The oracle is the v1.7.0 route: ``price_path`` on the cells a v1.7.0 workbook saved
 (``saved_ledger.SavedModel``) and the unchanged generator. Its values were recorded by hex
 from the unchanged v1.7.0 code. ``run_path`` prices each path with the same ``price_path``
-over facts computed from the entered inputs, and must give the same values by hex: no market
-figure moves. No test starts LibreOffice.
+over facts computed from the entered inputs. Those facts are at full precision and a saved
+cell held 15 digits, so ``RunPathTests`` compares with the v1.7.0 values by hex with the
+v1.7.0 arithmetic put back (``v170_precision.reapplied``). Without it each stress must keep
+its first shortfall age and its cut years; its last digits are not held here, and the market
+routes get their own record once ``price_path`` is deleted. No test starts LibreOffice.
 
 Stresses 2203, 2204 and 2205 run to ages 100 and 105. The v1.7.0 route priced them on a
 second workbook recalculated to age 105, so their recorded values are those the v1.7.0
@@ -28,6 +31,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import python_baseline
+import v170_precision
 import python_baseline_model
 import saved_ledger
 from baseline_diff import ROOT, TEXAS_FILE
@@ -482,8 +486,31 @@ class CalendarTests(TestCase):
                 self.assertNotIn('sixty', str(refused.exception))
 
 
+class WholeOutcomeTests(TestCase):
+    """Without the v1.7.0 arithmetic a stress still ends in the same year and cuts in as many."""
+
+    def test_no_stress_changes_its_first_shortfall_age_or_cut_years(self) -> None:
+        """All 33 codes on the engine as it is: the v1.7.0 first shortfall age and count of cut years."""
+        inputs = entered()
+        planned_openings.cache_clear()
+        self.addCleanup(planned_openings.cache_clear)
+        compared = 0
+        for spec in example_specs()[2000:]:
+            with self.subTest(code=spec.code):
+                found = outcome(run_path(inputs, spec, planned_openings() if spec.flexible else None))
+                self.assertEqual((found[0], found[2]), (pinned(spec.code)[0], pinned(spec.code)[2]))
+                compared += 1
+        self.assertEqual(compared, 33)
+
+
 class RunPathTests(TestCase):
     """``run_path`` prices a path's own inflation and last age as v1.7.0 did, and applies its policy and nothing else."""
+
+    def setUp(self) -> None:
+        """Compare with v1.7.0 values with the v1.7.0 arithmetic put back, on plans built under it."""
+        planned_openings.cache_clear()
+        self.enterContext(v170_precision.reapplied())
+        self.addCleanup(planned_openings.cache_clear)
 
     def same(self, measured: tuple[int | None, str, int], expected: tuple[int | None, str, int]) -> bool:
         """Require a v1.7.0 outcome: by hex on the recording machine, to the cent on any other.

@@ -4,12 +4,18 @@ Every household's inputs are read from the tracked workbook's formula view with 
 entered values laid over it. The tracked file was never recalculated for those values: its
 own calculated cells are the Example plan's. The comparison is by hex, for every cell the
 v1.7.0 engine read, for all 52 households of the frozen record.
+
+A saved cell holds 15 significant digits and the engine computes at full precision, so each
+comparison with a saved cell or with the v1.7.0 record runs with the v1.7.0 arithmetic put
+back (``v170_precision.reapplied``): the engine's value, rounded as its cell was saved, is
+the cell. ``test_risk_precision_moves`` counts what the engine gives without it.
 """
 
 from __future__ import annotations
 
 import json
 from collections import Counter
+from contextlib import nullcontext
 from dataclasses import fields, replace
 from functools import cache
 from pathlib import Path
@@ -19,6 +25,7 @@ from unittest import TestCase, mock
 import python_baseline as baseline
 import saved_ledger
 import test_python_baseline as gate
+import v170_precision
 from risk_engine import facts
 from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.plan_inputs import PlanInputs
@@ -40,14 +47,16 @@ def inputs_of(name: str) -> PlanInputs:
 
 
 @cache
-def model_of(name: str) -> NativeAnnualModel:
-    """Build one household's model from computed facts."""
+def saved_model_of(name: str) -> NativeAnnualModel:
+    """Build one household's model with the v1.7.0 arithmetic put back: its facts are the saved cells."""
     inputs = inputs_of(name)
-    return NativeAnnualModel.from_facts(inputs, facts.plan_facts(inputs))
+    with v170_precision.reapplied():
+        return NativeAnnualModel.from_facts(inputs, facts.plan_facts(inputs))
 
 
+@v170_precision.reapplied()
 def reconcile(name: str) -> tuple[Counter[str], list[str]]:
-    """Compare every saved cell of one household with its computed value; count by field, name each mismatch."""
+    """Compare every saved cell of one household with its computed value, rounded as saved; count by field, name each mismatch."""
     stored, inputs = record(name), inputs_of(name)
     counts: Counter[str] = Counter()
     wrong: list[str] = []
@@ -78,11 +87,11 @@ def reconcile(name: str) -> tuple[Counter[str], list[str]]:
     if simple_budget:
         surcharge, budget = (stored['facts']['years']['Healthcare'][column] for column in 'LP')
         plan = facts.plan_facts(inputs)
-        periods = model_of(name).periods
+        periods = saved_model_of(name).periods
         for position, year in enumerate(plan.years):
             # The budget cell held the surcharge, a result of the year's income two years back.
             saved_l, saved_p = float(baseline.uncell(surcharge[position])), float(baseline.uncell(budget[position]))
-            tiers = facts.saved_budget_by_tier(inputs, year)
+            tiers = v170_precision.saved_budget_by_tier(inputs, year)
             used = saved_p - saved_l
             if tiers is None:
                 compare('Healthcare!L (simple budget, no surcharge)', f'Healthcare!L year {position + 1}', 0.0, saved_l)
@@ -138,7 +147,8 @@ class ReconciliationTests(TestCase):
 
     def test_a_fact_without_its_saved_rounding_is_caught(self) -> None:
         """Computing at full precision moves cells in the last place, and the comparison names them."""
-        with mock.patch.object(facts, 'saved_precision', float):
+        saved_model_of('audit-age-67')
+        with mock.patch.object(v170_precision, 'saved_precision', float):
             _, wrong = reconcile('audit-age-67')
         self.assertTrue(wrong)
 
@@ -157,20 +167,20 @@ class ReconciliationTests(TestCase):
 
 
 class LedgerTests(TestCase):
-    """A model built from computed facts prices the plan as the model built from saved cells did."""
+    """A model built from computed facts, rounded as saved, prices the plan as the model built from saved cells did."""
 
     def test_the_ledger_and_funding_of_the_52_households_are_reproduced_by_hex(self) -> None:
-        """The recorded ledger, results and funding traces come back from facts alone."""
+        """The recorded ledger, results and funding traces come back from facts alone, rounded as saved."""
         for household in baseline.households():
             stored = record(household.name)
-            ledger, funding = baseline.computed(model_of(household.name))
+            ledger, funding = baseline.computed(saved_model_of(household.name))
             found = gate.differences(stored['ledger'], ledger, 'ledger') + gate.differences(stored['funding'], funding, 'funding')
             self.assertEqual(found, [], household.name)
 
     def test_the_2000_market_endings_of_the_example_are_reproduced(self) -> None:
         """The Example plan's market trials end where the record says, on a model built from facts."""
         stored = record(baseline.EXAMPLE)
-        found = baseline.market(model_of(baseline.EXAMPLE), stored['risk_settings'])
+        found = baseline.market(saved_model_of(baseline.EXAMPLE), stored['risk_settings'])
         self.assertEqual((found['endings'], found['fixed_failed'], found['flexible_failed']), (2000, 4, 1))
         if baseline.machine() != stored['market']['machine']:
             self.skipTest(f'2000 market endings not compared by hex: they were recorded on {stored["market"]["machine"]} '
@@ -181,8 +191,9 @@ class LedgerTests(TestCase):
     def test_the_periods_equal_the_saved_cell_periods(self) -> None:
         """Each year's period is the one the v1.7.0 model built, field by field, but for the saved row itself."""
         for name in ('ca-joint', 'audit-age-67', 'x-ca-single-high-conv'):
-            old, new = saved_ledger.model(record(name)), model_of(name)
-            years = facts.plan_facts(inputs_of(name)).years
+            old, new = saved_ledger.model(record(name)), saved_model_of(name)
+            with v170_precision.reapplied():
+                years = facts.plan_facts(inputs_of(name)).years
             self.assertEqual(len(old.periods), len(new.periods))
             for before, after, year in zip(old.periods, new.periods, years, strict=True):
                 for field in fields(before):
@@ -231,15 +242,19 @@ class FactTests(TestCase):
             self.assertEqual((year.year, year.age, year.working), (base.year, base.age, base.working))
             self.assertAlmostEqual(year.cpi / index, 1, places=12)
 
-    def test_only_the_entered_rate_is_rounded_as_a_saved_cell(self) -> None:
-        """v1.7.0 had saved cells at the entered rate only: on another path no year is rounded."""
+    def test_the_oracle_rounds_only_the_entered_rate_as_a_saved_cell(self) -> None:
+        """v1.7.0 had saved cells at the entered rate only: on another path the oracle rounds no year."""
         count = len(self.plan.years)
         for path in ((.04,) * count, tuple(0.02 + 0.01 * (position % 3) for position in range(count))):
-            self.assertEqual(facts.saved_rows(self.inputs, path), facts.saved_rows(self.inputs, path, as_saved=False))
-            rounded, exact = (facts.plan_facts(self.inputs, path, as_saved=choice).years for choice in (True, False))
+            with v170_precision.reapplied():
+                rows, rounded = facts.saved_rows(self.inputs, path), facts.plan_facts(self.inputs, path).years
+            self.assertEqual(rows[1], facts.saved_rows(self.inputs, path)[1])
+            exact = facts.plan_facts(self.inputs, path).years
             self.assertEqual([(year.cpi, year.wages, year.core_spending, year.medical) for year in rounded],
                              [(year.cpi, year.wages, year.core_spending, year.medical) for year in exact])
-        self.assertNotEqual(facts.saved_rows(self.inputs), facts.saved_rows(self.inputs, as_saved=False))
+        with v170_precision.reapplied():
+            rows = facts.saved_rows(self.inputs)
+        self.assertNotEqual(rows, facts.saved_rows(self.inputs))
 
     def test_an_opening_roth_balance_goes_where_its_type_says_and_nowhere_otherwise(self) -> None:
         """Type 1 is a Roth IRA with its contribution basis, type 2 a workplace Roth; any other type is zero, as in the workbook."""
@@ -267,18 +282,21 @@ class FactTests(TestCase):
     def test_spending_and_pay_add_up(self) -> None:
         """Fixed and flexible spending make core spending; the two people's pay makes household pay."""
         for name in ('ca-joint', 'audit-age-67', baseline.EXAMPLE):
-            for unrounded in (False, True):
-                for year in facts.plan_facts(inputs_of(name), as_saved=not unrounded).years:
+            for arithmetic in (nullcontext, v170_precision.reapplied):
+                with arithmetic():
+                    years = facts.plan_facts(inputs_of(name)).years
+                for year in years:
                     self.assertEqual(year.fixed_spending + year.flexible_base, year.core_spending)
                     self.assertGreaterEqual(year.flexible_base, 0)
                     self.assertAlmostEqual(year.primary_wages + year.spouse_wages, year.wages, places=6)
                     self.assertEqual(year.owner_age, (year.age, year.spouse_age)[int(inputs_of(name).values[97] or 1) - 1])
 
-    def test_unrounded_facts_differ_from_saved_ones_only_in_the_last_digits(self) -> None:
+    def test_facts_differ_from_saved_ones_only_in_the_last_digits(self) -> None:
         """Without the saved rounding every amount stays within one part in 10**13, and some move."""
         moved = 0
-        full = facts.plan_facts(self.inputs, as_saved=False)
-        for saved, exact in zip(self.plan.years, full.years):
+        with v170_precision.reapplied():
+            as_saved = facts.plan_facts(self.inputs)
+        for saved, exact in zip(as_saved.years, self.plan.years):
             for field in fields(saved):
                 before, after = getattr(saved, field.name), getattr(exact, field.name)
                 if isinstance(before, float) and before != after:
@@ -297,11 +315,13 @@ class FactTests(TestCase):
         """A simple-budget year's healthcare cost carries no Medicare surcharge: the model adds it."""
         name = 'audit-age-67'
         inputs = inputs_of(name)
-        plan = facts.plan_facts(inputs)
-        tiered = [year for year in plan.years if facts.saved_budget_by_tier(inputs, year) is not None]
+        with v170_precision.reapplied():
+            plan = facts.plan_facts(inputs)
+        tiered = [year for year in plan.years if v170_precision.saved_budget_by_tier(inputs, year) is not None]
         self.assertTrue(tiered)
+        self.assertEqual(v170_precision.tiers_of(inputs, facts.plan_facts(inputs).years), {})
         for year in tiered:
-            costs = facts.saved_budget_by_tier(inputs, year)
+            costs = v170_precision.saved_budget_by_tier(inputs, year)
             assert costs is not None
             self.assertEqual(len(costs), 6)
             self.assertEqual(costs[0][1], 0)

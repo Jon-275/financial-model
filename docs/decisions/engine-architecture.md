@@ -810,6 +810,7 @@ This finding comes from the verification design for checkpoint CP2. It was measu
 - Every calculated cell that the v1.7 Python engine reads from the workbook is a 15-significant-digit number. About 25,000 values were checked.
 - The v1.8 engine recomputes those facts from raw inputs, in full precision. That moves results in their last bits. The Texas Example's real ending balance moves from `0x1.ddcb771852090p+20` to a value ending `084p+20`. Of the 2,000 market ending balances, 1,986 move, by at most 3.2e-8 dollars.
 - No cent moves. No failing trial moves. The outcomes digest does not move.
+- Later, with the removal in the repository (stage S1a, counted in `tests/golden/precision_moves/MOVES.json`): amounts that sat exactly on half a cent or half a dollar do display a different cent or dollar, and each is named there. No status, first shortfall age, failing trial or outcomes digest moves.
 
 What follows for CP2, which lands as three pull requests:
 

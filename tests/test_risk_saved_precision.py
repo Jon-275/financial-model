@@ -1,4 +1,4 @@
-"""Prove ``saved_precision`` on the frozen v1.7.0 record: it gives the cell the workbook saved."""
+"""Prove the test-side oracle ``saved_precision`` on the frozen v1.7.0 record: it gives the cell the workbook saved."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from unittest import TestCase
 
 import python_baseline as baseline
-from risk_engine.saved_precision import saved_precision
+from v170_precision import saved_precision
 
 # Reviewed counts over the whole record. A new record changes them in the same change.
 PAIRS = 13387

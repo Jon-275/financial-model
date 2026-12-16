@@ -7,7 +7,6 @@ from unittest import TestCase
 from filing_profile import PROFILE_ROW
 from payroll_policy import PayrollEarnerRequest, quote_payroll_return
 from published_tax import FEDERAL_ORDINARY_RATES_2027
-from risk_engine.facts import plan_facts, scenario_inputs
 from risk_engine.funding import FundingInputs, solve_funding
 from risk_engine.missouri_editable_tax import MISSOURI_OWNER_PREVIEW, MissouriAtParFacts
 from risk_engine.missouri_owner_handoff import MissouriIncomeByOwner
@@ -133,8 +132,8 @@ class SharedMissouriOwnedQuoteTests(TestCase):
         ):
             with self.subTest(ordinary=ordinary):
                 source = self.single(ordinary, ordinary)
-                # A saved cell keeps 15 digits and these incomes need all 17, so the facts are left unrounded.
-                model = NativeAnnualModel(source, facts=plan_facts(scenario_inputs(source), as_saved=False))
+                # These incomes need all 17 digits: the engine computes its facts at full precision.
+                model = NativeAnnualModel(source)
                 actual = source.missouri_at_par.quote(model.periods[0].year_tax, TaxInputs(ordinary))
                 self.assertGreater(actual.state_taxable, limit)
                 self.assertEqual((actual.state_taxable, actual.state_due), (D(taxable), D(tax)))

@@ -40,9 +40,11 @@ from typing import Any
 from unittest import TestCase
 from unittest.mock import patch
 
+import precision_moves
 import python_baseline as baseline
 import saved_ledger
 import test_python_baseline as gate
+import v170_precision
 import native_bootstrap
 from native_bootstrap import RunSettings, build_captures
 from risk_engine.facts import assumptions, plan_facts, scenario_inputs
@@ -276,7 +278,7 @@ class RunTests(TestCase):
     """A model built from a loaded scenario uses none of the scenario's calculated cells."""
 
     def test_a_scenario_with_every_calculated_cell_poisoned_reproduces_the_record(self) -> None:
-        """Five households: poisoned rows, calculated inputs and tax formula cells; the ledger is the record's by hex."""
+        """Five households: poisoned rows, calculated inputs and tax formula cells; the ledger is the record's with its counted moves, by hex."""
         compared = 0
         for name in (baseline.EXAMPLE, 'ca-joint', 'mo-single', 'audit-age-67', 'x-ca-single-high-conv'):
             with self.subTest(household=name):
@@ -288,10 +290,16 @@ class RunTests(TestCase):
                 self.assertEqual(changed, len(record['scenario']['calculated_input_rows'])
                                  + len(record['scenario']['tax_formula_cells']))
                 ledger, funding = baseline.computed(NativeAnnualModel(spoiled))
+                expected = precision_moves.at_stage('households', name, precision_moves.STAGES[-1])
+                found = gate.differences(expected['ledger'], ledger, 'ledger') + gate.differences(expected['funding'], funding, 'funding')
+                self.assertEqual(found, [], name)
+                with v170_precision.reapplied():
+                    ledger, funding = baseline.computed(NativeAnnualModel(spoiled))
                 found = gate.differences(record['ledger'], ledger, 'ledger') + gate.differences(record['funding'], funding, 'funding')
                 self.assertEqual(found, [], name)
                 compared += baseline.count_numbers(record['ledger']) + baseline.count_numbers(record['funding'])
-        print(f'\npoisoned scenarios: {compared} ledger and funding numbers of 5 households equal the record by hex')
+        print(f'\npoisoned scenarios: {compared} ledger and funding numbers of 5 households equal the record with its '
+              f'counted moves by hex, and the record itself with the v1.7.0 arithmetic put back')
 
     def test_a_market_path_and_a_whole_capture_use_no_calculated_cell(self) -> None:
         """One priced path with drawn inflation, and ``build_captures`` for two pairs, are the same with the poison."""

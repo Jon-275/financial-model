@@ -11,7 +11,8 @@ Invariants:
 4. A funding ledger opens with the workbook's own opening row: its year, age and balances.
 5. A capture ends at the plan's own last age and nowhere else.
 6. The guardrail's base is the plan priced at its entered rate by ``price_path``, as in the
-   v1.7.0 run, and equals the v1.7.0 route on saved cells by hex.
+   v1.7.0 run, and equals the v1.7.0 route on saved cells by hex once the v1.7.0 arithmetic
+   is put back (``v170_precision.reapplied``); as the engine is, it differs in the last digits.
 
 No test starts LibreOffice.
 """
@@ -25,6 +26,7 @@ from unittest import TestCase
 
 import native_bootstrap
 import saved_ledger
+import v170_precision
 import native_capture as trial
 import native_funding_paths as funding_paths
 from baseline_diff import ROOT
@@ -91,8 +93,13 @@ class CaptureTests(TestCase):
         priced = price_path(old, (old.inputs[14],) * len(old.periods), end_age=95)
         expected = priced.planned_openings(priced.run(priced.baseline_returns))
         inputs = native_bootstrap._run_inputs(plan(), SETTINGS)
-        self.assertEqual([float(value).hex() for value in native_bootstrap.planned_openings(inputs, plan())],
-                         [float(value).hex() for value in expected])
+        # A saved cell held 15 digits and the facts are at full precision: by hex with the v1.7.0 arithmetic put back.
+        with v170_precision.reapplied():
+            as_v170 = NativeAnnualModel(load_state_runtime_scenario(WORKBOOK))
+            self.assertEqual([float(value).hex() for value in native_bootstrap.planned_openings(inputs, as_v170)],
+                             [float(value).hex() for value in expected])
+        found = native_bootstrap.planned_openings(inputs, plan())
+        self.assertNotEqual([float(value).hex() for value in found], [float(value).hex() for value in expected])
         unpriced = plan().planned_openings(plan().run(plan().baseline_returns))
         self.assertNotEqual([float(value).hex() for value in unpriced], [float(value).hex() for value in expected])
 

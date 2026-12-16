@@ -6,23 +6,23 @@ This module computes the same cells from the entered inputs, each in its formula
 of operations (``saved_rows``, ``input_rows``, ``law_cells``), and then builds the facts from
 them with the arithmetic the v1.7.0 engine applied to the saved ones (``plan_facts``).
 
-With ``as_saved`` each cell passes through ``saved_precision`` at the point where v1.7.0
-read it, so the facts equal the saved workbook's bit for bit. Nothing else rounds: v1.7.0
-read a year's cells only at the entered inflation rate, so a year on another inflation path
-is not rounded. The market paths do not use such facts yet: they reprice the entered-rate
-facts with ``native_annual.price_path``, as v1.7.0 did.
+Every value is computed at full precision. A v1.7.0 workbook saved each calculated cell with
+at most 15 significant digits and the v1.7.0 engine read those; nothing here rounds that
+way. The rounding survives only in a test-side oracle, and ``tests/precision_moves.py``
+counts the last-digit moves its removal causes. The market
+paths do not use facts on their own inflation path yet: they reprice the entered-rate facts
+with ``native_annual.price_path``, as v1.7.0 did.
 
 One saved cell the v1.7.0 engine read is not a fact. With the simple healthcare budget,
 ``Healthcare!P`` includes the year's Medicare surcharge (``Healthcare!L``), which follows
 from income two years earlier. ``saved_rows`` gives the budget before any surcharge and has
-no ``Healthcare!L``; ``saved_budget_by_tier`` gives what the engine read for each tier.
+no ``Healthcare!L``; the model adds the surcharge of the year's tier.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Context, localcontext
 from fractions import Fraction
 from functools import lru_cache
 from math import isfinite
@@ -34,11 +34,9 @@ from roth_contributions import annual_limits
 
 from .paths import AccountReturns
 from .plan_inputs import Conventions, PlanInputs, RiskSettings
-from .saved_precision import saved_precision
 from .scenario import CACHED_INPUT_ROWS, HSA_RETURN_ROWS, Cell, Scenario, ScenarioError
 
 Cells = dict[tuple[str, str], Cell]
-Rounding = Callable[[float], float]
 
 BASE_YEAR = 2026
 RETURN_ROWS = ((17, 18), (19, 20), (21, 22), (134, 135))  # taxable, traditional, Roth, HSA
@@ -50,7 +48,6 @@ BALANCE_ROWS = (25, 26, 27, 31)
 BRACKET_TABLES = ((6, 7), (17, 3), (30, 9), (144, 7), (154, 3), (160, 9))
 SURCHARGE_ROWS = range(89, 95)
 COVERAGE = ('None', 'Marketplace', 'Other', 'COBRA', 'Marketplace')
-_CELL_CONTEXT = Context(prec=40)
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,36 +188,6 @@ def scenario_inputs(scenario: Scenario) -> PlanInputs:
                       risk, scenario.state_policy, conventions, scenario.digest)
 
 
-def _unrounded(value: float) -> float:
-    """Leave a value as computed."""
-    return value
-
-
-def _saved_cell(value: float) -> float:
-    """Round a value as its saved cell held it, whatever decimal precision the caller has set.
-
-    ``saved_precision`` works in the ambient decimal context, and a caller that prices owned
-    accounts may have lowered that context's precision below the 15 digits a cell keeps.
-    """
-    with localcontext(_CELL_CONTEXT):
-        return saved_precision(value)
-
-
-def _rounding(as_saved: bool) -> Rounding:
-    """Return the one saved-cell rounding, or no rounding."""
-    return _saved_cell if as_saved else _unrounded
-
-
-def _year_rounding(inputs: PlanInputs, inflation: Sequence[float] | None, as_saved: bool) -> Rounding:
-    """Return the rounding of a year's cells: the saved-cell one only on the entered inflation rate.
-
-    v1.7.0 read a year's cells from a workbook saved at the entered rate and at no other, so
-    on any other inflation path there was no saved cell and nothing is rounded.
-    """
-    entered = inflation is None or all(rate == _number(inputs, 14) for rate in inflation)
-    return _rounding(as_saved and entered)
-
-
 def _real(value: Cell, place: str) -> float:
     """Return a number; refuse text, a blank or a truth value."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -242,8 +209,8 @@ def _law(inputs: PlanInputs, address: str) -> float:
 def power(base: float, exponent: int) -> float:
     """Return ``base ** exponent`` correctly rounded, the same on every machine.
 
-    The host's ``pow`` may differ in the last bit between machines, and an index that feeds a
-    saved-cell rounding must not. The exact rational power is rounded once, to nearest.
+    The host's ``pow`` may differ in the last bit between machines, and a price index must
+    not. The exact rational power is rounded once, to nearest.
     """
     return float(Fraction(base) ** exponent)
 
@@ -256,13 +223,13 @@ def _sum_product(weights: Sequence[float], amounts: Sequence[float]) -> float:
     return total
 
 
-def input_rows(inputs: PlanInputs, *, as_saved: bool = True) -> dict[int, float]:
+def input_rows(inputs: PlanInputs) -> dict[int, float]:
     """Compute the ``Inputs`` rows v1.7.0 read from calculated cells, by row.
 
     They are the account returns after the fee, the return on the opening balances, the
     brokerage yields and the number of plan rows.
     """
-    saved, mix = _rounding(as_saved), inputs.allocation
+    mix = inputs.allocation
     fee = _number(inputs, 131) if 131 in inputs.values else 0
     balances = [_number(inputs, row) for row in BALANCE_ROWS]
     total = sum(balances)
@@ -270,21 +237,18 @@ def input_rows(inputs: PlanInputs, *, as_saved: bool = True) -> dict[int, float]
     for phase, weights in enumerate((mix.working, mix.retirement)):
         returns = [(1 + _sum_product(account, mix.means)) * (1 - fee) - 1 for account in weights]
         for pair, rate in zip(RETURN_ROWS, returns, strict=True):
-            rows[pair[phase]] = saved(rate)
-        rows[QUALIFIED_ROWS[phase]] = saved(_sum_product(weights[0], mix.qualified_yields))
-        rows[INTEREST_ROWS[phase]] = saved(_sum_product(weights[0], mix.ordinary_yields))
+            rows[pair[phase]] = rate
+        rows[QUALIFIED_ROWS[phase]] = _sum_product(weights[0], mix.qualified_yields)
+        rows[INTEREST_ROWS[phase]] = _sum_product(weights[0], mix.ordinary_yields)
         weighted = sum(balance * rate for balance, rate in zip(balances, returns))
-        rows[PORTFOLIO_ROWS[phase]] = saved(weighted / total if total else returns[0])
+        rows[PORTFOLIO_ROWS[phase]] = weighted / total if total else returns[0]
     rows[PLAN_ROWS] = int(_number(inputs, 53)) - int(_number(inputs, 8)) + 1
     return rows
 
 
-def assumptions(inputs: PlanInputs, *, as_saved: bool = True) -> Assumptions:
-    """Compute the account returns, yields and plan length from the allocation and inputs.
-
-    ``as_saved`` passes each value v1.7.0 read from a saved cell through ``saved_precision``.
-    """
-    rows = input_rows(inputs, as_saved=as_saved)
+def assumptions(inputs: PlanInputs) -> Assumptions:
+    """Compute the account returns, yields and plan length from the allocation and inputs."""
+    rows = input_rows(inputs)
     (taxable, traditional, roth, hsa), (later_taxable, later_traditional, later_roth, later_hsa) = (
         tuple(rows[pair[phase]] for pair in RETURN_ROWS) for phase in (0, 1))
     return Assumptions(
@@ -293,22 +257,21 @@ def assumptions(inputs: PlanInputs, *, as_saved: bool = True) -> Assumptions:
         int(rows[PLAN_ROWS]) - 1)
 
 
-def law_cells(inputs: PlanInputs, *, as_saved: bool = True) -> dict[str, Cell]:
+def law_cells(inputs: PlanInputs) -> dict[str, Cell]:
     """Return the tax table the engine prices from: the law literals and its 44 formula cells.
 
     The formula cells are each bracket table's rate steps (column D) and the six annual
     Medicare surcharges (column E); they are computed here from the literals beside them.
     """
-    saved = _rounding(as_saved)
     cells: dict[str, Cell] = dict(inputs.law)
     for start, length in BRACKET_TABLES:
         prior: float | None = None
         for row in range(start, start + length):
             rate = _law(inputs, f'B{row}')
-            cells[f'D{row}'] = rate if prior is None else saved(rate - prior)
+            cells[f'D{row}'] = rate if prior is None else rate - prior
             prior = rate
     for row in SURCHARGE_ROWS:
-        cells[f'E{row}'] = saved((_law(inputs, f'C{row}') + _law(inputs, f'D{row}')) * 12)
+        cells[f'E{row}'] = (_law(inputs, f'C{row}') + _law(inputs, f'D{row}')) * 12
     return cells
 
 
@@ -485,7 +448,7 @@ def _health(inputs: PlanInputs, row: _Row, care: float) -> Cells:
 
 
 def _year_cells(inputs: PlanInputs, row: _Row) -> Cells:
-    """Compute one plan year's cells, unrounded, each in its workbook formula's order."""
+    """Compute one plan year's cells, each in its workbook formula's order."""
     def entered(number: int) -> float:
         """Return an entered number by row."""
         return _number(inputs, number)
@@ -519,47 +482,16 @@ def _year_cells(inputs: PlanInputs, row: _Row) -> Cells:
     return cells | _health(inputs, row, care)
 
 
-def _saved(cells: Cells, saved: Rounding) -> Cells:
-    """Round each calculated number as its saved cell held it; whole numbers and text stay."""
-    return {place: saved(value) if type(value) is float else value for place, value in cells.items()}
-
-
 def saved_rows(inputs: PlanInputs, inflation: Sequence[float] | None = None, *,
-               end_age: int | None = None, as_saved: bool = True) -> tuple[Cells, tuple[Cells, ...]]:
-    """Compute the annual cells the v1.7.0 engine read: the opening row, then one row a year.
+               end_age: int | None = None) -> tuple[Cells, tuple[Cells, ...]]:
+    """Compute the annual cells the v1.7.0 engine read from a saved workbook: the opening row, then one row a year.
 
-    Each row maps ``(sheet, column)`` to the cell's value. With the simple healthcare budget
-    a retired year's ``Healthcare!P`` is the budget and care cost before any Medicare
-    surcharge, and ``Healthcare!L`` is absent: the surcharge is a result, not a fact.
+    Each row maps ``(sheet, column)`` to the cell's value at full precision. With the simple
+    healthcare budget a retired year's ``Healthcare!P`` is the budget and care cost before any
+    Medicare surcharge, and ``Healthcare!L`` is absent: the surcharge is a result, not a fact.
     """
-    saved, yearly = _rounding(as_saved), _year_rounding(inputs, inflation, as_saved)
     first, *rows = _calendar(inputs, inflation, end_age)
-    return _saved(_opening_cells(inputs, first), saved), tuple(_saved(_year_cells(inputs, row), yearly) for row in rows)
-
-
-def saved_budget_by_tier(inputs: PlanInputs, year: YearFacts) -> tuple[tuple[float, float], ...] | None:
-    """Return a simple-budget year's healthcare cost as v1.7.0 read it, for each surcharge tier.
-
-    Each tier gives the cost and the saved surcharge it was read with.
-
-    The saved budget cell included the year's Medicare surcharge and the engine subtracted
-    the saved surcharge again, so the last bits of what it used depend on the tier. ``None``
-    means the year has no such dependence: it has no surcharge, or its facts are not saved
-    ones on the entered inflation rate. This function goes when ``saved_precision`` goes.
-    """
-    if _number(inputs, 101) != 0 or year.working or not year.legacy_irmaa_count:
-        return None
-    index = power(1 + _number(inputs, 14), year.year - BASE_YEAR)
-    budget = _budget(inputs, year.household, year.age, year.spouse_age, year.medical_index)
-    care = _care(inputs, year.age, year.medical_index)
-    if _saved_cell(index) != year.tax_index or _saved_cell(budget + 0 + care) != year.medical:
-        return None
-    costs = []
-    for row in SURCHARGE_ROWS:
-        surcharge = (_law(inputs, f'C{row}') + _law(inputs, f'D{row}')) * 12 * index * year.legacy_irmaa_count
-        costs.append((_saved_cell(budget + surcharge + care) - _saved_cell(surcharge),
-                      _saved_cell(surcharge)))
-    return tuple(costs)
+    return _opening_cells(inputs, first), tuple(_year_cells(inputs, row) for row in rows)
 
 
 def _opening_facts(inputs: PlanInputs, cells: Cells) -> OpeningFacts:
@@ -669,27 +601,19 @@ def _year_facts(inputs: PlanInputs, cells: Cells, rates: Mapping[int, float], ta
 
 
 def plan_facts(inputs: PlanInputs, inflation: Sequence[float] | None = None, *,
-               end_age: int | None = None, as_saved: bool = True) -> PlanFacts:
-    """Compute every year's facts; pure, so equal arguments give equal results.
+               end_age: int | None = None) -> PlanFacts:
+    """Compute every year's facts at full precision; pure, so equal arguments give equal results.
 
     ``inflation`` is one rate a plan year; ``None`` means the entered rate in every year, and
     a path of the entered rate gives the same facts bit for bit. ``end_age`` replaces the
     entered last age (the longevity stresses), and the shared years do not change with it.
-
-    ``as_saved`` passes each fact v1.7.0 read from a saved cell through ``saved_precision``,
-    which is what keeps the first v1.8.0 engine change from moving a figure. v1.7.0 had saved
-    cells only for the entered inflation rate, so a year's facts on any other path are never
-    rounded. ``False`` gives the unrounded values everywhere. The parameter goes when
-    ``saved_precision`` is removed.
     """
-    saved, yearly = _rounding(as_saved), _year_rounding(inputs, inflation, as_saved)
     first, *rows = _calendar(inputs, inflation, end_age)
-    rates = input_rows(inputs, as_saved=as_saved)
-    tax = law_cells(inputs, as_saved=as_saved)
-    base = assumptions(inputs, as_saved=as_saved)
+    rates = input_rows(inputs)
+    tax = law_cells(inputs)
+    base = assumptions(inputs)
     return PlanFacts(
         Assumptions(base.returns_working, base.returns_retired, base.yields_working, base.yields_retired, len(rows)),
-        _opening_facts(inputs, _saved(_opening_cells(inputs, first), saved)),
-        tuple(_year_facts(inputs, _saved(_year_cells(inputs, row), yearly), rates, tax, row.medical_index,
-                           row.dating_rate)
+        _opening_facts(inputs, _opening_cells(inputs, first)),
+        tuple(_year_facts(inputs, _year_cells(inputs, row), rates, tax, row.medical_index, row.dating_rate)
               for row in rows))

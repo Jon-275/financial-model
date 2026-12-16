@@ -43,8 +43,10 @@ DATACLASSES: dict[type, str] = {
 
 SIGNATURES: dict[Callable[..., object], str] = {
     plan_inputs.load_plan_inputs: '(path, *, overrides=None)',
-    facts.assumptions: '(inputs, *, as_saved=True)',
-    facts.plan_facts: '(inputs, inflation=None, *, end_age=None, as_saved=True)',
+    facts.assumptions: '(inputs)',
+    facts.plan_facts: '(inputs, inflation=None, *, end_age=None)',
+    facts.input_rows: '(inputs)',
+    facts.law_cells: '(inputs)',
     annual.AnnualModel.from_facts: '(inputs, facts, *, confirmed_payroll=None)',
     market.path_specs: '(inputs, base, *, pairs)',
     market.run_path: '(inputs, spec, planned_openings)',

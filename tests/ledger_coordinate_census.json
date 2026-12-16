@@ -54,7 +54,7 @@
  "raised": {
   "tools/risk_engine/facts.py": {
    "count": 6,
-   "reason": "New in v1.8.0. The facts unit names, in docstrings and refusal messages, the saved v1.7.0 cell each computed fact replaces; these go when saved_precision goes."
+   "reason": "New in v1.8.0. The facts unit names, in docstrings and refusal messages, the saved v1.7.0 cell each computed fact replaces; they name where a formula lives, and no saved cell is read or rounded to."
   },
   "tools/risk_engine/plan_inputs.py": {
    "count": 1,

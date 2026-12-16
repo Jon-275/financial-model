@@ -194,11 +194,25 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   flags; no household has one. Each file keeps the calculated cells the engine read, the audited
   ledger and every number of every year's funding result, as hex floats. `MANIFEST.json`
   names the engine commit, the engine's `tools` tree, each file's hash and the counts.
-  `tests/test_python_baseline.py` is the gate: it runs the current engine on facts computed
-  from the entered inputs and requires every number to be bit-identical. It needs no
-  LibreOffice. The Example plan's 2,000 market endings are recorded on the release route
-  (every path priced by `price_path`, the entered rate included) and compared only on the
-  kind of machine that recorded them; the test says so when it skips them.
+  `tests/test_python_baseline.py` is the gate. The engine computes its facts at full
+  precision, and a v1.7.0 workbook saved 15 digits, so the gate has two halves, both by hex
+  and neither with a tolerance. With the v1.7.0 arithmetic put back by the test-side oracle
+  `tests/v170_precision.py`, every number is bit-identical to the record. As the engine is,
+  every number is the record's with the counted moves of `tests/golden/precision_moves/`
+  applied. It needs no LibreOffice. The Example plan's 2,000 market endings are recorded on
+  the release route (every path priced by `price_path`, the entered rate included) and
+  compared only on the kind of machine that recorded them; the test says so when it skips them.
+  `tests/golden/precision_moves/` holds one section per stage of the precision work, each
+  measured against the stage before: `S1a` is the removal of the saved rounding. A stage
+  file names every moved amount of the 52 households and the three older-layout plans and
+  how many doubles it moved by; `MOVES.json` holds the counts: amounts moved, the largest
+  move, every displayed cent and dollar that flips, every amount that crosses zero or
+  changes sign, and each move's share of the bound 5e-15 x (plan year + 1) x the plan's
+  largest amount to date. A moved status, first shortfall age, failing trial or outcome
+  digest is a defect and the writer refuses it. `tests/test_risk_precision_moves.py`
+  recounts every figure from the files and runs the engine at each stage;
+  `python tests/precision_moves.py` prints the counts, and `--write STAGE` writes a stage
+  once and never over an existing one.
   Only the v1.7.0 engine may write this record. The recorder refuses `--write` unless the
   `tools` folder of the checkout is the tree the manifest names, so record in a scratch
   checkout of the manifest's `engine_commit`: `git worktree add --detach <folder> <engine_commit>`,
