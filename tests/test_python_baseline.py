@@ -1,6 +1,6 @@
 """Hold the Python engine to the frozen v1.7.0 record, bit for bit, without LibreOffice.
 
-What the gate runs: the base plan of each of the 46 recorded households (every audited
+What the gate runs: the base plan of each of the 52 recorded households (every audited
 ledger field and every funding number, by hex), and the Example plan's 2,000 market endings
 on the release route, where ``market.run_path`` prices every path as the v1.7.0 release run
 did. The endings pass through the host's power function and exponential, so they are
@@ -36,7 +36,7 @@ from risk_engine.market import PathSpec, path_model, path_specs, plan_ages, run_
 
 # Pinned so that any change to the record shows in review. The manifest names the hash of every
 # household file; recording again means deleting files and changing this value in one change.
-MANIFEST = 'bd7cd4d8ede9cde0fe151ba9926fb2cec7f086f9f268f3d53b543a95f7af5622'
+MANIFEST = '0cfc3dd37484376355c0c8ff0504b52baae91eb09398e557bab65b8214ecedc8'
 COMPARED: Counter[str] = Counter()
 MARKET = ['not run']
 
@@ -69,12 +69,12 @@ def differences(expected: Any, actual: Any, where: str = '') -> list[str]:
 class RecordTests(TestCase):
     """Keep the record complete, pinned and impossible to overwrite by accident."""
 
-    def test_the_record_holds_the_46_households(self) -> None:
-        """Twelve state cases, the shipped example, 23 audit cases and ten constructed cases, each with a file."""
+    def test_the_record_holds_the_52_households(self) -> None:
+        """Twelve state cases, the shipped example, 23 audit cases and sixteen constructed cases, each with a file."""
         households = baseline.households()
         self.assertEqual(Counter(household.kind for household in households),
-                         {'state': 12, 'example': 1, 'audit': 23, 'constructed': 10})
-        self.assertEqual(len({household.name for household in households}), 46)
+                         {'state': 12, 'example': 1, 'audit': 23, 'constructed': 16})
+        self.assertEqual(len({household.name for household in households}), 52)
         for household in households:
             self.assertTrue(baseline.path(household.name).is_file(), household.name)
         stored = {path.name for path in baseline.GOLDEN.iterdir()}
@@ -99,7 +99,7 @@ class RecordTests(TestCase):
             self.assertEqual(counts['years'], len(record['ledger']['years']))
             self.assertEqual(counts['years'], len(record['funding']))
             totals.update(counts)
-        self.assertEqual(manifest['totals'], {'households': 46, **totals})
+        self.assertEqual(manifest['totals'], {'households': 52, **totals})
         self.assertEqual(manifest['tools_tree'], baseline.ENGINE_TREE)
 
     def test_only_the_v170_engine_may_write_the_record(self) -> None:
@@ -134,6 +134,55 @@ class RecordTests(TestCase):
         self.assertEqual((early['ledger']['years'][-1]['age'], early['scenario']['inputs']['97'],
                           early['scenario']['inputs']['121'], early['scenario']['inputs']['28']), (105, 2, 2, 2))
         self.assertIn('COBRA', early['facts']['years']['Healthcare']['E'])
+
+    def test_the_brokerage_and_healthcare_shapes_are_in_the_record(self) -> None:
+        """A sale with no basis, losses and carried losses, saving then selling, survivor sales, COBRA and more."""
+        def column(name: str, sheet: str, field: str) -> list[float]:
+            """Return one audited ledger column of a household by year."""
+            return [float.fromhex(year['audit'][sheet][field]) for year in baseline.read(name)['ledger']['years']]
+
+        def fact(name: str, sheet: str, field: str) -> list[Any]:
+            """Return one saved fact column of a household by year."""
+            return [baseline.uncell(value) for value in baseline.read(name)['facts']['years'][sheet][field]]
+
+        def entered(name: str, row: int) -> Any:
+            """Return one input of a household as the v1.7.0 loader read it."""
+            return baseline.uncell(baseline.read(name)['scenario']['inputs'][str(row)])
+
+        # No cost basis: the first year's sale is all gain, and tax-exempt interest is received in every sale year.
+        name = 'x-tx-single-zero-basis-exempt'
+        sales, gains = column(name, 'Projection', 'V'), column(name, 'Projection', 'AE')
+        self.assertEqual((entered(name, 51), sales[0] > 0, gains[0]), (0, True, sales[0]))
+        self.assertEqual(sum(sale > 0 and exempt > 0 for sale, exempt in zip(sales, fact(name, 'Projection', 'AG'))), 34)
+        # A basis above the value: sales at a loss, a carried federal loss, and an opening year of 2030.
+        name = 'x-or-single-loss-late-open'
+        self.assertGreater(entered(name, 51), entered(name, 25))
+        self.assertEqual((sum(gain < 0 for gain in column(name, 'Projection', 'AE')),
+                          sum(carried > 0 for carried in column(name, 'Projection', 'BW')),
+                          baseline.read(name)['facts']['calendar'][0], entered(name, 127)), (7, 32, 2031, 25000))
+        # California: a federal and a California carried loss in every year, and sales at a loss.
+        name = 'x-ca-single-loss-carry'
+        self.assertEqual((sum(gain < 0 for gain in column(name, 'Projection', 'AE')),
+                          sum(carried > 0 for carried in column(name, 'Projection', 'BW')),
+                          sum(carried > 0 for carried in column(name, 'Projection', 'BY')), entered(name, 128)),
+                         (9, 33, 33, 30000))
+        # Saving years, then a sale year straight after a deposit year; both people have COBRA cover.
+        name = 'x-ks-joint-save-cobra-sell'
+        deposits, sales = column(name, 'Projection', 'BB'), column(name, 'Projection', 'V')
+        self.assertEqual(([deposit > 1 for deposit in deposits[:5]], [sale > 0 for sale in sales[:6]]),
+                         ([True] * 5, [False] * 5 + [True]))
+        self.assertEqual((fact(name, 'Healthcare', 'D').count('COBRA'), fact(name, 'Healthcare', 'E').count('COBRA')), (7, 9))
+        # A couple, then a survivor: sales in ten joint years and in 21 survivor years.
+        name = 'x-mo-joint-survivor-sales'
+        filing, sales = fact(name, 'Projection', 'F'), column(name, 'Projection', 'V')
+        self.assertEqual((sum(status == 'MFJ' and sale > 0 for status, sale in zip(filing, sales)),
+                          sum(status == 'Single' and sale > 0 for status, sale in zip(filing, sales))), (10, 21))
+        # The account owner works past the Medicare age, so saving stops; the spouse alone has Marketplace cover.
+        name = 'x-fl-joint-hsa-limit-aca'
+        self.assertEqual(([amount > 0 for amount in fact(name, 'Projection', 'K')[:3]],
+                          fact(name, 'Projection', 'E')[:3], fact(name, 'Healthcare', 'E').count('Marketplace'),
+                          sum(amount > 0 for amount in fact(name, 'Healthcare', 'O'))),
+                         ([True, True, False], ['Working'] * 3, 4, 4))
 
     def test_an_existing_household_file_is_never_overwritten(self) -> None:
         """Writing a household that exists fails and leaves the file unchanged."""

@@ -3,7 +3,7 @@
 Every household's inputs are read from the tracked workbook's formula view with the record's
 entered values laid over it. The tracked file was never recalculated for those values: its
 own calculated cells are the Example plan's. The comparison is by hex, for every cell the
-v1.7.0 engine read, for all 46 households of the frozen record.
+v1.7.0 engine read, for all 52 households of the frozen record.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.plan_inputs import PlanInputs
 
 PINNED = Path(__file__).parent / 'golden' / 'facts_reconciliation.json'
-CONSUMED_FACT_CELLS = 49_598
+CONSUMED_FACT_CELLS = 55_097
 
 
 @cache
@@ -99,7 +99,7 @@ def reconcile(name: str) -> tuple[Counter[str], list[str]]:
 
 
 def reconciliation() -> dict[str, Any]:
-    """Reconcile all 46 households and describe the result in the pinned form."""
+    """Reconcile all 52 households and describe the result in the pinned form."""
     counts: Counter[str] = Counter()
     wrong: list[str] = []
     households = baseline.households()
@@ -124,7 +124,7 @@ class ReconciliationTests(TestCase):
 
     maxDiff = None
 
-    def test_every_saved_cell_of_the_46_households_is_reproduced_by_hex(self) -> None:
+    def test_every_saved_cell_of_the_52_households_is_reproduced_by_hex(self) -> None:
         """No cell differs, every consumed fact cell is compared, and the counts are the pinned ones."""
         found = reconciliation()
         print(f"\nfacts reconciliation: {found['compared_cells']} cells compared for {found['households']} households, "
@@ -159,7 +159,7 @@ class ReconciliationTests(TestCase):
 class LedgerTests(TestCase):
     """A model built from computed facts prices the plan as the model built from saved cells did."""
 
-    def test_the_ledger_and_funding_of_the_46_households_are_reproduced_by_hex(self) -> None:
+    def test_the_ledger_and_funding_of_the_52_households_are_reproduced_by_hex(self) -> None:
         """The recorded ledger, results and funding traces come back from facts alone."""
         for household in baseline.households():
             stored = record(household.name)

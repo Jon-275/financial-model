@@ -178,13 +178,20 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   Example plan's market result. `tests/baseline_diff.py` lists every figure that moved by case,
   path, year and field. A move must be listed in `tests/golden/expected_moves/<unit>.json`, and a
   listed move must happen.
-- `tests/golden/python_v170/` holds what the v1.7.0 Python engine computes for 46 fictional
-  households: the twelve state cases, the Example plan, the 23 audit cases and ten
+- `tests/golden/python_v170/` holds what the v1.7.0 Python engine computes for 52 fictional
+  households: the twelve state cases, the Example plan, the 23 audit cases and sixteen
   constructed cases. Seven add the second withdrawal order, capped conversions and the
   Marketplace credit. Three add survivor years with detailed healthcare and Medicare
   surcharge tiers; an opening year after 2026 with a mortgage payoff, a one-time expense and
   tax-exempt income; and a 72(t) plan to age 105 whose spouse owns the health savings
-  account. Each file keeps the calculated cells the engine read, the audited
+  account. Six add brokerage and healthcare shapes: a sale with no cost basis beside
+  tax-exempt interest; a basis above the account's value with a carried federal loss and an
+  opening year of 2030; the same in California with a carried California loss; saving years
+  followed by sale years, with COBRA cover; sales in survivor years; and a health savings
+  account whose owner works past the Medicare age, with Marketplace cover for the spouse
+  alone. The v1.7.0 generator writes one wage-growth label, one benefit-index header and
+  one basis header, so no v1.7.0 workbook holds another value of the three `Conventions`
+  flags; no household has one. Each file keeps the calculated cells the engine read, the audited
   ledger and every number of every year's funding result, as hex floats. `MANIFEST.json`
   names the engine commit, the engine's `tools` tree, each file's hash and the counts.
   `tests/test_python_baseline.py` is the gate: it runs the current engine on facts computed
@@ -203,7 +210,7 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   The gate does not execute `quote_local`, `schedule`, `schedule_rules`, `state_schedules`
   or `market`: no production code calls the first four yet, and their own tests
   (`test_risk_quote_pure`, `test_risk_schedule_*`, `test_risk_state_schedules`,
-  `test_risk_market`) are all that holds them. Shapes the 46 households still do not cover:
+  `test_risk_market`) are all that holds them. Shapes the 52 households still do not cover:
   Marketplace coverage at age 65 or later (0 years), coverage of the "Other" kind (0 years),
   more than one one-time expense in a plan (0 plans), and a funding year that selects
   through the cent search (0 years; `test_risk_funding_quote_count` counts them).
@@ -219,9 +226,9 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   `tests/python_baseline.py` into a scratch checkout of the v1.7.0 engine and run it with
   `--write` there. `tests/single_profile_acceptance.py` and
   `tests/single_native_profile_acceptance.py` run the engine on such workbooks in Calc.
-- `tests/golden/price_routes_v170.json` holds what the v1.7.0 price route gives the same 46
+- `tests/golden/price_routes_v170.json` holds what the v1.7.0 price route gives the same 52
   households on six price paths each (the entered rate, 4%, 5%, two medical reserves and one
-  drawn inflation path): 276 paths, each with its first shortfall age, its real ending
+  drawn inflation path): 312 paths, each with its first shortfall age, its real ending
   balance and a digest of every audited yearly amount. `tests/test_risk_price_routes.py`
   requires the engine to reproduce each one with no difference, by hex on the recording
   machine and to half a cent on the ending balance elsewhere. The record's hash is pinned
@@ -231,7 +238,7 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   `tests/test_risk_market_draws.py` requires the integer words exactly and reports how many
   normal shocks match on the machine it runs on.
 - `tests/golden/facts_reconciliation.json` pins the comparison of every fact computed from
-  entered inputs with the cell a recalculated v1.7.0 workbook saved, by field, for the 46
+  entered inputs with the cell a recalculated v1.7.0 workbook saved, by field, for the 52
   households. `tests/test_risk_facts.py` requires no mismatch and the pinned counts, and
   names the validation results it does not compute.
 

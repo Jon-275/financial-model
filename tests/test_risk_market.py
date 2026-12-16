@@ -460,7 +460,7 @@ class CalendarTests(TestCase):
     """The ages and base returns a specification is built on are the model's own, for every recorded household."""
 
     def test_each_recorded_household_has_the_models_ages_and_base_returns(self) -> None:
-        """All 46 households: the same ages and, by hex, the same base account returns each year."""
+        """All 52 households: the same ages and, by hex, the same base account returns each year."""
         for household in python_baseline.households():
             with self.subTest(household=household.name):
                 model = python_baseline_model.model(python_baseline.read(household.name))
@@ -469,7 +469,7 @@ class CalendarTests(TestCase):
                 self.assertEqual(ages, model.ages)
                 self.assertEqual(hexes(base_returns(inputs, base, ages)), hexes(model.baseline_returns))
                 COMPARED['households'] += 1
-        self.assertEqual(COMPARED["households"], 46)
+        self.assertEqual(COMPARED["households"], 52)
 
     def test_a_calendar_needs_whole_ages_and_a_year_to_plan(self) -> None:
         """A missing or fractional age, or a last age at the opening age, is refused by row, not by value."""

@@ -7,7 +7,7 @@ is a pure function of its draw, so the memory changed no result and is gone. Inv
    bound and the funded flag.
 2. The number of quotes a selection asks for is pinned, beside the number it asked for with
    the memory (the distinct draws), so a change in search cost is seen.
-3. No recorded year of the 46 households selects through this function: each uses the
+3. No recorded year of the 52 households selects through this function: each uses the
    workbook's grid search. That count is pinned at zero and named.
 """
 
@@ -99,6 +99,6 @@ class QuoteCountTests(TestCase):
             for household in baseline.households():
                 model = python_baseline_model.model(baseline.read(household.name))
                 model.run(model.baseline_returns)
-        self.assertEqual((solves[0], len(calls)), (4064, 0))
-        print(f'\nfunding quotes: {solves[0]} recorded funding solves in 46 households, {len(calls)} through the cent '
+        self.assertEqual((solves[0], len(calls)), (4431, 0))
+        print(f'\nfunding quotes: {solves[0]} recorded funding solves in 52 households, {len(calls)} through the cent '
               f'selection (each uses the grid search), so 0 quotes there before and after')
