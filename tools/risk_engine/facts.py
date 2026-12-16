@@ -93,6 +93,9 @@ class YearFacts:
     ``Period.sheet``, ``year_tax``, ``payroll`` and ``sdi`` are absent: the policy step binds
     them in ``AnnualModel.from_facts``. ``household`` is ``Single``, ``Joint`` or ``Survivor``.
     ``fixed_spending`` is ``core_spending - flexible_base``, the part a guardrail cannot cut.
+    ``dating_rate`` is the inflation rate that dates the published tax amounts: an amount
+    published for 2027 is priced at ``tax_index / (1 + dating_rate)``. It is the entered rate,
+    or the first rate of the price path when the plan opens in 2026, as in v1.7.0.
     """
 
     year: int
@@ -137,6 +140,7 @@ class YearFacts:
     savings_share: float
     rmd_divisor: float
     sepp_window: bool
+    dating_rate: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -307,6 +311,7 @@ class _Row:
     medical_index: float
     benefit_index: float
     wage_index: float
+    dating_rate: float
 
     @property
     def working(self) -> bool:
@@ -348,7 +353,8 @@ def _calendar(inputs: PlanInputs, inflation: Sequence[float] | None, end_age: in
     opening_index = power(1 + base, opening_year - BASE_YEAR)
     first_claim = max(0, int(_number(inputs, 45)) - opening_age)
     rows = [_Row(0, opening_year, opening_age, 0 if single else int(_number(inputs, 9)),
-                 'Single' if single else 'Joint', 'Start', 1.0, opening_index, opening_index, 1.0, 1.0, 1.0)]
+                 'Single' if single else 'Joint', 'Start', 1.0, opening_index, opening_index, 1.0, 1.0, 1.0, base)]
+    dating_rate = rates[0] if rates and opening_year == BASE_YEAR else base
     indexes = [1.0]
     cpi = medical_index = 1.0
     for step, rate in enumerate(rates, 1):
@@ -365,7 +371,7 @@ def _calendar(inputs: PlanInputs, inflation: Sequence[float] | None, end_age: in
             step, year, age, 0 if single else int(_number(inputs, 9)) + step, household,
             _phase(age, _number(inputs, 10)), cpi, tax_index, rows[-1].tax_index, medical_index,
             max(indexes[min(step, first_claim):]),
-            power(1 + base, step) if inputs.conventions.real_wage_growth else 1.0))
+            power(1 + base, step) if inputs.conventions.real_wage_growth else 1.0, dating_rate))
     return rows
 
 
@@ -559,7 +565,7 @@ def _opening_facts(inputs: PlanInputs, cells: Cells) -> OpeningFacts:
 
 
 def _year_facts(inputs: PlanInputs, cells: Cells, rates: Mapping[int, float], tax: Mapping[str, Cell],
-                medical_index: float) -> YearFacts:
+                medical_index: float, dating_rate: float) -> YearFacts:
     """Build one year's facts from its cells, with the arithmetic of the v1.7.0 engine's period."""
     def p(column: str) -> float:
         """Return a numeric ``Projection`` cell."""
@@ -618,7 +624,7 @@ def _year_facts(inputs: PlanInputs, cells: Cells, rates: Mapping[int, float], ta
     divisor = _real(divisors[min(owner_age, 120) - 72], 'The distribution period') if owner_age >= max(72, entered(67)) else 0
     sepp_owner_age = int(entered(8 + owner)) + max(1, int(entered(10)) - int(entered(8)))
     sepp = entered(68) == 1 and not working and sepp_owner_age < 60 and owner_age < max(60, sepp_owner_age + 5)
-    limits = annual_limits(tax, year, p('H'), entered(14), single_filer)
+    limits = annual_limits(tax, year, p('H'), dating_rate, single_filer)
     roth_phaseout: tuple[float, float] | None = None
     if limits is None:
         limit, catchup = (_law(inputs, c) * p('G') for c in ('B61', 'B62'))
@@ -640,7 +646,7 @@ def _year_facts(inputs: PlanInputs, cells: Cells, rates: Mapping[int, float], ta
         savings_capacity=(limit + (catchup if age >= 50 else 0),
                           limit + (catchup if spouse_age >= 50 else 0) if has_spouse else 0),
         roth_phaseout=roth_phaseout, savings_share=entered(91) if has_spouse else 1, rmd_divisor=divisor,
-        sepp_window=sepp)
+        sepp_window=sepp, dating_rate=dating_rate)
 
 
 def plan_facts(inputs: PlanInputs, inflation: Sequence[float] | None = None, *,
@@ -663,5 +669,6 @@ def plan_facts(inputs: PlanInputs, inflation: Sequence[float] | None = None, *,
     return PlanFacts(
         Assumptions(base.returns_working, base.returns_retired, base.yields_working, base.yields_retired, len(rows)),
         _opening_facts(inputs, _saved(_opening_cells(inputs, first), saved)),
-        tuple(_year_facts(inputs, _saved(_year_cells(inputs, row), saved), rates, tax, row.medical_index)
+        tuple(_year_facts(inputs, _saved(_year_cells(inputs, row), saved), rates, tax, row.medical_index,
+                           row.dating_rate)
               for row in rows))

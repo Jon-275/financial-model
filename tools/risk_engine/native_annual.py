@@ -131,7 +131,7 @@ def price_path(model,inflation_rates,*,end_age=None,medical_floor=0):
             aca=(aca_actual*med_ratio,benchmark*med_ratio,fpl),roth_target=i[35]*cpi if period.working else 0,
             savings_capacity=(limit+(catchup if period.age>=50 else 0),
                               limit+(catchup if period.spouse_age>=50 else 0) if period.has_spouse else 0),
-            roth_phaseout=phaseout)
+            roth_phaseout=phaseout,dating_rate=i[14])
         periods.append(result._bind_market_period(repriced) if isinstance(result, NativeAnnualModel) else repriced)
     result.periods=tuple(periods)
     result.ages=tuple(p.age for p in periods)

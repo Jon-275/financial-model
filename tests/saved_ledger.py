@@ -171,7 +171,7 @@ class SavedModel(NativeAnnualModel):
             i[35] * p['G'] if working else 0,
             (limit + (catchup if age >= 50 else 0),
              limit + (catchup if spouse_age >= 50 else 0) if has_spouse else 0), roth_phaseout,
-            i[91] if has_spouse else 1, divisor, sepp, p['BT'],
+            i[91] if has_spouse else 1, divisor, sepp, p['BT'], i[14],
         )
 
 

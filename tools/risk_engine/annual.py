@@ -114,7 +114,8 @@ class Period:
     savings_share: float
     rmd_divisor: float
     sepp_window: bool
-    primary_wages: float = 0.0
+    primary_wages: float
+    dating_rate: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,7 +215,7 @@ class AnnualModel:
         the year's facts into a ``Period``. ``run`` and its results are the same as for a
         model built from a loaded scenario. The tax table and the calculated ``Inputs`` rows
         are computed from ``inputs`` at saved precision; the inflation rate the policy step
-        prices with is ``inputs.values[14]``.
+        dates published tax amounts with is each year's ``dating_rate``.
         """
         model = cls.__new__(cls)
         model._set_up(_scenario_of(inputs), inputs, facts, confirmed_payroll)
@@ -281,7 +282,7 @@ class AnnualModel:
 
     def _period_of(self, year: YearFacts) -> 'Period':
         """Bind one year's tax quote and payroll taxes to its facts."""
-        year_tax = self.tables.for_year(year.year, self.inputs[14], year.tax_index, year.filing_status,
+        year_tax = self.tables.for_year(year.year, year.dating_rate, year.tax_index, year.filing_status,
                                         year.age, year.spouse_age)
         payroll, sdi = year_tax.payroll_taxes(year.primary_wages, year.spouse_wages)
         # The market stresses still read these three amounts by their v1.7.0 cell.
@@ -295,7 +296,7 @@ class AnnualModel:
             year.cash_income, year.core_spending, year.flexible_base, year.one_off, year.medical,
             year.qualified_medical, year.medicare_count, year.surcharge_qualifies, year.legacy_irmaa_count,
             year.irmaa_single, year.aca, year.roth_target, year.savings_capacity, year.roth_phaseout,
-            year.savings_share, year.rmd_divisor, year.sepp_window, year.primary_wages)
+            year.savings_share, year.rmd_divisor, year.sepp_window, year.primary_wages, year.dating_rate)
 
     def _tax_tables(self, scenario: Scenario, years: tuple[int, ...], opening_year: int) -> TaxTables:
         """Use the workbook's registered tax policy in the usual annual path."""
@@ -370,7 +371,7 @@ class AnnualModel:
         joint = 1 if period.irmaa_single else 2
         top_joint = 1 if period.irmaa_single else 1.5
         top_index = (1 if period.sheet.year <= 2027
-                     else max(1, index / (1 + self.inputs[14])))
+                     else max(1, index / (1 + period.dating_rate)))
 
         def threshold(value, factor):
             return floor(value * factor / 1000 + 0.5) * 1000

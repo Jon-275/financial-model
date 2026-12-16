@@ -1,0 +1,422 @@
+{
+ "schema": 1,
+ "machine": "darwin-arm64",
+ "households": {
+  "ca-single": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.722a2653fc274p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.722a2653fc273p+20"}, "amounts": 5760, "largest_difference": 7.916241884231567e-09},
+   "4%": {"v170": {"first_shortfall_age": 93, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 93, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 2.3632310330867767e-08},
+   "5%": {"v170": {"first_shortfall_age": 57, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 57, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 6.868503987789154e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": null, "end": "0x1.c4e3ce45fbec0p+19"}, "facts": {"first_shortfall_age": null, "end": "0x1.c4e3ce45fbeb4p+19"}, "amounts": 5760, "largest_difference": 1.0244548320770264e-08},
+   "reserve 25,000": {"v170": {"first_shortfall_age": null, "end": "0x1.8080da182f8c2p+18"}, "facts": {"first_shortfall_age": null, "end": "0x1.8080da182f894p+18"}, "amounts": 5760, "largest_difference": 2.1136656869202852e-08},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.9a21c559402b0p+21"}, "facts": {"first_shortfall_age": null, "end": "0x1.9a21c559402adp+21"}, "amounts": 5760, "largest_difference": 1.4901161193847656e-08}
+  },
+  "ca-joint": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.44773ad16d1acp+21"}, "facts": {"first_shortfall_age": null, "end": "0x1.44773ad16d1acp+21"}, "amounts": 5760, "largest_difference": 1.210719347000122e-08},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.9ac6fb38a2977p+18"}, "facts": {"first_shortfall_age": null, "end": "0x1.9ac6fb38a294cp+18"}, "amounts": 5760, "largest_difference": 7.450580596923828e-09},
+   "5%": {"v170": {"first_shortfall_age": 72, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 72, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 5.494803190231323e-08},
+   "reserve 18,000": {"v170": {"first_shortfall_age": null, "end": "0x1.f6684b446b071p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.f6684b446b06fp+20"}, "amounts": 5760, "largest_difference": 1.1175870895385742e-08},
+   "reserve 25,000": {"v170": {"first_shortfall_age": null, "end": "0x1.833c992ab2b22p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.833c992ab2b15p+20"}, "amounts": 5760, "largest_difference": 2.0954757928848267e-08},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.465af7997ef70p+22"}, "facts": {"first_shortfall_age": null, "end": "0x1.465af7997ef70p+22"}, "amounts": 5760, "largest_difference": 1.4901161193847656e-08}
+  },
+  "fl-single": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.0f18f9ff61a18p+21"}, "facts": {"first_shortfall_age": null, "end": "0x1.0f18f9ff61a16p+21"}, "amounts": 5760, "largest_difference": 1.30385160446167e-08},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.10dae4567ab13p+18"}, "facts": {"first_shortfall_age": null, "end": "0x1.10dae4567aafbp+18"}, "amounts": 5760, "largest_difference": 1.210719347000122e-08},
+   "5%": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 3.3760443329811096e-08},
+   "reserve 18,000": {"v170": {"first_shortfall_age": null, "end": "0x1.912c4805cc95dp+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.912c4805cc95fp+20"}, "amounts": 5760, "largest_difference": 5.587935447692871e-09},
+   "reserve 25,000": {"v170": {"first_shortfall_age": null, "end": "0x1.23f9fe1216ac2p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.23f9fe1216ac1p+20"}, "amounts": 5760, "largest_difference": 5.587935447692871e-09},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.19bdc0dea279bp+22"}, "facts": {"first_shortfall_age": null, "end": "0x1.19bdc0dea279cp+22"}, "amounts": 5760, "largest_difference": 1.30385160446167e-08}
+  },
+  "fl-joint": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.7b46824bf2b6bp+21"}, "facts": {"first_shortfall_age": null, "end": "0x1.7b46824bf2b6ep+21"}, "amounts": 5760, "largest_difference": 7.450580596923828e-09},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.1882acc0f4fb4p+19"}, "facts": {"first_shortfall_age": null, "end": "0x1.1882acc0f4f9cp+19"}, "amounts": 5760, "largest_difference": 5.587935447692871e-09},
+   "5%": {"v170": {"first_shortfall_age": 84, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 84, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 1.0244548320770264e-07},
+   "reserve 18,000": {"v170": {"first_shortfall_age": null, "end": "0x1.31b72a7696ed7p+21"}, "facts": {"first_shortfall_age": null, "end": "0x1.31b72a7696ed7p+21"}, "amounts": 5760, "largest_difference": 1.210719347000122e-08},
+   "reserve 25,000": {"v170": {"first_shortfall_age": null, "end": "0x1.f11463dd32f77p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.f11463dd32f7cp+20"}, "amounts": 5760, "largest_difference": 3.958120942115784e-09},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.790b898141203p+22"}, "facts": {"first_shortfall_age": null, "end": "0x1.790b898141205p+22"}, "amounts": 5760, "largest_difference": 1.1175870895385742e-08}
+  },
+  "tx-single": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.0f18f9ff61a18p+21"}, "facts": {"first_shortfall_age": null, "end": "0x1.0f18f9ff61a16p+21"}, "amounts": 5760, "largest_difference": 1.30385160446167e-08},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.10dae4567ab13p+18"}, "facts": {"first_shortfall_age": null, "end": "0x1.10dae4567aafbp+18"}, "amounts": 5760, "largest_difference": 1.210719347000122e-08},
+   "5%": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 3.3760443329811096e-08},
+   "reserve 18,000": {"v170": {"first_shortfall_age": null, "end": "0x1.912c4805cc95dp+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.912c4805cc95fp+20"}, "amounts": 5760, "largest_difference": 5.587935447692871e-09},
+   "reserve 25,000": {"v170": {"first_shortfall_age": null, "end": "0x1.23f9fe1216ac2p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.23f9fe1216ac1p+20"}, "amounts": 5760, "largest_difference": 5.587935447692871e-09},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.19bdc0dea279bp+22"}, "facts": {"first_shortfall_age": null, "end": "0x1.19bdc0dea279cp+22"}, "amounts": 5760, "largest_difference": 1.30385160446167e-08}
+  },
+  "tx-joint": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.7b46824bf2b6bp+21"}, "facts": {"first_shortfall_age": null, "end": "0x1.7b46824bf2b6ep+21"}, "amounts": 5760, "largest_difference": 7.450580596923828e-09},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.1882acc0f4fb4p+19"}, "facts": {"first_shortfall_age": null, "end": "0x1.1882acc0f4f9cp+19"}, "amounts": 5760, "largest_difference": 5.587935447692871e-09},
+   "5%": {"v170": {"first_shortfall_age": 84, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 84, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 1.0244548320770264e-07},
+   "reserve 18,000": {"v170": {"first_shortfall_age": null, "end": "0x1.31b72a7696ed7p+21"}, "facts": {"first_shortfall_age": null, "end": "0x1.31b72a7696ed7p+21"}, "amounts": 5760, "largest_difference": 1.210719347000122e-08},
+   "reserve 25,000": {"v170": {"first_shortfall_age": null, "end": "0x1.f11463dd32f77p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.f11463dd32f7cp+20"}, "amounts": 5760, "largest_difference": 3.958120942115784e-09},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.790b898141203p+22"}, "facts": {"first_shortfall_age": null, "end": "0x1.790b898141205p+22"}, "amounts": 5760, "largest_difference": 1.1175870895385742e-08}
+  },
+  "ks-single": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.24bdf3aa20783p+19"}, "facts": {"first_shortfall_age": null, "end": "0x1.24bdf3aa20784p+19"}, "amounts": 400, "largest_difference": 1.1641532182693481e-10},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.076eff5175196p+19"}, "facts": {"first_shortfall_age": null, "end": "0x1.076eff5175198p+19"}, "amounts": 400, "largest_difference": 2.3283064365386963e-10},
+   "5%": {"v170": {"first_shortfall_age": null, "end": "0x1.f3bb165ea45aep+18"}, "facts": {"first_shortfall_age": null, "end": "0x1.f3bb165ea45b1p+18"}, "amounts": 400, "largest_difference": 2.3283064365386963e-10},
+   "reserve 18,000": {"v170": {"first_shortfall_age": null, "end": "0x1.e2663a21e325cp+18"}, "facts": {"first_shortfall_age": null, "end": "0x1.e2663a21e325cp+18"}, "amounts": 400, "largest_difference": 1.1641532182693481e-10},
+   "reserve 25,000": {"v170": {"first_shortfall_age": null, "end": "0x1.b1bc5db541c51p+18"}, "facts": {"first_shortfall_age": null, "end": "0x1.b1bc5db541c51p+18"}, "amounts": 400, "largest_difference": 1.1641532182693481e-10},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.5126dbc912c81p+19"}, "facts": {"first_shortfall_age": null, "end": "0x1.5126dbc912c79p+19"}, "amounts": 400, "largest_difference": 2.444721758365631e-09}
+  },
+  "ks-joint": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.7a1651d5434e0p+19"}, "facts": {"first_shortfall_age": null, "end": "0x1.7a1651d5434e0p+19"}, "amounts": 400, "largest_difference": 1.1641532182693481e-10},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.5a1e34ef4d219p+19"}, "facts": {"first_shortfall_age": null, "end": "0x1.5a1e34ef4d21ap+19"}, "amounts": 400, "largest_difference": 1.1641532182693481e-10},
+   "5%": {"v170": {"first_shortfall_age": null, "end": "0x1.4b428b61987f0p+19"}, "facts": {"first_shortfall_age": null, "end": "0x1.4b428b61987f1p+19"}, "amounts": 400, "largest_difference": 1.1641532182693481e-10},
+   "reserve 18,000": {"v170": {"first_shortfall_age": null, "end": "0x1.48c1ce126ff77p+19"}, "facts": {"first_shortfall_age": null, "end": "0x1.48c1ce126ff77p+19"}, "amounts": 400, "largest_difference": 1.1641532182693481e-10},
+   "reserve 25,000": {"v170": {"first_shortfall_age": null, "end": "0x1.358b26dadeee8p+19"}, "facts": {"first_shortfall_age": null, "end": "0x1.358b26dadeee8p+19"}, "amounts": 400, "largest_difference": 1.1641532182693481e-10},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.abb828f41f195p+19"}, "facts": {"first_shortfall_age": null, "end": "0x1.abb828f41f18ap+19"}, "amounts": 400, "largest_difference": 2.6775524020195007e-09}
+  },
+  "or-single": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.686897df77876p+13"}, "facts": {"first_shortfall_age": null, "end": "0x1.686897df77877p+13"}, "amounts": 3600, "largest_difference": 1.7462298274040222e-10},
+   "4%": {"v170": {"first_shortfall_age": 93, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 93, "end": "0x0.0p+0"}, "amounts": 3600, "largest_difference": 1.2369127944111824e-10},
+   "5%": {"v170": {"first_shortfall_age": 90, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 90, "end": "0x0.0p+0"}, "amounts": 3600, "largest_difference": 8.731149137020111e-11},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 67, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 67, "end": "0x0.0p+0"}, "amounts": 3600, "largest_difference": 1.1641532182693481e-10},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 3600, "largest_difference": 9.094947017729282e-11},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.52e72fd1a4bbep+14"}, "facts": {"first_shortfall_age": null, "end": "0x1.52e72fd1a4bb0p+14"}, "amounts": 3600, "largest_difference": 3.4924596548080444e-10}
+  },
+  "or-joint": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.72e7a7beb0e20p+13"}, "facts": {"first_shortfall_age": null, "end": "0x1.72e7a7beb0e28p+13"}, "amounts": 3600, "largest_difference": 2.4010660126805305e-10},
+   "4%": {"v170": {"first_shortfall_age": 92, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 92, "end": "0x0.0p+0"}, "amounts": 3600, "largest_difference": 1.7462298274040222e-10},
+   "5%": {"v170": {"first_shortfall_age": 89, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 89, "end": "0x0.0p+0"}, "amounts": 3600, "largest_difference": 1.7462298274040222e-10},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 68, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 68, "end": "0x0.0p+0"}, "amounts": 3600, "largest_difference": 1.8189894035458565e-10},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 3600, "largest_difference": 1.8189894035458565e-10},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.a77b21aad9a64p+13"}, "facts": {"first_shortfall_age": null, "end": "0x1.a77b21aad9a79p+13"}, "amounts": 3600, "largest_difference": 3.055902197957039e-10}
+  },
+  "mo-single": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.b55d956f5246cp+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.b55d956f52467p+20"}, "amounts": 6000, "largest_difference": 1.210719347000122e-08},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.51cb00a9e4d2bp+16"}, "facts": {"first_shortfall_age": null, "end": "0x1.51cb00a9e4cc9p+16"}, "amounts": 6000, "largest_difference": 1.1990778148174286e-08},
+   "5%": {"v170": {"first_shortfall_age": 64, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 64, "end": "0x0.0p+0"}, "amounts": 6000, "largest_difference": 5.587935447692871e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": null, "end": "0x1.2a04772fcde88p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.2a04772fcde82p+20"}, "amounts": 6000, "largest_difference": 1.257285475730896e-08},
+   "reserve 25,000": {"v170": {"first_shortfall_age": null, "end": "0x1.6eab108686c36p+19"}, "facts": {"first_shortfall_age": null, "end": "0x1.6eab108686c1fp+19"}, "amounts": 6000, "largest_difference": 1.932494342327118e-08},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.d6552351726b4p+21"}, "facts": {"first_shortfall_age": null, "end": "0x1.d6552351726b5p+21"}, "amounts": 6000, "largest_difference": 9.866198524832726e-09}
+  },
+  "mo-joint": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.4c806274e97cbp+21"}, "facts": {"first_shortfall_age": null, "end": "0x1.4c806274e97ccp+21"}, "amounts": 6000, "largest_difference": 1.1175870895385742e-08},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.b1c0c4cbd98b0p+18"}, "facts": {"first_shortfall_age": null, "end": "0x1.b1c0c4cbd9880p+18"}, "amounts": 6000, "largest_difference": 9.313225746154785e-09},
+   "5%": {"v170": {"first_shortfall_age": 73, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 73, "end": "0x0.0p+0"}, "amounts": 6000, "largest_difference": 7.12461769580841e-08},
+   "reserve 18,000": {"v170": {"first_shortfall_age": null, "end": "0x1.04492f8f013a0p+21"}, "facts": {"first_shortfall_age": null, "end": "0x1.04492f8f0139dp+21"}, "amounts": 6000, "largest_difference": 1.6763806343078613e-08},
+   "reserve 25,000": {"v170": {"first_shortfall_age": null, "end": "0x1.974f409d7f7bcp+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.974f409d7f7b4p+20"}, "amounts": 6000, "largest_difference": 1.5832483768463135e-08},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.4e29d7105ce0bp+22"}, "facts": {"first_shortfall_age": null, "end": "0x1.4e29d7105ce0dp+22"}, "amounts": 6000, "largest_difference": 9.313225746154785e-09}
+  },
+  "texas-example": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.ddcb771852093p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.ddcb771852090p+20"}, "amounts": 5760, "largest_difference": 1.1175870895385742e-08},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.95889c801ee5dp+15"}, "facts": {"first_shortfall_age": null, "end": "0x1.95889c801ee13p+15"}, "amounts": 5760, "largest_difference": 5.558831617236137e-09},
+   "5%": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 7.799826562404633e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": null, "end": "0x1.5007a1622eca3p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.5007a1622ec9fp+20"}, "amounts": 5760, "largest_difference": 1.0244548320770264e-08},
+   "reserve 25,000": {"v170": {"first_shortfall_age": null, "end": "0x1.c204920320b10p+19"}, "facts": {"first_shortfall_age": null, "end": "0x1.c204920320b0bp+19"}, "amounts": 5760, "largest_difference": 6.984919309616089e-09},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.0a391f0d0ca19p+22"}, "facts": {"first_shortfall_age": null, "end": "0x1.0a391f0d0ca16p+22"}, "amounts": 5760, "largest_difference": 2.60770320892334e-08}
+  },
+  "audit-age-base": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.ddcb771852093p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.ddcb771852090p+20"}, "amounts": 5760, "largest_difference": 1.1175870895385742e-08},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.95889c801ee5dp+15"}, "facts": {"first_shortfall_age": null, "end": "0x1.95889c801ee13p+15"}, "amounts": 5760, "largest_difference": 5.558831617236137e-09},
+   "5%": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 7.799826562404633e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": null, "end": "0x1.5007a1622eca3p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.5007a1622ec9fp+20"}, "amounts": 5760, "largest_difference": 1.0244548320770264e-08},
+   "reserve 25,000": {"v170": {"first_shortfall_age": null, "end": "0x1.c204920320b10p+19"}, "facts": {"first_shortfall_age": null, "end": "0x1.c204920320b0bp+19"}, "amounts": 5760, "largest_difference": 6.984919309616089e-09},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.0a391f0d0ca19p+22"}, "facts": {"first_shortfall_age": null, "end": "0x1.0a391f0d0ca16p+22"}, "amounts": 5760, "largest_difference": 2.60770320892334e-08}
+  },
+  "audit-age-45": {
+   "entered": {"v170": {"first_shortfall_age": 48, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 48, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 1.862645149230957e-09},
+   "4%": {"v170": {"first_shortfall_age": 47, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 47, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 4.190951585769653e-09},
+   "5%": {"v170": {"first_shortfall_age": 46, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 46, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 5.587935447692871e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 48, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 48, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 1.862645149230957e-09},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 47, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 47, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 2.7939677238464355e-09},
+   "drawn": {"v170": {"first_shortfall_age": 48, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 48, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 3.725290298461914e-09}
+  },
+  "audit-age-65": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.83284833ebad9p+21"}, "facts": {"first_shortfall_age": null, "end": "0x1.83284833ebae1p+21"}, "amounts": 5760, "largest_difference": 7.30506144464016e-09},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.3ccd074e8876ep+19"}, "facts": {"first_shortfall_age": null, "end": "0x1.3ccd074e8875fp+19"}, "amounts": 5760, "largest_difference": 1.1175870895385742e-08},
+   "5%": {"v170": {"first_shortfall_age": 91, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 91, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 1.0710209608078003e-08},
+   "reserve 18,000": {"v170": {"first_shortfall_age": null, "end": "0x1.46fc54783347bp+21"}, "facts": {"first_shortfall_age": null, "end": "0x1.46fc54783347cp+21"}, "amounts": 5760, "largest_difference": 1.30385160446167e-08},
+   "reserve 25,000": {"v170": {"first_shortfall_age": null, "end": "0x1.1a53248f74594p+21"}, "facts": {"first_shortfall_age": null, "end": "0x1.1a53248f74596p+21"}, "amounts": 5760, "largest_difference": 1.3533281162381172e-08},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.64d2a9c479da0p+22"}, "facts": {"first_shortfall_age": null, "end": "0x1.64d2a9c479da3p+22"}, "amounts": 5760, "largest_difference": 1.503940438851714e-08}
+  },
+  "audit-age-67": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.b6c71d40ef5dbp+21"}, "facts": {"first_shortfall_age": null, "end": "0x1.b6c71d40ef5e1p+21"}, "amounts": 5760, "largest_difference": 5.587935447692871e-09},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.9d86347f1797cp+19"}, "facts": {"first_shortfall_age": null, "end": "0x1.9d86347f17968p+19"}, "amounts": 5760, "largest_difference": 1.30385160446167e-08},
+   "5%": {"v170": {"first_shortfall_age": null, "end": "0x1.d78dd010c1f0bp+15"}, "facts": {"first_shortfall_age": null, "end": "0x1.d78dd010c1ecfp+15"}, "amounts": 5760, "largest_difference": 1.0710209608078003e-08},
+   "reserve 18,000": {"v170": {"first_shortfall_age": null, "end": "0x1.80be1e56713c8p+21"}, "facts": {"first_shortfall_age": null, "end": "0x1.80be1e56713cep+21"}, "amounts": 5760, "largest_difference": 4.190951585769653e-09},
+   "reserve 25,000": {"v170": {"first_shortfall_age": null, "end": "0x1.57d9fe65f0a5dp+21"}, "facts": {"first_shortfall_age": null, "end": "0x1.57d9fe65f0a5ep+21"}, "amounts": 5760, "largest_difference": 1.1175870895385742e-08},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.824bf30dd00e0p+22"}, "facts": {"first_shortfall_age": null, "end": "0x1.824bf30dd00e1p+22"}, "amounts": 5760, "largest_difference": 1.6705598682165146e-08}
+  },
+  "audit-age-all": {
+   "entered": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 3.259629011154175e-09},
+   "4%": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 5.587935447692871e-09},
+   "5%": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 3.725290298461914e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 4.190951585769653e-09},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 2.7939677238464355e-09},
+   "drawn": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 2.7939677238464355e-09}
+  },
+  "audit-age-excess": {
+   "entered": {"v170": {"first_shortfall_age": 36, "end": "0x1.00f75fcf29127p+22"}, "facts": {"first_shortfall_age": 36, "end": "0x1.00f75fcf2912ep+22"}, "amounts": 5760, "largest_difference": 7.450580596923828e-09},
+   "4%": {"v170": {"first_shortfall_age": 36, "end": "0x1.1f76713fd6a43p+20"}, "facts": {"first_shortfall_age": 36, "end": "0x1.1f76713fd6a2fp+20"}, "amounts": 5760, "largest_difference": 6.148184183984995e-09},
+   "5%": {"v170": {"first_shortfall_age": 36, "end": "0x1.2595d23adf06fp+18"}, "facts": {"first_shortfall_age": 36, "end": "0x1.2595d23adf070p+18"}, "amounts": 5760, "largest_difference": 6.984919309616089e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 36, "end": "0x1.c034585c2e5cfp+21"}, "facts": {"first_shortfall_age": 36, "end": "0x1.c034585c2e5dbp+21"}, "amounts": 5760, "largest_difference": 1.1175870895385742e-08},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 36, "end": "0x1.86bbe882af234p+21"}, "facts": {"first_shortfall_age": 36, "end": "0x1.86bbe882af23ep+21"}, "amounts": 5760, "largest_difference": 2.1085725165903568e-08},
+   "drawn": {"v170": {"first_shortfall_age": 36, "end": "0x1.1a596c93ec59cp+23"}, "facts": {"first_shortfall_age": 36, "end": "0x1.1a596c93ec5a1p+23"}, "amounts": 5760, "largest_difference": 2.2351741790771484e-08}
+  },
+  "audit-age-rmd": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.dc4a453fa189fp+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.dc4a453fa189bp+20"}, "amounts": 5760, "largest_difference": 1.30385160446167e-08},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.95889c801ee5dp+15"}, "facts": {"first_shortfall_age": null, "end": "0x1.95889c801ee13p+15"}, "amounts": 5760, "largest_difference": 5.558831617236137e-09},
+   "5%": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 7.799826562404633e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": null, "end": "0x1.4e12740a486fdp+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.4e12740a486f8p+20"}, "amounts": 5760, "largest_difference": 1.1175870895385742e-08},
+   "reserve 25,000": {"v170": {"first_shortfall_age": null, "end": "0x1.bd32f63bd19a5p+19"}, "facts": {"first_shortfall_age": null, "end": "0x1.bd32f63bd199fp+19"}, "amounts": 5760, "largest_difference": 6.984919309616089e-09},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.094bfbee69f84p+22"}, "facts": {"first_shortfall_age": null, "end": "0x1.094bfbee69f81p+22"}, "amounts": 5760, "largest_difference": 2.2351741790771484e-08}
+  },
+  "audit-age-early": {
+   "entered": {"v170": {"first_shortfall_age": 49, "end": "0x1.e22346e43ebd2p+21"}, "facts": {"first_shortfall_age": 49, "end": "0x1.e22346e43ebd9p+21"}, "amounts": 5760, "largest_difference": 6.51925802230835e-09},
+   "4%": {"v170": {"first_shortfall_age": 47, "end": "0x1.42464844d64e7p+20"}, "facts": {"first_shortfall_age": 47, "end": "0x1.42464844d64cbp+20"}, "amounts": 5760, "largest_difference": 1.1175870895385742e-08},
+   "5%": {"v170": {"first_shortfall_age": 46, "end": "0x1.0f616df0a8105p+19"}, "facts": {"first_shortfall_age": 46, "end": "0x1.0f616df0a80fbp+19"}, "amounts": 5760, "largest_difference": 1.862645149230957e-08},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 48, "end": "0x1.820a228e30921p+21"}, "facts": {"first_shortfall_age": 48, "end": "0x1.820a228e30928p+21"}, "amounts": 5760, "largest_difference": 6.51925802230835e-09},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 48, "end": "0x1.1d0e2efbd5a2cp+21"}, "facts": {"first_shortfall_age": 48, "end": "0x1.1d0e2efbd5a2fp+21"}, "amounts": 5760, "largest_difference": 6.51925802230835e-09},
+   "drawn": {"v170": {"first_shortfall_age": 48, "end": "0x1.96d543fec053ep+22"}, "facts": {"first_shortfall_age": 48, "end": "0x1.96d543fec053ep+22"}, "amounts": 5760, "largest_difference": 1.862645149230957e-08}
+  },
+  "audit-age-cpi": {
+   "entered": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 3.725290298461914e-09},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.95889c801edf7p+15"}, "facts": {"first_shortfall_age": null, "end": "0x1.95889c801ee13p+15"}, "amounts": 5760, "largest_difference": 4.889443516731262e-09},
+   "5%": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 3.725290298461914e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 65, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 65, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 7.450580596923828e-09},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 64, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 64, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 7.450580596923828e-09},
+   "drawn": {"v170": {"first_shortfall_age": 92, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 92, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 7.636845111846924e-08}
+  },
+  "audit-edge-oregon": {
+   "entered": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 500, "largest_difference": 0.0},
+   "4%": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 500, "largest_difference": 8.731149137020111e-11},
+   "5%": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 500, "largest_difference": 1.4551915228366852e-10},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 500, "largest_difference": 0.0},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 500, "largest_difference": 0.0},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.03cc09a6538e8p+11"}, "facts": {"first_shortfall_age": null, "end": "0x1.03cc09a65397ap+11"}, "amounts": 500, "largest_difference": 1.0272742656525224e-09}
+  },
+  "audit-edge-pay": {
+   "entered": {"v170": {"first_shortfall_age": 41, "end": "0x1.248ad83e31295p+21"}, "facts": {"first_shortfall_age": 41, "end": "0x1.248ad83e31291p+21"}, "amounts": 5760, "largest_difference": 1.862645149230957e-08},
+   "4%": {"v170": {"first_shortfall_age": 38, "end": "0x1.7eb6363755384p+18"}, "facts": {"first_shortfall_age": 38, "end": "0x1.7eb636375535fp+18"}, "amounts": 5760, "largest_difference": 7.232301868498325e-09},
+   "5%": {"v170": {"first_shortfall_age": 38, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 38, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 2.514570951461792e-08},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 41, "end": "0x1.bb234a6399152p+20"}, "facts": {"first_shortfall_age": 41, "end": "0x1.bb234a639914fp+20"}, "amounts": 5760, "largest_difference": 1.1175870895385742e-08},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 41, "end": "0x1.47326c29a31c1p+20"}, "facts": {"first_shortfall_age": 41, "end": "0x1.47326c29a31bap+20"}, "amounts": 5760, "largest_difference": 1.30385160446167e-08},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.377620ab009c4p+22"}, "facts": {"first_shortfall_age": null, "end": "0x1.377620ab009bbp+22"}, "amounts": 5760, "largest_difference": 5.21540641784668e-08}
+  },
+  "audit-edge-senior": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.37b6c21320cc8p+16"}, "facts": {"first_shortfall_age": null, "end": "0x1.37b6c21320cc8p+16"}, "amounts": 480, "largest_difference": 0.0},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.1cf522cd145d1p+16"}, "facts": {"first_shortfall_age": null, "end": "0x1.1cf522cd145d1p+16"}, "amounts": 480, "largest_difference": 1.4551915228366852e-11},
+   "5%": {"v170": {"first_shortfall_age": null, "end": "0x1.16edfb607bd84p+16"}, "facts": {"first_shortfall_age": null, "end": "0x1.16edfb607bd85p+16"}, "amounts": 480, "largest_difference": 1.4551915228366852e-11},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 480, "largest_difference": 0.0},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 480, "largest_difference": 0.0},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.3cf17ce2f06b8p+16"}, "facts": {"first_shortfall_age": null, "end": "0x1.3cf17ce2f06b8p+16"}, "amounts": 480, "largest_difference": 5.093170329928398e-11}
+  },
+  "audit-edge-liquidate": {
+   "entered": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 3.259629011154175e-09},
+   "4%": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 5.587935447692871e-09},
+   "5%": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 3.725290298461914e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 4.190951585769653e-09},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 2.7939677238464355e-09},
+   "drawn": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 2.7939677238464355e-09}
+  },
+  "audit-other-oregon": {
+   "entered": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 500, "largest_difference": 0.0},
+   "4%": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 500, "largest_difference": 4.3655745685100555e-10},
+   "5%": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 500, "largest_difference": 5.238689482212067e-10},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 500, "largest_difference": 0.0},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 500, "largest_difference": 0.0},
+   "drawn": {"v170": {"first_shortfall_age": 67, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 67, "end": "0x0.0p+0"}, "amounts": 500, "largest_difference": 4.94765117764473e-10}
+  },
+  "audit-other-large": {
+   "entered": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 0.0},
+   "4%": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 5.960464477539063e-08},
+   "5%": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 1.1920928955078125e-07},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 0.0},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 0.0},
+   "drawn": {"v170": {"first_shortfall_age": 37, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 37, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 1.4901161193847656e-08}
+  },
+  "audit-other-health": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.22d1d7ffec94dp+21"}, "facts": {"first_shortfall_age": null, "end": "0x1.22d1d7ffec94ep+21"}, "amounts": 5760, "largest_difference": 1.3504177331924438e-08},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.c80b8c7a4a075p+17"}, "facts": {"first_shortfall_age": null, "end": "0x1.c80b8c7a4a044p+17"}, "amounts": 5760, "largest_difference": 5.122274160385132e-09},
+   "5%": {"v170": {"first_shortfall_age": 49, "end": "0x1.197031f8a4aa5p+14"}, "facts": {"first_shortfall_age": 49, "end": "0x1.197031f8a4a6cp+14"}, "amounts": 5760, "largest_difference": 1.1641532182693481e-08},
+   "reserve 18,000": {"v170": {"first_shortfall_age": null, "end": "0x1.b60730d3dfdc3p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.b60730d3dfdc4p+20"}, "amounts": 5760, "largest_difference": 1.234002411365509e-08},
+   "reserve 25,000": {"v170": {"first_shortfall_age": null, "end": "0x1.3ac1c40b457d1p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.3ac1c40b457c9p+20"}, "amounts": 5760, "largest_difference": 2.232263796031475e-08},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.410725426b769p+22"}, "facts": {"first_shortfall_age": null, "end": "0x1.410725426b767p+22"}, "amounts": 5760, "largest_difference": 2.2351741790771484e-08}
+  },
+  "audit-claim-claim45": {
+   "entered": {"v170": {"first_shortfall_age": 92, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 92, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 2.8579961508512497e-08},
+   "4%": {"v170": {"first_shortfall_age": 54, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 54, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 3.259629011154175e-09},
+   "5%": {"v170": {"first_shortfall_age": 51, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 51, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 9.313225746154785e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 55, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 55, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 5.9371814131736755e-09},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 52, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 52, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 4.540197551250458e-09},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.6ca811bbfab3cp+18"}, "facts": {"first_shortfall_age": null, "end": "0x1.6ca811bbfab33p+18"}, "amounts": 5760, "largest_difference": 4.976755008101463e-09}
+  },
+  "audit-claim-employed62": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.1d6a6aedd5d21p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.1d6a6aedd5d21p+20"}, "amounts": 3264, "largest_difference": 0.0},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.9c267ba4cbe8ep+16"}, "facts": {"first_shortfall_age": null, "end": "0x1.9c267ba4cbea3p+16"}, "amounts": 3264, "largest_difference": 1.6589183360338211e-09},
+   "5%": {"v170": {"first_shortfall_age": null, "end": "0x1.a4d7a0826d9dap+13"}, "facts": {"first_shortfall_age": null, "end": "0x1.a4d7a0826da24p+13"}, "amounts": 3264, "largest_difference": 1.4406396076083183e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": null, "end": "0x1.bdeb7ba5697b2p+18"}, "facts": {"first_shortfall_age": null, "end": "0x1.bdeb7ba5697b2p+18"}, "amounts": 3264, "largest_difference": 0.0},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 92, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 92, "end": "0x0.0p+0"}, "amounts": 3264, "largest_difference": 0.0},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.e5ed71edb244ep+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.e5ed71edb247ap+20"}, "amounts": 3264, "largest_difference": 1.0244548320770264e-08}
+  },
+  "audit-cohort-default75": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.8e093954c81e5p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.8e093954c81e5p+20"}, "amounts": 768, "largest_difference": 0.0},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.27b289dc43fd2p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.27b289dc43fe0p+20"}, "amounts": 768, "largest_difference": 3.259629011154175e-09},
+   "5%": {"v170": {"first_shortfall_age": null, "end": "0x1.12f893c9ba2f7p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.12f893c9ba301p+20"}, "amounts": 768, "largest_difference": 2.3283064365386963e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": null, "end": "0x1.61bcae217b0b4p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.61bcae217b0b4p+20"}, "amounts": 768, "largest_difference": 0.0},
+   "reserve 25,000": {"v170": {"first_shortfall_age": null, "end": "0x1.4f7d4a40ffd21p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.4f7d4a40ffd21p+20"}, "amounts": 768, "largest_difference": 0.0},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.6beb2f081190dp+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.6beb2f081190bp+20"}, "amounts": 768, "largest_difference": 6.984919309616089e-10}
+  },
+  "audit-cohort-cohort73": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.897d7e5d13f9dp+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.897d7e5d13f9dp+20"}, "amounts": 768, "largest_difference": 0.0},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.240467ca7ec64p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.240467ca7ec72p+20"}, "amounts": 768, "largest_difference": 3.259629011154175e-09},
+   "5%": {"v170": {"first_shortfall_age": null, "end": "0x1.0f88adef5c3a3p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.0f88adef5c3adp+20"}, "amounts": 768, "largest_difference": 2.3283064365386963e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": null, "end": "0x1.5d45134b5f913p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.5d45134b5f913p+20"}, "amounts": 768, "largest_difference": 0.0},
+   "reserve 25,000": {"v170": {"first_shortfall_age": null, "end": "0x1.4bd60914b4410p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.4bd60914b4410p+20"}, "amounts": 768, "largest_difference": 0.0},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.67c1df57dda24p+20"}, "facts": {"first_shortfall_age": null, "end": "0x1.67c1df57dda23p+20"}, "amounts": 768, "largest_difference": 6.984919309616089e-10}
+  },
+  "audit-control-smaller": {
+   "entered": {"v170": {"first_shortfall_age": 67, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 67, "end": "0x0.0p+0"}, "amounts": 500, "largest_difference": 0.0},
+   "4%": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 500, "largest_difference": 4.3655745685100555e-10},
+   "5%": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 500, "largest_difference": 5.238689482212067e-10},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 500, "largest_difference": 0.0},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 500, "largest_difference": 0.0},
+   "drawn": {"v170": {"first_shortfall_age": 67, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 67, "end": "0x0.0p+0"}, "amounts": 500, "largest_difference": 4.94765117764473e-10}
+  },
+  "audit-control-nonqualified": {
+   "entered": {"v170": {"first_shortfall_age": 65, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 65, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 0.0},
+   "4%": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 8.149072527885437e-10},
+   "5%": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 9.313225746154785e-10},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 0.0},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 36, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 0.0},
+   "drawn": {"v170": {"first_shortfall_age": 65, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 65, "end": "0x0.0p+0"}, "amounts": 5760, "largest_difference": 3.7834979593753815e-10}
+  },
+  "audit-control-medicare": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.b55997e51ec3cp+15"}, "facts": {"first_shortfall_age": null, "end": "0x1.b55997e51ec54p+15"}, "amounts": 480, "largest_difference": 2.6193447411060333e-10},
+   "4%": {"v170": {"first_shortfall_age": null, "end": "0x1.b6e9333a8ddfep+15"}, "facts": {"first_shortfall_age": null, "end": "0x1.b6e9333a8ddf4p+15"}, "amounts": 480, "largest_difference": 3.2014213502407074e-10},
+   "5%": {"v170": {"first_shortfall_age": null, "end": "0x1.ada44dfc843bcp+15"}, "facts": {"first_shortfall_age": null, "end": "0x1.ada44dfc843b4p+15"}, "amounts": 480, "largest_difference": 3.4924596548080444e-10},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 480, "largest_difference": 2.6193447411060333e-10},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 480, "largest_difference": 2.6193447411060333e-10},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.bd1864f4ab5a9p+15"}, "facts": {"first_shortfall_age": null, "end": "0x1.bd1864f4ab595p+15"}, "amounts": 480, "largest_difference": 2.6193447411060333e-10}
+  },
+  "x-or-joint-o2-conv": {
+   "entered": {"v170": {"first_shortfall_age": 87, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 87, "end": "0x0.0p+0"}, "amounts": 3300, "largest_difference": 1.1030351743102074e-08},
+   "4%": {"v170": {"first_shortfall_age": 82, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 82, "end": "0x0.0p+0"}, "amounts": 3300, "largest_difference": 1.5366822481155396e-08},
+   "5%": {"v170": {"first_shortfall_age": 80, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 80, "end": "0x0.0p+0"}, "amounts": 3300, "largest_difference": 1.1175870895385742e-08},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 84, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 84, "end": "0x0.0p+0"}, "amounts": 3300, "largest_difference": 6.51925802230835e-09},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 82, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 82, "end": "0x0.0p+0"}, "amounts": 3300, "largest_difference": 6.28642737865448e-09},
+   "drawn": {"v170": {"first_shortfall_age": 84, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 84, "end": "0x0.0p+0"}, "amounts": 3300, "largest_difference": 1.0710209608078003e-08}
+  },
+  "x-or-single-o2-conv": {
+   "entered": {"v170": {"first_shortfall_age": 78, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 78, "end": "0x0.0p+0"}, "amounts": 3200, "largest_difference": 2.6775524020195007e-09},
+   "4%": {"v170": {"first_shortfall_age": 76, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 76, "end": "0x0.0p+0"}, "amounts": 3200, "largest_difference": 4.6566128730773926e-09},
+   "5%": {"v170": {"first_shortfall_age": 75, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 75, "end": "0x0.0p+0"}, "amounts": 3200, "largest_difference": 3.725290298461914e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 75, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 75, "end": "0x0.0p+0"}, "amounts": 3200, "largest_difference": 2.7939677238464355e-09},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 73, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 73, "end": "0x0.0p+0"}, "amounts": 3200, "largest_difference": 2.3283064365386963e-09},
+   "drawn": {"v170": {"first_shortfall_age": 76, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 76, "end": "0x0.0p+0"}, "amounts": 3200, "largest_difference": 3.259629011154175e-09}
+  },
+  "x-mo-joint-o2-conv-aca": {
+   "entered": {"v170": {"first_shortfall_age": 94, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 94, "end": "0x0.0p+0"}, "amounts": 3700, "largest_difference": 3.14321368932724e-09},
+   "4%": {"v170": {"first_shortfall_age": 84, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 84, "end": "0x0.0p+0"}, "amounts": 3700, "largest_difference": 5.3551048040390015e-09},
+   "5%": {"v170": {"first_shortfall_age": 80, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 80, "end": "0x0.0p+0"}, "amounts": 3700, "largest_difference": 2.561137080192566e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 81, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 81, "end": "0x0.0p+0"}, "amounts": 3700, "largest_difference": 3.14321368932724e-09},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 77, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 77, "end": "0x0.0p+0"}, "amounts": 3700, "largest_difference": 3.026798367500305e-09},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.4716485ce8143p+15"}, "facts": {"first_shortfall_age": null, "end": "0x1.4716485ce813fp+15"}, "amounts": 3700, "largest_difference": 3.14321368932724e-09}
+  },
+  "x-ca-single-high-conv": {
+   "entered": {"v170": {"first_shortfall_age": 84, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 84, "end": "0x0.0p+0"}, "amounts": 3168, "largest_difference": 1.4901161193847656e-08},
+   "4%": {"v170": {"first_shortfall_age": 81, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 81, "end": "0x0.0p+0"}, "amounts": 3168, "largest_difference": 1.0244548320770264e-08},
+   "5%": {"v170": {"first_shortfall_age": 79, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 79, "end": "0x0.0p+0"}, "amounts": 3168, "largest_difference": 9.313225746154785e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 84, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 84, "end": "0x0.0p+0"}, "amounts": 3168, "largest_difference": 1.5366822481155396e-08},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 83, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 83, "end": "0x0.0p+0"}, "amounts": 3168, "largest_difference": 1.4901161193847656e-08},
+   "drawn": {"v170": {"first_shortfall_age": 82, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 82, "end": "0x0.0p+0"}, "amounts": 3168, "largest_difference": 1.7695128917694092e-08}
+  },
+  "x-tx-single-aca": {
+   "entered": {"v170": {"first_shortfall_age": null, "end": "0x1.7ab765ef1ae06p+16"}, "facts": {"first_shortfall_age": null, "end": "0x1.7ab765ef1adebp+16"}, "amounts": 3744, "largest_difference": 3.637978807091713e-09},
+   "4%": {"v170": {"first_shortfall_age": 84, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 84, "end": "0x0.0p+0"}, "amounts": 3744, "largest_difference": 4.700268618762493e-09},
+   "5%": {"v170": {"first_shortfall_age": 80, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 80, "end": "0x0.0p+0"}, "amounts": 3744, "largest_difference": 4.190951585769653e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 77, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 77, "end": "0x0.0p+0"}, "amounts": 3744, "largest_difference": 3.026798367500305e-09},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 73, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 73, "end": "0x0.0p+0"}, "amounts": 3744, "largest_difference": 2.9103830456733704e-09},
+   "drawn": {"v170": {"first_shortfall_age": null, "end": "0x1.f0636b21c4c47p+17"}, "facts": {"first_shortfall_age": null, "end": "0x1.f0636b21c4baep+17"}, "amounts": 3744, "largest_difference": 1.3154931366443634e-08}
+  },
+  "x-or-joint-retry": {
+   "entered": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 3300, "largest_difference": 1.862645149230957e-09},
+   "4%": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 3300, "largest_difference": 2.3283064365386963e-09},
+   "5%": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 3300, "largest_difference": 1.862645149230957e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 3300, "largest_difference": 1.1641532182693481e-09},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 65, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 65, "end": "0x0.0p+0"}, "amounts": 3300, "largest_difference": 1.3969838619232178e-09},
+   "drawn": {"v170": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 66, "end": "0x0.0p+0"}, "amounts": 3300, "largest_difference": 1.862645149230957e-09}
+  },
+  "x-tx-single-retry": {
+   "entered": {"v170": {"first_shortfall_age": 63, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 63, "end": "0x0.0p+0"}, "amounts": 3360, "largest_difference": 1.1641532182693481e-09},
+   "4%": {"v170": {"first_shortfall_age": 63, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 63, "end": "0x0.0p+0"}, "amounts": 3360, "largest_difference": 2.3283064365386963e-09},
+   "5%": {"v170": {"first_shortfall_age": 63, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 63, "end": "0x0.0p+0"}, "amounts": 3360, "largest_difference": 3.259629011154175e-09},
+   "reserve 18,000": {"v170": {"first_shortfall_age": 63, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 63, "end": "0x0.0p+0"}, "amounts": 3360, "largest_difference": 1.3969838619232178e-09},
+   "reserve 25,000": {"v170": {"first_shortfall_age": 62, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 62, "end": "0x0.0p+0"}, "amounts": 3360, "largest_difference": 1.862645149230957e-09},
+   "drawn": {"v170": {"first_shortfall_age": 63, "end": "0x0.0p+0"}, "facts": {"first_shortfall_age": 63, "end": "0x0.0p+0"}, "amounts": 3360, "largest_difference": 1.3969838619232178e-09}
+  }
+ },
+ "example_stresses": {
+  "v170": {
+   "2001": {"first_shortfall_age": null, "end": "0x1.a92fc8da8f996p+18", "cut_years": 0, "source": "price_path"},
+   "2002": {"first_shortfall_age": null, "end": "0x1.f944358346573p+18", "cut_years": 0, "source": "price_path"},
+   "2003": {"first_shortfall_age": null, "end": "0x1.25f626e7e1742p+19", "cut_years": 0, "source": "price_path"},
+   "2004": {"first_shortfall_age": null, "end": "0x1.5077a10766cd9p+19", "cut_years": 0, "source": "price_path"},
+   "2005": {"first_shortfall_age": null, "end": "0x1.7d494151674fcp+19", "cut_years": 0, "source": "price_path"},
+   "2006": {"first_shortfall_age": null, "end": "0x1.adae37fff2e7fp+19", "cut_years": 0, "source": "price_path"},
+   "2007": {"first_shortfall_age": null, "end": "0x1.e13036ea1a43cp+19", "cut_years": 0, "source": "price_path"},
+   "2008": {"first_shortfall_age": null, "end": "0x1.0bb2e62e02a58p+20", "cut_years": 0, "source": "price_path"},
+   "2009": {"first_shortfall_age": null, "end": "0x1.274b0ff5b1823p+20", "cut_years": 0, "source": "price_path"},
+   "2010": {"first_shortfall_age": null, "end": "0x1.43de91222f069p+20", "cut_years": 0, "source": "price_path"},
+   "2011": {"first_shortfall_age": null, "end": "0x1.61cceafb26a59p+20", "cut_years": 0, "source": "price_path"},
+   "2012": {"first_shortfall_age": null, "end": "0x1.9121b889528b7p+20", "cut_years": 0, "source": "price_path"},
+   "2013": {"first_shortfall_age": null, "end": "0x1.c384a1e4810d3p+20", "cut_years": 0, "source": "price_path"},
+   "2101": {"first_shortfall_age": null, "end": "0x1.09755027f67b4p+19", "cut_years": 34, "source": "price_path"},
+   "2102": {"first_shortfall_age": null, "end": "0x1.3177136920810p+19", "cut_years": 34, "source": "price_path"},
+   "2103": {"first_shortfall_age": null, "end": "0x1.5a75dcd830981p+19", "cut_years": 34, "source": "price_path"},
+   "2104": {"first_shortfall_age": null, "end": "0x1.85113ecf891ffp+19", "cut_years": 34, "source": "price_path"},
+   "2105": {"first_shortfall_age": null, "end": "0x1.b0566ed79d74ap+19", "cut_years": 33, "source": "price_path"},
+   "2106": {"first_shortfall_age": null, "end": "0x1.e15c622677a98p+19", "cut_years": 33, "source": "price_path"},
+   "2107": {"first_shortfall_age": null, "end": "0x1.0aa289a37d065p+20", "cut_years": 33, "source": "price_path"},
+   "2108": {"first_shortfall_age": null, "end": "0x1.254fb3d5c4e41p+20", "cut_years": 33, "source": "price_path"},
+   "2109": {"first_shortfall_age": null, "end": "0x1.3fa4207eceef9p+20", "cut_years": 32, "source": "price_path"},
+   "2110": {"first_shortfall_age": null, "end": "0x1.5b30f3897df51p+20", "cut_years": 31, "source": "price_path"},
+   "2111": {"first_shortfall_age": null, "end": "0x1.77f6c777893a7p+20", "cut_years": 30, "source": "price_path"},
+   "2112": {"first_shortfall_age": null, "end": "0x1.9121b889528b7p+20", "cut_years": 0, "source": "price_path"},
+   "2113": {"first_shortfall_age": null, "end": "0x1.c384a1e4810d3p+20", "cut_years": 0, "source": "price_path"},
+   "2201": {"first_shortfall_age": null, "end": "0x1.95889c801ee5dp+15", "cut_years": 0, "source": "price_path"},
+   "2202": {"first_shortfall_age": 66, "end": "0x0.0p+0", "cut_years": 0, "source": "price_path"},
+   "2203": {"first_shortfall_age": null, "end": "0x1.0979f080b273fp+21", "source": "release run"},
+   "2204": {"first_shortfall_age": null, "end": "0x1.28a6469d4db4ep+21", "source": "release run"},
+   "2205": {"first_shortfall_age": 64, "end": "0x0.0p+0", "source": "release run"},
+   "2206": {"first_shortfall_age": null, "end": "0x1.5007a1622eca3p+20", "cut_years": 0, "source": "price_path"},
+   "2207": {"first_shortfall_age": null, "end": "0x1.c204920320b10p+19", "cut_years": 0, "source": "price_path"}
+  },
+  "facts": {
+   "2001": {"first_shortfall_age": null, "end": "0x1.a92fc8da8f98ep+18", "cut_years": 0},
+   "2002": {"first_shortfall_age": null, "end": "0x1.f944358346575p+18", "cut_years": 0},
+   "2003": {"first_shortfall_age": null, "end": "0x1.25f626e7e173fp+19", "cut_years": 0},
+   "2004": {"first_shortfall_age": null, "end": "0x1.5077a10766cd8p+19", "cut_years": 0},
+   "2005": {"first_shortfall_age": null, "end": "0x1.7d494151674ffp+19", "cut_years": 0},
+   "2006": {"first_shortfall_age": null, "end": "0x1.adae37fff2e80p+19", "cut_years": 0},
+   "2007": {"first_shortfall_age": null, "end": "0x1.e13036ea1a43ap+19", "cut_years": 0},
+   "2008": {"first_shortfall_age": null, "end": "0x1.0bb2e62e02a5bp+20", "cut_years": 0},
+   "2009": {"first_shortfall_age": null, "end": "0x1.274b0ff5b181fp+20", "cut_years": 0},
+   "2010": {"first_shortfall_age": null, "end": "0x1.43de91222f069p+20", "cut_years": 0},
+   "2011": {"first_shortfall_age": null, "end": "0x1.61cceafb26a5ap+20", "cut_years": 0},
+   "2012": {"first_shortfall_age": null, "end": "0x1.9121b889528b6p+20", "cut_years": 0},
+   "2013": {"first_shortfall_age": null, "end": "0x1.c384a1e4810d3p+20", "cut_years": 0},
+   "2101": {"first_shortfall_age": null, "end": "0x1.09755027f67b0p+19", "cut_years": 34},
+   "2102": {"first_shortfall_age": null, "end": "0x1.317713692080ep+19", "cut_years": 34},
+   "2103": {"first_shortfall_age": null, "end": "0x1.5a75dcd830981p+19", "cut_years": 34},
+   "2104": {"first_shortfall_age": null, "end": "0x1.85113ecf891ffp+19", "cut_years": 34},
+   "2105": {"first_shortfall_age": null, "end": "0x1.b0566ed79d74cp+19", "cut_years": 33},
+   "2106": {"first_shortfall_age": null, "end": "0x1.e15c622677a9dp+19", "cut_years": 33},
+   "2107": {"first_shortfall_age": null, "end": "0x1.0aa289a37d063p+20", "cut_years": 33},
+   "2108": {"first_shortfall_age": null, "end": "0x1.254fb3d5c4e43p+20", "cut_years": 33},
+   "2109": {"first_shortfall_age": null, "end": "0x1.3fa4207eceef8p+20", "cut_years": 32},
+   "2110": {"first_shortfall_age": null, "end": "0x1.5b30f3897df53p+20", "cut_years": 31},
+   "2111": {"first_shortfall_age": null, "end": "0x1.77f6c777893a8p+20", "cut_years": 30},
+   "2112": {"first_shortfall_age": null, "end": "0x1.9121b889528b6p+20", "cut_years": 0},
+   "2113": {"first_shortfall_age": null, "end": "0x1.c384a1e4810d3p+20", "cut_years": 0},
+   "2201": {"first_shortfall_age": null, "end": "0x1.95889c801ee13p+15", "cut_years": 0},
+   "2202": {"first_shortfall_age": 66, "end": "0x0.0p+0", "cut_years": 0},
+   "2203": {"first_shortfall_age": null, "end": "0x1.0979f080b2734p+21", "cut_years": 0},
+   "2204": {"first_shortfall_age": null, "end": "0x1.28a6469d4db48p+21", "cut_years": 0},
+   "2205": {"first_shortfall_age": 64, "end": "0x0.0p+0", "cut_years": 0},
+   "2206": {"first_shortfall_age": null, "end": "0x1.5007a1622ec9fp+20", "cut_years": 0},
+   "2207": {"first_shortfall_age": null, "end": "0x1.c204920320b0bp+19", "cut_years": 0}
+  }
+ }
+}
