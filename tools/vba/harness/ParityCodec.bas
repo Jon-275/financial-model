@@ -20,6 +20,8 @@ Private Const MIN_EXPONENT As Long = -1074
 Private Const MAX_EXPONENT As Long = 971
 Private Const HIGH_LIMIT As Long = 134217728
 Private Const LOW_LIMIT As Long = 67108864
+Private Const HEX_DIGITS As String = "0123456789ABCDEF"
+Private Const PLAIN_CHARACTERS As String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-~"
 
 Private mReady As Boolean
 Private mPow2(-1074 To 971) As Double
@@ -190,6 +192,49 @@ Public Function ParityCodec_ReadValues(ByVal path As String, ByRef v() As Double
     If Not EOF(f) Then Refuse "The values file holds more numbers than its count."
     Close #f
     ParityCodec_ReadValues = n
+End Function
+
+' Text as the ASCII token Python's quote(text, safe="") writes: letters, digits and
+' _ . - ~ stay, and every other character becomes % and two capital hex digits.
+Public Function ParityCodec_Quote(ByVal plain As String) As String
+    Dim k As Long
+    Dim code As Long
+    Dim one As String
+    Dim quoted As String
+    For k = 1 To Len(plain)
+        one = Mid(plain, k, 1)
+        If InStr(PLAIN_CHARACTERS, one) > 0 Then
+            quoted = quoted & one
+        Else
+            code = Asc(one)
+            If code > 127 Then Refuse "The transport carries ASCII text only."
+            quoted = quoted & "%" & Mid(HEX_DIGITS, code \ 16 + 1, 1) & Mid(HEX_DIGITS, code Mod 16 + 1, 1)
+        End If
+    Next k
+    ParityCodec_Quote = quoted
+End Function
+
+' The text for a token ParityCodec_Quote writes. Any other token is refused.
+Public Function ParityCodec_Unquote(ByVal quoted As String) As String
+    Dim k As Long
+    Dim high As Long
+    Dim low As Long
+    Dim plain As String
+    k = 1
+    Do While k <= Len(quoted)
+        If Mid(quoted, k, 1) = "%" Then
+            high = InStr(HEX_DIGITS, Mid(quoted, k + 1, 1))
+            low = InStr(HEX_DIGITS, Mid(quoted, k + 2, 1))
+            If k + 2 > Len(quoted) Or high = 0 Or low = 0 Then Refuse "Not a quoted text: " & quoted
+            plain = plain & Chr((high - 1) * 16 + low - 1)
+            k = k + 3
+        Else
+            plain = plain & Mid(quoted, k, 1)
+            k = k + 1
+        End If
+    Loop
+    If ParityCodec_Quote(plain) <> quoted Then Refuse "Not a quoted text: " & quoted
+    ParityCodec_Unquote = plain
 End Function
 
 ' One ledger line: trial, policy, year and 1-based field index, then the number.

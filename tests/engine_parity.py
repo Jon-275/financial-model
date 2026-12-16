@@ -49,7 +49,10 @@ from pathlib import Path
 from shutil import which
 from tempfile import TemporaryDirectory
 
-from engine_fixture import Key, bits, export_values, read_ledger, read_manifest, read_values, write_ledger
+from engine_fixture import (
+    CellValue, Key, Manifest, bits, export_values, read_ledger, read_manifest, read_values, write_blocks, write_ledger,
+    write_manifest,
+)
 
 SOFFICE = os.environ.get('SOFFICE_BIN') or which('soffice')
 REQUIRE_CALC = 'ENGINE_PARITY_REQUIRE_CALC'
@@ -369,6 +372,35 @@ def harness_sources() -> dict[str, str]:
     from vba_modules import HARNESS, sources
 
     return sources(HARNESS)
+
+
+def kernel_sources() -> dict[str, str]:
+    """The engine's kernel modules: the ones that also run in LibreOffice beside the harness."""
+    from vba_modules import ENGINE, sources
+
+    return sources([module for module in ENGINE if module.kind == 'kernel'])
+
+
+def run_loader(profile: Path, folder: Path, blocks: Mapping[str, Sequence[Sequence[CellValue]]], *,
+               limit: float = RUN_LIMIT) -> tuple[Outcome, int]:
+    """Send input blocks through the typed store of ``EngineInputs``; return how many lines came back changed.
+
+    The profile must hold the kernel modules beside the harness. A missing or extra line
+    counts as changed.
+    """
+    from parity_fields import FIELDS, fields_digest
+
+    cells = sum(len(row) for rows in blocks.values() for row in rows)
+    write_manifest(folder, Manifest('loader', fields_digest(FIELDS), {'blocks': len(blocks), 'cells': cells}))
+    write_blocks(folder / 'inputs.txt', blocks)
+    (folder / 'inputs_echo.txt').unlink(missing_ok=True)
+    outcome = run_macro(profile, ENTRY, {FOLDER_VARIABLE: str(folder)}, done=folder / 'done.txt', limit=limit,
+                        started=folder / 'started.txt')
+    if outcome.status != 'done':
+        return outcome, 0
+    sent = (folder / 'inputs.txt').read_text(encoding='ascii').splitlines()
+    back = (folder / 'inputs_echo.txt').read_text(encoding='ascii').splitlines()
+    return outcome, sum(one != other for one, other in zip(sent, back)) + abs(len(sent) - len(back))
 
 
 def run_codec(profile: Path, folder: Path, values: Sequence[float], *, limit: float = RUN_LIMIT) -> tuple[Outcome, int]:
