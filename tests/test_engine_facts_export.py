@@ -2,8 +2,9 @@
 
 The registry (``contracts/engine_facts.json``) names every fact once; the fixture is every
 household's input blocks and the facts Python computes from them. All data is fictional.
-Nothing here needs LibreOffice except ``FactsInLibreOffice``, whose one comparison is an
-expected failure until the VBA facts modules are written.
+Nothing here needs LibreOffice except ``FactsInLibreOffice``, which runs the VBA facts
+(``EnginePlan``, ``EngineFacts``, ``EnginePolicy`` and the harness module ``ParityFacts``)
+on every household and compares every value with Python's bit for bit.
 
 What must hold, and the test that shows it:
 
@@ -26,6 +27,14 @@ What must hold, and the test that shows it:
    state policy (``test_each_policy_value_is_read_from_the_year_quote``).
 9. The lines of ``facts.py`` and ``plan_inputs.py`` the fixture does not run are named by
    rule (``test_the_lines_the_fixture_does_not_run_are_named``).
+10. The constructed households change only what they name, and between them the fixture
+    holds negative zero, subnormal and extreme values, and every value of the text code
+    tables and coverage choices (``test_the_constructed_households_change_only_what_they_name``,
+    ``test_the_fixture_holds_signed_zeros_extremes_and_every_code``).
+11. The VBA facts equal Python's: every value of every household, none missing, extra or
+    repeated, the pinned count compared, in under the time limit (``FactsInLibreOffice``);
+    and a port that is wrong by one seeded change fails by the field it moves (``FactsVerdict``
+    shows the verdict against a stand-in host).
 """
 
 from __future__ import annotations
@@ -36,8 +45,8 @@ import os
 import sys
 import warnings
 from collections import Counter
-from collections.abc import Iterator
-from contextlib import redirect_stderr
+from collections.abc import Callable, Iterator
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import fields, replace
 from hashlib import sha256
 from io import StringIO
@@ -46,7 +55,7 @@ from shutil import copyfile
 from tempfile import TemporaryDirectory
 from types import CodeType, MappingProxyType, ModuleType
 from typing import Any
-from unittest import TestCase, TestResult, expectedFailure, main
+from unittest import TestCase, TestResult, main
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,14 +71,14 @@ from vba_lint import lint_module
 import vba_modules
 
 # The counts the exporter computes for the fixture set. A changed household, plan length or registry moves them.
-HOUSEHOLDS, RECORDED, OLDER, CONSTRUCTED = 56, 52, 3, 1
-YEARS = 2255
-CELLS = 135_759
-FACT_VALUES = 238_858      # 2 paths x (2,255 years x 51 + 56 households x 79)
-POLICY_VALUES = 243_540    # 2 paths x 2,255 years x 54
-VALUES = 482_398
+HOUSEHOLDS, RECORDED, OLDER, CONSTRUCTED = 61, 52, 3, 6
+YEARS = 2518
+CELLS = 147_946
+FACT_VALUES = 266_474      # 2 paths x (2,518 years x 51 + 61 households x 79)
+POLICY_VALUES = 271_944    # 2 paths x 2,518 years x 54
+VALUES = 538_418
 # SHA-256 of one ``name years values`` line a household, in order: the count of values of each household.
-HOUSEHOLD_COUNTS_DIGEST = '995d565cb0a063a97ccab4196b2a7af321fe63ce846bb6acfe43ad4587281f8e'
+HOUSEHOLD_COUNTS_DIGEST = 'dd8c164a80cb51a15842f5226e9f94d5a9c9d0ca66cfd3ce513a0d6a230f93ce'
 # Fields that hold one number in every fixture, and why. Any other field must vary.
 CONSTANT_FIELDS: dict[str, str] = {
     'Policy!ordinary_floor_1': 'a bracket table starts at zero',
@@ -85,7 +94,8 @@ CONSTANT_FIELDS: dict[str, str] = {
 }
 # Number fields that are a whole number in one plan and a float in another: exported as doubles.
 MIXED_FIELDS = (
-    'opening.basis', 'opening.regular', 'opening.roth', 'opening.taxable', 'year.aca', 'year.dating_rate',
+    'opening.basis', 'opening.federal_loss', 'opening.hsa', 'opening.irmaa_lookback', 'opening.regular', 'opening.roth',
+    'opening.state_loss', 'opening.taxable', 'opening.traditional', 'year.aca', 'year.dating_rate',
     'year.deferral', 'year.flexible_base', 'year.hsa_contribution', 'year.long_term_care', 'year.match',
     'year.medical', 'year.other_income', 'year.primary_wages', 'year.qualified_medical', 'year.rmd_divisor',
     'year.roth_target', 'year.savings_capacity', 'year.savings_share', 'year.social_security',
@@ -375,7 +385,7 @@ class Export(TestCase):
         import python_baseline as baseline
 
         names = list(Fixture.households)
-        self.assertEqual(names, [*(household.name for household in baseline.households()), *older.PLANS, fixture.OTHER_LAW])
+        self.assertEqual(names, [*(household.name for household in baseline.households()), *older.PLANS, *fixture.CONSTRUCTED])
         self.assertEqual((len(baseline.households()), len(older.PLANS), len(names)), (RECORDED, OLDER, HOUSEHOLDS))
         self.assertEqual(RECORDED + OLDER + CONSTRUCTED, HOUSEHOLDS)
         self.assertEqual(dict(Fixture.manifest.counts), {
@@ -388,7 +398,7 @@ class Export(TestCase):
         table = []
         for name, inputs in Fixture.households.items():
             years = len(facts.plan_facts(inputs).years)
-            counts = fixture.value_counts(inputs, fixture.varying_path(inputs))
+            counts = fixture.value_counts(inputs, fixture.price_path(name, inputs))
             # The exporter's count, the file's count and the count the plan's length gives are one number.
             self.assertEqual((counts['years'], counts['fact_values'] + counts['policy_values'], len(Fixture.rows[name])),
                              (years, 2 * (years * 105 + 79), 2 * (years * 105 + 79)), name)
@@ -408,13 +418,13 @@ class Export(TestCase):
                 back, path = fixture.load_household(Fixture.folder / name)
                 self.assertEqual(back, inputs)
                 self.assertEqual(facts.law_cells(back), facts.law_cells(inputs))
-                self.assertEqual(path, fixture.varying_path(inputs))
+                self.assertEqual(path, fixture.price_path(name, inputs))
                 # Every number comes back with its bits: the blocks written again are the same blocks.
                 sent = fixture.read_blocks(Fixture.folder / name / 'inputs.txt')
                 self.assertEqual({block: [[repr(cell) for cell in row] for row in rows] for block, rows in sent.items()},
                                  {block: [[repr(cell) for cell in row] for row in rows]
                                   for block, rows in fixture.plan_blocks(inputs, path).items()})
-                direct = all_bits(fixture.expected_facts(inputs, fixture.varying_path(inputs)))
+                direct = all_bits(fixture.expected_facts(inputs, fixture.price_path(name, inputs)))
                 self.assertEqual(all_bits(Fixture.rows[name]), direct)
                 # From the files alone, and from the eight blocks alone as the VBA engine has them: the
                 # same facts and the same federal policy values, although the state policy is not carried.
@@ -425,7 +435,7 @@ class Export(TestCase):
                 compared += len(direct)
         self.assertEqual(compared, VALUES)
         self.assertEqual(Counter(inputs.state_policy.jurisdiction for inputs in Fixture.households.values()),
-                         {'TX': 28, 'OR': 9, 'CA': 7, 'FL': 4, 'KS': 4, 'MO': 4})
+                         {'TX': 29, 'OR': 10, 'CA': 8, 'FL': 4, 'KS': 5, 'MO': 5})
 
     def test_a_changed_cell_in_a_file_changes_the_recomputed_facts(self) -> None:
         # The check above is shown failing: one unit in the last place of one cell of one file.
@@ -463,7 +473,7 @@ class Export(TestCase):
     def test_the_expected_file_reads_back_into_the_facts_python_computed(self) -> None:
         years = 0
         for name, inputs in Fixture.households.items():
-            for path, rates in ((fixture.ENTERED_PATH, None), (fixture.VARYING_PATH, fixture.varying_path(inputs))):
+            for path, rates in ((fixture.ENTERED_PATH, None), (fixture.VARYING_PATH, fixture.price_path(name, inputs))):
                 with self.subTest(name, path=path):
                     computed = facts.plan_facts(inputs, rates)
                     back = fixture.facts_of(Fixture.rows[name], path)
@@ -503,8 +513,8 @@ class Export(TestCase):
     def test_each_kind_holds_its_python_type(self) -> None:
         types: dict[str, set[type]] = {}
         allowed = {'whole': {int}, 'flag': {bool}, 'code': {str}}
-        for inputs in Fixture.households.values():
-            for rates in (None, fixture.varying_path(inputs)):
+        for household, inputs in Fixture.households.items():
+            for rates in (None, fixture.price_path(household, inputs)):
                 computed = facts.plan_facts(inputs, rates)
                 for group, records in (('year', computed.years), ('opening', (computed.opening,)),
                                        ('assumptions', (computed.assumptions,))):
@@ -516,13 +526,12 @@ class Export(TestCase):
                             found.update(type(part) for part in parts_held)
                         self.assertLessEqual(found, allowed.get(kind, {int, float}), f'{group}.{name}')
         self.assertEqual(sorted(name for name, found in types.items() if found == {int, float}), list(MIXED_FIELDS))
-        self.assertEqual(len(MIXED_FIELDS), 22)
+        self.assertEqual(len(MIXED_FIELDS), 27)
         kinds = {f'{group}.{spec[0]}': spec[1] for group in ('year', 'opening', 'assumptions') for spec in fact_fields.SPECS[group]}
         self.assertEqual({kinds[name] for name in MIXED_FIELDS}, {'number'})
         # A field that is whole in every fixture but may hold cents is still a number, never a whole number.
         self.assertEqual(sorted(name for name, found in types.items() if found == {int} and kinds[name] == 'number'),
-                         ['opening.conversions', 'opening.federal_loss', 'opening.hsa', 'opening.irmaa_lookback',
-                          'opening.seasoned', 'opening.state_loss', 'opening.traditional'])
+                         ['opening.conversions', 'opening.seasoned'])
 
     def test_only_the_history_rule_tells_an_absent_row_from_a_blank_one(self) -> None:
         rows = fixture.HISTORY_ENTRY_ROWS
@@ -531,7 +540,7 @@ class Export(TestCase):
         self.assertEqual(set(blank_rows), set(rows))
         dated = [name for name, inputs in Fixture.households.items() if rows[0] in inputs.values]
         self.assertEqual((len(dated), [name for name in Fixture.households if name not in dated]),
-                         (53, ['older-joint-survivor', 'older-joint-both-living', 'older-single-profile']))
+                         (58, ['older-joint-survivor', 'older-joint-both-living', 'older-single-profile']))
         told: dict[str, Counter[str]] = {}
         for name, inputs in Fixture.households.items():
             values, computed = dict(inputs.values), facts.plan_facts(inputs)
@@ -549,7 +558,7 @@ class Export(TestCase):
                 told[name] = differing
             # The blocks carry it: the same Plan cells either way, and the rule says which it was.
             if blank or name not in dated:
-                path = fixture.varying_path(inputs)
+                path = fixture.price_path(name, inputs)
                 self.assertEqual(fixture.plan_blocks(with_values(inputs, gone), path)['Plan'],
                                  fixture.plan_blocks(inputs, path)['Plan'], name)
             self.assertEqual(fixture.plan_blocks(inputs, (0.0,))['Rules'][3], [name in dated], name)
@@ -619,6 +628,55 @@ class Export(TestCase):
         self.assertEqual(changed - named, set(fixture.OTHER_LAW_REMOVED))
         self.assertEqual({example.law[place] for place in named - changed}, {0})
 
+    def test_the_constructed_households_change_only_what_they_name(self) -> None:
+        built = {name: Fixture.households[name] for name in fixture.CONSTRUCTED}
+        self.assertEqual(built, fixture.constructed_households(Fixture.households))
+        sources = {fixture.ABSENT_ROWS: 'tx-joint', fixture.LATE_MARKETPLACE: 'x-mo-joint-o2-conv-aca',
+                   fixture.OWNER_DIES: 'x-ks-joint-survivor-health', fixture.CONSTANT_PATH: 'ca-joint',
+                   fixture.SIGNED_ZERO: 'or-joint'}
+        found = {}
+        for name, source in sources.items():
+            one, other = Fixture.households[source], built[name]
+            # repr tells negative zero from zero, and an absent row from a blank one.
+            rows = sorted(row for row in {*one.values, *other.values}
+                          if repr(one.values.get(row, 'absent')) != repr(other.values.get(row, 'absent')))
+            law = sorted(place for place in {*one.law, *other.law} if one.law.get(place) != other.law.get(place))
+            found[name] = (rows, law, one.one_offs != other.one_offs)
+            self.assertEqual(replace(other, values=one.values, law=one.law, one_offs=one.one_offs, digest=one.digest), one)
+        self.assertEqual(found, {
+            fixture.ABSENT_ROWS: ([130, 131, 132], [], False),
+            fixture.LATE_MARKETPLACE: ([72, 102, 104, 105, 119], ['A214'], False),
+            fixture.OWNER_DIES: ([8, 9, 10, 11, 12, 13, 32, 33, 34, 53, 54, 67, 68, 103, 105, 121, 126], [], False),
+            fixture.CONSTANT_PATH: ([], [], False),
+            fixture.SIGNED_ZERO: ([10, 12, 25, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 44, 46, 51, 52, 88, 92, 103,
+                                   106, 112, 122, 123, 127, 128], [], True)})
+        # The constant path: one rate in every year, and not the entered one.
+        inputs = built[fixture.CONSTANT_PATH]
+        path = fixture.price_path(fixture.CONSTANT_PATH, inputs)
+        self.assertEqual((len(set(path)), path[0]), (1, inputs.values[14] + fixture.CONSTANT_PATH_SHIFT))
+        self.assertNotEqual(path[0], inputs.values[14])
+        self.assertNotEqual(path, fixture.varying_path(inputs))
+
+    def test_the_fixture_holds_signed_zeros_extremes_and_every_code(self) -> None:
+        def where(test: Callable[[float], bool]) -> dict[str, int]:
+            """The count of expected values that pass the test, by household, where there are any."""
+            found = {name: sum(1 for value in rows.values() if test(value)) for name, rows in Fixture.rows.items()}
+            return {name: count for name, count in found.items() if count}
+
+        self.assertEqual(where(lambda value: value == 0 and math.copysign(1.0, value) < 0), {fixture.SIGNED_ZERO: 44})
+        self.assertEqual(where(lambda value: 0 < abs(value) < sys.float_info.min), {fixture.SIGNED_ZERO: 84})
+        self.assertEqual(where(lambda value: abs(value) >= 1e300), {fixture.SIGNED_ZERO: 142})
+        magnitudes = [abs(value) for rows in Fixture.rows.values() for value in rows.values() if value]
+        self.assertEqual((max(magnitudes), min(magnitudes)), (fixture.LARGEST, fixture.SMALLEST))
+        # Every value of each code table a fact holds, and every entered coverage choice for each person.
+        codes = {field: {value for rows in Fixture.rows.values() for key, value in rows.items()
+                         if parity_fields.FACT_FIELDS[key[3] - 1] == field}
+                 for field in ('Year!household', 'Year!filing_status')}
+        self.assertEqual(codes, {'Year!household': set(map(float, fact_fields.CODES['household'].values())),
+                                 'Year!filing_status': set(map(float, fact_fields.CODES['filing_status'].values()))})
+        choices = {row: {inputs.values.get(row) for inputs in Fixture.households.values()} for row in (102, 103)}
+        self.assertEqual(choices, {102: {0, 1, 2, 3, 4}, 103: {0, 1, 2, 3, 4}})
+
     def test_the_lines_and_branches_the_fixture_does_not_run_are_named(self) -> None:
         tracer = Fixture.tracer
         total = Counter(file for file, _ in tracer.lines())
@@ -632,7 +690,7 @@ class Export(TestCase):
         by_file = {file: (sum(1 for key in arms if key[0] == file), sum(1 for key, ran in arms.items()
                                                                        if key[0] == file and not ran))
                    for file in ('facts.py', 'plan_inputs.py')}
-        self.assertEqual(by_file, {'facts.py': (336, 35), 'plan_inputs.py': (136, 45)})
+        self.assertEqual(by_file, {'facts.py': (336, 17), 'plan_inputs.py': (136, 45)})
         print(f'\ncoverage over the fixture set (sys.monitoring; coverage.py is not installed): lines facts.py '
               f'{ran["facts.py"]} of {total["facts.py"]}, plan_inputs.py {ran["plan_inputs.py"]} of '
               f'{total["plan_inputs.py"]}; branch arms facts.py {by_file["facts.py"][0] - by_file["facts.py"][1]} of '
@@ -671,19 +729,9 @@ NOT_TAKEN: dict[str, tuple[tuple[str, int, int], ...]] = {
         ('facts.py', 176, 3), ('facts.py', 179, 3), ('facts.py', 195, 2), ('facts.py', 218, 1), ('facts.py', 344, 1),
         ('facts.py', 346, 2)),
     'facts: saved_rows is never called': (('facts.py', 510, 2),),
-    'facts: rows 130, 131 and 132 are present in every fixture, so the absent-row arms never run': (
-        ('facts.py', 249, 1), ('facts.py', 339, 1), ('facts.py', 341, 1), ('facts.py', 586, 1)),
-    'facts: no end_age override, no empty price path, no plan with zero opening balances': (
-        ('facts.py', 260, 1), ('facts.py', 338, 1), ('facts.py', 353, 1)),
-    'facts: a constant price path at a rate other than the entered one': (('facts.py', 363, 1),),
-    'facts: health: a Medicare start age entered as 126 (never), Marketplace cover at 65 or later, a benchmark of zero '
-    'beside a premium, a year after the guideline year A214, a Medicare owner who is the spouse in a year that is '
-    'not joint': (
-        ('facts.py', 423, 1), ('facts.py', 424, 1), ('facts.py', 441, 1), ('facts.py', 442, 1), ('facts.py', 443, 1),
-        ('facts.py', 448, 1), ('facts.py', 450, 1), ('facts.py', 478, 1), ('facts.py', 479, 1)),
-    'facts: a plan year at step 0, and an owner who has died while the budget is detailed': (
-        ('facts.py', 555, 1), ('facts.py', 573, 1), ('facts.py', 575, 1)),
-    'facts: early withdrawals planned from an age of 60 or later': (('facts.py', 593, 1),),
+    'facts: no end_age override; no empty price path, which only a plan with no years would have (the reader '
+    'refuses one); every plan year has a step of 1 or more, so step > 0 never fails': (
+        ('facts.py', 338, 1), ('facts.py', 353, 1), ('facts.py', 555, 1)),
     'plan_inputs: an override read through the cell lookup': (('plan_inputs.py', 102, 1),),
     'plan_inputs: a refusal of a sheet, a dated return, a workbook layout, a share or a rate, or a failed read': (
         ('plan_inputs.py', 119, 1), ('plan_inputs.py', 141, 1), ('plan_inputs.py', 142, 2), ('plan_inputs.py', 159, 3),
@@ -697,26 +745,40 @@ NOT_TAKEN: dict[str, tuple[tuple[str, int, int], ...]] = {
 }
 
 
-class HostDidNotFinish(Exception):
-    """The red test's host run timed out or had no ``soffice``. ``tearDown`` fails or skips the test."""
+# The seeded VBA mutants: (module, text, replacement), and the fields each moves in each household of
+# ``MUTANT_HOUSEHOLDS``. Each is one wrong port a reviewer could miss; two are caught by a constructed household only.
+MUTANT_HOUSEHOLDS = ('texas-example', fixture.ABSENT_ROWS, fixture.SIGNED_ZERO, 'x-ks-joint-survivor-health')
+MUTANTS: dict[str, tuple[str, str, str, dict[str, list[str]]]] = {
+    'Int, not Fix, makes a fraction whole': (
+        'EnginePlan', 'w = Fix(x)', 'w = Int(x)',
+        {fixture.SIGNED_ZERO: ['Opening!first_ira_year_primary', 'Opening!first_ira_year_spouse']}),
+    'max keeps its second argument on a tie': (
+        'EngineFacts', 'If b > a Then MaxOf = b', 'If b >= a Then MaxOf = b', {fixture.SIGNED_ZERO: ['Year!deferral']}),
+    "the spouse's dental premium priced for the primary": (
+        'EngineFacts', 'mCell(H_DENTAL) = Entered(112) * index', 'mCell(H_DENTAL) = Entered(113) * index',
+        {'x-ks-joint-survivor-health': ['Year!medical', 'Year!qualified_medical']}),
+    "the spouse's flag dropped from the legacy Medicare count": (
+        'EngineFacts', 'If age >= 65 Then legacy = 1 + OneIf(hasSpouse And spouseAge >= 65)',
+        'If age >= 65 Then legacy = 1', {fixture.ABSENT_ROWS: ['Year!legacy_irmaa_count']}),
+}
+# A price index compounded one year short moves the indexes of every household.
+SHORT_INDEX = ('EngineFacts', '    For k = 1 To times\n        result = result * factor',
+               '    For k = 2 To times\n        result = result * factor')
 
 
 class FactsInLibreOffice(TestCase):
-    """The VBA facts beside the harness in headless LibreOffice: red until the facts modules are written.
+    """The VBA facts beside the harness in headless LibreOffice, compared with Python bit for bit.
 
-    The red test already holds what the facts mode must pass: every household's file of
-    actual values equal to Python's bit for bit, with the pinned count compared. Until the
-    modules ``parity.FACTS_MODULES`` are in the module list it is an expected failure, and
-    ``test_the_facts_mode_is_red_only_because_the_facts_modules_are_not_written`` pins why.
-    A host run that does not finish is never the expected failure: ``tearDown`` skips it,
-    or fails it with ``ENGINE_PARITY_REQUIRE_CALC=1``. ``RedFacts`` shows this with a
-    stand-in for the host.
+    The modules ``parity.FACTS_MODULES`` run every household of the fixture: every value
+    of each household's file of actual values must equal Python's, none missing, extra or
+    repeated, with the pinned count compared, within ``parity.FACTS_LIMIT`` seconds. A
+    host run that does not finish is skipped, or failed with ``ENGINE_PARITY_REQUIRE_CALC=1``.
+    ``FactsVerdict`` runs the same test against a stand-in for the host.
     """
 
     created: parity.Outcome
     profile: Path
     folder: Path
-    did_not_finish: parity.Outcome | None = None
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -729,13 +791,7 @@ class FactsInLibreOffice(TestCase):
             parity.install_profile(cls.profile, parity.loader_sources())
 
     def setUp(self) -> None:
-        self.did_not_finish = None
         self.settled(self.created)
-
-    def tearDown(self) -> None:
-        # Outside the expected-failure marker: a run that did not finish is failed or skipped here.
-        if self.did_not_finish is not None:
-            self.settled(self.did_not_finish)
 
     def settled(self, outcome: parity.Outcome) -> None:
         """Apply the fail-not-skip rule to an outcome that should have been ``done``."""
@@ -749,32 +805,61 @@ class FactsInLibreOffice(TestCase):
         """Run the facts mode on the exported fixture with the pinned total."""
         return parity.run_facts(self.profile, self.folder, total=VALUES)
 
-    def test_the_facts_mode_is_red_only_because_the_facts_modules_are_not_written(self) -> None:
-        outcome, report = self.run_facts()
-        self.assertIsNone(report)
-        self.assertEqual((outcome.status, outcome.detail),
-                         ('failed', 'the facts modules are not written: EnginePlan, EngineFacts, EnginePolicy, ParityFacts'))
-
-    @expectedFailure
-    def test_red_until_the_vba_facts_equal_python(self) -> None:
+    def test_the_vba_facts_equal_python_for_every_value_of_every_household(self) -> None:
         outcome, report = self.run_facts()
         if outcome.status in ('timeout', 'missing'):
-            self.did_not_finish = outcome
-            raise HostDidNotFinish(f'{outcome.status}: {outcome.detail}')
+            self.settled(outcome)
         self.assertEqual((outcome.status, outcome.detail), ('done', ''))
         assert report is not None
         self.assertTrue(report.passes, '\n'.join(report.lines()))
-        self.assertEqual((len(report.households), report.count('compared'), report.count('differing')),
-                         (HOUSEHOLDS, VALUES, 0))
+        self.assertEqual((len(report.households), report.count('compared'), report.count('differing'),
+                          report.count('missing'), report.count('extra'), report.count('repeated')),
+                         (HOUSEHOLDS, VALUES, 0, 0, 0, 0))
+        self.assertLess(outcome.seconds, parity.FACTS_LIMIT)
+        print(f'\nfacts parity in LibreOffice: {report.summary()}, in {outcome.seconds:.1f} s '
+              f'(limit {parity.FACTS_LIMIT:.0f} s)')
+
+    def test_a_port_wrong_by_one_seeded_change_fails_by_the_field_it_moves(self) -> None:
+        scratch = TemporaryDirectory(prefix='engine-facts-mutants-')
+        self.addCleanup(scratch.cleanup)
+        folder = Path(scratch.name).resolve() / 'fixture'
+        folder.mkdir()
+        copyfile(Fixture.folder / 'manifest.txt', folder / 'manifest.txt')
+        (folder / 'households.txt').write_text(''.join(f'{name}\n' for name in MUTANT_HOUSEHOLDS), encoding='ascii')
+        for name in MUTANT_HOUSEHOLDS:
+            (folder / name).mkdir()
+            for file in ('inputs.txt', 'identity.txt', 'expected_facts.txt'):
+                copyfile(Fixture.folder / name / file, folder / name / file)
+        total = sum(len(Fixture.rows[name]) for name in MUTANT_HOUSEHOLDS)
+        moved: dict[str, dict[str, list[str]]] = {}
+        for label, (module, text, replacement, _) in {**MUTANTS, 'short': (*SHORT_INDEX, {})}.items():
+            sources = parity.loader_sources()
+            self.assertEqual(sources[module].count(text), 1, label)
+            parity.install_profile(self.profile, {**sources, module: sources[module].replace(text, replacement)})
+            outcome, report = parity.run_facts(self.profile, folder, total=total)
+            if outcome.status in ('timeout', 'missing'):
+                self.settled(outcome)
+            self.assertEqual((outcome.status, outcome.detail), ('done', ''), label)
+            assert report is not None
+            self.assertFalse(report.passes, label)
+            self.assertEqual((report.count('compared'), report.count('missing'), report.count('extra')), (total, 0, 0))
+            moved[label] = {name: sorted(one.by_field) for name, one in report.households.items() if one.by_field}
+        parity.install_profile(self.profile, parity.loader_sources())
+        short = moved.pop('short')
+        self.assertEqual(moved, {label: expected for label, (_, _, _, expected) in MUTANTS.items()})
+        self.assertEqual(sorted(short), sorted(MUTANT_HOUSEHOLDS))
+        self.assertTrue(all('Year!cpi' in fields for fields in short.values()))
+        print(f'\nfacts parity in LibreOffice: {len(MUTANTS) + 1} seeded VBA mutants each fail by field on '
+              f'{len(MUTANT_HOUSEHOLDS)} households')
 
 
-class RedFacts(TestCase):
-    """The red facts test against a stand-in for the host: what is its expected failure, and what passes."""
+class FactsVerdict(TestCase):
+    """The facts test against a stand-in for the host: only every value of every household, exact, passes."""
 
-    def result_of(self, answer: Any, *, required: bool) -> tuple[int, int, int, int, int]:
-        """Run the red test with ``run_facts`` replaced; return failures, errors, skips, expected failures, successes."""
+    def result_of(self, answer: Any, *, required: bool) -> tuple[int, int, int, int]:
+        """Run the facts test with ``run_facts`` replaced; return failures, errors, skips, successes."""
         class StandIn(FactsInLibreOffice):
-            """The red test with no LibreOffice behind it."""
+            """The facts test with no LibreOffice behind it."""
 
             created = parity.Outcome('done', 0.0)
 
@@ -787,11 +872,11 @@ class RedFacts(TestCase):
                 return answer()
 
         result = TestResult()
-        with patch.dict(os.environ, {parity.REQUIRE_CALC: '1' if required else '0'}):
-            StandIn('test_red_until_the_vba_facts_equal_python').run(result)
+        with patch.dict(os.environ, {parity.REQUIRE_CALC: '1' if required else '0'}), redirect_stdout(StringIO()):
+            StandIn('test_the_vba_facts_equal_python_for_every_value_of_every_household').run(result)
         self.assertEqual(result.testsRun, 1)
-        return (len(result.failures), len(result.errors), len(result.skipped), len(result.expectedFailures),
-                len(result.unexpectedSuccesses))
+        failed = (len(result.failures), len(result.errors), len(result.skipped))
+        return (*failed, 1 - sum(failed))
 
     def compared(self, change: Any = None) -> tuple[parity.Outcome, parity.FactsReport | None]:
         """A finished run whose output is Python's expected values, with one household's file changed."""
@@ -809,32 +894,45 @@ class RedFacts(TestCase):
             change(folder)
         return parity.Outcome('done', 1.0), parity.compare_facts(folder, total=VALUES)
 
-    def test_a_run_that_does_not_finish_is_never_the_expected_failure(self) -> None:
+    def test_a_run_that_does_not_finish_fails_or_is_skipped(self) -> None:
         for status in ('timeout', 'missing'):
             with self.subTest(status):
                 unfinished = lambda status=status: (parity.Outcome(status, 300.0, 'no done-file'), None)  # noqa: E731
-                self.assertEqual(self.result_of(unfinished, required=True), (1, 0, 0, 0, 0))
-                self.assertEqual(self.result_of(unfinished, required=False), (0, 0, 1, 0, 0))
+                self.assertEqual(self.result_of(unfinished, required=True), (1, 0, 0, 0))
+                self.assertEqual(self.result_of(unfinished, required=False), (0, 0, 1, 0))
 
-    def test_the_missing_modules_and_a_host_that_only_answers_done_are_both_red(self) -> None:
+    def test_missing_modules_a_hollow_run_and_a_slow_run_fail(self) -> None:
         not_written = lambda: (parity.Outcome('failed', 0.0, f'{parity.NOT_WRITTEN}: ParityFacts'), None)  # noqa: E731
-        self.assertEqual(self.result_of(not_written, required=True), (0, 0, 0, 1, 0))
+        self.assertEqual(self.result_of(not_written, required=True), (1, 0, 0, 0))
 
         def hollow() -> tuple[parity.Outcome, parity.FactsReport | None]:
             """A host that writes done and no file of values."""
             return self.compared(lambda folder: [path.unlink() for path in folder.glob('*/actual_facts.txt')])
 
-        self.assertEqual(self.result_of(hollow, required=True), (0, 0, 0, 1, 0))
+        self.assertEqual(self.result_of(hollow, required=True), (1, 0, 0, 0))
 
-    def test_the_assertions_pass_only_for_every_value_of_every_household_exact(self) -> None:
-        self.assertEqual(self.result_of(self.compared, required=True), (0, 0, 0, 0, 1))
+        def slow() -> tuple[parity.Outcome, parity.FactsReport | None]:
+            """An exact run that took the whole limit."""
+            return parity.Outcome('done', parity.FACTS_LIMIT), self.compared()[1]
+
+        self.assertEqual(self.result_of(slow, required=True), (1, 0, 0, 0))
+
+    def test_only_every_value_of_every_household_exact_passes(self) -> None:
+        self.assertEqual(self.result_of(self.compared, required=True), (0, 0, 0, 1))
 
         def one_unit(folder: Path) -> None:
             """One unit in the last place of one fact of the last household."""
-            path = folder / fixture.OTHER_LAW / 'actual_facts.txt'
+            path = folder / fixture.CONSTRUCTED[-1] / 'actual_facts.txt'
             rows, _ = fixture.read_ledger(path, parity_fields.FACT_FIELDS)
             key = next(key for key, value in rows.items() if value > 1.5)
             fixture.write_ledger(path, {**rows, key: math.nextafter(rows[key], math.inf)})
+
+        def negative_zero(folder: Path) -> None:
+            """A negative zero written as a zero: the bits differ, the numbers compare equal."""
+            path = folder / fixture.SIGNED_ZERO / 'actual_facts.txt'
+            rows, _ = fixture.read_ledger(path, parity_fields.FACT_FIELDS)
+            key = next(key for key, value in rows.items() if value == 0 and math.copysign(1.0, value) < 0)
+            fixture.write_ledger(path, {**rows, key: 0.0})
 
         def a_household_short(folder: Path) -> None:
             """One household is not run and is taken off the list."""
@@ -842,9 +940,9 @@ class RedFacts(TestCase):
             (folder / 'households.txt').write_text(''.join(f'{name}\n' for name in listed[:-1]), encoding='ascii')
             (folder / listed[-1] / 'actual_facts.txt').unlink()
 
-        for change in (one_unit, a_household_short):
+        for change in (one_unit, negative_zero, a_household_short):
             with self.subTest(change.__name__):
-                self.assertEqual(self.result_of(lambda change=change: self.compared(change), required=True), (0, 0, 0, 1, 0))
+                self.assertEqual(self.result_of(lambda change=change: self.compared(change), required=True), (1, 0, 0, 0))
 
 
 def missed_lines() -> Iterator[str]:

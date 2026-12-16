@@ -770,10 +770,11 @@ def value_counts(inputs: PlanInputs, inflation: Sequence[float]) -> dict[str, in
 def export_facts_household(folder: Path, inputs: PlanInputs) -> dict[str, int]:
     """Write one household's blocks, identity and expected facts; return its counts.
 
-    The count of expected values must equal the count the plan's length gives, so a value
-    dropped or added by the export is refused here.
+    The price path is the household's own (``price_path``, by its folder name). The count of
+    expected values must equal the count the plan's length gives, so a value dropped or
+    added by the export is refused here.
     """
-    inflation = varying_path(inputs)
+    inflation = price_path(folder.name, inputs)
     blocks = plan_blocks(inputs, inflation)
     rows = expected_facts(inputs, inflation)
     counts = value_counts(inputs, inflation)
@@ -808,7 +809,7 @@ def export_facts(out: Path, households: Mapping[str, PlanInputs]) -> Manifest:
 
 
 def load_household(folder: Path, *, identity: bool = True) -> tuple[PlanInputs, tuple[float, ...]]:
-    """Read one exported household back from its files: the plan inputs and the varying price path."""
+    """Read one exported household back from its files: the plan inputs and its price path."""
     return load_blocks(read_blocks(folder / 'inputs.txt'), read_blocks(folder / 'identity.txt') if identity else None)
 
 
@@ -846,13 +847,102 @@ def other_law(inputs: PlanInputs) -> PlanInputs:
     return replace(inputs, law=MappingProxyType(law), conventions=conventions, digest=OTHER_LAW)
 
 
+ABSENT_ROWS = 'constructed-absent-rows'
+LATE_MARKETPLACE = 'constructed-late-marketplace'
+OWNER_DIES = 'constructed-owner-dies'
+CONSTANT_PATH = 'constructed-constant-path'
+SIGNED_ZERO = 'constructed-signed-zero'
+CONSTRUCTED = (OTHER_LAW, ABSENT_ROWS, LATE_MARKETPLACE, OWNER_DIES, CONSTANT_PATH, SIGNED_ZERO)
+# The constant price path's one rate is the entered rate plus this shift.
+CONSTANT_PATH_SHIFT = 0.005
+LARGEST, SMALLEST = 1.7976931348623157e308, 5e-324
+
+
+def changed_plan(inputs: PlanInputs, name: str, values: Mapping[int, CellValue], *, dropped: Sequence[int] = (),
+                 law: Mapping[str, CellValue] | None = None,
+                 one_offs: Mapping[int, float] | None = None) -> PlanInputs:
+    """A constructed plan: the given inputs with some ``Inputs`` rows changed or dropped, named by its digest."""
+    from dataclasses import replace
+
+    held = {row: value for row, value in inputs.values.items() if row not in dropped}
+    return replace(inputs, values=MappingProxyType({**held, **values}), digest=name,
+                   law=inputs.law if law is None else MappingProxyType({**inputs.law, **law}),
+                   one_offs=inputs.one_offs if one_offs is None else MappingProxyType(dict(one_offs)))
+
+
+def constructed_households(found: Mapping[str, PlanInputs]) -> dict[str, PlanInputs]:
+    """The constructed households, each built from a recorded one to take branches no recorded household takes.
+
+    All values are fictional. ``facts.py`` names each branch; the test of the fixture's
+    coverage names the ones that stay untaken.
+
+    - ``other_law``: other law literals and the other wage convention (see ``other_law``).
+    - ``ABSENT_ROWS``: a joint plan with the simple budget whose workbook predates the opening
+      year, the fee and the healthcare inflation rate (Inputs rows 130 to 132 absent): the plan
+      opens in 2026, pays no fee and prices healthcare at the entered rate.
+    - ``LATE_MARKETPLACE``: a couple on the detailed budget who stay on the Marketplace past 65
+      and never enroll in Medicare (start age 126). The primary entered coverage choice 4
+      (Marketplace, kept from 65); the spouse entered choice 1, so the spouse's Marketplace
+      from 65 on prices no exchange plan, and the spouse joins the exchange only from age 60.
+      The benchmark for the primary alone is zero beside a premium, and the guideline table's
+      year (``A214``) is 2030, so some plan years come at or before it.
+    - ``OWNER_DIES``: a couple on the detailed budget whose Medicare owner is the spouse (row
+      121 is 2) and who never enrolls; the primary outlives the spouse from age 61, still
+      working, plans early withdrawals (row 68) from a retirement at 62, and lives to 125, so
+      the required distributions start at 72 and read every divisor of the table, 27.4 first.
+      The spouse entered coverage choice 4 (Marketplace, kept from 65).
+    - ``CONSTANT_PATH``: the varying path replaced by one rate in every year that is not the
+      entered rate (``price_path``).
+    - ``SIGNED_ZERO``: negative zero, the smallest and the largest doubles and amounts near
+      them where a fact passes them on: balances of negative zero (so the opening balances
+      total zero), a first Roth year of -0.5 and -1.5 (``int()`` rounds toward zero), pay,
+      deferral and health savings limits of negative zero in working years (so ``max(0, -0.0)``
+      and ``min(0, -0.0)`` meet a tie and keep the first argument), working spending and a
+      benefit of 10^300, subnormal income and a dental premium, and one-time expenses of
+      negative zero, 10^300 and the smallest double. The spouse entered coverage choice 2.
+
+    With these the entered coverage choices 0 to 4 each appear for the primary and the spouse.
+    """
+    built = {OTHER_LAW: other_law(found['texas-example'])}
+    built[ABSENT_ROWS] = changed_plan(found['tx-joint'], ABSENT_ROWS, {}, dropped=(130, 131, 132))
+    built[LATE_MARKETPLACE] = changed_plan(
+        found['x-mo-joint-o2-conv-aca'], LATE_MARKETPLACE,
+        {72: 60, 102: 4, 104: 126, 105: 126, 119: 0}, law={'A214': 2030})
+    built[OWNER_DIES] = changed_plan(
+        found['x-ks-joint-survivor-health'], OWNER_DIES,
+        {8: 55, 9: 50, 10: 62, 11: 0, 12: 90000, 13: 0.01, 32: 20000, 33: 3000, 34: 4000, 53: 125, 54: 60, 67: 72,
+         68: 1, 103: 4, 105: 126, 121: 2, 126: 0.6})
+    built[CONSTANT_PATH] = changed_plan(found['ca-joint'], CONSTANT_PATH, {})
+    built[SIGNED_ZERO] = changed_plan(
+        found['or-joint'], SIGNED_ZERO,
+        {10: 65, 12: -0.0, 25: -0.0, 26: -0.0, 27: -0.0, 29: -0.5, 30: -0.0, 31: -0.0, 32: -0.0, 33: -0.0,
+         34: -0.0, 35: -0.0, 36: 1e300, 44: 1e300, 46: SMALLEST, 51: SMALLEST, 52: -0.0, 88: 66, 92: -1.5,
+         103: 2, 106: -0.0, 112: SMALLEST, 122: -LARGEST, 123: -0.0, 127: LARGEST, 128: -0.0},
+        one_offs={2030: -0.0, 2031: 1e300, 2032: SMALLEST})
+    return built
+
+
+def price_path(name: str, inputs: PlanInputs) -> tuple[float, ...]:
+    """The price path a household's ``Samples`` block holds: the varying path, or one constant rate.
+
+    ``CONSTANT_PATH`` has one rate in every plan year that is not the entered rate, so its
+    facts take the constant branch of the calendar off the entered rate.
+    """
+    if name != CONSTANT_PATH:
+        return varying_path(inputs)
+    values = inputs.values
+    years = int(_double(values.get(53), 'Inputs row 53')) - int(_double(values.get(8), 'Inputs row 8'))
+    return (_double(values.get(14), 'Inputs row 14') + CONSTANT_PATH_SHIFT,) * years
+
+
 def fixture_households() -> dict[str, PlanInputs]:
-    """The households of the facts fixture by name: the frozen record's, the three older-layout plans, one constructed.
+    """The households of the facts fixture by name: the frozen record's, the three older-layout plans, the constructed.
 
     A recorded household is its entered inputs, read from the tracked workbook's formula
     view with the record's overrides. An older-layout plan has no such workbook: it enters
     through ``facts.scenario_inputs`` over its frozen record, as the engine admits it. The
-    last household is ``other_law`` over the published example.
+    constructed households (``constructed_households``) follow, in the order ``CONSTRUCTED``
+    names them.
     """
     import older_layout_baseline as older
     import python_baseline as baseline
@@ -866,5 +956,5 @@ def fixture_households() -> dict[str, PlanInputs]:
         found[household.name] = load_plan_inputs(baseline.WORKBOOK, overrides=entered)
     for name in older.PLANS:
         found[name] = scenario_inputs(saved_ledger.scenario(baseline.read(name, older.GOLDEN)))
-    found[OTHER_LAW] = other_law(found[baseline.EXAMPLE])
-    return found
+    built = constructed_households(found)
+    return {**found, **{name: built[name] for name in CONSTRUCTED}}
