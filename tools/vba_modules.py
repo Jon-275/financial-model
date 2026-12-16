@@ -19,27 +19,33 @@ class VbaModule:
 
     `pending` marks a module that is listed before its source is written. The lint names
     and counts a pending module that has no file. For any other module a missing file
-    fails the lint. A pending module that has a file is linted like every other.
+    fails the lint. A pending module that has a file is linted like every other. No module
+    is pending today.
+
+    `needs_engine` marks a harness module that names the engine's kernel modules. It is
+    installed only beside them; the other harness modules compile and run without the
+    engine.
     """
 
     name: str
     path: Path
     kind: Kind
     pending: bool = False
+    needs_engine: bool = False
 
 
-# The six engine modules are marked pending until the pull request that adds their sources.
 ENGINE: tuple[VbaModule, ...] = (
-    VbaModule('EngineTypes', VBA / 'engine' / 'EngineTypes.bas', 'kernel', pending=True),
-    VbaModule('EngineInputs', VBA / 'engine' / 'EngineInputs.bas', 'kernel', pending=True),
-    VbaModule('EngineKernel', VBA / 'engine' / 'EngineKernel.bas', 'kernel', pending=True),
-    VbaModule('EngineSheetRead', VBA / 'engine' / 'EngineSheetRead.bas', 'excel', pending=True),
-    VbaModule('EngineRunner', VBA / 'engine' / 'EngineRunner.bas', 'excel', pending=True),
-    VbaModule('EngineWriter', VBA / 'engine' / 'EngineWriter.bas', 'excel', pending=True),
+    VbaModule('EngineTypes', VBA / 'engine' / 'EngineTypes.bas', 'kernel'),
+    VbaModule('EngineInputs', VBA / 'engine' / 'EngineInputs.bas', 'kernel'),
+    VbaModule('EngineKernel', VBA / 'engine' / 'EngineKernel.bas', 'kernel'),
+    VbaModule('EngineSheetRead', VBA / 'engine' / 'EngineSheetRead.bas', 'excel'),
+    VbaModule('EngineRunner', VBA / 'engine' / 'EngineRunner.bas', 'excel'),
+    VbaModule('EngineWriter', VBA / 'engine' / 'EngineWriter.bas', 'excel'),
 )
 HARNESS: tuple[VbaModule, ...] = (
     VbaModule('ParityCodec', VBA / 'harness' / 'ParityCodec.bas', 'harness'),
     VbaModule('ParityHarness', VBA / 'harness' / 'ParityHarness.bas', 'harness'),
+    VbaModule('ParityLoader', VBA / 'harness' / 'ParityLoader.bas', 'harness', needs_engine=True),
 )
 
 

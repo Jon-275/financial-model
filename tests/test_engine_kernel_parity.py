@@ -89,7 +89,7 @@ class KernelInLibreOffice(TestCase):
         cls.folder = Path(scratch.name).resolve() / 'fixture'
         cls.created = parity.create_profile(cls.profile)
         if cls.created.status == 'done':
-            parity.install_profile(cls.profile, {**parity.kernel_sources(), **parity.harness_sources()})
+            parity.install_profile(cls.profile, parity.loader_sources())
 
     def setUp(self) -> None:
         self.did_not_finish = None
@@ -150,6 +150,22 @@ class KernelInLibreOffice(TestCase):
         print(f'\nloader: {sum(len(row) for rows in blocks.values() for row in rows)} cells in {len(blocks)} blocks '
               f'through EngineInputs in {outcome.seconds:.2f} s, {changed} changed')
 
+    def test_the_loader_entry_runs_the_loader_mode_only(self) -> None:
+        for mode, digest, detail in (
+                ('base', fields_digest(FIELDS), 'Error 20704: ParityLoader_Run runs the mode loader only, not base.'),
+                ('loader', fields_digest(parity.STUB_FIELDS), 'Error 20703: manifest.txt was written for another field '
+                 'list: its digest is not the one this harness holds for mode loader.')):
+            with self.subTest(mode=mode):
+                write_manifest(self.folder, Manifest(mode, digest, {}))
+                (self.folder / 'inputs_echo.txt').unlink(missing_ok=True)
+                outcome = parity.run_macro(self.profile, parity.LOADER_ENTRY, {parity.FOLDER_VARIABLE: str(self.folder)},
+                                           done=self.folder / 'done.txt', limit=60.0,
+                                           started=self.folder / 'started.txt')
+                if outcome.status in ('timeout', 'missing'):
+                    self.settled(outcome)
+                self.assertEqual((outcome.status, outcome.detail), ('failed', detail))
+                self.assertFalse((self.folder / 'inputs_echo.txt').exists())
+
     def test_a_cell_read_as_another_type_is_an_error_not_a_zero(self) -> None:
         stub = ('Option Explicit\n\' Read a text cell as a number.\nPublic Sub Wrong_Run()\n'
                 '    Dim folderName As String\n    Dim f As Integer\n    Dim x As Double\n    Dim k As Long\n'
@@ -161,8 +177,8 @@ class KernelInLibreOffice(TestCase):
                 '    Open folderName & "/error.txt" For Output As #f\n    Print #f, Err.Description\n    Close #f\n'
                 '    f = FreeFile\n    Open folderName & "/done.txt" For Output As #f\n    Print #f, "failed"\n'
                 '    Close #f\nEnd Sub\n')
-        parity.install_profile(self.profile, {**parity.kernel_sources(), **parity.harness_sources(), 'Wrong': stub})
-        self.addCleanup(parity.install_profile, self.profile, {**parity.kernel_sources(), **parity.harness_sources()})
+        parity.install_profile(self.profile, {**parity.loader_sources(), 'Wrong': stub})
+        self.addCleanup(parity.install_profile, self.profile, parity.loader_sources())
         self.folder.mkdir(exist_ok=True)
         outcome = parity.run_macro(self.profile, 'Standard.Wrong.Wrong_Run', {parity.FOLDER_VARIABLE: str(self.folder)},
                                    done=self.folder / 'done.txt', limit=60.0)

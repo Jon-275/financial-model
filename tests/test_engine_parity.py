@@ -445,16 +445,42 @@ class Profile(TestCase):
 
     def test_every_name_the_harness_uses_is_declared_in_the_modules_installed_with_it(self) -> None:
         # A strict host refuses to compile a module that names a constant or a procedure of a module that is
-        # not installed, and then no mode can start. The engine's modules are not installed here.
+        # not installed, and then no mode can start. The codec and transform modes are installed without the
+        # engine's modules, so the modules they run on may name none of them.
         sources = parity.harness_sources()
+        self.assertEqual(list(sources), ['ParityCodec', 'ParityHarness'])
         self.assertEqual([str(finding) for finding in undeclared_names(sources)], [])
-        loader = sources['ParityHarness'] + (
-            "\n' The token of one cell.\nPrivate Function StoreToken(ByVal r As Long) As String\n"
-            '    If EngineInputs_Kind(1, r, 1) = ENGINE_CELL_BLANK Then StoreToken = "b"\nEnd Function\n')
+        added = ("\n' The token of one cell.\nPrivate Function StoreToken(ByVal r As Long) As String\n"
+                 '    If EngineInputs_Kind(1, r, 1) = ENGINE_CELL_BLANK Then StoreToken = "b"\nEnd Function\n')
         self.assertEqual([(finding.module, finding.rule, finding.message.split()[0])
-                          for finding in undeclared_names({**sources, 'ParityHarness': loader})],
+                          for finding in undeclared_names({**sources, 'ParityHarness': sources['ParityHarness'] + added})],
                          [('ParityHarness', 'undeclared', 'ENGINE_CELL_BLANK'),
                           ('ParityHarness', 'undeclared', 'EngineInputs_Kind')])
+
+    def test_every_name_the_loader_uses_is_declared_in_the_modules_installed_with_it(self) -> None:
+        # The loader is installed beside the kernel modules, so the check is given their sources.
+        sources = parity.loader_sources()
+        self.assertEqual(list(sources), ['EngineTypes', 'EngineInputs', 'EngineKernel',
+                                         'ParityCodec', 'ParityHarness', 'ParityLoader'])
+        self.assertEqual([str(finding) for finding in undeclared_names(sources)], [])
+        for entry in ('ParityLoader_Run', 'ParityLoader_RunIn'):
+            self.assertRegex(sources['ParityLoader'], rf'(?m)^Public Sub {entry}\(')
+        self.assertEqual(parity.LOADER_ENTRY, 'Standard.ParityLoader.ParityLoader_Run')
+        # Without the engine the loader could not compile: that is why it is a module of its own.
+        alone = {name: source for name, source in sources.items() if not name.startswith('Engine')}
+        missing = {finding.message.split()[0] for finding in undeclared_names(alone)}
+        self.assertEqual({finding.module for finding in undeclared_names(alone)}, {'ParityLoader'})
+        self.assertLessEqual({'EngineInputs_Clear', 'EngineInputs_Kind', 'ENGINE_CELL_BLANK'}, missing)
+        # A name that no installed module declares is still found with the engine's sources there.
+        for old, new, name in (('ENGINE_CELL_BLANK', 'ENGINE_CELL_EMPTY', 'ENGINE_CELL_EMPTY'),
+                               ('    EngineInputs_Clear\n', '    EngineInputs_Reset\n', 'EngineInputs_Reset'),
+                               ('Parity_ReadMode(folderName)', 'ReadMode(folderName)', 'ReadMode')):
+            with self.subTest(name=name):
+                self.assertEqual(sources['ParityLoader'].count(old), 1)
+                changed = {**sources, 'ParityLoader': sources['ParityLoader'].replace(old, new)}
+                self.assertEqual([(finding.module, finding.rule, finding.message)
+                                  for finding in undeclared_names(changed)],
+                                 [('ParityLoader', 'undeclared', f'{name} is declared in no module of this set.')])
 
     def test_the_harness_holds_the_digests_of_todays_field_lists(self) -> None:
         rows = parity.harness_sources()['ParityHarness'].splitlines()
@@ -552,12 +578,16 @@ class Report(TestCase):
                           'gated_differing': 0, 'not_gated_fields': ['Stub!c'], 'not_gated_compared': 2,
                           'not_gated_differing': 1})
 
-    def test_a_number_that_came_back_changed_missing_or_extra_is_counted(self) -> None:
+    def test_a_number_or_a_line_that_came_back_changed_missing_or_extra_is_counted(self) -> None:
         self.assertEqual(parity.changed_values([0.0, 1.0, 0.1], [0.0, 1.0, 0.1]), 0)
         self.assertEqual(parity.changed_values([0.0, 1.0], [-0.0, 1.0]), 1)
         self.assertEqual(parity.changed_values([0.1], [math.nextafter(0.1, 1.0)]), 1)
         self.assertEqual(parity.changed_values([1.0, 2.0, 3.0], [1.0]), 2)
         self.assertEqual(parity.changed_values([1.0], [1.0, 2.0]), 1)
+        self.assertEqual(parity.changed_lines(['block a 1 1', 'b'], ['block a 1 1', 'b']), 0)
+        self.assertEqual(parity.changed_lines(['block a 1 1', 'b'], ['block a 1 1', 'l 1']), 1)
+        self.assertEqual(parity.changed_lines(['block a 1 1', 'b'], ['block a 1 1']), 1)
+        self.assertEqual(parity.changed_lines(['block a 1 1'], ['block a 1 1', 'b', 'b']), 2)
 
     def test_one_unit_in_the_last_place_and_the_sign_of_zero_are_differences(self) -> None:
         expected: dict[Key, float] = {(0, 0, 2027, 1): 0.1, (0, 0, 2027, 2): 0.0, (0, 0, 2028, 1): 100.0}
@@ -871,6 +901,19 @@ class HeadlessLibreOffice(TestCase):
             self.settled(outcome)
         self.assertEqual(outcome.status, 'failed')
         self.assertIn('Parity mode base is not built yet', outcome.detail)
+
+    def test_the_loader_mode_is_refused_where_the_engine_is_not_installed(self) -> None:
+        # This profile holds the two harness modules and no engine module. The loader mode is named, not run.
+        self.install()
+        self.folder.mkdir(exist_ok=True)
+        write_manifest(self.folder, Manifest('loader', parity_fields.fields_digest()))
+        outcome = parity.run_macro(self.profile, parity.ENTRY, {parity.FOLDER_VARIABLE: str(self.folder)},
+                                   done=self.folder / 'done.txt', limit=60.0, started=self.folder / 'started.txt')
+        if outcome.status in ('timeout', 'missing'):
+            self.settled(outcome)
+        self.assertEqual((outcome.status, outcome.detail),
+                         ('failed', 'Error 20702: Parity mode loader starts at ParityLoader_Run, not here.'))
+        self.assertFalse((self.folder / 'inputs_echo.txt').exists())
 
     def test_a_compile_error_in_any_module_is_failed_and_leaves_no_process(self) -> None:
         self.install(ParityBroken=COMPILE_ERROR_MODULE)
