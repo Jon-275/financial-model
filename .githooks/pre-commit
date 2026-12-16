@@ -1,2 +1,11 @@
 #!/bin/sh
+# Run the workbook privacy check with the project's Python: this checkout's .venv, then the
+# main checkout's .venv (a worktree has none of its own), then python3.
+root=$(git rev-parse --show-toplevel)
+main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+for python in "$root/.venv/bin/python" "$main/.venv/bin/python"; do
+  if [ -x "$python" ]; then
+    exec "$python" tools/check_workbook_commit.py
+  fi
+done
 exec python3 tools/check_workbook_commit.py

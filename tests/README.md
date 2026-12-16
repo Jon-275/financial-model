@@ -9,9 +9,24 @@ Run commands from the repository root with **Python 3.11 or later**. Install the
 Use your GitHub noreply address for commits and merges. Keep personal workbooks outside the repo or in its ignored `private/` folder.
 
 ```sh
-python3 -m pip install -r tools/requirements.txt
+python3 -m pip install --require-hashes -r tools/requirements-test.txt
 git config --local core.hooksPath .githooks
+python3 tools/preflight.py
 ```
+
+Both dependency files are locks with hashes. `tools/requirements.txt` builds the workbook and
+`tools/requirements-test.txt` adds the PDF checks. To change a version, edit the matching
+`.in` file and compile both locks again:
+
+```sh
+for name in requirements requirements-test; do
+  uv pip compile "tools/$name.in" --generate-hashes --universal --python-version 3.11 -o "tools/$name.txt"
+done
+```
+
+`tools/preflight.py` reports the Python, any package that differs from the lock, the
+LibreOffice Calc build, and the SHA-256 of the tracked template and workbook. It fails on a
+Python or package mismatch. Without Calc it passes and says the Calc checks will be skipped.
 
 ## Check documentation changes
 
@@ -222,7 +237,7 @@ devloop changelog check
 3. After committing, run `devloop size --base origin/main`, or use the predecessor ref for a stacked pull request. The pilot uses an 800-line budget, and lines under `tests/` count half. Workbooks, the example PDF and the images in `docs/images/` are listed in `pr.exclude` and count as zero lines, so describe their changes and link the validation evidence in the pull request. Any other binary file counts its lines as text; list it in `pr.exclude` in `devloop.toml`.
 4. Wait for reviewers on the current commit. Reply to findings with `accepted:` or `rejected:` and explain the fix or decision. Batch fixes into one push per review round.
 
-The separate [repository drift check](../.github/workflows/drift-check.yml) is required. The [hygiene workflow](../.github/workflows/devloop.yml) reports drift, PR size and changelog validation. Use `devloop sync` after editing `devloop.toml` or a project skill, then commit the generated updates with the source change. Keep `.githooks` enabled for the workbook privacy check. Before preparing a release, use `devloop changelog build --dry-run` to preview the notes.
+The separate [repository drift check](../.github/workflows/drift-check.yml) is required. The [hygiene workflow](../.github/workflows/devloop.yml) reports drift, PR size and changelog validation. Use `devloop sync` after editing `devloop.toml` or a project skill, then commit the generated updates with the source change. Keep `.githooks` enabled for the workbook privacy check; the hook runs it with the checkout's `.venv`, then the main checkout's, then `python3`. Before preparing a release, use `devloop changelog build --dry-run` to preview the notes.
 
 Use the normal repository identity for commits. Keep coding-tool attribution out of commit metadata, messages and pull request descriptions. The repository setting disables automatic commit trailers.
 
@@ -315,7 +330,7 @@ Review the results, then record the release checksum and reviewed runner mode in
 Print the sample PDF from a run of the same workbook. The check compares the plan content with the release and the market content with the independent run of the release, which must use the release's assumption record, pair count and seed. Run times and the preparation date are not compared. Include the license with shared workbooks. [Apache License 2.0](../LICENSE)
 
 ```sh
-python3 -m pip install pypdf==6.21.4 pdfplumber==0.11.9
+python3 -m pip install --require-hashes -r tools/requirements-test.txt
 python3 tests/release_example_run.py "$workbook" "$scratch/release-run.xlsx"
 python3 tests/example_pdf_acceptance.py "$workbook" docs/examples/retirement-plan-example.pdf --run "$scratch/release-run.xlsx"
 ```

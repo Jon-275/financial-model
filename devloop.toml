@@ -3,7 +3,8 @@ version = "0.15"
 
 [pr]
 max_lines = 800
-exclude = ["workbook/*.xlsm", "workbook/*.xlsx", "docs/examples/*.pdf", "docs/images/*.png", "changes/*.*.md", "CHANGELOG.md"]
+exclude = ["workbook/*.xlsm", "workbook/*.xlsx", "docs/examples/*.pdf", "docs/images/*.png", "changes/*.*.md", "CHANGELOG.md",
+           "tools/requirements.txt", "tools/requirements-test.txt"]
 
 [agents]
 tools = ["codex"]

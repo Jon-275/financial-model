@@ -122,7 +122,7 @@ jobs:
       - name: Test Gemini review outcomes
         run: node --test tests/gemini_review.test.mjs
       - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt pypdf==6.21.4 pdfplumber==0.11.9
+        run: python -m pip install --require-hashes -r tools/requirements-test.txt
       - &download_fresh_workbooks
         name: Download the current workbook builds
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -139,6 +139,8 @@ jobs:
       - name: Test workbook content privacy
         run: |
           python -m unittest discover -s tests -p 'test_workbook_privacy.py'
+          python -m unittest discover -s tests -p 'test_preflight.py'
+          python -m unittest discover -s tests -p 'test_commit_hook.py'
           python -m unittest discover -s tests -p 'test_california_release_audit.py'
       - name: Test workbook fixture and standalone script portability
         run: |
@@ -187,7 +189,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
+        run: python -m pip install --require-hashes -r tools/requirements.txt
       - name: Install LibreOffice Calc
         run: bash .github/scripts/install-calc.sh
       - name: Build the plain and ordered workbooks from this commit
@@ -224,7 +226,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt pypdf==6.21.4 pdfplumber==0.11.9
+        run: python -m pip install --require-hashes -r tools/requirements-test.txt
       - *download_fresh_workbooks
       - *use_fresh_workbooks
       - name: Install LibreOffice Calc
@@ -282,7 +284,7 @@ jobs:
       - *download_fresh_workbooks
       - *use_fresh_workbooks
       - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
+        run: python -m pip install --require-hashes -r tools/requirements.txt
       - name: Install LibreOffice Calc
         run: bash .github/scripts/install-calc.sh
       - name: Check input validation in Calc
@@ -309,7 +311,7 @@ jobs:
       - *download_fresh_workbooks
       - *use_fresh_workbooks
       - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt
+        run: python -m pip install --require-hashes -r tools/requirements.txt
       - name: Install LibreOffice Calc
         run: bash .github/scripts/install-calc.sh
       - name: Verify ordered inputs in Calc
@@ -342,7 +344,7 @@ jobs:
       - name: Check the release workbook
         run: python tests/model_acceptance.py --release "$RELEASE_WORKBOOK"
       - name: Install Python dependencies
-        run: python -m pip install -r tools/requirements.txt pypdf==6.21.4 pdfplumber==0.11.9
+        run: python -m pip install --require-hashes -r tools/requirements-test.txt
       - name: Verify the embedded runner matches its published source
         run: python -c 'import os; from package_macro import verify_released_project; verify_released_project(os.environ["RELEASE_WORKBOOK"])'
       - name: Check the matrix commands on the release workbook
