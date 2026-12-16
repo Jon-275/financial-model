@@ -217,6 +217,16 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   recounts every figure from the files and runs the engine at each stage;
   `python tests/precision_moves.py` prints the counts, and `--write STAGE` writes a stage
   once and never over an existing one.
+  `tests/golden/python_s1b/` is the frozen record of the engine after stage `S1b`: the
+  ledger and funding numbers of the 52 households and the three older-layout plans, as hex.
+  Its market part is not recorded, and its manifest says so: market paths are still priced
+  by `price_path`, and their record is written when that is deleted. The record is
+  committed after the code it records, so it names that code commit and the commit's `tools`
+  tree, and `tests/precision_record.py --write` compares trees: it refuses unless the
+  `tools` folder of `HEAD` and of the named commit are that tree, the working tree is
+  clean and the record's folder is empty. `tests/test_risk_precision_record.py` pins the
+  manifest's hash, requires the v1.7.0 records with the movement sections applied to equal
+  the record by hex, and holds the engine to the record.
   Only the v1.7.0 engine may write this record. The recorder refuses `--write` unless the
   `tools` folder of the checkout is the tree the manifest names, so record in a scratch
   checkout of the manifest's `engine_commit`: `git worktree add --detach <folder> <engine_commit>`,
