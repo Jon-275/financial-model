@@ -355,6 +355,13 @@ def run_case(case: Case, clean: Path, work: Path, workbook: Path = WORKBOOK, *, 
         return Result(case['id'], 'failed', (f'{type(error).__name__}: {error}',))
 
 
+def require_valid(record: Mapping[str, Any]) -> None:
+    """Raise with every problem in the record, before any workbook is read."""
+    found = problems(record, listed_fixes())
+    if found:
+        raise ValueError('The case record is not valid:\n  ' + '\n  '.join(found))
+
+
 def run(record: Mapping[str, Any], selected: Iterable[str] | None = None, *, workers: int = 1,
         workbook: Path = WORKBOOK, current: bool = False) -> list[Result]:
     """Run the selected cases (all by default); the rest, and Calc cases without Calc, are skipped.
@@ -362,9 +369,7 @@ def run(record: Mapping[str, Any], selected: Iterable[str] | None = None, *, wor
     The workbook is the baseline unless ``current`` names it as a later one. The record is
     validated first: an invalid record is refused before any workbook is read or copied.
     """
-    found = problems(record, listed_fixes())
-    if found:
-        raise ValueError('The case record is not valid:\n  ' + '\n  '.join(found))
+    require_valid(record)
     baseline = identify(record, workbook, current=current)[0] == 'baseline'
     cases = record['cases']
     chosen = {case['id'] for case in cases} if selected is None else set(selected)
@@ -403,6 +408,7 @@ def main(arguments: list[str]) -> int:
                         help='a workbook later than v1.7.0: fixed checks must show their correct value')
     options = parser.parse_args(arguments)
     arguments, record = options.cases, load()
+    require_valid(record)
     chosen = {'workbook': options.current or WORKBOOK, 'current': options.current is not None}
     print(describe(record, **chosen), flush=True)
     results = run(record, arguments or None, workers=int(os.environ.get(WORKERS, '1')), **chosen)
