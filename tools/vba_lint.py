@@ -38,6 +38,24 @@ FAULT_PARAMETER = 'fault'
 # Members and functions that start a procedure by a name built at run time.
 RUN_BY_NAME_MEMBERS = frozenset({'run', 'ontime'})
 RUN_BY_NAME_FUNCTIONS = frozenset({'callbyname'})
+# Words that assign to the name after them.
+ASSIGNING_WORDS = frozenset({'let', 'set', 'for'})
+# The words a harness module may use without declaring them. `undeclared_names` refuses every
+# other name that no module of the installed set declares.
+VBA_WORDS = frozenset({
+    'and', 'as', 'binary', 'boolean', 'byref', 'byval', 'call', 'case', 'close', 'const', 'dim', 'do', 'double',
+    'each', 'else', 'elseif', 'end', 'enum', 'error', 'exit', 'explicit', 'false', 'for', 'function', 'get', 'gosub',
+    'goto', 'if', 'in', 'input', 'integer', 'is', 'let', 'line', 'long', 'loop', 'mod', 'next', 'not', 'on', 'open',
+    'option', 'optional', 'or', 'output', 'preserve', 'print', 'private', 'public', 'put', 'redim', 'reset', 'resume',
+    'select', 'set', 'static', 'step', 'string', 'sub', 'then', 'to', 'true', 'type', 'until', 'wend', 'while',
+    'with', 'write', 'xor',
+})
+VBA_BUILT_INS = frozenset({
+    'abs', 'asc', 'cdbl', 'chr', 'clng', 'cstr', 'environ', 'eof', 'err', 'exp', 'freefile', 'instr', 'int', 'kill',
+    'lbound', 'left', 'len', 'log', 'mid', 'right', 'split', 'sqr', 'ubound',
+})
+# The words that are followed by a label.
+JUMPS = frozenset({'goto', 'gosub', 'resume'})
 
 SUFFIXES = '%&^!#@$'
 MODIFIERS = frozenset({'public', 'private', 'friend', 'global'})
@@ -655,13 +673,16 @@ def _call_arguments(statement: Sequence[Token], index: int) -> list[list[Token]]
     return _split_top_level(rest) if rest else []
 
 
-def _seam_findings(module: str, statements: Sequence[Sequence[Token]],
-                   takers: Mapping[str, Sequence[int]]) -> Iterator[Finding]:
+def _seam_findings(module: str, statements: Sequence[Sequence[Token]], takers: Mapping[str, Sequence[int]],
+                   modules: frozenset[str]) -> Iterator[Finding]:
     """Only the test entry point may start a fault, and nothing in the project calls that entry.
 
     `takers` names every procedure of the project that takes a fault. A call to one must
     pass 0 at each fault position, or pass on unchanged a fault parameter of the procedure
-    it is in. No procedure but the test entry may assign to its fault parameter. The test
+    it is in. The call is checked with or without a module name from `modules` in front
+    of it; a member of anything else is not a call to the procedure. No procedure but the
+    test entry may assign to its fault parameter, in a statement of its own or after the
+    Then or Else of a one-line If. The test
     entry may not be named in code or in a text, and no code may start a procedure by a
     name built at run time, because that could reach the test entry unseen.
     """
@@ -679,12 +700,18 @@ def _seam_findings(module: str, statements: Sequence[Sequence[Token]],
         if len(words) == 2 and words[0] == 'end' and words[1] in PROCEDURES:
             current, passed = '', set()
             continue
-        if (current != entry and len(statement) > 1 and statement[0].kind == 'ident'
-                and _name(statement[0]) in passed and _is_op(statement[1], '=')):
-            yield Finding(module, statement[0].line, 'fault-seam',
-                          f'Only {FAULT_SEAM_TEST_ENTRY} may set a fault: {statement[0].text} is assigned here.')
+        for clause in _clauses(statement) if current != entry else ():
+            # A one-line If assigns after its Then or Else; Let, Set and For assign to the name after them.
+            target = clause[1:] if clause[0].kind == 'ident' and clause[0].lower in ASSIGNING_WORDS else clause
+            if (len(target) > 1 and target[0].kind == 'ident' and _name(target[0]) in passed
+                    and _is_op(target[1], '=')):
+                yield Finding(module, target[0].line, 'fault-seam',
+                              f'Only {FAULT_SEAM_TEST_ENTRY} may set a fault: {target[0].text} is assigned here.')
         for index, token in enumerate(statement):
             after_dot = index > 0 and _is_op(statement[index - 1], '.')
+            # A procedure called through its module's name, as in EngineWriter.EngineWriter_Commit, is a call.
+            member = after_dot and not (index > 1 and statement[index - 2].kind == 'ident'
+                                        and _name(statement[index - 2]) in modules)
             if token.kind == 'string' and entry in token.text.lower():
                 yield Finding(module, token.line, 'fault-seam',
                               f'{FAULT_SEAM_TEST_ENTRY} is a test entry point: no code may name it in a text.')
@@ -698,7 +725,7 @@ def _seam_findings(module: str, statements: Sequence[Sequence[Token]],
                 yield Finding(module, token.line, 'fault-seam',
                               f'{token.text} starts a procedure by a name built at run time, which could be '
                               f'{FAULT_SEAM_TEST_ENTRY}: call the procedure by its name.')
-            if name not in takers or current == entry or after_dot:
+            if name not in takers or current == entry or member:
                 continue
             opens = index + 1 < len(statement) and _is_op(statement[index + 1], '(')
             if name == current and not opens:
@@ -730,6 +757,8 @@ def lint_project(sources: Mapping[str, str]) -> list[Finding]:
     public: dict[str, dict[str, _Declared]] = {}
     spellings: dict[str, dict[str, dict[str, int]]] = {}
     parsed = {module: _statements(source) for module, source in sources.items()}
+    listed = (module.name for module in (*ENGINE, *HARNESS, *EXCLUDED))
+    modules = frozenset(name.lower() for name in (*sources, *listed))
     takers: dict[str, list[int]] = {}
     for statements in parsed.values():
         for name, positions in _fault_takers(statements).items():
@@ -743,7 +772,7 @@ def lint_project(sources: Mapping[str, str]) -> list[Finding]:
                 if token.kind == 'ident':
                     seen = spellings.setdefault(_name(token), {}).setdefault(module, {})
                     seen.setdefault(token.text.rstrip(SUFFIXES), token.line)
-        findings.extend(_seam_findings(module, statements, takers))
+        findings.extend(_seam_findings(module, statements, takers, modules))
     for by_name in public.values():
         if len(by_name) > 1:
             for module, declared in by_name.items():
@@ -757,6 +786,74 @@ def lint_project(sources: Mapping[str, str]) -> list[Finding]:
                 findings.append(Finding(module, min(seen.values()), 'casing',
                                         f'Identifier is spelled with {len(forms)} casings in the project: '
                                         f'{", ".join(forms)}.'))
+    return sorted(set(findings))
+
+
+def _declared_here(statement: Sequence[Token]) -> list[str]:
+    """Return the names one statement declares: a procedure with its parameters, constants, variables or a block."""
+    shape, start = _statement_shape(statement)
+    if start >= len(statement) or shape in ('', 'redim'):
+        return []
+    if shape == 'procedure':
+        return [_name(statement[start]), *_parameters(statement, start)]
+    if shape == 'block':
+        return [_name(statement[start])]
+    return [_name(item[0]) for item in _split_top_level(statement[start:]) if item and item[0].kind == 'ident']
+
+
+def undeclared_names(sources: Mapping[str, str]) -> list[Finding]:
+    """Return each name a module uses that nothing in this set of modules declares.
+
+    `sources` is the set installed together, so a name declared only in a module outside
+    it is a finding: a strict host refuses to compile the module that uses it, and then
+    none of its procedures can start. A name is known when it is in `VBA_WORDS` or
+    `VBA_BUILT_INS`, names a module of the set, is public in another module of the set,
+    is declared at the top of its own module, or is a parameter, variable or constant of
+    the procedure it is used in, or a label that a GoTo, GoSub or Resume there names. A
+    member after a dot, the name of a named argument and an Attribute line are not
+    checked. A ReDim declares nothing here.
+    """
+    parsed = {module: _statements(source) for module, source in sources.items()}
+    shared = {name for statements in parsed.values() for name in _public_names(statements)}
+    shared.update(VBA_WORDS, VBA_BUILT_INS, (module.lower() for module in sources))
+    findings: list[Finding] = []
+    for module, statements in parsed.items():
+        top: set[str] = set()
+        scopes: list[set[str]] = []
+        scope_of: list[int | None] = []
+        inside = block = False
+        for statement in statements:
+            words = [token.lower for token in statement if token.kind == 'ident']
+            shape, _ = _statement_shape(statement)
+            ends = len(words) == 2 and words[0] == 'end'
+            if inside:
+                inside = not (ends and words[1] in PROCEDURES)
+                scopes[-1].update(_declared_here(statement))
+                scopes[-1].update(_name(token) for before, token in zip(statement, statement[1:])
+                                  if before.kind == 'ident' and before.lower in JUMPS and token.kind == 'ident')
+                scope_of.append(len(scopes) - 1)
+                continue
+            if shape == 'procedure':
+                inside = True
+                scopes.append(set(_declared_here(statement)[1:]))
+                top.update(_declared_here(statement)[:1])
+            elif block:
+                block = not (ends and words[1] in ('type', 'enum'))
+                top.update([_name(statement[0])] if block else [])
+            else:
+                block = shape == 'block'
+                top.update(_declared_here(statement))
+            scope_of.append(len(scopes) - 1 if inside else None)
+        for statement, scope in zip(statements, scope_of):
+            if statement[0].lower == 'attribute':
+                continue  # A header line of the exported file, not code.
+            known = shared | top | (scopes[scope] if scope is not None else set())
+            for index, token in enumerate(statement):
+                skipped = ((index > 0 and _is_op(statement[index - 1], '.'))
+                           or (index + 1 < len(statement) and _is_op(statement[index + 1], ':=')))
+                if token.kind == 'ident' and not skipped and _name(token) not in known:
+                    findings.append(Finding(module, token.line, 'undeclared',
+                                            f'{token.text} is declared in no module of this set.'))
     return sorted(set(findings))
 
 

@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 
 import vba_lint
-from vba_lint import EXCLUDED, REVIEW_RULES, Finding, lint_module, lint_project, review_sites
+from vba_lint import EXCLUDED, REVIEW_RULES, Finding, lint_module, lint_project, review_sites, undeclared_names
 import vba_modules
 from vba_modules import Kind, VbaModule
 
@@ -314,12 +314,67 @@ class ProjectTests(unittest.TestCase):
                               'EngineWriter': writer})
         self.assertEqual(found, [Finding('EngineRunner', 6, 'fault-seam',
                                          'Only EngineTest_Run may set a fault: faultStage is assigned here.')])
+        # A fault set after a Then or an Else, after a colon, or by Let or For, is still set.
+        for line, assigned in (('If faultCount = 0 Then faultStage = 5', 6),
+                               ('If faultCount = 0 Then note = "" Else faultStage = 5', 6),
+                               ('note = "": faultStage = 5', 6), ('If faultCount = 0 Then note = "": faultCount = 1', 6),
+                               ('Let faultStage = 5', 6), ('For faultStage = 1 To 2\n    Next faultStage', 6)):
+            with self.subTest(line=line):
+                found = lint_project({'EngineRunner': runner.replace(commit, f'{line}\n    {commit}'),
+                                      'EngineWriter': writer})
+                self.assertEqual([(finding.line, finding.rule, finding.message.split(': ')[1]) for finding in found],
+                                 [(assigned, 'fault-seam', f'{line.split(" = ")[-2].split()[-1]} is assigned here.')])
+        for line in ('If faultStage = 5 Then note = ""', 'If faultCount = 0 Then note = "" Else note = "a"',
+                     'Do While faultStage = 5\n    Loop', 'note = CStr(faultStage = 5)'):
+            with self.subTest(line=line):
+                self.assertEqual(lint_project({'EngineRunner': runner.replace(commit, f'{line}\n    {commit}'),
+                                               'EngineWriter': writer}), [])
+        # A call through the module's name is the same call; a member of anything else is not.
+        for call in ('note = EngineWriter.EngineWriter_Commit("a", 5, 1)',
+                     'note = VBAProject.EngineWriter.EngineWriter_Commit("a", faultStage, 1)',
+                     'Call EngineWriter.EngineWriter_Commit("a", 5, 1)'):
+            with self.subTest(call=call):
+                found = lint_project({'EngineRunner': runner.replace(commit, call), 'EngineWriter': writer})
+                self.assertEqual([(finding.module, finding.line, finding.rule) for finding in found],
+                                 [('EngineRunner', 6, 'fault-seam')])
+        for call in ('note = EngineWriter.EngineWriter_Commit("a", faultStage, faultCount)',
+                     'note = EngineWriter.EngineWriter_Commit("a", 0, 0)', 'note = Sheet1.EngineWriter_Commit("a", 5, 1)'):
+            with self.subTest(call=call):
+                self.assertEqual(lint_project({'EngineRunner': runner.replace(commit, call), 'EngineWriter': writer}), [])
         # A caller that is not the seam has no fault to pass on.
         other = at_top("' Write now.\nPublic Sub SampleWrite(ByVal stage As Long)\n    Dim note As String\n"
                        '    note = EngineWriter_Commit("a", stage, 0)\nEnd Sub')
         found = lint_project({'EngineRunner': runner, 'EngineWriter': writer, 'EngineSheetRead': other})
         self.assertEqual([(finding.module, finding.line, finding.rule) for finding in found],
                          [('EngineSheetRead', 6, 'fault-seam')])
+
+
+class UndeclaredNameTests(unittest.TestCase):
+    def test_a_name_is_known_only_when_the_installed_set_declares_it(self) -> None:
+        first = at_top(
+            'Public Const SAMPLE_LIMIT As Long = 3\nPrivate Const SAMPLE_HIDDEN As Long = 4\nPrivate sampleTotal As Double\n'
+            'Private Type SampleYear\n    balance As Double\nEnd Type\n'
+            "' Add up.\nPublic Function Sample_Add(ByVal years As Long, ByRef rows() As Double) As Double\n"
+            '    Dim k As Long, held As SampleYear\n    Const STEP_SIZE As Long = 1\n    On Error GoTo Failed\n'
+            '    For k = 1 To years Step STEP_SIZE\n        sampleTotal = sampleTotal + rows(k) + SAMPLE_HIDDEN\n    Next k\n'
+            '    held.balance = Abs(sampleTotal)\n    Sample_Add = held.balance\n    Exit Function\nFailed:\n'
+            '    Err.Raise 5, Description:="no"\nEnd Function')
+        second = at_top("' Use the other module.\nPublic Sub Other_Run()\n    Dim rows(1 To 3) As Double\n"
+                        '    If Sample_Add(SAMPLE_LIMIT, rows) > 0 Then First.Sample_Add 1, rows\nEnd Sub')
+        self.assertEqual(undeclared_names({'First': first, 'Second': second}), [])
+        # Without the module that declares them, its public names and its own name are unknown.
+        self.assertEqual([(finding.line, finding.message.split()[0]) for finding in undeclared_names({'Second': second})],
+                         [(6, 'First'), (6, 'SAMPLE_LIMIT'), (6, 'Sample_Add')])
+        cases = (('SAMPLE_LIMIT, rows', 'SAMPLE_HIDDEN, rows', 'SAMPLE_HIDDEN'),  # private to the other module
+                 ('SAMPLE_LIMIT, rows', 'years, rows', 'years'),                  # a parameter of another procedure
+                 ('SAMPLE_LIMIT, rows', 'k, rows', 'k'),                          # a variable of another procedure
+                 ('Dim rows(1 To 3) As Double', 'Dim rows(1 To 3) As SampleYear', 'SampleYear'),
+                 ('Public Sub Other_Run()', 'Public Sub Other_Run()\n    Sample_Reset', 'Sample_Reset'))
+        for old, new, name in cases:
+            with self.subTest(name=name):
+                found = undeclared_names({'First': first, 'Second': second.replace(old, new)})
+                self.assertEqual([(finding.module, finding.rule, finding.message) for finding in found],
+                                 [('Second', 'undeclared', f'{name} is declared in no module of this set.')])
 
 
 class ReviewListTests(unittest.TestCase):
