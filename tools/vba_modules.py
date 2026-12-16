@@ -1,0 +1,53 @@
+"""List the VBA engine and harness modules and read their reviewed text sources."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+
+Kind = Literal['kernel', 'excel', 'harness']
+VBA = Path(__file__).resolve().parent / 'vba'
+
+
+@dataclass(frozen=True)
+class VbaModule:
+    """One standard module: its project name, its source file and where it may run.
+
+    A kernel module runs in Excel and in LibreOffice. An excel module touches sheets and
+    runs in Excel only. A harness module exists only in CI and is never packaged.
+
+    `pending` marks a module that is listed before its source is written. The lint names
+    and counts a pending module that has no file. For any other module a missing file
+    fails the lint. A pending module that has a file is linted like every other.
+    """
+
+    name: str
+    path: Path
+    kind: Kind
+    pending: bool = False
+
+
+# The six engine modules are marked pending until the pull request that adds their sources.
+ENGINE: tuple[VbaModule, ...] = (
+    VbaModule('EngineTypes', VBA / 'engine' / 'EngineTypes.bas', 'kernel', pending=True),
+    VbaModule('EngineInputs', VBA / 'engine' / 'EngineInputs.bas', 'kernel', pending=True),
+    VbaModule('EngineKernel', VBA / 'engine' / 'EngineKernel.bas', 'kernel', pending=True),
+    VbaModule('EngineSheetRead', VBA / 'engine' / 'EngineSheetRead.bas', 'excel', pending=True),
+    VbaModule('EngineRunner', VBA / 'engine' / 'EngineRunner.bas', 'excel', pending=True),
+    VbaModule('EngineWriter', VBA / 'engine' / 'EngineWriter.bas', 'excel', pending=True),
+)
+HARNESS: tuple[VbaModule, ...] = (
+    VbaModule('ParityCodec', VBA / 'harness' / 'ParityCodec.bas', 'harness'),
+    VbaModule('ParityHarness', VBA / 'harness' / 'ParityHarness.bas', 'harness'),
+)
+
+
+def sources(modules: Sequence[VbaModule]) -> dict[str, str]:
+    """Read each module's source as strict ASCII, keyed by module name in the given order."""
+    texts: dict[str, str] = {}
+    for module in modules:
+        if module.name in texts:
+            raise ValueError(f'The module list names {module.name} twice.')
+        texts[module.name] = module.path.read_text(encoding='ascii')
+    return texts
