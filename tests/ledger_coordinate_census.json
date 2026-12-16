@@ -71,6 +71,10 @@
   "tests/test_engine_fixture.py": {
    "count": 5,
    "reason": "New in v1.8.0. The parity fixture test checks that a ledger keyed by v1.7.0 sheet and column text is read into the parity field list and that an unknown coordinate is refused; the coordinate text is what it tests."
+  },
+  "tests/engine_fixture_workbook.py": {
+   "count": 1,
+   "reason": "New in v1.8.0. The engine test fixture sums one block of its own small Projection sheet in a formula, to show that a formula over written results recalculates; the block is the fixture's, not a ledger field."
   }
  }
 }
