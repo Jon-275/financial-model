@@ -12,6 +12,11 @@ inside the brokerage phase of every recorded year with a yield, for each convers
   ``schedule_cases.tolerance``;
 - the share kept is ``quote.pooled_sale``'s share, and its slope is minus one over the value.
 
+No recorded year is in Kansas with U.S. obligation interest, so a constructed Kansas year
+(200,000 at cost, interest of 3,850 of which 3,850, 1,925 or none is U.S. obligation
+interest) is held the same way at four brokerage draws: the Kansas subtraction must follow
+the share kept, as the plain quote's subset does.
+
 A local quote that holds the income at its sale-zero amount is shown to be caught.
 All data is fictional.
 """
@@ -23,12 +28,16 @@ from collections.abc import Iterator
 from unittest import TestCase
 from unittest.mock import patch
 
+import brokerage_reference_check as check
 import schedule_cases
 from risk_engine import quote_local
 from risk_engine.allocation import plain_draws
-from risk_engine.quote import QuoteFacts, pooled_sale, quote_cash
+from risk_engine.funding import FundingInputs
+from risk_engine.quote import QuoteFacts, pooled_sale, quote_cash, quote_facts
 from risk_engine.quote_local import local_quote
 from risk_engine.schedule import Local, NeedsReview, Trace
+from risk_engine.tax import KansasTaxInputs, TaxTables
+from state_policy import KANSAS_CANDIDATE_POLICY
 
 COUNTED: Counter[str] = Counter()
 
@@ -71,6 +80,24 @@ def kept_share(facts: QuoteFacts, pos: float, convert: bool) -> Local:
     with patch.object(quote_local, '_federal', spy):
         local_quote(facts, pos, convert)
     return found[0]
+
+
+def kansas_year(subset: float) -> QuoteFacts:
+    """Return a fictional Kansas year: 200,000 of brokerage at cost, interest 3,850, ``subset`` of it U.S. obligations."""
+    cells = check.plan('texas-example')[0].scenario.tax
+    year_tax = TaxTables.from_cells(cells, state_policy=KANSAS_CANDIDATE_POLICY).for_year(2027, .02, 1.02, 'Single', 66, 0)
+    income = KansasTaxInputs(
+        ordinary_income=30000.0, investment_interest=3850.0, qualified_dividends=2170.0,
+        full_year_kansas_resident=True, standard_deduction=True, matches_federal_capital_basis=True,
+        unsupported_items=(), federal_taxable_kansas_exempt_retirement=0.0,
+        federal_taxable_us_obligation_interest=subset, federal_exempt_non_kansas_municipal_interest=0.0,
+        federal_excluded_kpers_contributions=0.0)
+    cash = FundingInputs(
+        cash_income=30000.0, required_spending=90000.0, hsa_paid=0.0, opening_tax_payable=0.0,
+        taxable_available=200000.0, traditional_available=0.0, roth_available=0.0, mandatory=0.0, headroom=0.0,
+        opening_traditional=0.0, basis_ratio=1.0, requested_conversion=0.0, order=1, conversion_allowed=False,
+        opening_brokerage_basis=200000.0)
+    return quote_facts(year_tax, income, cash)
 
 
 class LocalBrokerageTests(TestCase):
@@ -134,3 +161,17 @@ class LocalBrokerageTests(TestCase):
         with patch.object(quote_local._Measures, 'need', unsold):
             stale = local_quote(facts, pos, convert)
         self.assertGreater(abs(stale.piece[0] - plain(facts, pos, convert)), 1000 * schedule_cases.tolerance(facts), where)
+
+    def test_the_kansas_subtraction_follows_the_share_kept(self) -> None:
+        """Kansas years with a U.S. obligation subset: local value and slope equal the plain quote at four draws."""
+        for subset in (3850.0, 1925.0, 0.0):
+            facts = kansas_year(subset)
+            tol = schedule_cases.tolerance(facts)
+            for pos in (1000.0, 50000.0, 120000.0, 180000.0):
+                where = (subset, pos)
+                value, slope, curve = (local := local_quote(facts, pos, False)).piece
+                self.assertLessEqual(abs(value - plain(facts, pos, False)), tol, where)
+                step = min(local.distance / 2, 1.0)
+                rise = plain(facts, pos + step, False) - plain(facts, pos, False)
+                self.assertAlmostEqual(rise / step, slope + curve * step, delta=4 * tol / step + 1e-12, msg=where)
+                COUNTED['Kansas points whose value and slope equal the plain quote'] += 1
