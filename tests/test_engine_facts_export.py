@@ -71,14 +71,14 @@ from vba_lint import lint_module
 import vba_modules
 
 # The counts the exporter computes for the fixture set. A changed household, plan length or registry moves them.
-HOUSEHOLDS, RECORDED, OLDER, CONSTRUCTED = 61, 52, 3, 6
-YEARS = 2518
-CELLS = 147_946
-FACT_VALUES = 266_474      # 2 paths x (2,518 years x 51 + 61 households x 79)
-POLICY_VALUES = 271_944    # 2 paths x 2,518 years x 54
-VALUES = 538_418
+HOUSEHOLDS, RECORDED, OLDER, CONSTRUCTED = 62, 52, 3, 7
+YEARS = 2547
+CELLS = 150_359
+FACT_VALUES = 269_590      # 2 paths x (2,547 years x 51 + 62 households x 79)
+POLICY_VALUES = 275_076    # 2 paths x 2,547 years x 54
+VALUES = 544_666
 # SHA-256 of one ``name years values`` line a household, in order: the count of values of each household.
-HOUSEHOLD_COUNTS_DIGEST = 'dd8c164a80cb51a15842f5226e9f94d5a9c9d0ca66cfd3ce513a0d6a230f93ce'
+HOUSEHOLD_COUNTS_DIGEST = '88921b9bc61becbf0940aa7cda92c449d6e79e2a104d466d60519760c68725bf'
 # Fields that hold one number in every fixture, and why. Any other field must vary.
 CONSTANT_FIELDS: dict[str, str] = {
     'Policy!ordinary_floor_1': 'a bracket table starts at zero',
@@ -435,7 +435,7 @@ class Export(TestCase):
                 compared += len(direct)
         self.assertEqual(compared, VALUES)
         self.assertEqual(Counter(inputs.state_policy.jurisdiction for inputs in Fixture.households.values()),
-                         {'TX': 29, 'OR': 10, 'CA': 8, 'FL': 4, 'KS': 5, 'MO': 5})
+                         {'TX': 29, 'OR': 10, 'CA': 8, 'FL': 4, 'KS': 6, 'MO': 5})
 
     def test_a_changed_cell_in_a_file_changes_the_recomputed_facts(self) -> None:
         # The check above is shown failing: one unit in the last place of one cell of one file.
@@ -540,7 +540,7 @@ class Export(TestCase):
         self.assertEqual(set(blank_rows), set(rows))
         dated = [name for name, inputs in Fixture.households.items() if rows[0] in inputs.values]
         self.assertEqual((len(dated), [name for name in Fixture.households if name not in dated]),
-                         (58, ['older-joint-survivor', 'older-joint-both-living', 'older-single-profile']))
+                         (59, ['older-joint-survivor', 'older-joint-both-living', 'older-single-profile']))
         told: dict[str, Counter[str]] = {}
         for name, inputs in Fixture.households.items():
             values, computed = dict(inputs.values), facts.plan_facts(inputs)
@@ -633,7 +633,7 @@ class Export(TestCase):
         self.assertEqual(built, fixture.constructed_households(Fixture.households))
         sources = {fixture.ABSENT_ROWS: 'tx-joint', fixture.LATE_MARKETPLACE: 'x-mo-joint-o2-conv-aca',
                    fixture.OWNER_DIES: 'x-ks-joint-survivor-health', fixture.CONSTANT_PATH: 'ca-joint',
-                   fixture.SIGNED_ZERO: 'or-joint'}
+                   fixture.SIGNED_ZERO: 'or-joint', fixture.CARE_AND_FIXED: 'x-ks-joint-survivor-health'}
         found = {}
         for name, source in sources.items():
             one, other = Fixture.households[source], built[name]
@@ -649,13 +649,28 @@ class Export(TestCase):
             fixture.OWNER_DIES: ([8, 9, 10, 11, 12, 13, 32, 33, 34, 53, 54, 67, 68, 103, 105, 121, 126], [], False),
             fixture.CONSTANT_PATH: ([], [], False),
             fixture.SIGNED_ZERO: ([10, 12, 25, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 44, 46, 51, 52, 88, 92, 103,
-                                   106, 112, 122, 123, 127, 128], [], True)})
+                                   106, 112, 122, 123, 127, 128], [], True),
+            fixture.CARE_AND_FIXED: ([37, 38, 39, 40, 58, 59, 60, 124], [], False)})
         # The constant path: one rate in every year, and not the entered one.
         inputs = built[fixture.CONSTANT_PATH]
         path = fixture.price_path(fixture.CONSTANT_PATH, inputs)
         self.assertEqual((len(set(path)), path[0]), (1, inputs.values[14] + fixture.CONSTANT_PATH_SHIFT))
         self.assertNotEqual(path[0], inputs.values[14])
         self.assertNotEqual(path, fixture.varying_path(inputs))
+
+    def test_every_household_a_seeded_mutant_needs_is_in_the_fixture(self) -> None:
+        # Without LibreOffice: a household the mutant test requires cannot leave the fixture unnoticed.
+        self.assertLessEqual(set(MUTANT_HOUSEHOLDS), set(Fixture.households))
+        self.assertEqual(len(set(MUTANT_HOUSEHOLDS)), len(MUTANT_HOUSEHOLDS))
+        needed = {name for *_, expected in MUTANTS.values() for name in expected}
+        self.assertEqual(needed, set(MUTANT_HOUSEHOLDS) - {'texas-example'})
+        sources = parity.loader_sources()
+        for label, (module, text, replacement, expected) in {**MUTANTS, 'short': (*SHORT_INDEX, {'-': []})}.items():
+            with self.subTest(label):
+                self.assertEqual(sources[module].count(text), 1)
+                self.assertNotEqual(text, replacement)
+                self.assertTrue(expected)
+        self.assertFalse(set(EQUIVALENT_MUTANTS) & set(SURVIVING_MUTANTS))
 
     def test_the_fixture_holds_signed_zeros_extremes_and_every_code(self) -> None:
         def where(test: Callable[[float], bool]) -> dict[str, int]:
@@ -745,25 +760,126 @@ NOT_TAKEN: dict[str, tuple[tuple[str, int, int], ...]] = {
 }
 
 
-# The seeded VBA mutants: (module, text, replacement), and the fields each moves in each household of
-# ``MUTANT_HOUSEHOLDS``. Each is one wrong port a reviewer could miss; two are caught by a constructed household only.
-MUTANT_HOUSEHOLDS = ('texas-example', fixture.ABSENT_ROWS, fixture.SIGNED_ZERO, 'x-ks-joint-survivor-health')
+# The seeded VBA mutants: (module, text, replacement), and, for each household of ``MUTANT_HOUSEHOLDS``
+# the mutant moves, fields it must move there. Each is one wrong port a reviewer could miss, and the
+# households a mutant moves are exactly those named. Most are caught by one or two households of the
+# whole fixture; naming them here makes each such household required: a household removed from the
+# fixture, or changed so it no longer takes the arm, fails this test. One mutant at least for each rule
+# class of the K-3 design: a year off by one, Int for Fix, negative zero, a swapped spouse row, a dropped
+# Rules flag, a present flag ignored, a division regrouped, a Long where a Double is needed, a constant
+# of the wrong group, a sum in another order and a wrong code.
+CARE = fixture.CARE_AND_FIXED
+KS_SURVIVOR = 'x-ks-joint-survivor-health'
+LATE_OPEN = 'x-tx-single-late-open'
+MUTANT_HOUSEHOLDS = ('texas-example', fixture.ABSENT_ROWS, fixture.SIGNED_ZERO, KS_SURVIVOR, fixture.LATE_MARKETPLACE,
+                     'older-joint-survivor', LATE_OPEN, 'x-fl-joint-hsa-limit-aca', 'older-single-profile', CARE)
+MEDICAL_SUM = ('        medical = 0\n        medical = medical + mCell(H_OWN)\n        medical = medical + mCell(H_PARTNER)\n'
+               '        medical = medical + mCell(H_DENTAL)\n        medical = medical + mCell(H_PARTNER_DENTAL)\n'
+               '        medical = medical + mCell(H_OUT_OF_POCKET)\n        medical = medical + mCell(H_CARE)\n')
 MUTANTS: dict[str, tuple[str, str, str, dict[str, list[str]]]] = {
     'Int, not Fix, makes a fraction whole': (
         'EnginePlan', 'w = Fix(x)', 'w = Int(x)',
         {fixture.SIGNED_ZERO: ['Opening!first_ira_year_primary', 'Opening!first_ira_year_spouse']}),
+    'the whole-number rule keeps a negative zero': (
+        'EnginePlan', '    If w = 0 Then w = 0\n', '', {fixture.SIGNED_ZERO: ['Opening!first_ira_year_primary']}),
     'max keeps its second argument on a tie': (
         'EngineFacts', 'If b > a Then MaxOf = b', 'If b >= a Then MaxOf = b', {fixture.SIGNED_ZERO: ['Year!deferral']}),
     "the spouse's dental premium priced for the primary": (
         'EngineFacts', 'mCell(H_DENTAL) = Entered(112) * index', 'mCell(H_DENTAL) = Entered(113) * index',
-        {'x-ks-joint-survivor-health': ['Year!medical', 'Year!qualified_medical']}),
+        {name: ['Year!medical', 'Year!qualified_medical']
+         for name in (KS_SURVIVOR, 'older-joint-survivor', 'older-single-profile', CARE)}),
     "the spouse's flag dropped from the legacy Medicare count": (
         'EngineFacts', 'If age >= 65 Then legacy = 1 + OneIf(hasSpouse And spouseAge >= 65)',
         'If age >= 65 Then legacy = 1', {fixture.ABSENT_ROWS: ['Year!legacy_irmaa_count']}),
+    'the guideline table is read only before its own year': (
+        'EngineFacts', 'If mYearOf(k) <= EnginePlan_Law(214, COLUMN_A) Then',
+        'If mYearOf(k) < EnginePlan_Law(214, COLUMN_A) Then', {fixture.LATE_MARKETPLACE: ['Year!aca_guideline']}),
+    'the older single-filer test one year late': (
+        'EngineFacts', '(EnginePlan_Whole(Entered(8)) + stepAt - 2 > ', '(EnginePlan_Whole(Entered(8)) + stepAt - 1 > ',
+        {'older-joint-survivor': ['Year!irmaa_single']}),
+    'the projected single-filer test one year late': (
+        'EngineFacts', '(EnginePlan_Whole(Entered(8)) + (stepAt - 2) > ',
+        '(EnginePlan_Whole(Entered(8)) + (stepAt - 1) > ',
+        {KS_SURVIVOR: ['Year!irmaa_single'], CARE: ['Year!irmaa_single']}),
+    'the fixed expense paid in full in its last year': (
+        'EngineFacts', 'If mYearOf(k) < Entered(39) Then', 'If mYearOf(k) <= Entered(39) Then',
+        {LATE_OPEN: ['Year!core_spending', 'Year!flexible_base'], CARE: ['Year!core_spending', 'Year!flexible_base']}),
+    'the opening price index one year short': (
+        'EngineFacts', 'openingIndex = EngineFacts_Compound(1 + baseRate, openingYear - BASE_YEAR)',
+        'openingIndex = EngineFacts_Compound(1 + baseRate, MaxOf(0, openingYear - BASE_YEAR - 1))',
+        {LATE_OPEN: ['Year!tax_index', 'Policy!federal_deduction']}),
+    "the spouse's exchange flag read from the primary's row": (
+        'EngineFacts', 'If Entered(117) = 1 Then', 'If Entered(116) = 1 Then',
+        {'x-fl-joint-hsa-limit-aca': ['Year!aca_actual', 'Year!aca_benchmark', 'Year!aca_guideline']}),
+    "the spouse's Part A premium read from the primary's row": (
+        'EngineFacts', 'partner = Premium(k, spouse, 109, 111, 103, 107)',
+        'partner = Premium(k, spouse, 108, 111, 103, 107)', {KS_SURVIVOR: ['Year!medical'], CARE: ['Year!medical']}),
+    "the spouse's Medicare age read from the primary's row": (
+        'EngineFacts', 'If mSpouseAge(k) >= Entered(105) Then spouse = 1',
+        'If mSpouseAge(k) >= Entered(104) Then spouse = 1',
+        {'older-joint-survivor': ['Year!medical', 'Year!medicare_count', 'Year!qualified_medical']}),
+    'the dated-history Rules flag dropped': (
+        'EngineFacts', 'If EnginePlan_Rule(RULE_DATED_HISTORY) Then', 'If True Then',
+        {'older-single-profile': ['Year!irmaa_single']}),
+    'the healthcare inflation row ignored when it is present': (
+        'EngineFacts', 'If EnginePlan_Has(132) Then', 'If False Then',
+        {LATE_OPEN: ['Year!medical', 'Year!medical_index', 'Year!qualified_medical']}),
+    'the part-year fixed spending regrouped': (
+        'EngineFacts', 'fixed = Entered(38) * Entered(40) / MonthsInYear()',
+        'fixed = Entered(38) * (Entered(40) / MonthsInYear())', {CARE: ['Year!core_spending', 'Year!flexible_base']}),
+    'the part-year fixed fact regrouped': (
+        'EngineFacts', 'fixed = Entered(38) * fixedFactor\n',
+        'fixed = Entered(38) * fixedFactor: If mCell(P_YEAR) = Entered(39) Then fixed = Entered(38) * Entered(40) / '
+        'MonthsInYear()\n', {CARE: ['Year!fixed_spending', 'Year!flexible_base']}),
+    'the part-year fixed factor held in a Long': (
+        'EngineFacts', '    Dim fixedFactor As Double', '    Dim fixedFactor As Long',
+        {LATE_OPEN: ['Year!fixed_spending', 'Year!flexible_base'], CARE: ['Year!fixed_spending', 'Year!flexible_base']}),
+    'the state loss stored at a constant of the assumptions group': (
+        'EngineFacts', 'mOpening(OPENING_STATE_LOSS) = Entered(128)', 'mOpening(ASSUME_YEARS) = Entered(128)',
+        {fixture.SIGNED_ZERO: ['Opening!state_loss']}),
+    'long-term care added first to the medical sum': (
+        'EngineFacts', MEDICAL_SUM, MEDICAL_SUM.replace('        medical = medical + mCell(H_CARE)\n', '').replace(
+            '        medical = 0\n', '        medical = 0\n        medical = medical + mCell(H_CARE)\n'),
+        {CARE: ['Year!medical']}),
+    'the qualified medical sum regrouped': (
+        'EngineFacts', 'qualified = mCell(H_DENTAL) + mCell(H_PARTNER_DENTAL) + mCell(H_CARE) * Entered(124)',
+        'qualified = mCell(H_DENTAL) + (mCell(H_PARTNER_DENTAL) + mCell(H_CARE) * Entered(124))',
+        {CARE: ['Year!qualified_medical']}),
+    'coverage choice 4 coded as Other, not Marketplace': (
+        'EngineFacts', '        ElseIf choice = 4 Then\n            Coverage = CODE_COVERAGE_MARKETPLACE',
+        '        ElseIf choice = 4 Then\n            Coverage = CODE_COVERAGE_OTHER',
+        {fixture.LATE_MARKETPLACE: ['Year!aca_actual', 'Year!aca_benchmark']}),
 }
 # A price index compounded one year short moves the indexes of every household.
 SHORT_INDEX = ('EngineFacts', '    For k = 1 To times\n        result = result * factor',
                '    For k = 2 To times\n        result = result * factor')
+# Seeded changes the whole fixture does not catch, measured once in LibreOffice on all households, by
+# reason. An equivalent change cannot be caught by any fixture; the others are gaps a wrong port could
+# pass through.
+EQUIVALENT_MUTANTS = {
+    'x * y for y * x in the compound loop': 'IEEE multiplication commutes',
+    'a running product for compound off the entered rate': 'the design makes the two equal',
+    "the primary's and the spouse's premiums added in the other order": 'the first two adds from zero are exact',
+    'Bridge for Pre-Medicare, and the phase boundary at 60 moved': 'no fact reads a phase other than Working',
+    'Not covered for None': 'no fact reads either code; only Marketplace and COBRA are read',
+    'the opening year held in a Long': 'the opening year is whole',
+    'ASSUME_YEARS for OPENING_YEAR + 12, and FACT_STEP for POLICY_LOSS_LIMIT': (
+        'each group is its own array, and the two constants have the same value'),
+    'a never-enrolled age compared with <=': 'no plan reaches age 126',
+    'the best benefit index replaced on a tie': 'a tie keeps the same value',
+    'the last one-off match, not the first': 'the exporter refuses duplicate years',
+}
+SURVIVING_MUTANTS = {
+    'the asset mix summed from the last class': 'no mix rounds differently in reverse order',
+    'max(core - fixed, 0) for max(0, core - fixed)': 'no year has core spending of negative zero',
+    'a dropped + 0 that turns a negative zero positive (out-of-pocket, Marketplace, capacity, budget)': (
+        'no negative zero reaches those four sums'),
+    'a law rate step written -(prior - rate)': 'no law step is a tie, where the sign of zero would differ',
+    'a surcharge tier times 12 regrouped': 'every surcharge tier is exact in either grouping',
+    'the SEPP age test with <= 60': 'no SEPP owner is exactly 60 in a plan year',
+    'text compared without case': 'no text input differs only in case',
+    'an uncovered older single filer counted as single': 'no older-layout plan reaches that arm',
+}
 
 
 class FactsInLibreOffice(TestCase):
@@ -832,6 +948,8 @@ class FactsInLibreOffice(TestCase):
                 copyfile(Fixture.folder / name / file, folder / name / file)
         total = sum(len(Fixture.rows[name]) for name in MUTANT_HOUSEHOLDS)
         moved: dict[str, dict[str, list[str]]] = {}
+        # The next test needs the modules as written, whatever this one ends with.
+        self.addCleanup(parity.install_profile, self.profile, parity.loader_sources())
         for label, (module, text, replacement, _) in {**MUTANTS, 'short': (*SHORT_INDEX, {})}.items():
             sources = parity.loader_sources()
             self.assertEqual(sources[module].count(text), 1, label)
@@ -846,7 +964,11 @@ class FactsInLibreOffice(TestCase):
             moved[label] = {name: sorted(one.by_field) for name, one in report.households.items() if one.by_field}
         parity.install_profile(self.profile, parity.loader_sources())
         short = moved.pop('short')
-        self.assertEqual(moved, {label: expected for label, (_, _, _, expected) in MUTANTS.items()})
+        self.assertEqual({label: sorted(found) for label, found in moved.items()},
+                         {label: sorted(expected) for label, (_, _, _, expected) in MUTANTS.items()})
+        for label, (_, _, _, expected) in MUTANTS.items():
+            for name, fields_moved in expected.items():
+                self.assertLessEqual(set(fields_moved), set(moved[label][name]), (label, name))
         self.assertEqual(sorted(short), sorted(MUTANT_HOUSEHOLDS))
         self.assertTrue(all('Year!cpi' in fields for fields in short.values()))
         print(f'\nfacts parity in LibreOffice: {len(MUTANTS) + 1} seeded VBA mutants each fail by field on '

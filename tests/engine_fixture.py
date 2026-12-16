@@ -852,7 +852,8 @@ LATE_MARKETPLACE = 'constructed-late-marketplace'
 OWNER_DIES = 'constructed-owner-dies'
 CONSTANT_PATH = 'constructed-constant-path'
 SIGNED_ZERO = 'constructed-signed-zero'
-CONSTRUCTED = (OTHER_LAW, ABSENT_ROWS, LATE_MARKETPLACE, OWNER_DIES, CONSTANT_PATH, SIGNED_ZERO)
+CARE_AND_FIXED = 'constructed-care-and-fixed'
+CONSTRUCTED = (OTHER_LAW, ABSENT_ROWS, LATE_MARKETPLACE, OWNER_DIES, CONSTANT_PATH, SIGNED_ZERO, CARE_AND_FIXED)
 # The constant price path's one rate is the entered rate plus this shift.
 CONSTANT_PATH_SHIFT = 0.005
 LARGEST, SMALLEST = 1.7976931348623157e308, 5e-324
@@ -900,6 +901,13 @@ def constructed_households(found: Mapping[str, PlanInputs]) -> dict[str, PlanInp
       and ``min(0, -0.0)`` meet a tie and keep the first argument), working spending and a
       benefit of 10^300, subnormal income and a dental premium, and one-time expenses of
       negative zero, 10^300 and the smallest double. The spouse entered coverage choice 2.
+    - ``CARE_AND_FIXED``: a couple on the detailed budget with long-term care from 70 for six
+      years, part of it a qualified expense (row 124), and a fixed expense of 9,362.46 that
+      ends in 2031 after 7 months. Retirement spending (9,000) is below the fixed expense, so
+      the year's spending is the fixed amount alone, and ``9362.46 * 7 / 12`` is one unit in
+      the last place above ``9362.46 * (7 / 12)``: both groupings ``facts.py`` writes show in
+      the facts. No recorded household has care on the detailed budget, and only one ends a
+      fixed expense inside its plan.
 
     With these the entered coverage choices 0 to 4 each appear for the primary and the spouse.
     """
@@ -919,6 +927,9 @@ def constructed_households(found: Mapping[str, PlanInputs]) -> dict[str, PlanInp
          34: -0.0, 35: -0.0, 36: 1e300, 44: 1e300, 46: SMALLEST, 51: SMALLEST, 52: -0.0, 88: 66, 92: -1.5,
          103: 2, 106: -0.0, 112: SMALLEST, 122: -LARGEST, 123: -0.0, 127: LARGEST, 128: -0.0},
         one_offs={2030: -0.0, 2031: 1e300, 2032: SMALLEST})
+    built[CARE_AND_FIXED] = changed_plan(
+        found['x-ks-joint-survivor-health'], CARE_AND_FIXED,
+        {37: 9000, 38: 9362.46, 39: 2031, 40: 7, 58: 70, 59: 43210.99, 60: 6, 124: 0.83})
     return built
 
 
