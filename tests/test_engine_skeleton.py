@@ -12,7 +12,13 @@ Invariants held here:
    ``EngineTest_Run``, by name or by a text.
 6. The oracle of the state cases fails when it should: ``judge`` is fed evidence written
    out here, once passing and once for each thing it checks (outcome, protection,
-   status, banner, context, cells), with no host involved.
+   status, banner, context, cells, a typed input and its context segment, the report
+   total), with no host involved. Every case fails for a cell changed on any sheet and for
+   a changed protection setting in any of its copies, and a case that saves a copy no
+   check compares whole is itself a failure.
+7. Each kind of cell the sheet reader tells apart (``ENGINE_CELL_*``) has a branch and a
+   marker of its own in the fixture's context formula, so two cells that read the same
+   and load as different kinds never share a context (run-state invariant 3).
 3. Every engine module starts with its own ``Attribute VB_Name``, passes the port-rule
    lint with zero findings, and packages beside the old runner: it uses no identifier the
    old runner spells in two casings.
@@ -36,8 +42,9 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import engine_state_cases as cases
 from engine_fixture_workbook import (
     BANNER_NONE, BANNER_STALE, BLOCKS, ENTRY_SHEET, FORMULA_CELL, FORMULA_IN_LEDGER, FORMULA_LEDGER, FORMULA_TEXT,
-    LEDGERS, NEVER_CURRENT, NEVER_CURRENT_STATUS, RUN_BASE, RUN_MARKET, STATE_CELLS, STATE_SHEET, STORED_CONTEXTS,
-    VARIANTS, Cells, build_calculation_workbook, build_fixture, engine_version, stub_expected,
+    LEDGERS, NEVER_CURRENT, NEVER_CURRENT_STATUS, RUN_BASE, RUN_MARKET, SEGMENT_BRANCHES, STATE_CELLS, STATE_SHEET,
+    STORED_CONTEXTS, VARIANTS, Cells, Input, build_calculation_workbook, build_fixture, engine_version, input_cells,
+    segment, segment_formula, stub_expected,
 )
 from package_macro import MODULE, SOURCE, verify_project
 from vba_lint import FAULT_SEAM, FAULT_SEAM_TEST_ENTRY, Token, _is_op, _name, _statements, lint_module, lint_project
@@ -361,6 +368,74 @@ class Sources(TestCase):
         self.assertEqual({name for name in named if not name.startswith(('Engine_Out_', 'Engine_In_'))},
                          set(STATE_CELLS) - {'Engine_Banner'})
 
+    def test_each_kind_of_cell_the_reader_loads_has_its_own_branch_of_the_context_formula(self) -> None:
+        kinds = {name for name in constants(self.engine['EngineTypes']) if name.startswith('ENGINE_CELL_')}
+        self.assertEqual(len(kinds), 4)
+        self.assertEqual({kind for _, kind, _, _ in SEGMENT_BRANCHES}, kinds)
+        self.assertEqual(len({marker for _, _, marker, _ in SEGMENT_BRANCHES}), len(kinds))
+        self.assertTrue(all(len(marker) == 1 for _, _, marker, _ in SEGMENT_BRANCHES))
+        # The reader: a calculation error is refused first, then one case for each kind and no other.
+        body = [text_of(statement) for statement, _ in procedures(self.engine['EngineSheetRead'])['LoadCell']]
+        self.assertTrue(body[0].startswith('If IsError ( held ) Then Refuse'), body[0])
+        self.assertEqual([line for line in body if line.startswith('Case')],
+                         ['Case vbEmpty', 'Case vbDouble', 'Case vbString', 'Case vbBoolean', 'Case Else'])
+        puts = dict(re.findall(r'(?s)Public Sub EngineInputs_(Put\w+)\(.*?mKind\(at\) = (ENGINE_CELL_\w+)',
+                               self.engine['EngineInputs']))
+        self.assertEqual(puts, {'PutNumber': 'ENGINE_CELL_NUMBER', 'PutText': 'ENGINE_CELL_TEXT',
+                                'PutFlag': 'ENGINE_CELL_FLAG'})
+        loads = {'vbEmpty': 'ENGINE_CELL_BLANK',
+                 **{held: puts[put] for held, put in zip(('vbDouble', 'vbString', 'vbBoolean'), re.findall(
+                     r'EngineInputs_(Put\w+) blockIndex', self.engine['EngineSheetRead']), strict=True)}}
+        self.assertEqual(set(loads.values()), kinds)
+        # The worksheet's test for what each VarType of Range.Value2 holds.
+        tests = {'vbEmpty': 'ISBLANK', 'vbBoolean': 'ISLOGICAL', 'vbDouble': 'ISNUMBER', 'vbString': 'ISTEXT'}
+        self.assertEqual({(tests[held], kind) for held, kind in loads.items()},
+                         {(test, kind) for test, kind, _, _ in SEGMENT_BRANCHES})
+        # The fixture: every driving input has the formula, and the formula has the branches, in order.
+        with TemporaryDirectory() as scratch:
+            book = load_workbook(build_calculation_workbook(Path(scratch) / 'plain.xlsx'))
+            try:
+                found = {cell.coordinate: cell.value for cell in book[ENTRY_SHEET]['C'][1:] if cell.value is not None}
+            finally:
+                book.close()
+        driving = [cell for cell in input_cells() if cell != cases.VIEW_CELL]
+        self.assertEqual(found, {f'C{cell[1:]}': segment_formula(cell) for cell in driving})
+        self.assertEqual(len(found), 10)
+        formula = segment_formula('B8')
+        self.assertEqual(re.findall(r'IF\((IS[A-Z]+)\(B8\),"(.)"', formula),
+                         [(test, marker) for test, _, marker, _ in SEGMENT_BRANCHES])
+        self.assertEqual([test for test, _, _, _ in SEGMENT_BRANCHES], ['ISBLANK', 'ISLOGICAL', 'ISNUMBER', 'ISTEXT'])
+        self.assertTrue(formula.endswith(',NA()))))&"|"'), formula)
+        self.assertEqual(formula.count('IF(IS'), len(kinds))
+
+    def test_values_that_read_the_same_as_different_kinds_never_share_a_context(self) -> None:
+        # One displayed text, two kinds of cell: TRUE, FALSE, 1, 0, 5 and nothing at all.
+        same_look: tuple[tuple[Input, Input], ...] = ((True, 'TRUE'), (False, 'FALSE'), (1.0, '1'), (0.0, '0'),
+                                                      (5.0, '5'), (None, ''), (True, 1.0), (False, 0.0))
+        for one, other in same_look:
+            with self.subTest(one=one, other=other):
+                self.assertNotEqual(cases.cell_kind(one), cases.cell_kind(other))
+                self.assertNotEqual(segment(one), segment(other))
+        self.assertEqual([segment(value) for value in (None, '', True, False, 'TRUE', 5.0, '5', -1.5)],
+                         ['b|', 't0:|', 'l1|', 'l0|', 't4:TRUE|', 'n5.00000000000000E+00|', 't1:5|',
+                          'n-1.50000000000000E+00|'])
+        pool: tuple[Input, ...] = (None, '', True, False, 'TRUE', 'FALSE', 1.0, 0.0, '1', '0', 5.0, '5', 'a', 'a|ta',
+                                   'a|t1:a', 'b', '|', 'l1', 'n5.00000000000000E+00')
+        kinds = {cases.cell_kind(value) for value in pool}
+        self.assertEqual(kinds, {'blank', 'text', 'logical value', 'number'})
+        alike = [(one, other) for one in pool for other in pool
+                 if (segment(one) == segment(other)) != (cases.cell_kind(one) == cases.cell_kind(other) and one == other)]
+        self.assertEqual(alike, [])
+        # A text cannot pass for the end of its segment and the start of the next: two cells in a row.
+        joined: dict[str, tuple[Input, Input]] = {}
+        for one in pool:
+            for other in pool:
+                self.assertNotIn(segment(one) + segment(other), joined)
+                joined[segment(one) + segment(other)] = (one, other)
+        # Known and named (UNTESTED): a number keeps 15 significant digits in the context.
+        self.assertEqual(segment(62.0), segment(61.99999999999999))
+        self.assertIn('numbers-past-fifteen-digits', cases.UNTESTED)
+
     def test_every_stub_value_is_a_whole_number_a_save_keeps(self) -> None:
         for run_kind in (1, 2, 3):
             values = [value for value in stub_expected(run_kind).values() if value is not None]
@@ -449,6 +524,8 @@ def copy_of(base: str = 'none', market: str = 'none', *, runs: tuple[int, ...] =
     for kind in runs:
         values.update(stub_expected(kind))
     values.update(change or {})
+    if cases.TOTAL not in values:
+        values[cases.TOTAL] = sum(float(str(values.get(key) or 0.0)) for key in cases.PROJECTION)
     return {key: (value, None) for key, value in values.items() if value is not None}
 
 
@@ -490,9 +567,9 @@ class Oracle(TestCase):
         # the version, the live context and the one input written out above.
         self.assertEqual(len(expected), 130)
         self.assertEqual(result.cells_compared, 130 + 3)
-        market = cases.Evidence(['done|', 'done|'], {'base': copy_of('current', runs=(RUN_BASE,)),
+        market = cases.Evidence(['done|', 'done|'], {'start': copy_of(), 'base': copy_of('current', runs=(RUN_BASE,)),
                                                     'after': copy_of('current', 'current', runs=(RUN_BASE, RUN_MARKET))},
-                                guarded('base', 'after'))
+                                guarded('start', 'base', 'after'))
         self.assertEqual(self.failures('market-success', market), ())
 
     def test_a_wrong_outcome_fails(self) -> None:
@@ -573,9 +650,9 @@ class Oracle(TestCase):
                          (f'before: status none with stored context {LIVE!r}',))
         batch = (STATE_SHEET, STATE_CELLS['Engine_MarketContext'])
         market = cases.Evidence(['done|', 'done|'], {
-            'base': copy_of('current', runs=(RUN_BASE,)),
+            'start': copy_of(), 'base': copy_of('current', runs=(RUN_BASE,)),
             'after': copy_of('current', 'current', runs=(RUN_BASE, RUN_MARKET), change={batch: LIVE + 'x'})},
-            guarded('base', 'after'))
+            guarded('start', 'base', 'after'))
         self.assertEqual(self.failures('market-success', market),
                          ('after: a current batch without the stored context of the base result',))
 
@@ -593,25 +670,134 @@ class Oracle(TestCase):
                 self.assertEqual(found.cells_differing, 1)
 
     def test_an_unread_outcome_or_a_missing_copy_fails(self) -> None:
-        silent = cases.Case('silent', '3', (cases.run(), cases.save('after')), lambda check: None)
-        evidence = cases.Evidence(['failed|'], {'after': copy_of()}, guarded('after'))
+        silent = cases.Case('silent', '3', (cases.save('before'), cases.run(), cases.save('after')),
+                            lambda check: check.same('before', 'after'))
+        evidence = cases.Evidence(['failed|'], {'before': copy_of(), 'after': copy_of()}, guarded('before', 'after'))
         self.assertEqual(cases.judge(silent, evidence).failures, ('the check read no outcome for runs [1]',))
         missing = self.base(cells={'before': copy_of()}, protection=guarded('before'))
         self.assertEqual(self.failures('base-success', missing), ("1 saved copies for 2 saves; missing: ['after']",))
 
+    def test_a_copy_that_no_check_compares_whole_fails(self) -> None:
+        steps = (cases.save('a'), cases.run(), cases.save('b'), cases.save('c'))
+        evidence = cases.Evidence(['done|'], {label: copy_of() for label in 'abc'}, guarded(*'abc'))
+
+        def failures(*pairs: tuple[str, str]) -> tuple[str, ...]:
+            def check(found: cases.Check) -> None:
+                found.outcome(0, 'done')
+                for before, after in pairs:
+                    found.same(before, after)
+                # Reading a copy's state or some of its cells does not compare the copy.
+                found.state('c', 'none', 'none')
+                found.holds('c', {('Projection', 'B2'): None})
+            return cases.judge(cases.Case('partly', '3', steps, check), evidence).failures
+
+        self.assertEqual(failures(('a', 'b'), ('b', 'c')), ())
+        self.assertEqual(failures(('a', 'b'), ('a', 'c')), ())
+        self.assertEqual(failures(('a', 'b')), ('the check compared no other copy whole with: c',))
+        self.assertEqual(failures(('a', 'c'), ('b', 'c')), ('the check compared no other copy whole with: b',))
+        self.assertEqual(failures(('b', 'c')), ('the check compared no other copy whole with: a, b',))
+        self.assertEqual(failures(), ('the check compared no other copy whole with: a, b, c',))
+        # A later copy must be the later side of a comparison, and the first copy the earlier side.
+        self.assertEqual(failures(('b', 'a'), ('b', 'c')), ('the check compared no other copy whole with: a, b',))
+
+    def test_a_changed_cell_or_protection_setting_in_any_copy_fails_every_case(self) -> None:
+        # Cells no case names: a label on a ledger, on the inputs and on the state, a ledger of another
+        # run, and a sheet the fixture does not have.
+        strays = (('Checks', 'A1'), (ENTRY_SHEET, 'A9'), (STATE_SHEET, 'A5'), ('Path_Ledger', 'A1'), ('Unlisted', 'B2'))
+        copies = 0
+        for case in cases.CASES:
+            kinds = [cases.run_kind(step) for step in case.steps if cases.run_kind(step) is not None]
+            labels = [str(step[1]) for step in case.steps if step[0] == 'save']
+
+            def pairs(prefix: str, suffix: str, cells: dict[str, Cells],
+                      protection: dict[str, dict[str, dict[str, str]]]) -> list[tuple[str, ...]]:
+                """The two copies each matching failure names."""
+                found = cases.judge(case, cases.Evidence(['done|'] * len(kinds), cells, protection)).failures
+                return [tuple(failure[len(prefix):len(failure) - len(suffix)].split(' and '))
+                        for failure in found if failure.startswith(prefix) and failure.endswith(suffix)]
+
+            same = {label: copy_of() for label in labels}
+            # Copies that are all alike differ nowhere, so each difference found below is the one made here.
+            self.assertEqual([pair for pair in pairs('', '', same, guarded(*labels)) if 'differ' in pair[0]], [], case.id)
+            for index, label in enumerate(labels):
+                copies += 1
+                # Changed in this copy alone; then in this copy and every later one, as a write that stays.
+                # The first copy is saved before anything ran, so nothing can have written to it.
+                for alone in (True, False) if index else (True,):
+                    touched = [name for name in labels[index:] if name == label or not alone]
+                    for stray in strays:
+                        with self.subTest(case.id, copy=label, stray=stray, alone=alone):
+                            cells = {name: copy_of(change={stray: 'stray'} if name in touched else None)
+                                     for name in labels}
+                            found = pairs('1 cells differ between ', f': {stray[0]}!{stray[1]}', cells, guarded(*labels))
+                            self.assertTrue(any(label in pair for pair in found), found)
+                            self.assertTrue(index == 0 or any(pair[1] == label for pair in found), found)
+                    with self.subTest(case.id, copy=label, protection=True, alone=alone):
+                        changed = guarded(*labels)
+                        for name in touched:
+                            changed[name]['Checks'] = {'sheet': '1', 'formatCells': '0'}
+                        found = pairs('sheet protection differs between ', '', same, changed)
+                        self.assertTrue(any(label in pair for pair in found), found)
+                        self.assertTrue(index == 0 or any(pair[1] == label for pair in found), found)
+        self.assertEqual(copies, sum(step[0] == 'save' for case in cases.CASES for step in case.steps))
+        self.assertEqual(copies, 73)
+
+    def test_a_logical_value_replaced_by_its_text_must_turn_the_result_stale(self) -> None:
+        name = 'logical-value-replaced-by-its-text-turns-stale'
+        flag, shown = (ENTRY_SHEET, cases.FLAG_CELL), (ENTRY_SHEET, 'C8')
+        live, stored = (STATE_SHEET, STATE_CELLS['Engine_LiveContext']), (STATE_SHEET, STATE_CELLS['Engine_BaseContext'])
+        logical: dict[tuple[str, str], object] = {flag: True, shown: 'l1|'}
+        typed: dict[tuple[str, str], object] = {flag: 'TRUE', shown: 't4:TRUE|', live: LIVE + 'text|'}
+        self.assertEqual(cases.TEXT_SEED, cases.OLD_SEED - 1)
+
+        def failures(edited: Cells) -> tuple[str, ...]:
+            copies = {'start': copy_of(change=logical), 'prior': copy_of('current', runs=(RUN_BASE,), change=logical),
+                      'edited': edited,
+                      'again': copy_of('current', change={**stub_expected(RUN_BASE, seed=cases.TEXT_SEED), **typed,
+                                                          stored: LIVE + 'text|'})}
+            return self.failures(name, cases.Evidence(['done|', 'done|'], copies, guarded(*copies)))
+
+        self.assertEqual(failures(copy_of('stale', runs=(RUN_BASE,), change={**typed, stored: LIVE})), ())
+        # The defect: the text shares the logical value's segment, so the context and the status stay as they were.
+        shared = failures(copy_of('current', runs=(RUN_BASE,), change={flag: 'TRUE', shown: 'tTRUE|'}))
+        self.assertEqual(shared[:2], ("edited: the context segment of B8 is 'tTRUE|', expected 't4:TRUE|'",
+                                      "edited shows the statuses 'current' and 'none', expected 'stale' and 'none'"))
+        # A host that reads the typed entry as the logical value again changes nothing, and the case says so.
+        coerced = failures(copy_of('current', runs=(RUN_BASE,), change=logical))
+        self.assertEqual(coerced[0], "edited: the input B8 holds the logical value True, expected the text 'TRUE'")
+        self.assertIn("edited shows the statuses 'current' and 'none', expected 'stale' and 'none'", coerced)
+        quoted = failures(copy_of('stale', runs=(RUN_BASE,), change={**typed, flag: "'TRUE", stored: LIVE}))
+        self.assertEqual(quoted[0], "edited: the input B8 holds the text \"'TRUE\", expected the text 'TRUE'")
+
+        # The number one is not the logical value, though Python calls them equal.
+        number = cases.Check(cases.Evidence([], {'copy': {flag: (1, None), shown: ('l1|', None)}}, {}))
+        number.input('copy', cases.FLAG_CELL, True)
+        self.assertEqual(number.failures, ['copy: the input B8 holds the number 1, expected the logical value True'])
+        self.assertEqual((number.compared, number.differing), (2, 1))
+
+    def test_a_wrong_report_total_fails(self) -> None:
+        self.assertEqual(self.failures('base-success', self.base(cells=self.after({cases.TOTAL: 1.0}))),
+                         ('after shows the report total 1.0, expected 13209156.0',))
+        self.assertEqual(sum(float(str(value)) for key, value in stub_expected(RUN_BASE).items()
+                             if key[0] == 'Projection'), 13209156.0)
+
     def test_every_case_reads_every_outcome_and_names_a_known_invariant(self) -> None:
-        self.assertEqual(len(cases.CASES), 17)
-        self.assertEqual(len({case.id for case in cases.CASES}), 17)
+        self.assertEqual(len(cases.CASES), 18)
+        self.assertEqual(len({case.id for case in cases.CASES}), 18)
         for case in cases.CASES:
             with self.subTest(case.id):
                 kinds = [cases.run_kind(step) for step in case.steps if cases.run_kind(step) is not None]
                 labels = [str(step[1]) for step in case.steps if step[0] == 'save']
                 self.assertEqual(len(labels), len(set(labels)))
+                # Every case saves a copy before anything runs, so its first run is compared too.
+                self.assertEqual(case.steps[0][0], 'save')
+                self.assertGreaterEqual(len(labels), 2)
                 blank = cases.Evidence(['done|'] * len(kinds), {label: copy_of() for label in labels},
                                        guarded(*labels))
                 found = cases.judge(case, blank)
                 self.assertEqual(found.result, 'failed')
                 self.assertFalse(any('read no outcome' in failure for failure in found.failures), found.failures)
+                self.assertFalse(any('compared no other copy' in failure for failure in found.failures), found.failures)
                 self.assertLessEqual(set(case.invariant.split(' and ')), {'1', '2', '3', '4', '6', '7', '8'})
                 self.assertIn(case.variant, VARIANTS)
         self.assertEqual({case.variant for case in cases.CASES}, set(VARIANTS))
@@ -619,7 +805,7 @@ class Oracle(TestCase):
                          {'1', '2', '3', '4', '6', '7', '8'})
 
     def test_what_no_case_shows_is_named_and_counted(self) -> None:
-        self.assertEqual(len(cases.UNTESTED), 13)
+        self.assertEqual(len(cases.UNTESTED), 16)
         self.assertTrue(all(reason.endswith('.') and len(reason) > 40 for reason in cases.UNTESTED.values()))
 
 

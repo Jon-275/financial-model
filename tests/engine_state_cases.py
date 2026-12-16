@@ -7,6 +7,14 @@ States of a result (``docs/decisions/engine-architecture.md``, "Run states and i
 Invariants. Each case below names the one it tests, and is an end-state test: it reads
 whole saved workbooks and compares every cell of every sheet.
 
+Every case saves a copy before its first run, and compares each later copy whole with an
+earlier one (``Check.same``): every cell of every sheet but the cells the steps between
+them were meant to change, which the case lists, and each sheet's protection. What a
+listed cell must hold is checked beside it: a ledger cell by ``Check.holds``, a state cell
+and the report total by ``Check.state``, a typed input and its context segment by
+``Check.input``. So a write to any other cell, on any sheet, fails the case. ``judge``
+fails a case that saves a copy no ``same`` compares.
+
 1. A run that fails or is cancelled before the write begins changes no cell: no ledger
    cell, no status cell and no stored context. Each sheet keeps its protection. This
    holds for an input that changes while the run computes, and for a result range that
@@ -17,7 +25,10 @@ whole saved workbooks and compares every cell of every sheet.
    nothing put back is not current either. A written result that the workbook's own
    status formula does not show as current is a failed write.
 3. ``current`` needs a stored context equal to the live inputs, and only a completed run
-   sets it. An edited input turns the result ``stale`` and shows the banner.
+   sets it. An edited input turns the result ``stale`` and shows the banner. The inputs
+   are what the sheet reader loads, so a cell that keeps its look and changes its kind (a
+   logical value replaced by the text that reads the same) is an edited input: each kind
+   has its own marker in the context (``engine_fixture_workbook.SEGMENT_BRANCHES``).
 4. The market batch is ``current`` only while the base result is ``current`` with the same
    context.
 6. A batch with a path that needs review is incomplete: it does not replace the prior
@@ -31,7 +42,8 @@ A case is a list of steps on a fresh copy of a fixture workbook, then a check of
 steps left behind. A host driver performs the steps (``tests/engine_state_calc.py`` in
 headless LibreOffice, ``tests/engine_state_mac.py`` in Excel for Mac) and hands back the
 outcome of every run and the cells of every saved copy. ``judge`` requires an outcome for
-every run, each one read by the case's check, and every sheet of every copy protected.
+every run, each one read by the case's check, every copy compared whole, and every sheet
+of every copy protected.
 
 A run that ends ``done`` must say nothing more in Excel. In LibreOffice it must carry
 exactly the Writer's note that the detailed protection settings could not be read
@@ -49,15 +61,18 @@ from dataclasses import dataclass, field
 
 from engine_fixture_workbook import (
     BANNER_NONE, BANNER_STALE, ENTRY_SHEET, FORMULA_IN_LEDGER, LEDGERS, NEVER_CURRENT, PLAN, RUN_BASE, RUN_MARKET,
-    RUN_VIEW, STANDARD, STATE_CELLS, STATE_SHEET, Cells, differing, state_of, stub_expected, stub_seed,
+    RUN_VIEW, STANDARD, STATE_CELLS, STATE_SHEET, Cells, Input, differing, segment, state_of, stub_expected,
+    stub_seed,
 )
 
 READ, COMPUTE, CANCEL, REVIEW, WRITE, RESTORE, BUSY, ABANDON = 1, 2, 3, 4, 5, 6, 7, 8
 MARKET, VIEW = 100, 200
 EXCEL, LIBREOFFICE = 'excel', 'libreoffice'
 BUTTONS = {'CalculatePlan': RUN_BASE, 'CalculateMarket': RUN_MARKET, 'ViewPath': RUN_VIEW}
-SPENDING_CELL, PATHS_CELL, SEED_CELL, VIEW_CELL = 'B3', 'B12', 'B13', 'B16'
+SPENDING_CELL, FLAG_CELL, PATHS_CELL, SEED_CELL, VIEW_CELL = 'B3', 'B8', 'B12', 'B13', 'B16'
 NEW_SPENDING, NEW_MARKET_SEED, MORE_PATHS = 51000.5, 7.0, 8
+# The text that reads the same as the logical value in FLAG_CELL.
+FLAG_TEXT = 'TRUE'
 VOLATILE = '=RAND()'
 # What recalculates when the spending input holds VOLATILE: the input, its context segment, the live context.
 VOLATILE_CELLS = frozenset({(ENTRY_SHEET, SPENDING_CELL), (ENTRY_SHEET, 'C3'), (STATE_SHEET, STATE_CELLS['Engine_LiveContext'])})
@@ -65,6 +80,8 @@ BASE_SHEETS = sum(ledger.run == RUN_BASE for ledger in LEDGERS)
 MARKET_SHEETS = sum(ledger.run == RUN_MARKET for ledger in LEDGERS)
 OLD_SEED = stub_seed()
 NEW_SEED = stub_seed([NEW_SPENDING if label == 'Annual spending' else value for label, value in PLAN])
+# The stub adds one for a true flag and nothing for a text, so the text in its place moves every result.
+TEXT_SEED = stub_seed([FLAG_TEXT if label == 'Roth conversions' else value for label, value in PLAN])
 
 # What no case shows, by name. Each is a statement the receipt and the maintainer guide repeat.
 UNTESTED: dict[str, str] = {
@@ -92,6 +109,15 @@ UNTESTED: dict[str, str] = {
                                 'open design point for the cutover unit, not a tested behaviour.',
     'two-runners-in-one-workbook': 'The old runner has its own running flag, so it and the engine can nest; no case '
                                    'runs both.',
+    'numbers-past-fifteen-digits': 'The context holds 15 significant digits of a number, so two numbers that differ '
+                                   'only past them share a context and a result for one shows current for the other '
+                                   '(measured in LibreOffice: 62 and 61.99999999999999). A typed number has at most '
+                                   '15 digits; a formula in an input can hold more. Open for the cutover unit.',
+    'cell-kinds-in-excel': 'Only the logical value replaced by its text runs in Excel. That a blank and an empty '
+                           'text, a number and its text, and a date each get the marker of the kind the reader '
+                           'loads is compared in LibreOffice only.',
+    'negative-zero': 'LibreOffice shows negative zero in the context and its reader loads it as zero, so the context '
+                     'tells apart two inputs the reader does not; what Excel shows and reads for it is not measured.',
 }
 
 Step = tuple[object, ...]
@@ -110,6 +136,11 @@ def call(macro: str) -> Step:
 def edit(cell: str, value: float) -> Step:
     """Type a number into an input cell, as a user would."""
     return ('set', ENTRY_SHEET, cell, value)
+
+
+def text(cell: str, content: str) -> Step:
+    """Type a text into an input cell, as a user does with an apostrophe first: the cell holds the text itself."""
+    return ('text', ENTRY_SHEET, cell, content)
 
 
 def formula(cell: str, text: str) -> Step:
@@ -157,6 +188,8 @@ class Check:
     differing: int = 0
     failures: list[str] = field(default_factory=list)
     read: set[int] = field(default_factory=set)
+    earlier: set[str] = field(default_factory=set)
+    later: set[str] = field(default_factory=set)
 
     def outcome(self, index: int, status: str, *phrases: str, absent: str = '') -> None:
         """Require how one run ended. ``done`` is exact; any other status needs each phrase in its message."""
@@ -175,7 +208,12 @@ class Check:
                                  + (f' and without {absent!r}' if absent else ''))
 
     def same(self, before: str, after: str, *, except_for: frozenset[tuple[str, str]] = frozenset()) -> None:
-        """Require every cell of every sheet, and each sheet's protection, to be equal in two copies."""
+        """Require every cell of every sheet, and each sheet's protection, to be equal in two copies.
+
+        ``except_for`` lists the cells the steps between the two copies were meant to change.
+        """
+        self.earlier.add(before)
+        self.later.add(after)
         first, second = self.evidence.cells[before], self.evidence.cells[after]
         moved = [key for key in differing(first, second) if key not in except_for]
         self.compared += len((first.keys() | second.keys()) - except_for)
@@ -199,9 +237,28 @@ class Check:
             shown = ', '.join(f'{sheet}!{cell}={cells.get((sheet, cell), (None,))[0]!r}' for sheet, cell in wrong[:5])
             self.failures.append(f'{len(wrong)} of {len(expected)} cells of {label} are not the stub values: {shown}')
 
+    def input(self, label: str, cell: str, value: Input) -> None:
+        """Require a typed input to hold exactly this value, as this kind of cell, and its context segment to say so."""
+        cells = self.evidence.cells[label]
+        found = cells.get((ENTRY_SHEET, cell), (None, None))[0]
+        shown = cells.get((ENTRY_SHEET, f'C{cell[1:]}'), (None, None))[0]
+        self.compared += 2
+        if cell_kind(found) != cell_kind(value) or found != value:
+            self.differing += 1
+            self.failures.append(f'{label}: the input {cell} holds the {cell_kind(found)} {found!r}, expected the '
+                                 f'{cell_kind(value)} {value!r}')
+        if shown != segment(value):
+            self.differing += 1
+            self.failures.append(f'{label}: the context segment of {cell} is {shown!r}, expected {segment(value)!r}')
+
     def state(self, label: str, base: str, market: str, banner: str | None = None) -> None:
-        """Require the two statuses, the banner that follows the base status, and a context for each."""
+        """Require the two statuses, the banner that follows the base status, a context for each, and the total."""
         found = state_of(self.evidence.cells[label])
+        cells = self.evidence.cells[label]
+        ledger = [cells.get(key, (None, None))[0] for key in PROJECTION]
+        total = sum(value for value in ledger if isinstance(value, (int, float)) and not isinstance(value, bool))
+        if (cells.get(TOTAL, (None, None))[0] or 0) != total:
+            self.failures.append(f'{label} shows the report total {cells.get(TOTAL, (None, None))[0]!r}, expected {total!r}')
         want_banner = {'none': BANNER_NONE, 'stale': BANNER_STALE, 'current': None}[base] if banner is None else banner
         if (found['Engine_BaseStatus'], found['Engine_MarketStatus']) != (base, market):
             self.failures.append(f'{label} shows the statuses {found["Engine_BaseStatus"]!r} and '
@@ -217,13 +274,35 @@ class Check:
             self.failures.append(f'{label}: a current batch without the stored context of the base result')
 
 
+def cell_kind(value: object) -> str:
+    """The kind of cell a saved value came from, as the sheet reader tells them apart."""
+    if value is None:
+        return 'blank'
+    if isinstance(value, bool):
+        return 'logical value'
+    return 'text' if isinstance(value, str) else 'number'
+
+
 def _state_cells(*names: str) -> frozenset[tuple[str, str]]:
-    """The state cells with these range names, plus the report total that follows the ledgers."""
-    return frozenset({(STATE_SHEET, STATE_CELLS[name]) for name in names} | {(STATE_SHEET, 'B8')})
+    """The state cells with these range names."""
+    return frozenset((STATE_SHEET, STATE_CELLS[name]) for name in names)
 
 
-BASE_STATE = _state_cells('Engine_BaseContext', 'Engine_BaseStatus', 'Engine_MarketStatus', 'Engine_Banner')
+# The expected changes, named. A check lists the ones the steps between two copies make.
+# The report total follows the first base ledger; a view has no state cell.
+TOTAL = (STATE_SHEET, 'B8')
+PROJECTION = frozenset(key for key in stub_expected(RUN_BASE) if key[0] == LEDGERS[0].sheet)
+BASE_STATE = _state_cells('Engine_BaseContext', 'Engine_BaseStatus', 'Engine_MarketStatus', 'Engine_Banner') | {TOTAL}
 MARKET_STATE = _state_cells('Engine_MarketContext', 'Engine_MarketStatus')
+BASE_WRITE = frozenset(stub_expected(RUN_BASE)) | BASE_STATE
+MARKET_WRITE = frozenset(stub_expected(RUN_MARKET)) | MARKET_STATE
+VIEW_INPUT = frozenset({(ENTRY_SHEET, VIEW_CELL)})
+
+
+def typed(cell: str) -> frozenset[tuple[str, str]]:
+    """What an edit of one driving input changes: the cell, its segment, the live context, and what they show."""
+    return frozenset({(ENTRY_SHEET, cell), (ENTRY_SHEET, f'C{cell[1:]}'), (STATE_SHEET, STATE_CELLS['Engine_LiveContext'])}
+                     ) | _state_cells('Engine_BaseStatus', 'Engine_MarketStatus', 'Engine_Banner')
 
 
 @dataclass(frozen=True)
@@ -240,28 +319,48 @@ class Case:
 def _base_success(check: Check) -> None:
     check.outcome(0, 'done')
     check.state('before', 'none', 'none')
-    expected = stub_expected(RUN_BASE)
-    check.holds('after', expected)
-    check.same('before', 'after', except_for=frozenset(expected) | BASE_STATE)
+    check.holds('after', stub_expected(RUN_BASE))
+    check.same('before', 'after', except_for=BASE_WRITE)
     check.state('after', 'current', 'none')
 
 
 def _stale_then_current(check: Check) -> None:
     check.outcome(0, 'done')
     check.outcome(1, 'done')
+    check.state('start', 'none', 'none')
+    check.same('start', 'edited', except_for=BASE_WRITE | typed(SPENDING_CELL))
+    check.input('edited', SPENDING_CELL, NEW_SPENDING)
     check.state('edited', 'stale', 'none')
     check.holds('edited', stub_expected(RUN_BASE))
+    check.same('edited', 'again', except_for=BASE_WRITE)
     check.state('again', 'current', 'none')
     check.holds('again', stub_expected(RUN_BASE, seed=NEW_SEED))
+
+
+def _flag_replaced_by_text(check: Check) -> None:
+    check.outcome(0, 'done')
+    check.outcome(1, 'done')
+    check.same('start', 'prior', except_for=BASE_WRITE)
+    check.input('prior', FLAG_CELL, True)
+    check.holds('prior', stub_expected(RUN_BASE))
+    check.state('prior', 'current', 'none')
+    # The cell reads TRUE before and after. Only its kind changed, and the reader loads the kind.
+    check.same('prior', 'edited', except_for=typed(FLAG_CELL))
+    check.input('edited', FLAG_CELL, FLAG_TEXT)
+    check.state('edited', 'stale', 'none')
+    check.same('edited', 'again', except_for=BASE_WRITE)
+    check.holds('again', stub_expected(RUN_BASE, seed=TEXT_SEED))
+    check.state('again', 'current', 'none')
 
 
 def _market_success(check: Check) -> None:
     check.outcome(0, 'done')
     check.outcome(1, 'done')
-    expected = stub_expected(RUN_MARKET)
+    check.state('start', 'none', 'none')
     check.holds('base', stub_expected(RUN_BASE))
-    check.holds('after', expected)
-    check.same('base', 'after', except_for=frozenset(expected) | MARKET_STATE)
+    check.same('start', 'base', except_for=BASE_WRITE)
+    check.holds('after', stub_expected(RUN_MARKET))
+    check.same('base', 'after', except_for=MARKET_WRITE)
     check.state('base', 'current', 'none')
     check.state('after', 'current', 'current')
 
@@ -275,7 +374,12 @@ def _market_needs_base(check: Check) -> None:
 def _base_rerun_stales_market(check: Check) -> None:
     for index in range(3):
         check.outcome(index, 'done')
+    check.same('start', 'edited', except_for=BASE_WRITE | MARKET_WRITE | typed(SPENDING_CELL))
+    check.input('edited', SPENDING_CELL, NEW_SPENDING)
+    check.holds('edited', stub_expected(RUN_BASE))
+    check.holds('edited', stub_expected(RUN_MARKET))
     check.state('edited', 'stale', 'stale')
+    check.same('edited', 'after', except_for=BASE_WRITE)
     check.state('after', 'current', 'stale')
     check.holds('after', stub_expected(RUN_MARKET))
     check.holds('after', stub_expected(RUN_BASE, seed=NEW_SEED))
@@ -283,6 +387,9 @@ def _base_rerun_stales_market(check: Check) -> None:
 
 def _base_stops_before_write(check: Check) -> None:
     check.outcome(0, 'done')
+    check.same('start', 'prior', except_for=BASE_WRITE | typed(SPENDING_CELL))
+    check.input('prior', SPENDING_CELL, NEW_SPENDING)
+    check.holds('prior', stub_expected(RUN_BASE))
     check.state('prior', 'stale', 'none')
     for index, (label, status, phrase) in enumerate((
             ('read', 'failed', 'the run stopped after reading the inputs'),
@@ -296,8 +403,16 @@ def _base_stops_before_write(check: Check) -> None:
 def _market_stops_before_write(check: Check) -> None:
     check.outcome(0, 'done')
     check.outcome(1, 'done')
+    # The market seed is a driving input: after the edit the base is stale, so the market run is refused.
     check.outcome(2, 'failed', 'Calculate the plan before the market results.')
+    check.same('start', 'refused', except_for=BASE_WRITE | MARKET_WRITE | typed(SEED_CELL))
+    check.input('refused', SEED_CELL, NEW_MARKET_SEED)
+    check.holds('refused', stub_expected(RUN_BASE))
+    check.holds('refused', stub_expected(RUN_MARKET))
+    check.state('refused', 'stale', 'stale')
     check.outcome(3, 'done')
+    check.same('refused', 'prior', except_for=BASE_WRITE)
+    check.holds('prior', stub_expected(RUN_BASE))
     check.state('prior', 'current', 'stale')
     for index, (label, status, phrase) in enumerate((
             ('read', 'failed', 'the run stopped after reading the inputs'),
@@ -311,6 +426,8 @@ def _market_stops_before_write(check: Check) -> None:
 
 def _review_from_none(check: Check) -> None:
     check.outcome(0, 'done')
+    check.same('start', 'base', except_for=BASE_WRITE)
+    check.holds('base', stub_expected(RUN_BASE))
     check.outcome(1, 'incomplete', '1 market paths need review')
     check.same('base', 'after')
     check.state('after', 'current', 'none')
@@ -319,6 +436,9 @@ def _review_from_none(check: Check) -> None:
 def _input_changes_during_run(check: Check) -> None:
     check.outcome(0, 'done')
     check.outcome(1, 'done')
+    check.same('start', 'prior', except_for=BASE_WRITE | MARKET_WRITE | typed(SPENDING_CELL))
+    check.holds('prior', stub_expected(RUN_BASE))
+    check.holds('prior', stub_expected(RUN_MARKET))
     # The run stopped at its own freshness check, before the Writer began: nothing was written or restored.
     check.outcome(2, 'failed', 'The inputs changed during the run. Calculate again.', absent='could not be written')
     check.state('prior', 'stale', 'stale')
@@ -347,11 +467,18 @@ def _formula_refused(check: Check) -> None:
 def _write_fails(check: Check) -> None:
     check.outcome(0, 'done')
     check.outcome(1, 'done')
+    check.same('start', 'prior', except_for=BASE_WRITE | MARKET_WRITE | typed(SPENDING_CELL))
+    check.input('prior', SPENDING_CELL, NEW_SPENDING)
+    check.holds('prior', stub_expected(RUN_BASE))
+    check.holds('prior', stub_expected(RUN_MARKET))
     check.state('prior', 'stale', 'stale')
     for index, count in enumerate((0, 1, BASE_SHEETS // 2, BASE_SHEETS - 1, BASE_SHEETS), 2):
         check.outcome(index, 'failed', f'the write stopped after {count} sheets', 'the prior results were restored')
         check.same('prior', f'base-{count}')
     check.outcome(7, 'done')
+    check.same('prior', 'rebased', except_for=BASE_WRITE)
+    check.holds('rebased', stub_expected(RUN_BASE, seed=NEW_SEED))
+    check.state('rebased', 'current', 'stale')
     for index, count in enumerate(range(MARKET_SHEETS + 1), 8):
         check.outcome(index, 'failed', f'the write stopped after {count} sheets', 'the prior results were restored')
         check.same('rebased', f'market-{count}')
@@ -362,10 +489,14 @@ def _write_fails(check: Check) -> None:
 def _restore_brings_back_blanks(check: Check) -> None:
     # From no result at all: every ledger cell and the stored context were blank and must be blank again.
     check.outcome(0, 'failed', f'the write stopped after {BASE_SHEETS} sheets', 'the prior results were restored')
+    check.state('none', 'none', 'none')
     check.same('none', 'restored-none')
     check.state('restored-none', 'none', 'none')
     for index in (1, 2, 3):
         check.outcome(index, 'done')
+    check.same('restored-none', 'prior', except_for=BASE_WRITE | MARKET_WRITE | typed(PATHS_CELL))
+    check.input('prior', PATHS_CELL, float(MORE_PATHS))
+    check.holds('prior', stub_expected(RUN_BASE))
     # A batch of five paths leaves three blank rows; a failed batch of eight must leave them blank again.
     check.outcome(4, 'failed', f'the write stopped after {MARKET_SHEETS} sheets', 'the prior results were restored')
     check.state('prior', 'current', 'stale')
@@ -376,17 +507,25 @@ def _restore_brings_back_blanks(check: Check) -> None:
 def _restore_fails(check: Check) -> None:
     check.outcome(0, 'done')
     check.outcome(1, 'done')
+    check.same('start', 'prior', except_for=BASE_WRITE | MARKET_WRITE | typed(SPENDING_CELL))
+    check.input('prior', SPENDING_CELL, NEW_SPENDING)
+    check.holds('prior', stub_expected(RUN_BASE))
+    check.holds('prior', stub_expected(RUN_MARKET))
     check.outcome(2, 'failed', 'could not be restored', 'The results are marked as not current.')
     check.state('prior', 'stale', 'stale')
-    first = {key: value for key, value in stub_expected(RUN_BASE, seed=NEW_SEED).items() if key[0] == LEDGERS[0].sheet}
+    # The one sheet written before the stop holds new values; every other cell is as it was.
+    first = {key: value for key, value in stub_expected(RUN_BASE, seed=NEW_SEED).items() if key in PROJECTION}
     check.holds('after', first)
-    check.same('prior', 'after', except_for=frozenset(first) | BASE_STATE)
+    check.same('prior', 'after', except_for=PROJECTION | BASE_STATE)
     check.state('after', 'none', 'stale')
 
 
 def _stopped_write_is_not_current(check: Check) -> None:
     check.outcome(0, 'done')
     check.outcome(1, 'done')
+    check.same('start', 'prior', except_for=BASE_WRITE | MARKET_WRITE)
+    check.holds('prior', stub_expected(RUN_BASE))
+    check.holds('prior', stub_expected(RUN_MARKET))
     check.state('prior', 'current', 'current')
     # The inputs are unchanged, so each sheet written before the stop holds the values it held:
     # only the emptied context tells a half-written result from a current one.
@@ -406,12 +545,11 @@ def _stopped_write_is_not_current(check: Check) -> None:
 def _second_request(check: Check) -> None:
     check.outcome(0, 'done')
     check.outcome(1, 'done')
-    base, market = stub_expected(RUN_BASE), stub_expected(RUN_MARKET)
-    check.holds('base', base)
-    check.same('before', 'base', except_for=frozenset(base) | BASE_STATE)
+    check.holds('base', stub_expected(RUN_BASE))
+    check.same('before', 'base', except_for=BASE_WRITE)
     check.state('base', 'current', 'none')
-    check.holds('market', market)
-    check.same('base', 'market', except_for=frozenset(market) | MARKET_STATE)
+    check.holds('market', stub_expected(RUN_MARKET))
+    check.same('base', 'market', except_for=MARKET_WRITE)
     check.state('market', 'current', 'current')
 
 
@@ -420,6 +558,10 @@ def _view(check: Check) -> None:
     check.same('before', 'refused')
     check.outcome(1, 'done')
     check.outcome(2, 'done')
+    check.same('refused', 'batch', except_for=BASE_WRITE | MARKET_WRITE)
+    check.holds('batch', stub_expected(RUN_BASE))
+    check.holds('batch', stub_expected(RUN_MARKET))
+    check.state('batch', 'current', 'current')
     check.outcome(3, 'done')
     expected = stub_expected(RUN_VIEW)
     check.holds('viewed', expected)
@@ -427,7 +569,7 @@ def _view(check: Check) -> None:
     check.outcome(4, 'done')
     other = stub_expected(RUN_VIEW, view=4)
     check.holds('other', other)
-    check.same('batch', 'other', except_for=frozenset(other) | {(ENTRY_SHEET, VIEW_CELL)})
+    check.same('batch', 'other', except_for=frozenset(other) | VIEW_INPUT)
     check.state('other', 'current', 'current')
     check.outcome(5, 'failed', 'the prior results were restored')
     check.same('other', 'failed')
@@ -437,37 +579,43 @@ def _view(check: Check) -> None:
                   absent='marked as not current')
     third = stub_expected(RUN_VIEW, view=3)
     check.holds('unrestored', third)
-    check.same('failed', 'unrestored', except_for=frozenset(third) | {(ENTRY_SHEET, VIEW_CELL)})
+    check.same('failed', 'unrestored', except_for=frozenset(third) | VIEW_INPUT)
     check.state('unrestored', 'current', 'current')
 
 
 CASES: tuple[Case, ...] = (
     Case('base-success', '3', (save('before'), call('CalculatePlan'), save('after')), _base_success),
-    Case('edit-turns-stale', '3', (run(), edit(SPENDING_CELL, NEW_SPENDING), save('edited'), run(), save('again')),
+    Case('edit-turns-stale', '3',
+         (save('start'), run(), edit(SPENDING_CELL, NEW_SPENDING), save('edited'), run(), save('again')),
          _stale_then_current),
-    Case('market-success', '3 and 4', (call('CalculatePlan'), save('base'), call('CalculateMarket'), save('after')),
-         _market_success),
+    Case('logical-value-replaced-by-its-text-turns-stale', '3',
+         (save('start'), run(), save('prior'), text(FLAG_CELL, FLAG_TEXT), save('edited'), run(), save('again')),
+         _flag_replaced_by_text),
+    Case('market-success', '3 and 4',
+         (save('start'), call('CalculatePlan'), save('base'), call('CalculateMarket'), save('after')), _market_success),
     Case('market-needs-current-base', '4', (save('before'), run(MARKET), save('after')), _market_needs_base),
     Case('base-rerun-leaves-market-stale', '4',
-         (run(), run(MARKET), edit(SPENDING_CELL, NEW_SPENDING), save('edited'), run(), save('after')),
+         (save('start'), run(), run(MARKET), edit(SPENDING_CELL, NEW_SPENDING), save('edited'), run(), save('after')),
          _base_rerun_stales_market),
     Case('base-stops-before-write', '1',
-         (run(), edit(SPENDING_CELL, NEW_SPENDING), save('prior'), run(READ), save('read'), run(COMPUTE),
-          save('compute'), run(CANCEL), save('cancel')), _base_stops_before_write),
+         (save('start'), run(), edit(SPENDING_CELL, NEW_SPENDING), save('prior'), run(READ), save('read'),
+          run(COMPUTE), save('compute'), run(CANCEL), save('cancel')), _base_stops_before_write),
     Case('market-stops-before-write', '1 and 6',
-         (run(), run(MARKET), edit(SEED_CELL, NEW_MARKET_SEED), run(MARKET), save('refused'), run(), save('prior'),
-          run(MARKET + READ), save('read'), run(MARKET + COMPUTE, 3), save('compute'), run(MARKET + CANCEL, 2),
-          save('cancel'), run(MARKET + REVIEW, 4), save('review')), _market_stops_before_write),
-    Case('review-from-none', '6', (run(), save('base'), run(MARKET + REVIEW, 2), save('after')), _review_from_none),
+         (save('start'), run(), run(MARKET), edit(SEED_CELL, NEW_MARKET_SEED), run(MARKET), save('refused'), run(),
+          save('prior'), run(MARKET + READ), save('read'), run(MARKET + COMPUTE, 3), save('compute'),
+          run(MARKET + CANCEL, 2), save('cancel'), run(MARKET + REVIEW, 4), save('review')),
+         _market_stops_before_write),
+    Case('review-from-none', '6', (save('start'), run(), save('base'), run(MARKET + REVIEW, 2), save('after')),
+         _review_from_none),
     Case('input-changes-during-run', '1 and 3',
-         (run(), run(MARKET), formula(SPENDING_CELL, VOLATILE), save('prior'), run(), save('after')),
+         (save('start'), run(), run(MARKET), formula(SPENDING_CELL, VOLATILE), save('prior'), run(), save('after')),
          _input_changes_during_run),
     Case('formula-in-a-result-range-is-refused', '1', (save('before'), run(), save('after')), _formula_refused,
          FORMULA_IN_LEDGER),
     Case('written-result-must-show-current', '2 and 3', (save('before'), run(), save('after')), _status_check_refuses,
          NEVER_CURRENT),
     Case('write-fails-and-restores', '2',
-         (run(), run(MARKET), edit(SPENDING_CELL, NEW_SPENDING), save('prior'),
+         (save('start'), run(), run(MARKET), edit(SPENDING_CELL, NEW_SPENDING), save('prior'),
           *(step for count in (0, 1, BASE_SHEETS // 2, BASE_SHEETS - 1, BASE_SHEETS)
             for step in (run(WRITE, count), save(f'base-{count}'))),
           run(), save('rebased'),
@@ -478,10 +626,10 @@ CASES: tuple[Case, ...] = (
           edit(PATHS_CELL, float(MORE_PATHS)), run(), save('prior'), run(MARKET + WRITE, MARKET_SHEETS),
           save('restored')), _restore_brings_back_blanks),
     Case('restore-fails-too', '2',
-         (run(), run(MARKET), edit(SPENDING_CELL, NEW_SPENDING), save('prior'), run(RESTORE, 1), save('after')),
-         _restore_fails),
+         (save('start'), run(), run(MARKET), edit(SPENDING_CELL, NEW_SPENDING), save('prior'), run(RESTORE, 1),
+          save('after')), _restore_fails),
     Case('stopped-write-is-not-current', '2',
-         (run(), run(MARKET), save('prior'), run(MARKET + ABANDON, 1), save('market'),
+         (save('start'), run(), run(MARKET), save('prior'), run(MARKET + ABANDON, 1), save('market'),
           run(ABANDON, 0), save('base-first'), run(), save('again'), run(ABANDON, BASE_SHEETS), save('base-last')),
          _stopped_write_is_not_current),
     Case('second-request-is-busy', '8',
@@ -509,7 +657,9 @@ def judge(case: Case, evidence: Evidence) -> CaseResult:
     """Check one case's evidence and return its receipt line.
 
     Beyond the case's own check: there is one outcome for every run, the check read each
-    of them, there is one saved copy for every save, and every sheet of every copy is protected.
+    of them, there is one saved copy for every save, the check compared every copy but the
+    first whole with another one (``Check.same``) and the first with a later one, and every
+    sheet of every copy is protected.
     """
     kinds = tuple(kind for kind in map(run_kind, case.steps) if kind is not None)
     labels = [str(step[1]) for step in case.steps if step[0] == 'save']
@@ -524,6 +674,10 @@ def judge(case: Case, evidence: Evidence) -> CaseResult:
         unread = sorted(set(range(len(kinds))) - check.read)
         if unread:
             check.failures.append(f'the check read no outcome for runs {[index + 1 for index in unread]}')
+        loose = [label for index, label in enumerate(labels)
+                 if label not in (check.later if index else check.earlier)]
+        if loose:
+            check.failures.append(f'the check compared no other copy whole with: {", ".join(loose)}')
     for label, sheets in evidence.protection.items():
         bare = sorted(name for name, settings in sheets.items() if not settings)
         if bare or not sheets:

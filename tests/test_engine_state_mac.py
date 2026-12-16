@@ -45,7 +45,8 @@ SHEET_NAMES = ('Engine_Inputs', 'Engine_State', 'Projection', 'Cash_Flow', 'Heal
                'Year_Policy', 'Funding_Detail', 'Conversion Detail', 'Risk_Data', 'Funding_Path_Data', 'Path_Ledger')
 # The cases of this commit and the invariant each names, written out: a receipt lists exactly these, in this order.
 CASE_LIST = (
-    ('base-success', '3'), ('edit-turns-stale', '3'), ('market-success', '3 and 4'),
+    ('base-success', '3'), ('edit-turns-stale', '3'), ('logical-value-replaced-by-its-text-turns-stale', '3'),
+    ('market-success', '3 and 4'),
     ('market-needs-current-base', '4'), ('base-rerun-leaves-market-stale', '4'), ('base-stops-before-write', '1'),
     ('market-stops-before-write', '1 and 6'), ('review-from-none', '6'), ('input-changes-during-run', '1 and 3'),
     ('formula-in-a-result-range-is-refused', '1'), ('written-result-must-show-current', '2 and 3'),
@@ -67,6 +68,7 @@ UNTESTED_NAMES = (
     'stub-holds-no-rule', 'a-clear-that-fails', 'a-restore-that-silently-fails',
     'protection-or-settings-not-restored', 'detail-unreadable-in-excel', 'write-to-a-protected-sheet',
     'excel-settings-in-libreoffice', 'path-ledger-has-no-state', 'two-runners-in-one-workbook',
+    'numbers-past-fifteen-digits', 'cell-kinds-in-excel', 'negative-zero',
 )
 
 
@@ -126,8 +128,8 @@ class FakeExcel(mac.Excel):
             guards = [f'sheet {name}=true/true/true/{"true" if changed and name == "Engine_State" else "false"}'
                       for name in SHEET_NAMES]
             return '\n'.join([*lines, *guards])
-        return {'run': 'done|', 'call': 'done|', 'save': 'saved', 'edit': 'edited', 'formula': 'edited',
-                'close': 'closed'}[action]
+        return {'run': 'done|', 'call': 'done|', 'save': 'saved', 'edit': 'edited', 'text': 'edited',
+                'formula': 'edited', 'close': 'closed'}[action]
 
 
 class Driver(TestCase):
@@ -148,7 +150,7 @@ class Driver(TestCase):
     def test_every_step_of_every_case_is_an_action_of_the_script(self) -> None:
         script = mac.SCRIPT.read_text(encoding='ascii')
         actions = {mac.arguments(step)[0] for case in CASES for step in case.steps}
-        self.assertEqual(actions, {'run', 'call', 'edit', 'formula', 'save'})
+        self.assertEqual(actions, {'run', 'call', 'edit', 'text', 'formula', 'save'})
         for action in (*actions, 'open', 'close', 'settings'):
             self.assertIn(f'if actionName is "{action}" then', script)
         for macro in ('EngineTest_Run', 'EngineRunner_LastOutcome'):
@@ -160,6 +162,12 @@ class Driver(TestCase):
         self.assertEqual(typed, {'=RAND()'})
         self.assertIn('if (item 6 of argv) is not "=RAND()" then error', script)
         self.assertEqual(mac.arguments(('set', 'Engine_Inputs', 'B3', 51000.5)), ('edit', 'Engine_Inputs', 'B3', '51000.5'))
+        # A text is typed with an apostrophe first, or Excel would read TRUE as the logical value again.
+        texts = {str(step[3]) for case in CASES for step in case.steps if step[0] == 'text'}
+        self.assertEqual(texts, {'TRUE'})
+        self.assertIn('if (item 6 of argv) is not "TRUE" then error', script)
+        self.assertIn('of book to ("\'" & (item 6 of argv))', script)
+        self.assertEqual(mac.arguments(('text', 'Engine_Inputs', 'B8', 'TRUE')), ('text', 'Engine_Inputs', 'B8', 'TRUE'))
         self.assertEqual(mac.arguments(('formula', 'Engine_Inputs', 'B3', '=RAND()')),
                          ('formula', 'Engine_Inputs', 'B3', '=RAND()'))
         with self.assertRaisesRegex(ValueError, 'Unknown step'):
@@ -370,7 +378,7 @@ class Receipt(TestCase):
         assert isinstance(tests, list) and isinstance(modules, dict) and isinstance(sources, dict)
         assert isinstance(parity, dict)
         did_not_pass = [f'Case {CASE_LIST[0][0]} did not pass.']
-        listed = ['The receipt lists 17 cases, not the 17 of this commit in order.']
+        listed = ['The receipt lists 18 cases, not the 18 of this commit in order.']
         changes: list[tuple[str, dict[str, object], list[str]]] = [
             ('another commit', {'commit': '0' * 40}, [f'The receipt is for commit {"0" * 40}, not this one.']),
             ('a module changed', {'modules': {**modules, 'EngineWriter': 'f' * 64}},
@@ -388,7 +396,7 @@ class Receipt(TestCase):
             ('a fixture without a hash', {'fixtures': {'standard': '', 'status-never-current': 'b' * 64,
                                                        'formula-in-ledger': 'c' * 64}},
              ['The receipt does not name the 3 fixture workbooks of this commit.']),
-            ('a case missing', {'tests': tests[1:]}, ['The receipt lists 16 cases, not the 17 of this commit in order.']),
+            ('a case missing', {'tests': tests[1:]}, ['The receipt lists 17 cases, not the 18 of this commit in order.']),
             ('two cases swapped', {'tests': [tests[1], tests[0], *tests[2:]]}, listed),
             ('a case under another invariant', {'tests': [{**tests[0], 'invariant': '7'}, *tests[1:]]}, listed),
             ('a case failed', {'tests': [{**tests[0], 'result': 'failed'}, *tests[1:]]}, did_not_pass),
@@ -408,7 +416,7 @@ class Receipt(TestCase):
             ('the unchecked setting not named', {'settings_not_checked': {}},
              ['The receipt does not name the 1 settings this commit leaves unchecked.']),
             ('the untested list not named', {'untested': {}},
-             ['The receipt does not name the 13 things this commit says no case shows.']),
+             ['The receipt does not name the 16 things this commit says no case shows.']),
             *((f'{count} sheets checked', {'sheets_checked': count},
                [f'The receipt compared the protection of {count} sheets, not the 13 of the fixture.'])
               for count in (0, 1, 12, 14)),

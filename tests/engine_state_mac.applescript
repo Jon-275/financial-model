@@ -1,8 +1,9 @@
 -- Fixed operations on the one disposable fixture workbook, for tests/engine_state_mac.py.
 -- open, close and save follow tests/shared_state_mac.applescript. run and call start the
--- engine's macros, edit types a number into an input cell, formula types the one volatile
--- formula a case uses into an input cell, and settings reads what a run must give back:
--- Excel's settings and each sheet's protection.
+-- engine's macros, edit types a number into an input cell, text types the one text a case
+-- uses into an input cell, formula types the one volatile formula a case uses into an input
+-- cell, and settings reads what a run must give back: Excel's settings and each sheet's
+-- protection.
 on run argv
     set actionName to item 1 of argv
     set expectedName to item 2 of argv
@@ -65,6 +66,15 @@ on run argv
             end if
             if actionName is "edit" then
                 set value of range (item 5 of argv) of worksheet (item 4 of argv) of book to ((item 6 of argv) as real)
+                calculate
+                return "edited"
+            end if
+            if actionName is "text" then
+                -- As a user types 'TRUE. Without the apostrophe Excel reads the entry TRUE as the
+                -- logical value; with it the cell holds the text, and the apostrophe is not part of
+                -- it. The case reads the saved cell back and fails unless it holds the text TRUE.
+                if (item 6 of argv) is not "TRUE" then error "Unknown engine state text."
+                set value of range (item 5 of argv) of worksheet (item 4 of argv) of book to ("'" & (item 6 of argv))
                 calculate
                 return "edited"
             end if

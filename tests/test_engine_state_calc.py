@@ -3,6 +3,8 @@
 The cases and their invariants are in ``tests/engine_state_cases.py``. Each test here
 builds on one packaged fixture workbook (never the product workbook), runs one case in
 one LibreOffice process, and compares every cell of every saved copy.
+One more test builds a workbook with a cell of every kind in its driving inputs and requires
+each to show the context marker of the kind the sheet reader loads (run-state invariant 3).
 
 These runs prove the control flow of the Runner and the Writer on every pull request.
 Excel for Mac stays the authority for what only Excel shows; ``tests/engine_state_calc.py``
@@ -13,6 +15,7 @@ Without ``soffice`` the tests are skipped and each skip names the reason. With
 """
 
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -25,10 +28,10 @@ import engine_parity as parity
 import engine_state_calc as calc
 from engine_fixture import bits, encode_cell, read_blocks, read_values
 from engine_fixture_workbook import (
-    ENTRY_SHEET, LEDGERS, MARKET, PLAN, SAMPLE_ROW, SAMPLE_ROWS, VARIANTS, VIEW, build_fixture, differing, read_cells,
-    state_of,
+    ENTRY_SHEET, LEDGERS, MARKET, PLAN, SAMPLE_ROW, SAMPLE_ROWS, SEGMENT_BRANCHES, VARIANTS, VIEW, Input,
+    build_fixture, differing, read_cells, segment, state_of,
 )
-from engine_state_cases import CASES, Case, judge, run_kind
+from engine_state_cases import CASES, Case, cell_kind, judge, run_kind
 from xlsx_values import write_values
 
 
@@ -106,6 +109,38 @@ class EngineStatesInCalc(TestCase):
               f'exactly; one Range.Value2 returned {len(changed)} changed (sent -> returned): '
               f'{", ".join(f"{sent} -> {got}" for sent, got in changed) or "none"}')
         self.assertEqual(changed, list(calc.VALUE2_CHANGES))
+
+    def test_every_kind_of_cell_shows_the_marker_of_the_kind_the_reader_loads(self) -> None:
+        """Invariant 3, for the kind of a cell: values that read the same and load as different kinds differ in the context."""
+        day = date(2031, 1, 2)
+        # Each driving input, what it is built with, and what the sheet reader must load from it.
+        # B7 gets the formula ="" from the driver: an empty text, which reads the same as the blank B6.
+        built: dict[str, Input | date] = {'B2': True, 'B3': 'TRUE', 'B4': 1.0, 'B5': '1', 'B6': None, 'B7': None,
+                                          'B8': False, 'B9': 'FALSE', 'B12': 0.0, 'B13': day}
+        loads: dict[str, Input] = {**{cell: value for cell, value in built.items() if not isinstance(value, date)},
+                                   'B7': '', 'B13': float((day - date(1899, 12, 30)).days)}
+        book = build_fixture(self.scratch / 'build-kinds', inputs=built)
+        done = calc.run_commands(self.profile, book, self.scratch / 'kinds',
+                                 [f'formula {ENTRY_SHEET} 2 7 =""', 'inputs inputs.txt', 'save kinds.xlsx'])
+        self.settled(done.outcome)
+        back = read_blocks(self.scratch / 'kinds' / 'inputs.txt')
+        loaded = dict(zip(loads, [row[0] for name in ('Plan', 'Market') for row in back[name]], strict=True))
+        shown = {cell: read_cells(self.scratch / 'kinds' / 'kinds.xlsx')[(ENTRY_SHEET, f'C{cell[1:]}')][0]
+                 for cell in loads}
+        for cell, value in loads.items():
+            with self.subTest(cell, value=value):
+                self.assertEqual(encode_cell(loaded[cell]), encode_cell(value))
+                self.assertEqual(shown[cell], segment(loaded[cell]))
+        marker = {kind: mark for _, kind, mark, _ in SEGMENT_BRANCHES}
+        names = {'blank': 'ENGINE_CELL_BLANK', 'number': 'ENGINE_CELL_NUMBER', 'text': 'ENGINE_CELL_TEXT',
+                 'logical value': 'ENGINE_CELL_FLAG'}
+        self.assertEqual({cell_kind(value) for value in loaded.values()}, set(names))
+        for cell, value in loaded.items():
+            self.assertEqual(str(shown[cell])[0], marker[names[cell_kind(value)]], cell)
+        # The same look, another kind: TRUE, FALSE, 1 and nothing at all, each as two kinds of cell.
+        for one, other in (('B2', 'B3'), ('B8', 'B9'), ('B4', 'B5'), ('B6', 'B7'), ('B2', 'B4'), ('B8', 'B12')):
+            self.assertNotEqual(shown[one], shown[other], (one, other))
+        self.assertEqual(len(set(shown.values())), len(shown))
 
     def test_a_workbook_from_another_engine_version_is_refused_and_unchanged(self) -> None:
         other = build_fixture(self.scratch / 'other-version', version='0.0.0-other')

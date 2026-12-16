@@ -4,7 +4,8 @@ The product workbook does not carry the engine until its cutover unit. This fixt
 the parts the Runner, the Writer and the sheet reader touch, and nothing else:
 
 - ``Engine_Inputs``: typed inputs in named blocks ``Engine_In_<Block>``, and one context
-  segment per driving input (the banner mechanism of ``tools/native_capture.py``);
+  segment per driving input (the banner mechanism of ``tools/native_capture.py``), with a
+  marker for each kind of cell the sheet reader tells apart (``SEGMENT_BRANCHES``);
 - ``Engine_State``: the engine version, the live context, the two stored contexts, the two
   status formulas and the banner;
 - eleven value-only ledger sheets, each with one named range ``Engine_Out_<Sheet>``.
@@ -23,6 +24,7 @@ must refuse before it changes anything.
 from __future__ import annotations
 
 import math
+from datetime import date
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -110,10 +112,50 @@ BANNER_STALE = 'Results are out of date. Calculate.'
 BASE_STATUS = '=IF(B3="","none",IF(EXACT(B3,B2),"current","stale"))'
 MARKET_STATUS = '=IF(B4="","none",IF(AND(B5="current",EXACT(B4,B3)),"current","stale"))'
 BANNER = f'=IF(B5="none","{BANNER_NONE}",IF(B5="stale","{BANNER_STALE}",""))'
+# The context segment of one driving input. The sheet reader tells four kinds of cell apart
+# (``ENGINE_CELL_*`` in ``EngineTypes.bas``; ``LoadCell`` in ``EngineSheetRead.bas``), and a result is
+# current only for the inputs the reader loaded, so each kind has a branch and a marker of its own:
+# the worksheet test, the kind, the marker and what follows the marker. A logical value never shares
+# a segment with the text or the number that looks like it, and a blank cell never shares one with
+# an empty text. The logical test comes before the number test because LibreOffice holds a logical
+# value as a number. A text carries its length, so no text can pass for the end of its segment and
+# the start of the next. A cell of no kind, which is a calculation error, makes the segment an
+# error: the live context is then an error, and nothing shows as current.
+SEGMENT_BRANCHES: tuple[tuple[str, str, str, str], ...] = (
+    ('ISBLANK', 'ENGINE_CELL_BLANK', 'b', ''),
+    ('ISLOGICAL', 'ENGINE_CELL_FLAG', 'l', '&IF({cell},1,0)'),
+    ('ISNUMBER', 'ENGINE_CELL_NUMBER', 'n', '&TEXT({cell},"0.00000000000000E+00")'),
+    ('ISTEXT', 'ENGINE_CELL_TEXT', 't', '&LEN({cell})&":"&{cell}'),
+)
+SEGMENT_ERROR, SEGMENT_END = 'NA()', '|'
 STANDARD, NEVER_CURRENT, FORMULA_IN_LEDGER = '', 'status-never-current', 'formula-in-ledger'
 VARIANTS = (STANDARD, NEVER_CURRENT, FORMULA_IN_LEDGER)
 NEVER_CURRENT_STATUS = '=IF(B3="","none","stale")'
 FORMULA_LEDGER, FORMULA_CELL, FORMULA_TEXT = 8, 'C3', '=1+1'
+
+
+def segment_formula(cell: str) -> str:
+    """The context segment of one input cell: one branch for each kind of cell, in ``SEGMENT_BRANCHES`` order."""
+    text = SEGMENT_ERROR
+    for test, _, marker, rest in reversed(SEGMENT_BRANCHES):
+        text = f'IF({test}({cell}),"{marker}"{rest.format(cell=cell)},{text})'
+    return f'={text}&"{SEGMENT_END}"'
+
+
+def segment(value: Input) -> str:
+    """What ``segment_formula`` shows for one cell value: the same branches, in Python.
+
+    ``None`` is a blank cell and ``''`` a cell that holds an empty text. The Calc test compares
+    this with what the workbook itself shows for a cell of every kind.
+    """
+    marker = {kind: mark for _, kind, mark, _ in SEGMENT_BRANCHES}
+    if value is None:
+        return f'{marker["ENGINE_CELL_BLANK"]}{SEGMENT_END}'
+    if isinstance(value, bool):
+        return f'{marker["ENGINE_CELL_FLAG"]}{int(value)}{SEGMENT_END}'
+    if isinstance(value, str):
+        return f'{marker["ENGINE_CELL_TEXT"]}{len(value)}:{value}{SEGMENT_END}'
+    return f'{marker["ENGINE_CELL_NUMBER"]}{value:.14E}{SEGMENT_END}'
 
 
 def engine_version() -> str:
@@ -138,10 +180,19 @@ def _context_rows() -> list[int]:
     return [*range(PLAN_ROW, PLAN_ROW + len(PLAN)), *range(MARKET_ROW, MARKET_ROW + len(MARKET))]
 
 
-def build_calculation_workbook(path: Path, *, version: str | None = None, variant: str = STANDARD) -> Path:
-    """Write the unprotected fixture as an ordinary ``.xlsx`` with no stored result."""
+def build_calculation_workbook(path: Path, *, version: str | None = None, variant: str = STANDARD,
+                               inputs: Mapping[str, Input | date] | None = None) -> Path:
+    """Write the unprotected fixture as an ordinary ``.xlsx`` with no stored result.
+
+    ``inputs`` replaces typed inputs by address, each as the kind of cell its value is: a
+    number, a text, a logical value, a blank or a date.
+    """
     if variant not in VARIANTS:
         raise ValueError(f'Unknown fixture variant {variant!r}.')
+    if inputs is not None and inputs.keys() - input_cells().keys():
+        raise ValueError('Only a typed input can be replaced.')
+    if any(isinstance(value, str) and value.startswith('=') for value in (inputs or {}).values()):
+        raise ValueError('A replaced input is a value, not a formula.')
     book = Workbook()
     entry = book.active
     entry.title = ENTRY_SHEET
@@ -149,9 +200,10 @@ def build_calculation_workbook(path: Path, *, version: str | None = None, varian
     for first, block in ((PLAN_ROW, PLAN), (MARKET_ROW, MARKET), (VIEW_ROW, VIEW)):
         for offset, (label, value) in enumerate(block):
             entry[f'A{first + offset}'], entry[f'B{first + offset}'] = label, value
+    for address, value in (inputs or {}).items():
+        entry[address] = value
     for row in _context_rows():
-        entry[f'C{row}'] = (f'=IF(ISNUMBER(B{row}),"n"&TEXT(B{row},"0.00000000000000E+00"),'
-                            f'IF(B{row}="","b","t"&B{row}))&"|"')
+        entry[f'C{row}'] = segment_formula(f'B{row}')
     state = book.create_sheet(STATE_SHEET)
     segments = '&'.join(f'{ENTRY_SHEET}!C{row}' for row in _context_rows())
     rows = (('Engine version', version or engine_version()), ('Live context', f'="{CONTEXT_PREFIX}"&B1&"|"&{segments}'),
@@ -198,10 +250,12 @@ def protect(source: Path, destination: Path) -> Path:
     return destination
 
 
-def build_fixture(folder: Path, *, version: str | None = None, variant: str = STANDARD) -> Path:
+def build_fixture(folder: Path, *, version: str | None = None, variant: str = STANDARD,
+                  inputs: Mapping[str, Input | date] | None = None) -> Path:
     """Build the protected fixture and package it with the engine modules; return the ``.xlsm``."""
     folder.mkdir(parents=True, exist_ok=True)
-    plain = build_calculation_workbook(folder / 'engine-fixture-plain.xlsx', version=version, variant=variant)
+    plain = build_calculation_workbook(folder / 'engine-fixture-plain.xlsx', version=version, variant=variant,
+                                       inputs=inputs)
     guarded = protect(plain, folder / 'engine-fixture.xlsx')
     packaged = folder / 'engine-fixture.xlsm'
     package_macro(guarded, packaged, engine=True)

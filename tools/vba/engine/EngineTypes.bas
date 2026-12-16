@@ -58,7 +58,9 @@ Public Const ENGINE_PATH_FIELDS As Long = 4
 Public Const ENGINE_SHOWN_PATHS As Long = 3
 Public Const ENGINE_PATH_LIMIT As Long = 1000
 
-' The raw input blocks in load order, and what one input cell can hold.
+' The raw input blocks in load order, and what one input cell can hold. The workbook's
+' context formula gives each kind of cell a marker of its own, so a cell that changes its
+' kind changes the live context.
 Public Const ENGINE_BLOCK_PLAN As Long = 1
 Public Const ENGINE_BLOCK_MARKET As Long = 2
 Public Const ENGINE_BLOCK_VIEW As Long = 3

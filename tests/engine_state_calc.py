@@ -16,6 +16,14 @@ number exactly, but its ``Range.Value2`` returns two of the sample numbers chang
 (``VALUE2_CHANGES`` below): negative zero as zero, and the double next above one as one.
 Any other changed number fails the test.
 
+LibreOffice also holds a logical value as a number. The context formula once gave a logical
+value and the text that reads the same one segment in Excel; here it gave the logical value
+and the number one the same segment instead. So when the flag is replaced by its text, the
+result turned stale here even then, and only the Excel run shows the status stay current
+without the markers. What this runner shows is that the workbook gives every kind of cell
+the marker of the kind the sheet reader loads: the case checks the segment of the cell it
+types, and the test of the cell kinds checks a cell of every kind.
+
 The driver is ``tests/engine_state_calc.bas``. It is LibreOffice Basic, not VBA. One
 process runs at a time, in a throwaway profile, under the time limit of
 ``engine_parity.run_macro``.
@@ -27,6 +35,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from shutil import copyfile
+from urllib.parse import quote
 
 import engine_parity as parity
 from engine_fixture import encode
@@ -73,6 +82,11 @@ def command(step: Step) -> str:
     if kind == 'set':
         row, column = address_parts(str(step[2]))
         return f'set {step[1]} {column} {row} n {encode(float(str(step[3])))}'
+    if kind == 'text':
+        row, column = address_parts(str(step[2]))
+        if not str(step[3]).isascii():
+            raise ValueError(f'The driver types ASCII text: {step[3]!r}.')
+        return f'set {step[1]} {column} {row} t {quote(str(step[3]), safe="")}'
     if kind == 'formula':
         row, column = address_parts(str(step[2]))
         if ' ' in str(step[3]) or not str(step[3]).startswith('='):

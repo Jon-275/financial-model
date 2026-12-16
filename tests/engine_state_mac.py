@@ -109,6 +109,8 @@ def arguments(step: Step) -> tuple[str, ...]:
         return ('call', str(step[1]))
     if kind == 'set':
         return ('edit', str(step[1]), str(step[2]), repr(float(str(step[3]))))
+    if kind == 'text':
+        return ('text', str(step[1]), str(step[2]), str(step[3]))
     if kind == 'formula':
         return ('formula', str(step[1]), str(step[2]), str(step[3]))
     if kind == 'save':

@@ -256,7 +256,7 @@ Invariants. Each gets an end-state test written before the code.
 
 1. A run that fails or is cancelled before the write begins changes no cell: no ledger cell, no status cell and no stored fingerprint.
 2. The write is never left half done and shown as current. See [the write](#the-write-is-not-atomic).
-3. `current` requires a stored fingerprint that matches the live inputs. A completed engine run sets it. The release build may also set it for the shipped example values, and only for the base result: the values are written by the Python engine on the owner's Mac (decision A10). The shipped market batch is `none`. Nothing else can set `current`.
+3. `current` requires a stored fingerprint that matches the live inputs. The live inputs are the inputs as the sheet reader loads them: a number, a text, a logical value and a blank cell are four kinds of input, and two cells that read the same but are of different kinds are different inputs. The fingerprint therefore marks the kind of every driving input ([the context marks each kind of cell](#the-context-marks-each-kind-of-cell)). A completed engine run sets it. The release build may also set it for the shipped example values, and only for the base result: the values are written by the Python engine on the owner's Mac (decision A10). The shipped market batch is `none`. Nothing else can set `current`.
 4. The market batch is `current` only if the base result is `current` with the same fingerprint.
 5. Every year posts exactly one transaction. Opening balance plus flows equals closing balance and basis, for every account and owner.
 6. If any required market path ends `Needs review`, the batch is incomplete. It is not counted as a failure, it is not dropped from the denominator, and it does not replace a prior valid batch.
@@ -278,7 +278,7 @@ Six modules in `tools/vba/engine/`. They are packaged only into a fixture workbo
 | `EngineRunner` | Excel only | The buttons (`CalculatePlan`, `CalculateMarket`, `ViewPath`, `CancelCalculate`), the claim of a request, cancel between market paths, the freshness check before the write, and Excel's settings saved and restored on every exit. |
 | `EngineWriter` | Excel only | The only code that assigns a cell or names a stored context. It holds [the all-or-nothing write](#the-write-is-not-atomic) and sheet protection. |
 
-The fixture workbook (`tests/engine_fixture_workbook.py`) has the parts those modules touch and nothing else: `Engine_Inputs`, `Engine_State` (the engine version, the live context, two stored contexts, two status formulas and the banner) and the eleven value-only ledger sheets. Every sheet is protected. All its data is fictional. Two variants are faulty on purpose, each for one case: one whose status formula never shows `current`, and one with a formula inside a result range.
+The fixture workbook (`tests/engine_fixture_workbook.py`) has the parts those modules touch and nothing else: `Engine_Inputs`, `Engine_State` (the engine version, the live context, two stored contexts, two status formulas and the banner) and the eleven value-only ledger sheets. The live context joins one segment for each driving input, and [each segment marks the kind of its cell](#the-context-marks-each-kind-of-cell). Every sheet is protected. All its data is fictional. Two variants are faulty on purpose, each for one case: one whose status formula never shows `current`, and one with a formula inside a result range.
 
 **The test seam.** `EngineTest_Run` runs with a fault at one stage and shows no dialog. Only it may pass a fault to the run, and no code calls it. The lint checks both, also through a module-qualified call, a one-line `If` and a name built at run time. The stages:
 
@@ -297,12 +297,13 @@ The fixture workbook (`tests/engine_fixture_workbook.py`) has the parts those mo
 
 ### The run-state cases
 
-`tests/engine_state_cases.py` holds 17 cases. Each is a list of steps on a fresh copy of the fixture workbook and a check of what the steps left behind: the outcome and message of every run, and every cell and the protection of every sheet in every saved copy. Two drivers perform the same cases: `tests/engine_state_calc.py` in headless LibreOffice on every pull request, and `tests/engine_state_mac.py` in Excel for Mac when a person runs it.
+`tests/engine_state_cases.py` holds 18 cases. Each is a list of steps on a fresh copy of the fixture workbook and a check of what the steps left behind: the outcome and message of every run, and every cell and the protection of every sheet in every saved copy. Every case saves a copy before its first run. Each later copy is compared whole with an earlier one: every cell of every sheet except the cells the steps between them were meant to change, which the case lists by name, and each sheet's protection. What a listed cell must hold is checked beside it: a ledger cell against the stub's value, a state cell and the report total against the state, a typed input against its value, its kind and its context segment. The checker fails a case that saves a copy it does not compare this way. Two drivers perform the same cases: `tests/engine_state_calc.py` in headless LibreOffice on every pull request, and `tests/engine_state_mac.py` in Excel for Mac when a person runs it.
 
 | Case | Invariant | What must hold |
 | --- | --- | --- |
 | `base-success` | 3 | The Calculate button's macro writes the eight base ledgers and the base result shows `current`. Nothing else changes. |
 | `edit-turns-stale` | 3 | An edited input turns the result `stale` and shows the banner. A new run makes it `current`. |
+| `logical-value-replaced-by-its-text-turns-stale` | 3 | The logical value `TRUE` in an input is replaced by the text `TRUE`. The cell reads the same, the result turns `stale`, and a new run gives the result for the text. |
 | `market-success` | 3 and 4 | The market button's macro writes the two market ledgers, and the batch shows `current` under a `current` base. |
 | `market-needs-current-base` | 4 | A market run with no base result is refused and changes no cell. |
 | `base-rerun-leaves-market-stale` | 4 | After an edit and a new base run, the base is `current` and the old batch is `stale`. |
@@ -321,9 +322,9 @@ The fixture workbook (`tests/engine_fixture_workbook.py`) has the parts those mo
 
 No case tests invariant 5: it belongs to the kernel, and a red test holds it until the kernel exists.
 
-**The checker is shown to fail.** A case passes only when `judge` finds nothing wrong, so `test_engine_skeleton` feeds `judge` evidence written out by hand, with no host: once right, and once wrong for each thing it checks (an outcome, a message, protection, a status, the banner, a stored context, a cell, an outcome no check read, a missing copy).
+**The checker is shown to fail.** A case passes only when `judge` finds nothing wrong, so `test_engine_skeleton` feeds `judge` evidence written out by hand, with no host: once right, and once wrong for each thing it checks (an outcome, a message, protection, a status, the banner, a stored context, a cell, a typed input of the wrong kind, a wrong context segment, the report total, an outcome no check read, a missing copy, a copy no check compares whole). For every one of the 73 copies the 18 cases save, a cell changed on any of five sheets and a changed protection setting each fail the case, in that copy alone and in that copy and every later one.
 
-**What no case shows.** 13 items, named in `UNTESTED` in `tests/engine_state_cases.py`, counted by a test and carried in the Mac receipt:
+**What no case shows.** 16 items, named in `UNTESTED` in `tests/engine_state_cases.py`, counted by a test and carried in the Mac receipt:
 
 1. `cancel-by-a-click`: cancel and a second request reach the Runner only through the test seam. A real click during a run is not driven.
 2. `excel-stops-mid-write`: the `ABANDON` stage stands in for Excel stopping a write. Excel is not killed.
@@ -338,8 +339,41 @@ No case tests invariant 5: it belongs to the kernel, and a red test holds it unt
 11. `excel-settings-in-libreoffice`: Excel's settings are compared before and after every run in Excel only. The cursor is not read at all.
 12. `path-ledger-has-no-state`: see the open point below.
 13. `two-runners-in-one-workbook`: the old runner has its own running flag, so it and the engine could nest. No case runs both.
+14. `numbers-past-fifteen-digits`: the context holds 15 significant digits of a number. See the open point below.
+15. `cell-kinds-in-excel`: only the logical value replaced by its text runs in Excel. The other kinds are compared with the reader in LibreOffice only.
+16. `negative-zero`: LibreOffice shows negative zero in the context and its reader loads it as zero. What Excel shows and reads for it is not measured.
 
 **Open: `Path_Ledger` has no state of its own.** A path view has no stored context. After a new batch, `Path_Ledger` still shows the path of the old batch, and nothing marks it. Whether it gets a state, is cleared by a new batch or is marked another way is a decision for the cutover unit (K-6). The same unit decides how the old runner and the engine share one workbook.
+
+### The context marks each kind of cell
+
+The sheet reader loads each input cell as one of four kinds (`ENGINE_CELL_BLANK`, `ENGINE_CELL_NUMBER`, `ENGINE_CELL_TEXT`, `ENGINE_CELL_FLAG`), by the type `Range.Value2` returns. A calculation error is refused. The kernel can give a different result for each kind: the stub adds one for a true flag and nothing for a text. So the context must change when a cell changes its kind, even when the cell reads the same.
+
+A review found that the first context formula did not hold this. In Excel it gave the logical value `TRUE` and the text `TRUE` the same segment, so a result calculated for the flag still showed `current` after the flag was replaced by the text. It also gave a blank cell and an empty text one segment, and two texts in neighbouring cells could trade characters across the separator (`a|ta` then `a`, and `a` then `a|ta`). LibreOffice holds a logical value as a number, so there the flag shared its segment with the number one instead.
+
+Each segment now starts with the marker of its kind, and the formula has one branch for each kind the reader loads:
+
+| Kind | Worksheet test | Segment |
+| --- | --- | --- |
+| Blank | `ISBLANK` | `b` |
+| Logical value | `ISLOGICAL` | `l1` or `l0` |
+| Number | `ISNUMBER` | `n` and the number with 15 significant digits. A date is a number to the reader and to the formula. |
+| Text | `ISTEXT` | `t`, the length of the text, a colon and the text. An empty text is `t0:`. |
+| Calculation error | none of the four | The segment is an error, so the live context is an error, nothing shows `current`, and a run is refused. |
+
+The logical test comes before the number test, because LibreOffice holds a logical value as a number. The length before a text means no text can pass for the end of its segment and the start of the next.
+
+The engine's VBA builds no context of its own. It reads the live context that the formula built, compares it before and after the run, and stores it with the result. So the formula's branches and the reader's cases are the two things that must agree, and three tests hold them together:
+
+- `test_engine_skeleton` reads the `ENGINE_CELL_*` constants, the cases of the reader's `LoadCell` and the formula in the fixture workbook. It fails when a kind has no branch, when two kinds share a marker, or when the formula in the workbook is not the one built from the branch list. It also checks, in a Python copy of the formula, that values that read the same as different kinds (`TRUE`, `FALSE`, `1`, `0`, `5` and nothing at all) never share a segment, alone or two cells in a row.
+- `test_engine_state_calc` builds a workbook with a cell of every kind and compares, in LibreOffice, what the reader loads with what the workbook shows: each cell shows the marker of the kind it loads as, and the Python copy of the formula gives the same text.
+- The case `logical-value-replaced-by-its-text-turns-stale` runs in both drivers. In Excel it is the only check of the markers. The Mac driver types the text as a user does, with an apostrophe first (`'TRUE`), because Excel reads a bare `TRUE` as the logical value. The case reads the saved cell back and fails unless it holds the text `TRUE` and the segment `t4:TRUE|`.
+
+**For the cutover unit (K-6).** The product workbook's context formula must carry the same per-kind markers for every driving input the engine's reader loads, in the same order of tests, and a kind added to the reader needs a branch before it is used. The same three checks must run on the product workbook.
+
+**Open: a number keeps 15 significant digits in the context.** Two numbers that differ only past the fifteenth digit share a segment, and the reader loads them as different numbers. Measured in LibreOffice: 62 and 61.99999999999999 give the same context, and the stub's result differs by one. A typed number has at most 15 digits in Excel, so this needs a formula in an input cell, as the case `input-changes-during-run` has. It is not fixed here, because no worksheet function shows the remaining digits in a way that was measured in both hosts. K-6 must close it or refuse an input that needs more than 15 digits.
+
+**Open: negative zero.** LibreOffice shows negative zero in the context (`n-0.00000000000000E+00`) and its reader loads it as zero, so there the context tells apart two inputs the reader does not. That direction only turns a result `stale`. What Excel shows and reads for negative zero is not measured.
 
 ### The tests that stay red until the kernel exists
 
@@ -901,7 +935,8 @@ The figures above are from the Mac. The CI image (Linux, with the LibreOffice it
 | What ran | Result | Evidence |
 | --- | --- | --- |
 | The port-rule lint on all nine modules (six engine, three harness) | 0 findings. No module is marked as not written. Left to review: 13 rules, 76 listed sites (EngineInputs 14, EngineKernel 10, EngineSheetRead 3, EngineRunner 15, EngineWriter 9, ParityCodec 19, ParityHarness 4, ParityLoader 2, EngineTypes 0). The old runner is excluded: the rules would find 54 things there. | `python tools/vba_lint.py`, with `--review-sites` for the list |
-| The 17 run-state cases on the fixture workbook | 17 passed. Every cell of every saved copy is compared, and every sheet must keep its protection. | `test_engine_state_calc` |
+| The 18 run-state cases on the fixture workbook | 18 passed. Every cell of every saved copy is compared, and every sheet must keep its protection. | `test_engine_state_calc` |
+| A cell of every kind in the driving inputs | 10 cells (two logical values, the texts and numbers that read the same, a blank, an empty text and a date): each shows the marker of the kind the reader loads, and no two share a segment. | `test_every_kind_of_cell_shows_the_marker_of_the_kind_the_reader_loads` |
 | The sheet reader on 2,001 doubles | Every cell loads as its own type. LibreOffice holds all 2,001 exactly, and one `Range.Value2` returns 2 changed: negative zero as zero, and the double next above one as one. Any other change fails the test. | `test_the_sheet_reader_loads_every_cell_as_its_own_type_and_every_number_exactly` |
 | The typed input store, through the loader mode | 2,012 cells in 3 blocks (numbers, texts, blanks and both flags) came back with 0 lines changed. A text cell read as a number is an error, not a zero. | `test_every_block_passes_the_typed_store_unchanged`; `test_a_cell_read_as_another_type_is_an_error_not_a_zero` |
 | The status formulas | `none`, `current` and `stale` for the base result; the market batch `current` only under a `current` base with the same context; the engine version is part of the live context. | `test_engine_status_formulas` |
@@ -909,7 +944,7 @@ The figures above are from the Mac. The CI image (Linux, with the LibreOffice it
 
 The skeleton's Calc tests have not run on Linux. This pull request's CI run is the first.
 
-Excel for Mac is the authority for the Runner and the Writer. An earlier commit of the skeleton, with 11 of today's 17 cases, ran through the Mac driver in Excel 16.115 on December 15, 2026, and all 11 passed. That receipt does not verify for this code, because a receipt verifies only for its own commit and sources. The receipt for this code:
+Excel for Mac is the authority for the Runner and the Writer. An earlier commit of the skeleton, with 11 of today's 18 cases, ran through the Mac driver in Excel 16.115 on December 15, 2026, and all 11 passed. That receipt does not verify for this code, because a receipt verifies only for its own commit and sources. The receipt for this code:
 
 On commit `5a742a86` (the commits after it change only this paragraph), Excel for Mac 16.115.26112915 on macOS 26.7.3 (arm64), started cold, passed 17 of 17 run-state cases: 11,395 cells compared with 0 differing; 6 settings and the protection of 13 sheets were the same after every run as before it; the cursor was not checked; Excel's own save changed 1 module, the old runner `MarketRiskRunner`, and no engine or harness module; the receipt verified against that commit. No parity run is in the receipt, because the kernel is a stub.
 
@@ -939,7 +974,7 @@ Linux was not tried. All LibreOffice runs were on the Mac. Using LibreOffice for
 - The run uses the existing drivers: `tests/shared_state_mac.py`, which already records the Excel build, and `tests/mac_funding_proof_driver.py`. `tests/six_state_release_matrix.py` stays the release-time matrix.
 - Today the owner runs these drivers by hand. Nothing in CI can run them.
 
-For the Runner and the Writer the driver is `tests/engine_state_mac.py`. It builds the fixture workbook, takes the 17 run-state cases through Excel one workbook at a time, and writes `receipt.json`:
+For the Runner and the Writer the driver is `tests/engine_state_mac.py`. It builds the fixture workbook, takes the 18 run-state cases through Excel one workbook at a time, and writes `receipt.json`:
 
 ```sh
 PYTHONPATH=tools:tests python3 tests/engine_state_mac.py OUT_DIR
@@ -953,7 +988,7 @@ The receipt holds:
 - for each case its id, its invariant, its result, the cells compared, the cells differing and any failure;
 - whether Excel's settings and each sheet's protection were the same after every run: the six settings compared, the one not checked (the cursor, which the script cannot read) and every differing line with its value before and after;
 - the name of every packaged module that Excel's own save changed;
-- the 13 untested items;
+- the 16 untested items;
 - the parity counts, which are zero while the kernel is a stub.
 
 `--verify` exits 0 only for a receipt of this commit and these files in which every case passed with cells compared and no failure listed, the settings and the protection of all 13 fixture sheets were compared and restored, Excel's save changed no module but the old runner (which it is known to re-case), and the parity counts are the stub's. `test_engine_state_mac` checks the driver and the verifier on any machine, against receipts written out by hand. It does not start Excel.
@@ -1397,7 +1432,7 @@ Each item is a gap a spike or the review named. None may be assumed closed.
 | Rest of the engine in VBA | Federal slice only | State tax, Marketplace, detailed health, owned brokerage, confirmed payroll, variable prices, the conversion comparison |
 | Packaging several modules | Built and tested with two sample modules: `tools/package_macro.py` packages the listed engine modules when its caller asks, and the verifier compares each with its own source and with the port rules ([packaging and hosts](#packaging-and-hosts)). | The skeleton's six modules are packaged into a fixture workbook by the tests. Still missing: the real kernel, and the product workbook packaged with the engine (the cutover unit). |
 | Port-rule checks | `tools/vba_lint.py` holds the token lint and the raw-text scan and prints a counted review list for 13 rules. It runs on the six skeleton modules and the three harness modules: 0 findings, 76 review sites. | A symbol-table check: rules 5, 8 and 14 and the operand types of rule 2 rest on review and the Mac fixture run. A run on kernel modules that hold financial code. |
-| Run states, fingerprint, cancel | Built as a skeleton over a stub kernel and tested by [17 cases](#the-run-state-cases) on a fixture workbook, in LibreOffice on every pull request and in Excel for Mac by a driver. | The 13 items no case shows, a real click on Cancel among them. The same in the product workbook. A state for `Path_Ledger` (K-6). |
+| Run states, fingerprint, cancel | Built as a skeleton over a stub kernel and tested by [18 cases](#the-run-state-cases) on a fixture workbook, in LibreOffice on every pull request and in Excel for Mac by a driver. | The 16 items no case shows, a real click on Cancel among them. A context that holds more than 15 digits of a number, and the per-kind markers in the product workbook's context formula (K-6). The same in the product workbook. A state for `Path_Ledger` (K-6). |
 | The write across 11 sheets | Built in the skeleton and tested on the fixture workbook: the write is stopped after each count of sheets, the restore is read back, and a failed restore and an abandoned write are not `current`. | The write into the real workbook with its real dependents. A clear that fails, and a restore that fails without an error. |
 | The banner's signature | The formula banner ships today for the market run. Its text has 15 significant digits and may follow the locale. | A base-result banner. A test under another locale. |
 | The recorded Mac fixture run | The drivers exist and the owner runs them by hand. For the run states, `tests/engine_state_mac.py` writes a receipt and verifies it ([what the Mac must show](#what-the-mac-must-show)). | The fixture run for the kernel: its parity counts are zero while the kernel is a stub. |
