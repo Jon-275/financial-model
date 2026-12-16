@@ -24,7 +24,8 @@ ALL_DOCS = USER_DOCS + (
     'docs/annual-tax-review.md',
     'docs/macro-runner.md',
     'docs/publishing.md',
-) + tuple(path.relative_to(ROOT).as_posix() for path in sorted((ROOT / 'docs/development').glob('*.md')))
+) + tuple(path.relative_to(ROOT).as_posix() for folder in ('docs/development', 'docs/decisions')
+          for path in sorted((ROOT / folder).glob('*.md')))
 # Spreadsheet column letters and hardware size units that are not financial acronyms.
 NON_ACRONYM_TOKENS = {
     'AE', 'AH', 'AI', 'AM', 'AR', 'AW', 'BD', 'CE', 'CF',

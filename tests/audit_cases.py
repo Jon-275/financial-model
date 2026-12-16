@@ -1,11 +1,46 @@
 """Replay the 23 recorded v1.7.0 audit cases and say which observations still hold.
 
-Each case edits a disposable copy of the published workbook, recalculates it in LibreOffice
-Calc, reads the recorded cells and reconciles the annual plan with the Python model. A check
-marked ``open`` must still show the v1.7.0 value. A check marked ``fixed`` must show the
-corrected value and be named in an expected-moves file. Anything else fails and is named.
+Each case edits a disposable copy of a workbook, recalculates it in LibreOffice Calc, reads
+the recorded cells and reconciles the annual plan with the Python model. Anything that breaks
+a rule below fails and is named.
 
-Run ``PYTHONPATH=tools:tests python tests/audit_cases.py [case id ...]``.
+The record (``tests/audit/v170_cases.json``)
+
+- It holds 23 cases and 190 checks. Each check keeps the v1.7.0 value of one cell in ``v170``.
+- ``workbook_sha256`` is the baseline: the workbook published as v1.7.0.
+- ``status`` is ``open`` or ``fixed``. The fixed checks are exactly the checks that the
+  files in ``tests/golden/expected_moves`` name.
+- ``correct_basis`` says where the correct value comes from:
+
+  - ``recorded`` or ``derived``: ``correct`` and ``source`` are set. No decision was needed.
+  - ``decided``: an owner decision settles the value. ``correct``, ``source``, ``decision``
+    and the date ``decided`` are set.
+  - ``decided_rule``: an owner decision settles the rule but not the value. ``correct`` is
+    null. ``decision``, ``decided`` and ``computed_by`` (what will compute the value, and in
+    which plan unit) are set. ``computed_by`` names each unit as ``plan unit <id>``, and every
+    id it names is one of ``PLAN_UNITS``. A unit that computes the value moves the check to
+    ``decided``.
+  - ``needs_decision``: ``decision`` states the open question. ``correct`` is null.
+  - ``none``: no correct value is recorded.
+
+- ``decided`` and ``computed_by`` are absent, not null, on every basis that does not use them.
+- A correct value differs from ``v170`` by more than a cent. A fixed check has a correct value.
+- A run validates the record before it reads or copies any workbook.
+
+The workbook a run reads
+
+- Baseline (a run without ``--current``): the file's hash must equal ``workbook_sha256``. A
+  file with any other hash is refused. Every check must show ``v170``, whatever its status,
+  and the engine's first shortfall age must be the recorded one.
+- Current (a run with ``--current``): the one thing checked about the file is that its hash
+  differs from ``workbook_sha256``, so the baseline itself is refused. Any other file is
+  accepted. Nothing checks that it is later than v1.7.0, which version it is, or that it was
+  built from this repository: whoever names the file vouches for that. An open check must
+  still show ``v170``. A fixed check must show ``correct``.
+- A run never guesses which workbook it has: the mode comes from the command line alone.
+- A run prints which workbook it read, with its hash.
+
+Run ``PYTHONPATH=tools:tests python tests/audit_cases.py [--current workbook.xlsm] [case id ...]``.
 """
 
 from __future__ import annotations
@@ -14,10 +49,12 @@ import json
 import os
 import re
 import sys
+from argparse import ArgumentParser
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import date
 from hashlib import sha256
 from pathlib import Path
 from shutil import which
@@ -43,7 +80,10 @@ WORKERS = 'AUDIT_CASE_WORKERS'
 
 FINDINGS = ('C1', 'H1', 'H2', 'H3', 'H4', 'H5', 'H7', 'M1')
 LOG_COUNTS = {'age': 9, 'edge': 4, 'other': 3, 'claim': 2, 'cohort': 2, 'control': 3}
-BASES = ('recorded', 'derived', 'needs_decision', 'none')
+NUMBERED = ('recorded', 'derived', 'decided')  # bases that carry a correct value
+DECIDED = ('decided', 'decided_rule')          # bases settled by a dated owner decision
+BASES = (*NUMBERED, 'decided_rule', 'needs_decision', 'none')
+PLAN_UNITS = ('H1-1', 'H1-4', 'H3-2', 'M1')    # the plan units computed_by may name; the record names each one
 SUMMARY = 'Summary!B8'
 OPEN_TOLERANCE = 1e-6    # an open check still shows the v1.7.0 value
 FIXED_TOLERANCE = 0.005  # a fixed check shows the corrected value to the cent
@@ -84,6 +124,22 @@ def _same(left: object, right: object, tolerance: float) -> bool:
     return type(left) is type(right) and left == right
 
 
+def _is_date(value: object) -> bool:
+    """Say whether a value is a calendar date written as YYYY-MM-DD."""
+    if not isinstance(value, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def named_units(text: object) -> list[str]:
+    """List the plan unit ids a text names, each written as ``plan unit <id>``."""
+    return re.findall(r'[Pp]lan unit ([\w-]+)', str(text))
+
+
 def listed_fixes(directory: Path = EXPECTED_MOVES) -> set[str]:
     """Collect the audit checks that expected-moves files name, as ``case:Sheet!Cell``."""
     names: set[str] = set()
@@ -104,7 +160,7 @@ def _check_problems(where: str, check: Check) -> list[str]:
         found.append(f'{where}: v170 must be a number or text')
     if not set(check.get('findings', ('?',))) <= set(FINDINGS):
         found.append(f'{where}: findings must come from {", ".join(FINDINGS)}')
-    if basis in ('recorded', 'derived'):
+    if basis in NUMBERED:
         if new is None or not check.get('source'):
             found.append(f'{where}: a {basis} value needs a number and a source')
         elif _number(new) != _number(old) or _same(old, new, DISTINCT):
@@ -113,9 +169,19 @@ def _check_problems(where: str, check: Check) -> list[str]:
         if new is not None:
             found.append(f'{where}: correct must be null when the basis is {basis}')
         if status == 'fixed':
-            found.append(f'{where}: a fixed check needs a recorded or derived correct value')
-    if (basis == 'needs_decision') != bool(check.get('decision')):
-        found.append(f'{where}: decision text belongs to needs_decision checks, and only to them')
+            found.append(f'{where}: a fixed check needs a recorded, derived or decided correct value')
+    if (basis == 'needs_decision' or basis in DECIDED) != bool(check.get('decision')):
+        found.append(f'{where}: decision text belongs to needs_decision, decided and decided_rule checks, '
+                     'and only to them')
+    if _is_date(check.get('decided')) is not (basis in DECIDED) or (basis not in DECIDED and 'decided' in check):
+        found.append(f'{where}: decided must be a date (YYYY-MM-DD) on decided and decided_rule checks, '
+                     'and only on them')
+    rule = basis == 'decided_rule'
+    if rule != bool(check.get('computed_by')) or (not rule and 'computed_by' in check):
+        found.append(f'{where}: computed_by belongs to decided_rule checks, and only to them')
+    elif rule and (not named_units(check['computed_by']) or set(named_units(check['computed_by'])) - set(PLAN_UNITS)):
+        found.append(f'{where}: computed_by must name a plan unit, each as "plan unit <id>" '
+                     f'with an id from {", ".join(PLAN_UNITS)}')
     return found
 
 
@@ -123,8 +189,8 @@ def problems(record: Mapping[str, Any], listed: Iterable[str]) -> list[str]:
     """Name every way the record breaks its schema; an empty list means it is valid."""
     found: list[str] = []
     cases = record.get('cases', [])
-    if record.get('schema') != 1 or not all(record.get(key) for key in ('tag', 'commit', 'workbook_sha256')):
-        found.append('header: schema 1 with tag, commit and workbook_sha256 is required')
+    if record.get('schema') != 2 or not all(record.get(key) for key in ('tag', 'commit', 'workbook_sha256')):
+        found.append('header: schema 2 with tag, commit and workbook_sha256 is required')
     ids = [case.get('id') for case in cases]
     if len(ids) != 23 or len(set(ids)) != len(ids):
         found.append(f'cases: expected 23 unique ids, found {len(ids)} with {len(set(ids))} unique')
@@ -169,15 +235,18 @@ def problems(record: Mapping[str, Any], listed: Iterable[str]) -> list[str]:
     return found
 
 
-def outcome(check: Check, actual: Value) -> tuple[str, str]:
-    """Classify one observed cell as reproduced, fixed, or a failure with its reason."""
+def outcome(check: Check, actual: Value, *, baseline: bool = False) -> tuple[str, str]:
+    """Classify one observed cell as reproduced, fixed, or a failure with its reason.
+
+    On the baseline workbook every check is judged as open: it must show the v1.7.0 value.
+    """
     cell, old, new = check['cell'], check['v170'], check.get('correct')
     still = _same(actual, old, OPEN_TOLERANCE)
     corrected = new is not None and _same(actual, new, FIXED_TOLERANCE if _number(new) else 0)
-    if check['status'] == 'open':
+    if baseline or check['status'] == 'open':
         if still:
             return 'reproduced', ''
-        if corrected:
+        if corrected and not baseline:
             return 'moved', f'{cell} now shows the correct value {actual!r}: mark it fixed and list the move'
         return 'moved', f'{cell} moved from the v1.7.0 value {old!r} to {actual!r}'
     if still:
@@ -193,17 +262,19 @@ def stated_age(line: object) -> int | None:
     return int(match.group(1)) if match else None
 
 
-def judge(case: Case, cells: Mapping[str, Value], engine: Mapping[str, Any]) -> Result:
-    """Compare what one case showed with its record."""
+def judge(case: Case, cells: Mapping[str, Value], engine: Mapping[str, Any], *, baseline: bool = False) -> Result:
+    """Compare what one case showed with its record; on the baseline nothing counts as fixed."""
     messages: list[str] = []
     kinds: list[str] = []
     for check in case['checks']:
-        kind, message = outcome(check, cells.get(check['cell']))
+        kind, message = outcome(check, cells.get(check['cell']), baseline=baseline)
         kinds.append(kind)
         if message:
             messages.append(message)
     recorded = case['engine']
     summary = next(check for check in case['checks'] if check['cell'] == SUMMARY)
+    if baseline:
+        summary = {**summary, 'status': 'open'}
     age, text = engine['first_failure_age'], f'engine first shortfall age is {engine["first_failure_age"]!r}'
     # The age may move only to the age a fixed Summary line states; a move is always shown.
     if summary['status'] == 'fixed' and age != stated_age(summary['correct']):
@@ -224,11 +295,28 @@ def judge(case: Case, cells: Mapping[str, Value], engine: Mapping[str, Any]) -> 
     return Result(case['id'], 'failed' if failed else 'fixed' if 'fixed' in kinds else 'reproduced', tuple(messages))
 
 
-def assert_workbook(record: Mapping[str, Any], workbook: Path = WORKBOOK) -> None:
-    """Refuse to run against any workbook other than the recorded one."""
-    actual = sha256(workbook.read_bytes()).hexdigest()
-    if actual != record['workbook_sha256']:
-        raise ValueError(f'{workbook.name} has sha256 {actual}, not the recorded {record["workbook_sha256"]}.')
+def identify(record: Mapping[str, Any], workbook: Path = WORKBOOK, *, current: bool = False) -> tuple[str, str]:
+    """Say whether a workbook is the baseline or a named current one, with its hash.
+
+    Without ``current`` any file but the baseline is refused. With it only the baseline is refused.
+    """
+    actual, recorded = sha256(workbook.read_bytes()).hexdigest(), record['workbook_sha256']
+    if current and actual == recorded:
+        raise ValueError(f'{workbook.name} is the {record["tag"]} baseline (sha256 {actual}): '
+                         'run it without --current.')
+    if not current and actual != recorded:
+        raise ValueError(f'{workbook.name} has sha256 {actual}, not the recorded {record["tag"]} baseline {recorded}. '
+                         'Name a later workbook with --current.')
+    return ('current' if current else 'baseline'), actual
+
+
+def describe(record: Mapping[str, Any], workbook: Path = WORKBOOK, *, current: bool = False) -> str:
+    """Write the line that says which workbook a run reads."""
+    kind, actual = identify(record, workbook, current=current)
+    if kind == 'baseline':
+        return f'workbook: baseline {record["tag"]}, {workbook.name}, sha256 {actual}'
+    return (f'workbook: current, {workbook.name}, sha256 {actual} '
+            f'(baseline {record["tag"]} is sha256 {record["workbook_sha256"]})')
 
 
 def calculate(case: Case, clean: Path, work: Path) -> Path:
@@ -257,21 +345,27 @@ def engine_receipt(file: Path) -> dict[str, Any]:
     return {'first_failure_age': plan.first_failure_age, **reconcile(model, plan)}
 
 
-def run_case(case: Case, clean: Path, work: Path, workbook: Path = WORKBOOK) -> Result:
+def run_case(case: Case, clean: Path, work: Path, workbook: Path = WORKBOOK, *, baseline: bool = False) -> Result:
     """Calculate and judge one case; any error is a named failure, never a pass."""
     try:
         file = calculate(case, clean, work) if case['recalculate'] else workbook
-        return judge(case, read_cells(file, [check['cell'] for check in case['checks']]), engine_receipt(file))
+        cells = read_cells(file, [check['cell'] for check in case['checks']])
+        return judge(case, cells, engine_receipt(file), baseline=baseline)
     except Exception as error:  # noqa: BLE001 - every failure is reported against its case
         return Result(case['id'], 'failed', (f'{type(error).__name__}: {error}',))
 
 
-def run(record: Mapping[str, Any], selected: Iterable[str] | None = None, *, workers: int = 1) -> list[Result]:
-    """Run the selected cases (all by default); the rest, and Calc cases without Calc, are skipped."""
-    assert_workbook(record)
+def run(record: Mapping[str, Any], selected: Iterable[str] | None = None, *, workers: int = 1,
+        workbook: Path = WORKBOOK, current: bool = False) -> list[Result]:
+    """Run the selected cases (all by default); the rest, and Calc cases without Calc, are skipped.
+
+    The workbook is the baseline unless ``current`` names it as a later one. The record is
+    validated first: an invalid record is refused before any workbook is read or copied.
+    """
     found = problems(record, listed_fixes())
     if found:
         raise ValueError('The case record is not valid:\n  ' + '\n  '.join(found))
+    baseline = identify(record, workbook, current=current)[0] == 'baseline'
     cases = record['cases']
     chosen = {case['id'] for case in cases} if selected is None else set(selected)
     if chosen - {case['id'] for case in cases}:
@@ -279,7 +373,7 @@ def run(record: Mapping[str, Any], selected: Iterable[str] | None = None, *, wor
     with TemporaryDirectory(prefix='audit-cases-') as temporary:
         work = Path(temporary)
         clean = work / 'clean.xlsx'
-        prepare_trial_copy(WORKBOOK, clean)
+        prepare_trial_copy(workbook, clean)
 
         def one(case: Case) -> Result:
             """Run one case, or say why it did not run."""
@@ -287,7 +381,7 @@ def run(record: Mapping[str, Any], selected: Iterable[str] | None = None, *, wor
                 return Result(case['id'], 'skipped', ('not selected',))
             if case['recalculate'] and SOFFICE is None:
                 return Result(case['id'], 'skipped', ('LibreOffice Calc is not installed',))
-            return run_case(case, clean, work)
+            return run_case(case, clean, work, workbook, baseline=baseline)
 
         with ThreadPoolExecutor(max_workers=workers) as pool:
             return list(pool.map(one, cases))
@@ -302,8 +396,16 @@ def summary(results: Iterable[Result]) -> str:
 
 
 def main(arguments: list[str]) -> int:
-    """Run the cases named on the command line, print each result and the totals."""
-    results = run(load(), arguments or None, workers=int(os.environ.get(WORKERS, '1')))
+    """Run the cases named on the command line; print the workbook read, each result and the totals."""
+    parser = ArgumentParser(description='Replay the recorded v1.7.0 audit cases.')
+    parser.add_argument('cases', nargs='*', metavar='case', help='case ids to run (default: all 23)')
+    parser.add_argument('--current', type=Path, metavar='WORKBOOK',
+                        help='a workbook later than v1.7.0: fixed checks must show their correct value')
+    options = parser.parse_args(arguments)
+    arguments, record = options.cases, load()
+    chosen = {'workbook': options.current or WORKBOOK, 'current': options.current is not None}
+    print(describe(record, **chosen), flush=True)
+    results = run(record, arguments or None, workers=int(os.environ.get(WORKERS, '1')), **chosen)
     for result in results:
         print(f'{result.outcome} {result.case}', *result.messages, sep='\n  ', flush=True)
     print(summary(results))
