@@ -198,9 +198,11 @@ def _sum(left: Number, right: Number | int) -> Number:
 
 
 def _cent(kind: type, count: int) -> Number:
-    """Return `count` whole cents as `count / 100` computed directly in the given type."""
+    """Return `count` whole cents as `count / 100` computed directly; a Decimal cent that would round raises."""
     if kind is Decimal:
-        return Decimal(count).scaleb(-2)
+        with localcontext() as context:
+            context.traps[Inexact] = True
+            return Decimal(count).scaleb(-2)
     return Fraction(count, 100) if kind is Fraction else count / 100
 
 

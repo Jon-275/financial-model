@@ -219,6 +219,14 @@ class EnumeratorTest(unittest.TestCase):
             with self.assertRaises(Inexact):
                 non_contract_grid(D(3), step=D('0.1234567'))
 
+    def test_a_cent_that_would_round_raises(self) -> None:
+        """At a low precision a whole cent of the total draw is never rounded away: the edge raises."""
+        with localcontext() as context:
+            context.prec = 5
+            context.traps[Inexact] = False
+            with self.assertRaises(Inexact):
+                legal_draws(D('1000'), D('1'), jumps=[D('1000.015')])
+
     def test_is_pure_detects_a_quote_that_changes_its_answer(self) -> None:
         seen: list[D] = []
 
