@@ -1,0 +1,279 @@
+"""Facts computed from entered inputs equal the cells a recalculated v1.7.0 workbook saved.
+
+Every household's inputs are read from the tracked workbook's formula view with the record's
+entered values laid over it. The tracked file was never recalculated for those values: its
+own calculated cells are the Example plan's. The comparison is by hex, for every cell the
+v1.7.0 engine read, for all 43 households of the frozen record.
+"""
+
+from __future__ import annotations
+
+import json
+from collections import Counter
+from dataclasses import fields, replace
+from functools import cache
+from pathlib import Path
+from typing import Any
+from unittest import TestCase, mock
+
+import python_baseline as baseline
+import saved_ledger
+import test_python_baseline as gate
+from risk_engine import facts
+from risk_engine.native_annual import NativeAnnualModel
+from risk_engine.plan_inputs import PlanInputs
+
+PINNED = Path(__file__).parent / 'golden' / 'facts_reconciliation.json'
+CONSUMED_FACT_CELLS = 45_927
+
+
+@cache
+def record(name: str) -> Any:
+    """Read one household's frozen record once."""
+    return baseline.read(name)
+
+
+@cache
+def inputs_of(name: str) -> PlanInputs:
+    """Load one household's entered inputs from the tracked, never recalculated workbook."""
+    return saved_ledger.plan_inputs(record(name))
+
+
+@cache
+def model_of(name: str) -> NativeAnnualModel:
+    """Build one household's model from computed facts."""
+    inputs = inputs_of(name)
+    return NativeAnnualModel.from_facts(inputs, facts.plan_facts(inputs))
+
+
+def reconcile(name: str) -> tuple[Counter[str], list[str]]:
+    """Compare every saved cell of one household with its computed value; count by field, name each mismatch."""
+    stored, inputs = record(name), inputs_of(name)
+    counts: Counter[str] = Counter()
+    wrong: list[str] = []
+
+    def compare(field: str, where: str, computed: object, saved: object) -> None:
+        """Count one comparison and name it when the two differ."""
+        counts[field] += 1
+        if not saved_ledger.same(computed, saved):
+            wrong.append(f'{name} {where}: computed {computed!r}, saved {saved!r}')
+
+    rows = facts.input_rows(inputs)
+    for row, saved in saved_ledger.calculated_inputs(stored):
+        if row in saved_ledger.GATE_ROWS:
+            counts['not computed: Inputs validation result'] += 1
+        else:
+            compare('Inputs calculated rows', f'Inputs row {row}', rows.get(row), saved)
+    tax = facts.law_cells(inputs)
+    for place, saved in saved_ledger.tax_formulas(stored):
+        compare('Tax_Tables formula cells', f'Tax_Tables!{place}', tax.get(place), saved)
+    opening, years = facts.saved_rows(inputs)
+    for sheet, column, saved in saved_ledger.opening_cells(stored):
+        compare(f'opening {sheet}!{column}', f'opening {sheet}!{column}', opening.get((sheet, column)), saved)
+    simple_budget = inputs.values[101] == 0
+    for sheet, column, position, saved in saved_ledger.year_cells(stored):
+        if simple_budget and (sheet, column) in saved_ledger.SURCHARGE_CELLS:
+            continue
+        compare(f'{sheet}!{column}', f'{sheet}!{column} year {position + 1}', years[position].get((sheet, column)), saved)
+    if simple_budget:
+        surcharge, budget = (stored['facts']['years']['Healthcare'][column] for column in 'LP')
+        plan = facts.plan_facts(inputs)
+        periods = model_of(name).periods
+        for position, year in enumerate(plan.years):
+            # The budget cell held the surcharge, a result of the year's income two years back.
+            saved_l, saved_p = float(baseline.uncell(surcharge[position])), float(baseline.uncell(budget[position]))
+            tiers = facts.saved_budget_by_tier(inputs, year)
+            used = saved_p - saved_l
+            if tiers is None:
+                compare('Healthcare!L (simple budget, no surcharge)', f'Healthcare!L year {position + 1}', 0.0, saved_l)
+                compare('Healthcare!P (simple budget, no surcharge)', f'Healthcare!P year {position + 1}',
+                        years[position]['Healthcare', 'P'], saved_p)
+            else:
+                counts['Healthcare!L and P (simple budget, by surcharge tier)'] += 2
+                if (used, saved_l) not in tiers:
+                    wrong.append(f'{name} Healthcare!L, P year {position + 1}: {saved_l!r}, {saved_p!r} fit no tier')
+                if float(periods[position].medical).hex() != used.hex():
+                    wrong.append(f'{name} year {position + 1}: the model costs {periods[position].medical!r}, '
+                                 f'v1.7.0 read {used!r}')
+    return counts, wrong
+
+
+def reconciliation() -> dict[str, Any]:
+    """Reconcile all 43 households and describe the result in the pinned form."""
+    counts: Counter[str] = Counter()
+    wrong: list[str] = []
+    households = baseline.households()
+    for household in households:
+        found, named = reconcile(household.name)
+        counts.update(found)
+        wrong.extend(named)
+    compared = {field: count for field, count in sorted(counts.items()) if not field.startswith('not computed')}
+    facts_compared = sum(count for field, count in compared.items()
+                         if not field.startswith(('Inputs', 'Tax_Tables')))
+    return {
+        'households': len(households), 'comparison': 'hex equality of the 64-bit number, or equal text',
+        'compared': compared, 'compared_cells': sum(compared.values()), 'consumed_fact_cells': facts_compared,
+        'not_computed': {field.partition(': ')[2]: count for field, count in counts.items()
+                         if field.startswith('not computed')},
+        'mismatches': len(wrong), 'mismatched_cells': wrong,
+    }
+
+
+class ReconciliationTests(TestCase):
+    """Every cell the v1.7.0 engine read is recomputed from entered inputs, to the last bit."""
+
+    maxDiff = None
+
+    def test_every_saved_cell_of_the_43_households_is_reproduced_by_hex(self) -> None:
+        """No cell differs, every consumed fact cell is compared, and the counts are the pinned ones."""
+        found = reconciliation()
+        print(f"\nfacts reconciliation: {found['compared_cells']} cells compared for {found['households']} households, "
+              f"{found['consumed_fact_cells']} of them consumed fact cells, {found['mismatches']} mismatches, "
+              f"{sum(found['not_computed'].values())} validation results not computed")
+        self.assertEqual(found['mismatched_cells'], [])
+        self.assertEqual(found['consumed_fact_cells'], CONSUMED_FACT_CELLS)
+        self.assertEqual(found['consumed_fact_cells'], sum(baseline.counts(record(h.name))['fact_cells']
+                                                          for h in baseline.households()))
+        self.assertEqual(found, json.loads(PINNED.read_text()))
+
+    def test_a_fact_without_its_saved_rounding_is_caught(self) -> None:
+        """Computing at full precision moves cells in the last place, and the comparison names them."""
+        with mock.patch.object(facts, 'saved_precision', float):
+            _, wrong = reconcile('audit-age-67')
+        self.assertTrue(wrong)
+
+    def test_a_changed_entered_value_is_caught(self) -> None:
+        """One more dollar of Social Security is named in the benefit cells."""
+        name = 'audit-age-67'
+        inputs = inputs_of(name)
+        changed = replace(inputs, values={**inputs.values, 44: float(inputs.values[44] or 0) + 1})
+        with mock.patch.object(saved_ledger, 'plan_inputs', return_value=changed):
+            inputs_of.cache_clear()
+            try:
+                _, wrong = reconcile(name)
+            finally:
+                inputs_of.cache_clear()
+        self.assertTrue(any('Projection!N' in line for line in wrong), wrong[:3])
+
+
+class LedgerTests(TestCase):
+    """A model built from computed facts prices the plan as the model built from saved cells did."""
+
+    def test_the_ledger_and_funding_of_the_43_households_are_reproduced_by_hex(self) -> None:
+        """The recorded ledger, results and funding traces come back from facts alone."""
+        for household in baseline.households():
+            stored = record(household.name)
+            ledger, funding = baseline.computed(model_of(household.name))
+            found = gate.differences(stored['ledger'], ledger, 'ledger') + gate.differences(stored['funding'], funding, 'funding')
+            self.assertEqual(found, [], household.name)
+
+    def test_the_2000_market_endings_of_the_example_are_reproduced(self) -> None:
+        """The Example plan's market trials end where the record says, on a model built from facts."""
+        stored = record(baseline.EXAMPLE)
+        found = baseline.market(model_of(baseline.EXAMPLE), stored['risk_settings'])
+        self.assertEqual(found['endings'], 2000)
+        self.assertEqual({'machine': baseline.machine(), **found}, stored['market'])
+
+    def test_the_periods_equal_the_saved_cell_periods(self) -> None:
+        """Each year's period is the one the v1.7.0 model built, field by field, but for the saved row itself."""
+        for name in ('ca-joint', 'audit-age-67', 'x-ca-single-high-conv'):
+            old, new = saved_ledger.model(record(name)), model_of(name)
+            self.assertEqual(len(old.periods), len(new.periods))
+            for before, after in zip(old.periods, new.periods):
+                for field in fields(before):
+                    if field.name not in ('sheet', 'medical', 'qualified_medical'):
+                        self.assertEqual(getattr(before, field.name), getattr(after, field.name), (name, field.name))
+                self.assertEqual(before.sheet.year, after.sheet.year)
+                for sheet, column in (('projection', 'BT'), ('projection', 'BU'), ('health', 'K')):
+                    self.assertEqual(getattr(before.sheet, sheet)[column], getattr(after.sheet, sheet)[column])
+
+
+class FactTests(TestCase):
+    """What the facts are, apart from their agreement with a saved workbook."""
+
+    def setUp(self) -> None:
+        """Use the Example plan and a detailed-healthcare audit household."""
+        self.inputs = inputs_of(baseline.EXAMPLE)
+        self.plan = facts.plan_facts(self.inputs)
+
+    def test_the_same_inputs_give_the_same_facts(self) -> None:
+        """Facts depend on nothing but their arguments."""
+        self.assertEqual(self.plan, facts.plan_facts(self.inputs))
+
+    def test_a_path_that_repeats_the_entered_rate_is_the_base_plan(self) -> None:
+        """Naming the entered inflation rate for every year changes nothing."""
+        rate = float(self.inputs.values[14] or 0)
+        self.assertEqual(facts.plan_facts(self.inputs, (rate,) * len(self.plan.years)), self.plan)
+
+    def test_an_inflation_path_must_cover_the_plan(self) -> None:
+        """A path of the wrong length, or a rate of -100% or less, is refused."""
+        with self.assertRaises(ValueError):
+            facts.plan_facts(self.inputs, (0.02,))
+        with self.assertRaises(ValueError):
+            facts.plan_facts(self.inputs, (-1.0,) * len(self.plan.years))
+
+    def test_higher_inflation_raises_prices_and_not_ages(self) -> None:
+        """A varying path moves the price index and the amounts priced with it; the calendar stays."""
+        count = len(self.plan.years)
+        path = tuple(0.02 + 0.01 * (position % 3) for position in range(count))
+        moved = facts.plan_facts(self.inputs, path)
+        index = 1.0
+        for base, year, rate in zip(self.plan.years, moved.years, path):
+            index *= 1 + rate
+            self.assertEqual((year.year, year.age, year.working), (base.year, base.age, base.working))
+            self.assertAlmostEqual(year.cpi / index, 1, places=12)
+
+    def test_a_later_end_age_adds_years_and_keeps_the_earlier_ones(self) -> None:
+        """A longer calendar starts with the same years; no second recalculation is needed."""
+        last = self.plan.years[-1].age
+        longer = facts.plan_facts(self.inputs, end_age=last + 5)
+        self.assertEqual(len(longer.years), len(self.plan.years) + 5)
+        self.assertEqual(longer.years[:len(self.plan.years)], self.plan.years)
+        self.assertEqual(longer.assumptions.years, self.plan.assumptions.years + 5)
+        self.assertEqual(longer.years[-1].age, last + 5)
+
+    def test_spending_and_pay_add_up(self) -> None:
+        """Fixed and flexible spending make core spending; the two people's pay makes household pay."""
+        for name in ('ca-joint', 'audit-age-67', baseline.EXAMPLE):
+            for unrounded in (False, True):
+                for year in facts.plan_facts(inputs_of(name), as_saved=not unrounded).years:
+                    self.assertEqual(year.fixed_spending + year.flexible_base, year.core_spending)
+                    self.assertGreaterEqual(year.flexible_base, 0)
+                    self.assertAlmostEqual(year.primary_wages + year.spouse_wages, year.wages, places=6)
+                    self.assertEqual(year.owner_age, (year.age, year.spouse_age)[int(inputs_of(name).values[97] or 1) - 1])
+
+    def test_unrounded_facts_differ_from_saved_ones_only_in_the_last_digits(self) -> None:
+        """Without the saved rounding every amount stays within one part in 10**13, and some move."""
+        moved = 0
+        full = facts.plan_facts(self.inputs, as_saved=False)
+        for saved, exact in zip(self.plan.years, full.years):
+            for field in fields(saved):
+                before, after = getattr(saved, field.name), getattr(exact, field.name)
+                if isinstance(before, float) and before != after:
+                    moved += 1
+                    self.assertLess(abs(before - after), 1e-13 * max(1.0, abs(before)), field.name)
+        self.assertGreater(moved, 0)
+
+    def test_the_tax_table_is_computed_not_read(self) -> None:
+        """The 44 formula cells of the tax tables come from their literals."""
+        tax = facts.law_cells(self.inputs)
+        self.assertEqual(len(tax) - len(self.inputs.law), 44)
+        self.assertEqual(tax['D6'], tax['B6'])
+        self.assertEqual(tax['E89'], (float(tax['C89'] or 0) + float(tax['D89'] or 0)) * 12)
+
+    def test_no_fact_depends_on_the_years_draw(self) -> None:
+        """A simple-budget year's healthcare cost carries no Medicare surcharge: the model adds it."""
+        name = 'audit-age-67'
+        inputs = inputs_of(name)
+        plan = facts.plan_facts(inputs)
+        tiered = [year for year in plan.years if facts.saved_budget_by_tier(inputs, year) is not None]
+        self.assertTrue(tiered)
+        for year in tiered:
+            costs = facts.saved_budget_by_tier(inputs, year)
+            assert costs is not None
+            self.assertEqual(len(costs), 6)
+            self.assertEqual(costs[0][1], 0)
+            self.assertEqual(costs[0][0], year.medical)
+            for cost, surcharge in costs:
+                self.assertAlmostEqual(cost, year.medical, places=6)
+                self.assertGreaterEqual(surcharge, 0)
