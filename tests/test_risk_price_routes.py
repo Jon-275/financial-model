@@ -2,12 +2,14 @@
 
 ``golden/price_routes_v170.json`` was recorded with the v1.7.0 engine on the cells each
 household's v1.7.0 workbook saved: ``price_routes.py`` says what it holds and how it is
-recorded. The engine now prices each path with the same ``price_path``, over facts computed
-from the entered inputs at full precision. A saved cell held 15 digits, so the comparison by
-hex runs with the v1.7.0 arithmetic put back (``v170_precision.reapplied``). Without it the
-last digits differ, and what is held is whole: each path's first shortfall age and its count
-of audited amounts. The market routes get their own record once ``price_path`` is deleted.
-Invariants:
+recorded. The record does not change. The engine no longer has ``price_path``: since stage
+S1c of the precision change it prices each path from facts computed at the path's own
+prices. The comparison by hex runs with the v1.7.0 arithmetic and route put back
+(``v170_precision.reapplied``, which uses the test-side copy ``v170_price_path``). Without
+it the last digits differ, and what is held here is whole: each path's first shortfall age
+and its count of audited amounts. The last digits are counted, path by path, in the stage
+S1c section of ``golden/precision_moves`` (``test_risk_precision_moves``), and the engine's
+own figures for these paths are frozen in ``golden/python_s1c``. Invariants:
 
 1. The record is the reviewed one: its hash is pinned, and it names the v1.7.0 engine tree.
 2. It holds the 52 recorded households on six price paths each: 312 paths.
@@ -31,7 +33,6 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Iterator
 from functools import cache
 from hashlib import sha256
 from typing import Any
@@ -39,13 +40,8 @@ from unittest import TestCase
 
 import price_routes
 import python_baseline as baseline
-import saved_ledger
 import v170_precision
-from risk_engine.facts import assumptions
-from risk_engine.market import PathSpec, base_returns, path_model, plan_ages
-from risk_engine.native_paths import NativeReturnModel
-from risk_engine.paths import RiskInputs
-from risk_engine.plan_inputs import PlanInputs
+import precision_moves
 
 # Pinned so that any change to the record shows in review.
 RECORD_SHA256 = '2a48f44f28cba9d9a708cd76375271171ee661410c5563e6aa34247bf0e02757'
@@ -67,23 +63,10 @@ def record() -> dict[str, Any]:
     return loaded
 
 
-def price_cases(inputs: PlanInputs) -> Iterator[price_routes.Case]:
-    """Yield a household's six price paths from its entered inputs, as the recorder built them from saved cells."""
-    ages = plan_ages(inputs)
-    mix = inputs.allocation
-    generator = NativeReturnModel(RiskInputs(mix.means, mix.volatilities, mix.correlation, mix.working, mix.retirement))
-    return price_routes.cases(ages, int(inputs.values[10]), base_returns(inputs, assumptions(inputs), ages),
-                              float(inputs.values[14]), generator, inputs.risk.return_basis)
-
-
 def measured(name: str) -> dict[str, price_routes.Entry]:
     """Run a household's six price paths through ``market.path_model``, the route every market path takes."""
-    inputs = saved_ledger.plan_inputs(baseline.read(name))
-    entries = {}
-    for label, returns, inflation, floor in price_cases(inputs):
-        spec = PathSpec(0, tuple(returns), inflation, plan_ages(inputs)[-1], floor, False)
-        entries[label] = price_routes.entry(path_model(inputs, spec).run(spec.returns, audit=True), returns, inflation)
-    return entries
+    return {label: price_routes.entry(path, returns, inflation)
+            for label, path, returns, inflation in precision_moves.household_paths(name)}
 
 
 class RecordTests(TestCase):

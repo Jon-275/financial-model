@@ -7,12 +7,12 @@ Invariants:
 2. Stresses 2203, 2204 and 2205 run to ages 100 and 105 from a plan that ends at 95: no
    second recalculated workbook is read.
 3. The tape fingerprints are those of the specifications' returns and of the price factors
-   each path was priced with, as v1.7.0 recorded them.
+   each path's ledger ran on: the facts' ``compound`` rule, one source for both.
 4. A funding ledger opens with the workbook's own opening row: its year, age and balances.
 5. A capture ends at the plan's own last age and nowhere else.
-6. The guardrail's base is the plan priced at its entered rate by ``price_path``, as in the
-   v1.7.0 run, and equals the v1.7.0 route on saved cells by hex once the v1.7.0 arithmetic
-   is put back (``v170_precision.reapplied``); as the engine is, it differs in the last digits.
+6. The guardrail's base is the plan priced at its entered rate. As the engine is, that is the
+   plan itself, by hex. With the v1.7.0 arithmetic and price route put back
+   (``v170_precision.reapplied``) it equals the v1.7.0 route on saved cells by hex.
 
 No test starts LibreOffice.
 """
@@ -31,9 +31,10 @@ import native_capture as trial
 import native_funding_paths as funding_paths
 from baseline_diff import ROOT
 from native_bootstrap import MarketTapeReceipt, RunSettings, build_captures
-from risk_engine.facts import assumptions
+from risk_engine.facts import assumptions, compound
 from risk_engine.market import path_model, path_specs, run_path
-from risk_engine.native_annual import NativeAnnualModel, price_path
+from risk_engine.native_annual import NativeAnnualModel
+from v170_price_path import price_path
 from risk_engine.scenario import load_state_runtime_scenario
 
 WORKBOOK = ROOT / 'workbook' / 'retirement-model.xlsm'
@@ -84,6 +85,9 @@ class CaptureTests(TestCase):
             prices = tuple((period.sheet.year, period.cpi) for period in path_model(inputs, spec).periods)
             expected.record(index, spec.code, prices, spec.returns)
             self.assertEqual(prices[0], (2027, 1 + spec.inflation[0]))
+            if len(set(spec.inflation)) == 1:
+                self.assertEqual([cpi for _, cpi in prices],
+                                 [compound(1 + spec.inflation[0], step) for step in range(1, len(prices) + 1)])
         count = 2 * PAIRS + 33
         self.assertEqual(captured()[1].fingerprints(count), expected.fingerprints(count))
 
@@ -100,8 +104,9 @@ class CaptureTests(TestCase):
                              [float(value).hex() for value in expected])
         found = native_bootstrap.planned_openings(inputs, plan())
         self.assertNotEqual([float(value).hex() for value in found], [float(value).hex() for value in expected])
+        # One fact source: the plan priced at its entered rate is the plan itself.
         unpriced = plan().planned_openings(plan().run(plan().baseline_returns))
-        self.assertNotEqual([float(value).hex() for value in unpriced], [float(value).hex() for value in expected])
+        self.assertEqual([float(value).hex() for value in found], [float(value).hex() for value in unpriced])
 
     def test_the_run_settings_reach_the_paths(self) -> None:
         """The seed, pairs and inflation variation of the run are the ones the paths are drawn with."""

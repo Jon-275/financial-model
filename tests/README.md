@@ -200,16 +200,25 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   `tests/v170_precision.py`, every number is bit-identical to the record. As the engine is,
   every number is the record's with the counted moves of `tests/golden/precision_moves/`
   applied. It needs no LibreOffice. The Example plan's 2,000 market endings are recorded on
-  the release route (every path priced by `price_path`, the entered rate included) and
+  the v1.7.0 release route (every path priced by `price_path`, the entered rate included) and
   compared only on the kind of machine that recorded them; the test says so when it skips them.
   `tests/golden/precision_moves/` holds one section per stage of the precision work, each
   measured against the stage before: `S1a` is the removal of the saved rounding, and `S1b`
   is one rule for each operation of the facts (`facts.compound(base, n)` multiplies n times
   from 1.0 in place of the exact power, and a total is added left to right in place of
   Python's compensated `sum`). From `S1b` the facts interface is frozen for the VBA engine;
-  `test_risk_cp2_interfaces` holds its names, fields and signatures. A stage
+  `test_risk_cp2_interfaces` holds its names, fields and signatures. `S1c` deletes
+  `price_path`: each market path is priced from facts computed at its own prices
+  (`market.priced_model`), and a run's inflation tape holds the price factor its ledger
+  ran on, so both come from `compound`. The v1.7.0 route survives only in the test-side
+  copy `tests/v170_price_path.py`, which the oracle puts back for the earlier stages and
+  which nothing under `tools/` imports. A stage
   file names every moved amount of the 52 households and the three older-layout plans and
-  how many doubles it moved by; `MOVES.json` holds the counts: amounts moved, the largest
+  how many doubles it moved by; from `S1c` it also names every moved number of the market:
+  the Example's 2,000 release-route endings and 33 stress codes, and the 52 households on
+  the six price paths of `tests/price_routes.py` (312 paths, every audited amount). A
+  market population's earlier stage is the engine with the later changes put back, so it is
+  measured only on the machine that recorded the market; `MOVES.json` holds the counts: amounts moved, the largest
   move, every displayed cent and dollar that flips, every amount that crosses zero or
   changes sign, and each move's share of the bound 5e-15 x (plan year + 1) x the plan's
   largest amount to date. A moved status, first shortfall age, failing trial or outcome

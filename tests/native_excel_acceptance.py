@@ -16,7 +16,8 @@ from funding_search import ROWS as FUNDING_ROWS_PER_YEAR
 import native_capture as trials
 import native_funding_paths as funding
 from native_bootstrap import _funding_row
-from risk_engine.native_annual import NativeAnnualModel, price_path
+from risk_engine.market import PathSpec, path_model
+from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.native_paths import NativeReturnModel
 from risk_engine.paths import RiskInputs, TrialOutcome
 from risk_engine.report import _representative_trials
@@ -196,7 +197,7 @@ def reduced_funding_rows(reference, expected, ref_rows, count):
     scenario = calendar.scenario
     end_age = int(scenario.inputs[53])
     inflation = scenario.inputs[14]
-    baseline = price_path(calendar, (inflation,) * (end_age - calendar.opening_age), end_age=end_age)
+    baseline = path_model(calendar.plan_inputs, PathSpec(0, (), (inflation,) * (end_age - calendar.opening_age), end_age, 0.0, False))
     assets = scenario.allocation
     returns = NativeReturnModel(RiskInputs(assets.means, assets.volatilities, assets.correlation,
                                            assets.working, assets.retirement))
@@ -211,7 +212,8 @@ def reduced_funding_rows(reference, expected, ref_rows, count):
                                          scenario.return_basis, baseline.baseline_returns, inflation=inflation,
                                          vary_inflation=bool(vary), inflation_sd=sd, persistence=persistence,
                                          lower=lower, upper=upper)
-            annual = price_path(calendar, market.inflation, end_age=end_age) if vary else baseline
+            annual = (path_model(calendar.plan_inputs, PathSpec(0, (), tuple(market.inflation), end_age, 0.0, False))
+                      if vary else baseline)
             ledgers[code] = _funding_row(code, annual, annual.run(market.returns, audit=True), None)
         rows.append(ledgers[code])
     return rows

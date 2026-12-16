@@ -11,7 +11,8 @@ Invariants:
    record, number for number, by hex. Neither was made from the other: the sections were
    measured before the record was written, and the record is the engine's own output.
 4. The engine in this checkout gives the record with the movement sections of every later
-   stage applied, by hex. There is none yet, so today it gives the record itself.
+   stage applied, by hex. Stage S1c, the only later one, moves no base plan, so today it
+   gives the record itself.
 """
 
 from __future__ import annotations

@@ -391,8 +391,8 @@ def _run_inputs(calendar: NativeAnnualModel, settings: RunSettings) -> PlanInput
 def planned_openings(inputs: PlanInputs, calendar: AnnualModel) -> tuple[float, ...]:
     """Return the opening balance of each year of the plan priced at its entered rate, the guardrail's base.
 
-    The v1.7.0 run priced the base plan through ``price_path`` like every other path, so the
-    balances are those of that priced plan and not of ``calendar`` itself.
+    The base plan is priced like every other path, from the plan's facts at the entered rate,
+    which are the plan's own facts: the balances are those of the plan on its base returns.
     """
     entered = PathSpec(0, calendar.baseline_returns, (float(_entered_number(inputs.values[14])),) * len(calendar.ages),
                        calendar.ages[-1], 0.0, False)
@@ -407,11 +407,11 @@ def build_captures(
     """Capture each paired path, required stress and ranked funding ledger.
 
     ``calendar`` is the plan on its entered prices to ``end_age``. Each path is one of
-    ``market.path_specs``. ``market.path_model`` prices it as v1.7.0 did: the plan's facts at
-    the entered rate, to the path's own last age, repriced by ``price_path`` for the path's
-    inflation, the entered rate included. The stresses to ages 100 and 105 take their later
+    ``market.path_specs``. ``market.path_model`` prices it from the plan's facts at the path's
+    own prices, to the path's own last age. The stresses to ages 100 and 105 take their later
     years from facts computed from the entered inputs, so no second recalculation is needed.
-    The tape holds each priced year and its price factor, as v1.7.0 recorded them.
+    The tape holds each priced year and the price factor its ledger ran on: one source, the
+    facts' ``compound`` rule, for the tape and the ledger.
     """
     if end_age != calendar.ages[-1]:
         raise ValueError('The market run must end at the plan\'s own last age.')

@@ -8,7 +8,8 @@ import unittest
 from fresh_risk_fixture import fresh_risk_workbook
 from risk_engine.annual import AnnualModel, PathResult, YearResult, reconcile
 from risk_engine.facts import plan_facts, scenario_inputs
-from risk_engine.native_annual import NativeAnnualModel, price_path
+from risk_engine.market import PathSpec, path_model
+from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.paths import Guardrail, ReturnModel, RiskInputs, TrialOutcome
 from risk_engine.report import _allocations, _representative_trials, _result, run_analysis
 from risk_engine.scenario import HSA_RETURN_ROWS, load_scenario
@@ -89,14 +90,17 @@ class AnnualRiskTests(unittest.TestCase):
             self.assertEqual(row['flexible'], result['baseline'])
 
     def test_native_no_shock_retains_state_policy_and_reconciles(self) -> None:
-        """Repricing a native path must preserve the effective state policy."""
-        # Native repricing requires the published planning-input layout.
+        """Pricing a native path at the entered rate must preserve the effective state policy."""
+        # Native pricing requires the published planning-input layout.
         scenario = load_scenario(fresh_risk_workbook())
         calendar = NativeAnnualModel(scenario)
-        path = price_path(calendar, (scenario.inputs[14],) * len(calendar.periods))
-        self.assertIs(path.tables.state_policy, scenario.state_policy)
+        path = path_model(calendar.plan_inputs, PathSpec(0, (), (scenario.inputs[14],) * len(calendar.periods),
+                                                         calendar.ages[-1], 0.0, False))
+        self.assertEqual(path.tables.state_policy, scenario.state_policy)
+        # One fact source: the path at the entered rate is the plan, so its run reconciles with the saved rows.
+        self.assertEqual(path.periods, calendar.periods)
         result = path.run(path.baseline_returns, audit=True)
-        self.assertEqual(reconcile(path, result)['years'], len(scenario.years))
+        self.assertEqual(reconcile(calendar, result)['years'], len(scenario.years))
 
     def test_filing_status_selects_the_published_tax_schedule(self) -> None:
         """Reconcile ordinary federal and California tax for the same 2026 wages."""

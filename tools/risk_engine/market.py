@@ -13,8 +13,9 @@ States of a path: specified (``PathSpec``), then run (``PathResult``). Invariant
   100, 105 and 105, or at the plan's last age when it is later.
 - ``len(spec.returns) == len(spec.inflation) == spec.end_age - opening age``.
 - Only 2206 and 2207 hold a medical reserve, and only flexible paths apply the guardrail.
-- Every path, at the entered inflation rate or another, is priced by ``price_path`` from the
-  plan's facts at the entered rate: the v1.7.0 release route, kept until the next change.
+- Every path, at the entered inflation rate or another, is priced from the plan's facts at the
+  path's own prices (``priced_model``): one fact source for the ledger and the price tape. A
+  path at the entered rate is the base plan, bit for bit.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from dataclasses import dataclass, replace
 
 from .annual import AnnualModel, PathResult
 from .facts import Assumptions, plan_facts
-from .native_annual import NativeAnnualModel, price_path
+from .native_annual import NativeAnnualModel
 from .native_paths import NativeReturnModel
 from .paths import Guardrail, ReturnPath, RiskInputs
 from .plan_inputs import PlanInputs
@@ -159,48 +160,48 @@ def path_specs(inputs: PlanInputs, base: Assumptions, *, pairs: int) -> Iterator
 
 @dataclass(frozen=True, slots=True)
 class _Priced:
-    """A model kept for reuse: the plan to one last age, or that plan priced for one inflation path."""
+    """A model kept for reuse: the plan priced for one inflation path."""
 
     inputs: PlanInputs
-    key: tuple[float, ...] | int
+    key: tuple[float, ...]
     model: AnnualModel
 
 
-_last_plan: list[_Priced] = []
 _last_priced: list[_Priced] = []
 
 
-def _plan_model(inputs: PlanInputs, end_age: int) -> AnnualModel:
-    """Build the plan at its entered inflation rate to a last age, reusing the last one built.
+def priced_model(inputs: PlanInputs, spec: PathSpec) -> AnnualModel:
+    """Build the annual model of one path from the plan's facts at the path's own prices.
 
-    These are the facts v1.7.0 read from a recalculated workbook: the plan's own, or the
-    plan recalculated to a later last age for stresses 2203, 2204 and 2205.
+    The facts are computed from the entered inputs on the path's inflation, to its last age
+    (``plan_facts``), so every price index is ``compound(base, n)`` or its running product and
+    the price factor each year is taped with is the one the ledger runs on. A path with a
+    medical reserve holds, for each year after work ends, that year's medical price index and
+    long-term care cost, both facts at the path's prices.
     """
-    for kept in _last_plan:
-        if kept.inputs is inputs and kept.key == end_age:
-            return kept.model
-    model = NativeAnnualModel.from_facts(inputs, plan_facts(inputs, end_age=end_age))
-    _last_plan[:] = [_Priced(inputs, end_age, model)]
+    facts = plan_facts(inputs, spec.inflation, end_age=spec.end_age)
+    model = NativeAnnualModel.from_facts(inputs, facts)
+    if not isinstance(model, NativeAnnualModel):
+        raise TypeError('A market path needs the native annual model.')
+    if spec.medical_floor:
+        model.hold_medical_reserve(spec.medical_floor, {
+            year.age: (year.medical_index, year.long_term_care) for year in facts.years if not year.working})
     return model
 
 
 def path_model(inputs: PlanInputs, spec: PathSpec) -> AnnualModel:
     """Build the annual model for a path's prices, reusing the last one when the prices are the same.
 
-    The plan's facts are computed from the entered inputs at the entered inflation rate, to
-    the path's last age. ``price_path`` then reprices them for the path's inflation with the
-    arithmetic of v1.7.0, the entered rate included, as the v1.7.0 release run did, so no
-    market figure moves. The paths of a run with inflation held fixed share one priced model.
-    A path with a medical reserve gets its own model, which is never reused. ``run_path``
-    runs this model; a caller that needs the audited ledger of a path runs it with
-    ``audit=True`` on ``spec.returns``.
+    ``priced_model`` builds it. The paths of a run with inflation held fixed share one priced
+    model. A path with a medical reserve gets its own model, which is never reused.
+    ``run_path`` runs this model; a caller that needs the audited ledger of a path runs it
+    with ``audit=True`` on ``spec.returns``.
     """
     for kept in _last_priced:
         # One rate a year, so equal inflation paths also end at the same age.
         if not spec.medical_floor and kept.inputs is inputs and kept.key == spec.inflation:
             return kept.model
-    model = price_path(_plan_model(inputs, spec.end_age), spec.inflation, end_age=spec.end_age,
-                       medical_floor=spec.medical_floor)
+    model = priced_model(inputs, spec)
     if not spec.medical_floor:
         _last_priced[:] = [_Priced(inputs, spec.inflation, model)]
     return model

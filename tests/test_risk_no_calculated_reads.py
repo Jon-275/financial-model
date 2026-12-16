@@ -77,9 +77,6 @@ ALLOWED: dict[tuple[str, str], int] = {
     ('risk_engine/scenario', '_read'): 3,
     # Not saved cells: the engine's own audited results of a year, kept under the workbook's column letters.
     ('risk_engine/report', '_first_shortfall'): 16,
-    # Not saved cells: the v1.7.0 price route reads three computed facts of a year (both wages and
-    # long-term care) from where v1.7.0 kept them. It goes in pull request 2.
-    ('risk_engine/native_annual', 'price_path'): 3,
     # Not saved cells: a funding row is laid out from the engine's audited results of a path, by column letter.
     ('native_bootstrap', '_funding_year'): 40,
     ('native_bootstrap', '_funding_row'): 6,

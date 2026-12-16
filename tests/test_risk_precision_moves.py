@@ -3,18 +3,22 @@
 ``precision_moves.py`` says what a stage is and what its file holds. Invariants:
 
 1. The summary is the reviewed one: its hash is pinned here, and it names each stage file's hash.
-2. Every count in the summary is recounted from the stage files and the v1.7.0 records alone.
+2. Every count of a base plan in the summary is recounted from the stage files and the
+   v1.7.0 records alone; every count of a market population is measured again.
 3. No stage moves a text value, a status, a first shortfall age, a failing trial or the
-   cent-level outcome digest, and every move is within the bound.
+   cent-level outcome digest, and every move is within the bound. Stage S1c, a change of the
+   market route alone, moves no base plan.
 4. The engine at each stage gives the v1.7.0 record with the moves of the stages so far
    applied, by hex, for every household and older-layout plan. The last stage is the engine
    as it is; an earlier stage is the engine with the later changes put back.
 5. With the v1.7.0 arithmetic put back the engine gives the v1.7.0 record itself, by hex.
-6. Nothing under ``tools/`` imports the oracle or rounds as a saved cell did.
+6. Nothing under ``tools/`` imports the oracle or the v1.7.0 price route, rounds as a saved
+   cell did, or defines ``price_path``.
+7. From stage S1c each market population's file moves the earlier stage's figures to the
+   engine's, by hex: the 2,000 endings, the 312 household price paths and the 33 stress codes.
 
-The 2,000 market endings pass through the host's power function and exponential, so they
-are measured on the recording machine only; elsewhere that test skips and says how many
-endings it did not compare.
+The market passes through the host's power function and exponential, so it is measured on
+the recording machine only; elsewhere those tests skip and say how much they did not compare.
 """
 
 from __future__ import annotations
@@ -29,11 +33,11 @@ import precision_moves as moves
 import python_baseline as baseline
 import saved_ledger
 import v170_precision
-from risk_engine import facts
+from risk_engine import facts, market, native_annual
 from test_python_baseline import differences
 
 # Pinned so that any change to a counted move shows in review.
-SUMMARY_SHA256 = '8e1be213eb6398d6213950948cb3b9a8ff3964f4619063d34ecfbf48d1e44b97'
+SUMMARY_SHA256 = 'd2c9d2ed2c9d77eb3aae0aef4b8e8112b9e18973157665c1874264947e574dae'
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 SEEN: Counter[str] = Counter()
 
@@ -42,7 +46,9 @@ def tearDownModule() -> None:
     """Say how much was compared, so a run that compared nothing cannot pass unnoticed."""
     print(f'\nprecision moves: {SEEN["sections"]} sections recounted from the files; {SEEN["plans"]} plan runs and '
           f'{SEEN["numbers"]} numbers compared by hex with the record and its moves, {SEEN["differences"]} differ; '
-          f'{SEEN["endings"]} market endings measured ({SEEN["endings_skipped"]} not measured on this machine)')
+          f'{SEEN["endings"]} market endings measured ({SEEN["endings_skipped"]} not measured on this machine); '
+          f'{SEEN["market_numbers"]} market numbers of {SEEN["market_sections"]} filed market sections moved by their '
+          f'files to the engine\'s by hex ({SEEN["market_skipped"]} sections not measured on this machine)')
 
 
 class FileTests(TestCase):
@@ -61,14 +67,17 @@ class FileTests(TestCase):
         for stage, section in summary['stages'].items():
             self.assertEqual(section['file_sha256'], moves.file_digest(moves.stage_path(stage)), stage)
             self.assertEqual((section['what'], section['against']), (moves.WHAT[stage], moves.previous(stage)))
-            self.assertEqual(set(moves.stage_file(stage)), set(moves.RECORDED))
+            self.assertEqual(set(moves.stage_file(stage)), set(moves.filed(stage)))
+            self.assertEqual(set(section) - {'what', 'against', 'file', 'file_sha256'},
+                             set(moves.RECORDED) | ({*moves.MARKET} if moves.filed(stage) != moves.RECORDED
+                                                    else {moves.ENDINGS}))
 
     def test_every_count_is_recounted_from_the_files(self) -> None:
         """Each stage's section, but for the market endings, follows from the records and the stage files."""
         for stage, section in moves.summary()['stages'].items():
             with self.subTest(stage=stage):
                 recounted = moves.section(stage)
-                self.assertEqual({name: found for name, found in section.items() if name != moves.ENDINGS}, recounted)
+                self.assertEqual({name: found for name, found in section.items() if name not in moves.MARKET}, recounted)
                 SEEN['sections'] += len(moves.RECORDED)
                 for population in moves.RECORDED:
                     counts = section[population]
@@ -81,13 +90,17 @@ class FileTests(TestCase):
     def test_no_stage_moves_what_precision_may_not(self) -> None:
         """No status, first shortfall age, text value, failing trial or outcome digest moves, and no move is outside the bound."""
         for stage, section in moves.summary()['stages'].items():
-            for population in (*moves.RECORDED, moves.ENDINGS):
+            for population in (*moves.RECORDED, *(name for name in moves.MARKET if name in section)):
                 counts = section[population]
                 with self.subTest(stage=stage, population=population):
                     self.assertEqual((counts['statuses_moved'], counts['first_shortfall_ages_moved'],
                                       counts['other_values_moved'], counts['moves_outside_the_bound']), (0, 0, [], 0))
                     self.assertLessEqual(float(counts['worst_share_of_the_bound']), 1)
-                    self.assertGreater(counts['moved'], 0)
+                    self.assertEqual(moves.market_defects(counts) if population in moves.MARKET else [], [])
+                    if stage == 'S1c' and population in moves.RECORDED:
+                        self.assertEqual(counts['moved'], 0)
+                    else:
+                        self.assertGreater(counts['moved'], 0)
             endings = section[moves.ENDINGS]
             self.assertEqual((endings['failing_trials_moved'], endings['outcome_digest_moved']), (0, False), stage)
             self.assertEqual(endings['before']['outcomes_sha256'], endings['after']['outcomes_sha256'], stage)
@@ -105,7 +118,8 @@ class FileTests(TestCase):
 
     def test_a_shift_of_one_double_is_seen(self) -> None:
         """One number moved by a single representable double changes the stage's figures and its counts."""
-        stage, population = moves.STAGES[-1], moves.RECORDED[0]
+        population = moves.RECORDED[0]
+        stage = next(stage for stage in reversed(moves.STAGES) if moves.stage_file(stage)[population])
         name, shifts = next(iter(moves.stage_file(stage)[population].items()))
         place = sorted(shifts)[0]
         earlier = moves.at_stage(population, name, moves.previous(stage))
@@ -203,8 +217,35 @@ class EngineTests(TestCase):
             with self.subTest(stage=stage):
                 later = moves.endings_at(stage)
                 SEEN['endings'] += len(later)
-                self.assertEqual(json.loads(json.dumps(moves.endings_counted(earlier, later))), section[moves.ENDINGS])
+                counted = {name: found for name, found in section[moves.ENDINGS].items()
+                           if name not in ('moved_by_plan', 'failing_trials')}
+                self.assertEqual(json.loads(json.dumps(moves.endings_counted(earlier, later))), counted)
                 earlier = later
+
+    def test_each_filed_market_population_moves_as_its_file_says(self) -> None:
+        """From stage S1c: each market population measured again gives its section, and its file moves the earlier figures to the engine's."""
+        filed = [stage for stage in moves.STAGES if moves.filed(stage) != moves.RECORDED]
+        self.assertEqual(filed, ['S1c'])
+        recorded_on = baseline.read(baseline.EXAMPLE)['market']['machine']
+        if baseline.machine() != recorded_on:
+            SEEN['market_skipped'] += len(filed) * len(moves.MARKET)
+            self.skipTest(f'{len(filed) * len(moves.MARKET)} market sections not measured: they were recorded on '
+                          f'{recorded_on} and depend on the host power function and exponential.')
+        for stage in filed:
+            section, file = moves.summary()['stages'][stage], moves.stage_file(stage)
+            for population in moves.MARKET:
+                with self.subTest(stage=stage, population=population):
+                    measured, shifts = moves.market_measured(stage, population)
+                    self.assertEqual(json.loads(json.dumps(measured)), section[population])
+                    self.assertEqual(shifts, file[population])
+                    SEEN['market_sections'] += 1
+            # The file moves the earlier stage's figures to the engine's, number by number.
+            for population in ('stress_codes', moves.ENDINGS):
+                old, _ = moves.market_at(moves.previous(stage), population, baseline.EXAMPLE)
+                new, _ = moves.market_at(stage, population, baseline.EXAMPLE)
+                self.assertNotEqual(old, new)
+                self.assertEqual(moves.moved_figures(old, file[population][baseline.EXAMPLE]), new, population)
+                SEEN['market_numbers'] += sum(baseline.is_hex(value) for value in new.values())
 
 
 class OracleTests(TestCase):
@@ -216,6 +257,22 @@ class OracleTests(TestCase):
                  if any(word in path.read_text() for word in ('saved_precision', 'v170_precision', 'as_saved'))]
         self.assertEqual(named, [])
         self.assertFalse((TOOLS / 'risk_engine' / 'saved_precision.py').exists())
+
+    def test_nothing_under_tools_imports_or_defines_the_v170_price_route(self) -> None:
+        """The test-side copy of ``price_path`` is imported by no tool, and no tool defines or calls ``price_path``."""
+        imports, defines = [], []
+        for path in sorted(TOOLS.rglob('*.py')):
+            tree = ast.parse(path.read_text())
+            for node in ast.walk(tree):
+                modules = ([alias.name for alias in node.names] if isinstance(node, ast.Import)
+                           else [node.module or ''] if isinstance(node, ast.ImportFrom) else [])
+                if any(module.split('.')[-1] == 'v170_price_path' for module in modules):
+                    imports.append(str(path.relative_to(TOOLS)))
+                if (isinstance(node, (ast.FunctionDef, ast.Name)) and getattr(node, 'name', getattr(node, 'id', ''))
+                        == 'price_path') or (isinstance(node, ast.Attribute) and node.attr == 'price_path'):
+                    defines.append(f'{path.relative_to(TOOLS)}:{node.lineno}')
+        self.assertEqual((imports, defines), ([], []))
+        self.assertFalse(hasattr(market, 'price_path') or hasattr(native_annual, 'price_path'))
 
     def test_the_base_account_returns_of_a_plan_are_not_the_saved_ones(self) -> None:
         """A run's return paths start from the plan's account returns, a fact: its return tape is not v1.7.0's."""

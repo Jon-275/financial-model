@@ -7,6 +7,8 @@ Stages of the engine's arithmetic, each measured against the one before:
 - S1a: the saved rounding removed. Every fact is computed at full precision.
 - S1b: one rule for each operation. A price index is ``compound(base, n)`` and a total is
   added left to right.
+- S1c: ``price_path`` deleted. Each market path is priced from facts computed at the path's
+  own prices, so its price tape and its ledger read one price factor, made by ``compound``.
 
 ``golden/precision_moves/`` holds one file a stage (``S1a.json.gz``, ``S1b.json.gz``) and the
 summary ``MOVES.json``. A stage file names every moved number of every base plan: for each
@@ -19,12 +21,17 @@ reviewer reads. ``test_risk_precision_moves`` recomputes every count from the fi
 engine to them.
 
 Populations: ``households`` and ``older_plans`` (every ledger and funding number of the base
-plan), and ``release_endings`` (the Example plan's 2,000 market endings on the release
-route). The v1.7.0 record holds a digest of the endings, not the endings, so their stage S0
-values are those of the engine with the v1.7.0 arithmetic put back
-(``v170_precision.reapplied``), which must give the recorded digest. Endings pass through
-the host's power function and exponential, so they are measured on the recording machine
-only, and the summary says which machine that is.
+plan), and three market populations: ``release_endings`` (the Example plan's 2,000 market
+endings on the release route), ``price_paths`` (each household on the six price paths of
+``price_routes``: 312 paths, every audited amount, ending and first shortfall age) and
+``stress_codes`` (the Example plan's 33 stress codes on the release run: ending, first
+shortfall age and years with a cut). The v1.7.0 records hold digests of the market, not
+its numbers, so a market population's earlier stage is the engine with the later changes
+put back (``ENGINE``); at S0 that must give the recorded digests. Market numbers pass
+through the host's power function and exponential, so they are measured on the recording
+machine only, and the summary says which machine that is. The endings are counted from
+stage S1a; the stage file holds the moves of every market population from stage S1c
+(``FILED_FROM``), whose change is the market route alone.
 
 What a stage of the precision change may move: the last digits of a number. What it may not:
 a text value, a status, a first shortfall age, a failing trial or the cent-level outcome
@@ -68,15 +75,22 @@ import saved_ledger
 import v170_precision
 from risk_engine.annual import PathResult
 from risk_engine.facts import assumptions
-from risk_engine.market import PathSpec, path_model, path_specs, plan_ages, run_path
+import price_routes
+from risk_engine.market import PathSpec, base_returns, path_model, path_specs, plan_ages, run_path
+from risk_engine.native_paths import NativeReturnModel
+from risk_engine.paths import RiskInputs
+from risk_engine.plan_inputs import PlanInputs
 from risk_engine.native_annual import NativeAnnualModel
 
 FOLDER = Path(__file__).resolve().parent / 'golden' / 'precision_moves'
 SUMMARY = FOLDER / 'MOVES.json'
 SCHEMA = 1
-STAGES = ('S1a', 'S1b')
+STAGES = ('S1a', 'S1b', 'S1c')
 RECORDED = ('households', 'older_plans')
 ENDINGS = 'release_endings'
+MARKET = (ENDINGS, 'price_paths', 'stress_codes')
+# The first stage whose file holds market moves: the one that changed how a market path is priced.
+FILED_FROM = 'S1c'
 BOUND = 5e-15
 HALF_CENT = 0.005
 DOLLAR = 1.0
@@ -86,12 +100,15 @@ YEAR = re.compile(r'^(?:ledger\.years|funding)\[(\d+)\]')
 WHAT = {
     'S1a': 'The saved rounding of v1.7.0 is removed: every fact is computed at full precision.',
     'S1b': 'One rule for each operation: a price index is compound(base, n) and a total is added left to right.',
+    'S1c': ('price_path is deleted: each market path is priced from facts at its own prices, and its price tape '
+            'reads the price factor its ledger runs on, made by the same compound rule.'),
 }
 Parts = dict[str, Any]
 Shifts = dict[str, int]
 Stage = Callable[[], AbstractContextManager[None]]
 # The engine in this checkout is the last stage. An earlier stage is this engine with the later changes put back.
-ENGINE: dict[str, Stage] = {'S0': v170_precision.reapplied, 'S1a': v170_precision.one_rule_undone, 'S1b': nullcontext}
+ENGINE: dict[str, Stage] = {'S0': v170_precision.reapplied, 'S1a': v170_precision.one_rule_undone,
+                            'S1b': v170_precision.old_route, 'S1c': nullcontext}
 
 
 def ordinal(value: float) -> int:
@@ -327,12 +344,7 @@ class Ending:
 
 def endings() -> Iterator[tuple[str, int, PathResult]]:
     """Run the Example's 2,000 paired paths on the release route, on the engine as it is now."""
-    record = baseline.read(baseline.EXAMPLE)
-    inputs = saved_ledger.plan_inputs(record)
-    settings = record['risk_settings']
-    if (inputs.risk.pairs, inputs.risk.seed, inputs.risk.volatility.hex()) != (
-            settings['pairs'], settings['seed'], settings['volatility']) or inputs.risk.vary_inflation:
-        raise ValueError('The Example\'s entered run settings are not the recorded ones.')
+    inputs = example_inputs()
     ages = plan_ages(inputs)
     base = path_model(inputs, PathSpec(0, (), (float(inputs.values[14]),) * len(ages), ages[-1], 0.0, False))
     planned = base.planned_openings(base.run(base.baseline_returns))
@@ -385,6 +397,202 @@ def endings_counted(old: Sequence[Ending], new: Sequence[Ending]) -> dict[str, A
             'before': before, 'after': after}
 
 
+Figures = dict[str, Any]
+Bounds = dict[str, float]
+
+
+def filed(stage: str) -> tuple[str, ...]:
+    """Return the populations a stage's file holds moves for."""
+    return RECORDED + (MARKET if STAGES.index(stage) >= STAGES.index(FILED_FROM) else ())
+
+
+def _outcome(figures: Figures, bounds: Bounds, prefix: str, path: PathResult, cut_years: bool) -> None:
+    """Add a path's first shortfall age, real ending balance and, if asked, its years with a cut."""
+    largest = max([abs(path.opening_balance), *(abs(year.nominal_balance) for year in path.years)])
+    figures[f'{prefix}.first_shortfall_age'] = path.first_failure_age
+    figures[f'{prefix}.end'] = float(path.ending_balance_real).hex()
+    bounds[f'{prefix}.end'] = BOUND * len(path.years) * largest
+    if cut_years:
+        figures[f'{prefix}.cut_years'] = sum(year.real_cut > 0 for year in path.years)
+
+
+def example_inputs() -> PlanInputs:
+    """Return the Example's entered inputs, checked against its recorded run settings."""
+    record = baseline.read(baseline.EXAMPLE)
+    inputs = saved_ledger.plan_inputs(record)
+    settings = record['risk_settings']
+    if (inputs.risk.pairs, inputs.risk.seed, inputs.risk.volatility.hex()) != (
+            settings['pairs'], settings['seed'], settings['volatility']) or inputs.risk.vary_inflation:
+        raise ValueError('The Example\'s entered run settings are not the recorded ones.')
+    return inputs
+
+
+def stress_paths() -> Iterator[tuple[int, PathResult]]:
+    """Run the Example's 33 stress codes as the release run does, on the engine as it is now."""
+    inputs = example_inputs()
+    ages = plan_ages(inputs)
+    base = path_model(inputs, PathSpec(0, (), (float(inputs.values[14]),) * len(ages), ages[-1], 0.0, False))
+    planned = base.planned_openings(base.run(base.baseline_returns))
+    for spec in tuple(path_specs(inputs, assumptions(inputs), pairs=inputs.risk.pairs))[2 * inputs.risk.pairs:]:
+        yield spec.code, run_path(inputs, spec, planned if spec.flexible else None)
+
+
+def household_paths(name: str) -> Iterator[tuple[str, PathResult, price_routes.Returns, tuple[float, ...]]]:
+    """Run one household's six price paths through ``market.path_model``, audited, on the engine as it is now."""
+    inputs = saved_ledger.plan_inputs(baseline.read(name))
+    ages = plan_ages(inputs)
+    mix = inputs.allocation
+    generator = NativeReturnModel(RiskInputs(mix.means, mix.volatilities, mix.correlation, mix.working, mix.retirement))
+    for label, returns, inflation, floor in price_routes.cases(
+            ages, int(inputs.values[10]), base_returns(inputs, assumptions(inputs), ages), float(inputs.values[14]),
+            generator, inputs.risk.return_basis):
+        spec = PathSpec(0, tuple(returns), inflation, ages[-1], floor, False)
+        yield label, path_model(inputs, spec).run(spec.returns, audit=True), returns, inflation
+
+
+def market_names(population: str) -> tuple[str, ...]:
+    """Return the plans of a market population: the households for the price paths, else the Example."""
+    return tuple(household.name for household in baseline.households()) if population == 'price_paths' else (
+        baseline.EXAMPLE,)
+
+
+def market_figures(population: str, name: str) -> tuple[Figures, Bounds]:
+    """Run one plan of a market population on the engine as it is now: its figures by place and each number's bound.
+
+    A price path's audited amounts are in the order ``price_routes.entry`` digests them, and
+    each is bounded by ``BOUND * year * largest`` as a base plan's are. A digest of the path
+    itself is held as text: a stage that changed it would be counted as a defect.
+    """
+    figures: Figures = {}
+    bounds: Bounds = {}
+    if population == ENDINGS:
+        raise ValueError('The endings are figured from their stage\'s endings: use ending_figures.')
+    if population == 'stress_codes':
+        for code, path in stress_paths():
+            _outcome(figures, bounds, str(code), path, True)
+    else:
+        for label, path, returns, inflation in household_paths(name):
+            figures[f'{label}.path_sha256'] = price_routes.path_digest(returns, inflation)
+            largest = 0.0
+            for position, year in enumerate(path.years):
+                if year.audit is None:
+                    raise ValueError('A price path must be audited.')
+                cells = [(f'{label}.{year.year}:{sheet}:{column}', float(year.audit[sheet][column]))
+                         for sheet in sorted(year.audit) for column in sorted(year.audit[sheet])]
+                largest = max([largest, *(abs(value) for _, value in cells)])
+                for place, value in cells:
+                    figures[place], bounds[place] = value.hex(), BOUND * (position + 1) * largest
+            _outcome(figures, bounds, label, path, False)
+    return figures, bounds
+
+
+def ending_figures(found: Sequence[Ending]) -> tuple[Figures, Bounds]:
+    """Write the 2,000 endings as a market plan's figures, each ending bounded as ``endings_counted`` bounds it."""
+    figures: Figures = {}
+    bounds: Bounds = {}
+    for ending in found:
+        place = f'{ending.policy}:{ending.trial}'
+        figures[f'{place}.first_shortfall_age'] = ending.first_shortfall_age
+        figures[f'{place}.end'] = ending.real_end.hex()
+        bounds[f'{place}.end'] = BOUND * ending.years * ending.largest
+    return figures, bounds
+
+
+def market_at(stage: str, population: str, name: str) -> tuple[Figures, Bounds]:
+    """Run one plan of a market population on the engine at a stage."""
+    if population == ENDINGS:
+        return ending_figures(endings_at(stage))
+    with ENGINE[stage]():
+        v170_precision.forget_priced_plans()
+        return market_figures(population, name)
+
+
+def market_compare(name: str, old: Figures, new: Figures, bounds: Bounds, counts: Counts) -> Shifts:
+    """Count every difference between two stages of one market plan and return each moved number's shift."""
+    shifts: Shifts = {}
+    counts.plans += 1
+    for place in sorted(old.keys() | new.keys()):
+        was, now = old.get(place, '<absent>'), new.get(place, '<absent>')
+        if baseline.is_hex(was):
+            counts.amounts += 1
+        if was == now:
+            continue
+        if not (baseline.is_hex(was) and baseline.is_hex(now)):
+            if place.endswith('.first_shortfall_age'):
+                counts.first_shortfall_ages_moved += 1
+            counts.other_values_moved.append(f'{name} {place}: {was!r} -> {now!r}')
+            continue
+        a, b = float.fromhex(was), float.fromhex(now)
+        counts.move(f'{name} {place}', a, b, bounds[place])
+        shifts[place] = ordinal(b) - ordinal(a)
+    counts.plans_with_a_move += bool(shifts)
+    return shifts
+
+
+def moved_figures(figures: Figures, shifts: Shifts) -> Figures:
+    """Return a market plan's figures with each named number moved by its count of doubles."""
+    unknown = sorted(set(shifts) - set(figures))
+    if unknown:
+        raise ValueError(f'{len(unknown)} moves name no number, the first {unknown[0]}.')
+    return {place: from_ordinal(ordinal(float.fromhex(value)) + shifts[place]).hex() if place in shifts else value
+            for place, value in figures.items()}
+
+
+def outcomes_of(figures: Figures) -> Figures:
+    """Keep a market plan's outcomes: each path's ending, first shortfall age and years with a cut."""
+    return {place: value for place, value in figures.items()
+            if place.endswith(('.end', '.first_shortfall_age', '.cut_years'))}
+
+
+def outcomes_digest(plans: Mapping[str, Figures]) -> str:
+    """Digest each path's first shortfall age, ending to the cent and years with a cut: the outcomes a user reads."""
+    digest = sha256()
+    for name in sorted(plans):
+        figures = plans[name]
+        for place in sorted(place for place in figures if place.endswith('.end')):
+            path = place[:-len('.end')]
+            digest.update(f'{name}:{path}:{figures[path + ".first_shortfall_age"]}:{float.fromhex(figures[place]):.2f}:'
+                          f'{figures.get(path + ".cut_years")}\n'.encode())
+    return digest.hexdigest()
+
+
+def failing_trials(found: Sequence[Ending]) -> dict[str, list[int]]:
+    """Name the trials of each policy that run short."""
+    failing: dict[str, list[int]] = {'fixed': [], 'flexible': []}
+    for ending in found:
+        if ending.first_shortfall_age is not None:
+            failing[ending.policy].append(ending.trial)
+    return failing
+
+
+def market_measured(stage: str, population: str) -> tuple[dict[str, Any], dict[str, Shifts]]:
+    """Measure one market population at a stage against the stage before it, plan by plan, on this machine.
+
+    Returns the population's section and each plan's moves. The earlier stage is run with the
+    later changes put back, so this measures only on the machine the market was recorded on.
+    """
+    if population == ENDINGS:
+        earlier, later = endings_at(previous(stage)), endings_at(stage)
+        (old, bounds), (new, _) = ending_figures(earlier), ending_figures(later)
+        shifts = market_compare(baseline.EXAMPLE, old, new, bounds, Counts())
+        moves = {baseline.EXAMPLE: shifts} if shifts else {}
+        return {**endings_counted(earlier, later), 'moved_by_plan': {name: len(found) for name, found in moves.items()},
+                'failing_trials': {'before': failing_trials(earlier), 'after': failing_trials(later)}}, moves
+    counts, moves, before, after = Counts(), {}, {}, {}
+    for name in market_names(population):
+        old, bounds = market_at(previous(stage), population, name)
+        new, _ = market_at(stage, population, name)
+        shifts = market_compare(name, old, new, bounds, counts)
+        before[name], after[name] = (outcomes_of(figures) for figures in (old, new))
+        if shifts:
+            moves[name] = shifts
+    found = {'machine': baseline.machine(), **counts.stored(),
+             'moved_by_plan': {name: len(shifts) for name, shifts in moves.items()},
+             'outcomes_before_sha256': outcomes_digest(before), 'outcomes_after_sha256': outcomes_digest(after)}
+    found['outcome_digest_moved'] = found['outcomes_before_sha256'] != found['outcomes_after_sha256']
+    return found, moves
+
+
 def summary() -> dict[str, Any]:
     """Read the summary."""
     found: dict[str, Any] = json.loads(SUMMARY.read_text())
@@ -406,6 +614,17 @@ def section(stage: str) -> dict[str, Any]:
     return found
 
 
+def market_defects(counts: Mapping[str, Any]) -> list[str]:
+    """Name what a market population's section moved that a precision stage may not move."""
+    found = [f'{name} {counts[name]}' for name in ('statuses_moved', 'first_shortfall_ages_moved',
+                                                    'moves_outside_the_bound', 'failing_trials_moved')
+             if counts.get(name)]
+    found += counts['other_values_moved'][:3]
+    if counts.get('outcome_digest_moved'):
+        found.append('the outcome digest')
+    return found
+
+
 def write(stage: str) -> None:
     """Measure a stage on the engine in this checkout and write its file and its section of the summary."""
     if stage != STAGES[-1]:
@@ -413,6 +632,9 @@ def write(stage: str) -> None:
     target = stage_path(stage)
     if target.exists():
         raise SystemExit(f'{target.name} exists. Delete it in a reviewed change before measuring again.')
+    recorded_on = baseline.read(baseline.EXAMPLE)['market']['machine']
+    if baseline.machine() != recorded_on:
+        raise SystemExit(f'The market is measured on {recorded_on}, where it was recorded, not on {baseline.machine()}.')
     moves: dict[str, dict[str, Shifts]] = {}
     for population in RECORDED:
         moves[population] = {}
@@ -424,6 +646,12 @@ def write(stage: str) -> None:
                                  f'{counts.other_values_moved[:3]} {counts.worst_share_of_the_bound_at}')
             if shifts:
                 moves[population][name] = shifts
+    market: dict[str, dict[str, Any]] = {}
+    for population in filed(stage)[len(RECORDED):]:
+        market[population], moves[population] = market_measured(stage, population)
+        refused = market_defects(market[population])
+        if refused:
+            raise SystemExit(f'{stage} moves in {population} what a precision stage may not: {refused}')
     FOLDER.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(moves, sort_keys=True, separators=(',', ':')).encode()
     with target.open('xb') as raw, gzip.GzipFile(fileobj=raw, mode='wb', mtime=0, compresslevel=9) as stream:
@@ -431,7 +659,7 @@ def write(stage: str) -> None:
     stage_file.cache_clear()
     at_stage.cache_clear()
     found = section(stage)
-    found[ENDINGS] = endings_counted(endings_at(previous(stage)), endings_at(stage))
+    found.update(market or {ENDINGS: endings_counted(endings_at(previous(stage)), endings_at(stage))})
     stored = summary() if SUMMARY.exists() else {'schema': SCHEMA, 'bound': repr(BOUND), 'stages': {}}
     stored['stages'][stage] = found
     SUMMARY.write_text(json.dumps(stored, indent=1) + '\n')
@@ -445,7 +673,7 @@ def main() -> None:
     if arguments.write:
         write(arguments.write)
     for stage, found in summary()['stages'].items():
-        for population in (*RECORDED, ENDINGS):
+        for population in (*RECORDED, *(name for name in MARKET if name in found)):
             counts = found[population]
             print(f'{stage} {population}: {counts["moved"]} of {counts["amounts"]} amounts moved in '
                   f'{counts["plans_with_a_move"]} of {counts["plans"]} plans; largest {counts["largest_move"]}; '

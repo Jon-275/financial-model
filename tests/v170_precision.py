@@ -17,11 +17,15 @@ arithmetic of v1.7.0 (stage S0):
 
 - a price index is the correctly rounded power of its rate (``exact_power``) and a total is
   Python's ``sum``, which Python 3.12 compensates; the engine now compounds by repeated
-  multiplication and adds left to right.
+  multiplication and adds left to right;
+- a market path is priced by the v1.7.0 route (``old_route``): the plan's facts at the
+  entered rate, rescaled for the path's inflation by ``price_path`` with the host's power
+  function (``v170_price_path``); the engine now prices each path from facts at its own prices.
 
 The engine with the oracle reapplied must equal the frozen v1.7.0 record by hex. That is
 what shows each counted movement to be these changes and nothing else.
-``one_rule_undone()`` puts back the last item alone: the engine of stage S1a.
+``old_route()`` puts back the last item alone: the engine of stage S1b.
+``one_rule_undone()`` puts back the last two: the engine of stage S1a.
 """
 
 from __future__ import annotations
@@ -36,6 +40,7 @@ from math import isfinite
 from typing import Any
 from unittest import mock
 
+import v170_price_path
 from risk_engine import annual, facts, market
 from risk_engine.annual import AnnualModel
 from risk_engine.facts import Cells, YearFacts
@@ -134,9 +139,20 @@ def tiers_of(inputs: PlanInputs, years: Sequence[YearFacts]) -> dict[int, tuple[
 
 
 @contextmanager
+def old_route() -> Iterator[None]:
+    """Run the engine with the v1.7.0 price route put back: stage S1b, for the length of the block."""
+    with mock.patch.object(market, 'priced_model', v170_price_path.priced_model):
+        forget_priced_plans()
+        try:
+            yield
+        finally:
+            forget_priced_plans()
+
+
+@contextmanager
 def one_rule_undone() -> Iterator[None]:
-    """Run the engine with the exact power and Python's ``sum`` put back: stage S1a, for the length of the block."""
-    with mock.patch.object(facts, 'compound', exact_power), mock.patch.object(facts, '_total', sum):
+    """Run the engine with the old route, the exact power and Python's ``sum`` put back: stage S1a."""
+    with old_route(), mock.patch.object(facts, 'compound', exact_power), mock.patch.object(facts, '_total', sum):
         forget_priced_plans()
         try:
             yield
@@ -202,6 +218,6 @@ def reapplied() -> Iterator[None]:
 
 
 def forget_priced_plans() -> None:
-    """Drop the plans ``market`` keeps for reuse, so none built under one arithmetic is run under another."""
-    market._last_plan.clear()
+    """Drop the plans ``market`` and the old route keep for reuse, so none built under one arithmetic is run under another."""
     market._last_priced.clear()
+    v170_price_path.forget()

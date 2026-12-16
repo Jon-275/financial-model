@@ -200,7 +200,7 @@ class LedgerTests(TestCase):
                     if field.name not in ('sheet', 'medical', 'qualified_medical'):
                         self.assertEqual(getattr(before, field.name), getattr(after, field.name), (name, field.name))
                 self.assertEqual(before.sheet.year, after.sheet.year)
-                # The three amounts ``price_path`` reads by their v1.7.0 cell are facts of the year; no other cell is held.
+                # The three amounts the v1.7.0 ``price_path`` read by their v1.7.0 cell are facts of the year; no other cell is held.
                 self.assertEqual((before.sheet.projection['BT'], before.sheet.projection['BU'], before.sheet.health['K']),
                                  (year.primary_wages, year.spouse_wages, year.long_term_care))
                 self.assertEqual((after.sheet.projection, after.sheet.cash, after.sheet.health, after.sheet.roth),
