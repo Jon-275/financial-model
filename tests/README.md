@@ -158,7 +158,7 @@ To build a Florida v4 candidate, follow the [state-policy build and comparison](
 
 ## Check a change against v1.7.0
 
-Four records freeze what v1.7.0 does, so a later change can show exactly what it moved.
+Seven records freeze what v1.7.0 does, so a later change can show exactly what it moved.
 
 - `tests/audit/v170_cases.json` holds the 23 audit cases: inputs, the v1.7.0 value of each
   checked cell, and the correct value where the audit records one or arithmetic gives one. A check marked `open` must still
@@ -178,18 +178,74 @@ Four records freeze what v1.7.0 does, so a later change can show exactly what it
   Example plan's market result. `tests/baseline_diff.py` lists every figure that moved by case,
   path, year and field. A move must be listed in `tests/golden/expected_moves/<unit>.json`, and a
   listed move must happen.
-- `tests/golden/python_v170/` holds what the v1.7.0 Python engine computes for 43 fictional
-  households: the twelve state cases, the Example plan, the 23 audit cases and seven
-  constructed cases that add the second withdrawal order, capped conversions and the
-  Marketplace credit. Each file keeps the calculated cells the engine read, the audited
+- `tests/golden/python_v170/` holds what the v1.7.0 Python engine computes for 46 fictional
+  households: the twelve state cases, the Example plan, the 23 audit cases and ten
+  constructed cases. Seven add the second withdrawal order, capped conversions and the
+  Marketplace credit. Three add survivor years with detailed healthcare and Medicare
+  surcharge tiers; an opening year after 2026 with a mortgage payoff, a one-time expense and
+  tax-exempt income; and a 72(t) plan to age 105 whose spouse owns the health savings
+  account. Each file keeps the calculated cells the engine read, the audited
   ledger and every number of every year's funding result, as hex floats. `MANIFEST.json`
-  names the engine commit, each file's hash and the counts. `tests/test_python_baseline.py`
-  runs the current engine and requires every number to be bit-identical; it needs no
-  LibreOffice. The Example plan's 2,000 market endings are compared only on the kind of
-  machine that recorded them, and the test says so when it skips them. A file is never
-  overwritten: to record a household again, delete its file, run
-  `PYTHONPATH=tools:tests python3 tests/python_baseline.py --write` with LibreOffice Calc
-  (one process at a time) and update `MANIFEST` in the test in the same reviewed change.
+  names the engine commit, the engine's `tools` tree, each file's hash and the counts.
+  `tests/test_python_baseline.py` is the gate: it runs the current engine on facts computed
+  from the entered inputs and requires every number to be bit-identical. It needs no
+  LibreOffice. The Example plan's 2,000 market endings are recorded on the release route
+  (every path priced by `price_path`, the entered rate included) and compared only on the
+  kind of machine that recorded them; the test says so when it skips them.
+  Only the v1.7.0 engine may write this record. The recorder refuses `--write` unless the
+  `tools` folder of the checkout is the tree the manifest names, so record in a scratch
+  checkout of the manifest's `engine_commit`: `git worktree add --detach <folder> <engine_commit>`,
+  copy `tests/python_baseline.py` and `tests/golden/python_v170/` into it, delete the file
+  of the household to record again (a file is never overwritten), run
+  `PYTHONPATH=tools:tests python3 tests/python_baseline.py --write` there with LibreOffice
+  Calc (one process at a time), copy the files back and update `MANIFEST` in the test in the
+  same reviewed change. Never change this checkout's `tools` to make the recorder run.
+  The gate does not execute `quote_local`, `schedule`, `schedule_rules`, `state_schedules`
+  or `market`: no production code calls the first four yet, and their own tests
+  (`test_risk_quote_pure`, `test_risk_schedule_*`, `test_risk_state_schedules`,
+  `test_risk_market`) are all that holds them. Shapes the 46 households still do not cover:
+  Marketplace coverage at age 65 or later (0 years), coverage of the "Other" kind (0 years),
+  more than one one-time expense in a plan (0 plans), and a funding year that selects
+  through the cent search (0 years; `test_risk_funding_quote_count` counts them).
+- `tests/golden/price_routes_v170.json` holds what the v1.7.0 price route gives the same 46
+  households on six price paths each (the entered rate, 4%, 5%, two medical reserves and one
+  drawn inflation path): 276 paths, each with its first shortfall age, its real ending
+  balance and a digest of every audited yearly amount. `tests/test_risk_price_routes.py`
+  requires the engine to reproduce each one with no difference, by hex on the recording
+  machine and to half a cent on the ending balance elsewhere. The record's hash is pinned
+  in the test, and `tests/price_routes.py --write` follows the same rule as the recorder above.
+- `tests/golden/market_draws_v170.json` holds the market draws of v1.7.0: integer words for
+  seven seeds, a digest of the Example plan's whole stream, and normal shocks.
+  `tests/test_risk_market_draws.py` requires the integer words exactly and reports how many
+  normal shocks match on the machine it runs on.
+- `tests/golden/facts_reconciliation.json` pins the comparison of every fact computed from
+  entered inputs with the cell a recalculated v1.7.0 workbook saved, by field, for the 46
+  households. `tests/test_risk_facts.py` requires no mismatch and the pinned counts, and
+  names the validation results it does not compute.
+
+Three checks keep the engine on entered inputs and named fields.
+
+- `contracts/ledger_fields.json` is the registry of the annual sheets' columns.
+  `PYTHONPATH=tools python3 tools/ledger_fields.py` writes `tools/risk_engine/ledger.py`
+  from it, `--check` fails when that file is stale, `--names` and `--vba` print the names,
+  and `--census` prints the coordinate census and fails when it is broken. It writes nothing.
+- `tests/ledger_coordinate_census.json` is the census of hand-written sheet-and-column
+  coordinates under `tools` and `tests`. It is a ratchet: a file's count may fall; a rise or
+  a new file fails unless the file is listed under `raised` with a count and a reason. Lower
+  a count in the file by hand when you remove coordinates. `tests/test_risk_ledger_fields.py`
+  holds it.
+- `tests/test_risk_no_calculated_reads.py` is the guard on saved-workbook reads. Its source
+  check walks every Python file under `tools` and allows a saved yearly cell to be read in
+  five functions (the loader's four and `reconcile`); five more are listed because they read
+  computed amounts by column letter. It is a lint on names and says what it cannot see. Its
+  run check is the real guard: it poisons every calculated cell of a loaded plan and
+  requires the base plan of five households, one priced market path and a whole run's
+  capture to be unchanged.
+
+A value that passes through the host's power function, exponential, logarithm, sine or
+cosine is compared by hex only on the kind of machine that recorded it (`darwin-arm64`).
+On another machine those tests skip, name what they skipped with its count, and the
+cent-level comparison still runs.
 - `tests/reference/` prices law fixtures and cash equations by hand and enumerates funding
   requests, using only the standard library. It never imports `tools/`. The owner decided on
   December 15, 2026 that law fixtures are confirmed from their documentation links, so no person
@@ -219,6 +275,7 @@ checked against a fresh run by `tests/example_pdf_acceptance.py` in the `release
 
 ```sh
 PYTHONPATH=tools:tests python3 -m unittest test_audit_cases test_audit_record_figures test_baseline_diff test_python_baseline test_reference_tables
+PYTHONPATH=tools:tests python3 -m unittest test_risk_price_routes test_risk_market_draws test_risk_facts test_risk_ledger_fields test_risk_no_calculated_reads
 env -u PYTHONPATH python3 -I -m unittest discover -s tests/reference -p 'test_*.py'
 ```
 
