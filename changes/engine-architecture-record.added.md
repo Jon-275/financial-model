@@ -1,0 +1,1 @@
+A design record for the v1.8.0 engine is now in `docs/decisions/engine-architecture.md`. It sets the layers, modules, run states, the rule for choosing each year's withdrawal, how the workbook's engine is checked against the independent Python calculation, and what the prototype measurements showed and did not show. No workbook figure changes.
