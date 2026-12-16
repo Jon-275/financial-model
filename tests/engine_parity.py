@@ -58,13 +58,17 @@ from pathlib import Path
 from shutil import which
 from tempfile import TemporaryDirectory
 
-from engine_fixture import Key, bits, export_values, read_ledger, read_manifest, read_values, write_ledger
+from engine_fixture import (
+    CellValue, Key, Manifest, bits, export_values, read_ledger, read_manifest, read_values, write_blocks, write_ledger,
+    write_manifest,
+)
 from parity_fields import STUB_FIELDS
 
 SOFFICE = os.environ.get('SOFFICE_BIN') or which('soffice')
 REQUIRE_CALC = 'ENGINE_PARITY_REQUIRE_CALC'
 FOLDER_VARIABLE = 'ENGINE_PARITY_DIR'
 ENTRY = 'Standard.ParityHarness.Parity_Run'
+LOADER_ENTRY = 'Standard.ParityLoader.ParityLoader_Run'
 # Fields a difference in which does not fail the run. Empty: adding a name is a decision that
 # the design record must hold, with the field and the cause (parity rule 5).
 NOT_GATED_FIELDS: tuple[str, ...] = ()
@@ -388,6 +392,11 @@ def changed_values(sent: Sequence[float], back: Sequence[float]) -> int:
     return sum(bits(one) != bits(other) for one, other in zip(sent, back)) + abs(len(sent) - len(back))
 
 
+def changed_lines(sent: Sequence[str], back: Sequence[str]) -> int:
+    """How many text lines came back changed. A missing or extra line counts as changed."""
+    return sum(one != other for one, other in zip(sent, back)) + abs(len(sent) - len(back))
+
+
 def sample_values(count: int = 2001, seed: int = 2026) -> list[float]:
     """Fictional test doubles: the edges of the format, then seeded random bits, subnormals and amounts."""
     tiny, largest = math.ldexp(1.0, -1074), math.ldexp(float((1 << 53) - 1), 971)
@@ -430,10 +439,49 @@ def transform_expected(values: Sequence[float]) -> dict[Key, float]:
 
 
 def harness_sources() -> dict[str, str]:
-    """The reviewed harness modules, read as strict ASCII."""
+    """The reviewed harness modules that need no engine module, read as strict ASCII.
+
+    This set compiles by itself: the codec and transform modes run on it alone.
+    """
     from vba_modules import HARNESS, sources
 
-    return sources(HARNESS)
+    return sources([module for module in HARNESS if not module.needs_engine])
+
+
+def kernel_sources() -> dict[str, str]:
+    """The engine's kernel modules: the ones that also run in LibreOffice beside the harness."""
+    from vba_modules import ENGINE, sources
+
+    return sources([module for module in ENGINE if module.kind == 'kernel'])
+
+
+def loader_sources() -> dict[str, str]:
+    """The set the loader mode is installed as: the kernel modules, then every harness module."""
+    from vba_modules import HARNESS, sources
+
+    return {**kernel_sources(), **sources(HARNESS)}
+
+
+def run_loader(profile: Path, folder: Path, blocks: Mapping[str, Sequence[Sequence[CellValue]]], *,
+               limit: float = RUN_LIMIT) -> tuple[Outcome, int]:
+    """Send input blocks through the typed store of ``EngineInputs``; return how many lines came back changed.
+
+    The profile must hold ``loader_sources()``: the kernel modules beside the harness and
+    its loader. A missing or extra line counts as changed.
+    """
+    from parity_fields import FIELDS, fields_digest
+
+    cells = sum(len(row) for rows in blocks.values() for row in rows)
+    write_manifest(folder, Manifest('loader', fields_digest(FIELDS), {'blocks': len(blocks), 'cells': cells}))
+    write_blocks(folder / 'inputs.txt', blocks)
+    (folder / 'inputs_echo.txt').unlink(missing_ok=True)
+    outcome = run_macro(profile, LOADER_ENTRY, {FOLDER_VARIABLE: str(folder)}, done=folder / 'done.txt', limit=limit,
+                        started=folder / 'started.txt')
+    if outcome.status != 'done':
+        return outcome, 0
+    sent = (folder / 'inputs.txt').read_text(encoding='ascii').splitlines()
+    back = (folder / 'inputs_echo.txt').read_text(encoding='ascii').splitlines()
+    return outcome, changed_lines(sent, back)
 
 
 def run_codec(profile: Path, folder: Path, values: Sequence[float], *, limit: float = RUN_LIMIT) -> tuple[Outcome, int]:

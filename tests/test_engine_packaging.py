@@ -263,10 +263,14 @@ class ModuleListTests(unittest.TestCase):
             ('EngineSheetRead', 'excel'), ('EngineRunner', 'excel'), ('EngineWriter', 'excel'),
         ])
         self.assertEqual([(module.name, module.kind) for module in vba_modules.HARNESS],
-                         [('ParityCodec', 'harness'), ('ParityHarness', 'harness')])
-        # The engine sources arrive in a later pull request, which removes these marks.
-        self.assertEqual([module.name for module in (*vba_modules.ENGINE, *vba_modules.HARNESS) if module.pending],
-                         [module.name for module in vba_modules.ENGINE])
+                         [('ParityCodec', 'harness'), ('ParityHarness', 'harness'), ('ParityLoader', 'harness')])
+        # Every listed module has its source: none is marked as not written yet.
+        self.assertEqual([module.name for module in (*vba_modules.ENGINE, *vba_modules.HARNESS) if module.pending], [])
+        for module in (*vba_modules.ENGINE, *vba_modules.HARNESS):
+            self.assertTrue(module.path.is_file(), module.name)
+        # Only the loader names the engine, so only it is kept out of a profile that has no engine module.
+        self.assertEqual([module.name for module in (*vba_modules.ENGINE, *vba_modules.HARNESS) if module.needs_engine],
+                         ['ParityLoader'])
         self.assertFalse(VbaModule('Sample', ROOT / 'Sample.bas', 'kernel').pending)
         names = [module.name for module in (*vba_modules.ENGINE, *vba_modules.HARNESS)]
         self.assertEqual(len(names), len(set(names)))

@@ -187,15 +187,18 @@ jobs:
           python -m unittest discover -s tests -p 'test_runner_source_bank.py'
           python -m unittest discover -s tests -p 'test_six_state_admission.py'
           python -m unittest discover -s tests -p 'test_r1_one_model.py'
-      - name: Lint the VBA port rules and test the engine packaging and parity harness
-        # No LibreOffice here: test_engine_parity skips its ten Calc tests by name, and
+      - name: Lint the VBA port rules and test the engine packaging, skeleton and parity harness
+        # No LibreOffice here: test_engine_parity skips its eleven Calc tests by name, and
         # test_engine_fixture skips one test on a file system that tells casings apart.
+        # test_engine_state_mac checks the Excel for Mac driver's own parts; Excel is not started.
         run: |
           python tools/vba_lint.py
           python -m unittest discover -s tests -p 'test_vba_lint.py'
           python -m unittest discover -s tests -p 'test_engine_packaging.py'
           python -m unittest discover -s tests -p 'test_engine_fixture.py'
           python -m unittest discover -s tests -p 'test_engine_parity.py'
+          python -m unittest discover -s tests -p 'test_engine_skeleton.py'
+          python -m unittest discover -s tests -p 'test_engine_state_mac.py'
 
   fresh_workbooks:
     needs: scope
@@ -289,11 +292,17 @@ jobs:
           AUDIT_REQUIRE_CALC: '1'
           AUDIT_CASE_WORKERS: '2'
         run: python -m unittest discover -s tests -p 'test_audit_cases.py'
-      - name: Run the parity harness in Calc
-        # A missing soffice or a timeout fails here; it is never a skip.
+      - name: Run the parity harness and the engine skeleton in Calc
+        # A missing soffice or a timeout fails here; it is never a skip. The four
+        # test_red_until_the_kernel_* tests of test_engine_kernel_parity are expected
+        # failures until the kernel is built, and the test runner counts them.
         env:
           ENGINE_PARITY_REQUIRE_CALC: '1'
-        run: python -m unittest discover -s tests -p 'test_engine_parity.py'
+        run: |
+          python -m unittest discover -s tests -p 'test_engine_parity.py'
+          python -m unittest discover -s tests -p 'test_engine_state_calc.py'
+          python -m unittest discover -s tests -p 'test_engine_status_formulas.py'
+          python -m unittest discover -s tests -p 'test_engine_kernel_parity.py'
 
   input_validation:
     needs: [scope, fresh_workbooks]

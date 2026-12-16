@@ -293,29 +293,33 @@ env -u PYTHONPATH python3 -I -m unittest discover -s tests/reference -p 'test_*.
 
 Without Calc the audit replay is skipped; set `AUDIT_REQUIRE_CALC=1` to make that a failure.
 
-## Check the VBA port rules, packaging and parity harness
+## Check the VBA port rules, packaging, parity harness and engine skeleton
 
-These are the tools the v1.8.0 engine will be built with. No engine module exists yet:
-`tools/vba_modules.py` lists six (`EngineTypes`, `EngineInputs`, `EngineKernel`,
-`EngineSheetRead`, `EngineRunner`, `EngineWriter`) and marks each as not written. The released
-workbook, its macro and every workbook figure are unchanged.
-[The engine record](../docs/decisions/engine-architecture.md#harness-results) has the measured results.
+The v1.8.0 engine starts as a skeleton: run control, an all-or-nothing writer, a sheet reader,
+typed inputs and a stub kernel that holds no financial rule (`tools/vba/engine/`). The tests
+package it only into a fictional fixture workbook that they build. It is not in the product
+workbook, and `test_engine_skeleton` fails if it appears there. The released workbook, its macro
+and every workbook figure are unchanged.
+[The engine record](../docs/decisions/engine-architecture.md#the-engine-skeleton) has the design,
+and [its results sections](../docs/decisions/engine-architecture.md#harness-results) have what was measured.
 
 **Packaging.** `package_macro` and `verify_project` in `tools/package_macro.py` take `engine=True`.
 The default is off and packages the runner alone, as before. With the flag, each engine module is
 added beside the runner as its own text, compared with its own source, and held to the port rules.
 The caller sets the flag. It is never read from the workbook, so a workbook that carries an engine
-module fails the default audit. There is no command-line option, and until the engine sources exist
-the flag works only in the tests, which use two sample modules.
+module fails the default audit. There is no command-line option. Only the fixture builder
+(`tests/engine_fixture_workbook.py`) and the packaging tests pass the flag.
 
 **The port-rule lint.** `tools/vba_lint.py` reads the VBA text and needs neither Excel nor LibreOffice.
 It fails on any finding: a broken port rule that tokens or raw text can decide, a public name that
-two modules declare, an identifier spelled with two casings, or a listed module with no file that is
-not marked as not written. A comment cannot suppress a finding. What it leaves out is counted and named:
+two modules declare, an identifier spelled with two casings, a fault passed to the run from anywhere
+but the test entry, or a listed module with no file that is not marked as not written. A comment
+cannot suppress a finding. What it leaves out is counted and named:
 
 - **Left to review: 13 rules** (2, 3, 5, 8, 9, 10, 12, 13, 14, 16, 17, 19, 23). `--review-sites`
-  lists each place a reviewer must read: 21 sites in the two harness modules today.
-- **Not written yet: 6 modules,** the engine modules above. A module with a file is always linted.
+  lists each place a reviewer must read: 76 sites in the nine modules today (51 in the six engine
+  modules, 25 in the three harness modules).
+- **Not written yet: 0 modules.** All six engine modules and all three harness modules have a file.
 - **Excluded: the old runner,** `MarketRiskRunner` (`RunMarketRisk.bas`). The rules would find 54
   things there: 5 under rule 3, 1 under rule 6, 3 under rule 10, 40 under rule 21 and 5 casings.
   It is still part of the project checks, and only its 5 casing findings are left out there.
@@ -323,35 +327,194 @@ not marked as not written. A comment cannot suppress a finding. What it leaves o
 **The exact transport and the parity harness.** `tests/engine_fixture.py` writes each number as four
 integers, so no decimal text is parsed or printed. `tests/engine_parity.py` installs the harness
 modules (`tools/vba/harness/`) in a throwaway LibreOffice profile, runs them headless and compares
-each value with Python bit for bit. The kernel it runs today is a stub inside the harness that holds
-no financial rule.
+each value with Python bit for bit. `ParityCodec` and `ParityHarness` name nothing of the engine,
+so the `codec` and `transform` modes run without it. The `loader` mode sends input blocks through
+the engine's typed store. It lives in `ParityLoader`, which is installed only beside the engine's
+kernel modules and starts at its own entry point.
+
+**The run states.** `tests/engine_state_cases.py` holds 18 cases. Each runs the engine's macros on
+a fresh copy of the fixture workbook and then compares every cell of every saved copy. A case saves
+a copy before its first run and compares each later copy whole with an earlier one: every cell of
+every sheet but the cells its steps were meant to change, which the case lists, and each sheet's
+protection. The checker fails a case that saves a copy it does not compare this way. The same
+cases run in headless LibreOffice on every pull request and in Excel for Mac when a person runs
+[the Mac driver](#record-the-excel-for-mac-receipt).
 
 | Module | What it proves | Needs |
 | --- | --- | --- |
-| `test_vba_lint` | Each rule passes its good snippet and fails its bad one. A comment cannot suppress a finding. The old runner is excluded and its findings are counted by rule. The modules that exist are clean. | Python |
-| `test_engine_packaging` | The default package is the runner alone, with the same text. The engine set is added only when the caller asks. A module that breaks a port rule, repeats a public name, splits a casing or is not in the list is refused, and so is a new finding in the old runner. | Python |
+| `test_vba_lint` | Each rule passes its good snippet and fails its bad one. A comment cannot suppress a finding. The old runner is excluded and its findings are counted by rule. A name that no installed module declares is found. The modules that exist are clean. | Python |
+| `test_engine_packaging` | The default package is the runner alone, with the same text. The engine set is added only when the caller asks. A module that breaks a port rule, repeats a public name, splits a casing or is not in the list is refused, and so is a new finding in the old runner. Every listed module has a file. | Python |
 | `test_engine_fixture` | Every sample double round-trips through the four integers bit for bit, negative zero included. Infinity and NaN are refused and counted. A stale field list is refused. Fixture files are refused inside the repository. | Python |
-| `test_engine_parity` | With a stand-in process (29 tests): the time limits, the fail-not-skip rule, the difference report, and that the harness holds the digests of today's field lists. In Calc (10 tests): 10,000 doubles unchanged; the stub equal to Python on 7,260 values; a wrong stub caught to the last bit; a manifest for another field list refused by the VBA side; infinity and NaN refused; a negative count, a run-time error, an unbuilt mode, a compile error and an endless loop each reported, with no process left. | Python; Calc for 10 |
+| `test_engine_parity` | With a stand-in process (32 tests): the time limits, the fail-not-skip rule, the difference report, that the harness holds the digests of today's field lists, and that every name a harness module uses is declared in the modules installed with it, with and without the engine. In Calc (11 tests): 10,000 doubles unchanged; the stub equal to Python on 7,260 values; a wrong stub caught to the last bit; a manifest for another field list refused by the VBA side; infinity and NaN refused; a negative count, a run-time error, an unbuilt mode, the loader mode without the engine, a compile error and an endless loop each reported, with no process left. | Python; Calc for 11 |
+| `test_engine_skeleton` | Only the Writer changes a sheet or names the stored contexts. The write clears the stored context first and stores the new one last. A fault reaches the run only from the test entry. The kernel is marked as a stub. The product workbook holds no engine module. Each kind of cell the sheet reader loads has its own branch and marker in the context formula. The checker of the state cases fails for each wrong outcome, message, protection, status, banner, context, cell, input kind, context segment and report total, for a cell or a protection setting changed in any copy of any case, and for a copy that no check compares whole (34 tests). | Python |
+| `test_engine_state_mac` | The Mac driver sends each case's steps in order and closes the workbook on every exit. A receipt verifies only for this commit, these sources and every case passed. Excel is not started (15 tests). | Python |
+| `test_engine_state_calc` | The 18 run-state cases on the fixture workbook. The sheet reader loads each cell as its own type. A cell of every kind shows the context marker of the kind the reader loads. A workbook from another engine version is refused. Every ledger is written by some case (22 tests). | Calc |
+| `test_engine_status_formulas` | The `none`, `current` and `stale` status formulas, and the market batch following the base. What a LibreOffice save does to exact numbers (3 tests). | Calc |
+| `test_engine_kernel_parity` | Every input block passes the typed store unchanged. A cell read as another type is an error. The four kernel modes fail only because the kernel is not built (9 tests in Calc, 4 of them expected failures). The assertions of the four red tests pass only for the right files (6 tests that need no Calc). | Calc for 9 |
 
 ```sh
 python3 tools/vba_lint.py
-PYTHONPATH=tools:tests python3 -m unittest test_vba_lint test_engine_packaging test_engine_fixture test_engine_parity
-ENGINE_PARITY_REQUIRE_CALC=1 PYTHONPATH=tools:tests python3 -m unittest test_engine_parity
+PYTHONPATH=tools:tests python3 -m unittest test_vba_lint test_engine_packaging test_engine_fixture test_engine_parity test_engine_skeleton test_engine_state_mac
+ENGINE_PARITY_REQUIRE_CALC=1 PYTHONPATH=tools:tests python3 -m unittest test_engine_parity test_engine_state_calc test_engine_status_formulas test_engine_kernel_parity
 PYTHONPATH=tools:tests python3 tests/engine_parity.py --count 100000
 python3 tests/parity_fields.py
 ```
 
-The first two lines need no LibreOffice, and the `structure_and_reports` job runs them. Without
-`soffice` the 10 Calc tests of `test_engine_parity` are skipped and each skip names its reason. One
-test of `test_engine_fixture` is also skipped on a file system that tells casings apart, such as
-the CI runner's. The third line is a step of `published_workbook_calc`:
-`ENGINE_PARITY_REQUIRE_CALC=1` makes a missing `soffice` or a timeout a failure. It took about 35
-seconds on a Mac. The fourth line prints the timings and the comparison for a larger sample. Run one
-LibreOffice process at a time.
+The first two lines need no LibreOffice, and the `structure_and_reports` job runs them: 155 tests.
+Without `soffice` the 11 Calc tests of `test_engine_parity` are skipped and each skip names its
+reason. One test of `test_engine_fixture` is also skipped on a file system that tells casings apart,
+such as the CI runner's. The third line is a step of `published_workbook_calc`: 83 tests, 4 of them
+expected failures. `ENGINE_PARITY_REQUIRE_CALC=1` makes a missing `soffice` or a timeout a failure.
+It took about 70 seconds on a Mac. The fourth line prints the timings and the comparison for a larger
+sample. Run one LibreOffice process at a time.
 
 The VBA harness holds a digest of each ordered field list and refuses a manifest that carries
 another. After a change to `tests/parity_fields.py`, the last line prints the two constant lines
 to paste into `tools/vba/harness/ParityHarness.bas`. `test_engine_parity` fails until they match.
+
+### The run-state cases and their invariants
+
+A result is `none` (no stored context), `current` (the stored context equals the live context) or
+`stale` (they differ). The base result and the market batch each have their own state. The eight
+invariants, as [the engine record](../docs/decisions/engine-architecture.md#run-states-and-invariants)
+numbers them:
+
+1. A run that fails or is cancelled before the write begins changes no cell, and each sheet keeps
+   its protection.
+2. The write is never left half done and shown as current. After a failed write the prior values
+   and the prior context are back, or the stored context is empty.
+3. `current` needs a stored context equal to the live inputs, and only a completed run sets it.
+   The inputs are what the sheet reader loads, so a cell that reads the same and changes its kind
+   (a logical value replaced by its text) is an edited input. The context marks each kind of cell.
+4. The market batch is `current` only while the base result is `current` with the same context.
+5. Every year posts exactly one transaction and the balances close. This belongs to the kernel, so
+   no state case tests it. A red test holds it.
+6. A batch with a path that needs review is incomplete. It does not replace the prior batch.
+7. Viewing a path writes only to `Path_Ledger`.
+8. One run at a time. A request made while a run is in progress is refused as busy, and the running
+   run finishes as it was requested.
+
+| Case | Invariant |
+| --- | --- |
+| `base-success` | 3 |
+| `edit-turns-stale` | 3 |
+| `logical-value-replaced-by-its-text-turns-stale` | 3 |
+| `market-success` | 3 and 4 |
+| `market-needs-current-base` | 4 |
+| `base-rerun-leaves-market-stale` | 4 |
+| `base-stops-before-write` | 1 |
+| `market-stops-before-write` | 1 and 6 |
+| `review-from-none` | 6 |
+| `input-changes-during-run` | 1 and 3 |
+| `formula-in-a-result-range-is-refused` | 1 |
+| `written-result-must-show-current` | 2 and 3 |
+| `write-fails-and-restores` | 2 |
+| `restore-brings-back-blank-cells` | 2 |
+| `restore-fails-too` | 2 |
+| `stopped-write-is-not-current` | 2 |
+| `second-request-is-busy` | 8 |
+| `view-writes-only-the-path-ledger` | 7 |
+
+[The record says what each case must hold](../docs/decisions/engine-architecture.md#the-run-state-cases).
+
+The cases reach a failure through the test entry `EngineTest_Run`, which runs with a fault at one
+stage and shows no dialog. Two stages stand in for what no driver can do. `BUSY` sends a second
+request while a run is in progress (invariant 8). `ABANDON` stops the write and puts nothing back,
+as when Excel itself stops part way through a write. After a failed write the Writer reads the
+restored cells back, and says "restored" only when every cell holds what it held.
+
+**What no case shows.** 16 items, named in `UNTESTED` in `tests/engine_state_cases.py` and carried
+in the Mac receipt. Check them by hand in Excel, or say in the pull request that they were not checked:
+
+1. `cancel-by-a-click`: a real click on Cancel, or a second button press, during a run.
+2. `excel-stops-mid-write`: Excel itself stopping a write. The `ABANDON` stage stands in for it.
+3. `only-the-writer-sets-current`: held by a scan of the sources, not by a run.
+4. `fault-only-from-the-test-entry`: a scan only.
+5. `stub-holds-no-rule`: a scan only.
+6. `a-clear-that-fails`: no case makes `ClearContents` fail.
+7. `a-restore-that-silently-fails`: no case makes a host leave a cell unrestored without an error.
+8. `protection-or-settings-not-restored`: no case makes `Protect` or an Excel setting fail to restore.
+9. `detail-unreadable-in-excel`: no case makes Excel fail to read a sheet's detailed protection.
+10. `write-to-a-protected-sheet`: only the Excel run shows that the Writer must unprotect.
+11. `excel-settings-in-libreoffice`: Excel's settings are compared in Excel only, and the cursor
+    is not read at all.
+12. `path-ledger-has-no-state`: after a new batch, `Path_Ledger` shows the old path unmarked. It
+    has no state of its own. This is an open decision for the cutover unit (K-6), not a tested behaviour.
+13. `two-runners-in-one-workbook`: the old runner and the engine could nest. No case runs both.
+14. `numbers-past-fifteen-digits`: the context holds 15 significant digits of a number, so two
+    numbers that differ only past them share a context. Measured in LibreOffice with 62 and
+    61.99999999999999. A typed number has at most 15 digits; a formula in an input can hold more.
+    Open for the cutover unit (K-6).
+15. `cell-kinds-in-excel`: only the logical value replaced by its text runs in Excel. A blank and
+    an empty text, a number and its text, and a date are compared with the reader in LibreOffice only.
+16. `negative-zero`: LibreOffice shows negative zero in the context and its reader loads it as
+    zero. What Excel shows and reads for it is not measured.
+
+**What LibreOffice does not show.** The cases pass in LibreOffice even if the Writer never
+unprotects a sheet, because LibreOffice lets a macro write to a protected sheet. It has no detailed
+protection settings: the Writer reports that on every run there, and the cases require that note.
+It reads an input cell that holds a calculation error as a number. Nothing there compares Excel's
+settings. Its `Range.Value2` returns 2 of 2,001 sample doubles changed, and the test names both.
+It holds a logical value as a number, so there the result already turned stale when a logical
+value was replaced by its text, before each kind of cell had its own context marker; the logical
+value shared its segment with the number one instead. Without the markers, the case's check of
+the context segment and the test of the cell kinds fail there. Only Excel shows the status itself
+stay `current`.
+Excel for Mac is the authority for all of these.
+
+### The tests that stay red until the kernel exists
+
+Four tests in `test_engine_kernel_parity` are expected failures, and the test runner counts them:
+
+- `test_red_until_the_kernel_base_plan_equals_python`
+- `test_red_until_the_kernel_every_year_posts_one_transaction_and_balances_close`
+- `test_red_until_the_kernel_a_path_that_cannot_post_returns_needs_review`
+- `test_red_until_the_kernel_the_full_batch_equals_python`
+
+They are red because the kernel is a stub: the harness refuses the modes `base`, `audit`, `paths`
+and `full` by name. Each test already holds the assertions it must pass, so a harness that only
+answers "done" stays red. They turn green when plan unit K-5 builds the kernel. That unit removes
+the markers: a marked test that starts to pass fails the run. A run that does not finish is never
+the expected failure. It is skipped, or failed with `ENGINE_PARITY_REQUIRE_CALC=1`.
+
+The output files the `audit`, `paths` and `full` modes must write (`audit.txt`, `paths.txt`,
+`batch.txt` and `actual_full.txt`) are provisional, and so is `actual_base.txt`. K-5 must confirm them.
+[The record lists them](../docs/decisions/engine-architecture.md#the-tests-that-stay-red-until-the-kernel-exists).
+
+### Record the Excel for Mac receipt
+
+Excel for Mac is the authority for the Runner and the Writer. Close every workbook in Excel, set
+calculation to Automatic, and name a folder that does not exist yet:
+
+```sh
+PYTHONPATH=tools:tests python3 tests/engine_state_mac.py scratch/engine-mac-receipt
+PYTHONPATH=tools:tests python3 tests/engine_state_mac.py --verify scratch/engine-mac-receipt/receipt.json
+```
+
+The first command builds the fixture workbook, runs the 18 cases in Excel, one workbook and one
+Excel process at a time, and writes `receipt.json`. The second checks the receipt against the
+current commit and prints the table for the pull request. The receipt holds:
+
+- the commit, the Excel build, the macOS build and the architecture;
+- the SHA-256 of every module source, of the cases, the driver, its script and the fixture builder,
+  and of each fixture workbook;
+- for each case its id, invariant, result, cells compared, cells differing and failures;
+- the six Excel settings compared before and after every run, the one not checked (the cursor),
+  every differing line with its value before and after, and the count of sheets whose protection
+  was compared;
+- the name of every packaged module that Excel's own save changed;
+- the 16 untested items;
+- the parity counts, which are zero while the kernel is a stub.
+
+`--verify` exits 0 only for a receipt of this commit and these files in which every case passed
+with cells compared and no failure listed, the settings and the protection of all 13 fixture sheets
+were compared and restored, Excel's save changed no module but the old runner, and the parity counts
+are the stub's. A commit after the run makes the receipt fail to verify, so run the driver on the
+commit the pull request holds.
+
+The latest receipt:
+
+On commit `2df728a7` (the commit after it changes only this paragraph), Excel for Mac 16.115.26112915 on macOS 26.7.3 (arm64), started cold, passed 18 of 18 run-state cases: 16,568 cells compared with 0 differing; 6 settings and the protection of 13 sheets were the same after every run as before it; the cursor was not checked; Excel's own save changed 1 module, the old runner `MarketRiskRunner`, and no engine or harness module; the receipt verified against that commit. No parity run is in the receipt, because the kernel is a stub.
 
 ## Verify ordered inputs
 

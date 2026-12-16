@@ -1,7 +1,8 @@
 Option Explicit
 
 ' Entry points of the parity harness. Never packaged into a workbook. Needs ParityCodec
-' and no engine module: every name used here is declared in the two harness modules.
+' and no engine module: every name used here is declared in these two harness modules,
+' so the codec and transform modes run where the engine is not installed.
 '
 ' Parity_Run takes its folder from the ENGINE_PARITY_DIR environment variable (headless
 ' LibreOffice in CI). Parity_RunIn takes it as an argument (the Mac route). Both read the
@@ -19,8 +20,9 @@ Option Explicit
 '   codec      read values.txt and write the same numbers to echo.txt;
 '   transform  a stub kernel: read values.txt and write to actual.txt each number, its
 '              square root, logarithm and exponential, and a running sum in file order.
-' The modes loader, base, audit, paths and full need the engine's modules and are refused
-' by name until then.
+' The mode loader needs the engine's modules, so it lives in ParityLoader and starts at
+' ParityLoader_Run; it is refused here. The modes base, audit, paths and full wait for
+' the real kernel and are refused by name until then.
 
 Private Const PARITY_NOT_BUILT As Long = 20702
 Private Const PARITY_OTHER_FIELDS As Long = 20703
@@ -36,8 +38,8 @@ Private Const FIELD_SUM As Long = 5
 Private Const SUM_LIMIT_DOUBLINGS As Long = 40
 Private Const EXP_LIMIT As Long = 700
 
-' Write one line of text to a new file.
-Private Sub WriteText(ByVal path As String, ByVal content As String)
+' Write one line of text to a new file. Public for ParityLoader.
+Public Sub Parity_WriteText(ByVal path As String, ByVal content As String)
     Dim f As Integer
     f = FreeFile
     Open path For Output As #f
@@ -48,7 +50,8 @@ End Sub
 ' The mode named in manifest.txt. The manifest must carry the digest of the field list
 ' this module holds for that mode: the stub list for codec and transform, the ledger
 ' list for every other mode. A manifest with another digest, or with none, is refused.
-Private Function ReadMode(ByVal folderName As String) As String
+' Public for ParityLoader.
+Public Function Parity_ReadMode(ByVal folderName As String) As String
     Dim f As Integer
     Dim textLine As String
     Dim found As String
@@ -70,7 +73,7 @@ Private Function ReadMode(ByVal folderName As String) As String
         Err.Raise PARITY_OTHER_FIELDS, "ParityHarness", "manifest.txt was written for another field list: " & _
             "its digest is not the one this harness holds for mode " & found & "."
     End If
-    ReadMode = found
+    Parity_ReadMode = found
 End Function
 
 ' Mode codec: every number read is written back, so the two files must be equal.
@@ -123,12 +126,14 @@ End Sub
 ' Run the mode the manifest names. A mode that is not built yet is an error, not a pass.
 Private Sub RunMode(ByVal folderName As String)
     Dim modeName As String
-    modeName = ReadMode(folderName)
+    modeName = Parity_ReadMode(folderName)
     ParityCodec_Begin folderName
     If modeName = "codec" Then
         RunCodec folderName
     ElseIf modeName = "transform" Then
         RunTransform folderName
+    ElseIf modeName = "loader" Then
+        Err.Raise PARITY_NOT_BUILT, "ParityHarness", "Parity mode loader starts at ParityLoader_Run, not here."
     Else
         Err.Raise PARITY_NOT_BUILT, "ParityHarness", "Parity mode " & modeName & " is not built yet."
     End If
@@ -139,9 +144,9 @@ End Sub
 Public Sub Parity_RunIn(ByVal folderName As String)
     Dim message As String
     On Error GoTo Failed
-    WriteText folderName & "/started.txt", "started"
+    Parity_WriteText folderName & "/started.txt", "started"
     RunMode folderName
-    WriteText folderName & "/done.txt", "done"
+    Parity_WriteText folderName & "/done.txt", "done"
     Exit Sub
 Failed:
     message = "Error " & CStr(Err.Number) & ": " & Err.Description
@@ -150,8 +155,8 @@ Cleanup:
     On Error Resume Next
     Reset
     ParityCodec_End
-    WriteText folderName & "/error.txt", message
-    WriteText folderName & "/done.txt", "failed"
+    Parity_WriteText folderName & "/error.txt", message
+    Parity_WriteText folderName & "/done.txt", "failed"
 End Sub
 
 ' Headless entry point: the folder comes from the environment.
