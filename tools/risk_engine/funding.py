@@ -8,7 +8,7 @@ from .allocation import AllocationFacts, plain_draws
 from .funding_domain import CashQuote, FundingCutoff, Money, select_funding_cent
 from .missouri_editable_tax import MissouriAtParFacts, MissouriAtParQuote
 from .owned_brokerage import BrokerageOwnership, BrokerageSale
-from .quote import QuoteFacts, post, quote, quote_cash, quote_facts
+from .quote import QuoteFacts, post, quote, quote_cash, quote_facts, tax_floor
 from .state_quote import LegacyGrid
 from .tax import TaxInputs, TaxResult, YearTax
 
@@ -300,12 +300,15 @@ class _FundingSearch:
             structural = ((*owned_endpoints, capacity) if owned_endpoints else
                           (*self._structural_nodes(), self.cash.mandatory))
             cutoffs = (*requirements, *self._credit_cutoffs())
+            # A pooled sale with a yield moves the income one way and the gain the other (H2).
+            moving = self.ownership is None and bool(self.income.investment_interest or self.income.qualified_dividends)
 
             def certified_selection(convert: bool) -> _Selection:
                 """Search the complete certified cash domain for one conversion pass."""
                 return _Selection(*select_funding_cent(
                     lambda draw: self._score(draw, convert), capacity, structural, cutoffs,
                     exhaustion_endpoints=owned_endpoints,
+                    tax_floor=(lambda low, high: tax_floor(self.facts, low, high, convert)) if moving else None,
                 ))
 
             search = certified_selection

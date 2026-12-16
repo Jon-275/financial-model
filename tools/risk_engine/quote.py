@@ -326,6 +326,25 @@ def quote(facts: QuoteFacts, draw: Money, convert: bool) -> Quote:
                  split.income.investment_interest, split.income.qualified_dividends, split.basis_sold)
 
 
+def tax_floor(facts: QuoteFacts, low: Money, high: Money, convert: bool) -> float:
+    """Return a lower bound on the tax of every draw from ``low`` to ``high`` in a pooled year.
+
+    The tax is a function of four amounts: the share of the account kept (which scales the
+    interest, the dividends and the Kansas subset), the realized gain, the traditional draw and
+    the conversion. Between two structural draws (account takeovers, conversion caps, the
+    capital-loss line) each amount moves one way only, and with the certified charts (no
+    negative rate) the tax never falls when one amount rises and the others stay. So the tax
+    priced at the smaller end value of each amount is at most the tax of any draw between.
+    Since H2 the share falls while the gain rises, so the tax at either end is no such bound.
+    """
+    if facts.ownership is not None:
+        raise ValueError('An owned brokerage year has no yield to move, and no floor is needed.')
+    ends = (_split(facts, low, convert), _split(facts, high, convert))
+    kept = min(ends, key=lambda end: (end.income.investment_interest, end.income.qualified_dividends)).income
+    return facts.tax.cash_tax_and_income(kept, min(end.traditional for end in ends), min(end.conversion for end in ends),
+                                         min(end.realized for end in ends))[0]
+
+
 def quote_cash(facts: QuoteFacts, draw: Money, convert: bool) -> CashQuote:
     """Price one draw's cash margin; equals ``quote(facts, draw, convert).cash`` exactly."""
     split = _split(facts, draw, convert)
