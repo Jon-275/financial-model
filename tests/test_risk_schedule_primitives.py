@@ -232,3 +232,14 @@ class RatioTests(TestCase):
         for den in ((0.0, 0.0, 0.0), (-1.0, 0.0, 0.0)):
             with self.assertRaisesRegex(NeedsReview, 'double'):
                 ratio_lookup(Trace(), double, (40.0, 1.0, 0.0), den)
+
+    def test_a_denominator_rising_from_zero_reads_the_flat_piece_beyond(self) -> None:
+        """t / t is one past the position, though 0 / 0 there: the flat piece above one half is read.
+
+        A Missouri AGI is zero at a full sale that leaves no income and rises after it. Looking
+        back, or with a denominator below zero, the ratio still needs review.
+        """
+        self.assertEqual(ratio_lookup(Trace(), STEP, (0.0, 1.0, 0.0), (0.0, 1.0, 0.0)), (1.0, 0.0, 0.0))
+        for side, den in ((-1, (0.0, 1.0, 0.0)), (1, (-1e-9, 1.0, 0.0))):
+            with self.assertRaisesRegex(NeedsReview, 'share'):
+                ratio_lookup(Trace(side=side), STEP, (0.0, 1.0, 0.0), den)

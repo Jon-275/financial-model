@@ -7,6 +7,11 @@ far the draw can move before that rule changes. The result describes the cash ma
 the nearest change. ``STEPS`` and ``MEASURES`` are shared with the VBA kernel and fix the
 order of evaluation and the names a rule may read.
 
+Brokerage interest and dividends are the income of what a sale leaves invested, so they
+fall as the brokerage draw rises: each is its sale-zero amount times ``retained_share``, the
+share of the account that is kept, whose slope is minus one over the opening value while the
+brokerage account pays the draw (``quote.pooled_sale``). A state reads the same share.
+
 The plain quote stays the paying arithmetic. The local quote is a description of it, checked
 against it; where the two are compared the tolerance is a check tolerance only.
 """
@@ -16,8 +21,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import cache
 
-from .allocation import local_draws
-from .quote import QuoteFacts, quote_cash
+from .allocation import knot_ahead, local_draws
+from .quote import QuoteFacts, pooled_sale, quote_cash
 from .schedule import Change, Local, NeedsReview, Schedule, Trace, add, lookup, max2, min2, mul, ratio_lookup, scale, sub
 from .shared_state_quote import SharedStateQuote
 from .state_quote import CaliforniaQuote, KansasQuote, NoStateIncomeTax
@@ -30,7 +35,7 @@ STEPS = ('Allocation', 'Income', 'SocialSecurity', 'OrdinaryTax', 'GainsTax', 'N
 MEASURES = ('draw', 'taxable_draw', 'traditional_draw', 'roth_draw', 'conversion', 'realized_gain',
             'federal_capital', 'provisional', 'taxable_ss', 'ordinary', 'federal_agi', 'ordinary_taxable',
             'amt_income', 'marketplace_magi', 'marketplace_ratio', 'eligible_federal_tax', 'state_agi',
-            'state_taxable', 'mo_owner_taxable_1', 'mo_owner_taxable_2')
+            'state_taxable', 'mo_owner_taxable_1', 'mo_owner_taxable_2', 'retained_share')
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,11 +149,11 @@ def _federal(tr: Trace, facts: QuoteFacts, m: _Measures) -> tuple[Local, Local, 
     leaves out the NIIT, which the states do not count.
     """
     tax, income = facts.tax, facts.income
-    dividends, social = _const(income.qualified_dividends), income.social_security
-    interest, exempt = income.investment_interest, income.tax_exempt_interest
+    share, social, exempt = m.need('retained_share'), income.social_security, income.tax_exempt_interest
+    interest, dividends = scale(income.investment_interest, share), scale(income.qualified_dividends, share)
     # Income
     before_ss = add(add(add(_const(income.ordinary_income), m.need('traditional_draw')), m.need('conversion')),
-                    _const(interest))
+                    interest)
     capital = m.put('federal_capital', max2(tr, 'FederalLossLimit', _const(-tax.loss_limit),
                                             sub(m.need('realized_gain'), _const(income.opening_federal_loss))))
     provisional = m.put('provisional', add(add(add(add(before_ss, capital), dividends), _const(exempt)),
@@ -180,7 +185,7 @@ def _federal(tr: Trace, facts: QuoteFacts, m: _Measures) -> tuple[Local, Local, 
     gains_tax = max2(tr, 'GainsTaxFloor', ZERO, min2(tr, 'GainsTaxCap', stacked,
                                                     sub(lookup(tr, ordinary_chart, taxable), ordinary_tax)))
     # Niit
-    investment = max2(tr, 'NiitIncomeFloor', ZERO, add(_const(interest + income.qualified_dividends), capital))
+    investment = max2(tr, 'NiitIncomeFloor', ZERO, add(add(interest, dividends), capital))
     over = max2(tr, 'NiitThreshold', ZERO, sub(agi, _const(tax._niit_threshold)))
     niit = scale(tax._niit_rate, min2(tr, 'NiitSwitch', investment, over))
     # Amt
@@ -211,6 +216,25 @@ def _federal(tr: Trace, facts: QuoteFacts, m: _Measures) -> tuple[Local, Local, 
     return federal, niit, credit
 
 
+def _from_knot(facts: QuoteFacts, pos: float, knot: float, convert: bool, side: int) -> LocalQuote:
+    """Describe a position less than ``T0`` short of a split knot by the piece beyond the knot.
+
+    Every piece is chosen ``T0`` past the position, so at such a position the account draws
+    would take their slopes from beyond the knot and their values from before it, and the
+    piece would miss the margin by the gap times the change of slope. The piece is instead
+    the one found at the knot, moved back to the position; the distances grow by the gap.
+    The value stays the plain margin at the position.
+    """
+    found = local_quote(facts, knot, convert, side)
+    gap = knot - pos
+    v, s, q = found.piece
+    shift = abs(gap)
+    changes = tuple(Change(change.distance + shift, change.rule, change.jump, change.owner)
+                    for change in found.changes)
+    return LocalQuote(float(quote_cash(facts, pos, convert).margin), (v - s * gap + q * gap * gap, s - 2.0 * q * gap, q),
+                      found.distance + shift, changes, found.quadratic)
+
+
 def local_quote(facts: QuoteFacts, pos: float, convert: bool, side: int = 1) -> LocalQuote:
     """Evaluate the quote at ``pos`` and describe the piece just after it (or before, ``side=-1``).
 
@@ -223,6 +247,9 @@ def local_quote(facts: QuoteFacts, pos: float, convert: bool, side: int = 1) -> 
         raise NeedsReview('Owned brokerage is priced in exact decimals by owner, outside the schedules.')
     if side not in (1, -1):
         raise ValueError('The side is 1 for the piece after the position or -1 for the piece before it.')
+    knot = knot_ahead(facts.allocation, float(pos), side, convert)
+    if knot is not None:
+        return _from_knot(facts, float(pos), knot, convert, side)
     tr, m, cash = Trace(side=side), _Measures(), facts.cash
     # Allocation
     draw = m.put('draw', (float(pos), 1.0, 0.0))
@@ -232,6 +259,9 @@ def local_quote(facts: QuoteFacts, pos: float, convert: bool, side: int = 1) -> 
     m.put('roth_draw', roth)
     m.put('conversion', conversion)
     m.put('realized_gain', scale(1.0 - cash.basis_ratio, taxable))
+    # The share kept is the plain quote's own value; it moves only while the brokerage draw does.
+    kept = pooled_sale(cash.taxable_available, 0.0, cash.basis_ratio, taxable[0], 0.0, 0.0).share
+    m.put('retained_share', (kept, -taxable[1] / cash.taxable_available if cash.taxable_available > 0 else 0.0, 0.0))
     # Income to PremiumCredit
     federal, niit, credit = _federal(tr, facts, m)
     # StateTax

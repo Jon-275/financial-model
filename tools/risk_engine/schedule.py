@@ -240,11 +240,14 @@ def lookup(tr: Trace, sch: Schedule, x: Local) -> Local:
 def ratio_lookup(tr: Trace, sch: Schedule, num: Local, den: Local) -> Local:
     """Look up a schedule on the ratio ``num / den``; a crossing is a root of ``num - knot * den``.
 
-    The denominator must be positive. A sloped piece needs a denominator that does not move,
-    since the ratio is otherwise not a quadratic; a moving one raises ``NeedsReview``.
+    The denominator must be positive ``T0`` past the position, where the piece is chosen; it
+    may be zero at the position itself (a denominator that rises from zero there, as a
+    Missouri AGI does where a full sale leaves no income), and a flat piece then needs no
+    division. A sloped piece needs a denominator that does not move, since the ratio is
+    otherwise not a quadratic; a moving one raises ``NeedsReview``.
     """
     t = tr.side * T0
-    if den[0] <= 0.0 or den[0] + den[1] * t + den[2] * t * t <= 0.0:
+    if den[0] < 0.0 or den[0] + den[1] * t + den[2] * t * t <= 0.0:
         raise NeedsReview(f'{sch.rule}: a ratio needs a positive denominator.')
     a, b = sch.pieces[_piece(tr, sch, num, den)]
     if b == 0.0:
