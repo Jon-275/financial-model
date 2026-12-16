@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from math import isfinite
 
+from .allocation import allocation_facts, plain_draws
 from .cash_precision import decimal_sum
 from .funding_domain import CashQuote, FundingCutoff, Money, select_funding_cent
 from .missouri_editable_tax import MissouriAtParFacts, MissouriAtParQuote
@@ -85,13 +86,11 @@ class _FundingSearch:
         self.tax = tax
         self.income = income
         self.cash = cash
-        self.capacity = cash.taxable_available + cash.traditional_available + cash.roth_available
-        room = max(0.0, cash.traditional_available - cash.mandatory)
-        preferred = min(room, cash.headroom) if cash.order == 2 else 0.0
-        self.broker_low = (cash.traditional_available if preferred >= room
-                           else cash.mandatory + preferred)
-        self.broker_high = self.broker_low + cash.taxable_available
-        self.traditional_high = cash.traditional_available + cash.taxable_available
+        self.allocation = allocation_facts(cash)
+        self.capacity = self.allocation.capacity
+        self.broker_low = self.allocation.broker_low
+        self.broker_high = self.allocation.broker_high
+        self.traditional_high = self.allocation.traditional_high
         self.gain_share = 1.0 - cash.basis_ratio
         self.aca = cash.aca_actual > 0 and cash.aca_benchmark > 0 and cash.aca_fpl > 0
         self.conversion = cash.conversion_allowed and cash.requested_conversion > 0 and cash.opening_traditional > 0
@@ -141,23 +140,8 @@ class _FundingSearch:
         return float(decimal_sum(*(sale.realized_gain for sale in sales))), sales
 
     def _draws(self, draw: float, convert: bool) -> tuple[float, float, float, float]:
-        cash = self.cash
-        taxable = (cash.taxable_available if draw >= self.broker_high
-                   else min(cash.taxable_available, max(0.0, draw - self.broker_low)))
-        if draw >= self.traditional_high:
-            traditional = cash.traditional_available
-        elif draw <= self.broker_high:
-            traditional = min(max(draw, cash.mandatory), self.broker_low)
-        else:
-            traditional = min(cash.traditional_available, max(self.broker_low, draw - cash.taxable_available))
-        roth = (cash.roth_available if draw >= self.capacity
-                else min(cash.roth_available, max(0.0, draw - self.traditional_high)))
-        conversion = 0.0
-        if convert:
-            conversion = min(max(0.0, cash.opening_traditional - traditional), cash.requested_conversion)
-            if cash.order == 2:
-                conversion = min(conversion, max(0.0, cash.headroom - max(0.0, traditional - cash.mandatory)))
-        return taxable, traditional, roth, conversion
+        """Split a total draw across the accounts with the released arithmetic."""
+        return plain_draws(self.allocation, draw, convert)
 
     def _credit(self, magi: float) -> float:
         cash = self.cash

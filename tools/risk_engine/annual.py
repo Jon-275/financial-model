@@ -14,10 +14,12 @@ from payroll_policy import PayrollReturnQuote
 from state_policy import FLORIDA_POLICY
 from .annual_payroll import AnnualPay
 from .cash_precision import decimal_sum, owned_cash_tape
+from .facts import PlanFacts
 from .funding import FundingInputs, solve_funding
 from .funding_domain import Money
 from .missouri_editable_tax import MISSOURI_OWNER_PREVIEW, MissouriAtParFacts
 from .owned_brokerage import BrokerageOwnership, BrokeragePosting, BrokerageSale
+from .plan_inputs import PlanInputs
 from .scenario import Scenario, YearSnapshot, is_joint_plan_survivor
 from roth_contributions import annual_limits, reduced_limit
 
@@ -195,6 +197,19 @@ class AnnualModel:
             }
         self.ages = tuple(period.age for period in self.periods)
         self.baseline_returns = tuple(period.baseline for period in self.periods)
+
+    @classmethod
+    def from_facts(
+        cls, inputs: PlanInputs, facts: PlanFacts, *,
+        confirmed_payroll: Mapping[int, PayrollReturnQuote] | None = None,
+    ) -> 'AnnualModel':
+        """Build the annual ledger from computed facts; no calculated cell is read.
+
+        The policy step binds each year's tax quote through ``TaxTables.for_year`` and turns
+        the year's facts into a ``Period``. ``run`` and its results are the same as for a
+        model built from a saved scenario. Interface only: unit P-2 writes the body.
+        """
+        raise NotImplementedError('Unit P-2 writes the model from facts.')
 
     def _tax_tables(self, scenario: Scenario) -> TaxTables:
         """Use the workbook's registered tax policy in the usual annual path."""
