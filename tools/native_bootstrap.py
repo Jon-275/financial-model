@@ -7,7 +7,7 @@ independent expected values while the candidate remains guarded.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -21,6 +21,7 @@ from struct import pack
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from typing import Any
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils.cell import get_column_letter
@@ -35,7 +36,7 @@ from native_results import ENGINE, SCHEMA
 from prepare_native_cache import prepare_cache_copy
 from risk_engine.annual import SHORTFALL, AnnualModel, PathResult, reconcile
 from risk_engine.facts import assumptions
-from risk_engine.market import PathSpec, path_model, path_specs
+from risk_engine.market import FIXED_STRESSES, PathSpec, path_model, path_specs
 from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.paths import Guardrail, ReturnPath
 from risk_engine.plan_inputs import PlanInputs
@@ -280,7 +281,8 @@ def _trial_row(code, annual, path, context, timestamp):
     return (*positions, context)
 
 
-def _funding_year(p, cash, health, cut):
+def _funding_year(p: Mapping[str, Any], cash: Mapping[str, Any], health: Mapping[str, Any], cut: float) -> tuple[Any, ...]:
+    """Return one year's 38 funding ledger values from its audited amounts by column letter."""
     return (p['B'], p['C'], p['G'], cash['C'], min(cash['C'], cash['N'] + cash['P']),
             p['AW'], p['AX'], p['BA'], cash['D'], cash['F'] + cash['M'], health['Q'], cash['E'],
             cash['N'], cash['P'], cash['H'], cash['I'], cash['J'], p['V'], p['W'], p['Y'],
@@ -310,7 +312,12 @@ def _opening_year(annual: AnnualModel) -> tuple[object, ...]:
     return _funding_year(_Unset({'B': opening.year, 'C': annual.opening_age, 'G': 1, **balances}), _Unset(), _Unset(), 0)
 
 
-def _funding_row(code, annual, path, context):
+def _funding_row(code: int, annual: AnnualModel, path: PathResult, context: str) -> tuple[object, ...]:
+    """Lay out one funding ledger row: the path's opening year, then each year's audited amounts.
+
+    The amounts are the engine's own results for the path, kept under the workbook's column
+    letters; no saved cell is read. A year whose funding does not reconcile stops the run.
+    """
     fields = [code, context, 1, *_opening_year(annual)]
     for year, period in zip(path.years, annual.periods, strict=True):
         cut = year.real_cut * period.cpi
@@ -557,6 +564,11 @@ def bootstrap(source: Path, destination: Path, executable: str, timeout: int,
         os.link(final, destination)
 
 
+def _stress_years_past(end_age: int) -> int:
+    """Count the stress years after the plan's last age: those of the three codes that run to age 100 or 105."""
+    return sum(max(0, stress.end_age - end_age) for stress in FIXED_STRESSES if stress.end_age is not None)
+
+
 def compare_filing_candidate(source: Path, destination: Path, executable: str, timeout: int) -> None:
     """Write expected capture values without opening the workbook publication path."""
     source, destination = Path(source), Path(destination)
@@ -575,9 +587,9 @@ def compare_filing_candidate(source: Path, destination: Path, executable: str, t
         horizon = max(end_age, MAX_STRESS_END_AGE)
         model = NativeAnnualModel(base.scenario)
         baseline_receipt = reconcile(model, model.run(model.baseline_returns, audit=True))
-        # The stress calendar past the plan's last age is priced from the entered inputs, so the
-        # workbook amounts it is checked against are those of the plan's own years.
-        stress_receipt = baseline_receipt
+        # The stress years past the plan's last age are computed from the entered inputs and no
+        # recalculated workbook holds them, so none of their amounts is compared with Calc.
+        unreconciled = _stress_years_past(end_age)
 
         # Use a hash for context comparisons and omit clock-dependent capture dates.
         tape = MarketTapeReceipt()
@@ -598,7 +610,8 @@ def compare_filing_candidate(source: Path, destination: Path, executable: str, t
             'stress_end_age': horizon,
             'base_years': baseline_receipt['years'],
             'base_values_compared': baseline_receipt['values_compared'],
-            'stress_values_compared': stress_receipt['values_compared'],
+            'stress_values_compared': 0,
+            'stress_years_not_reconciled': unreconciled,
             'trial_count': expected_trials,
             **tape.fingerprints(expected_trials),
             'cells': {

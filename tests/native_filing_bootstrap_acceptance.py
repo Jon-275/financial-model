@@ -68,9 +68,11 @@ def verify_report(source: Path, output: Path, original_digest: str, *, pairs: in
     assert result['base_end_age'] == end_age and result['stress_end_age'] == 105
     assert result['base_years'] == end_age - 62
     assert result['base_values_compared'] == 96 * (end_age - 62)
-    # The stress calendar past the plan's last age is priced from entered inputs, with no second
-    # recalculation, so the workbook amounts it is checked against are the plan's own years.
-    assert result['stress_values_compared'] == result['base_values_compared']
+    # The stress years past the plan's last age are computed from entered inputs with no second
+    # recalculation, so none is compared with Calc: the receipt says zero and counts those years
+    # (codes 2203, 2204 and 2205 run to ages 100, 105 and 105).
+    assert result['stress_values_compared'] == 0
+    assert result['stress_years_not_reconciled'] == sum(max(0, age - end_age) for age in (100, 105, 105))
     for key in ('return_tape_sha256', 'inflation_tape_sha256'):
         assert fullmatch(r'[0-9a-f]{64}', result[key]), key
     context = result['context_sha256']
