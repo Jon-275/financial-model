@@ -4,8 +4,8 @@
   "tools",
   "tests"
  ],
- "total": 596,
- "files_with_coordinates": 44,
+ "total": 665,
+ "files_with_coordinates": 48,
  "not_text_by_suffix": {
   ".gz": 56
  },
@@ -21,6 +21,8 @@
   "tools/plan_report.py": 5,
   "tools/report_layout.py": 5,
   "tools/risk_engine/annual.py": 1,
+  "tools/risk_engine/facts.py": 5,
+  "tools/risk_engine/plan_inputs.py": 1,
   "tools/risk_engine/scenario.py": 10,
   "tools/risk_presentation.py": 3,
   "tools/tax_policy.py": 2,
@@ -29,6 +31,7 @@
   "tests/audit/v170_cases.json": 169,
   "tests/fixtures.py": 10,
   "tests/golden/expected_moves/README.md": 3,
+  "tests/golden/facts_reconciliation.json": 56,
   "tests/health_fixtures.py": 53,
   "tests/irmaa_return_history_acceptance.py": 1,
   "tests/native_funding_witness_formulas.py": 3,
@@ -48,6 +51,7 @@
   "tests/test_native_single_profile.py": 5,
   "tests/test_report_structure.py": 1,
   "tests/test_risk_ending_residue.py": 1,
+  "tests/test_risk_facts.py": 7,
   "tests/test_risk_scenario.py": 2,
   "tests/test_risk_single_profile_workbook_authoring.py": 8,
   "tests/test_risk_state_policy.py": 1,
