@@ -19,6 +19,10 @@ from unittest.mock import patch
 
 import audit_cases as audit
 import input_order
+import precision_moves
+import python_baseline as baseline
+import s2_record
+from risk_engine.annual import first_yielding_sale
 
 # The evidence kit's ``cases`` dictionaries, keyed by legacy Inputs row (scenario column D).
 JOINT = {8: 65, 9: 65, 10: 65, 53: 70, 14: 0, 25: 0, 26: 760, 27: 0, 30: 0, 31: 0, 51: 0, 44: 0, 42: 0, 43: 0,
@@ -73,8 +77,10 @@ def case(*checks: dict[str, Any], age: int | None = 41) -> dict[str, Any]:
 
 
 def engine(**changes: Any) -> dict[str, Any]:
-    """Build an engine receipt that matches the synthetic case."""
-    return {'first_failure_age': 41, 'years': 60, 'values_compared': 5760, 'max_difference': 1e-8, **changes}
+    """Build an engine receipt that matches the synthetic case: edge/pay sells with a yield in its first year."""
+    return {'first_failure_age': 41, 'years': 60, 'values_compared': 0, 'max_difference': 1e-8,
+            'first_yielding_sale_year': 2027, 'years_reconciled': 0, 'known_h2_years': 60, 'known_h2_values': 5760,
+            **changes}
 
 
 def find(record: dict[str, Any], name: str, cell: str) -> dict[str, Any]:
@@ -469,7 +475,9 @@ class Outcome(TestCase):
                 ('fixed', case(check(status='fixed')), 25500, engine()),
                 ('failed', case(check(status='fixed')), 30750, engine()),
                 ('failed', case(check()), 30750, engine(first_failure_age=None)),
-                ('failed', case(check()), 30750, engine(values_compared=5759)),
+                ('failed', case(check()), 30750, engine(known_h2_values=5759)),
+                ('failed', case(check()), 30750, engine(years_reconciled=1, known_h2_years=59)),
+                ('failed', case(check()), 30750, engine(first_yielding_sale_year=2028)),
                 ('failed', case(check()), 30750, engine(years=59)),
                 ('failed', case(check()), 30750, engine(max_difference=0.01))):
             with self.subTest(expected=expected, value=value, receipt=receipt):
@@ -506,6 +514,57 @@ class Outcome(TestCase):
             audit.summary([*results[:22], audit.Result('x', 'moved')])
 
 
+class EngineLegTests(TestCase):
+    """The engine leg compares the years before a case's first yielding sale, read from the workbook (ruling 2026-12-16)."""
+
+    def test_the_pins_are_the_v170_records_own_first_sales(self) -> None:
+        """Each case's first yielding sale and its compared and uncompared years, from the v1.7.0 record of its household."""
+        found: dict[str, tuple[int | None, int, int]] = {}
+        for entry in RECORD['cases']:
+            years = baseline.read('audit-' + entry['id'].replace('/', '-'))['ledger']['years']
+            rows = [{column: float.fromhex(value) if isinstance(value, str) else value
+                     for column, value in year['audit']['Projection'].items()} for year in years]
+            first = first_yielding_sale(rows)
+            prefix = len(years) if first is None else first
+            found[entry['id']] = (None if first is None else years[first]['year'], prefix, len(years) - prefix)
+            self.assertEqual(len(years), entry['engine']['years'], entry['id'])
+        self.assertEqual(found, audit.H2_PREFIX)
+        selling = sorted(name for name, (first, _, _) in found.items() if first is not None)
+        self.assertEqual((len(selling), len(found) - len(selling)), (15, 8))
+        print(f'\naudit replay: {len(selling)} cases sell with a yield and compare '
+              f'{sum(found[name][1] for name in selling)} years, leaving {sum(found[name][2] for name in selling)} '
+              f'uncompared; {len(found) - len(selling)} compare all {sum(item[1] for name, item in found.items() if name not in selling)} years')
+
+    def test_the_engine_checks_are_the_six_h2_cells_with_a_correct_value(self) -> None:
+        """other/large Z6, AC6, AF6, AV6 and edge/liquidate AC6, AF6: open in the workbook, correct in the engine."""
+        found = {(entry['id'], check['cell']): check['correct'] for entry in RECORD['cases']
+                 for check in audit.engine_checks(entry)}
+        self.assertEqual(found, {('other/large', 'Projection!Z6'): 0, ('other/large', 'Projection!AC6'): 0,
+                                 ('other/large', 'Projection!AF6'): 0, ('other/large', 'Projection!AV6'): 0,
+                                 ('edge/liquidate', 'Projection!AC6'): 0, ('edge/liquidate', 'Projection!AF6'): 0})
+        self.assertTrue(all(check['status'] == 'open' for entry in RECORD['cases'] for check in audit.engine_checks(entry)))
+        # The engine at stage S2 shows each correct value in the first plan year (row 6), without Calc.
+        for (name, cell), correct in found.items():
+            sheet, column = cell.split('!')[0], cell.split('!')[1][:-1]
+            shown = s2_record.read('households', 'audit-' + name.replace('/', '-'))['ledger']['years'][0]['audit']
+            self.assertEqual(float.fromhex(shown[sheet][column]), correct, (name, cell))
+
+    def test_an_engine_cell_away_from_its_correct_value_fails(self) -> None:
+        """The engine must show the correct value at an H2 cell; the workbook leg is not asked for it."""
+        entry = case(check(cell='Projection!AC6', v170=19250, correct=0, source='audit §6 H2'))
+        cells = {'Projection!AC6': 19250, audit.SUMMARY: 'First shortfall at age 41 (2032).'}
+        self.assertEqual(audit.judge(entry, cells, engine(cells={'Projection!AC6': 0.0})).outcome, 'reproduced')
+        result = audit.judge(entry, cells, engine(cells={'Projection!AC6': 19250.0}))
+        self.assertEqual(result.outcome, 'failed')
+        self.assertIn('engine shows 19250.0 at Projection!AC6, not the correct value 0 (H2)', result.messages)
+
+    def test_the_engine_age_h2_moved_is_the_one_the_s2_section_names(self) -> None:
+        """other/large: the engine's first shortfall comes at 37, not 36, as stage S2 names it."""
+        named = precision_moves.summary()['stages']['S2']['households']['other_values_moved']
+        self.assertIn('audit-other-large ledger.first_failure_age: 36 -> 37', named)
+        self.assertEqual(audit.H2_ENGINE_AGE, {'other/large': 37})
+
+
 class BaseCase(TestCase):
     """age/base reads the published workbook as shipped, so it runs without Calc."""
 
@@ -513,6 +572,9 @@ class BaseCase(TestCase):
         with patch.object(audit, 'SOFFICE', None):
             results = audit.run(RECORD)
         self.assertEqual(results[0], audit.Result('age/base', 'reproduced'))
+        self.assertEqual(results[0].engine_years,
+                         'engine compared 24 years before the first brokerage sale with a yield in 2051; 36 years '
+                         '(3456 values) from it are known H2 differences, not compared')
         self.assertEqual({result.messages for result in results[1:]}, {('LibreOffice Calc is not installed',)})
         self.assertEqual(audit.summary(results), 'reproduced 1 / fixed 0 / failed 0 / skipped 22')
         for required, code in (('1', 1), ('', 0)):

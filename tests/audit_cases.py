@@ -40,6 +40,25 @@ The workbook a run reads
 - A run never guesses which workbook it has: the mode comes from the command line alone.
 - A run prints which workbook it read, with its hash.
 
+The engine leg (owner ruling of 2026-12-16, reconcile to the first sale)
+
+- The workbook leg above is unchanged. The engine taxes brokerage income on what a sale
+  leaves invested (H2); the workbook's formulas do not. So ``annual.reconcile`` compares the
+  engine with the workbook under a cent only in the years before the case's first brokerage
+  sale with a nonzero yield, read from the workbook's own sale column, and counts the later
+  years as known H2 differences.
+- ``H2_PREFIX`` pins, per case, that first sale year, the years compared and the years not
+  compared. 15 cases sell with a yield; the 8 others compare every year. A run checks the
+  engine's receipt against the pin, and that compared and uncompared values add up to the
+  recorded ``values_compared``. ``test_audit_cases`` derives the pins from the v1.7.0 records.
+- An H2 check with a correct value (its source names H2: other/large Z6, AC6, AF6 and AV6,
+  edge/liquidate AC6 and AF6) stays open in the workbook, and the engine must show its correct
+  value (engine-side status ``engine_fixed``).
+- ``H2_ENGINE_AGE`` holds an engine first shortfall age that H2 moved, as the stage S2 section
+  of ``golden/precision_moves`` names it: other/large, 36 to 37.
+- What is lost: that the engine equals the workbook after a yielding sale. ``tests/reference``
+  and the VBA parity hold those years instead.
+
 Run ``PYTHONPATH=tools:tests python tests/audit_cases.py [--current workbook.xlsm] [case id ...]``.
 """
 
@@ -53,7 +72,7 @@ from argparse import ArgumentParser
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from hashlib import sha256
 from pathlib import Path
@@ -90,6 +109,18 @@ FIXED_TOLERANCE = 0.005  # a fixed check shows the corrected value to the cent
 DISTINCT = 0.01          # a corrected value must differ from v1.7.0 by more than this
 RECONCILED = 0.01        # largest allowed gap between the workbook and the Python model
 OUTCOMES = ('reproduced', 'fixed', 'failed', 'skipped')
+# Per case: the first brokerage sale with a yield (from the workbook's sale column), the years
+# the engine leg compares before it and the years after it, counted as known H2 differences.
+H2_PREFIX: dict[str, tuple[int | None, int, int]] = {
+    'age/base': (2051, 24, 36), 'age/45': (2036, 9, 51), 'age/65': (2056, 29, 31), 'age/67': (2058, 31, 29),
+    'age/all': (2027, 0, 60), 'age/excess': (2027, 0, 60), 'age/rmd': (2051, 24, 36), 'age/early': (2036, 9, 51),
+    'age/cpi': (2042, 15, 45), 'edge/oregon': (None, 5, 0), 'edge/pay': (2027, 0, 60), 'edge/senior': (None, 5, 0),
+    'edge/liquidate': (2027, 0, 60), 'other/oregon': (None, 5, 0), 'other/large': (2027, 0, 60),
+    'other/health': (2051, 24, 36), 'claim/claim45': (2036, 9, 51), 'claim/employed62': (2032, 5, 29),
+    'cohort/default75': (None, 8, 0), 'cohort/cohort73': (None, 8, 0), 'control/smaller': (None, 5, 0),
+    'control/nonqualified': (None, 60, 0), 'control/medicare': (None, 5, 0)}
+# An engine first shortfall age that H2 moved, named in the stage S2 section of golden/precision_moves.
+H2_ENGINE_AGE: dict[str, int | None] = {'other/large': 37}
 
 Value = float | int | str | None
 Case = Mapping[str, Any]
@@ -98,11 +129,15 @@ Check = Mapping[str, Any]
 
 @dataclass(frozen=True)
 class Result:
-    """What one case showed: its outcome and every message that explains it."""
+    """What one case showed: its outcome, every message that explains it, and the years its engine leg compared.
+
+    ``engine_years`` is printed with the outcome; it is not part of what makes two results equal.
+    """
 
     case: str
     outcome: str
     messages: tuple[str, ...] = ()
+    engine_years: str = field(default='', compare=False)
 
 
 def load(path: Path = RECORD) -> dict[str, Any]:
@@ -262,6 +297,22 @@ def stated_age(line: object) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def engine_checks(case: Case) -> list[Check]:
+    """Return a case's H2 checks with a correct value: the engine must show it while the workbook check stays open."""
+    return [check for check in case['checks'] if check.get('correct_basis') in NUMBERED
+            and 'H2' in str(check.get('source'))]
+
+
+def compared_years(engine: Mapping[str, Any]) -> str:
+    """Say which years the engine leg compared and which it counted as known H2 differences."""
+    first = engine.get('first_yielding_sale_year')
+    if first is None:
+        return f'engine compared all {engine["years"]} years: no brokerage sale with a yield'
+    return (f'engine compared {engine["years_reconciled"]} years before the first brokerage sale with a yield in {first}; '
+            f'{engine["known_h2_years"]} years ({engine["known_h2_values"]} values) from it are known H2 differences, '
+            f'not compared')
+
+
 def judge(case: Case, cells: Mapping[str, Value], engine: Mapping[str, Any], *, baseline: bool = False) -> Result:
     """Compare what one case showed with its record; on the baseline nothing counts as fixed."""
     messages: list[str] = []
@@ -271,7 +322,7 @@ def judge(case: Case, cells: Mapping[str, Value], engine: Mapping[str, Any], *, 
         kinds.append(kind)
         if message:
             messages.append(message)
-    recorded = case['engine']
+    recorded = {**case['engine'], 'first_failure_age': H2_ENGINE_AGE.get(case['id'], case['engine']['first_failure_age'])}
     summary = next(check for check in case['checks'] if check['cell'] == SUMMARY)
     if baseline:
         summary = {**summary, 'status': 'open'}
@@ -284,15 +335,29 @@ def judge(case: Case, cells: Mapping[str, Value], engine: Mapping[str, Any], *, 
         text = f'{text}, recorded {recorded["first_failure_age"]!r}'
         messages.append(text if summary['status'] == 'open' else f'{text} (allowed: {SUMMARY} is fixed)')
         kinds.append('moved' if summary['status'] == 'open' else 'fixed')
-    for key in ('years', 'values_compared'):
-        if engine[key] != recorded[key]:
+    if engine['years'] != recorded['years']:
+        kinds.append('moved')
+        messages.append(f'engine years is {engine["years"]}, recorded {recorded["years"]}')
+    if engine['values_compared'] + engine['known_h2_values'] != recorded['values_compared']:
+        kinds.append('moved')
+        messages.append(f'engine values_compared is {engine["values_compared"]} with {engine["known_h2_values"]} known '
+                        f'H2 differences, recorded {recorded["values_compared"]}')
+    found = (engine['first_yielding_sale_year'], engine['years_reconciled'], engine['known_h2_years'])
+    if found != H2_PREFIX[case['id']]:
+        kinds.append('moved')
+        messages.append(f'engine first yielding sale, compared and uncompared years are {found}, '
+                        f'pinned {H2_PREFIX[case["id"]]}')
+    for check in engine_checks(case):
+        shown = engine.get('cells', {}).get(check['cell'])
+        if not _same(shown, check['correct'], FIXED_TOLERANCE):
             kinds.append('moved')
-            messages.append(f'engine {key} is {engine[key]}, recorded {recorded[key]}')
+            messages.append(f'engine shows {shown!r} at {check["cell"]}, not the correct value {check["correct"]!r} (H2)')
     if not engine['max_difference'] < RECONCILED:
         kinds.append('moved')
         messages.append(f'engine differs from the workbook by {engine["max_difference"]}')
     failed = any(kind not in ('reproduced', 'fixed') for kind in kinds)
-    return Result(case['id'], 'failed' if failed else 'fixed' if 'fixed' in kinds else 'reproduced', tuple(messages))
+    return Result(case['id'], 'failed' if failed else 'fixed' if 'fixed' in kinds else 'reproduced', tuple(messages),
+                  compared_years(engine))
 
 
 def identify(record: Mapping[str, Any], workbook: Path = WORKBOOK, *, current: bool = False) -> tuple[str, str]:
@@ -338,11 +403,23 @@ def read_cells(file: Path, cells: Iterable[str]) -> dict[str, Value]:
         return {cell: book[cell.split('!')[0]][cell.split('!')[1]].value for cell in cells}
 
 
-def engine_receipt(file: Path) -> dict[str, Any]:
-    """Run the Python annual model on a calculated workbook and reconcile it with the sheets."""
+def engine_receipt(file: Path, cells: Iterable[str] = ()) -> dict[str, Any]:
+    """Run the Python annual model on a calculated workbook, reconcile it with the sheets and read the named engine cells.
+
+    Each named cell (``Sheet!ColumnRow``) is the engine's audited amount of the plan year saved
+    in that row.
+    """
     model = NativeAnnualModel(load_state_runtime_scenario(file))
     plan = model.run(model.baseline_returns, audit=True)
-    return {'first_failure_age': plan.first_failure_age, **reconcile(model, plan)}
+    rows = {source.row: position for position, source in enumerate(model.scenario.years)}
+    shown: dict[str, Value] = {}
+    for cell in cells:
+        sheet, address = cell.split('!')
+        found = re.fullmatch(r'([A-Z]+)(\d+)', address)
+        if found is None:
+            raise ValueError(f'{cell} is not a cell of a plan year.')
+        shown[cell] = plan.years[rows[int(found.group(2))]].audit[sheet][found.group(1)]
+    return {'first_failure_age': plan.first_failure_age, **reconcile(model, plan), 'cells': shown}
 
 
 def run_case(case: Case, clean: Path, work: Path, workbook: Path = WORKBOOK, *, baseline: bool = False) -> Result:
@@ -350,7 +427,8 @@ def run_case(case: Case, clean: Path, work: Path, workbook: Path = WORKBOOK, *, 
     try:
         file = calculate(case, clean, work) if case['recalculate'] else workbook
         cells = read_cells(file, [check['cell'] for check in case['checks']])
-        return judge(case, cells, engine_receipt(file), baseline=baseline)
+        return judge(case, cells, engine_receipt(file, [check['cell'] for check in engine_checks(case)]),
+                     baseline=baseline)
     except Exception as error:  # noqa: BLE001 - every failure is reported against its case
         return Result(case['id'], 'failed', (f'{type(error).__name__}: {error}',))
 
@@ -413,7 +491,8 @@ def main(arguments: list[str]) -> int:
     print(describe(record, **chosen), flush=True)
     results = run(record, arguments or None, workers=int(os.environ.get(WORKERS, '1')), **chosen)
     for result in results:
-        print(f'{result.outcome} {result.case}', *result.messages, sep='\n  ', flush=True)
+        print(f'{result.outcome} {result.case}', *result.messages, *([result.engine_years] if result.engine_years else []),
+              sep='\n  ', flush=True)
     print(summary(results))
     # An unselected case is counted as skipped but is not a failure; a selected one skips only for lack of Calc.
     skipped = os.environ.get(REQUIRE_CALC) == '1' and any(
