@@ -1,0 +1,44 @@
+{
+ "schema": 1,
+ "baseline": "v1.7.0",
+ "engine_commit": "53edae576cf8625d7a477954cf964b4163e08a58",
+ "tools_tree": "ab9ea2901a7259e3951a1da70fda316e0b7cb0e3",
+ "plans": [
+  {
+   "plan": "older-joint-survivor",
+   "sha256": "14e5607200241cc8a6ca606e578f2289c75aea1941fd8fdc9dc38dc4151e0536",
+   "input_digest": "3fdce49b2605254bb24d4957f763a1f961fbc3ffcdacd2b3e6408e29d8b1da07",
+   "years": 10,
+   "fact_cells": 339,
+   "scenario_cells": 821,
+   "recomputed_identical": 89,
+   "recomputed_different": 81,
+   "ledger_numbers": 1013,
+   "funding_numbers": 330
+  },
+  {
+   "plan": "older-joint-both-living",
+   "sha256": "c5c5788c6e4c6496f4565fa6f5e3291b3b7db2dc9cb8937ce65f226bec04765b",
+   "input_digest": "d5bac382719e37791d3a63ef662b25f1735bfb30e1da36b18008817c90e6af59",
+   "years": 8,
+   "fact_cells": 275,
+   "scenario_cells": 821,
+   "recomputed_identical": 91,
+   "recomputed_different": 69,
+   "ledger_numbers": 811,
+   "funding_numbers": 264
+  },
+  {
+   "plan": "older-single-profile",
+   "sha256": "978d1da5905f473633726b8fd9c1794e0504a274df17adfb2bd1c8f58aad3351",
+   "input_digest": "21c62ff71e5c74fc73bd633ca0ca88dc818bbf9254d45170ef626acb9eebc2a3",
+   "years": 8,
+   "fact_cells": 275,
+   "scenario_cells": 822,
+   "recomputed_identical": 60,
+   "recomputed_different": 71,
+   "ledger_numbers": 811,
+   "funding_numbers": 264
+  }
+ ]
+}

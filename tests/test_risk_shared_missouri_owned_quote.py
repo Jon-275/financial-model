@@ -7,6 +7,7 @@ from unittest import TestCase
 from filing_profile import PROFILE_ROW
 from payroll_policy import PayrollEarnerRequest, quote_payroll_return
 from published_tax import FEDERAL_ORDINARY_RATES_2027
+from risk_engine.facts import plan_facts, scenario_inputs
 from risk_engine.funding import FundingInputs, solve_funding
 from risk_engine.missouri_editable_tax import MISSOURI_OWNER_PREVIEW, MissouriAtParFacts
 from risk_engine.missouri_owner_handoff import MissouriIncomeByOwner
@@ -35,26 +36,23 @@ class SharedMissouriOwnedQuoteTests(TestCase):
     def setUpClass(cls) -> None:
         """Use dated published federal cells and only the agreed Missouri forecast year."""
         source = scenario()
-        first = source.years[0]
+        # One retired year: 60,000 of other income and 63,000 of living costs.
         cls.source = replace(
             source,
             state_policy=MISSOURI_OWNER_PREVIEW, brokerage_ownership=BROKERAGE, missouri_at_par=FACTS,
-            opening_projection=source.opening_projection | {'BC': 12004.01, 'BD': 12004.01},
-            inputs=source.inputs | {25: 12004.01, 51: 12004.01, 52: 60_000, 86: 1, 53: 63},
-            years=(replace(first, projection=first.projection | {'O': 60_000, 'AW': 63_000}),),
+            inputs=source.inputs | {25: 12004.01, 37: 63_000, 51: 12004.01, 52: 60_000, 86: 1, 53: 63},
         )
 
     def test_federal_bracket_source_does_not_admit_missouri_payroll(self) -> None:
         """Reject a payroll quote for the state whose annual plan is active."""
-        first = self.source.years[0]
-        working = replace(first, projection=first.projection | {'E': 'Working', 'AY': 0})
-        source = replace(self.source, years=(working,))
+        # Retiring at 64 makes the one plan year, at 63, a working year.
+        source = replace(self.source, inputs=self.source.inputs | {10: 64, 12: 0})
         quote = quote_payroll_return(
-            first.year, 'MFJ', PayrollEarnerRequest(gross_cash_wages_cents=0, age_at_year_end=63),
+            FACTS.year, 'MFJ', PayrollEarnerRequest(gross_cash_wages_cents=0, age_at_year_end=63),
             spouse=PayrollEarnerRequest(gross_cash_wages_cents=0, age_at_year_end=61),
         )
         with self.assertRaisesRegex(ValueError, 'reviewed state'):
-            NativeAnnualModel(source, confirmed_payroll={first.year: quote})
+            NativeAnnualModel(source, confirmed_payroll={FACTS.year: quote})
 
     def test_state_bill_moves_the_funded_cent_across_an_owner_exhaustion(self) -> None:
         """Reconcile a nonzero state quote, exact owner draws and annual settlement."""
@@ -112,13 +110,11 @@ class SharedMissouriOwnedQuoteTests(TestCase):
 
     def single(self, ordinary: float, spending: float) -> Scenario:
         """Keep a single dated owner and at-cost opening brokerage in the shared plan."""
-        first = self.source.years[0]
         facts = replace(FACTS, owners=(replace(INCOME[0], federal_ordinary_before_social_security=ordinary),))
         return replace(
             self.source, missouri_at_par=facts, brokerage_ownership=BrokerageOwnership((BROKERAGE.accounts[0],), 1, 1),
-            opening_projection=self.source.opening_projection | {'BC': 6004.005, 'BD': 6004.005},
-            inputs=self.source.inputs | {9: 0, 25: 6004.005, 51: 6004.005, 52: ordinary, PROFILE_ROW: 'Single'},
-            years=(replace(first, projection=first.projection | {'D': 0, 'F': 'Single', 'O': ordinary, 'AW': spending}),),
+            inputs=self.source.inputs | {9: 0, 25: 6004.005, 37: spending, 51: 6004.005, 52: ordinary,
+                                         PROFILE_ROW: 'Single'},
         )
 
     def test_a_whole_cent_tax_bill_cannot_move_the_first_funded_cent(self) -> None:
@@ -137,7 +133,8 @@ class SharedMissouriOwnedQuoteTests(TestCase):
         ):
             with self.subTest(ordinary=ordinary):
                 source = self.single(ordinary, ordinary)
-                model = NativeAnnualModel(source)
+                # A saved cell keeps 15 digits and these incomes need all 17, so the facts are left unrounded.
+                model = NativeAnnualModel(source, facts=plan_facts(scenario_inputs(source), as_saved=False))
                 actual = source.missouri_at_par.quote(model.periods[0].year_tax, TaxInputs(ordinary))
                 self.assertGreater(actual.state_taxable, limit)
                 self.assertEqual((actual.state_taxable, actual.state_due), (D(taxable), D(tax)))
@@ -168,13 +165,13 @@ class SharedMissouriOwnedQuoteTests(TestCase):
         with self.assertRaisesRegex(ValueError, 'confirmed Missouri'):
             NativeAnnualModel(replace(self.source, missouri_at_par=None))
         with self.assertRaisesRegex(ValueError, 'Missouri.*year'):
-            NativeAnnualModel(replace(self.source, years=scenario().years))
+            NativeAnnualModel(replace(self.source, inputs=self.source.inputs | {53: 64}))
         wrong_owner = replace(INCOME[0], federal_ordinary_before_social_security=44_999.99)
         facts = replace(FACTS, owners=(wrong_owner, INCOME[1]))
         with self.assertRaisesRegex(ValueError, 'owner.*ordinary income'):
             NativeAnnualModel(replace(self.source, missouri_at_par=facts)).run(ZERO)
         taxable = replace(BROKERAGE, accounts=(BrokerageAmounts(OWNER_VALUE, OWNER_VALUE - 1), BROKERAGE.accounts[1]))
         losing_scope = replace(self.source, brokerage_ownership=taxable,
-                               opening_projection=self.source.opening_projection | {'BD': 12003.01})
+                               inputs=self.source.inputs | {51: 12003.01})
         with self.assertRaisesRegex(ValueError, 'brokerage.*at cost'):
             NativeAnnualModel(losing_scope).run(ZERO)

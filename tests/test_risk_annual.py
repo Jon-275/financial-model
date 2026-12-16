@@ -7,6 +7,7 @@ import unittest
 
 from fresh_risk_fixture import fresh_risk_workbook
 from risk_engine.annual import AnnualModel, PathResult, YearResult, reconcile
+from risk_engine.facts import plan_facts, scenario_inputs
 from risk_engine.native_annual import NativeAnnualModel, price_path
 from risk_engine.paths import Guardrail, ReturnModel, RiskInputs, TrialOutcome
 from risk_engine.report import _allocations, _representative_trials, _result, run_analysis
@@ -113,10 +114,11 @@ class AnnualRiskTests(unittest.TestCase):
         """A separate return or malformed status has no supported pricing regime."""
         for status in ('MFS', 'HOH', 'QSS', 'single', '', True, None):
             with self.subTest(status=status):
-                first, *rest = self.scenario.years
-                scenario = replace(self.scenario, years=(replace(first, projection={**first.projection, 'F': status}), *rest))
+                # A plan's own facts always hold Single or MFJ, so the status is put in the first year's facts.
+                plan = plan_facts(scenario_inputs(self.scenario))
+                first, *rest = plan.years
                 with self.assertRaisesRegex(ValueError, 'Filing status'):
-                    AnnualModel(scenario)
+                    AnnualModel(self.scenario, facts=replace(plan, years=(replace(first, filing_status=status), *rest)))
 
     def test_hsa_export_uses_the_simulated_rate_in_both_stages(self):
         working_rate, retirement_rate = HSA_RETURN_ROWS

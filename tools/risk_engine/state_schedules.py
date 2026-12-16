@@ -1,0 +1,393 @@
+"""State income tax as schedules: California, Kansas, Oregon and Missouri.
+
+Each state's draw-dependent rules are data: a ``Schedule`` for every chart, tier table and
+cutoff, built from the same law values the existing state quote reads, and a named switch
+for every ``max`` or ``min``. ``STATE_RULES`` lists every rule name with its measure, its kind
+(``'K'`` continuous, ``'J'`` jump) and, for a jump, the side that owns the knot value.
+``RULE_SOURCES`` gives the lines of the existing engine each rule restates.
+
+One composition a state serves two readers. ``state_value`` prices the plain tax at one
+point from the schedules alone; ``state_local`` runs the same composition through the
+schedule primitives, so the tax comes back as a local value and each rule change ahead is
+noted in the trace. ``EXCEPTIONS`` names what the schedules do not express.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from math import ceil, floor
+
+from state_policy import CALIFORNIA_POLICY_V1, KANSAS_SHARED_POLICY, MISSOURI_POLICY, OREGON_SHARED_POLICY
+
+from . import oregon_shared_quote as oregon
+from . import schedule
+from .kansas_tax import KANSAS_JOINT_AMOUNTS, KANSAS_LOWER_RATE, KANSAS_SINGLE_AMOUNTS, KANSAS_UPPER_RATE
+from .missouri_shared_quote import _BASES, _BOUNDS, _RATES
+from .missouri_tax import (
+    _FEDERAL_DEDUCTION_BOUNDS, _FEDERAL_DEDUCTION_RATES, _PRIVATE_PENSION_CAP, _PRIVATE_PENSION_COMBINED_LIMIT,
+    _PRIVATE_PENSION_SINGLE_LIMIT, _federal_deduction_parameters,
+)
+from .oregon_indexed_forecast import _SINGLE_LOWER, _SINGLE_MIDDLE, _SINGLE_TOP
+from .quote import QuoteFacts
+from .schedule import Local, NeedsReview, Rule, Schedule, Trace
+from .shared_state_quote import SharedStateQuote
+from .state_quote import CaliforniaQuote, KansasQuote, NoStateIncomeTax
+from .tax import KansasTaxInputs, TaxInputs, YearTax
+from .tax_charts import _Brackets
+
+SHARE = 'mo_owner_share'   # the primary owner's Missouri AGI over the household's; not a quote measure
+
+# name, area, measure, kind, owner of the knot value, lines of the existing engine
+_TABLE: tuple[tuple[str, str, str, str, str, str], ...] = (
+    ('CaliforniaLossLimit', 'California', 'realized_gain', 'K', '', 'state_quote.py:228'),
+    ('CaliforniaDeduction', 'California', 'state_agi', 'K', '', 'state_quote.py:230'),
+    ('CaliforniaChart', 'California', 'state_taxable', 'K', '', 'state_quote.py:243'),
+    ('CaliforniaSurcharge', 'California', 'state_taxable', 'K', '', 'state_quote.py:243'),
+    ('CaliforniaCreditFloor', 'California', 'state_taxable', 'K', '', 'state_quote.py:245'),
+    ('CaliforniaExemptionSteps', 'California', 'federal_agi', 'J', 'right',
+     'state_quote.py:238-239; california_exemption.py:70-90'),
+    ('CaliforniaPhaseOutStart', 'California', 'federal_agi', 'K', '', 'state_quote.py:233'),
+    ('CaliforniaPhaseOutEnd', 'California', 'federal_agi', 'K', '', 'state_quote.py:234'),
+    ('KansasChart', 'Kansas', 'state_agi', 'K', '', 'kansas_tax.py:158-171'),
+    ('OregonCapTier', 'Oregon', 'federal_agi', 'J', 'right', 'oregon_shared_quote.py:89'),
+    ('OregonEligibleTaxFloor', 'Oregon', 'eligible_federal_tax', 'K', '', 'oregon_shared_quote.py:91'),
+    ('OregonSubtractionCap', 'Oregon', 'eligible_federal_tax', 'K', '', 'oregon_shared_quote.py:91'),
+    ('OregonTaxableFloor', 'Oregon', 'state_agi', 'K', '', 'oregon_shared_quote.py:93'),
+    ('OregonChart', 'Oregon', 'state_taxable', 'K', '', 'oregon_shared_quote.py:94'),
+    ('OregonExemptionCutoff', 'Oregon', 'federal_agi', 'J', 'left', 'oregon_shared_quote.py:96'),
+    ('OregonCreditFloor', 'Oregon', 'state_taxable', 'K', '', 'oregon_shared_quote.py:97'),
+    ('MissouriOwnerAgiFloor', 'Missouri', 'federal_agi', 'K', '', 'missouri_tax.py:88-93'),
+    ('MissouriOwnerAgiCap', 'Missouri', 'federal_agi', 'K', '', 'missouri_tax.py:88-93'),
+    ('MissouriGainSubtraction', 'Missouri', 'federal_capital', 'K', '', 'missouri_tax.py:204-209'),
+    ('MissouriPensionCap', 'Missouri', 'traditional_draw', 'K', '', 'missouri_tax.py:213-218'),
+    ('MissouriPensionPhaseOut', 'Missouri', 'state_agi', 'K', '', 'missouri_tax.py:213-218'),
+    ('MissouriPensionFloor', 'Missouri', 'state_agi', 'K', '', 'missouri_tax.py:213-218'),
+    ('MissouriEligibleTaxFloor', 'Missouri', 'eligible_federal_tax', 'K', '', 'missouri_shared_quote.py:102'),
+    ('MissouriFederalDeductionTier', 'Missouri', 'state_agi', 'J', 'left', 'missouri_tax.py:147'),
+    ('MissouriFederalDeductionCap', 'Missouri', 'eligible_federal_tax', 'K', '', 'missouri_tax.py:151'),
+    ('MissouriTaxableFloor', 'Missouri', 'state_agi', 'K', '', 'missouri_tax.py:223'),
+    ('MissouriOwnerShare', 'Missouri', SHARE, 'J', 'right', 'missouri_tax.py:123'),
+    ('MissouriChartPrimary', 'Missouri', 'mo_owner_taxable_1', 'J', 'left', 'missouri_shared_quote.py:70'),
+    ('MissouriChartSpouse', 'Missouri', 'mo_owner_taxable_2', 'J', 'left', 'missouri_shared_quote.py:70'),
+)
+STATE_RULES: tuple[Rule, ...] = tuple(Rule(*row[:5]) for row in _TABLE)
+RULE_SOURCES: Mapping[str, str] = {row[0]: row[5] for row in _TABLE}
+
+# What the schedules do not express, or express with a stated limit: name, then treatment.
+EXCEPTIONS: tuple[tuple[str, str], ...] = (
+    ('Missouri at-par quote',
+     'Not expressed. A Decimal quote fixed over the whole range (funding.py:183-188). state_local raises '
+     'NeedsReview.'),
+    ('Unlisted state quote',
+     'Not expressed. A state quote other than the four kinds tax.py:501-523 builds raises NeedsReview, '
+     'naming the kind.'),
+    ('California steps off whole dollars',
+     'Not expressed. A forecast credit whose threshold or interval is not a whole dollar, or whose reduction '
+     'is negative, raises NeedsReview: its steps would not sit at threshold + k x interval + 0.50.'),
+    ('California dated credit with dependents',
+     'Expressed. The steps are evenly spaced, so period is set, but the step height changes where the '
+     'adult credit is used up: it is not one arithmetic progression.'),
+    ('Missouri owner share at an exact tie',
+     'Expressed. The engine rounds the share from the decimal text of the owner amounts; the schedule '
+     'compares the binary ratio with (2n + 1) / 200. The two can differ only within one unit in the last '
+     'place of a knot.'),
+    ('Missouri chart floors in scaled years',
+     'Expressed. The engine compares taxable income / scale with whole-dollar floors; the schedule compares '
+     'taxable income with floor x scale. The two can differ only within one unit in the last place of a knot.'),
+)
+
+
+def _const(value: float) -> Local:
+    """Return a local value that does not move with the draw."""
+    return (float(value), 0.0, 0.0)
+
+
+@dataclass(frozen=True, slots=True)
+class _Ops:
+    """The arithmetic one composition runs on.
+
+    With a trace it is the schedule primitives, which carry slope and curvature and note each
+    rule change. Without one it is the plain value at a single point: only the first part of
+    each local value is read, and a schedule is read with ``Schedule.value_at``.
+    """
+
+    tr: Trace | None
+
+    def add(self, a: Local, b: Local) -> Local:
+        """Return ``a + b``."""
+        return schedule.add(a, b) if self.tr is not None else _const(a[0] + b[0])
+
+    def sub(self, a: Local, b: Local) -> Local:
+        """Return ``a - b``."""
+        return schedule.sub(a, b) if self.tr is not None else _const(a[0] - b[0])
+
+    def scale(self, k: float, a: Local) -> Local:
+        """Return ``k * a``."""
+        return schedule.scale(k, a) if self.tr is not None else _const(k * a[0])
+
+    def mul(self, a: Local, b: Local) -> Local:
+        """Return ``a * b``."""
+        return schedule.mul(a, b) if self.tr is not None else _const(a[0] * b[0])
+
+    def max2(self, rule: str, a: Local, b: Local) -> Local:
+        """Return the larger of two values under a named switch."""
+        return schedule.max2(self.tr, rule, a, b) if self.tr is not None else _const(max(a[0], b[0]))
+
+    def min2(self, rule: str, a: Local, b: Local) -> Local:
+        """Return the smaller of two values under a named switch."""
+        return schedule.min2(self.tr, rule, a, b) if self.tr is not None else _const(min(a[0], b[0]))
+
+    def lookup(self, sch: Schedule, x: Local) -> Local:
+        """Return a schedule's value on a measure."""
+        return schedule.lookup(self.tr, sch, x) if self.tr is not None else _const(sch.value_at(x[0]))
+
+    def ratio_lookup(self, sch: Schedule, num: Local, den: Local) -> Local:
+        """Return a schedule's value on ``num / den``; a zero denominator reads the schedule at zero."""
+        if self.tr is not None and den != (0.0, 0.0, 0.0):
+            return schedule.ratio_lookup(self.tr, sch, num, den)
+        return _const(sch.value_at(num[0] / den[0] if den[0] else 0.0))
+
+
+def _need(measures: Mapping[str, Local], name: str) -> Local:
+    """Return a measure the federal steps filled, or say which one is missing."""
+    if name not in measures:
+        raise NeedsReview(f'The state tax needs the measure {name}, which was not supplied.')
+    return measures[name]
+
+
+def _chart(rule: str, measure: str, brackets: _Brackets) -> Schedule:
+    """Return a cumulative bracket chart as a schedule; the band above a floor owns the floor."""
+    pieces = tuple((base - low * rate, rate)
+                   for low, rate, base in zip(brackets.floors, brackets.rates, brackets.bases, strict=True))
+    return Schedule(rule, measure, brackets.floors[1:], pieces, ('right',) * (len(pieces) - 1))
+
+
+def california_schedules(state: CaliforniaQuote) -> tuple[Schedule, ...]:
+    """Return California's chart and, unless the credit phases out continuously, its credit staircase.
+
+    The staircase is on federal AGI. Step ``k`` starts at the threshold plus ``k`` intervals
+    plus 0.50 dollars, because AGI is rounded half up to a dollar first, and the higher step
+    owns that amount. ``period`` gives the first knot, the interval and the number of steps.
+    """
+    chart = _chart('CaliforniaChart', 'state_taxable', state.brackets)
+    policy = state.exemption
+    if policy is not None:
+        first, interval, count = float(policy.threshold), float(policy.interval), len(policy.agi_cutoffs())
+        groups = tuple(policy.credit(policy.threshold + step * policy.interval) for step in range(count + 1))
+        values = tuple(float(adult + dependent) for adult, dependent in groups)
+    elif state.policy == CALIFORNIA_POLICY_V1:
+        return (chart,)
+    else:
+        first, interval, reduction = state.credit_threshold, state.credit_step, state.credit_reduction
+        if first != floor(first) or interval != floor(interval) or interval <= 0 or reduction < 0:
+            raise NeedsReview('CaliforniaExemptionSteps: the credit steps need a whole-dollar threshold and '
+                              'interval and a reduction that is not negative.')
+        count = ceil(state.credit / reduction) if reduction > 0 and state.credit > 0 else 0
+        values = tuple(state.credit_count * max(0.0, state.credit - reduction * step) for step in range(count + 1))
+    knots = tuple(first + step * interval + 0.5 for step in range(count))
+    steps = Schedule('CaliforniaExemptionSteps', 'federal_agi', knots, tuple((value, 0.0) for value in values),
+                     ('right',) * count, period=(first + 0.5, interval, count) if count else None)
+    return chart, steps
+
+
+def kansas_schedules(joint: bool, primary_age: int, spouse_age: int | None) -> tuple[Schedule, ...]:
+    """Return the Kansas chart on Kansas AGI: zero up to the deduction and exemption, then two rates."""
+    amounts = KANSAS_JOINT_AMOUNTS if joint else KANSAS_SINGLE_AMOUNTS
+    aged = int(primary_age >= 65) + int(joint and spouse_age is not None and spouse_age >= 65)
+    start = float(amounts.standard_deduction + amounts.age_addition * aged + amounts.personal_exemption)
+    band = start + amounts.lower_band_limit
+    pieces = ((0.0, 0.0), (-start * KANSAS_LOWER_RATE, KANSAS_LOWER_RATE),
+              (amounts.lower_band_limit * KANSAS_LOWER_RATE - band * KANSAS_UPPER_RATE, KANSAS_UPPER_RATE))
+    return (Schedule('KansasChart', 'state_agi', (start, band), pieces, ('left', 'left')),)
+
+
+def _oregon_deduction(state: SharedStateQuote) -> float:
+    """Return Oregon's standard deduction for the year, with the age additions (lines 86-88)."""
+    aged = int(state.primary_age >= oregon.AGE) + int(state.joint and state.spouse_age >= oregon.AGE)
+    if state.joint:
+        return oregon._floor(oregon.JOINT_DEDUCTION * state.tax_index, 5) + oregon.JOINT_AGE_ADDITION * aged
+    return oregon._floor(oregon.SINGLE_DEDUCTION * state.tax_index, 5) + oregon.SINGLE_AGE_ADDITION * aged
+
+
+def oregon_schedules(state: SharedStateQuote) -> tuple[Schedule, Schedule, Schedule]:
+    """Return Oregon's subtraction cap by AGI tier, its chart, and its exemption credit by AGI.
+
+    A tier starts at its whole-dollar limit, which the higher tier owns. The credit ends
+    above its limit, which the lower side owns. Limits double on a joint return.
+    """
+    index, filers = state.tax_index, 2 if state.joint else 1
+    breaks_scale = max(1.0, index * oregon.BRACKET_FACTOR)
+    lower = min(oregon._floor(_SINGLE_LOWER * breaks_scale, 50), _SINGLE_TOP) * filers
+    middle = min(oregon._floor(_SINGLE_MIDDLE * breaks_scale, 50), _SINGLE_TOP) * filers
+    chart = _chart('OregonChart', 'state_taxable', _Brackets.from_slopes(
+        (0.0, float(lower), float(middle), float(_SINGLE_TOP * filers)), (oregon.LOWER_RATE, *oregon.STEPS)))
+    caps = tuple((float(oregon._floor(step * oregon.CAP_FACTOR * index, 50)), 0.0) for step in oregon.CAP_STEPS)
+    tiers = Schedule('OregonCapTier', 'federal_agi', tuple(float(limit * filers) for limit in oregon.CAP_TIERS),
+                     caps, ('right',) * len(oregon.CAP_TIERS))
+    credit = float(floor(oregon.EXEMPTION_CREDIT * index + .5) * filers)
+    cutoff = Schedule('OregonExemptionCutoff', 'federal_agi', (float(oregon.EXEMPTION_LIMIT * filers),),
+                      ((credit, 0.0), (0.0, 0.0)), ('left',))
+    return tiers, chart, cutoff
+
+
+def missouri_schedules(state: SharedStateQuote) -> tuple[Schedule, Schedule, Schedule, Schedule]:
+    """Return Missouri's deduction rate by AGI tier, the owner share, and each owner's chart.
+
+    The share schedule gives the primary owner's whole percent from the ratio of the owners'
+    amounts: percent ``n`` ends at ``n + 0.5`` percent, which the higher percent owns. The
+    chart's bases are rounded dollars, so the tax jumps at each floor; the lower band owns it.
+    """
+    tiers = Schedule('MissouriFederalDeductionTier', 'state_agi', tuple(float(b) for b in _FEDERAL_DEDUCTION_BOUNDS),
+                     tuple((rate, 0.0) for rate in _FEDERAL_DEDUCTION_RATES), ('left',) * len(_FEDERAL_DEDUCTION_BOUNDS))
+    share = Schedule('MissouriOwnerShare', SHARE, tuple((2 * percent + 1) / 200 for percent in range(100)),
+                     tuple((float(percent), 0.0) for percent in range(101)), ('right',) * 100)
+    scale = state.tax_index / (1 + state.inflation)
+    pieces = tuple((scale * (base - rate * low), rate)
+                   for base, rate, low in zip(_BASES, _RATES, (0, *_BOUNDS), strict=True))
+    knots = tuple(bound * scale for bound in _BOUNDS)
+    primary, spouse = (Schedule(rule, measure, knots, pieces, ('left',) * len(knots))
+                       for rule, measure in (('MissouriChartPrimary', 'mo_owner_taxable_1'),
+                                             ('MissouriChartSpouse', 'mo_owner_taxable_2')))
+    return tiers, share, primary, spouse
+
+
+def year_schedules(tax: YearTax) -> tuple[Schedule, ...]:
+    """Return every schedule the year's state tax reads; none for a state with no income tax."""
+    state = tax.state
+    if isinstance(state, NoStateIncomeTax):
+        return ()
+    if isinstance(state, CaliforniaQuote):
+        return california_schedules(state)
+    if isinstance(state, KansasQuote):
+        return kansas_schedules(state.filing_status == 'MFJ', state.primary_age, state.spouse_age)
+    if isinstance(state, SharedStateQuote):
+        if state.policy == KANSAS_SHARED_POLICY:
+            return kansas_schedules(state.joint, state.primary_age, state.spouse_age)
+        if state.policy == OREGON_SHARED_POLICY:
+            return oregon_schedules(state)
+        if state.policy == MISSOURI_POLICY:
+            return missouri_schedules(state)
+    raise NeedsReview(f'No schedule describes the state quote {type(state).__name__}.')
+
+
+def _california(ops: _Ops, state: CaliforniaQuote, tax: YearTax, income: TaxInputs,
+                measures: Mapping[str, Local]) -> Local:
+    """Price California (state_quote.py:228-245): its own loss limit, chart, surcharge and credit."""
+    zero, schedules = _const(0.0), california_schedules(state)
+    federal_agi = _need(measures, 'federal_agi')
+    capital = ops.max2('CaliforniaLossLimit', _const(-tax.loss_limit),
+                       ops.sub(_need(measures, 'realized_gain'), _const(income.opening_ca_loss)))
+    fixed = (income.ordinary_income + income.investment_interest + income.hsa_contribution
+             + income.qualified_dividends - state.deduction)
+    moving = ops.add(ops.add(_need(measures, 'traditional_draw'), _need(measures, 'conversion')), capital)
+    taxable = ops.max2('CaliforniaDeduction', zero, ops.add(moving, _const(fixed)))
+    surcharge = ops.max2('CaliforniaSurcharge', zero, ops.sub(taxable, _const(state.surtax_threshold)))
+    before = ops.add(ops.lookup(schedules[0], taxable), ops.scale(state.surtax_rate, surcharge))
+    if len(schedules) == 2:
+        credit = ops.lookup(schedules[1], federal_agi)
+    else:
+        excess = ops.max2('CaliforniaPhaseOutStart', zero, ops.sub(federal_agi, _const(state.credit_threshold)))
+        credit = ops.max2('CaliforniaPhaseOutEnd', zero, ops.sub(
+            _const(state.credit_count * state.credit),
+            ops.scale(state.credit_count * state.credit_reduction / state.credit_step, excess)))
+    return ops.max2('CaliforniaCreditFloor', zero, ops.sub(before, credit))
+
+
+def _kansas(ops: _Ops, chart: Schedule, income: TaxInputs, measures: Mapping[str, Local]) -> Local:
+    """Price Kansas (kansas_tax.py:158-171): federal AGI less taxable Social Security, on one chart."""
+    shift = (income.federal_exempt_non_kansas_municipal_interest + income.federal_excluded_kpers_contributions
+             - income.federal_taxable_kansas_exempt_retirement - income.federal_taxable_us_obligation_interest
+             ) if isinstance(income, KansasTaxInputs) else 0.0
+    agi = ops.sub(_need(measures, 'federal_agi'), _need(measures, 'taxable_ss'))
+    return ops.lookup(chart, ops.add(agi, _const(shift)))
+
+
+def _oregon(ops: _Ops, state: SharedStateQuote, measures: Mapping[str, Local]) -> Local:
+    """Price Oregon (oregon_shared_quote.py:89-97): capped federal-tax subtraction, chart, credit."""
+    zero, (tiers, chart, cutoff) = _const(0.0), oregon_schedules(state)
+    federal_agi = _need(measures, 'federal_agi')
+    eligible = ops.max2('OregonEligibleTaxFloor', zero, _need(measures, 'eligible_federal_tax'))
+    subtraction = ops.min2('OregonSubtractionCap', eligible, ops.lookup(tiers, federal_agi))
+    agi = ops.sub(federal_agi, _need(measures, 'taxable_ss'))
+    taxable = ops.max2('OregonTaxableFloor', zero,
+                       ops.sub(ops.sub(agi, _const(_oregon_deduction(state))), subtraction))
+    return ops.max2('OregonCreditFloor', zero, ops.sub(ops.lookup(chart, taxable), ops.lookup(cutoff, federal_agi)))
+
+
+def _missouri(ops: _Ops, state: SharedStateQuote, income: TaxInputs, measures: Mapping[str, Local]) -> Local:
+    """Price Missouri (missouri_shared_quote.py:75-104, missouri_tax.py:198-231) owner by owner."""
+    household = income.household
+    if household is None:
+        raise NeedsReview('The Missouri schedules need the household amounts.')
+    zero, (tiers, share, primary_chart, spouse_chart) = _const(0.0), missouri_schedules(state)
+    federal_agi, benefits = _need(measures, 'federal_agi'), _need(measures, 'taxable_ss')
+    capital, draw = _need(measures, 'federal_capital'), _need(measures, 'traditional_draw')
+    gain = ops.max2('MissouriGainSubtraction', zero, capital)
+    if state.joint:
+        wage_share = household.primary_wages / household.wages if household.wages > 0 else 0.0
+        fixed = (household.primary_wages - (household.deferral + household.hsa_contribution) * wage_share
+                 + (household.other_income + income.investment_interest + income.qualified_dividends) / 2)
+        first = ops.add(_const(fixed), ops.scale(0.5, ops.add(benefits, capital)))
+        if household.account_owner == 1:
+            first = ops.add(first, ops.add(draw, _need(measures, 'conversion')))
+        owners = [first, ops.sub(federal_agi, first)]
+        aged = (int(state.primary_age >= 62) + int(state.spouse_age >= 62)) / 2
+    else:
+        owners, aged = [federal_agi], float(state.primary_age >= 62)
+    # Each owner's federal AGI is floored at zero and capped at the return's, which is itself floored.
+    owners = [ops.sub(ops.max2('MissouriOwnerAgiFloor', zero, ops.min2(
+        'MissouriOwnerAgiCap', federal_agi, ops.max2('MissouriOwnerAgiFloor', zero, owner))),
+        ops.scale(1 / len(owners), gain)) for owner in owners]
+    agi = ops.add(owners[0], owners[1]) if state.joint else owners[0]
+    limit = _PRIVATE_PENSION_COMBINED_LIMIT if state.joint else _PRIVATE_PENSION_SINGLE_LIMIT
+    phase_out = ops.max2('MissouriPensionPhaseOut', zero, ops.sub(ops.sub(agi, benefits), _const(limit)))
+    pension = ops.max2('MissouriPensionFloor', zero, ops.sub(
+        ops.min2('MissouriPensionCap', _const(_PRIVATE_PENSION_CAP), draw), phase_out))
+    eligible = ops.max2('MissouriEligibleTaxFloor', zero, _need(measures, 'eligible_federal_tax'))
+    cap = _federal_deduction_parameters(0, state.joint)[1]
+    deduction = ops.min2('MissouriFederalDeductionCap', _const(cap), ops.mul(ops.lookup(tiers, agi), eligible))
+    subtractions = ops.add(ops.add(ops.scale(aged, benefits), pension), deduction)
+    taxable = ops.max2('MissouriTaxableFloor', zero,
+                       ops.sub(ops.sub(agi, subtractions), _const(state.federal_deduction)))
+    if not state.joint:
+        return ops.lookup(primary_chart, taxable)
+    percent = ops.ratio_lookup(share, owners[0], agi)
+    first_taxable = ops.scale(0.01, ops.mul(percent, taxable))
+    return ops.add(ops.lookup(primary_chart, first_taxable),
+                   ops.lookup(spouse_chart, ops.sub(taxable, first_taxable)))
+
+
+def _state(ops: _Ops, tax: YearTax, income: TaxInputs, measures: Mapping[str, Local]) -> Local:
+    """Price the year's state income tax on the given arithmetic."""
+    state = tax.state
+    if isinstance(state, NoStateIncomeTax):
+        return _const(0.0)
+    if isinstance(state, CaliforniaQuote):
+        return _california(ops, state, tax, income, measures)
+    if isinstance(state, SharedStateQuote) and state.policy == OREGON_SHARED_POLICY:
+        return _oregon(ops, state, measures)
+    if isinstance(state, SharedStateQuote) and state.policy == MISSOURI_POLICY:
+        return _missouri(ops, state, income, measures)
+    return _kansas(ops, year_schedules(tax)[0], income, measures)
+
+
+def state_value(tax: YearTax, income: TaxInputs, measures: Mapping[str, float]) -> float:
+    """Return the state income tax at one point, read from the schedules alone.
+
+    ``measures`` holds plain amounts under the names ``state_local`` reads. This is the value
+    the schedule data stands for; it uses no primitive and notes no rule change.
+    """
+    return _state(_Ops(None), tax, income, {name: _const(value) for name, value in measures.items()})[0]
+
+
+def state_local(tr: Trace, facts: QuoteFacts, measures: Mapping[str, Local]) -> Local:
+    """Return the state income tax near the position as a local value.
+
+    ``measures`` holds the local values named in ``quote_local.MEASURES`` that the federal
+    steps have filled. A state with no income tax returns zero and adds nothing to the trace.
+    A measure the state needs and does not find raises ``NeedsReview``.
+    """
+    if facts.missouri_quote is not None:
+        raise NeedsReview('The Missouri at-par quote is priced outside the schedules.')
+    return _state(_Ops(tr), facts.tax, facts.income, measures)

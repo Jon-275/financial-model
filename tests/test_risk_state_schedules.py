@@ -1,0 +1,448 @@
+"""Check the state schedules against the existing state tax, at many draws and at every jump.
+
+Invariants:
+
+- S1. At any draw, the tax read from a state's schedules equals the existing state tax within
+  ``max(1e-9, 8 ulp of the year's scale)``. Checked at 400 draws a year and pass for every
+  California, Kansas, Oregon and Missouri year in the frozen record, and on constructed
+  quotes the record does not hold.
+- S2. Every rule a schedule or switch names is in ``STATE_RULES`` with its measure, and a knot
+  whose value jumps belongs to a rule declared a jump, on the side declared.
+- S3. At a jump knot the schedules give the existing tax at the knot and one cent either
+  side, and the existing tax itself jumps on the side that does not own the knot.
+- S4. California's steps are evenly spaced and carry ``period``.
+- S5. A state with no income tax is zero and adds nothing to a trace; what the schedules do
+  not express raises ``NeedsReview``.
+
+The tests in ``LocalValueTests`` need the schedule primitives, which unit P-3a builds on
+another branch. They are skipped, with that reason, until the primitives exist.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import Counter
+from collections.abc import Mapping
+from dataclasses import replace
+from functools import cache
+from pathlib import Path
+from typing import cast
+from unittest import TestCase, skipUnless
+from unittest.mock import patch
+
+import python_baseline
+import python_baseline_model
+from risk_engine import annual, quote_local, schedule
+from risk_engine.allocation import allocation_facts, plain_draws
+from risk_engine.california_exemption import CaliforniaExemptionPolicy
+from risk_engine.funding import FundingInputs, FundingResult, solve_funding
+from risk_engine.kansas_tax import resolve_kansas_year
+from risk_engine.missouri_editable_tax import MissouriAtParQuote
+from risk_engine.quote import QuoteFacts
+from risk_engine.schedule import JUMP, Local, NeedsReview, Schedule, Trace
+from risk_engine.state_quote import CaliforniaQuote, KansasFacts, KansasQuote, StateQuoteRequest
+from risk_engine.state_schedules import (
+    EXCEPTIONS, RULE_SOURCES, SHARE, STATE_RULES, state_local, state_value, year_schedules,
+)
+from risk_engine.tax import KansasTaxInputs, TaxInputs, YearTax
+from state_policy import CALIFORNIA_POLICY_V1
+
+ROOT = Path(__file__).resolve().parents[1]
+ENGINE = ROOT / 'tools' / 'risk_engine'
+Year = tuple[str, YearTax, TaxInputs, FundingInputs]
+ZERO = {name: 0.0 for name in ('federal_agi', 'taxable_ss', 'traditional_draw', 'conversion', 'realized_gain',
+                               'federal_capital', 'eligible_federal_tax')}
+# The jump references of docs/decisions/engine-architecture.md, each with words its line must hold.
+CITED = {('state_quote.py', 238): 'floor(request.federal_agi + 0.5)', ('state_quote.py', 239): 'ceil(excess',
+         ('california_exemption.py', 70): 'def credit', ('california_exemption.py', 90): '.50',
+         ('missouri_shared_quote.py', 70): 'bisect_left(_BOUNDS', ('missouri_tax.py', 123): '_primary_income_percent(agi)',
+         ('missouri_tax.py', 147): 'bisect_left(_FEDERAL_DEDUCTION_BOUNDS',
+         ('oregon_shared_quote.py', 89): 'CAP_TIERS', ('oregon_shared_quote.py', 96): 'EXEMPTION_LIMIT'}
+
+
+def primitives_built() -> bool:
+    """Say whether the schedule primitives exist on this branch (unit P-3a writes them)."""
+    try:
+        schedule.add((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    except NotImplementedError:
+        return False
+    return True
+
+
+PRIMITIVES = primitives_built()
+WAITS = 'waits for unit P-3a: the schedule primitives are not built on this branch'
+
+
+@cache
+def years() -> tuple[Year, ...]:
+    """Return every recorded year's tax quote, income and funding inputs, by household."""
+    found: list[Year] = []
+    for household in python_baseline.households():
+        model = python_baseline_model.model(python_baseline.read(household.name))
+
+        def solve(year_tax: YearTax, tax_inputs: TaxInputs, funding_inputs: FundingInputs, *,
+                  exact: bool = False) -> FundingResult:
+            """Keep the arguments, then solve the year as the engine does."""
+            found.append((household.name, year_tax, tax_inputs, funding_inputs))
+            return solve_funding(year_tax, tax_inputs, funding_inputs, exact=exact)
+
+        with patch.object(annual, 'solve_funding', solve):
+            model.run(model.baseline_returns, audit=True)
+    return tuple(found)
+
+
+def first_year(household: str) -> Year:
+    """Return a household's first recorded year."""
+    return next(year for year in years() if year[0] == household)
+
+
+def engine(tax: YearTax, income: TaxInputs, measures: Mapping[str, float]) -> float:
+    """Return the existing state income tax for plain measures, through the state quote itself."""
+    m = {**ZERO, **measures}
+    kansas = KansasFacts(
+        income.federal_taxable_kansas_exempt_retirement, income.federal_taxable_us_obligation_interest,
+        income.federal_exempt_non_kansas_municipal_interest, income.federal_excluded_kpers_contributions,
+    ) if isinstance(income, KansasTaxInputs) else None
+    return tax.state.price(StateQuoteRequest(
+        ordinary_before_ss=income.ordinary_income + m['traditional_draw'] + m['conversion'] + income.investment_interest,
+        hsa_contribution=income.hsa_contribution, qualified_dividends=income.qualified_dividends,
+        realized_gain=m['realized_gain'], loss_limit=tax.loss_limit, federal_agi=m['federal_agi'],
+        federal_taxable_social_security=m['taxable_ss'], federal_income_tax=0.0, sdi=income.sdi,
+        opening_state_loss=income.opening_ca_loss, traditional_draw=m['traditional_draw'], conversion=m['conversion'],
+        kansas=kansas, interest=income.investment_interest, federal_capital_income=m['federal_capital'],
+        federal_tax_without_niit=max(0.0, m['eligible_federal_tax']), premium_credit=max(0.0, -m['eligible_federal_tax']),
+        household=income.household), detail=False).income_tax
+
+
+def at_draw(tax: YearTax, income: TaxInputs, cash: FundingInputs, draw: float, convert: bool) -> tuple[dict[str, float], float]:
+    """Return the plain measures at one draw and the existing state tax there, from the full tax quote."""
+    taxable, traditional, _, conversion = plain_draws(allocation_facts(cash), draw, convert)
+    gain = taxable * (1.0 - cash.basis_ratio)
+    result = tax.evaluate(income, traditional, conversion, gain)
+    credit = tax.premium_credit(result.aca_magi, *income.household.marketplace) if income.household is not None else 0.0
+    return {'federal_agi': result.agi, 'taxable_ss': result.taxable_ss, 'traditional_draw': traditional,
+            'conversion': conversion, 'realized_gain': gain, 'federal_capital': result.federal_capital_income,
+            'eligible_federal_tax': result.federal_ordinary + result.federal_gains + result.amt - credit,
+            }, result.state_income_tax
+
+
+def tolerance(cash: FundingInputs) -> float:
+    """Return the check tolerance for a year: a billionth, or eight units in the last place of its scale."""
+    capacity = cash.taxable_available + cash.traditional_available + cash.roth_available
+    return max(1e-9, 8 * math.ulp(max(capacity, float(cash.cash_income), float(cash.required_spending))))
+
+
+def quote_facts(tax: YearTax, income: TaxInputs, cash: FundingInputs) -> QuoteFacts:
+    """Build quote facts by hand; the state tax reads only the tax quote and the income."""
+    return QuoteFacts(tax, income, cash, allocation_facts(cash), False, False, None, None)
+
+
+def california_variants() -> dict[str, tuple[YearTax, TaxInputs]]:
+    """Return constructed California and Kansas quotes the record does not hold; all figures fictional."""
+    _, tax, income, _ = first_year('ca-single')
+    state = cast(CaliforniaQuote, tax.state)
+    dated = CaliforniaExemptionPolicy(2026, 'Single', 1, senior=1, dependents=2)
+    kansas_income = KansasTaxInputs(
+        ordinary_income=41_000.0, investment_interest=900.0, tax_exempt_interest=700.0,
+        full_year_kansas_resident=True, standard_deduction=True, matches_federal_capital_basis=True,
+        unsupported_items=(), federal_taxable_kansas_exempt_retirement=6_000.0,
+        federal_taxable_us_obligation_interest=400.0, federal_exempt_non_kansas_municipal_interest=300.0,
+        federal_excluded_kpers_contributions=1_200.0)
+    return {
+        'California dated credit': (replace(tax, state=replace(state, exemption=dated), tax_year=2026,
+                                            filing_status='Single'), income),
+        'California continuous phase-out': (replace(tax, state=replace(state, policy=CALIFORNIA_POLICY_V1)), income),
+        'Kansas candidate, joint, one aged 65': (replace(tax, state=KansasQuote(
+            resolve_kansas_year(2026), 'MFJ', 66, 60)), kansas_income),
+    }
+
+
+class ScheduleValueTests(TestCase):
+    """S1: the schedules price the existing state tax."""
+
+    def test_schedule_values_equal_the_state_tax_at_400_draws_a_year_and_pass(self) -> None:
+        """Every taxed year of the record, both passes, from the mandatory draw to capacity."""
+        compared: Counter[str] = Counter()
+        kinds, worst = set(), 0.0
+        for household, tax, income, cash in years():
+            if not tax.state.charges_state_tax:
+                continue
+            kinds.add((tax.state.policy.version, tax.filing_status))
+            facts, tol = allocation_facts(cash), tolerance(cash)
+            for convert in (False, True):
+                for step in range(400):
+                    draw = facts.mandatory + (facts.capacity - facts.mandatory) * step / 399
+                    measures, expected = at_draw(tax, income, cash, draw, convert)
+                    gap = abs(state_value(tax, income, measures) - expected)
+                    worst = max(worst, gap)
+                    if gap > tol:
+                        self.fail(f'{household} {tax.tax_year} draw {draw!r} convert {convert}: gap {gap!r}')
+                    compared[household] += 1
+        print(f'state schedules: {sum(compared.values())} values in {len(compared)} households, largest gap {worst:.3g}')
+        self.assertEqual((len(compared), sum(compared.values())), (17, 532 * 800))
+        self.assertEqual(len(kinds), 8, 'California, Kansas, Oregon and Missouri, each Single and joint')
+
+    def test_constructed_quotes_the_record_does_not_hold(self) -> None:
+        """A dated California credit, the continuous phase-out and a Kansas candidate, over a sweep of AGI."""
+        for label, (tax, income) in california_variants().items():
+            with self.subTest(case=label):
+                for step in range(2_000):
+                    agi = 311.37 * step
+                    measures = {**ZERO, 'federal_agi': agi, 'traditional_draw': 0.9 * agi,
+                                'realized_gain': 0.05 * agi - 4_000.0, 'taxable_ss': min(12_000.0, 0.02 * agi)}
+                    self.assertAlmostEqual(state_value(tax, income, measures), engine(tax, income, measures), delta=1e-9)
+
+    def test_the_direct_state_quote_is_the_same_oracle_as_the_full_tax_quote(self) -> None:
+        """The request the tests build by hand prices what the engine's own request prices."""
+        for household in ('ca-joint', 'ks-single', 'or-joint', 'mo-joint', 'x-mo-joint-o2-conv-aca'):
+            _, tax, income, cash = first_year(household)
+            measures, expected = at_draw(tax, income, cash, allocation_facts(cash).capacity, False)
+            self.assertEqual(engine(tax, income, measures), expected)
+
+
+class RuleTableTests(TestCase):
+    """S2 and S4: the rule table, its code references and the shape of each schedule."""
+
+    def test_the_table_names_29_rules_and_seven_jumps_with_their_owners(self) -> None:
+        """Names are unique, a jump names its owner, and each measure is a quote measure or the owner share."""
+        self.assertEqual(Counter(rule.area for rule in STATE_RULES),
+                         {'California': 8, 'Kansas': 1, 'Oregon': 7, 'Missouri': 13})
+        self.assertEqual(len({rule.name for rule in STATE_RULES}), 29)
+        jumps = {rule.name: rule.owner for rule in STATE_RULES if rule.kind == 'J'}
+        self.assertEqual(jumps, {
+            'CaliforniaExemptionSteps': 'right', 'OregonCapTier': 'right', 'OregonExemptionCutoff': 'left',
+            'MissouriFederalDeductionTier': 'left', 'MissouriOwnerShare': 'right',
+            'MissouriChartPrimary': 'left', 'MissouriChartSpouse': 'left'})
+        for rule in STATE_RULES:
+            self.assertIn(rule.kind, ('K', 'J'))
+            self.assertEqual(rule.owner == '', rule.kind == 'K', rule.name)
+            self.assertIn(rule.measure, (*quote_local.MEASURES, SHARE), rule.name)
+
+    def test_each_code_reference_exists_and_each_jump_reference_is_the_decision_records(self) -> None:
+        """Every cited line exists; the jump lines hold the cited rule and are the ones the record lists."""
+        record = (ROOT / 'docs' / 'decisions' / 'engine-architecture.md').read_text(encoding='utf-8')
+        cited: set[tuple[str, int]] = set()
+        for rule in STATE_RULES:
+            for reference in RULE_SOURCES[rule.name].split('; '):
+                file, _, lines = reference.partition(':')
+                source = (ENGINE / file).read_text(encoding='utf-8').splitlines()
+                first, _, last = lines.partition('-')
+                self.assertLessEqual(int(last or first), len(source), reference)
+                if rule.kind == 'J':
+                    self.assertIn(f'`{reference}`', record, rule.name)
+                    cited.update((file, int(number)) for number in (first, last) if number)
+        self.assertEqual(cited, set(CITED))
+        for (file, number), words in CITED.items():
+            self.assertIn(words, (ENGINE / file).read_text(encoding='utf-8').splitlines()[number - 1], f'{file}:{number}')
+
+    def test_every_schedule_is_in_the_table_and_jumps_only_where_declared(self) -> None:
+        """Over every recorded year and the constructed quotes; knots of a jump rule that do not jump are named."""
+        rules = {rule.name: rule for rule in STATE_RULES}
+        flat: Counter[tuple[str, int]] = Counter()
+        quotes = [tax for _, tax, _, _ in years()] + [tax for tax, _ in california_variants().values()]
+        for tax in quotes:
+            for sch in year_schedules(tax):
+                rule = rules[sch.rule]
+                self.assertEqual(sch.measure, rule.measure)
+                for index, (jumps, owner) in enumerate(zip(sch.jumps(), sch.inclusive, strict=True)):
+                    if jumps:
+                        self.assertEqual((rule.kind, rule.owner), ('J', owner), sch.rule)
+                    elif rule.kind == 'J':
+                        flat[(sch.rule, index)] += 1
+        # Missouri's first floor is continuous: tax is zero below it and starts from zero above it.
+        self.assertEqual(set(flat), {('MissouriChartPrimary', 0), ('MissouriChartSpouse', 0)})
+        self.assertEqual(year_schedules(first_year('tx-single')[1]), ())
+
+    def test_california_steps_are_evenly_spaced_and_carry_their_period(self) -> None:
+        """Each step starts 0.50 dollars past a whole interval, and the credit falls to zero on the last."""
+        counts = set()
+        quotes = [(tax, 6.0) for name, tax, _, _ in years() if name.startswith(('ca-', 'x-ca-'))]
+        quotes.append((california_variants()['California dated credit'][0], 0.0))
+        for tax, reduction in quotes:
+            state = cast(CaliforniaQuote, tax.state)
+            steps = year_schedules(tax)[1]
+            assert steps.period is not None
+            first, interval, count = steps.period
+            threshold = state.exemption.threshold if state.exemption is not None else state.credit_threshold
+            self.assertEqual((first, interval, count), (threshold + 0.5, 2_500.0, len(steps.knots)))
+            self.assertEqual(steps.knots, tuple(first + step * interval for step in range(count)))
+            self.assertEqual(set(steps.inclusive), {'right'})
+            self.assertEqual(steps.pieces[-1], (0.0, 0.0))
+            if reduction:
+                self.assertEqual(count, math.ceil(state.credit / reduction))
+                self.assertEqual(steps.pieces[0][0] - steps.pieces[1][0], reduction * state.credit_count)
+            counts.add(count)
+        print(f'California staircase: {len(quotes)} years, {min(counts)} to {max(counts)} steps a year')
+        # The dated credit with dependents is not one progression: the step shrinks when the adult credit is gone.
+        dated = year_schedules(quotes[-1][0])[1].pieces
+        self.assertEqual({before[0] - after[0] for before, after in zip(dated, dated[1:])}, {24.0, 16.0, 12.0, 10.0})
+
+    def test_the_exception_register_names_six_cases(self) -> None:
+        """Three cases are not expressed and raise; three are expressed with a stated limit."""
+        self.assertEqual(len(EXCEPTIONS), 6)
+        self.assertEqual(sum(text.startswith('Not expressed.') for _, text in EXCEPTIONS), 3)
+        self.assertEqual(sum(text.startswith('Expressed.') for _, text in EXCEPTIONS), 3)
+
+
+class JumpSideTests(TestCase):
+    """S3: at each jump the schedules give the existing tax on the knot and either side of it."""
+
+    def sides(self, label: str, tax: YearTax, income: TaxInputs, measures: dict[str, float], name: str,
+              sch: Schedule) -> int:
+        """Check each jumping knot of one schedule by moving one measure across it; return the knots checked."""
+        checked = 0
+        for knot, jumps, owner in zip(sch.knots, sch.jumps(), sch.inclusive, strict=True):
+            if not jumps:
+                continue
+            below, on, above = (engine(tax, income, {**measures, name: measures[name] + knot + offset})
+                                for offset in (-0.01, 0.0, 0.01))
+            for offset, expected in ((-0.01, below), (0.0, on), (0.01, above)):
+                value = state_value(tax, income, {**measures, name: measures[name] + knot + offset})
+                self.assertAlmostEqual(value, expected, delta=1e-9, msg=f'{label} knot {knot} {offset:+}')
+            near, far = (below, above) if owner == 'left' else (above, below)
+            self.assertLess(abs(on - near), 0.005, f'{label}: the {owner} side owns {knot}')
+            self.assertGreater(abs(on - far), max(0.005, JUMP), f'{label}: the tax jumps at {knot}')
+            checked += 1
+        return checked
+
+    def test_california_and_oregon_jump_on_the_declared_side_of_each_agi_knot(self) -> None:
+        """The staircase and the cap tiers belong to the higher side; Oregon's credit cutoff to the lower."""
+        _, tax, income, _ = first_year('ca-joint')
+        steps = year_schedules(tax)[1]
+        self.assertEqual(self.sides('California steps', tax, income, {**ZERO, 'traditional_draw': 900_000.0},
+                                    'federal_agi', steps), 27)
+        dated_tax, dated_income = california_variants()['California dated credit']
+        self.assertEqual(self.sides('California dated steps', dated_tax, dated_income,
+                                    {**ZERO, 'traditional_draw': 900_000.0}, 'federal_agi',
+                                    year_schedules(dated_tax)[1]), 82)
+        for household in ('or-single', 'or-joint'):
+            _, tax, income, _ = first_year(household)
+            tiers, _, cutoff = year_schedules(tax)
+            base = {**ZERO, 'eligible_federal_tax': 30_000.0}
+            self.assertEqual(self.sides(f'{household} cap tiers', tax, income, base, 'federal_agi', tiers), 5)
+            self.assertEqual(self.sides(f'{household} credit cutoff', tax, income, base, 'federal_agi', cutoff), 1)
+
+    def test_missouri_jumps_on_the_declared_side_of_each_tier_share_and_chart_floor(self) -> None:
+        """Deduction tiers and chart floors belong to the lower side; a half percent of share to the higher."""
+        _, tax, income, _ = first_year('mo-single')
+        tiers, _, chart, _ = year_schedules(tax)
+        self.assertEqual(chart.knots[0], 1_391.0, 'the first recorded Missouri year prices the unscaled chart')
+        self.assertEqual(self.sides('Missouri deduction tiers', tax, income, {**ZERO, 'eligible_federal_tax': 8_000.0},
+                                    'federal_agi', tiers), 4)
+        deduction = tax.federal_deduction
+        self.assertEqual(self.sides('Missouri chart', tax, income, {**ZERO, 'federal_agi': deduction}, 'federal_agi',
+                                    chart), 6)
+        # A joint return with nothing but the primary owner's draw: the draw over AGI is the owner share.
+        _, tax, income, _ = first_year('mo-joint')
+        household = income.household
+        assert household is not None
+        income = replace(income, investment_interest=0.0, qualified_dividends=0.0, household=replace(
+            household, wages=0.0, primary_wages=0.0, deferral=0.0, hsa_contribution=0.0, other_income=0.0,
+            account_owner=1))
+        share = year_schedules(tax)[1]
+        agi = 200.0 * round((tax.federal_deduction + 7_000.0) / 200)
+        scaled = Schedule(share.rule, share.measure, tuple((2 * percent + 1) * agi / 200 for percent in range(10, 16)),
+                          share.pieces[10:17], share.inclusive[10:16])
+        self.assertEqual(self.sides('Missouri owner share', tax, income, {**ZERO, 'federal_agi': agi},
+                                    'traditional_draw', scaled), 6)
+
+
+class StateLocalTests(TestCase):
+    """S5: what ``state_local`` does without any primitive."""
+
+    def test_a_state_with_no_income_tax_is_zero_and_adds_no_change(self) -> None:
+        """Texas and Florida read no measure and leave the trace as it was."""
+        for household in ('tx-single', 'tx-joint', 'fl-single', 'fl-joint', 'texas-example'):
+            _, tax, income, cash = first_year(household)
+            trace = Trace()
+            self.assertEqual(state_local(trace, quote_facts(tax, income, cash), {}), (0.0, 0.0, 0.0))
+            self.assertEqual((trace.changes, trace.quadratic), ([], False))
+            self.assertEqual(state_value(tax, income, {}), 0.0)
+
+    def test_what_the_schedules_do_not_express_needs_review(self) -> None:
+        """A missing measure, the Missouri at-par quote, an unlisted state quote and off-dollar steps."""
+        for household in ('ca-single', 'ks-single', 'or-single', 'mo-single', 'mo-joint'):
+            _, tax, income, cash = first_year(household)
+            with self.assertRaisesRegex(NeedsReview, 'federal_agi'):
+                state_local(Trace(), quote_facts(tax, income, cash), {'taxable_ss': (0.0, 0.0, 0.0)})
+        _, tax, income, cash = first_year('mo-single')
+        at_par = replace(quote_facts(tax, income, cash), missouri_quote=cast(MissouriAtParQuote, object()))
+        with self.assertRaisesRegex(NeedsReview, 'at-par'):
+            state_local(Trace(), at_par, {})
+        with self.assertRaisesRegex(NeedsReview, 'household'):
+            state_value(tax, replace(income, household=None), ZERO)
+        with self.assertRaisesRegex(NeedsReview, 'object'):
+            state_value(replace(tax, state=cast(KansasQuote, object())), income, ZERO)
+        _, tax, income, _ = first_year('ca-single')
+        state = cast(CaliforniaQuote, tax.state)
+        for changed in (replace(state, credit_threshold=267_297.25), replace(state, credit_step=2_500.5),
+                        replace(state, credit_reduction=-6.0)):
+            with self.assertRaisesRegex(NeedsReview, 'CaliforniaExemptionSteps'):
+                year_schedules(replace(tax, state=changed))
+
+
+@skipUnless(PRIMITIVES, WAITS)
+class LocalValueTests(TestCase):
+    """The same composition through the schedule primitives. Needs unit P-3a's primitives."""
+
+    def local(self, year: Year, measures: Mapping[str, float], moving: str = '') -> tuple[Local, Trace]:
+        """Evaluate the state tax with every measure fixed but one, which rises a dollar a dollar of draw."""
+        _, tax, income, cash = year
+        trace = Trace()
+        value = state_local(trace, quote_facts(tax, income, cash),
+                            {name: (amount, float(name == moving), 0.0) for name, amount in measures.items()})
+        self.assertLessEqual({change.rule for change in trace.changes}, {rule.name for rule in STATE_RULES})
+        return value, trace
+
+    def test_the_local_value_equals_the_plain_value_at_fixed_measures(self) -> None:
+        """Every taxed recorded year, eight draws and both passes: the first part is the schedule value."""
+        compared = 0
+        for year in years():
+            _, tax, income, cash = year
+            if not tax.state.charges_state_tax:
+                continue
+            facts = allocation_facts(cash)
+            for convert in (False, True):
+                for step in range(8):
+                    draw = facts.mandatory + (facts.capacity - facts.mandatory) * (step + 0.37) / 8
+                    measures, expected = at_draw(tax, income, cash, draw, convert)
+                    value, _ = self.local(year, measures)
+                    self.assertAlmostEqual(value[0], expected, delta=tolerance(cash))
+                    self.assertEqual(value[1:], (0.0, 0.0))
+                    compared += 1
+        self.assertEqual(compared, 532 * 16)
+
+    def test_a_jump_ahead_is_noted_with_its_distance_and_owner(self) -> None:
+        """Ten dollars of AGI short of a knot, each jump rule on AGI is ten dollars ahead, on its side."""
+        cases = (('ca-joint', 'CaliforniaExemptionSteps', 1, {'traditional_draw': 900_000.0}),
+                 ('or-joint', 'OregonCapTier', 0, {'eligible_federal_tax': 30_000.0}),
+                 ('or-joint', 'OregonExemptionCutoff', 2, {'eligible_federal_tax': 30_000.0}),
+                 ('mo-single', 'MissouriFederalDeductionTier', 0, {'eligible_federal_tax': 8_000.0}))
+        owners = {rule.name: rule.owner for rule in STATE_RULES}
+        for household, rule, index, fixed in cases:
+            year = first_year(household)
+            knot = year_schedules(year[1])[index].knots[0]
+            measures = {**ZERO, **fixed, 'federal_agi': knot - 10.0}
+            value, trace = self.local(year, measures, moving='federal_agi')
+            self.assertAlmostEqual(value[0], state_value(year[1], year[2], measures), delta=1e-9)
+            first = min((change for change in trace.changes if change.rule == rule), key=lambda change: change.distance)
+            self.assertEqual((first.jump, first.owner), (True, owners[rule]), rule)
+            self.assertAlmostEqual(first.distance, 10.0, delta=1e-6)
+            self.assertLessEqual(trace.nearest()[0], 10.0 + 1e-6)
+
+    def test_the_missouri_owner_share_is_noted_through_the_ratio(self) -> None:
+        """A draw ten dollars short of 12.5 percent of AGI: the share changes ten dollars ahead; higher owns."""
+        name, tax, income, cash = first_year('mo-joint')
+        household = income.household
+        assert household is not None
+        income = replace(income, investment_interest=0.0, qualified_dividends=0.0, household=replace(
+            household, wages=0.0, primary_wages=0.0, deferral=0.0, hsa_contribution=0.0, other_income=0.0,
+            account_owner=1))
+        agi = 200.0 * round((tax.federal_deduction + 7_000.0) / 200)
+        measures = {**ZERO, 'federal_agi': agi, 'traditional_draw': 0.125 * agi - 10.0}
+        value, trace = self.local((name, tax, income, cash), measures, moving='traditional_draw')
+        self.assertAlmostEqual(value[0], state_value(tax, income, measures), delta=1e-9)
+        first = min((change for change in trace.changes if change.rule == 'MissouriOwnerShare'),
+                    key=lambda change: change.distance)
+        self.assertEqual((first.jump, first.owner), (True, 'right'))
+        self.assertAlmostEqual(first.distance, 10.0, delta=1e-6)

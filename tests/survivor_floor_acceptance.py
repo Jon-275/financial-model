@@ -7,7 +7,8 @@ from tempfile import TemporaryDirectory
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from fixtures import COMMON
 from native_capture_acceptance import prepare_trial_copy
-from risk_engine.native_annual import NativeAnnualModel, price_path
+from risk_engine.facts import scenario_inputs
+from risk_engine.market import PathSpec, path_model
 from risk_engine.scenario import load_scenario
 from workbook_recalc import recalculate
 from xlsx_acceptance import joint_fixture_selection, prepare_xlsx
@@ -40,7 +41,7 @@ def verify(source: Path, office: str) -> None:
             prepare_xlsx(clean, prepared, changes, compact=True)
             calculated = recalculate(prepared, output, folder / 'profile', office, 600)
             scenario = load_scenario(calculated)
-            period = price_path(NativeAnnualModel(scenario), (0, 0), end_age=68, medical_floor=18000)
+            period = path_model(scenario_inputs(scenario), PathSpec(2206, (), (0., 0.), 68, 18_000., False))
             years = period.run(period.baseline_returns, audit=True).years
             equal('Python annual survivor benefit in dollars', scenario.inputs[55], ssa)
             equal('Python survivor healthcare share', scenario.inputs[57], medical_share)

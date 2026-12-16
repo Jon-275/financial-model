@@ -34,8 +34,12 @@ class AnnualPay:
     fixed_employer_cents_by_owner: tuple[int, ...] = ()
 
     @classmethod
-    def from_quote(cls, quote: PayrollReturnQuote, period: 'Period', state: str) -> 'AnnualPay':
-        """Apply a published payroll quote only to the same return and earners."""
+    def from_quote(cls, quote: PayrollReturnQuote, period: 'Period', state: str,
+                   wages: tuple[float, float]) -> 'AnnualPay':
+        """Apply a published payroll quote only to the same return and earners.
+
+        ``wages`` is the year's projected pay of the primary earner and of the spouse.
+        """
         if state not in ('CA', 'FL', 'KS', 'TX'):
             raise ValueError('The annual payroll adapter requires a reviewed state.')
         if (quote.year != period.sheet.year or quote.filing_status != period.filing_status
@@ -46,7 +50,7 @@ class AnnualPay:
         if tuple(owner.age_at_year_end for owner in owners) != ages:
             raise ValueError('Payroll must match the confirmed year-end ages for each active owner.')
         observed = tuple(earner.gross_cash_wages_cents for earner in owners)
-        expected = tuple(_cents(period.sheet.projection[column]) for column in ('BT', 'BU'))
+        expected = tuple(_cents(amount) for amount in wages)
         if observed + (0,) * (2 - len(observed)) != expected:
             raise ValueError('Payroll must match the projected wages for each earner.')
         contributions = [earner.workplace for earner in owners if earner.workplace is not None]

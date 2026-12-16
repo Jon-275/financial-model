@@ -18,12 +18,12 @@ from hashlib import sha256
 from pathlib import Path
 
 import shared_state_baseline as baseline
+from native_bootstrap import planned_openings
 from risk_engine.annual import SHORTFALL
+from risk_engine.facts import assumptions, plan_facts
+from risk_engine.market import path_specs, run_path
 from risk_engine.native_annual import NativeAnnualModel
-from risk_engine.native_paths import NativeReturnModel
-from risk_engine.paths import Guardrail, RiskInputs
-from risk_engine.scenario import load_state_runtime_scenario
-from xlsx_read import Workbook
+from risk_engine.plan_inputs import load_plan_inputs
 
 
 ROOT = baseline.ROOT
@@ -294,24 +294,20 @@ def texas_record() -> dict[str, object]:
     so a last-digit difference between machines' math libraries does not read as a move.
     """
     workbook = ROOT / 'workbook' / 'retirement-model.xlsm'
-    with Workbook(workbook) as book:
-        pairs, seed, volatility, vary = (book['Risk_Settings'][f'B{row}'].value for row in range(29, 33))
-    if vary:
+    inputs = load_plan_inputs(workbook)
+    pairs, seed = inputs.risk.pairs, inputs.risk.seed
+    if inputs.risk.vary_inflation:
         raise ValueError('The recorded example holds inflation fixed.')
-    scenario = load_state_runtime_scenario(workbook)
-    plan = NativeAnnualModel(scenario)
+    plan = NativeAnnualModel.from_facts(inputs, plan_facts(inputs))
     base = plan.run(plan.baseline_returns)
-    mix = scenario.allocation
-    market = NativeReturnModel(RiskInputs(mix.means, mix.volatilities, mix.correlation, mix.working, mix.retirement))
-    flexible = {'guardrail': Guardrail(*(scenario.sequence[row] for row in (6, 7, 8))),
-                'planned_openings': plan.planned_openings(base)}
+    # The guardrail's planned balances are those of the plan priced at its entered rate, as in the release run.
+    planned = planned_openings(inputs, plan)
+    specs = tuple(path_specs(inputs, assumptions(inputs), pairs=pairs))
     failed: dict[str, list[int]] = {'fixed': [], 'flexible': []}
     digest = sha256()
-    for trial in range(1, int(pairs) + 1):
-        returns = market.market_path(plan.ages, plan.retirement_age, int(seed), trial - 1, volatility,
-                                     scenario.return_basis, plan.baseline_returns, inflation=scenario.inputs[14]).returns
-        for policy, options in (('fixed', {}), ('flexible', flexible)):
-            path = plan.run(returns, **options)
+    for trial in range(1, pairs + 1):
+        for policy, spec in (('fixed', specs[trial - 1]), ('flexible', specs[pairs + trial - 1])):
+            path = run_path(inputs, spec, planned)
             digest.update(f'{policy}:{trial}:{path.first_failure_age}:{path.ending_balance_real:.2f}\n'.encode())
             if path.first_failure_age is not None:
                 failed[policy].append(trial)
