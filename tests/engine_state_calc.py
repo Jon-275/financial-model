@@ -1,0 +1,96 @@
+"""Run the engine's macros on the fixture workbook in headless LibreOffice.
+
+The design record gives the Runner and Writer invariants to Excel for Mac, because only
+Excel shows Excel's own behaviour. This runner adds what LibreOffice can show on every
+pull request: the same macros, in the same workbook file, take the same state cases
+(``tests/engine_state_cases.py``) through the engine's control flow.
+
+What a LibreOffice run does not show, and the Mac run must: a write to a protected sheet
+is refused (LibreOffice lets a macro write to one), the detailed protection settings are
+kept (LibreOffice has no ``Protection`` object), an input cell that holds a calculation
+error is refused (LibreOffice reads it as a number), Excel's settings are restored, and a
+``Long`` overflow raises an error. One more difference is measured here and named by the
+test: LibreOffice holds every cell number exactly, but its ``Range.Value2`` returns a
+number within a few units in the last place of a whole number as that whole number, and
+negative zero as zero (``snapped`` below).
+
+The driver is ``tests/engine_state_calc.bas``. It is LibreOffice Basic, not VBA. One
+process runs at a time, in a throwaway profile, under the time limit of
+``engine_parity.run_macro``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from shutil import copyfile
+
+import engine_parity as parity
+from engine_fixture import encode
+from engine_fixture_workbook import read_cells, read_protection
+from engine_state_cases import Case, Evidence, Step
+from xlsx_read import address_parts
+
+DRIVER = Path(__file__).with_suffix('.bas')
+ENTRY = 'Standard.EngineStateDriver.State_Run'
+FOLDER_VARIABLE = 'ENGINE_STATE_DIR'
+RUN_LIMIT = 180.0
+
+
+@dataclass(frozen=True)
+class StateRun:
+    """How one driver run ended, and each line it logged."""
+
+    outcome: parity.Outcome
+    results: tuple[str, ...]
+
+
+def snapped(value: float) -> bool:
+    """True for a number LibreOffice's ``Range.Value2`` may return as the nearest whole number."""
+    return value == 0.0 or (abs(value) < 2.0 ** 52 and 0.0 < abs(value - round(value)) <= abs(value) * 2.0 ** -48)
+
+
+def install(profile: Path) -> None:
+    """Install the driver and the exact number codec as the profile's library."""
+    parity.install_profile(profile, {'ParityCodec': parity.harness_sources()['ParityCodec'],
+                                     'EngineStateDriver': DRIVER.read_text(encoding='ascii')})
+
+
+def command(step: Step) -> str:
+    """One step of a case as a driver command."""
+    kind = step[0]
+    if kind == 'run':
+        return f'run {step[1]} {step[2]}'
+    if kind == 'call':
+        return f'call {step[1]}'
+    if kind == 'save':
+        return f'save {step[1]}.xlsx'
+    if kind == 'set':
+        row, column = address_parts(str(step[2]))
+        return f'set {step[1]} {column} {row} n {encode(float(str(step[3])))}'
+    raise ValueError(f'Unknown step {step!r}.')
+
+
+def run_commands(profile: Path, workbook: Path, folder: Path, commands: Sequence[str], *,
+                 limit: float = RUN_LIMIT) -> StateRun:
+    """Run driver commands on a fresh copy of the workbook in ``folder`` and return what was logged."""
+    folder.mkdir(parents=True)
+    copyfile(workbook, folder / workbook.name)
+    (folder / 'commands.txt').write_text(''.join(f'{row}\n' for row in (workbook.name, *commands)), encoding='ascii')
+    outcome = parity.run_macro(profile, ENTRY, {FOLDER_VARIABLE: str(folder)}, done=folder / 'done.txt', limit=limit,
+                               started=folder / 'started.txt')
+    results = folder / 'results.txt'
+    logged = results.read_text(encoding='ascii').splitlines() if results.exists() else []
+    return StateRun(outcome, tuple(logged))
+
+
+def run_case(profile: Path, workbook: Path, folder: Path, case: Case) -> tuple[StateRun, Evidence | None]:
+    """Perform one case's steps and read back every saved copy. No evidence when the run did not finish."""
+    done = run_commands(profile, workbook, folder, [command(step) for step in case.steps])
+    if done.outcome.status != 'done':
+        return done, None
+    outcomes = [row.split(' -> ', 1)[1] for row in done.results if row.startswith(('run ', 'call '))]
+    labels = [str(step[1]) for step in case.steps if step[0] == 'save']
+    return done, Evidence(outcomes, {label: read_cells(folder / f'{label}.xlsx') for label in labels},
+                          {label: read_protection(folder / f'{label}.xlsx') for label in labels})
