@@ -19,12 +19,12 @@ class AnnualPayrollCashTests(TestCase):
     def setUpClass(cls) -> None:
         """Keep one fictional working year with published contribution and payroll limits."""
         loaded = load_scenario(fresh_risk_workbook())
-        # The built example is a Joint household; these cases quote one Single earner.
-        first = loaded.years[0]
-        first = replace(first, projection=first.projection | {'D': 0, 'F': 'Single', 'BT': 98325, 'BU': 0})
-        cls.scenario = replace(loaded, years=(first,), state_policy=CALIFORNIA_POLICY,
-                               inputs={**loaded.inputs, 9: 0, 136: 'CA', PROFILE_ROW: 'Single'})
-        cls.year = cls.scenario.years[0].year
+        # The built example is a Joint household; these cases quote one Single earner, paid
+        # 98,325 in the one plan year. The saved rows are left behind: the model reads inputs.
+        cls.scenario = replace(loaded, years=(), state_policy=CALIFORNIA_POLICY,
+                               inputs={**loaded.inputs, 9: 0, 12: 98325, 13: 0, 53: loaded.inputs[8] + 1,
+                                       136: 'CA', PROFILE_ROW: 'Single'})
+        cls.year = int(loaded.inputs[130]) + 1
 
     def make_quote(self, wages: int = 9_832_500, *, california: bool = True) -> PayrollReturnQuote:
         """Quote a year with a capped Roth election and three sources of HSA funding."""
@@ -81,14 +81,12 @@ class AnnualPayrollCashTests(TestCase):
 
     def test_shared_annual_ledger_posts_both_employer_types_after_growth(self) -> None:
         """Keep an accepted spouse match when the primary has a confirmed fixed amount."""
-        first = self.scenario.years[0]
         gross = 15_450_000
         wages = (9_270_000, 6_180_000)
-        first = replace(first, projection=first.projection | {
-            'D': 34, 'F': 'MFJ', 'I': gross / 100, 'BT': wages[0] / 100, 'BU': wages[1] / 100,
-        })
-        scenario = replace(self.scenario, state_policy=FLORIDA_POLICY, years=(first,),
-                           inputs=self.scenario.inputs | {PROFILE_ROW: 'Joint', 9: 33, 54: 999, 136: 'FL'})
+        # Two earners: 60% of 154,500 is the primary's pay.
+        scenario = replace(self.scenario, state_policy=FLORIDA_POLICY,
+                           inputs=self.scenario.inputs | {PROFILE_ROW: 'Joint', 9: 33, 11: 2, 12: gross / 100,
+                                                          54: 999, 126: wages[0] / gross, 136: 'FL'})
         primary = PayrollEarnerRequest(gross_cash_wages_cents=wages[0], workplace=WorkplaceContributionRequest(
             age_at_year_end=36, compensation_cents=wages[0], available_pay_cents=wages[0],
             traditional_requested_cents=612_000, fixed_employer_traditional_cents=204_000,
@@ -142,9 +140,7 @@ class AnnualPayrollCashTests(TestCase):
 
     def test_annual_payroll_reads_only_the_active_survivors_age(self) -> None:
         """A surviving Single return still binds one active owner in the Joint plan."""
-        first = self.scenario.years[0]
-        first = replace(first, projection={**first.projection, 'D': 62})
-        scenario = replace(self.scenario, years=(first,),
+        scenario = replace(self.scenario,
                            inputs={**self.scenario.inputs, PROFILE_ROW: 'Joint', 9: 61, 54: 35})
         model = AnnualModel(scenario, confirmed_payroll={self.year: self.make_quote()})
         self.assertTrue(model.periods[0].survivor)
@@ -152,10 +148,9 @@ class AnnualPayrollCashTests(TestCase):
 
     def test_annual_payroll_checks_each_joint_owner_including_a_nonworking_spouse(self) -> None:
         """Both Joint owner ages matter even when their wage records differ."""
-        first = self.scenario.years[0]
-        first = replace(first, projection={**first.projection, 'D': 34, 'F': 'MFJ'})
-        scenario = replace(self.scenario, years=(first,),
-                           inputs={**self.scenario.inputs, PROFILE_ROW: 'Joint', 9: 33, 54: 999})
+        # One earner in a Joint plan: the spouse has no pay.
+        scenario = replace(self.scenario,
+                           inputs={**self.scenario.inputs, PROFILE_ROW: 'Joint', 9: 33, 11: 1, 54: 999})
         primary = PayrollEarnerRequest(gross_cash_wages_cents=9_832_500, age_at_year_end=36)
         spouse = PayrollEarnerRequest(gross_cash_wages_cents=0, age_at_year_end=34)
         matched = quote_payroll_return(self.year, 'MFJ', primary, spouse=spouse, california=True)
@@ -171,8 +166,8 @@ class AnnualPayrollCashTests(TestCase):
         """Unlock new Roth savings on the confirmed eligible year and maintain unknown history."""
         for opening, expected in ((0, self.year), (100, None)):
             with self.subTest(opening=opening):
-                scenario = replace(self.scenario, inputs={**self.scenario.inputs, 93: 0, 95: 60},
-                                   opening_roth={**self.scenario.opening_roth, 'AK': opening})
+                # The opening Roth balance is all in the workplace plan, with no contribution year known.
+                scenario = replace(self.scenario, inputs={**self.scenario.inputs, 27: opening, 28: 2, 93: 0, 95: 60})
                 model = AnnualModel(scenario, confirmed_payroll={self.year: self.make_quote()})
                 state = model._opening_state()
                 period = model.periods[0]

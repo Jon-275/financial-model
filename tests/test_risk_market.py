@@ -25,6 +25,7 @@ from unittest.mock import patch
 
 import python_baseline
 import python_baseline_model
+import saved_ledger
 from baseline_diff import ROOT, TEXAS_FILE
 from native_bootstrap import MarketTapeReceipt
 from risk_engine import market
@@ -162,7 +163,7 @@ def example_specs() -> tuple[PathSpec, ...]:
 @cache
 def old_plan() -> NativeAnnualModel:
     """Return the v1.7.0 model of the example, built from saved cells."""
-    return NativeAnnualModel(example()[0])
+    return saved_ledger.SavedModel(example()[0])
 
 
 @cache
@@ -171,7 +172,7 @@ def care_plan() -> NativeAnnualModel:
     scenario = example()[0]
     years = tuple(replace(year, health={**year.health, 'K': CARE_COST}) if year.projection['C'] >= CARE_FROM_AGE else year
                   for year in scenario.years)
-    return NativeAnnualModel(replace(scenario, years=years))
+    return saved_ledger.SavedModel(replace(scenario, years=years))
 
 
 def old_priced(rate: float | None = None, floor: float = 0, plan: NativeAnnualModel | None = None) -> NativeAnnualModel:

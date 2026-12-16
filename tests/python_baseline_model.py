@@ -4,9 +4,11 @@
 v1.7.0 record. This file is the only part of that gate a later change may edit, and only to
 change where the model's facts come from: the record's expectations never come from here.
 
-Today the model is built from the calculated cells the v1.7.0 loader read, as stored in the
-record, so the gate needs no workbook and no LibreOffice. When the engine stops reading
-calculated cells, the same function builds the model from the household's entered inputs.
+The model is built from the household's entered inputs alone: the tracked workbook's formula
+view, which is never recalculated, with the record's entered overrides laid over it. Nothing
+comes from the record's ``facts`` or from any calculated cell. The tracked file's own
+calculated cells belong to the Example plan, so a fact still read from a calculated cell
+would be another household's and could not match the record. The gate needs no LibreOffice.
 """
 
 from __future__ import annotations
@@ -14,10 +16,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-import python_baseline
+import saved_ledger
+from risk_engine.facts import plan_facts
 from risk_engine.native_annual import NativeAnnualModel
 
 
 def model(record: Mapping[str, Any]) -> NativeAnnualModel:
-    """Return the base-plan model of a stored household."""
-    return NativeAnnualModel(python_baseline.scenario_from(record))
+    """Return the base-plan model of a stored household, from its entered inputs."""
+    inputs = saved_ledger.plan_inputs(record)
+    built = NativeAnnualModel.from_facts(inputs, plan_facts(inputs))
+    assert isinstance(built, NativeAnnualModel)
+    return built

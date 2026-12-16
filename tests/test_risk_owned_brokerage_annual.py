@@ -28,7 +28,11 @@ ZERO = ((0., 0., 0., 0.),) * 2
 
 
 def scenario() -> Scenario:
-    """Build two fictional years through the normal shared annual input type."""
+    """Build two fictional years through the normal shared annual input type.
+
+    The model computes each year from ``inputs`` and the one-time expenses. The saved rows
+    say the same thing and are there only for a caller that compares with them.
+    """
     with Workbook(fresh_risk_workbook()) as book:
         tax = {cell.coordinate: cell.value for row in book['Tax_Tables'].iter_rows() for cell in row
                if type(cell.value) in (int, float)}
@@ -128,9 +132,8 @@ class OwnedBrokerageAnnualTests(TestCase):
 
     def test_confirmed_deposit_owner_receives_residual_after_account_growth(self) -> None:
         """Post the sub-cent surplus once, after returns on the retained account."""
-        first, second = self.scenario.years
-        first = replace(first, projection=first.projection | {'AW': 10.006})
-        model = NativeAnnualModel(replace(self.scenario, years=(first, second)))
+        # Living costs of 10.006 a year; only the first year is read.
+        model = NativeAnnualModel(replace(self.scenario, inputs=self.scenario.inputs | {37: 10.006}))
         outcome = model.run(((.5, 0., 0., 0.), ZERO[1]), audit=True).years[0]
         self.assertEqual(outcome.brokerage.closing[0], BrokerageAmounts(D(0), D(0)))
         self.assertAlmostEqual(float(outcome.brokerage.closing[1].value), 14.989, delta=1e-7)
@@ -139,15 +142,12 @@ class OwnedBrokerageAnnualTests(TestCase):
 
     def test_cent_candidate_and_fractional_exhaustion_keep_separate_cash_identities(self) -> None:
         """A market return can put an exact balance on either side of a float-equal cent."""
-        first, second = self.scenario.years
-        first = replace(first, projection=first.projection | {'AW': 0})
-        second = replace(second, projection=second.projection | {'AW': 10.3})
         owned = BrokerageOwnership((BrokerageAmounts(D(10), D(10)), BrokerageAmounts(D(0), D(0))),
                                    first_owner=1, deposit_owner=1)
+        # Nothing to pay in the first year and one expense of 10.30 in the second.
         model = NativeAnnualModel(replace(
-            self.scenario, years=(first, second), brokerage_ownership=owned,
-            opening_projection=self.scenario.opening_projection | {'BC': 10, 'BD': 10},
-            inputs=self.scenario.inputs | {25: 10, 51: 10},
+            self.scenario, brokerage_ownership=owned, one_offs={2028: 10.3},
+            inputs=self.scenario.inputs | {25: 10, 37: 0, 51: 10},
         ))
         for rate in (1.03 - 1, .029999999999999995):
             with self.subTest(rate=rate):
@@ -163,29 +163,28 @@ class OwnedBrokerageAnnualTests(TestCase):
                 self.assertEqual(D(str(current.nominal_shortfall)), expected_shortfall)
 
     def horizon(self, age: int, rate: float, expense: float, spouse_value: int = 0) -> NativeAnnualModel:
-        """Use the existing annual route with one unchanged household through age 105."""
+        """Use the existing annual route with one unchanged household through age 105.
+
+        The only cost is one expense in the last year. ``rate`` is the brokerage return each
+        caller puts in the return path it runs; the plan's own base returns are zero.
+        """
         end = 105
-        template = self.scenario.years[0]
-        years = tuple(replace(template, year=2026 + step, row=5 + step, projection=template.projection | {
-            'A': step, 'B': 2026 + step, 'C': age + step, 'D': age + step,
-            'AW': expense if age + step == end else 0,
-        }) for step in range(1, end - age + 1))
         amounts = tuple(BrokerageAmounts(D(value), D(value)) for value in (10, spouse_value))
         opening = 10 + spouse_value
         return NativeAnnualModel(replace(
-            self.scenario, brokerage_ownership=BrokerageOwnership(amounts, 1, 2), years=years,
-            inputs=self.scenario.inputs | {8: age, 9: age, 10: age, 18: rate, 25: opening, 37: 0, 51: opening, 53: end},
-            opening_projection=self.scenario.opening_projection | {'BC': opening, 'BD': opening},
+            self.scenario, brokerage_ownership=BrokerageOwnership(amounts, 1, 2), one_offs={2026 + end - age: expense},
+            inputs=self.scenario.inputs | {8: age, 9: age, 10: age, 25: opening, 37: 0, 51: opening, 53: end},
         ))
 
     def test_exact_ordinary_returns_continue_to_the_approved_last_age(self) -> None:
         """Compound all 87 years and check exact owner values independently of Decimal precision."""
         rate = .029999999999999995
         model = self.horizon(18, rate, 0, spouse_value=1)
+        tape = ((rate, 0., 0., 0.),) * 87
         with localcontext() as caller:
             caller.prec = 5
-            base = model.run(model.baseline_returns)
-            selected = price_path(model, (0.,) * 87).run(model.baseline_returns)
+            base = model.run(tape)
+            selected = price_path(model, (0.,) * 87).run(tape)
         factor = 1 + Fraction(str(rate))
         for step in (1, 41, 57, 87):
             self.assertEqual(base.years[step - 1], selected.years[step - 1])
@@ -202,7 +201,8 @@ class OwnedBrokerageAnnualTests(TestCase):
             (.03, 0., 0., 0., 0.), (.12, 0., 0., 0., 0.), allocation.correlation,
             allocation.working, allocation.retirement,
         ))
-        tape = generator.market_path(model.ages, model.retirement_age, 1234, 8, baseline_returns=model.baseline_returns)
+        tape = generator.market_path(model.ages, model.retirement_age, 1234, 8,
+                                     baseline_returns=((.03, 0., 0., 0.),) * len(model.ages))
         brokerage_rates = tuple(returns[0] for returns in tape.returns)
         self.assertLess(min(brokerage_rates), 0)
         self.assertGreater(max(brokerage_rates), 0)
@@ -304,9 +304,10 @@ class OwnedBrokerageAnnualTests(TestCase):
         spouse_first = replace(OWNERS, first_owner=2)
         first = NativeAnnualModel(replace(self.scenario, brokerage_ownership=spouse_first)).run(ZERO).years[0]
         self.assertEqual(tuple(s.proceeds for s in first.brokerage.sales), (D('2.345'), D('9.995')))
-        bad = replace(self.scenario, opening_projection=self.scenario.opening_projection | {'BC': 21})
+        bad = replace(self.scenario, inputs=self.scenario.inputs | {25: 21})
         with self.assertRaisesRegex(ValueError, 'reconcile.*opening'):
             NativeAnnualModel(bad).run(ZERO)
-        yields = replace(self.scenario, inputs=self.scenario.inputs | {64: .025})
+        mix = self.scenario.allocation
+        yields = replace(self.scenario, allocation=replace(mix, qualified_yields=(.025, 0., 0., 0., 0.)))
         with self.assertRaisesRegex(ValueError, 'yield'):
             NativeAnnualModel(yields).run(ZERO)

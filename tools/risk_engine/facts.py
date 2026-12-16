@@ -19,18 +19,20 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Context, localcontext
 from fractions import Fraction
 from functools import lru_cache
 from math import isfinite
+from types import MappingProxyType
 
 from filing_profile import PROFILE_ROW
 from irmaa_history import HISTORY, projected_return_status
 from roth_contributions import annual_limits
 
 from .paths import AccountReturns
-from .plan_inputs import PlanInputs
+from .plan_inputs import Conventions, PlanInputs, RiskSettings
 from .saved_precision import saved_precision
-from .scenario import Cell
+from .scenario import CACHED_INPUT_ROWS, HSA_RETURN_ROWS, Cell, Scenario, ScenarioError
 
 Cells = dict[tuple[str, str], Cell]
 Rounding = Callable[[float], float]
@@ -45,6 +47,7 @@ BALANCE_ROWS = (25, 26, 27, 31)
 BRACKET_TABLES = ((6, 7), (17, 3), (30, 9), (144, 7), (154, 3), (160, 9))
 SURCHARGE_ROWS = range(89, 95)
 COVERAGE = ('None', 'Marketplace', 'Other', 'COBRA', 'Marketplace')
+_CELL_CONTEXT = Context(prec=40)
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,14 +148,56 @@ class PlanFacts:
     years: tuple[YearFacts, ...]
 
 
+def scenario_inputs(scenario: Scenario) -> PlanInputs:
+    """Return the entered inputs and law literals a loaded scenario holds; no calculated cell passes.
+
+    The calculated ``Inputs`` rows, the tax table's formula cells and the saved annual rows
+    are left behind: facts are computed again from what was entered. A scenario holds no
+    market run settings, so the pairs, seed and inflation variation read zero here; a market
+    run loads its inputs with ``load_plan_inputs``.
+
+    Two older layouts are refused, because their v1.7.0 figures do not follow from entered
+    inputs by the release's rules: one without the Social Security price index when the entered
+    inflation rate is negative, and one without a health savings account return when that
+    account's mix differs from the Roth mix.
+    """
+    calculated = {*CACHED_INPUT_ROWS, *HSA_RETURN_ROWS}
+    values = {row: value for row, value in scenario.inputs.items() if row not in calculated}
+    if not scenario.benefit_floor and _real(values.get(14), 'Inputs row 14') < 0:
+        raise ScenarioError('Projection!CG4: rebuild this workbook to plan with falling prices.')
+    mix = scenario.allocation
+    if HSA_RETURN_ROWS[0] not in scenario.inputs and (mix.working[3], mix.retirement[3]) != (mix.working[2], mix.retirement[2]):
+        raise ScenarioError('Inputs!B134: rebuild this workbook to give the health savings account its own return.')
+    formulas = {f'D{row}' for start, length in BRACKET_TABLES for row in range(start, start + length)}
+    formulas |= {f'E{row}' for row in SURCHARGE_ROWS}
+    law = {place: value for place, value in scenario.tax.items() if place not in formulas}
+    sequence = scenario.sequence
+    risk = RiskSettings(
+        int(sequence.get(5, 0)), (sequence.get(6, 0.0), sequence.get(7, 0.0), sequence.get(8, 0.0)),
+        scenario.return_basis, scenario.stress_returns, 0, 0, 1.0, False, 0.0, 0.0, 0.0, 0.0)
+    conventions = Conventions(scenario.real_wage_growth, scenario.benefit_floor, scenario.retained_investment_basis)
+    return PlanInputs(MappingProxyType(values), MappingProxyType(dict(scenario.one_offs)), mix, MappingProxyType(law),
+                      risk, scenario.state_policy, conventions, scenario.digest)
+
+
 def _unrounded(value: float) -> float:
     """Leave a value as computed."""
     return value
 
 
+def _saved_cell(value: float) -> float:
+    """Round a value as its saved cell held it, whatever decimal precision the caller has set.
+
+    ``saved_precision`` works in the ambient decimal context, and a caller that prices owned
+    accounts may have lowered that context's precision below the 15 digits a cell keeps.
+    """
+    with localcontext(_CELL_CONTEXT):
+        return saved_precision(value)
+
+
 def _rounding(as_saved: bool) -> Rounding:
     """Return the one saved-cell rounding, or no rounding."""
-    return saved_precision if as_saved else _unrounded
+    return _saved_cell if as_saved else _unrounded
 
 
 def _real(value: Cell, place: str) -> float:
@@ -483,13 +528,13 @@ def saved_budget_by_tier(inputs: PlanInputs, year: YearFacts) -> tuple[tuple[flo
     index = power(1 + _number(inputs, 14), year.year - BASE_YEAR)
     budget = _budget(inputs, year.household, year.age, year.spouse_age, year.medical_index)
     care = _care(inputs, year.age, year.medical_index)
-    if saved_precision(index) != year.tax_index or saved_precision(budget + 0 + care) != year.medical:
+    if _saved_cell(index) != year.tax_index or _saved_cell(budget + 0 + care) != year.medical:
         return None
     costs = []
     for row in SURCHARGE_ROWS:
         surcharge = (_law(inputs, f'C{row}') + _law(inputs, f'D{row}')) * 12 * index * year.legacy_irmaa_count
-        costs.append((saved_precision(budget + surcharge + care) - saved_precision(surcharge),
-                      saved_precision(surcharge)))
+        costs.append((_saved_cell(budget + surcharge + care) - _saved_cell(surcharge),
+                      _saved_cell(surcharge)))
     return tuple(costs)
 
 

@@ -4,7 +4,7 @@
   "tools",
   "tests"
  ],
- "total": 665,
+ "total": 666,
  "files_with_coordinates": 48,
  "not_text_by_suffix": {
   ".gz": 56
@@ -21,7 +21,7 @@
   "tools/plan_report.py": 5,
   "tools/report_layout.py": 5,
   "tools/risk_engine/annual.py": 1,
-  "tools/risk_engine/facts.py": 5,
+  "tools/risk_engine/facts.py": 6,
   "tools/risk_engine/plan_inputs.py": 1,
   "tools/risk_engine/scenario.py": 10,
   "tools/risk_presentation.py": 3,

@@ -6,7 +6,7 @@ import hashlib
 import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
 from types import MappingProxyType
@@ -139,6 +139,10 @@ class Scenario:
     state_filing: bool = False
     brokerage_ownership: BrokerageOwnership | None = None
     missouri_at_par: MissouriAtParFacts | None = None
+    # Entered one-time expenses by year, and the two conventions read from the workbook's labels.
+    one_offs: Mapping[int, float] = field(default_factory=dict)
+    real_wage_growth: bool = False
+    benefit_floor: bool = True
 
     @property
     def tax_tables(self) -> Cells:
@@ -1380,4 +1384,5 @@ def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool
                             california=(_saved_california(raw['Tax_Tables']) if 'Tax_Tables' in raw.sheetnames
                                         else CALIFORNIA_POLICY)),
                     workbook_sha256, retained_basis, state_policy=workbook_policy(explicit_policy),
-                    state_pilot=state_pilot, state_filing=with_state_filing)
+                    state_pilot=state_pilot, state_filing=with_state_filing, one_offs=MappingProxyType(one_offs),
+                    real_wage_growth=real_wage_growth, benefit_floor=benefit_floor)
