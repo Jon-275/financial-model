@@ -241,6 +241,20 @@ class FactTests(TestCase):
                              [(year.cpi, year.wages, year.core_spending, year.medical) for year in exact])
         self.assertNotEqual(facts.saved_rows(self.inputs), facts.saved_rows(self.inputs, as_saved=False))
 
+    def test_an_opening_roth_balance_goes_where_its_type_says_and_nowhere_otherwise(self) -> None:
+        """Type 1 is a Roth IRA with its contribution basis, type 2 a workplace Roth; any other type is zero, as in the workbook."""
+        def placed(kind: int) -> tuple[float, float, float]:
+            """Return the Roth IRA balance, the workplace Roth balance and the basis for an opening Roth type."""
+            values = {**self.inputs.values, 27: 80_000, 28: kind, 30: 30_000}
+            opening, _ = facts.saved_rows(replace(self.inputs, values=values))
+            both = [sum(float(opening['Roth_Access', column]) for column in pair) for pair in (('AI', 'AJ'), ('AK', 'AL'), ('AC', 'AD'))]
+            return both[0], both[1], both[2]
+
+        self.assertEqual(placed(1), (80_000, 0, 30_000))
+        self.assertEqual(placed(2), (0, 80_000, 0))
+        for other in (0, 3):
+            self.assertEqual(placed(other), (0, 0, 0), other)
+
     def test_a_later_end_age_adds_years_and_keeps_the_earlier_ones(self) -> None:
         """A longer calendar starts with the same years; no second recalculation is needed."""
         last = self.plan.years[-1].age

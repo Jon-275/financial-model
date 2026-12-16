@@ -392,8 +392,9 @@ def _opening_cells(inputs: PlanInputs, first: _Row) -> Cells:
     """Compute the opening row: balances, carried losses and each person's Roth amounts."""
     single = first.household == 'Single'
     share = 1 if single else _number(inputs, 90)
-    balance, basis, in_ira = _number(inputs, 27), _number(inputs, 30), _number(inputs, 28) == 1
-    ira, plan, regular = (balance if in_ira else 0), (0 if in_ira else balance), (basis if in_ira else 0)
+    balance, basis, kind = _number(inputs, 27), _number(inputs, 30), _number(inputs, 28)
+    # The workbook places the balance only for type 1 (Roth IRA) or 2 (workplace Roth); any other type gives zero.
+    ira, plan, regular = (balance if kind == 1 else 0), (balance if kind == 2 else 0), (basis if kind == 1 else 0)
     cells: Cells = {
         ('Projection', 'B'): first.year, ('Projection', 'AG'): 0, ('Projection', 'AK'): 0,
         ('Projection', 'BC'): _number(inputs, 25), ('Projection', 'BD'): _number(inputs, 51),
