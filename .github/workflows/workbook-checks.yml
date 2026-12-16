@@ -81,7 +81,17 @@ jobs:
             printf '%s\n' 'route=full' >> "$GITHUB_OUTPUT"
           elif [[ "$GITHUB_BASE_REF" == integration/* ]]; then
             # Integration PRs run four core jobs; the integration-to-main PR runs all 6.
-            printf '%s\n' 'route=integration' >> "$GITHUB_OUTPUT"
+            # A documentation-only PR, as judged by the base branch's classifier, runs the
+            # documentation checks instead. Any other answer, or a classifier that cannot be
+            # read or exits with an error whatever it printed, keeps the core jobs.
+            classifier=$(mktemp "$RUNNER_TEMP/workbook-ci-scope.XXXXXXXX")
+            route=integration
+            if git show "$PR_BASE_SHA:tools/workbook_ci_scope.py" > "$classifier" &&
+               answer=$(GITHUB_OUTPUT=/dev/null python -I "$classifier") &&
+               [[ "$answer" == route=docs ]]; then
+              route=docs
+            fi
+            printf 'route=%s\n' "$route" | tee -a "$GITHUB_OUTPUT"
           else
             old_workflow=$(git rev-parse "$PR_BASE_SHA:.github/workflows/workbook-checks.yml")
             if [[ "$old_workflow" == f31b867108ee39f69145138c51732cc88d370070 ]]; then
@@ -163,6 +173,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_decision_layout.py'
           python -m unittest discover -s tests -p 'test_audit_cases.py'
           python -m unittest discover -s tests -p 'test_baseline_diff.py'
+          python -m unittest discover -s tests -p 'test_audit_record_figures.py'
           python -m unittest discover -s tests -p 'test_reference_tables.py'
           env -u PYTHONPATH python -I -m unittest discover -s tests/reference -p 'test_*.py'
           python -m unittest discover -s tests -p 'test_docs_and_glossary.py'

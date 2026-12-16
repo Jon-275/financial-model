@@ -19,7 +19,20 @@ GUIDES = frozenset({
     b'docs/model-methods.md', b'docs/portfolio-management.md', b'docs/publishing.md',
     b'docs/risk-analysis.md', b'docs/workbook-schedules.md',
 })
-_DEVELOPMENT_NOTE = re.compile(rb'docs/development/[a-z0-9][a-z0-9._-]*\.md')
+# Markdown directly inside these folders changes no workbook, test, site or published file:
+# development notes, decision records and changelog fragments. Release notes, the example PDF
+# in docs/examples/, images, JSON evidence and CHANGELOG.md stay outside the docs route.
+# tests/test_docs_and_glossary.py reads every page in the two docs folders; no documentation
+# test reads changelog fragments, which `devloop changelog check` validates.
+NOTE_FOLDERS = (b'docs/development', b'docs/decisions', b'changes')
+_NOTE = re.compile(rb'(?:' + rb'|'.join(map(re.escape, NOTE_FOLDERS)) + rb')/[a-z0-9][a-z0-9._-]*\.md')
+# Law fixtures in tests/reference/law.json cite these notes by line number, and
+# test_reference_tables reads the cited lines. That test runs in the workbook jobs, so a
+# change to either note stays off the docs route. A test checks this list against law.json.
+LAW_CITED_NOTES = frozenset({
+    b'docs/development/filing-policy-evidence.md',
+    b'docs/development/shared-traditional-owner-draws-design.md',
+})
 _SHA = re.compile('[0-9a-f]{40}')
 _DELTA = re.compile(rb':(000000|100644) 100644 ([0-9a-f]{40}) ([0-9a-f]{40}) ([AM])')
 _ZERO_SHA = b'0' * 40
@@ -71,7 +84,8 @@ def regular_file_changes(output: bytes) -> dict[bytes, tuple[bytes, bytes, bytes
 def markdown_blob_ids(output: bytes) -> tuple[str, ...] | None:
     """Return exact blob IDs from distinct regular Markdown changes."""
     changes = regular_file_changes(output)
-    if changes is None or any(path not in GUIDES and not _DEVELOPMENT_NOTE.fullmatch(path) for path in changes):
+    if changes is None or any(path in LAW_CITED_NOTES or path not in GUIDES and not _NOTE.fullmatch(path)
+                              for path in changes):
         return None
     return tuple(dict.fromkeys(
         object_id.decode('ascii') for old, new, _ in changes.values()

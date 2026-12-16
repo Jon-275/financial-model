@@ -1,6 +1,6 @@
 # Engine architecture for v1.8.0
 
-**Design record for checkpoint CP1 (plan unit A-0) · Written December 15, 2026 · Revised the same day after the council review · For maintainers**
+**Design record for checkpoint CP1 (plan unit A-0) · Written December 15, 2026 · Revised the same day after the council review, again for the owner decisions and the undo observation made later that day, and again for the follow-up test and fixture work, and again for the measurement of what a LibreOffice save keeps · For maintainers**
 
 This record fixes the design that later engine work is reviewed against. It is the only part of CP1 that merges. The CP1 prototypes ("spikes" S1 to S8) were disposable and are not in the repository. Their measurements are copied here so that the record stands on its own. Every plan and household named here is fictional.
 
@@ -31,20 +31,24 @@ Code references are to the repository at the time of writing. Line numbers will 
 - The quote is priced on the total draw. Edges are computed as `k / 100`, never as the mandatory amount plus a discretionary amount.
 - A request pays when the cash margin of its full quote is at least `-1e-9`, the double literal, inclusive. Each case between `-1e-9` and zero is counted. There is no other tolerance on paying. The v1.7 rule that let a gap under one cent stay funded is withdrawn.
 - When both conversion passes are unfunded, the pass with no conversion posts. A year whose conversion pass fails loses that year's conversion.
-- Speed is budgeted by time, not by a count of quotes. This is the lead's proposal, reported to the owner. The final budget values remain the owner's.
+- Speed is budgeted by time, not by a count of quotes. The owner set the budget: 30 seconds for 1,000 pairs plus the stresses in Excel for Mac. It is measured again once state tax and the stresses are in the engine.
 - The base plan recalculates when the user presses Calculate. A banner shows when results are out of date.
 - VBA and Python results must be exactly equal, bit for bit, on every compared field, when both run on the same host in the same job.
+- The shipped example values are written by the Python engine on the owner's Mac. They cover the base plan only. Market results ship empty, so release rule R1 is unchanged.
+- A nightly full-parity run in CI, on the integration branch only, is approved. The workflow does not have the schedule trigger yet.
+- Excel for Mac is the tested platform, and the documentation will say so. No Windows machine is available. A trial participant will test v1.8 on Windows after release.
 
 **Follows from spike S3, to be confirmed on the CI image**
 
-- The VBA engine is checked in continuous integration (CI) by running the same source text in headless LibreOffice (decision A9). The spikes ran LibreOffice 26.8.3 on macOS. CI runs the Ubuntu 24.04 package, from the 24.2 series. Nothing has run there yet. Excel for Mac stays the authority for overflow errors and for speed.
+- The VBA engine is checked in continuous integration (CI) by running the same source text in headless LibreOffice (decision A9). The spikes ran LibreOffice 26.8.3 on macOS. CI runs the Ubuntu 24.04 package, from the 24.2 series: LibreOffice 24.2.7.2 when installed in a local Ubuntu 24.04 container. Nothing has run there yet. Excel for Mac stays the authority for overflow errors and for speed.
 
 **Measured in VBA and Python, on the fictional Texas Example plan**
 
 - A hand port of the annual calculation to VBA gave results bit-identical to Python in LibreOffice and in Excel for Mac, each on the same Mac as the Python run.
+- In Excel for Mac 16.115.3, a typed edit stayed undoable after the Calculate macro wrote the ledger on another sheet. The macro's own writes were not undoable. This was observed by hand, not on the Texas Example run.
 - The VBA random generator reproduced the workbook's draws exactly in both hosts.
 - The walk agreed with exhaustive enumeration on every year tested. In a year with a draw it priced a median of 5 quotes to select, against 51 for the v1.7 selection.
-- In Excel for Mac the kernel priced a path in about 3 ms. That puts 2,033 paths at about 6 s against a 120 s target.
+- In Excel for Mac the kernel priced a path in about 3 ms. That puts 2,033 paths at about 6 s against a budget of 30 s. The 6 s leaves out path generation, the stresses and the write.
 
 **Measured in Python only, on 24 harder fictional scenarios (spike S8)**
 
@@ -56,14 +60,22 @@ Code references are to the repository at the time of writing. Line numbers will 
 
 [The S8 result is below](#harder-plans-spike-s8).
 
+**Measured in LibreOffice 26.8.3.1, after the review**
+
+- A LibreOffice save writes every number with at most 15 significant digits. A value that needs 16 or 17 digits does not survive the build. Whole dollars and cents do.
+- So a number in a built workbook cell is exact to 15 significant digits, and both engines take it from the saved cell. Bit-exact transport is required only for files that LibreOffice never saves. [Parity rule 8 has the figures](#parity-contract).
+
 **Still open**
 
 - Rules decided or written after S8 have not been run against enumeration: edges as cents of the total draw, the `-1e-9` rule for paying, the one-step move-down and next-request rules, and the ranking of the best failed request.
 - No walked year, in any spike, had its answer on a jump cent or on an exhaustion point. Only forced tests did.
 - The VBA walk has run on the Texas slice only. Hand-written VBA schedules for state tax and the Marketplace credit are unproven.
-- The CI image, Windows, 32-bit Excel and Linux have not been tried.
-- Which host writes the shipped example values (decision A10) is open, and so is whether the release still ships with empty market results.
-- Excel's undo behaviour after a Calculate run was not observed.
+- The CI image, Windows, 32-bit Excel and Linux have not been tried. Windows waits for the trial after release.
+- Which base-plan fields are free of the host's math library has not been listed. Only those fields of the shipped values can be compared exactly on Linux.
+- How Excel writes and parses 17-digit text has not been measured. A value Excel saves on the owner's Mac may not match a LibreOffice-built file bit for bit.
+- Undo after a macro write was observed in Excel for Mac with the typed edit and the macro write on different sheets. The same-sheet case and Windows Excel were not tested.
+- The 30 s budget has no test, and no jump-heavy plan has been timed in VBA.
+- The workbook's Oregon table still prices the Legislative Revenue Office figures. The owner chose the Department of Revenue figures, so two table differences stay open until the Oregon fix. A third is open as well: the planner prices the joint chart's second base tax at 432.25, and the chart prints 432.
 - Much of the engine was not ported in the spikes: state tax, Marketplace credit, stresses, policy indexing and path construction. [The full list is below](#not-yet-proven).
 
 ## Owner decisions
@@ -82,20 +94,36 @@ These are settled. Later units do not reopen them.
 | A8, cent grid | At a tax jump, the legal cutoff-edge amounts are whole cents of the total draw, not of the discretionary request. | December 15, 2026, after S8 |
 | A8, paying | Paying means the full quote's cash margin is at least `-1e-9`: the double literal `1e-9`, inclusive. Each margin from `-1e-9` up to but not including zero is counted in the run. There is no other tolerance on paying. | December 15, 2026, after S8 |
 | A10 | The shipped workbook holds example values written by the Python engine. Mac qualification proves that the VBA engine reproduces them. | December 15, 2026 |
+| A10, host | The shipped example values are written on the owner's Mac. | December 15, 2026, after the review |
+| A10, scope | The shipped example values cover the base plan only. Market results stay empty, so release rule R1 is unchanged. | December 15, 2026, after the review |
 | A11 | The base plan recalculates from a Calculate button. A banner marks stale results. | December 15, 2026 |
 | D2 | No interim errata for v1.7.0. Plan unit B-6 is dropped. | December 15, 2026 |
+| A6, time budget | 1,000 pairs plus the stresses run in 30 seconds or less in Excel for Mac. The plan's value was 120 seconds. The time is measured again once state tax and the stresses are in the engine. | December 15, 2026, after the review |
+| CI, nightly run | A scheduled nightly full-parity run is approved, on the integration branch only. | December 15, 2026, after the review |
+| Windows | No Windows machine is available for testing. A trial participant will test v1.8 on Windows when it is released. The documentation says that Excel for Mac is the tested platform and that Windows is untested until that trial. | December 15, 2026, after the review |
+| Integration branch | The branch `integration/1.8.0` is not renamed. | December 15, 2026 |
 
 The decisions made after S8 are decided but not yet proven. S8's walk and its enumerator both put jump cents on the discretionary request, and both required a margin of exactly zero or more. Neither new rule has been run against enumeration. [Both are listed as gaps](#not-yet-proven).
 
 **A9 is not decided yet.** Under the plan's rule for A9, the VBA engine is checked in CI in headless LibreOffice if spike S3 passes. S3 passed on LibreOffice 26.8.3 on macOS. CI runs a different LibreOffice on a different system. A9 therefore stands as "follows from S3, to be confirmed on the CI image". [The section on checking the VBA engine](#how-the-vba-engine-is-checked-decision-a9) says how it is confirmed and what replaces it if it fails.
 
-**A10 has two open points.** Which host writes the shipped values is not settled. Whether the release still ships with empty market results is not settled either. [The parity contract](#parity-contract) and [the run states](#run-states-and-invariants) say why each matters.
+**A10 is settled on both points that were open.** The owner's Mac writes the shipped values, and they cover the base plan only. [The parity contract](#parity-contract) says what this means for CI on Linux. [The run states](#run-states-and-invariants) say what ships as `current`.
 
-One more matter is not an owner decision yet. The lead proposes to drop the plan's target of a median of 8 quotes or fewer and to budget by time. This was reported to the owner. The final budget values remain the owner's (decision A6). [See the budgets](#revised-budgets).
+**The time budget is the owner's.** The lead proposed to drop the plan's target of a median of 8 quotes or fewer and to budget by time. The owner then set the time budget at 30 seconds. The owner's decision names a time and no quote count. Quote counts stay in this record as evidence. [See the budgets](#revised-budgets).
+
+**The nightly run still needs its trigger.** The approval does not add it. [See what CI needs](#what-ci-needs-that-it-does-not-have).
 
 Three rule decisions were made the same day. They belong to later fix units and are listed here only so they are on record: audit item C1 is settled as "shortfall" (the spike notes say no more than that), a Social Security claim age below 62 is rejected, and the benefit cell shows cash received.
 
-Two questions are open with the owner and block only their own units: the HSA coverage type, and Medicare Parts B and D.
+Three inputs to later units were settled the same day, after the review. Each is recorded with the unit that needs it.
+
+| Settled input | Needed by |
+| --- | --- |
+| The HSA contribution limit is an input. Its default is self-only coverage for a single filer and family coverage for a joint filer. | Plan units H4-1 to H4-5 (contribution limits) |
+| The Medicare surcharge target assumes both the Part B and the Part D surcharge. | Plan unit H5 (Medicare surcharge) |
+| Oregon's 2026 standard deduction and exemption credit use the Department of Revenue figures, 5,800 and 260 dollars. The Legislative Revenue Office's figures, 5,820 and 263, are not used. | The Oregon law table and its fixtures |
+
+These settle the HSA and Medicare questions that an earlier revision of this record listed as open with the owner.
 
 ## What changes for users
 
@@ -111,6 +139,8 @@ This section lists what a user of v1.7.0 will see change, and why. Decision D2 m
 | Whole-dollar requests | Draws round up to the next dollar | Texas Example: the base plan's real ending balance moves from 1,957,047.44 to 1,957,047.35. Market real ending balances shift by −1.65 to +0.17 dollars. Success counts and failure ages do not change. In the S8 scenarios, the shift in a market path's real ending balance from rounding alone was within about 5 dollars. |
 
 Success counts and failure ages under whole-dollar requests were measured on 1,000 pairs for the Texas Example only. The S8 scenarios ran 30 market paths each, under fixed spending, and showed no verdict change other than the Oregon cases above.
+
+The Oregon figures in this table were measured on v1.7.0's Oregon amounts, the Legislative Revenue Office figures. The owner has since chosen the Department of Revenue figures, and the senior-deduction fix (audit item M1) moves the same years. The direction of the change stands. The amounts are not the v1.8.0 values. [The two bases are set out below](#where-v170-is-wrong).
 
 ### A year that is unfunded by less than a dollar
 
@@ -214,7 +244,7 @@ Invariants. Each gets an end-state test written before the code.
 
 1. A run that fails or is cancelled before the write begins changes no cell: no ledger cell, no status cell and no stored fingerprint.
 2. The write is never left half done and shown as current. See [the write](#the-write-is-not-atomic).
-3. `current` requires a stored fingerprint that matches the live inputs. A completed engine run sets it. The release build may also set it for the shipped example values (decision A10). Nothing else can.
+3. `current` requires a stored fingerprint that matches the live inputs. A completed engine run sets it. The release build may also set it for the shipped example values, and only for the base result: the values are written by the Python engine on the owner's Mac (decision A10). The shipped market batch is `none`. Nothing else can set `current`.
 4. The market batch is `current` only if the base result is `current` with the same fingerprint.
 5. Every year posts exactly one transaction. Opening balance plus flows equals closing balance and basis, for every account and owner.
 6. If any required market path ends `Needs review`, the batch is incomplete. It is not counted as a failure, it is not dropped from the denominator, and it does not replace a prior valid batch.
@@ -265,10 +295,12 @@ Calculation sheets are protected (`tools/workbook_protection.py`). Today's runne
 
 Decision A10 says the shipped workbook holds example values written by the Python engine. No VBA run produced them. Invariant 3 therefore lets the release build set `current`, and only for values whose fingerprint matches the shipped inputs. Mac qualification then proves that a VBA run reproduces them.
 
-Two points are open with the owner:
+The owner settled the two points that were open (December 15, 2026, after the review):
 
-- **Empty market results.** Today the release ships with empty market results (`tools/release_workbook.py` calls this R1). The record does not know whether A10's example values include a market batch or only the base plan. Until this is settled, R1 stands and the shipped market state is `none`.
-- **Which host writes the values.** See [the parity contract](#parity-contract).
+- **Base plan only.** The example values cover the base plan. The release still ships with empty market results (`tools/release_workbook.py` calls this R1). R1 is unchanged. The shipped base result is `current` and the shipped market state is `none`.
+- **Written on the owner's Mac.** The Python engine writes the values there. [The parity contract](#parity-contract) says which comparisons this allows on other hosts.
+
+One consequence was measured afterwards ([parity rule 8](#parity-contract)). A LibreOffice save keeps 15 significant digits. A workbook that Excel saves on the owner's Mac may hold 17: that is documented behaviour and was not measured. A shipped value will therefore match a LibreOffice-built file bit for bit only if it needs 15 or fewer digits. Whole dollars and cents do. Each engine compares against the number in the saved cell of the file it was given.
 
 ### Where each invariant can be tested
 
@@ -297,7 +329,24 @@ What spike S7 reported, in a small spike workbook holding the Texas Example, in 
 - This run used the S2 kernel, which still selects by bisection.
 - The workbook was small. The write into the full workbook, with its real dependent formulas, was not timed.
 
-**Undo was not observed.** The plan says that any VBA write clears Excel's undo history. The spike did not confirm or refute this. A scripted edit never reaches the undo stack: `Application.Undo` returned error 1004 (reported by the run; output not kept). So it could not show the effect. The test with a typed edit was interrupted and not retried. Until it is observed, no document may tell users how undo behaves after Calculate.
+**Undo after Calculate was observed in Excel for Mac 16.115.3.** The plan says that any VBA write clears Excel's undo history. On that Excel it did not. The test was done by hand on December 15, 2026, on a copy of the S7 spike workbook. It is recorded in the spike notes; no output file was kept.
+
+- A value was typed into a cell on a scratch sheet. The Edit menu offered to undo that typing.
+- The Calculate macro then ran twice: once started by an Apple event and once from Tools > Macro. It read the inputs and wrote the 60-year ledger on another sheet in one assignment.
+- After each run, the Edit menu still offered to undo the typed edit. So the typed edit stayed undoable.
+- Cmd+Z then removed the typed edit and left the ledger values in place. After that the Edit menu offered no further undo, and offered to redo the typing.
+- So the macro's own writes were not undoable.
+
+Two limits:
+
+- The typed edit and the macro write were on different sheets. An edit on the sheet the macro writes was not tested.
+- Windows Excel was not tested. Microsoft documents that running a macro clears the undo history there.
+
+What follows for the engine. In Excel for Mac a user can undo an input edit after Calculate, and the ledger then holds results for the edit that was undone. The stale banner is a formula on the inputs, so it is designed to show this. That was not tested. A document may describe undo after Calculate for Excel for Mac only, with the two limits. It may make no claim for Windows until the [Windows trial](#the-windows-trial) reports.
+
+An earlier attempt in S7 could not show the effect. A scripted edit never reaches the undo stack: `Application.Undo` returned error 1004 (reported by the run; output not kept).
+
+The decision itself (A11) is unchanged: Calculate is a button, and a banner marks stale results.
 
 **The banner is a formula.** Edits run no VBA at all. [The banner that ships today is reused](#reuse-the-banner-that-ships-today). The spike did not build or test a banner.
 
@@ -408,7 +457,7 @@ Steps 4 and 6, and the ranking in step 7, are designed and have never fired. In 
 Consequences the owner has accepted or that follow from the rule:
 
 - A paying window between two whole dollars, with no cutoff and no exhaustion point inside it, holds no legal request. The year is unfunded. [What the user sees is set out above](#a-year-that-is-unfunded-by-less-than-a-dollar).
-- Cutoff edges are whole-cent amounts of the total draw. A paying window narrower than a cent can hold none. The oracle's cent sweep cannot see such a window either.
+- Cutoff edges are whole-cent amounts of the total draw. A paying window narrower than a cent can hold none. The oracle's cent sweep cannot see such a window either. [The reference enumerator states this limit](#the-reference-enumerator-as-built).
 
 ### Conversion passes
 
@@ -456,6 +505,8 @@ What is proven: S6 and S8 ran strict zero in the walk and in the enumerator. The
 
 The walk uses five small numbers to decide where to look. They come from S8. None of them decides whether a request pays. The full quote alone decides that.
 
+They are noise thresholds for the search: each sits between floating-point error, which is near `1e-10`, and the smallest real effect found, a jump of about 0.43 dollars. They are never a reporting precision: results are whole-dollar requests, and figures are shown to the cent.
+
 | Tolerance | Value | What it does |
 | --- | --- | --- |
 | Piece end | `1e-7` dollars of draw | A legal request this close to the end of a piece is not predicted from the piece. It is priced with the full quote. |
@@ -499,6 +550,34 @@ How S8's oracle worked, and where it fell short of these rules:
 - Before counting, it discarded any paying window that sat within a cent of a paying legal request off the cent grid, such as an exhaustion point.
 
 Within those limits the sweep found no paying window without a legal request. That is a weaker statement than "none exists".
+
+### The reference enumerator as built
+
+`tests/reference/enumerator.py` is the repository's oracle. It was brought into line with this record after the record was first written. It uses the standard library only and never reads the walk.
+
+- `pays` applies the `-1e-9` rule with the exact value of the double.
+- `legal_draws(mandatory, capacity, exhaustion=(), jumps=())` returns a `LegalDraws`. It builds the legal set on the total draw: the mandatory amount plus whole dollars, capacity, each exhaustion point the caller supplies, and the two whole cents of the total draw either side of each jump the caller supplies. An edge is computed as `k / 100`. An edge outside the range is dropped and named. An exhaustion point outside the range is an error. `legal_requests(capacity)` is `legal_draws(0, capacity)`.
+- `enumerate_requests(quote, legal)` prices every legal request and returns the smallest that pays, or the best failed one.
+- `paying_runs(quote, legal, low=None, high=None)` sweeps whole cents of the total draw and returns every paying run. The bounds default to the whole range, from the mandatory amount to the mandatory amount plus capacity.
+- `uncovered_windows(quote, legal, low=None, high=None)` makes the same sweep. It applies no filter: a paying run is reported unless a legal request inside it pays.
+- `unlisted_jumps(quote, legal, low=None, high=None, slope_limit=Fraction(2))` reports a discontinuity that the sweep can see and that no jump of the legal set explains.
+- `enumerate_requests`, `paying_runs`, `uncovered_windows` and `unlisted_jumps` accept only a legal set built by `legal_draws`. They read the mandatory amount, the capacity and the jumps from it, so a sweep cannot cover a different range from the selection.
+- `non_contract_grid` and `enumerate_non_contract_domain` are outside the contract. They price any grid, for comparison only, and the result has `contract` False.
+- The result's `allowance_count` counts every request in the domain whose margin is in the allowance, chosen or not, and `allowance_requests` names them. `by_allowance` says whether the chosen request is one of them. It is the figure to compare with the per-run count.
+
+The unit made two choices that this record had left unstated.
+
+1. **A jump on a cent comes with its side.** The caller passes `Jump(at, owner)`, where `owner` is `'left'` or `'right'`: the piece that owns the cent. A jump on a cent with no owner is an error. The oracle does not guess the side and does not price the quote to find it. The side comes from the rule definition.
+2. **"Within `1e-7` of a cent" is inclusive.** A jump exactly `1e-7` dollars from a whole cent counts as on that cent. The test is made in exact arithmetic on the exact value of the double `1e-7`. The walk must read the rule the same way, or the two can differ at that boundary.
+
+Limits, as the module states them:
+
+- A paying window that holds no whole cent of the total draw is invisible to the sweep.
+- `unlisted_jumps` sees a jump only when the margin changes by more than its slope limit times the gap between two sweep points. At the default limit of 2 dollars per dollar of draw, and a gap of one cent, a jump of 0.02 dollars or less is not seen.
+
+A third limit applies to float amounts only. `M + n` and `k / 100` for the same cent can differ by one unit in the last place. A float sweep can then report a one-cent window that is not there. The error is on the safe side: a false window is reported, never a real one missed. Decimal and Fraction amounts are exact.
+
+What this does not show: the enumerator has run on hand-priced cases only. No caller yet builds exhaustion points and jumps from the rule definitions of a real state or Marketplace quote, and no walk has been compared with it.
 
 ## Exception register
 
@@ -549,19 +628,51 @@ VBA results must equal Python results exactly.
 
 1. **Exact equality, on the same host.** "Bit-identical" in this record always means this: the Python engine and the VBA engine run on the same machine in the same job, and every compared field is equal bit for bit. On the slice the spikes ported, the largest difference was 0.0 across every comparison in both hosts. Each comparison was made on one Mac.
 2. **It does not mean equal across machines.** `Log`, `Cos`, `Sin`, `Exp` and powers come from the host's math library. Their last bit can differ between hosts. A value computed on one machine is not a fair reference for another unless it is free of those functions.
-3. **Committed reference values are limited.** A reference value stored in the repository may hold only fields that are free of log, cos, sin, exp and power. The 32-bit random words are such a field. For anything else, the return paths and the indexed policy travel in the exact transport. Both engines then start from the same numbers, and the math library is outside the compared calculation.
+3. **Committed reference values are limited.** A reference value stored in the repository may hold only fields that are free of log, cos, sin, exp and power. The 32-bit random words are such a field. For anything else, the return paths and the indexed policy travel in the exact transport, in fixture text files (rule 6). Both engines then start from the same numbers, and the math library is outside the compared calculation.
 4. **Powers are written the same way in both engines.** VBA may not use `^` (port rule 7). Wherever that rule applies, Python uses the same repeated multiplication, in the same order. It does not use `**` or `math.pow` there.
 5. **This replaces the plan's CP3 wording** of "requests equal exactly, other amounts within half a cent". A tolerance on any field is a new decision. It must name the field and the cause.
-6. **Fixtures travel exactly.** A number is exchanged as four integers: sign, the high and low halves of the mantissa, and the exponent. The value is `(-1)^sign × (high × 2^26 + low) × 2^exponent`. Neither side parses or prints decimal text.
-7. **Cells must hold exact values too.** openpyxl writes numbers with 16 significant digits. Of 5,100 plan inputs in the spike, 797 needed 17. Until the cell XML was written with the shortest exact text, 1,046 of 5,880 ledger values differed, the largest by 7.5e-9 (both figures reported by the run; output not kept). The exact writer is `tools/xlsx_values.write_values`, which writes each number's shortest exact text. Any tool that puts fixture or example values into cells must use it.
-8. **The exact text must survive the build.** The build re-saves the workbook through LibreOffice (`tools/workbook_recalc.py`). Whether 17-digit text survives that re-save is unproven. How Excel for Windows parses it is unproven too. A round-trip test is required: write values with `write_values`, re-save through LibreOffice, read them back, and compare bit for bit.
+6. **Fixtures travel exactly.** A number is exchanged as four integers: sign, the high and low halves of the mantissa, and the exponent. The value is `(-1)^sign × (high × 2^26 + low) × 2^exponent`. Neither side parses or prints decimal text. This is the transport of the fixture text files. No LibreOffice save touches them, so rule 8 does not limit them.
+7. **The exact cell writer is exact only until LibreOffice saves the file.** openpyxl writes numbers with 16 significant digits. Of 5,100 plan inputs in the spike, 797 needed 17. Until the cell XML was written with the shortest exact text, 1,046 of 5,880 ledger values differed, the largest by 7.5e-9 (both figures reported by the run; output not kept). The exact writer is `tools/xlsx_values.write_values`, which writes each number's shortest exact text. Any tool that puts fixture or example values into cells must use it. The rule 8 measurement agrees: `write_values` wrote 2,001 of 2,001 test doubles bit-identical, up to 17 digits and with negative zero kept, and openpyxl moved 765 of them. A workbook written this way holds exact values as long as it is not re-saved. Rule 8 says what a built workbook holds.
+8. **Exact text does not survive the build.** Measured with LibreOffice 26.8.3.1: the re-save (`tools/workbook_recalc.py`) writes every number with at most 15 significant digits. Of 2,001 test doubles, all 1,639 that need 16 or 17 digits moved, by up to 64 units in the last place (relative error up to 4.84e-15), and negative zero became 0. Values needing 15 or fewer digits, including whole dollars and cents, were unchanged, and a second re-save changed nothing. So: (a) bit-exact transport is required only for files that never pass through a LibreOffice save, namely the fixture text files and workbooks written by `write_values` and not re-saved; (b) a number in a built workbook cell is exact to 15 significant digits, and both engines must take it from the saved cell text, never from the pre-build double and never by rounding in Python, because LibreOffice's 15-digit rounding differed from `'%.15g'` for 49 of the 2,001; (c) LibreOffice holds the exact double in memory, so a headless macro reading a `write_values` file before any save sees exact values (2,001 of 2,001); (d) formula comparisons in LibreOffice snap near-equal values and are not a bit test. The round-trip test must assert (a) to (c). How Excel writes and parses 17-digit text is unmeasured. The `.fods` and CSV exports also write 15 digits. Part (b) governs a value an engine reads from a built workbook cell. It does not govern the first pull request of CP2, which reads no such cell: [that pull request recomputes the facts](#saved-precision-in-the-v17-python-engine). The experiment's files are not in the repository, and the round-trip test is not written yet.
 9. **Random draws are gated on the 32-bit words,** not on the normal draws. The normal draws depend on the host's math library.
 10. **Text is not evidence.** One of 16 generator dump files differed between Excel and Python only in how `CStr` printed a number. Compare numbers through the exact transport.
 11. **Margins near zero are counted, not tolerated.** Both engines apply the `-1e-9` rule for paying and must report the same count of such cases. The enumeration oracle applies the same rule, or counts and names the cases where a strict oracle differs. No parity check may apply any other tolerance to a margin.
 
-**Decision A10 and the host.** A10 says the shipped workbook holds example values written by the Python engine, and that Mac qualification proves the VBA engine reproduces them. Market results depend on log, cos, sin and exp. If any shipped field depends on the math library, the shipped values are specific to the host that wrote them. A VBA run on the qualification Mac can then match them exactly only if Python wrote them on that same Mac. Which host writes the shipped values is open with the owner. Until it is settled, no test may compare shipped values across hosts for exact equality on a field that depends on the math library.
+**Decision A10 and the host.** A10 says the shipped workbook holds example values written by the Python engine, and that Mac qualification proves the VBA engine reproduces them. The owner settled the host and the scope on December 15, 2026, after the review:
+
+- The Python engine writes the shipped values on the owner's Mac.
+- They cover the base plan only. Market results ship empty (release rule R1), so no shipped field holds a random draw.
+
+A shipped field that depends on log, cos, sin, exp or a power is specific to the host that wrote it. What follows:
+
+- **On the owner's Mac.** Mac qualification runs the VBA engine on the Mac that wrote the values. Every shipped field is compared there for exact equality.
+- **In CI on Linux.** A shipped field is compared for exact equality only if it is free of log, cos, sin, exp and power. Every other shipped field is compared on the Mac and not in CI. CI still compares VBA with Python on its own runner, on every field, under rule 1.
+- **Counting.** The CI check names the shipped fields it leaves to the Mac and gives their count. It does not skip them silently.
+
+Which base-plan fields are free of those functions has not been listed. Port rule 7 makes a power a repeated multiplication in VBA, and rule 4 above makes Python match it. Until the list exists, no CI test may compare a shipped value across hosts for exact equality. [The gap is listed](#not-yet-proven).
+
+**Decision A10 and saved precision.** Rule 8 adds a second limit, separate from the math library.
+
+- Values that Excel saves on the owner's Mac may hold 17 significant digits. That is documented behaviour and was not measured.
+- A file built in CI is saved by LibreOffice and holds 15.
+- So a shipped value matches a LibreOffice-built file bit for bit only if it needs 15 or fewer digits. Whole dollars and cents do. Any other field is compared within one file: the VBA engine and the Python engine both read the saved cells of the same workbook.
+- A CI check that compares a shipped value with a LibreOffice-built value names each field it cannot compare for this reason and gives the count.
 
 Exactness is proven only for the ported slice, on one machine. [See what is not yet proven](#not-yet-proven).
+
+### Saved precision in the v1.7 Python engine
+
+This finding comes from the verification design for checkpoint CP2. It was measured read-only. Its output is not in the repository.
+
+- Every calculated cell that the v1.7 Python engine reads from the workbook is a 15-significant-digit number. About 25,000 values were checked.
+- The v1.8 engine recomputes those facts from raw inputs, in full precision. That moves results in their last bits. The Texas Example's real ending balance moves from `0x1.ddcb771852090p+20` to a value ending `084p+20`. Of the 2,000 market ending balances, 1,986 move, by at most 3.2e-8 dollars.
+- No cent moves. No failing trial moves. The outcomes digest does not move.
+
+What follows for CP2, which lands as three pull requests:
+
+1. **No movement.** Plan units P-1, P-2, P-3, P-4 and P-7. The recomputed facts keep a named saved-precision rounding, so every result is bit-exact with v1.7. This does not conflict with rule 8(b). That rule governs values an engine reads from a built workbook cell, and this pull request reads none: it recomputes the facts and applies one named saved-precision function, so that it reproduces the numbers v1.7 read. The function must match the saved cell text for every fact in the frozen record. The shortest text of the double, rounded half up to 15 significant digits, matched 2,137 of 2,137 cells, and plain `'%.15g'` missed 7. A test compares the function with the saved cells.
+2. **The precision commit and H2.** The second pull request removes the function. Removing the rounding is its own recorded movement.
+3. **H3 and whole dollars,** with plan units P-5 and P-6.
 
 ## VBA port rules
 
@@ -604,6 +715,13 @@ Rules marked "26.8 only" rest on behaviour seen in LibreOffice 26.8.3 on macOS. 
 
 Rule 10 is wider than the spike notes. The S4 generator uses the literal `0.5`, which is exact, and it was bit-identical in both hosts.
 
+Rules 15 and 16 after [parity rule 8](#parity-contract):
+
+- Rule 16's exact integer transport is for fixture text files. No LibreOffice save touches them.
+- Rule 15's `Range.Value2` read returns what the cell holds. In a built workbook that is a number of at most 15 significant digits. In a `write_values` file that has not been re-saved, a headless LibreOffice macro reads the exact double (2,001 of 2,001).
+- The kernel does not round a number to 15 digits itself. The Python engine does not either: it takes the number from the saved cell text.
+- A formula comparison in LibreOffice is not a bit test. Parity is compared outside the sheet.
+
 ## How the VBA engine is checked (decision A9)
 
 A9 follows from spike S3. It is to be confirmed on the CI image. It is not decided.
@@ -611,12 +729,12 @@ A9 follows from spike S3. It is to be confirmed on the CI image. It is not decid
 | Where | What runs | When |
 | --- | --- | --- |
 | Headless LibreOffice | Fixture parity: the base plan and a few dozen audited paths, VBA against Python on the same runner, every field | Every engine pull request |
-| Headless LibreOffice | The full batch of 1,000 pairs | Less often, for example nightly |
+| Headless LibreOffice | The full batch of 1,000 pairs | Nightly, on a schedule, on the integration branch only (approved by the owner, December 15, 2026). Not built yet. |
 | Excel for Mac | Overflow behaviour, speed, sheet reading and writing, events, the run states, the shipped workbook | A recorded fixture run with each engine pull request that needs one, and Mac qualification. See [the Mac's part](#what-the-mac-must-show). |
 
 ### The CI platform is not the spike platform
 
-- CI installs `libreoffice-calc` from the Ubuntu 24.04 archive (`.github/scripts/install-calc.sh`). That package is from the 24.2 series. The exact version is to be read from the CI image; the script prints it.
+- CI installs `libreoffice-calc` from the Ubuntu 24.04 archive (`.github/scripts/install-calc.sh`). That package is from the 24.2 series. Ubuntu 24.04's archive package gave LibreOffice 24.2.7.2 (package `4:24.2.7-0ubuntu0.24.04.7`) when installed in a local arm64 Ubuntu 24.04 container on December 15, 2026. That is not a reading from GitHub's hosted image. The script prints the version on each CI run, and the hosted image's version is still to be read there.
 - The spikes ran LibreOffice 26.8.3 on macOS.
 - Nothing in CP1 ran on the CI image. Every port rule marked "26.8 only" is an observation from the spikes' version.
 - The S6 kernel module is 53 KB of source. Whether the 24.2 series loads a module of that size was not tried.
@@ -631,9 +749,9 @@ A9 follows from spike S3. It is to be confirmed on the CI image. It is not decid
 ### What CI needs that it does not have
 
 - **A job.** The parity check needs a job with Calc installed. `structure_and_reports` has none. Either a new job hosts the check, or `published_workbook_calc` does.
-- **A place in the core jobs.** Pull requests into an integration branch run only the four core jobs. The job that hosts parity must be one of them, or the list in `AGENTS.md` and `tests/README.md` must grow.
-- **A route.** `tools/workbook_ci_scope.py` decides which jobs a change runs. It needs a route for engine changes.
-- **A schedule.** The workflow starts only on a pull request or by hand. A nightly run needs a `schedule` trigger, which the workflow does not have today.
+- **A place in the core jobs.** The workflow has six workbook jobs, plus the `scope` job and the `workbook` job that reports the required result. Pull requests into an integration branch run only the four core jobs (`fresh_workbooks`, `structure_and_reports`, `published_workbook_calc`, `release_workbook`), unless they change documentation alone. The pull request that merges the integration branch into `main` runs all six. The job that hosts parity must be one of the four, or the list in `AGENTS.md` and `tests/README.md` must grow.
+- **A route.** `tools/workbook_ci_scope.py` decides which jobs a change runs. It needs a route for engine changes. Its documentation route now covers Markdown in `docs/decisions/` and `changes/` as well as the tested guides and development notes, and applies on integration branches as well as on `main`. A pull request that only adds or edits such files, this record included, runs the documentation tests and none of the workbook jobs. The base branch's copy of the classifier decides.
+- **A schedule.** The workflow starts only on a pull request or by hand. The owner approved a nightly full-parity run on the integration branch only. It needs a `schedule` trigger, which the workflow does not have today. The CI unit adds it. A scheduled workflow runs from the default branch's workflow file, so that unit must also make the run check out the integration branch.
 - **Failure, not a skip.** In CI, a missing LibreOffice or a timeout fails the check. It is never skipped. The audit replay's `AUDIT_REQUIRE_CALC` setting is the pattern.
 
 ### How it runs
@@ -654,7 +772,7 @@ Plan unit K-2 picks the route. Either way the runner needs a hard time limit. An
 
 LibreOffice is stricter than Excel in two ways, which is why port rules 10 and 12 exist: it folds constant expressions to 16 significant digits, and it raises Overflow on infinity.
 
-Linux was not tried. All LibreOffice runs were on the Mac. Using LibreOffice for CI does not make it a supported way for users to calculate; the plan's recommendation on support (A5) is unchanged and still to be confirmed.
+Linux was not tried. All LibreOffice runs were on the Mac. Using LibreOffice for CI does not make it a supported way for users to calculate. That part of the plan's recommendation on support (A5) is unchanged and still to be confirmed. The owner settled the Windows part: [see the Windows trial](#the-windows-trial).
 
 ### What the Mac must show
 
@@ -666,6 +784,18 @@ Linux was not tried. All LibreOffice runs were on the Mac. Using LibreOffice for
 - Today the owner runs these drivers by hand. Nothing in CI can run them.
 
 The Runner and Writer invariants can be tested nowhere else. [See where each invariant can be tested](#where-each-invariant-can-be-tested).
+
+### The Windows trial
+
+Owner decision of December 15, 2026, after the review. No Windows machine is available, so nothing in v1.8 is tested on Windows before release. The documentation says that Excel for Mac is the tested platform and that Windows is untested. A trial participant will test v1.8 on Windows when it is released.
+
+The trial must check three things, and report the Excel version, build and whether it is 32-bit or 64-bit:
+
+1. **The parity self-check on the reference words.** The VBA generator must reproduce the committed 32-bit reference words exactly. Those words are free of the math library, so they are a fair reference on any host ([parity contract](#parity-contract), rules 3 and 9). The report gives the count of words compared and the count that differ.
+2. **Undo behaviour.** Type an input, press Calculate, then undo. The report says what the Edit menu offers and what changes. Microsoft documents that a macro clears the undo history in Windows Excel; the trial shows what a user sees.
+3. **A full Calculate.** The base plan, then 1,000 pairs and the stresses, to the end without an error. The report gives the states shown, the time, and any overflow or compile error.
+
+What the trial cannot show: exact equality with the shipped values on fields that depend on the math library, because those values were written on a Mac. A difference there on Windows is expected to be possible and is not by itself a defect. The self-check and the trial's record format are not built.
 
 ## Spike measurements
 
@@ -765,7 +895,31 @@ S7 repeated S4, S2 and S6 in Excel and ran the trigger test. The kernel was bit-
 
 ### Law fixtures
 
-The law fixtures were checked against primary sources during CP1: 24 match and 0 differ. The check's result file carries qualifications that this record does not repeat.
+The law fixtures were checked against saved copies of official sources on December 15, 2026. The first check covered the 24 fixtures of that time: 24 matched and 0 differed, three of them with a stated qualification. The owner then decided that fixtures are confirmed from the documentation links. No person signs each one.
+
+`tests/reference/law.json` now holds 31 fixtures. Each names its document, section, link, file hash and a short quote.
+
+| Status | Fixtures | Meaning |
+| --- | ---: | --- |
+| `verified` | 23 | The value was read in the source for the stated year. |
+| `confirmed_indirectly` | 6 | Official sources support the value, but it was not read as a final figure for the stated year. The fixture says how. |
+| `verified_other_basis` | 2 | Read in the source, but the owner chose another publication. These are the Legislative Revenue Office's Oregon figures, 5,820 and 263, kept only to reproduce v1.7.0. |
+| `repo_asserted` | 0 | Only repeats a line of the repository. None is left. |
+
+- Seven quantities are named as not yet fixtured. Each entry says what rests on it.
+  - The Social Security benefit base and adjusted base amounts for 2027. No 2027 document exists. `cash.py` E4 and E5 price 2027 with the 2026 fixtures.
+  - The Oregon 2027 chart, standard deduction and exemption credit. No 2027 schedule was found. `cash.py` H3 and E8 price 2027 with the 2026 fixtures.
+  - The Oregon Single chart's base tax at the third and fourth brackets. No reference equation rests on it: `cash.py` prices joint Oregon returns only.
+  - The Oregon Single standard deduction, 2,900 at the Department of Revenue. The statement that the planner prices Single 10 too high rests on it.
+  - The federal senior deduction of 6,000 and who is eligible for it. The audit value 3,980 for `edge/senior` rests on it.
+  - The 2027 Medicare Part B and Part D income-related monthly amounts and the Single income tiers. The settled audit value 1,189.20 for `control/medicare` rests on them.
+  - The 2027 health savings account contribution limits, 4,500 self-only and 9,000 family. The settled audit value 4,500 in `age/excess` and `other/health` rests on them.
+- The three Social Security amounts 25,000, 34,000 and 44,000 now rest on Publication 915 (2026), as the joint base amount of 32,000 already did. The statute, 26 U.S.C. 86, is recorded as corroboration.
+- The six indirect fixtures are the gain rates (for the 20% rate), the two employee payroll rates, Oregon's joint standard deduction and exemption credit on the Department of Revenue basis, and the first step of Oregon's federal-tax subtraction.
+- `tests/reference/law_verification.json` is the committed copy of the check's record, 34 rows. Rows 1 to 28 come from the check. Rows 29 to 34 were added afterwards from a second reading of the saved files, and each says so in its `origin` field. It is the authority for the file hashes in `law.json`, and a test compares the two.
+- Each fixture's qualification is part of the fixture. This record does not repeat them.
+
+The fixtures and the workbook's `Tax_Tables` sheet differ in places. `tests/reference/table_differences.json` lists seven differences. The table's own rounding rule reconciles four. [The other three are expected and open](#not-yet-proven). Two are the Oregon standard deduction and exemption credit. The third is the Oregon joint chart's base tax: the planner prices 432.25 where the chart prints 432.
 
 ## Harder plans (spike S8)
 
@@ -875,7 +1029,17 @@ The last two rows are defects in v1.7.0. In each, the walk and the enumerator ag
 - **Audit case other/oregon.** The walk funds the year with a request of 722 dollars and a margin of 0.485. v1.7.0 reports 760 and "Unfunded". This case holds the other 31 years.
 - **The "later root" form.** v1.7.0's answer sits past a cutoff jump, where the margin crosses zero a second time. A smaller request before the jump already pays. One market year of x/or-joint-o2-conv: v1.7.0 chose 191,560.50 and the walk chose 190,944. The 8 "other" years are of this kind, 6 in x/or-joint-o2-conv and 2 in x/or-single-o2-conv.
 
-The requests of 53 and 722 dollars are computed on v1.7.0's rules. The audit register says a later fix (audit item M1, the senior deduction) also moves those cells, and records no value after it. The two figures show the defect. They are not the v1.8.0 answers.
+The requests of 53 and 722 dollars are computed on v1.7.0's rules and on v1.7.0's Oregon basis: the Legislative Revenue Office's 2026 figures, a joint standard deduction of 5,820 dollars and an exemption credit of 263, used for 2027. The two figures show the defect. They are not the v1.8.0 answers, for two reasons.
+
+- **The Oregon basis changed.** The owner chose the Department of Revenue figures, 5,800 and 260. `tests/reference/cash.py` prices both cases by hand on both bases, with the arithmetic in its docstrings.
+- **The senior deduction is not in these figures.** The audit register says a later fix (audit item M1) also moves those cells, and records no value after it. The hand arithmetic in `cash.py` uses a federal deduction of 36,600 dollars, the standard deduction plus the two age-65 additions. It does not include M1, on either basis.
+
+| Case | Spending | Smallest paying whole-dollar draw, v1.7.0 basis | The same, Department of Revenue basis |
+| --- | ---: | ---: | ---: |
+| audit/other/oregon | 160,063 | 722, margin 0.485 | 733, margin 0.3525 |
+| audit/edge/oregon | 159,600 | 53, margin 0.2025 | 64, margin 0.07 |
+
+The Department of Revenue figures, 733 and 64, are hand-priced and checked by the reference enumerator. They are before M1. They are not the final v1.8.0 expected values, and no test may record them as such.
 
 Forced tests show the same defects. Two counters, neither checked case by case:
 
@@ -937,7 +1101,7 @@ S8's agreement with enumeration holds for the rules it ran. It does not prove ei
 
 ## Revised budgets
 
-This record does not tighten any budget; the values are the owner's decision (A6). The table shows which are now backed by a measurement.
+The budget values are the owner's decision (A6). The owner set one on December 15, 2026, after the review: 1,000 pairs plus the stresses in 30 seconds or less in Excel for Mac. The plan's value was 120 seconds. The time is measured again once state tax and the stresses are in the engine. This record tightens no other budget. The table shows which values are now backed by a measurement.
 
 ### What the budget test enforces today
 
@@ -950,13 +1114,13 @@ The ceilings ratchet. The test fails when a figure is over its ceiling. It also 
 
 The plan's targets in the table below are gates for the end of CP3. They are not the values in that file.
 
-Two things are not enforced anywhere today: no test holds a time budget, and the size of the VBA project is not measured.
+Two things are not enforced anywhere today: no test holds a time budget, the 30-second budget included, and the size of the VBA project is not measured.
 
 ### Budget by time, not by quote count
 
-**This is the lead's proposal. It was reported to the owner. The final budget values remain the owner's (decision A6).**
+**Budgeting by time was the lead's proposal. The owner then set the time budget at 30 seconds (decision A6). The owner's decision names a time and no quote count.**
 
-The plan set a target of a median of 8 full quotes or fewer per funded year. The proposal removes it as a target. Quote counts stay in the record as evidence, and each run still reports them. Speed is gated by the time budgets in the table below.
+The plan set a target of a median of 8 full quotes or fewer per funded year. It is not a target in this record. Quote counts stay in the record as evidence, and each run still reports them. Speed is gated by the time budgets in the table below.
 
 Why. The count of quotes follows the number of jumps a year crosses, not the quality of the method:
 
@@ -997,15 +1161,16 @@ Limits of this evidence:
 | Full quotes per draw year, median | about 52 | ≤ 8 in the plan. Proposed: no target, recorded only. | Selection quotes, plus 1 to settle: median 5 on the Texas Example (S6), 4 to 10 on simple plans and up to 69 on the California staircase (S8) | Evidence, not a gate. S6 in Python and VBA; S8 in Python only. |
 | Full quotes per draw year, maximum | up to 124 | recorded | Selection quotes, plus 1 to settle. Walked years: 9 on the Texas Example (S6), 15 on simple plans and up to 128 on the California staircase (S8). Forced tests: up to 70. | Evidence, not a gate |
 | Base plan calculation on the Mac | live formulas | ≤ 2 s | About 17 ms | Reported by the run; output not kept. S7, Excel for Mac, Texas Example, S2 kernel, small spike workbook. Provisional for the full workbook. |
-| Texas Single, 1,000 pairs + 33 stresses | 1,071 s | ≤ 120 s | About 6 s for 2,033 paths | Measured in part: S7, Excel for Mac, S6 kernel only, scaled from 2,000 path runs. Excludes path generation, stresses and the write. |
-| Slowest of the twelve cases | not re-measured | ≤ 180 s | None | Provisional |
+| Texas Single, 1,000 pairs + 33 stresses | 1,071 s | ≤ 120 s in the plan. Set by the owner: ≤ 30 s in Excel for Mac. | About 6 s for 2,033 paths | Measured in part: S7, Excel for Mac, S6 kernel only, scaled from 2,000 path runs. Excludes path generation, stresses and the write. To be measured again once state tax and the stresses are in. |
+| Slowest of the twelve cases | not re-measured | ≤ 180 s | None | Provisional. This is the plan's value. The owner's 30 s decision did not name this row. |
 | CI fixture parity per pull request | not applicable | none set | About 30 s for the base plan plus a few dozen audited paths | Estimate from S2 timings in LibreOffice 26.8.3 on the Mac. Not measured on the CI image. |
 | CI full 1,000 pairs | not applicable | none set | 2,000 runs took 396 s with the bisection kernel and 171 s with the walk. Generating the draws is not included and adds about a minute. | Measured in LibreOffice 26.8.3 on the Mac. Not measured on the CI image. |
 
 Notes on reading the table:
 
 - The plan's quote rows say "per funded year". The spikes counted per draw year, which includes unfunded years. The rows above use the spikes' unit.
-- The 120 s target applies to Excel for Mac. Headless LibreOffice does not meet it (about 173 s with the walk) and does not need to.
+- The 30 s budget applies to Excel for Mac. Headless LibreOffice does not meet it, or the plan's 120 s (about 173 s with the walk), and does not need to.
+- The 30 s budget is not yet shown to be met. The measured 6 s is the Texas Example's kernel alone. No jump-heavy plan, no state tax and no stress has been timed in VBA.
 - Generating the draws is not in the 6 s. At the measured 2.3 s per million words in Excel, the Texas Example's draws are an estimated extra second or less. That is an estimate, not a measurement.
 - In LibreOffice a word took 50 to 90 microseconds, so the 750,000 words of a full batch take about 40 to 70 s.
 - The limits that are not negotiable carry over from the plan: zero bisection steps in direct cases, zero unexplained figure differences, zero unregistered rule changes, and no unsupported case reported as funded or unfunded.
@@ -1016,21 +1181,23 @@ Each item is a gap a spike or the review named. None may be assumed closed.
 
 | Gap | What is known | What is missing |
 | --- | --- | --- |
-| The CI image | CI installs the Ubuntu 24.04 LibreOffice package, 24.2 series. The spikes ran 26.8.3 on macOS. | S3, S4 and S6 rerun on the CI image. The exact version. Whether a 53 KB module loads. Any timing. |
+| The CI image | CI installs the Ubuntu 24.04 LibreOffice package, 24.2 series. The archive package gave 24.2.7.2 in a local arm64 Ubuntu 24.04 container. The spikes ran 26.8.3 on macOS. | S3, S4 and S6 rerun on the CI image. The version on GitHub's hosted image. Whether a 53 KB module loads. Any timing. |
+| The nightly parity run | Approved by the owner, on the integration branch only | The `schedule` trigger and the job. Its time on a hosted runner. |
 | Port rules seen on 26.8 only | Silent `Long` overflow, constant folding, Overflow on infinity, `Option VBASupport 1`, the whole-second `Timer` | The same behaviour on the CI image |
-| Windows and 32-bit Excel | Nothing was run there. `LongLong` will not compile on 32-bit Excel. | Any run. The last bits of floating-point results on 32-bit Excel. Memory use. |
+| Windows and 32-bit Excel | Nothing was run there, and no Windows machine is available. `LongLong` will not compile on 32-bit Excel. The documentation will say Excel for Mac is the tested platform. | [The Windows trial](#the-windows-trial) after release: the parity self-check on the reference words, undo behaviour and a full Calculate. The last bits of floating-point results on 32-bit Excel. Memory use. The self-check itself is not built. |
 | Another math library | `Log`, `Cos`, `Sin` and `Sqr` match Python and the worksheet on one Mac | Normal draws on any other host or processor. This is why draws are gated on the 32-bit words. |
 | Linux LibreOffice | All headless runs were on the Mac | The CI platform itself |
-| Which host writes the shipped values (A10) | Open with the owner | The decision, and whether any shipped field depends on the math library |
-| Empty market results at release (R1) | The release ships with empty market results today | Whether A10's example values include a market batch |
-| The exact cell writer through the build | `tools/xlsx_values.write_values` writes exact text | A round-trip test through the LibreOffice re-save. How Excel for Windows parses 17-digit text. |
+| Shipped base-plan fields that depend on the math library (A10) | Decided: the Python engine writes the shipped values on the owner's Mac, base plan only. Market results ship empty (R1 unchanged). | The list of base-plan fields free of log, cos, sin, exp and power. Only those can be compared exactly in CI on Linux. The CI check that names and counts the rest. |
+| Cell values through the build | Measured with LibreOffice 26.8.3.1 on 2,001 test doubles: `tools/xlsx_values.write_values` writes exact text, and the LibreOffice re-save keeps 15 significant digits ([parity rule 8](#parity-contract)). | The round-trip test in the repository. The same measurement on the CI image's LibreOffice. How Excel, on the Mac or on Windows, writes and parses 17-digit text. |
+| Shipped values against a LibreOffice-built file (A10) | A value Excel saves on the owner's Mac may hold 17 digits (documentation, unmeasured). A LibreOffice-built file holds 15. Whole dollars and cents need 15 or fewer and match. | A measurement of what Excel for Mac saves. The list of shipped fields that need more than 15 digits, with its count. |
+| Saved-precision rounding in CP2 | Every calculated cell the v1.7 Python engine reads is a 15-digit number (about 25,000 checked). Recomputing facts moves last bits only: 1,986 of 2,000 market ending balances by at most 3.2e-8 dollars, with no cent, failing trial or outcomes digest moving. Measured read-only by the CP2 verification design; output not in the repository. | The named rounding in CP2's first pull request, with a test that it is bit-exact with v1.7. The recorded movement when the second pull request removes it. |
 | Policy indexing in VBA | Indexed policy was imported from Python | The port and its parity |
 | Path generation in VBA | The generator and Box-Muller are exact. Return paths were imported. | `Exp` and the construction of return paths from the draws, against Python |
 | The walk on harder plans | [S8 agreed with enumeration](#harder-plans-spike-s8) on joint filers, order 2, capped conversions, the retry pass, state tax and the Marketplace credit, in Python | The same in VBA. A positive alternative minimum tax on a real scenario. Market years outside the sample. |
 | An answer on a jump cent or an exhaustion point, on a real path | 0 of 26,647 walked years in S8, and none in S6. Only forced tests: 31 and 348. | A walked year that lands there, checked against an independent enumerator |
 | Jump cents on the total draw | Decided by the owner after S8. S8's walk and its enumerator both used cents of the discretionary request. The choice rests on nine synthetic tests: a paying window about 0.004 dollars wide held a cent of the total draw but no discretionary cent, and the walk answered 7 to 19 dollars higher. v1.7.0's certified selection uses cents of the total draw. | A walk and an independent enumerator that both use cents of the total draw, compared on real state and Marketplace quotes |
-| Edges computed as `k / 100` | Designed. S8 built edges as the mandatory amount plus whole cents. | A run with edges computed directly, including jumps that fall exactly on a cent |
-| The `-1e-9` rule for paying | Decided by the owner after S8. S6 and S8 ran strict zero. In S8's forced tests, 31 cases had a margin of −1.5e-11 to −4.5e-13 and 83 had about −0.004. No walked year differed. | A run of the walk and the oracle with the rule, the count it reports, and tests at exactly `-1e-9` and just beyond |
+| Edges computed as `k / 100` | Designed. S8 built edges as the mandatory amount plus whole cents. The reference enumerator now computes edges directly and is tested on constructed cases. | A run of a walk with edges computed directly, including jumps that fall exactly on a cent |
+| The `-1e-9` rule for paying | Decided by the owner after S8. S6 and S8 ran strict zero. In S8's forced tests, 31 cases had a margin of −1.5e-11 to −4.5e-13 and 83 had about −0.004. No walked year differed. | A run of the walk with the rule, and the count it reports. The reference enumerator applies the rule and has tests at exactly `-1e-9` and just beyond; no engine does yet. |
 | Withdrawal of the v1.7 sub-cent rule | Decided here. 83 forced tests would move from funded to unfunded. | A run on real paths that counts the years that move |
 | The move-down rule | Designed: one step, bounded by `1e-6`, else `Needs review`. It never fired: 0 moves in S6, in S8's walked years and in S8's forced tests. S8's code allowed up to 8 steps. | A case that fires it, in both engines |
 | The next-legal-request rule | Designed: once on a piece, else `Needs review`. It never fired: no predicted request failed its full quote in any spike. | A case that fires it, in both engines |
@@ -1048,9 +1215,9 @@ Each item is a gap a spike or the review named. None may be assumed closed.
 | Staircase exception | Designed in the plan. S8 walked each California step as its own jump, at up to 128 quotes in a year. | A build of the staircase method, and its time |
 | Bounded-bisection exception | Designed in the plan. Unused so far. | A rule that needs it, or a decision to remove it |
 | Owned brokerage and Missouri at-par | Outside the walk. S8 sent them to `Needs review`. | A method for them, or a decision that they stay `Needs review` |
-| The oracle's independence | S8's oracle found jumps itself, but took exhaustion points from the walk's expression. Its sweep discarded windows within a cent of a paying legal request. | An oracle with its own exhaustion points and an unfiltered sweep |
-| Speed on jump-heavy plans | Quote counts from S8 in Python. Excel times for the Texas Example only. | A timed VBA run of a jump-heavy plan |
-| Cent sweeps | Bounded in S8: 2 dollars below the answer to 0.50 above it when funded, 5 dollars either side when unfunded | A wider sweep, on cents of the total draw |
+| The oracle's independence | S8's oracle found jumps itself, but took exhaustion points from the walk's expression. Its sweep discarded windows within a cent of a paying legal request. | The reference enumerator now takes exhaustion points and jumps from its caller and its sweep discards nothing. Still missing: a caller that builds those lists from the rule definitions of a real quote, and a walk compared with it. |
+| Speed on jump-heavy plans, and the 30 s budget | Quote counts from S8 in Python. Excel times for the Texas Example only: about 6 s for the kernel on 2,033 paths. | A timed VBA run of a jump-heavy plan. A run with state tax, the stresses, path generation and the write, against the 30 s budget. A test that holds the budget. |
+| Cent sweeps | Bounded in S8: 2 dollars below the answer to 0.50 above it when funded, 5 dollars either side when unfunded. The reference enumerator sweeps cents of the total draw, up to 1,000,000 points a call. | A wider sweep on real quotes. A window that holds no whole cent stays invisible. |
 | Stresses | Not ported | The 33 stresses in VBA, and their time |
 | Rest of the engine in VBA | Federal slice only | State tax, Marketplace, detailed health, owned brokerage, confirmed payroll, variable prices, the conversion comparison |
 | Packaging several modules | The packager, its verifier and the casing normaliser handle one module | A multi-module design and its tests |
@@ -1060,23 +1227,33 @@ Each item is a gap a spike or the review named. None may be assumed closed.
 | The banner's signature | The formula banner ships today for the market run. Its text has 15 significant digits and may follow the locale. | A base-result banner. A test under another locale. |
 | The recorded Mac fixture run | The drivers exist and the owner runs them by hand | The fixture run for the engine, and its record format |
 | The ledger write into the full workbook | 7.6 ms into a spike workbook with 5,880 dependents (reported by the run; output not kept) | The real workbook with its real dependents |
-| Undo | A scripted edit is not on the undo stack | What a user sees after a typed edit and a Calculate run |
+| Undo, the two limits | Observed in Excel for Mac 16.115.3: a typed edit stayed undoable after the Calculate macro wrote the ledger on another sheet, and the macro's writes were not undoable | A typed edit on the same sheet as the macro write. Windows Excel, where Microsoft documents that a macro clears the undo history. |
 | Trigger timing from a keystroke, and on an idle machine | Timed through scripted calls on a busy machine | Both |
 | The fast and `LongLong` generator forms | Timed (reported by the run; output not kept) | A word-by-word comparison of the `LongLong` form |
 | Workbook size and sheet count | Not measured | A build |
+| Oregon table differences | The owner chose the Department of Revenue figures. `Tax_Tables` still prices the Legislative Revenue Office figures: a joint standard deduction of 5,820 against 5,800, and an exemption credit of 263 against 260. `tests/reference/table_differences.json` lists both as expected and open. The Single standard deduction differs the same way, 2,910 against 2,900, and has no fixture. | The Oregon fix unit, which makes the table and the Oregon forecast price the Department of Revenue figures and then removes both entries. A fixture for the Single deduction. |
+| Oregon joint chart base tax | The planner derives the second joint base tax as 9,100 x 4.75% = 432.25. The Department of Revenue chart and the fixture say 432. The rounding switch `Tax_Tables!F308` is 0. The planner's Oregon tax is 0.25 too high for joint taxable income over 9,100 and not over 22,800. `tests/reference/table_differences.json` lists it as expected and open, the third such entry. | The fix, which is not yet modelled: the comparison handles only `F308` at 0 and fails if the switch is set. The unit that makes the planner price 432 must update the comparison and remove the entry. |
+| Oregon Single chart | The two publications differ by one dollar in the base tax at the third and fourth brackets: the Department of Revenue prints 678 and 10,618, the Legislative Revenue Office 679 and 10,619. The repository holds both pairs. The joint chart is the same in both. | A verification row and a fixture for the Department of Revenue pair, and one pair in the code |
+| Law with no 2027 document | The Social Security benefit amounts and the Oregon amounts are 2026 figures used for 2027. No 2027 document was found on December 15, 2026. | The 2027 documents, when published |
+| Oregon figures after both fixes | Hand-priced on the Department of Revenue basis, before M1: draws of 733 and 64 dollars | The values with the senior deduction in the quote, from the engine |
 
 ## Changes this record requires in existing tests
 
-This record changes rules that existing tests encode. The changes below are named here and made in later units. None is made by this record.
+This record changes rules that existing tests encode. The first version of this record named the changes and made none. The follow-up units of December 15, 2026 made items 1 to 6. Each item says what was done and what remains.
 
-1. **`tests/reference/enumerator.py`, the paying test.** Lines 98 and 145 test `margin >= 0`. Line 105 requires the request below to have a margin under zero. All three change to the `-1e-9` rule, or the enumerator counts the cases where strict zero and the rule differ. The enumerator works in decimal arithmetic, so the threshold must be the exact value of the double `1e-9`, inclusive.
-2. **`tests/reference/enumerator.py`, the cent sweep.** `uncovered_windows` sweeps cents of the request. It must sweep cents of the total draw, which needs the mandatory amount as an offset.
-3. **`tests/reference/enumerator.py`, the domain.** `legal_requests` adds only total capacity. Each account's exhaustion point and the total-draw cent edges must be passed as extras. They must be limited to the range from zero to capacity first, because the function raises an error on an extra outside it.
-4. **`tests/reference/test_enumerator.py`, lines 54 to 57.** The test uses a margin of `-1e-7` and still passes under the new rule. New tests are needed at exactly `-1e-9`, which pays and is counted, and just beyond it, which does not pay.
-5. **`tests/audit/v170_cases.json`, lines 72, 76, 116, 120, 208 and 212.** These entries still call A8 an open owner decision. A8 is decided.
-6. **`tests/test_audit_cases.py`, line 97.** The test pins the count of checks that need a decision at 16. The count falls when the entries above are updated.
-7. **The Oregon audit values.** The draws of 53 and 722 dollars predate the fix for audit item M1, which the register says moves the same cells. No expected value may be recorded from this record's figures.
-8. **`tests/test_workbook_budget.py` and `tests/workbook_budget.json`.** No change is required by this record. A time budget, if the owner sets one, has no test today.
+1. **`tests/reference/enumerator.py`, the paying test. Done.** The enumerator tested `margin >= 0`. `pays` now applies the `-1e-9` rule, inclusive, with the exact value of the double `1e-9` in decimal and fraction arithmetic. Each request that pays only because of the allowance is counted and named.
+2. **`tests/reference/enumerator.py`, the cent sweep. Done.** `uncovered_windows` swept cents of the request. It reads the mandatory amount from the legal set and sweeps cents of the total draw, computed as `k / 100`. A paying run is reported unless a legal request inside it pays. `paying_runs` returns every run of the same sweep.
+3. **`tests/reference/enumerator.py`, the domain. Done, with the lists left to the caller.** `legal_draws(mandatory, capacity, exhaustion=(), jumps=())` builds the legal set from the mandatory amount, the capacity, the supplied exhaustion points and the supplied jumps, each a `Jump(at, owner)`. An edge outside the range is dropped and named. `legal_requests(capacity)` is `legal_draws(0, capacity)` and takes no step or extra amounts. `enumerate_requests`, `paying_runs`, `uncovered_windows` and `unlisted_jumps` accept only a legal set built by `legal_draws`. `unlisted_jumps` reports a jump the sweep can see that the legal set's jumps do not explain. A grid outside the contract is priced only by `non_contract_grid` and `enumerate_non_contract_domain`, whose result has `contract` False. What remains: code that builds the exhaustion points and the jumps of a real quote from the rule definitions. [The choices and limits are set out above](#the-reference-enumerator-as-built).
+4. **`tests/reference/test_enumerator.py`, the boundary tests. Done.** The `-1e-7` test stays and now says why the year is unfunded. New tests cover a margin of exactly `-1e-9`, which pays and is counted, a margin just beyond it, which does not pay, and the difference between the double `1e-9` and the decimal number.
+5. **`tests/audit/v170_cases.json`, the decisions. Done.** The record is now schema 2. No check has the basis `needs_decision`. Of the 16 checks that waited for a decision, 7 are `decided` and carry a target value, and 9 are `decided_rule`: the rule is settled, no number is recorded, and `computed_by` names the plan unit that will compute it. The six Oregon checks that called A8 open are among the 9.
+6. **`tests/test_audit_cases.py`, the pinned count. Done.** The test pinned 16 checks that needed a decision. It now pins the count of each basis: 160 with no correct value, 8 recorded, 6 derived, 7 `decided` and 9 `decided_rule`. The replay in `tests/audit_cases.py` also identifies its workbook now. A file whose hash equals the recorded v1.7.0 hash is the baseline. A later workbook must be named with `--current`. A file with another hash is refused as the baseline, the baseline is refused as `--current`, and the replay prints which one it read.
+7. **The Oregon audit values. Still open.** The draws of 53 and 722 dollars are on v1.7.0's Oregon basis. On the Department of Revenue basis the hand-priced draws are 64 and 733 dollars. All four predate the fix for audit item M1, which the register says moves the same cells. No expected value may be recorded from this record's figures. The decision text of the Oregon checks gives both pairs and says so.
+8. **`tests/test_workbook_budget.py` and `tests/workbook_budget.json`.** No change is required by this record. The owner's 30-second time budget has no test today.
+9. **The audit replay and a rebuilt workbook. Still open.** The replay has no working path for a rebuilt `workbook/retirement-model.xlsm` yet. The first pull request that rebuilds that file must do two things: run the baseline replay against the v1.7.0 file, and pass `--current` for the rebuilt workbook. The v1.7.0 file is the blob at the `v1.7.0` tag, sha256 `046192e0e7a4588b45033f08ae8094f4ab03b68bd5fdc6f761c8df63b9842495`. Today the tracked file is that blob. What breaks when it is not:
+   - `tests/audit_cases.py` reads the baseline only from the tracked path. `identify` refuses a file whose hash is not the recorded one unless it is named as current, so `run` with its defaults raises before any case runs. The command line has `--current` and no option that names a baseline file.
+   - `tests/test_audit_cases.py` calls `audit.run` and `audit.identify` with the tracked path as the baseline: the base case, the 22 recalculated cases and the identity tests. They fail on a rebuilt file. CI runs this test file in `structure_and_reports` and in `published_workbook_calc`.
+   - No test replays a real later workbook. The only `--current` runs use a copy of the tracked file with one byte added.
+   - `judge` holds the engine to the record on both paths. `run_case` runs the current `tools/risk_engine` on the calculated workbook. The first shortfall age, the count of years and the count of values compared must equal the recorded ones, and the engine must reconcile with the sheets to under one cent. So the baseline replay passes only while the current `tools/risk_engine` still reads the v1.7.0 workbook and reconciles with it. An engine change that ends that breaks the baseline replay. How the replay runs after such a change is not designed.
 
 ## Where this record replaces the plan
 
@@ -1094,12 +1271,14 @@ This record changes rules that existing tests encode. The changes below are name
 | Not covered | A paying window between two dollars with no cutoff is unfunded. The engine counts and names such years. | Owner, December 15, 2026 |
 | 4.5: a margin within `1e-6` of zero is treated as zero | Paying means a full-quote margin of at least `-1e-9`, the double literal, inclusive. Each margin from `-1e-9` up to zero is counted. No other tolerance on paying. This also withdraws an earlier draft of this record, which moved a near-tie up one legal step. | Owner, December 15, 2026, after S8 |
 | 4.5: "keep v1.7's reporting rule: a gap under one cent is shown but does not make the year unfunded" | Withdrawn. A gap under one cent makes the year unfunded unless the margin is at least `-1e-9`. | Owner, December 15, 2026: no other tolerance on paying |
-| Quote budget: a median of 8 full quotes or fewer per funded year | Not a target. Quote counts are recorded as evidence, per draw year, and speed is budgeted by time. | Lead's proposal after S8, reported to the owner. Budget values remain the owner's (A6). |
+| Quote budget: a median of 8 full quotes or fewer per funded year | Not a target. Quote counts are recorded as evidence, per draw year, and speed is budgeted by time. | Lead's proposal after S8. Owner, December 15, 2026, after the review, for the time budget. |
+| Section 6: Texas Single, 1,000 pairs plus 33 stresses, in 120 s or less | 30 s or less in Excel for Mac, measured again once state tax and the stresses are in | Owner, December 15, 2026, after the review |
+| A5: "Windows remains unverified" | The same, with a date: no Windows machine is available, a trial participant tests v1.8 after release, and the documentation says Excel for Mac is the tested platform | Owner, December 15, 2026, after the review |
 | Section 6: longest formula in v1.7.0 is 6,615 | 6,393, as measured in `tests/workbook_budget.json` | The budget file |
 | Section 5: enumeration over the pure quote | The oracle needs an edge list and exhaustion points that do not come from the walk, plus a cent sweep on the total draw. It applies the same `-1e-9` rule, or counts the cases. | S1. Owner, after S8, for the `-1e-9` rule. The review, for exhaustion points. |
 | CP3 gate: "other amounts within half a cent" | Exact equality on every compared field, on the same host in the same job | S2, S6, S7 |
 | Section 5 known gap: "CI cannot run Excel VBA" | The same VBA text ran in headless LibreOffice 26.8.3 on macOS, within stated limits. Whether CI can run it is to be confirmed on the CI image. | S3 |
 | A9: "use LibreOffice's VBA compatibility mode if spike S3 passes" | Follows from S3, to be confirmed on the CI image. Not decided. | The review |
 | 3.2: a failed or cancelled run leaves the prior result | The same, and stricter than today's runner: no status cell is written before the run succeeds. The write clears the fingerprint first and writes it last, and restores on failure. | The review |
-| S5 note: "any VBA write clears Excel's undo history" | Not observed. No claim is made until it is. | S7 |
-| A10 "to confirm", A8 "to confirm", A11 "to confirm", D2 "decide explicitly" | Decided as listed under Owner decisions. Two points of A10 stay open: which host writes the values, and whether market results ship. | Owner, December 15, 2026 |
+| S5 note: "any VBA write clears Excel's undo history" | Not so in Excel for Mac 16.115.3: a typed edit on another sheet stayed undoable after the macro wrote the ledger, and the macro's own writes were not undoable. The same-sheet case and Windows Excel were not tested. | Observed by hand, December 15, 2026 |
+| A10 "to confirm", A8 "to confirm", A11 "to confirm", D2 "decide explicitly" | Decided as listed under Owner decisions. For A10: the Python engine writes the values on the owner's Mac, base plan only, and market results ship empty. | Owner, December 15, 2026 |

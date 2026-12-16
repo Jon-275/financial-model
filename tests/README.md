@@ -30,17 +30,28 @@ Python or package mismatch. Without Calc it passes and says the Calc checks will
 
 ## Check documentation changes
 
-A pull request that only adds or edits the tested Markdown guides and
-development notes runs the documentation tests under the required
-`Workbook checks` result. Local links, glossary terms, and the workbook
-example are checked. Workbook code, tests, workflows, release files, and
-other changes run all 6 workbook jobs on the verified test merge.
-A pull request into an `integration/<version>` branch runs only the four
-core jobs: the current workbook builds, workbook structure and reports, the
-published workbook calculations, and the active six-state workbook. Their result is named
+A pull request that only adds or edits the tested Markdown guides,
+development notes, decision records in `docs/decisions/` and changelog
+fragments in `changes/` runs the documentation tests under the required
+result, on `main` and on `integration/<version>` branches. Local links, glossary terms, and the workbook
+example are checked. The two development notes that law fixtures cite by line number
+are the exception: a change to either runs the workbook jobs. The base
+branch's copy of `tools/workbook_ci_scope.py` decides the route, so on an
+integration branch the documentation route starts once that branch holds
+this rule. Until then every pull request into it runs the four core jobs.
+Workbook code, tests, workflows, release files, and
+other changes run all 6 workbook jobs on the verified test merge. The
+workflow has two more jobs, which run on every route: `scope` chooses the
+route and `workbook` reports the required result.
+Any other pull request into an `integration/<version>` branch runs only the four
+core jobs: the current workbook builds (`fresh_workbooks`), workbook structure
+and reports (`structure_and_reports`), the published workbook calculations
+(`published_workbook_calc`), and the active six-state workbook
+(`release_workbook`). Their result is named
 `Integration workbook checks`, so a pull request retargeted to `main` has
 no passing `Workbook checks` until a new run. The pull request that
-merges the integration branch into `main` runs all 13.
+merges the integration branch into `main` runs all 6: the four core jobs,
+`input_validation` and `inputs_and_healthcare`.
 A checkout that fails to match the GitHub event fails the required
 result before any of the full workbook jobs start.
 
@@ -152,8 +163,14 @@ Three records freeze what v1.7.0 does, so a later change can show exactly what i
 - `tests/audit/v170_cases.json` holds the 23 audit cases: inputs, the v1.7.0 value of each
   checked cell, and the correct value where the audit records one or arithmetic gives one. A check marked `open` must still
   show the v1.7.0 value. A check marked `fixed` must show the correct value and be listed in a
-  move file. A correct value that waits on an owner decision is recorded as `needs_decision`
-  with no number. `PYTHONPATH=tools python tests/audit_cases.py` replays the cases in LibreOffice
+  move file. An owner decision that settles a value is recorded as `decided` with its date. A
+  decision that settles the rule but not the value is `decided_rule`: no number, and
+  `computed_by` names the plan unit that will compute it, and must name a known one.
+  `tests/test_audit_record_figures.py` prices each Oregon figure the record quotes and finds it in
+  the record's text. The replay reads the v1.7.0 workbook,
+  where every check must show its v1.7.0 value, or a later workbook named with `--current`,
+  where a fixed check must show its correct value. It prints which one it read.
+  `PYTHONPATH=tools python tests/audit_cases.py [--current workbook.xlsm]` replays the cases in LibreOffice
   Calc (about 15 minutes) and prints `reproduced / fixed / failed / skipped`. Each Calc process
   needs about 5 GB of memory, so CI runs two at a time.
 - `tests/golden/shared_state_v170/` holds twelve state cases and `confirmation.json`, the
@@ -162,13 +179,34 @@ Three records freeze what v1.7.0 does, so a later change can show exactly what i
   path, year and field. A move must be listed in `tests/golden/expected_moves/<unit>.json`, and a
   listed move must happen.
 - `tests/reference/` prices law fixtures and cash equations by hand and enumerates funding
-  requests, using only the standard library. It never imports `tools/`. Every law fixture is
-  marked `repo_asserted` until a person checks it against the primary source and records the
-  file hash and their name. `tests/test_reference_tables.py` lists each difference between the
-  fixtures and `Tax_Tables`.
+  requests, using only the standard library. It never imports `tools/`. The owner decided on
+  December 15, 2026 that law fixtures are confirmed from their documentation links, so no person
+  signs each one. Each of the 31 fixtures in `law.json` names its document, section, link, file
+  hash and a short quote: 23 are `verified` (read in the source for the stated year), 6 are
+  `confirmed_indirectly` and say how, 2 are `verified_other_basis` (the Oregon Legislative
+  Revenue Office figures, kept only to reproduce v1.7.0) and none is `repo_asserted`. Seven
+  quantities are named as not yet fixtured, each with what rests on it: the Social Security
+  benefit amounts for 2027, the Oregon 2027 amounts, the Oregon Single chart's base tax, the
+  Oregon Single standard deduction, the federal senior deduction, the 2027 Medicare
+  income-related amounts and tiers, and the 2027 health savings account limits.
+  `law_verification.json` is the committed record of
+  the check, 34 rows, and the authority for the file hashes. Rows 29 to 34 were added from a
+  second reading of the saved files and say so in `origin`. The test compares each fixture's hash with
+  that record. It does not hash the source files: the saved downloads are not in the
+  repository, so a test run cannot show that a hash matches its document. `tests/test_reference_tables.py` lists each
+  difference between the fixtures and `Tax_Tables`: seven, of which the table's own rule
+  reconciles four. Three are expected and open. Two wait for the Oregon fix: the table
+  still prices the Legislative Revenue Office's deduction and exemption credit, and the owner
+  chose the Department of Revenue's. The third is the Oregon joint chart's base tax: the planner
+  prices 432.25 where the chart prints 432, and its fix is not yet modelled.
+
+The public example PDF is unchanged since v1.7.0: `docs/examples/retirement-plan-example.pdf`
+has the SHA-256 it had at the v1.7.0 tag
+(`770a27671b7c912428167d0b2a302165274fcbabef11a831ee501afb3cc0d453`), has six pages, and is
+checked against a fresh run by `tests/example_pdf_acceptance.py` in the `release_workbook` job.
 
 ```sh
-PYTHONPATH=tools:tests python3 -m unittest test_audit_cases test_baseline_diff test_reference_tables
+PYTHONPATH=tools:tests python3 -m unittest test_audit_cases test_audit_record_figures test_baseline_diff test_reference_tables
 env -u PYTHONPATH python3 -I -m unittest discover -s tests/reference -p 'test_*.py'
 ```
 

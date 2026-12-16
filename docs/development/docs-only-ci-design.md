@@ -5,9 +5,14 @@
 Keep `Workbook checks` required on `main`. A pull request that only adds or
 edits ordinary Markdown guides or development notes can run existing
 documentation checks without building or recalculating the workbook. Keep the
-24 workbook jobs for changes to workbook code, tests, workflows, release
-artifacts, and any other unclassified file. Pushes to `main` and manual runs
-continue to run the full suite during this rollout.
+workbook jobs for changes to workbook code, tests, workflows, release
+artifacts, and any other unclassified file. The workflow has six workbook
+jobs: `fresh_workbooks`, `structure_and_reports`, `published_workbook_calc`,
+`release_workbook`, `input_validation` and `inputs_and_healthcare`. The full
+route runs all six. A pull request into an `integration/<version>` branch runs
+the first four, the core jobs; where this note says a change uses the full
+suite, such a pull request runs those four. Manual runs from `main` run all
+six; the workflow does not run on pushes.
 
 Repository drift, protected reviews, website build and deployment, and native
 release qualification continue through their existing workflows. The public
@@ -23,16 +28,39 @@ or a published asset uses the full suite.
 - Use Git's complete NUL-delimited diff, without rename detection. Accept
   only a nonempty set of additions or edits of regular, nonexecutable
   Markdown files. Limit the path list to the guides and maintainer pages
-  covered by `tests/test_docs_and_glossary.py`, including top-level Markdown
-  notes in `docs/development/`. Exclude release notes, release
-  metadata, changelog fragments, agent and repository configuration, binary
+  that `tests/test_docs_and_glossary.py` reads, including top-level Markdown
+  notes in `docs/development/` and `docs/decisions/`, and to changelog
+  fragments in `changes/`. No documentation test reads the fragments;
+  `devloop changelog check` validates them. Exclude release notes, release
+  metadata, agent and repository configuration, binary
   files, and all other paths. Deletions, renames, type or mode changes, and
   malformed diff data use the full suite.
+- Keep two development notes off the documentation route:
+  `docs/development/filing-policy-evidence.md` and
+  `docs/development/shared-traditional-owner-draws-design.md`. Law fixtures in
+  `tests/reference/law.json` cite them by line number, and
+  `tests/test_reference_tables.py`, which runs in the workbook jobs, reads the
+  cited lines. A test compares the classifier's list with the fixtures, so a
+  newly cited note cannot be left on the documentation route.
+- The classifier that decides is the base branch's copy of
+  `tools/workbook_ci_scope.py`, read from the verified base commit. A pull
+  request that edits the classifier or the workflow is not documentation-only,
+  so it runs the workbook jobs.
+- For a pull request into `integration/<version>`, the answer is the
+  documentation route only when the base classifier can be read, exits
+  successfully and prints the documentation route. A missing classifier, an
+  error exit whatever it printed, or any other answer selects the integration
+  route with its four core jobs. For a pull request into `main`, the base
+  classifier's answer is used as given, and a classifier that fails stops the
+  routing job, which fails the required result.
 - On the documentation route, run the existing documentation tests for local
   links and anchors, copy and glossary checks, and the shipped example. Record
-  the route and results in `Workbook checks`. Require the routing and
-  documentation job to succeed, and require all 24 workbook jobs to be skipped.
-- On the full route, require the routing job and all 24 workbook jobs to
+  the route and results in `Workbook checks`, or in `Integration workbook
+  checks` for an integration base. Require the routing and
+  documentation job to succeed, and require all six workbook jobs to be skipped.
+- On the integration route, require the routing job and the four core jobs to
+  succeed, and require the other two workbook jobs to be skipped.
+- On the full route, require the routing job and all six workbook jobs to
   succeed. A failing routing or documentation job, missing route, or unexpected
   workbook job status fails the required result. Keep the aggregate job
   unconditional so skipped or failed prerequisites cannot leave it pending.
@@ -41,17 +69,19 @@ or a published asset uses the full suite.
 
 | Case | Required result |
 | --- | --- |
-| Edit the README, an approved guide, or a development note | Documentation checks run and all 24 workbook jobs are skipped. |
+| Edit the README, an approved guide, a development note, a decision record or a changelog fragment, on `main` or an integration base | Documentation checks run and all six workbook jobs are skipped. |
+| Edit a development note that a law fixture cites by line number | Workbook jobs run: all six on `main`, the four core jobs on an integration base. |
+| Integration base whose classifier is missing, or prints the documentation route and exits with an error | The four core jobs run. |
 | Break a checked local link | Documentation fails and `Workbook checks` fails. |
 | Mix Markdown with projection, tax, runner, test, workflow, release or asset changes | Full suite runs. |
 | Delete or rename a guide, introduce a symlink, change a file mode, report no paths, or lose the exact Git comparison | Full suite runs. |
-| Push to `main` or run the workflow manually | Full suite runs. |
+| Run the workflow manually from `main` | Full suite runs. |
 | A required predecessor fails, is cancelled, or is unexpectedly skipped | `Workbook checks` cannot report success. |
 
 Run the implementation PR against `main` to exercise the full suite. After
 merge, verify both routes against the protected branch on real PR heads.
 Check a broken relative link on a documentation PR, then fix it and check the
-new revision. Require all 24 workbook jobs to pass on a shared-engine PR.
+new revision. Require all six workbook jobs to pass on a shared-engine PR.
 Record the event, base, head and test-merge commits, job results, and required
 check contexts from GitHub. Reuse existing PRs for positive checks when possible.
 
