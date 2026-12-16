@@ -19,6 +19,7 @@ endings it did not compare.
 
 from __future__ import annotations
 
+import ast
 import json
 from collections import Counter
 from pathlib import Path
@@ -32,7 +33,7 @@ from risk_engine import facts
 from test_python_baseline import differences
 
 # Pinned so that any change to a counted move shows in review.
-SUMMARY_SHA256 = '4029582882d64c607c49d54bd9356c77a30254eca14ac802aa84b183612f2977'
+SUMMARY_SHA256 = '8e1be213eb6398d6213950948cb3b9a8ff3964f4619063d34ecfbf48d1e44b97'
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 SEEN: Counter[str] = Counter()
 
@@ -202,3 +203,40 @@ class OracleTests(TestCase):
         self.assertEqual(moved, 50)
         print(f'\nprecision moves: the base account returns differ from the saved ones in {moved} of 52 households, '
               f'so a market run draws its returns from a path that differs in the last digits')
+
+
+class RuleTests(TestCase):
+    """One rule for each operation of the facts: no host power, exact fraction or compensated sum."""
+
+    def test_compound_multiplies_n_times_from_one(self) -> None:
+        """``compound`` is the running product, by hex; nothing times is exactly one; a negative count is refused."""
+        for base in (1.025, 1.0, 0.98, 1.0312345678901234, 1 + 1e-9):
+            product = 1.0
+            for count in range(0, 121):
+                self.assertEqual(facts.compound(base, count).hex(), product.hex())
+                product *= base
+        self.assertEqual(facts.compound(7.5, 0).hex(), (1.0).hex())
+        with self.assertRaises(ValueError):
+            facts.compound(1.025, -1)
+
+    def test_compound_is_not_the_correctly_rounded_power(self) -> None:
+        """The rule differs from the exact power somewhere, so the stage that brought it in is a real movement."""
+        differ = sum(facts.compound(1.025, count) != v170_precision.exact_power(1.025, count) for count in range(121))
+        self.assertEqual(differ, 97)
+        print(f'\nprecision moves: compound(1.025, n) differs from the exact power for {differ} of 121 counts')
+
+    def test_a_total_is_added_left_to_right_from_zero(self) -> None:
+        """``_total`` keeps the order of its amounts; Python's compensated ``sum`` gives another double here."""
+        amounts = (1e16, 1.0, 1.0, -1e16)
+        self.assertEqual(facts._total(amounts), ((0.0 + 1e16 + 1.0) + 1.0) + -1e16)
+        self.assertEqual(facts._total(amounts), 0.0)
+        self.assertEqual(sum(amounts), 2.0)
+        self.assertEqual((facts._total(()), type(facts._total((1, 2)))), (0.0, float))
+
+    def test_the_facts_use_no_other_power_or_sum(self) -> None:
+        """``facts.py`` has no ``**``, ``pow``, ``Fraction``, ``exp``, ``log``, ``fsum`` or built-in ``sum``."""
+        tree = ast.parse((TOOLS / 'risk_engine' / 'facts.py').read_text())
+        powers = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Pow)]
+        named = sorted({node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+                       & {'pow', 'sum', 'Fraction', 'exp', 'log', 'fsum', 'math', 'Decimal', 'prod'})
+        self.assertEqual((powers, named), ([], []))

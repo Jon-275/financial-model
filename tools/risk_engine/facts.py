@@ -9,7 +9,11 @@ them with the arithmetic the v1.7.0 engine applied to the saved ones (``plan_fac
 Every value is computed at full precision. A v1.7.0 workbook saved each calculated cell with
 at most 15 significant digits and the v1.7.0 engine read those; nothing here rounds that
 way. The rounding survives only in a test-side oracle, and ``tests/precision_moves.py``
-counts the last-digit moves its removal causes. The market
+counts the last-digit moves its removal causes. Two rules hold for every fact: a price index
+is ``compound(base, n)``, and a total is added left to right from zero (``_total``); no host
+power function, exact fraction or compensated sum is used. The VBA engine is written against
+``compound``, ``plan_facts``, ``law_cells``, ``input_rows``, ``assumptions`` and the fields
+of ``YearFacts``, ``OpeningFacts`` and ``Assumptions``, so these are frozen. The market
 paths do not use facts on their own inflation path yet: they reprice the entered-rate facts
 with ``native_annual.price_path``, as v1.7.0 did.
 
@@ -21,10 +25,8 @@ no ``Healthcare!L``; the model adds the surcharge of the year's tier.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from fractions import Fraction
-from functools import lru_cache
 from math import isfinite
 from types import MappingProxyType
 
@@ -205,14 +207,28 @@ def _law(inputs: PlanInputs, address: str) -> float:
     return _real(inputs.law.get(address), f'Tax_Tables!{address}')
 
 
-@lru_cache(maxsize=8192)
-def power(base: float, exponent: int) -> float:
-    """Return ``base ** exponent`` correctly rounded, the same on every machine.
+def compound(base: float, n: int) -> float:
+    """Return ``base`` compounded ``n`` times: start at 1.0 and multiply by ``base`` n times, in order.
 
-    The host's ``pow`` may differ in the last bit between machines, and a price index must
-    not. The exact rational power is rounded once, to nearest.
+    This is the one rule for a price index, in this engine and in the workbook's own. Each
+    multiplication rounds once, so the result is the same on every machine and equals a
+    running product that multiplies by the same rate each year. It is not the correctly
+    rounded power, and no host power function is used. A negative ``n`` is refused.
     """
-    return float(Fraction(base) ** exponent)
+    if n < 0:
+        raise ValueError('A price index cannot be compounded a negative number of times.')
+    result = 1.0
+    for _ in range(n):
+        result *= base
+    return result
+
+
+def _total(amounts: Iterable[float]) -> float:
+    """Add amounts one at a time, left to right, starting from zero: the one rule for a total."""
+    total = 0.0
+    for amount in amounts:
+        total += amount
+    return total
 
 
 def _sum_product(weights: Sequence[float], amounts: Sequence[float]) -> float:
@@ -232,7 +248,7 @@ def input_rows(inputs: PlanInputs) -> dict[int, float]:
     mix = inputs.allocation
     fee = _number(inputs, 131) if 131 in inputs.values else 0
     balances = [_number(inputs, row) for row in BALANCE_ROWS]
-    total = sum(balances)
+    total = _total(balances)
     rows: dict[int, float] = {}
     for phase, weights in enumerate((mix.working, mix.retirement)):
         returns = [(1 + _sum_product(account, mix.means)) * (1 - fee) - 1 for account in weights]
@@ -240,7 +256,7 @@ def input_rows(inputs: PlanInputs) -> dict[int, float]:
             rows[pair[phase]] = rate
         rows[QUALIFIED_ROWS[phase]] = _sum_product(weights[0], mix.qualified_yields)
         rows[INTEREST_ROWS[phase]] = _sum_product(weights[0], mix.ordinary_yields)
-        weighted = sum(balance * rate for balance, rate in zip(balances, returns))
+        weighted = _total(balance * rate for balance, rate in zip(balances, returns))
         rows[PORTFOLIO_ROWS[phase]] = weighted / total if total else returns[0]
     rows[PLAN_ROWS] = int(_number(inputs, 53)) - int(_number(inputs, 8)) + 1
     return rows
@@ -314,8 +330,8 @@ def _phase(age: int, retirement_age: float) -> str:
 def _calendar(inputs: PlanInputs, inflation: Sequence[float] | None, end_age: int | None) -> list[_Row]:
     """Build every plan row's calendar and price indexes, the opening row first.
 
-    With no inflation path, or one that repeats a single rate, an index is a power of that
-    rate; otherwise it compounds year by year. Healthcare prices move with the path as they
+    With no inflation path, or one that repeats a single rate, an index is that rate
+    compounded (``compound``); otherwise it compounds year by year, which is the same rule. Healthcare prices move with the path as they
     do with the entered rate. Pay follows the entered rate on every path.
     """
     opening_age = int(_number(inputs, 8))
@@ -330,7 +346,7 @@ def _calendar(inputs: PlanInputs, inflation: Sequence[float] | None, end_age: in
     if any(not isfinite(rate) or rate <= -1 for rate in rates):
         raise ValueError('Each inflation rate must be finite and greater than -100%.')
     constant = len(set(rates)) <= 1
-    opening_index = power(1 + base, opening_year - BASE_YEAR)
+    opening_index = compound(1 + base, opening_year - BASE_YEAR)
     first_claim = max(0, int(_number(inputs, 45)) - opening_age)
     rows = [_Row(0, opening_year, opening_age, 0 if single else int(_number(inputs, 9)),
                  'Single' if single else 'Joint', 'Start', 1.0, opening_index, opening_index, 1.0, 1.0, 1.0, base)]
@@ -341,17 +357,17 @@ def _calendar(inputs: PlanInputs, inflation: Sequence[float] | None, end_age: in
         age, year = opening_age + step, opening_year + step
         medical_rate = medical if rate == base else (1 + medical) * (1 + rate) / (1 + base) - 1
         if constant:
-            cpi, medical_index = power(1 + rate, step), power(1 + medical_rate, step)
+            cpi, medical_index = compound(1 + rate, step), compound(1 + medical_rate, step)
         else:
             cpi, medical_index = cpi * (1 + rate), medical_index * (1 + medical_rate)
-        tax_index = power(1 + base, year - BASE_YEAR) if constant and rate == base else cpi * opening_index
+        tax_index = compound(1 + base, year - BASE_YEAR) if constant and rate == base else cpi * opening_index
         indexes.append(cpi)
         household = 'Single' if single else 'Survivor' if age > _number(inputs, 54) else 'Joint'
         rows.append(_Row(
             step, year, age, 0 if single else int(_number(inputs, 9)) + step, household,
             _phase(age, _number(inputs, 10)), cpi, tax_index, rows[-1].tax_index, medical_index,
             max(indexes[min(step, first_claim):]),
-            power(1 + base, step) if inputs.conventions.real_wage_growth else 1.0, dating_rate))
+            compound(1 + base, step) if inputs.conventions.real_wage_growth else 1.0, dating_rate))
     return rows
 
 
@@ -454,7 +470,7 @@ def _year_cells(inputs: PlanInputs, row: _Row) -> Cells:
         return _number(inputs, number)
 
     working, survivor, joint = row.working, row.household == 'Survivor', row.household == 'Joint'
-    wages = entered(12) * row.wage_index * power(1 + entered(13), row.step) if working else 0
+    wages = entered(12) * row.wage_index * compound(1 + entered(13), row.step) if working else 0
     primary = wages if row.filing == 'Single' or entered(11) == 1 else wages * entered(126)
     deferral = min(max(0, wages), entered(32) * row.cpi) if working else 0
     owner_first = entered(121) == 1
@@ -552,7 +568,7 @@ def _year_facts(inputs: PlanInputs, cells: Cells, rates: Mapping[int, float], ta
         return_status = (projected_return_status(i, step) if HISTORY[0].status in i
                          else older_return_status(i, step, covered=medicare_count > 0))
         irmaa_single = return_status == 'Single'
-        medical = sum(h(c) for c in 'FGHIJK')
+        medical = _total(h(c) for c in 'FGHIJK')
         owner_alive = entered(121) == 1 or has_spouse
         surcharge_qualifies = not working and owner_alive and (age if entered(121) == 1 else spouse_age) >= 65
         qualified = 0
