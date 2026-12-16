@@ -54,8 +54,9 @@ Private Function StoreToken(ByVal blockIndex As Long, ByVal r As Long, ByVal c A
     End Select
 End Function
 
-' Mode loader: every block is read into the typed store, then written back from it.
-Private Sub RunLoader(ByVal folderName As String)
+' Read a file of input blocks into the typed store of EngineInputs, replacing what it held.
+' Public for ParityFacts.
+Public Sub ParityLoader_ReadBlocks(ByVal path As String)
     Dim f As Integer
     Dim textLine As String
     Dim tokens() As String
@@ -64,7 +65,7 @@ Private Sub RunLoader(ByVal folderName As String)
     Dim c As Long
     EngineInputs_Clear
     f = FreeFile
-    Open folderName & "/inputs.txt" For Input As #f
+    Open path For Input As #f
     Do While Not EOF(f)
         Line Input #f, textLine
         tokens = Split(textLine, " ")
@@ -79,6 +80,15 @@ Private Sub RunLoader(ByVal folderName As String)
         Next r
     Loop
     Close #f
+End Sub
+
+' Mode loader: every block is read into the typed store, then written back from it.
+Private Sub RunLoader(ByVal folderName As String)
+    Dim f As Integer
+    Dim blockIndex As Long
+    Dim r As Long
+    Dim c As Long
+    ParityLoader_ReadBlocks folderName & "/inputs.txt"
     f = FreeFile
     Open folderName & "/inputs_echo.txt" For Output As #f
     For blockIndex = 1 To EngineInputs_BlockTotal()

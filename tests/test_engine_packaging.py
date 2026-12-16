@@ -260,18 +260,20 @@ class ModuleListTests(unittest.TestCase):
     def test_engine_and_harness_lists(self) -> None:
         self.assertEqual([(module.name, module.kind) for module in vba_modules.ENGINE], [
             ('EngineTypes', 'kernel'), ('EngineFactFields', 'kernel'), ('EngineInputs', 'kernel'),
-            ('EngineKernel', 'kernel'),
+            ('EnginePlan', 'kernel'), ('EngineFacts', 'kernel'), ('EnginePolicy', 'kernel'), ('EngineKernel', 'kernel'),
             ('EngineSheetRead', 'excel'), ('EngineRunner', 'excel'), ('EngineWriter', 'excel'),
         ])
         self.assertEqual([(module.name, module.kind) for module in vba_modules.HARNESS],
-                         [('ParityCodec', 'harness'), ('ParityHarness', 'harness'), ('ParityLoader', 'harness')])
+                         [('ParityCodec', 'harness'), ('ParityHarness', 'harness'), ('ParityLoader', 'harness'),
+                          ('ParityFacts', 'harness')])
         # Every listed module has its source: none is marked as not written yet.
         self.assertEqual([module.name for module in (*vba_modules.ENGINE, *vba_modules.HARNESS) if module.pending], [])
         for module in (*vba_modules.ENGINE, *vba_modules.HARNESS):
             self.assertTrue(module.path.is_file(), module.name)
-        # Only the loader names the engine, so only it is kept out of a profile that has no engine module.
+        # Only the loader and the facts mode name the engine, so only they are kept out of a profile that has no
+        # engine module.
         self.assertEqual([module.name for module in (*vba_modules.ENGINE, *vba_modules.HARNESS) if module.needs_engine],
-                         ['ParityLoader'])
+                         ['ParityLoader', 'ParityFacts'])
         self.assertFalse(VbaModule('Sample', ROOT / 'Sample.bas', 'kernel').pending)
         names = [module.name for module in (*vba_modules.ENGINE, *vba_modules.HARNESS)]
         self.assertEqual(len(names), len(set(names)))

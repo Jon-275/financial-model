@@ -463,8 +463,9 @@ class Profile(TestCase):
     def test_every_name_the_loader_uses_is_declared_in_the_modules_installed_with_it(self) -> None:
         # The loader is installed beside the kernel modules, so the check is given their sources.
         sources = parity.loader_sources()
-        self.assertEqual(list(sources), ['EngineTypes', 'EngineFactFields', 'EngineInputs', 'EngineKernel',
-                                         'ParityCodec', 'ParityHarness', 'ParityLoader'])
+        self.assertEqual(list(sources), ['EngineTypes', 'EngineFactFields', 'EngineInputs', 'EnginePlan', 'EngineFacts',
+                                         'EnginePolicy', 'EngineKernel', 'ParityCodec', 'ParityHarness', 'ParityLoader',
+                                         'ParityFacts'])
         self.assertEqual([str(finding) for finding in undeclared_names(sources)], [])
         for entry in ('ParityLoader_Run', 'ParityLoader_RunIn'):
             self.assertRegex(sources['ParityLoader'], rf'(?m)^Public Sub {entry}\(')
@@ -472,7 +473,7 @@ class Profile(TestCase):
         # Without the engine the loader could not compile: that is why it is a module of its own.
         alone = {name: source for name, source in sources.items() if not name.startswith('Engine')}
         missing = {finding.message.split()[0] for finding in undeclared_names(alone)}
-        self.assertEqual({finding.module for finding in undeclared_names(alone)}, {'ParityLoader'})
+        self.assertEqual({finding.module for finding in undeclared_names(alone)}, {'ParityLoader', 'ParityFacts'})
         self.assertLessEqual({'EngineInputs_Clear', 'EngineInputs_Kind', 'ENGINE_CELL_BLANK'}, missing)
         # A name that no installed module declares is still found with the engine's sources there.
         for old, new, name in (('ENGINE_CELL_BLANK', 'ENGINE_CELL_EMPTY', 'ENGINE_CELL_EMPTY'),
@@ -799,18 +800,23 @@ class Facts(TestCase):
 
     def test_no_process_starts_until_the_facts_modules_are_listed(self) -> None:
         self.assertEqual(parity.FACTS_MODULES, ('EnginePlan', 'EngineFacts', 'EnginePolicy', 'ParityFacts'))
-        self.assertEqual(parity.missing_facts_modules(), list(parity.FACTS_MODULES))
+        # Today all four are listed.
+        self.assertEqual(parity.missing_facts_modules(), [])
+        from vba_modules import ENGINE, HARNESS, VbaModule
+        engine = tuple(module for module in ENGINE if module.name not in parity.FACTS_MODULES)
+        harness = tuple(module for module in HARNESS if module.name not in parity.FACTS_MODULES)
         folder = self.stand_in()
-        with patch.object(parity, 'run_macro', side_effect=AssertionError('a process was started')):
-            outcome, report = parity.run_facts(folder / 'profile', folder, total=self.total)
+        with patch('vba_modules.ENGINE', engine), patch('vba_modules.HARNESS', harness):
+            self.assertEqual(parity.missing_facts_modules(), list(parity.FACTS_MODULES))
+            with patch.object(parity, 'run_macro', side_effect=AssertionError('a process was started')):
+                outcome, report = parity.run_facts(folder / 'profile', folder, total=self.total)
         self.assertEqual((outcome, report), (parity.Outcome(
             'failed', 0.0, 'the facts modules are not written: EnginePlan, EngineFacts, EnginePolicy, ParityFacts'), None))
         self.assertEqual(parity.settle(outcome, required=False)[0], 'fail')
         # One module listed and three not: still no run. A module listed as not written yet does not count.
-        from vba_modules import HARNESS, VbaModule
-        listed = (*HARNESS, VbaModule('ParityFacts', Path('ParityFacts.bas'), 'harness', needs_engine=True),
+        listed = (*harness, VbaModule('ParityFacts', Path('ParityFacts.bas'), 'harness', needs_engine=True),
                   VbaModule('EnginePlan', Path('EnginePlan.bas'), 'harness', pending=True))
-        with patch('vba_modules.HARNESS', listed):
+        with patch('vba_modules.ENGINE', engine), patch('vba_modules.HARNESS', listed):
             self.assertEqual(parity.missing_facts_modules(), ['EnginePlan', 'EngineFacts', 'EnginePolicy'])
 
     def test_with_the_modules_listed_the_run_starts_the_facts_entry_and_compares_its_output(self) -> None:

@@ -38,6 +38,9 @@ ENGINE: tuple[VbaModule, ...] = (
     VbaModule('EngineTypes', VBA / 'engine' / 'EngineTypes.bas', 'kernel'),
     VbaModule('EngineFactFields', VBA / 'engine' / 'EngineFactFields.bas', 'kernel'),
     VbaModule('EngineInputs', VBA / 'engine' / 'EngineInputs.bas', 'kernel'),
+    VbaModule('EnginePlan', VBA / 'engine' / 'EnginePlan.bas', 'kernel'),
+    VbaModule('EngineFacts', VBA / 'engine' / 'EngineFacts.bas', 'kernel'),
+    VbaModule('EnginePolicy', VBA / 'engine' / 'EnginePolicy.bas', 'kernel'),
     VbaModule('EngineKernel', VBA / 'engine' / 'EngineKernel.bas', 'kernel'),
     VbaModule('EngineSheetRead', VBA / 'engine' / 'EngineSheetRead.bas', 'excel'),
     VbaModule('EngineRunner', VBA / 'engine' / 'EngineRunner.bas', 'excel'),
@@ -47,6 +50,7 @@ HARNESS: tuple[VbaModule, ...] = (
     VbaModule('ParityCodec', VBA / 'harness' / 'ParityCodec.bas', 'harness'),
     VbaModule('ParityHarness', VBA / 'harness' / 'ParityHarness.bas', 'harness'),
     VbaModule('ParityLoader', VBA / 'harness' / 'ParityLoader.bas', 'harness', needs_engine=True),
+    VbaModule('ParityFacts', VBA / 'harness' / 'ParityFacts.bas', 'harness', needs_engine=True),
 )
 
 

@@ -20,9 +20,9 @@ Option Explicit
 '   codec      read values.txt and write the same numbers to echo.txt;
 '   transform  a stub kernel: read values.txt and write to actual.txt each number, its
 '              square root, logarithm and exponential, and a running sum in file order.
-' The mode loader needs the engine's modules, so it lives in ParityLoader and starts at
-' ParityLoader_Run; it is refused here. The modes base, audit, paths and full wait for
-' the real kernel and are refused by name until then.
+' The modes loader and facts need the engine's modules, so they live in ParityLoader and
+' ParityFacts and start at ParityLoader_Run and ParityFacts_Run; they are refused here. The
+' modes base, audit, paths and full wait for the real kernel and are refused by name until then.
 
 Private Const PARITY_NOT_BUILT As Long = 20702
 Private Const PARITY_OTHER_FIELDS As Long = 20703
@@ -49,8 +49,8 @@ Public Sub Parity_WriteText(ByVal path As String, ByVal content As String)
 End Sub
 
 ' The mode named in manifest.txt. The manifest must carry the digest of the field list
-' this module holds for that mode: the stub list for codec and transform, the ledger
-' list for every other mode. A manifest with another digest, or with none, is refused.
+' this module holds for that mode: the stub list for codec and transform, the facts list
+' for facts, the ledger list for every other mode. A manifest with another digest, or with none, is refused.
 ' Public for ParityLoader.
 Public Function Parity_ReadMode(ByVal folderName As String) As String
     Dim f As Integer
@@ -70,6 +70,7 @@ Public Function Parity_ReadMode(ByVal folderName As String) As String
     held = FIELDS_DIGEST
     If found = "codec" Then held = STUB_FIELDS_DIGEST
     If found = "transform" Then held = STUB_FIELDS_DIGEST
+    If found = "facts" Then held = FACT_FIELDS_DIGEST
     If carried <> held Then
         Err.Raise PARITY_OTHER_FIELDS, "ParityHarness", "manifest.txt was written for another field list: " & _
             "its digest is not the one this harness holds for mode " & found & "."
@@ -135,6 +136,8 @@ Private Sub RunMode(ByVal folderName As String)
         RunTransform folderName
     ElseIf modeName = "loader" Then
         Err.Raise PARITY_NOT_BUILT, "ParityHarness", "Parity mode loader starts at ParityLoader_Run, not here."
+    ElseIf modeName = "facts" Then
+        Err.Raise PARITY_NOT_BUILT, "ParityHarness", "Parity mode facts starts at ParityFacts_Run, not here."
     Else
         Err.Raise PARITY_NOT_BUILT, "ParityHarness", "Parity mode " & modeName & " is not built yet."
     End If
