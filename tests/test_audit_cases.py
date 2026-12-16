@@ -553,6 +553,17 @@ class BaseCase(TestCase):
                     self.assertRaisesRegex(ValueError, 'not valid:\n  edge/oregon:Projection!W6: computed_by must name'):
                 audit.run(record, ['age/base'], **options)
 
+    def test_the_command_refuses_an_invalid_record_before_it_reads_a_workbook(self) -> None:
+        """main validates first, so a missing workbook cannot mask the record's errors."""
+        record = deepcopy(RECORD)
+        find(record, 'edge/oregon', 'W6')['computed_by'] = 'Plan D'
+        untouched = AssertionError('the workbook was touched before the record was validated')
+        for arguments in ([], ['--current', 'missing.xlsm']):
+            with self.subTest(arguments), patch.object(audit, 'load', return_value=record), \
+                    patch.object(audit, 'identify', side_effect=untouched), patch('builtins.print'), \
+                    self.assertRaisesRegex(ValueError, 'not valid:\n  edge/oregon:Projection!W6: computed_by must name'):
+                audit.main(arguments)
+
     def test_a_changed_record_fails_against_the_published_example(self) -> None:
         record = deepcopy(RECORD)
         record['cases'][0]['checks'][-1]['v170'] += 0.01
