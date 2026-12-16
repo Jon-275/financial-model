@@ -30,6 +30,7 @@ Private Const PARITY_OTHER_FIELDS As Long = 20703
 ' here when a field list changes. A test fails while the lines differ.
 Private Const FIELDS_DIGEST As String = "53a355c675e94306a26b08668fd943f660b58cd3673ea5667e31f34dc2534444"
 Private Const STUB_FIELDS_DIGEST As String = "3008f8d9eae8e6e357571d3e629622282ed40b20f322d45d5a1d2c976d67b1aa"
+Private Const FACT_FIELDS_DIGEST As String = "aea5f12ea9e6908d528fde0fa961f37bed9ca2a12ffb005d2d3435d1ed57df48"
 Private Const FIELD_ECHO As Long = 1
 Private Const FIELD_SQR As Long = 2
 Private Const FIELD_LOG As Long = 3

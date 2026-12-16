@@ -487,17 +487,21 @@ class Profile(TestCase):
         self.assertEqual([row for row in rows if '_DIGEST As String' in row], parity_fields.harness_constants())
         self.assertEqual(parity_fields.harness_constants(), [
             f'Private Const FIELDS_DIGEST As String = "{parity_fields.fields_digest(parity_fields.FIELDS)}"',
-            f'Private Const STUB_FIELDS_DIGEST As String = "{parity_fields.fields_digest(parity.STUB_FIELDS)}"'])
+            f'Private Const STUB_FIELDS_DIGEST As String = "{parity_fields.fields_digest(parity.STUB_FIELDS)}"',
+            f'Private Const FACT_FIELDS_DIGEST As String = "{parity_fields.fields_digest(parity_fields.FACT_FIELDS)}"'])
         self.assertEqual(parity.STUB_FIELDS, ('Stub!echo', 'Stub!sqr', 'Stub!log', 'Stub!exp', 'Stub!sum'))
         self.assertEqual([parity_fields.mode_fields(mode) is parity.STUB_FIELDS
                           for mode in ('codec', 'transform', 'loader', 'base', 'audit', 'paths', 'full')],
                          [True, True, False, False, False, False, False])
+        self.assertIs(parity_fields.mode_fields('facts'), parity_fields.FACT_FIELDS)
         # A changed list changes the lines, so a harness that still holds the old ones fails this test.
         held = [row for row in rows if '_DIGEST As String' in row]
         with patch.object(parity_fields, 'FIELDS', (*parity_fields.FIELDS[1:], parity_fields.FIELDS[0])):
-            self.assertEqual([one == other for one, other in zip(parity_fields.harness_constants(), held)], [False, True])
+            self.assertEqual([one == other for one, other in zip(parity_fields.harness_constants(), held)], [False, True, True])
         with patch.object(parity_fields, 'STUB_FIELDS', (*parity.STUB_FIELDS, 'Stub!new')):
-            self.assertEqual([one == other for one, other in zip(parity_fields.harness_constants(), held)], [True, False])
+            self.assertEqual([one == other for one, other in zip(parity_fields.harness_constants(), held)], [True, False, True])
+        with patch.object(parity_fields, 'FACT_FIELDS', (*parity_fields.FACT_FIELDS[1:], parity_fields.FACT_FIELDS[0])):
+            self.assertEqual([one == other for one, other in zip(parity_fields.harness_constants(), held)], [True, True, False])
 
 
 class Report(TestCase):
