@@ -231,19 +231,19 @@ class AnnualModel:
         """
         values = {**inputs.values, **input_rows(inputs)}
         values[70] = len(facts.years) + 1
-        values[53] = int(values[8]) + len(facts.years)
+        values[53] = _whole(values[8]) + len(facts.years)
         tax = law_cells(inputs)
         scenario = replace(scenario, inputs=MappingProxyType(values), tax=MappingProxyType(tax))
         self.scenario = scenario
         self.inputs: Mapping[int, Any] = scenario.inputs
         self.tables = self._tax_tables(scenario, tuple(year.year for year in facts.years), facts.opening.year)
-        self.owner = int(values[97]) - 1
+        self.owner = _whole(values[97]) - 1
         self.detailed_health = values[101] == 1
-        self.retirement_age = int(values[10])
+        self.retirement_age = _whole(values[10])
         self.opening_year = facts.opening.year
-        self.opening_age = int(values[8])
+        self.opening_age = _whole(values[8])
         self.sepp_start = max(1, self.retirement_age - self.opening_age)
-        self.sepp_owner_age = int(values[8 + self.owner]) + self.sepp_start
+        self.sepp_owner_age = _whole(values[8 + self.owner]) + self.sepp_start
         self.surcharges = tuple(tax[f'E{row}'] for row in range(89, 95))
         self.irmaa_single = tuple(tax[f'B{row}'] for row in range(182, 188))
         self.irmaa_joint = tuple(tax[f'B{row}'] for row in range(89, 95))
@@ -452,9 +452,12 @@ class AnnualModel:
             if ownership is not None:
                 return decimal_sum(*(value if isinstance(value, Decimal) else Decimal(str(value))
                                      for value in (first, *others)))
+            total = first
             for value in others:
-                first += value
-            return first
+                if isinstance(total, Decimal) or isinstance(value, Decimal):
+                    raise TypeError('Scalar and exact cash amounts cannot be added without owned accounts.')
+                total += value
+            return total
 
         def reverse(value: Money) -> Money:
             """Subtract an owned amount without applying ambient precision."""
@@ -669,12 +672,19 @@ class AnnualModel:
                           float(shortfall), cut / p.cpi, checks, brokerage, state.brokerage_cash_by_owner)
 
 
+def _whole(value: object) -> int:
+    """Return an entered whole number; a cell that holds no number is refused."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError('The plan needs a number in an entered cell that holds none.')
+    return int(value)
+
+
 def _scenario_of(inputs: PlanInputs) -> Scenario:
     """Describe a plan loaded as entered inputs in the shape the engine keeps: policy and settings, no saved row."""
     risk = inputs.risk
     empty: Mapping[str, Any] = MappingProxyType({})
     return Scenario(
-        selected=int(inputs.values[4]), inputs=inputs.values, tax=inputs.law,
+        selected=_whole(inputs.values[4]), inputs=inputs.values, tax=inputs.law,
         allocation=inputs.allocation, sequence=MappingProxyType({5: risk.stress_years, **dict(zip((6, 7, 8), risk.guardrail))}),
         stress_returns=risk.stress_returns, return_basis=risk.return_basis, opening_projection=empty,
         opening_cash=empty, opening_health=empty, opening_roth=empty, years=(), digest=inputs.digest,

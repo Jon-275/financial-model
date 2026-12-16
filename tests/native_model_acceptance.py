@@ -1,10 +1,12 @@
 """Compare a selected Excel trial with the independent annual calculation."""
 import argparse
+from collections.abc import Sequence
 from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 from fresh_risk_fixture import fresh_risk_workbook
 from native_risk import MODEL_SHEETS
+from risk_engine.annual import AnnualModel
 from risk_engine.market import PathSpec,path_model
 from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.paths import Guardrail,RiskInputs
@@ -29,7 +31,7 @@ def validate_trial(path, reference, *, allow_state_pilot: bool = False, allow_st
                            allow_state_filing_preview=allow_state_filing_preview)
     calendar=NativeAnnualModel(scenario)
 
-    def price_path(rates,*,end_age,medical_floor=0):
+    def price_path(rates: Sequence[float], *, end_age: int, medical_floor: float = 0) -> AnnualModel:
         """Price the plan's facts on an inflation path to a last age, with an optional medical reserve."""
         return path_model(calendar.plan_inputs,PathSpec(0,(),tuple(rates),end_age,float(medical_floor),False))
 

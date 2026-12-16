@@ -46,6 +46,8 @@ def _after_tax(pre_tax: Money, tax: Money, credit: Money) -> Money:
     """Keep the exact cash bound or use the released scalar arithmetic."""
     if isinstance(pre_tax, Decimal):
         return decimal_sum(pre_tax, Decimal(str(tax)).copy_negate(), Decimal(str(credit)))
+    if isinstance(tax, Decimal) or isinstance(credit, Decimal):
+        raise TypeError('A scalar cash amount cannot be combined with an exact tax or credit.')
     return pre_tax - tax + credit
 
 

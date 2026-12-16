@@ -154,10 +154,13 @@ class _FundingSearch:
         """Split a total draw across the accounts with the released arithmetic."""
         return plain_draws(self.allocation, draw, convert)
 
-    def _quote(self, draw: float, convert: bool) -> tuple[Money, float]:
-        """Use the same candidate score for the legacy and certified searches."""
+    def _quote(self, draw: float, convert: bool) -> tuple[float, float]:
+        """Score one candidate of the grid search, whose cash amounts are scalar."""
         scored = self._score(draw, convert)
-        return scored.margin, scored.marketplace_magi
+        margin = scored.margin
+        if isinstance(margin, Decimal):
+            raise TypeError('The grid search takes scalar cash amounts.')
+        return margin, scored.marketplace_magi
 
     def _score(self, draw: Money, convert: bool) -> CashQuote:
         """Evaluate taxes and eligibility for one withdrawal and conversion."""
@@ -184,7 +187,7 @@ class _FundingSearch:
         })
 
     def _aca_nodes(self, structural: list[float], magis: list[float]) -> set[float]:
-        nodes = set()
+        nodes: set[float] = set()
         intervals = tuple(zip(structural, structural[1:], magis, magis[1:]))
         phases = ((0.0, self.broker_low), (self.broker_low, self.broker_high), (self.broker_high, self.capacity))
         fpl = self.cash.aca_fpl
@@ -315,7 +318,7 @@ class _FundingSearch:
             if winner.cash != scored or (margin >= 0) != selected.funded:
                 raise ValueError('The settlement does not match the certified funding quote.')
             status = "Funded" if selected.funded else "Unfunded"
-        elif selected.bisected and (selected.draw - selected.lower > 0.005 or margin < -0.005):
+        elif selected.bisected and (float(selected.draw) - float(selected.lower) > 0.005 or margin < -0.005):
             status = "Check funding convergence"
         else:
             status = "Unfunded" if margin < -0.009999 else "Funded"

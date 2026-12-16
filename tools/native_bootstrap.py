@@ -80,6 +80,13 @@ class FilingCandidate:
     filing_identity: tuple[str | int | None, ...]
 
 
+def _entered_number(value: object) -> float:
+    """Return an entered number; a cell that holds none is refused."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError('The plan needs a number in an entered cell that holds none.')
+    return value
+
+
 def _filing_run_settings(raw: Workbook, cached: Workbook, inflation: float) -> RunSettings:
     """Read the literal run controls for diagnostic and release-size qualification."""
     def settings(book: Workbook) -> tuple:
@@ -169,7 +176,7 @@ def read_filing_candidate(path: Path) -> FilingCandidate:
         for address in ('AL4', 'AL5'):
             if raw['Market_Paths'][address].data_type != 'f' or market[address].value != 'OK':
                 raise ValueError(f'Market_Paths!{address}: review the annual trial inputs.')
-        settings = _filing_run_settings(raw, cached, scenario.inputs[14])
+        settings = _filing_run_settings(raw, cached, _entered_number(scenario.inputs[14]))
         return FilingCandidate(scenario, settings, sha256(record.encode('utf-8')).hexdigest(), identity.values)
 
 
@@ -550,7 +557,7 @@ def compare_filing_candidate(source: Path, destination: Path, executable: str, t
         frozen = work / 'candidate.xlsx'
         frozen.write_bytes(data)
         base = read_filing_candidate(_calculate(frozen, work, 'baseline', executable, timeout))
-        end_age = int(base.scenario.inputs[53])
+        end_age = int(_entered_number(base.scenario.inputs[53]))
         horizon = max(end_age, MAX_STRESS_END_AGE)
         model = NativeAnnualModel(base.scenario)
         baseline_receipt = reconcile(model, model.run(model.baseline_returns, audit=True))

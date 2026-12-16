@@ -135,13 +135,13 @@ def _history(sheet: Any, values: dict[int, Cell], column: str, end_age: int) -> 
         if not any(coverage):
             continue
         places = tuple(f'Inputs!{column}{row}' for row in rows)
-        found = tuple(reader._cell(sheet[f'{column}{row}'], place) for row, place in zip(rows, places, strict=True))
+        magi, status, filed = (reader._cell(sheet[f'{column}{row}'], place) for row, place in zip(rows, places, strict=True))
         year = int(reader._number(values[130], 'Inputs!B130')) + entry.year_offset
-        reason = irmaa_history.record_error(*found, year, sum(coverage))
+        reason = irmaa_history.record_error(magi, status, filed, year, sum(coverage))
         if reason:
             index = ('magi', 'status', 'year').index('status' if reason == 'joint' else reason)
             reader._invalid(places[index], irmaa_history.error_message(entry, reason))
-        values.update(zip(rows, found, strict=True))
+        values.update(zip(rows, (magi, status, filed), strict=True))
 
 
 def _entered(book: Any, *, california_loss_applies: bool) -> dict[int, Cell]:

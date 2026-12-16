@@ -117,7 +117,8 @@ def quote_facts(tax: YearTax, income: TaxInputs, cash: FundingInputs) -> QuoteFa
             raise ValueError('Confirm actual brokerage ownership for the Missouri calculation.')
         if any(isinstance(getattr(cash, field), Decimal) for field in _MONEY_FIELDS):
             # Pooled, unowned scenarios still use the released float convention.
-            cash = replace(cash, **{field: float(getattr(cash, field)) for field in _MONEY_FIELDS})
+            cash = replace(cash, cash_income=float(cash.cash_income), required_spending=float(cash.required_spending),
+                           hsa_paid=float(cash.hsa_paid), opening_tax_payable=float(cash.opening_tax_payable))
     ownership = cash.brokerage_ownership
     missouri_quote = _owned_scope(tax, income, cash, ownership) if ownership is not None else None
     household = income.household
@@ -167,11 +168,12 @@ def _cash(
         proceeds = decimal_sum(*(sale.proceeds for sale in sales))
         return CashQuote(decimal_sum(receipts, proceeds, required.copy_negate(), hsa_paid, tax_payable.copy_negate()),
                          Decimal(str(tax)), Decimal(str(credit)), magi, agi)
+    income, spending, hsa, payable = cash.cash_income, cash.required_spending, cash.hsa_paid, cash.opening_tax_payable
+    if (isinstance(income, Decimal) or isinstance(spending, Decimal) or isinstance(hsa, Decimal)
+            or isinstance(payable, Decimal)):
+        raise TypeError('A pooled quote takes scalar cash amounts.')
     # The trailing "- 0 + 0" is the released arithmetic: it turns a negative zero into zero.
-    pre_tax = (
-        cash.cash_income + (taxable + traditional + roth) - cash.required_spending + cash.hsa_paid
-        - cash.opening_tax_payable - 0 + 0
-    )
+    pre_tax = income + (taxable + traditional + roth) - spending + hsa - payable - 0 + 0
     return CashQuote(pre_tax, tax, credit, magi, agi)
 
 
