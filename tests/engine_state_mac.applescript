@@ -68,10 +68,12 @@ on run argv
                 return "edited"
             end if
             if actionName is "settings" then
-                set observed to {calculation as text, enable events as text, screen updating as text, display status bar as text, status bar as text, enable cancel key as text, cursor as text}
+                -- One labelled line per setting, so a difference names its setting. The mouse pointer
+                -- is not read: "cursor as text" is not a property of Excel's dictionary.
+                set observed to {"calculation=" & (calculation as text), "enable events=" & (enable events as text), "screen updating=" & (screen updating as text), "display status bar=" & (display status bar as text), "status bar=" & (status bar as text), "enable cancel key=" & (enable cancel key as text)}
                 repeat with sheetIndex from 1 to (count worksheets of book)
                     set target to worksheet sheetIndex of book
-                    set end of observed to (name of target) & "=" & (protect contents of target as text) & "/" & (protect drawing objects of target as text) & "/" & (protect scenarios of target as text) & "/" & (protection mode of target as text)
+                    set end of observed to "sheet " & (name of target) & "=" & (protect contents of target as text) & "/" & (protect drawing objects of target as text) & "/" & (protect scenarios of target as text) & "/" & (protection mode of target as text)
                 end repeat
                 set AppleScript's text item delimiters to linefeed
                 return observed as text

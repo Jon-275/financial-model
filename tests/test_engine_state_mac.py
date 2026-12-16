@@ -5,9 +5,11 @@ Excel itself is not started here: the cases run there only when a person runs
 
 1. Every step of every case has an action the script knows.
 2. The driver sends the steps in order to one workbook, keeps a copy at each save, closes
-   the workbook on every exit, and fails a case whose settings differ after a run.
+   the workbook on every exit, and fails a case whose settings differ after a run, naming
+   each differing line with its value before and after.
 3. A receipt passes ``verify`` only for this commit, these module sources, every case in
-   order, every case passed with cells compared, and settings restored.
+   order, every case passed with cells compared, settings restored, the settings this
+   commit compares, and the ones it names as not checked.
 """
 
 from pathlib import Path
@@ -45,7 +47,9 @@ class FakeExcel(mac.Excel):
             return 'policy-unchanged|/Applications/Microsoft Excel.app'
         if action == 'settings':
             self.asked += 1
-            return 'changed' if self.settings_after is not None and self.asked > self.settings_after else 'same'
+            changed = self.settings_after is not None and self.asked > self.settings_after
+            return '\n'.join(['calculation=calculation automatic', f'status bar={"Calculating." if changed else "false"}',
+                              f'sheet Engine_State=true/true/true/{"true" if changed else "false"}'])
         return {'run': 'done|', 'call': 'done|', 'save': 'saved', 'edit': 'edited', 'close': 'closed'}[action]
 
 
@@ -96,7 +100,24 @@ class Driver(TestCase):
     def test_settings_that_differ_after_a_run_fail_the_case(self) -> None:
         result, seen = self.run_case(FakeExcel(settings_after=1))
         self.assertFalse(seen['settings_restored'])
-        self.assertIn('Excel settings or sheet protection differ after step 2', result.failures)
+        self.assertEqual(seen['settings_differences'], [
+            "Excel setting or sheet protection differs after step 2: status bar: 'false' before, 'Calculating.' after",
+            'Excel setting or sheet protection differs after step 2: sheet Engine_State: '
+            "'true/true/true/false' before, 'true/true/true/true' after"])
+        self.assertLessEqual(set(seen['settings_differences']), set(result.failures))
+        self.assertEqual((seen['settings_read'], seen['sheets_read']), (['calculation', 'status bar'], 1))
+
+    def test_a_snapshot_line_that_appears_or_goes_is_a_difference(self) -> None:
+        self.assertEqual(mac.changed_lines('a=1\nsheet S=x', 'a=1\nsheet S=x'), [])
+        self.assertEqual(mac.changed_lines('a=1\nsheet S=x', 'a=1\nsheet T=x'),
+                         ["sheet S: 'x' before, 'absent' after", "sheet T: 'absent' before, 'x' after"])
+
+    def test_the_script_reads_the_settings_the_receipt_names(self) -> None:
+        script = mac.SCRIPT.read_text(encoding='ascii')
+        line = next(text for text in script.splitlines() if 'set observed to' in text)
+        self.assertEqual([text[:-1] for text in line.split('"') if text.endswith('=')], list(mac.SETTINGS))
+        self.assertNotIn('cursor as text', line)
+        self.assertEqual(set(mac.NOT_CHECKED), {'cursor'})
 
     def test_the_workbook_is_closed_when_a_step_fails(self) -> None:
         excel = FakeExcel(fail_at='run')
@@ -114,12 +135,14 @@ class Receipt(TestCase):
             fixture = Path(scratch) / 'fixture.xlsm'
             fixture.write_bytes(b'fictional workbook bytes')
             results = [CaseResult(case.id, case.invariant, 'passed', 100, 0, ()) for case in CASES]
-            return mac.receipt(fixture, results, excel_build='16.0.0 fictional', recased=[], settings_restored=True)
+            return mac.receipt(fixture, results, excel_build='16.0.0 fictional', recased=[], settings_restored=True,
+                               sheets_checked=12)
 
     def test_a_receipt_names_the_commit_the_hosts_the_hashes_and_every_case(self) -> None:
         found = self.passed()
         self.assertEqual(set(found), {'commit', 'excel_build', 'macos_build', 'architecture', 'modules',
-                                      'fixture_sha256', 'tests', 'settings_restored',
+                                      'fixture_sha256', 'tests', 'settings_restored', 'settings_checked',
+                                      'sheets_checked', 'settings_not_checked', 'settings_differences',
                                       'modules_differing_after_excel_save', 'parity'})
         modules = found['modules']
         assert isinstance(modules, dict)
@@ -130,6 +153,10 @@ class Receipt(TestCase):
         text = mac.table(found)
         self.assertEqual(text.count('| passed |'), len(CASES))
         self.assertIn('Parity: 0 paths run, 0 fields compared, 0 differing.', text)
+        self.assertIn('Settings compared before and after every run: 6 (calculation, enable events, screen updating, '
+                      'display status bar, status bar, enable cancel key), and the protection of 12 sheets. '
+                      'Differing: 0. Not checked: 1 (cursor).', text)
+        self.assertIn('- Not checked, cursor: ', text)
 
     def test_verify_names_each_thing_that_is_wrong(self) -> None:
         changes = {
@@ -137,6 +164,10 @@ class Receipt(TestCase):
             'modules': ({'EngineRunner': 'other'}, 'A module source differs'),
             'settings_restored': (False, 'were not restored'),
             'excel_build': ('', 'names no excel_build'),
+            'settings_differences': (['base-success: status bar'], 'settings that differed'),
+            'settings_checked': (['calculation'], 'does not name the 6 settings'),
+            'settings_not_checked': ({}, 'does not name the 1 settings'),
+            'sheets_checked': (0, "no sheet's protection"),
         }
         for key, (value, problem) in changes.items():
             with self.subTest(key):

@@ -12,7 +12,8 @@ Start with no workbook open in Excel, and with Automatic calculation. The receip
 the commit, the Excel build, the macOS build and the architecture; the SHA-256 of every
 module source and of the fixture workbook; for each case its id, invariant, result,
 cells compared and cells differing, and whether Excel's settings and each sheet's
-protection were the same after every run; how many packaged modules Excel's own save
+protection were the same after every run, with the settings compared, the ones not
+checked and every differing line (setting, value before, value after); how many packaged modules Excel's own save
 changed; and the parity counts (paths run, fields compared, fields differing), which are
 zero while the kernel is a stub.
 """
@@ -38,6 +39,12 @@ from engine_state_cases import CASES, Case, CaseResult, Evidence, Step, judge
 SCRIPT = Path(__file__).with_suffix('.applescript')
 STUB_PARITY = {'paths_run': 0, 'fields_compared': 0, 'fields_differing': 0,
                'note': 'The kernel is a stub with no financial rule, so there is no parity run yet.'}
+# The settings the script reads before and after every run, in its order.
+SETTINGS = ('calculation', 'enable events', 'screen updating', 'display status bar', 'status bar',
+            'enable cancel key')
+# A setting the Runner changes that no snapshot compares. Each is named and counted in the receipt.
+NOT_CHECKED = {'cursor': "Excel's AppleScript dictionary has no cursor property that reads as text, so the "
+                         'mouse pointer the Runner sets and restores is not read back.'}
 
 
 class Excel:
@@ -87,6 +94,18 @@ def arguments(step: Step) -> tuple[str, ...]:
     raise ValueError(f'Unknown step {step!r}.')
 
 
+def snapshot_lines(snapshot: str) -> dict[str, str]:
+    """A settings snapshot as its lines by name: a setting, or ``sheet`` and a sheet's name."""
+    return {name: value for name, _, value in (line.partition('=') for line in snapshot.splitlines())}
+
+
+def changed_lines(before: str, after: str) -> list[str]:
+    """Each line of two settings snapshots that differs, with its value before and after."""
+    first, second = snapshot_lines(before), snapshot_lines(after)
+    return [f'{name}: {first.get(name, "absent")!r} before, {second.get(name, "absent")!r} after'
+            for name in dict.fromkeys((*first, *second)) if first.get(name) != second.get(name)]
+
+
 def run_case(case: Case, fixture: Path, out: Path, excel: Excel, *,
              working_copy: Callable[[str], Path] | None = None,
              discard: Callable[[Path], None] | None = None) -> tuple[CaseResult, dict[str, object]]:
@@ -111,8 +130,8 @@ def run_case(case: Case, fixture: Path, out: Path, excel: Excel, *,
             answer = excel.call(action, working, *rest)
             if step[0] in ('run', 'call'):
                 outcomes.append(answer)
-                if excel.call('settings', working) != settings:
-                    unrestored.append(f'step {number}')
+                unrestored.extend(f'Excel setting or sheet protection differs after step {number}: {change}'
+                                  for change in changed_lines(settings, excel.call('settings', working)))
             elif step[0] == 'save':
                 labels.append(str(step[1]))
                 copy_new(working, folder / f'{step[1]}.xlsm')
@@ -123,10 +142,19 @@ def run_case(case: Case, fixture: Path, out: Path, excel: Excel, *,
                         {label: read_protection(folder / f'{label}.xlsm') for label in labels})
     result = judge(case, evidence)
     if unrestored:
-        failures = (*result.failures, f'Excel settings or sheet protection differ after {", ".join(unrestored)}')
+        failures = (*result.failures, *unrestored)
         result = CaseResult(result.id, result.invariant, 'failed', result.cells_compared, result.cells_differing, failures)
     return result, {'opened': opened, 'last_copy': str(folder / f'{labels[-1]}.xlsm') if labels else '',
-                    'settings_restored': not unrestored}
+                    'settings_restored': not unrestored, 'settings_differences': unrestored,
+                    'settings_read': [name for name in snapshot_lines(settings) if not name.startswith('sheet ')],
+                    'sheets_read': sum(name.startswith('sheet ') for name in snapshot_lines(settings))}
+
+
+def list_of(value: object) -> list[object]:
+    """An observed value that is a list."""
+    if not isinstance(value, list):
+        raise ValueError('Expected a list in what a case observed.')
+    return value
 
 
 def recased_modules(saved: Path) -> list[str]:
@@ -143,13 +171,16 @@ def recased_modules(saved: Path) -> list[str]:
 
 
 def receipt(fixture: Path, results: Sequence[CaseResult], *, excel_build: str, recased: Sequence[str],
-            settings_restored: bool) -> dict[str, object]:
+            settings_restored: bool, settings_checked: Sequence[str] = SETTINGS, sheets_checked: int = 0,
+            settings_differences: Sequence[str] = ()) -> dict[str, object]:
     """The receipt for one run of every case."""
     version, build = (check_output(['/usr/bin/sw_vers', option], text=True).strip()
                       for option in ('-productVersion', '-buildVersion'))
     return {'commit': commit(), 'excel_build': excel_build, 'macos_build': f'{version} ({build})',
             'architecture': platform.machine(), 'modules': module_hashes(), 'fixture_sha256': digest(fixture),
             'tests': [asdict(result) for result in results], 'settings_restored': settings_restored,
+            'settings_checked': list(settings_checked), 'sheets_checked': sheets_checked,
+            'settings_not_checked': dict(NOT_CHECKED), 'settings_differences': list(settings_differences),
             'modules_differing_after_excel_save': list(recased), 'parity': dict(STUB_PARITY)}
 
 
@@ -172,6 +203,14 @@ def verify(found: dict[str, object], *, workbook: Path | None = None) -> list[st
                         or not test.get('cells_compared'))
     if found.get('settings_restored') is not True:
         problems.append("Excel's settings or a sheet's protection were not restored.")
+    if found.get('settings_differences'):
+        problems.append('The receipt lists settings that differed after a run.')
+    if found.get('settings_checked') != list(SETTINGS):
+        problems.append(f'The receipt does not name the {len(SETTINGS)} settings this commit compares.')
+    if found.get('settings_not_checked') != NOT_CHECKED:
+        problems.append(f'The receipt does not name the {len(NOT_CHECKED)} settings this commit leaves unchecked.')
+    if not found.get('sheets_checked'):
+        problems.append("The receipt compared no sheet's protection.")
     for name in ('excel_build', 'macos_build', 'architecture'):
         if not found.get(name):
             problems.append(f'The receipt names no {name}.')
@@ -191,6 +230,13 @@ def table(found: dict[str, object]) -> str:
                 f'{test["cells_differing"]} |' for test in tests)
     parity = found['parity']
     assert isinstance(parity, dict)
+    checked, skipped, moved = found['settings_checked'], found['settings_not_checked'], found['settings_differences']
+    assert isinstance(checked, list) and isinstance(skipped, dict) and isinstance(moved, list)
+    rows.extend(['', f'Settings compared before and after every run: {len(checked)} ({", ".join(checked)}), and the '
+                     f'protection of {found["sheets_checked"]} sheets. Differing: {len(moved)}. '
+                     f'Not checked: {len(skipped)} ({", ".join(skipped)}).'])
+    rows.extend(f'- Not checked, {name}: {reason}' for name, reason in skipped.items())
+    rows.extend(f'- Differing: {line}' for line in moved)
     rows.extend(['', f'Parity: {parity["paths_run"]} paths run, {parity["fields_compared"]} fields compared, '
                      f'{parity["fields_differing"]} differing. {parity["note"]}'])
     return '\n'.join(rows) + '\n'
@@ -216,7 +262,11 @@ def run_all(out: Path, excel: Excel) -> dict[str, object]:
     build = MacExcel().environment(Path(app), 'local Excel for Mac', 'not observed')['excel_build']
     return receipt(fixture, results, excel_build=str(build),
                    recased=recased_modules(Path(str(observed[0]['last_copy']))),
-                   settings_restored=all(seen['settings_restored'] for seen in observed))
+                   settings_restored=all(seen['settings_restored'] for seen in observed),
+                   settings_checked=[str(name) for name in list_of(observed[0]['settings_read'])],
+                   sheets_checked=min(int(str(seen['sheets_read'])) for seen in observed),
+                   settings_differences=[f'{case.id}: {line}' for case, seen in zip(CASES, observed)
+                                         for line in list_of(seen['settings_differences'])])
 
 
 def main(argv: Sequence[str] | None = None) -> int:
