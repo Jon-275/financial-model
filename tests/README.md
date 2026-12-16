@@ -212,6 +212,66 @@ env -u PYTHONPATH python3 -I -m unittest discover -s tests/reference -p 'test_*.
 
 Without Calc the audit replay is skipped; set `AUDIT_REQUIRE_CALC=1` to make that a failure.
 
+## Check the VBA port rules, packaging and parity harness
+
+These are the tools the v1.8.0 engine will be built with. No engine module exists yet:
+`tools/vba_modules.py` lists six (`EngineTypes`, `EngineInputs`, `EngineKernel`,
+`EngineSheetRead`, `EngineRunner`, `EngineWriter`) and marks each as not written. The released
+workbook, its macro and every workbook figure are unchanged.
+[The engine record](../docs/decisions/engine-architecture.md#harness-results) has the measured results.
+
+**Packaging.** `package_macro` and `verify_project` in `tools/package_macro.py` take `engine=True`.
+The default is off and packages the runner alone, as before. With the flag, each engine module is
+added beside the runner as its own text, compared with its own source, and held to the port rules.
+The caller sets the flag. It is never read from the workbook, so a workbook that carries an engine
+module fails the default audit. There is no command-line option, and until the engine sources exist
+the flag works only in the tests, which use two sample modules.
+
+**The port-rule lint.** `tools/vba_lint.py` reads the VBA text and needs neither Excel nor LibreOffice.
+It fails on any finding: a broken port rule that tokens or raw text can decide, a public name that
+two modules declare, an identifier spelled with two casings, or a listed module with no file that is
+not marked as not written. A comment cannot suppress a finding. What it leaves out is counted and named:
+
+- **Left to review: 13 rules** (2, 3, 5, 8, 9, 10, 12, 13, 14, 16, 17, 19, 23). `--review-sites`
+  lists each place a reviewer must read: 21 sites in the two harness modules today.
+- **Not written yet: 6 modules,** the engine modules above. A module with a file is always linted.
+- **Excluded: the old runner,** `MarketRiskRunner` (`RunMarketRisk.bas`). The rules would find 54
+  things there: 5 under rule 3, 1 under rule 6, 3 under rule 10, 40 under rule 21 and 5 casings.
+  It is still part of the project checks, and only its 5 casing findings are left out there.
+
+**The exact transport and the parity harness.** `tests/engine_fixture.py` writes each number as four
+integers, so no decimal text is parsed or printed. `tests/engine_parity.py` installs the harness
+modules (`tools/vba/harness/`) in a throwaway LibreOffice profile, runs them headless and compares
+each value with Python bit for bit. The kernel it runs today is a stub inside the harness that holds
+no financial rule.
+
+| Module | What it proves | Needs |
+| --- | --- | --- |
+| `test_vba_lint` | Each rule passes its good snippet and fails its bad one. A comment cannot suppress a finding. The old runner is excluded and its findings are counted by rule. The modules that exist are clean. | Python |
+| `test_engine_packaging` | The default package is the runner alone, with the same text. The engine set is added only when the caller asks. A module that breaks a port rule, repeats a public name, splits a casing or is not in the list is refused, and so is a new finding in the old runner. | Python |
+| `test_engine_fixture` | Every sample double round-trips through the four integers bit for bit, negative zero included. Infinity and NaN are refused and counted. A stale field list is refused. Fixture files are refused inside the repository. | Python |
+| `test_engine_parity` | With a stand-in process (29 tests): the time limits, the fail-not-skip rule, the difference report, and that the harness holds the digests of today's field lists. In Calc (10 tests): 10,000 doubles unchanged; the stub equal to Python on 7,260 values; a wrong stub caught to the last bit; a manifest for another field list refused by the VBA side; infinity and NaN refused; a negative count, a run-time error, an unbuilt mode, a compile error and an endless loop each reported, with no process left. | Python; Calc for 10 |
+
+```sh
+python3 tools/vba_lint.py
+PYTHONPATH=tools:tests python3 -m unittest test_vba_lint test_engine_packaging test_engine_fixture test_engine_parity
+ENGINE_PARITY_REQUIRE_CALC=1 PYTHONPATH=tools:tests python3 -m unittest test_engine_parity
+PYTHONPATH=tools:tests python3 tests/engine_parity.py --count 100000
+python3 tests/parity_fields.py
+```
+
+The first two lines need no LibreOffice, and the `structure_and_reports` job runs them. Without
+`soffice` the 10 Calc tests of `test_engine_parity` are skipped and each skip names its reason. One
+test of `test_engine_fixture` is also skipped on a file system that tells casings apart, such as
+the CI runner's. The third line is a step of `published_workbook_calc`:
+`ENGINE_PARITY_REQUIRE_CALC=1` makes a missing `soffice` or a timeout a failure. It took about 35
+seconds on a Mac. The fourth line prints the timings and the comparison for a larger sample. Run one
+LibreOffice process at a time.
+
+The VBA harness holds a digest of each ordered field list and refuses a manifest that carries
+another. After a change to `tests/parity_fields.py`, the last line prints the two constant lines
+to paste into `tools/vba/harness/ParityHarness.bas`. `test_engine_parity` fails until they match.
+
 ## Verify ordered inputs
 
 Build the release workbook, without its macros, from the fictional template to
