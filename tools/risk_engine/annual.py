@@ -291,9 +291,11 @@ class AnnualModel:
         year_tax = self.tables.for_year(year.year, year.dating_rate, year.tax_index, year.filing_status,
                                         year.age, year.spouse_age)
         payroll, sdi = year_tax.payroll_taxes(year.primary_wages, year.spouse_wages)
-        # ``sheet`` gives the year its place in the calendar; it holds no cell.
+        # ``price_path`` reads these three amounts by their v1.7.0 cell; they are computed facts.
         empty: Mapping[str, Any] = MappingProxyType({})
-        sheet = YearSnapshot(5 + year.step, year.year, empty, empty, empty, empty)
+        sheet = YearSnapshot(5 + year.step, year.year,
+                             MappingProxyType({'BT': year.primary_wages, 'BU': year.spouse_wages}),
+                             empty, MappingProxyType({'K': year.long_term_care}), empty)
         return Period(
             sheet, year_tax, year.age, year.spouse_age, year.owner_age, year.working, year.filing_status,
             year.survivor, year.has_spouse, year.cpi, year.tax_index, year.baseline, year.wages, year.deferral,

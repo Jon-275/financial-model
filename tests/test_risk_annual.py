@@ -8,7 +8,7 @@ import unittest
 from fresh_risk_fixture import fresh_risk_workbook
 from risk_engine.annual import AnnualModel, PathResult, YearResult, reconcile
 from risk_engine.facts import plan_facts, scenario_inputs
-from risk_engine.native_annual import NativeAnnualModel
+from risk_engine.native_annual import NativeAnnualModel, price_path
 from risk_engine.paths import Guardrail, ReturnModel, RiskInputs, TrialOutcome
 from risk_engine.report import _allocations, _representative_trials, _result, run_analysis
 from risk_engine.scenario import HSA_RETURN_ROWS, load_scenario
@@ -93,8 +93,7 @@ class AnnualRiskTests(unittest.TestCase):
         # Native repricing requires the published planning-input layout.
         scenario = load_scenario(fresh_risk_workbook())
         calendar = NativeAnnualModel(scenario)
-        entered = (scenario.inputs[14],) * len(calendar.periods)
-        path = NativeAnnualModel(scenario, facts=plan_facts(scenario_inputs(scenario), entered))
+        path = price_path(calendar, (scenario.inputs[14],) * len(calendar.periods))
         self.assertIs(path.tables.state_policy, scenario.state_policy)
         result = path.run(path.baseline_returns, audit=True)
         self.assertEqual(reconcile(path, result)['years'], len(scenario.years))

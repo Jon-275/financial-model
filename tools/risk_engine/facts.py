@@ -7,7 +7,10 @@ of operations (``saved_rows``, ``input_rows``, ``law_cells``), and then builds t
 them with the arithmetic the v1.7.0 engine applied to the saved ones (``plan_facts``).
 
 With ``as_saved`` each cell passes through ``saved_precision`` at the point where v1.7.0
-read it, so the facts equal the saved workbook's bit for bit. Nothing else rounds.
+read it, so the facts equal the saved workbook's bit for bit. Nothing else rounds: v1.7.0
+read a year's cells only at the entered inflation rate, so a year on another inflation path
+is not rounded. The market paths do not use such facts yet: they reprice the entered-rate
+facts with ``native_annual.price_path``, as v1.7.0 did.
 
 One saved cell the v1.7.0 engine read is not a fact. With the simple healthcare budget,
 ``Healthcare!P`` includes the year's Medicare surcharge (``Healthcare!L``), which follows
@@ -202,6 +205,16 @@ def _saved_cell(value: float) -> float:
 def _rounding(as_saved: bool) -> Rounding:
     """Return the one saved-cell rounding, or no rounding."""
     return _saved_cell if as_saved else _unrounded
+
+
+def _year_rounding(inputs: PlanInputs, inflation: Sequence[float] | None, as_saved: bool) -> Rounding:
+    """Return the rounding of a year's cells: the saved-cell one only on the entered inflation rate.
+
+    v1.7.0 read a year's cells from a workbook saved at the entered rate and at no other, so
+    on any other inflation path there was no saved cell and nothing is rounded.
+    """
+    entered = inflation is None or all(rate == _number(inputs, 14) for rate in inflation)
+    return _rounding(as_saved and entered)
 
 
 def _real(value: Cell, place: str) -> float:
@@ -514,9 +527,9 @@ def saved_rows(inputs: PlanInputs, inflation: Sequence[float] | None = None, *,
     a retired year's ``Healthcare!P`` is the budget and care cost before any Medicare
     surcharge, and ``Healthcare!L`` is absent: the surcharge is a result, not a fact.
     """
-    saved = _rounding(as_saved)
+    saved, yearly = _rounding(as_saved), _year_rounding(inputs, inflation, as_saved)
     first, *rows = _calendar(inputs, inflation, end_age)
-    return _saved(_opening_cells(inputs, first), saved), tuple(_saved(_year_cells(inputs, row), saved) for row in rows)
+    return _saved(_opening_cells(inputs, first), saved), tuple(_saved(_year_cells(inputs, row), yearly) for row in rows)
 
 
 def saved_budget_by_tier(inputs: PlanInputs, year: YearFacts) -> tuple[tuple[float, float], ...] | None:
@@ -658,10 +671,12 @@ def plan_facts(inputs: PlanInputs, inflation: Sequence[float] | None = None, *,
     entered last age (the longevity stresses), and the shared years do not change with it.
 
     ``as_saved`` passes each fact v1.7.0 read from a saved cell through ``saved_precision``,
-    which is what keeps the first v1.8.0 engine change from moving a figure. ``False`` gives
-    the unrounded values. The parameter goes when ``saved_precision`` is removed.
+    which is what keeps the first v1.8.0 engine change from moving a figure. v1.7.0 had saved
+    cells only for the entered inflation rate, so a year's facts on any other path are never
+    rounded. ``False`` gives the unrounded values everywhere. The parameter goes when
+    ``saved_precision`` is removed.
     """
-    saved = _rounding(as_saved)
+    saved, yearly = _rounding(as_saved), _year_rounding(inputs, inflation, as_saved)
     first, *rows = _calendar(inputs, inflation, end_age)
     rates = input_rows(inputs, as_saved=as_saved)
     tax = law_cells(inputs, as_saved=as_saved)
@@ -669,6 +684,6 @@ def plan_facts(inputs: PlanInputs, inflation: Sequence[float] | None = None, *,
     return PlanFacts(
         Assumptions(base.returns_working, base.returns_retired, base.yields_working, base.yields_retired, len(rows)),
         _opening_facts(inputs, _saved(_opening_cells(inputs, first), saved)),
-        tuple(_year_facts(inputs, _saved(_year_cells(inputs, row), saved), rates, tax, row.medical_index,
+        tuple(_year_facts(inputs, _saved(_year_cells(inputs, row), yearly), rates, tax, row.medical_index,
                            row.dating_rate)
               for row in rows))

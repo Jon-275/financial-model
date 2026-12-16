@@ -1,4 +1,4 @@
-"""Hold the release run's capture to paths priced from the plan's entered inputs.
+"""Hold the release run's capture to the v1.7.0 route over facts from the plan's entered inputs.
 
 Invariants:
 
@@ -6,9 +6,12 @@ Invariants:
    row holds what ``run_path`` gives for that path.
 2. Stresses 2203, 2204 and 2205 run to ages 100 and 105 from a plan that ends at 95: no
    second recalculated workbook is read.
-3. The tape fingerprints are those of the specifications' returns and unrounded price factors.
+3. The tape fingerprints are those of the specifications' returns and of the price factors
+   each path was priced with, as v1.7.0 recorded them.
 4. A funding ledger opens with the workbook's own opening row: its year, age and balances.
 5. A capture ends at the plan's own last age and nowhere else.
+6. The guardrail's base is the plan priced at its entered rate by ``price_path``, as in the
+   v1.7.0 run, and equals the v1.7.0 route on saved cells by hex.
 
 No test starts LibreOffice.
 """
@@ -21,13 +24,14 @@ from typing import Any
 from unittest import TestCase
 
 import native_bootstrap
+import saved_ledger
 import native_capture as trial
 import native_funding_paths as funding_paths
 from baseline_diff import ROOT
 from native_bootstrap import MarketTapeReceipt, RunSettings, build_captures
 from risk_engine.facts import assumptions
-from risk_engine.market import path_specs, price_tape, run_path
-from risk_engine.native_annual import NativeAnnualModel
+from risk_engine.market import path_model, path_specs, run_path
+from risk_engine.native_annual import NativeAnnualModel, price_path
 from risk_engine.scenario import load_state_runtime_scenario
 
 WORKBOOK = ROOT / 'workbook' / 'retirement-model.xlsm'
@@ -57,7 +61,7 @@ class CaptureTests(TestCase):
         rows = captured()[0][trial.SHEET]
         inputs = native_bootstrap._run_inputs(plan(), SETTINGS)
         specs = tuple(path_specs(inputs, assumptions(inputs), pairs=PAIRS))
-        planned = plan().planned_openings(plan().run(plan().baseline_returns))
+        planned = native_bootstrap.planned_openings(inputs, plan())
         last_age = trial.ANNUAL_FIRST - 1
         self.assertEqual(len(specs), 2 * PAIRS + 33)
         for index, spec in enumerate(specs):
@@ -70,14 +74,27 @@ class CaptureTests(TestCase):
                 self.assertEqual(rows[f'{trial.L(last_age)}{row}'], LAST_AGES.get(spec.code, 95))
         self.assertEqual(plan().ages[-1], 95)
 
-    def test_the_tapes_are_the_specifications_returns_and_unrounded_prices(self) -> None:
-        """The fingerprints equal those of each path's returns and ``price_tape``."""
+    def test_the_tapes_are_the_specifications_returns_and_the_prices_they_ran_on(self) -> None:
+        """The fingerprints equal those of each path's returns and its priced model's price factors."""
         inputs = native_bootstrap._run_inputs(plan(), SETTINGS)
         expected = MarketTapeReceipt()
         for index, spec in enumerate(path_specs(inputs, assumptions(inputs), pairs=PAIRS)):
-            expected.record(index, spec.code, price_tape(inputs, spec), spec.returns)
+            prices = tuple((period.sheet.year, period.cpi) for period in path_model(inputs, spec).periods)
+            expected.record(index, spec.code, prices, spec.returns)
+            self.assertEqual(prices[0], (2027, 1 + spec.inflation[0]))
         count = 2 * PAIRS + 33
         self.assertEqual(captured()[1].fingerprints(count), expected.fingerprints(count))
+
+    def test_the_guardrail_base_is_the_v170_routes_priced_plan(self) -> None:
+        """The planned opening balances equal, by hex, those of ``price_path`` on the workbook's saved cells."""
+        old = saved_ledger.SavedModel(load_state_runtime_scenario(WORKBOOK))
+        priced = price_path(old, (old.inputs[14],) * len(old.periods), end_age=95)
+        expected = priced.planned_openings(priced.run(priced.baseline_returns))
+        inputs = native_bootstrap._run_inputs(plan(), SETTINGS)
+        self.assertEqual([float(value).hex() for value in native_bootstrap.planned_openings(inputs, plan())],
+                         [float(value).hex() for value in expected])
+        unpriced = plan().planned_openings(plan().run(plan().baseline_returns))
+        self.assertNotEqual([float(value).hex() for value in unpriced], [float(value).hex() for value in expected])
 
     def test_the_run_settings_reach_the_paths(self) -> None:
         """The seed, pairs and inflation variation of the run are the ones the paths are drawn with."""

@@ -1,6 +1,6 @@
 """Tie each selected brokerage sale and cost basis to its shared annual owner."""
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator
 from dataclasses import replace
 from decimal import Decimal, localcontext
 from fractions import Fraction
@@ -9,9 +9,8 @@ from unittest import TestCase
 
 from example_inputs import BASE_SCENARIO
 from filing_profile import PROFILE_ROW
-from risk_engine.facts import plan_facts
 from risk_engine.funding import FundingInputs, solve_funding
-from risk_engine.native_annual import NativeAnnualModel
+from risk_engine.native_annual import NativeAnnualModel, price_path
 from risk_engine.native_paths import NativeReturnModel
 from risk_engine.owned_brokerage import BrokerageAmounts, BrokerageOwnership, BrokerageSale
 from risk_engine.paths import RiskInputs
@@ -26,11 +25,6 @@ D = Decimal
 OPENING = (BrokerageAmounts(D('10.005'), D('12.006')), BrokerageAmounts(D('9.995'), D('3.998')))
 OWNERS = BrokerageOwnership(OPENING, first_owner=1, deposit_owner=2)
 ZERO = ((0., 0., 0., 0.),) * 2
-
-
-def repriced(model: NativeAnnualModel, rates: Sequence[float]) -> NativeAnnualModel:
-    """Build the same plan, with its ownership facts, on facts priced at another inflation path."""
-    return NativeAnnualModel(model.scenario, facts=plan_facts(model.plan_inputs, rates))
 
 
 def scenario() -> Scenario:
@@ -119,8 +113,8 @@ class OwnedBrokerageAnnualTests(TestCase):
         """Post the same selected sale once and carry its actual remaining balances."""
         model = NativeAnnualModel(self.scenario)
         base = model.run(ZERO, audit=True)
-        self.assertEqual(repriced(model, (0., 0.)).run(ZERO, audit=True), base)
-        adverse = repriced(model, (0., 0.)).run(((-.5, 0., 0., 0.), ZERO[1]), audit=True)
+        self.assertEqual(price_path(model, (0., 0.)).run(ZERO, audit=True), base)
+        adverse = price_path(model, (0., 0.)).run(((-.5, 0., 0., 0.), ZERO[1]), audit=True)
         first, second = base.years
         self.assertEqual(tuple(s.proceeds for s in first.brokerage.sales), (D('10.005'), D('2.335')))
         self.assertEqual(tuple(s.basis_removed for s in first.brokerage.sales), (D('12.006'), D('.934')))
@@ -160,7 +154,7 @@ class OwnedBrokerageAnnualTests(TestCase):
                 expected_balance = D(10) * (1 + D(str(rate)))
                 available = min(D('10.30'), expected_balance)
                 expected_shortfall = max(D(0), D('10.30') - expected_balance)
-                path = repriced(model, (0., 0.)).run(((rate, 0., 0., 0.), ZERO[1]), audit=True)
+                path = price_path(model, (0., 0.)).run(((rate, 0., 0., 0.), ZERO[1]), audit=True)
                 previous, current = path.years
                 self.assertEqual(float(expected_balance), 10.30)
                 self.assertEqual(previous.brokerage.closing[0].value, expected_balance)
@@ -190,7 +184,7 @@ class OwnedBrokerageAnnualTests(TestCase):
         with localcontext() as caller:
             caller.prec = 5
             base = model.run(tape)
-            selected = repriced(model, (0.,) * 87).run(tape)
+            selected = price_path(model, (0.,) * 87).run(tape)
         factor = 1 + Fraction(str(rate))
         for step in (1, 41, 57, 87):
             self.assertEqual(base.years[step - 1], selected.years[step - 1])
@@ -212,7 +206,7 @@ class OwnedBrokerageAnnualTests(TestCase):
         brokerage_rates = tuple(returns[0] for returns in tape.returns)
         self.assertLess(min(brokerage_rates), 0)
         self.assertGreater(max(brokerage_rates), 0)
-        selected = repriced(model, tape.inflation).run(tape.returns)
+        selected = price_path(model, tape.inflation).run(tape.returns)
         expected = Fraction(1)
         for year, rate in zip(selected.years, brokerage_rates, strict=True):
             expected *= 1 + Fraction(str(rate))
@@ -226,7 +220,7 @@ class OwnedBrokerageAnnualTests(TestCase):
                 with self.subTest(rate=rate, spouse_value=spouse_value):
                     model = self.horizon(62, rate, 10, spouse_value)
                     tape = ((rate, 0., 0., 0.),) * 42 + (ZERO[0],)
-                    settled = repriced(model, (0.,) * 43).run(tape).years[-1]
+                    settled = price_path(model, (0.,) * 43).run(tape).years[-1]
                     balance = 10 * (1 + Fraction(str(rate)))**42
                     primary_sale = min(balance, 10)
                     remaining_bill = 10 - primary_sale

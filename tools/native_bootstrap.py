@@ -35,7 +35,7 @@ from native_results import ENGINE, SCHEMA
 from prepare_native_cache import prepare_cache_copy
 from risk_engine.annual import SHORTFALL, AnnualModel, PathResult, reconcile
 from risk_engine.facts import assumptions
-from risk_engine.market import PathSpec, path_model, path_specs, price_tape
+from risk_engine.market import PathSpec, path_model, path_specs
 from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.paths import Guardrail, ReturnPath
 from risk_engine.plan_inputs import PlanInputs
@@ -381,6 +381,18 @@ def _run_inputs(calendar: NativeAnnualModel, settings: RunSettings) -> PlanInput
         inflation_lower=settings.lower, inflation_upper=settings.upper))
 
 
+def planned_openings(inputs: PlanInputs, calendar: AnnualModel) -> tuple[float, ...]:
+    """Return the opening balance of each year of the plan priced at its entered rate, the guardrail's base.
+
+    The v1.7.0 run priced the base plan through ``price_path`` like every other path, so the
+    balances are those of that priced plan and not of ``calendar`` itself.
+    """
+    entered = PathSpec(0, calendar.baseline_returns, (float(inputs.values[14]),) * len(calendar.ages),
+                       calendar.ages[-1], 0.0, False)
+    baseline = path_model(inputs, entered)
+    return tuple(baseline.planned_openings(baseline.run(baseline.baseline_returns)))
+
+
 def build_captures(
     calendar: NativeAnnualModel, settings: RunSettings, end_age: int, context: str, timestamp: float,
     progress: Callable[[str], None] | None = print, *, tape: MarketTapeReceipt | None = None,
@@ -388,16 +400,18 @@ def build_captures(
     """Capture each paired path, required stress and ranked funding ledger.
 
     ``calendar`` is the plan on its entered prices to ``end_age``. Each path is one of
-    ``market.path_specs`` and is priced from the plan's entered inputs at its own prices and
-    to its own last age, so the stresses to ages 100 and 105 need no second recalculation.
+    ``market.path_specs``. ``market.path_model`` prices it as v1.7.0 did: the plan's facts at
+    the entered rate, to the path's own last age, repriced by ``price_path`` for the path's
+    inflation, the entered rate included. The stresses to ages 100 and 105 take their later
+    years from facts computed from the entered inputs, so no second recalculation is needed.
+    The tape holds each priced year and its price factor, as v1.7.0 recorded them.
     """
     if end_age != calendar.ages[-1]:
         raise ValueError('The market run must end at the plan\'s own last age.')
     inputs = _run_inputs(calendar, settings)
     n = settings.count
     specs = tuple(path_specs(inputs, assumptions(inputs), pairs=n))
-    planned = calendar.planned_openings(calendar.run(calendar.baseline_returns))
-    flexible = {'guardrail': Guardrail(*inputs.risk.guardrail), 'planned_openings': planned}
+    flexible = {'guardrail': Guardrail(*inputs.risk.guardrail), 'planned_openings': planned_openings(inputs, calendar)}
 
     primary: dict[str, object] = {}
     secondary: dict[str, object] = {}
@@ -407,7 +421,7 @@ def build_captures(
         """Run one path on its priced model and store its row and tape."""
         path = annual.run(spec.returns, audit=True, **(flexible if spec.flexible else {}))
         if tape is not None:
-            tape.record(index, spec.code, price_tape(inputs, spec), spec.returns)
+            tape.record(index, spec.code, tuple((period.sheet.year, period.cpi) for period in annual.periods), spec.returns)
         _stored_row(primary, trial.FIRST + index, _trial_row(spec.code, annual, path, context, timestamp))
         return path
 

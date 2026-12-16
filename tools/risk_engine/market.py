@@ -13,6 +13,8 @@ States of a path: specified (``PathSpec``), then run (``PathResult``). Invariant
   100, 105 and 105, or at the plan's last age when it is later.
 - ``len(spec.returns) == len(spec.inflation) == spec.end_age - opening age``.
 - Only 2206 and 2207 hold a medical reserve, and only flexible paths apply the guardrail.
+- Every path, at the entered inflation rate or another, is priced by ``price_path`` from the
+  plan's facts at the entered rate: the v1.7.0 release route, kept until the next change.
 """
 
 from __future__ import annotations
@@ -21,8 +23,8 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 
 from .annual import AnnualModel, PathResult
-from .facts import BASE_YEAR, Assumptions, plan_facts
-from .native_annual import NativeAnnualModel
+from .facts import Assumptions, plan_facts
+from .native_annual import NativeAnnualModel, price_path
 from .native_paths import NativeReturnModel
 from .paths import Guardrail, ReturnPath, RiskInputs
 from .plan_inputs import PlanInputs
@@ -33,7 +35,7 @@ FLEXIBLE_PAIR = 1000
 RETURN_STRESS = 2001
 FLEXIBLE_RETURN_STRESS = 2101
 RETURN_STRESSES = 13
-OPENING_AGE_ROW, RETIREMENT_AGE_ROW, INFLATION_ROW, END_AGE_ROW, OPENING_YEAR_ROW = 8, 10, 14, 53, 130
+OPENING_AGE_ROW, RETIREMENT_AGE_ROW, INFLATION_ROW, END_AGE_ROW = 8, 10, 14, 53
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,61 +157,57 @@ def path_specs(inputs: PlanInputs, base: Assumptions, *, pairs: int) -> Iterator
         yield PathSpec(stress.code, returns, inflation, stress_ages[-1], stress.medical_floor, False)
 
 
-def price_tape(inputs: PlanInputs, spec: PathSpec) -> tuple[tuple[int, float], ...]:
-    """Return each year of a path and its cumulative price factor, for the run's tape fingerprint.
-
-    These are the factors v1.7.0 fingerprinted: a power of the rate when the path repeats one
-    rate, otherwise the running product, in both cases unrounded. The ledger itself is priced
-    by ``plan_facts``, whose factors are rounded as a saved cell held them; the fingerprint
-    keeps the unrounded ones so that the same paths keep the same fingerprint.
-    """
-    opening_year = int(_entered(inputs, OPENING_YEAR_ROW)) if OPENING_YEAR_ROW in inputs.values else BASE_YEAR
-    constant = len(set(spec.inflation)) == 1
-    factor, tape = 1.0, []
-    for step, rate in enumerate(spec.inflation, 1):
-        factor = (1 + rate) ** step if constant else factor * (1 + rate)
-        tape.append((opening_year + step, factor))
-    return tuple(tape)
-
-
 @dataclass(frozen=True, slots=True)
 class _Priced:
-    """The last model built from facts, kept so that paths sharing prices share one model."""
+    """A model kept for reuse: the plan to one last age, or that plan priced for one inflation path."""
 
     inputs: PlanInputs
-    inflation: tuple[float, ...]
+    key: tuple[float, ...] | int
     model: AnnualModel
 
 
+_last_plan: list[_Priced] = []
 _last_priced: list[_Priced] = []
+
+
+def _plan_model(inputs: PlanInputs, end_age: int) -> AnnualModel:
+    """Build the plan at its entered inflation rate to a last age, reusing the last one built.
+
+    These are the facts v1.7.0 read from a recalculated workbook: the plan's own, or the
+    plan recalculated to a later last age for stresses 2203, 2204 and 2205.
+    """
+    for kept in _last_plan:
+        if kept.inputs is inputs and kept.key == end_age:
+            return kept.model
+    model = NativeAnnualModel.from_facts(inputs, plan_facts(inputs, end_age=end_age))
+    _last_plan[:] = [_Priced(inputs, end_age, model)]
+    return model
 
 
 def path_model(inputs: PlanInputs, spec: PathSpec) -> AnnualModel:
     """Build the annual model for a path's prices, reusing the last one when the prices are the same.
 
-    The paths of a run with inflation held fixed share one set of facts, so one model serves
-    all of them. A path with a medical reserve gets its own model, which is never reused.
-    ``run_path`` runs this model; a caller that needs the audited ledger of a path runs it
-    with ``audit=True`` on ``spec.returns``.
+    The plan's facts are computed from the entered inputs at the entered inflation rate, to
+    the path's last age. ``price_path`` then reprices them for the path's inflation with the
+    arithmetic of v1.7.0, the entered rate included, as the v1.7.0 release run did, so no
+    market figure moves. The paths of a run with inflation held fixed share one priced model.
+    A path with a medical reserve gets its own model, which is never reused. ``run_path``
+    runs this model; a caller that needs the audited ledger of a path runs it with
+    ``audit=True`` on ``spec.returns``.
     """
     for kept in _last_priced:
         # One rate a year, so equal inflation paths also end at the same age.
-        if not spec.medical_floor and kept.inputs is inputs and kept.inflation == spec.inflation:
+        if not spec.medical_floor and kept.inputs is inputs and kept.key == spec.inflation:
             return kept.model
-    facts = plan_facts(inputs, spec.inflation, end_age=spec.end_age)
-    model = NativeAnnualModel.from_facts(inputs, facts)
+    model = price_path(_plan_model(inputs, spec.end_age), spec.inflation, end_age=spec.end_age,
+                       medical_floor=spec.medical_floor)
     if not spec.medical_floor:
         _last_priced[:] = [_Priced(inputs, spec.inflation, model)]
-        return model
-    if not isinstance(model, NativeAnnualModel):
-        raise TypeError('A medical reserve needs the model that holds it.')
-    model.hold_medical_reserve(spec.medical_floor, {
-        year.age: (year.medical_index, year.long_term_care) for year in facts.years if not year.working})
     return model
 
 
 def run_path(inputs: PlanInputs, spec: PathSpec, planned_openings: Sequence[float] | None) -> PathResult:
-    """Compute the path's facts and roll the annual ledger over it.
+    """Price the plan for the path and roll the annual ledger over it.
 
     ``planned_openings`` is the base plan's opening balance of each year; a flexible path
     needs it for the guardrail and a fixed path passes ``None``.

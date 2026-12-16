@@ -18,6 +18,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import shared_state_baseline as baseline
+from native_bootstrap import planned_openings
 from risk_engine.annual import SHORTFALL
 from risk_engine.facts import assumptions, plan_facts
 from risk_engine.market import path_specs, run_path
@@ -299,7 +300,8 @@ def texas_record() -> dict[str, object]:
         raise ValueError('The recorded example holds inflation fixed.')
     plan = NativeAnnualModel.from_facts(inputs, plan_facts(inputs))
     base = plan.run(plan.baseline_returns)
-    planned = plan.planned_openings(base)
+    # The guardrail's planned balances are those of the plan priced at its entered rate, as in the release run.
+    planned = planned_openings(inputs, plan)
     specs = tuple(path_specs(inputs, assumptions(inputs), pairs=pairs))
     failed: dict[str, list[int]] = {'fixed': [], 'flexible': []}
     digest = sha256()
