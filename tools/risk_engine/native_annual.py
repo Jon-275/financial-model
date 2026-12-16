@@ -1,16 +1,23 @@
 """Independent annual calculation for the native workbook's price paths."""
+from collections.abc import Mapping
 from copy import copy
 from dataclasses import replace
 from math import isfinite
+from types import MappingProxyType
 
 from .annual import AnnualModel, Period
 from roth_contributions import annual_limits
 
 
 class NativeAnnualModel(AnnualModel):
-    """Keep the annual funding policy and add an explicit medical cash reserve."""
+    """Keep the annual funding policy and add an explicit medical cash reserve.
 
-    medical_floor=0
+    ``medical_reserve`` maps the age of each plan year to that year's medical price index and
+    long-term care cost. It is read only while ``medical_floor`` is above zero.
+    """
+
+    medical_floor: float = 0
+    medical_reserve: Mapping[int, tuple[float, float]] = MappingProxyType({})
 
     @property
     def _market_periods(self) -> tuple[Period, ...]:
@@ -21,11 +28,23 @@ class NativeAnnualModel(AnnualModel):
         """Bind policy-specific cash after market prices reprice the year."""
         return period
 
+    def hold_medical_reserve(self, floor: float, prices: Mapping[int, tuple[float, float]]) -> None:
+        """Hold a yearly medical cash reserve of ``floor`` in today's dollars after work ends.
+
+        ``prices`` gives, for the age of each plan year after work ends, the medical price
+        index and the long-term care cost of that year. Long-term care is outside the reserve.
+        """
+        if not isfinite(floor) or floor < 0:
+            raise ValueError('The medical reserve must be a nonnegative annual amount.')
+        self.medical_floor = floor
+        self.medical_reserve = MappingProxyType(dict(prices))
+
     def _advance(self,state,period,rates,cut,audit):
         if self.medical_floor and not period.working:
             i=self.inputs
-            medical_price=period.sheet.health['_native_medical_index']
-            ltc=period.sheet.health['K']*period.sheet.health['_native_medical_ratio']
+            if period.age not in self.medical_reserve:
+                raise ValueError('The medical reserve needs a price for every year after work ends.')
+            medical_price,ltc=self.medical_reserve[period.age]
             surcharge=self._surcharge(state,period)
             floor=self.medical_floor*medical_price*(i[57] if period.survivor else 1)
             extra=max(0,floor-(period.medical+surcharge-ltc))
@@ -61,7 +80,7 @@ def price_path(model,inflation_rates,*,end_age=None,medical_floor=0):
     base_inflation=model.inputs[14]
     i[14]=rates[0] if model.opening_year==2026 else base_inflation
     i[53]=end_age;i[70]=length+1
-    result.medical_floor=medical_floor
+    reserve={}
     cpi=medical_index=1
     previous_tax_index=(1+base_inflation)**(model.opening_year-2026)
     benefit_peak=1 if model.opening_age>=i[45] else 0
@@ -102,8 +121,8 @@ def price_path(model,inflation_rates,*,end_age=None,medical_floor=0):
             limit,catchup=(result.scenario.tax[cell]*cpi for cell in ('B61','B62'))
             phaseout=None
         else:limit,catchup,low,high=limits;phaseout=(low,high)
-        health={**period.sheet.health,'_native_medical_index':medical_index,'_native_medical_ratio':med_ratio}
-        repriced = replace(period,sheet=replace(period.sheet,health=health),year_tax=tax,
+        if medical_floor and not period.working:reserve[period.age]=(medical_index,period.sheet.health['K']*med_ratio)
+        repriced = replace(period,year_tax=tax,
             cpi=cpi,tax_index=tax_index,deferral=deferral,hsa_contribution=hsa,match=match,
             social_security=social,other_income=other,exempt=exempt,cash_income=cash,
             payroll=payroll,sdi=sdi,
@@ -117,4 +136,5 @@ def price_path(model,inflation_rates,*,end_age=None,medical_floor=0):
     result.periods=tuple(periods)
     result.ages=tuple(p.age for p in periods)
     result.baseline_returns=tuple(p.baseline for p in periods)
+    if isinstance(result,NativeAnnualModel):result.hold_medical_reserve(medical_floor,reserve)
     return result
