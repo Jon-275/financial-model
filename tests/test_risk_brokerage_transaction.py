@@ -215,6 +215,34 @@ class QuoteEqualsPostTests(TestCase):
                         full.taxable_draw > 0 and facts.income.investment_interest + facts.income.qualified_dividends > 0)
                 COUNTED['years solved again'] += 1
 
+    def test_a_yield_of_dividends_alone_is_taxed_on_the_dividends_kept(self) -> None:
+        """No recorded year yields dividends alone, so each recorded year that sells with a yield is asked again
+        with its whole yield as dividends: every candidate the search prices is taxed on the dividends kept."""
+        for household in python_baseline.households():
+            for year in check.plan(household.name)[1]:
+                income, cash = year.income, year.cash
+                if (cash.brokerage_ownership is not None or not year.result.taxable_draw
+                        or not income.investment_interest + income.qualified_dividends):
+                    continue
+                where = (household.name, year.row.year)
+                subset = {'federal_taxable_us_obligation_interest': 0.0} if isinstance(income, KansasTaxInputs) else {}
+                dividends = replace(income, investment_interest=0.0,
+                                    qualified_dividends=income.investment_interest + income.qualified_dividends, **subset)
+                with candidates() as priced:
+                    solve_funding(year.tax, dividends, cash)
+                for facts, draw, convert, scored in priced:
+                    full = quote(facts, draw, convert)
+                    self.assertEqual(full.cash, scored, (*where, draw, convert))
+                    expected = expected_income(facts, full.taxable_draw)
+                    self.assertEqual((full.interest, full.dividends), (0.0, expected.qualified_dividends), (*where, draw))
+                    self.assertEqual(full.tax, facts.tax.evaluate(expected, full.traditional_draw, full.conversion,
+                                                                  full.realized_gain), (*where, draw, convert))
+                    if 0 < full.taxable_draw < cash.taxable_available:
+                        self.assertLess(full.dividends, dividends.qualified_dividends, (*where, draw))
+                        COUNTED['dividend-only candidates taxed on the dividends kept after a partial sale'] += 1
+                COUNTED['recorded sale years asked again with dividends alone'] += 1
+        self.assertGreater(COUNTED['dividend-only candidates taxed on the dividends kept after a partial sale'], 1000)
+
     def test_the_ledger_books_the_winning_quote_and_computes_no_income_of_its_own(self) -> None:
         """Posted result, audited ledger row and the next year's opening account all carry the winner's amounts."""
         column = {name: getattr(fields, f'PROJECTION_{name}').column for name in (

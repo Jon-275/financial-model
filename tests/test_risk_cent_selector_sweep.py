@@ -22,6 +22,11 @@ C4. With the floor taken away, the search misses the answer in some of the peake
     is what makes C3 hold.
 C5. ``quote.tax_floor`` is at most the tax of every cent of 20 seeded intervals in each
     constructed year.
+C6. 40 constructed years whose yield is dividends alone (no recorded year has one), near the
+    same jumps and kinks: the search returns the sweep's answer, the search is given the
+    floor, and the floor bounds every cent of seeded intervals. Dividends and the gain are
+    taxed on the one stack, which moves one way with the sale, so on these charts the tax is
+    monotone over the whole brokerage range; that is checked dollar by dollar and counted.
 
 All data is fictional.
 """
@@ -170,6 +175,42 @@ def constructed() -> list[tuple[str, YearTax, TaxInputs, FundingInputs]]:
     return years
 
 
+DIVIDEND_YEARS = 40
+
+
+def dividend_only() -> list[tuple[str, YearTax, TaxInputs, FundingInputs]]:
+    """Return the seeded years of C6: brokerage only, a yield of dividends alone, income near a jump or kink."""
+    rng = random.Random(SEED + 2)
+    plain_tax, plain_income, plain_cash = certified_cases()[0]
+    credit_tax, _, credit_cash = certified_cases()[-1]
+    exemption = plain_tax.funding_requirements(plain_income, marketplace=False)
+    years = []
+    for number in range(DIVIDEND_YEARS):
+        value = round(rng.uniform(80.0, 300.0), 2)
+        ratio = rng.choice((0.0, 0.2, 0.5, 0.9, 1.0, 1.4))
+        dividends = round(value * rng.uniform(0.005, 0.5), 2)
+        kind = rng.choice(('exemption', 'gains band', 'marketplace'))
+        year_tax, cash = plain_tax, plain_cash
+        offset = rng.uniform(-value, value)
+        if kind == 'exemption':
+            ordinary = rng.choice(exemption).value + offset - dividends
+        elif kind == 'gains band':
+            ordinary = year_tax.federal_deduction + year_tax._gains.floors[1] + offset - dividends
+        else:
+            year_tax, cash = credit_tax, credit_cash
+            ordinary = 4 * credit_cash.aca_fpl + offset - dividends
+        income = TaxInputs(ordinary, investment_interest=0.0, qualified_dividends=dividends)
+        cash = replace(cash, cash_income=ordinary, required_spending=ordinary, taxable_available=value,
+                       basis_ratio=ratio, opening_brokerage_basis=value * ratio, traditional_available=0.0,
+                       roth_available=0.0, mandatory=0.0, headroom=0.0, opening_traditional=0.0,
+                       requested_conversion=0.0, conversion_allowed=False)
+        facts = quote_facts(year_tax, income, cash)
+        target = round(rng.uniform(0.0, value), 2)
+        need = ordinary + float(quote_cash(facts, target, False).margin) + rng.choice((-0.004, 0.0, 0.004))
+        years.append((f'dividends {kind} {number}', year_tax, income, replace(cash, required_spending=need)))
+    return years
+
+
 def without_floor(*args: Any, **options: Any) -> tuple[Money, Money, bool]:
     """Run the cent search with the end bound alone, as before the floor."""
     return select_funding_cent(*args, **{**options, 'tax_floor': None})
@@ -229,6 +270,31 @@ class CentSelectorSweepTests(TestCase):
         self.assertTrue(all(where.startswith('peak') for where in missed), missed)
 
 
+    def test_a_yield_of_dividends_alone(self) -> None:
+        """C6: the search equals the sweep, is given the floor, and the tax is monotone over the range."""
+        given: list[bool] = []
+
+        def watched(*args: Any, **options: Any) -> tuple[Money, Money, bool]:
+            """Note whether the search was given the floor, then search."""
+            given.append(options.get('tax_floor') is not None)
+            return select_funding_cent(*args, **options)
+
+        for where, year_tax, income, cash in dividend_only():
+            self.assertTrue(certified(year_tax, income), where)
+            pays = self.check(where, year_tax, income, cash)
+            COUNTED[f'dividend-only years {"funded" if pays else "unfunded"}'] += 1
+            given.clear()
+            with patch.object(funding, 'select_funding_cent', watched):
+                solve_funding(year_tax, income, cash)
+            self.assertTrue(given and all(given), where)
+            facts = quote_facts(year_tax, income, cash)
+            taxes = [facts.tax.cash_tax_and_income(*quote_inputs(facts, cent / 100))[0]
+                     for cent in range(0, int(cash.taxable_available * 100) + 1, 100)]
+            steps = [later - earlier for earlier, later in zip(taxes, taxes[1:])]
+            self.assertTrue(all(step >= 0 for step in steps) or all(step <= 0 for step in steps), where)
+            COUNTED['dividend-only years whose tax is monotone over the range'] += 1
+
+
 def quote_inputs(facts: QuoteFacts, draw: float) -> tuple[TaxInputs, float, float, float]:
     """Return the tax inputs of one draw: the income of what is kept, the traditional draw, the conversion and the gain."""
     split = _split(facts, draw, False)
@@ -251,3 +317,17 @@ class TaxFloorTests(TestCase):
                 lowest = min(float(quote_cash(facts, cent / 100, False).tax) for cent in range(low, high + 1))
                 self.assertLessEqual(floor, lowest, (where, low, high))
                 COUNTED['floor intervals checked cent by cent'] += 1
+
+    def test_the_floor_bounds_a_yield_of_dividends_alone(self) -> None:
+        """C6: twenty seeded intervals in each dividend-only year."""
+        rng = random.Random(SEED + 3)
+        for where, year_tax, income, cash in dividend_only():
+            facts = quote_facts(year_tax, income, cash)
+            last = int(Decimal(str(facts.allocation.capacity)) * 100)
+            for _ in range(20):
+                low = rng.randrange(0, last + 1)
+                high = min(last, low + rng.randrange(0, 2001))
+                floor = tax_floor(facts, low / 100, high / 100, False)
+                lowest = min(float(quote_cash(facts, cent / 100, False).tax) for cent in range(low, high + 1))
+                self.assertLessEqual(floor, lowest, (where, low, high))
+                COUNTED['dividend-only floor intervals checked cent by cent'] += 1
