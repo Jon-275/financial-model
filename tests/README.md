@@ -433,7 +433,7 @@ commit the pull request holds.
 
 The latest receipt:
 
-On commit `5a742a86` (the commits after it change only this paragraph), Excel for Mac 16.115.26112915 on macOS 26.7.3 (arm64), started cold, passed 17 of 17 run-state cases: 11,395 cells compared with 0 differing; 6 settings and the protection of 13 sheets were the same after every run as before it; the cursor was not checked; Excel's own save changed 1 module, the old runner `MarketRiskRunner`, and no engine or harness module; the receipt verified against that commit. No parity run is in the receipt, because the kernel is a stub.
+On commit `2df728a7` (the commit after it changes only this paragraph), Excel for Mac 16.115.26112915 on macOS 26.7.3 (arm64), started cold, passed 18 of 18 run-state cases: 16,568 cells compared with 0 differing; 6 settings and the protection of 13 sheets were the same after every run as before it; the cursor was not checked; Excel's own save changed 1 module, the old runner `MarketRiskRunner`, and no engine or harness module; the receipt verified against that commit. No parity run is in the receipt, because the kernel is a stub.
 
 ## Verify ordered inputs
 
