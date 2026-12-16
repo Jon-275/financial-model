@@ -184,6 +184,15 @@ jobs:
           python -m unittest discover -s tests -p 'test_runner_source_bank.py'
           python -m unittest discover -s tests -p 'test_six_state_admission.py'
           python -m unittest discover -s tests -p 'test_r1_one_model.py'
+      - name: Lint the VBA engine and test its packaging, skeleton and parity harness
+        # No LibreOffice here: test_engine_parity skips its seven Calc tests by name.
+        run: |
+          python tools/vba_lint.py
+          python -m unittest discover -s tests -p 'test_vba_lint.py'
+          python -m unittest discover -s tests -p 'test_engine_packaging.py'
+          python -m unittest discover -s tests -p 'test_engine_fixture.py'
+          python -m unittest discover -s tests -p 'test_engine_parity.py'
+          python -m unittest discover -s tests -p 'test_engine_skeleton.py'
 
   fresh_workbooks:
     needs: scope
@@ -277,6 +286,16 @@ jobs:
           AUDIT_REQUIRE_CALC: '1'
           AUDIT_CASE_WORKERS: '2'
         run: python -m unittest discover -s tests -p 'test_audit_cases.py'
+      - name: Run the engine skeleton and parity harness in Calc
+        # About 1 to 4 minutes. The four test_red_until_the_kernel_* tests are expected
+        # failures until the kernel is built; a missing soffice or a timeout fails here.
+        env:
+          ENGINE_PARITY_REQUIRE_CALC: '1'
+        run: |
+          python -m unittest discover -s tests -p 'test_engine_parity.py'
+          python -m unittest discover -s tests -p 'test_engine_state_calc.py'
+          python -m unittest discover -s tests -p 'test_engine_status_formulas.py'
+          python -m unittest discover -s tests -p 'test_engine_kernel_parity.py'
 
   input_validation:
     needs: [scope, fresh_workbooks]

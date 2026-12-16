@@ -212,6 +212,75 @@ env -u PYTHONPATH python3 -I -m unittest discover -s tests/reference -p 'test_*.
 
 Without Calc the audit replay is skipped; set `AUDIT_REQUIRE_CALC=1` to make that a failure.
 
+## Check the engine skeleton and parity harness
+
+The v1.8.0 engine starts as a skeleton: run control, an all-or-nothing writer, a sheet reader,
+typed inputs and a stub kernel with no financial rule (`tools/vba/engine/`). It is packaged only
+into a fixture workbook that the tests build. It is not in the product workbook, and
+`test_engine_skeleton` fails if it appears there. The parity harness (`tools/vba/harness/`,
+`tests/engine_parity.py`) runs the same VBA text in headless LibreOffice and compares each value
+with Python bit for bit. [The engine record](../docs/decisions/engine-architecture.md#harness-results)
+has the measured results.
+
+| Module | What it proves | Needs |
+| --- | --- | --- |
+| `test_vba_lint` | Each port rule passes its good snippet and fails its bad one; a comment cannot suppress a finding; the old runner is excluded and its findings are counted. | Python |
+| `test_engine_packaging` | The default package is the runner alone, unchanged; the engine set is added only when the caller asks; a module that breaks a rule, repeats a public name or splits a casing is refused. | Python |
+| `test_engine_fixture` | The four-integer transport round-trips every sample double; infinity and NaN are refused and counted; fixture files are refused inside the repository. | Python |
+| `test_engine_parity` | The runner's time limits, the fail-not-skip rule and the difference report, with a stand-in process (20 tests). In Calc (7 tests): 10,000 doubles unchanged, the stub kernel equal to Python, and a wrong stub, a run-time error, a compile error and an endless loop each reported and no process left. | Python; Calc for 7 |
+| `test_engine_skeleton` | Only the Writer changes a sheet or names the stored contexts; a fault reaches the Runner only from the test entry; the product workbook holds no engine module. | Python |
+| `test_engine_state_mac` | The Mac driver sends each case's steps in order and closes the workbook on every exit; a receipt verifies only for this commit, these sources and every case passed. Excel is not started, but the receipt tests read the macOS build with `sw_vers`, so this module runs on a Mac and is not in the Linux jobs. | Python on macOS |
+| `test_engine_state_calc` | The run-state cases on the fixture workbook, every cell of every saved copy compared; the sheet reader loads each cell as its own type. | Calc |
+| `test_engine_status_formulas` | The `none`, `current` and `stale` status formulas; what a LibreOffice save does to exact numbers. | Calc |
+| `test_engine_kernel_parity` | Every input block passes the typed store unchanged; the four kernel modes fail only because the kernel is not built. | Calc |
+
+```sh
+python3 tools/vba_lint.py
+PYTHONPATH=tools:tests python3 -m unittest test_vba_lint test_engine_packaging test_engine_fixture test_engine_parity test_engine_skeleton test_engine_state_mac
+ENGINE_PARITY_REQUIRE_CALC=1 PYTHONPATH=tools:tests python3 -m unittest test_engine_parity test_engine_state_calc test_engine_status_formulas test_engine_kernel_parity
+PYTHONPATH=tools:tests python3 tests/engine_parity.py --count 100000
+```
+
+The first two lines need no LibreOffice, and the `structure_and_reports` job runs them without
+`test_engine_state_mac`. The third line is a step of `published_workbook_calc` and took about one
+minute on a Mac. Without `soffice`, the Calc tests are skipped and each skip names its reason;
+`ENGINE_PARITY_REQUIRE_CALC=1` makes a missing `soffice` or a timeout a failure. Run one
+LibreOffice process at a time.
+
+Four tests in `test_engine_kernel_parity` are expected failures, and the test runner counts them:
+
+- `test_red_until_the_kernel_base_plan_equals_python`
+- `test_red_until_the_kernel_every_year_posts_one_transaction_and_balances_close`
+- `test_red_until_the_kernel_a_path_that_cannot_post_returns_needs_review`
+- `test_red_until_the_kernel_the_full_batch_equals_python`
+
+They turn green when plan unit K-5 builds the kernel. That unit removes the markers: a marked test
+that starts to pass fails the run.
+
+### Record the Excel for Mac receipt
+
+Excel for Mac is the authority for the Runner and the Writer. Close every workbook in Excel, set
+calculation to Automatic, and name a folder that does not exist yet:
+
+```sh
+PYTHONPATH=tools:tests python3 tests/engine_state_mac.py scratch/engine-mac-receipt
+PYTHONPATH=tools:tests python3 tests/engine_state_mac.py --verify scratch/engine-mac-receipt/receipt.json
+```
+
+The first command builds the fixture workbook, runs every state case in Excel and writes
+`receipt.json`. The second checks the receipt against the current commit and prints the table for
+the pull request.
+
+These checks have no driver yet. Check them by hand in Excel, or say in the pull request that they
+were not checked:
+
+- the detailed `Allow*` protection flags are restored after a run;
+- an input cell that holds an error is refused;
+- rows written as `""` show blank;
+- the busy state;
+- the message texts;
+- Esc during a run.
+
 ## Verify ordered inputs
 
 Build the release workbook, without its macros, from the fictional template to
