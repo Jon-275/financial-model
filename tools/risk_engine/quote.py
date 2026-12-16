@@ -6,6 +6,46 @@ Both split the draw, price the premium credit and total the cash through the sam
 functions, so the posted margin is the scored margin. A quote reads only its arguments.
 
 ``funding`` imports this module, so ``post`` imports ``FundingResult`` when it is called.
+
+The pooled brokerage account in one year (``pooled_sale``)
+    State: opening value V and cost basis K, with K = 0 when V = 0. A candidate draw sells B
+    from the account at the start of the year. The year's facts give the income of a year
+    with no sale: interest I0 = V x interest yield and dividends D0 = V x dividend yield.
+
+        sale        B  = min(sale asked, V)        a sale above V by rounding is V
+        retained    R  = max(0, V - B)
+        share       s  = R / V                     exactly 1 with no sale, exactly 0 when all is sold
+        basis sold     = K when R = 0, else min(K, B x (K / V))
+        gain        G  = B x (1 - K / V)           negative is a loss
+        interest       = I0 x s                    taxed this year, reinvested, never cash
+        dividends      = D0 x s
+        Kansas U.S. obligation interest = its sale-zero amount x s
+
+    The quote of a draw taxes exactly this interest, these dividends and this gain. ``Quote``
+    carries them with the basis sold, ``post`` copies them to the funding result, and the
+    annual ledger books those same numbers: it computes no income of its own. So the tax a
+    draw was scored with is the tax of the income the year then records, to the last bit.
+
+    Identities, each held by a test:
+    - quote equals post: ``quote_cash`` and ``quote`` price one income for one draw, and
+      the settlement books it;
+    - no sale: s = 1, so the income, the tax inputs and every figure are the bits of a year
+      priced with no sale rule at all;
+    - full sale: s = 0, so interest and dividends are exactly zero and all the basis leaves;
+    - 0 <= basis sold <= K, and the gain lies between 0 and the gain held, V - K;
+    - basis sold + gain = B and interest = R x yield hold to rounding, not to the bit: the
+      gain keeps the released operation order so that a plan with no yield does not move;
+    - the Kansas subset never exceeds the interest: both are scaled by the one share s, and
+      rounding keeps their order.
+    The year closes (``pooled_closing``) from these amounts and the cash left to deposit:
+    V' = (R + deposit) x (1 + r) and K' = max(0, K - basis sold) + deposit + dividends +
+    interest, with K' = 0 when V' = 0. The deposit earns the year's return and no taxed
+    income (decision D12, kept).
+
+    Bracket room for the second withdrawal order is still measured with the sale-zero
+    interest I0. That is a planning proxy: the room slice is drawn before any sale, so it is
+    exact for the traditional draw, and only the conversion cap is understated, by the
+    interest the sale removes.
 """
 
 from __future__ import annotations
@@ -20,7 +60,7 @@ from .funding_domain import CashQuote, Money
 from .missouri_editable_tax import MissouriAtParFacts, MissouriAtParQuote
 from .owned_brokerage import BrokerageOwnership, BrokerageSale
 from .shared_state_quote import SharedStateQuote
-from .tax import TaxInputs, TaxResult, YearTax
+from .tax import KansasTaxInputs, TaxInputs, TaxResult, YearTax
 
 if TYPE_CHECKING:
     from .funding import FundingInputs, FundingResult
@@ -62,10 +102,86 @@ class Quote:
     cash: CashQuote
     state_income: tuple[Money, Money] | None
     exact_tax_due: Decimal | None
+    interest: float
+    dividends: float
+    basis_sold: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class PooledSale:
+    """One candidate sale from the pooled brokerage account and the income of what is kept."""
+
+    sale: float
+    retained: float
+    share: float
+    basis_sold: float
+    realized_gain: float
+    interest: float
+    dividends: float
+
+
+@dataclass(frozen=True, slots=True)
+class _Split:
+    """A draw split across the accounts, with the brokerage transaction and the income it leaves.
+
+    ``income`` is the year's tax inputs with this draw's interest and dividends. ``basis_sold``
+    is ``None`` for owned accounts, whose sales carry their own basis.
+    """
+
+    taxable: float
+    traditional: float
+    roth: float
+    conversion: float
+    realized: float
+    sales: tuple[BrokerageSale, ...]
+    income: TaxInputs
+    basis_sold: float | None
 
 
 _MONEY_FIELDS = ('cash_income', 'required_spending', 'hsa_paid', 'opening_tax_payable')
-_Split = tuple[float, float, float, float, float, tuple[BrokerageSale, ...]]
+
+
+def pooled_sale(value: float, basis: float, basis_ratio: float, sale: float,
+                unsold_interest: float, unsold_dividends: float) -> PooledSale:
+    """Price one sale from the pooled account: the module text gives the equations and identities.
+
+    ``basis_ratio`` is K / V as the year's facts hold it (zero for an empty account), and the
+    two income amounts are those of a year with no sale.
+    """
+    sale = min(sale, value)
+    retained = max(0.0, value - sale)
+    share = retained / value if value > 0 else 1.0
+    basis_sold = min(basis, sale * basis_ratio) if retained else basis
+    return PooledSale(sale, retained, share, basis_sold, sale * (1.0 - basis_ratio),
+                      unsold_interest * share, unsold_dividends * share)
+
+
+def pooled_closing(retained: float, basis: float, basis_sold: float, deposit: float, interest: float,
+                   dividends: float, total_return: float) -> tuple[float, float, float]:
+    """Close the pooled account's year: return the closing value, the closing basis and the basis added.
+
+    The deposit joins what was kept and both earn the year's return. The basis grows by the
+    deposit and by the taxed income, the quote's own amounts. An account that closes with no
+    value closes with no basis: what is dropped is not a loss.
+    """
+    value = (retained + deposit) * (1 + total_return)
+    added = deposit + (dividends + interest) if value > 0 else 0
+    return value, (max(0, basis - basis_sold) + added if value > 0 else 0), added
+
+
+def _sold_income(income: TaxInputs, sold: PooledSale) -> TaxInputs:
+    """Return the year's tax inputs with the income of what one sale leaves invested.
+
+    With no sale, or no yield, the inputs themselves are returned, so such a year is priced
+    from the same object as before. The Kansas U.S. obligation interest is part of the
+    interest and is scaled by the same share.
+    """
+    if sold.interest == income.investment_interest and sold.dividends == income.qualified_dividends:
+        return income
+    if isinstance(income, KansasTaxInputs):
+        return replace(income, investment_interest=sold.interest, qualified_dividends=sold.dividends,
+                       federal_taxable_us_obligation_interest=income.federal_taxable_us_obligation_interest * sold.share)
+    return replace(income, investment_interest=sold.interest, qualified_dividends=sold.dividends)
 
 
 def _owned_scope(
@@ -133,16 +249,26 @@ def quote_facts(tax: YearTax, income: TaxInputs, cash: FundingInputs) -> QuoteFa
 
 
 def _split(facts: QuoteFacts, draw: Money, convert: bool) -> _Split:
-    """Split a draw across the accounts and derive the realized gain from the sale it implies."""
+    """Split a draw across the accounts and price the brokerage sale it implies.
+
+    A pooled sale sets the gain, the basis sold and the interest and dividends of what is
+    kept. Owned accounts carry no yield, and their sales carry their own gain and basis.
+    """
     taxable, traditional, roth, conversion = plain_draws(facts.allocation, float(draw), convert)
+    income, cash = facts.income, facts.cash
     if facts.ownership is None:
-        return taxable, traditional, roth, conversion, taxable * (1.0 - facts.cash.basis_ratio), ()
+        basis = cash.taxable_available * cash.basis_ratio if cash.opening_brokerage_basis is None else cash.opening_brokerage_basis
+        sold = pooled_sale(cash.taxable_available, basis, cash.basis_ratio, taxable,
+                           income.investment_interest, income.qualified_dividends)
+        return _Split(sold.sale, traditional, roth, conversion, sold.realized_gain, (), _sold_income(income, sold),
+                      sold.basis_sold)
     if not isinstance(draw, Decimal):
         raise ValueError('An owned brokerage sale requires an exact decimal request.')
     sales = facts.ownership.propose(draw)
     if facts.missouri_quote is not None and any(sale.realized_gain for sale in sales):
         raise ValueError('An owned brokerage sale at cost cannot realize a gain or loss.')
-    return taxable, traditional, roth, conversion, float(decimal_sum(*(sale.realized_gain for sale in sales))), sales
+    return _Split(taxable, traditional, roth, conversion, float(decimal_sum(*(sale.realized_gain for sale in sales))),
+                  sales, income, None)
 
 
 def _credit(facts: QuoteFacts, magi: float) -> float:
@@ -158,7 +284,7 @@ def _cash(
 ) -> CashQuote:
     """Total the exact owned proceeds or the released pooled cash calculation."""
     cash = facts.cash
-    taxable, traditional, roth, _, _, sales = split
+    taxable, traditional, roth, sales = split.taxable, split.traditional, split.roth, split.sales
     if sales:
         receipts, required, hsa_paid, tax_payable = (
             Decimal(str(value)) for value in (
@@ -180,12 +306,11 @@ def _cash(
 def quote(facts: QuoteFacts, draw: Money, convert: bool) -> Quote:
     """Price one draw in full; depends only on its arguments and leaves ``facts`` unchanged."""
     split = _split(facts, draw, convert)
-    taxable, traditional, roth, conversion, realized, sales = split
     state_income: tuple[Money, Money] | None = None
     exact_tax_due: Decimal | None = None
     total_tax: Money
     if facts.missouri_quote is None:
-        tax = facts.tax.evaluate(facts.income, traditional, conversion, realized)
+        tax = facts.tax.evaluate(split.income, split.traditional, split.conversion, split.realized)
         credit = _credit(facts, tax.aca_magi)
         total_tax = tax.total_tax
         if isinstance(facts.tax.state, SharedStateQuote):
@@ -196,8 +321,9 @@ def quote(facts: QuoteFacts, draw: Money, convert: bool) -> Quote:
         exact_tax_due = total_tax = candidate.total_tax
         state_income = (candidate.state_taxable, candidate.state_due)
     cash = _cash(facts, split, total_tax, credit, tax.aca_magi, tax.agi)
-    return Quote(draw, convert, taxable, traditional, roth, conversion, realized, sales, tax, credit, cash,
-                 state_income, exact_tax_due)
+    return Quote(draw, convert, split.taxable, split.traditional, split.roth, split.conversion, split.realized,
+                 split.sales, tax, credit, cash, state_income, exact_tax_due,
+                 split.income.investment_interest, split.income.qualified_dividends, split.basis_sold)
 
 
 def quote_cash(facts: QuoteFacts, draw: Money, convert: bool) -> CashQuote:
@@ -206,7 +332,8 @@ def quote_cash(facts: QuoteFacts, draw: Money, convert: bool) -> CashQuote:
     if facts.missouri_quote is not None:
         candidate = facts.missouri_quote
         return _cash(facts, split, candidate.total_tax, 0., candidate.federal.aca_magi, candidate.federal.agi)
-    tax, magi, federal_agi = facts.tax.cash_tax_and_income(facts.income, split[1], split[3], split[4])
+    tax, magi, federal_agi = facts.tax.cash_tax_and_income(
+        split.income, split.traditional, split.conversion, split.realized)
     return _cash(facts, split, tax, _credit(facts, magi), magi, federal_agi)
 
 
@@ -217,4 +344,5 @@ def post(winner: Quote, lower: Money, status: str) -> FundingResult:
     return FundingResult(
         winner.draw, lower, winner.taxable_draw, winner.traditional_draw, winner.roth_draw, winner.conversion,
         winner.realized_gain, winner.premium_credit, winner.cash.margin, winner.tax, status, winner.sales,
-        winner.state_income, winner.exact_tax_due)
+        winner.state_income, winner.exact_tax_due,
+        interest=winner.interest, dividends=winner.dividends, brokerage_basis_sold=winner.basis_sold)

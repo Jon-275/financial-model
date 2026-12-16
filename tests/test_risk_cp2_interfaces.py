@@ -37,7 +37,7 @@ DATACLASSES: dict[type, str] = {
     allocation.Exhaustion: 'draw account kind',
     quote.QuoteFacts: 'tax income cash allocation marketplace conversion ownership missouri_quote',
     quote.Quote: 'draw convert taxable_draw traditional_draw roth_draw conversion realized_gain sales tax '
-                 'premium_credit cash state_income exact_tax_due',
+                 'premium_credit cash state_income exact_tax_due interest dividends basis_sold',
     quote_local.LocalQuote: 'value piece distance changes quadratic',
 }
 
@@ -125,8 +125,10 @@ class InterfaceTests(TestCase):
     def test_the_shared_names_and_constants_are_fixed(self) -> None:
         """Step and measure names, kinds and registry vocabularies are the agreed ones."""
         self.assertEqual(len(quote_local.STEPS), 12)
-        self.assertEqual(len(quote_local.MEASURES), 20)
-        self.assertEqual(len(set(quote_local.MEASURES)), 20)
+        # H2 adds ``retained_share``: brokerage income is that of what a sale leaves invested.
+        self.assertEqual(len(quote_local.MEASURES), 21)
+        self.assertEqual(len(set(quote_local.MEASURES)), 21)
+        self.assertEqual(quote_local.MEASURES[-1], 'retained_share')
         self.assertEqual((schedule.BIG, schedule.T0, schedule.JUMP), (2.0 ** 900, 1e-6, 1e-6))
         self.assertEqual(allocation.EXHAUSTION_KINDS, ('brokerage', 'traditional', 'roth', 'roth_layer', 'capacity'))
         self.assertEqual(ledger_fields.SHEETS, ('Projection', 'Cash_Flow', 'Healthcare', 'Roth_Access', 'Checks'))

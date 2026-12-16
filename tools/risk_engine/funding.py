@@ -41,6 +41,13 @@ class FundingInputs:
 
 @dataclass(frozen=True, slots=True)
 class FundingResult:
+    """The chosen draw of a year as its quote priced it.
+
+    ``interest`` and ``dividends`` are the brokerage income the quote taxed for this draw, and
+    ``brokerage_basis_sold`` the basis that left a pooled account with the sale (``None`` for
+    owned accounts). The annual ledger books these numbers and computes none of its own.
+    """
+
     requested_draw: Money
     lower_draw: Money
     taxable_draw: float
@@ -55,6 +62,9 @@ class FundingResult:
     brokerage_sales: tuple[BrokerageSale, ...] = ()
     state_income: tuple[Money, Money] | None = None
     exact_tax_due: Decimal | None = None
+    interest: float = 0.0
+    dividends: float = 0.0
+    brokerage_basis_sold: float | None = None
 
     @property
     def total_tax(self) -> Money:

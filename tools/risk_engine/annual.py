@@ -23,6 +23,7 @@ from .funding_domain import Money
 from .missouri_editable_tax import MISSOURI_OWNER_PREVIEW, MissouriAtParFacts
 from .owned_brokerage import BrokerageOwnership, BrokeragePosting, BrokerageSale
 from .plan_inputs import PlanInputs
+from .quote import pooled_closing
 from .scenario import Scenario, YearSnapshot
 from roth_contributions import reduced_limit
 
@@ -152,7 +153,11 @@ class PathResult:
 
 @dataclass(frozen=True, slots=True)
 class _CashSettlement:
-    """Separate the draw's tax facts from all current tax due."""
+    """Separate the draw's tax facts from all current tax due.
+
+    ``interest``, ``dividends`` and ``brokerage_basis_removed`` are the chosen quote's own
+    brokerage amounts (``quote.pooled_sale``); the year books them as they are.
+    """
 
     draws: tuple[float, float, float]
     tax: TaxResult
@@ -164,6 +169,8 @@ class _CashSettlement:
     state_income: tuple[Money, Money] | None = None
     brokerage_sales: tuple[BrokerageSale, ...] = ()
     hold_brokerage_cash: bool = False
+    interest: float = 0.0
+    dividends: float = 0.0
 
 
 class AnnualModel:
@@ -314,7 +321,9 @@ class AnnualModel:
         return _CashSettlement(
             (funding.taxable_draw, funding.traditional_draw, funding.roth_draw),
             funding.tax, funding.total_tax, funding.premium_credit, funding.conversion, funding.realized_gain,
+            brokerage_basis_removed=funding.brokerage_basis_sold,
             state_income=funding.state_income, brokerage_sales=funding.brokerage_sales,
+            interest=funding.interest, dividends=funding.dividends,
         )
 
     def _payroll_for_period(self, period: Period) -> AnnualPay | None:
@@ -452,13 +461,16 @@ class AnnualModel:
         required = cash_sum(current_required, opening_spending)
 
         offset = 0 if p.working else 1
-        interest, dividends = state.taxable * i[65 + offset], state.taxable * i[63 + offset]
+        # The income of a year with no brokerage sale. The quote scales it to what a sale leaves
+        # invested; the year books the chosen quote's amounts, read back below.
+        unsold_interest, unsold_dividends = state.taxable * i[65 + offset], state.taxable * i[63 + offset]
         basis_ratio = state.basis / state.taxable if state.taxable > 0 else 0
         sepp = min(state.traditional, state.sepp_balance * i[69]) if p.sepp_window else 0
         rmd = state.traditional / p.rmd_divisor if p.rmd_divisor else 0
         mandatory = min(state.traditional, max(sepp, rmd))
+        # Bracket room is measured before any sale, a planning proxy (see ``quote``).
         headroom = max(0, i[49] * p.cpi + p.year_tax.federal_deduction
-                       - (mandatory + p.other_income + interest + 0.85 * p.social_security))
+                       - (mandatory + p.other_income + unsold_interest + 0.85 * p.social_security))
         traditional_limit = mandatory if p.working or p.owner_age < 60 or sepp > 0 else state.traditional
         seasoned, access = self._roth_access(state, p, year)
         roth_limit = sum(access)
@@ -478,8 +490,8 @@ class AnnualModel:
             hsa, ca_addback = pay.hsa_deposit, pay.california_addback
             workplace_roth = pay.workplace_roth
         taxes = TaxInputs(
-            ordinary_income=taxable_wages + p.other_income, qualified_dividends=dividends,
-            investment_interest=interest, tax_exempt_interest=p.exempt, social_security=p.social_security,
+            ordinary_income=taxable_wages + p.other_income, qualified_dividends=unsold_dividends,
+            investment_interest=unsold_interest, tax_exempt_interest=p.exempt, social_security=p.social_security,
             hsa_contribution=ca_addback, payroll_tax=payroll, sdi=sdi,
             opening_federal_loss=state.federal_loss, opening_ca_loss=state.ca_loss,
             household=SharedHousehold(
@@ -502,6 +514,7 @@ class AnnualModel:
         ))
         tax = funding.tax
         draws = funding.draws
+        interest, dividends = funding.interest, funding.dividends
         cash_income = cash_sum(pre_tax_cash, funding.premium_credit)
         withdrawn = (decimal_sum(*(sale.proceeds for sale in funding.brokerage_sales))
                      if ownership is not None else sum(draws))
@@ -543,17 +556,13 @@ class AnnualModel:
             state.taxable, state.basis = float(pool.value), float(pool.basis)
             removal, basis_addition = float(decimal_sum(*(sale.basis_removed for sale in brokerage.sales))), deposit
         else:
-            retained = max(0.0, opening_taxable - draws[0])
-            removal = (min(state.basis, draws[0] * basis_ratio)
-                       if funding.brokerage_basis_removed is None else funding.brokerage_basis_removed)
-            reinvested_income = dividends + interest
-            if self.scenario.retained_investment_basis:
-                if not retained:
-                    removal = state.basis
-                reinvested_income *= retained / opening_taxable if opening_taxable else 0.0
-            state.taxable = (retained + deposit) * (1 + rates[0])
-            basis_addition = deposit + reinvested_income if state.taxable > 0 else 0
-            state.basis = max(0, state.basis - removal) + basis_addition if state.taxable > 0 else 0
+            # The pooled transaction of the chosen quote: the basis sold and the taxed income are
+            # the quote's own, so the basis grows by exactly the income that was taxed.
+            if funding.brokerage_basis_removed is None:
+                raise ValueError(f'The pooled brokerage sale of {year} has no quoted basis.')
+            removal = funding.brokerage_basis_removed
+            state.taxable, state.basis, basis_addition = pooled_closing(
+                max(0.0, opening_taxable - draws[0]), state.basis, removal, deposit, interest, dividends, rates[0])
         fixed_employer = pay.fixed_employer_cents_by_owner if pay is not None else ()
         if fixed_employer:
             employer = match + sum(fixed_employer) / 100
