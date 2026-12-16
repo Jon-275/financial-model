@@ -80,8 +80,9 @@ class Schedule:
 class Rule:
     """One draw-dependent rule: its name, its area of law, the measure it reads and its kind.
 
-    ``kind`` is ``'K'`` for a continuous knot and ``'J'`` for a jump. ``owner`` is ``'left'``
-    or ``'right'`` for a jump (the side that owns the knot value) and empty otherwise.
+    ``kind`` is ``'K'`` for a continuous knot, ``'J'`` for a jump and ``'C'`` for a charge that
+    does not depend on the draw. ``owner`` is ``'left'`` or ``'right'`` for a jump (the side
+    that owns the knot value) and empty otherwise.
     """
 
     name: str
