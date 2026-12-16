@@ -158,7 +158,7 @@ To build a Florida v4 candidate, follow the [state-policy build and comparison](
 
 ## Check a change against v1.7.0
 
-Three records freeze what v1.7.0 does, so a later change can show exactly what it moved.
+Four records freeze what v1.7.0 does, so a later change can show exactly what it moved.
 
 - `tests/audit/v170_cases.json` holds the 23 audit cases: inputs, the v1.7.0 value of each
   checked cell, and the correct value where the audit records one or arithmetic gives one. A check marked `open` must still
@@ -178,6 +178,18 @@ Three records freeze what v1.7.0 does, so a later change can show exactly what i
   Example plan's market result. `tests/baseline_diff.py` lists every figure that moved by case,
   path, year and field. A move must be listed in `tests/golden/expected_moves/<unit>.json`, and a
   listed move must happen.
+- `tests/golden/python_v170/` holds what the v1.7.0 Python engine computes for 43 fictional
+  households: the twelve state cases, the Example plan, the 23 audit cases and seven
+  constructed cases that add the second withdrawal order, capped conversions and the
+  Marketplace credit. Each file keeps the calculated cells the engine read, the audited
+  ledger and every number of every year's funding result, as hex floats. `MANIFEST.json`
+  names the engine commit, each file's hash and the counts. `tests/test_python_baseline.py`
+  runs the current engine and requires every number to be bit-identical; it needs no
+  LibreOffice. The Example plan's 2,000 market endings are compared only on the kind of
+  machine that recorded them, and the test says so when it skips them. A file is never
+  overwritten: to record a household again, delete its file, run
+  `PYTHONPATH=tools:tests python3 tests/python_baseline.py --write` with LibreOffice Calc
+  (one process at a time) and update `MANIFEST` in the test in the same reviewed change.
 - `tests/reference/` prices law fixtures and cash equations by hand and enumerates funding
   requests, using only the standard library. It never imports `tools/`. The owner decided on
   December 15, 2026 that law fixtures are confirmed from their documentation links, so no person
@@ -206,7 +218,7 @@ has the SHA-256 it had at the v1.7.0 tag
 checked against a fresh run by `tests/example_pdf_acceptance.py` in the `release_workbook` job.
 
 ```sh
-PYTHONPATH=tools:tests python3 -m unittest test_audit_cases test_audit_record_figures test_baseline_diff test_reference_tables
+PYTHONPATH=tools:tests python3 -m unittest test_audit_cases test_audit_record_figures test_baseline_diff test_python_baseline test_reference_tables
 env -u PYTHONPATH python3 -I -m unittest discover -s tests/reference -p 'test_*.py'
 ```
 

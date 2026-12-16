@@ -173,6 +173,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_decision_layout.py'
           python -m unittest discover -s tests -p 'test_audit_cases.py'
           python -m unittest discover -s tests -p 'test_baseline_diff.py'
+          python -m unittest discover -s tests -p 'test_python_baseline.py'
           python -m unittest discover -s tests -p 'test_audit_record_figures.py'
           python -m unittest discover -s tests -p 'test_reference_tables.py'
           env -u PYTHONPATH python -I -m unittest discover -s tests/reference -p 'test_*.py'
