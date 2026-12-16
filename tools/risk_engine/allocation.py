@@ -1,7 +1,9 @@
 """Split one total draw across the accounts, and describe the split as schedules.
 
 ``allocation_facts`` and ``plain_draws`` are the released arithmetic, moved here from the
-funding search unchanged. The schedule functions are interface only: unit P-4 writes them.
+funding search unchanged. ``schedules`` and ``roth_layer_schedules`` say the same thing as
+pieces of the total draw, and ``exhaustion`` lists the draws at which an account, a Roth
+access layer or all capacity is used up.
 The coordinate is the total draw between the mandatory distribution and capacity; a draw
 below the mandatory amount is the transaction at the mandatory amount.
 """
@@ -9,6 +11,8 @@ below the mandatory amount is the transaction at the mandatory amount.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import accumulate
+from math import ulp
 from typing import TYPE_CHECKING
 
 from .schedule import Local, Schedule, Trace
@@ -89,9 +93,59 @@ def plain_draws(a: AllocationFacts, draw: float, convert: bool) -> tuple[float, 
     return taxable, traditional, roth, conversion
 
 
+def _checked(a: AllocationFacts) -> None:
+    """Refuse facts whose takeover draws do not ascend from the mandatory amount."""
+    if not 0.0 <= a.mandatory <= a.broker_low <= a.broker_high <= a.traditional_high <= a.capacity:
+        raise ValueError('The takeover draws must ascend from a mandatory distribution of zero or more to capacity.')
+
+
+def _layer_knots(a: AllocationFacts, access: tuple[float, ...]) -> tuple[tuple[float, float], ...]:
+    """Return, for each Roth access layer, the total draws at which it starts and stops paying.
+
+    The Roth access is the layers added up, but two ways of adding them can differ in the
+    last place, so a knot is held at capacity and only a larger difference is refused.
+    """
+    _checked(a)
+    through = tuple(accumulate(access))
+    close = max(1e-9, 8 * ulp(a.capacity))
+    if any(limit < 0 for limit in access) or (access and abs(through[-1] - a.roth) > close):
+        raise ValueError('The Roth access layers must be non-negative and add up to the Roth access.')
+    return tuple((min(a.capacity, a.traditional_high + used), min(a.capacity, a.traditional_high + covered))
+                 for used, covered in zip((0.0,) + through, through))
+
+
+def _traditional_exhausted(a: AllocationFacts) -> float:
+    """Return the draw at which the traditional account is used up.
+
+    In the second order, headroom at or above the room empties the account before the
+    brokerage is touched; otherwise it empties after the brokerage.
+    """
+    return a.broker_low if a.broker_low >= a.traditional else a.traditional_high
+
+
 def schedules(a: AllocationFacts) -> tuple[Schedule, Schedule, Schedule]:
-    """Return the brokerage, traditional and Roth draws as schedules of the total draw."""
-    raise NotImplementedError('Unit P-4 writes the allocation schedules.')
+    """Return the brokerage, traditional and Roth draws as schedules of the total draw.
+
+    Each schedule equals ``plain_draws`` at every draw. An exhaustion knot is owned by the
+    piece above it, whose constant is the balance itself. The traditional account pays the
+    mandatory amount, then (second order) its headroom slice up to ``broker_low``, waits
+    while the brokerage pays, and pays the rest between ``broker_high`` and ``traditional_high``.
+    """
+    _checked(a)
+    brokerage = Schedule(
+        'Brokerage draw', 'draw', (a.broker_low, a.broker_high),
+        ((0.0, 0.0), (-a.broker_low, 1.0), (a.taxable, 0.0)), ('right', 'right'))
+    # The released split holds the traditional draw at ``broker_low`` up to and including
+    # ``broker_high``; when no later traditional segment exists the balance owns that knot.
+    waits = 'left' if a.broker_high < a.traditional_high else 'right'
+    traditional = Schedule(
+        'Traditional draw', 'draw', (a.mandatory, a.broker_low, a.broker_high, a.traditional_high),
+        ((a.mandatory, 0.0), (0.0, 1.0), (a.broker_low, 0.0), (-a.taxable, 1.0), (a.traditional, 0.0)),
+        ('right', 'right', waits, 'right'))
+    roth = Schedule(
+        'Roth draw', 'draw', (a.traditional_high, a.capacity),
+        ((0.0, 0.0), (-a.traditional_high, 1.0), (a.roth, 0.0)), ('right', 'right'))
+    return brokerage, traditional, roth
 
 
 def local_draws(tr: Trace, a: AllocationFacts, d: Local, convert: bool) -> tuple[Local, Local, Local, Local]:
@@ -104,10 +158,27 @@ def exhaustion(a: AllocationFacts, access: tuple[float, ...] = ()) -> tuple[Exha
 
     ``access`` is the Roth access by layer. Points equal to the mandatory amount and
     duplicates are kept and named. Headroom and conversion-cap knots are not exhaustion points.
+    Accounts are ``brokerage``, ``traditional``, ``roth_layer_1`` and so on, ``roth`` and
+    ``all``; points at one draw keep that order.
     """
-    raise NotImplementedError('Unit P-4 writes the allocation schedules.')
+    layers = _layer_knots(a, access)
+    points = (
+        Exhaustion(a.broker_high, 'brokerage', 'brokerage'),
+        Exhaustion(_traditional_exhausted(a), 'traditional', 'traditional'),
+        *(Exhaustion(stop, f'roth_layer_{number}', 'roth_layer') for number, (_, stop) in enumerate(layers, 1)),
+        Exhaustion(a.capacity, 'roth', 'roth'),
+        Exhaustion(a.capacity, 'all', 'capacity'),
+    )
+    return tuple(sorted(points, key=lambda point: point.draw))
 
 
 def roth_layer_schedules(a: AllocationFacts, access: tuple[float, ...]) -> tuple[Schedule, ...]:
-    """Return each Roth access layer's draw as a schedule of the total draw."""
-    raise NotImplementedError('Unit P-4 writes the allocation schedules.')
+    """Return each Roth access layer's draw as a schedule of the total draw.
+
+    A layer pays nothing up to the draw that uses up the layers before it, then dollar for
+    dollar, then its whole access from its exhaustion knot, which the access itself owns.
+    """
+    return tuple(
+        Schedule(f'Roth layer {number} draw', 'draw', (start, stop),
+                 ((0.0, 0.0), (-start, 1.0), (float(limit), 0.0)), ('right', 'right'))
+        for number, ((start, stop), limit) in enumerate(zip(_layer_knots(a, access), access), 1))
