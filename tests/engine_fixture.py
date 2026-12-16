@@ -128,7 +128,7 @@ def decode_cell(token: str) -> CellValue:
         return None
     if kind == 'l' and rest in ('0', '1'):
         return rest == '1'
-    if kind == 't' and rest.isascii() and ' ' not in rest:
+    if kind == 't' and rest.isascii():  # A space, like any other unquoted character, fails the check below.
         try:
             text = unquote(rest, errors='strict')
         except UnicodeDecodeError:
@@ -156,10 +156,21 @@ class Manifest:
         return ''.join(f'{row}\n' for row in rows)
 
 
+def in_repository(out: Path) -> bool:
+    """True when the folder is the repository or inside it, however its path is spelled.
+
+    The folder itself and each folder above it that exists is compared with the
+    repository as a file, not as text. So a symbolic link, or another casing of the path
+    on a file system that ignores case, is still the repository.
+    """
+    out = out.resolve()
+    return any(candidate.exists() and candidate.samefile(ROOT) for candidate in (out, *out.parents))
+
+
 def fixture_folder(out: Path) -> Path:
     """Create and return a fixture folder; a folder inside the repository is refused."""
     out = out.resolve()
-    if out == ROOT or ROOT in out.parents:
+    if in_repository(out):
         raise ValueError(f'Fixture files are written in the job and never committed: {out} is in the repository.')
     out.mkdir(parents=True, exist_ok=True)
     return out

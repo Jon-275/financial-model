@@ -30,7 +30,7 @@ from state_policy_runner import (
     FIRST_YEAR_SOURCES, state_policy_runner_source, verify_pairing, with_source_bank, workbook_source_bank,
 )
 from vba_declarations import audit_vba_declarations
-from vba_lint import lint_module, lint_project
+from vba_lint import lint_module, lint_project, old_runner_counted
 import vba_modules
 from vba_modules import VbaModule
 from xlsx_values import X, sheet_parts
@@ -186,7 +186,9 @@ def _engine_sources(engine: Sequence[VbaModule]) -> dict[str, str]:
     """Read the engine sources and require each to carry its own module name."""
     sources = vba_modules.sources(engine)
     for name, source in sources.items():
-        if name == MODULE or source.splitlines()[:1] != [f'Attribute VB_Name = "{name}"']:
+        if name == MODULE:
+            raise ValueError(f'An engine module may not take the name of the runner, {MODULE}.')
+        if source.splitlines()[:1] != [f'Attribute VB_Name = "{name}"']:
             raise ValueError(f'Engine module {name} must start with its own Attribute VB_Name line.')
     return sources
 
@@ -203,7 +205,9 @@ def _audit_modules(path: str | Path, document_modules: set[str], expected: Mappi
 
     `expected` maps each standard module to its source text. `engine` lists the expected
     modules that are engine modules: each must also pass the port-rule lint, and all
-    packaged modules together must pass the project checks.
+    packaged modules together must pass the project checks. Of the project findings only
+    the old runner's own counted casing findings are left out (`vba_lint.old_runner_counted`);
+    any other finding in the runner, such as a call to the engine's test entry, is refused.
     """
     with ExcelFile(path) as workbook:
         modules = workbook.vba_modules()
@@ -221,9 +225,9 @@ def _audit_modules(path: str | Path, document_modules: set[str], expected: Mappi
             if findings := lint_module(module, embedded[module.name]):
                 raise ValueError(f'Engine module {module.name} breaks the VBA port rules. {_findings_text(findings)}')
         if engine:
-            # Findings that sit only in the old runner are not new: Excel already re-cases five of
-            # its identifiers, and `desktop_vba` allows for them. `tools/vba_lint.py` counts them.
-            if findings := [finding for finding in lint_project(embedded) if finding.module != MODULE]:
+            # The old runner's casing findings are not new: Excel already re-cases five of its
+            # identifiers, and `desktop_vba` allows for them. `tools/vba_lint.py` counts them.
+            if findings := [finding for finding in lint_project(embedded) if not old_runner_counted(finding)]:
                 raise ValueError(f'The VBA modules cannot be packaged together. {_findings_text(findings)}')
         for source in modules.values():
             if any(line.strip() and not line.startswith('Attribute VB_') for line in source.splitlines()):

@@ -1,9 +1,10 @@
 """Check the parity runner, its time limits, the fail-not-skip rule and the difference report.
 
 The first classes need no LibreOffice: the runner is driven with a stand-in process.
-``HeadlessLibreOffice`` runs the real VBA harness, a stub kernel and four faulty stubs in
-headless LibreOffice. Without ``soffice`` those tests are skipped and each skip names the
-reason; ``ENGINE_PARITY_REQUIRE_CALC=1`` makes that a failure. All numbers are fictional.
+``HeadlessLibreOffice`` runs the real VBA harness, a stub kernel, faulty stubs and faulty
+fixture files in headless LibreOffice. Without ``soffice`` those tests are skipped and each
+skip names the reason; ``ENGINE_PARITY_REQUIRE_CALC=1`` makes that a failure. All numbers
+are fictional.
 """
 
 from __future__ import annotations
@@ -12,15 +13,19 @@ import json
 import math
 import os
 import re
+import signal
 import sys
 import time
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
 import engine_parity as parity
-from engine_fixture import Key, bits, read_ledger, write_ledger
+import parity_fields
+from engine_fixture import Key, Manifest, bits, read_ledger, write_ledger, write_manifest, write_values
 
 STAND_IN = '''#!{python}
 """A stand-in for soffice: it acts as the FAKE_MODE variable says."""
@@ -132,7 +137,79 @@ RUNTIME_ERROR_BODY = '    Dim zero As Double\n    zero = 1 / zero\n'
 ENDLESS_BODY = '    Do\n    Loop\n'
 COMPILE_ERROR_MODULE = "Option Explicit\n\n' A module that does not compile.\nPublic Sub Broken()\n    If Then\nEnd Sub\n"
 STUB_ENTRY = 'Standard.ParityStub.Stub_Run'
-EXACT_FIELDS = tuple(name for name in parity.STUB_FIELDS if name not in parity.HOST_MATH_FIELDS)
+
+# Infinity and NaN cannot be written in source or sent through the transport, so this module
+# builds them from their bits, with the same Put and Get the codec reads them by.
+SPECIAL_MODULE = '''Option Explicit
+
+' A test module: it builds numbers from their top 32 bits and asks the codec for their text.
+
+' Write one line of text to a new file.
+Private Sub WriteText(ByVal path As String, ByVal content As String)
+    Dim f As Integer
+    f = FreeFile
+    Open path For Output As #f
+    Print #f, content
+    Close #f
+End Sub
+
+' The codec's text for the double with these top 32 bits and a zero low half, or its error.
+Private Function Tried(ByVal folderName As String, ByVal topBits As Long) As String
+    Dim f As Integer
+    Dim lowBits As Long
+    Dim x As Double
+    On Error GoTo Refused
+    f = FreeFile
+    Open folderName & "/special.bin" For Binary As #f
+    Put #f, 1, lowBits
+    Put #f, 5, topBits
+    Get #f, 1, x
+    Close #f
+    Tried = ParityCodec_Encode(x)
+    Exit Function
+Refused:
+    Tried = "Error " & CStr(Err.Number) & ": " & Err.Description
+    Resume Finished
+Finished:
+End Function
+
+' Entry point: always leaves done.txt; error.txt names a failure.
+Public Sub Special_Run()
+    Dim folderName As String
+    Dim message As String
+    Dim f As Integer
+    Dim k As Long
+    Dim found(1 To 6) As String
+    folderName = Environ("ENGINE_PARITY_DIR")
+    On Error GoTo Failed
+    WriteText folderName & "/started.txt", "started"
+    ParityCodec_Begin folderName
+    found(1) = Tried(folderName, 2146435072)
+    found(2) = Tried(folderName, -1048576)
+    found(3) = Tried(folderName, 2146959360)
+    found(4) = Tried(folderName, -524288)
+    found(5) = Tried(folderName, 2146435071)
+    found(6) = Tried(folderName, 1072693248)
+    ParityCodec_End
+    f = FreeFile
+    Open folderName & "/special.txt" For Output As #f
+    For k = 1 To 6
+        Print #f, found(k)
+    Next k
+    Close #f
+    WriteText folderName & "/done.txt", "done"
+    Exit Sub
+Failed:
+    message = "Error " & CStr(Err.Number) & ": " & Err.Description
+    Resume Cleanup
+Cleanup:
+    On Error Resume Next
+    Reset
+    ParityCodec_End
+    WriteText folderName & "/error.txt", message
+    WriteText folderName & "/done.txt", "failed"
+End Sub
+'''
 
 
 def stub(body: str) -> str:
@@ -198,6 +275,16 @@ class Runner(TestCase):
         self.stand_in = Path(scratch.name) / 'stand-in'
         self.stand_in.write_text(STAND_IN.format(python=sys.executable))
         self.stand_in.chmod(0o755)
+        self.addCleanup(self.stop_stand_ins)
+
+    def stop_stand_ins(self) -> None:
+        """Kill the processes a stand-in listed, so a failed test leaves none of them sleeping."""
+        listed = self.folder / 'pids.txt'
+        for pid in (int(text) for text in listed.read_text().split()) if listed.exists() else ():
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
 
     def run_as(self, mode: str, *, limit: float = 20.0, start_limit: float = 20.0,
                started: bool = True) -> parity.Outcome:
@@ -268,6 +355,22 @@ class Runner(TestCase):
         self.assertLess(time.monotonic() - began, 10)
         self.assertTrue(gone(self.pids()))
 
+    def test_an_interrupted_run_leaves_no_process(self) -> None:
+        wait, interrupted = time.sleep, []
+
+        def interrupt(seconds: float) -> None:
+            """Stand in for the wait between two looks at the run: interrupt once, when the stand-in has children."""
+            if not interrupted and (self.folder / 'pids.txt').exists():
+                interrupted.append(seconds)
+                raise KeyboardInterrupt
+            wait(seconds)
+
+        with patch.object(parity.time, 'sleep', interrupt), self.assertRaises(KeyboardInterrupt):
+            self.run_as('loop', limit=30.0)
+        self.assertEqual(len(self.pids()), 3)
+        self.assertTrue(gone(self.pids()), 'a process of the interrupted run is still alive')
+        self.assertEqual(parity.holders(self.profile), [])
+
     def test_no_soffice_is_missing(self) -> None:
         for soffice in (None, str(self.folder / 'no-such-soffice')):
             with self.subTest(soffice):
@@ -322,6 +425,23 @@ class Profile(TestCase):
         for entry in ('Parity_Run', 'Parity_RunIn'):
             self.assertRegex(sources['ParityHarness'], rf'(?m)^Public Sub {entry}\(')
 
+    def test_the_harness_holds_the_digests_of_todays_field_lists(self) -> None:
+        rows = parity.harness_sources()['ParityHarness'].splitlines()
+        self.assertEqual([row for row in rows if '_DIGEST As String' in row], parity_fields.harness_constants())
+        self.assertEqual(parity_fields.harness_constants(), [
+            f'Private Const FIELDS_DIGEST As String = "{parity_fields.fields_digest(parity_fields.FIELDS)}"',
+            f'Private Const STUB_FIELDS_DIGEST As String = "{parity_fields.fields_digest(parity.STUB_FIELDS)}"'])
+        self.assertEqual(parity.STUB_FIELDS, ('Stub!echo', 'Stub!sqr', 'Stub!log', 'Stub!exp', 'Stub!sum'))
+        self.assertEqual([parity_fields.mode_fields(mode) is parity.STUB_FIELDS
+                          for mode in ('codec', 'transform', 'loader', 'base', 'audit', 'paths', 'full')],
+                         [True, True, False, False, False, False, False])
+        # A changed list changes the lines, so a harness that still holds the old ones fails this test.
+        held = [row for row in rows if '_DIGEST As String' in row]
+        with patch.object(parity_fields, 'FIELDS', (*parity_fields.FIELDS[1:], parity_fields.FIELDS[0])):
+            self.assertEqual([one == other for one, other in zip(parity_fields.harness_constants(), held)], [False, True])
+        with patch.object(parity_fields, 'STUB_FIELDS', (*parity.STUB_FIELDS, 'Stub!new')):
+            self.assertEqual([one == other for one, other in zip(parity_fields.harness_constants(), held)], [True, False])
+
 
 class Report(TestCase):
     """Invariants 4 and 5: the comparison is on bits, and nothing is dropped."""
@@ -332,8 +452,85 @@ class Report(TestCase):
         rows: dict[Key, float] = {(0, 0, 2027, 1): 0.1, (0, 0, 2027, 2): -0.0, (1, 1, 2030, 3): 5e-324}
         report = parity.compare_values(rows, dict(rows), self.FIELDS)
         self.assertTrue(report.exact)
+        self.assertTrue(report.passes)
         self.assertEqual(report.summary(), '3 values compared, 0 differing, 0 missing, 0 extra, 0 repeated')
         self.assertEqual(report.compared_by_field, {'Stub!a': 1, 'Stub!b': 1, 'Stub!c': 1})
+
+    def test_a_comparison_of_no_values_is_never_exact(self) -> None:
+        report = parity.compare_values({}, {}, self.FIELDS)
+        self.assertEqual(report.summary(), '0 values compared, 0 differing, 0 missing, 0 extra, 0 repeated')
+        self.assertFalse(report.exact)
+        self.assertFalse(report.passes)
+        with TemporaryDirectory() as scratch:
+            expected, actual = Path(scratch) / 'expected.txt', Path(scratch) / 'actual.txt'
+            write_ledger(expected, {})
+            write_ledger(actual, {})
+            report = parity.compare(expected, actual, self.FIELDS)
+            self.assertEqual((report.compared, report.exact, report.passes), (0, False, False))
+            report.write(Path(scratch) / 'report.json')
+            saved = json.loads((Path(scratch) / 'report.json').read_text())
+        self.assertEqual((saved['exact'], saved['passes'], saved['compared']), (False, False, 0))
+
+    def test_a_value_written_twice_is_not_exact_even_when_every_value_is_equal(self) -> None:
+        rows: dict[Key, float] = {(0, 0, 2027, 1): 1.0, (0, 0, 2028, 1): 2.0}
+        with TemporaryDirectory() as scratch:
+            expected, actual = Path(scratch) / 'expected.txt', Path(scratch) / 'actual.txt'
+            write_ledger(expected, rows)
+            write_ledger(actual, rows)
+            self.assertTrue(parity.compare(expected, actual, self.FIELDS).exact)
+            actual.write_text(actual.read_text() + actual.read_text().splitlines()[0] + '\n')
+            report = parity.compare(expected, actual, self.FIELDS)
+        self.assertEqual((report.compared, report.differing, report.missing, report.extra, report.repeated),
+                         (2, 0, 0, 0, 1))
+        self.assertFalse(report.exact)
+        self.assertFalse(report.passes)
+
+    def test_every_field_gates_unless_a_decision_names_it(self) -> None:
+        self.assertEqual(parity.NOT_GATED_FIELDS, ())
+        expected: dict[Key, float] = {(0, 0, 2027, 1): 1.0, (0, 0, 2027, 2): 2.0, (0, 0, 2027, 3): 3.0,
+                                      (0, 0, 2028, 3): 4.0}
+        actual = {**expected, (0, 0, 2027, 3): 3.5}
+        report = parity.compare_values(expected, actual, self.FIELDS)
+        self.assertEqual((report.gated_fields, report.not_gated_fields), (self.FIELDS, ()))
+        self.assertFalse(report.passes)
+        self.assertEqual(report.gate_line(), 'gated: 1 of 4 values differ in 3 fields (Stub!a, Stub!b, Stub!c); '
+                         'not gated: 0 of 0 values differ in 0 fields (none)')
+        exempt = parity.compare_values(expected, actual, self.FIELDS, not_gated=('Stub!c',))
+        self.assertEqual((exempt.gated_fields, exempt.not_gated_fields), (('Stub!a', 'Stub!b'), ('Stub!c',)))
+        self.assertEqual((exempt.exact, exempt.passes), (False, True))
+        self.assertEqual(exempt.gate_line(), 'gated: 0 of 2 values differ in 2 fields (Stub!a, Stub!b); '
+                         'not gated: 1 of 2 values differ in 1 fields (Stub!c)')
+        other = parity.compare_values(expected, {**expected, (0, 0, 2027, 1): 1.5}, self.FIELDS, not_gated=('Stub!c',))
+        self.assertFalse(other.passes)
+        absent = parity.compare_values(expected, {(0, 0, 2027, 1): 1.0}, self.FIELDS, not_gated=('Stub!c',))
+        self.assertEqual((absent.missing, absent.passes), (3, False))
+        with self.assertRaisesRegex(ValueError, '1 not-gated fields are not in the field list: Stub!z'):
+            parity.compare_values(expected, actual, self.FIELDS, not_gated=('Stub!z',))
+        with TemporaryDirectory() as scratch:
+            for name, one in (('all', report), ('exempt', exempt)):
+                one.write(Path(scratch) / f'{name}.json')
+            saved = {name: json.loads((Path(scratch) / f'{name}.json').read_text()) for name in ('all', 'exempt')}
+        gate = ('exact', 'passes', 'gated_fields', 'gated_compared', 'gated_differing', 'not_gated_fields',
+                'not_gated_compared', 'not_gated_differing')
+        self.assertEqual({key: saved['all'][key] for key in gate},
+                         {'exact': False, 'passes': False, 'gated_fields': list(self.FIELDS), 'gated_compared': 4,
+                          'gated_differing': 1, 'not_gated_fields': [], 'not_gated_compared': 0,
+                          'not_gated_differing': 0})
+        self.assertEqual({key: saved['exempt'][key] for key in gate},
+                         {'exact': False, 'passes': True, 'gated_fields': ['Stub!a', 'Stub!b'], 'gated_compared': 2,
+                          'gated_differing': 0, 'not_gated_fields': ['Stub!c'], 'not_gated_compared': 2,
+                          'not_gated_differing': 1})
+
+    def test_a_number_or_a_line_that_came_back_changed_missing_or_extra_is_counted(self) -> None:
+        self.assertEqual(parity.changed_values([0.0, 1.0, 0.1], [0.0, 1.0, 0.1]), 0)
+        self.assertEqual(parity.changed_values([0.0, 1.0], [-0.0, 1.0]), 1)
+        self.assertEqual(parity.changed_values([0.1], [math.nextafter(0.1, 1.0)]), 1)
+        self.assertEqual(parity.changed_values([1.0, 2.0, 3.0], [1.0]), 2)
+        self.assertEqual(parity.changed_values([1.0], [1.0, 2.0]), 1)
+        self.assertEqual(parity.changed_lines(['block a 1 1', 'b'], ['block a 1 1', 'b']), 0)
+        self.assertEqual(parity.changed_lines(['block a 1 1', 'b'], ['block a 1 1', 'l 1']), 1)
+        self.assertEqual(parity.changed_lines(['block a 1 1', 'b'], ['block a 1 1']), 1)
+        self.assertEqual(parity.changed_lines(['block a 1 1'], ['block a 1 1', 'b', 'b']), 2)
 
     def test_one_unit_in_the_last_place_and_the_sign_of_zero_are_differences(self) -> None:
         expected: dict[Key, float] = {(0, 0, 2027, 1): 0.1, (0, 0, 2027, 2): 0.0, (0, 0, 2028, 1): 100.0}
@@ -378,8 +575,11 @@ class Report(TestCase):
         self.assertEqual({key: saved[key] for key in ('exact', 'compared', 'differing', 'missing', 'extra',
                                                        'repeated')},
                          {'exact': False, 'compared': 1, 'differing': 0, 'missing': 2, 'extra': 1, 'repeated': 1})
-        self.assertEqual(set(saved), {'exact', 'compared', 'differing', 'by_field', 'compared_by_field', 'first',
-                                      'missing', 'extra', 'repeated', 'first_missing', 'first_extra'})
+        self.assertEqual(set(saved), {'exact', 'passes', 'fields', 'gated_fields', 'gated_compared', 'gated_differing',
+                                      'not_gated_fields', 'not_gated_compared', 'not_gated_differing', 'compared',
+                                      'differing', 'by_field', 'compared_by_field', 'first', 'missing', 'extra',
+                                      'repeated', 'first_missing', 'first_extra'})
+        self.assertEqual(saved['fields'], list(self.FIELDS))
 
     def test_a_saved_difference_names_trial_policy_year_field_and_both_values(self) -> None:
         report = parity.compare_values({(7, 1, 2031, 3): 1.0}, {(7, 1, 2031, 3): 1.5}, self.FIELDS)
@@ -388,6 +588,77 @@ class Report(TestCase):
             saved = json.loads((Path(scratch) / 'report.json').read_text())
         self.assertEqual(saved['first'], [{'trial': 7, 'policy': 1, 'year': 2031, 'field': 'Stub!c',
                                            'expected': '0x1.0000000000000p+0', 'actual': '0x1.8000000000000p+0'}])
+
+
+class Command(TestCase):
+    """The exit code of ``python tests/engine_parity.py`` follows the gate. No LibreOffice: the runs are stand-ins."""
+
+    FIELDS = parity.STUB_FIELDS
+    ROWS: dict[Key, float] = {(0, 0, 1, 1): 1.0, (0, 0, 1, 2): 1.0, (0, 0, 1, 3): 0.5, (0, 0, 1, 4): 2.5, (0, 0, 0, 5): 1.0}
+
+    def run_main(self, actual: dict[Key, float], *, changed: int = 0, repeated: int = 0,
+                 created: str = 'done', required: bool = False,
+                 arguments: tuple[str, ...] = ()) -> tuple[int, str, dict[str, object]]:
+        """Run the command with stand-in runs; return its exit code, what it printed and its saved report."""
+        report = parity.compare_values(self.ROWS, actual, self.FIELDS, repeated=repeated)
+        done = parity.Outcome('done', 1.0)
+        output = StringIO()
+        with (TemporaryDirectory() as scratch, redirect_stdout(output),
+              patch.dict(os.environ, {parity.REQUIRE_CALC: '1' if required else '0'}),
+              patch.object(parity, 'soffice_version', lambda: 'a stand-in'),
+              patch.object(parity, 'create_profile', lambda profile: parity.Outcome(created, 1.0, 'no soffice here')),
+              patch.object(parity, 'install_profile', lambda profile, sources: None),
+              patch.object(parity, 'harness_sources', lambda: {}),
+              patch.object(parity, 'run_codec', lambda profile, folder, values: (done, changed if values else 0)),
+              patch.object(parity, 'run_transform', lambda profile, folder, values: (done, report))):
+            saved = Path(scratch) / 'parity-report.json'
+            code = parity.main(['--count', '5', '--report', str(saved), *arguments])
+            return code, output.getvalue(), json.loads(saved.read_text()) if saved.exists() else {}
+
+    def test_an_exact_run_exits_zero_and_saves_a_passing_report(self) -> None:
+        code, text, saved = self.run_main(dict(self.ROWS))
+        self.assertEqual(code, 0)
+        self.assertIn('5 values compared, 0 differing, 0 missing, 0 extra, 0 repeated', text)
+        self.assertIn('gated: 0 of 5 values differ in 5 fields (Stub!echo, Stub!sqr, Stub!log, Stub!exp, Stub!sum); '
+                      'not gated: 0 of 0 values differ in 0 fields (none)', text)
+        self.assertIn('The run passes its gate.', text)
+        self.assertEqual((saved['exact'], saved['passes'], saved['gated_fields'], saved['not_gated_fields']),
+                         (True, True, list(self.FIELDS), []))
+
+    def test_any_difference_fails_the_command(self) -> None:
+        one_ulp = math.nextafter(0.5, 1.0)
+        same = dict(self.ROWS)
+        # name, the stub kernel's values, values written twice, numbers the codec changed
+        cases: tuple[tuple[str, dict[Key, float], int, int], ...] = (
+            ('a logarithm one unit in the last place off', {**self.ROWS, (0, 0, 1, 3): one_ulp}, 0, 0),
+            ('an exponential off', {**self.ROWS, (0, 0, 1, 4): 2.75}, 0, 0),
+            ('an echo off', {**self.ROWS, (0, 0, 1, 1): -1.0}, 0, 0),
+            ('a value missing', {key: value for key, value in self.ROWS.items() if key[3] != 5}, 0, 0),
+            ('a value extra', {**self.ROWS, (0, 0, 2, 1): 1.0}, 0, 0),
+            ('a value written twice', same, 1, 0),
+            ('a number changed by the codec', same, 0, 1),
+            ('nothing compared', {}, 0, 0),
+        )
+        for name, actual, repeated, changed in cases:
+            with self.subTest(name):
+                code, text, saved = self.run_main(actual, repeated=repeated, changed=changed)
+                self.assertEqual(code, 1)
+                self.assertIn('The run fails its gate.', text)
+                self.assertEqual(saved['passes'], name == 'a number changed by the codec')
+        code, text, saved = self.run_main({**self.ROWS, (0, 0, 1, 3): one_ulp})
+        self.assertIn('gated: 1 of 5 values differ', text)
+        self.assertIn('Stub!log: 1 of 1 differ', text)
+        self.assertEqual((saved['gated_differing'], saved['not_gated_differing']), (1, 0))
+
+    def test_a_run_that_could_not_start_fails_only_when_calc_is_required(self) -> None:
+        code, text, saved = self.run_main(dict(self.ROWS), created='missing')
+        self.assertEqual((code, saved), (0, {}))
+        self.assertIn('parity run skipped (missing: no soffice here)', text)
+        code, text, saved = self.run_main(dict(self.ROWS), created='missing', required=True)
+        self.assertEqual((code, saved), (1, {}))
+        code, text, saved = self.run_main(dict(self.ROWS), arguments=('--full',))
+        self.assertEqual((code, saved), (2, {}))
+        self.assertIn('not built yet', text)
 
 
 class StubInPython(TestCase):
@@ -471,14 +742,17 @@ class HeadlessLibreOffice(TestCase):
         outcome, report = parity.run_transform(self.profile, self.folder, values)
         self.settled(outcome)
         assert report is not None
-        host = report.differing_in(parity.HOST_MATH_FIELDS)
-        print(f'\nstub kernel: {report.summary()}; {host} of the differing values are in the host-math fields '
-              f'{", ".join(parity.HOST_MATH_FIELDS)}, which are reported and not gated (parity rule 2)')
+        # Parity rule 1: on one host every field is equal, the logarithm and the exponential included.
         self.assertEqual((report.missing, report.extra, report.repeated), (0, 0, 0))
         self.assertEqual(report.compared, len(parity.transform_expected(values)))
-        self.assertEqual({name: report.compared_by_field[name] for name in EXACT_FIELDS},
+        self.assertEqual((report.gated_fields, report.not_gated_fields), (parity.STUB_FIELDS, ()))
+        self.assertEqual({name: report.compared_by_field[name] for name in ('Stub!echo', 'Stub!sqr', 'Stub!sum')},
                          {'Stub!echo': 2001, 'Stub!sqr': 2001, 'Stub!sum': 1})
-        self.assertEqual(report.differing_in(EXACT_FIELDS), 0, report.first)
+        self.assertGreater(report.compared_by_field['Stub!log'], 1900)
+        self.assertGreater(report.compared_by_field['Stub!exp'], 900)
+        self.assertEqual(report.by_field, {}, report.first)
+        self.assertTrue(report.exact, report.summary())
+        self.assertTrue(report.passes)
 
     def test_a_wrong_stub_is_caught_to_the_last_bit(self) -> None:
         self.install(ParityStub=stub(WRONG_BODY))
@@ -490,12 +764,66 @@ class HeadlessLibreOffice(TestCase):
         self.settled(outcome)
         assert report is not None
         self.assertFalse(report.exact)
-        self.assertEqual(report.by_field.get('Stub!echo'), 2)
-        self.assertEqual(report.differing_in(EXACT_FIELDS), 2)
+        self.assertFalse(report.passes)
+        self.assertEqual(report.by_field, {'Stub!echo': 2})
         self.assertEqual([(found.year, found.field, found.expected, found.actual) for found in report.first
                           if found.field == 'Stub!echo'],
                          [(zeros[0], 'Stub!echo', '-0x0.0p+0', '0x0.0p+0'),
                           (ones[0], 'Stub!echo', '0x1.0000000000000p+0', '0x1.0000000000001p+0')])
+
+    def test_a_manifest_for_another_field_list_is_refused_by_the_harness(self) -> None:
+        self.install()
+        swapped = (parity.STUB_FIELDS[1], parity.STUB_FIELDS[0], *parity.STUB_FIELDS[2:])
+        cases = (('transform', parity_fields.fields_digest(swapped)),       # the same fields in another order
+                 ('codec', parity_fields.fields_digest(parity_fields.FIELDS)),  # the list of another mode
+                 ('loader', parity_fields.fields_digest(parity.STUB_FIELDS)),
+                 ('transform', ''))
+        for mode, digest in cases:
+            with self.subTest(mode=mode, digest=digest[:8]):
+                write_manifest(self.folder, Manifest(mode, digest, {'values': 1}))
+                if not digest:
+                    (self.folder / 'manifest.txt').write_text(f'schema 1\nmode {mode}\ncount_values 1\n')
+                write_values(self.folder / 'values.txt', [1.0])
+                (self.folder / 'actual.txt').unlink(missing_ok=True)
+                outcome = parity.run_macro(self.profile, parity.ENTRY, {parity.FOLDER_VARIABLE: str(self.folder)},
+                                           done=self.folder / 'done.txt', limit=60.0,
+                                           started=self.folder / 'started.txt')
+                if outcome.status in ('timeout', 'missing'):
+                    self.settled(outcome)
+                self.assertEqual(outcome.status, 'failed')
+                self.assertEqual(outcome.detail, 'Error 20703: manifest.txt was written for another field list: its '
+                                 f'digest is not the one this harness holds for mode {mode}.')
+                self.assertFalse((self.folder / 'actual.txt').exists())
+                self.assertFalse((self.folder / 'echo.txt').exists())
+
+    def test_infinity_and_nan_are_refused_by_their_exponent_bits(self) -> None:
+        self.install(ParitySpecial=SPECIAL_MODULE)
+        self.folder.mkdir(exist_ok=True)
+        outcome = parity.run_macro(self.profile, 'Standard.ParitySpecial.Special_Run',
+                                   {parity.FOLDER_VARIABLE: str(self.folder)}, done=self.folder / 'done.txt',
+                                   limit=60.0, start_limit=30.0, started=self.folder / 'started.txt')
+        self.settled(outcome)
+        refused = 'Error 20701: The exact transport does not carry infinity or NaN.'
+        # Plus and minus infinity, a NaN of each sign, then the largest exponent of a finite number and 1.
+        self.assertEqual((self.folder / 'special.txt').read_text().splitlines(),
+                         [refused, refused, refused, refused, '0 134217664 0 971', '0 67108864 0 -52'])
+        self.assertFalse((self.folder / 'parity-scratch.bin').exists())
+
+    def test_a_values_file_with_a_negative_count_is_refused(self) -> None:
+        self.install()
+        parity.export_values(self.folder, [], mode='codec', fields=parity.STUB_FIELDS)
+        for head, reason in (('count -1', 'Error 20701: The values file has a negative count.'),
+                             ('count 0', '')):
+            with self.subTest(head):
+                (self.folder / 'values.txt').write_text(f'{head}\n')
+                (self.folder / 'echo.txt').unlink(missing_ok=True)
+                outcome = parity.run_macro(self.profile, parity.ENTRY, {parity.FOLDER_VARIABLE: str(self.folder)},
+                                           done=self.folder / 'done.txt', limit=60.0,
+                                           started=self.folder / 'started.txt')
+                if outcome.status in ('timeout', 'missing'):
+                    self.settled(outcome)
+                self.assertEqual((outcome.status, outcome.detail), ('failed' if reason else 'done', reason))
+                self.assertEqual((self.folder / 'echo.txt').exists(), not reason)
 
     def test_a_run_time_error_is_failed_with_its_text(self) -> None:
         self.install(ParityStub=stub(RUNTIME_ERROR_BODY))
@@ -509,7 +837,7 @@ class HeadlessLibreOffice(TestCase):
     def test_a_mode_that_is_not_built_is_failed_not_passed(self) -> None:
         self.install()
         self.folder.mkdir(exist_ok=True)
-        (self.folder / 'manifest.txt').write_text('schema 1\nmode base\n')
+        write_manifest(self.folder, Manifest('base', parity_fields.fields_digest()))
         outcome = parity.run_macro(self.profile, parity.ENTRY, {parity.FOLDER_VARIABLE: str(self.folder)},
                                    done=self.folder / 'done.txt', limit=60.0, started=self.folder / 'started.txt')
         if outcome.status in ('timeout', 'missing'):

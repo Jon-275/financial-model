@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import random
+import shutil
 import struct
 from fractions import Fraction
 from pathlib import Path
@@ -115,7 +116,8 @@ class Cells(TestCase):
         self.assertEqual(fixture.encode_cell(1), 'n 0 67108864 0 -52')
 
     def test_other_tokens_are_refused(self) -> None:
-        for token in ('', 'x', 'b 1', 'l 2', 'l', 't two words', 't café', 't %zz', 't a%2fb', 't %FF', 'n 0 0 0', 'n'):
+        for token in ('', 'x', 'b 1', 'l 2', 'l', 't two words', 't two%20words again', 't café', 't %zz', 't a%2fb',
+                      't %FF', 'n 0 0 0', 'n'):
             with self.subTest(token), self.assertRaises(fixture.TransportError):
                 fixture.decode_cell(token)
 
@@ -135,6 +137,24 @@ class Cells(TestCase):
             with self.assertRaises(fixture.TransportError):
                 fixture.read_blocks(path)
 
+    def test_a_ragged_block_and_a_bad_block_name_are_not_written(self) -> None:
+        with TemporaryDirectory() as scratch:
+            path = Path(scratch) / 'inputs.txt'
+            for name, rows in (('ragged', [[1.0, 2.0], [3.0]]), ('ragged', [[1.0], [2.0, 3.0]]), ('two words', [[1.0]]),
+                               ('caf\u00e9', [[1.0]])):
+                with self.subTest(name=name, rows=rows), self.assertRaisesRegex(ValueError, 'rows of equal length'):
+                    fixture.write_blocks(path, {'first': [[0.5]], name: rows})
+            self.assertFalse(path.exists())
+
+    def test_a_block_name_written_twice_is_refused(self) -> None:
+        with TemporaryDirectory() as scratch:
+            path = Path(scratch) / 'inputs.txt'
+            fixture.write_blocks(path, {'household': [[1.0]], 'other': [[2.0]]})
+            self.assertEqual(list(fixture.read_blocks(path)), ['household', 'other'])
+            path.write_text(path.read_text().replace('block other', 'block household'))
+            with self.assertRaisesRegex(fixture.TransportError, 'inputs.txt line 3: not a new block header'):
+                fixture.read_blocks(path)
+
     def test_a_workbook_block_holds_the_saved_cells(self) -> None:
         from xlsx_read import Workbook
 
@@ -148,6 +168,7 @@ class Files(TestCase):
 
     def test_a_folder_inside_the_repository_is_refused_and_nothing_is_written(self) -> None:
         inside = ROOT / 'tests' / 'not-a-fixture-folder'
+        self.addCleanup(shutil.rmtree, inside, ignore_errors=True)  # only there when a refusal is broken
         writers = (
             lambda: fixture.write_values(inside / 'values.txt', [1.0]),
             lambda: fixture.write_ledger(inside / 'expected.txt', {(0, 0, 1, 1): 1.0}),
@@ -161,6 +182,32 @@ class Files(TestCase):
             with self.subTest(number), self.assertRaises(ValueError):
                 writer()
         self.assertFalse(inside.exists())
+
+    def test_the_repository_is_refused_through_a_link_to_it(self) -> None:
+        with TemporaryDirectory() as scratch:
+            link = Path(scratch) / 'elsewhere'
+            link.symlink_to(ROOT / 'tests', target_is_directory=True)
+            self.assertTrue(fixture.in_repository(link / 'not-a-fixture-folder'))
+            with self.assertRaisesRegex(ValueError, 'is in the repository'):
+                fixture.fixture_folder(link / 'not-a-fixture-folder' / 'deeper')
+            self.assertFalse((ROOT / 'tests' / 'not-a-fixture-folder').exists())
+            self.assertFalse(fixture.in_repository(Path(scratch) / 'fixture'))
+            self.assertFalse(fixture.in_repository(ROOT.parent / 'not-the-repository'))
+
+    def test_the_repository_is_refused_under_another_casing_of_its_path(self) -> None:
+        respelled = Path(str(ROOT).swapcase())
+        if str(respelled) == str(ROOT) or not respelled.exists():
+            self.skipTest('this file system tells casings apart, so another casing of the path is another folder')
+        inside = respelled / 'tests' / 'not-a-fixture-folder'
+        self.addCleanup(shutil.rmtree, ROOT / 'tests' / 'not-a-fixture-folder', ignore_errors=True)
+        self.assertTrue(fixture.in_repository(inside))
+        self.assertTrue(fixture.in_repository(respelled))
+        for writer in (lambda: fixture.fixture_folder(inside), lambda: fixture.fixture_folder(respelled),
+                       lambda: fixture.write_values(inside / 'values.txt', [1.0]),
+                       lambda: fixture.write_manifest(inside, fixture.Manifest('codec', 'x'))):
+            with self.assertRaisesRegex(ValueError, 'is in the repository'):
+                writer()
+        self.assertFalse((ROOT / 'tests' / 'not-a-fixture-folder').exists())
 
     def test_a_manifest_round_trips_and_a_stale_field_list_is_refused(self) -> None:
         fields = ('Stub!a', 'Stub!b')

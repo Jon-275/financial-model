@@ -13,6 +13,11 @@ Every sheet is protected by ``tools/workbook_protection.py``; only the typed inp
 unlocked. The stub kernel (``tools/vba/engine/EngineKernel.bas``) fills each ledger with
 whole numbers derived from the inputs. ``stub_*`` below is the same arithmetic in Python,
 so every expected cell is known. All data is fictional.
+
+Two variants are deliberately faulty workbooks, each for one state case (``VARIANTS``):
+one whose base status formula never shows ``current``, so the Writer's check of its own
+write must refuse it, and one with a formula inside a result range, which the Writer
+must refuse before it changes anything.
 """
 
 from __future__ import annotations
@@ -105,6 +110,10 @@ BANNER_STALE = 'Results are out of date. Calculate.'
 BASE_STATUS = '=IF(B3="","none",IF(EXACT(B3,B2),"current","stale"))'
 MARKET_STATUS = '=IF(B4="","none",IF(AND(B5="current",EXACT(B4,B3)),"current","stale"))'
 BANNER = f'=IF(B5="none","{BANNER_NONE}",IF(B5="stale","{BANNER_STALE}",""))'
+STANDARD, NEVER_CURRENT, FORMULA_IN_LEDGER = '', 'status-never-current', 'formula-in-ledger'
+VARIANTS = (STANDARD, NEVER_CURRENT, FORMULA_IN_LEDGER)
+NEVER_CURRENT_STATUS = '=IF(B3="","none","stale")'
+FORMULA_LEDGER, FORMULA_CELL, FORMULA_TEXT = 8, 'C3', '=1+1'
 
 
 def engine_version() -> str:
@@ -129,8 +138,10 @@ def _context_rows() -> list[int]:
     return [*range(PLAN_ROW, PLAN_ROW + len(PLAN)), *range(MARKET_ROW, MARKET_ROW + len(MARKET))]
 
 
-def build_calculation_workbook(path: Path, *, version: str | None = None) -> Path:
+def build_calculation_workbook(path: Path, *, version: str | None = None, variant: str = STANDARD) -> Path:
     """Write the unprotected fixture as an ordinary ``.xlsx`` with no stored result."""
+    if variant not in VARIANTS:
+        raise ValueError(f'Unknown fixture variant {variant!r}.')
     book = Workbook()
     entry = book.active
     entry.title = ENTRY_SHEET
@@ -144,7 +155,8 @@ def build_calculation_workbook(path: Path, *, version: str | None = None) -> Pat
     state = book.create_sheet(STATE_SHEET)
     segments = '&'.join(f'{ENTRY_SHEET}!C{row}' for row in _context_rows())
     rows = (('Engine version', version or engine_version()), ('Live context', f'="{CONTEXT_PREFIX}"&B1&"|"&{segments}'),
-            ('Stored base context', None), ('Stored market context', None), ('Base status', BASE_STATUS),
+            ('Stored base context', None), ('Stored market context', None),
+            ('Base status', NEVER_CURRENT_STATUS if variant == NEVER_CURRENT else BASE_STATUS),
             ('Market status', MARKET_STATUS), ('Banner', BANNER), ('Projection total', '=SUM(Projection!B2:E7)'))
     for label, value in rows:
         state.append([label, value])
@@ -153,6 +165,8 @@ def build_calculation_workbook(path: Path, *, version: str | None = None) -> Pat
         sheet.append(['Row', *(f'Field {column}' for column in range(1, ledger.columns + 1))])
         for row in range(1, ledger.rows + 1):
             sheet[f'A{row + 1}'] = row
+        if variant == FORMULA_IN_LEDGER and ledger.index == FORMULA_LEDGER:
+            sheet[FORMULA_CELL] = FORMULA_TEXT
         book.defined_names[ledger.name] = DefinedName(ledger.name, attr_text=ledger.reference)
     for name, reference in BLOCKS.items():
         book.defined_names[f'Engine_In_{name}'] = DefinedName(f'Engine_In_{name}',
@@ -184,10 +198,10 @@ def protect(source: Path, destination: Path) -> Path:
     return destination
 
 
-def build_fixture(folder: Path, *, version: str | None = None) -> Path:
+def build_fixture(folder: Path, *, version: str | None = None, variant: str = STANDARD) -> Path:
     """Build the protected fixture and package it with the engine modules; return the ``.xlsm``."""
     folder.mkdir(parents=True, exist_ok=True)
-    plain = build_calculation_workbook(folder / 'engine-fixture-plain.xlsx', version=version)
+    plain = build_calculation_workbook(folder / 'engine-fixture-plain.xlsx', version=version, variant=variant)
     guarded = protect(plain, folder / 'engine-fixture.xlsx')
     packaged = folder / 'engine-fixture.xlsm'
     package_macro(guarded, packaged, engine=True)

@@ -6,13 +6,15 @@ pull request: the same macros, in the same workbook file, take the same state ca
 (``tests/engine_state_cases.py``) through the engine's control flow.
 
 What a LibreOffice run does not show, and the Mac run must: a write to a protected sheet
-is refused (LibreOffice lets a macro write to one), the detailed protection settings are
-kept (LibreOffice has no ``Protection`` object), an input cell that holds a calculation
-error is refused (LibreOffice reads it as a number), Excel's settings are restored, and a
-``Long`` overflow raises an error. One more difference is measured here and named by the
-test: LibreOffice holds every cell number exactly, but its ``Range.Value2`` returns a
-number within a few units in the last place of a whole number as that whole number, and
-negative zero as zero (``snapped`` below).
+is refused (LibreOffice lets a macro write to one, so the cases pass here even if the
+Writer never unprotects), the detailed protection settings are kept (LibreOffice has no
+``Protection`` object; the Writer reports that on every run here, and the cases require
+that note), an input cell that holds a calculation error is refused (LibreOffice reads it
+as a number), Excel's settings are restored, and a ``Long`` overflow raises an error. One
+more difference is measured here and pinned by the test: LibreOffice holds every cell
+number exactly, but its ``Range.Value2`` returns two of the sample numbers changed
+(``VALUE2_CHANGES`` below): negative zero as zero, and the double next above one as one.
+Any other changed number fails the test.
 
 The driver is ``tests/engine_state_calc.bas``. It is LibreOffice Basic, not VBA. One
 process runs at a time, in a throwaway profile, under the time limit of
@@ -29,7 +31,7 @@ from shutil import copyfile
 import engine_parity as parity
 from engine_fixture import encode
 from engine_fixture_workbook import read_cells, read_protection
-from engine_state_cases import Case, Evidence, Step
+from engine_state_cases import LIBREOFFICE, Case, Evidence, Step
 from xlsx_read import address_parts
 
 DRIVER = Path(__file__).with_suffix('.bas')
@@ -46,9 +48,11 @@ class StateRun:
     results: tuple[str, ...]
 
 
-def snapped(value: float) -> bool:
-    """True for a number LibreOffice's ``Range.Value2`` may return as the nearest whole number."""
-    return value == 0.0 or (abs(value) < 2.0 ** 52 and 0.0 < abs(value - round(value)) <= abs(value) * 2.0 ** -48)
+# Every sample number LibreOffice's ``Range.Value2`` returns changed, as (sent, returned) in ``float.hex()``.
+VALUE2_CHANGES: tuple[tuple[str, str], ...] = (
+    ('-0x0.0p+0', '0x0.0p+0'),
+    ('0x1.0000000000001p+0', '0x1.0000000000000p+0'),
+)
 
 
 def install(profile: Path) -> None:
@@ -69,6 +73,11 @@ def command(step: Step) -> str:
     if kind == 'set':
         row, column = address_parts(str(step[2]))
         return f'set {step[1]} {column} {row} n {encode(float(str(step[3])))}'
+    if kind == 'formula':
+        row, column = address_parts(str(step[2]))
+        if ' ' in str(step[3]) or not str(step[3]).startswith('='):
+            raise ValueError(f'The driver types a formula with no space: {step[3]!r}.')
+        return f'formula {step[1]} {column} {row} {step[3]}'
     raise ValueError(f'Unknown step {step!r}.')
 
 
@@ -93,4 +102,4 @@ def run_case(profile: Path, workbook: Path, folder: Path, case: Case) -> tuple[S
     outcomes = [row.split(' -> ', 1)[1] for row in done.results if row.startswith(('run ', 'call '))]
     labels = [str(step[1]) for step in case.steps if step[0] == 'save']
     return done, Evidence(outcomes, {label: read_cells(folder / f'{label}.xlsx') for label in labels},
-                          {label: read_protection(folder / f'{label}.xlsx') for label in labels})
+                          {label: read_protection(folder / f'{label}.xlsx') for label in labels}, LIBREOFFICE)

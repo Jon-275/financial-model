@@ -29,7 +29,10 @@ Public Const ENGINE_OUTCOME_BUSY As String = "busy"
 '   CANCEL   Cancel is requested before path <count>;
 '   REVIEW   path <count> returns Needs review;
 '   WRITE    the write stops after <count> sheets, and the prior results are restored;
-'   RESTORE  the write stops after <count> sheets, and the restore fails too.
+'   RESTORE  the write stops after <count> sheets, and the restore fails too;
+'   BUSY     a second request arrives before path <count>, and the run goes on;
+'   ABANDON  the write stops after <count> sheets and nothing is put back, as when
+'            Excel itself stops part way through a write.
 ' The test entry point adds ENGINE_FAULT_RUN_STEP for a market run and twice that for a
 ' path view.
 Public Const ENGINE_FAULT_NONE As Long = 0
@@ -39,6 +42,8 @@ Public Const ENGINE_FAULT_CANCEL As Long = 3
 Public Const ENGINE_FAULT_REVIEW As Long = 4
 Public Const ENGINE_FAULT_WRITE As Long = 5
 Public Const ENGINE_FAULT_RESTORE As Long = 6
+Public Const ENGINE_FAULT_BUSY As Long = 7
+Public Const ENGINE_FAULT_ABANDON As Long = 8
 Public Const ENGINE_FAULT_RUN_STEP As Long = 100
 
 ' The ledger sheets in write order. The base plan writes the first eight, a market batch

@@ -6,9 +6,12 @@ Invariants:
 2. With `engine`, the project holds the runner and every listed engine module, and each
    module equals its own source.
 3. The caller sets `engine`. An audit never reads it from the workbook.
-4. An engine module is refused if it breaks a port rule, shares a public procedure name
-   with another module, or spells an identifier in a casing another module does not use.
+4. An engine module is refused if it breaks a port rule, shares a public name with
+   another module, or spells an identifier in a casing another module does not use.
 5. Every earlier protection still applies to every module.
+6. The old runner is part of the project checks. Only its own counted casing findings
+   are left out: a runner that calls the engine's test entry is refused.
+7. An engine module cannot take the name of the runner or of a document module.
 """
 import inspect
 from pathlib import Path
@@ -172,8 +175,8 @@ class EnginePackagingTests(unittest.TestCase):
             path.unlink()
         # The runner counts as a module: an engine procedure may not take one of its public names.
         self.write(KERNEL, SHEET.replace('SampleWrite', 'SampleRun'))
-        self.refused('cannot be packaged together. 1 findings: SampleSheet:5: public-name',
-                     engine=True, test_runner_source=RUNNER)
+        self.refused('cannot be packaged together. 2 findings: MarketRiskRunner:4: public-name: .*; '
+                     'SampleSheet:5: public-name', engine=True, test_runner_source=RUNNER)
 
     def test_an_identifier_with_two_casings_is_refused(self) -> None:
         self.write(KERNEL, SHEET.replace('sampleAmount', 'SampleAmount'))
@@ -192,6 +195,33 @@ class EnginePackagingTests(unittest.TestCase):
             path.unlink()
         self.write(KERNEL, SHEET.replace('sampleAmount', 'count'))
         self.refused('cannot be packaged together. 1 findings: SampleSheet:6: casing: .*Count, count', engine=True)
+
+    def test_a_fault_seam_finding_in_the_old_runner_is_refused(self) -> None:
+        self.package(engine=True, test_runner_source=RUNNER)
+        for path in self.root.glob('*.xlsm'):
+            path.unlink()
+        for call, named in (('EngineTest_Run 6, 1', 'EngineTest_Run is a test entry point'),
+                            ('Application.Run "Engine" & "Test_Run", 6, 1', 'Run starts a procedure by a name')):
+            with self.subTest(call=call):
+                faulty = RUNNER.replace('    sampleTotal = 1\n', f'    sampleTotal = 1\n    {call}\n')
+                self.refused(f'cannot be packaged together. 1 findings: MarketRiskRunner:7: fault-seam: {named}',
+                             engine=True, test_runner_source=faulty)
+        # Without the engine there is no test entry to reach, and the runner is packaged as before.
+        self.package(test_runner_source=RUNNER.replace('    sampleTotal = 1\n', '    sampleTotal = 1\n    SampleRun\n'))
+
+    def test_an_engine_module_cannot_take_the_name_of_the_runner_or_of_a_document_module(self) -> None:
+        taken = VbaModule(MODULE, self.root / f'{MODULE}.bas', 'kernel')
+        taken.path.write_text(KERNEL.replace('SampleKernel', MODULE), encoding='ascii')
+        with patch.object(vba_modules, 'ENGINE', (taken,)):
+            self.refused(f'An engine module may not take the name of the runner, {MODULE}', engine=True)
+        packaged = self.package(engine=True)
+        runner = SOURCE.read_text(encoding='ascii')
+        documents = {'ThisWorkbook', 'Sheet1'}
+        with self.assertRaisesRegex(ValueError, 'unexpected modules or forms'):
+            packager._audit_modules(packaged, documents | {'SampleSheet'},
+                                    {MODULE: runner, 'SampleKernel': KERNEL, 'SampleSheet': SHEET}, 'published')
+        packager._audit_modules(packaged, documents, {MODULE: runner, 'SampleKernel': KERNEL, 'SampleSheet': SHEET},
+                                'published')
 
     def test_earlier_protections_apply_to_each_engine_module(self) -> None:
         self.write(KERNEL + "\n' Repeat the name.\nPrivate Sub sampletwice()\nEnd Sub\n", SHEET)
@@ -234,6 +264,10 @@ class ModuleListTests(unittest.TestCase):
         ])
         self.assertEqual([(module.name, module.kind) for module in vba_modules.HARNESS],
                          [('ParityCodec', 'harness'), ('ParityHarness', 'harness')])
+        # The engine sources arrive in a later pull request, which removes these marks.
+        self.assertEqual([module.name for module in (*vba_modules.ENGINE, *vba_modules.HARNESS) if module.pending],
+                         [module.name for module in vba_modules.ENGINE])
+        self.assertFalse(VbaModule('Sample', ROOT / 'Sample.bas', 'kernel').pending)
         names = [module.name for module in (*vba_modules.ENGINE, *vba_modules.HARNESS)]
         self.assertEqual(len(names), len(set(names)))
         self.assertNotIn(MODULE, names)

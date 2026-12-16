@@ -10,6 +10,8 @@ Option Explicit
 '   run <stage> <count>           call EngineTest_Run and log how the run ended;
 '   call <macro>                  call a macro of EngineRunner that takes no argument;
 '   set <sheet> <column> <row> <cell token>   type a value into a cell, then recalculate;
+'   formula <sheet> <column> <row> <formula>  type a formula with no space into a cell,
+'                                 then recalculate;
 '   inputs <file>                 load the inputs with the sheet reader and write the
 '                                 typed store in the exact transport;
 '   cells <sheet> <column> <first row> <last row> <file>   write the numbers LibreOffice
@@ -73,6 +75,15 @@ Private Sub SetCell(ByRef words() As String)
         Case Else
             Err.Raise 20820, "State", "Not a cell token: " & words(4)
     End Select
+    mDocument.calculateAll()
+End Sub
+
+' Type one formula into a cell as a user would, then recalculate.
+Private Sub SetFormula(ByRef words() As String)
+    Dim cell As Object
+    If UBound(words) <> 4 Then Err.Raise 20820, "State", "A formula command takes a formula with no space."
+    cell = mDocument.Sheets.getByName(words(1)).getCellByPosition(CLng(words(2)) - 1, CLng(words(3)) - 1)
+    cell.setFormula(words(4))
     mDocument.calculateAll()
 End Sub
 
@@ -162,6 +173,8 @@ Private Sub RunCommand(ByVal textLine As String)
             LogLine textLine & " -> " & CallEngine("EngineRunner", "EngineRunner_LastOutcome", none)
         Case "set"
             SetCell words
+        Case "formula"
+            SetFormula words
         Case "inputs"
             DumpInputs words(1)
         Case "cells"

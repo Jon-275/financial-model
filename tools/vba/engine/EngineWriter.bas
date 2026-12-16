@@ -12,15 +12,26 @@ Option Explicit
 '   3. It writes the ledgers, one assignment per range.
 '   4. It writes the new context last, and requires the status formula to show current.
 '   5. If any step from 2 to 4 fails, it restores the prior values and then the prior
-'      context. If the restore fails too, the context stays cleared.
-' A path view writes its one ledger the same way and has no stored context.
+'      context, and reads them back: the results count as restored only when every cell
+'      holds what it held. A cell that was blank is cleared, because a host may ignore
+'      an empty value in an assignment. If the restore fails, the context is cleared
+'      again, and the message says so; a clear that fails is reported as such.
+' A path view writes its one ledger the same way and has no stored context, so a path
+' view that can be neither written nor restored is reported as a path ledger to view again.
 '
 ' Each sheet it writes is unprotected for the write and protected again on every exit,
 ' with the settings it had. The write is short and yields to nobody, so the sheets are
-' not protected in between. A host without the Protection object (LibreOffice, in CI)
-' gives no detailed settings; there the sheet is protected again without them.
+' not protected in between. When the detailed settings of a sheet cannot be read, the
+' sheet is protected again without them and the run's message says how many sheets that
+' was: never silently. LibreOffice (in CI) has no Protection object, so every run there
+' carries that note; in Excel it means the read failed.
 
 Private Const SHEET_LIMIT As Long = 12
+' How a failed write was left: the prior values and context are back, or the stored
+' context is empty, or even the clear failed.
+Private Const PRIOR_RESTORED As Long = 1
+Private Const PRIOR_CLEARED As Long = 2
+Private Const PRIOR_LEFT As Long = 3
 
 Private mOpen As Boolean
 Private mRunKind As Long
@@ -247,14 +258,17 @@ Private Sub PrepareSheets()
     If HasContext() Then PrepareSheet SHEET_LIMIT, SheetOf(SHEET_LIMIT)
 End Sub
 
-' Give every opened sheet its protection back, last opened first. Returns what failed.
+' Give every opened sheet its protection back, last opened first. Returns what failed,
+' and how many sheets were protected again without their detailed settings.
 Private Function RestoreSheets() As String
     Dim k As Long
     Dim lost As Long
+    Dim plain As Long
     Dim target As Worksheet
     On Error Resume Next
     For k = SHEET_LIMIT To 1 Step -1
         If mPrepared(k) Then
+            If Not mDetailed(k) Then plain = plain + 1
             Set target = SheetOf(k)
             ApplyProtection k, target, mGuard(k, 3)
             If Err.Number <> 0 Then
@@ -266,46 +280,117 @@ Private Function RestoreSheets() As String
     Next k
     On Error GoTo 0
     If lost > 0 Then RestoreSheets = "The protection of " & CStr(lost) & " sheets could not be restored."
+    If plain > 0 Then
+        If lost > 0 Then RestoreSheets = RestoreSheets & " "
+        RestoreSheets = RestoreSheets & "The detailed protection settings of " & CStr(plain) & _
+            " sheets could not be read, so they were protected again without them."
+    End If
 End Function
 
-' Put the prior values back, then the prior context. If that fails the context stays
-' cleared, so the result cannot show as current. Returns True when all was restored.
-Private Function RestorePrior(ByVal faultStage As Long) As Boolean
+' True when two cell values are the same: both blank, or the same type and equal.
+Private Function SameCell(ByVal held As Variant, ByVal wanted As Variant) As Boolean
+    If IsError(held) Or IsError(wanted) Then
+        SameCell = (IsError(held) And IsError(wanted))
+    ElseIf VarType(held) <> VarType(wanted) Then
+        SameCell = False
+    ElseIf VarType(held) = vbString Then
+        SameCell = (StrComp(held, wanted, vbBinaryCompare) = 0)
+    Else
+        SameCell = (held = wanted)
+    End If
+End Function
+
+' Refuse unless every cell of one result range holds its prior value again.
+Private Sub RequirePrior(ByVal ledgerIndex As Long)
+    Dim held As Variant
+    Dim wanted As Variant
+    Dim r As Long
+    Dim c As Long
+    held = LedgerArea(ledgerIndex).Value2
+    wanted = mPrior(ledgerIndex)
+    For r = 1 To mRowTotal(ledgerIndex)
+        For c = 1 To mColumnTotal(ledgerIndex)
+            If Not SameCell(held(r, c), wanted(r, c)) Then
+                Refuse "The prior values of " & LedgerLabel(ledgerIndex) & " did not come back."
+            End If
+        Next c
+    Next r
+End Sub
+
+' Put the prior values back, then the prior context, and read them back. If any of that
+' fails the stored context is cleared again, so the result cannot show as current.
+' Returns how the write was left.
+Private Function RestorePrior(ByVal faultStage As Long) As Long
     Dim k As Long
     On Error GoTo CouldNot
     If faultStage = ENGINE_FAULT_RESTORE Then Refuse "Injected fault: the restore stopped."
     For k = mFirst To mLast
+        ' Cleared first: a cell that was blank must be blank again on every host.
+        LedgerArea(k).ClearContents
         LedgerArea(k).Value2 = mPrior(k)
     Next k
-    If HasContext() Then ContextArea().Value2 = mPriorContext
+    If HasContext() Then
+        ClearContext
+        If Not IsEmpty(mPriorContext) Then ContextArea().Value2 = mPriorContext
+    End If
     Application.Calculate
-    RestorePrior = True
+    For k = mFirst To mLast
+        RequirePrior k
+    Next k
+    If HasContext() Then
+        If Not SameCell(ContextArea().Value2, mPriorContext) Then Refuse "The prior stored context did not come back."
+    End If
+    RestorePrior = PRIOR_RESTORED
     Exit Function
 CouldNot:
     Resume Cleared
 Cleared:
+    RestorePrior = PRIOR_CLEARED
     On Error Resume Next
     ClearContext
+    If Err.Number <> 0 Then
+        RestorePrior = PRIOR_LEFT
+        Err.Clear
+    End If
     Application.Calculate
     On Error GoTo 0
-    RestorePrior = False
+End Function
+
+' What to tell the user after a write that failed, by how it was left. A path view has no
+' stored context, so nothing marks its ledger: the message says to view the path again.
+Private Function WriteFailureText(ByVal ended As Long, ByVal stored As Boolean) As String
+    If ended = PRIOR_RESTORED Then
+        WriteFailureText = "The results could not be written, and the prior results were restored."
+    ElseIf Not stored Then
+        WriteFailureText = "The path could not be written and the prior path could not be restored. " & _
+            "The path ledger may hold part of each. View the path again."
+    ElseIf ended = PRIOR_CLEARED Then
+        WriteFailureText = "The results could not be written and the prior results could not be restored. " & _
+            "The results are marked as not current."
+    Else
+        WriteFailureText = "The results could not be written, the prior results could not be restored, and the " & _
+            "results could not be marked as not current. Do not use them. Calculate again."
+    End If
 End Function
 
 ' Write the ledgers of the open write and mark them current. All or nothing: after a
 ' failure the prior results are back, or the result is marked not current. Returns a
-' note when the results are written but a sheet's protection could not be restored.
-Public Function EngineWriter_Commit(ByRef ledgers() As Variant, ByVal context As String, ByVal faultStage As Long, _
-                                    ByVal faultCount As Long) As String
+' note when the results are written but a sheet's protection could not be restored, or
+' was restored without its detailed settings. The run kind must be the one that was opened.
+Public Function EngineWriter_Commit(ByVal runKind As Long, ByRef ledgers() As Variant, ByVal context As String, _
+                                    ByVal faultStage As Long, ByVal faultCount As Long) As String
     Dim k As Long
     Dim written As Long
     Dim stops As Boolean
     Dim reason As String
-    Dim restored As Boolean
+    Dim ended As Long
+    Dim stored As Boolean
     Dim note As String
     Dim began As Boolean
     If Not mOpen Then Refuse "No write is open."
+    If runKind <> mRunKind Then Refuse "The open write belongs to another run, so nothing was changed."
     If Len(context) = 0 Then Refuse "A result needs the context it was calculated from."
-    stops = (faultStage = ENGINE_FAULT_WRITE Or faultStage = ENGINE_FAULT_RESTORE)
+    stops = (faultStage = ENGINE_FAULT_WRITE Or faultStage = ENGINE_FAULT_RESTORE Or faultStage = ENGINE_FAULT_ABANDON)
     For k = mFirst To mLast
         If Not IsArray(ledgers(k)) Then Refuse "A result of this run is missing, so nothing was changed."
     Next k
@@ -335,16 +420,16 @@ Failed:
     Resume Recover
 Recover:
     On Error GoTo 0
-    If began Then restored = RestorePrior(faultStage)
+    stored = HasContext()
+    If began And faultStage <> ENGINE_FAULT_ABANDON Then ended = RestorePrior(faultStage)
     note = RestoreSheets()
     EngineWriter_Close
     If Not began Then
         reason = "The sheets could not be opened for writing, so nothing was changed. " & reason
-    ElseIf restored Then
-        reason = "The results could not be written, and the prior results were restored. " & reason
+    ElseIf faultStage = ENGINE_FAULT_ABANDON Then
+        reason = "Injected fault: nothing was put back. " & reason
     Else
-        reason = "The results could not be written and the prior results could not be restored. " & _
-            "The results are marked as not current. " & reason
+        reason = WriteFailureText(ended, stored) & " " & reason
     End If
     If Len(note) > 0 Then reason = reason & " " & note
     Refuse reason

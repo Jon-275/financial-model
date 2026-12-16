@@ -11,6 +11,10 @@ Option Explicit
 ' the run before any handler exists: no started.txt appears, and the Python runner
 ' reports that as a failure at its start limit.
 '
+' A ledger line names its field by a 1-based index into an ordered list, so both sides
+' must hold the same list. The manifest carries the digest of the list its writer used.
+' This module holds the digests of its own two lists and refuses any other manifest.
+'
 ' Modes built so far:
 '   codec      read values.txt and write the same numbers to echo.txt;
 '   transform  a stub kernel: read values.txt and write to actual.txt each number, its
@@ -21,6 +25,11 @@ Option Explicit
 ' until then.
 
 Private Const PARITY_NOT_BUILT As Long = 20702
+Private Const PARITY_OTHER_FIELDS As Long = 20703
+' The next two lines are written by tests/parity_fields.py: run it and paste its output
+' here when a field list changes. A test fails while the lines differ.
+Private Const FIELDS_DIGEST As String = "53a355c675e94306a26b08668fd943f660b58cd3673ea5667e31f34dc2534444"
+Private Const STUB_FIELDS_DIGEST As String = "3008f8d9eae8e6e357571d3e629622282ed40b20f322d45d5a1d2c976d67b1aa"
 Private Const FIELD_ECHO As Long = 1
 Private Const FIELD_SQR As Long = 2
 Private Const FIELD_LOG As Long = 3
@@ -38,19 +47,31 @@ Private Sub WriteText(ByVal path As String, ByVal content As String)
     Close #f
 End Sub
 
-' The mode named in manifest.txt.
+' The mode named in manifest.txt. The manifest must carry the digest of the field list
+' this module holds for that mode: the stub list for codec and transform, the ledger
+' list for every other mode. A manifest with another digest, or with none, is refused.
 Private Function ReadMode(ByVal folderName As String) As String
     Dim f As Integer
     Dim textLine As String
     Dim found As String
+    Dim carried As String
+    Dim held As String
     f = FreeFile
     Open folderName & "/manifest.txt" For Input As #f
     Do While Not EOF(f)
         Line Input #f, textLine
         If Left(textLine, 5) = "mode " Then found = Mid(textLine, 6)
+        If Left(textLine, 14) = "fields_digest " Then carried = Mid(textLine, 15)
     Loop
     Close #f
     If found = "" Then Err.Raise PARITY_NOT_BUILT, "ParityHarness", "manifest.txt names no mode."
+    held = FIELDS_DIGEST
+    If found = "codec" Then held = STUB_FIELDS_DIGEST
+    If found = "transform" Then held = STUB_FIELDS_DIGEST
+    If carried <> held Then
+        Err.Raise PARITY_OTHER_FIELDS, "ParityHarness", "manifest.txt was written for another field list: " & _
+            "its digest is not the one this harness holds for mode " & found & "."
+    End If
     ReadMode = found
 End Function
 

@@ -8,18 +8,20 @@ Option Explicit
 '   zero is "0 0 0 0" and negative zero is "1 0 0 0";
 '   a normal number has 2^52 <= high * 2^26 + low < 2^53;
 '   a subnormal number has exponent -1074 and a smaller mantissa.
-' Infinity and NaN have no text and are refused. Any text that is not the one text of
-' a double is refused as well.
+' Infinity and NaN have no text and are refused. They are told by their exponent bits,
+' not by a comparison, so the refusal does not rest on how the host compares a NaN. Any
+' text that is not the one text of a double is refused as well.
 '
 ' No decimal text of a fractional number is printed or parsed here: only whole numbers
-' pass through CStr and CLng. Every constant is built from whole numbers of at most
-' eight digits.
+' pass through CStr and CLng. Every constant is a whole number that a Long holds, or is
+' built from such numbers.
 
 Private Const PARITY_REFUSED As Long = 20701
 Private Const MIN_EXPONENT As Long = -1074
 Private Const MAX_EXPONENT As Long = 971
 Private Const HIGH_LIMIT As Long = 134217728
 Private Const LOW_LIMIT As Long = 67108864
+Private Const EXPONENT_BITS As Long = 2146435072
 Private Const HEX_DIGITS As String = "0123456789ABCDEF"
 Private Const PLAIN_CHARACTERS As String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-~"
 
@@ -29,7 +31,6 @@ Private mTwo26 As Double
 Private mTwo52 As Double
 Private mTwo53 As Double
 Private mTwo79 As Double
-Private mLargest As Double
 Private mScratch As Integer
 Private mScratchPath As String
 
@@ -52,7 +53,6 @@ Private Sub Prepare()
         p = p / 2
         mPow2(k) = p
     Next k
-    mLargest = (mTwo53 - 1) * mPow2(MAX_EXPONENT)
     mReady = True
 End Sub
 
@@ -61,7 +61,7 @@ Private Sub Refuse(ByVal reason As String)
     Err.Raise PARITY_REFUSED, "ParityCodec", reason
 End Sub
 
-' Open the scratch file that tells zero from negative zero. Call once before encoding.
+' Open the scratch file that shows the bits of a number. Call once before encoding.
 Public Sub ParityCodec_Begin(ByVal folderName As String)
     Prepare
     If mScratch <> 0 Then Refuse "ParityCodec_Begin was called twice."
@@ -78,14 +78,17 @@ Public Sub ParityCodec_End()
     Kill mScratchPath
 End Sub
 
-' True when a zero carries the sign bit. Arithmetic cannot tell the two zeros apart
-' without producing infinity, so the eight bytes are written and the top four read back.
-Private Function ZeroIsNegative(ByVal x As Double) As Boolean
+' The top 32 bits of a double: its sign, its exponent and the top of its mantissa. The
+' eight bytes are written to the scratch file and the top four read back as a Long. A
+' negative result is a set sign bit, which is how zero is told from negative zero:
+' arithmetic cannot tell them apart without producing infinity. All eleven exponent
+' bits set is infinity or NaN.
+Private Function TopBits(ByVal x As Double) As Long
     Dim topHalf As Long
-    If mScratch = 0 Then Refuse "ParityCodec_Begin was not called before a zero was encoded."
+    If mScratch = 0 Then Refuse "ParityCodec_Begin was not called before a number was encoded."
     Put #mScratch, 1, x
     Get #mScratch, 5, topHalf
-    ZeroIsNegative = (topHalf < 0)
+    TopBits = topHalf
 End Function
 
 ' The double for four integers. Refuses anything but the one text of a double.
@@ -119,9 +122,12 @@ Public Function ParityCodec_Encode(ByVal x As Double) As String
     Dim a As Double
     Dim high As Double
     Dim low As Double
+    Dim topHalf As Long
     Prepare
+    topHalf = TopBits(x)
+    If (topHalf And EXPONENT_BITS) = EXPONENT_BITS Then Refuse "The exact transport does not carry infinity or NaN."
     If x = 0 Then
-        If ZeroIsNegative(x) Then
+        If topHalf < 0 Then
             ParityCodec_Encode = "1 0 0 0"
         Else
             ParityCodec_Encode = "0 0 0 0"
@@ -129,7 +135,6 @@ Public Function ParityCodec_Encode(ByVal x As Double) As String
         Exit Function
     End If
     a = Abs(x)
-    If Not (a <= mLargest) Then Refuse "The exact transport does not carry infinity or NaN."
     If x < 0 Then signBit = 1
     Do While a >= mTwo79
         a = a / mTwo26
@@ -182,6 +187,7 @@ Public Function ParityCodec_ReadValues(ByVal path As String, ByRef v() As Double
     If UBound(tokens) <> 1 Then Refuse "The values file does not start with a count."
     If tokens(0) <> "count" Then Refuse "The values file does not start with a count."
     n = ParityCodec_Whole(tokens(1))
+    If n < 0 Then Refuse "The values file has a negative count."
     If n > 0 Then ReDim v(1 To n)
     For k = 1 To n
         Line Input #f, textLine

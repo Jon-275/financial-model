@@ -9,9 +9,10 @@ Option Explicit
 ' as it was. No "running" status is written to a cell; progress goes to the status bar.
 ' Cancel is seen only between market paths, and never once the write has begun.
 '
-' Buttons call CalculatePlan, CalculateMarket, CancelCalculate and ViewPath. RunEngine is
-' the test seam: only EngineTest_Run may pass it a fault, and no code calls
-' EngineTest_Run (tools/vba_lint.py checks both).
+' Buttons call CalculatePlan, CalculateMarket, CancelCalculate and ViewPath. Each request
+' is claimed first: a request made while a run is in progress is refused as busy and
+' leaves the running request as it is. RunEngine is the test seam: only EngineTest_Run
+' may pass it a fault, and no code calls EngineTest_Run (tools/vba_lint.py checks both).
 
 Private mRunning As Boolean
 Private mCancelRequested As Boolean
@@ -31,24 +32,34 @@ Private Sub Refuse(ByVal reason As String)
     Err.Raise ENGINE_ERROR, "EngineRunner", reason
 End Sub
 
+' Take the run for one request. While a run is in progress the request is refused as busy,
+' and the request of the running calculation is left as it is.
+Private Function Claim(ByVal runKind As Long) As Boolean
+    If mRunning Then
+        mOutcome = ENGINE_OUTCOME_BUSY
+        mMessage = "A calculation is already running. Use Cancel to stop it."
+        Exit Function
+    End If
+    mRunning = True
+    mRequest = runKind
+    Claim = True
+End Function
+
 ' Calculate the base plan. The Calculate button runs this.
 Public Sub CalculatePlan()
-    mRequest = ENGINE_RUN_BASE
-    RunEngine 0, 0
+    If Claim(ENGINE_RUN_BASE) Then RunEngine 0, 0
     Announce
 End Sub
 
 ' Calculate the market batch for the current base plan.
 Public Sub CalculateMarket()
-    mRequest = ENGINE_RUN_MARKET
-    RunEngine 0, 0
+    If Claim(ENGINE_RUN_MARKET) Then RunEngine 0, 0
     Announce
 End Sub
 
 ' Show one market path of the current batch in the path ledger.
 Public Sub ViewPath()
-    mRequest = ENGINE_RUN_VIEW
-    RunEngine 0, 0
+    If Claim(ENGINE_RUN_VIEW) Then RunEngine 0, 0
     Announce
 End Sub
 
@@ -60,8 +71,7 @@ End Sub
 ' Test entry point: run with a fault at one stage, and show no dialog. The stage is a
 ' fault stage of EngineTypes, plus 100 for a market run or 200 for a path view.
 Public Sub EngineTest_Run(ByVal stage As Long, ByVal faultCount As Long)
-    mRequest = ENGINE_RUN_BASE + stage \ ENGINE_FAULT_RUN_STEP
-    RunEngine stage Mod ENGINE_FAULT_RUN_STEP, faultCount
+    If Claim(ENGINE_RUN_BASE + stage \ ENGINE_FAULT_RUN_STEP) Then RunEngine stage Mod ENGINE_FAULT_RUN_STEP, faultCount
 End Sub
 
 ' How the last run ended: the outcome, a bar, and the message for the user.
@@ -72,6 +82,13 @@ End Function
 ' Tell the user how the run ended, unless it finished with nothing to report.
 Private Sub Announce()
     If Len(mMessage) > 0 Then MsgBox mMessage, vbInformation, "Retirement Planner"
+End Sub
+
+' Test seam: a second request arrives while this run is in progress. It must be refused
+' as busy, and this run goes on as it was requested.
+Private Sub SecondRequest()
+    If Claim(ENGINE_RUN_VIEW) Then Refuse "Injected fault: a second request was not refused while a run was in progress."
+    If mOutcome <> ENGINE_OUTCOME_BUSY Then Refuse "Injected fault: a second request was not reported as busy."
 End Sub
 
 ' Stop the run when Cancel was requested.
@@ -170,6 +187,7 @@ Private Sub ComputeBase(ByRef ledgers() As Variant, ByVal faultStage As Long)
     Dim k As Long
     Dim grid() As Double
     If faultStage = ENGINE_FAULT_CANCEL Then CancelCalculate
+    If faultStage = ENGINE_FAULT_BUSY Then SecondRequest
     DoEvents
     CheckCancelled
     If faultStage = ENGINE_FAULT_COMPUTE Then Refuse "Injected fault: the base plan stopped."
@@ -206,6 +224,7 @@ Private Function ComputeMarket(ByRef ledgers() As Variant, ByVal faultStage As L
     ReDim batch(1 To capacity, 1 To ENGINE_PATH_FIELDS)
     For pathIndex = 1 To pathTotal
         If faultStage = ENGINE_FAULT_CANCEL And pathIndex = faultCount Then CancelCalculate
+        If faultStage = ENGINE_FAULT_BUSY And pathIndex = faultCount Then SecondRequest
         Application.StatusBar = "Market paths: " & CStr(pathIndex) & " of " & CStr(pathTotal) & ". Use Cancel to stop."
         DoEvents
         CheckCancelled
@@ -250,8 +269,9 @@ Private Sub ComputeView(ByRef ledgers() As Variant)
         EngineWriter_ColumnTotal(ENGINE_VIEW_LEDGER))
 End Sub
 
-' Run the request in mRequest. A fault stage other than zero comes only from the test
-' entry point. Sets the outcome and the message, and shows no dialog.
+' Run the request that Claim took. A fault stage other than zero comes only from the test
+' entry point. Sets the outcome and the message, shows no dialog, and always gives the
+' run back, so the next request can be claimed.
 Private Sub RunEngine(ByVal faultStage As Long, ByVal faultCount As Long)
     Dim ledgers(1 To 11) As Variant
     Dim context As String
@@ -259,12 +279,6 @@ Private Sub RunEngine(ByVal faultStage As Long, ByVal faultCount As Long)
     Dim review As Long
     Dim unrestored As Long
     Dim saved As Boolean
-    If mRunning Then
-        mOutcome = ENGINE_OUTCOME_BUSY
-        mMessage = "A calculation is already running. Use Cancel to stop it."
-        Exit Sub
-    End If
-    mRunning = True
     mCancelRequested = False
     mOutcome = ENGINE_OUTCOME_FAILED
     mMessage = ""
@@ -300,8 +314,12 @@ Private Sub RunEngine(ByVal faultStage As Long, ByVal faultCount As Long)
             "The prior market results are unchanged."
         GoTo CleanExit
     End If
+    ' The run set manual calculation, so the live context is recalculated before it is
+    ' compared: an input edited while the run yielded to Excel is seen here, before any
+    ' cell is written.
+    Application.Calculate
     If EngineSheetRead_LiveContext() <> context Then Refuse "The inputs changed during the run. Calculate again."
-    note = EngineWriter_Commit(ledgers, context, faultStage, faultCount)
+    note = EngineWriter_Commit(mRequest, ledgers, context, faultStage, faultCount)
     mOutcome = ENGINE_OUTCOME_DONE
     mMessage = note
     GoTo CleanExit

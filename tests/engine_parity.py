@@ -24,6 +24,13 @@ States of one run (``Outcome.status``), and the invariants each has a test for i
 4. Numbers are compared on their bits: ``-0.0`` against ``0.0`` is a difference, and so
    is one unit in the last place. No tolerance exists.
 5. A value on one side only is counted as missing or extra, never dropped.
+6. A comparison of no values is never exact and never passes.
+7. Every field gates the run, the host-math fields ``Stub!log`` and ``Stub!exp`` included:
+   Python and VBA run on the same host in the same job (parity rule 1). A field leaves
+   the gate only by a recorded decision that names it and its cause (parity rule 5), as
+   an entry in ``NOT_GATED_FIELDS``, which is empty. The report names and counts the
+   gated and the not-gated fields, and the exit code of the command follows the gate.
+8. When the run is interrupted, the process group it started is killed.
 
     python tests/engine_parity.py [--count N] [--report FILE]
 
@@ -53,13 +60,15 @@ from engine_fixture import (
     CellValue, Key, Manifest, bits, export_values, read_ledger, read_manifest, read_values, write_blocks, write_ledger,
     write_manifest,
 )
+from parity_fields import STUB_FIELDS
 
 SOFFICE = os.environ.get('SOFFICE_BIN') or which('soffice')
 REQUIRE_CALC = 'ENGINE_PARITY_REQUIRE_CALC'
 FOLDER_VARIABLE = 'ENGINE_PARITY_DIR'
 ENTRY = 'Standard.ParityHarness.Parity_Run'
-STUB_FIELDS: tuple[str, ...] = ('Stub!echo', 'Stub!sqr', 'Stub!log', 'Stub!exp', 'Stub!sum')
-HOST_MATH_FIELDS: tuple[str, ...] = ('Stub!log', 'Stub!exp')  # from the host's math library (parity rule 2)
+# Fields a difference in which does not fail the run. Empty: adding a name is a decision that
+# the design record must hold, with the field and the cause (parity rule 5).
+NOT_GATED_FIELDS: tuple[str, ...] = ()
 FIRST_DIFFERENCES = 20
 EXIT_GRACE = 10.0     # seconds the process may take to end after its done-file
 PROFILE_LIMIT = 120.0
@@ -94,8 +103,15 @@ class Difference:
 
 @dataclass
 class ParityReport:
-    """Counts of one comparison. ``exact`` is true only when nothing differs or is absent."""
+    """Counts of one comparison.
 
+    ``exact`` is true only when at least one value was compared and nothing differs or is
+    absent. ``passes`` is the gate: the same, except that a difference in a field named in
+    ``not_gated_fields`` does not fail it. ``fields`` is the ordered list compared against.
+    """
+
+    fields: tuple[str, ...] = ()
+    not_gated_fields: tuple[str, ...] = ()
     compared: int = 0
     differing: int = 0
     by_field: dict[str, int] = field(default_factory=dict)
@@ -108,13 +124,39 @@ class ParityReport:
     first_extra: list[str] = field(default_factory=list)
 
     @property
+    def complete(self) -> bool:
+        """True when at least one value was compared and every expected value is present exactly once."""
+        return self.compared > 0 and not (self.missing or self.extra or self.repeated)
+
+    @property
     def exact(self) -> bool:
-        """True when every expected value is present once and equal bit for bit."""
-        return not (self.differing or self.missing or self.extra or self.repeated)
+        """True when the comparison is complete and every value is equal bit for bit."""
+        return self.complete and not self.differing
+
+    @property
+    def gated_fields(self) -> tuple[str, ...]:
+        """The fields a difference in which fails the run: all but the not-gated ones."""
+        return tuple(name for name in self.fields if name not in self.not_gated_fields)
+
+    @property
+    def passes(self) -> bool:
+        """The gate: the comparison is complete and no gated field differs."""
+        return self.complete and not self.differing_in(self.gated_fields)
 
     def differing_in(self, fields: Sequence[str]) -> int:
         """How many values differ in the named fields."""
         return sum(self.by_field.get(name, 0) for name in fields)
+
+    def compared_in(self, fields: Sequence[str]) -> int:
+        """How many values were compared in the named fields."""
+        return sum(self.compared_by_field.get(name, 0) for name in fields)
+
+    def gate_line(self) -> str:
+        """One line that names and counts what gates the run and what does not."""
+        gated, free = self.gated_fields, self.not_gated_fields
+        return (f'gated: {self.differing_in(gated)} of {self.compared_in(gated)} values differ in {len(gated)} '
+                f'fields ({", ".join(gated) or "none"}); not gated: {self.differing_in(free)} of '
+                f'{self.compared_in(free)} values differ in {len(free)} fields ({", ".join(free) or "none"})')
 
     def summary(self) -> str:
         """One line with every count."""
@@ -122,8 +164,12 @@ class ParityReport:
                 f'{self.extra} extra, {self.repeated} repeated')
 
     def write(self, path: Path) -> None:
-        """Write the report as JSON."""
-        path.write_text(json.dumps({'exact': self.exact, **asdict(self)}, indent=2) + '\n', encoding='ascii')
+        """Write the report as JSON, with the gate and the counts and names on each side of it."""
+        gated, free = self.gated_fields, self.not_gated_fields
+        gate = {'passes': self.passes, 'gated_fields': list(gated), 'gated_compared': self.compared_in(gated),
+                'gated_differing': self.differing_in(gated), 'not_gated_compared': self.compared_in(free),
+                'not_gated_differing': self.differing_in(free)}
+        path.write_text(json.dumps({'exact': self.exact, **gate, **asdict(self)}, indent=2) + '\n', encoding='ascii')
 
 
 def soffice_version(soffice: str | None = SOFFICE) -> str:
@@ -181,25 +227,30 @@ def _launch(command: Sequence[str], env: Mapping[str, str], profile: Path, done:
     except OSError as error:
         return Outcome('missing', 0.0, f'soffice could not be started: {error}')
     seen = None
-    while True:
-        ended = process.poll() is not None
-        if seen is None and done is not None and done.exists():
-            seen = time.monotonic()
-        if ended:
-            break
-        now = time.monotonic()
-        if seen is not None and now - seen > EXIT_GRACE:
+    try:
+        while True:
+            ended = process.poll() is not None
+            if seen is None and done is not None and done.exists():
+                seen = time.monotonic()
+            if ended:
+                break
+            now = time.monotonic()
+            if seen is not None and now - seen > EXIT_GRACE:
+                _stop(process, profile)
+                break
+            if seen is None and started_file is not None and now - started > start_limit and not started_file.exists():
+                _stop(process, profile)
+                return Outcome('failed', now - started, f'The macro did not start within {start_limit:g} s: a '
+                               'compile error in a module, or a missing entry point. The process group was killed.')
+            if seen is None and now - started > limit:
+                held = _stop(process, profile)
+                return Outcome('timeout', now - started, f'No done-file after {limit:g} s. The process group was '
+                               f'killed, and {held} other processes holding the profile.')
+            time.sleep(0.02)
+    finally:
+        # An interrupt or any other error on the way out must not leave the process behind.
+        if process.poll() is None:
             _stop(process, profile)
-            break
-        if seen is None and started_file is not None and now - started > start_limit and not started_file.exists():
-            _stop(process, profile)
-            return Outcome('failed', now - started, f'The macro did not start within {start_limit:g} s: a compile '
-                           'error in a module, or a missing entry point. The process group was killed.')
-        if seen is None and now - started > limit:
-            held = _stop(process, profile)
-            return Outcome('timeout', now - started, f'No done-file after {limit:g} s. The process group was '
-                           f'killed, and {held} other processes holding the profile.')
-        time.sleep(0.02)
     seconds = (seen or time.monotonic()) - started
     if done is None:
         status = 'done' if process.returncode == 0 else 'failed'
@@ -293,9 +344,16 @@ def _name(key: Key, fields: Sequence[str]) -> str:
 
 
 def compare_values(expected: Mapping[Key, float], actual: Mapping[Key, float], fields: Sequence[str], *,
-                   repeated: int = 0) -> ParityReport:
-    """Compare two ledgers bit for bit, in the order of the expected ledger."""
-    report = ParityReport(repeated=repeated)
+                   repeated: int = 0, not_gated: Sequence[str] = NOT_GATED_FIELDS) -> ParityReport:
+    """Compare two ledgers bit for bit, in the order of the expected ledger.
+
+    ``not_gated`` names the fields whose differences are reported and do not fail the gate.
+    A name that is not in ``fields`` is refused.
+    """
+    unknown = sorted(set(not_gated) - set(fields))
+    if unknown:
+        raise ValueError(f'{len(unknown)} not-gated fields are not in the field list: {", ".join(unknown)}.')
+    report = ParityReport(fields=tuple(fields), not_gated_fields=tuple(not_gated), repeated=repeated)
     for key, want in expected.items():
         name = fields[key[3] - 1]
         if key not in actual:
@@ -319,11 +377,23 @@ def compare_values(expected: Mapping[Key, float], actual: Mapping[Key, float], f
     return report
 
 
-def compare(expected: Path, actual: Path, fields: Sequence[str]) -> ParityReport:
+def compare(expected: Path, actual: Path, fields: Sequence[str], *,
+            not_gated: Sequence[str] = NOT_GATED_FIELDS) -> ParityReport:
     """Compare two ledger files bit for bit. A key written twice in either file is counted."""
     want, repeated_expected = read_ledger(expected, fields)
     got, repeated_actual = read_ledger(actual, fields)
-    return compare_values(want, got, fields, repeated=len(repeated_expected) + len(repeated_actual))
+    return compare_values(want, got, fields, repeated=len(repeated_expected) + len(repeated_actual),
+                          not_gated=not_gated)
+
+
+def changed_values(sent: Sequence[float], back: Sequence[float]) -> int:
+    """How many numbers came back with other bits. A missing or extra number counts as changed."""
+    return sum(bits(one) != bits(other) for one, other in zip(sent, back)) + abs(len(sent) - len(back))
+
+
+def changed_lines(sent: Sequence[str], back: Sequence[str]) -> int:
+    """How many text lines came back changed. A missing or extra line counts as changed."""
+    return sum(one != other for one, other in zip(sent, back)) + abs(len(sent) - len(back))
 
 
 def sample_values(count: int = 2001, seed: int = 2026) -> list[float]:
@@ -400,7 +470,7 @@ def run_loader(profile: Path, folder: Path, blocks: Mapping[str, Sequence[Sequen
         return outcome, 0
     sent = (folder / 'inputs.txt').read_text(encoding='ascii').splitlines()
     back = (folder / 'inputs_echo.txt').read_text(encoding='ascii').splitlines()
-    return outcome, sum(one != other for one, other in zip(sent, back)) + abs(len(sent) - len(back))
+    return outcome, changed_lines(sent, back)
 
 
 def run_codec(profile: Path, folder: Path, values: Sequence[float], *, limit: float = RUN_LIMIT) -> tuple[Outcome, int]:
@@ -411,9 +481,7 @@ def run_codec(profile: Path, folder: Path, values: Sequence[float], *, limit: fl
                         started=folder / 'started.txt')
     if outcome.status != 'done':
         return outcome, 0
-    echoed = read_values(folder / 'echo.txt')
-    changed = sum(bits(sent) != bits(back) for sent, back in zip(values, echoed, strict=True))
-    return outcome, changed
+    return outcome, changed_values(values, read_values(folder / 'echo.txt'))
 
 
 def run_transform(profile: Path, folder: Path, values: Sequence[float], *, entry: str = ENTRY,
@@ -431,7 +499,11 @@ def run_transform(profile: Path, folder: Path, values: Sequence[float], *, entry
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
-    """Run the codec round trip and the stub kernel, print the timings and write the report."""
+    """Run the codec round trip and the stub kernel, print the timings and write the report.
+
+    The exit code is 0 only when the codec returned every number unchanged and the stub
+    kernel's report passes its gate; 2 for the full run, which is not built.
+    """
     parser = argparse.ArgumentParser(description=__doc__.split('\n', maxsplit=1)[0])
     parser.add_argument('--count', type=int, default=2001, help='how many doubles to send (default 2001)')
     parser.add_argument('--report', type=Path, default=None, help='where to write parity-report.json')
@@ -466,15 +538,14 @@ def main(arguments: Sequence[str] | None = None) -> int:
     print(f'codec: {len(values)} doubles read and written back in {codec.seconds:.2f} s, {changed} changed; '
           f'{per_thousand:.3f} s per 1,000 doubles')
     print(f'stub kernel: {outcome.seconds:.2f} s; {report.summary()}')
-    host = report.differing_in(HOST_MATH_FIELDS)
-    print(f'  of the differing values, {host} are in the host-math fields {", ".join(HOST_MATH_FIELDS)}')
+    print(f'  {report.gate_line()}')
     for name, count in sorted(report.by_field.items()):
         print(f'  {name}: {count} of {report.compared_by_field[name]} differ')
     for difference in report.first:
         print(f'  year {difference.year} {difference.field}: expected {difference.expected}, got {difference.actual}')
-    gated = report.differing - host + report.missing + report.extra + report.repeated + changed
-    print(f'{gated} differences gate this run; the {host} host-math differences are reported, not gated')
-    return 1 if gated else 0
+    passed = report.passes and changed == 0
+    print('The run passes its gate.' if passed else 'The run fails its gate.')
+    return 0 if passed else 1
 
 
 if __name__ == '__main__':

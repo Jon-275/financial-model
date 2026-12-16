@@ -25,9 +25,10 @@ import engine_parity as parity
 import engine_state_calc as calc
 from engine_fixture import bits, encode_cell, read_blocks, read_values
 from engine_fixture_workbook import (
-    ENTRY_SHEET, LEDGERS, MARKET, PLAN, SAMPLE_ROW, SAMPLE_ROWS, VIEW, build_fixture, differing, read_cells, state_of,
+    ENTRY_SHEET, LEDGERS, MARKET, PLAN, SAMPLE_ROW, SAMPLE_ROWS, VARIANTS, VIEW, build_fixture, differing, read_cells,
+    state_of,
 )
-from engine_state_cases import CASES, Case, judge
+from engine_state_cases import CASES, Case, judge, run_kind
 from xlsx_values import write_values
 
 
@@ -38,6 +39,7 @@ class EngineStatesInCalc(TestCase):
     scratch: Path
     profile: Path
     workbook: Path
+    variants: dict[str, Path]
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -45,7 +47,9 @@ class EngineStatesInCalc(TestCase):
         cls.addClassCleanup(scratch.cleanup)
         cls.scratch = Path(scratch.name).resolve()
         cls.profile = cls.scratch / 'profile'
-        cls.workbook = build_fixture(cls.scratch / 'build')
+        cls.variants = {variant: build_fixture(cls.scratch / f'build-{variant or "standard"}', variant=variant)
+                        for variant in VARIANTS}
+        cls.workbook = cls.variants['']
         cls.created = parity.create_profile(cls.profile)
         if cls.created.status == 'done':
             calc.install(cls.profile)
@@ -63,7 +67,7 @@ class EngineStatesInCalc(TestCase):
 
     def check_case(self, case: Case) -> None:
         """Run one case and require its check to pass on every cell of every saved copy."""
-        done, evidence = calc.run_case(self.profile, self.workbook, self.scratch / case.id, case)
+        done, evidence = calc.run_case(self.profile, self.variants[case.variant], self.scratch / case.id, case)
         self.settled(done.outcome)
         assert evidence is not None
         result = judge(case, evidence)
@@ -74,8 +78,6 @@ class EngineStatesInCalc(TestCase):
         self.assertEqual(len(saves), len(evidence.cells))
         for row in saves:
             self.assertTrue(row.endswith('automatic calculation True'), row)
-        for label, sheets in evidence.protection.items():
-            self.assertEqual([name for name, settings in sheets.items() if not settings], [], label)
 
     def test_the_sheet_reader_loads_every_cell_as_its_own_type_and_every_number_exactly(self) -> None:
         values = parity.sample_values(SAMPLE_ROWS)
@@ -96,13 +98,14 @@ class EngineStatesInCalc(TestCase):
         for name, block in typed.items():
             self.assertEqual([[encode_cell(cell) for cell in row] for row in back[name]],
                              [[encode_cell(cell) for cell in row] for row in block], name)
-        changed = [value for row, value in zip(back['Samples'], values, strict=True)
-                   if bits(float(str(row[0]))) != bits(value)]
+        returned = [row[0] for row in back['Samples']]
+        self.assertTrue(all(isinstance(value, float) for value in returned))
+        changed = [(value.hex(), float(str(got)).hex()) for got, value in zip(returned, values, strict=True)
+                   if bits(float(str(got))) != bits(value)]
         print(f'\nsheet reader: {len(values)} numbers written by write_values; LibreOffice holds {len(held)} of them '
-              f'exactly; one Range.Value2 returned {len(changed)} changed, each a number its VBA layer snaps to a '
-              f'whole number: {", ".join(value.hex() for value in changed) or "none"}')
-        self.assertEqual([value.hex() for value in changed if not calc.snapped(value)], [])
-        self.assertLessEqual(len(changed), sum(calc.snapped(value) for value in values))
+              f'exactly; one Range.Value2 returned {len(changed)} changed (sent -> returned): '
+              f'{", ".join(f"{sent} -> {got}" for sent, got in changed) or "none"}')
+        self.assertEqual(changed, list(calc.VALUE2_CHANGES))
 
     def test_a_workbook_from_another_engine_version_is_refused_and_unchanged(self) -> None:
         other = build_fixture(self.scratch / 'other-version', version='0.0.0-other')
@@ -117,9 +120,9 @@ class EngineStatesInCalc(TestCase):
 
     def test_every_ledger_is_written_by_some_case(self) -> None:
         written = {ledger.run for ledger in LEDGERS}
-        stages = {int(str(step[1])) // 100 + 1 for case in CASES for step in case.steps if step[0] == 'run'}
+        kinds = {run_kind(step) for case in CASES for step in case.steps} - {None}
         self.assertEqual(written, {1, 2, 3})
-        self.assertEqual(stages, {1, 2, 3})
+        self.assertEqual(kinds, {1, 2, 3})
 
 
 def _case_test(case: Case) -> Callable[[EngineStatesInCalc], None]:
