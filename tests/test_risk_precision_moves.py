@@ -94,6 +94,15 @@ class FileTests(TestCase):
             self.assertEqual((endings['amounts'], endings['machine']),
                              (2000, baseline.read(baseline.EXAMPLE)['market']['machine']), stage)
 
+    def test_a_stage_file_is_never_written_over(self) -> None:
+        """Measuring an earlier stage, or a stage whose file exists, is refused before the engine runs or a file opens."""
+        before = {path.name: moves.file_digest(path) for path in moves.FOLDER.iterdir()}
+        for stage, said in zip(moves.STAGES, (*(['Only the last stage'] * (len(moves.STAGES) - 1)), 'exists')):
+            with self.subTest(stage=stage), self.assertRaises(SystemExit) as refused:
+                moves.write(stage)
+            self.assertIn(said, str(refused.exception.code))
+        self.assertEqual({path.name: moves.file_digest(path) for path in moves.FOLDER.iterdir()}, before)
+
     def test_a_shift_of_one_double_is_seen(self) -> None:
         """One number moved by a single representable double changes the stage's figures and its counts."""
         stage, population = moves.STAGES[-1], moves.RECORDED[0]
@@ -119,6 +128,22 @@ class FileTests(TestCase):
         self.assertEqual(moves.compare(name, old, new, counts), {})
         self.assertEqual((counts.statuses_moved, counts.first_shortfall_ages_moved, len(counts.other_values_moved),
                           counts.defects()), (1, 1, 2, 4))
+
+    def test_a_moved_failing_trial_or_outcome_is_counted(self) -> None:
+        """An ending that starts or stops failing, or moves a displayed cent, moves the counts the test holds at zero."""
+        old = (moves.Ending('fixed', 1, None, 1000.0, 30, 2e6), moves.Ending('flexible', 1, 88, 0.0, 30, 2e6))
+        same = moves.endings_counted(old, old)
+        self.assertEqual((same['failing_trials_moved'], same['first_shortfall_ages_moved'], same['outcome_digest_moved'],
+                          same['moved']), (0, 0, False, 0))
+        fails = moves.endings_counted(old, (moves.Ending('fixed', 1, 90, 1000.0, 30, 2e6), old[1]))
+        self.assertEqual((fails['failing_trials_moved'], fails['first_shortfall_ages_moved'],
+                          fails['outcome_digest_moved']), (1, 1, True))
+        later = moves.endings_counted(old, (old[0], moves.Ending('flexible', 1, 89, 0.0, 30, 2e6)))
+        self.assertEqual((later['failing_trials_moved'], later['first_shortfall_ages_moved'],
+                          later['outcome_digest_moved']), (0, 1, True))
+        cent = moves.endings_counted(old, (moves.Ending('fixed', 1, None, 1000.01, 30, 2e6), old[1]))
+        self.assertEqual((cent['outcome_digest_moved'], cent['moves_outside_the_bound'], cent['cent_flips']['count']),
+                         (True, 1, 1))
 
     def test_ordinals_number_the_doubles_in_order(self) -> None:
         """Neighbouring doubles are one apart, zero and minus zero are distinct, and every ordinal reads back."""

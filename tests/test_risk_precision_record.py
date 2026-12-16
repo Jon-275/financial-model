@@ -72,6 +72,22 @@ class RecorderTests(TestCase):
         self.assertIsInstance(status, str)
         self.assertEqual(present, sorted(present))
 
+    def test_writing_in_this_checkout_is_refused_and_changes_nothing(self) -> None:
+        """``write`` asks ``refusal`` first: here the folder holds the record, so it stops before any file is opened."""
+        def contents() -> dict[str, str]:
+            """Hash every file of the record's folder."""
+            return {path.relative_to(record.GOLDEN).as_posix(): record.digest(path)
+                    for path in sorted(record.GOLDEN.rglob('*')) if path.is_file()}
+
+        before = contents()
+        try:
+            with self.assertRaises(SystemExit) as refused:
+                record.write()
+        except CalledProcessError:  # A shallow clone does not hold the named commit.
+            self.skipTest('1 check skipped: the named engine commit is not in this clone, so its tree cannot be read')
+        self.assertRegex(str(refused.exception.code), 'never written over|not clean|tools folder')
+        self.assertEqual(contents(), before)
+
 
 class RecordTests(TestCase):
     """The record is the named engine's, and the v1.7.0 records and the movement sections add up to it."""
