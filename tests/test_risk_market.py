@@ -35,7 +35,7 @@ from risk_engine.market import PathSpec, base_returns, path_model, path_specs, p
 from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.native_paths import NativeReturnModel
 from risk_engine.paths import Guardrail, RiskInputs
-from risk_engine.plan_inputs import Conventions, PlanInputs, RiskSettings, load_plan_inputs
+from risk_engine.plan_inputs import Conventions, PlanInputs, RiskSettings
 from risk_engine.scenario import Scenario, load_state_runtime_scenario
 from xlsx_read import Workbook
 
