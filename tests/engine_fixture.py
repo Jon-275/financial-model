@@ -20,6 +20,30 @@ Invariants (each has a test in ``tests/test_engine_fixture.py``):
 2. ``encode(decode(t)) == t`` for every text the decoder accepts; any other text is refused.
 3. A fixture folder is never inside the repository.
 4. A manifest names its field list by digest; a reader with another list refuses it.
+
+The facts fixture (mode ``facts``) is one folder a household under the fixture folder:
+
+- ``inputs.txt``          the eight input blocks, in load order: ``Plan``, ``Law``, ``Mix``,
+                          ``OneOffs``, ``Rules``, ``Market``, ``View``, ``Samples``;
+- ``identity.txt``        what only Python needs to give the same ``PlanInputs`` back: the
+                          input digest and the state policy. The VBA engine never reads it;
+- ``expected_facts.txt``  every value the VBA facts must equal, as ledger lines
+                          ``path 0 year field`` and the number: path 0 is the entered
+                          inflation rate and path 1 the rates in ``Samples``; the year is the
+                          calendar year, or 0 for a value of the whole plan.
+
+``households.txt`` lists the folders in order and ``manifest.txt`` holds the counts.
+Invariants of the facts fixture (each has a test in ``tests/test_engine_facts_export.py``):
+
+5. The blocks give the same ``PlanInputs`` back, and the facts computed from the reloaded
+   blocks equal the facts computed from the inputs bit for bit.
+6. A number is a double in a block: a whole number entered as ``62`` comes back as ``62.0``.
+7. An absent ``Inputs`` row and a row that holds ``None`` are both a blank cell. Only the
+   four entry rows of the dated Medicare return history may hold ``None``, and the rule
+   ``dated_history`` says whether those rows exist: that is the one thing the facts read
+   from the presence of a blank row.
+8. Every fact is exported under one name with one kind, and the export can be read back
+   into the same facts: text as a code, a flag as 0 or 1, a tuple as one value a part.
 """
 
 from __future__ import annotations
@@ -29,9 +53,17 @@ import struct
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, unquote
 
-from parity_fields import FIELDS, RESULT_FIELDS, SHEETS, fields_digest
+from parity_fields import FACT_FIELDS, FIELDS, RESULT_FIELDS, SHEETS, fields_digest
+from risk_engine import fact_fields
+
+if TYPE_CHECKING:
+    from risk_engine.facts import PlanFacts, YearFacts
+    from risk_engine.plan_inputs import PlanInputs
+    from risk_engine.tax import TaxTables
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = 1
@@ -40,7 +72,7 @@ LOW_LIMIT = 1 << 26
 NORMAL = 1 << 52
 MIN_EXPONENT = -1074
 MAX_EXPONENT = 971
-MODES = ('codec', 'transform', 'loader', 'base', 'audit', 'paths', 'full')
+MODES = ('codec', 'transform', 'loader', 'facts', 'base', 'audit', 'paths', 'full')
 
 Key = tuple[int, int, int, int]            # trial, policy, year, 1-based field index
 CellValue = float | int | str | bool | None
@@ -335,3 +367,504 @@ def export_fixture(workbook: Path, out: Path, *, trials: Sequence[int]) -> Manif
     write_manifest(out, manifest)
     write_ledger(out / 'expected_base.txt', rows)
     return manifest
+
+
+# --- The facts fixture: input blocks, the expected facts and the loader that reads the blocks back. ---
+
+Block = list[list[CellValue]]
+LAW_COLUMNS = 'ABCDEFGH'
+HISTORY_ENTRY_ROWS = (138, 139, 140, 141)   # irmaa_history.HISTORY_ENTRY_ROWS; a test holds the two equal
+ENTERED_PATH, VARYING_PATH = 0, 1
+# The varying price path: each plan year's rate is the entered rate plus the next shift, in turn.
+# Two shifts are zero, so the path also has years at the entered rate.
+PATH_SHIFTS = (0.011, -0.007, 0.0, 0.019, -0.013, 0.004, 0.0, -0.002)
+WHOLE_LIMIT = float(1 << 53)
+OLDER_PLANS_ROUTE = 'facts.scenario_inputs over the frozen older-layout record'
+
+
+def _text(value: object, place: str) -> str:
+    """A text the transport carries: ASCII, or the fixture is refused."""
+    if not isinstance(value, str) or not value.isascii():
+        raise TransportError(f'{place} must be ASCII text, not {value!r}.')
+    return value
+
+
+def _double(value: object, place: str) -> float:
+    """A finite number as a double; text, a logical value, a blank, infinity and NaN are refused."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise TransportError(f'{place} must be a finite number, not {value!r}.')
+    if isinstance(value, int) and abs(value) > WHOLE_LIMIT:
+        raise TransportError(f'{place} is a whole number a double does not hold exactly: {value!r}.')
+    return float(value)
+
+
+def _cell(value: object, place: str) -> CellValue:
+    """One input cell as the typed store holds it: a number as a double, a text or a logical value as itself."""
+    if value is None or isinstance(value, bool):
+        return value
+    return _text(value, place) if isinstance(value, str) else _double(value, place)
+
+
+def one_off_rows(entries: Iterable[tuple[int, float]]) -> Block:
+    """The ``OneOffs`` block: one ``year amount`` row an expense, by year; a year given twice is refused.
+
+    A block has at least one row, so no expense at all is one row of two blank cells.
+    """
+    rows: Block = []
+    seen: set[int] = set()
+    for year, amount in sorted(entries, key=lambda entry: entry[0]):
+        if type(year) is not int or year in seen:
+            raise ValueError(f'One-time expenses need one whole year each: {year!r} is given twice or is not a year.')
+        seen.add(year)
+        rows.append([float(year), _double(amount, f'The one-time expense of {year}')])
+    return rows or [[None, None]]
+
+
+def varying_path(inputs: PlanInputs) -> tuple[float, ...]:
+    """The fixture's varying price path of a plan: one inflation rate a plan year, not all alike."""
+    values = inputs.values
+    base, years = _double(values.get(14), 'Inputs row 14'), int(_double(values.get(53), 'Inputs row 53')) - int(
+        _double(values.get(8), 'Inputs row 8'))
+    rates = tuple(base + PATH_SHIFTS[step % len(PATH_SHIFTS)] for step in range(years))
+    if len(set(rates)) < 2 or min(rates) <= -1:
+        raise ValueError('The varying price path needs at least two plan years and rates above -100%.')
+    return rates
+
+
+def plan_blocks(inputs: PlanInputs, inflation: Sequence[float]) -> dict[str, Block]:
+    """The eight input blocks of a plan, in load order, for its entered inputs and one price path.
+
+    ``Plan`` is the ``Inputs`` rows 1 to 141, one cell a row; ``Law`` is the tax table's
+    numeric literals, rows 1 to 265 by columns A to H, with a formula cell and a label
+    blank (the labels travel in ``identity_blocks``). ``Mix``, ``Rules`` and
+    ``Market`` follow the layouts of the registry. ``View`` names the path ``Samples`` holds,
+    and ``Samples`` is that path's inflation rate for each plan year. A value the blocks
+    cannot give back is refused: a row or cell outside the block, a ``None`` anywhere but in
+    the four history entry rows, or history entry rows of which only some exist.
+    """
+    values, mix, risk = inputs.values, inputs.allocation, inputs.risk
+    outside = sorted(row for row in values if type(row) is not int or not 1 <= row <= fact_fields.PLAN_ROW_TOTAL)
+    blank = sorted(row for row, value in values.items() if value is None and row not in HISTORY_ENTRY_ROWS)
+    history = [row in values for row in HISTORY_ENTRY_ROWS]
+    if outside or blank or len(set(history)) != 1:
+        raise ValueError(f'The Plan block cannot hold these inputs: rows outside 1 to {fact_fields.PLAN_ROW_TOTAL} '
+                         f'{outside}, None outside the history entry rows {blank}, history entry rows present {history}.')
+    plan: Block = [[_cell(values.get(row), f'Inputs row {row}')] for row in range(1, fact_fields.PLAN_ROW_TOTAL + 1)]
+    places = {f'{column}{row}' for row in range(1, fact_fields.LAW_ROW_TOTAL + 1) for column in LAW_COLUMNS}
+    unplaced = sorted(set(inputs.law) - places) + sorted(place for place, value in inputs.law.items() if value in (None, ''))
+    if unplaced:
+        raise ValueError(f'The Law block cannot hold these cells: {", ".join(map(str, unplaced))}.')
+    if any(isinstance(value, bool) for value in inputs.law.values()):
+        raise ValueError('The Law block holds numbers; a logical value is not a law literal.')
+    law: Block = [[None if isinstance(inputs.law.get(f'{column}{row}'), (str, type(None)))
+                   else _double(inputs.law[f'{column}{row}'], f'Tax_Tables!{column}{row}') for column in LAW_COLUMNS]
+                  for row in range(1, fact_fields.LAW_ROW_TOTAL + 1)]
+    assets = len(mix.asset_names)
+    tables = (mix.means, mix.volatilities, mix.ordinary_yields, mix.qualified_yields, *mix.correlation, *mix.working,
+              *mix.retirement)
+    if assets < 1 or len(tables) != fact_fields.MIX_FIXED_ROWS - 1 + assets or any(len(row) != assets for row in tables):
+        raise ValueError('The Mix block needs one column an asset and four account rows in each phase.')
+    names: list[CellValue] = [_text(name, 'An asset name') for name in mix.asset_names]
+    numbers: Block = [[_double(value, 'An allocation value') for value in row] for row in tables]
+    market = [risk.stress_years, *risk.guardrail, risk.return_basis, risk.pairs, risk.seed, risk.volatility,
+              risk.vary_inflation, risk.inflation_sd, risk.persistence, risk.inflation_lower, risk.inflation_upper,
+              *risk.stress_returns]
+    rules = (inputs.conventions.real_wage_growth, inputs.conventions.benefit_floor, inputs.conventions.retained_basis,
+             history[0])
+    if type(risk.vary_inflation) is not bool or not all(type(rule) is bool for rule in rules) or not inflation:
+        raise ValueError('The rules and the inflation switch are logical values, and a price path has at least one year.')
+    return {
+        'Plan': plan, 'Law': law, 'Mix': [names, *numbers],
+        'OneOffs': one_off_rows(inputs.one_offs.items()),
+        'Rules': [[rule] for rule in rules],
+        'Market': [[_cell(value, 'A market setting')] for value in market],
+        'View': [[float(VARYING_PATH)]],
+        'Samples': [[_double(rate, 'An inflation rate')] for rate in inflation],
+    }
+
+
+def identity_blocks(inputs: PlanInputs) -> dict[str, Block]:
+    """What the blocks do not carry and only Python needs: the digest, the state policy and the law labels.
+
+    ``Identity`` is the input digest and the six fields of the state policy. ``LawText`` has
+    the shape of the ``Law`` block and holds the tax table's text literals, which no fact
+    reads and which need not be ASCII.
+    """
+    policy = inputs.state_policy
+    cells = (inputs.digest, policy.jurisdiction, policy.version, policy.published_income_year,
+             policy.published_sdi_year, policy.income_source, policy.sdi_source)
+    labels: Block = [[value if isinstance(value := inputs.law.get(f'{column}{row}'), str) else None
+                      for column in LAW_COLUMNS] for row in range(1, fact_fields.LAW_ROW_TOTAL + 1)]
+    return {'Identity': [[_cell(value, 'The plan identity')] for value in cells], 'LawText': labels}
+
+
+def _column(block: Block, name: str, rows: int | None = None) -> list[CellValue]:
+    """The cells of a block that is one column wide; another shape is refused."""
+    if any(len(row) != 1 for row in block) or (rows is not None and len(block) != rows):
+        raise TransportError(f'Block {name} must be one column' + (f' of {rows} rows.' if rows is not None else '.'))
+    return [row[0] for row in block]
+
+
+def _numbers(cells: Sequence[CellValue], place: str) -> tuple[float, ...]:
+    """Cells that must all hold numbers."""
+    return tuple(_double(cell, place) for cell in cells)
+
+
+def _whole_cell(cell: CellValue, place: str) -> int:
+    """A cell that must hold a whole number."""
+    number = _double(cell, place)
+    if not number.is_integer():
+        raise TransportError(f'{place} must be a whole number, not {number!r}.')
+    return int(number)
+
+
+def load_blocks(blocks: Mapping[str, Block],
+                identity: Mapping[str, Block] | None = None) -> tuple[PlanInputs, tuple[float, ...]]:
+    """Read the eight blocks back into plan inputs and the price path: the inverse of ``plan_blocks``.
+
+    Every number is a double. A blank ``Plan`` cell is an absent row, except that the four
+    history entry rows hold ``None`` when the rule ``dated_history`` is set. Without
+    ``identity`` the digest is empty and the state policy is one with no state income tax:
+    no fact and no federal policy value depends on either.
+    """
+    from risk_engine.plan_inputs import Conventions, PlanInputs, RiskSettings
+    from risk_engine.scenario import Allocation
+    from state_policy import FLORIDA_POLICY, StatePolicy
+
+    if tuple(blocks) != fact_fields.BLOCKS:
+        raise TransportError(f'The blocks must be {", ".join(fact_fields.BLOCKS)} in that order, not {", ".join(blocks)}.')
+    rules = _column(blocks['Rules'], 'Rules', fact_fields.RULE_TOTAL)
+    if not all(type(rule) is bool for rule in rules):
+        raise TransportError('Every rule is a logical value.')
+    real_wage_growth, benefit_floor, retained_basis, dated = (rule is True for rule in rules)
+    values: dict[int, CellValue] = {}
+    for row, cell in enumerate(_column(blocks['Plan'], 'Plan', fact_fields.PLAN_ROW_TOTAL), start=1):
+        if cell is not None or (dated and row in HISTORY_ENTRY_ROWS):
+            values[row] = cell
+    if not dated and any(row in values for row in HISTORY_ENTRY_ROWS):
+        raise TransportError('A plan without the dated return history holds a history entry row.')
+    table = blocks['Law']
+    if len(table) != fact_fields.LAW_ROW_TOTAL or any(len(row) != len(LAW_COLUMNS) for row in table):
+        raise TransportError(f'Block Law must be {fact_fields.LAW_ROW_TOTAL} rows by {len(LAW_COLUMNS)} columns.')
+    law: dict[str, CellValue] = {}
+    for labels in ((identity or {}).get('LawText', ()), table):
+        for number, row in enumerate(labels, start=1):
+            law.update({f'{column}{number}': cell for column, cell in zip(LAW_COLUMNS, row) if cell is not None})
+    if any(type(cell) is not float for row in table for cell in row if cell is not None):
+        raise TransportError('Block Law holds numbers and blanks only.')
+    mix = blocks['Mix']
+    assets = len(mix[0])
+    if len(mix) != fact_fields.MIX_FIXED_ROWS + assets:
+        raise TransportError('Block Mix must be 13 rows and one more for each asset.')
+    names = tuple(_text(cell, 'An asset name') for cell in mix[0])
+    means, volatilities, ordinary, qualified, *matrices = (_numbers(row, 'An allocation value') for row in mix[1:])
+    one_offs: dict[int, float] = {}
+    for year, amount in blocks['OneOffs']:
+        if year is None and amount is None and len(blocks['OneOffs']) == 1:
+            break
+        number = _whole_cell(year, 'A one-time expense year')
+        if one_offs and number <= max(one_offs):
+            raise TransportError('One-time expenses must be in year order with no year twice.')
+        one_offs[number] = _double(amount, 'A one-time expense')
+    market = _column(blocks['Market'], 'Market')
+    fixed = fact_fields.MARKET_FIXED_ROWS
+    if len(market) < fixed or type(market[8]) is not bool:
+        raise TransportError(f'Block Market must hold its {fixed} settings, the inflation switch as a logical value.')
+    settings = [_double(cell, 'A market setting') for place, cell in enumerate(market) if place != 8]
+    risk = RiskSettings(
+        _whole_cell(market[0], 'Stress years'), (settings[1], settings[2], settings[3]),
+        _whole_cell(market[4], 'Return basis'), tuple(settings[fixed - 1:]), _whole_cell(market[5], 'Pairs'),
+        _whole_cell(market[6], 'Seed'), settings[7], market[8] is True, settings[8], settings[9], settings[10],
+        settings[11])
+    if _column(blocks['View'], 'View', 1) != [float(VARYING_PATH)]:
+        raise TransportError('Block View must name path 1, the path the Samples block holds.')
+    inflation = _numbers(_column(blocks['Samples'], 'Samples'), 'An inflation rate')
+    digest, policy = '', FLORIDA_POLICY
+    if identity is not None:
+        text, jurisdiction, version, income_year, sdi_year, income_source, sdi_source = _column(
+            identity['Identity'], 'Identity', 7)
+        digest = _text(text, 'The input digest')
+        policy = StatePolicy(
+            _text(jurisdiction, 'The jurisdiction'), _text(version, 'The policy version'),
+            None if income_year is None else _whole_cell(income_year, 'The published income year'),
+            None if sdi_year is None else _whole_cell(sdi_year, 'The published year of the state charge'),
+            _text(income_source, 'The income source'), _text(sdi_source, 'The source of the state charge'))
+    allocation = Allocation(names, means, volatilities, ordinary, qualified, tuple(matrices[:assets]),
+                            tuple(matrices[assets:assets + 4]), tuple(matrices[assets + 4:]))
+    inputs = PlanInputs(MappingProxyType(values), MappingProxyType(one_offs), allocation, MappingProxyType(law), risk,
+                        policy, Conventions(real_wage_growth, benefit_floor, retained_basis), digest)
+    return inputs, inflation
+
+
+def fact_number(kind: str, codes: str, value: object, place: str) -> float:
+    """One fact as the double it travels as, by its registry kind; a value of another type is refused.
+
+    A ``number`` may be a whole number or a float in Python and is a double here. A ``whole``
+    must be an ``int``, a ``flag`` a ``bool`` and a ``code`` a text of its code table.
+    """
+    if kind == 'flag':
+        if type(value) is not bool:
+            raise TransportError(f'{place} is a flag and must be True or False, not {value!r}.')
+        return 1.0 if value else 0.0
+    if kind == 'code':
+        table = fact_fields.CODES[codes]
+        if not isinstance(value, str) or value not in table:
+            raise TransportError(f'{place} must be one of {", ".join(table)}, not {value!r}.')
+        return float(table[value])
+    if kind == 'whole' and type(value) is not int:
+        raise TransportError(f'{place} is a whole number and must be an int, not {value!r}.')
+    return _double(value, place)
+
+
+def fact_value(kind: str, codes: str, number: float, place: str) -> float | int | bool | str:
+    """The Python value of one exported fact: the inverse of ``fact_number``."""
+    if kind == 'number':
+        return number
+    if not number.is_integer() or bits(number) == bits(-0.0):
+        raise TransportError(f'{place} must be a whole value, not {number!r}.')
+    if kind == 'whole':
+        return int(number)
+    if kind == 'flag':
+        if number not in (0.0, 1.0):
+            raise TransportError(f'{place} is a flag and must be 0 or 1, not {number!r}.')
+        return number == 1.0
+    names = {code: text for text, code in fact_fields.CODES[codes].items()}
+    if int(number) not in names:
+        raise TransportError(f'{place} holds {number!r}, which is no code of {codes}.')
+    return names[int(number)]
+
+
+def group_values(group: str, record: object) -> list[float]:
+    """Every value of one facts record, in registry order: ``year``, ``opening`` or ``assumptions``.
+
+    A tuple gives one value a part. An optional tuple gives its present flag first; when it
+    is ``None`` the flag is 0 and each part is zero.
+    """
+    numbers: list[float] = []
+    for name, kind, _, parts, optional, codes in fact_fields.SPECS[group]:
+        held, place = getattr(record, name), f'{group}.{name}'
+        if not parts:
+            numbers.append(fact_number(kind, codes, held, place))
+            continue
+        if optional:
+            numbers.append(0.0 if held is None else 1.0)
+            held = (0.0,) * len(parts) if held is None else held
+        if not isinstance(held, tuple) or len(held) != len(parts):
+            raise TransportError(f'{place} must be a tuple of {len(parts)} parts, not {held!r}.')
+        numbers += [fact_number(kind, codes, part, place) for part in held]
+    return numbers
+
+
+def group_record(group: str, numbers: Sequence[float]) -> Any:
+    """The facts record for one group's exported values: the inverse of ``group_values``."""
+    from risk_engine import facts
+
+    owner = {'year': facts.YearFacts, 'opening': facts.OpeningFacts, 'assumptions': facts.Assumptions}[group]
+    if len(numbers) != len(fact_fields.VALUES[group]):
+        raise TransportError(f'Group {group} has {len(fact_fields.VALUES[group])} values, not {len(numbers)}.')
+    at, found = 0, {}
+    for name, kind, _, parts, optional, codes in fact_fields.SPECS[group]:
+        place = f'{group}.{name}'
+        if not parts:
+            found[name] = fact_value(kind, codes, numbers[at], place)
+            at += 1
+            continue
+        present = True
+        if optional:
+            present = fact_value('flag', '', numbers[at], place) is True
+            at += 1
+        held = tuple(fact_value(kind, codes, number, place) for number in numbers[at:at + len(parts)])
+        if not present and any(bits(float(part)) for part in held):
+            raise TransportError(f'{place} is absent, so each of its parts must be zero.')
+        found[name] = held if present else None
+        at += len(parts)
+    return owner(**found)
+
+
+def law_values(cells: Mapping[str, object]) -> list[float]:
+    """The 44 computed law cells of ``facts.law_cells``, in registry order."""
+    return [_double(cells.get(name), f'Tax_Tables!{name}') for name in fact_fields.VALUES['law']]
+
+
+def federal_policy(tables: TaxTables, year: YearFacts) -> list[float]:
+    """One year's federal policy values, in registry order: the one adapter over ``TaxTables.for_year``.
+
+    The year is priced exactly as ``AnnualModel`` prices it, from the year's own facts. Only
+    the federal amounts are read: the indexed and literal scalars, the count of senior
+    deductions, the floors of the ordinary and capital gains brackets, and the six premium
+    contribution bands. The state quote, and the rates and bases that follow from the
+    floors, belong to the quote unit (K-4).
+    """
+    quote_of = tables.for_year(year.year, year.dating_rate, year.tax_index, year.filing_status, year.age,
+                               year.spouse_age)
+    found: dict[str, object] = {'federal_deduction': quote_of.federal_deduction, 'loss_limit': quote_of.loss_limit,
+                                'senior_deduction_count': quote_of.senior_deduction_count}
+    for name in (spec[0] for spec in fact_fields.SPECS['policy'] if spec[0] not in found):
+        if name.endswith('_floor'):
+            found[name] = getattr(quote_of, f'_{name.removesuffix("_floor")}').floors
+        elif name.startswith('aca_band_'):
+            found[name] = quote_of._aca_bands[int(name.removeprefix('aca_band_')) - 1]
+        else:
+            found[name] = getattr(quote_of, f'_{name}')
+    numbers: list[float] = []
+    for name, kind, _, parts, _, codes in fact_fields.SPECS['policy']:
+        held = found[name] if parts else (found[name],)
+        if not isinstance(held, tuple) or len(held) != max(1, len(parts)):
+            raise TransportError(f'policy.{name} must have {max(1, len(parts))} values, not {held!r}.')
+        numbers += [fact_number(kind, codes, part, f'policy.{name}') for part in held]
+    return numbers
+
+
+def expected_facts(inputs: PlanInputs, inflation: Sequence[float]) -> dict[Key, float]:
+    """Every value the VBA facts of one plan must equal, by ledger key, for both price paths.
+
+    Path 0 is the entered inflation rate and path 1 is ``inflation``. Each year gives its
+    facts and its federal policy values under its calendar year; the opening facts, the
+    assumptions and the computed law cells are given once a path under year 0.
+    """
+    from risk_engine.facts import law_cells, plan_facts
+    from risk_engine.tax import TaxTables
+
+    cells = law_cells(inputs)
+    tables = TaxTables.from_cells(cells, state_policy=inputs.state_policy)
+    bases = fact_fields.BASES
+    rows: dict[Key, float] = {}
+    for path, rates in ((ENTERED_PATH, None), (VARYING_PATH, tuple(inflation))):
+        facts = plan_facts(inputs, rates)
+        for year in facts.years:
+            for group, numbers in (('year', group_values('year', year)), ('policy', federal_policy(tables, year))):
+                for place, number in enumerate(numbers, start=1):
+                    rows[(path, 0, year.year, bases[group] + place)] = number
+        whole = (('opening', group_values('opening', facts.opening)),
+                 ('assumptions', group_values('assumptions', facts.assumptions)), ('law', law_values(cells)))
+        for group, numbers in whole:
+            for place, number in enumerate(numbers, start=1):
+                rows[(path, 0, 0, bases[group] + place)] = number
+    return rows
+
+
+def facts_of(rows: Mapping[Key, float], path: int) -> PlanFacts:
+    """The plan facts one path of an expected or actual facts file holds: the inverse of the export."""
+    from risk_engine.facts import PlanFacts
+
+    bases, totals = fact_fields.BASES, {group: len(names) for group, names in fact_fields.VALUES.items()}
+
+    def group(name: str, year: int) -> list[float]:
+        """The values of one group under one year."""
+        return [rows[(path, 0, year, bases[name] + place)] for place in range(1, totals[name] + 1)]
+
+    years = sorted({key[2] for key in rows if key[0] == path and key[2] != 0})
+    return PlanFacts(group_record('assumptions', group('assumptions', 0)), group_record('opening', group('opening', 0)),
+                     tuple(group_record('year', group('year', year)) for year in years))
+
+
+def value_counts(inputs: PlanInputs, inflation: Sequence[float]) -> dict[str, int]:
+    """How many values one plan's expected facts hold, from the plan's length and the registry alone."""
+    years = len(inflation)
+    totals = {group: len(names) for group, names in fact_fields.VALUES.items()}
+    whole = totals['opening'] + totals['assumptions'] + totals['law']
+    return {'years': years, 'fact_values': 2 * (years * totals['year'] + whole),
+            'policy_values': 2 * years * totals['policy']}
+
+
+def export_facts_household(folder: Path, inputs: PlanInputs) -> dict[str, int]:
+    """Write one household's blocks, identity and expected facts; return its counts.
+
+    The count of expected values must equal the count the plan's length gives, so a value
+    dropped or added by the export is refused here.
+    """
+    inflation = varying_path(inputs)
+    blocks = plan_blocks(inputs, inflation)
+    rows = expected_facts(inputs, inflation)
+    counts = value_counts(inputs, inflation)
+    counts['values'] = counts['fact_values'] + counts['policy_values']
+    counts['cells'] = sum(len(row) for block in blocks.values() for row in block)
+    if len(rows) != counts['values']:
+        raise ValueError(f'{folder.name}: {len(rows)} expected values, but the plan length gives {counts["values"]}.')
+    write_blocks(folder / 'inputs.txt', blocks)
+    write_blocks(folder / 'identity.txt', identity_blocks(inputs))
+    write_ledger(folder / 'expected_facts.txt', rows)
+    return counts
+
+
+def export_facts(out: Path, households: Mapping[str, PlanInputs]) -> Manifest:
+    """Write the facts fixture of every household and its manifest; return the manifest.
+
+    The manifest counts the households, plan years, input cells, fact values, policy values
+    and all expected values. ``households.txt`` lists the household folders in order.
+    """
+    out = fixture_folder(out)
+    totals = {'households': 0, 'years': 0, 'cells': 0, 'fact_values': 0, 'policy_values': 0, 'values': 0}
+    for name, inputs in households.items():
+        if not name.isascii() or not name.replace('-', '').isalnum():
+            raise ValueError(f'A household folder is named with ASCII letters, digits and hyphens, not {name!r}.')
+        for key, count in export_facts_household(out / name, inputs).items():
+            totals[key] += count
+        totals['households'] += 1
+    (out / 'households.txt').write_text(''.join(f'{name}\n' for name in households), encoding='ascii')
+    manifest = Manifest('facts', fields_digest(FACT_FIELDS), totals)
+    write_manifest(out, manifest)
+    return manifest
+
+
+def load_household(folder: Path, *, identity: bool = True) -> tuple[PlanInputs, tuple[float, ...]]:
+    """Read one exported household back from its files: the plan inputs and the varying price path."""
+    return load_blocks(read_blocks(folder / 'inputs.txt'), read_blocks(folder / 'identity.txt') if identity else None)
+
+
+OTHER_LAW = 'constructed-other-rules'
+# Law literals the constructed household changes, by rule: (rows, columns, factor).
+OTHER_LAW_RULES: tuple[tuple[tuple[int, ...], str, float], ...] = (
+    ((*range(6, 13), *range(17, 20), *range(30, 39), *range(144, 151), *range(154, 157), *range(160, 169)), 'B', 0.75),
+    (tuple(range(89, 95)), 'CD', 1.25),
+    ((50, 52, 53, 74, 82, 83, 84, 137, 138, 190), 'B', 0.5),
+    (tuple(range(221, 227)), 'ABCD', 1.5),
+)
+OTHER_LAW_REMOVED = ('B254',)
+
+
+def other_law(inputs: PlanInputs) -> PlanInputs:
+    """A constructed plan: the given inputs under other law literals and the other wage convention.
+
+    Every recorded household uses the release's one tax table, so the computed law cells
+    and the literal federal rates would be the same number in every fixture. Here the
+    bracket rates are three quarters, the Medicare surcharges five quarters, ten federal
+    rates and the loss limit a half, and the premium contribution bands one and a half
+    times the release's; the direct Roth contribution table is absent, so the year's
+    phase-out is ``None``. Each factor is exact in binary. The numbers are fictional law.
+
+    Every recorded household also has the convention that pay grows at the entered rate
+    alone. Here pay also follows prices (``real_wage_growth``), as in the oldest layouts.
+    """
+    from dataclasses import replace
+
+    law = {place: value for place, value in inputs.law.items() if place not in OTHER_LAW_REMOVED}
+    for rows, columns, factor in OTHER_LAW_RULES:
+        for place in (f'{column}{row}' for row in rows for column in columns):
+            law[place] = _double(law[place], f'Tax_Tables!{place}') * factor
+    conventions = replace(inputs.conventions, real_wage_growth=True)
+    return replace(inputs, law=MappingProxyType(law), conventions=conventions, digest=OTHER_LAW)
+
+
+def fixture_households() -> dict[str, PlanInputs]:
+    """The households of the facts fixture by name: the frozen record's, the three older-layout plans, one constructed.
+
+    A recorded household is its entered inputs, read from the tracked workbook's formula
+    view with the record's overrides. An older-layout plan has no such workbook: it enters
+    through ``facts.scenario_inputs`` over its frozen record, as the engine admits it. The
+    last household is ``other_law`` over the published example.
+    """
+    import older_layout_baseline as older
+    import python_baseline as baseline
+    import saved_ledger
+    from risk_engine.facts import scenario_inputs
+    from risk_engine.plan_inputs import load_plan_inputs
+
+    found = {}
+    for household in baseline.households():
+        entered = baseline.read(household.name)['entered']['overrides']
+        found[household.name] = load_plan_inputs(baseline.WORKBOOK, overrides=entered)
+    for name in older.PLANS:
+        found[name] = scenario_inputs(saved_ledger.scenario(baseline.read(name, older.GOLDEN)))
+    found[OTHER_LAW] = other_law(found[baseline.EXAMPLE])
+    return found

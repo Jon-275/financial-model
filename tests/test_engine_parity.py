@@ -16,9 +16,12 @@ import re
 import signal
 import sys
 import time
+import warnings
+from collections.abc import Callable
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+from shutil import copyfile, copytree
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
@@ -26,7 +29,7 @@ from unittest.mock import patch
 import engine_parity as parity
 import parity_fields
 from vba_lint import undeclared_names
-from engine_fixture import Key, Manifest, bits, read_ledger, write_ledger, write_manifest, write_values
+from engine_fixture import Key, Manifest, bits, ledger_line, read_ledger, write_ledger, write_manifest, write_values
 
 STAND_IN = '''#!{python}
 """A stand-in for soffice: it acts as the FAKE_MODE variable says."""
@@ -649,6 +652,189 @@ class Report(TestCase):
             saved = json.loads((Path(scratch) / 'report.json').read_text())
         self.assertEqual(saved['first'], [{'trial': 7, 'policy': 1, 'year': 2031, 'field': 'Stub!c',
                                            'expected': '0x1.0000000000000p+0', 'actual': '0x1.8000000000000p+0'}])
+
+
+class Facts(TestCase):
+    """Invariants 10 to 13: the facts comparison against a stand-in for the VBA output, written by Python."""
+
+    exported: Path
+    total: int
+    names: tuple[str, ...]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        import python_baseline as baseline
+        from engine_fixture import export_facts
+        from risk_engine.plan_inputs import load_plan_inputs
+
+        scratch = TemporaryDirectory(prefix='engine-facts-')
+        cls.addClassCleanup(scratch.cleanup)
+        cls.exported = Path(scratch.name).resolve() / 'fixture'
+        cls.names = ('texas-example', 'x-tx-single-aca')
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', UserWarning)   # openpyxl names a print area it does not read
+            households = {name: load_plan_inputs(baseline.WORKBOOK, overrides=baseline.read(name)['entered']['overrides'])
+                          for name in cls.names}
+        cls.total = export_facts(cls.exported, households).counts['values']
+
+    def stand_in(self, change: Callable[[dict[Key, float]], dict[Key, float] | str] | None = None, *,
+                 household: str = 'x-tx-single-aca') -> Path:
+        """A copy of the fixture with the VBA output written by Python: the expected values, one household changed."""
+        scratch = TemporaryDirectory(prefix='engine-facts-run-')
+        self.addCleanup(scratch.cleanup)
+        folder = Path(scratch.name).resolve() / 'fixture'
+        copytree(self.exported, folder)
+        for name in self.names:
+            copyfile(folder / name / 'expected_facts.txt', folder / name / 'actual_facts.txt')
+        if change is not None:
+            rows, _ = read_ledger(folder / household / 'expected_facts.txt', parity_fields.FACT_FIELDS)
+            changed = change(dict(rows))
+            if isinstance(changed, str):
+                (folder / household / 'actual_facts.txt').write_text(changed, encoding='ascii')
+            else:
+                write_ledger(folder / household / 'actual_facts.txt', changed)
+        return folder
+
+    def key(self, rows: dict[Key, float], field: str, *, nonzero: bool = False) -> Key:
+        """The first key of a field on the varying path, optionally one that holds no zero."""
+        index = parity_fields.FACT_FIELDS.index(field) + 1
+        return next(key for key, value in rows.items() if key[3] == index and key[0] == 1 and (value or not nonzero))
+
+    def test_the_exact_output_passes_with_the_pinned_total(self) -> None:
+        self.assertEqual(self.total, 2 * (60 * 105 + 79) + 2 * (39 * 105 + 79))
+        report = parity.compare_facts(self.stand_in(), total=self.total)
+        self.assertTrue(report.passes, report.lines())
+        self.assertEqual(report.summary(), f'2 households, {self.total} of {self.total} values compared, 0 differing, '
+                         '0 missing, 0 extra, 0 repeated, 0 households without a file, 0 folders not listed')
+        self.assertEqual((list(report.households), report.lines()[1:]), (list(self.names), []))
+        # The same exact output does not pass against another pinned total: a fixture that lost values fails.
+        for other in (self.total + 1, self.total - 1, 0):
+            self.assertFalse(parity.compare_facts(self.stand_in(), total=other).passes)
+
+    def test_one_unit_in_the_last_place_fails_by_household_path_year_and_field(self) -> None:
+        def one_unit(rows: dict[Key, float]) -> dict[Key, float]:
+            key = self.key(rows, 'Year!medical_index', nonzero=True)
+            return {**rows, key: math.nextafter(rows[key], math.inf)}
+
+        report = parity.compare_facts(self.stand_in(one_unit), total=self.total)
+        self.assertFalse(report.passes)
+        self.assertEqual((report.count('compared'), report.count('differing')), (self.total, 1))
+        self.assertRegex(report.differences()[0], r'^x-tx-single-aca path 1 year 2027 Year!medical_index: expected '
+                         r'0x1\.[0-9a-f]+p\+0, got 0x1\.[0-9a-f]+p\+0$')
+        self.assertEqual(report.households['x-tx-single-aca'].by_field, {'Year!medical_index': 1})
+        self.assertTrue(report.households['texas-example'].exact)
+
+    def test_the_sign_of_a_zero_fails_by_field_and_year(self) -> None:
+        def negative_zero(rows: dict[Key, float]) -> dict[Key, float]:
+            key = next(key for key, value in rows.items() if key[3] == parity_fields.FACT_FIELDS.index('Year!wages') + 1
+                       and bits(value) == 0)
+            return {**rows, key: -0.0}
+
+        report = parity.compare_facts(self.stand_in(negative_zero), total=self.total)
+        self.assertFalse(report.passes)
+        self.assertEqual(report.differences(),
+                         ['x-tx-single-aca path 0 year 2027 Year!wages: expected 0x0.0p+0, got -0x0.0p+0'])
+
+    def test_a_missing_an_extra_and_a_repeated_value_each_fail_by_name(self) -> None:
+        def missing(rows: dict[Key, float]) -> dict[Key, float]:
+            del rows[self.key(rows, 'Policy!federal_deduction')]
+            return rows
+
+        def extra(rows: dict[Key, float]) -> dict[Key, float]:
+            key = self.key(rows, 'Opening!taxable')
+            return {**rows, (key[0], key[1], 1999, key[3]): rows[key]}
+
+        def repeated(rows: dict[Key, float]) -> str:
+            key = self.key(rows, 'Law!D6')
+            return ''.join(ledger_line(one, value) for one, value in rows.items()) + ledger_line(key, rows[key])
+
+        for change, counts, named in (
+                (missing, (self.total - 1, 0, 1, 0, 0), 'x-tx-single-aca missing: path 1 year 2027 Policy!federal_deduction'),
+                (extra, (self.total, 0, 0, 1, 0), 'x-tx-single-aca extra: path 1 year 1999 Opening!taxable'),
+                (repeated, (self.total, 0, 0, 0, 1), 'x-tx-single-aca repeated: path 1 year 0 Law!D6')):
+            with self.subTest(change.__name__):
+                report = parity.compare_facts(self.stand_in(change), total=self.total)
+                self.assertFalse(report.passes)
+                self.assertEqual(tuple(report.count(what) for what in ('compared', 'differing', 'missing', 'extra',
+                                                                       'repeated')), counts)
+                self.assertEqual(report.named, [named])
+                self.assertIn(named, report.lines())
+
+    def test_a_household_without_its_file_and_a_folder_that_is_not_listed_both_fail(self) -> None:
+        folder = self.stand_in()
+        (folder / 'texas-example' / 'actual_facts.txt').unlink()
+        report = parity.compare_facts(folder, total=self.total)
+        self.assertFalse(report.passes)
+        self.assertEqual((report.absent, report.count('missing')), (['texas-example'], 2 * (60 * 105 + 79)))
+        self.assertIn('texas-example: no actual_facts.txt', report.lines())
+        folder = self.stand_in()
+        (folder / 'another').mkdir()
+        copyfile(folder / 'texas-example' / 'actual_facts.txt', folder / 'another' / 'actual_facts.txt')
+        report = parity.compare_facts(folder, total=self.total)
+        self.assertEqual((report.passes, report.unlisted, report.count('differing')), (False, ['another'], 0))
+        # A household dropped from the list leaves fewer values than the pinned total, and its folder is not listed.
+        folder = self.stand_in()
+        (folder / 'households.txt').write_text('texas-example\n', encoding='ascii')
+        report = parity.compare_facts(folder, total=self.total)
+        self.assertEqual((report.passes, report.unlisted, report.count('compared')),
+                         (False, ['x-tx-single-aca'], 2 * (60 * 105 + 79)))
+
+    def test_a_fixture_for_another_field_list_or_mode_is_refused(self) -> None:
+        folder = self.stand_in()
+        manifest = (folder / 'manifest.txt').read_text(encoding='ascii')
+        (folder / 'manifest.txt').write_text(manifest.replace('mode facts', 'mode loader'), encoding='ascii')
+        with self.assertRaisesRegex(ValueError, 'for mode loader, not facts'):
+            parity.compare_facts(folder, total=self.total)
+        digest = parity_fields.fields_digest(parity_fields.FACT_FIELDS)
+        (folder / 'manifest.txt').write_text(manifest.replace(digest, parity_fields.fields_digest(parity_fields.FIELDS)),
+                                             encoding='ascii')
+        with self.assertRaisesRegex(ValueError, 'another field list'):
+            parity.compare_facts(folder, total=self.total)
+        index = len(parity_fields.FACT_FIELDS) + 1
+        (folder / 'manifest.txt').write_text(manifest, encoding='ascii')
+        with (folder / 'texas-example' / 'actual_facts.txt').open('a', encoding='ascii') as stream:
+            stream.write(ledger_line((0, 0, 2027, index), 1.0))
+        with self.assertRaisesRegex(ValueError, f'field {index} is not in the list of {index - 1}'):
+            parity.compare_facts(folder, total=self.total)
+
+    def test_no_process_starts_until_the_facts_modules_are_listed(self) -> None:
+        self.assertEqual(parity.FACTS_MODULES, ('EnginePlan', 'EngineFacts', 'EnginePolicy', 'ParityFacts'))
+        self.assertEqual(parity.missing_facts_modules(), list(parity.FACTS_MODULES))
+        folder = self.stand_in()
+        with patch.object(parity, 'run_macro', side_effect=AssertionError('a process was started')):
+            outcome, report = parity.run_facts(folder / 'profile', folder, total=self.total)
+        self.assertEqual((outcome, report), (parity.Outcome(
+            'failed', 0.0, 'the facts modules are not written: EnginePlan, EngineFacts, EnginePolicy, ParityFacts'), None))
+        self.assertEqual(parity.settle(outcome, required=False)[0], 'fail')
+        # One module listed and three not: still no run. A module listed as not written yet does not count.
+        from vba_modules import HARNESS, VbaModule
+        listed = (*HARNESS, VbaModule('ParityFacts', Path('ParityFacts.bas'), 'harness', needs_engine=True),
+                  VbaModule('EnginePlan', Path('EnginePlan.bas'), 'harness', pending=True))
+        with patch('vba_modules.HARNESS', listed):
+            self.assertEqual(parity.missing_facts_modules(), ['EnginePlan', 'EngineFacts', 'EnginePolicy'])
+
+    def test_with_the_modules_listed_the_run_starts_the_facts_entry_and_compares_its_output(self) -> None:
+        folder = self.stand_in()
+        stale = folder / 'texas-example' / 'actual_facts.txt'
+        seen: list[tuple[str, bool]] = []
+
+        def host(profile: Path, entry: str, env: dict[str, str], *, done: Path, limit: float,
+                 started: Path) -> parity.Outcome:
+            """The stand-in host: it finds no output of an earlier run, then writes the exact one."""
+            seen.append((entry, stale.exists()))
+            self.assertEqual((env, done, started, limit), ({parity.FOLDER_VARIABLE: str(folder)}, folder / 'done.txt',
+                                                          folder / 'started.txt', parity.FACTS_LIMIT))
+            for name in self.names:
+                copyfile(folder / name / 'expected_facts.txt', folder / name / 'actual_facts.txt')
+            return parity.Outcome('done', 1.0)
+
+        with patch.object(parity, 'missing_facts_modules', return_value=[]), patch.object(parity, 'run_macro', host):
+            outcome, report = parity.run_facts(folder / 'profile', folder, total=self.total)
+            self.assertEqual(seen, [('Standard.ParityFacts.ParityFacts_Run', False)])
+            self.assertTrue(outcome.status == 'done' and report is not None and report.passes)
+            with patch.object(parity, 'run_macro', return_value=parity.Outcome('timeout', 300.0, 'no done-file')):
+                self.assertEqual(parity.run_facts(folder / 'profile', folder, total=self.total),
+                                 (parity.Outcome('timeout', 300.0, 'no done-file'), None))
 
 
 class Command(TestCase):

@@ -369,33 +369,39 @@ cases run in headless LibreOffice on every pull request and in Excel for Mac whe
 | --- | --- | --- |
 | `test_vba_lint` | Each rule passes its good snippet and fails its bad one. A comment cannot suppress a finding. The old runner is excluded and its findings are counted by rule. A name that no installed module declares is found. The modules that exist are clean. | Python |
 | `test_engine_packaging` | The default package is the runner alone, with the same text. The engine set is added only when the caller asks. A module that breaks a port rule, repeats a public name, splits a casing or is not in the list is refused, and so is a new finding in the old runner. Every listed module has a file. | Python |
-| `test_engine_fixture` | Every sample double round-trips through the four integers bit for bit, negative zero included. Infinity and NaN are refused and counted. A stale field list is refused. Fixture files are refused inside the repository. | Python |
-| `test_engine_parity` | With a stand-in process (32 tests): the time limits, the fail-not-skip rule, the difference report, that the harness holds the digests of today's field lists, and that every name a harness module uses is declared in the modules installed with it, with and without the engine. In Calc (11 tests): 10,000 doubles unchanged; the stub equal to Python on 7,260 values; a wrong stub caught to the last bit; a manifest for another field list refused by the VBA side; infinity and NaN refused; a negative count, a run-time error, an unbuilt mode, the loader mode without the engine, a compile error and an endless loop each reported, with no process left. | Python; Calc for 11 |
+| `test_engine_fixture` | Every sample double round-trips through the four integers bit for bit, negative zero included. Infinity and NaN are refused and counted. A stale field list is refused. Fixture files are refused inside the repository. The eight input blocks of the facts fixture keep their order and sizes and give the same plan inputs back bit for bit, negative zero and the extreme magnitudes included; an absent row and a `None` row are both blank and only the `dated_history` rule tells them apart; one-time expenses are sorted and a year given twice is refused; each kind of fact (number, whole number, flag, code, tuple, optional tuple) round-trips and refuses a value of another type. | Python |
+| `test_engine_parity` | With a stand-in process (40 tests): the time limits, the fail-not-skip rule, the difference report, that the harness holds the digests of today's three field lists, the `facts` comparison against Python's own output (exact passes against the pinned total; one unit in the last place, the sign of a zero, and a missing, extra or repeated value each fail by household, path, year and field; no process starts until the facts modules are listed), and that every name a harness module uses is declared in the modules installed with it, with and without the engine. In Calc (11 tests): 10,000 doubles unchanged; the stub equal to Python on 7,260 values; a wrong stub caught to the last bit; a manifest for another field list refused by the VBA side; infinity and NaN refused; a negative count, a run-time error, an unbuilt mode, the loader mode without the engine, a compile error and an endless loop each reported, with no process left. | Python; Calc for 11 |
 | `test_engine_skeleton` | Only the Writer changes a sheet or names the stored contexts. The write clears the stored context first and stores the new one last. A fault reaches the run only from the test entry. The kernel is marked as a stub. The product workbook holds no engine module. Each kind of cell the sheet reader loads has its own branch and marker in the context formula. The checker of the state cases fails for each wrong outcome, message, protection, status, banner, context, cell, input kind, context segment and report total, for a cell or a protection setting changed in any copy of any case, and for a copy that no check compares whole (34 tests). | Python |
 | `test_engine_state_mac` | The Mac driver sends each case's steps in order and closes the workbook on every exit. A receipt verifies only for this commit, these sources and every case passed. Excel is not started (15 tests). | Python |
 | `test_engine_state_calc` | The 18 run-state cases on the fixture workbook. The sheet reader loads each cell as its own type. A cell of every kind shows the context marker of the kind the reader loads. A workbook from another engine version is refused. Every ledger is written by some case (22 tests). | Calc |
 | `test_engine_status_formulas` | The `none`, `current` and `stale` status formulas, and the market batch following the base. What a LibreOffice save does to exact numbers (3 tests). | Calc |
+| `test_engine_facts_export` | The registry `contracts/engine_facts.json` lists every field of the engine's facts in order with its kind, and the two generated files of constants are fresh. The facts fixture: its households and every count, computed by the exporter and pinned; every household reloaded from its files gives the same inputs and recomputes the same facts bit for bit; every exported field varies or is named as constant with its reason; each federal policy value is read from the year's quote; the lines and branch arms of `facts.py` and `plan_inputs.py` that no household runs are named by rule. The `facts` mode in Calc is an expected failure until the facts modules are written (2 tests in Calc, 1 of them an expected failure; 3 tests that need no Calc). | Python; Calc for 2 |
 | `test_engine_kernel_parity` | Every input block passes the typed store unchanged. A cell read as another type is an error. The four kernel modes fail only because the kernel is not built (9 tests in Calc, 4 of them expected failures). The assertions of the four red tests pass only for the right files (6 tests that need no Calc). | Calc for 9 |
 
 ```sh
 python3 tools/vba_lint.py
 PYTHONPATH=tools:tests python3 -m unittest test_vba_lint test_engine_packaging test_engine_fixture test_engine_parity test_engine_skeleton test_engine_state_mac
+PYTHONPATH=tools:tests python3 -m unittest test_engine_facts_export
 ENGINE_PARITY_REQUIRE_CALC=1 PYTHONPATH=tools:tests python3 -m unittest test_engine_parity test_engine_state_calc test_engine_status_formulas test_engine_kernel_parity
 PYTHONPATH=tools:tests python3 tests/engine_parity.py --count 100000
+python3 tools/engine_fields.py --check
 python3 tests/parity_fields.py
 ```
 
-The first two lines need no LibreOffice, and the `structure_and_reports` job runs them: 155 tests.
+The first two lines need no LibreOffice, and the `structure_and_reports` job runs them: 172 tests. The third line needs LibreOffice for 2 of its 19 tests and is in no CI job yet.
 Without `soffice` the 11 Calc tests of `test_engine_parity` are skipped and each skip names its
 reason. One test of `test_engine_fixture` is also skipped on a file system that tells casings apart,
-such as the CI runner's. The third line is a step of `published_workbook_calc`: 83 tests, 4 of them
+such as the CI runner's. The fourth line is a step of `published_workbook_calc`: 91 tests, 4 of them
 expected failures. `ENGINE_PARITY_REQUIRE_CALC=1` makes a missing `soffice` or a timeout a failure.
-It took about 70 seconds on a Mac. The fourth line prints the timings and the comparison for a larger
+It took about 70 seconds on a Mac. The fifth line prints the timings and the comparison for a larger
 sample. Run one LibreOffice process at a time.
 
 The VBA harness holds a digest of each ordered field list and refuses a manifest that carries
-another. After a change to `tests/parity_fields.py`, the last line prints the two constant lines
-to paste into `tools/vba/harness/ParityHarness.bas`. `test_engine_parity` fails until they match.
+another. After a change to `tests/parity_fields.py` or to the facts registry, the last line prints the three
+constant lines, and `python3 tests/parity_fields.py --write` puts them into
+`tools/vba/harness/ParityHarness.bas`. `test_engine_parity` fails until they match. After a change to
+`contracts/engine_facts.json`, `python3 tools/engine_fields.py` writes `tools/risk_engine/fact_fields.py`
+and `tools/vba/engine/EngineFactFields.bas`; the line before the last fails while either is stale.
 
 ### The run-state cases and their invariants
 
