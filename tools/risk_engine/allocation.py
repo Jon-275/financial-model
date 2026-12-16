@@ -15,12 +15,16 @@ from itertools import accumulate
 from math import ulp
 from typing import TYPE_CHECKING
 
-from .schedule import Local, Schedule, Trace
+from .schedule import Local, Schedule, Trace, lookup, max2, min2, sub
 
 if TYPE_CHECKING:
     from .funding import FundingInputs
 
 EXHAUSTION_KINDS = ('brokerage', 'traditional', 'roth', 'roth_layer', 'capacity')
+ACCOUNT_RULES = ('Brokerage draw', 'Traditional draw', 'Roth draw')
+# The conversion is capped by what is left of the opening balance, by the request and,
+# in the second withdrawal order, by the unused headroom.
+CONVERSION_RULES = ('Conversion balance cap', 'Conversion request cap', 'Conversion headroom cap')
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,24 +137,49 @@ def schedules(a: AllocationFacts) -> tuple[Schedule, Schedule, Schedule]:
     """
     _checked(a)
     brokerage = Schedule(
-        'Brokerage draw', 'draw', (a.broker_low, a.broker_high),
+        ACCOUNT_RULES[0], 'draw', (a.broker_low, a.broker_high),
         ((0.0, 0.0), (-a.broker_low, 1.0), (a.taxable, 0.0)), ('right', 'right'))
     # The released split holds the traditional draw at ``broker_low`` up to and including
     # ``broker_high``; when no later traditional segment exists the balance owns that knot.
     waits = 'left' if a.broker_high < a.traditional_high else 'right'
     traditional = Schedule(
-        'Traditional draw', 'draw', (a.mandatory, a.broker_low, a.broker_high, a.traditional_high),
+        ACCOUNT_RULES[1], 'draw', (a.mandatory, a.broker_low, a.broker_high, a.traditional_high),
         ((a.mandatory, 0.0), (0.0, 1.0), (a.broker_low, 0.0), (-a.taxable, 1.0), (a.traditional, 0.0)),
         ('right', 'right', waits, 'right'))
     roth = Schedule(
-        'Roth draw', 'draw', (a.traditional_high, a.capacity),
+        ACCOUNT_RULES[2], 'draw', (a.traditional_high, a.capacity),
         ((0.0, 0.0), (-a.traditional_high, 1.0), (a.roth, 0.0)), ('right', 'right'))
     return brokerage, traditional, roth
 
 
+def _valued(value: float, local: Local) -> Local:
+    """Return a local value with its slopes kept and its value replaced."""
+    return value, local[1], local[2]
+
+
 def local_draws(tr: Trace, a: AllocationFacts, d: Local, convert: bool) -> tuple[Local, Local, Local, Local]:
-    """Return the three draws and the conversion as local values; their values equal ``plain_draws``."""
-    raise NotImplementedError('Unit P-4 writes the allocation schedules.')
+    """Return the three draws and the conversion as local values; their values equal ``plain_draws``.
+
+    The slopes come from the account schedules and the conversion caps, each of which notes
+    in the trace how far the draw can move before it changes. The values are the released
+    split's own, so a balance is the balance itself. A draw above capacity is refused.
+    """
+    if d[0] > a.capacity:
+        raise ValueError('A draw above capacity has no account split.')
+    plain = plain_draws(a, d[0], convert)
+    brokerage, traditional, roth = (
+        _valued(value, lookup(tr, schedule, d)) for value, schedule in zip(plain, schedules(a)))
+    zero = (0.0, 0.0, 0.0)
+    if not convert:
+        return brokerage, traditional, roth, zero
+    left = max2(tr, CONVERSION_RULES[0], zero, sub((a.opening_traditional, 0.0, 0.0), traditional))
+    conversion = min2(tr, CONVERSION_RULES[1], left, (a.requested_conversion, 0.0, 0.0))
+    if a.order == 2:
+        # The traditional draw is never below the mandatory amount, so the headroom used needs no floor.
+        used = sub(traditional, (a.mandatory, 0.0, 0.0))
+        unused = max2(tr, CONVERSION_RULES[2], zero, sub((a.headroom, 0.0, 0.0), used))
+        conversion = min2(tr, CONVERSION_RULES[2], conversion, unused)
+    return brokerage, traditional, roth, _valued(plain[3], conversion)
 
 
 def exhaustion(a: AllocationFacts, access: tuple[float, ...] = ()) -> tuple[Exhaustion, ...]:

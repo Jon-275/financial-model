@@ -23,14 +23,16 @@ from __future__ import annotations
 from dataclasses import replace
 from itertools import accumulate, product
 from math import inf, nextafter, ulp
-from unittest import TestCase
+from unittest import SkipTest, TestCase
 
+from risk_engine import schedule as primitives
 from risk_engine.allocation import (
-    EXHAUSTION_KINDS, AllocationFacts, Exhaustion, allocation_facts, exhaustion, plain_draws, roth_layer_schedules,
-    schedules,
+    ACCOUNT_RULES, CONVERSION_RULES, EXHAUSTION_KINDS, AllocationFacts, Exhaustion, allocation_facts, exhaustion,
+    local_draws, plain_draws, roth_layer_schedules, schedules,
 )
 from risk_engine.annual import roth_layer_draws
 from risk_engine.funding import FundingInputs
+from risk_engine.schedule import BIG, T0, Local, Trace
 
 TRADITIONAL = 200_000.37
 BROKERAGE = 100_000.13
@@ -312,3 +314,125 @@ class NamedCaseTests(TestCase):
             with self.assertRaisesRegex(ValueError, 'Roth access'):
                 call(a, (20.0, 20.0))
         self.assertEqual(roth_layer_schedules(a, ()), ())
+
+
+def local(a: AllocationFacts, draw: float, convert: bool, side: int) -> tuple[tuple[Local, ...], Trace]:
+    """Return the local draws at a total draw moving one dollar for a dollar, and their trace."""
+    trace = Trace(side=side)
+    return local_draws(trace, a, (draw, 1.0, 0.0), convert), trace
+
+
+class LocalDrawTests(TestCase):
+    """The local draws: released values, slopes that predict the split, and the distance to each change."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        """Skip while the schedule arithmetic of unit P-3a is still the interface shell."""
+        try:
+            primitives.sub((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+        except NotImplementedError as shell:
+            raise SkipTest('The schedule arithmetic (unit P-3a) is not on this branch.') from shell
+
+    def test_local_values_are_the_released_split_exactly(self) -> None:
+        """A1: at every grid draw and knot side, both passes, before and after the draw."""
+        counted = 0
+        for name, a, access, _ in GRID:
+            even, sides = draws(a, access)
+            for draw, convert, side in product((*even, *sides), (False, True), (1, -1)):
+                values, trace = local(a, draw, convert, side)
+                self.assertEqual(tuple(value[0] for value in values), plain_draws(a, draw, convert), (name, draw))
+                self.assertFalse(trace.quadratic)
+                if not convert:
+                    self.assertEqual(values[3], (0.0, 0.0, 0.0), (name, draw))
+                    self.assertLessEqual({change.rule for change in trace.changes}, set(ACCOUNT_RULES), (name, draw))
+                self.assertTrue(all(value[2] == 0.0 for value in values), (name, draw))
+                counted += 4
+        print(f'\nallocation_schedule: {counted} local values equal the released split exactly')
+
+    def test_each_piece_predicts_the_released_split_up_to_the_next_change(self) -> None:
+        """A8 and the slopes: no change at or below the probe offset; the line holds across the piece."""
+        probes = unreachable = 0
+        worst = 0.0
+        names: set[str] = set()
+        for name, a, access, convert in GRID:
+            even, sides = draws(a, access)
+            tol = tolerance(a)
+            for draw, side in product((*even, *sides), (1, -1)):
+                values, trace = local(a, draw, convert, side)
+                distance, _ = trace.nearest()
+                names.update(change.rule for change in trace.changes)
+                self.assertTrue(all(change.distance > T0 and not change.jump for change in trace.changes), (name, draw))
+                span = min(distance, a.capacity - draw if side == 1 else draw - a.mandatory)
+                if span <= 0.0:
+                    unreachable += 1
+                    continue
+                for step in (0.25 * span, 0.5 * span, 0.75 * span, max(0.0, span - T0)):
+                    released = plain_draws(a, draw + side * step, convert)
+                    for value, expected in zip(values, released):
+                        gap = abs(value[0] + value[1] * side * step - expected)
+                        self.assertLessEqual(gap, tol, (name, draw, side, step))
+                        worst = max(worst, gap)
+                    probes += 4
+                # A piece is chosen a probe offset past the draw, so nearer capacity it is the flat one beyond.
+                if side == 1 and a.capacity - draw > 2 * T0:
+                    self.assertEqual(values[0][1] + values[1][1] + values[2][1], 1.0, (name, draw))
+        print(f'\nallocation_schedule: {probes} predictions along local pieces within tolerance (largest gap '
+              f'{worst:.3g}); {unreachable} positions with no room in the direction of travel not probed')
+        self.assertEqual(names, {*ACCOUNT_RULES, *CONVERSION_RULES})
+
+    def test_a_walk_by_the_reported_distances_meets_every_account_point_and_ends_at_capacity(self) -> None:
+        """Stepping from the mandatory amount by the nearest change reaches each exhaustion point in turn."""
+        longest = 0
+        for name, a, _, convert in GRID:
+            visited = [a.mandatory]
+            for _ in range(40):
+                distance, changes = local(a, visited[-1], convert, 1)[1].nearest()
+                if distance == BIG:
+                    self.assertEqual(changes, ())
+                    break
+                visited.append(min(a.capacity, visited[-1] + distance))
+            self.assertEqual(visited[-1], a.capacity, name)
+            for point in exhaustion(a):
+                self.assertLessEqual(min(abs(point.draw - draw) for draw in visited), T0, (name, point))
+            longest = max(longest, len(visited) - 1)
+        print(f'\nallocation_schedule: the longest walk from the mandatory amount to capacity has {longest} pieces')
+
+    def test_mandatory_only_has_no_change_ahead(self) -> None:
+        """Traditional 40,000, all mandatory: the draws do not move and the distance is ``BIG``."""
+        a = allocation_facts(replace(BASE, traditional_available=40_000.0, mandatory=40_000.0))
+        values, trace = local(a, 40_000.0, False, 1)
+        self.assertEqual(values, ((0.0, 0.0, 0.0), (40_000.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)))
+        self.assertEqual(trace.nearest(), (BIG, ()))
+
+    def test_no_access_converts_the_smaller_of_balance_and_request_and_does_not_move(self) -> None:
+        """Balances 0 with 70,000 in the traditional account and 25,000 requested."""
+        a = allocation_facts(replace(BASE, traditional_available=0.0, opening_traditional=70_000.0,
+                                     requested_conversion=25_000.0))
+        values, trace = local(a, 0.0, True, 1)
+        self.assertEqual(values, ((0.0, 0.0, 0.0),) * 3 + ((25_000.0, 0.0, 0.0),))
+        self.assertEqual(trace.nearest(), (BIG, ()))
+
+    def test_a_draw_above_capacity_is_refused_and_one_at_capacity_pays_every_balance(self) -> None:
+        """At capacity the balances themselves come back; a cent more raises."""
+        a = allocation_facts(replace(BASE, taxable_available=0.1, roth_available=0.3, traditional_available=0.2))
+        values, _ = local(a, a.capacity, False, -1)
+        self.assertEqual(tuple(value[0] for value in values[:3]), (0.1, 0.2, 0.3))
+        self.assertEqual(values[2][1], 1.0)
+        with self.assertRaisesRegex(ValueError, 'capacity'):
+            local(a, a.capacity + 0.01, False, 1)
+
+    def test_the_conversion_falls_a_dollar_for_a_dollar_once_the_balance_caps_it(self) -> None:
+        """Opening 300, request 150, order 1: flat at 150, then falling from a traditional draw of 150."""
+        cash = replace(BASE, taxable_available=100.0, traditional_available=200.0, roth_available=50.0,
+                       mandatory=30.0, opening_traditional=300.0, requested_conversion=150.0)
+        a = allocation_facts(cash)
+        flat, trace = local(a, 200.0, True, 1)
+        self.assertEqual((flat[1], flat[3]), ((100.0, 1.0, 0.0), (150.0, 0.0, 0.0)))
+        self.assertEqual([(change.distance, change.rule) for change in trace.changes if change.distance < 60.0],
+                         [(50.0, 'Conversion request cap')])
+        falling, _ = local(a, 280.0, True, 1)
+        self.assertEqual(falling[3], (120.0, -1.0, 0.0))
+        second = allocation_facts(replace(cash, order=2, headroom=40.0))
+        used, trace = local(second, 50.0, True, 1)
+        self.assertEqual(used[3], (20.0, -1.0, 0.0))
+        self.assertIn((20.0, 'Conversion headroom cap'), [(change.distance, change.rule) for change in trace.changes])
