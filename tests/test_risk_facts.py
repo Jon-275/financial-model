@@ -3,7 +3,7 @@
 Every household's inputs are read from the tracked workbook's formula view with the record's
 entered values laid over it. The tracked file was never recalculated for those values: its
 own calculated cells are the Example plan's. The comparison is by hex, for every cell the
-v1.7.0 engine read, for all 43 households of the frozen record.
+v1.7.0 engine read, for all 46 households of the frozen record.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from risk_engine.native_annual import NativeAnnualModel
 from risk_engine.plan_inputs import PlanInputs
 
 PINNED = Path(__file__).parent / 'golden' / 'facts_reconciliation.json'
-CONSUMED_FACT_CELLS = 45_927
+CONSUMED_FACT_CELLS = 49_598
 
 
 @cache
@@ -99,7 +99,7 @@ def reconcile(name: str) -> tuple[Counter[str], list[str]]:
 
 
 def reconciliation() -> dict[str, Any]:
-    """Reconcile all 43 households and describe the result in the pinned form."""
+    """Reconcile all 46 households and describe the result in the pinned form."""
     counts: Counter[str] = Counter()
     wrong: list[str] = []
     households = baseline.households()
@@ -124,7 +124,7 @@ class ReconciliationTests(TestCase):
 
     maxDiff = None
 
-    def test_every_saved_cell_of_the_43_households_is_reproduced_by_hex(self) -> None:
+    def test_every_saved_cell_of_the_46_households_is_reproduced_by_hex(self) -> None:
         """No cell differs, every consumed fact cell is compared, and the counts are the pinned ones."""
         found = reconciliation()
         print(f"\nfacts reconciliation: {found['compared_cells']} cells compared for {found['households']} households, "
@@ -159,7 +159,7 @@ class ReconciliationTests(TestCase):
 class LedgerTests(TestCase):
     """A model built from computed facts prices the plan as the model built from saved cells did."""
 
-    def test_the_ledger_and_funding_of_the_43_households_are_reproduced_by_hex(self) -> None:
+    def test_the_ledger_and_funding_of_the_46_households_are_reproduced_by_hex(self) -> None:
         """The recorded ledger, results and funding traces come back from facts alone."""
         for household in baseline.households():
             stored = record(household.name)
@@ -171,7 +171,11 @@ class LedgerTests(TestCase):
         """The Example plan's market trials end where the record says, on a model built from facts."""
         stored = record(baseline.EXAMPLE)
         found = baseline.market(model_of(baseline.EXAMPLE), stored['risk_settings'])
-        self.assertEqual(found['endings'], 2000)
+        self.assertEqual((found['endings'], found['fixed_failed'], found['flexible_failed']), (2000, 4, 1))
+        if baseline.machine() != stored['market']['machine']:
+            self.skipTest(f'2000 market endings not compared by hex: they were recorded on {stored["market"]["machine"]} '
+                          f'and depend on the host power function and exponential. The failed counts above were '
+                          f'compared, and test_baseline_diff compares the endings to the cent.')
         self.assertEqual({'machine': baseline.machine(), **found}, stored['market'])
 
     def test_the_periods_equal_the_saved_cell_periods(self) -> None:
@@ -185,11 +189,11 @@ class LedgerTests(TestCase):
                     if field.name not in ('sheet', 'medical', 'qualified_medical'):
                         self.assertEqual(getattr(before, field.name), getattr(after, field.name), (name, field.name))
                 self.assertEqual(before.sheet.year, after.sheet.year)
-                # The three saved amounts the price paths read are facts of the year; the period holds no cell.
+                # The three amounts ``price_path`` reads by their v1.7.0 cell are facts of the year; no other cell is held.
                 self.assertEqual((before.sheet.projection['BT'], before.sheet.projection['BU'], before.sheet.health['K']),
                                  (year.primary_wages, year.spouse_wages, year.long_term_care))
                 self.assertEqual((after.sheet.projection, after.sheet.cash, after.sheet.health, after.sheet.roth),
-                                 ({}, {}, {}, {}))
+                                 ({'BT': year.primary_wages, 'BU': year.spouse_wages}, {}, {'K': year.long_term_care}, {}))
 
 
 class FactTests(TestCase):
@@ -226,6 +230,16 @@ class FactTests(TestCase):
             index *= 1 + rate
             self.assertEqual((year.year, year.age, year.working), (base.year, base.age, base.working))
             self.assertAlmostEqual(year.cpi / index, 1, places=12)
+
+    def test_only_the_entered_rate_is_rounded_as_a_saved_cell(self) -> None:
+        """v1.7.0 had saved cells at the entered rate only: on another path no year is rounded."""
+        count = len(self.plan.years)
+        for path in ((.04,) * count, tuple(0.02 + 0.01 * (position % 3) for position in range(count))):
+            self.assertEqual(facts.saved_rows(self.inputs, path), facts.saved_rows(self.inputs, path, as_saved=False))
+            rounded, exact = (facts.plan_facts(self.inputs, path, as_saved=choice).years for choice in (True, False))
+            self.assertEqual([(year.cpi, year.wages, year.core_spending, year.medical) for year in rounded],
+                             [(year.cpi, year.wages, year.core_spending, year.medical) for year in exact])
+        self.assertNotEqual(facts.saved_rows(self.inputs), facts.saved_rows(self.inputs, as_saved=False))
 
     def test_a_later_end_age_adds_years_and_keeps_the_earlier_ones(self) -> None:
         """A longer calendar starts with the same years; no second recalculation is needed."""

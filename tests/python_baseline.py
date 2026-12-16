@@ -1,10 +1,12 @@
-"""Record what the v1.7.0 Python engine computes for 43 households, once, and read it back.
+"""Record what the v1.7.0 Python engine computes for 46 households, once, and read it back.
 
 The record is ``tests/golden/python_v170/``: one file a household and ``MANIFEST.json``.
 The households are the twelve state cases, the shipped Texas Example, the 23 audit cases and
-seven constructed cases. The state cases all withdraw in order 1 with no conversion and no
-Marketplace credit; the constructed cases add order 2, capped conversions, the credit and
-the retry without a conversion. All data is fictional.
+ten constructed cases. The state cases all withdraw in order 1 with no conversion and no
+Marketplace credit; the constructed cases add order 2, capped conversions, the credit, the
+retry without a conversion, survivor years, detailed healthcare with Medicare, a later
+opening year, a mortgage, a one-time expense, tax-exempt income, a 72(t) election, a
+spouse who owns the accounts, a workplace Roth and a last age of 105. All data is fictional.
 The engine that wrote it is the one at ``engine_commit`` in the manifest, before any v1.8.0
 engine change. A later engine must reproduce the record bit for bit; a figure that is meant
 to move is a reviewed change to an expected-moves file, never a new record.
@@ -22,15 +24,25 @@ Each household file holds, with every number as a hex float:
   the cell is the expectation, the loader's value only the number to round.
 - ``ledger``: the audited base plan, every audited field of every year.
 - ``funding``: every number of every year's ``FundingResult``, tax detail included.
-- ``market`` (the Texas Example only): a digest of the 2,000 market endings.
+- ``market`` (the Texas Example only): a digest of the 2,000 market endings on the release
+  route, where every path, the entered inflation rate included, is priced by ``price_path``
+  as the v1.7.0 release run priced it.
 
-Recording needs LibreOffice Calc, one process at a time (about 5 GB each):
+Recording runs the v1.7.0 engine and nothing later. ``--write`` refuses to run unless the
+``tools`` folder of the checkout is the tree named by ``ENGINE_TREE``, with no uncommitted
+change. So record in a scratch checkout of the manifest's ``engine_commit`` (for example
+``git worktree add --detach <folder> <engine_commit>``), never by changing this branch:
 
-    PYTHONPATH=tools:tests python tests/python_baseline.py --write [--workbooks FOLDER]
+1. copy ``tests/python_baseline.py`` and the folder ``tests/golden/python_v170`` into it;
+2. delete there the household files to replace (a file that exists is never overwritten);
+3. run there, with LibreOffice Calc installed, one process at a time (about 5 GB each):
 
-``--workbooks`` keeps each recalculated workbook in a folder and reuses the ones it finds
-there. A household file that exists is never overwritten: delete it and change ``MANIFEST``
-in ``tests/test_python_baseline.py`` in the same reviewed change.
+       PYTHONPATH=tools:tests python tests/python_baseline.py --write [--workbooks FOLDER]
+
+4. copy the folder back and change ``MANIFEST`` in ``tests/test_python_baseline.py`` in the
+   same reviewed change.
+
+``--workbooks`` keeps each recalculated workbook in a folder and reuses the ones it finds.
 """
 
 from __future__ import annotations
@@ -42,7 +54,7 @@ import platform
 import subprocess
 import sys
 from argparse import ArgumentParser
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, fields, is_dataclass, replace
 from decimal import Decimal
@@ -61,7 +73,7 @@ from native_capture_acceptance import prepare_trial_copy
 from risk_engine import annual, scenario as scenario_module
 from risk_engine.annual import PathResult
 from risk_engine.funding import FundingResult
-from risk_engine.native_annual import NativeAnnualModel
+from risk_engine.native_annual import NativeAnnualModel, price_path
 from risk_engine.native_paths import NativeReturnModel
 from risk_engine.paths import Guardrail, RiskInputs
 from risk_engine.scenario import (
@@ -76,6 +88,9 @@ GOLDEN = ROOT / 'tests' / 'golden' / 'python_v170'
 MANIFEST_FILE = 'MANIFEST.json'
 WORKBOOK = ROOT / 'workbook' / 'retirement-model.xlsm'
 EXAMPLE = 'texas-example'
+# The ``tools`` tree of the v1.7.0 engine: the only engine that may write the record.
+ENGINE_TREE = 'ab9ea2901a7259e3951a1da70fda316e0b7cb0e3'
+RELEASE_ROUTE = 'release run: every path priced by price_path at the entered inflation rate'
 SHEETS = ('Projection', 'Cash_Flow', 'Healthcare', 'Roth_Access')
 SNAPSHOT_FIELDS = ('projection', 'cash', 'health', 'roth')
 # The market stresses read these cells of every year (native_annual.py); the base plan may not.
@@ -122,6 +137,40 @@ CONSTRUCTED: dict[str, dict[str, int | str]] = {
                           'D25': 20000, 'D51': 12000, 'D26': 120000, 'D27': 10000, 'D30': 8000,
                           'D37': 45000, 'D42': 8000, 'D43': 6000, 'D44': 24000, 'D45': 67,
                           'D47': 30000, 'D48': 2, 'D49': 30000, 'D50': 74},
+    # Kansas couple on detailed healthcare: the spouse is uncovered for three years before Medicare, both have a
+    # Medicare premium and other premiums, the lookback income starts above the first surcharge tier, and
+    # the primary dies at 80, so the last 15 years are survivor years.
+    'x-ks-joint-survivor-health': {**_RETIRED, 'D136': 'KS', 'D137': 'Joint', 'D8': 66, 'D9': 61, 'D10': 66,
+                                   'D25': 600000, 'D51': 400000, 'D26': 2500000, 'D27': 200000, 'D30': 100000,
+                                   'D37': 110000, 'D44': 60000, 'D45': 67, 'D47': 60000, 'D48': 2, 'D49': 200000,
+                                   'D50': 72, 'D54': 80, 'D55': 0.6, 'D56': 0.7, 'D57': 0.6,
+                                   'D101': 1, 'D102': 2, 'D103': 0, 'D104': 65, 'D105': 65, 'D106': 7000,
+                                   'D107': 9000, 'D108': 2500, 'D109': 2400, 'D110': 3200, 'D111': 3000,
+                                   'D112': 1800, 'D113': 1500, 'D114': 900, 'D115': 700, 'D121': 1,
+                                   'D122': 330000, 'D123': 345000, 'D138': 'MFJ', 'D139': 'MFJ', 'D140': 2025,
+                                   'D141': 2026},
+    # Texas single who opens in 2028: healthcare prices rise faster than general prices, a mortgage ends in
+    # May 2036, a one-time expense falls in 2033, and tax-exempt interest and other income are part cash.
+    'x-tx-single-late-open': {'D136': 'TX', 'D137': 'Single', 'B130': 2028, 'B132': 0.045, 'D8': 50, 'D9': 0,
+                              'D10': 62, 'D11': 1, 'D12': 120000, 'D25': 180000, 'D51': 120000, 'D26': 420000,
+                              'D27': 60000, 'D30': 30000, 'D32': 12000, 'D33': 4000, 'D35': 5000, 'D36': 70000,
+                              'D37': 62000, 'D38': 18000, 'D39': 2036, 'D40': 5, 'D42': 11000, 'D43': 7000,
+                              'D44': 34000, 'D45': 67, 'D46': 6000, 'D89': 0.5, 'D52': 8000, 'D86': 0.8,
+                              'D87': 63, 'D88': 70, 'D53': 92, 'A75': 'Roof', 'B75': 2033, 'C75': 25000},
+    # Florida couple retiring at 53 with a 72(t) election: the spouse owns the traditional account and the
+    # HSA, the opening Roth is a workplace Roth, the primary buys Marketplace cover with the credit, the
+    # spouse has COBRA, and the plan runs to age 105.
+    'x-fl-joint-sepp-spouse-owner': {'D136': 'FL', 'D137': 'Joint', 'D8': 50, 'D9': 48, 'D10': 53, 'D11': 2,
+                                     'D12': 160000, 'D126': 0.6, 'D25': 500000, 'D51': 350000, 'D26': 1400000,
+                                     'D27': 150000, 'D28': 2, 'D30': 0, 'D31': 40000, 'D32': 20000, 'D33': 6000,
+                                     'D34': 7000, 'D35': 6000, 'D36': 90000, 'D37': 80000, 'D44': 52000,
+                                     'D45': 67, 'D53': 105, 'D68': 1, 'D69': 0.045, 'D90': 0.6, 'D91': 0.5,
+                                     'D93': 2015, 'D94': 2016, 'D95': 60, 'D96': 60, 'D97': 2,
+                                     'D101': 1, 'D102': 1, 'D103': 3, 'D104': 65, 'D105': 65, 'D106': 9500,
+                                     'D107': 8800, 'D108': 2400, 'D109': 2400, 'D110': 2800, 'D111': 2800,
+                                     'D112': 1500, 'D113': 1500, 'D114': 600, 'D115': 600, 'D116': 1, 'D117': 0,
+                                     'D118': 0, 'D119': 9000, 'D120': 0, 'D121': 2, 'D122': 150000,
+                                     'D123': 150000, 'D138': 'MFJ', 'D139': 'MFJ', 'D140': 2025, 'D141': 2026},
 }
 
 Encoded = Any
@@ -138,7 +187,7 @@ class Household:
 
 
 def households() -> tuple[Household, ...]:
-    """Return the 43 households in recording order."""
+    """Return the 46 households in recording order."""
     states = tuple(Household(case.name, 'state', case.name) for case in baseline.CASES)
     audits = tuple(Household('audit-' + case['id'].replace('/', '-'), 'audit', case['id'])
                    for case in audit_cases.load()['cases'])
@@ -342,25 +391,46 @@ def computed(model: NativeAnnualModel) -> tuple[Record, list[Record]]:
     return ledger(plan), funding(plan, results)
 
 
+def endings_digest(endings: Iterable[tuple[str, int, PathResult]], pairs: int) -> Record:
+    """Digest each path's policy, trial, first failure age and exact real ending balance, in the order given."""
+    digest, failed, count = sha256(), {'fixed': 0, 'flexible': 0}, 0
+    for policy, trial, result in endings:
+        digest.update(f'{policy}:{trial}:{result.first_failure_age}:{result.ending_balance_real.hex()}\n'.encode())
+        failed[policy] += result.first_failure_age is not None
+        count += 1
+    if count != 2 * pairs:
+        raise ValueError('Expected one fixed and one flexible ending for each pair.')
+    return {'route': RELEASE_ROUTE, 'endings': count, 'fixed_failed': failed['fixed'],
+            'flexible_failed': failed['flexible'], 'endings_sha256': digest.hexdigest()}
+
+
 def market(model: NativeAnnualModel, settings: Mapping[str, Any]) -> Record:
-    """Digest the exact ending balance and first failure age of each paired market path."""
+    """Digest the ending of each paired market path as the v1.7.0 release run computed it.
+
+    The release run (``native_bootstrap.build_captures``) priced the plan through
+    ``price_path`` at the entered inflation rate and ran every trial, and the guardrail's
+    base plan, on that priced plan. The Example holds inflation fixed, so one priced plan
+    serves all 2,000 paths.
+    """
     scenario = model.scenario
-    base = model.run(model.baseline_returns)
+    rate = scenario.inputs[14]
+    priced = price_path(model, (rate,) * len(model.periods), end_age=model.ages[-1])
+    base = priced.run(priced.baseline_returns)
     mix = scenario.allocation
     returns = NativeReturnModel(RiskInputs(mix.means, mix.volatilities, mix.correlation, mix.working, mix.retirement))
     flexible = {'guardrail': Guardrail(*(scenario.sequence[row] for row in (6, 7, 8))),
-                'planned_openings': model.planned_openings(base)}
-    digest, failed = sha256(), {'fixed': 0, 'flexible': 0}
-    for trial in range(1, int(settings['pairs']) + 1):
-        path_returns = returns.market_path(
-            model.ages, model.retirement_age, int(settings['seed']), trial - 1, unnumber(settings['volatility']),
-            scenario.return_basis, model.baseline_returns, inflation=scenario.inputs[14]).returns
-        for policy, options in (('fixed', {}), ('flexible', flexible)):
-            result = model.run(path_returns, **options)
-            digest.update(f'{policy}:{trial}:{result.first_failure_age}:{result.ending_balance_real.hex()}\n'.encode())
-            failed[policy] += result.first_failure_age is not None
-    return {'endings': 2 * int(settings['pairs']), 'fixed_failed': failed['fixed'],
-            'flexible_failed': failed['flexible'], 'endings_sha256': digest.hexdigest()}
+                'planned_openings': priced.planned_openings(base)}
+
+    def endings() -> Iterator[tuple[str, int, PathResult]]:
+        """Run each trial with fixed and then with flexible spending."""
+        for trial in range(1, int(settings['pairs']) + 1):
+            path_returns = returns.market_path(
+                priced.ages, priced.retirement_age, int(settings['seed']), trial - 1, unnumber(settings['volatility']),
+                scenario.return_basis, priced.baseline_returns, inflation=rate).returns
+            yield 'fixed', trial, priced.run(path_returns)
+            yield 'flexible', trial, priced.run(path_returns, **flexible)
+
+    return endings_digest(endings(), int(settings['pairs']))
 
 
 def machine() -> str:
@@ -536,10 +606,11 @@ def manifest(engine_commit: str, tools_tree: str, folder: Path | None = None) ->
     return {
         'schema': SCHEMA, 'baseline': 'v1.7.0', 'engine_commit': engine_commit, 'tools_tree': tools_tree,
         'recorded_on': {'machine': machine(), 'python': platform.python_version()},
-        'regenerate': ('Check out engine_commit, add tests/python_baseline.py from the commit that added this '
-                       'record, delete the household files to replace, and run '
-                       '"PYTHONPATH=tools:tests python tests/python_baseline.py --write" with LibreOffice Calc '
-                       'installed. Then update MANIFEST in tests/test_python_baseline.py in the same change.'),
+        'regenerate': ('In a scratch checkout of engine_commit (git worktree add --detach), never on a working '
+                       'branch: copy in tests/python_baseline.py and tests/golden/python_v170, delete the household '
+                       'files to replace, and run "PYTHONPATH=tools:tests python tests/python_baseline.py --write" '
+                       'with LibreOffice Calc installed. The recorder refuses any other tools tree. Copy the folder '
+                       'back and update MANIFEST in tests/test_python_baseline.py in the same change.'),
         'households': entries,
         'totals': {'households': len(entries), **{name: sum(entry[name] for entry in entries) for name in names}},
     }
@@ -590,6 +661,16 @@ def calculated(selected: Sequence[Household], keep: Path | None) -> Iterator[tup
             yield household, saved
 
 
+def refusal(tools_tree: str, uncommitted: str) -> str | None:
+    """Say why this checkout may not write the record, or ``None`` when it is the v1.7.0 engine, unchanged."""
+    if tools_tree != ENGINE_TREE:
+        return (f'Record only with the v1.7.0 engine: this checkout\'s tools tree is {tools_tree}, the record\'s is '
+                f'{ENGINE_TREE}. Use a scratch checkout of the manifest\'s engine_commit.')
+    if uncommitted:
+        return 'Record from a checkout whose tools/ folder has no uncommitted change.'
+    return None
+
+
 def main() -> None:
     """Record the households that have no stored file, then write the manifest."""
     parser = ArgumentParser(description=__doc__.split('\n\n')[0])
@@ -601,8 +682,9 @@ def main() -> None:
             print(entry['household'], entry['years'], entry['ledger_numbers'], entry['funding_numbers'])
         print('manifest', manifest_digest())
         return
-    if _git('status', '--porcelain', '--', 'tools'):
-        raise SystemExit('Record from a checkout whose tools/ folder has no uncommitted change.')
+    refused = refusal(_git('rev-parse', 'HEAD:tools'), _git('status', '--porcelain', '--', 'tools'))
+    if refused:
+        raise SystemExit(refused)
     missing = [household for household in households() if not path(household.name).exists()]
     for household, workbook in calculated(missing, arguments.workbooks):
         print('wrote', write(capture(workbook, household)).name, flush=True)

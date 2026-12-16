@@ -1,6 +1,6 @@
 """Give each recorded year's funding question: the tax rules, income and cash facts the engine asked.
 
-The 43 households of the frozen record are run once and the arguments of each call to the
+The 46 households of the frozen record are run once and the arguments of each call to the
 funding solver are kept, as ``python_baseline.run`` keeps its results. Nothing here is an
 expectation: the frozen record holds those. All data is fictional.
 """
@@ -45,7 +45,7 @@ class Year:
 
 
 def names() -> tuple[str, ...]:
-    """Return the 43 recorded households in recording order."""
+    """Return the 46 recorded households in recording order."""
     return tuple(household.name for household in python_baseline.households())
 
 

@@ -7,7 +7,7 @@
   "machine": "darwin-arm64",
   "python": "3.12.16"
  },
- "regenerate": "Check out engine_commit, add tests/python_baseline.py from the commit that added this record, delete the household files to replace, and run \"PYTHONPATH=tools:tests python tests/python_baseline.py --write\" with LibreOffice Calc installed. Then update MANIFEST in tests/test_python_baseline.py in the same change.",
+ "regenerate": "In a scratch checkout of engine_commit (git worktree add --detach), never on a working branch: copy in tests/python_baseline.py and tests/golden/python_v170, delete the household files to replace, and run \"PYTHONPATH=tools:tests python tests/python_baseline.py --write\" with LibreOffice Calc installed. The recorder refuses any other tools tree. Copy the folder back and update MANIFEST in tests/test_python_baseline.py in the same change.",
  "households": [
   {
    "household": "ca-single",
@@ -181,7 +181,7 @@
    "household": "texas-example",
    "kind": "example",
    "key": "workbook/retirement-model.xlsm",
-   "sha256": "a178a586e37d4f7a619253846b358afe17e3132bc708316177c0f3947e7a34f9",
+   "sha256": "3f742f15e4d2a06def1b92b09235001a640349c7d8eebdc6b655bc557a157e3f",
    "input_digest": "1a22fd107bd2ba221b7d0f2fad61fb9625fba3329b3555cc5bf1d5a41ce7584f",
    "years": 60,
    "fact_cells": 1461,
@@ -610,16 +610,58 @@
    "recomputed_different": 214,
    "ledger_numbers": 3538,
    "funding_numbers": 1155
+  },
+  {
+   "household": "x-ks-joint-survivor-health",
+   "kind": "constructed",
+   "key": "x-ks-joint-survivor-health",
+   "sha256": "de784845f57bc3969641694c3b5c80db3cd2f823cdfecb902dd29583cd7cc779",
+   "input_digest": "e576ef201e97d88f173a60e3db7002ccb88346ea16e71d6f4a62dddef4aa9b5b",
+   "years": 29,
+   "fact_cells": 918,
+   "scenario_cells": 826,
+   "recomputed_identical": 173,
+   "recomputed_different": 190,
+   "ledger_numbers": 3048,
+   "funding_numbers": 1015
+  },
+  {
+   "household": "x-tx-single-late-open",
+   "kind": "constructed",
+   "key": "x-tx-single-late-open",
+   "sha256": "14bced5d233ba4cb38c63b7bac1e437e074176385540f01a47ba5056c6bde0e6",
+   "input_digest": "98988a911775dd169d92c363f6ab3902b73674499648bb0bc441cea91fa540f8",
+   "years": 42,
+   "fact_cells": 1029,
+   "scenario_cells": 826,
+   "recomputed_identical": 123,
+   "recomputed_different": 337,
+   "ledger_numbers": 4245,
+   "funding_numbers": 1386
+  },
+  {
+   "household": "x-fl-joint-sepp-spouse-owner",
+   "kind": "constructed",
+   "key": "x-fl-joint-sepp-spouse-owner",
+   "sha256": "9f864a7b00cfc16688c606aaac5969bf434973f80d63e60d9cde181e85825a51",
+   "input_digest": "d1b830d9d2fe9fa81a55a7f06519060fa7907a96d12eb1e85263b3aa59889d5c",
+   "years": 55,
+   "fact_cells": 1724,
+   "scenario_cells": 826,
+   "recomputed_identical": 398,
+   "recomputed_different": 316,
+   "ledger_numbers": 5558,
+   "funding_numbers": 1815
   }
  ],
  "totals": {
-  "households": 43,
-  "years": 1837,
-  "fact_cells": 45927,
-  "scenario_cells": 35518,
-  "recomputed_identical": 8755,
-  "recomputed_different": 11209,
-  "ledger_numbers": 187066,
-  "funding_numbers": 61321
+  "households": 46,
+  "years": 1963,
+  "fact_cells": 49598,
+  "scenario_cells": 37996,
+  "recomputed_identical": 9449,
+  "recomputed_different": 12052,
+  "ledger_numbers": 199917,
+  "funding_numbers": 65537
  }
 }

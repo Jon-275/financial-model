@@ -1,98 +1,137 @@
-"""Run the paths of the price-route record on facts computed at each path's own prices.
+"""Record what the v1.7.0 price route gives every recorded household on six price paths.
 
-``golden/price_routes_v170.json`` was measured while the v1.7.0 price route still existed.
-That route (``price_path``) rescaled the facts a workbook had saved at the entered inflation
-rate; the engine now computes each path's facts from the entered inputs at the path's own
-prices. The two differ in the last digits, never by a cent. The record holds, for both routes:
+The v1.7.0 route (``price_path``) rescales the facts a workbook saved at the entered
+inflation rate for another inflation path. The engine still prices every market path with
+it, over facts computed from the entered inputs, so each recorded figure must be reproduced
+exactly: ``test_risk_price_routes`` is a zero-difference proof, by hex.
 
-- every recorded household on six price paths: the entered rate, 4%, 5%, a medical reserve
-  of 18,000 and of 25,000, and one inflation path drawn by the market generator, each with
-  the number of audited yearly amounts compared and the largest difference among them;
-- the Example plan's 33 stress codes. Codes 2203, 2204 and 2205 run to ages 100 and 105,
-  which the v1.7.0 route could price only on a second recalculated workbook, so their
-  v1.7.0 values are the ones the seed commit's release run stored.
+``golden/price_routes_v170.json`` holds, for each household of ``python_baseline`` and each
+of six price paths (the entered rate, 4%, 5%, a medical reserve of 18,000 and of 25,000, and
+one inflation path drawn by the market generator):
 
-The v1.7.0 side of the record can no longer be measured: ``price_path`` is deleted. This file
-runs the facts side again, which ``test_risk_price_routes`` holds to the record. No
-LibreOffice is started.
+- the first shortfall age and the real ending balance by hex;
+- the number of audited yearly amounts and a digest of all of them by hex;
+- a digest of the path itself: its yearly account returns and inflation rates.
+
+Recording runs the v1.7.0 engine on the saved cells of the frozen record, and nothing later:
+this file imports only what v1.7.0 has, and ``--write`` refuses to run unless the ``tools``
+folder of the checkout is the tree ``python_baseline.ENGINE_TREE`` names. Record in a scratch
+checkout of the record's ``engine_commit``, with ``tests/python_baseline.py``, this file and
+``tests/golden/python_v170`` copied in:
+
+    PYTHONPATH=tools:tests python tests/price_routes.py --write
+
+then copy ``tests/golden/price_routes_v170.json`` back and change ``RECORD_SHA256`` in
+``tests/test_risk_price_routes.py`` in the same reviewed change. No LibreOffice is started.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import json
+from argparse import ArgumentParser
+from collections.abc import Iterator, Mapping, Sequence
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 import python_baseline as baseline
-import saved_ledger
 from risk_engine.annual import PathResult
-from risk_engine.facts import assumptions
-from risk_engine.market import PathSpec, base_returns, path_model, path_specs, plan_ages, run_path
+from risk_engine.native_annual import NativeAnnualModel, price_path
 from risk_engine.native_paths import NativeReturnModel
 from risk_engine.paths import RiskInputs
-from risk_engine.plan_inputs import PlanInputs
 
 RECORD = Path(__file__).resolve().parent / 'golden' / 'price_routes_v170.json'
+SCHEMA = 2
 CENT = 0.005
+LABELS = ('entered', '4%', '5%', 'reserve 18,000', 'reserve 25,000', 'drawn')
 # The drawn inflation path: the generator's first trial with the Example plan's seed and variation settings.
 VARIED = {'vary_inflation': True, 'inflation_sd': .015, 'persistence': .5, 'lower': -.02, 'upper': .10}
 SEED = 2026
-FIRST_STRESS = 2001
-# The three codes whose v1.7.0 value in the record is the release run's.
-RELEASE_RUN = (2203, 2204, 2205)
 Entry = dict[str, Any]
+Returns = Sequence[Sequence[float]]
+# One price path: its label, yearly account returns, yearly inflation rates and medical reserve.
+Case = tuple[str, Returns, tuple[float, ...], float]
 
 
-def price_cases(inputs: PlanInputs) -> Iterator[tuple[str, PathSpec]]:
+def cases(ages: Sequence[int], retirement_age: int, returns: Returns, entered: float, generator: NativeReturnModel,
+          return_basis: str) -> Iterator[Case]:
     """Yield a household's six price paths, each on the plan's own returns but the drawn one."""
-    ages = plan_ages(inputs)
-    returns = base_returns(inputs, assumptions(inputs), ages)
-    entered = float(inputs.values[14])
     for label, rate, floor in (('entered', entered, 0.0), ('4%', .04, 0.0), ('5%', .05, 0.0),
                                ('reserve 18,000', entered, 18_000.0), ('reserve 25,000', entered, 25_000.0)):
-        yield label, PathSpec(0, returns, (rate,) * len(ages), ages[-1], floor, False)
-    mix = inputs.allocation
+        yield label, returns, (rate,) * len(ages), floor
+    drawn = generator.market_path(ages, retirement_age, SEED, 0, 1.0, return_basis, returns, inflation=entered, **VARIED)
+    yield 'drawn', drawn.returns, tuple(drawn.inflation), 0.0
+
+
+def path_digest(returns: Returns, inflation: Sequence[float]) -> str:
+    """Digest a path: each year's account returns and inflation rate, by hex."""
+    digest = sha256()
+    for rates, rate in zip(returns, inflation, strict=True):
+        digest.update((','.join(float(value).hex() for value in (*rates, rate)) + '\n').encode())
+    return digest.hexdigest()
+
+
+def entry(path: PathResult, returns: Returns, inflation: Sequence[float]) -> Entry:
+    """Describe an audited run: its outcome, a count and digest of every audited amount, and its path."""
+    digest, count = sha256(), 0
+    for year in path.years:
+        if year.audit is None:
+            raise ValueError('The run must be audited.')
+        for sheet in sorted(year.audit):
+            for column in sorted(year.audit[sheet]):
+                digest.update(f'{year.year}:{sheet}:{column}:{float(year.audit[sheet][column]).hex()}\n'.encode())
+                count += 1
+    return {'first_shortfall_age': path.first_failure_age, 'end': float(path.ending_balance_real).hex(),
+            'amounts': count, 'amounts_sha256': digest.hexdigest(), 'path_sha256': path_digest(returns, inflation)}
+
+
+def v170_household(name: str) -> dict[str, Entry]:
+    """Run a household's six price paths by the v1.7.0 route on the cells its v1.7.0 workbook saved."""
+    scenario = baseline.scenario_from(baseline.read(name))
+    plan = NativeAnnualModel(scenario)
+    mix = scenario.allocation
     generator = NativeReturnModel(RiskInputs(mix.means, mix.volatilities, mix.correlation, mix.working, mix.retirement))
-    drawn = generator.market_path(ages, int(inputs.values[10]), SEED, 0, 1.0, inputs.risk.return_basis, returns,
-                                  inflation=entered, **VARIED)
-    yield 'drawn', PathSpec(0, drawn.returns, drawn.inflation, ages[-1], 0.0, False)
-
-
-def ending(path: PathResult) -> Entry:
-    """Return a run's first shortfall age and real ending balance by hex."""
-    return {'first_shortfall_age': path.first_failure_age, 'end': float(path.ending_balance_real).hex()}
-
-
-def facts_household(name: str) -> dict[str, Entry]:
-    """Run a household's six price paths on facts computed at each path's prices."""
-    inputs = saved_ledger.plan_inputs(baseline.read(name))
-    return {label: ending(path_model(inputs, spec).run(spec.returns)) for label, spec in price_cases(inputs)}
-
-
-def cut_years(path: PathResult) -> int:
-    """Count the years with a spending cut."""
-    return sum(year.real_cut > 0 for year in path.years)
-
-
-def example_specs(inputs: PlanInputs) -> dict[int, PathSpec]:
-    """Return the Example plan's 33 stress specifications by code."""
-    return {spec.code: spec for spec in path_specs(inputs, assumptions(inputs), pairs=1) if spec.code >= FIRST_STRESS}
-
-
-def facts_stresses() -> dict[str, Entry]:
-    """Run the Example plan's 33 stress codes through ``run_path``."""
-    inputs = saved_ledger.plan_inputs(baseline.read(baseline.EXAMPLE))
-    base = path_model(inputs, PathSpec(0, (), (float(inputs.values[14]),) * len(plan_ages(inputs)), plan_ages(inputs)[-1],
-                                       0.0, False))
-    planned = base.planned_openings(base.run(base.baseline_returns))
     entries = {}
-    for code, spec in example_specs(inputs).items():
-        path = run_path(inputs, spec, planned if spec.flexible else None)
-        entries[str(code)] = {**ending(path), 'cut_years': cut_years(path)}
+    for label, returns, inflation, floor in cases(plan.ages, plan.retirement_age, plan.baseline_returns,
+                                                  float(scenario.inputs[14]), generator, scenario.return_basis):
+        priced = price_path(plan, inflation, end_age=plan.ages[-1], medical_floor=floor)
+        entries[label] = entry(priced.run(returns, audit=True), returns, inflation)
     return entries
 
 
-def measured() -> dict[str, Any]:
-    """Run every household path and stress code of the record on facts."""
-    return {'households': {household.name: facts_household(household.name) for household in baseline.households()},
-            'example_stresses': facts_stresses()}
+def measured(engine_commit: str, tools_tree: str) -> dict[str, Any]:
+    """Measure the v1.7.0 route for every recorded household."""
+    return {'schema': SCHEMA, 'baseline': 'v1.7.0', 'engine_commit': engine_commit, 'tools_tree': tools_tree,
+            'machine': baseline.machine(),
+            'households': {household.name: v170_household(household.name) for household in baseline.households()}}
+
+
+def text(record: Mapping[str, Any]) -> str:
+    """Write the record with one line for each household path."""
+    head = ''.join(f' {json.dumps(key)}: {json.dumps(value)},\n' for key, value in record.items() if key != 'households')
+    households = ',\n'.join(
+        f'  {json.dumps(name)}: {{\n' + ',\n'.join(f'   {json.dumps(label)}: {json.dumps(found)}'
+                                                  for label, found in entries.items()) + '\n  }'
+        for name, entries in record['households'].items())
+    return f'{{\n{head} "households": {{\n{households}\n }}\n}}\n'
+
+
+def main() -> None:
+    """Print the record's counts, or with ``--write`` record it again with the v1.7.0 engine."""
+    parser = ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--write', action='store_true', help='record with the v1.7.0 engine; refused on any other')
+    if not parser.parse_args().write:
+        households = json.loads(RECORD.read_text())['households']
+        print(len(households), 'households,', sum(len(entries) for entries in households.values()), 'paths,',
+              sum(found['amounts'] for entries in households.values() for found in entries.values()), 'audited amounts')
+        return
+    refused = baseline.refusal(baseline._git('rev-parse', 'HEAD:tools'), baseline._git('status', '--porcelain', '--', 'tools'))
+    if refused:
+        raise SystemExit(refused)
+    RECORD.parent.mkdir(parents=True, exist_ok=True)
+    RECORD.write_text(text(measured(baseline._git('rev-parse', 'HEAD'), baseline._git('rev-parse', 'HEAD:tools'))))
+    print(f'wrote {RECORD}')
+
+
+if __name__ == '__main__':
+    main()

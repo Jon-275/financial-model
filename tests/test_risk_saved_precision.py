@@ -10,9 +10,9 @@ import python_baseline as baseline
 from risk_engine.saved_precision import saved_precision
 
 # Reviewed counts over the whole record. A new record changes them in the same change.
-PAIRS = 11209
-PLAIN_FORMAT_MISSES = 184
-CELLS = 11305
+PAIRS = 12052
+PLAIN_FORMAT_MISSES = 197
+CELLS = 12473
 
 
 def plain(value: float) -> float:
