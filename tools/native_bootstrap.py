@@ -394,7 +394,7 @@ def planned_openings(inputs: PlanInputs, calendar: AnnualModel) -> tuple[float, 
     The v1.7.0 run priced the base plan through ``price_path`` like every other path, so the
     balances are those of that priced plan and not of ``calendar`` itself.
     """
-    entered = PathSpec(0, calendar.baseline_returns, (float(inputs.values[14]),) * len(calendar.ages),
+    entered = PathSpec(0, calendar.baseline_returns, (float(_entered_number(inputs.values[14])),) * len(calendar.ages),
                        calendar.ages[-1], 0.0, False)
     baseline = path_model(inputs, entered)
     return tuple(baseline.planned_openings(baseline.run(baseline.baseline_returns)))

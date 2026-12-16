@@ -260,7 +260,7 @@ def header_problems(fields: Sequence[Field], rows: Mapping[str, Mapping[str, str
     return found
 
 
-def coordinate_census(root: Path = ROOT, *, pin: Path = CENSUS) -> dict[str, object]:
+def coordinate_census(root: Path = ROOT, *, pin: Path = CENSUS) -> dict[str, Any]:
     """Count the hand-written ledger coordinates in every text file under ``tools`` and ``tests``.
 
     The result holds the count for each file that has any, the total, and the files that could

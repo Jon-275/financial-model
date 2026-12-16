@@ -12,7 +12,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import native_bootstrap
-from risk_engine import annual, funding
+from risk_engine import annual, funding, native_annual
 from risk_engine.funding_domain import CashQuote, _after_tax
 
 
@@ -48,3 +48,14 @@ class GuardTests(TestCase):
                     annual._whole(value)
                 with self.assertRaises(ValueError):
                     native_bootstrap._entered_number(value)
+
+    def test_the_price_route_takes_numbers_only_and_leaves_them_unchanged(self) -> None:
+        """The amount reader of ``price_path`` returns a number as it is, so no arithmetic changes, and refuses the rest."""
+        for value in (62, .025, -0.0):
+            self.assertIs(native_annual._amount(value), value)
+        for refused in ('62', None, True):
+            with self.subTest(value=refused):
+                with self.assertRaises(ValueError):
+                    native_annual._amount(refused)
+        self.assertEqual([native_annual._before_medicare(64, 65), native_annual._before_medicare(65, 65),
+                          native_annual._before_medicare(90, 126)], [True, False, True])
