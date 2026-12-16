@@ -12,7 +12,8 @@ The pooled brokerage account in one year (``pooled_sale``)
     from the account at the start of the year. The year's facts give the income of a year
     with no sale: interest I0 = V x interest yield and dividends D0 = V x dividend yield.
 
-        sale        B  = min(sale asked, V)        a sale above V by rounding is V
+        sale        B  = min(sale asked, V)        a sale above V by rounding is V; any other
+                                                   sale outside 0..V is refused
         retained    R  = max(0, V - B)
         share       s  = R / V                     exactly 1 with no sale, exactly 0 when all is sold
         basis sold     = K when R = 0, else min(K, B x (K / V))
@@ -52,6 +53,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from math import ulp
 from typing import TYPE_CHECKING
 
 from .allocation import AllocationFacts, allocation_facts, plain_draws
@@ -64,6 +66,9 @@ from .tax import KansasTaxInputs, TaxInputs, TaxResult, YearTax
 
 if TYPE_CHECKING:
     from .funding import FundingInputs, FundingResult
+
+# A sale this many units in the last place of the value above it is rounding, and is the full sale.
+SALE_ROUNDING_UNITS = 8
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,8 +151,12 @@ def pooled_sale(value: float, basis: float, basis_ratio: float, sale: float,
     """Price one sale from the pooled account: the module text gives the equations and identities.
 
     ``basis_ratio`` is K / V as the year's facts hold it (zero for an empty account), and the
-    two income amounts are those of a year with no sale.
+    two income amounts are those of a year with no sale. A sale above the value by at most
+    ``SALE_ROUNDING_UNITS`` units in the last place of the value is the full sale; a larger
+    excess, a sale from an empty account and a negative sale are refused.
     """
+    if sale < 0 or (sale > 0 and value <= 0) or sale - value > SALE_ROUNDING_UNITS * ulp(value):
+        raise ValueError('A brokerage sale must lie between zero and the account value.')
     sale = min(sale, value)
     retained = max(0.0, value - sale)
     share = retained / value if value > 0 else 1.0

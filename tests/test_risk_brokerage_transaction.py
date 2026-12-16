@@ -6,7 +6,8 @@ numbers. Each identity of the module text has a test here:
 
 - no sale: the income is the year's own, and the year is priced from the same inputs object;
 - full sale: no income, and all the basis leaves; a sale above the value by rounding is the
-  full sale;
+  full sale, and any other sale outside the account (a larger excess, a sale from an empty
+  account, a negative sale) is refused;
 - the amounts stay inside their ranges over a seeded grid;
 - quote equals post: every candidate the search prices, in every recorded year, is taxed on
   exactly the income ``pooled_sale`` gives for it, and the ledger books the winner's amounts;
@@ -38,7 +39,8 @@ from risk_engine import ledger as fields
 from risk_engine.allocation import plain_draws
 from risk_engine.funding import FundingInputs, solve_funding
 from risk_engine.funding_domain import CashQuote, Money
-from risk_engine.quote import QuoteFacts, _split, pooled_closing, pooled_sale, post, quote, quote_cash, quote_facts
+from risk_engine.quote import (SALE_ROUNDING_UNITS, QuoteFacts, _split, pooled_closing, pooled_sale, post, quote, quote_cash,
+                               quote_facts)
 from risk_engine.tax import KansasTaxInputs, TaxInputs, TaxTables, YearTax
 from state_policy import KANSAS_CANDIDATE_POLICY
 from test_risk_quote_pure import certified_cases
@@ -119,10 +121,23 @@ class PooledSaleTests(TestCase):
                 continue
             ratio = basis / value
             full = pooled_sale(value, basis, ratio, value, interest, dividends)
-            for above in (nextafter(value, 2 * value), value + 4 * ulp(value), value * (1 + 1e-12)):
+            for above in (nextafter(value, 2 * value), value + 4 * ulp(value), value + SALE_ROUNDING_UNITS * ulp(value)):
                 self.assertGreater(above, value)
                 self.assertEqual(pooled_sale(value, basis, ratio, above, interest, dividends), full)
                 COUNTED['sales above the value clamped'] += 1
+
+    def test_a_sale_outside_the_account_by_more_than_rounding_is_refused(self) -> None:
+        """Only a rounding excess is clamped: a larger excess, a sale from an empty account and a negative sale raise."""
+        refused = [(100.0, 50.0, 0.5, 250.0), (0.0, 0.0, 0.0, 5.0), (0.0, 0.0, 0.0, 5e-324), (100.0, 50.0, 0.5, -10.0),
+                   (100.0, 50.0, 0.5, -5e-324)]
+        for value, basis, _, interest, dividends in self.grid():
+            if value:
+                refused += [(value, basis, basis / value, value + (SALE_ROUNDING_UNITS + 1) * ulp(value)),
+                            (value, basis, basis / value, value * (1 + 1e-12))]
+        for value, basis, ratio, sale in refused:
+            with self.assertRaises(ValueError, msg=(value, sale)):
+                pooled_sale(value, basis, ratio, sale, value * 0.02, value * 0.01)
+            COUNTED['sales outside the account refused'] += 1
 
     def test_the_amounts_stay_inside_their_ranges(self) -> None:
         """Basis sold within the basis, the gain between zero and the gain held, income never above the sale-zero income."""
