@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from itertools import accumulate
 from math import floor, isfinite
+from types import MappingProxyType
 
 from filing_profile import PROFILE_ROW
 from irmaa_history import HISTORY, projected_return_status
@@ -14,7 +15,7 @@ from payroll_policy import PayrollReturnQuote
 from state_policy import FLORIDA_POLICY
 from .annual_payroll import AnnualPay
 from .cash_precision import decimal_sum, owned_cash_tape
-from .facts import PlanFacts
+from .facts import OpeningFacts, PlanFacts, YearFacts, input_rows, law_cells, saved_budget_by_tier
 from .funding import FundingInputs, solve_funding
 from .funding_domain import Money
 from .missouri_editable_tax import MISSOURI_OWNER_PREVIEW, MissouriAtParFacts
@@ -185,14 +186,20 @@ class AnnualModel:
         self.irmaa_joint = tuple(tax[f'B{row}'] for row in range(89, 95))
         self.rmd_divisors = (27.4, *(tax[f'B{row}'] for row in range(99, 132)),
                              *(tax[f'H{row}'] for row in range(99, 114)))
-        self.periods = tuple(self._period(row) for row in scenario.years)
+        self._opening: OpeningFacts | None = None
+        self._bind(tuple(self._period(row) for row in scenario.years), confirmed_payroll)
+
+    def _bind(self, periods: tuple['Period', ...],
+              confirmed_payroll: Mapping[int, PayrollReturnQuote] | None) -> None:
+        """Keep the plan's periods and bind dated payroll quotes to its working years."""
+        self.periods = periods
         self.confirmed_payroll: dict[int, AnnualPay] = {}
         if confirmed_payroll is not None:
             working_years = {period.sheet.year: period for period in self.periods if period.working}
             if confirmed_payroll.keys() != working_years.keys():
                 raise ValueError('Confirm dated payroll for every working year.')
             self.confirmed_payroll = {
-                year: AnnualPay.from_quote(quote, working_years[year], scenario.state_policy.jurisdiction)
+                year: AnnualPay.from_quote(quote, working_years[year], self.scenario.state_policy.jurisdiction)
                 for year, quote in confirmed_payroll.items()
             }
         self.ages = tuple(period.age for period in self.periods)
@@ -207,9 +214,80 @@ class AnnualModel:
 
         The policy step binds each year's tax quote through ``TaxTables.for_year`` and turns
         the year's facts into a ``Period``. ``run`` and its results are the same as for a
-        model built from a saved scenario. Interface only: unit P-2 writes the body.
+        model built from a saved scenario. The tax table and the calculated ``Inputs`` rows
+        are computed from ``inputs`` at saved precision; the inflation rate the policy step
+        prices with is ``inputs.values[14]``.
         """
-        raise NotImplementedError('Unit P-2 writes the model from facts.')
+        model = cls.__new__(cls)
+        model._from_facts(_scenario_of(inputs, facts), inputs, facts, confirmed_payroll)
+        return model
+
+    def _from_facts(self, scenario: Scenario, inputs: PlanInputs, facts: PlanFacts,
+                    confirmed_payroll: Mapping[int, PayrollReturnQuote] | None) -> None:
+        """Set the model up from a scenario without saved rows and the plan's facts."""
+        self.scenario = scenario
+        values, tax = scenario.inputs, scenario.tax
+        self.inputs = values
+        self.tables = self._tax_tables(scenario)
+        self.owner = int(values[97]) - 1
+        self.detailed_health = values[101] == 1
+        self.retirement_age = int(values[10])
+        self.opening_year = facts.opening.year
+        self.opening_age = int(values[8])
+        self.sepp_start = max(1, self.retirement_age - self.opening_age)
+        self.sepp_owner_age = int(values[8 + self.owner]) + self.sepp_start
+        self.surcharges = tuple(tax[f'E{row}'] for row in range(89, 95))
+        self.irmaa_single = tuple(tax[f'B{row}'] for row in range(182, 188))
+        self.irmaa_joint = tuple(tax[f'B{row}'] for row in range(89, 95))
+        self.rmd_divisors = (27.4, *(tax[f'B{row}'] for row in range(99, 132)),
+                             *(tax[f'H{row}'] for row in range(99, 114)))
+        self._opening = facts.opening
+        self._bind(tuple(self._period_of(year) for year in facts.years), confirmed_payroll)
+        tiers = {year.year: costs for year in facts.years if (costs := saved_budget_by_tier(inputs, year)) is not None}
+        if tiers and scenario.brokerage_ownership is None:
+            self._settle_saved_budgets(tiers)
+
+    def _settle_saved_budgets(self, tiers: Mapping[int, tuple[tuple[float, float], ...]]) -> None:
+        """Give each simple-budget year the healthcare cost v1.7.0 read, on every market path.
+
+        The saved budget cell included the year's Medicare surcharge and the engine subtracted
+        the saved surcharge again, so the cost's last bits follow the surcharge tier of the
+        saved plan: the plan on its base returns. That tier comes from running the plan here,
+        again until it no longer changes. This goes when ``saved_precision`` goes.
+        """
+        for _ in range(4):
+            state, periods = self._opening_state(), []
+            for position, (period, rates) in enumerate(zip(self.periods, self.baseline_returns), 1):
+                if position == self.sepp_start:
+                    state.sepp_balance = state.traditional
+                costs = tiers.get(period.sheet.year)
+                if costs is not None:
+                    cost = costs[self._legacy_tier(state, period)][0]
+                    period = replace(period, medical=cost, qualified_medical=cost)
+                periods.append(period)
+                self._advance(state, period, rates, 0, False)
+            if tuple(periods) == self.periods:
+                return
+            self.periods = tuple(periods)
+        raise ValueError('The saved healthcare budget did not settle on one surcharge tier a year.')
+
+    def _period_of(self, year: YearFacts) -> 'Period':
+        """Bind one year's tax quote and payroll taxes to its facts."""
+        year_tax = self.tables.for_year(year.year, self.inputs[14], year.tax_index, year.filing_status,
+                                        year.age, year.spouse_age)
+        payroll, sdi = year_tax.payroll_taxes(year.primary_wages, year.spouse_wages)
+        # The market stresses still read these three amounts by their v1.7.0 cell.
+        sheet = YearSnapshot(5 + year.step, year.year,
+                             MappingProxyType({'BT': year.primary_wages, 'BU': year.spouse_wages}),
+                             MappingProxyType({}), MappingProxyType({'K': year.long_term_care}), MappingProxyType({}))
+        return Period(
+            sheet, year_tax, year.age, year.spouse_age, year.owner_age, year.working, year.filing_status,
+            year.survivor, year.has_spouse, year.cpi, year.tax_index, year.baseline, year.wages, year.deferral,
+            year.hsa_contribution, year.match, year.social_security, year.other_income, year.exempt, payroll, sdi,
+            year.cash_income, year.core_spending, year.flexible_base, year.one_off, year.medical,
+            year.qualified_medical, year.medicare_count, year.surcharge_qualifies, year.legacy_irmaa_count,
+            year.irmaa_single, year.aca, year.roth_target, year.savings_capacity, year.roth_phaseout,
+            year.savings_share, year.rmd_divisor, year.sepp_window, year.primary_wages)
 
     def _tax_tables(self, scenario: Scenario) -> TaxTables:
         """Use the workbook's registered tax policy in the usual annual path."""
@@ -256,10 +334,23 @@ class AnnualModel:
         return self.confirmed_payroll.get(period.sheet.year)
 
     def _opening_state(self):
+        ownership = self.scenario.brokerage_ownership
+        opening = self._opening
+        if opening is not None:
+            if ownership is not None and any((opening.traditional, opening.hsa, *opening.roth)):
+                raise ValueError('The owned brokerage check requires zero opening retirement and HSA balances.')
+            workplace_years = None
+            if self.confirmed_payroll:
+                first, second = (int(self.inputs[row]) for row in (93, 94))
+                workplace_years = (first or (None if opening.roth[2] else 0), second or (None if opening.roth[3] else 0))
+            return State(opening.taxable, opening.basis, opening.traditional, opening.hsa, opening.roth,
+                         opening.regular, opening.conversions, opening.seasoned, opening.first_ira_year,
+                         opening.federal_loss, opening.state_loss, opening.irmaa_lookback,
+                         payable=opening.tax_payable or 0, brokerage_ownership=ownership,
+                         first_workplace_roth_year=workplace_years)
         p, r = self.scenario.opening_projection, self.scenario.opening_roth
         lookback = ((self.inputs[122], self.inputs[123]) if self.detailed_health
                     else (p['AK'] + p['AG'],) * 2)
-        ownership = self.scenario.brokerage_ownership
         if ownership is not None and any((p['BE'], p['BG'], *(r[c] for c in ('AI', 'AJ', 'AK', 'AL')))):
             raise ValueError('The owned brokerage check requires zero opening retirement and HSA balances.')
         workplace_years = None
@@ -336,12 +427,15 @@ class AnnualModel:
             i[91] if has_spouse else 1, divisor, sepp, p['BT'],
         )
 
+    def _legacy_tier(self, state: State, period: Period) -> int:
+        """Return the Medicare surcharge tier of a simple-budget year from income two years back."""
+        limits = self.irmaa_single if period.irmaa_single else self.irmaa_joint
+        return max(0, bisect_right(limits, state.irmaa_magi[0] / period.tax_index) - 1)
+
     def _surcharge(self, state, period):
         magi, index = state.irmaa_magi[0], period.tax_index
         if not self.detailed_health:
-            limits = self.irmaa_single if period.irmaa_single else self.irmaa_joint
-            tier = max(0, bisect_right(limits, magi / index) - 1)
-            return self.surcharges[tier] * index * period.legacy_irmaa_count
+            return self.surcharges[self._legacy_tier(state, period)] * index * period.legacy_irmaa_count
         if not period.medicare_count or magi < 0:
             return 0
         joint = 1 if period.irmaa_single else 2
@@ -638,6 +732,26 @@ class AnnualModel:
                             values[key] = float(value)
         return YearResult(year, p.age, balance / p.cpi, balance, float(shortfall) / p.cpi,
                           float(shortfall), cut / p.cpi, checks, brokerage, state.brokerage_cash_by_owner)
+
+
+def _scenario_of(inputs: PlanInputs, facts: PlanFacts) -> Scenario:
+    """Describe a plan built from facts in the shape the engine reads: inputs, tax table and settings.
+
+    It holds no saved row. The calculated ``Inputs`` rows and the tax table's formula cells
+    are computed from the entered values, and the plan length follows the facts.
+    """
+    values = {**inputs.values, **input_rows(inputs)}
+    values[70] = len(facts.years) + 1
+    values[53] = int(values[8]) + len(facts.years)
+    risk = inputs.risk
+    empty: Mapping[str, object] = MappingProxyType({})
+    return Scenario(
+        selected=int(values[4]), inputs=MappingProxyType(values), tax=MappingProxyType(law_cells(inputs)),
+        allocation=inputs.allocation, sequence=MappingProxyType({5: risk.stress_years, **dict(zip((6, 7, 8), risk.guardrail))}),
+        stress_returns=risk.stress_returns, return_basis=risk.return_basis, opening_projection=empty,
+        opening_cash=empty, opening_health=empty, opening_roth=empty, years=(), digest=inputs.digest,
+        workbook_sha256='', retained_investment_basis=inputs.conventions.retained_basis,
+        state_policy=inputs.state_policy, state_filing=PROFILE_ROW in inputs.values)
 
 
 def reconcile(model, base, *, tolerance=SHORTFALL):
