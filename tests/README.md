@@ -228,15 +228,25 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   once and never over an existing one.
   `tests/golden/python_s1b/` is the frozen record of the engine after stage `S1b`: the
   ledger and funding numbers of the 52 households and the three older-layout plans, as hex.
-  Its market part is not recorded, and its manifest says so: market paths are still priced
-  by `price_path`, and their record is written when that is deleted. The record is
+  Its market part is not recorded there, and its manifest says so: market paths were still
+  priced by `price_path`. The record is
   committed after the code it records, so it names that code commit and the commit's `tools`
   tree, and `tests/precision_record.py --write` compares trees: it refuses unless the
   `tools` folder of `HEAD` and of the named commit are that tree, the working tree is
   clean and the record's folder is empty. `tests/test_risk_precision_record.py` pins the
   manifest's hash, requires the v1.7.0 records with the movement sections applied to equal
   the record by hex, and holds the engine to the record.
-  Only the v1.7.0 engine may write this record. The recorder refuses `--write` unless the
+  `tests/golden/python_s1c/` extends that record with the market part, after stage `S1c`
+  priced every path from facts at its own prices: the Example's 2,000 release-run endings and
+  33 stress codes by hex, the 52 households on the six price paths of `tests/price_routes.py`
+  (312 paths, each with its first shortfall age, ending, and the count and digest of its
+  audited amounts) and the release run's return and inflation tape fingerprints. Its base
+  plans are those of `python_s1b`, because stage `S1c` moves none. `tests/market_record.py
+  --write` follows the same rule and also refuses on a machine other than the one the market
+  was recorded on. `tests/test_risk_market_record.py` pins the manifest, requires the engine
+  at stage `S1b` with the `S1c` movement applied to equal the record by hex, and holds the
+  engine to it (by hex on the recording machine, endings to the cent elsewhere).
+  Only the v1.7.0 engine may write the v1.7.0 record. The recorder refuses `--write` unless the
   `tools` folder of the checkout is the tree the manifest names, so record in a scratch
   checkout of the manifest's `engine_commit`: `git worktree add --detach <folder> <engine_commit>`,
   copy `tests/python_baseline.py` and `tests/golden/python_v170/` into it, delete the file
