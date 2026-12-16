@@ -16,7 +16,7 @@ from decimal import Decimal
 from unittest import TestCase
 
 import schedule_cases
-from risk_engine import schedule_rules
+from risk_engine import allocation, schedule_rules
 from risk_engine.funding import FundingInputs, solve_funding
 from risk_engine.missouri_editable_tax import MissouriAtParQuote
 from risk_engine.owned_brokerage import BrokerageAmounts, BrokerageOwnership
@@ -98,7 +98,6 @@ class SweepTests(TestCase):
                         counted['second differences compared'] += 1
             names = dict(tracing.names)
             waiting = dict(tracing.waiting)
-            stand_in = tracing.stand_in
         self.assertGreater(counted['local quotes compared with the plain margin'], 300_000)
         self.assertEqual(set(names) - set(listed), set(), 'a trace noted a rule that the inventory does not list')
         for (name, jump, owner), count in noted.items():
@@ -117,7 +116,7 @@ class SweepTests(TestCase):
             f'mismatches explained by a declared jump just ahead: {dict(explained) or "none"}',
             f'{len(names)} rule names noted, all listed',
             f'{len(silent)} listed federal rules never noted: {", ".join(silent) or "none"}',
-            f'account draws from {"the test stand-in (the allocation unit is a shell here)" if stand_in else "allocation.local_draws"}',
+            'account draws from allocation.local_draws',
         ])
 
 
@@ -137,10 +136,8 @@ class InventoryTests(TestCase):
                                    ('Marketplace', 'J'): 3, ('Marketplace', 'K'): 2})
         measures = {rule.measure for rule in schedule_rules.FEDERAL_RULES if rule.kind != 'C'}
         self.assertEqual(measures - set(MEASURES), set())
-        allocation = schedule_cases.allocation
-        if not schedule_cases.allocation_is_a_shell():
-            self.assertEqual(tuple(rule.name for rule in rules if rule.area == 'Allocation'),
-                             (*allocation.ACCOUNT_RULES, *allocation.CONVERSION_RULES))
+        self.assertEqual(tuple(rule.name for rule in rules if rule.area == 'Allocation'),
+                         (*allocation.ACCOUNT_RULES, *allocation.CONVERSION_RULES))
         REPORT.append(f'{len(schedule_rules.FEDERAL_RULES)} federal, payroll, Marketplace and allocation rules and '
                       f'{len(schedule_rules.STATE_RULES)} state rules listed')
 

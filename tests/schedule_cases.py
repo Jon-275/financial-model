@@ -18,12 +18,11 @@ from unittest.mock import patch
 
 import python_baseline
 import python_baseline_model
-from risk_engine import allocation, annual, quote_local
-from risk_engine.allocation import AllocationFacts, plain_draws
+from risk_engine import annual, quote_local
 from risk_engine.funding import FundingInputs, FundingResult, solve_funding
 from risk_engine.quote import QuoteFacts, quote_facts
 from risk_engine.quote_local import LocalQuote
-from risk_engine.schedule import Local, Trace, max2, min2, sub
+from risk_engine.schedule import Trace
 from risk_engine.tax import TaxInputs, YearTax
 
 
@@ -137,53 +136,8 @@ def tolerance(facts: QuoteFacts) -> float:
 
 
 
-def _valued(value: float, local: Local) -> Local:
-    """Return a local value with its slopes kept and its value replaced."""
-    return value, local[1], local[2]
-
-
-def _stand_in_local_draws(tr: Trace, a: AllocationFacts, d: Local, convert: bool) -> tuple[Local, Local, Local, Local]:
-    """Give the account draws as local values while the allocation unit's own function is a shell.
-
-    The shapes are the released split's, written with the larger and smaller of two values,
-    and the values are ``plain_draws`` itself. The rule names are the allocation unit's.
-    """
-    def const(value: float) -> Local:
-        """Return a local value that does not move."""
-        return (float(value), 0.0, 0.0)
-
-    zero = const(0.0)
-    plain = plain_draws(a, d[0], convert)
-    brokerage = min2(tr, 'Brokerage draw', const(a.taxable),
-                     max2(tr, 'Brokerage draw', zero, sub(d, const(a.broker_low))))
-    early = min2(tr, 'Traditional draw', max2(tr, 'Traditional draw', d, const(a.mandatory)), const(a.broker_low))
-    traditional = min2(tr, 'Traditional draw', const(a.traditional),
-                       max2(tr, 'Traditional draw', early, sub(d, const(a.taxable))))
-    roth = min2(tr, 'Roth draw', const(a.roth), max2(tr, 'Roth draw', zero, sub(d, const(a.traditional_high))))
-    conversion = zero
-    if convert:
-        left = max2(tr, 'Conversion balance cap', zero, sub(const(a.opening_traditional), traditional))
-        conversion = min2(tr, 'Conversion request cap', left, const(a.requested_conversion))
-        if a.order == 2:
-            unused = max2(tr, 'Conversion headroom cap', zero,
-                          sub(const(a.headroom), sub(traditional, const(a.mandatory))))
-            conversion = min2(tr, 'Conversion headroom cap', conversion, unused)
-    return (_valued(plain[0], brokerage), _valued(plain[1], traditional), _valued(plain[2], roth),
-            _valued(plain[3], conversion))
-
-
-def allocation_is_a_shell() -> bool:
-    """Say whether the allocation unit's local draws are still the interface shell."""
-    facts = AllocationFacts(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1, 0.0, 0.0, 0.0, 0.0)
-    try:
-        allocation.local_draws(Trace(), facts, (0.0, 1.0, 0.0), False)
-    except NotImplementedError:
-        return True
-    return False
-
-
 class Tracing:
-    """Run local quotes with every trace kept, and with the stand-in draws while they are needed.
+    """Run local quotes with every trace kept.
 
     ``names`` collects each rule name any trace noted, whether or not it was the nearest.
     ``waiting`` counts, by state quote, the years whose state schedules are still a shell.
@@ -193,12 +147,11 @@ class Tracing:
         """Start with nothing seen."""
         self.names: Counter[str] = Counter()
         self.waiting: Counter[str] = Counter()
-        self.stand_in = allocation_is_a_shell()
         self._kept: list[Trace] = []
         self._patches = ExitStack()
 
     def __enter__(self) -> Tracing:
-        """Keep each trace the local quote makes; use the stand-in draws if the real ones are a shell."""
+        """Keep each trace the local quote makes."""
         def kept(side: int = 1) -> Trace:
             """Make a trace and remember it."""
             trace = Trace(side=side)
@@ -206,8 +159,6 @@ class Tracing:
             return trace
 
         self._patches.enter_context(patch.object(quote_local, 'Trace', kept))
-        if self.stand_in:
-            self._patches.enter_context(patch.object(quote_local, 'local_draws', _stand_in_local_draws))
         return self
 
     def __exit__(self, *unused: object) -> None:
