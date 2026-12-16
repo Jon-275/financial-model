@@ -169,7 +169,14 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   `tests/test_audit_record_figures.py` prices each Oregon figure the record quotes and finds it in
   the record's text. The replay reads the v1.7.0 workbook,
   where every check must show its v1.7.0 value, or a later workbook named with `--current`,
-  where a fixed check must show its correct value. It prints which one it read.
+  where a fixed check must show its correct value. It prints which one it read. The engine
+  leg reconciles each case only up to its first brokerage sale with a yield (see
+  reconcile-to-first-sale below): `audit_cases.H2_PREFIX` pins each case's sale year and the
+  years compared and not compared, and `test_audit_cases` derives the pins from the v1.7.0
+  records. 15 cases sell with a yield and compare 179 years, leaving 695 uncompared; 8 compare
+  all 101 of theirs (printed by `EngineLegTests`). The six H2 checks with a correct value stay
+  open in the workbook and must show that value in the engine. Each case's output names the
+  years its engine leg compared.
   `PYTHONPATH=tools python tests/audit_cases.py [--current workbook.xlsm]` replays the cases in LibreOffice
   Calc (about 15 minutes) and prints `reproduced / fixed / failed / skipped`. Each Calc process
   needs about 5 GB of memory, so CI runs two at a time.
@@ -226,7 +233,7 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   move, every displayed cent and dollar that flips, every amount that crosses zero or
   changes sign, and each move's share of the bound 5e-15 x (plan year + 1) x the plan's
   largest amount to date. A moved status, first shortfall age, failing trial or outcome
-  digest is a defect and the writer refuses it. `tests/test_risk_precision_moves.py`
+  digest is a defect in a precision stage and the writer refuses it. `tests/test_risk_precision_moves.py`
   recounts every figure from the files and runs the engine at each stage; on any machine it
   recounts each market section's moved numbers and plans from its file.
   `python tests/precision_moves.py` prints the counts, `--write STAGE` writes a stage once
@@ -252,6 +259,31 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   was recorded on. `tests/test_risk_market_record.py` pins the manifest, requires the engine
   at stage `S1b` with the `S1c` movement applied to equal the record by hex, and holds the
   engine to it (by hex on the recording machine, endings to the cent elsewhere).
+  `S2` is the first rule stage: H2, brokerage interest and dividends taxed on what a sale
+  leaves invested (docs/decisions/engine-architecture.md). It is measured against `S1c` with
+  the same counting code, and the test-side oracle `tests/h2_undone.py` puts the earlier rule
+  back for the stages before it. A rule stage has no bound. Statuses, first shortfall ages,
+  failing trials and digests may move, but every one that moves is named. Every amount H2 adds
+  (the funding fields `brokerage_basis_sold`, `dividends` and `interest`) is counted as an
+  addition, not a move. Two things are refused: any move in a year before a path's first
+  brokerage sale with a yield, and any first shortfall that comes earlier. The section also
+  records each household's plan tax as lower, same or higher, and names the cause of each
+  higher one. A named list over 100 entries keeps its count only;
+  `python tests/precision_moves.py --name S2` prints it in full.
+  `tests/golden/python_s2/` is the record of the engine after stage `S2`: the base plans and
+  the market, as hex, under the recorder rule above (`tests/s2_record.py --write`).
+  `tests/test_risk_s2_record.py` requires the `S1c` record with the `S2` movement applied to
+  equal it, and holds the engine to it.
+  Reconcile-to-first-sale (owner ruling of 2026-12-16): the workbook's formulas still tax
+  brokerage income on the whole opening value, so `annual.reconcile` proves the engine equals
+  the saved rows in every year before the first brokerage sale with a yield, read from the
+  workbook's own sale column (`Projection!V` with `AC` or `AF`). It reports the later years as
+  known H2 differences, with their years, values and how many differ by more than a cent, and
+  it never refuses them or skips them silently. A plan with no yielding sale reconciles every year.
+  An engine whose first yielding sale falls in another year is refused. The run's progress line
+  and the filing receipt carry the counts. On the shipped example, 24 of 60 years (2,304 values)
+  reconcile and 36 years (3,456 values) from 2051 are reported, 551 of them beyond a cent
+  (printed by `test_risk_reconcile_first_sale`).
   Only the v1.7.0 engine may write the v1.7.0 record. The recorder refuses `--write` unless the
   `tools` folder of the checkout is the tree the manifest names, so record in a scratch
   checkout of the manifest's `engine_commit`: `git worktree add --detach <folder> <engine_commit>`,

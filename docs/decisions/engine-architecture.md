@@ -831,6 +831,65 @@ The first pull request moves no figure. Each statement below is a test in the re
 
 Left for the second pull request, beside the items above: the price tape of a market run is fingerprinted from price factors computed with the host's power function, while the facts of the ledger use an exact power and then the saved-precision rounding. The two agree to the last digit only by test. One source is needed. An exact power by fractions is not the repeated multiplication that port rule 7 and parity rule 4 require, so the second pull request chooses the source and records the choice.
 
+### H2: brokerage income on what a sale leaves invested
+
+v1.7 taxes a year's brokerage interest and dividends on the account's whole opening value,
+even when the year's sale takes part of it out. From stage S2 the engine taxes them on what
+the sale leaves invested. For one year with opening value V, cost basis K and sale S
+(`quote.pooled_sale` and `quote.pooled_closing`):
+
+- what stays invested is R = max(0, V - S), and its share is s = R / V (1 for an empty account);
+- interest is I0 x s and qualified dividends are D0 x s, where I0 and D0 are the year's
+  income with no sale;
+- the basis sold is min(K, S x K / V), or the whole basis K on a full sale; the gain is
+  S x (1 - K / V);
+- the account closes at (R + deposit) x (1 + return), and the basis closes at
+  K' = max(0, K - basis sold) + deposit + D + I (0 when the account closes empty).
+
+`solve_funding` returns the year's interest, dividends and basis sold
+(`FundingResult.interest`, `dividends`, `brokerage_basis_sold`). Kansas US-obligation
+interest, which the state exempts, scales with s in the same way.
+
+The room for a Roth conversion under a bracket (the headroom) is still measured with the
+interest and dividends of no sale. That is a planning proxy: the conversion is chosen before
+the year's sale is known, and the proxy keeps the choice a function of the year's opening
+values. Its effect is part of the S2 movement below and is not measured on its own.
+
+Reconcile to the first sale (owner ruling A, 2026-12-16). The workbook's formulas keep the
+v1.7 rule until the formula sheets are deleted, so the engine and the workbook part at the
+first brokerage sale with a nonzero yield. `annual.reconcile` proves the engine equals the
+saved rows in every year before that sale, read from the workbook's own sale column
+(`Projection!V` with `AC` or `AF`), and refuses any difference there. It reports the later
+years as known H2 differences, with their years, values and how many differ by more than a
+cent, and never refuses or skips them. A plan with no yielding sale reconciles in full. An
+engine whose own first yielding sale is another year is refused. On the shipped example,
+24 of 60 years (2,304 values) reconcile and 36 years (3,456 values) from 2051 are reported,
+551 of them beyond a cent (printed by `test_risk_reconcile_first_sale`). The audit replay's
+engine leg follows the same rule: 15 of the 23 cases sell with a yield and compare 179 years,
+leaving 695 uncompared; 8 compare all 101 of theirs (printed by `test_audit_cases`).
+
+Measured against stage S1c and printed by
+`PYTHONPATH=tools:tests python tests/precision_moves.py` from `tests/golden/precision_moves/MOVES.json`:
+
+- Base plans: 40,129 of 293,712 amounts move in 41 of 52 households, with 32,536 displayed
+  cents and 32,165 displayed dollars flipping. 6,507 amounts are added (the three funding
+  fields above). Two statuses and two first shortfall ages move, each later: audit-other-large
+  (2027 becomes funded, first shortfall 36 to 37) and x-ca-single-high-conv (year 22 becomes
+  funded, 84 to 85). Plan tax falls in 33 households, stays the same in 16 and rises in 3:
+  audit-age-excess, x-tx-single-aca and x-fl-joint-sepp-spouse-owner. Each rise is named with
+  its cause in the S2 section. The three older-layout plans move no amount and sell with no yield.
+- The Example's 2,000 release endings: 1,836 move, the largest by 23,644.24 dollars (fixed:263).
+  The failing trials do not change (fixed 154, 403, 734 and 849; flexible 403). The outcomes
+  digest moves. The 33 stress codes: 19 endings move, the largest by 2,879.31 (2207), with no
+  first shortfall age or cut year moving.
+- The 312 household price paths: 143,625 of 1,261,296 amounts move in 43 households, and six
+  first shortfall ages move, each a year later.
+- Nothing moves in any year before a path's first sale with a yield (611 base-plan years,
+  48,000 release-ending years, 774 stress years and 3,503 price-path years), and no shortfall
+  comes earlier. The writer refuses either.
+
+`tests/golden/python_s2/` records the engine after stage S2.
+
 ## VBA port rules
 
 A reviewer can check engine code against this list. The rules keep the same source text exact in Excel VBA and runnable in LibreOffice Basic.
