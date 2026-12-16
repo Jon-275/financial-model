@@ -74,7 +74,7 @@ from risk_engine.native_annual import NativeAnnualModel
 FOLDER = Path(__file__).resolve().parent / 'golden' / 'precision_moves'
 SUMMARY = FOLDER / 'MOVES.json'
 SCHEMA = 1
-STAGES = ('S1a',)
+STAGES = ('S1a', 'S1b')
 RECORDED = ('households', 'older_plans')
 ENDINGS = 'release_endings'
 BOUND = 5e-15
@@ -91,7 +91,7 @@ Parts = dict[str, Any]
 Shifts = dict[str, int]
 Stage = Callable[[], AbstractContextManager[None]]
 # The engine in this checkout is the last stage. An earlier stage is this engine with the later changes put back.
-ENGINE: dict[str, Stage] = {'S0': v170_precision.reapplied, 'S1a': nullcontext}
+ENGINE: dict[str, Stage] = {'S0': v170_precision.reapplied, 'S1a': v170_precision.one_rule_undone, 'S1b': nullcontext}
 
 
 def ordinal(value: float) -> int:

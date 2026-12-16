@@ -203,7 +203,11 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   the release route (every path priced by `price_path`, the entered rate included) and
   compared only on the kind of machine that recorded them; the test says so when it skips them.
   `tests/golden/precision_moves/` holds one section per stage of the precision work, each
-  measured against the stage before: `S1a` is the removal of the saved rounding. A stage
+  measured against the stage before: `S1a` is the removal of the saved rounding, and `S1b`
+  is one rule for each operation of the facts (`facts.compound(base, n)` multiplies n times
+  from 1.0 in place of the exact power, and a total is added left to right in place of
+  Python's compensated `sum`). From `S1b` the facts interface is frozen for the VBA engine;
+  `test_risk_cp2_interfaces` holds its names, fields and signatures. A stage
   file names every moved amount of the 52 households and the three older-layout plans and
   how many doubles it moved by; `MOVES.json` holds the counts: amounts moved, the largest
   move, every displayed cent and dollar that flips, every amount that crosses zero or

@@ -26,6 +26,13 @@ DATACLASSES: dict[type, str] = {
     facts.OpeningFacts: 'year taxable basis traditional hsa roth regular conversions seasoned first_ira_year '
                         'federal_loss state_loss irmaa_lookback tax_payable',
     facts.PlanFacts: 'assumptions opening years',
+    # Frozen for the VBA port, in this order, with the functions below.
+    facts.YearFacts: 'year step household age spouse_age owner_age working filing_status survivor has_spouse cpi '
+                     'tax_index medical_index baseline wages primary_wages spouse_wages deferral hsa_contribution '
+                     'match social_security other_income exempt cash_income core_spending fixed_spending '
+                     'flexible_base one_off medical qualified_medical long_term_care medicare_count '
+                     'surcharge_qualifies legacy_irmaa_count irmaa_single aca roth_target savings_capacity '
+                     'roth_phaseout savings_share rmd_divisor sepp_window dating_rate',
     market.PathSpec: 'code returns inflation end_age medical_floor flexible',
     ledger_fields.Field: 'name sheet column v170_column index header unit type written_by',
     schedule.Schedule: 'rule measure knots pieces inclusive period',
@@ -43,6 +50,7 @@ DATACLASSES: dict[type, str] = {
 
 SIGNATURES: dict[Callable[..., object], str] = {
     plan_inputs.load_plan_inputs: '(path, *, overrides=None)',
+    facts.compound: '(base, n)',
     facts.assumptions: '(inputs)',
     facts.plan_facts: '(inputs, inflation=None, *, end_age=None)',
     facts.input_rows: '(inputs)',

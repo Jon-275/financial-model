@@ -248,13 +248,16 @@ class FactTests(TestCase):
         for path in ((.04,) * count, tuple(0.02 + 0.01 * (position % 3) for position in range(count))):
             with v170_precision.reapplied():
                 rows, rounded = facts.saved_rows(self.inputs, path), facts.plan_facts(self.inputs, path).years
-            self.assertEqual(rows[1], facts.saved_rows(self.inputs, path)[1])
-            exact = facts.plan_facts(self.inputs, path).years
+            # The same power and sum without the rounding: the rounding is all that may differ.
+            with v170_precision.one_rule_undone():
+                unrounded, exact = facts.saved_rows(self.inputs, path), facts.plan_facts(self.inputs, path).years
+            self.assertEqual(rows[1], unrounded[1])
             self.assertEqual([(year.cpi, year.wages, year.core_spending, year.medical) for year in rounded],
                              [(year.cpi, year.wages, year.core_spending, year.medical) for year in exact])
         with v170_precision.reapplied():
             rows = facts.saved_rows(self.inputs)
-        self.assertNotEqual(rows, facts.saved_rows(self.inputs))
+        with v170_precision.one_rule_undone():
+            self.assertNotEqual(rows, facts.saved_rows(self.inputs))
 
     def test_an_opening_roth_balance_goes_where_its_type_says_and_nowhere_otherwise(self) -> None:
         """Type 1 is a Roth IRA with its contribution basis, type 2 a workplace Roth; any other type is zero, as in the workbook."""

@@ -15,8 +15,13 @@ arithmetic of v1.7.0 (stage S0):
   included the year's Medicare surcharge and the engine subtracted the saved surcharge
   again, so the last bits follow the surcharge tier (``saved_budget_by_tier``, ``settle``).
 
+- a price index is the correctly rounded power of its rate (``exact_power``) and a total is
+  Python's ``sum``, which Python 3.12 compensates; the engine now compounds by repeated
+  multiplication and adds left to right.
+
 The engine with the oracle reapplied must equal the frozen v1.7.0 record by hex. That is
-what shows each counted movement of stage S1a to be the rounding and nothing else.
+what shows each counted movement to be these changes and nothing else.
+``one_rule_undone()`` puts back the last item alone: the engine of stage S1a.
 """
 
 from __future__ import annotations
@@ -26,6 +31,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from decimal import ROUND_HALF_UP, Context, Decimal, localcontext
 from fractions import Fraction
+from functools import lru_cache
 from math import isfinite
 from typing import Any
 from unittest import mock
@@ -66,6 +72,7 @@ def saved_cell(value: float) -> float:
         return saved_precision(value)
 
 
+@lru_cache(maxsize=8192)
 def exact_power(base: float, exponent: int) -> float:
     """Return ``base ** exponent`` correctly rounded: the price index of the v1.7.0 facts."""
     return float(Fraction(base) ** exponent)
@@ -127,6 +134,17 @@ def tiers_of(inputs: PlanInputs, years: Sequence[YearFacts]) -> dict[int, tuple[
 
 
 @contextmanager
+def one_rule_undone() -> Iterator[None]:
+    """Run the engine with the exact power and Python's ``sum`` put back: stage S1a, for the length of the block."""
+    with mock.patch.object(facts, 'compound', exact_power), mock.patch.object(facts, '_total', sum):
+        forget_priced_plans()
+        try:
+            yield
+        finally:
+            forget_priced_plans()
+
+
+@contextmanager
 def reapplied() -> Iterator[None]:
     """Run the engine with the saved rounding of v1.7.0 put back, for the length of the block."""
     input_rows, law_cells = facts.input_rows, facts.law_cells
@@ -175,6 +193,7 @@ def reapplied() -> Iterator[None]:
         (facts, '_year_cells', saved_year_cells), (AnnualModel, '_set_up', saved_set_up),
     )
     with ExitStack() as stack:
+        stack.enter_context(one_rule_undone())
         for owner, name, replacement in changes:
             stack.enter_context(mock.patch.object(owner, name, replacement))
         stack.callback(forget_priced_plans)
