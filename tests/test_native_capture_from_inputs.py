@@ -93,12 +93,13 @@ class CaptureTests(TestCase):
 
     def test_the_guardrail_base_is_the_v170_routes_priced_plan(self) -> None:
         """The planned opening balances equal, by hex, those of ``price_path`` on the workbook's saved cells."""
-        old = saved_ledger.SavedModel(load_state_runtime_scenario(WORKBOOK))
-        priced = price_path(old, (old.inputs[14],) * len(old.periods), end_age=95)
-        expected = priced.planned_openings(priced.run(priced.baseline_returns))
         inputs = native_bootstrap._run_inputs(plan(), SETTINGS)
         # A saved cell held 15 digits and the facts are at full precision: by hex with the v1.7.0 arithmetic put back.
+        # The v1.7.0 route ran the v1.7.0 brokerage income rule, so H2 is put back for both sides.
         with v170_precision.reapplied():
+            old = saved_ledger.SavedModel(load_state_runtime_scenario(WORKBOOK))
+            priced = price_path(old, (old.inputs[14],) * len(old.periods), end_age=95)
+            expected = priced.planned_openings(priced.run(priced.baseline_returns))
             as_v170 = NativeAnnualModel(load_state_runtime_scenario(WORKBOOK))
             self.assertEqual([float(value).hex() for value in native_bootstrap.planned_openings(inputs, as_v170)],
                              [float(value).hex() for value in expected])

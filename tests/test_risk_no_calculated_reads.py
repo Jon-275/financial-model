@@ -68,8 +68,9 @@ WATCHED = (*OPENING_ROWS, *SAVED_SHEETS, *SHARED_SHEETS, 'years', 'sheet', *LOAD
 # File under ``tools`` and function: the reads it may hold. Nothing else may hold one, and no
 # allowed function may hold more than its count.
 ALLOWED: dict[tuple[str, str], int] = {
-    # Compares results with the saved rows; computes nothing from them.
-    ('risk_engine/annual', 'reconcile'): 5,
+    # Compares results with the saved rows; computes nothing from them. The sixth read finds the
+    # first brokerage sale with a yield in the saved sale column (owner ruling of 2026-12-16).
+    ('risk_engine/annual', 'reconcile'): 6,
     # The loader: checks a recalculated file's saved rows against its inputs and keeps them for ``reconcile``.
     ('risk_engine/scenario', '_validate_year'): 5,
     ('risk_engine/scenario', '_validate_irmaa_year'): 5,
