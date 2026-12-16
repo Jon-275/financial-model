@@ -1,7 +1,7 @@
 """Roll forward the workbook's cash and accounts under one market path."""
 
 from bisect import bisect_right
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
@@ -677,24 +677,73 @@ def _scenario_of(inputs: PlanInputs) -> Scenario:
         real_wage_growth=inputs.conventions.real_wage_growth, benefit_floor=inputs.conventions.benefit_floor)
 
 
-def reconcile(model, base, *, tolerance=SHORTFALL):
-    """Compare independently rolled results with the saved annual calculation.
+def first_yielding_sale(projection_rows: Sequence[Mapping[str, Any]], tolerance: float = SHORTFALL,
+                        yields: Callable[[int], bool] | None = None) -> int | None:
+    """Return the position of the first year that sells from the brokerage account while it pays a yield.
+
+    A year sells when its taxable withdrawal (``Projection!V``) is above ``tolerance``. It pays
+    a yield when its brokerage interest (``AC``) or qualified dividends (``AF``) are not zero,
+    or, when ``yields`` is given, when ``yields(position)`` says so. ``None`` when no year does.
+    """
+    for position, row in enumerate(projection_rows):
+        paying = yields(position) if yields is not None else (row['AC'] != 0 or row['AF'] != 0)
+        if row['V'] > tolerance and paying:
+            return position
+    return None
+
+
+def _yields(model: Any, position: int) -> bool:
+    """Say whether the brokerage account of one plan year pays interest or dividends, from the entered yields."""
+    offset = 0 if model.periods[position].working else 1
+    return bool(model.inputs[65 + offset] or model.inputs[63 + offset])
+
+
+def reconcile(model: Any, base: PathResult, *, tolerance: float = SHORTFALL) -> dict[str, Any]:
+    """Compare independently rolled results with the saved annual calculation, up to the first yielding sale.
 
     This is the one place the engine reads a workbook's saved annual rows: they are what the
     results are checked against, never what they are computed from.
+
+    The workbook's formulas tax brokerage interest and dividends on the whole opening value;
+    the engine taxes them on what a sale leaves invested (H2). By the owner ruling of
+    2026-12-16 (reconcile to the first sale), every value of every year before the first
+    brokerage sale with a nonzero yield, read from the workbook's own sale column
+    (``first_yielding_sale``), must agree within ``tolerance``, or the run is refused. The
+    years from that sale on are compared and reported as known H2 differences: their count,
+    their values and how many differ by more than ``tolerance``. The engine's own first
+    yielding sale must be the workbook's year, or the run is refused. A plan with no yielding
+    sale reconciles every year.
     """
-    discrepancies = []
-    comparisons = 0
-    max_delta = 0
-    for source, result in zip(model.scenario.years, base.years, strict=True):
+    saved_years, result_years = tuple(model.scenario.years), tuple(base.years)
+    if len(saved_years) != len(result_years):
+        raise ValueError('The run and the workbook do not hold the same plan years.')
+    first = first_yielding_sale([source.projection for source in saved_years], tolerance)
+    engine_first = first_yielding_sale([result.audit['Projection'] for result in result_years], tolerance,
+                                       lambda position: _yields(model, position))
+    if engine_first != first:
+        def named(position: int | None) -> str:
+            """Name a position as its calendar year, or say there is none."""
+            return 'no year' if position is None else str(saved_years[position].year)
+        raise ValueError(f'The engine first sells from a yielding brokerage account in {named(engine_first)}, '
+                         f'the workbook in {named(first)}: the reconciled years cannot be chosen.')
+    prefix = len(saved_years) if first is None else first
+    discrepancies: list[str] = []
+    comparisons = later = later_differing = 0
+    max_delta = later_delta = 0.0
+    for position, (source, result) in enumerate(zip(saved_years, result_years, strict=True)):
         for sheet, expected in (
             ('Projection', source.projection), ('Cash_Flow', source.cash),
             ('Healthcare', source.health), ('Roth_Access', source.roth),
         ):
             for column, calculated in result.audit[sheet].items():
                 saved = expected[column]
-                comparisons += 1
                 delta = abs(calculated - saved)
+                if position >= prefix:
+                    later += 1
+                    later_differing += delta > tolerance
+                    later_delta = max(later_delta, delta)
+                    continue
+                comparisons += 1
                 max_delta = max(max_delta, delta)
                 if delta > tolerance:
                     discrepancies.append(f'{sheet}!{column}{source.row}')
@@ -702,4 +751,19 @@ def reconcile(model, base, *, tolerance=SHORTFALL):
         samples = '\n  '.join(discrepancies[:8])
         raise ValueError(f'No-shock reconciliation failed for {len(discrepancies)} values.\n  {samples}')
     return {'years': len(base.years), 'values_compared': comparisons, 'max_difference': max_delta,
-            'tolerance_dollars': tolerance}
+            'tolerance_dollars': tolerance,
+            'first_yielding_sale_year': None if first is None else saved_years[first].year,
+            'years_reconciled': prefix, 'known_h2_years': len(saved_years) - prefix, 'known_h2_values': later,
+            'known_h2_values_differing': later_differing, 'known_h2_max_difference': later_delta}
+
+
+def reconciled_line(receipt: Mapping[str, Any]) -> str:
+    """Write what ``reconcile`` proved and what it reported, for a run's output."""
+    line = (f'No-shock reconciliation passed for {receipt["years_reconciled"]} of {receipt["years"]} years '
+            f'and {receipt["values_compared"]:,} values')
+    if receipt['known_h2_years']:
+        line += (f'; from the first brokerage sale with a yield in {receipt["first_yielding_sale_year"]}, '
+                 f'{receipt["known_h2_years"]} years and {receipt["known_h2_values"]:,} values are reported as known '
+                 f'H2 differences, not held to the workbook ({receipt["known_h2_values_differing"]:,} differ by more than '
+                 f'{receipt["tolerance_dollars"]}, the largest by {receipt["known_h2_max_difference"]:.2f})')
+    return line + '.'

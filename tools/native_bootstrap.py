@@ -34,7 +34,7 @@ import state_filing
 from filing_profile import MARKET_DISABLED_REASON
 from native_results import ENGINE, SCHEMA
 from prepare_native_cache import prepare_cache_copy
-from risk_engine.annual import SHORTFALL, AnnualModel, PathResult, reconcile
+from risk_engine.annual import SHORTFALL, AnnualModel, PathResult, reconcile, reconciled_line
 from risk_engine.facts import assumptions
 from risk_engine.market import FIXED_STRESSES, PathSpec, path_model, path_specs
 from risk_engine.native_annual import NativeAnnualModel
@@ -541,7 +541,8 @@ def bootstrap(source: Path, destination: Path, executable: str, timeout: int,
         # The stresses to ages 100 and 105 are priced from the entered inputs: no second recalculation.
         model = NativeAnnualModel(read(baseline))
         reconciled = reconcile(model, model.run(model.baseline_returns, audit=True))
-        print(f'Checked {reconciled["values_compared"]:,} annual amounts against the workbook.', flush=True)
+        print(f'Checked {reconciled["values_compared"]:,} annual amounts against the workbook. '
+              f'{reconciled_line(reconciled)}', flush=True)
         if empty_results:
             final = work / 'release.xlsx'
             subprocess.run([sys.executable, str(Path(__file__).with_name('cache_model.py')), str(source),
@@ -610,6 +611,12 @@ def compare_filing_candidate(source: Path, destination: Path, executable: str, t
             'stress_end_age': horizon,
             'base_years': baseline_receipt['years'],
             'base_values_compared': baseline_receipt['values_compared'],
+            # Owner ruling of 2026-12-16: the years from the first brokerage sale with a yield are
+            # known H2 differences, counted here and not compared.
+            'base_first_yielding_sale_year': baseline_receipt['first_yielding_sale_year'],
+            'base_known_h2_years': baseline_receipt['known_h2_years'],
+            'base_known_h2_values': baseline_receipt['known_h2_values'],
+            'base_known_h2_values_differing': baseline_receipt['known_h2_values_differing'],
             'stress_values_compared': 0,
             'stress_years_not_reconciled': unreconciled,
             'trial_count': expected_trials,

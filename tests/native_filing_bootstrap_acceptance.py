@@ -67,7 +67,9 @@ def verify_report(source: Path, output: Path, original_digest: str, *, pairs: in
     assert result['paired_paths'] == pairs and result['trial_count'] == 2 * pairs + 33
     assert result['base_end_age'] == end_age and result['stress_end_age'] == 105
     assert result['base_years'] == end_age - 62
-    assert result['base_values_compared'] == 96 * (end_age - 62)
+    # The years from the first brokerage sale with a yield are counted as known H2 differences, not compared.
+    assert result['base_values_compared'] + result['base_known_h2_values'] == 96 * (end_age - 62)
+    assert result['base_known_h2_years'] * 96 == result['base_known_h2_values']
     # The stress years past the plan's last age are computed from entered inputs with no second
     # recalculation, so none is compared with Calc: the receipt says zero and counts those years
     # (codes 2203, 2204 and 2205 run to ages 100, 105 and 105).

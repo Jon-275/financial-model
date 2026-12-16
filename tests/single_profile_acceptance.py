@@ -71,8 +71,11 @@ def verify_profile(path: Path, *, solo: bool) -> None:
         assert facts[1].aca[2] == scenario.years[1].health['O'] == 15_960
     rollforward = model.run(model.baseline_returns, audit=True)
     receipt = reconcile(model, rollforward)
-    assert receipt['years'] == 4 and receipt['values_compared'] >= 384
-    print(f'PASS {path.stem}: {receipt["values_compared"]} annual workbook values reconciled.', flush=True)
+    # The years from the first brokerage sale with a yield are known H2 differences, counted, not compared.
+    assert receipt['years'] == 4 and receipt['values_compared'] + receipt['known_h2_values'] >= 384
+    print(f'PASS {path.stem}: {receipt["values_compared"]} annual workbook values reconciled in '
+          f'{receipt["years_reconciled"]} years; {receipt["known_h2_values"]} values in {receipt["known_h2_years"]} '
+          f'years from the first brokerage sale with a yield are known H2 differences.', flush=True)
 
 
 def verify_invalid(path: Path, expected: str) -> None:

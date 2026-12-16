@@ -27,7 +27,10 @@ class AnnualRiskTests(unittest.TestCase):
         base = model.run(model.baseline_returns, audit=True)
         parity = reconcile(model, base)
         self.assertEqual(parity['years'], len(self.scenario.years))
-        self.assertGreater(parity['values_compared'], 50 * parity['years'])
+        # The years from the first brokerage sale with a yield are counted, not compared (H2).
+        self.assertEqual(parity['years_reconciled'] + parity['known_h2_years'], parity['years'])
+        self.assertGreater(parity['values_compared'] + parity['known_h2_values'], 50 * parity['years'])
+        self.assertGreater(parity['values_compared'], 0)
         guarded = model.run(model.baseline_returns, guardrail=Guardrail(1, 1, 1),
                             planned_openings=model.planned_openings(base))
         self.assertEqual(tuple(row.nominal_balance for row in base.years),

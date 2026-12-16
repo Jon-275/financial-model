@@ -193,4 +193,5 @@ class PythonEngineTests(TestCase):
                     receipt = reconcile(model, model.run(model.baseline_returns, audit=True))
                     self.assertEqual(receipt['years'], len(scenario.years))
                     # Every audited field of every year, including state AGI, taxable income, tax and credit.
-                    self.assertEqual(receipt['values_compared'], 100 * len(scenario.years))
+                    # Those from the first brokerage sale with a yield are counted as known H2 differences.
+                    self.assertEqual(receipt['values_compared'] + receipt['known_h2_values'], 100 * len(scenario.years))

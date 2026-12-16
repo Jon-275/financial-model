@@ -10,7 +10,7 @@ from filing_profile import MARKET_DISABLED_REASON, PROFILE_ROW
 from state_policy import MULTI_STATE_PREVIEW_MARKET_DISABLED
 
 from . import __version__
-from .annual import AnnualModel, SHORTFALL, reconcile
+from .annual import AnnualModel, SHORTFALL, reconcile, reconciled_line
 from .state_quote import CONTRACT as STATE_QUOTE_CONTRACT
 from .paths import Guardrail, ReturnModel, RiskInputs, TrialOutcome, percentile, summarize
 
@@ -135,8 +135,7 @@ def run_analysis(scenario, *, trials, seed, volatility, source_sha256, workbook_
     parity = reconcile(model, base)
     planned_openings = model.planned_openings(base)
     if progress:
-        progress(f'No-shock reconciliation passed for {parity["years"]} years '
-                 f'and {parity["values_compared"]:,} values.')
+        progress(reconciled_line(parity))
 
     controls = scenario.sequence
     guardrail = Guardrail(controls[6], controls[7], controls[8])
