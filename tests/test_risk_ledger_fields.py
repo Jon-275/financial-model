@@ -13,8 +13,10 @@ Invariants, written before the code:
 5. A name is its header under the one naming rule of ``tools/ledger_fields.py``.
 6. ``tools/risk_engine/ledger.py`` and the VBA constants are a pure function of the registry;
    the committed Python file equals a fresh write.
-7. No file under ``tools`` or ``tests`` gains a hand-written ledger coordinate: the count for
-   each file is pinned in ``tests/ledger_coordinate_census.json``.
+7. No file under ``tools`` or ``tests`` gains a hand-written ledger coordinate. The census is a
+   ratchet: ``tests/ledger_coordinate_census.json`` holds the most each file may have, a count
+   may fall, and a rise or a new file fails unless the pin gives it a count and a reason. The
+   counts the census began with never add up to more than ``CENSUS_START``.
 8. Nothing that builds the workbook reads the registry in this pull request.
 
 No test here starts LibreOffice or changes a workbook.
@@ -47,14 +49,18 @@ from xlsx_read import Workbook
 ROOT = Path(__file__).resolve().parents[1]
 WORKBOOK = ROOT / 'workbook' / 'retirement-model.xlsm'
 COUNTS = {'Projection': 86, 'Cash_Flow': 49, 'Healthcare': 32, 'Roth_Access': 42, 'Checks': 13}
+# The hand-written coordinates counted when the census began (integration/1.8.0 at 464c026b); the pins never exceed it.
+CENSUS_START = 597
 # Name, sheet and v1.7.0 column of the 222 fields. A field added later has no v1.7.0 column and
 # is left out, so this value changes only if a v1.7.0 field is renamed, moved or removed.
-V170_NAMES = '6d8e8a27aadeba89f73db10278a499893f65a999f44b99ef18e355bdcc252e34'
+V170_NAMES = '2447eb257d1c603e7451729e8817682b1b43c38e9e7d3f1a7513ffb08b606452'
 # The naming rule: these parts of a header are rewritten, then every run of other characters
-# becomes one underscore. The first three put the person first or name the count of years.
+# becomes one underscore. The first three put the person first or name the count of plan years;
+# the next two put the noun before a number, so that every name starts with a letter.
 SPELLED_OUT = (
-    ('Age You', 'primary age'), ('Age Sp.', 'spouse age'), ('Yr', 'year index'), ('401(k)', '401k'),
-    ('72(t)', '72t'), ('contrib.', 'contribution'), ('a/c', 'account'), ('Fed ', 'federal '),
+    ('Age You', 'primary age'), ('Age Sp.', 'spouse age'), ('Yr', 'plan year number'),
+    ('401(k) deferrals', 'deferrals 401k'), ('72(t) SEPP payment', 'sepp 72t payment'),
+    ('Payroll tax by earner', 'payroll tax'), ('contrib.', 'contribution'), ('a/c', 'account'), ('Fed ', 'federal '),
     (' std ', ' standard '), ('Non-SS', 'non social security'), ("today's $", 'todays dollars'),
     (' as % of ', ' to '), (' / ', ' to '),
 )
@@ -201,6 +207,7 @@ class RegistryTests(TestCase):
         first, second = self.fields[8], self.fields[9]
         cases = {
             'a name is': replace(first, name='projection.Gross Wages'),
+            'projection.401k_deferrals: a name is': replace(first, name='projection.401k_deferrals'),
             'a name is the sheet': replace(first, name='cash_flow.gross_wages'),
             'unknown sheet': replace(first, sheet='Summary', name='summary.gross_wages'),
             'unknown unit': replace(first, unit='dollars'),
@@ -210,8 +217,8 @@ class RegistryTests(TestCase):
             'is not a column letter': replace(first, v170_column='9'),
             'must be ASCII text': replace(first, header=''),
             'both be text or neither': replace(first, unit='text'),
-            'name projection.401k_deferrals is used 2 times': replace(first, name=second.name),
-            'constant PROJECTION_401K_DEFERRALS is used 2 times': replace(first, name=second.name),
+            'name projection.deferrals_401k is used 2 times': replace(first, name=second.name),
+            'constant PROJECTION_DEFERRALS_401K is used 2 times': replace(first, name=second.name),
             f'column {at("Projection", "J")} is used 2 times': replace(first, column='J', index=10),
             f'v1.7.0 column {at("Projection", "J")} is used 2 times': replace(first, v170_column='J'),
             'header Projection: 401(k) deferrals is used 2 times': replace(first, header=second.header),
@@ -350,27 +357,58 @@ class GeneratedTests(TestCase):
             self.assertEqual(len(output.getvalue().splitlines()), lines)
         with redirect_stderr(io.StringIO()):
             self.assertEqual(ledger_fields.main(['--write']), 2)
+        output, before = io.StringIO(), ledger_fields.CENSUS.read_bytes()
+        with redirect_stdout(output):
+            self.assertEqual(ledger_fields.main(['--census']), 0)
+        self.assertIn('hand-written ledger coordinates in', output.getvalue())
+        self.assertEqual(ledger_fields.CENSUS.read_bytes(), before, 'the census command writes nothing')
 
 
 class CensusTests(TestCase):
     """Hand-written ledger coordinates are counted, named by file and not allowed to grow."""
 
     def test_no_file_gains_a_hand_written_coordinate(self) -> None:
-        """Invariant 7: the count for each file equals its pin; more is a new coordinate, fewer lowers the pin."""
+        """Invariant 7: every file is at or below its allowance, and no file is unlisted."""
         pinned = json.loads(ledger_fields.CENSUS.read_text())
         found = ledger_fields.coordinate_census()
-        grown = {name: (pinned['files'].get(name, 0), count) for name, count in found['files'].items()
-                 if count > pinned['files'].get(name, 0)}
-        self.assertEqual(grown, {}, 'new hand-written ledger coordinates (pinned, found): use the registry name')
-        shrunk = {name: (count, found['files'].get(name, 0)) for name, count in pinned['files'].items()
-                  if found['files'].get(name, 0) < count}
-        self.assertEqual(shrunk, {}, 'coordinates were removed (pinned, found): lower the pin with --census')
-        self.assertEqual(found, pinned)
-        self.assertEqual(ledger_fields.CENSUS.read_text(), ledger_fields.census_text(found))
+        self.assertEqual(ledger_fields.census_problems(found['files'], pinned), [],
+                         'use the registry name, or give the rise a count and a reason under "raised"')
+        self.assertEqual((pinned['rule'], pinned['folders']), (ledger_fields.CENSUS_RULE, list(ledger_fields.CENSUS_FOLDERS)))
         self.assertEqual(found['total'], sum(found['files'].values()))
-        self.assertNotIn('tools/ledger_fields.py', found['files'])
-        self.assertNotIn('tests/test_risk_ledger_fields.py', found['files'])
-        self.assertNotIn('tools/risk_engine/ledger.py', found['files'])
+        self.assertEqual(set(found['not_text_by_suffix']), {'.gz'}, 'only the packed records are not read as text')
+        for generated in ('tools/ledger_fields.py', 'tests/test_risk_ledger_fields.py', 'tools/risk_engine/ledger.py'):
+            self.assertNotIn(generated, found['files'])
+        print('\ncoordinate census: ' + ledger_fields.census_report(found, pinned).replace('\n', '; '))
+
+    def test_the_counts_the_census_began_with_are_never_raised(self) -> None:
+        """The pinned counts add up to no more than the census began with; anything above is a reasoned rise."""
+        pinned = json.loads(ledger_fields.CENSUS.read_text())
+        self.assertLessEqual(sum(pinned['files'].values()), CENSUS_START)
+        self.assertTrue(all(type(count) is int and count > 0 for count in pinned['files'].values()))
+        self.assertEqual(sum(rise['count'] for rise in pinned['raised'].values()), 70)
+        self.assertEqual(sorted(pinned['raised']), [
+            'tests/golden/facts_reconciliation.json', 'tests/test_risk_facts.py', 'tools/risk_engine/facts.py',
+            'tools/risk_engine/plan_inputs.py'])
+
+    def test_the_ratchet_lets_a_count_fall_and_refuses_a_rise_or_a_new_file(self) -> None:
+        """A lower count passes; one more, an unlisted file and a rise without a reason are each named."""
+        reason = 'A reason long enough to say why the registry name cannot be used.'
+        pinned = {'files': {'tools/a.py': 3, 'tests/b.py': 2}, 'raised': {'tests/b.py': {'count': 1, 'reason': reason},
+                                                                         'tests/new.json': {'count': 4, 'reason': reason}}}
+        self.assertEqual(ledger_fields.census_allowance(pinned), {'tools/a.py': 3, 'tests/b.py': 3, 'tests/new.json': 4})
+        self.assertEqual(ledger_fields.census_problems({'tools/a.py': 3, 'tests/b.py': 3, 'tests/new.json': 4}, pinned), [])
+        self.assertEqual(ledger_fields.census_problems({'tools/a.py': 1}, pinned), [])
+        risen = ledger_fields.census_problems({'tools/a.py': 4, 'tests/b.py': 4, 'tests/other.py': 1}, pinned)
+        self.assertEqual(len(risen), 3)
+        self.assertIn('tools/a.py: 4 hand-written ledger coordinates, 3 allowed', risen)
+        self.assertTrue(any('tests/other.py' in problem and 'does not list' in problem for problem in risen))
+        for rise in ({'count': 1, 'reason': 'short'}, {'count': 0, 'reason': reason}, {'count': 1}, {'count': 1.0, 'reason': reason}):
+            with self.subTest(rise=rise):
+                unreasoned = {'files': {}, 'raised': {'tools/c.py': rise}}
+                self.assertEqual(len(ledger_fields.census_problems({}, unreasoned)), 1)
+        report = ledger_fields.census_report({'total': 1, 'files_with_coordinates': 1, 'not_text_by_suffix': {},
+                                              'files': {'tools/a.py': 1}}, pinned)
+        self.assertIn('tools/a.py has 1 of 3', report)
 
     def test_the_census_counts_each_written_form_and_nothing_else(self) -> None:
         """Each way of writing a sheet and column counts once; names, words and built references do not."""

@@ -164,6 +164,9 @@ jobs:
         run: python tests/native_order_acceptance.py "$RISK_FRESH_WORKBOOK"
       - name: Run financial, report and runner tests
         run: |
+          python tools/ledger_fields.py --check
+          python tools/ledger_fields.py --census
+          python -m unittest discover -s tests -p 'test_python_baseline.py'
           python -m unittest discover -s tests -p 'test_risk_*.py'
           python -m unittest discover -s tests -p 'test_native_*.py'
           python -m unittest discover -s tests -p 'test_shared_state_mac.py'
@@ -173,7 +176,6 @@ jobs:
           python -m unittest discover -s tests -p 'test_decision_layout.py'
           python -m unittest discover -s tests -p 'test_audit_cases.py'
           python -m unittest discover -s tests -p 'test_baseline_diff.py'
-          python -m unittest discover -s tests -p 'test_python_baseline.py'
           python -m unittest discover -s tests -p 'test_audit_record_figures.py'
           python -m unittest discover -s tests -p 'test_reference_tables.py'
           env -u PYTHONPATH python -I -m unittest discover -s tests/reference -p 'test_*.py'

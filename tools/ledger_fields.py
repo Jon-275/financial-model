@@ -7,9 +7,12 @@ the committed constants differ from a fresh write.
 
 Names follow one convention. A name is ``<sheet>.<field>``: the sheet name in lower case, then
 the row-4 header in lower snake case with its abbreviations spelled out (``Fed`` is
-``federal``, ``a/c`` is ``account``), symbols dropped (``401(k)`` is ``401k``), the person
-first (``primary_age``, ``spouse_age``) and a ratio joined by ``to``. A name never changes
-once a release uses it; the header and the column may.
+``federal``, ``a/c`` is ``account``), symbols dropped, the person first (``primary_age``,
+``spouse_age``) and a ratio joined by ``to``. A name starts with a letter, so a header that
+starts with a number puts the noun first (``401(k) deferrals`` is ``deferrals_401k``, ``72(t)
+SEPP payment`` is ``sepp_72t_payment``). ``Yr`` is ``plan_year_number``: the count of plan
+years from the opening year, not a price index. A name never changes once a release uses
+it; the header and the column may.
 
 The same file gives the VBA engine its constants (``emit_vba``) and report authors their
 cell references (``ref``). ``coordinate_census`` counts the sheet and column coordinates
@@ -26,6 +29,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = ROOT / 'contracts' / 'ledger_fields.json'
@@ -41,9 +45,11 @@ CENSUS_FOLDERS = ('tools', 'tests')
 CENSUS_RULE = (
     'Each count is the number of places in the file that name a ledger sheet and a column letter by hand: '
     "Sheet!Column text (with or without Trial_, quotes or $) and VBA Worksheets(\"Sheet\").Range(\"Column...\"). "
-    'A new one fails tests/test_risk_ledger_fields.py: use the registry name. A removed one lowers the count here.'
+    'This is a ratchet. "files" holds the most each file may have: what it had when the census began, or less. '
+    'A count may fall and its number here may be lowered; it is never raised. A file that needs more, or a file '
+    'not listed, fails tests/test_risk_ledger_fields.py unless "raised" gives it a count and a reason.'
 )
-_NAME = re.compile(r'[a-z0-9]+(_[a-z0-9]+)*')
+_NAME = re.compile(r'[a-z][a-z0-9]*(_[a-z0-9]+)*')
 _COLUMN = re.compile(r'[A-Z]{1,3}')
 _SHEET = f'(?:Trial_)?(?:{"|".join(SHEETS)})'
 _COORDINATES = (
@@ -128,7 +134,7 @@ def problems(fields: Sequence[Field]) -> list[str]:
     for field in fields:
         sheet, _, rest = field.name.partition('.')
         if not field.name.isascii() or sheet != field.sheet.lower() or not _NAME.fullmatch(rest):
-            found.append(f'{field.name}: a name is the sheet in lower case, a dot, then lower snake case')
+            found.append(f'{field.name}: a name is the sheet in lower case, a dot, then lower snake case that starts with a letter')
         for label, value, allowed in (('sheet', field.sheet, SHEETS), ('unit', field.unit, UNITS),
                                       ('type', field.type, TYPES), ('writer', field.written_by, WRITERS)):
             if value not in allowed:
@@ -257,9 +263,9 @@ def header_problems(fields: Sequence[Field], rows: Mapping[str, Mapping[str, str
 def coordinate_census(root: Path = ROOT, *, pin: Path = CENSUS) -> dict[str, object]:
     """Count the hand-written ledger coordinates in every text file under ``tools`` and ``tests``.
 
-    The result is what ``tests/ledger_coordinate_census.json`` pins: the rule, the count for
-    each file that has any, the total, and the files that could not be read as text, counted
-    by suffix. The pin file itself, hidden folders and ``__pycache__`` are not read.
+    The result holds the count for each file that has any, the total, and the files that could
+    not be read as text, counted by suffix. The pin file itself, hidden folders and
+    ``__pycache__`` are not read.
     """
     files: dict[str, int] = {}
     unread: Counter[str] = Counter()
@@ -276,13 +282,48 @@ def coordinate_census(root: Path = ROOT, *, pin: Path = CENSUS) -> dict[str, obj
             count = sum(len(pattern.findall(text)) for pattern in _COORDINATES)
             if count:
                 files['/'.join(parts)] = count
-    return {'rule': CENSUS_RULE, 'folders': list(CENSUS_FOLDERS), 'total': sum(files.values()),
-            'files_with_coordinates': len(files), 'not_text_by_suffix': dict(sorted(unread.items())), 'files': files}
+    return {'total': sum(files.values()), 'files_with_coordinates': len(files),
+            'not_text_by_suffix': dict(sorted(unread.items())), 'files': files}
 
 
-def census_text(census: Mapping[str, object]) -> str:
-    """Return the census as the text of its pin file."""
-    return json.dumps(census, indent=1) + '\n'
+def census_allowance(pinned: Mapping[str, Any]) -> dict[str, int]:
+    """Return the most coordinates each file may hold: its pinned count plus any rise given with a reason."""
+    allowed = dict(pinned['files'])
+    for name, rise in pinned['raised'].items():
+        allowed[name] = allowed.get(name, 0) + rise['count']
+    return allowed
+
+
+def census_problems(found: Mapping[str, int], pinned: Mapping[str, Any]) -> list[str]:
+    """Name every way the counted files break the ratchet; an empty list passes.
+
+    A file's count may fall. A count above the file's allowance, a file that is not listed,
+    and a rise with no reason or no whole count above zero are each a problem.
+    """
+    problems = [f'{name}: "raised" needs a whole count above zero and a reason'
+                for name, rise in pinned['raised'].items()
+                if type(rise.get('count')) is not int or rise['count'] < 1 or len(str(rise.get('reason', '')).strip()) < 20]
+    allowed = census_allowance(pinned)
+    for name, count in found.items():
+        if name not in allowed:
+            problems.append(f'{name}: {count} hand-written ledger coordinates in a file the census does not list')
+        elif count > allowed[name]:
+            problems.append(f'{name}: {count} hand-written ledger coordinates, {allowed[name]} allowed')
+    return problems
+
+
+def census_report(found: Mapping[str, Any], pinned: Mapping[str, Any]) -> str:
+    """Describe the count: the totals, each file below its allowance, the files not read and every problem."""
+    allowed = census_allowance(pinned)
+    below = {name: (found['files'].get(name, 0), most) for name, most in allowed.items()
+             if found['files'].get(name, 0) < most}
+    lines = [f'{found["total"]} hand-written ledger coordinates in {found["files_with_coordinates"]} files; '
+             f'{sum(allowed.values())} allowed, {sum(rise["count"] for rise in pinned["raised"].values())} of them raised '
+             f'with a reason in {len(pinned["raised"])} files',
+             f'not read as text, by suffix: {found["not_text_by_suffix"] or "none"}']
+    lines += [f'below its allowance, which may be lowered: {name} has {count} of {most}'
+              for name, (count, most) in below.items()]
+    return '\n'.join(lines + census_problems(found['files'], pinned))
 
 
 def stale(path: Path = REGISTRY, generated: Path = GENERATED) -> bool:
@@ -293,16 +334,18 @@ def stale(path: Path = REGISTRY, generated: Path = GENERATED) -> bool:
 def main(arguments: Sequence[str] | None = None) -> int:
     """Write the constants, or with ``--check`` fail when the committed file is stale.
 
-    ``--vba`` prints the VBA module, ``--names`` the field names and ``--census`` the count of
-    hand-written coordinates in the form of its pin file. None of the three writes a file.
+    ``--vba`` prints the VBA module and ``--names`` the field names. ``--census`` counts the
+    hand-written coordinates, prints the count against its pin file and fails when a file
+    breaks the ratchet. None of the three writes a file: the pin is edited by hand.
     """
     chosen = list(sys.argv[1:] if arguments is None else arguments)
     if len(chosen) > 1 or (chosen and chosen[0] not in ('--check', '--vba', '--names', '--census')):
         print('usage: ledger_fields.py [--check | --vba | --names | --census]', file=sys.stderr)
         return 2
     if chosen == ['--census']:
-        print(census_text(coordinate_census()), end='')
-        return 0
+        found, pinned = coordinate_census(), json.loads(CENSUS.read_text())
+        print(census_report(found, pinned))
+        return 1 if census_problems(found['files'], pinned) else 0
     fields = load()
     if chosen == ['--vba']:
         print(emit_vba(fields), end='')

@@ -11,7 +11,7 @@ from ledger_fields import Field
 
 HEADER_ROW, FIRST_ROW, LAST_ROW = 4, 5, 130
 
-PROJECTION_YEAR_INDEX = Field('projection.year_index', 'Projection', 'A', 'A', 1, 'Yr', 'count', 'integer', 'facts')
+PROJECTION_PLAN_YEAR_NUMBER = Field('projection.plan_year_number', 'Projection', 'A', 'A', 1, 'Yr', 'count', 'integer', 'facts')
 PROJECTION_CALENDAR_YEAR = Field('projection.calendar_year', 'Projection', 'B', 'B', 2, 'Calendar year', 'year', 'integer', 'facts')
 PROJECTION_PRIMARY_AGE = Field('projection.primary_age', 'Projection', 'C', 'C', 3, 'Age You', 'age', 'integer', 'facts')
 PROJECTION_SPOUSE_AGE = Field('projection.spouse_age', 'Projection', 'D', 'D', 4, 'Age Sp.', 'age', 'integer', 'facts')
@@ -20,7 +20,7 @@ PROJECTION_FILING_STATUS = Field('projection.filing_status', 'Projection', 'F', 
 PROJECTION_INFLATION_INDEX = Field('projection.inflation_index', 'Projection', 'G', 'G', 7, 'Inflation index', 'index', 'number', 'facts')
 PROJECTION_TAX_INDEX_FACTOR = Field('projection.tax_index_factor', 'Projection', 'H', 'H', 8, 'Tax index factor', 'index', 'number', 'facts')
 PROJECTION_GROSS_WAGES = Field('projection.gross_wages', 'Projection', 'I', 'I', 9, 'Gross wages', 'usd_nominal', 'number', 'facts')
-PROJECTION_401K_DEFERRALS = Field('projection.401k_deferrals', 'Projection', 'J', 'J', 10, '401(k) deferrals', 'usd_nominal', 'number', 'facts')
+PROJECTION_DEFERRALS_401K = Field('projection.deferrals_401k', 'Projection', 'J', 'J', 10, '401(k) deferrals', 'usd_nominal', 'number', 'facts')
 PROJECTION_HSA_CONTRIBUTION = Field('projection.hsa_contribution', 'Projection', 'K', 'K', 11, 'HSA contrib.', 'usd_nominal', 'number', 'facts')
 PROJECTION_EMPLOYER_MATCH = Field('projection.employer_match', 'Projection', 'L', 'L', 12, 'Employer match', 'usd_nominal', 'number', 'facts')
 PROJECTION_ROTH_IRA_SAVINGS_FUNDED = Field('projection.roth_ira_savings_funded', 'Projection', 'M', 'M', 13, 'Roth IRA savings funded', 'usd_nominal', 'number', 'settle')
@@ -28,7 +28,7 @@ PROJECTION_SOCIAL_SECURITY = Field('projection.social_security', 'Projection', '
 PROJECTION_OTHER_TAXABLE_INCOME = Field('projection.other_taxable_income', 'Projection', 'O', 'O', 15, 'Other taxable income', 'usd_nominal', 'number', 'facts')
 PROJECTION_HSA_REIMBURSEMENT_FOR_ELIGIBLE_HEALTHCARE = Field('projection.hsa_reimbursement_for_eligible_healthcare', 'Projection', 'P', 'P', 16, 'HSA reimbursement for eligible healthcare', 'usd_nominal', 'number', 'facts')
 PROJECTION_CASH_NEED_BEFORE_CURRENT_TAX = Field('projection.cash_need_before_current_tax', 'Projection', 'Q', 'Q', 17, 'Cash need before current tax', 'usd_nominal', 'number', 'facts')
-PROJECTION_72T_SEPP_PAYMENT = Field('projection.72t_sepp_payment', 'Projection', 'R', 'R', 18, '72(t) SEPP payment', 'usd_nominal', 'number', 'facts')
+PROJECTION_SEPP_72T_PAYMENT = Field('projection.sepp_72t_payment', 'Projection', 'R', 'R', 18, '72(t) SEPP payment', 'usd_nominal', 'number', 'facts')
 PROJECTION_RMD_REQUIRED = Field('projection.rmd_required', 'Projection', 'S', 'S', 19, 'RMD required', 'usd_nominal', 'number', 'facts')
 PROJECTION_FORCED_DISTRIBUTIONS = Field('projection.forced_distributions', 'Projection', 'T', 'T', 20, 'Forced distributions', 'usd_nominal', 'number', 'facts')
 PROJECTION_ORDINARY_INCOME_HEADROOM = Field('projection.ordinary_income_headroom', 'Projection', 'U', 'U', 21, 'Ordinary income headroom', 'usd_nominal', 'number', 'facts')
@@ -54,7 +54,7 @@ PROJECTION_FEDERAL_ORDINARY_TAX = Field('projection.federal_ordinary_tax', 'Proj
 PROJECTION_FEDERAL_LTCG_TAX = Field('projection.federal_ltcg_tax', 'Projection', 'AO', 'AO', 41, 'Fed LTCG tax', 'usd_nominal', 'number', 'funding')
 PROJECTION_NIIT = Field('projection.niit', 'Projection', 'AP', 'AP', 42, 'NIIT', 'usd_nominal', 'number', 'funding')
 PROJECTION_ADDITIONAL_FEDERAL_AMT = Field('projection.additional_federal_amt', 'Projection', 'AQ', 'AQ', 43, 'Additional federal AMT', 'usd_nominal', 'number', 'funding')
-PROJECTION_PAYROLL_TAX_BY_EARNER = Field('projection.payroll_tax_by_earner', 'Projection', 'AR', 'AR', 44, 'Payroll tax by earner', 'usd_nominal', 'number', 'funding')
+PROJECTION_PAYROLL_TAX = Field('projection.payroll_tax', 'Projection', 'AR', 'AR', 44, 'Payroll tax by earner', 'usd_nominal', 'number', 'funding')
 PROJECTION_STATE_TAXABLE_INCOME = Field('projection.state_taxable_income', 'Projection', 'AS', 'AS', 45, 'State taxable income', 'usd_nominal', 'number', 'funding')
 PROJECTION_STATE_INCOME_TAX = Field('projection.state_income_tax', 'Projection', 'AT', 'AT', 46, 'State income tax', 'usd_nominal', 'number', 'funding')
 PROJECTION_STATE_PAYROLL_TAX = Field('projection.state_payroll_tax', 'Projection', 'AU', 'AU', 47, 'State payroll tax', 'usd_nominal', 'number', 'funding')
@@ -236,7 +236,7 @@ CHECKS_TAXABLE_BASIS_RECONCILIATION = Field('checks.taxable_basis_reconciliation
 
 COLUMNS: dict[str, tuple[Field, ...]] = {
     'Projection': (
-        PROJECTION_YEAR_INDEX,
+        PROJECTION_PLAN_YEAR_NUMBER,
         PROJECTION_CALENDAR_YEAR,
         PROJECTION_PRIMARY_AGE,
         PROJECTION_SPOUSE_AGE,
@@ -245,7 +245,7 @@ COLUMNS: dict[str, tuple[Field, ...]] = {
         PROJECTION_INFLATION_INDEX,
         PROJECTION_TAX_INDEX_FACTOR,
         PROJECTION_GROSS_WAGES,
-        PROJECTION_401K_DEFERRALS,
+        PROJECTION_DEFERRALS_401K,
         PROJECTION_HSA_CONTRIBUTION,
         PROJECTION_EMPLOYER_MATCH,
         PROJECTION_ROTH_IRA_SAVINGS_FUNDED,
@@ -253,7 +253,7 @@ COLUMNS: dict[str, tuple[Field, ...]] = {
         PROJECTION_OTHER_TAXABLE_INCOME,
         PROJECTION_HSA_REIMBURSEMENT_FOR_ELIGIBLE_HEALTHCARE,
         PROJECTION_CASH_NEED_BEFORE_CURRENT_TAX,
-        PROJECTION_72T_SEPP_PAYMENT,
+        PROJECTION_SEPP_72T_PAYMENT,
         PROJECTION_RMD_REQUIRED,
         PROJECTION_FORCED_DISTRIBUTIONS,
         PROJECTION_ORDINARY_INCOME_HEADROOM,
@@ -279,7 +279,7 @@ COLUMNS: dict[str, tuple[Field, ...]] = {
         PROJECTION_FEDERAL_LTCG_TAX,
         PROJECTION_NIIT,
         PROJECTION_ADDITIONAL_FEDERAL_AMT,
-        PROJECTION_PAYROLL_TAX_BY_EARNER,
+        PROJECTION_PAYROLL_TAX,
         PROJECTION_STATE_TAXABLE_INCOME,
         PROJECTION_STATE_INCOME_TAX,
         PROJECTION_STATE_PAYROLL_TAX,
