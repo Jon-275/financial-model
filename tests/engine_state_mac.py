@@ -1,0 +1,254 @@
+"""Run the engine's state cases in Excel for Mac and write the receipt for the pull request.
+
+The Runner and the Writer are Excel-only code, and Excel for Mac is the authority for
+them. This driver takes the cases of ``tests/engine_state_cases.py`` through the real
+Excel on a fresh copy of the fixture workbook, one workbook and one Excel process at a
+time, and compares every cell of every saved copy.
+
+    python tests/engine_state_mac.py OUT_DIR            # build the fixture, run, write OUT_DIR/receipt.json
+    python tests/engine_state_mac.py --verify RECEIPT   # check a receipt against this commit
+
+Start with no workbook open in Excel, and with Automatic calculation. The receipt holds:
+the commit, the Excel build, the macOS build and the architecture; the SHA-256 of every
+module source and of the fixture workbook; for each case its id, invariant, result,
+cells compared and cells differing, and whether Excel's settings and each sheet's
+protection were the same after every run; how many packaged modules Excel's own save
+changed; and the parity counts (paths run, fields compared, fields differing), which are
+zero while the kernel is a stub.
+"""
+
+from __future__ import annotations
+
+import json
+import platform
+import sys
+from argparse import ArgumentParser
+from collections.abc import Callable, Sequence
+from dataclasses import asdict
+from hashlib import sha256
+from pathlib import Path
+from subprocess import SubprocessError, check_output
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+
+from engine_fixture_workbook import build_fixture, read_cells, read_protection
+from engine_state_cases import CASES, Case, CaseResult, Evidence, Step, judge
+
+SCRIPT = Path(__file__).with_suffix('.applescript')
+STUB_PARITY = {'paths_run': 0, 'fields_compared': 0, 'fields_differing': 0,
+               'note': 'The kernel is a stub with no financial rule, so there is no parity run yet.'}
+
+
+class Excel:
+    """Send the fixed operations of the script to the one disposable workbook."""
+
+    def pid(self) -> str | None:
+        """The sole Excel process, or none."""
+        from mac_funding_proof_driver import MacExcel
+
+        return MacExcel().pid()
+
+    def call(self, action: str, workbook: Path, *arguments: str) -> str:
+        """Send one Apple event for the exact file and return its text."""
+        return check_output(['/usr/bin/osascript', str(SCRIPT), action, workbook.name, str(workbook), *arguments],
+                            text=True).strip()
+
+
+def digest(path: Path) -> str:
+    """The SHA-256 of a file."""
+    return sha256(path.read_bytes()).hexdigest()
+
+
+def module_hashes() -> dict[str, str]:
+    """The SHA-256 of every VBA source a fixture workbook is packaged from, and of the harness."""
+    from package_macro import MODULE, SOURCE
+    from vba_modules import ENGINE, HARNESS
+
+    return {MODULE: digest(SOURCE), **{module.name: digest(module.path) for module in (*ENGINE, *HARNESS)}}
+
+
+def commit() -> str:
+    """The commit of this checkout."""
+    return check_output(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()
+
+
+def arguments(step: Step) -> tuple[str, ...]:
+    """One step of a case as the action and arguments of the script. A save has none."""
+    kind = step[0]
+    if kind == 'run':
+        return ('run', str(step[1]), str(step[2]))
+    if kind == 'call':
+        return ('call', str(step[1]))
+    if kind == 'set':
+        return ('edit', str(step[1]), str(step[2]), repr(float(str(step[3]))))
+    if kind == 'save':
+        return ('save',)
+    raise ValueError(f'Unknown step {step!r}.')
+
+
+def run_case(case: Case, fixture: Path, out: Path, excel: Excel, *,
+             working_copy: Callable[[str], Path] | None = None,
+             discard: Callable[[Path], None] | None = None) -> tuple[CaseResult, dict[str, object]]:
+    """Run one case in Excel on a fresh copy of the fixture; return its receipt line and what was observed."""
+    from mac_funding_proof_driver import copy_new, discard_working_copy, excel_working_copy
+
+    working = (working_copy or excel_working_copy)(f'{case.id}.xlsm')
+    copy_new(fixture, working)
+    folder = out / case.id
+    folder.mkdir(parents=True)
+    opened = excel.call('open', working, digest(working))
+    pid = excel.pid()
+    outcomes: list[str] = []
+    labels: list[str] = []
+    unrestored: list[str] = []
+    try:
+        settings = excel.call('settings', working)
+        for number, step in enumerate(case.steps, start=1):
+            if excel.pid() != pid:
+                raise ValueError('The run changed Excel processes.')
+            action, *rest = arguments(step)
+            answer = excel.call(action, working, *rest)
+            if step[0] in ('run', 'call'):
+                outcomes.append(answer)
+                if excel.call('settings', working) != settings:
+                    unrestored.append(f'step {number}')
+            elif step[0] == 'save':
+                labels.append(str(step[1]))
+                copy_new(working, folder / f'{step[1]}.xlsm')
+    finally:
+        excel.call('close', working)
+    (discard or discard_working_copy)(working)
+    evidence = Evidence(outcomes, {label: read_cells(folder / f'{label}.xlsm') for label in labels},
+                        {label: read_protection(folder / f'{label}.xlsm') for label in labels})
+    result = judge(case, evidence)
+    if unrestored:
+        failures = (*result.failures, f'Excel settings or sheet protection differ after {", ".join(unrestored)}')
+        result = CaseResult(result.id, result.invariant, 'failed', result.cells_compared, result.cells_differing, failures)
+    return result, {'opened': opened, 'last_copy': str(folder / f'{labels[-1]}.xlsm') if labels else '',
+                    'settings_restored': not unrestored}
+
+
+def recased_modules(saved: Path) -> list[str]:
+    """The packaged modules whose text differs from their source after Excel saved the workbook."""
+    from package_macro import MODULE, SOURCE
+    from pyopenvba import ExcelFile
+    from vba_modules import ENGINE, sources
+
+    expected = {MODULE: SOURCE.read_text(encoding='ascii'), **sources(ENGINE)}
+    with ExcelFile(saved) as workbook:
+        embedded = dict(workbook.vba_modules())
+    return sorted(name for name, source in expected.items()
+                  if embedded.get(name, '').splitlines() != source.splitlines())
+
+
+def receipt(fixture: Path, results: Sequence[CaseResult], *, excel_build: str, recased: Sequence[str],
+            settings_restored: bool) -> dict[str, object]:
+    """The receipt for one run of every case."""
+    version, build = (check_output(['/usr/bin/sw_vers', option], text=True).strip()
+                      for option in ('-productVersion', '-buildVersion'))
+    return {'commit': commit(), 'excel_build': excel_build, 'macos_build': f'{version} ({build})',
+            'architecture': platform.machine(), 'modules': module_hashes(), 'fixture_sha256': digest(fixture),
+            'tests': [asdict(result) for result in results], 'settings_restored': settings_restored,
+            'modules_differing_after_excel_save': list(recased), 'parity': dict(STUB_PARITY)}
+
+
+def verify(found: dict[str, object], *, workbook: Path | None = None) -> list[str]:
+    """What is wrong with a receipt for this commit; an empty list when nothing is."""
+    problems: list[str] = []
+    if found.get('commit') != commit():
+        problems.append(f'The receipt is for commit {found.get("commit")}, not this one.')
+    if found.get('modules') != module_hashes():
+        problems.append('A module source differs from the one the receipt was written for.')
+    if workbook is not None and found.get('fixture_sha256') != digest(workbook):
+        problems.append('The workbook is not the fixture the receipt was written for.')
+    tests = found.get('tests')
+    listed = [test.get('id') for test in tests] if isinstance(tests, list) else []
+    if listed != [case.id for case in CASES]:
+        problems.append(f'The receipt lists {len(listed)} cases, not the {len(CASES)} of this commit in order.')
+    if isinstance(tests, list):
+        problems.extend(f'Case {test.get("id")} did not pass.' for test in tests
+                        if test.get('result') != 'passed' or test.get('cells_differing') != 0
+                        or not test.get('cells_compared'))
+    if found.get('settings_restored') is not True:
+        problems.append("Excel's settings or a sheet's protection were not restored.")
+    for name in ('excel_build', 'macos_build', 'architecture'):
+        if not found.get(name):
+            problems.append(f'The receipt names no {name}.')
+    return problems
+
+
+def table(found: dict[str, object]) -> str:
+    """The receipt as the Markdown table for the pull request."""
+    recased = found['modules_differing_after_excel_save']
+    assert isinstance(recased, list)
+    rows = [f'Commit `{found["commit"]}`, Excel {found["excel_build"]}, macOS {found["macos_build"]}, '
+            f'{found["architecture"]}. Modules Excel changed on save: {len(recased)}.', '',
+            '| Case | Invariant | Result | Cells compared | Cells differing |', '| --- | --- | --- | ---: | ---: |']
+    tests = found['tests']
+    assert isinstance(tests, list)
+    rows.extend(f'| {test["id"]} | {test["invariant"]} | {test["result"]} | {test["cells_compared"]} | '
+                f'{test["cells_differing"]} |' for test in tests)
+    parity = found['parity']
+    assert isinstance(parity, dict)
+    rows.extend(['', f'Parity: {parity["paths_run"]} paths run, {parity["fields_compared"]} fields compared, '
+                     f'{parity["fields_differing"]} differing. {parity["note"]}'])
+    return '\n'.join(rows) + '\n'
+
+
+def run_all(out: Path, excel: Excel) -> dict[str, object]:
+    """Build the fixture, run every case and return the receipt."""
+    from mac_funding_proof_driver import MacExcel
+
+    if out.exists():
+        raise FileExistsError('Use a new evidence directory.')
+    fixture = build_fixture(out / 'fixture')
+    results: list[CaseResult] = []
+    observed: list[dict[str, object]] = []
+    for case in CASES:
+        result, seen = run_case(case, fixture, out, excel)
+        results.append(result)
+        observed.append(seen)
+        print(f'{case.id}: {result.result}, {result.cells_compared} cells compared, {result.cells_differing} differing')
+        for failure in result.failures:
+            print(f'  {failure}')
+    app = str(observed[0]['opened']).partition('|')[2]
+    build = MacExcel().environment(Path(app), 'local Excel for Mac', 'not observed')['excel_build']
+    return receipt(fixture, results, excel_build=str(build),
+                   recased=recased_modules(Path(str(observed[0]['last_copy']))),
+                   settings_restored=all(seen['settings_restored'] for seen in observed))
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run every case in Excel for Mac, or verify a receipt."""
+    parser = ArgumentParser(description=__doc__.split('\n', maxsplit=1)[0])
+    parser.add_argument('out', type=Path, nargs='?', help='a new folder for the saved copies and receipt.json')
+    parser.add_argument('--verify', type=Path, help='check this receipt against the commit')
+    parser.add_argument('--workbook', type=Path, help='with --verify: the fixture workbook the receipt names')
+    options = parser.parse_args(argv)
+    if options.verify is not None:
+        found = json.loads(options.verify.read_text(encoding='utf-8'))
+        problems = verify(found, workbook=options.workbook)
+        print(table(found))
+        for problem in problems:
+            print(problem)
+        return 1 if problems else 0
+    if options.out is None:
+        parser.error('Name a new evidence folder, or use --verify.')
+    if platform.system() != 'Darwin':
+        parser.error('The state cases run in Excel for Mac.')
+    try:
+        found = run_all(options.out, Excel())
+    except (SubprocessError, OSError, ValueError) as error:
+        parser.exit(1, f'{error}\n')
+    (options.out / 'receipt.json').write_text(json.dumps(found, indent=2) + '\n', encoding='utf-8')
+    print(table(found))
+    problems = verify(found)
+    for problem in problems:
+        print(problem)
+    return 1 if problems else 0
+
+
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT / 'tests'))
+    sys.exit(main())
