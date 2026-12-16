@@ -70,7 +70,15 @@ on run argv
             if actionName is "settings" then
                 -- One labelled line per setting, so a difference names its setting. The mouse pointer
                 -- is not read: "cursor as text" is not a property of Excel's dictionary.
-                set observed to {"calculation=" & (calculation as text), "enable events=" & (enable events as text), "screen updating=" & (screen updating as text), "display status bar=" & (display status bar as text), "status bar=" & (status bar as text), "enable cancel key=" & (enable cancel key as text)}
+                -- Excel for Mac reports its own status bar as the text "false" before any macro has
+                -- set the bar and as "FALSE" after VBA hands it back with StatusBar = False. In both
+                -- states the bar shows Excel's own text (seen as "Ready" in Excel 16.115), so the two
+                -- spellings are one state; any other text is compared exactly.
+                set statusText to (status bar as text)
+                ignoring case
+                    if statusText is "false" then set statusText to "Excel's own"
+                end ignoring
+                set observed to {"calculation=" & (calculation as text), "enable events=" & (enable events as text), "screen updating=" & (screen updating as text), "display status bar=" & (display status bar as text), "status bar=" & statusText, "enable cancel key=" & (enable cancel key as text)}
                 repeat with sheetIndex from 1 to (count worksheets of book)
                     set target to worksheet sheetIndex of book
                     set end of observed to "sheet " & (name of target) & "=" & (protect contents of target as text) & "/" & (protect drawing objects of target as text) & "/" & (protect scenarios of target as text) & "/" & (protection mode of target as text)
