@@ -17,7 +17,8 @@ Invariants:
    record with that section applied is the S1b record (``test_risk_precision_record``).
 5. The engine in this checkout gives the record, by hex on the recording machine. On any
    other machine first shortfall ages, cut years and counts must match and endings must be
-   within half a cent; the numbers not compared by hex are counted.
+   within half a cent, for the 2,000 endings, the 33 stress codes and the 312 household price
+   paths; the numbers not compared by hex are counted.
 """
 
 from __future__ import annotations
@@ -189,3 +190,16 @@ class ElsewhereTests(TestCase):
                     SEEN['cent'] += 1
                 else:
                     self.assertEqual(figures[place], value, place)
+
+    def test_the_engine_keeps_each_price_path_outcome_and_ending_to_the_cent(self) -> None:
+        """Each of the 312 household price paths: its first shortfall age exactly, its ending within half a cent."""
+        contents = record.read()['price_paths']
+        self.assertEqual(sum(len(paths) for paths in contents.values()), 312)
+        for name, paths in contents.items():
+            figures = moves.market_at(record.STAGE, 'price_paths', name)[0]
+            for label, expected in paths.items():
+                with self.subTest(plan=name, path=label):
+                    self.assertEqual(figures[f'{label}.first_shortfall_age'], expected['first_shortfall_age'])
+                    self.assertLessEqual(abs(float.fromhex(figures[f'{label}.end']) - float.fromhex(expected['end'])),
+                                         CENT)
+                    SEEN['cent'] += 1

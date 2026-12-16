@@ -214,18 +214,24 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   copy `tests/v170_price_path.py`, which the oracle puts back for the earlier stages and
   which nothing under `tools/` imports. A stage
   file names every moved amount of the 52 households and the three older-layout plans and
-  how many doubles it moved by; from `S1c` it also names every moved number of the market:
+  how many doubles it moved by. Every stage also names every moved number of the market:
   the Example's 2,000 release-route endings and 33 stress codes, and the 52 households on
-  the six price paths of `tests/price_routes.py` (312 paths, every audited amount). A
-  market population's earlier stage is the engine with the later changes put back, so it is
+  the six price paths of `tests/price_routes.py` (312 paths, every audited amount). `S1c`
+  files these in its stage file; `S1a` and `S1b`, whose stage files were frozen first, in
+  `S1a.market.json.gz` and `S1b.market.json.gz`. From `S1a` a price path's returns start
+  from account returns computed at full precision, so a path's return digest may move in its
+  last digits: each moved digest is named in `path_returns_moved`, as an input, not an
+  outcome. A market population's earlier stage is the engine with the later changes put back, so it is
   measured only on the machine that recorded the market; `MOVES.json` holds the counts: amounts moved, the largest
   move, every displayed cent and dollar that flips, every amount that crosses zero or
   changes sign, and each move's share of the bound 5e-15 x (plan year + 1) x the plan's
   largest amount to date. A moved status, first shortfall age, failing trial or outcome
   digest is a defect and the writer refuses it. `tests/test_risk_precision_moves.py`
-  recounts every figure from the files and runs the engine at each stage;
-  `python tests/precision_moves.py` prints the counts, and `--write STAGE` writes a stage
-  once and never over an existing one.
+  recounts every figure from the files and runs the engine at each stage; on any machine it
+  recounts each market section's moved numbers and plans from its file.
+  `python tests/precision_moves.py` prints the counts, `--write STAGE` writes a stage once
+  and never over an existing one, and `--write-market STAGE` writes the market file of
+  `S1a` or `S1b` once in the same way.
   `tests/golden/python_s1b/` is the frozen record of the engine after stage `S1b`: the
   ledger and funding numbers of the 52 households and the three older-layout plans, as hex.
   Its market part is not recorded there, and its manifest says so: market paths were still
@@ -277,8 +283,11 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   households on six price paths each (the entered rate, 4%, 5%, two medical reserves and one
   drawn inflation path): 312 paths, each with its first shortfall age, its real ending
   balance and a digest of every audited yearly amount. `tests/test_risk_price_routes.py`
-  requires the engine to reproduce each one with no difference, by hex on the recording
-  machine and to half a cent on the ending balance elsewhere. The record's hash is pinned
+  requires the engine, with the v1.7.0 arithmetic and route put back
+  (`v170_precision.reapplied`), to reproduce each one with no difference, by hex on the
+  recording machine and to half a cent on the ending balance elsewhere. The engine as it is
+  moves these paths in their last digits; each stage section of
+  `tests/golden/precision_moves/` counts and names those moves. The record's hash is pinned
   in the test, and `tests/price_routes.py --write` follows the same rule as the recorder above.
 - `tests/golden/market_draws_v170.json` holds the market draws of v1.7.0: integer words for
   seven seeds, a digest of the Example plan's whole stream, and normal shocks.

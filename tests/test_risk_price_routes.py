@@ -7,8 +7,9 @@ S1c of the precision change it prices each path from facts computed at the path'
 prices. The comparison by hex runs with the v1.7.0 arithmetic and route put back
 (``v170_precision.reapplied``, which uses the test-side copy ``v170_price_path``). Without
 it the last digits differ, and what is held here is whole: each path's first shortfall age
-and its count of audited amounts. The last digits are counted, path by path, in the stage
-S1c section of ``golden/precision_moves`` (``test_risk_precision_moves``), and the engine's
+and its count of audited amounts. The last digits are counted, path by path, in the
+``price_paths`` section of each stage of ``golden/precision_moves``: S1a and S1b in their market
+files, S1c in its stage file (``test_risk_precision_moves``), and the engine's
 own figures for these paths are frozen in ``golden/python_s1c``. Invariants:
 
 1. The record is the reviewed one: its hash is pinned, and it names the v1.7.0 engine tree.

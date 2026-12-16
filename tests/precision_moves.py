@@ -10,8 +10,9 @@ Stages of the engine's arithmetic, each measured against the one before:
 - S1c: ``price_path`` deleted. Each market path is priced from facts computed at the path's
   own prices, so its price tape and its ledger read one price factor, made by ``compound``.
 
-``golden/precision_moves/`` holds one file a stage (``S1a.json.gz``, ``S1b.json.gz``) and the
-summary ``MOVES.json``. A stage file names every moved number of every base plan: for each
+``golden/precision_moves/`` holds one file a stage (``S1a.json.gz``, ``S1b.json.gz``,
+``S1c.json.gz``), a market file for each stage before ``FILED_FROM`` (``S1a.market.json.gz``,
+``S1b.market.json.gz``) and the summary ``MOVES.json``. A stage file names every moved number of every base plan: for each
 household of ``python_baseline`` and each plan of ``older_layout_baseline``, the place of
 the number in the plan's ledger or funding results and how far it moved, as a whole count of
 representable doubles (``ordinal``). The previous stage's value moved by that count is the
@@ -29,9 +30,15 @@ shortfall age and years with a cut). The v1.7.0 records hold digests of the mark
 its numbers, so a market population's earlier stage is the engine with the later changes
 put back (``ENGINE``); at S0 that must give the recorded digests. Market numbers pass
 through the host's power function and exponential, so they are measured on the recording
-machine only, and the summary says which machine that is. The endings are counted from
-stage S1a; the stage file holds the moves of every market population from stage S1c
-(``FILED_FROM``), whose change is the market route alone.
+machine only, and the summary says which machine that is. Every stage counts and files
+every market population: from stage S1c (``FILED_FROM``), whose change is the market route
+alone, in the stage file; before it, in the stage's market file, written after its stage file
+(``--write-market``).
+
+A price path's returns are an input of the path, not an outcome. From stage S1a they start
+from the plan's account returns computed at full precision, so a path's return digest
+(``path_sha256``) may move in its last digits. Each moved digest is counted and named in
+``path_returns_moved``; it is not a defect.
 
 What a stage of the precision change may move: the last digits of a number. What it may not:
 a text value, a status, a first shortfall age, a failing trial or the cent-level outcome
@@ -47,9 +54,10 @@ every number that moves to or from zero or changes sign.
 
 Write a stage once, from the engine in this checkout, with no LibreOffice:
 
-    PYTHONPATH=tools:tests python tests/precision_moves.py --write S1a
+    PYTHONPATH=tools:tests python tests/precision_moves.py --write S1c
+    PYTHONPATH=tools:tests python tests/precision_moves.py --write-market S1a
 
-A stage file that exists is never overwritten.
+A stage file or market file that exists is never overwritten.
 """
 
 from __future__ import annotations
@@ -288,9 +296,30 @@ def stage_path(stage: str) -> Path:
 @cache
 def stage_file(stage: str) -> dict[str, dict[str, Shifts]]:
     """Read one stage's moves: by population and plan, each moved place and its shift."""
-    with gzip.open(stage_path(stage), 'rt', encoding='utf-8') as stream:
+    return read_moves(stage_path(stage))
+
+
+def read_moves(path: Path) -> dict[str, dict[str, Shifts]]:
+    """Read a file of moves: by population and plan, each moved place and its shift."""
+    with gzip.open(path, 'rt', encoding='utf-8') as stream:
         found: dict[str, dict[str, Shifts]] = json.load(stream)
     return found
+
+
+def market_path(stage: str) -> Path:
+    """Return the market file of a stage before ``FILED_FROM``."""
+    if STAGES.index(stage) >= STAGES.index(FILED_FROM):
+        raise ValueError(f'{stage} files its market moves in its stage file.')
+    return FOLDER / f'{stage}.market.json.gz'
+
+
+@cache
+def market_file(stage: str) -> dict[str, dict[str, Shifts]]:
+    """Read one stage's market moves, from its stage file or, before ``FILED_FROM``, its market file."""
+    if STAGES.index(stage) >= STAGES.index(FILED_FROM):
+        found = stage_file(stage)
+        return {population: found[population] for population in MARKET}
+    return read_moves(market_path(stage))
 
 
 @cache
@@ -507,8 +536,13 @@ def market_at(stage: str, population: str, name: str) -> tuple[Figures, Bounds]:
         return market_figures(population, name)
 
 
-def market_compare(name: str, old: Figures, new: Figures, bounds: Bounds, counts: Counts) -> Shifts:
-    """Count every difference between two stages of one market plan and return each moved number's shift."""
+def market_compare(name: str, old: Figures, new: Figures, bounds: Bounds, counts: Counts,
+                   returns_moved: list[str]) -> Shifts:
+    """Count every difference between two stages of one market plan and return each moved number's shift.
+
+    A moved return digest of a price path is an input that moved, named in ``returns_moved``;
+    any other moved text or whole number is counted in ``counts.other_values_moved``.
+    """
     shifts: Shifts = {}
     counts.plans += 1
     for place in sorted(old.keys() | new.keys()):
@@ -518,6 +552,9 @@ def market_compare(name: str, old: Figures, new: Figures, bounds: Bounds, counts
         if was == now:
             continue
         if not (baseline.is_hex(was) and baseline.is_hex(now)):
+            if place.endswith('.path_sha256') and was != '<absent>' and now != '<absent>':
+                returns_moved.append(f'{name} {place}: {was} -> {now}')
+                continue
             if place.endswith('.first_shortfall_age'):
                 counts.first_shortfall_ages_moved += 1
             counts.other_values_moved.append(f'{name} {place}: {was!r} -> {now!r}')
@@ -574,15 +611,15 @@ def market_measured(stage: str, population: str) -> tuple[dict[str, Any], dict[s
     if population == ENDINGS:
         earlier, later = endings_at(previous(stage)), endings_at(stage)
         (old, bounds), (new, _) = ending_figures(earlier), ending_figures(later)
-        shifts = market_compare(baseline.EXAMPLE, old, new, bounds, Counts())
+        shifts = market_compare(baseline.EXAMPLE, old, new, bounds, Counts(), [])
         moves = {baseline.EXAMPLE: shifts} if shifts else {}
         return {**endings_counted(earlier, later), 'moved_by_plan': {name: len(found) for name, found in moves.items()},
                 'failing_trials': {'before': failing_trials(earlier), 'after': failing_trials(later)}}, moves
-    counts, moves, before, after = Counts(), {}, {}, {}
+    counts, moves, before, after, returns_moved = Counts(), {}, {}, {}, []
     for name in market_names(population):
         old, bounds = market_at(previous(stage), population, name)
         new, _ = market_at(stage, population, name)
-        shifts = market_compare(name, old, new, bounds, counts)
+        shifts = market_compare(name, old, new, bounds, counts, returns_moved)
         before[name], after[name] = (outcomes_of(figures) for figures in (old, new))
         if shifts:
             moves[name] = shifts
@@ -590,6 +627,10 @@ def market_measured(stage: str, population: str) -> tuple[dict[str, Any], dict[s
              'moved_by_plan': {name: len(shifts) for name, shifts in moves.items()},
              'outcomes_before_sha256': outcomes_digest(before), 'outcomes_after_sha256': outcomes_digest(after)}
     found['outcome_digest_moved'] = found['outcomes_before_sha256'] != found['outcomes_after_sha256']
+    if population == 'price_paths':
+        found['path_returns_moved'] = {'count': len(returns_moved), 'each': returns_moved}
+    elif returns_moved:
+        raise ValueError(f'{population} has no return digest, but {returns_moved[0]} moved.')
     return found, moves
 
 
@@ -608,6 +649,8 @@ def section(stage: str) -> dict[str, Any]:
     """Describe one stage from its file: what it is, what it is measured against and each population's counts."""
     found: dict[str, Any] = {'what': WHAT[stage], 'against': previous(stage), 'file': stage_path(stage).name,
                              'file_sha256': file_digest(stage_path(stage))}
+    if STAGES.index(stage) < STAGES.index(FILED_FROM) and market_path(stage).exists():
+        found.update({'market_file': market_path(stage).name, 'market_file_sha256': file_digest(market_path(stage))})
     for population in RECORDED:
         counts, moves = counted(stage, population)
         found[population] = {**counts.stored(), 'moved_by_plan': {name: len(shifts) for name, shifts in moves.items()}}
@@ -657,6 +700,7 @@ def write(stage: str) -> None:
     with target.open('xb') as raw, gzip.GzipFile(fileobj=raw, mode='wb', mtime=0, compresslevel=9) as stream:
         stream.write(payload)
     stage_file.cache_clear()
+    market_file.cache_clear()
     at_stage.cache_clear()
     found = section(stage)
     found.update(market or {ENDINGS: endings_counted(endings_at(previous(stage)), endings_at(stage))})
@@ -665,13 +709,56 @@ def write(stage: str) -> None:
     SUMMARY.write_text(json.dumps(stored, indent=1) + '\n')
 
 
+def measured_market(stage: str) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Shifts]]]:
+    """Measure every market population of a stage on this machine, refusing a stage that moves what it may not."""
+    recorded_on = baseline.read(baseline.EXAMPLE)['market']['machine']
+    if baseline.machine() != recorded_on:
+        raise SystemExit(f'The market is measured on {recorded_on}, where it was recorded, not on {baseline.machine()}.')
+    sections: dict[str, dict[str, Any]] = {}
+    moves: dict[str, dict[str, Shifts]] = {}
+    for population in MARKET:
+        sections[population], moves[population] = market_measured(stage, population)
+        refused = market_defects(sections[population])
+        if refused:
+            raise SystemExit(f'{stage} moves in {population} what a precision stage may not: {refused}')
+    return sections, moves
+
+
+def write_market(stage: str) -> None:
+    """Measure the market of a stage before ``FILED_FROM`` once, and write its market file and summary sections.
+
+    The stage's base-plan file and section must exist already; they are not changed.
+    """
+    if stage not in STAGES or STAGES.index(stage) >= STAGES.index(FILED_FROM):
+        raise SystemExit(f'Only a stage before {FILED_FROM} has a market file; {stage} files its market in its stage file.')
+    target = market_path(stage)
+    if target.exists():
+        raise SystemExit(f'{target.name} exists. Delete it in a reviewed change before measuring again.')
+    stored = summary()
+    if stage not in stored['stages']:
+        raise SystemExit(f'{stage} has no section: write its stage file first.')
+    sections, moves = measured_market(stage)
+    payload = json.dumps(moves, sort_keys=True, separators=(',', ':')).encode()
+    with target.open('xb') as raw, gzip.GzipFile(fileobj=raw, mode='wb', mtime=0, compresslevel=9) as stream:
+        stream.write(payload)
+    market_file.cache_clear()
+    found = {name: value for name, value in stored['stages'][stage].items() if name not in MARKET}
+    found.update({'market_file': target.name, 'market_file_sha256': file_digest(target)})
+    found.update(sections)
+    stored['stages'][stage] = found
+    SUMMARY.write_text(json.dumps(stored, indent=1) + '\n')
+
+
 def main() -> None:
     """Print each stage's counts, or with ``--write`` measure the last stage once."""
     parser = ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--write', metavar='STAGE', help='measure this stage on the engine in this checkout')
+    parser.add_argument('--write-market', metavar='STAGE', help='measure the market of a stage before S1c once')
     arguments = parser.parse_args()
     if arguments.write:
         write(arguments.write)
+    if arguments.write_market:
+        write_market(arguments.write_market)
     for stage, found in summary()['stages'].items():
         for population in (*RECORDED, *(name for name in MARKET if name in found)):
             counts = found[population]
@@ -681,6 +768,9 @@ def main() -> None:
                   f'zero to nonzero {counts["zero_to_nonzero"]["count"]}, nonzero to zero '
                   f'{counts["nonzero_to_zero"]["count"]}, sign changes {counts["sign_changes"]["count"]}; half a cent or more {counts["moves_of_half_a_cent_or_more"]}; '
                   f'worst share of the bound {counts["worst_share_of_the_bound"]}')
+            if 'path_returns_moved' in counts:
+                print(f'{stage} {population}: the returns of {counts["path_returns_moved"]["count"]} paths move in '
+                      f'their last digits (input digests, each named)')
 
 
 if __name__ == '__main__':
