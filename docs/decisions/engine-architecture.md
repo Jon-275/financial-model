@@ -911,7 +911,7 @@ The skeleton's Calc tests have not run on Linux. This pull request's CI run is t
 
 Excel for Mac is the authority for the Runner and the Writer. An earlier commit of the skeleton, with 11 of today's 17 cases, ran through the Mac driver in Excel 16.115 on December 15, 2026, and all 11 passed. That receipt does not verify for this code, because a receipt verifies only for its own commit and sources. The receipt for this code:
 
-EXCEL-RECEIPT-PLACEHOLDER
+On commit `5a742a86` (the commits after it change only this paragraph), Excel for Mac 16.115.26112915 on macOS 26.7.3 (arm64), started cold, passed 17 of 17 run-state cases: 11,395 cells compared with 0 differing; 6 settings and the protection of 13 sheets were the same after every run as before it; the cursor was not checked; Excel's own save changed 1 module, the old runner `MarketRiskRunner`, and no engine or harness module; the receipt verified against that commit. No parity run is in the receipt, because the kernel is a stub.
 
 ### What LibreOffice cannot show
 
