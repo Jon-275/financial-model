@@ -19,6 +19,13 @@ Words used:
 - contrary year: a year whose tax (the ledger's current-year tax) is higher with the fix, or
   a first shortfall that comes at an earlier age. The fix lowers taxed income in the year of a sale,
   so each contrary year is named with what can be said of its cause.
+- cause: the amounts of the year that rose with the fix and are taxed (traditional draw, Roth
+  conversion, brokerage interest and dividends, realized gain, taxable Social Security) and a
+  premium credit that fell, each named; and whether the year opens from the same state. A
+  year where none of these moved that way is 'not identified', even when its opening state
+  differs: a different opening state alone explains nothing.
+- last year of an account: the last year that opens with a balance in it, for the brokerage
+  and the traditional account; it tells a larger account from one kept longer.
 """
 
 from __future__ import annotations
@@ -62,6 +69,14 @@ def audited(field: Field) -> str:
 TAX, SALE = audited(fields.PROJECTION_CURRENT_YEAR_TAX), audited(fields.PROJECTION_TAXABLE_WITHDRAWAL)
 INTEREST, DIVIDENDS = audited(fields.PROJECTION_TAXABLE_ACCOUNT_INTEREST), audited(fields.PROJECTION_QUALIFIED_DIVIDENDS)
 CREDIT, MAGI = audited(fields.CASH_FLOW_ACA_PREMIUM_CREDIT), audited(fields.PROJECTION_ACA_MAGI)
+# Taxed amounts of a year, each named as a cause when it is larger with the fix.
+TAXED = (
+    ('larger traditional draw', (audited(fields.PROJECTION_TRADITIONAL_WITHDRAWAL),)),
+    ('larger Roth conversion', (audited(fields.PROJECTION_ROTH_CONVERSION),)),
+    ('more brokerage interest and dividends', (INTEREST, DIVIDENDS)),
+    ('larger realized gain', (audited(fields.PROJECTION_REALIZED_GAIN_OR_LOSS),)),
+    ('more taxable Social Security', (audited(fields.PROJECTION_TAXABLE_SOCIAL_SECURITY),)),
+)
 # What a year opens with: when any differs, the year no longer prices the same household state.
 OPENING = tuple(audited(field) for field in (
     fields.CASH_FLOW_TAXABLE_AVAILABLE, fields.CASH_FLOW_TRADITIONAL_AVAILABLE, fields.CASH_FLOW_ROTH_AVAILABLE,
@@ -97,6 +112,9 @@ class Movement:
     shortfall_age_before: int | None
     shortfall_age_after: int | None
     contrary: tuple[Contrary, ...]
+    last_brokerage_year: tuple[int | None, int | None] = (None, None)
+    last_traditional_year: tuple[int | None, int | None] = (None, None)
+    tax_changes: tuple[float, ...] = ()
 
     @property
     def tax_direction(self) -> str:
@@ -187,14 +205,25 @@ def first_sale_position(without_fix: Entry) -> int | None:
 
 
 def _cause(before: Mapping[str, Any], after: Mapping[str, Any]) -> str:
-    """Say what can be read of why a year's tax rose with the fix."""
-    if any(before.get(name) != after.get(name) for name in OPENING):
-        larger = amount(after.get(OPENING[0])) > amount(before.get(OPENING[0]))
-        return ('the year opens with a larger brokerage account, kept by earlier years' if larger
-                else 'the year opens with other balances or unpaid amounts than before')
+    """Name the taxed amounts that rose, and a premium credit that fell, in a year whose tax rose with the fix."""
+    drivers = [name for name, parts in TAXED
+               if sum(amount(after.get(part)) for part in parts) > sum(amount(before.get(part)) for part in parts)]
     if amount(after.get(CREDIT)) < amount(before.get(CREDIT)):
-        return 'the premium credit fell with Marketplace income, so more was drawn'
-    return 'not identified: same opening state and no lower premium credit'
+        drivers.append('lower premium credit')
+    opening = ('another opening state' if any(before.get(name) != after.get(name) for name in OPENING)
+               else 'same opening state')
+    if not drivers:
+        return f'not identified: {opening}, no taxed amount larger and no premium credit lower'
+    return f'{" and ".join(drivers)} ({opening})'
+
+
+def last_year(entry: Entry, name: str) -> int | None:
+    """Return the last plan year that opens with a balance in the account ``name``, or ``None``."""
+    found = None
+    for position, row in enumerate(entry['ledger']['years']):
+        if amount(year_fields(entry, position).get(name)) > 0:
+            found = row['year']
+    return found
 
 
 def movement(household: str, before: Entry, after: Entry) -> Movement:
@@ -209,6 +238,7 @@ def movement(household: str, before: Entry, after: Entry) -> Movement:
     early: list[tuple[int, str]] = []
     contrary: list[Contrary] = []
     unchanged, first_moved, tax_before, tax_after = 0, None, 0.0, 0.0
+    changes: list[float] = []
     for position in range(count):
         old, new = year_fields(before, position), year_fields(after, position)
         year = before['ledger']['years'][position]['year']
@@ -225,6 +255,7 @@ def movement(household: str, before: Entry, after: Entry) -> Movement:
         old_tax, new_tax = amount(old.get(TAX)), amount(new.get(TAX))
         tax_before += old_tax
         tax_after += new_tax
+        changes.append(new_tax - old_tax)
         if new_tax > old_tax:
             contrary.append(Contrary(year, 'tax', old_tax, new_tax, _cause(old, new)))
     ages = before['ledger']['first_failure_age'], after['ledger']['first_failure_age']
@@ -236,7 +267,9 @@ def movement(household: str, before: Entry, after: Entry) -> Movement:
     return Movement(
         household, count, None if first is None else before['ledger']['years'][first]['year'], unchanged, first_moved,
         tuple(early), dict(sorted(moved.items())), tuple(sorted(added)), tuple(sorted(removed)),
-        tax_before, tax_after, ages[0], ages[1], tuple(contrary))
+        tax_before, tax_after, ages[0], ages[1], tuple(contrary),
+        (last_year(before, OPENING[0]), last_year(after, OPENING[0])),
+        (last_year(before, OPENING[1]), last_year(after, OPENING[1])), tuple(changes))
 
 
 def compare(before: Mapping[str, Entry], after: Mapping[str, Entry], households: Sequence[str] | None = None) -> Report:

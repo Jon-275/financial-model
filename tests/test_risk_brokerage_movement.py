@@ -7,11 +7,15 @@ compares every stored field of every year by hex. What must hold:
 - must not move: every field of every year before a household's first year with a
   brokerage sale and a yield is bit-identical, and a household with no such year is
   identical in every year (the fix adds three funding fields, which are named);
-- no household's first shortfall comes earlier, and no year whose opening state is the
-  same in both engines pays more tax.
+- no household's first shortfall comes earlier, and every year whose tax rose names its
+  cause: a taxed amount of that year that rose (traditional draw, conversion, brokerage
+  income, realized gain, taxable Social Security) or a premium credit that fell. A year
+  that only opens from another state is not explained by that.
 
-The counts, the direction of tax and shortfall age per household, and every year whose tax
-rose with its cause are printed. Synthetic entries show that each check can fail.
+The counts, the direction of tax and shortfall age per household, every year whose tax rose
+with its cause, and for each household whose plan tax rose the sum of its lower and higher
+years and the last year of its brokerage and traditional accounts in both engines (a larger
+account against one kept longer) are printed. Synthetic entries show that each check can fail.
 All data is fictional.
 """
 
@@ -78,7 +82,7 @@ class MovementTests(TestCase):
         ])
 
     def test_tax_and_shortfall_age_move_as_counted_with_every_contrary_year_named(self) -> None:
-        """No shortfall comes earlier, and every year whose tax rose opens from another state than before."""
+        """No shortfall comes earlier, and every year whose tax rose names a taxed amount that rose or a credit that fell."""
         found = report()
         totals = found.totals()
         self.assertNotIn('earlier', totals['shortfall_age'])
@@ -92,6 +96,11 @@ class MovementTests(TestCase):
             'households whose plan tax rose: ' + ', '.join(
                 f'{item.household} ({item.tax_before:.2f} to {item.tax_after:.2f})'
                 for item in found.households if item.tax_direction == 'higher'),
+            *(f'{item.household}: tax {lower:+.2f} in lower years, {higher:+.2f} in higher years; last brokerage '
+              f'year {item.last_brokerage_year[0]} to {item.last_brokerage_year[1]}, last traditional year '
+              f'{item.last_traditional_year[0]} to {item.last_traditional_year[1]}'
+              for item, (lower, higher) in ((item, tax_split(item)) for item in found.households
+                                            if item.tax_direction == 'higher')),
             'shortfall ages moved: ' + ', '.join(
                 f'{item.household} {item.shortfall_age_before} to {item.shortfall_age_after}'
                 for item in found.households if item.shortfall_direction not in ('same', 'none')),
@@ -100,6 +109,12 @@ class MovementTests(TestCase):
                 f'{year.year} ({year.after - year.before:+.2f}, {year.cause})' for year in item.contrary)
               for item in found.households if item.contrary),
         ])
+
+
+def tax_split(item: movement.Movement) -> tuple[float, float]:
+    """Return the sum of a household's tax changes in the years it fell and in the years it rose."""
+    changes = item.tax_changes
+    return sum(change for change in changes if change < 0), sum(change for change in changes if change > 0)
 
 
 def entry(years: int, sale_from: int | None) -> dict[str, Any]:
@@ -150,6 +165,30 @@ class SyntheticTests(TestCase):
         self.assertEqual([(year.year, year.kind) for year in found.contrary], [(2032, 'tax'), (2031, 'shortfall age')])
         self.assertTrue(found.contrary[0].cause.startswith('not identified'))
         self.assertEqual((found.tax_direction, found.shortfall_direction), ('higher', 'new'))
+
+    def test_another_opening_state_alone_does_not_explain_a_tax_rise(self) -> None:
+        """A rise in a year that opens larger but taxes no larger amount is not identified; a larger draw is named."""
+        before = entry(3, 0)
+        after = copy.deepcopy(before)
+        after['ledger']['years'][2]['audit']['Cash_Flow']['H'] = (6000.0).hex()
+        after['ledger']['years'][2]['audit']['Projection']['AV'] = (301.0).hex()
+        found = movement.movement('planted', before, after)
+        self.assertEqual([year.cause for year in found.contrary],
+                         ['not identified: another opening state, no taxed amount larger and no premium credit lower'])
+        after['ledger']['years'][2]['audit']['Projection']['W'] = (10.0).hex()
+        after['ledger']['years'][2]['audit']['Projection']['AC'] = (51.0).hex()
+        found = movement.movement('planted', before, after)
+        self.assertEqual([year.cause for year in found.contrary],
+                         ['larger traditional draw and more brokerage interest and dividends (another opening state)'])
+
+    def test_the_last_year_of_an_account_tells_larger_from_longer(self) -> None:
+        """An account that opens with a balance one year more is kept longer; the same last year is not."""
+        before = entry(3, 0)
+        before['ledger']['years'][2]['audit']['Cash_Flow']['H'] = (0.0).hex()
+        after = copy.deepcopy(before)
+        self.assertEqual(movement.movement('planted', before, after).last_brokerage_year, (2031, 2031))
+        after['ledger']['years'][2]['audit']['Cash_Flow']['H'] = (1.0).hex()
+        self.assertEqual(movement.movement('planted', before, after).last_brokerage_year, (2031, 2032))
 
     def test_added_and_removed_fields_are_named_and_not_counted_as_moves(self) -> None:
         """A field only one engine holds is listed by name; the year is unchanged if nothing else differs."""
