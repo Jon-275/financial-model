@@ -28,6 +28,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 from state_policy import CALIFORNIA_POLICIES, StatePolicy
 
 from . import scenario as reader
+from .money_cap import InputAboveCap, check_fields, refuse_entries_above_cap
 from .scenario import Allocation, Cell, ScenarioError
 
 RISK_RUN_ROWS = range(29, 37)  # pairs, seed, volatility, inflation variation and its four settings
@@ -76,6 +77,10 @@ class PlanInputs:
     state_policy: StatePolicy
     conventions: Conventions
     digest: str
+
+    def __post_init__(self) -> None:
+        """Refuse a money input above the cap, or a NaN, for a caller that builds the inputs directly."""
+        check_fields(self)
 
 
 class _Entry:
@@ -241,6 +246,8 @@ def read_plan_inputs(book: Any) -> PlanInputs:
         raise ScenarioError('Plan inputs need the native workbook layout of the release.')
     if input_order.SHEET in book.sheetnames and not isinstance(book, reader.OrderedInputWorkbook):
         book = reader._ordered_workbook(book)
+    # A money entry above the cap is refused before anything else is read.
+    refuse_entries_above_cap(book['Inputs'])
     for sheet, cell, expected in (('Inputs', 'A129', 'Tax inputs'), ('Tax_Tables', 'A230', 'PUBLISHED TAX-YEAR AMOUNTS'),
                                   ('Projection', 'CG4', 'Social Security price index'),
                                   ('Inputs', 'A13', 'Annual wage growth')):
@@ -284,7 +291,7 @@ def load_plan_inputs(path: str | Path, *,
             return read_plan_inputs(_Book(book, overrides) if overrides else book)
         finally:
             book.close()
-    except ScenarioError:
+    except (ScenarioError, InputAboveCap):
         raise
     except (BadZipFile, InvalidFileException, OSError, KeyError, ParseError, ValueError, OverflowError):
         raise ScenarioError('Could not read the plan inputs of this workbook.') from None

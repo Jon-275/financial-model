@@ -1,0 +1,334 @@
+"""Hold the cap on money inputs: one bound, one status, every site (owner ruling of 2026-12-16, round 3, item 2).
+
+States: a money input is admitted or refused. Nothing else changes: an admitted plan runs as
+before, and the populations of the stage S2 record are held to it by hex, with the count of
+refusals, in ``test_risk_s2_record``.
+
+Invariants:
+
+1. A money value ``x`` is admitted exactly when ``abs(x) <= MONEY_CAP`` (1e12). Plus and minus
+   1e12 are admitted; the next double above, one dollar above, minus one dollar beyond, NaN and
+   both infinities are refused with ``InputAboveCap``, whose text names the field, the value and
+   the cap. Text, a blank and a truth value are not numbers and are left to the other checks.
+2. Every field of ``PlanInputs`` and ``Scenario``, read from their type annotations, is
+   classified as money or not, with the reason. Each money field refuses a planted value
+   through its constructor and names itself; so does each money row of a row mapping.
+3. The money rows are the ``Inputs`` rows the workbook shows in dollars, plus the named
+   healthcare amounts, Marketplace benchmarks, dated Medicare incomes and loss carryforwards.
+4. Each reading site refuses before anything else is read and names the workbook cell:
+   ``read_plan_inputs``, ``load_scenario``, ``load_state_runtime_scenario``,
+   ``read_filing_candidate_scenario`` and ``read_state_runtime_scenario``. Each admits the cap.
+   The two constructors name the field. Seven sites in all.
+5. The Python run shows the status to the person who runs it: ``run_risk`` stops with
+   "Risk analysis stopped. InputAboveCap: ...".
+6. At the cap, the Example's base plan runs, or stops with a named error. Each money row that
+   stops is named here; none ends in a silent infinity.
+
+A workbook file cannot hold a NaN (openpyxl reads none), so the two readers that open a file
+are given one dollar above, minus one dollar beyond and the cap; NaN reaches the two readers
+that take open workbooks, ``read_plan_inputs`` and the constructors.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import math
+from dataclasses import replace
+from decimal import Decimal
+from fractions import Fraction
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import MappingProxyType
+from typing import Any, ClassVar
+from unittest import TestCase
+
+from openpyxl import load_workbook
+
+import input_order
+import python_baseline as baseline
+import run_risk
+import saved_ledger
+from risk_engine import money_cap as cap
+from risk_engine.annual import _scenario_of
+from risk_engine.facts import plan_facts
+from risk_engine.missouri_editable_tax import MissouriAtParFacts
+from risk_engine.missouri_owner_handoff import MissouriIncomeByOwner
+from risk_engine.native_annual import NativeAnnualModel
+from risk_engine.owned_brokerage import BrokerageAmounts, BrokerageOwnership
+from risk_engine.plan_inputs import PlanInputs, _Book, load_plan_inputs
+from risk_engine.scenario import (
+    SCENARIO_INPUT_ROWS, Scenario, ScenarioError, load_scenario, load_state_runtime_scenario,
+    read_filing_candidate_scenario, read_state_runtime_scenario,
+)
+from xlsx_values import write_values
+
+CAP = cap.MONEY_CAP
+ABOVE = CAP + 1
+NEXT = math.nextafter(CAP, math.inf)
+REFUSED = (ABOVE, NEXT, -ABOVE, -NEXT, math.nan, math.inf, -math.inf)
+# The money rows that are not shown in dollars on the workbook, and a word each label holds.
+NOT_SHOWN_IN_DOLLARS = {**dict.fromkeys(range(106, 112), 'premium'), **dict.fromkeys(range(112, 116), 'costs'),
+                        118: 'benchmark', 119: 'benchmark', 120: 'benchmark', 122: 'income', 123: 'income',
+                        127: 'carryforward', 128: 'carryforward'}
+# Measured on the Example: at the cap, these money rows stop the base plan in the funding search,
+# and row 30 is refused because the accessible Roth basis then exceeds the Roth balance.
+FUNDING_STOPS = (12, 25, 26, 27, 33, 46, 52)
+SEEN: dict[str, Any] = {}
+
+
+def tearDownModule() -> None:
+    """Print what was found, so that a figure in a description comes from a run."""
+    if SEEN:
+        print(f'\nmoney cap: {SEEN.get("fields", "?")}; {SEEN.get("sites", 0)} sites refuse and admit the cap; '
+              f'at the cap the Example runs with {SEEN.get("ran", "?")} of {len(cap.MONEY_ROWS)} money rows, '
+              f'stops in the funding search with rows {SEEN.get("stops", "?")} and refuses row 30 as an input error')
+
+
+def example() -> PlanInputs:
+    """Return the Example's entered inputs."""
+    return saved_ledger.plan_inputs(baseline.read(baseline.EXAMPLE))
+
+
+def entry(row: int, column: str = 'D') -> tuple[str, str]:
+    """Return the tracked workbook's sheet and cell of a selected-scenario entry."""
+    return input_order.literal_location(f'{column}{row}', ordered=True)
+
+
+def refused(case: TestCase, field: str, call: Any) -> None:
+    """Require ``call`` to stop with ``InputAboveCap`` naming ``field``."""
+    with case.assertRaises(cap.InputAboveCap) as stopped:
+        call()
+    case.assertEqual(stopped.exception.field, field)
+    case.assertTrue(str(stopped.exception).startswith(f'InputAboveCap: {field} is '), str(stopped.exception))
+    case.assertIn('1,000,000,000,000 dollars', str(stopped.exception))
+
+
+class RuleTests(TestCase):
+    """One bound, inclusive at the cap, and one status."""
+
+    def test_the_cap_is_admitted_and_the_next_double_is_refused(self) -> None:
+        """Plus and minus 1e12 pass in each number type; one unit in the last place beyond is refused."""
+        for value in (CAP, -CAP, 0, 0.0, -0.0, 10**12, Decimal(10**12), Fraction(10**12), Decimal('-1E+12')):
+            with self.subTest(value=value):
+                cap.check_money('x', value)
+        for value in (*REFUSED, 10**12 + 1, Decimal('1000000000000.01'), Fraction(10**12 + 1, 1), Decimal('-1E+13')):
+            with self.subTest(value=value):
+                refused(self, 'x', lambda: cap.check_money('x', value))
+        self.assertEqual(NEXT - CAP, math.ulp(CAP))
+
+    def test_nan_and_infinity_are_refused_by_the_same_test(self) -> None:
+        """NaN of each kind and both infinities fail ``abs(x) <= cap`` and are refused as above the cap."""
+        for value in (math.nan, -math.nan, math.inf, -math.inf, Decimal('NaN'), Decimal('sNaN'), Decimal('Infinity')):
+            with self.subTest(value=value):
+                refused(self, 'x', lambda: cap.check_money('x', value))
+
+    def test_what_is_not_a_number_is_left_to_the_other_checks(self) -> None:
+        """A blank, text and a truth value are not money numbers."""
+        for value in (None, '', 'Single', True, False):
+            cap.check_money('x', value)
+
+    def test_the_status_names_the_field_the_value_and_the_cap(self) -> None:
+        """The text a person sees."""
+        self.assertEqual(str(cap.InputAboveCap('Inputs!D25', ABOVE)),
+                         'InputAboveCap: Inputs!D25 is 1,000,000,000,001.0. A money input must be a number from '
+                         '-1,000,000,000,000 to 1,000,000,000,000 dollars.')
+        self.assertTrue(issubclass(cap.InputAboveCap, ValueError))
+        self.assertFalse(issubclass(cap.InputAboveCap, ScenarioError))
+
+
+class InventoryTests(TestCase):
+    """Every field of the two input shapes is classified, and each money field is checked by its constructor."""
+
+    def test_every_annotated_field_is_classified(self) -> None:
+        """The fields come from the type annotations; one that is not classified fails here."""
+        found = []
+        for shape in (PlanInputs, Scenario):
+            with self.subTest(shape=shape.__name__):
+                self.assertEqual(set(shape.__annotations__), set(cap.FIELDS[shape.__name__]))
+                found += [f'{shape.__name__}.{name}' for name, sort in cap.FIELDS[shape.__name__].items()
+                          if isinstance(sort, cap.Money)]
+        self.assertEqual(found, ['PlanInputs.values', 'PlanInputs.one_offs', 'Scenario.inputs',
+                                 'Scenario.brokerage_ownership', 'Scenario.missouri_at_par', 'Scenario.one_offs'])
+        SEEN['fields'] = (f'{len(found)} money fields of {sum(map(len, cap.FIELDS.values()))} '
+                          f'({", ".join(found)}), {len(cap.MONEY_ROWS)} money rows')
+
+    def test_the_money_rows_are_the_dollar_rows_and_the_named_amounts(self) -> None:
+        """Every scenario row shown in dollars is a money row; every other money row is a named amount."""
+        book = load_workbook(baseline.WORKBOOK, read_only=True)
+        try:
+            cells = {row: (cells[0].value, cells[3].number_format)
+                     for row, cells in enumerate(book['Inputs'].iter_rows(min_row=1, max_row=128, max_col=4), 1)}
+        finally:
+            book.close()
+        dollars = {row for row in SCENARIO_INPUT_ROWS if cells[row][1].startswith('\\$')}
+        self.assertEqual(len(dollars), 23)
+        self.assertEqual(set(cap.MONEY_ROWS) - dollars, set(NOT_SHOWN_IN_DOLLARS))
+        self.assertLessEqual(dollars, set(cap.MONEY_ROWS))
+        for row, word in NOT_SHOWN_IN_DOLLARS.items():
+            self.assertIn(word, cells[row][0].lower(), row)
+        self.assertEqual(len(cap.MONEY_ROWS), len(set(cap.MONEY_ROWS)))
+
+    def test_plan_inputs_refuses_each_money_row_and_each_expense(self) -> None:
+        """The constructor, for a caller that builds the inputs directly: every money row, an expense, NaN."""
+        inputs = example()
+        for row in cap.MONEY_ROWS:
+            for value in (ABOVE, math.nan):
+                planted = MappingProxyType({**inputs.values, row: value})
+                refused(self, f'PlanInputs.values[{row}]', lambda: replace(inputs, values=planted))
+        replace(inputs, values=MappingProxyType({**inputs.values, 8: ABOVE}))  # an age is no money row
+        for value in (ABOVE, -ABOVE, math.nan):
+            refused(self, 'PlanInputs.one_offs[2030]',
+                    lambda: replace(inputs, one_offs=MappingProxyType({2030: value})))
+        replace(inputs, values=MappingProxyType({**inputs.values, 25: CAP}), one_offs=MappingProxyType({2030: CAP}))
+        SEEN['sites'] = SEEN.get('sites', 0) + 1
+
+    def test_scenario_refuses_each_money_field(self) -> None:
+        """The constructor, for a caller that builds a scenario directly: rows, expenses, owned amounts."""
+        scenario = _scenario_of(example())
+        for row in cap.MONEY_ROWS:
+            refused(self, f'Scenario.inputs[{row}]',
+                    lambda: replace(scenario, inputs=MappingProxyType({**scenario.inputs, row: ABOVE})))
+        refused(self, 'Scenario.one_offs[2030]', lambda: replace(scenario, one_offs=MappingProxyType({2030: math.nan})))
+        large, cent = Decimal(10**12 + 1), Decimal('0.01')
+        refused(self, 'Scenario.brokerage_ownership.accounts[1].basis', lambda: replace(
+            scenario, brokerage_ownership=BrokerageOwnership(
+                (BrokerageAmounts(cent, cent), BrokerageAmounts(cent, large)), 1, 2)))
+        owners = (MissouriIncomeByOwner(age=63, federal_ordinary_before_social_security=ABOVE,
+                                        federal_qualified_dividends=0, federal_net_capital_gain=0,
+                                        gross_social_security=0),)
+        refused(self, 'Scenario.missouri_at_par.owners[0].federal_ordinary_before_social_security', lambda: replace(
+            scenario, missouri_at_par=MissouriAtParFacts(year=2027, owners=owners, full_year_residents=True,
+                                                         standard_deduction=True)))
+        whole = Decimal(10**12)
+        replace(scenario, inputs=MappingProxyType({**scenario.inputs, 25: -CAP}),
+                brokerage_ownership=BrokerageOwnership((BrokerageAmounts(whole, whole),), 1, 1))
+        SEEN['sites'] = SEEN.get('sites', 0) + 1
+
+
+class ReaderTests(TestCase):
+    """Each reading site refuses before anything else is read, names the cell, and admits the cap."""
+
+    directory: ClassVar[TemporaryDirectory[str]]
+    files: ClassVar[dict[str, Path]]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        """Write copies of the tracked workbook with the selected taxable balance one dollar above, beyond and at the cap."""
+        cls.directory = TemporaryDirectory(prefix='money-cap-')
+        cls.files = {}
+        for name, value in (('above', ABOVE), ('beyond', -ABOVE), ('at', CAP)):
+            cls.files[name] = Path(cls.directory.name) / f'{name}.xlsm'
+            write_values(baseline.WORKBOOK, cls.files[name], {'Inputs': {'D25': value}})
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        """Remove the copies."""
+        cls.directory.cleanup()
+
+    def test_read_plan_inputs(self) -> None:
+        """The plan inputs reader: an entry, an expense amount, NaN and minus beyond, each named; the cap loads."""
+        for row, column, value in ((25, 'D', ABOVE), (25, 'D', math.nan), (36, 'D', -ABOVE), (75, 'C', ABOVE),
+                                   (122, 'D', NEXT)):
+            sheet, place = entry(row, column)
+            refused(self, f'Inputs!{column}{row}',
+                    lambda: load_plan_inputs(baseline.WORKBOOK, overrides={sheet: {place: value}}))
+        sheet, place = entry(25)
+        self.assertEqual(load_plan_inputs(baseline.WORKBOOK, overrides={sheet: {place: CAP}}).values[25], CAP)
+        SEEN['sites'] = SEEN.get('sites', 0) + 1
+
+    def test_load_scenario(self) -> None:
+        """The file reader: one dollar above and beyond are refused; at the cap the reader goes on to its other checks."""
+        self._file_reader(load_scenario)
+
+    def test_load_state_runtime_scenario(self) -> None:
+        """The native runtime file reader, as the release build reads its workbook."""
+        self._file_reader(load_state_runtime_scenario)
+
+    def test_read_state_runtime_scenario(self) -> None:
+        """The reader of an open formula view and cached view, with NaN laid over the entry."""
+        self._open_reader(lambda raw, cached, digest: read_state_runtime_scenario(raw, cached, digest))
+
+    def test_read_filing_candidate_scenario(self) -> None:
+        """The filing candidate's reader, with NaN laid over the entry."""
+        self._open_reader(lambda raw, cached, digest: read_filing_candidate_scenario(raw, cached, digest,
+                                                                                     max_stress_age=105))
+
+    def _file_reader(self, reader: Any) -> None:
+        """Refuse above and beyond by name; at the cap, end in anything but the cap's status."""
+        for name in ('above', 'beyond'):
+            refused(self, 'Inputs!D25', lambda: reader(self.files[name]))
+        self._admits(lambda: reader(self.files['at']))
+        SEEN['sites'] = SEEN.get('sites', 0) + 1
+
+    def _open_reader(self, reader: Any) -> None:
+        """Refuse above, beyond and NaN by name; admit the cap."""
+        sheet, place = entry(25)
+        for name, laid in (('above', None), ('beyond', None), ('at', math.nan)):
+            data = self.files[name].read_bytes()
+            raw = load_workbook(io.BytesIO(data), read_only=True, keep_links=False)
+            cached = load_workbook(io.BytesIO(data), read_only=True, data_only=True, keep_links=False)
+            try:
+                formulas = raw if laid is None else _Book(raw, {sheet: {place: laid}})
+                refused(self, 'Inputs!D25', lambda: reader(formulas, cached, sha256(data).hexdigest()))
+                if name == 'at':
+                    self._admits(lambda: reader(raw, cached, sha256(data).hexdigest()))
+            finally:
+                raw.close()
+                cached.close()
+        SEEN['sites'] = SEEN.get('sites', 0) + 1
+
+    def _admits(self, call: Any) -> None:
+        """Pass the cap: the copy's saved cells were calculated for another balance, so the reader stops on them."""
+        try:
+            call()
+        except cap.InputAboveCap as error:
+            self.fail(f'the cap itself was refused: {error}')
+        except ScenarioError:
+            pass
+
+
+class SurfaceTests(TestCase):
+    """Where a person sees the status."""
+
+    def test_the_python_run_stops_with_the_status(self) -> None:
+        """``run_risk`` exits 1 and prints the status after "Risk analysis stopped."."""
+        with TemporaryDirectory(prefix='money-cap-run-') as directory:
+            source = Path(directory) / 'plan.xlsm'
+            write_values(baseline.WORKBOOK, source, {'Inputs': {'D25': ABOVE}})
+            shown = io.StringIO()
+            with contextlib.redirect_stderr(shown), self.assertRaises(SystemExit) as stopped:
+                run_risk.main([str(source), '--output', str(Path(directory) / 'report.json'), '--cached'])
+        self.assertEqual(stopped.exception.code, 1)
+        self.assertIn('Risk analysis stopped. InputAboveCap: Inputs!D25 is 1,000,000,000,001.0. A money input '
+                      'must be a number from -1,000,000,000,000 to 1,000,000,000,000 dollars.', shown.getvalue())
+
+
+class AtTheCapTests(TestCase):
+    """At the cap the Example runs, or stops with a named error; each stop is named."""
+
+    def test_each_money_row_at_the_cap(self) -> None:
+        """Every money row at 1e12 in turn: the base plan runs to its end, or stops in the funding search, by name."""
+        ran, stops = [], []
+        for row in cap.MONEY_ROWS:
+            sheet, place = entry(row)
+            with self.subTest(row=row):
+                try:
+                    inputs = load_plan_inputs(baseline.WORKBOOK, overrides={sheet: {place: CAP}})
+                except ScenarioError as error:
+                    self.assertEqual((row, str(error)),
+                                     (30, 'Inputs!B27:B30: accessible Roth IRA basis exceeds its opening balance.'))
+                    continue
+                model = NativeAnnualModel.from_facts(inputs, plan_facts(inputs))
+                try:
+                    result = model.run(model.baseline_returns)
+                except ValueError as error:
+                    self.assertRegex(str(error), r'^Funding search did not converge for \d{4}\.$')
+                    stops.append(row)
+                    continue
+                self.assertEqual(len(result.years), len(model.baseline_returns))
+                ran.append(row)
+        self.assertEqual(tuple(stops), FUNDING_STOPS)
+        self.assertEqual(len(ran), len(cap.MONEY_ROWS) - len(FUNDING_STOPS) - 1)
+        SEEN['ran'], SEEN['stops'] = len(ran), ', '.join(map(str, stops))
