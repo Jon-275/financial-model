@@ -1,0 +1,51 @@
+"""A trial's workbook ledger is held to the engine up to the first yielding sale (ruling 2026-12-16).
+
+The trial sheets' formulas tax brokerage income on the whole opening value; the engine taxes
+it on what a sale leaves invested (H2). ``native_model_acceptance.compare_years`` holds every
+value before the first brokerage sale with a yield, read from both sides by
+``annual.first_yielding_sale``, and counts the later years as known H2 differences.
+All data is fictional.
+"""
+
+from __future__ import annotations
+
+from unittest import TestCase
+
+from native_model_acceptance import compare_years
+
+
+def year(sale: float, interest: float, other: float = 0.0) -> dict[str, dict[str, float]]:
+    """One fictional year of the audited sheets: a taxable sale, brokerage interest and one other amount."""
+    return {'Projection': {'V': sale, 'AC': interest, 'AF': 0.0, 'Z': other}}
+
+
+class CompareYearsTests(TestCase):
+    """What is held, what is counted, and where the cut falls."""
+
+    def test_years_before_the_first_yielding_sale_are_held_and_later_years_counted(self) -> None:
+        """Workbook and engine first sell in year 2: years 0-1 are held; year 2 on differs and is counted."""
+        saved = [year(0, 5), year(0, 5), year(100, 5, 10.0), year(100, 5, 20.0)]
+        engine = [year(0, 5), year(0, 5), year(100, 5, 11.0), year(100, 5, 20.0)]
+        found = compare_years(saved, engine, 1)
+        self.assertEqual((found.prefix, found.compared, found.later, found.later_differing), (2, 8, 8, 1))
+        self.assertEqual(found.later_largest, 1.0)
+
+    def test_a_difference_before_the_first_sale_fails(self) -> None:
+        """A cent and a half off in a year before any sale is a failure, as before H2."""
+        saved = [year(0, 5, 1.0), year(100, 5)]
+        engine = [year(0, 5, 1.015), year(100, 5)]
+        with self.assertRaises(AssertionError):
+            compare_years(saved, engine, 1)
+
+    def test_the_earlier_of_the_two_first_sales_is_used(self) -> None:
+        """The engine sells with a yield in year 1 and the workbook in year 2: the cut is year 1."""
+        saved = [year(0, 5), year(0.005, 5, 3.0), year(100, 5)]
+        engine = [year(0, 5), year(100, 5, 9.0), year(100, 5)]
+        found = compare_years(saved, engine, 1)
+        self.assertEqual((found.prefix, found.workbook_first, found.engine_first), (1, 2, 1))
+
+    def test_a_plan_with_no_yielding_sale_is_held_in_every_year(self) -> None:
+        """No sale with a yield: every year is compared and none is counted."""
+        saved = [year(100, 0), year(0, 5)]
+        found = compare_years(saved, saved, 1)
+        self.assertEqual((found.prefix, found.compared, found.later), (2, 8, 0))

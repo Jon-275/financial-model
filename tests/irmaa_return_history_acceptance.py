@@ -147,7 +147,14 @@ def verify(path: Path, name: str) -> None:
             assert health['L6'].value == health['L7'].value == 0
     model = AnnualModel(load_scenario(path, allow_household_diagnostic=True))
     receipt = reconcile(model, model.run(model.baseline_returns, audit=True))
-    assert receipt['values_compared'] > 0
+    assert receipt['values_compared'] + receipt['known_h2_values'] > 0
+    # A case whose first year sells with a yield compares no year under H2 (ruling 2026-12-16).
+    # The formulas tax the income of the whole opening value, so by that rule every value of every year agrees.
+    import h2_undone  # here, not at the top: h2_undone imports python_baseline, which needs the tools path
+
+    with h2_undone.undone():
+        undone = reconcile(model, model.run(model.baseline_returns, audit=True))
+    assert undone['known_h2_values_differing'] == 0 and undone['values_compared'] + undone['known_h2_values'] > 0, undone
     if name == 'single-history':
         forged = path.parent / 'stale-irmaa.xlsx'
         stale_lookback(path, forged)
