@@ -296,6 +296,24 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   `tests/golden/python_s3/` is the record of the engine after stage `S3`, written under the
   recorder rule (`tests/s3_record.py --write`); `tests/test_risk_s3_record.py` requires the
   `S2` record with the `S3` movement applied to equal it, and holds the engine to it.
+  `S4` is the funding walk (P-5): `tools/risk_engine/funding_direct.py` walks the pieces of a
+  year's cash margin and takes the first legal request that pays (the forced distribution at
+  its exact amount, whole dollars of the total draw, both cents beside each jump it meets and
+  every exhaustion point, paying at a margin of at least -1e-9), or the earliest best failed
+  one; nothing bisects or searches cents. A year the walk cannot prove stops the run at that
+  year (`annual.YearNeedsReview`, holding the years before it); a year past 2**53 cents is
+  refused with `DrawAboveCentLimit`; an `Unfunded` year short by less than a cent now sets the
+  shortfall age. The released grid search and the certified cent search live on only as the
+  test-side copy `tests/funding_s3.py` (`funding_s3.undone()` puts them back, with the released
+  shortfall age, for every stage before). The movement has three sections, each against the
+  one before: `S4a` the cent oracle against S3, `S4b` the whole-dollar enumerator against
+  `S4a` (with the new shortfall age), `S4c` the walk against `S4b`, which must move nothing
+  (`tests/funding_stages.py`). `tests/test_risk_funding_direct.py` holds the walk to its
+  invariants by hand, on synthetic margins against the test-side legal set, on every recorded
+  and constructed year against the enumerator, on five end-state households with their quote
+  counts pinned, and against planted defects. `tests/golden/python_s4/` is the record of the
+  engine after stage `S4` (`tests/s4_record.py --write`); `tests/test_risk_s4_record.py`
+  requires the `S3` record with `S4a`, `S4b` and `S4c` applied in order to equal it.
   Reconcile-to-first-sale (owner ruling of 2026-12-16): the workbook's formulas still tax
   brokerage income on the whole opening value, so `annual.reconcile` proves the engine equals
   the saved rows in every year before the first brokerage sale with a yield, read from the
@@ -358,13 +376,8 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   the sweeps count and name every margin they price in [-1e-9, 0) (none on the recorded years).
   With `RISK_ALL_STAGES=1` the test also sweeps every whole dollar and exhaustion point before each
   answer, and over each pass searched and found unpaid, naming the years it skips as too large.
-  `tests/golden/s3a_moves/MOVES.json` names each recorded year whose request, status or Roth
-  conversion from the engine in this checkout (stage S2 today) differs from the oracle's, at the
-  year's own question, under the recorder rule above (`tests/s3a_record.py --write`;
-  `test_risk_h3_s3a_moves` recomputes it and prints the counts). The council design gave H3-1
-  no record; this one is the forerunner of movement S4a. PR C (stage S3) re-makes it against
-  the S3 engine under the recorder rule, and PR D replaces it with S4a, measured from that
-  re-make.
+  The cent oracle's moves against the stage S3 engine are movement `S4a` (the H3-1 record
+  `s3a_moves` that came before it is retired).
   Only the v1.7.0 engine may write the v1.7.0 record. The recorder refuses `--write` unless the
   `tools` folder of the checkout is the tree the manifest names, so record in a scratch
   checkout of the manifest's `engine_commit`: `git worktree add --detach <folder> <engine_commit>`,
@@ -379,7 +392,7 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   `test_risk_market`) are all that holds them. Shapes the 52 households still do not cover:
   Marketplace coverage at age 65 or later (0 years), coverage of the "Other" kind (0 years),
   more than one one-time expense in a plan (0 plans), and a funding year that selects
-  through the cent search (0 years; `test_risk_funding_quote_count` counts them).
+  through the cent search (0 years under the v1.7.0 arithmetic; `test_risk_funding_quote_count` counts them).
 - `tests/golden/older_layout_v170/` holds what the v1.7.0 engine computes for three fictional
   plans with detailed healthcare on workbook layouts older than the dated Medicare return
   history: a couple with survivor years, a couple both living, and a one-person plan on the

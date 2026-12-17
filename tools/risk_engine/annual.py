@@ -19,6 +19,7 @@ from .facts import (
     OpeningFacts, PlanFacts, YearFacts, input_rows, law_cells, plan_facts, scenario_inputs,
 )
 from .funding import FundingInputs, solve_funding
+from .funding_direct import WalkNeedsReview
 from .funding_domain import Money
 from .missouri_editable_tax import MISSOURI_OWNER_PREVIEW, MissouriAtParFacts
 from .owned_brokerage import BrokerageOwnership, BrokeragePosting, BrokerageSale
@@ -131,6 +132,16 @@ class YearResult:
     audit: dict | None = None
     brokerage: BrokeragePosting | None = None
     brokerage_cash_by_owner: tuple[Decimal, ...] = ()
+    unfunded: bool = False
+
+    @property
+    def short(self) -> bool:
+        """Say whether the year counts as a shortfall: a cent or more unpaid, or an Unfunded year with any shortfall.
+
+        An Unfunded year is short even when its shortfall is under a cent (owner decision of
+        2026-12-17, item 4), so the status and the first shortfall age always agree.
+        """
+        return self.nominal_shortfall >= SHORTFALL or (self.unfunded and self.nominal_shortfall > 0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,7 +155,7 @@ class PathResult:
 
     @property
     def first_failure_age(self):
-        return next((row.age for row in self.years if row.nominal_shortfall >= SHORTFALL), None)
+        return next((row.age for row in self.years if row.short), None)
 
     @property
     def max_cash_shortfall(self):
@@ -171,6 +182,22 @@ class _CashSettlement:
     hold_brokerage_cash: bool = False
     interest: float = 0.0
     dividends: float = 0.0
+    unfunded: bool = False
+
+
+class YearNeedsReview(WalkNeedsReview):
+    """A year the funding walk sent to review: the years before it are written, the later ones withheld.
+
+    ``written`` holds the rows of the years before it (owner decision of 2026-12-17, item 4).
+    The run stops here; no later year is computed, so none can be shown.
+    """
+
+    def __init__(self, cause: WalkNeedsReview, year: int, written: tuple[YearResult, ...]) -> None:
+        """Keep the walk's review, its year and the years before it."""
+        super().__init__(cause.rule, cause.piece, cause.convert, cause.detail)
+        self.year, self.written = year, written
+        self.args = (f'{year} needs review: {cause}; the {len(written)} years before it are written and the '
+                     f'later years withheld.',)
 
 
 class AnnualModel:
@@ -316,14 +343,14 @@ class AnnualModel:
                 raise ValueError('The Missouri brokerage preview requires retired, ordinary nonpayroll income.')
             cash = replace(cash, missouri_at_par=facts)
         funding = solve_funding(period.year_tax, income, cash)
-        if funding.status == 'Check funding convergence':
-            raise ValueError(f'Funding search did not converge for {period.sheet.year}.')
+        if funding.status not in ('Funded', 'Unfunded'):
+            raise ValueError(f'Funding for {period.sheet.year} ended in {funding.status}.')
         return _CashSettlement(
             (funding.taxable_draw, funding.traditional_draw, funding.roth_draw),
             funding.tax, funding.total_tax, funding.premium_credit, funding.conversion, funding.realized_gain,
             brokerage_basis_removed=funding.brokerage_basis_sold,
             state_income=funding.state_income, brokerage_sales=funding.brokerage_sales,
-            interest=funding.interest, dividends=funding.dividends,
+            interest=funding.interest, dividends=funding.dividends, unfunded=funding.status == 'Unfunded',
         )
 
     def _payroll_for_period(self, period: Period) -> AnnualPay | None:
@@ -419,7 +446,10 @@ class AnnualModel:
                     state.sepp_balance = state.traditional
                 cut = 0 if guardrail is None else guardrail.reduction(
                     not period.working, state.balance, planned_openings[position - 1], period.flexible_base)
-                rows.append(self._advance(state, period, rates, cut, audit))
+                try:
+                    rows.append(self._advance(state, period, rates, cut, audit))
+                except WalkNeedsReview as review:
+                    raise YearNeedsReview(review, period.sheet.year, tuple(rows)) from review
         return PathResult(tuple(rows), opening_balance)
 
     def _advance(self, state, period, rates, cut, audit):
@@ -505,7 +535,7 @@ class AnnualModel:
             cash_income=pre_tax_cash, required_spending=required, hsa_paid=hsa_paid,
             opening_tax_payable=opening_payable, taxable_available=state.taxable,
             traditional_available=traditional_limit, roth_available=roth_limit,
-            mandatory=mandatory, headroom=headroom, opening_traditional=state.traditional,
+            mandatory=mandatory, headroom=headroom, opening_traditional=state.traditional, roth_access=access,
             basis_ratio=basis_ratio, requested_conversion=i[47] * p.cpi, order=int(i[48]),
             conversion_allowed=not p.working and sepp == 0 and p.owner_age <= i[50],
             aca_actual=p.aca[0], aca_benchmark=p.aca[1], aca_fpl=p.aca[2],
@@ -653,7 +683,8 @@ class AnnualModel:
                         if isinstance(value, Decimal):
                             values[key] = float(value)
         return YearResult(year, p.age, balance / p.cpi, balance, float(shortfall) / p.cpi,
-                          float(shortfall), cut / p.cpi, checks, brokerage, state.brokerage_cash_by_owner)
+                          float(shortfall), cut / p.cpi, checks, brokerage, state.brokerage_cash_by_owner,
+                          funding.unfunded)
 
 
 def _whole(value: object) -> int:

@@ -52,7 +52,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SHIPPED = ROOT / 'workbook' / 'retirement-model.xlsm'
 SHIPPED_LINE = ('No-shock reconciliation passed for 24 of 60 years and 2,304 values; from the first brokerage sale with a '
                 'yield in 2051, 36 years and 3,456 values are reported as known H2 differences, not held to the workbook '
-                '(551 differ by more than 0.01, the largest by 3718.90).')
+                '(614 differ by more than 0.01, the largest by 3718.67).')
 
 
 def year(position: int, sale: float, interest: float, dividends: float = 0.0, other: float = 100.0) -> dict[str, dict[str, float]]:
@@ -257,10 +257,16 @@ class ShippedExampleTests(TestCase):
                           found['values_compared'], found['known_h2_years'], found['known_h2_values']),
                          (60, 2051, 24, 2304, 36, 3456))
         self.assertLess(found['max_difference'], SHORTFALL)
-        self.assertEqual(found['known_h2_values_differing'], 551)
+        # 551 at stage S3; whole-dollar requests (P-5) move 63 more of the H2 years' values past a cent.
+        self.assertEqual(found['known_h2_values_differing'], 614)
 
     def test_with_h2_undone_every_year_of_the_shipped_example_reconciles(self) -> None:
-        """The label's backing: with the rule before H2 put back, all 60 years agree, so the 36 differ by H2 alone."""
+        """The label's backing: with the rule before H2 put back, all 60 years agree.
+
+        ``h2_undone`` is the whole engine of stage S1c, so it also puts back the state arithmetic
+        before S3 and the funding search before S4; the 36 years differ by H2 and, in 63 values,
+        by the whole-dollar requests of S4.
+        """
         model = NativeAnnualModel(load_scenario(SHIPPED))
         with h2_undone.undone():
             found = reconcile(model, model.run(model.baseline_returns, audit=True))

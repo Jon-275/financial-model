@@ -35,12 +35,13 @@ from __future__ import annotations
 import sys
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from math import ulp
 from typing import Any
 from unittest import mock
 
+import funding_s3
 import precision_moves as moves
 import python_baseline as baseline
 import state_plain
@@ -153,9 +154,10 @@ def observed(observer: Observer) -> Iterator[Observer]:
 
 def measure(populations: tuple[str, ...] = POPULATIONS, observer: Observer | None = None,
             side: str = 'S3') -> dict[str, Gaps]:
-    """Run each population on the engine at ``side`` (as it is, or with the plain classes put back) and return its gaps."""
+    """Run each population on the engine at ``side`` (S3, or with the plain classes put back) and return its gaps."""
     observer = observer or Observer(side)
-    with state_plain.undone() if observer.side == 'S2' else nullcontext(), observed(observer):
+    # Both sides keep the stage S3 funding search (``funding_s3``): the gap is measured across the state switch.
+    with state_plain.undone() if observer.side == 'S2' else funding_s3.undone(), observed(observer):
         for population in populations:
             observer.at(population, '')
             if population in moves.RECORDED:

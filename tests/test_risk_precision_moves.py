@@ -54,7 +54,7 @@ from risk_engine import facts, market, native_annual
 from test_python_baseline import differences
 
 # Pinned so that any change to a counted move shows in review.
-SUMMARY_SHA256 = 'bd137f7ba8e4fffd742ead121c0021c6eed95e0636dfee9094f80bae46222a94'
+SUMMARY_SHA256 = '4554a5fe6ac5fd73deed9bb1e70fe00ec9d9c43a28c825b82085a297897d99c7'
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 # The scans of tools/ below must read at least this many files: there are 44 risk engine modules alone.
 SCANNED_AT_LEAST = 44
@@ -341,7 +341,11 @@ class FileTests(TestCase):
     def test_a_stage_file_is_never_written_over(self) -> None:
         """Measuring an earlier stage, or a stage whose file exists, is refused before the engine runs or a file opens."""
         before = {path.name: moves.file_digest(path) for path in moves.FOLDER.iterdir()}
-        for stage, said in zip(moves.STAGES, (*(['Only the last stage'] * (len(moves.STAGES) - 1)), 'exists'), strict=True):
+        for stage in moves.STAGES:
+            said = 'exists' if stage == moves.STAGES[-1] or stage in moves.FUNDING_STAGES else 'Only the last stage'
+            if said == 'exists':
+                # Never let this test measure: a missing stage file fails here instead.
+                self.assertTrue(moves.stage_path(stage).exists(), stage)
             with self.subTest(stage=stage), self.assertRaises(SystemExit) as refused:
                 moves.write(stage)
             self.assertIn(said, str(refused.exception.code))
@@ -550,7 +554,8 @@ class EngineTests(TestCase):
             for population in ('stress_codes', moves.ENDINGS):
                 old, _ = moves.market_at(moves.previous(stage), population, baseline.EXAMPLE)
                 new, _ = moves.market_at(stage, population, baseline.EXAMPLE)
-                if stage in moves.STATE_STAGES:  # The Example is a Texas plan: one state form moves none of it.
+                # The Example is a Texas plan: one state form moves none of it; the walk (S4c) moves nothing anywhere.
+                if stage in moves.STATE_STAGES or stage == moves.FUNDING_STAGES[-1]:
                     self.assertEqual(old, new)
                 else:
                     self.assertNotEqual(old, new)

@@ -4,7 +4,9 @@ from dataclasses import replace
 import unittest
 
 from funding_selection_witness import earlier_feasible_draw
-from risk_engine.funding import FundingInputs, _FundingSearch, solve_funding
+import funding_s3
+from funding_s3 import _FundingSearch
+from risk_engine.funding import FundingInputs, solve_funding
 from risk_engine.tax import TaxInputs, TaxTables
 
 
@@ -166,7 +168,8 @@ class FundingSearchTests(unittest.TestCase):
             self.cash, required_spending=13000, taxable_available=40000,
             aca_actual=10000, aca_benchmark=10000, aca_fpl=10000,
         ))
-        self.assertAlmostEqual(result.requested_draw, 3215 / 0.9785)
+        # The margin first pays at 3215 / 0.9785 = 3285.64 dollars; the first legal request is the next whole dollar.
+        self.assertEqual(result.requested_draw, 3286.0)
         self.assertLess(result.tax.aca_magi, 13300)
 
     def test_loss_sale_can_enter_aca_eligibility_at_400_percent(self):
@@ -310,14 +313,19 @@ class FundingSearchTests(unittest.TestCase):
                 self.assertEqual(earlier_feasible_draw(.02, lambda draw: search._quote(draw, False)[0]), expected)
 
     def test_funded_grid_bracket_must_still_converge_within_half_a_cent(self) -> None:
-        """Isolate the bracket-width check after the fixed bisection budget."""
+        """Isolate the released search's bracket-width check after the fixed bisection budget (stage S3 copy).
+
+        The walk (P-5) has no bracket: at both capacities it takes the first paying whole dollar.
+        """
         # For these power-of-two capacities, 49 bisections leave exact widths
         # of 1/256 and 1/128 dollars. Both upper draws can pay all costs.
         for capacity, width, label in ((2**41, 1/256, 'Funded'),
                                        (2**42, 1/128, 'Check funding convergence')):
             with self.subTest(capacity=capacity):
                 cash = replace(self.cash, taxable_available=capacity, basis_ratio=1, required_spending=1_000.123)
-                result = solve_funding(self.year, TaxInputs(0), cash)
+                walked = solve_funding(self.year, TaxInputs(0), cash)
+                self.assertEqual((walked.status, walked.requested_draw, walked.lower_draw), ('Funded', 1_001.0, 1_000.0))
+                result = funding_s3.solve_funding(self.year, TaxInputs(0), cash)
                 self.assertEqual((result.status, result.requested_draw), (label, 1_000.125))
                 self.assertEqual(result.requested_draw - result.lower_draw, width)
                 self.assertAlmostEqual(result.margin, .002)

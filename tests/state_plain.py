@@ -7,8 +7,8 @@ keeps the old arithmetic, moved here unchanged, for three readers:
 
 - ``test_risk_state_gap`` holds the schedule form within the U2 gap bound of it at every
   priced request of every population;
-- ``undone()`` puts it back into the running engine, which is then stage S2 by hex
-  (``precision_moves.ENGINE``), so the counted S3 movement is the state form and nothing else;
+- ``undone()`` puts it back into the running engine (with the S3 funding search), which is then
+  stage S2 by hex (``precision_moves.ENGINE``), so the counted S3 movement is the state form and nothing else;
 - the state quote tests price constructed requests with it.
 
 Nothing under ``tools/`` imports this module (``test_risk_state_gap``).
@@ -152,6 +152,11 @@ def plain_price_state(tax: Any, income: Any, request: StateQuoteRequest, share: 
 
 @contextmanager
 def undone() -> Iterator[None]:
-    """Run the engine with the plain state classes paying state tax: the engine before stage S3."""
-    with mock.patch.object(state_schedules, 'price_state', plain_price_state):
+    """Run the engine with the plain state classes paying state tax: the engine before stage S3.
+
+    The engine before S3 is also before S4, so the stage S3 funding search and shortfall age
+    are put back too (``funding_s3.undone``).
+    """
+    import funding_s3  # noqa: PLC0415 - kept local so this module's line references stay put
+    with mock.patch.object(state_schedules, 'price_state', plain_price_state), funding_s3.undone():
         yield

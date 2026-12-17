@@ -81,14 +81,19 @@ class HandPricedQuoteTests(TestCase):
         self.assertEqual(priced.state_income[1], priced.tax.state_income_tax)
 
     def test_the_draw_that_leaves_exactly_zero(self) -> None:
-        """E8 (control/smaller): the posted draw is 199,800 / 277 = 721.2996..., and the tax there 39,908.2996..."""
+        """E8 (control/smaller): the margin is zero at 199,800 / 277 = 721.2996..., the tax there 39,908.2996...
+
+        Since P-5 the posted request is the first whole dollar at or above it, 722; 721 does not pay.
+        """
         year = schedule_cases.years('audit-control-smaller')[0]
         root, tax = self.cash.e8_zero_margin_draw(self.law, 'lro')
         self.assertEqual(root, Fraction(199_800, 277))
-        self.near(float(year.result.requested_draw), '721.299638989', root)
-        priced = self.first('audit-control-smaller', float(year.result.requested_draw))
+        priced = self.first('audit-control-smaller', float(root))
         self.near(priced.tax.total_tax, '39908.299638989', tax)
         self.near(priced.cash.margin, '0', Fraction(0))
+        self.assertEqual((year.result.requested_draw, year.result.lower_draw), (722.0, 721.0))
+        self.assertGreaterEqual(self.first('audit-control-smaller', 722.0).cash.margin, 0)
+        self.assertLess(self.first('audit-control-smaller', 721.0).cash.margin, 0)
 
     def test_federal_tax_without_a_draw(self) -> None:
         """E1 (edge/senior) 4,700.00; E5 (claim/employed62) 25,510.8375 with payroll tax."""

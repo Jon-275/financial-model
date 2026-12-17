@@ -1,0 +1,6 @@
+{
+ "schema": 1,
+ "about": "Seeds and fixed controls for the funding walk (P-5). Append only: an entry is never removed or changed (test_risk_funding_direct). The seeded, stratified cases of H3-2 append their kept failing seeds here.",
+ "controls": ["tx-single", "ca-joint", "or-joint", "mo-joint", "ks-joint"],
+ "seeds": []
+}

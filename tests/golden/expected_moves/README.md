@@ -4,7 +4,9 @@ Each change that moves a recorded v1.7.0 figure lists every move here, in one fi
 after its unit (`<slug>.json`). `tests/baseline_diff.py` compares a run with the baseline
 and `check` fails unless the observed moves and the listed moves are the same set.
 At CP0 there were no files. `h2-brokerage-income.json` (unit H2-1) lists the two Example
-plan figures that H2 moves: its real ending and its outcomes digest.
+plan figures that H2 moves: its real ending and its outcomes digest. Unit P-5 (stage S4)
+moves the same two again, so that file's new values are those after S4 and its derivations
+name the H2-only values.
 
 ## Format
 

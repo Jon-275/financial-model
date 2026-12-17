@@ -7,8 +7,9 @@ from unittest.mock import patch
 from openpyxl import load_workbook
 
 from risk_engine.california_exemption import CaliforniaExemptionPolicy
-from risk_engine.funding import FundingInputs, _FundingSearch, solve_funding
-from risk_engine.funding_domain import CashQuote, select_funding_cent
+from funding_s3 import _FundingSearch, select_funding_cent, solve_funding
+from risk_engine.funding import FundingInputs
+from risk_engine.funding_domain import CashQuote
 from risk_engine.state_quote import NoStateIncomeTax
 from risk_engine.tax import TaxInputs, TaxResult, TaxTables, YearTax
 from state_policy import FLORIDA_POLICY

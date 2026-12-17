@@ -35,12 +35,14 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import brokerage_reference_check as check
+import funding_s3
 import python_baseline
-from risk_engine import funding
+from risk_engine import funding, funding_direct
 from risk_engine import ledger as fields
 from risk_engine.allocation import allocation_facts, plain_draws
 from risk_engine.funding import FundingInputs, solve_funding
-from risk_engine.funding_domain import CashQuote, Money, _regions
+from funding_s3 import _regions
+from risk_engine.funding_domain import CashQuote, Money
 from risk_engine.quote import (QuoteFacts, _split, pooled_closing, pooled_sale, post, quote, quote_cash,
                                quote_facts, tax_floor)
 from risk_engine.state_quote import LegacyGrid, SharedHousehold
@@ -71,7 +73,11 @@ def expected_income(facts: QuoteFacts, sale: float) -> TaxInputs:
 
 @contextmanager
 def candidates() -> Iterator[list[tuple[QuoteFacts, Money, bool, CashQuote]]]:
-    """Keep every candidate the funding search prices while the block runs, with the cash it was scored at."""
+    """Keep every candidate the funding walk prices in full while the block runs, with the cash it was scored at.
+
+    The walk's plain quotes (``funding_direct``) and the settlement's (``funding``) are kept; its
+    local quotes describe a piece and are checked against the plain quote by the walk itself.
+    """
     priced: list[tuple[QuoteFacts, Money, bool, CashQuote]] = []
 
     def scored(facts: QuoteFacts, draw: Money, convert: bool) -> CashQuote:
@@ -80,7 +86,7 @@ def candidates() -> Iterator[list[tuple[QuoteFacts, Money, bool, CashQuote]]]:
         priced.append((facts, draw, convert, cash))
         return cash
 
-    with patch.object(funding, 'quote_cash', scored):
+    with patch.object(funding, 'quote_cash', scored), patch.object(funding_direct, 'quote_cash', scored):
         yield priced
 
 
@@ -449,7 +455,11 @@ def sweep(facts: QuoteFacts) -> tuple[float, bool]:
 
 
 class CentSearchTests(TestCase):
-    """The certified cent search against a sweep of every cent, where the fix changes the shape of tax and income."""
+    """The certified cent search against a sweep of every cent, where the fix changes the shape of tax and income.
+
+    Since P-5 the certified cent search is the stage S3 copy (``funding_s3``); the walk is held
+    to the whole-dollar legal set on these years in ``test_risk_funding_direct``.
+    """
 
     def year(self, ordinary: float, interest: float, ratio: float, **cash: float) -> tuple[YearTax, TaxInputs, FundingInputs]:
         """Return a fictional year on the certified search: 2,000 of brokerage beside a fixed income."""
@@ -468,7 +478,7 @@ class CentSearchTests(TestCase):
             need = float(cash.required_spending) + float(at.margin)
             for nudge in (-0.004, 0.0, 0.004):
                 asked = replace(cash, required_spending=need + nudge)
-                result = solve_funding(year_tax, income, asked)
+                result = funding_s3.solve_funding(year_tax, income, asked)
                 draw, pays = sweep(quote_facts(year_tax, income, asked))
                 self.assertEqual((result.requested_draw, result.status), (draw, 'Funded' if pays else 'Unfunded'),
                                  (target, nudge))
@@ -490,7 +500,7 @@ class CentSearchTests(TestCase):
         funded = self.compared(year_tax, income, cash, (0.01, 150.0, lowest * 100.0, 900.0, 1500.0, 1999.99, 2000.0))
         self.assertIn(True, funded)
         unfunded = replace(cash, required_spending=ordinary + 5000.0)
-        self.assertEqual((solve_funding(year_tax, income, unfunded).status, sweep(quote_facts(year_tax, income, unfunded))[1]),
+        self.assertEqual((funding_s3.solve_funding(year_tax, income, unfunded).status, sweep(quote_facts(year_tax, income, unfunded))[1]),
                          ('Unfunded', False))
 
     def test_income_that_falls_through_a_state_cutoff(self) -> None:
@@ -563,7 +573,7 @@ class CentSearchTests(TestCase):
             self.assertTrue(federal > priced.premium_credit > 0 == unpriced.premium_credit, draw)
             self.assertAlmostEqual(priced.tax.state_income_tax - unpriced.tax.state_income_tax,
                                    .0875 * priced.premium_credit, delta=.01, msg=draw)
-        search = funding._FundingSearch(year_tax, income, cash)
+        search = funding_s3._FundingSearch(year_tax, income, cash)
         self.assertIsInstance(year_tax.funding_requirements(income, marketplace=search.aca), LegacyGrid)
         cash_quotes = [quote_cash(facts, cent / 100, False) for cent in range(500001)]
         taxes = [priced.tax for priced in cash_quotes]
@@ -584,8 +594,8 @@ class CentSearchTests(TestCase):
 
         for spending in (63_000.0, 63_900.0, 64_500.0, 65_500.0, 66_500.0, 67_000.0, 68_500.0):
             asked = replace(cash, required_spending=spending)
-            with patch.object(funding, 'tax_floor', counted_floor):
-                result = solve_funding(year_tax, income, asked)
+            with patch.object(funding_s3, 'tax_floor', counted_floor):
+                result = funding_s3.solve_funding(year_tax, income, asked)
             draw, pays = sweep(quote_facts(year_tax, income, asked))
             self.assertEqual(result.status, 'Funded' if pays else 'Unfunded', spending)
             self.assertTrue(draw - 0.01 < result.requested_draw <= draw, (spending, result.requested_draw, draw))

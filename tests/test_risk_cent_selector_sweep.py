@@ -1,6 +1,6 @@
 """Hold the certified cent search to a sweep of every cent, where a sale with a yield bends the tax.
 
-``funding_domain.select_funding_cent`` returns the first cent whose margin pays, or the
+``funding_s3.select_funding_cent`` (the stage S3 search, a test-side copy since P-5) returns the first cent whose margin pays, or the
 earliest best margin, while discarding intervals by an upper bound on their margin. Since
 brokerage income follows the sale (H2), the tax on an interval can fall and then rise, so the
 smaller end tax bounds it only while the tax rises by no more than the cash drawn. The search
@@ -41,10 +41,12 @@ from typing import Any
 from unittest import TestCase
 from unittest.mock import patch
 
+import funding_s3
 import schedule_cases
+from funding_s3 import select_funding_cent, solve_funding
 from risk_engine import funding
-from risk_engine.funding import FundingInputs, solve_funding
-from risk_engine.funding_domain import Money, select_funding_cent
+from risk_engine.funding import FundingInputs
+from risk_engine.funding_domain import Money
 from risk_engine.quote import QuoteFacts, _split, quote_cash, quote_facts, tax_floor
 from risk_engine.state_quote import LegacyGrid
 from risk_engine.tax import TaxInputs, YearTax
@@ -259,7 +261,7 @@ class CentSelectorSweepTests(TestCase):
                 COUNTED['constructed years whose tax is lowest inside the range'] += 1
             pays = self.check(where, year_tax, income, cash)
             kinds[f'{where.split()[0]} {"funded" if pays else "unfunded"}'] += 1
-            with patch.object(funding, 'select_funding_cent', without_floor):
+            with patch.object(funding_s3, 'select_funding_cent', without_floor):
                 alone = solve_funding(year_tax, income, cash)
             if alone.requested_draw != solve_funding(year_tax, income, cash).requested_draw:
                 missed.append(where)
@@ -284,7 +286,7 @@ class CentSelectorSweepTests(TestCase):
             pays = self.check(where, year_tax, income, cash)
             COUNTED[f'dividend-only years {"funded" if pays else "unfunded"}'] += 1
             given.clear()
-            with patch.object(funding, 'select_funding_cent', watched):
+            with patch.object(funding_s3, 'select_funding_cent', watched):
                 solve_funding(year_tax, income, cash)
             self.assertTrue(given and all(given), where)
             facts = quote_facts(year_tax, income, cash)

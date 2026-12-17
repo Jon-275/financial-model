@@ -25,7 +25,7 @@ def _outcome(path, trial):
 def _first_shortfall(path, periods):
     """Use the same funding amounts that the no-shock audit reconciles to Excel."""
     for row, period in zip(path.years, periods, strict=True):
-        if row.nominal_shortfall < SHORTFALL:
+        if not row.short:
             continue
         cash = row.audit['Cash_Flow']
         projection = row.audit['Projection']
