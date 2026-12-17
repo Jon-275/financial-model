@@ -5,12 +5,12 @@
 is not a conversion comparison, for the pass without a conversion, then posts the chosen
 request's full quote. The walk never bisects and never searches cents."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from math import isfinite
 
 from .allocation import exhaustion
-from .funding_direct import Legal, Selection, next_legal_request, pays, walk
+from .funding_direct import Counters, Legal, Selection, next_legal_request, pays, walk
 from .funding_domain import Money
 from .missouri_editable_tax import MissouriAtParFacts
 from .owned_brokerage import BrokerageOwnership, BrokerageSale
@@ -52,6 +52,8 @@ class FundingResult:
     ``interest`` and ``dividends`` are the brokerage income the quote taxed for this draw, and
     ``brokerage_basis_sold`` the basis that left a pooled account with the sale (``None`` for
     owned accounts). The annual ledger books these numbers and computes none of its own.
+    ``walk`` holds each pass's counters (``funding_direct.Counters``); it is neither compared
+    nor shown, so it moves no figure.
     """
 
     requested_draw: Money
@@ -71,6 +73,7 @@ class FundingResult:
     interest: float = 0.0
     dividends: float = 0.0
     brokerage_basis_sold: float | None = None
+    walk: tuple[Counters, ...] = field(default=(), compare=False, repr=False)
 
     @property
     def total_tax(self) -> Money:
@@ -125,6 +128,8 @@ def _settle(facts: QuoteFacts, selected: Selection) -> FundingResult:
         legal = _legal(facts, selected.points)
         if next_legal_request(float(selected.draw), legal) != selected.draw:
             raise ValueError(f'The selected request {selected.draw!r} is not a legal request.')
+    if funded and winner.cash.margin < 0:
+        selected.counters.paid_inside_the_allowance += 1
     lower = _posted(selected.lower, facts)
     draw = _posted(selected.draw, facts)
     if draw != selected.draw:
@@ -164,7 +169,7 @@ def solve_funding_counted(
     passes = (walk(facts, convert, access),)
     if not passes[0].funded and convert and not exact:
         passes += (walk(facts, False, access),)
-    return _settle(facts, passes[-1]), passes
+    return replace(_settle(facts, passes[-1]), walk=tuple(selected.counters for selected in passes)), passes
 
 
 def solve_funding(

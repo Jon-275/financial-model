@@ -21,7 +21,10 @@ Invariants checked here (design CP2 part 3, section 2):
 - the owner's rulings of 2026-12-17: a year needing review writes the years before it and
   withholds the later ones; an Unfunded year short by under a cent sets the shortfall age;
 - planted defects, each red: no -1e-9 rule, floor for ceiling, one quadratic root, a
-  dropped jump, an exhaustion point rounded to the dollar, no Roth layers.
+  dropped jump, an exhaustion point rounded to the dollar, no Roth layers, a dropped kink,
+  a margin assumed to rise, Roth layer ends built wrong in ``allocation``, the latest of
+  equal margins, no move-down check, one dollar late, and a fallback on review. Not planted:
+  a skipped stair, because no staircase is built (each California step is its own jump).
 
 All data is fictional.
 """
@@ -36,7 +39,8 @@ from contextlib import ExitStack
 from dataclasses import replace
 from math import floor
 from pathlib import Path
-from unittest import TestCase, mock
+from typing import Any
+from unittest import SkipTest, TestCase, TestResult, mock
 
 import jump_inventory
 import schedule_cases
@@ -86,6 +90,22 @@ def quadratic(shift: float = 0.0) -> Margin:
     """The plan's quadratic check on $0 to $200: -0.01x² + 2x - 75, less ``shift``; flat outside."""
     return Margin(knots=(200.0,), pieces=((-75.0 - shift, 2.0, -0.01), (-75.0 - shift - 200.0 * 0 - 1_000.0, 0.0, 0.0)),
                   owners=('left',), jumps=(True,), cash=with_capacity(300.0))
+
+
+def flat() -> Margin:
+    """A margin of -$10 at every draw to $300: Unfunded, and every legal request ties; the smallest, $0, is best."""
+    return Margin(knots=(), pieces=((-10.0, 0.0, 0.0),), owners=(), jumps=(), cash=with_capacity(300.0))
+
+
+def kinked() -> Margin:
+    """-$100 + x to a kink at $50, then three dollars a dollar: the root is $66.67, so $67 is the first paying dollar."""
+    return Margin(knots=(50.0,), pieces=((-100.0, 1.0, 0.0), (-200.0, 3.0, 0.0)), owners=('right',), jumps=(False,),
+                  cash=with_capacity(300.0))
+
+
+def dipping() -> Margin:
+    """0.001(x - 100)² - 20 on $0 to $300: falls to -$20 at $100, then rises to pay from $241.42; $242 is first."""
+    return Margin(knots=(), pieces=((-10.0, -0.2, 0.001),), owners=(), jumps=(), cash=with_capacity(300.0))
 
 
 def cliff() -> Margin:
@@ -153,6 +173,14 @@ class LegalSetTests(TestCase):
         self.assertEqual(reprice_threshold(2.0 ** 30), 8 * 2.0 ** -22)
         self.assertEqual(reprice_threshold(1e12), 8 * 2.0 ** -13)
 
+    def test_the_threshold_follows_the_years_largest_amount(self) -> None:
+        """A year of $100,000 capacity and $3.3e13 of spending: its margins are no more exact than the spending."""
+        margin = Margin(knots=(), pieces=((-1.0, 1.0, 0.0),), owners=(), jumps=(),
+                        cash=replace(with_capacity(100_000.0), required_spending=3.3e13, cash_income=-5.0))
+        self.assertEqual(funding_direct.year_scale(synthetic.facts(margin)), 3.3e13)
+        self.assertEqual(reprice_threshold(funding_direct.year_scale(synthetic.facts(margin))), 8 * 2.0 ** -8)
+        self.assertEqual(funding_direct.year_scale(synthetic.facts(tiered())), 200_000.0)
+
     def test_a_draw_past_two_to_the_53_cents_is_refused_by_name(self) -> None:
         """The largest double at or below 2**53 cents is admitted; the next one up is refused."""
         limit = 90_071_992_547_409.92
@@ -214,6 +242,18 @@ class HandPricedTests(TestCase):
                         jumps=(True,), cash=with_capacity(3_000.0, taxable=1_234.56))
         self.assertEqual(walked(margin), (1_234.56, True))
         self.assertEqual(reference(margin), (1_234.56, True))
+        SEEN['synthetic'] += 1
+
+    def test_a_kink_before_the_root_and_a_margin_that_falls_first(self) -> None:
+        """$67 after a kink at $50; $242 on a margin that falls to $100 and then rises."""
+        self.assertEqual((walked(kinked()), reference(kinked())), ((67.0, True), (67.0, True)))
+        self.assertEqual((walked(dipping()), reference(dipping())), ((242.0, True), (242.0, True)))
+        SEEN['synthetic'] += 2
+
+    def test_equal_margins_go_to_the_smallest_request(self) -> None:
+        """Flat at -$10: Unfunded at $0, the earliest of the equal best failed margins."""
+        self.assertEqual(walked(flat()), (0.0, False))
+        self.assertEqual(reference(flat()), (0.0, False))
         SEEN['synthetic'] += 1
 
     def test_a_roth_layer_end_is_a_legal_request(self) -> None:
@@ -297,11 +337,74 @@ def planted(name: str) -> ExitStack:
         original_walk = funding_direct.walk
         stack.enter_context(mock.patch.object(funding_direct, 'walk', lambda facts, convert, access=(), **options:
                                               original_walk(facts, convert, (), **options)))
+    elif name == 'a dropped kink':
+        original_local = synthetic.local
+
+        def skipped(*arguments: object, **options: object) -> object:
+            """Report the distance past a kink as if the kink were not there."""
+            found = original_local(*arguments, **options)
+            if found.changes and not any(change.jump for change in found.changes):
+                return replace(found, distance=found.distance * 2)
+            return found
+        stack.enter_context(mock.patch.object(synthetic, 'local', skipped))
+    elif name == 'a margin assumed to rise':
+        original_root = schedule.first_root_after
+        stack.enter_context(mock.patch.object(funding_direct, 'first_root_after', lambda v, s, q, after:
+                                              original_root(v, abs(s), q, after)))
+    elif name == 'Roth layer ends built wrong in allocation':
+        from risk_engine import allocation
+        original_layers = allocation._layer_knots
+        stack.enter_context(mock.patch.object(allocation, '_layer_knots', lambda a, access: tuple(
+            (float(round(start)), float(round(stop))) for start, stop in original_layers(a, access))))
+    elif name == 'the latest of equal margins':
+        original_best = funding_direct._Pass.best_failed
+
+        def latest(self: funding_direct._Pass) -> tuple[float, float]:
+            """Take the latest priced request with the best margin."""
+            draw, margin = original_best(self)
+            return max((point for point, found in self.priced.items() if found == margin), default=draw), margin
+        stack.enter_context(mock.patch.object(funding_direct._Pass, 'best_failed', latest))
+    elif name == 'no move-down check':
+        def accepted(self: funding_direct._Pass, r: float) -> funding_direct.Selection:
+            """Accept a paying request without pricing the one below."""
+            below = legal_below(r, self.legal)
+            return self.selected(r, self.mandatory if below is None else below, True)
+        stack.enter_context(mock.patch.object(funding_direct._Pass, 'found', accepted))
+    elif name == 'one dollar late':
+        original_found = funding_direct._Pass.found
+
+        def late(self: funding_direct._Pass, r: float) -> funding_direct.Selection:
+            """Take the dollar after the paying request."""
+            found = original_found(self, r)
+            if float(found.draw) + 1 <= self.capacity:
+                return replace(found, draw=float(found.draw) + 1, lower=found.draw)
+            return found
+        stack.enter_context(mock.patch.object(funding_direct._Pass, 'found', late))
+    elif name == 'a fallback on review':
+        original_walk = funding.walk
+
+        def fallback(facts: Any, convert: bool, access: tuple[float, ...] = (), **options: Any) -> object:
+            """Answer a year the walk sends to review with capacity, as a released search would."""
+            try:
+                return original_walk(facts, convert, access, **options)
+            except schedule.NeedsReview:
+                allocation = facts.allocation
+                return funding_direct.Selection(allocation.capacity, allocation.mandatory, False, convert,
+                                                funding_direct.Counters(cent_searches=1))
+        stack.enter_context(mock.patch.object(funding, 'walk', fallback))
     return stack
 
 
 PLANTED = ('no -1e-9 rule', 'floor for ceiling', 'one quadratic root', 'a dropped jump',
-           'an exhaustion point rounded to the dollar', 'no Roth layers')
+           'an exhaustion point rounded to the dollar', 'no Roth layers', 'a dropped kink', 'a margin assumed to rise',
+           'Roth layer ends built wrong in allocation', 'the latest of equal margins', 'no move-down check',
+           'one dollar late', 'a fallback on review')
+# The named tests a planted defect must turn red, beside the domains every plant runs on.
+REDDENS = {
+    'no move-down check': ('ReviewTests', 'test_a_move_down_is_bounded_to_one_step_and_a_millionth'),
+    'one dollar late': ('RecordedYearTests', 'test_the_end_state_households'),
+    'a fallback on review': ('ReviewTests', 'test_an_unknown_rule_from_the_schedules_names_the_year_piece_and_pass'),
+}
 
 
 class PlantedDefectTests(TestCase):
@@ -309,7 +412,7 @@ class PlantedDefectTests(TestCase):
 
     def test_each_planted_defect_is_red(self) -> None:
         """Run every constructed and hand-priced domain with the defect in place; at least one answer must differ."""
-        margins = [*constructed(), tiered(), quadratic(), quadratic(26.0), cliff(),
+        margins = [*constructed(), tiered(), quadratic(), quadratic(26.0), cliff(), flat(), kinked(), dipping(),
                    Margin(knots=(), pieces=((-100.0 - 5e-10, 1.0, 0.0),), owners=(), jumps=(), cash=with_capacity(300.0)),
                    Margin(knots=(), pieces=((-1_500.2, 1.0, 0.0),), owners=(), jumps=(),
                           cash=with_capacity(3_000.0, roth=2_000.0), access=(500.25, 1_499.75))]
@@ -324,7 +427,18 @@ class PlantedDefectTests(TestCase):
                             differing += (float(found.draw), found.funded) != expected
                         except WalkNeedsReview:
                             differing += 1
-                self.assertGreater(differing, 0, name)
+                if name in REDDENS:
+                    owner, test = REDDENS[name]
+                    result, before = TestResult(), Counter(SEEN)
+                    schedule_cases.years.cache_clear()
+                    with planted(name):
+                        globals()[owner](test).run(result)
+                    schedule_cases.years.cache_clear()  # no year the planted engine answered is kept
+                    SEEN.clear()
+                    SEEN.update(before)  # a planted run's partial counts are not figures
+                    self.assertFalse(result.wasSuccessful(), f'{name}: {owner}.{test} stays green')
+                else:
+                    self.assertGreater(differing, 0, name)
                 SEEN['planted'] += 1
 
 
@@ -366,6 +480,100 @@ class ReviewTests(TestCase):
         self.assertEqual(len(review.exception.written), 4)
         self.assertEqual(review.exception.year, review.exception.written[-1].year + 1)
         self.assertEqual(calls['walks'], 5)
+
+    def test_a_paying_candidate_off_its_prediction_needs_review(self) -> None:
+        """A plain margin $1.50 above the piece's prediction: the paying candidate is checked too, never moved down silently.
+
+        The piece predicts -500 + x, so $500 is the first paying dollar; the plain quote pays
+        from $498.50. Without the check the walk accepts $499 after moving down once.
+        """
+        margin = Margin(knots=(), pieces=((-500.0, 1.0, 0.0),), owners=(), jumps=(), cash=with_capacity(1_000.0))
+        with mock.patch.object(synthetic, 'cash', lambda year, draw, convert: synthetic._Cash(
+                year.margin.value(float(draw)) + (1.5 if draw > 0 else 0.0))), synthetic.patched():
+            with self.assertRaises(WalkNeedsReview) as review:
+                funding_direct.walk(synthetic.facts(margin), False)
+        self.assertEqual(review.exception.rule, 'MissedKnot')
+        self.assertIn('predicted', str(review.exception))
+
+    def test_a_move_down_is_bounded_to_one_step_and_a_millionth(self) -> None:
+        """The request below may pay by at most the reprice threshold, once; anything else is review.
+
+        The piece predicts -100.0000004 + x, so $101 is the first legal request predicted to
+        pay. The plain quote sits 8e-7 above the prediction (inside the threshold), so $100
+        pays by about 4e-7: the walk moves down once to $100 and accepts it ($99 fails).
+        With $100 paying by half a dollar, or $99 paying too, the year needs review.
+        """
+        margin = Margin(knots=(), pieces=((-100.0000004, 1.0, 0.0),), owners=(), jumps=(), cash=with_capacity(300.0))
+
+        def cash(at_100: float | None, at_99: float | None) -> object:
+            """The plain quote: the prediction plus 8e-7, with $100 and $99 set when given."""
+            def quoted(year: object, draw: float, convert: bool) -> object:
+                """Return one plain margin."""
+                x = float(draw)
+                value = margin.value(x) + (8e-7 if x > 0 else 0.0)
+                value = at_100 if x == 100.0 and at_100 is not None else value
+                value = at_99 if x == 99.0 and at_99 is not None else value
+                return synthetic._Cash(value)
+            return quoted
+        with mock.patch.object(synthetic, 'cash', cash(None, None)), synthetic.patched():
+            found = funding_direct.walk(synthetic.facts(margin), False)
+        self.assertEqual((float(found.draw), float(found.lower), found.funded, found.counters.moves_down),
+                         (100.0, 99.0, True, 1))
+        for at_100, at_99 in ((0.5, None), (None, 0.0)):
+            with self.subTest(at_100=at_100, at_99=at_99):
+                with self.assertRaises(WalkNeedsReview) as review, \
+                        mock.patch.object(synthetic, 'cash', cash(at_100, at_99)), synthetic.patched():
+                    funding_direct.walk(synthetic.facts(margin), False)
+                self.assertEqual(review.exception.rule, 'MissedKnot')
+
+    def test_an_unknown_rule_from_the_schedules_names_the_year_piece_and_pass(self) -> None:
+        """An undeclared measure and a cubic term, raised by the real schedules, end the year in review.
+
+        The run stops at the first year that walks (found by a clean run of the same plan),
+        names the rule ``UnknownShape``, its piece and pass, and writes the years before it.
+        """
+        from risk_engine import quote_local
+        name = 'tx-single'
+        model = schedule_cases.python_baseline_model.model(schedule_cases.python_baseline.read(name))
+        original_local = funding_direct.local_quote
+        walked_years: list[int] = []
+        original_solve = annual.solve_funding
+        current: list[int] = [0]
+
+        def solving(*arguments: object, **options: object) -> object:
+            """Note the year being funded."""
+            current[0] += 1
+            return original_solve(*arguments, **options)
+
+        def noting(*arguments: object, **options: object) -> object:
+            """Note that this year walks."""
+            if not walked_years or walked_years[-1] != current[0]:
+                walked_years.append(current[0])
+            return original_local(*arguments, **options)
+        with mock.patch.object(annual, 'solve_funding', solving), mock.patch.object(funding_direct, 'local_quote', noting):
+            clean = model.run(model.baseline_returns)
+        first = walked_years[0]
+        self.assertGreater(first, 1)
+        real_mul, real_add = schedule.mul, schedule.add
+        injections = {
+            'an undeclared measure': mock.patch.object(quote_local, 'MEASURES', tuple(
+                measure for measure in quote_local.MEASURES if measure != 'federal_agi')),
+            # Every sum that moves with the draw is multiplied by 1 + x²: the real product raises.
+            'a cubic term': mock.patch.object(quote_local, 'add', lambda a, b: real_mul(
+                real_add(a, b), (1.0, 0.0, 1.0)) if a[1] or b[1] else real_add(a, b)),
+        }
+        for label, injection in injections.items():
+            with self.subTest(injection=label):
+                with injection, self.assertRaises(YearNeedsReview) as review:
+                    model.run(model.baseline_returns)
+                found = review.exception
+                self.assertEqual(found.rule, 'UnknownShape')
+                self.assertEqual(found.year, clean.years[first - 1].year)
+                self.assertEqual(len(found.written), first - 1)
+                self.assertEqual(found.written, clean.years[:first - 1])
+                self.assertGreaterEqual(found.piece, 0)
+                self.assertIn(found.convert, (True, False))
+                self.assertIn('pass', str(found))
 
     def test_an_unfunded_year_short_by_under_a_cent_sets_the_shortfall_age(self) -> None:
         """Unfunded with 0.004 unpaid is short; Funded with 0.004 is not; a cent or more is short either way."""
@@ -467,3 +675,226 @@ class RecordedYearTests(TestCase):
             median, largest = QUOTES[name]
             self.assertLessEqual(statistics.median(quotes), median, name)
             self.assertLessEqual(max(quotes), largest, name)
+
+
+# Quotes (local and plain) per year that draws or is Unfunded, over every recorded year, by state quote: years,
+# median and largest. Pinned; the medians and maxima may only fall. California's 52 is above v1.7's 51 (no staircase).
+QUOTES_BY_STATE = {'California forecast': (80, 6, 52), 'Kansas shared': (39, 7, 17), 'Missouri': (98, 5, 41),
+                   'Oregon': (180, 4, 31), 'no tax': (766, 4, 26)}
+# The walk's counters added up over every recorded year (base plans), and over the 312 price paths of the 52 households.
+BASE_COUNTERS = {'local_quotes': 3_523, 'plain_quotes': 3_696, 'pieces': 3_523, 'near_ties': 0, 'moves_down': 0,
+                 'between_dollars': 0, 'edges': 897, 'edges_on_a_cent': 11, 'constant_tax': 0,
+                 'paid_inside_the_allowance': 0, 'staircase_runs': 0, 'bisection_steps': 0, 'cent_searches': 0}
+PATH_COUNTERS = {'local_quotes': 25_429, 'plain_quotes': 23_388, 'pieces': 25_429, 'near_ties': 0, 'moves_down': 0,
+                 'between_dollars': 0, 'edges': 5_787, 'edges_on_a_cent': 55, 'constant_tax': 0,
+                 'paid_inside_the_allowance': 1, 'staircase_runs': 0, 'bisection_steps': 0, 'cent_searches': 0}
+STRESS_COUNTERS = {'local_quotes': 995, 'plain_quotes': 3_121, 'pieces': 995, 'near_ties': 0, 'moves_down': 0,
+                   'between_dollars': 0, 'edges': 0, 'edges_on_a_cent': 0, 'constant_tax': 0,
+                   'paid_inside_the_allowance': 0, 'staircase_runs': 0, 'bisection_steps': 0, 'cent_searches': 0}
+# Each price-path year posted Funded with a margin in [-1e-9, 0), by household, path and year.
+PATHS_INSIDE_THE_ALLOWANCE = ('x-or-single-loss-late-open 5%.2033',)
+
+
+class CounterTests(TestCase):
+    """The walk's counters reach each year's result and add up per population; none is hidden (plan 4.5)."""
+
+    def test_the_counters_of_every_recorded_year_by_state(self) -> None:
+        """Every recorded year's result carries its passes' counters; their totals and the quotes by state are pinned."""
+        total = funding_direct.Counters()
+        by_state: dict[str, list[int]] = {}
+        for year in schedule_cases.all_years():
+            self.assertTrue(year.result.walk, f'{year.household} {year.year}')
+            for counters in year.result.walk:
+                total.add(counters)
+            if float(year.result.requested_draw) > 0 or year.result.status == 'Unfunded':
+                by_state.setdefault(jump_inventory.state_quote(year.tax), []).append(
+                    sum(counters.local_quotes + counters.plain_quotes for counters in year.result.walk))
+        found = {state: (len(quotes), statistics.median(quotes), max(quotes)) for state, quotes in by_state.items()}
+        print(f'\nwalk counters over every recorded year: {vars(total)}')
+        print('quotes per drawing or Unfunded year by state, every recorded year: ' + '; '.join(
+            f'{state} {years} years, median {median}, max {largest}' for state, (years, median, largest)
+            in sorted(found.items())))
+        self.assertEqual(vars(total), BASE_COUNTERS)
+        self.assertEqual(set(found), set(QUOTES_BY_STATE))
+        for state, (years, median, largest) in found.items():
+            pinned = QUOTES_BY_STATE[state]
+            self.assertEqual(years, pinned[0], state)
+            self.assertLessEqual((median, largest), pinned[1:], state)
+
+
+class MarketPathTests(TestCase):
+    """The walk's counters over the 312 price paths, and each funded path year inside the -1e-9 allowance, by name.
+
+    A market figure holds no posted margin, so the movement file says the allowance was not
+    measured there (``precision_moves.ALLOWANCE_NOT_MEASURED``); this measures it on the
+    engine, on the 312 price paths and the Example's 33 stress codes. The paths pass through
+    the host's power function, so the counts are held on the recording machine only. The
+    2,000 release endings are not measured here or in the movement file (named there as not
+    measured).
+    """
+
+    def test_the_price_paths_inside_the_allowance(self) -> None:
+        """One price-path year pays inside the allowance: $74,088.00 at a margin of about -1.46e-11."""
+        import precision_moves
+        import python_baseline as baseline
+        recorded = baseline.read(baseline.EXAMPLE)['market']['machine']
+        if baseline.machine() != recorded:
+            raise SkipTest(f'the price paths are measured on {recorded}, not {baseline.machine()}')
+        total, inside, margins = funding_direct.Counters(), [], []
+        original = annual.solve_funding
+
+        def kept(*arguments: object, **options: object) -> object:
+            """Keep each posted margin."""
+            found = original(*arguments, **options)
+            margins.append(float(found.margin))
+            return found
+        for name in precision_moves.market_names('price_paths'):
+            with mock.patch.object(annual, 'solve_funding', kept):
+                for label, path, _, _ in precision_moves.household_paths(name):
+                    total.add(path.walk)
+                    posted, margins[:] = margins[-len(path.years):], []
+                    for row, margin in zip(path.years, posted, strict=True):
+                        if any(counters.paid_inside_the_allowance for counters in row.walk):
+                            self.assertTrue(-1e-9 <= margin < 0, (name, label, row.year, margin))
+                            inside.append(f'{name} {label}.{row.year}')
+        print(f'\nwalk counters over the 312 price paths: {vars(total)}; inside the allowance: {inside}')
+        self.assertEqual(vars(total), PATH_COUNTERS)
+        self.assertEqual(tuple(inside), PATHS_INSIDE_THE_ALLOWANCE)
+        self.assertEqual(tuple(precision_moves.FIRST_MOVE_CAUSES), ('x-or-single-loss-late-open 5%.2033 draws',))
+        stress = funding_direct.Counters()
+        for _, path in precision_moves.stress_paths():
+            stress.add(path.walk)
+        print(f'walk counters over the 33 stress codes: {vars(stress)}')
+        self.assertEqual(vars(stress), STRESS_COUNTERS)
+
+
+def oregon_year(name: str, capacity: float) -> schedule_cases.Year:
+    """Return the first year of an Oregon audit case with its traditional access set to ``capacity``."""
+    year = schedule_cases.years(name)[0]
+    cash = replace(year.cash, traditional_available=capacity, opening_traditional=max(year.cash.opening_traditional,
+                                                                                     capacity))
+    return replace(year, cash=cash, result=funding.solve_funding(year.tax, year.income, cash))
+
+
+class GateControlTests(TestCase):
+    """Gate CP2's named controls, each with typed expectations (plan D.7 and section 4.3).
+
+    Not here, and left open on the gate: the $5 California, Oregon and Missouri sweeps
+    (``probes.py``, which the plan cites, is in no revision) and the D.7 combined case of
+    ``shared-oregon-benefit-funding-design.md`` (Marketplace and Oregon crossing at
+    $25.00/$25.01); H3-2 carries both.
+    """
+
+    def test_the_oregon_760_and_750_controls(self) -> None:
+        """Both audit cases, at $760 and $750 of capacity: $722 funds (+$0.485), $721 fails; $750 pays and $751 does not.
+
+        Owner decision 2 of 2026-12-17 moves $722 to $733 with the Oregon indexing unit; this
+        control holds the frozen policy until then.
+        """
+        for name in ('audit-other-oregon', 'audit-control-smaller'):
+            for capacity in (760.0, 750.0):
+                with self.subTest(name=name, capacity=capacity):
+                    year = oregon_year(name, capacity)
+                    result = year.result
+                    self.assertEqual((float(result.requested_draw), float(result.lower_draw), result.status),
+                                     (722.0, 721.0, 'Funded'))
+                    self.assertAlmostEqual(float(result.margin), 0.485, places=9)
+                    facts = year.facts
+                    self.assertAlmostEqual(float(funding.quote_cash(facts, 721.0, facts.conversion).margin), -0.2075,
+                                           places=9)
+                    self.assertTrue(pays(funding.quote_cash(facts, 750.0, facts.conversion).margin))
+                    if capacity > 750:
+                        self.assertFalse(pays(funding.quote_cash(facts, 751.0, facts.conversion).margin))
+
+    def test_the_full_one_million_dollar_sale(self) -> None:
+        """audit-other-large 2027 sells its whole $1,000,000 at cost: $1,000,000 funds at margin 0, $999,999 fails.
+
+        A sale built from a Texas year, at cost, with and without $30,000 of yield: the
+        account's end pays when the year is short by up to a dollar less its yield effect,
+        and the walk takes $999,999 once that dollar pays; zero bisection either way.
+        """
+        year = next(year for year in schedule_cases.years('audit-other-large') if year.year == 2027)
+        self.assertEqual((float(year.result.requested_draw), float(year.result.lower_draw), year.result.status,
+                          float(year.result.margin)), (1_000_000.0, 999_999.0, 'Funded', 0.0))
+        source = schedule_cases.years('texas-example')[0]
+        cash = replace(source.cash, taxable_available=1e6, basis_ratio=1.0, opening_brokerage_basis=1e6,
+                       traditional_available=0.0, opening_traditional=0.0, roth_available=0.0, mandatory=0.0,
+                       roth_access=(), requested_conversion=0.0, conversion_allowed=False, headroom=0.0)
+        expected = {(0.0, -0.5): (1e6, 'Unfunded'), (0.0, 0.0): (1e6, 'Funded'), (0.0, 1.0): (999_999.0, 'Funded'),
+                    (20_000.0, 1.0): (1e6, 'Funded'), (20_000.0, 1.5): (999_999.0, 'Funded')}
+        for (interest, gap), (draw, status) in expected.items():
+            with self.subTest(interest=interest, gap=gap):
+                income = replace(source.income, investment_interest=interest, qualified_dividends=interest / 2)
+                end = float(funding.quote_cash(funding.quote_facts(source.tax, income, cash), 1e6, False).margin)
+                short = replace(cash, required_spending=float(cash.required_spending) + end - gap)
+                result, passes = solve_funding_counted(source.tax, income, short)
+                self.assertEqual((float(result.requested_draw), result.status), (draw, status))
+                self.assertEqual(sum(selected.counters.bisection_steps for selected in passes), 0)
+
+
+class InjectionTests(TestCase):
+    """Undeclared rules injected into the plain quote of recorded years: each class ends in review, or is a named limit.
+
+    Detected: a step down, a step up and a kink either way before the root of a Funded year,
+    and a step that makes a dollar of an Unfunded year pay. Named limits (``funding_direct``
+    module text): a bump over a few dollars before the root, which the walk never reprices,
+    and a rule after the last repriced point of an Unfunded pass, which leaves its verdict right.
+    """
+
+    @staticmethod
+    def chosen() -> tuple[list[schedule_cases.Year], list[schedule_cases.Year]]:
+        """Return five Funded drawing years and three Unfunded years of the recorded households, in recorded order."""
+        funded, unfunded = [], []
+        for year in schedule_cases.all_years():
+            facts = year.facts
+            if facts.ownership is not None:
+                continue
+            draw, allocation = float(year.result.requested_draw), facts.allocation
+            if year.result.status == 'Funded' and 200 < draw - allocation.mandatory and draw < 60_000 and len(funded) < 5:
+                funded.append(year)
+            if year.result.status == 'Unfunded' and 200 < allocation.capacity - allocation.mandatory \
+                    and allocation.capacity < 300_000 and len(unfunded) < 3:
+                unfunded.append(year)
+        return funded, unfunded
+
+    def outcome(self, year: schedule_cases.Year, rule: object) -> tuple[str, float, bool]:
+        """Walk the year with ``rule(draw)`` added to every plain margin; return review or the answer."""
+        facts, original = year.facts, funding_direct.quote_cash
+
+        def quoted(facts_: object, draw: float, convert: bool) -> object:
+            """Return the plain quote with the rule added."""
+            return synthetic._Cash(float(original(facts_, draw, convert).margin) + rule(float(draw)))
+        with mock.patch.object(funding_direct, 'quote_cash', quoted):
+            try:
+                found = funding_direct.walk(facts, facts.conversion, year.cash.roth_access)
+            except WalkNeedsReview as review:
+                return review.rule, 0.0, False
+        return 'answer', float(found.draw), found.funded
+
+    def test_each_class_of_undeclared_rule(self) -> None:
+        """Funded: step down, step up, kink up, kink down before the root are review. Unfunded: a paying step is review."""
+        funded, unfunded = self.chosen()
+        self.assertEqual((len(funded), len(unfunded)), (5, 3))
+        for year in funded:
+            facts = year.facts
+            mandatory, draw = facts.allocation.mandatory, float(year.result.requested_draw)
+            at = mandatory + (draw - mandatory) / 2 + 0.37
+            lift = -float(funding_direct.quote_cash(facts, at + 1, facts.conversion).margin) + 1
+            rules = {'step down': lambda x, at=at: -50.0 if x >= at else 0.0,
+                     'step up': lambda x, at=at, lift=lift: lift if x >= at else 0.0,
+                     'kink up': lambda x, at=at: 0.05 * (x - at) if x >= at else 0.0,
+                     'kink down': lambda x, at=at: -0.05 * (x - at) if x >= at else 0.0}
+            for kind, rule in rules.items():
+                with self.subTest(household=year.household, year=year.year, rule=kind):
+                    self.assertEqual(self.outcome(year, rule)[0], 'MissedKnot')
+            with self.subTest(household=year.household, year=year.year, rule='bump (a named limit)'):
+                bump = lambda x, at=at, lift=lift: lift if at <= x <= at + 3 else 0.0  # noqa: E731
+                found = self.outcome(year, bump)
+                self.assertEqual(found[0], 'answer')  # not seen: the walk never reprices inside the bump
+        for year in unfunded:
+            facts = year.facts
+            at = facts.allocation.mandatory + (facts.allocation.capacity - facts.allocation.mandatory) / 2 + 0.37
+            lift = -float(funding_direct.quote_cash(facts, at + 1, facts.conversion).margin) + 1
+            with self.subTest(household=year.household, year=year.year, rule='step up'):
+                self.assertEqual(self.outcome(year, lambda x, at=at, lift=lift: lift if x >= at else 0.0)[0],
+                                 'MissedKnot')

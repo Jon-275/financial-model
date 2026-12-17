@@ -7340,8 +7340,9 @@
      "each": []
     },
     "inside_the_allowance": {
-     "count": 0,
-     "each": []
+     "count": null,
+     "each": [],
+     "not_measured": "not measured: a market figure holds no posted margin; test_risk_funding_direct.MarketPathTests counts the allowance on the engine"
     },
     "conversions_dropped": {
      "count": 0,
@@ -7465,8 +7466,9 @@
      "each": []
     },
     "inside_the_allowance": {
-     "count": 0,
-     "each": []
+     "count": null,
+     "each": [],
+     "not_measured": "not measured: a market figure holds no posted margin; test_risk_funding_direct.MarketPathTests counts the allowance on the engine"
     },
     "conversions_dropped": {
      "count": 0,
@@ -7588,8 +7590,9 @@
      "each": []
     },
     "inside_the_allowance": {
-     "count": 0,
-     "each": []
+     "count": null,
+     "each": [],
+     "not_measured": "not measured: a market figure holds no posted margin; test_risk_funding_direct.MarketPathTests counts the allowance on the engine"
     },
     "conversions_dropped": {
      "count": 0,
@@ -7868,8 +7871,9 @@
      "each": []
     },
     "inside_the_allowance": {
-     "count": 0,
-     "each": []
+     "count": null,
+     "each": [],
+     "not_measured": "not measured: a market figure holds no posted margin; test_risk_funding_direct.MarketPathTests counts the allowance on the engine"
     },
     "conversions_dropped": {
      "count": 0,
@@ -8081,12 +8085,13 @@
     "first_moves_outside_a_dollar": {
      "count": 1,
      "each": [
-      "x-or-single-loss-late-open 5%.2033 draws: 74088.01 -> 74088.0 (-0.010000)"
+      "x-or-single-loss-late-open 5%.2033 draws: 74088.01 -> 74088.0 (-0.010000); cause: the -1e-9 paying rule: $74,088.00 pays at a margin of -1.4551915228366852e-11, which the cent oracle of S4a, paying only at 0 or above, refused, so it took $74,088.01 (test_risk_funding_direct.MarketPathTests reprices it)"
      ]
     },
     "inside_the_allowance": {
-     "count": 0,
-     "each": []
+     "count": null,
+     "each": [],
+     "not_measured": "not measured: a market figure holds no posted margin; test_risk_funding_direct.MarketPathTests counts the allowance on the engine"
     },
     "conversions_dropped": {
      "count": 0,
@@ -8226,8 +8231,9 @@
      "each": []
     },
     "inside_the_allowance": {
-     "count": 0,
-     "each": []
+     "count": null,
+     "each": [],
+     "not_measured": "not measured: a market figure holds no posted margin; test_risk_funding_direct.MarketPathTests counts the allowance on the engine"
     },
     "conversions_dropped": {
      "count": 0,
@@ -8433,8 +8439,9 @@
      "each": []
     },
     "inside_the_allowance": {
-     "count": 0,
-     "each": []
+     "count": null,
+     "each": [],
+     "not_measured": "not measured: a market figure holds no posted margin; test_risk_funding_direct.MarketPathTests counts the allowance on the engine"
     },
     "conversions_dropped": {
      "count": 0,
@@ -8541,8 +8548,9 @@
      "each": []
     },
     "inside_the_allowance": {
-     "count": 0,
-     "each": []
+     "count": null,
+     "each": [],
+     "not_measured": "not measured: a market figure holds no posted margin; test_risk_funding_direct.MarketPathTests counts the allowance on the engine"
     },
     "conversions_dropped": {
      "count": 0,
@@ -8614,8 +8622,9 @@
      "each": []
     },
     "inside_the_allowance": {
-     "count": 0,
-     "each": []
+     "count": null,
+     "each": [],
+     "not_measured": "not measured: a market figure holds no posted margin; test_risk_funding_direct.MarketPathTests counts the allowance on the engine"
     },
     "conversions_dropped": {
      "count": 0,

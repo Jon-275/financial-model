@@ -54,7 +54,7 @@ from risk_engine import facts, market, native_annual
 from test_python_baseline import differences
 
 # Pinned so that any change to a counted move shows in review.
-SUMMARY_SHA256 = '4554a5fe6ac5fd73deed9bb1e70fe00ec9d9c43a28c825b82085a297897d99c7'
+SUMMARY_SHA256 = '74b479ae1afa9109cb7ae7cdf49c655087dffd24ab32f3b917e59a2221b3b738'
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 # The scans of tools/ below must read at least this many files: there are 44 risk engine modules alone.
 SCANNED_AT_LEAST = 44
@@ -313,6 +313,56 @@ class FileTests(TestCase):
         counts = moves.counts_for('S3')
         moves.compare(taxed, old, flipped, counts)
         self.assertEqual((counts.defects(), counts.moves_after_a_selection_flip), (0, 2))
+
+    def test_each_s4_checker_fires_on_a_planted_move(self) -> None:
+        """One planted change per S4 checker: each is counted and named, and the two defects refuse their section.
+
+        A one-ulp request move at S4c (``moved_in_the_walk``); a first move of -$0.01 at S4b
+        with no named cause, and the same move with one; a Funded margin of -5e-10
+        (``inside_the_allowance``); a conversion that falls to zero (``conversions_dropped``).
+        A market population, whose figures hold no margin, says the allowance was not measured.
+        """
+        name = 'or-joint'
+        old = moves.at_stage('households', name, 'S4c')
+        position = next(position for position, year in enumerate(old['funding'])
+                        if float.fromhex(year['requested_draw']) > 1)
+        draw = float.fromhex(old['funding'][position]['requested_draw'])
+        place = f'funding[{position}].requested_draw'
+        counts = moves.counts_for('S4c')
+        moves.compare(name, old, moves.placed(old, {place: nextafter(draw, inf).hex()}), counts)
+        self.assertEqual((counts.defects(), len(counts.moved_in_the_walk)), (1, 1))
+        self.assertTrue(counts.moved_in_the_walk[0].startswith(f'{name} {place}'))
+        lower = moves.placed(old, {place: (draw - 0.01).hex()})
+        counts = moves.counts_for('S4b')
+        moves.compare(name, old, lower, counts)
+        self.assertEqual((counts.defects(), len(counts.first_moves_outside_a_dollar)), (1, 1))
+        self.assertIn('no cause named', counts.first_moves_outside_a_dollar[0])
+        explained = moves.FundingCounts(stage='S4b', causes={f'{name} {place}': 'a planted cause'})
+        moves.compare(name, old, lower, explained)
+        self.assertEqual((explained.defects(), explained.first_moves_outside_a_dollar[0].split('; cause: ')[1]),
+                         (0, 'a planted cause'))
+        funded = next(position for position, year in enumerate(old['funding']) if year['status'] == 'Funded')
+        inside = moves.placed(old, {f'funding[{funded}].margin': (-5e-10).hex()})
+        counts = moves.counts_for('S4b')
+        moves.compare(name, old, inside, counts)
+        self.assertEqual(counts.inside_the_allowance, [f'{name} funding[{funded}].margin: -5e-10'])
+        self.assertEqual(counts.stored()['inside_the_allowance']['count'], 1)
+        converting = next(((position, year) for position, year in enumerate(old['funding'])
+                           if float.fromhex(year['conversion']) > 0), None)
+        if converting is None:
+            converted = moves.placed(old, {f'funding[{position}].conversion': (1234.5).hex()})
+            dropped, at = old, position
+            old_with = converted
+        else:
+            at, _ = converting
+            old_with, dropped = old, moves.placed(old, {f'funding[{at}].conversion': (0.0).hex()})
+        counts = moves.counts_for('S4b')
+        moves.compare(name, old_with, dropped, counts)
+        self.assertEqual(len(counts.conversions_dropped), 1)
+        self.assertTrue(counts.conversions_dropped[0].startswith(f'{name} funding[{at}].conversion'))
+        market = moves.FundingCounts(plans=1, stage='S4b')
+        self.assertEqual(market.stored()['inside_the_allowance'],
+                         {'count': None, 'each': [], 'not_measured': moves.ALLOWANCE_NOT_MEASURED})
 
     def test_a_move_before_the_first_sale_or_an_earlier_shortfall_refuses_the_rule_stage(self) -> None:
         """A planted move in a year before the first sale with a yield, or an earlier first shortfall, is a defect of S2."""

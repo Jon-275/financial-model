@@ -24,9 +24,17 @@ Invariants (``test_risk_funding_direct`` holds each one):
        largest plain margin. A paying window that holds no legal request is counted
        (``between_dollars``).
     I4 Needs review, never a fallback: a repriced margin more than ``reprice_threshold``
-       from the predicted one, a piece that does not advance or more than ``STEP_BUDGET``
-       local quotes ends the pass in ``WalkNeedsReview``. Nothing bisects and nothing
-       searches cents.
+       from the predicted one (a failing candidate, a paying candidate, or a best-failed
+       candidate inside its piece), a request below the chosen one that pays by more than
+       the threshold or a second move down, a piece that does not advance, more than
+       ``STEP_BUDGET`` local quotes, or a rule the schedules cannot describe (their own
+       ``NeedsReview``, named ``UnknownShape``) ends the pass in ``WalkNeedsReview``, which
+       names the rule, the piece and the pass. Nothing bisects and nothing searches cents.
+
+Detection limits. An undeclared rule is seen only where it changes the margin at a point the
+walk reprices with the plain quote: a candidate, the request below it, a listed point, or a
+best-failed candidate inside its piece. A rule that changes the margin only between those
+points (a bump over a few dollars before the root, for example) is not seen.
     I7 The walk reads only the year's ``QuoteFacts`` through ``quote_cash`` and
        ``local_quote``; the same facts give the same selection, by hex.
 
@@ -40,10 +48,12 @@ Large draws. Whole cents of the total draw are exact below 2**53 cents
 ``DrawAboveCentLimit`` before anything is priced. Above 2**46 dollars ($70,368,744,177,664)
 a double cannot hold every whole cent, so the two cents beside a jump can be one double, listed
 once; whole dollars stay exact up to the limit. The paying rule (-1e-9) is absolute,
-as the owner ruled. The missed-knot threshold is ``max(REPRICE, REPRICE_ULPS * ulp(C))``: 1e-6
-below a capacity of 2**30 dollars ($1,073,741,824), from which 8 units in the last place of
-the capacity govern (1e-6 alone falls below one unit in the last place of the draw from about
-$8.6e9), so a correct walk is not sent to review by the spacing of doubles.
+as the owner ruled. The missed-knot threshold is ``max(REPRICE, REPRICE_ULPS * ulp(G))``, where
+``G`` is the year's scale: the largest of capacity, cash income and required spending. It is
+1e-6 below a scale of 2**30 dollars ($1,073,741,824), from which 8 units in the last place of
+the scale govern (1e-6 alone falls below one unit in the last place from about $8.6e9), so a
+correct walk is not sent to review by the spacing of doubles: a margin is a sum of amounts
+as large as ``G``, and is no more exact than they are.
 """
 
 from __future__ import annotations
@@ -96,7 +106,14 @@ class Counters:
 
     ``staircase_runs`` counts California staircase runs solved as one progression; it stays 0
     while the walk crosses each step as its own jump (no staircase acceleration is built).
+    ``paid_inside_the_allowance`` is 1 when the posted request paid with a margin in
+    ``[-1e-9, 0)``; the settlement sets it.
     """
+
+    def add(self, other: Counters) -> None:
+        """Add another pass's counters to these, field by field."""
+        for name in self.__dataclass_fields__:
+            setattr(self, name, getattr(self, name) + getattr(other, name))
 
     local_quotes: int = 0
     plain_quotes: int = 0
@@ -107,6 +124,7 @@ class Counters:
     edges: int = 0
     edges_on_a_cent: int = 0
     constant_tax: int = 0
+    paid_inside_the_allowance: int = 0
     staircase_runs: int = 0
     bisection_steps: int = 0
     cent_searches: int = 0
@@ -134,9 +152,15 @@ def pays(margin: Money) -> bool:
     return margin >= PAYING
 
 
-def reprice_threshold(capacity: float) -> float:
-    """Return the missed-knot threshold of a year: 1e-6, or 8 units in the last place of capacity when larger."""
-    return max(REPRICE, REPRICE_ULPS * ulp(capacity))
+def reprice_threshold(scale: float) -> float:
+    """Return the missed-knot threshold of a year: 1e-6, or 8 units in the last place of its scale when larger."""
+    return max(REPRICE, REPRICE_ULPS * ulp(scale))
+
+
+def year_scale(facts: QuoteFacts) -> float:
+    """Return a year's scale: the largest of its capacity, cash income and required spending."""
+    cash = facts.cash
+    return max(float(facts.allocation.capacity), abs(float(cash.cash_income)), abs(float(cash.required_spending)))
 
 
 def refuse_large(capacity: float) -> None:
@@ -213,7 +237,7 @@ class _Pass:
         self.legal = Legal(self.mandatory, self.capacity)
         for point in exhaustion(allocation, access):
             self.legal.add(point.draw)
-        self.threshold = reprice_threshold(self.capacity)
+        self.threshold = reprice_threshold(year_scale(facts))
         self.near = self.threshold
         self.counters = Counters()
         self.priced: dict[float, float] = {}
@@ -229,7 +253,12 @@ class _Pass:
         """Return the plain margin of a draw, priced once."""
         if draw not in self.priced:
             self.counters.plain_quotes += 1
-            self.priced[draw] = float(quote_cash(self.facts, draw, self.convert).margin)
+            try:
+                self.priced[draw] = float(quote_cash(self.facts, draw, self.convert).margin)
+            except WalkNeedsReview:
+                raise
+            except NeedsReview as unknown:
+                raise self.review('UnknownShape', f'the plain quote cannot price {draw!r}: {unknown}') from unknown
             if self.trace is not None:
                 self.trace.append((draw, 0, kind))
         return self.priced[draw]
@@ -241,7 +270,13 @@ class _Pass:
             raise self.review('StepBudget', f'more than {STEP_BUDGET} local quotes')
         if self.trace is not None:
             self.trace.append((draw, 1, 'local'))
-        found = local_quote(self.facts, draw, self.convert)
+        try:
+            found = local_quote(self.facts, draw, self.convert)
+        except WalkNeedsReview:
+            raise
+        except NeedsReview as unknown:
+            raise self.review('UnknownShape', f'the schedules cannot describe the margin at {draw!r}: {unknown}') \
+                from unknown
         self.priced.setdefault(draw, found.value)
         return found
 
@@ -251,14 +286,35 @@ class _Pass:
                          tuple(self.trace) if self.trace is not None else (), tuple(self.legal.points))
 
     def found(self, r: float) -> Selection:
-        """Confirm a paying request: the legal request below it must fail; move down at most once."""
-        for _ in range(2):
-            below = legal_below(r, self.legal)
-            if below is None or not pays(self.margin_at(below, 'below')):
-                return self.selected(r, self.mandatory if below is None else below, True)
-            self.counters.moves_down += 1
-            r = below
-        raise self.review('MissedKnot', f'the legal requests below {r!r} pay as well')
+        """Confirm a paying request: the legal request below it must fail.
+
+        If it pays by no more than the reprice threshold, move down to it once and check the
+        request below that. A request below that pays by more, or a second move, is review.
+        """
+        below = legal_below(r, self.legal)
+        if below is None or not pays(margin := self.margin_at(below, 'below')):
+            return self.selected(r, self.mandatory if below is None else below, True)
+        if margin > self.threshold:
+            raise self.review('MissedKnot', f'the legal request {below!r} below {r!r} pays by {margin!r}, '
+                                            f'more than {self.threshold!r}')
+        self.counters.moves_down += 1
+        lower = legal_below(below, self.legal)
+        if lower is None or not pays(self.margin_at(lower, 'below')):
+            return self.selected(below, self.mandatory if lower is None else lower, True)
+        raise self.review('MissedKnot', f'the legal requests below {below!r} pay as well: a second move down')
+
+    def predicted(self, r: float, pos: float, end: float, piece: tuple[float, float, float]) -> float | None:
+        """Return the piece's prediction at ``r`` when ``r`` lies inside the piece, away from both ends."""
+        if pos + self.near < r < end - self.near:
+            v, s, q = piece
+            t = r - pos
+            return v + s * t + q * t * t
+        return None
+
+    def check(self, r: float, margin: float, predicted: float | None) -> None:
+        """Send the pass to review when a repriced margin is more than the threshold from its prediction."""
+        if predicted is not None and abs(margin - predicted) > self.threshold:
+            raise self.review('MissedKnot', f'{r!r} reprices to {margin!r}, predicted {predicted!r}')
 
     def edges(self, end: float, piece: tuple[float, float, float], pos: float) -> None:
         """List the two whole cents either side of a jump at ``end``; on a cent, price it to see which side owns it."""
@@ -290,17 +346,16 @@ class _Pass:
             return None
         while r is not None and r <= end + self.near:
             margin = self.margin_at(r, 'candidate')
+            predicted = self.predicted(r, pos, end, piece)
             if pays(margin):
+                self.check(r, margin, predicted)
                 return self.found(r)
-            if pos + self.near < r < end - self.near:
-                t = r - pos
-                predicted = v + s * t + q * t * t
+            if predicted is not None:
                 if not pays(predicted):
                     # The predicted window closed before this request: it held no legal request.
                     self.counters.between_dollars += 1
                     return None
-                if abs(margin - predicted) > self.threshold:
-                    raise self.review('MissedKnot', f'{r!r} reprices to {margin!r}, predicted {predicted!r}')
+                self.check(r, margin, predicted)
                 self.counters.near_ties += 1
             r = next_legal_request(nextafter(r, inf), self.legal)
         return None
@@ -325,7 +380,16 @@ class _Pass:
                     for point in (next_legal_request(turn, self.legal), legal_below(turn, self.legal)):
                         if point is not None and pos < point <= end + self.near:
                             candidates.add(point)
-        for point in sorted(candidates):
+        ordered = sorted(candidates)
+        for pos, end, piece in self.pieces:
+            # Each candidate inside a piece is checked against the piece, so a rule the
+            # schedules left out reaches review in an Unfunded pass too.
+            index = bisect_left(ordered, nextafter(pos + self.near, inf))
+            while index < len(ordered) and ordered[index] < end - self.near:
+                point = ordered[index]
+                self.check(point, self.margin_at(point, 'best'), self.predicted(point, pos, end, piece))
+                index += 1
+        for point in ordered:
             margin = self.margin_at(point, 'best')
             if margin > best_margin:
                 best_draw, best_margin = point, margin
@@ -392,7 +456,7 @@ def _constant(facts: QuoteFacts, convert: bool, keep_trace: bool) -> Selection:
     zero = priced(Decimal(0), 'zero')
     if pays(zero):
         return done(Decimal(0), Decimal(0), True)
-    threshold = Decimal(repr(reprice_threshold(float(capacity))))
+    threshold = Decimal(repr(reprice_threshold(max(float(capacity), year_scale(facts)))))
     for point in points:
         if abs(priced(point, 'end') - (zero + point)) > threshold:
             raise WalkNeedsReview('ConstantTax', 1, convert, f'the margin at {point} is not the constant-tax margin')
@@ -409,6 +473,8 @@ def _constant(facts: QuoteFacts, convert: bool, keep_trace: bool) -> Selection:
     dollar = root.to_integral_value(rounding=ROUND_CEILING)
     r = min([capacity, *(p for p in points if p >= root), *([dollar] if dollar <= capacity else [])])
     margin = priced(r, 'candidate')
+    if pays(margin) and abs(margin - (zero + r)) > threshold:
+        raise WalkNeedsReview('ConstantTax', 1, convert, f'{r} reprices to {margin}, predicted {zero + r}')
     if not pays(margin):
         if abs(margin - (zero + r)) > threshold:
             raise WalkNeedsReview('ConstantTax', 1, convert, f'{r} reprices to {margin}')
@@ -419,13 +485,16 @@ def _constant(facts: QuoteFacts, convert: bool, keep_trace: bool) -> Selection:
         r = min(later)
         if not pays(priced(r, 'candidate')):
             raise WalkNeedsReview('ConstantTax', 1, convert, f'{r} does not pay after a near tie')
-    for _ in range(2):
+    for step in range(2):
         lower = below(r)
-        if lower == r or not pays(priced(lower, 'below')) or lower == 0:
+        if lower == r or not pays(found := priced(lower, 'below')) or lower == 0:
             return done(r, lower, True)
+        if step or found > threshold:
+            raise WalkNeedsReview('ConstantTax', 1, convert, f'the legal request {lower} below {r} pays by {found}: '
+                                  'a move down past the threshold or a second move')
         counters.moves_down += 1
         r = lower
-    raise WalkNeedsReview('ConstantTax', 1, convert, f'the legal requests below {r} pay as well')
+    raise AssertionError('unreachable: the second step returns or raises')
 
 
 def walk(facts: QuoteFacts, convert: bool, access: tuple[float, ...] = (), *, keep_trace: bool = False) -> Selection:
@@ -436,6 +505,11 @@ def walk(facts: QuoteFacts, convert: bool, access: tuple[float, ...] = (), *, ke
     side 1 for a local quote (the piece just after the draw), 0 for a plain quote.
     """
     if facts.ownership is not None:
-        return _constant(facts, convert, keep_trace)
+        try:
+            return _constant(facts, convert, keep_trace)
+        except WalkNeedsReview:
+            raise
+        except NeedsReview as unknown:
+            raise WalkNeedsReview('UnknownShape', 1, convert, f'the owned brokerage quote: {unknown}') from unknown
     refuse_large(facts.allocation.capacity)
     return _Pass(facts, convert, access, keep_trace).run()

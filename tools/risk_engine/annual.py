@@ -19,7 +19,7 @@ from .facts import (
     OpeningFacts, PlanFacts, YearFacts, input_rows, law_cells, plan_facts, scenario_inputs,
 )
 from .funding import FundingInputs, solve_funding
-from .funding_direct import WalkNeedsReview
+from .funding_direct import Counters, WalkNeedsReview
 from .funding_domain import Money
 from .missouri_editable_tax import MISSOURI_OWNER_PREVIEW, MissouriAtParFacts
 from .owned_brokerage import BrokerageOwnership, BrokeragePosting, BrokerageSale
@@ -133,6 +133,7 @@ class YearResult:
     brokerage: BrokeragePosting | None = None
     brokerage_cash_by_owner: tuple[Decimal, ...] = ()
     unfunded: bool = False
+    walk: tuple[Counters, ...] = field(default=(), compare=False, repr=False)
 
     @property
     def short(self) -> bool:
@@ -161,6 +162,15 @@ class PathResult:
     def max_cash_shortfall(self):
         return max((row.real_shortfall for row in self.years), default=0.0)
 
+    @property
+    def walk(self) -> Counters:
+        """Add up the funding walk's counters over every pass of every year of the path."""
+        total = Counters()
+        for row in self.years:
+            for counters in row.walk:
+                total.add(counters)
+        return total
+
 
 @dataclass(frozen=True, slots=True)
 class _CashSettlement:
@@ -183,6 +193,7 @@ class _CashSettlement:
     interest: float = 0.0
     dividends: float = 0.0
     unfunded: bool = False
+    walk: tuple[Counters, ...] = ()
 
 
 class YearNeedsReview(WalkNeedsReview):
@@ -351,6 +362,7 @@ class AnnualModel:
             brokerage_basis_removed=funding.brokerage_basis_sold,
             state_income=funding.state_income, brokerage_sales=funding.brokerage_sales,
             interest=funding.interest, dividends=funding.dividends, unfunded=funding.status == 'Unfunded',
+            walk=funding.walk,
         )
 
     def _payroll_for_period(self, period: Period) -> AnnualPay | None:
@@ -684,7 +696,7 @@ class AnnualModel:
                             values[key] = float(value)
         return YearResult(year, p.age, balance / p.cpi, balance, float(shortfall) / p.cpi,
                           float(shortfall), cut / p.cpi, checks, brokerage, state.brokerage_cash_by_owner,
-                          funding.unfunded)
+                          funding.unfunded, funding.walk)
 
 
 def _whole(value: object) -> int:

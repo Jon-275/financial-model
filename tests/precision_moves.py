@@ -124,6 +124,10 @@ zero crossing and sign change, status and first shortfall age with both values, 
 trial, outcome digest, moved request (``selection_flips`` from half a cent, ``requests_moved``
 below it), and each funded year posted with a margin in ``[-1e-9, 0)`` (``inside_the_allowance``)
 and each conversion dropped to zero (``conversions_dropped``). No move is held to a bound.
+A first move outside a dollar carries its cause from ``FIRST_MOVE_CAUSES``; one with no cause
+is a defect. The allowance is measured where a record holds the posted margin (base plans);
+a market population's figures hold no margin, so its section says ``not_measured`` and
+``test_risk_funding_direct.MarketPathTests`` counts the allowance on the engine instead.
 The sections are written in order from one process (``--write S4a``, then ``S4b``, then ``S4c``):
 an earlier section's file must exist, and its engine runs again for the market.
 
@@ -217,6 +221,16 @@ STATE_NAMED = ('selection_flips', 'requests_moved', 'moved_without_state_tax')
 # year inside the -1e-9 allowance, each conversion dropped to zero, and each move at S4c (a defect).
 FUNDING_NAMED = ('selection_flips', 'requests_moved', 'first_moves_outside_a_dollar', 'inside_the_allowance',
                  'conversions_dropped', 'moved_in_the_walk')
+# The cause of each first move outside a dollar at S4b, by plan and place; a move with no cause here is a defect.
+FIRST_MOVE_CAUSES = {
+    'x-or-single-loss-late-open 5%.2033 draws': (
+        'the -1e-9 paying rule: $74,088.00 pays at a margin of -1.4551915228366852e-11, which the cent oracle of '
+        'S4a, paying only at 0 or above, refused, so it took $74,088.01 (test_risk_funding_direct.'
+        'MarketPathTests reprices it)'),
+}
+# What a market section says of the allowance: its figures hold no posted margin.
+ALLOWANCE_NOT_MEASURED = ('not measured: a market figure holds no posted margin; test_risk_funding_direct.'
+                          'MarketPathTests counts the allowance on the engine')
 # A funding request that moves by this much or more is a selection flip; a smaller move is float dust, held to U3.
 SELECTION_FLIP = 0.005
 # The U3 bound, in units in the last place of the largest amount to date, a year since the first move.
@@ -514,16 +528,24 @@ class FundingCounts(Counts):
     inside_the_allowance: list[str] = field(default_factory=list)
     conversions_dropped: list[str] = field(default_factory=list)
     moved_in_the_walk: list[str] = field(default_factory=list)
+    margins_measured: bool = False
+    causes: Mapping[str, str] = field(default_factory=lambda: FIRST_MOVE_CAUSES)
 
     def stored(self) -> dict[str, Any]:
-        """Return the counts as ``Counts`` stores them, without the stage that frames them."""
+        """Return the counts as ``Counts`` stores them, without the stage, the causes or the measuring flag.
+
+        A population whose figures hold no margin says the allowance was not measured.
+        """
         found = super().stored()
-        del found['stage']
+        for name in ('stage', 'margins_measured', 'causes'):
+            del found[name]
+        if not self.margins_measured:
+            found['inside_the_allowance'] = {'count': None, 'each': [], 'not_measured': ALLOWANCE_NOT_MEASURED}
         return found
 
     def defects(self) -> int:
-        """Count what a funding section may not move: anything at all at S4c."""
-        return len(self.moved_in_the_walk)
+        """Count what a funding section may not move: anything at all at S4c, and a first move with no named cause."""
+        return len(self.moved_in_the_walk) + sum('; cause: ' not in entry for entry in self.first_moves_outside_a_dollar)
 
     def seen(self, name: str, place: str, was: Any, now: Any, selection: bool) -> None:
         """Name a moved place: a defect at S4c, and a moved request with its size, a flip if half a cent or more."""
@@ -537,10 +559,13 @@ class FundingCounts(Counts):
     def first_move(self, name: str, where: str, old: float, new: float) -> None:
         """Hold a plan's or path's first moved request at S4b: it rises by at least 0 and less than a dollar, or is named."""
         if self.stage == 'S4b' and not 0 <= new - old < DOLLAR:
-            self.first_moves_outside_a_dollar.append(f'{name} {where}: {old!r} -> {new!r} ({new - old:+.6f})')
+            cause = self.causes.get(f'{name} {where}')
+            self.first_moves_outside_a_dollar.append(f'{name} {where}: {old!r} -> {new!r} ({new - old:+.6f})'
+                                                     + (f'; cause: {cause}' if cause else '; no cause named'))
 
     def plan(self, name: str, old: Parts, new: Parts) -> None:
         """Name a base plan's first moved request, its funded years inside the allowance and its dropped conversions."""
+        self.margins_measured = True
         first = None
         for position, (was, now) in enumerate(zip(old['funding'], new['funding'])):
             if first is None and was['requested_draw'] != now['requested_draw'] and baseline.is_hex(was['requested_draw']) \
@@ -769,7 +794,7 @@ def strip_named(sections: Mapping[str, Any]) -> dict[str, Any]:
             continue
         kept[population] = dict(counts)
         for name in NAMED + tuple(name for name in STATE_NAMED + FUNDING_NAMED if name in counts):
-            if counts[name]['count'] > LISTED:
+            if isinstance(counts[name]['count'], int) and counts[name]['count'] > LISTED:
                 kept[population][name] = {'count': counts[name]['count'], 'each_by': 'precision_moves.py --name'}
     return kept
 
@@ -1434,7 +1459,10 @@ def market_defects(counts: Mapping[str, Any]) -> list[str]:
         prefix = counts.get('sale_prefix', {}).get('moved_before_first_sale', {'each': []})['each']
         return [*counts['moved_before_first_sale']['each'][:3], *prefix[:3], *counts['earlier_shortfalls']['each'][:3]]
     if 'moved_in_the_walk' in counts:
-        return counts['moved_in_the_walk'].get('each', [f'{counts["moved_in_the_walk"]["count"]} moves'])[:3]
+        unexplained = [entry for entry in counts['first_moves_outside_a_dollar'].get('each', [])
+                       if '; cause: ' not in entry]
+        return [*counts['moved_in_the_walk'].get('each', [f'{counts["moved_in_the_walk"]["count"]} moves'])[:3],
+                *unexplained[:3]]
     if 'moved_without_state_tax' in counts:
         return counts['moved_without_state_tax'].get('each', [f'{counts["moved_without_state_tax"]["count"]} moves'])[:3]
     found = [f'{name} {counts[name]}' for name in ('statuses_moved', 'first_shortfall_ages_moved',
@@ -1617,7 +1645,7 @@ def funding_line(stage: str, population: str, counts: Mapping[str, Any]) -> str:
              f'{counts["first_shortfall_ages_moved"]}, selection flips {counts["selection_flips"]["count"]}, requests moved '
              f'by less than half a cent {counts["requests_moved"]["count"]}, first moves outside a dollar '
              f'{counts["first_moves_outside_a_dollar"]["count"]}, funded years inside the -1e-9 allowance '
-             f'{counts["inside_the_allowance"]["count"]}, conversions dropped {counts["conversions_dropped"]["count"]}, '
+             f'{counts["inside_the_allowance"]["count"] if "not_measured" not in counts["inside_the_allowance"] else "not measured"}, conversions dropped {counts["conversions_dropped"]["count"]}, '
              f'moves at S4c {counts["moved_in_the_walk"]["count"]}']
     parts += [f'moved: {item}' for item in counts['other_values_moved']]
     for name in ('first_moves_outside_a_dollar', 'inside_the_allowance', 'conversions_dropped', 'moved_in_the_walk'):

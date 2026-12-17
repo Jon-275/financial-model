@@ -16,9 +16,9 @@ from dataclasses import dataclass, replace
 from typing import Any
 from unittest import mock
 
-from reference.legal_requests import Edge, Point, first_legal, legal_set
+from reference.legal_requests import Edge, exhaustion_points, first_legal, legal_set
 from risk_engine import funding_direct
-from risk_engine.allocation import AllocationFacts, allocation_facts, exhaustion
+from risk_engine.allocation import AllocationFacts, allocation_facts
 from risk_engine.funding import FundingInputs
 from risk_engine.quote_local import LocalQuote
 from risk_engine.schedule import BIG, T0, Change
@@ -81,6 +81,11 @@ class Facts:
     margin: Margin
     ownership: None = None
 
+    @property
+    def cash(self) -> FundingInputs:
+        """The year's cash facts, for its scale."""
+        return self.margin.cash
+
 
 def facts(margin: Margin) -> Any:
     """Return facts for the walk."""
@@ -122,9 +127,15 @@ def walked(margin: Margin) -> tuple[float, bool]:
 
 
 def reference(margin: Margin) -> tuple[float, bool]:
-    """Answer a synthetic year with the test-side legal set, every request priced in order."""
-    allocation = margin.allocation
-    points = [Point(point.draw, point.account) for point in exhaustion(allocation, margin.access)]
+    """Answer a synthetic year with the test-side legal set, every request priced in order.
+
+    The exhaustion points come from the test side's own code (``exhaustion_points``), not the
+    engine's ``allocation.exhaustion``, so a defect there cannot pass on both sides.
+    """
+    allocation, cash = margin.allocation, margin.cash
+    points = list(exhaustion_points(taxable=cash.taxable_available, traditional=cash.traditional_available,
+                                    roth=cash.roth_available, mandatory=cash.mandatory, headroom=cash.headroom,
+                                    order=cash.order, access=margin.access))
     edges = [Edge(knot, owner, 'Synthetic') for knot, owner, jump in zip(margin.knots, margin.owners, margin.jumps)
              if jump and allocation.mandatory < knot < allocation.capacity]
     legal = legal_set(mandatory=allocation.mandatory, capacity=allocation.capacity, exhaustion=points, jumps=edges)
