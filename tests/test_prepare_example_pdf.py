@@ -121,7 +121,8 @@ class ReleasePdfTieTests(unittest.TestCase):
     RECORD = 'native-risk-v6|n1|tTX|'
 
     def book(self, folder: Path, name: str, *, status: str, run: bool, plan: object = 1_234_567,
-             prepared: str = 'Prepared Dec 12, 2026', note: str = '', seed: int = 2026, record: str = RECORD) -> Path:
+             prepared: str = 'Prepared Dec 12, 2026', note: str = '', seed: int = 2026, record: str = RECORD,
+             chart: float = 43_000) -> Path:
         """Write a small workbook with the cells the tie reads."""
         from openpyxl import Workbook
 
@@ -131,7 +132,7 @@ class ReleasePdfTieTests(unittest.TestCase):
         summary['B6'] = f'Retire at age 60 • {prepared}'
         summary['B8'] = plan
         summary['B31'] = note
-        book.create_sheet('Report_Data')['AE2'] = 43_000
+        book.create_sheet('Report_Data')['AE2'] = chart
         results = book.create_sheet('Risk_Data')
         results['Z1'] = status
         if run:
@@ -168,6 +169,55 @@ class ReleasePdfTieTests(unittest.TestCase):
             shipped_run = self.book(folder, 'shipped-run', status='current', run=True)
             with self.assertRaisesRegex(AssertionError, 'empty market results'):
                 check_run_of_release(shipped_run, run)
+
+    def test_h2_moved_figures_are_named_with_both_values(self) -> None:
+        """Every Summary and chart figure where the H2 run differs from the run with H2 undone is named."""
+        from example_pdf_acceptance import h2_moved_figures
+
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            options = {'status': 'current', 'run': True}
+            undone = self.book(folder, 'undone', note='Median $2,463,935 • Run 2026-12-14 08:00', **options)
+            h2 = self.book(folder, 'h2', note='Median $2,463,967 • Run 2026-12-16 21:29', chart=43_010.5, **options)
+            self.assertEqual(h2_moved_figures(h2, undone),
+                             [('Summary', 'B31', 'Median $2,463,967 • Run VOLATILEDATE', 'Median $2,463,935 • Run VOLATILEDATE'),
+                              ('Report_Data', 'AE2', '43,010.50', '43,000.00')])
+            self.assertEqual(h2_moved_figures(undone, undone), [])
+
+    def test_the_pdf_is_held_to_the_run_with_h2_undone(self) -> None:
+        """Owner ruling A: the PDF shows what the workbook computes, the run with H2 undone, and H2's moves are listed."""
+        import example_pdf_acceptance
+
+        moved = [('Summary', 'E72', '$2,463,967', '$2,463,935')]
+        with patch.object(example_pdf_acceptance, 'check_run_of_release', return_value=5) as tie, \
+                patch.object(example_pdf_acceptance, 'h2_moved_figures', return_value=moved), \
+                patch.object(example_pdf_acceptance, 'check') as compare, \
+                patch('builtins.print') as printed:
+            example_pdf_acceptance.main(['release.xlsm', 'example.pdf', '--run', 'h2.xlsx',
+                                         '--run-h2-undone', 'undone.xlsx'])
+        self.assertEqual([call.args for call in tie.call_args_list],
+                         [(Path('release.xlsm'), Path('h2.xlsx')), (Path('release.xlsm'), Path('undone.xlsx'))])
+        compare.assert_called_once_with(Path('undone.xlsx'), Path('example.pdf'), volatile=True)
+        report = '\n'.join(str(call.args[0]) for call in printed.call_args_list)
+        self.assertIn('1 market figure', report)
+        self.assertIn('Summary!E72 $2,463,967 with H2, $2,463,935 in the workbook', report)
+
+    def test_release_run_can_undo_h2(self) -> None:
+        """The independent run with H2 undone runs the whole bootstrap on the engine rule before H2."""
+        import h2_undone
+        import release_example_run
+        from risk_engine import quote
+
+        seen = []
+        with TemporaryDirectory() as directory, \
+                patch.object(release_example_run, 'prepare_trial_copy'), \
+                patch.object(release_example_run, 'bootstrap',
+                             side_effect=lambda *_, **__: seen.append(quote.pooled_sale is h2_undone.whole_income_sale)):
+            release_example_run.run_release_example(Path('release.xlsm'), Path(directory) / 'h2.xlsx')
+            release_example_run.run_release_example(Path('release.xlsm'), Path(directory) / 'undone.xlsx',
+                                                    h2_rule_undone=True)
+        self.assertEqual(seen, [False, True])
+        self.assertIsNot(quote.pooled_sale, h2_undone.whole_income_sale)
 
     def test_volatile_dates_are_masked_only_when_asked(self) -> None:
         """Run times and the preparation date may differ between two runs of one release."""
