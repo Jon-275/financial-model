@@ -12,16 +12,20 @@ Invariants:
    the cap. Text, a blank and a truth value are not numbers and are left to the other checks.
 2. Every field of ``PlanInputs`` and ``Scenario``, read from their type annotations, is
    classified as money or not, with the reason. Each money field refuses a planted value
-   through its constructor and names itself; so does each money row of a row mapping.
+   through its constructor and names itself; so does each money row of a row mapping, and the
+   survivor's benefit in row 55, which the reader stores in dollars (share times row 44).
 3. The money rows are the ``Inputs`` rows the workbook shows in dollars, plus the named
    healthcare amounts, Marketplace benchmarks, dated Medicare incomes and loss carryforwards.
-4. Each reading site refuses before anything else is read and names the workbook cell:
+4. A one-time expense is capped cell by cell. The constructors hold yearly totals and bound
+   each by the most eight admitted cells add to, so two expenses of one year below the cap load.
+5. Each reading site refuses before anything else is read and names the workbook cell:
    ``read_plan_inputs``, ``load_scenario``, ``load_state_runtime_scenario``,
    ``read_filing_candidate_scenario`` and ``read_state_runtime_scenario``. Each admits the cap.
-   The two constructors name the field. Seven sites in all.
-5. The Python run shows the status to the person who runs it: ``run_risk`` stops with
+   The two constructors name the field. Seven sites in all. Each scenario column is read for
+   its choice in ``B4``, and an ``Inputs`` sheet that ends early is a ``ScenarioError``, as before.
+6. The Python run shows the status to the person who runs it: ``run_risk`` stops with
    "Risk analysis stopped. InputAboveCap: ...".
-6. At the cap, the Example's base plan runs, or stops with a named error. Each money row that
+7. At the cap, the Example's base plan runs, or stops with a named error. Each money row that
    stops is named here; none ends in a silent infinity.
 
 A workbook file cannot hold a NaN (openpyxl reads none), so the two readers that open a file
@@ -44,7 +48,7 @@ from types import MappingProxyType
 from typing import Any, ClassVar
 from unittest import TestCase
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 
 import input_order
 import python_baseline as baseline
@@ -173,24 +177,31 @@ class InventoryTests(TestCase):
     def test_plan_inputs_refuses_each_money_row_and_each_expense(self) -> None:
         """The constructor, for a caller that builds the inputs directly: every money row, an expense, NaN."""
         inputs = example()
-        for row in cap.MONEY_ROWS:
+        for row in (*cap.MONEY_ROWS, cap.SURVIVOR_BENEFIT_ROW):
             for value in (ABOVE, math.nan):
                 planted = MappingProxyType({**inputs.values, row: value})
                 refused(self, f'PlanInputs.values[{row}]', lambda: replace(inputs, values=planted))
         replace(inputs, values=MappingProxyType({**inputs.values, 8: ABOVE}))  # an age is no money row
-        for value in (ABOVE, -ABOVE, math.nan):
-            refused(self, 'PlanInputs.one_offs[2030]',
-                    lambda: replace(inputs, one_offs=MappingProxyType({2030: value})))
-        replace(inputs, values=MappingProxyType({**inputs.values, 25: CAP}), one_offs=MappingProxyType({2030: CAP}))
+        total = cap.EXPENSE_TOTAL_CAP
+        for value in (math.nextafter(total, math.inf), -total - 1, math.nan):
+            with self.assertRaises(cap.InputAboveCap) as stopped:
+                replace(inputs, one_offs=MappingProxyType({2030: value}))
+            self.assertEqual(stopped.exception.field, 'PlanInputs.one_offs[2030]')
+            self.assertIn("A year's one-time expenses must be a number from -8,000,000,000,000 to "
+                          '8,000,000,000,000 dollars.', str(stopped.exception))
+        replace(inputs, values=MappingProxyType({**inputs.values, 25: CAP}), one_offs=MappingProxyType({2030: total}))
         SEEN['sites'] = SEEN.get('sites', 0) + 1
 
     def test_scenario_refuses_each_money_field(self) -> None:
         """The constructor, for a caller that builds a scenario directly: rows, expenses, owned amounts."""
         scenario = _scenario_of(example())
-        for row in cap.MONEY_ROWS:
+        for row in (*cap.MONEY_ROWS, cap.SURVIVOR_BENEFIT_ROW):
             refused(self, f'Scenario.inputs[{row}]',
                     lambda: replace(scenario, inputs=MappingProxyType({**scenario.inputs, row: ABOVE})))
-        refused(self, 'Scenario.one_offs[2030]', lambda: replace(scenario, one_offs=MappingProxyType({2030: math.nan})))
+        with self.assertRaises(cap.InputAboveCap) as stopped:
+            replace(scenario, one_offs=MappingProxyType({2030: math.nan}))
+        self.assertEqual(stopped.exception.field, 'Scenario.one_offs[2030]')
+        replace(scenario, one_offs=MappingProxyType({2030: cap.EXPENSE_TOTAL_CAP}))
         large, cent = Decimal(10**12 + 1), Decimal('0.01')
         refused(self, 'Scenario.brokerage_ownership.accounts[1].basis', lambda: replace(
             scenario, brokerage_ownership=BrokerageOwnership(
@@ -237,6 +248,43 @@ class ReaderTests(TestCase):
         sheet, place = entry(25)
         self.assertEqual(load_plan_inputs(baseline.WORKBOOK, overrides={sheet: {place: CAP}}).values[25], CAP)
         SEEN['sites'] = SEEN.get('sites', 0) + 1
+
+    def test_the_selected_scenario_column_is_read(self) -> None:
+        """With scenario 2 or 3 chosen in ``B4``, the reader checks column E or F and names it."""
+        choice_sheet, choice = input_order.literal_location('B4', ordered=True)
+        for selected, column in ((2, 'E'), (3, 'F')):
+            sheet, place = entry(25, column)
+            overrides: dict[str, dict[str, Any]] = {choice_sheet: {choice: selected}}
+            overrides.setdefault(sheet, {})[place] = 2 * CAP
+            with self.subTest(selected=selected):
+                refused(self, f'Inputs!{column}25', lambda: load_plan_inputs(baseline.WORKBOOK, overrides=overrides))
+
+    def test_two_expenses_of_one_year_each_below_the_cap_load(self) -> None:
+        """The cap is on each expense cell; two of one year add up above it and still load."""
+        overrides: dict[str, dict[str, Any]] = {}
+        for row in (75, 76):
+            for column, value in (('B', 2030), ('C', 0.6 * CAP)):
+                sheet, place = entry(row, column)
+                overrides.setdefault(sheet, {})[place] = value
+        self.assertEqual(load_plan_inputs(baseline.WORKBOOK, overrides=overrides).one_offs[2030], 1.2 * CAP)
+
+    def test_an_inputs_sheet_that_ends_early_is_a_scenario_error(self) -> None:
+        """A sheet with no row 128, or no row 4, reads as blank there; the readers stop as they did before the cap."""
+        with TemporaryDirectory(prefix='money-cap-short-') as directory:
+            for selected in (None, 1, 2, 3):
+                book = Workbook()
+                sheet = book.active
+                sheet.title = 'Inputs'
+                sheet['A2'] = 'Scenario'
+                if selected is not None:
+                    sheet['B4'] = selected
+                for name in ('Risk_Data', 'Risk_Settings'):
+                    book.create_sheet(name)
+                path = Path(directory) / f'short-{selected}.xlsx'
+                book.save(path)
+                for load in (load_scenario, load_plan_inputs):
+                    with self.subTest(selected=selected, reader=load.__name__), self.assertRaises(ScenarioError):
+                        load(path)
 
     def test_load_scenario(self) -> None:
         """The file reader: one dollar above and beyond are refused; at the cap the reader goes on to its other checks."""

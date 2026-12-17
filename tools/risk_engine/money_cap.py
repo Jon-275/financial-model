@@ -10,6 +10,10 @@ The cap bounds inputs only: amounts the engine grows from them are not checked h
 refusal changes no output of an admitted plan, so a plan is either refused before any
 year is priced or runs exactly as before.
 
+A one-time expense is checked cell by cell, ``Inputs!C75:C82``. The constructors hold the
+amounts added up by year, so they check each yearly total against ``EXPENSE_TOTAL_CAP``, the
+most the eight cells can add to; a total the reader admitted is never refused there.
+
 ``FIELDS`` classifies every field of the two input shapes, ``PlanInputs`` and ``Scenario``,
 as money or not, with the reason. ``check_fields`` checks the money fields of one of them;
 ``tests/test_risk_input_cap.py`` reads the fields from the type annotations and fails when
@@ -38,23 +42,34 @@ MONEY_ROWS = (12, 25, 26, 27, 30, 31, 32, 33, 34, 35, 36, 37, 38, 42, 43, 44, 46
               *range(106, 116), 118, 119, 120, 122, 123, 127, 128)
 # The one-time expense amounts, ``Inputs!C75:C82``.
 EXPENSE_ROWS = range(75, 83)
+# The most the expense cells of one year can add to.
+EXPENSE_TOTAL_CAP = len(EXPENSE_ROWS) * MONEY_CAP
+# The survivor's Social Security: the reader stores the share in ``D55`` times the benefit in row 44,
+# a dollar amount, so the constructors check it; the cell itself holds a share and is not read here.
+SURVIVOR_BENEFIT_ROW = 55
 
 
 class InputAboveCap(ValueError):
     """A money input above the cap, or one that is not a number. The text names the field, the value and the cap."""
 
-    def __init__(self, field: str, value: object) -> None:
-        """Name the refused field and its value."""
+    def __init__(self, field: str, value: object, limit: float = MONEY_CAP,
+                 subject: str = 'A money input') -> None:
+        """Name the refused field, its value and the bound it broke."""
         self.field, self.value = field, value
-        super().__init__(f'{STATUS}: {field} is {_shown(value)}. A money input must be a number from '
-                         '-1,000,000,000,000 to 1,000,000,000,000 dollars.')
+        super().__init__(f'{STATUS}: {field} is {_shown(value)}. {subject} must be a number from '
+                         f'-{limit:,.0f} to {limit:,.0f} dollars.')
 
 
 @dataclass(frozen=True, slots=True)
 class Money:
-    """A field that holds money: every number in it, or only the given ``Inputs`` rows of a mapping."""
+    """A field that holds money: every number in it, or only the given ``Inputs`` rows of a mapping.
+
+    ``limit`` and ``subject`` replace the cap and its wording for a field that holds totals.
+    """
 
     rows: tuple[int, ...] | None = None
+    limit: float = MONEY_CAP
+    subject: str = 'A money input'
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,20 +83,22 @@ _LAW = NotMoney('published law amounts and rates, not a household entry; an unus
 _CALCULATED = NotMoney('cells the workbook calculated, not entries; the bound on grown amounts is K-4 invariant I5')
 _RATES = NotMoney('rates, volatilities and correlations')
 _TEXT = NotMoney('text, a flag or a policy record')
+_ROWS = Money((*MONEY_ROWS, SURVIVOR_BENEFIT_ROW))
+_EXPENSES = Money(limit=EXPENSE_TOTAL_CAP, subject="A year's one-time expenses")
 FIELDS: dict[str, dict[str, Money | NotMoney]] = {
     'PlanInputs': {
-        'values': Money(MONEY_ROWS), 'one_offs': Money(), 'allocation': _RATES, 'law': _LAW,
+        'values': _ROWS, 'one_offs': _EXPENSES, 'allocation': _RATES, 'law': _LAW,
         'risk': NotMoney('market settings: counts, a seed, rates and ages'), 'state_policy': _TEXT,
         'conventions': _TEXT, 'digest': _TEXT,
     },
     'Scenario': {
-        'selected': NotMoney('the scenario number'), 'inputs': Money(MONEY_ROWS), 'tax': _LAW, 'allocation': _RATES,
+        'selected': NotMoney('the scenario number'), 'inputs': _ROWS, 'tax': _LAW, 'allocation': _RATES,
         'sequence': NotMoney('stress years and guardrail shares'), 'stress_returns': _RATES,
         'return_basis': NotMoney('a return convention code'), 'opening_projection': _CALCULATED,
         'opening_cash': _CALCULATED, 'opening_health': _CALCULATED, 'opening_roth': _CALCULATED, 'years': _CALCULATED,
         'digest': _TEXT, 'workbook_sha256': _TEXT, 'retained_investment_basis': _TEXT, 'state_policy': _TEXT,
         'state_pilot': _TEXT, 'state_filing': _TEXT, 'brokerage_ownership': Money(), 'missouri_at_par': Money(),
-        'one_offs': Money(), 'real_wage_growth': _TEXT, 'benefit_floor': _TEXT,
+        'one_offs': _EXPENSES, 'real_wage_growth': _TEXT, 'benefit_floor': _TEXT,
     },
 }
 
@@ -106,18 +123,18 @@ def is_number(value: object) -> TypeGuard[int | float | Decimal | Fraction]:
     return isinstance(value, (int, float, Decimal, Fraction)) and not isinstance(value, bool)
 
 
-def check_money(field: str, value: object) -> None:
+def check_money(field: str, value: object, sort: Money = Money()) -> None:
     """Refuse a number above the cap in size, or a NaN, as ``InputAboveCap``; anything that is not a number passes."""
     if not is_number(value):
         return
     SEEN['checked'] += 1
     if isinstance(value, Decimal):
-        admitted = not value.is_nan() and abs(value) <= Decimal(int(MONEY_CAP))
+        admitted = not value.is_nan() and abs(value) <= Decimal(int(sort.limit))
     else:
-        admitted = abs(value) <= MONEY_CAP
+        admitted = abs(value) <= sort.limit
     if not admitted:
         SEEN['refused'] += 1
-        raise InputAboveCap(field, value)
+        raise InputAboveCap(field, value, sort.limit, sort.subject)
 
 
 def check_cell(field: str, cell: object) -> None:
@@ -126,20 +143,20 @@ def check_cell(field: str, cell: object) -> None:
         check_money(field, getattr(cell, 'value', None))
 
 
-def _walk(field: str, value: object, rows: tuple[int, ...] | None = None) -> None:
+def _walk(field: str, value: object, sort: Money, top: bool = True) -> None:
     """Check every number held in a value: a mapping's chosen keys, a sequence's items, a record's fields."""
     if isinstance(value, Mapping):
         for key, item in value.items():
-            if rows is None or key in rows:
-                _walk(f'{field}[{key!r}]', item)
+            if not top or sort.rows is None or key in sort.rows:
+                _walk(f'{field}[{key!r}]', item, sort, False)
     elif isinstance(value, (tuple, list)):
         for position, item in enumerate(value):
-            _walk(f'{field}[{position}]', item)
+            _walk(f'{field}[{position}]', item, sort, False)
     elif is_dataclass(value) and not isinstance(value, type):
         for part in fields(value):
-            _walk(f'{field}.{part.name}', getattr(value, part.name))
+            _walk(f'{field}.{part.name}', getattr(value, part.name), sort, False)
     else:
-        check_money(field, value)
+        check_money(field, value, sort)
 
 
 def check_fields(record: object) -> None:
@@ -147,7 +164,7 @@ def check_fields(record: object) -> None:
     kind = type(record).__name__
     for name, sort in FIELDS[kind].items():
         if isinstance(sort, Money):
-            _walk(f'{kind}.{name}', getattr(record, name), sort.rows)
+            _walk(f'{kind}.{name}', getattr(record, name), sort)
 
 
 def refuse_entries_above_cap(inputs: Rows) -> None:
@@ -159,11 +176,17 @@ def refuse_entries_above_cap(inputs: Rows) -> None:
     scenario choice in ``B4`` other than 1, 2 or 3 is left to the reader, which refuses it.
     """
     rows = list(inputs.iter_rows(min_row=1, max_row=max(MONEY_ROWS), max_col=6))
-    selected = rows[3][1].value
+
+    def cell(row: int, column: int) -> object:
+        """Return a cell by row and zero-based column; a read-only sheet that ends early holds none, read as blank."""
+        cells = rows[row - 1] if row <= len(rows) else ()
+        return cells[column] if column < len(cells) else None
+
+    selected = getattr(cell(4, 1), 'value', None)
     if not is_number(selected) or selected not in (1, 2, 3):
         return
     column = 'DEF'[int(selected) - 1]
     for row in MONEY_ROWS:
-        check_cell(f'Inputs!{column}{row}', rows[row - 1][int(selected) + 2])
+        check_cell(f'Inputs!{column}{row}', cell(row, int(selected) + 2))
     for row in EXPENSE_ROWS:
-        check_cell(f'Inputs!C{row}', rows[row - 1][2])
+        check_cell(f'Inputs!C{row}', cell(row, 2))
