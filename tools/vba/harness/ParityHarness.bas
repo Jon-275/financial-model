@@ -53,19 +53,17 @@ End Sub
 ' for facts, the ledger list for every other mode. A manifest with another digest, or with none, is refused.
 ' Public for ParityLoader.
 Public Function Parity_ReadMode(ByVal folderName As String) As String
-    Dim f As Integer
-    Dim textLine As String
+    Dim lines() As String
+    Dim total As Long
+    Dim k As Long
     Dim found As String
     Dim carried As String
     Dim held As String
-    f = FreeFile
-    Open folderName & "/manifest.txt" For Input As #f
-    Do While Not EOF(f)
-        Line Input #f, textLine
-        If Left(textLine, 5) = "mode " Then found = Mid(textLine, 6)
-        If Left(textLine, 14) = "fields_digest " Then carried = Mid(textLine, 15)
-    Loop
-    Close #f
+    total = ParityCodec_ReadLines(folderName & "/manifest.txt", lines)
+    For k = 1 To total
+        If Left(lines(k), 5) = "mode " Then found = Mid(lines(k), 6)
+        If Left(lines(k), 14) = "fields_digest " Then carried = Mid(lines(k), 15)
+    Next k
     If found = "" Then Err.Raise PARITY_NOT_BUILT, "ParityHarness", "manifest.txt names no mode."
     held = FIELDS_DIGEST
     If found = "codec" Then held = STUB_FIELDS_DIGEST

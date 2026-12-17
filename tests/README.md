@@ -342,8 +342,8 @@ but the test entry, or a listed module with no file that is not marked as not wr
 cannot suppress a finding. What it leaves out is counted and named:
 
 - **Left to review: 13 rules** (2, 3, 5, 8, 9, 10, 12, 13, 14, 16, 17, 19, 23). `--review-sites`
-  lists each place a reviewer must read: 111 sites in the 14 modules today (80 in the ten engine
-  modules, 31 in the four harness modules).
+  lists each place a reviewer must read: 116 sites in the 14 modules today (80 in the ten engine
+  modules, 36 in the four harness modules).
 - **Not written yet: 0 modules.** All ten engine modules and all four harness modules have a file.
 - **Excluded: the old runner,** `MarketRiskRunner` (`RunMarketRisk.bas`). The rules would find 54
   things there: 5 under rule 3, 1 under rule 6, 3 under rule 10, 40 under rule 21 and 5 casings.

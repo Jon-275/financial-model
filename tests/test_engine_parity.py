@@ -25,6 +25,7 @@ from shutil import copyfile, copytree
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
+from urllib.parse import quote
 
 import engine_parity as parity
 import parity_fields
@@ -147,6 +148,52 @@ RUNTIME_ERROR_BODY = '    Dim zero As Double\n    zero = 1 / zero\n'
 ENDLESS_BODY = '    Do\n    Loop\n'
 COMPILE_ERROR_MODULE = "Option Explicit\n\n' A module that does not compile.\nPublic Sub Broken()\n    If Then\nEnd Sub\n"
 STUB_ENTRY = 'Standard.ParityStub.Stub_Run'
+
+# Each file the line reader is given, with the lines it must return.
+LINE_CASES: dict[str, tuple[bytes, list[str]]] = {
+    'lf': (b'mode codec\nfields_digest ab\n', ['mode codec', 'fields_digest ab']),
+    'crlf': (b'mode codec\r\nfields_digest ab\r\n', ['mode codec', 'fields_digest ab']),
+    'open': (b'a\r\nb', ['a', 'b']),
+    'blank': (b'a\n\nb\n', ['a', '', 'b']),
+    'tail': (b'a\r\n\r\n', ['a', '']),
+    'single': (b'\n', ['']),
+    'empty': (b'', []),
+}
+# Excel's Line Input stops only at CR, so for an LF file it returns pieces that hold LFs; each
+# piece here is one such return, with the lines the reader must make of it. LibreOffice never
+# returns such a piece, so these are given to ParityCodec_PieceLines directly.
+PIECE_CASES: tuple[tuple[str, list[str]], ...] = (
+    ('mode codec\nfields_digest ab\n', ['mode codec', 'fields_digest ab']),
+    ('a\n\nb', ['a', '', 'b']),
+    ('a\r\nb\r\n', ['a', 'b']),
+    ('\n', ['']),
+    ('', ['']),
+    ('a', ['a']),
+)
+
+
+def vba_text(text: str) -> str:
+    """A VBA expression for text that may hold CR and LF."""
+    parts = [f'"{part}"' for part in re.split('[\r\n]', text)]
+    ends = ['Chr(13)' if one == '\r' else 'Chr(10)' for one in re.findall('[\r\n]', text)]
+    return ' & '.join(item for pair in zip(parts, [*ends, '']) for item in pair if item)
+
+
+LINES_BODY = (
+    '    Dim names() As String\n    Dim lines() As String\n    Dim n As Long\n    Dim j As Long\n'
+    '    Dim k As Long\n    Dim f As Integer\n'
+    f'    names = Split("{" ".join(LINE_CASES)}", " ")\n'
+    '    f = FreeFile\n    Open folderName & "/lines.txt" For Output As #f\n'
+    '    For j = 0 To UBound(names)\n'
+    '        n = ParityCodec_ReadLines(folderName & "/" & names(j) & ".txt", lines)\n'
+    '        Print #f, names(j) & " " & CStr(n)\n'
+    '        For k = 1 To n\n            Print #f, "[" & ParityCodec_Quote(lines(k)) & "]"\n        Next k\n'
+    '    Next j\n'
+    + ''.join(f'    n = ParityCodec_PieceLines({vba_text(piece)}, lines)\n'
+              f'    Print #f, "piece{number} " & CStr(n)\n'
+              '    For k = 1 To n\n        Print #f, "[" & ParityCodec_Quote(lines(k)) & "]"\n    Next k\n'
+              for number, (piece, _) in enumerate(PIECE_CASES))
+    + '    Close #f\n')
 
 # Infinity and NaN cannot be written in source or sent through the transport, so this module
 # builds them from their bits, with the same Put and Get the codec reads them by.
@@ -445,6 +492,20 @@ class Profile(TestCase):
                         self.assertTrue(rows[number - 1].startswith("'"), f'{row} has no header comment')
         for entry in ('Parity_Run', 'Parity_RunIn'):
             self.assertRegex(sources['ParityHarness'], rf'(?m)^Public Sub {entry}\(')
+
+    def test_no_harness_module_reads_a_file_by_line_input(self) -> None:
+        # Excel's Line Input stops only at CR, and the fixture files end their lines with LF:
+        # every file is read by ParityCodec_ReadLines, which splits each piece again at LF (ParityCodec_PieceLines).
+        from vba_modules import HARNESS, sources
+
+        for name, source in sources(HARNESS).items():
+            code = '\n'.join(row.split("'")[0] for row in source.splitlines())
+            reader = code[code.index('Function ParityCodec_ReadLines('):] if name == 'ParityCodec' else ''
+            reader = reader[:reader.index('End Function')] if reader else ''
+            with self.subTest(name):
+                self.assertEqual(code.count('Line Input'), reader.count('Line Input'))
+                self.assertEqual(code.count('For Input As'), reader.count('For Input As'))
+                self.assertIn('= ParityCodec_PieceLines(piece, parts)', reader or '= ParityCodec_PieceLines(piece, parts)')
 
     def test_every_name_the_harness_uses_is_declared_in_the_modules_installed_with_it(self) -> None:
         # A strict host refuses to compile a module that names a constant or a procedure of a module that is
@@ -988,6 +1049,33 @@ class HeadlessLibreOffice(TestCase):
         self.assertEqual((self.folder / 'echo.txt').read_text().splitlines(),
                          (self.folder / 'values.txt').read_text().splitlines())
         self.assertFalse((self.folder / 'parity-scratch.bin').exists())
+
+    def test_the_line_reader_reads_lf_and_crlf_files_alike(self) -> None:
+        self.install(ParityStub=stub(LINES_BODY))
+        self.folder.mkdir(exist_ok=True)
+        for name, (content, _) in LINE_CASES.items():
+            (self.folder / f'{name}.txt').write_bytes(content)
+        outcome = self.run_stub()
+        self.settled(outcome)
+        cases = [*((name, lines) for name, (_, lines) in LINE_CASES.items()),
+                 *((f'piece{number}', lines) for number, (_, lines) in enumerate(PIECE_CASES))]
+        expected = [row for name, lines in cases
+                    for row in (f'{name} {len(lines)}', *(f'[{quote(line, safe="")}]' for line in lines))]
+        self.assertEqual((self.folder / 'lines.txt').read_text().splitlines(), expected)
+
+    def test_a_manifest_and_values_file_with_crlf_line_ends_pass_unchanged(self) -> None:
+        self.install()
+        values = parity.sample_values(101)
+        parity.export_values(self.folder, values, mode='codec', fields=parity.STUB_FIELDS)
+        for name in ('manifest.txt', 'values.txt'):
+            path = self.folder / name
+            path.write_bytes(path.read_bytes().replace(b'\n', b'\r\n'))
+        (self.folder / 'echo.txt').unlink(missing_ok=True)
+        self.addCleanup((self.folder / 'echo.txt').unlink, missing_ok=True)
+        outcome = parity.run_macro(self.profile, parity.ENTRY, {parity.FOLDER_VARIABLE: str(self.folder)},
+                                   done=self.folder / 'done.txt', limit=60.0, started=self.folder / 'started.txt')
+        self.settled(outcome)
+        self.assertEqual(parity.changed_values(values, parity.read_values(self.folder / 'echo.txt')), 0)
 
     def test_the_stub_kernel_equals_python_bit_for_bit(self) -> None:
         self.install()

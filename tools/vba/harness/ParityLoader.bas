@@ -57,29 +57,30 @@ End Function
 ' Read a file of input blocks into the typed store of EngineInputs, replacing what it held.
 ' Public for ParityFacts. It traps no error: its callers run under an entry point's trap.
 Public Sub ParityLoader_ReadBlocks(ByVal path As String)
-    Dim f As Integer
-    Dim textLine As String
+    Dim lines() As String
+    Dim total As Long
+    Dim k As Long
     Dim tokens() As String
     Dim blockIndex As Long
     Dim r As Long
     Dim c As Long
     EngineInputs_Clear
-    f = FreeFile
-    Open path For Input As #f
-    Do While Not EOF(f)
-        Line Input #f, textLine
-        tokens = Split(textLine, " ")
-        If UBound(tokens) <> 3 Then Err.Raise PARITY_LOADER_REFUSED, "ParityLoader", "Not a block header: " & textLine
-        If tokens(0) <> "block" Then Err.Raise PARITY_LOADER_REFUSED, "ParityLoader", "Not a block header: " & textLine
+    total = ParityCodec_ReadLines(path, lines)
+    k = 1
+    Do While k <= total
+        tokens = Split(lines(k), " ")
+        If UBound(tokens) <> 3 Then Err.Raise PARITY_LOADER_REFUSED, "ParityLoader", "Not a block header: " & lines(k)
+        If tokens(0) <> "block" Then Err.Raise PARITY_LOADER_REFUSED, "ParityLoader", "Not a block header: " & lines(k)
         blockIndex = EngineInputs_AddBlock(tokens(1), ParityCodec_Whole(tokens(2)), ParityCodec_Whole(tokens(3)))
+        k = k + 1
         For r = 1 To EngineInputs_RowTotal(blockIndex)
             For c = 1 To EngineInputs_ColumnTotal(blockIndex)
-                Line Input #f, textLine
-                LoadToken blockIndex, r, c, textLine
+                If k > total Then Err.Raise PARITY_LOADER_REFUSED, "ParityLoader", "The block " & tokens(1) & " ends early."
+                LoadToken blockIndex, r, c, lines(k)
+                k = k + 1
             Next c
         Next r
     Loop
-    Close #f
 End Sub
 
 ' Mode loader: every block is read into the typed store, then written back from it.

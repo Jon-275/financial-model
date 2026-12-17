@@ -112,20 +112,11 @@ Private Sub RunFacts(ByVal folderName As String)
     Dim listed() As String
     Dim total As Long
     Dim k As Long
-    Dim textLine As String
     Dim stopped As Long
-    total = 0
-    ReDim listed(1 To 1)
-    f = FreeFile
-    Open folderName & "/households.txt" For Input As #f
-    Do While Not EOF(f)
-        Line Input #f, textLine
-        If textLine = "" Then Err.Raise PARITY_FACTS_REFUSED, "ParityFacts", "The household list holds a blank line."
-        total = total + 1
-        ReDim Preserve listed(1 To total)
-        listed(total) = textLine
-    Loop
-    Close #f
+    total = ParityCodec_ReadLines(folderName & "/households.txt", listed)
+    For k = 1 To total
+        If listed(k) = "" Then Err.Raise PARITY_FACTS_REFUSED, "ParityFacts", "The household list holds a blank line."
+    Next k
     f = FreeFile
     Open folderName & "/errors.txt" For Output As #f
     Close #f
