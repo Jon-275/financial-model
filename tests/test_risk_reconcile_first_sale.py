@@ -12,24 +12,37 @@ States and invariants:
 3. From that year on, every value is counted, not refused: the years, the values and the
    values beyond the tolerance are reported as known H2 differences, never skipped silently.
 4. The engine's own first yielding sale (its taxable withdrawal above the tolerance in a year
-   whose brokerage yields are not zero) must be the workbook's year: a disagreement is refused.
+   whose entered brokerage yields, working or retired, are not zero) must be the workbook's
+   year: a disagreement is refused. A sale that empties the account leaves the engine no
+   interest or dividends that year, and it is still a yielding sale.
+5. ``reconciled_line`` states what was proved and names the known H2 differences; a plan whose
+   first plan year sells with a yield compares no year, and the line says so. The risk report
+   carries the same statement, and ``render_risk.mjs`` prints it.
 
 Synthetic rows keep each case small and fictional.
 """
 
 from __future__ import annotations
 
+import re
+from collections.abc import Mapping
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest import TestCase
 
-from pathlib import Path
-
+import audit_cases
+import python_baseline
 from risk_engine.annual import SHORTFALL, first_yielding_sale, reconcile, reconciled_line
 from risk_engine.native_annual import NativeAnnualModel
+from risk_engine.report import run_analysis
 from risk_engine.scenario import load_scenario
 
-SHIPPED = Path(__file__).resolve().parents[1] / 'workbook' / 'retirement-model.xlsm'
+ROOT = Path(__file__).resolve().parents[1]
+SHIPPED = ROOT / 'workbook' / 'retirement-model.xlsm'
+SHIPPED_LINE = ('No-shock reconciliation passed for 24 of 60 years and 2,304 values; from the first brokerage sale with a '
+                'yield in 2051, 36 years and 3,456 values are reported as known H2 differences, not held to the workbook '
+                '(551 differ by more than 0.01, the largest by 3718.90).')
 
 
 def year(position: int, sale: float, interest: float, dividends: float = 0.0, other: float = 100.0) -> dict[str, dict[str, float]]:
@@ -39,14 +52,19 @@ def year(position: int, sale: float, interest: float, dividends: float = 0.0, ot
 
 
 def plan(saved: list[dict[str, dict[str, float]]], engine: list[dict[str, dict[str, float]]],
-         *, interest_yield: float = 0.02) -> tuple[Any, Any]:
-    """Return a model whose saved rows are ``saved`` and a run whose audited years are ``engine``."""
+         *, interest_yield: float = 0.02, inputs: Mapping[int, float] | None = None,
+         working: int = 0) -> tuple[Any, Any]:
+    """Return a model whose saved rows are ``saved`` and a run whose audited years are ``engine``.
+
+    ``inputs`` sets the entered yields (rows 63 to 66: dividends and interest, working then
+    retired); the first ``working`` years are working years.
+    """
     years = tuple(SimpleNamespace(row=6 + position, year=2030 + position, projection=cells['Projection'],
                                   cash=cells['Cash_Flow'], health=cells['Healthcare'], roth=cells['Roth_Access'])
                   for position, cells in enumerate(saved))
-    model = SimpleNamespace(scenario=SimpleNamespace(years=years),
-                            inputs={63: 0.0, 64: 0.0, 65: interest_yield, 66: interest_yield},
-                            periods=tuple(SimpleNamespace(working=False) for _ in saved))
+    entered = {63: 0.0, 64: 0.0, 65: interest_yield, 66: interest_yield} if inputs is None else dict(inputs)
+    model = SimpleNamespace(scenario=SimpleNamespace(years=years), inputs=entered,
+                            periods=tuple(SimpleNamespace(working=position < working) for position in range(len(saved))))
     return model, SimpleNamespace(years=tuple(SimpleNamespace(audit=cells) for cells in engine))
 
 
@@ -106,6 +124,74 @@ class FirstSaleTests(TestCase):
             reconcile(model, base)
 
 
+    def test_a_sale_from_an_account_paying_dividends_alone_is_a_yielding_sale(self) -> None:
+        """A workbook year with no interest but dividends, selling, is the first sale."""
+        saved = [year(0, 0.0, 0.0, 300.0), year(1, 4000.0, 0.0, 300.0), year(2, 4000.0, 0.0, 280.0)]
+        engine = [year(0, 0.0, 0.0, 300.0), year(1, 4000.0, 0.0, 250.0), year(2, 4000.0, 0.0, 200.0)]
+        model, base = plan(saved, engine, inputs={63: 0.01, 64: 0.01, 65: 0.0, 66: 0.0})
+        found = reconcile(model, base)
+        self.assertEqual((found['first_yielding_sale_year'], found['years_reconciled'], found['known_h2_years']),
+                         (2031, 1, 2))
+
+    def test_the_engine_reads_the_yield_of_the_working_or_retired_phase(self) -> None:
+        """A working-year sale with no working yield is not a yielding sale; the first retired-year sale is."""
+        saved = [year(0, 4000.0, 0.0), year(1, 4000.0, 0.0), year(2, 4000.0, 520.0), year(3, 4000.0, 530.0)]
+        engine = [year(0, 4000.0, 0.0), year(1, 4000.0, 0.0), year(2, 4000.0, 400.0), year(3, 4000.0, 410.0)]
+        for inputs in ({63: 0.0, 65: 0.0, 64: 0.0, 66: 0.02}, {63: 0.0, 65: 0.0, 64: 0.01, 66: 0.0}):
+            with self.subTest(inputs=inputs):
+                model, base = plan(saved, engine, inputs=inputs, working=2)
+                found = reconcile(model, base)
+                self.assertEqual((found['first_yielding_sale_year'], found['years_reconciled']), (2032, 2))
+
+    def test_a_sale_that_empties_the_account_is_the_engines_first_yielding_sale(self) -> None:
+        """The engine's full liquidation leaves no interest or dividends, but the entered yields say it pays one."""
+        saved = [year(0, 0.0, 500.0, 200.0), year(1, 9000.0, 510.0, 210.0), year(2, 0.0, 0.0)]
+        engine = [year(0, 0.0, 500.0, 200.0), year(1, 9000.0, 0.0, 0.0), year(2, 0.0, 0.0)]
+        model, base = plan(saved, engine, inputs={63: 0.01, 64: 0.01, 65: 0.02, 66: 0.02})
+        found = reconcile(model, base)
+        self.assertEqual((found['first_yielding_sale_year'], found['years_reconciled'], found['known_h2_values_differing']),
+                         (2031, 1, 2))
+
+    def test_the_line_names_what_was_proved_and_what_was_not(self) -> None:
+        """With no yielding sale the line says every year passed; with one in the first year, that none was compared."""
+        saved = [year(position, 0.0, 500.0) for position in range(3)]
+        model, base = plan(saved, saved)
+        self.assertEqual(reconciled_line(reconcile(model, base)),
+                         'No-shock reconciliation passed for 3 of 3 years and 21 values.')
+        saved = [year(position, 4000.0, 500.0) for position in range(3)]
+        engine = [year(position, 4000.0, 400.0) for position in range(3)]
+        model, base = plan(saved, engine)
+        found = reconcile(model, base)
+        self.assertEqual((found['years_reconciled'], found['values_compared']), (0, 0))
+        self.assertEqual(reconciled_line(found),
+                         'No-shock reconciliation compared no year with the workbook: the first plan year sells from '
+                         'the brokerage account with a yield; from the first brokerage sale with a yield in 2030, 3 years '
+                         'and 21 values are reported as known H2 differences, not held to the workbook (3 differ by more '
+                         'than 0.01, the largest by 100.00).')
+
+
+class RecordedPlanTests(TestCase):
+    """How many recorded plans and audit cases reconcile no year, because their first plan year sells with a yield."""
+
+    def test_the_plans_and_cases_that_reconcile_no_year_are_counted_and_named(self) -> None:
+        """Read from the v1.7.0 records, which equal their workbooks to a cent, and from the audit pins."""
+        households = python_baseline.households()
+        first: dict[str, int | None] = {}
+        for household in households:
+            rows = [{column: float.fromhex(cells[column]) for column in ('V', 'AC', 'AF')}
+                    for cells in (row['audit']['Projection'] for row in python_baseline.read(household.name)['ledger']['years'])]
+            first[household.name] = first_yielding_sale(rows)
+        plans = sorted(name for name, position in first.items() if position == 0)
+        cases = sorted(name for name, (_, compared, _) in audit_cases.H2_PREFIX.items() if compared == 0)
+        print(f'\nreconcile: {len(plans)} of {len(households)} base plans and {len(cases)} of '
+              f'{len(audit_cases.H2_PREFIX)} audit cases reconcile no year (their first plan year sells with a yield): '
+              f'{", ".join(plans)}; {", ".join(cases)}. '
+              f'{sum(position is None for position in first.values())} base plans reconcile every year.')
+        self.assertEqual((len(plans), len(households), len(cases), len(audit_cases.H2_PREFIX)), (18, 52, 5, 23))
+        self.assertEqual(cases, ['age/all', 'age/excess', 'edge/liquidate', 'edge/pay', 'other/large'])
+        self.assertIn('x-ca-single-high-conv', plans)
+
+
 class ShippedExampleTests(TestCase):
     """The shipped Texas example: the years before its first yielding sale reconcile, the rest are counted."""
 
@@ -114,8 +200,19 @@ class ShippedExampleTests(TestCase):
         model = NativeAnnualModel(load_scenario(SHIPPED))
         found = reconcile(model, model.run(model.baseline_returns, audit=True))
         print(f'\nreconcile, shipped example: {reconciled_line(found)}')
+        self.assertEqual(reconciled_line(found), SHIPPED_LINE)
         self.assertEqual((found['years'], found['first_yielding_sale_year'], found['years_reconciled'],
                           found['values_compared'], found['known_h2_years'], found['known_h2_values']),
                          (60, 2051, 24, 2304, 36, 3456))
         self.assertLess(found['max_difference'], SHORTFALL)
         self.assertEqual(found['known_h2_values_differing'], 551)
+
+    def test_the_risk_report_states_the_reconciliation_as_the_run_does(self) -> None:
+        """The report's reconciliation carries the run's line, and the renderer prints that line and no other claim."""
+        scenario = load_scenario(SHIPPED)
+        report = run_analysis(scenario, trials=1, seed=1, volatility=1, source_sha256=scenario.workbook_sha256,
+                              workbook_calculation='Test')
+        self.assertEqual(report['reconciliation']['statement'], SHIPPED_LINE)
+        render = (ROOT / 'tools' / 'render_risk.mjs').read_text()
+        self.assertEqual(re.findall(r'paragraph\(overview, "A22:E22", ([^,]+)', render), ['check.statement'])
+        self.assertNotIn('matched the workbook', render)

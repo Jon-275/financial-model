@@ -308,6 +308,10 @@ def compared_years(engine: Mapping[str, Any]) -> str:
     first = engine.get('first_yielding_sale_year')
     if first is None:
         return f'engine compared all {engine["years"]} years: no brokerage sale with a yield'
+    if engine['years_reconciled'] == 0:
+        return (f'engine compared no year: its first plan year, {first}, sells from the brokerage account with a yield; '
+                f'all {engine["known_h2_years"]} years ({engine["known_h2_values"]} values) are known H2 differences, '
+                f'not compared')
     return (f'engine compared {engine["years_reconciled"]} years before the first brokerage sale with a yield in {first}; '
             f'{engine["known_h2_years"]} years ({engine["known_h2_values"]} values) from it are known H2 differences, '
             f'not compared')

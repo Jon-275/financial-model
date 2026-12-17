@@ -758,9 +758,17 @@ def reconcile(model: Any, base: PathResult, *, tolerance: float = SHORTFALL) -> 
 
 
 def reconciled_line(receipt: Mapping[str, Any]) -> str:
-    """Write what ``reconcile`` proved and what it reported, for a run's output."""
-    line = (f'No-shock reconciliation passed for {receipt["years_reconciled"]} of {receipt["years"]} years '
-            f'and {receipt["values_compared"]:,} values')
+    """Write what ``reconcile`` proved and what it reported, for a run's output and the risk report.
+
+    A plan whose first plan year already sells with a yield compares no year with the workbook,
+    and the line says so rather than that the reconciliation passed.
+    """
+    if receipt['years_reconciled'] == 0:
+        line = ('No-shock reconciliation compared no year with the workbook: the first plan year sells from the '
+                'brokerage account with a yield')
+    else:
+        line = (f'No-shock reconciliation passed for {receipt["years_reconciled"]} of {receipt["years"]} years '
+                f'and {receipt["values_compared"]:,} values')
     if receipt['known_h2_years']:
         line += (f'; from the first brokerage sale with a yield in {receipt["first_yielding_sale_year"]}, '
                  f'{receipt["known_h2_years"]} years and {receipt["known_h2_values"]:,} values are reported as known '

@@ -558,6 +558,16 @@ class EngineLegTests(TestCase):
         self.assertEqual(result.outcome, 'failed')
         self.assertIn('engine shows 19250.0 at Projection!AC6, not the correct value 0 (H2)', result.messages)
 
+    def test_a_case_whose_first_year_sells_with_a_yield_says_it_compared_no_year(self) -> None:
+        """Five cases compare no engine year with the workbook; their line says so, not that it compared some."""
+        self.assertEqual(audit.compared_years(engine()),
+                         'engine compared no year: its first plan year, 2027, sells from the brokerage account with a '
+                         'yield; all 60 years (5760 values) are known H2 differences, not compared')
+        self.assertEqual(audit.compared_years(engine(first_yielding_sale_year=None, years_reconciled=60, known_h2_years=0)),
+                         'engine compared all 60 years: no brokerage sale with a yield')
+        self.assertEqual(sorted(name for name, (_, compared, _) in audit.H2_PREFIX.items() if compared == 0),
+                         ['age/all', 'age/excess', 'edge/liquidate', 'edge/pay', 'other/large'])
+
     def test_the_engine_age_h2_moved_is_the_one_the_s2_section_names(self) -> None:
         """other/large: the engine's first shortfall comes at 37, not 36, as stage S2 names it."""
         named = precision_moves.summary()['stages']['S2']['households']['other_values_moved']

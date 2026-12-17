@@ -284,6 +284,10 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   and the filing receipt carry the counts. On the shipped example, 24 of 60 years (2,304 values)
   reconcile and 36 years (3,456 values) from 2051 are reported, 551 of them beyond a cent
   (printed by `test_risk_reconcile_first_sale`).
+  18 of 52 recorded base plans and 5 of the 23 audit cases sell with a yield in their first
+  plan year, so they reconcile no year; their line says that no year was compared, not that the
+  reconciliation passed (printed by `test_risk_reconcile_first_sale`). The risk report states
+  the same line (`statement` in its reconciliation, printed by `tools/render_risk.mjs`).
   Only the v1.7.0 engine may write the v1.7.0 record. The recorder refuses `--write` unless the
   `tools` folder of the checkout is the tree the manifest names, so record in a scratch
   checkout of the manifest's `engine_commit`: `git worktree add --detach <folder> <engine_commit>`,

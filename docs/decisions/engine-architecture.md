@@ -864,8 +864,10 @@ years as known H2 differences, with their years, values and how many differ by m
 cent, and never refuses or skips them. A plan with no yielding sale reconciles in full. An
 engine whose own first yielding sale is another year is refused. On the shipped example,
 24 of 60 years (2,304 values) reconcile and 36 years (3,456 values) from 2051 are reported,
-551 of them beyond a cent (printed by `test_risk_reconcile_first_sale`). The audit replay's
-engine leg follows the same rule: 15 of the 23 cases sell with a yield and compare 179 years,
+551 of them beyond a cent (printed by `test_risk_reconcile_first_sale`). 18 of 52 recorded
+base plans and 5 of the 23 audit cases sell with a yield in their first plan year and reconcile
+no year; their line says that no year was compared (printed by the same test). The risk report
+states the same line. The audit replay's engine leg follows the same rule: 15 of the 23 cases sell with a yield and compare 179 years,
 leaving 695 uncompared; 8 compare all 101 of theirs (printed by `test_audit_cases`).
 
 Measured against stage S1c and printed by
