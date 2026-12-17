@@ -53,7 +53,7 @@ from risk_engine import facts, market, native_annual
 from test_python_baseline import differences
 
 # Pinned so that any change to a counted move shows in review.
-SUMMARY_SHA256 = '892af612eb61e5d0fd8c8732bc032a8eaac79f86d0a7f257d95dcf0a984ec365'
+SUMMARY_SHA256 = '5e5b557667ffabd0c05861004f1462863def690207ec60ff248609ea48dde3e7'
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 # The scans of tools/ below must read at least this many files: there are 44 risk engine modules alone.
 SCANNED_AT_LEAST = 44
@@ -106,7 +106,7 @@ class FileTests(TestCase):
                                  (moves.market_path(stage).name, moves.file_digest(moves.market_path(stage))), stage)
                 files |= {'market_file', 'market_file_sha256'}
             self.assertEqual(set(section) - files, set(moves.RECORDED) | set(moves.MARKET))
-            self.assertEqual(moves.stage_values(stage) != {}, stage in moves.RULE_STAGES, stage)
+            self.assertEqual(moves.stage_values(stage) != {}, stage in moves.VALUE_STAGES, stage)
 
     def test_every_count_is_recounted_from_the_files(self) -> None:
         """Each stage's section, but for the market endings, follows from the records and the stage files."""
@@ -122,10 +122,10 @@ class FileTests(TestCase):
                     self.assertEqual(len(counts['moved_by_plan']), counts['plans_with_a_move'])
                     for name in moves.NAMED:
                         listed = counts[name].get('each')
-                        self.assertEqual(listed is None, stage in moves.RULE_STAGES and counts[name]['count'] > moves.LISTED)
+                        self.assertEqual(listed is None, stage in moves.VALUE_STAGES and counts[name]['count'] > moves.LISTED)
                         if listed is not None:
                             self.assertEqual(counts[name]['count'], len(listed), name)
-                if stage in moves.RULE_STAGES:
+                if stage in moves.VALUE_STAGES:
                     # A list kept by its count is that many entries in the full recount.
                     full = moves.section(stage, full=True)
                     for population in moves.RECORDED:
@@ -146,7 +146,7 @@ class FileTests(TestCase):
                     for name in moves.NAMED:
                         if 'each' in counts[name]:
                             self.assertEqual(counts[name]['count'], len(counts[name]['each']), name)
-                    if stage in moves.RULE_STAGES:
+                    if stage in moves.VALUE_STAGES:
                         values = moves.stage_values(stage)[population]
                         self.assertEqual(counts['values_by_plan'], {name: len(found) for name, found in values.items()})
                     returns = counts.get('path_returns_moved')
@@ -158,7 +158,7 @@ class FileTests(TestCase):
     def test_no_stage_moves_what_precision_may_not(self) -> None:
         """No status, first shortfall age, text value, failing trial or outcome digest moves, and no move is outside the bound."""
         for stage, section in moves.summary()['stages'].items():
-            if stage in moves.RULE_STAGES:
+            if stage in moves.VALUE_STAGES:
                 continue
             for population in (*moves.RECORDED, *(name for name in moves.MARKET if name in section)):
                 counts = section[population]
@@ -229,6 +229,55 @@ class FileTests(TestCase):
         for population in moves.MARKET:
             self.assertTrue(section[population]['outcome_digest_moved'], population)
 
+    def test_the_state_stage_moves_no_untaxed_plan_and_names_every_flip(self) -> None:
+        """S3: nothing moves in Texas or Florida; each cent flip, zero crossing and moved request is named.
+
+        No status, first shortfall age, failing trial, outcome digest or selection moves; the
+        funding requests that moved, moved by less than half a cent, and each is named.
+        """
+        section = moves.summary()['stages']['S3']
+        expected = {  # moved, plans with a move, cent flips, zero to nonzero, nonzero to zero, requests moved by dust
+            'households': (1186, 19, 7, 0, 0, 20), 'older_plans': (206, 3, 0, 0, 0, 0),
+            'price_paths': (4943, 21, 12, 22, 27, 149), 'stress_codes': (0, 0, 0, 0, 0, 0),
+            moves.ENDINGS: (0, 0, 0, 0, 0, 0)}
+        for population, counts in section.items():
+            if not isinstance(counts, dict) or 'moved' not in counts:
+                continue
+            with self.subTest(population=population):
+                self.assertEqual((counts['moved_without_state_tax']['count'], counts['statuses_moved'],
+                                  counts['first_shortfall_ages_moved'], counts['other_values_moved'],
+                                  counts['selection_flips']['count'], counts['dollar_flips']['count'],
+                                  counts['sign_changes']['count'], counts['moves_of_half_a_cent_or_more']),
+                                 (0, 0, 0, [], 0, 0, 0, 0))
+                self.assertEqual((counts['moved'], counts['plans_with_a_move'], counts['cent_flips']['count'],
+                                  counts['zero_to_nonzero']['count'], counts['nonzero_to_zero']['count'],
+                                  counts['requests_moved_by_less_than_half_a_cent']['count']), expected[population])
+                self.assertFalse(set(counts['moved_by_plan']) & set(moves.untaxed_plans()))
+                self.assertFalse(counts.get('outcome_digest_moved', False))
+                self.assertEqual(counts['values_by_plan'], {})
+        self.assertEqual(section['households']['cent_flips']['each'][0],
+                         'or-joint funding[0].state_income[1]: 1049.125 -> 1049.1249999999998')
+        self.assertEqual(section[moves.ENDINGS]['failing_trials_changed'], {'now_failing': [], 'no_longer_failing': []})
+        self.assertEqual(section[moves.ENDINGS]['before']['outcomes_sha256'], section[moves.ENDINGS]['after']['outcomes_sha256'])
+        self.assertEqual(len(moves.untaxed_plans()), 31)
+
+    def test_a_move_in_an_untaxed_plan_or_a_moved_request_is_named(self) -> None:
+        """A planted move in a Texas plan refuses S3; a request moved by a cent is a selection flip, by less is noise."""
+        name = moves.untaxed_plans()[0]
+        old = moves.at_stage('households', name, 'S3')
+        place = next(place for place, value in moves.flat(old) if baseline.is_hex(value) and float.fromhex(value) > 1)
+        counts = moves.counts_for('S3')
+        moves.compare(name, old, moves.shifted(old, {place: 1}), counts)
+        self.assertEqual((counts.defects(), counts.moved_without_state_tax[0].split(':')[0]), (1, f'{name} {place}'))
+        taxed = 'or-joint'
+        old = moves.at_stage('households', taxed, 'S3')
+        draw = float.fromhex(old['funding'][3]['requested_draw'])
+        for size, kind in ((0.01, 'selection_flips'), (1e-9, 'requests_moved_by_less_than_half_a_cent')):
+            new = moves.placed(old, {'funding[3].requested_draw': (draw + size).hex()})
+            counts = moves.counts_for('S3')
+            moves.compare(taxed, old, new, counts)
+            self.assertEqual((counts.defects(), len(getattr(counts, kind))), (0, 1), kind)
+
     def test_a_move_before_the_first_sale_or_an_earlier_shortfall_refuses_the_rule_stage(self) -> None:
         """A planted move in a year before the first sale with a yield, or an earlier first shortfall, is a defect of S2."""
         def first_of(name: str) -> int | None:
@@ -256,11 +305,12 @@ class FileTests(TestCase):
     def test_a_stage_file_is_never_written_over(self) -> None:
         """Measuring an earlier stage, or a stage whose file exists, is refused before the engine runs or a file opens."""
         before = {path.name: moves.file_digest(path) for path in moves.FOLDER.iterdir()}
-        for stage, said in zip(moves.STAGES, (*(['Only the last stage'] * (len(moves.STAGES) - 1)), 'exists')):
+        for stage, said in zip(moves.STAGES, (*(['Only the last stage'] * (len(moves.STAGES) - 1)), 'exists'), strict=True):
             with self.subTest(stage=stage), self.assertRaises(SystemExit) as refused:
                 moves.write(stage)
             self.assertIn(said, str(refused.exception.code))
-        for stage, said in zip(moves.STAGES, ('exists', 'exists', 'Only a stage before', 'Only a stage before')):
+        for stage, said in zip(moves.STAGES, ('exists', 'exists', *(['Only a stage before'] * (len(moves.STAGES) - 2))),
+                               strict=True):
             if said == 'exists':
                 # Never let this test measure: a missing market file fails here instead.
                 self.assertTrue(moves.market_path(stage).exists(), stage)
@@ -420,9 +470,10 @@ class EngineTests(TestCase):
                 SEEN['endings'] += len(later)
                 extra = ('moved_by_plan', 'failing_trials', 'failing_trials_changed', 'sale_prefix', 'values_by_plan')
                 counted = {name: found for name, found in section[moves.ENDINGS].items() if name not in extra}
-                found = moves.endings_counted(earlier, later, stage in moves.RULE_STAGES)
-                if stage in moves.RULE_STAGES:
+                found = moves.endings_counted(earlier, later, stage in moves.RULE_STAGES, stage)
+                if stage in moves.VALUE_STAGES:
                     found = moves.strip_named({moves.ENDINGS: found})[moves.ENDINGS]
+                if stage in moves.RULE_STAGES:
                     for name in ('plans_with_a_yielding_sale', 'years_before_the_first_sale'):
                         del found[name]
                 self.assertEqual(json.loads(json.dumps(found)), counted)
@@ -453,7 +504,7 @@ class EngineTests(TestCase):
                     expected = dict(section[population])
                     if not everything and population == moves.ENDINGS and stage in moves.RULE_STAGES:
                         del expected['sale_prefix']
-                    if stage in moves.RULE_STAGES:
+                    if stage in moves.VALUE_STAGES:
                         measured = moves.strip_named({population: measured})[population]
                         self.assertEqual(shifts.pop('values'), moves.stage_values(stage)[population])
                     self.assertEqual(json.loads(json.dumps(measured)), expected)
@@ -463,10 +514,13 @@ class EngineTests(TestCase):
             for population in ('stress_codes', moves.ENDINGS):
                 old, _ = moves.market_at(moves.previous(stage), population, baseline.EXAMPLE)
                 new, _ = moves.market_at(stage, population, baseline.EXAMPLE)
-                self.assertNotEqual(old, new)
+                if stage in moves.STATE_STAGES:  # The Example is a Texas plan: one state form moves none of it.
+                    self.assertEqual(old, new)
+                else:
+                    self.assertNotEqual(old, new)
                 self.assertEqual(moves.moved_figures(old, {}), old)
                 values = moves.stage_values(stage).get(population, {}).get(baseline.EXAMPLE)
-                self.assertEqual(moves.moved_figures(old, file[population][baseline.EXAMPLE], values), new, population)
+                self.assertEqual(moves.moved_figures(old, file[population].get(baseline.EXAMPLE, {}), values), new, population)
                 SEEN['market_numbers'] += sum(baseline.is_hex(value) for value in new.values())
 
 

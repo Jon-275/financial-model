@@ -39,6 +39,7 @@ from unittest.mock import patch
 
 import python_baseline
 import python_baseline_model
+import state_plain
 from risk_engine import annual, quote_local, schedule
 from risk_engine.allocation import allocation_facts, plain_draws
 from risk_engine.california_exemption import CaliforniaExemptionPolicy
@@ -64,11 +65,16 @@ Year = tuple[str, YearTax, TaxInputs, FundingInputs]
 ZERO = {name: 0.0 for name in ('federal_agi', 'taxable_ss', 'traditional_draw', 'conversion', 'realized_gain',
                                'federal_capital', 'eligible_federal_tax')}
 # The jump references of docs/decisions/engine-architecture.md, each with words its line must hold.
-CITED = {('state_quote.py', 238): 'floor(request.federal_agi + 0.5)', ('state_quote.py', 239): 'ceil(excess',
+CITED = {('state_plain.py', 59): 'floor(request.federal_agi + 0.5)', ('state_plain.py', 60): 'ceil(excess',
          ('california_exemption.py', 70): 'def credit', ('california_exemption.py', 90): '.50',
          ('missouri_shared_quote.py', 70): 'bisect_left(_BOUNDS', ('missouri_tax.py', 123): '_primary_income_percent(agi)',
          ('missouri_tax.py', 147): 'bisect_left(_FEDERAL_DEDUCTION_BOUNDS',
          ('oregon_shared_quote.py', 89): 'CAP_TIERS', ('oregon_shared_quote.py', 96): 'EXEMPTION_LIMIT'}
+
+
+def cited_file(name: str) -> Path:
+    """Return a cited file: the test-side oracle ``state_plain.py``, or an engine module."""
+    return ROOT / 'tests' / name if name == 'state_plain.py' else ENGINE / name
 
 
 def primitives_built() -> bool:
@@ -125,7 +131,7 @@ def plain_result(tax: YearTax, income: TaxInputs, measures: Mapping[str, float])
         income.federal_taxable_kansas_exempt_retirement, income.federal_taxable_us_obligation_interest * share,
         income.federal_exempt_non_kansas_municipal_interest, income.federal_excluded_kpers_contributions,
     ) if isinstance(income, KansasTaxInputs) else None
-    return tax.state.price(StateQuoteRequest(
+    return state_plain.price(tax.state, StateQuoteRequest(
         ordinary_before_ss=income.ordinary_income + m['traditional_draw'] + m['conversion'] + interest,
         hsa_contribution=income.hsa_contribution, qualified_dividends=dividends,
         realized_gain=m['realized_gain'], loss_limit=tax.loss_limit, federal_agi=m['federal_agi'],
@@ -137,10 +143,15 @@ def plain_result(tax: YearTax, income: TaxInputs, measures: Mapping[str, float])
 
 
 def at_draw(tax: YearTax, income: TaxInputs, cash: FundingInputs, draw: float, convert: bool) -> tuple[dict[str, float], float]:
-    """Return the plain measures at one draw and the existing state tax there, from the full tax quote."""
+    """Return the plain measures at one draw and the plain state classes' tax there, from the full tax quote.
+
+    The full quote runs with the plain state classes put back (``state_plain.undone``): since
+    stage S3 the engine itself pays the schedule value.
+    """
     taxable, traditional, _, conversion = plain_draws(allocation_facts(cash), draw, convert)
     gain = taxable * (1.0 - cash.basis_ratio)
-    result = tax.evaluate(income, traditional, conversion, gain)
+    with state_plain.undone():
+        result = tax.evaluate(income, traditional, conversion, gain)
     credit = tax.premium_credit(result.aca_magi, *income.household.marketplace) if income.household is not None else 0.0
     return {'federal_agi': result.agi, 'taxable_ss': result.taxable_ss, 'traditional_draw': traditional,
             'conversion': conversion, 'realized_gain': gain, 'federal_capital': result.federal_capital_income,
@@ -363,18 +374,28 @@ class MissouriShareTieTests(TestCase):
         self.assertEqual((owner_percent(0.0, 0.0), owner_percent(-5.0, 100.0), owner_percent(150.0, 100.0)), (0, 0, 100))
 
     def test_the_tax_at_a_tie_is_the_tax_one_cent_above_it(self) -> None:
-        """Missouri joint, draw-only owner: at an exact tie the primary owner takes the higher percent."""
+        """Missouri joint, draw-only owner: the schedule reads the owners as the return does.
+
+        7,109.19 of 43,086 is an exact half-percent tie on the owners' decimal text, so the
+        primary owner takes the higher percent: the tax there is the tax one cent above. At
+        79,237.34 of 80,444 the spouse's amount is 80,444 - 79,237.34 as a double, whose text is
+        not 1,206.66, so there is no tie. At both, and a cent either side, the schedule prices
+        the plain class's percent.
+        """
         _, tax, income, _ = first_year('mo-joint')
         household = cast(SharedHousehold, income.household)
         draw_only = replace(income, investment_interest=0.0, qualified_dividends=0.0, household=replace(
             household, wages=0.0, primary_wages=0.0, deferral=0.0, hsa_contribution=0.0, other_income=0.0,
             account_owner=1))
         for primary, agi in ((7_109.19, 43_086.0), (79_237.34, 80_444.0)):
+            points = [{**ZERO, 'federal_agi': agi, 'traditional_draw': primary + step} for step in (0.0, 0.01, -0.01)]
             with self.subTest(primary=primary):
-                at, above, below = (state_value(tax, draw_only, {**ZERO, 'federal_agi': agi, 'traditional_draw': primary + step})
-                                    for step in (0.0, 0.01, -0.01))
-                self.assertEqual(at, above)
-                self.assertNotEqual(at, below)
+                at, above, below = (state_value(tax, draw_only, point) for point in points)
+                for point, found in zip(points, (at, above, below), strict=True):
+                    self.assertAlmostEqual(found, engine(tax, draw_only, point), delta=1e-6)
+                if primary == 7_109.19:
+                    self.assertEqual(at, above)
+                    self.assertNotEqual(at, below)
 
 
 class RuleTableTests(TestCase):
@@ -402,7 +423,7 @@ class RuleTableTests(TestCase):
         for rule in STATE_RULES:
             for reference in RULE_SOURCES[rule.name].split('; '):
                 file, _, lines = reference.partition(':')
-                source = (ENGINE / file).read_text(encoding='utf-8').splitlines()
+                source = cited_file(file).read_text(encoding='utf-8').splitlines()
                 first, _, last = lines.partition('-')
                 self.assertLessEqual(int(last or first), len(source), reference)
                 if rule.kind == 'J':
@@ -410,7 +431,7 @@ class RuleTableTests(TestCase):
                     cited.update((file, int(number)) for number in (first, last) if number)
         self.assertEqual(cited, set(CITED))
         for (file, number), words in CITED.items():
-            self.assertIn(words, (ENGINE / file).read_text(encoding='utf-8').splitlines()[number - 1], f'{file}:{number}')
+            self.assertIn(words, cited_file(file).read_text(encoding='utf-8').splitlines()[number - 1], f'{file}:{number}')
 
     def test_every_schedule_is_in_the_table_and_jumps_only_where_declared(self) -> None:
         """Over every recorded year and the constructed quotes; knots of a jump rule that do not jump are named."""

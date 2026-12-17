@@ -747,7 +747,7 @@ S8 found these jumps on the real Python quote. The files are in `tools/risk_engi
 | --- | --- | --- | --- |
 | Federal | Marketplace eligibility cliffs at 100% and 400% of the poverty line | `tax.py:193` | The jump at 100% is upward. |
 | Federal | First Marketplace contribution band | `tax.py:196` | The other bands are continuous only if the table's rates meet at each band edge. That depends on the table data, so the left-limit check must stay. |
-| California | Exemption-credit steps | `state_quote.py:238-239` for the forecast credit, `california_exemption.py:70-90` for the dated credit | AGI is rounded half up to a dollar first. Step `k` therefore starts at the threshold plus `k` times the interval plus 0.50 dollars. The value at that amount belongs to the higher step. The steps are not at round multiples of 2,500. The spike reached this rule through a hand-written hook and logged it at the state call, `tax.py:349`. |
+| California | Exemption-credit steps | `state_plain.py:59-60` for the forecast credit (the plain state arithmetic, a test-side oracle since stage S3), `california_exemption.py:70-90` for the dated credit | AGI is rounded half up to a dollar first. Step `k` therefore starts at the threshold plus `k` times the interval plus 0.50 dollars. The value at that amount belongs to the higher step. The steps are not at round multiples of 2,500. The spike reached this rule through a hand-written hook and logged it at the state call, `tax.py:349`. |
 | Missouri | Chart tax, rounded at each bracket floor | `missouri_shared_quote.py:70` | Jumps go both ways: −0.43 to +0.87 dollars in the S8 base years. |
 | Missouri | Whole-percent owner share on a combined return | `missouri_tax.py:123` | 749 jumps in walked years, of −0.47 to −15.98 dollars in the base years. |
 | Missouri | Federal-tax deduction tiers | `missouri_tax.py:147` | 69 jumps in walked years. |
@@ -906,6 +906,55 @@ Measured against stage S1c and printed by
   comes earlier. The writer refuses either.
 
 `tests/golden/python_s2/` records the engine after stage S2.
+
+### S3: one state form
+
+From stage S3 the engine prices every state through the state schedules
+(`tools/risk_engine/state_schedules.py`, `price_state`): the quote and the posted year read the
+same composition, so a quote equals its posting bit for bit. The plain state arithmetic is kept
+only as a test-side oracle, `tests/state_plain.py`; `tests/test_risk_state_gap.py` proves that
+nothing under `tools/` imports it, that the state classes hold facts and no `price`, and that
+stage S2 is the engine with the oracle put back.
+
+States and invariants:
+
+- **U1.** At every priced request the schedule's tax equals the same request priced with and
+  without its detail, and equals `state_value` (the chart read alone), by hex.
+- **U2.** At every priced request `|plain - schedule|` is at most 4 units in the last place of
+  the year's largest request operand (federal AGI, taxable Social Security, the traditional
+  draw, conversion, realized gain, federal capital income, and federal tax net of the premium
+  credit). A request above it stops the build (`tests/state_gap.py`).
+- The schedules compose in the plain classes' order. Retained interest and dividends are the
+  share kept times the amount, not the amount less the part sold; that change (owner ruling of
+  2026-12-16) halved the worst gap.
+- The Missouri owner share reads the owners' amounts as the return does (shortest decimal
+  text, half up), so a half-percent tie takes the higher percent in both forms.
+- Owned brokerage with a state tax and the Missouri at-par quote stay outside the schedules,
+  as before.
+
+Measured gap, printed by `python tests/state_gap.py`: before the change the worst share of
+the bound was 0.078 (2.33e-10 dollars at ca-joint 2065). After it, 342,076 priced requests
+on the households, older plans, price paths and stress codes hold U1 and U2, worst share
+0.0625, 0 over the bound. The 1,822,225 release-ending requests run in the all-stages
+recount (`RISK_ALL_STAGES=1`).
+
+Movement against S2, printed by `python tests/precision_moves.py`:
+
+| Population | Amounts moved | Plans | Largest | Cent flips | Dollar flips |
+|---|---|---|---|---|---|
+| Base plans (52) | 1,186 of 300,219 | 19 | 2.3e-10 | 7 | 0 |
+| Older plans (3) | 206 of 3,571 | 3 | 9.3e-10 | 0 | 0 |
+| Price paths (312) | 4,943 of 1,261,296 | 21 | 2.3e-09 | 12 | 0 |
+| Release endings (2,000) | 0 | 0 | 0 | 0 | 0 |
+| Stress codes (33) | 0 | 0 | 0 | 0 | 0 |
+
+Every cent flip is or-joint's 2027 state tax, 1,049.125 moving to 1,049.1249999999998. No
+status, first shortfall age, failing trial, outcome digest or selection flips. 20 base-plan
+and 149 price-path funding requests move by less than half a cent; each is named. No amount
+moves in the 31 plans with no state income tax (Texas, Florida).
+
+Not proven: a bound on how a U2 gap propagates through later years (U3). U2 is measured on
+the request's operands, not on capacity, cash income or required spending.
 
 ## VBA port rules
 

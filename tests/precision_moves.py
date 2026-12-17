@@ -12,9 +12,12 @@ Stages of the engine's arithmetic, each measured against the one before:
 - S2: the brokerage income rule (H2). A year taxes the interest and dividends of what a sale
   leaves invested, not of the whole opening value. This is a declared rule change, not a
   precision stage: see "Stage S2" below.
+- S3: one state form. The engine pays state income tax from the schedules
+  (``state_schedules.price_state``), not from the plain state classes, which survive as the
+  test-side oracle ``state_plain``. See "Stage S3" below.
 
 ``golden/precision_moves/`` holds one file a stage (``S1a.json.gz``, ``S1b.json.gz``,
-``S1c.json.gz``, ``S2.json.gz``), a market file for each stage before ``FILED_FROM`` (``S1a.market.json.gz``,
+``S1c.json.gz``, ``S2.json.gz``, ``S3.json.gz``), a market file for each stage before ``FILED_FROM`` (``S1a.market.json.gz``,
 ``S1b.market.json.gz``) and the summary ``MOVES.json``. A stage file names every moved number of every base plan: for each
 household of ``python_baseline`` and each plan of ``older_layout_baseline``, the place of
 the number in the plan's ledger or funding results and how far it moved, as a whole count of
@@ -79,9 +82,22 @@ total nominal tax is named lower, same or higher, counting a move of half a cent
 less, is float dust, counted and named apart with no cause. Each household whose tax rose
 carries its explained cause in ``CAUSES``, held by a test.
 
+Stage S3. The schedules and the plain state classes agree within four units in the last place
+of the request's largest operand (``state_gap``), but a half-cent tie, a funding search that
+lands one cent apart or a shortfall at the edge can still move. So S3, like S2, is held to no
+bound on a recorded number, and its file sets each moved value that is not a number
+(``values``). Every move is counted and named: each displayed cent and dollar flip, zero
+crossing and sign change, each status and first shortfall age with both values, each failing
+trial that starts or stops failing, each outcome digest, and each selection flip (a funding
+request that moved by half a cent or more: a base plan's ``requested_draw``, a price path's
+taxable, traditional or Roth withdrawal) with its size; a request that moved by less is the
+search's noise, named apart (``StateCounts``). What refuses the stage
+(``StateCounts.defects``): any move at all in a plan whose state has no income tax (Texas,
+Florida), whose state tax is zero at both stages.
+
 Write a stage once, from the engine in this checkout, with no LibreOffice:
 
-    PYTHONPATH=tools:tests python tests/precision_moves.py --write S2
+    PYTHONPATH=tools:tests python tests/precision_moves.py --write S3
     PYTHONPATH=tools:tests python tests/precision_moves.py --write-market S1a
 
 A stage file or market file that exists is never overwritten.
@@ -113,6 +129,7 @@ import older_layout_baseline as older
 import python_baseline as baseline
 import python_baseline_model
 import saved_ledger
+import state_plain
 import v170_precision
 from risk_engine.annual import PathResult, first_yielding_sale
 from risk_engine.facts import assumptions
@@ -126,9 +143,18 @@ from risk_engine.native_annual import NativeAnnualModel
 FOLDER = Path(__file__).resolve().parent / 'golden' / 'precision_moves'
 SUMMARY = FOLDER / 'MOVES.json'
 SCHEMA = 1
-STAGES = ('S1a', 'S1b', 'S1c', 'S2')
+STAGES = ('S1a', 'S1b', 'S1c', 'S2', 'S3')
 # Stages that change a rule rather than the precision of a number: they may move outcomes, each one named.
 RULE_STAGES = ('S2',)
+# Stages that change which arithmetic prices state tax: they may move outcomes, each one named.
+STATE_STAGES = ('S3',)
+# Stages whose file sets values that are not moved numbers (statuses, ages, added places).
+VALUE_STAGES = RULE_STAGES + STATE_STAGES
+# The jurisdictions with no state income tax: no plan of theirs may move at stage S3.
+UNTAXED = ('FL', 'TX')
+# The selection a price path's year makes: its taxable, traditional and Roth withdrawals.
+PATH_SELECTION = re.compile(r':Projection:(V|W|Y)$')
+BASE_SELECTION = re.compile(r'^funding\[\d+\]\.requested_draw$')
 RECORDED = ('households', 'older_plans')
 ENDINGS = 'release_endings'
 MARKET = (ENDINGS, 'price_paths', 'stress_codes')
@@ -149,6 +175,8 @@ DOLLAR = 1.0
 NAMED = ('cent_flips', 'dollar_flips', 'zero_to_nonzero', 'nonzero_to_zero', 'sign_changes')
 # The defects of a rule stage, each stored with its count and every place named.
 RULE_NAMED = ('moved_before_first_sale', 'earlier_shortfalls')
+# What a state stage names beside the flips: each moved funding request, and each defect.
+STATE_NAMED = ('selection_flips', 'requests_moved_by_less_than_half_a_cent', 'moved_without_state_tax')
 YEAR = re.compile(r'^(?:ledger\.years|funding)\[(\d+)\]')
 WHAT = {
     'S1a': 'The saved rounding of v1.7.0 is removed: every fact is computed at full precision.',
@@ -157,6 +185,8 @@ WHAT = {
             'reads the price factor its ledger runs on, made by the same compound rule.'),
     'S2': ('The brokerage income rule (H2): a year taxes the interest and dividends of what a sale leaves invested, '
            'and the basis grows by exactly that income.'),
+    'S3': ('One state form: every pricing path pays state income tax from the schedules (state_schedules.price_state); '
+           'the plain state classes are a test-side oracle.'),
 }
 # Each household whose plan tax rose at stage S2, and why, read from its years (``brokerage_movement``).
 CAUSES = {
@@ -187,8 +217,11 @@ def _before_h2(stage: Stage) -> Stage:
     return run
 
 
-ENGINE: dict[str, Stage] = {'S0': v170_precision.reapplied, 'S1a': _before_h2(v170_precision.one_rule_undone),
-                            'S1b': _before_h2(v170_precision.old_route), 'S1c': h2_undone.undone, 'S2': nullcontext}
+# h2_undone.undone is the whole engine of stage S1c: it puts back the plain state arithmetic too.
+ENGINE: dict[str, Stage] = {'S0': v170_precision.reapplied,
+                            'S1a': _before_h2(v170_precision.one_rule_undone),
+                            'S1b': _before_h2(v170_precision.old_route),
+                            'S1c': h2_undone.undone, 'S2': state_plain.undone, 'S3': nullcontext}
 
 
 def ordinal(value: float) -> int:
@@ -293,7 +326,7 @@ class Counts:
             found[name] = repr(value) if isinstance(value, float) else value
         for name in NAMED:
             found[name] = {'count': len(getattr(self, name)), 'each': getattr(self, name)}
-        for name in RULE_NAMED:
+        for name in RULE_NAMED + STATE_NAMED:
             if hasattr(self, name):
                 found[name] = {'count': len(getattr(self, name)), 'each': getattr(self, name)}
         return found
@@ -359,6 +392,52 @@ class RuleCounts(Counts):
             self.fields_added.sort()
 
 
+@dataclass
+class StateCounts(Counts):
+    """What one population moved in a state stage: the precision counts, each selection flip, and the defects.
+
+    No move is held to a bound. ``selection_flips`` names each funding request that moved by
+    half a cent or more, with its size, and ``requests_moved_by_less_than_half_a_cent`` each
+    that moved by less (search noise, not a new selection); ``moved_without_state_tax`` names each move of a plan in ``untaxed`` (a state with no
+    income tax), which refuses the stage. Statuses, first shortfall ages and other values are
+    counted and named as ``Counts`` names them, and are not defects here.
+    """
+
+    untaxed: tuple[str, ...] = ()
+    selection_flips: list[str] = field(default_factory=list)
+    requests_moved_by_less_than_half_a_cent: list[str] = field(default_factory=list)
+    moved_without_state_tax: list[str] = field(default_factory=list)
+
+    def stored(self) -> dict[str, Any]:
+        """Return the counts as ``Counts`` stores them, without the plans that frame them."""
+        found = super().stored()
+        del found['untaxed']
+        return found
+
+    def defects(self) -> int:
+        """Count what a state stage may not move: anything in a plan whose state has no income tax."""
+        return len(self.moved_without_state_tax)
+
+    def seen(self, name: str, place: str, was: Any, now: Any, selection: bool) -> None:
+        """Name a moved place: a defect in an untaxed plan, and a selection flip with its size."""
+        if name in self.untaxed:
+            self.moved_without_state_tax.append(f'{name} {place}: {was!r} -> {now!r}')
+        if selection and baseline.is_hex(was) and baseline.is_hex(now):
+            a, b = float.fromhex(was), float.fromhex(now)
+            flips = self.selection_flips if abs(b - a) >= HALF_CENT else self.requests_moved_by_less_than_half_a_cent
+            flips.append(f'{name} {place}: {a!r} -> {b!r} ({b - a:+.3g})')
+
+
+@cache
+def untaxed_plans() -> tuple[str, ...]:
+    """Name every base plan whose state has no income tax, read from its entered inputs."""
+    found = [household.name for household in baseline.households()
+             if saved_ledger.plan_inputs(baseline.read(household.name)).state_policy.jurisdiction in UNTAXED]
+    found += [name for name in older.PLANS
+              if saved_ledger.scenario(baseline.read(name, older.GOLDEN)).state_policy.jurisdiction in UNTAXED]
+    return tuple(sorted(found))
+
+
 def first_sale(years: Sequence[Mapping[str, Mapping[str, Any]]]) -> int | None:
     """Return the position of the first year with a brokerage sale and a nonzero yield, from each year's audit.
 
@@ -404,6 +483,7 @@ def compare(name: str, old: Parts, new: Parts, counts: Counts, values: dict[str,
     before, after = dict(flat(old)), dict(flat(new))
     largest = largest_to_date(old['ledger'])
     rule = isinstance(counts, RuleCounts)
+    free = rule or isinstance(counts, StateCounts)
     first = first_sale([year['audit'] for year in old['ledger']['years']]) if rule else None
     shifts: Shifts = {}
     counts.plans += 1
@@ -424,8 +504,10 @@ def compare(name: str, old: Parts, new: Parts, counts: Counts, values: dict[str,
         # A place the earlier stage did not hold is an added field, counted below, not a move.
         if isinstance(counts, RuleCounts) and was != ABSENT and (first is None or position < first):
             counts.moved_before_first_sale.append(f'{name} {place}: {was!r} -> {now!r}')
+        if isinstance(counts, StateCounts):
+            counts.seen(name, place, was, now, bool(BASE_SELECTION.match(place)))
         if not (baseline.is_hex(was) and baseline.is_hex(now)):
-            if values is not None and rule:
+            if values is not None and free:
                 values[place] = now
             if isinstance(counts, RuleCounts) and was == ABSENT:
                 counts.add(place)
@@ -437,7 +519,7 @@ def compare(name: str, old: Parts, new: Parts, counts: Counts, values: dict[str,
             counts.other_values_moved.append(f'{name} {place}: {was!r} -> {now!r}')
             continue
         a, b = float.fromhex(was), float.fromhex(now)
-        counts.move(f'{name} {place}', a, b, inf if rule else BOUND * (position + 1) * largest[position])
+        counts.move(f'{name} {place}', a, b, inf if free else BOUND * (position + 1) * largest[position])
         shifts[place] = ordinal(b) - ordinal(a)
     counts.plans_with_a_move += bool(shifts)
     return shifts
@@ -499,7 +581,7 @@ def strip_named(sections: Mapping[str, Any]) -> dict[str, Any]:
             kept[population] = counts
             continue
         kept[population] = dict(counts)
-        for name in NAMED:
+        for name in NAMED + tuple(name for name in STATE_NAMED if name in counts):
             if counts[name]['count'] > LISTED:
                 kept[population][name] = {'count': counts[name]['count'], 'each_by': 'precision_moves.py --name'}
     return kept
@@ -571,7 +653,9 @@ def previous(stage: str) -> str:
 
 
 def counts_for(stage: str) -> Counts:
-    """Return empty counts of the kind a stage is held to: a rule change or a precision stage."""
+    """Return empty counts of the kind a stage is held to: a rule change, a state stage or a precision stage."""
+    if stage in STATE_STAGES:
+        return StateCounts(untaxed=untaxed_plans())
     return RuleCounts() if stage in RULE_STAGES else Counts()
 
 
@@ -675,13 +759,18 @@ def endings_digests(found: Sequence[Ending]) -> dict[str, Any]:
             'fixed_failed': failed['fixed'], 'flexible_failed': failed['flexible']}
 
 
-def endings_counted(old: Sequence[Ending], new: Sequence[Ending], rule: bool = False) -> dict[str, Any]:
+def endings_counted(old: Sequence[Ending], new: Sequence[Ending], rule: bool = False,
+                    stage: str | None = None) -> dict[str, Any]:
     """Count what a stage moved in the 2,000 endings, and say whether any outcome moved.
 
     At a rule stage each moved first shortfall age is named with both ages, and one that came
-    earlier is named again in ``earlier_shortfalls``; no move is held to the bound.
+    earlier is named again in ``earlier_shortfalls``; no move is held to the bound. At a state
+    stage (``stage`` in ``STATE_STAGES``) each moved age is named, no move is held to the
+    bound, and any move at all is a defect when the Example's state has no income tax.
     """
-    counts = RuleCounts(plans=1) if rule else Counts(plans=1)
+    state = stage in STATE_STAGES
+    counts: Counts = (StateCounts(plans=1, untaxed=untaxed_plans()) if state
+                      else RuleCounts(plans=1) if rule else Counts(plans=1))
     failing = 0
     for was, now in zip(old, new, strict=True):
         place = f'{was.policy}:{was.trial}'
@@ -691,13 +780,18 @@ def endings_counted(old: Sequence[Ending], new: Sequence[Ending], rule: bool = F
         if was.first_shortfall_age != now.first_shortfall_age:
             counts.first_shortfall_ages_moved += 1
             failing += (was.first_shortfall_age is None) != (now.first_shortfall_age is None)
-            if isinstance(counts, RuleCounts):
+            if isinstance(counts, (RuleCounts, StateCounts)):
                 named = f'{place}.first_shortfall_age: {was.first_shortfall_age!r} -> {now.first_shortfall_age!r}'
                 counts.other_values_moved.append(named)
-                if earlier(was.first_shortfall_age, now.first_shortfall_age):
+                if isinstance(counts, RuleCounts) and earlier(was.first_shortfall_age, now.first_shortfall_age):
                     counts.earlier_shortfalls.append(named)
+            if isinstance(counts, StateCounts):
+                counts.seen(baseline.EXAMPLE, f'{place}.first_shortfall_age', was.first_shortfall_age,
+                            now.first_shortfall_age, False)
         if was.real_end.hex() != now.real_end.hex():
-            counts.move(place, was.real_end, now.real_end, inf if rule else BOUND * was.years * was.largest)
+            if isinstance(counts, StateCounts):
+                counts.seen(baseline.EXAMPLE, f'{place}.end', was.real_end.hex(), now.real_end.hex(), False)
+            counts.move(place, was.real_end, now.real_end, inf if rule or state else BOUND * was.years * was.largest)
     counts.plans_with_a_move = int(counts.moved > 0)
     before, after = endings_digests(old), endings_digests(new)
     return {'machine': baseline.machine(), **counts.stored(), 'failing_trials_moved': failing,
@@ -849,6 +943,7 @@ def market_compare(name: str, old: Figures, new: Figures, bounds: Bounds, counts
     """
     shifts: Shifts = {}
     rule = isinstance(counts, RuleCounts)
+    free = rule or isinstance(counts, StateCounts)
     firsts = path_first_sales(old) if rule else {}
     counts.plans += 1
     if isinstance(counts, RuleCounts):
@@ -867,18 +962,20 @@ def market_compare(name: str, old: Figures, new: Figures, bounds: Bounds, counts
                 counts.moved_before_first_sale.append(f'{name} {place}: {was!r} -> {now!r}')
             if place.endswith('.first_shortfall_age') and earlier(was, now):
                 counts.earlier_shortfalls.append(f'{name} {place}: {was!r} -> {now!r}')
+        if isinstance(counts, StateCounts) and not place.endswith('.path_sha256'):
+            counts.seen(name, place, was, now, bool(PATH_SELECTION.search(place)))
         if not (baseline.is_hex(was) and baseline.is_hex(now)):
             if place.endswith('.path_sha256') and was != ABSENT and now != ABSENT:
                 returns_moved.append(f'{name} {place}: {was} -> {now}')
                 continue
-            if values is not None and rule:
+            if values is not None and free:
                 values[place] = now
             if place.endswith('.first_shortfall_age'):
                 counts.first_shortfall_ages_moved += 1
             counts.other_values_moved.append(f'{name} {place}: {was!r} -> {now!r}')
             continue
         a, b = float.fromhex(was), float.fromhex(now)
-        counts.move(f'{name} {place}', a, b, inf if rule else bounds[place])
+        counts.move(f'{name} {place}', a, b, inf if free else bounds[place])
         shifts[place] = ordinal(b) - ordinal(a)
     counts.plans_with_a_move += bool(shifts)
     return shifts
@@ -1005,7 +1102,7 @@ def market_measured(stage: str, population: str, prefix: bool = True) -> tuple[d
         values: dict[str, Any] = {}
         shifts = market_compare(baseline.EXAMPLE, old, new, bounds, counts_for(stage), [], values)
         moves = {baseline.EXAMPLE: shifts} if shifts else {}
-        found = {**endings_counted(earlier_endings, later, rule),
+        found = {**endings_counted(earlier_endings, later, rule, stage),
                  'moved_by_plan': {name: len(found) for name, found in moves.items()},
                  'failing_trials': {'before': failing_trials(earlier_endings), 'after': failing_trials(later)}}
         if rule:
@@ -1014,6 +1111,9 @@ def market_measured(stage: str, population: str, prefix: bool = True) -> tuple[d
             found['failing_trials_changed'] = failing_changed(earlier_endings, later)
             if prefix:
                 found['sale_prefix'] = sale_prefix(stage, population)
+        if stage in VALUE_STAGES:
+            if not rule:
+                found['failing_trials_changed'] = failing_changed(earlier_endings, later)
             found['values_by_plan'] = {baseline.EXAMPLE: len(values)} if values else {}
             moves = {**moves, 'values': {baseline.EXAMPLE: values} if values else {}}
         return found, moves
@@ -1033,12 +1133,14 @@ def market_measured(stage: str, population: str, prefix: bool = True) -> tuple[d
              'moved_by_plan': {name: len(shifts) for name, shifts in moves.items()},
              'outcomes_before_sha256': outcomes_digest(before), 'outcomes_after_sha256': outcomes_digest(after)}
     found['outcome_digest_moved'] = found['outcomes_before_sha256'] != found['outcomes_after_sha256']
-    if rule:
+    if stage in VALUE_STAGES:
         found['values_by_plan'] = {name: len(values) for name, values in set_values.items()}
+    if rule:
         if population == 'stress_codes':
             for name in ('plans_with_a_yielding_sale', 'years_before_the_first_sale'):
                 del found[name]
             found['sale_prefix'] = sale_prefix(stage, population)
+    if stage in VALUE_STAGES:
         moves = {**moves, 'values': set_values}
     if population == 'price_paths':
         found['path_returns_moved'] = {'count': len(returns_moved), 'each': returns_moved}
@@ -1071,10 +1173,11 @@ def section(stage: str, full: bool = False) -> dict[str, Any]:
         counts, moves = counted(stage, population)
         values = stage_values(stage).get(population, {})
         found[population] = {**counts.stored(), 'moved_by_plan': {name: len(shifts) for name, shifts in moves.items()}}
+        if stage in VALUE_STAGES:
+            found[population]['values_by_plan'] = {name: len(set_) for name, set_ in values.items()}
         if stage in RULE_STAGES:
-            found[population].update({'values_by_plan': {name: len(set_) for name, set_ in values.items()},
-                                      'plan_tax': plan_tax(stage, population)})
-    return strip_named(found) if stage in RULE_STAGES and not full else found
+            found[population]['plan_tax'] = plan_tax(stage, population)
+    return strip_named(found) if stage in VALUE_STAGES and not full else found
 
 
 def market_defects(counts: Mapping[str, Any]) -> list[str]:
@@ -1086,6 +1189,8 @@ def market_defects(counts: Mapping[str, Any]) -> list[str]:
     if 'moved_before_first_sale' in counts:
         prefix = counts.get('sale_prefix', {}).get('moved_before_first_sale', {'each': []})['each']
         return [*counts['moved_before_first_sale']['each'][:3], *prefix[:3], *counts['earlier_shortfalls']['each'][:3]]
+    if 'moved_without_state_tax' in counts:
+        return counts['moved_without_state_tax'].get('each', [f'{counts["moved_without_state_tax"]["count"]} moves'])[:3]
     found = [f'{name} {counts[name]}' for name in ('statuses_moved', 'first_shortfall_ages_moved',
                                                     'moves_outside_the_bound', 'failing_trials_moved')
              if counts.get(name)]
@@ -1117,7 +1222,8 @@ def write(stage: str) -> None:
                 raise SystemExit(f'{stage} moves what it may not, or moves outside the bound: '
                                  f'{counts.other_values_moved[:3]} {counts.worst_share_of_the_bound_at} '
                                  f'{getattr(counts, "moved_before_first_sale", [])[:3]} '
-                                 f'{getattr(counts, "earlier_shortfalls", [])[:3]}')
+                                 f'{getattr(counts, "earlier_shortfalls", [])[:3]} '
+                                 f'{getattr(counts, "moved_without_state_tax", [])[:3]}')
             if shifts:
                 moves[population][name] = shifts
             if values:
@@ -1130,7 +1236,7 @@ def write(stage: str) -> None:
         refused = market_defects(market[population])
         if refused:
             raise SystemExit(f'{stage} moves in {population} what it may not: {refused}')
-    if stage in RULE_STAGES:
+    if stage in VALUE_STAGES:
         moves['values'] = set_values
     FOLDER.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(moves, sort_keys=True, separators=(',', ':')).encode()
@@ -1139,7 +1245,7 @@ def write(stage: str) -> None:
     forget_runs()
     found = section(stage)
     found.update(market or {ENDINGS: endings_counted(endings_at(previous(stage)), endings_at(stage))})
-    if stage in RULE_STAGES:
+    if stage in VALUE_STAGES:
         found = strip_named(found)
     stored = summary() if SUMMARY.exists() else {'schema': SCHEMA, 'bound': repr(BOUND), 'stages': {}}
     stored['stages'][stage] = found
@@ -1217,6 +1323,8 @@ def main() -> None:
                       f'their last digits (input digests, each named)')
             if stage in RULE_STAGES:
                 print(rule_line(stage, population, counts))
+            if stage in STATE_STAGES:
+                print(state_line(stage, population, counts))
 
 
 def named(stage: str) -> dict[str, Any]:
@@ -1224,6 +1332,27 @@ def named(stage: str) -> dict[str, Any]:
     found = {population: counts for population, counts in section(stage, full=True).items() if population in RECORDED}
     sections, _ = measured_market(stage)
     return {**found, **sections}
+
+
+def state_line(stage: str, population: str, counts: Mapping[str, Any]) -> str:
+    """Write what a state stage moved in one population: each status, age, failing trial, selection flip and digest."""
+    flips = counts['selection_flips']
+    parts = [f'{stage} {population}: statuses moved {counts["statuses_moved"]}, first shortfall ages moved '
+             f'{counts["first_shortfall_ages_moved"]}, selection flips {flips["count"]}, funding requests moved by '
+             f'less than half a cent {counts["requests_moved_by_less_than_half_a_cent"]["count"]}, moves in a plan '
+             f'with no state income tax {counts["moved_without_state_tax"]["count"]}']
+    parts += [f'moved: {item}' for item in counts['other_values_moved']]
+    parts += [f'selection flip: {item}' for item in flips.get('each', [])]
+    if 'failing_trials_changed' in counts:
+        changed = counts['failing_trials_changed']
+        parts.append(f'failing trials now failing {changed["now_failing"]}, no longer failing {changed["no_longer_failing"]}')
+    if 'before' in counts:
+        parts.append(f'outcome digest moved {counts["outcome_digest_moved"]}: before {counts["before"]["outcomes_sha256"]}, '
+                     f'after {counts["after"]["outcomes_sha256"]}')
+    if 'outcomes_before_sha256' in counts:
+        parts.append(f'outcome digest moved {counts["outcome_digest_moved"]}: before {counts["outcomes_before_sha256"]}, '
+                     f'after {counts["outcomes_after_sha256"]}')
+    return '\n  '.join(parts)
 
 
 def rule_line(stage: str, population: str, counts: Mapping[str, Any]) -> str:

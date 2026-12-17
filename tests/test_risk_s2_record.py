@@ -13,7 +13,8 @@ Invariants:
    33 stress codes number for number; each price path's entry from the S1c engine's audited
    amounts, which the S1c record holds by digest, with the S2 moves applied). The release
    tapes do not move.
-4. The engine in this checkout gives the record, by hex.
+4. The engine in this checkout at stage S2, with the plain state classes put back
+   (``precision_moves.ENGINE``), gives the record, by hex.
 """
 
 from __future__ import annotations
@@ -100,7 +101,7 @@ class RecordTests(TestCase):
             self.assertEqual(precision_record.digest(record.GOLDEN / name), digest, name)
         self.assertEqual(found['counts']['market'], market_record.counts(record.read_market()))
         self.assertEqual(found['counts']['households']['plans'] + found['counts']['older_plans']['plans'], 55)
-        self.assertEqual(record.STAGE, moves.STAGES[-1])
+        self.assertEqual(moves.previous('S3'), record.STAGE)
 
     def test_the_s1c_base_plans_with_the_s2_movement_are_the_record(self) -> None:
         """All 55 base plans, every number and every value, by hex; stage S1c moves none of them."""
@@ -166,12 +167,14 @@ class MarketTests(TestCase):
         self.assertEqual(SEEN['paths'], 312)
 
     def test_the_engine_is_the_record(self) -> None:
-        """The engine as it is gives every base plan and the whole market part by hex."""
-        for population in moves.RECORDED:
-            for name in moves.names(population):
-                with self.subTest(population=population, plan=name):
-                    self.assertEqual(differences(record.read(population, name), moves.computed(population, name))[:12], [])
-                    SEEN['engine_plans'] += 1
+        """The engine at stage S2 (the plain state classes put back) gives every base plan and the whole market part by hex."""
+        with moves.ENGINE[record.STAGE]():
+            for population in moves.RECORDED:
+                for name in moves.names(population):
+                    with self.subTest(population=population, plan=name):
+                        self.assertEqual(differences(record.read(population, name),
+                                                     moves.computed(population, name))[:12], [])
+                        SEEN['engine_plans'] += 1
         self.assertEqual(market_record.measured(record.STAGE), record.read_market())
 
 

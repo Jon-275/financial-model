@@ -278,6 +278,16 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   the market, as hex, under the recorder rule above (`tests/s2_record.py --write`).
   `tests/test_risk_s2_record.py` requires the `S1c` record with the `S2` movement applied to
   equal it, and holds the engine to it.
+  `S3` is one state form: every state is priced through the state schedules, and the plain
+  state arithmetic lives on only as the test-side oracle `tests/state_plain.py`
+  (`state_plain.undone()` puts it back for the stages before). `tests/test_risk_state_gap.py`
+  holds every priced request to U1 (the schedule's tax equals `state_value` by hex) and U2
+  (`|plain - schedule|` at most 4 units in the last place of the year's largest request
+  operand), and proves nothing under `tools/` imports the oracle; `python tests/state_gap.py`
+  prints the measure. The `S3` section has no bound, but it names every cent and dollar flip,
+  status, first shortfall age, failing trial, outcome digest and selection flip (a funding
+  request that moves by half a cent or more; smaller moves are named apart), and refuses any
+  move in a plan with no state income tax.
   Reconcile-to-first-sale (owner ruling of 2026-12-16): the workbook's formulas still tax
   brokerage income on the whole opening value, so `annual.reconcile` proves the engine equals
   the saved rows in every year before the first brokerage sale with a yield, read from the
