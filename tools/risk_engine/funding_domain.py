@@ -134,7 +134,9 @@ def select_funding_cent(
       H2 the interest and dividends fall while the gain rises, and the tax can fall and then
       rise; the smaller end tax then bounds it only while the tax rises by no more than the
       cash drawn, which the certified charts do not promise. ``tax_floor(low, high)`` gives
-      a bound that needs no such promise (``quote.tax_floor``). It is asked only when the
+      a bound that needs only per-amount monotone total tax (``quote.tax_floor`` states the
+      condition, including a state term that depends on the premium credit, as Oregon's and
+      Missouri's do, moving by less than one dollar per dollar of credit). It is asked only when the
       end bound alone would discard the interval, and the smaller of the two is used, so
       with the floor the search discards no interval it kept before. A caller whose amounts
       move one at a time passes ``None``.

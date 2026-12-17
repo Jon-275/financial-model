@@ -338,10 +338,18 @@ def tax_floor(facts: QuoteFacts, low: Money, high: Money, convert: bool) -> floa
     The tax is a function of four amounts: the share of the account kept (which scales the
     interest, the dividends and the Kansas subset), the realized gain, the traditional draw and
     the conversion. Between two structural draws (account takeovers, conversion caps, the
-    capital-loss line) each amount moves one way only, and with the certified charts (no
-    negative rate) the tax never falls when one amount rises and the others stay. So the tax
-    priced at the smaller end value of each amount is at most the tax of any draw between.
-    Since H2 the share falls while the gain rises, so the tax at either end is no such bound.
+    capital-loss line) each amount moves one way only. The floor prices the smaller end value
+    of each amount, so it is at most the tax of any draw between exactly when the total tax
+    never falls as one amount rises and the others stay (per-amount monotone total tax).
+    That is the condition, and the certified charts' "no negative rate" alone does not give
+    it: a state term that depends on the premium credit falls as income rises (Oregon
+    subtracts federal tax less the credit, up to a cap; Missouri deducts federal tax net of
+    the credit), because the credit falls. Total tax still rises in each amount while such a
+    term moves by less than one dollar per dollar of credit and the federal marginal rate plus
+    the credit's slope stays below one, the Social Security torpedo included. The floor's mixed ends can put its Marketplace income below
+    both ends', so its credit may exceed the larger end credit; under the same condition its
+    tax stays a lower bound. Since H2 the share falls while the gain rises, so the tax at
+    either end is no such bound.
     """
     if facts.ownership is not None:
         raise ValueError('An owned brokerage year has no yield to move, and no floor is needed.')
