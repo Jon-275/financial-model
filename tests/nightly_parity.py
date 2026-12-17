@@ -2,12 +2,8 @@
 
 A suite compares the VBA engine in headless LibreOffice with Python on the same host in the
 same process run (parity rule 1). The same command runs on the Mac, in a Linux container
-and in the nightly workflow:
-
-    python tests/nightly_parity.py --all --out FOLDER            every built shard, one at a time
-    python tests/nightly_parity.py --shard SUITE/I/N --out FOLDER
-    python tests/nightly_parity.py --verify FOLDER [--summary FILE]
-    python tests/nightly_parity.py --list-shards                 the workflow's job matrix
+and in the nightly workflow: ``--all --out FOLDER`` (every built shard, one at a time),
+``--shard SUITE/I/N --out FOLDER``, ``--verify FOLDER`` and ``--list-shards`` (the job matrix).
 
 States of one shard (``receipt['state']``):
 
@@ -20,10 +16,10 @@ States of one shard (``receipt['state']``):
                     it the command names the skip, and the run still cannot be green;
 - ``absent``        no receipt arrived. Only ``verify`` sees this state.
 
-States of a run: ``green`` (N1), ``red`` (a shard is ``differ``, ``read-changed``, ``error``,
-``timeout`` or ``missing-host``), ``incomplete`` (nothing is red, but a shard is absent, a suite
-is not the registry's, or a receipt names another commit, tree, registry or schema version, or
-a tree with uncommitted changes) and ``no-target`` (no integration branch exists).
+States of a run: ``green`` (N1), ``red`` (a shard is in any state between ``differ`` and
+``missing-host`` above), ``incomplete`` (nothing is red, but a shard is absent, a suite is not
+the registry's, or a receipt names another commit, tree, registry or schema version, or a tree
+with uncommitted changes) and ``no-target`` (no integration branch exists).
 
 Identities, per suite: ``compared + missing`` is the pinned count; ``extra = repeated = 0``;
 ``differing`` is the sum over fields and also the sum over impact classes; ``compared`` is the
@@ -46,9 +42,8 @@ N10 The target is the highest ``integration/<version>`` branch, and its runner m
 N11 An engine suite feeds VBA through the exact transport; a suite that reads through the sheet
     reports what changed on read.
 
-A suite that is not built has no function. It is listed with its unit and counted, and is never
-a pass. Every suite splits into shards by taking every n-th item; a pin belongs to the shard
-count it was measured with.
+A suite that is not built has no function: it is listed with its unit, counted, and never a pass.
+A suite splits into shards by every n-th item; a pin belongs to the shard count it was made with.
 """
 
 from __future__ import annotations

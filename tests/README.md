@@ -623,6 +623,76 @@ The output files the `audit`, `paths` and `full` modes must write (`audit.txt`, 
 `batch.txt` and `actual_full.txt`) are provisional, and so is `actual_base.txt`. K-5 must confirm them.
 [The record lists them](../docs/decisions/engine-architecture.md#the-tests-that-stay-red-until-the-kernel-exists).
 
+### The nightly parity run
+
+`tests/nightly_parity.py` runs every comparison of VBA with Python that is too slow for a pull
+request. Each suite makes its expected values in Python and its actual values in headless
+LibreOffice on the same host, and writes a receipt. The states and invariants are at the top of
+that file, and `test_nightly_parity_workflow` checks them.
+
+Four suites are built: `codec` (100,000 doubles through the transport and the stub kernel), `facts`
+(every value of every fixture household), `run-states` (the run-state cases, and the sample numbers
+read through the sheet) and `kernel-red` (the four tests above, each pinned with the reason it
+fails). Seven are listed as not built, each with the plan unit that builds it. A suite that is not
+built is counted in the summary and is never a pass.
+
+```sh
+PYTHONPATH=tools:tests python tests/nightly_parity.py --all --out ../nightly-receipts
+PYTHONPATH=tools:tests python tests/nightly_parity.py --verify ../nightly-receipts
+```
+
+`--all` runs every built shard in turn, one LibreOffice process at a time, then judges the receipts
+and prints the summary. The folder must hold no receipts yet. Keep it outside the working copy: a
+receipt records the commit and the tree, and a tree with uncommitted or untracked files cannot be
+green. `--suite NAME` runs part of the registry, and that run ends `incomplete`.
+
+A run is `green` only when every built shard passes, every pinned count and list is met, and
+every receipt names the same commit, tree, registry and schema version. `red` means a value, a
+count, a refusal, a known failure or an input read through the sheet differs, or a shard stopped,
+timed out or found no LibreOffice. `incomplete` means a receipt is absent or from another tree.
+Without LibreOffice a shard is skipped by name and the run is `red`; `NIGHTLY_REQUIRE=1` makes the
+command fail as well. Nothing is retried.
+
+**Reading a receipt.** `receipt-SUITE-I-N.json` holds the state and its reasons, every count, the
+differences by field and by what a household would see (a status or request, the shortfall age or a
+failing trial, a displayed dollar, a displayed cent, less than a cent), the first 20 differences
+with both values in hexadecimal, the seconds against the limit, and the LibreOffice version, system
+and Python that ran it. `differences-SUITE-I-N.txt` lists the same differences as text. Every
+summary says that it covers LibreOffice only: the Excel for Mac receipts are separate.
+
+**The Linux container.** CI runs Ubuntu 24.04 on x86-64. From a full clone (not a linked worktree),
+with a container runtime, this runs the same shards on the same Ubuntu release and LibreOffice
+package. On an Apple silicon Mac the container is emulated, so its times are an upper bound:
+
+```sh
+docker run --rm --platform linux/amd64 -v "$PWD":/src:ro -v "$PWD/../nightly-receipts":/out ubuntu:24.04 bash -ec '
+  apt-get update
+  apt-get install -y --no-install-recommends sudo git ca-certificates procps python3 python3-venv
+  git config --global --add safe.directory "*"
+  git clone -q /src /work
+  cd /work
+  bash .github/scripts/install-calc.sh
+  python3 -m venv /venv
+  /venv/bin/python -m pip install --require-hashes -r tools/requirements-test.txt
+  export PYTHONPATH=tools:tests ENGINE_PARITY_REQUIRE_CALC=1 NIGHTLY_REQUIRE=1
+  export NIGHTLY_IMAGE="ubuntu:24.04 linux/amd64 container"
+  /venv/bin/python -m unittest test_nightly_parity_workflow
+  /venv/bin/python tests/nightly_parity.py --all --out /out'
+```
+
+**The workflow.** `.github/workflows/nightly-parity.yml` runs the same shards on GitHub's Ubuntu
+24.04 runners, at 09:41 UTC or by hand, against the highest `integration/<version>` branch (or the
+branch given when starting it by hand). GitHub starts a schedule or a manual run only from the copy
+of the file on `main`, so the workflow does nothing until the release merge puts it there. Until
+then the evidence is a green container receipt and a green Mac receipt, and release qualification
+needs both on the exact tree that merges to `main`. The workflow only reads the repository. It
+opens no issue: GitHub mails a failed scheduled run to the last person who edited the schedule.
+GitHub turns a schedule off after 60 days without activity in a public repository; turn it on again
+with `gh workflow enable nightly-parity.yml`.
+
+**A failing seed.** No built suite draws seeded cases yet. When one does, the failing seed is in
+its receipt, and a person adds it to the kept seeds by hand, because CI writes nothing.
+
 ### Record the Excel for Mac receipt
 
 Excel for Mac is the authority for the Runner and the Writer. Close every workbook in Excel, set

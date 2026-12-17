@@ -35,7 +35,7 @@ Code references are to the repository at the time of writing. Line numbers will 
 - The base plan recalculates when the user presses Calculate. A banner shows when results are out of date.
 - VBA and Python results must be exactly equal, bit for bit, on every compared field, when both run on the same host in the same job.
 - The shipped example values are written by the Python engine on the owner's Mac. They cover the base plan only. Market results ship empty, so release rule R1 is unchanged.
-- A nightly full-parity run in CI, on the integration branch only, is approved. The workflow does not have the schedule trigger yet.
+- A nightly full-parity run in CI, on the integration branch only, is approved. It is built as `.github/workflows/nightly-parity.yml` and first runs after the release merge puts that file on `main`.
 - Excel for Mac is the tested platform, and the documentation will say so. No Windows machine is available. A trial participant will test v1.8 on Windows after release.
 
 **Follows from spike S3, to be confirmed on the CI image**
@@ -118,7 +118,7 @@ The decisions made after S8 are decided but not yet proven. S8's walk and its en
 
 **The time budget is the owner's.** The lead proposed to drop the plan's target of a median of 8 quotes or fewer and to budget by time. The owner then set the time budget at 30 seconds. The owner's decision names a time and no quote count. Quote counts stay in this record as evidence. [See the budgets](#revised-budgets).
 
-**The nightly run still needs its trigger.** The approval does not add it. [See what CI needs](#what-ci-needs-that-it-does-not-have).
+**The nightly run is built and waits for `main`.** Its workflow has the schedule trigger, but GitHub starts a schedule only from the default branch's copy of the file. The lead ruled on December 17, 2026 that it ships with the release merge. [See what CI needs](#what-ci-needs-that-it-does-not-have).
 
 Three rule decisions were made the same day. They belong to later fix units and are listed here only so they are on record: audit item C1 is settled as "shortfall" (the spike notes say no more than that), a Social Security claim age below 62 is rejected, and the benefit cell shows cash received.
 
@@ -971,7 +971,7 @@ A9 follows from spike S3. It is to be confirmed on the CI image. It is not decid
 | Where | What runs | When |
 | --- | --- | --- |
 | Headless LibreOffice | Fixture parity: the base plan and a few dozen audited paths, VBA against Python on the same runner, every field | Every engine pull request |
-| Headless LibreOffice | The full batch of 1,000 pairs | Nightly, on a schedule, on the integration branch only (approved by the owner, December 15, 2026). Not built yet. |
+| Headless LibreOffice | The full batch of 1,000 pairs | Nightly, on a schedule, on the integration branch only (approved by the owner, December 15, 2026). The runner (`tests/nightly_parity.py`) and the workflow are built with four suites: the codec and stub kernel, the facts, the run-state cases and the four red kernel tests. The full batch is one of seven suites listed as not built, each with its plan unit. |
 | Excel for Mac | Overflow behaviour, speed, sheet reading and writing, events, the run states, the shipped workbook | A recorded fixture run with each engine pull request that needs one, and Mac qualification. See [the Mac's part](#what-the-mac-must-show). |
 
 ### The CI platform is not the spike platform
@@ -993,7 +993,7 @@ A9 follows from spike S3. It is to be confirmed on the CI image. It is not decid
 - **A job.** The parity check needs a job with Calc installed. `structure_and_reports` has none. Either a new job hosts the check, or `published_workbook_calc` does. Built: `published_workbook_calc` runs the harness tests in Calc, and `structure_and_reports` runs the lint and the tests that need no LibreOffice.
 - **A place in the core jobs.** The workflow has six workbook jobs, plus the `scope` job and the `workbook` job that reports the required result. Pull requests into an integration branch run only the four core jobs (`fresh_workbooks`, `structure_and_reports`, `published_workbook_calc`, `release_workbook`), unless they change documentation alone. The pull request that merges the integration branch into `main` runs all six. The job that hosts parity must be one of the four, or the list in `AGENTS.md` and `tests/README.md` must grow.
 - **A route.** `tools/workbook_ci_scope.py` decides which jobs a change runs. It needs a route for engine changes. Its documentation route now covers Markdown in `docs/decisions/` and `changes/` as well as the tested guides and development notes, and applies on integration branches as well as on `main`. A pull request that only adds or edits such files, this record included, runs the documentation tests and none of the workbook jobs. The base branch's copy of the classifier decides.
-- **A schedule.** The workflow starts only on a pull request or by hand. The owner approved a nightly full-parity run on the integration branch only. It needs a `schedule` trigger, which the workflow does not have today. The CI unit adds it. A scheduled workflow runs from the default branch's workflow file, so that unit must also make the run check out the integration branch.
+- **A schedule.** The workflow starts only on a pull request or by hand. The owner approved a nightly full-parity run on the integration branch only. It needs a `schedule` trigger, which the workflow does not have today. The CI unit adds it. A scheduled workflow runs from the default branch's workflow file, so that unit must also make the run check out the integration branch. Built: `.github/workflows/nightly-parity.yml` starts on a schedule or by hand, checks out the highest `integration/<version>` branch by version order, and ends `incomplete` when that branch's runner writes another receipt schema version. It only reads the repository. It cannot start before the file is on `main`, so v1.8.0 gets no hosted night. Its Linux evidence is the same command run in an Ubuntu 24.04 x86-64 container with the archive LibreOffice; on an Apple silicon Mac that container is emulated, so its times are an upper bound and not a reading from GitHub's runner. Release qualification needs a green container receipt and a green Mac receipt on the exact tree that merges to `main` (lead ruling, December 17, 2026). From v1.8.1 a green hosted run on that tree replaces the container receipt.
 - **Failure, not a skip.** In CI, a missing LibreOffice or a timeout fails the check. It is never skipped. The audit replay's `AUDIT_REQUIRE_CALC` setting is the pattern. Built: with `ENGINE_PARITY_REQUIRE_CALC=1` a missing `soffice` or a timeout fails the harness tests, and the Calc job sets it. Without it the tests are skipped and each skip names its reason.
 
 ### How it runs
@@ -1497,6 +1497,7 @@ Limits of this evidence:
 | Slowest of the twelve cases | not re-measured | ≤ 180 s | None | Provisional. This is the plan's value. The owner's 30 s decision did not name this row. |
 | CI fixture parity per pull request | not applicable | none set | About 30 s for the base plan plus a few dozen audited paths | Estimate from S2 timings in LibreOffice 26.8.3 on the Mac. Not measured on the CI image. |
 | CI full 1,000 pairs | not applicable | none set | 2,000 runs took 396 s with the bisection kernel and 171 s with the walk. Generating the draws is not included and adds about a minute. | Measured in LibreOffice 26.8.3 on the Mac. Not measured on the CI image. |
+| Nightly parity run | not applicable | Each shard within its own limit, 90 minutes at most; at most 10 shard jobs at once; a suite above 80% of its limit is listed as near its limit | The receipts record the seconds of each suite | Each suite's limit is in the registry of `tests/nightly_parity.py`. A suite over its limit is split into more shards. Pairs, seeds and stresses are never cut. |
 
 Notes on reading the table:
 
@@ -1514,7 +1515,7 @@ Each item is a gap a spike or the review named. None may be assumed closed.
 | Gap | What is known | What is missing |
 | --- | --- | --- |
 | The CI image | CI installs the Ubuntu 24.04 LibreOffice package, 24.2 series. The archive package gave 24.2.7.2 in a local arm64 Ubuntu 24.04 container. The spikes ran 26.8.3 on macOS. | S3, S4 and S6 rerun on the CI image. The version on GitHub's hosted image. Whether a 53 KB module loads. Any timing. |
-| The nightly parity run | Approved by the owner, on the integration branch only | The `schedule` trigger and the job. Its time on a hosted runner. |
+| The nightly parity run | Built, with four suites. Each pull request that registers a suite records a Mac receipt and an Ubuntu 24.04 x86-64 container receipt. | A run on a hosted runner, and its time there. The seven suites that later units register. |
 | Port rules seen on 26.8 only | Silent `Long` overflow, constant folding, Overflow on infinity, `Option VBASupport 1`, the whole-second `Timer` | The same behaviour on the CI image |
 | Windows and 32-bit Excel | Nothing was run there, and no Windows machine is available. `LongLong` will not compile on 32-bit Excel. The documentation will say Excel for Mac is the tested platform. | [The Windows trial](#the-windows-trial) after release: the parity self-check on the reference words, undo behaviour and a full Calculate. The last bits of floating-point results on 32-bit Excel. Memory use. The self-check itself is not built. |
 | Another math library | `Log`, `Cos`, `Sin` and `Sqr` match Python and the worksheet on one Mac | Normal draws on any other host or processor. This is why draws are gated on the 32-bit words. |

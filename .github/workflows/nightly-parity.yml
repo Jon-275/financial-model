@@ -1,9 +1,7 @@
 name: Nightly parity
 
-# VBA in headless LibreOffice against Python, on the newest integration branch.
-# GitHub starts a schedule or a dispatch only from the default branch's copy of this file,
-# so nothing here runs until the file is on main. The states and invariants are in
-# tests/nightly_parity.py; tests/test_nightly_parity_workflow.py checks this file.
+# GitHub starts a schedule or a dispatch only from the copy of this file on main, so nothing
+# here runs before the release merge. tests/test_nightly_parity_workflow.py checks this file.
 on:
   schedule:
     - cron: '41 9 * * *'
@@ -30,7 +28,6 @@ env:
 
 jobs:
   target:
-    name: Find the branch to test
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -112,10 +109,8 @@ jobs:
             receipts/receipt-*.json
             receipts/differences-*.txt
           retention-days: 14
-          if-no-files-found: warn
 
   verify:
-    name: Verify the receipts
     needs: [target, shards]
     if: always() && needs.target.result != 'skipped'
     runs-on: ubuntu-24.04
