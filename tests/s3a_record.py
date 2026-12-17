@@ -57,10 +57,11 @@ GOLDEN = Path(__file__).resolve().parent / 'golden' / 's3a_moves'
 RECORD = GOLDEN / 'MOVES.json'
 SCHEMA = 1
 STAGE = 'S3a'
-# Stage S2 with the H2 brokerage rule as merged into integration/1.8.0 (pull request #475).
-# The first record was of commit 2d4086fc; the merge moved no recorded year (``test_risk_h3_s3a_moves``).
-ENGINE_COMMIT = '44f5857d'
-ENGINE_TREE = '9339982d9b862ca1635cf727607a630d1a371c2b'
+# Stage S3 (one state form, PR C) merged with integration/1.8.0 (the money-input cap and H3-1).
+# The first record was of commit 2d4086fc, re-made at 44f5857d (H2 merged) and here at S3; neither moved a
+# recorded year (``test_risk_h3_s3a_moves``).
+ENGINE_COMMIT = '0440851d'
+ENGINE_TREE = '09434e0c317517779f3645363fd3600e402e0f9a'
 Record = dict[str, Any]
 
 
