@@ -61,3 +61,21 @@ class ScheduleShapeTests(TestCase):
         ):
             with self.assertRaisesRegex(ValueError, 'broken'):
                 Schedule('broken', 'draw', knots, pieces, owners)
+        with self.assertRaisesRegex(ValueError, 'broken: expected one anchor a piece'):
+            Schedule('broken', 'draw', (1.0,), ((0.0, 0.0),) * 2, ('left',), anchors=(0.0,))
+
+    def test_an_anchored_piece_is_read_from_its_anchor(self) -> None:
+        """A chart band read from its floor: 437 + 931.50 + 0.0875 x 2,430 is 1,581.125 exactly.
+
+        The same band as an intercept and a slope, -644 + 0.0875 x 25,430, rounds below the half
+        cent; read from the floor it is the exact amount, as the return prices it.
+        """
+        rate = 0.0475 + 0.02 + 0.02
+        chart = Schedule('chart', 'taxable', (9_200.0, 23_000.0), ((0.0, 0.0475), (437.0, 0.0675), (1_368.5, rate)),
+                         ('right', 'right'), anchors=(0.0, 9_200.0, 23_000.0))
+        self.assertEqual([chart.value_at(x) for x in (0.0, 9_200.0, 23_000.0, 25_430.0)], [0.0, 437.0, 1_368.5, 1_581.125])
+        intercept = Schedule('chart', 'taxable', (9_200.0, 23_000.0),
+                             ((0.0, 0.0475), (437.0 - 9_200.0 * 0.0675, 0.0675), (1_368.5 - 23_000.0 * rate, rate)),
+                             ('right', 'right'))
+        self.assertNotEqual(intercept.value_at(25_430.0), 1_581.125)
+        self.assertEqual((chart.jumps(), chart.anchor(2), intercept.anchor(2)), ((False, False), 23_000.0, 0.0))

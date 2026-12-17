@@ -284,10 +284,12 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   holds every priced request to U1 (the schedule's tax equals `state_value` by hex) and U2
   (`|plain - schedule|` at most 4 units in the last place of the year's largest request
   operand), and proves nothing under `tools/` imports the oracle; `python tests/state_gap.py`
-  prints the measure. The `S3` section has no bound, but it names every cent and dollar flip,
-  status, first shortfall age, failing trial, outcome digest and selection flip (a funding
-  request that moves by half a cent or more; smaller moves are named apart), and refuses any
-  move in a plan with no state income tax.
+  prints the measure. The `S3` section names every cent and dollar flip, status, first
+  shortfall age, failing trial, outcome digest and selection flip (a year whose funding
+  request moved by any amount, with its size), holds every other move before its path's first
+  selection flip to the U3 bound (4 units in the last place of the largest amount to date,
+  times the years since the first move plus one), and refuses a move above it or any move in
+  a plan with no state income tax.
   `tests/golden/python_s3/` is the record of the engine after stage `S3`, written under the
   recorder rule (`tests/s3_record.py --write`); `tests/test_risk_s3_record.py` requires the
   `S2` record with the `S3` movement applied to equal it, and holds the engine to it.

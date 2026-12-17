@@ -84,16 +84,21 @@ carries its explained cause in ``CAUSES``, held by a test.
 
 Stage S3. The schedules and the plain state classes agree within four units in the last place
 of the request's largest operand (``state_gap``), but a half-cent tie, a funding search that
-lands one cent apart or a shortfall at the edge can still move. So S3, like S2, is held to no
-bound on a recorded number, and its file sets each moved value that is not a number
-(``values``). Every move is counted and named: each displayed cent and dollar flip, zero
-crossing and sign change, each status and first shortfall age with both values, each failing
-trial that starts or stops failing, each outcome digest, and each selection flip (a funding
-request that moved by half a cent or more: a base plan's ``requested_draw``, a price path's
-taxable, traditional or Roth withdrawal) with its size; a request that moved by less is the
-search's noise, named apart (``StateCounts``). What refuses the stage
+lands one cent apart or a shortfall at the edge can still move. Its file sets each moved value
+that is not a number (``values``). Every move is counted and named: each displayed cent and
+dollar flip, zero crossing and sign change, each status and first shortfall age with both
+values, each failing trial that starts or stops failing, each outcome digest, and each
+selection flip with its size. A selection flip is a year whose funding request changed by any
+amount (design U3): a base plan's ``requested_draw``, a price path's taxable, traditional or
+Roth withdrawal. U3 bounds every other move (``StateCounts.held``): a move in a year before
+its path's first selection flip is at most ``U3_ULPS`` units in the last place of the path's
+largest audited amount to date, times the years since the path's first moved year plus one.
+The largest amount to date grows with the balances, so it carries the growth the design's
+``(1 + r) ** n`` names. A move in or after the year of a selection flip is a compounded effect
+of that flip: counted (``moves_after_a_selection_flip``), not bounded. A number of no year (an
+ending, a plan's ledger totals) counts as the path's last year. What refuses the stage
 (``StateCounts.defects``): any move at all in a plan whose state has no income tax (Texas,
-Florida), whose state tax is zero at both stages.
+Florida), whose state tax is zero at both stages, and any move above the U3 bound.
 
 Write a stage once, from the engine in this checkout, with no LibreOffice:
 
@@ -116,7 +121,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
-from math import inf
+from math import inf, ulp
 from functools import cache, lru_cache
 from hashlib import sha256
 from pathlib import Path
@@ -176,7 +181,9 @@ NAMED = ('cent_flips', 'dollar_flips', 'zero_to_nonzero', 'nonzero_to_zero', 'si
 # The defects of a rule stage, each stored with its count and every place named.
 RULE_NAMED = ('moved_before_first_sale', 'earlier_shortfalls')
 # What a state stage names beside the flips: each moved funding request, and each defect.
-STATE_NAMED = ('selection_flips', 'requests_moved_by_less_than_half_a_cent', 'moved_without_state_tax')
+STATE_NAMED = ('selection_flips', 'moved_without_state_tax')
+# The U3 bound, in units in the last place of the largest amount to date, a year since the first move.
+U3_ULPS = 4
 YEAR = re.compile(r'^(?:ledger\.years|funding)\[(\d+)\]')
 WHAT = {
     'S1a': 'The saved rounding of v1.7.0 is removed: every fact is computed at full precision.',
@@ -396,17 +403,20 @@ class RuleCounts(Counts):
 class StateCounts(Counts):
     """What one population moved in a state stage: the precision counts, each selection flip, and the defects.
 
-    No move is held to a bound. ``selection_flips`` names each funding request that moved by
-    half a cent or more, with its size, and ``requests_moved_by_less_than_half_a_cent`` each
-    that moved by less (search noise, not a new selection); ``moved_without_state_tax`` names each move of a plan in ``untaxed`` (a state with no
-    income tax), which refuses the stage. Statuses, first shortfall ages and other values are
-    counted and named as ``Counts`` names them, and are not defects here.
+    ``selection_flips`` names each funding request that moved, by any amount, with its size
+    (design U3). Each other move is held to the U3 bound (``held``) up to its path's first
+    selection flip, and counted as a compounded effect from that year on.
+    ``moved_without_state_tax`` names each move of a plan in ``untaxed`` (a state with no
+    income tax). Both a move above the bound and a move in an untaxed plan refuse the stage.
+    Statuses, first shortfall ages and other values are counted and named as ``Counts`` names
+    them, and are not defects here.
     """
 
     untaxed: tuple[str, ...] = ()
     selection_flips: list[str] = field(default_factory=list)
-    requests_moved_by_less_than_half_a_cent: list[str] = field(default_factory=list)
     moved_without_state_tax: list[str] = field(default_factory=list)
+    moves_held_to_u3: int = 0
+    moves_after_a_selection_flip: int = 0
 
     def stored(self) -> dict[str, Any]:
         """Return the counts as ``Counts`` stores them, without the plans that frame them."""
@@ -415,8 +425,8 @@ class StateCounts(Counts):
         return found
 
     def defects(self) -> int:
-        """Count what a state stage may not move: anything in a plan whose state has no income tax."""
-        return len(self.moved_without_state_tax)
+        """Count what a state stage may not move: anything in a plan with no state income tax, or above the U3 bound."""
+        return len(self.moved_without_state_tax) + self.moves_outside_the_bound
 
     def seen(self, name: str, place: str, was: Any, now: Any, selection: bool) -> None:
         """Name a moved place: a defect in an untaxed plan, and a selection flip with its size."""
@@ -424,8 +434,37 @@ class StateCounts(Counts):
             self.moved_without_state_tax.append(f'{name} {place}: {was!r} -> {now!r}')
         if selection and baseline.is_hex(was) and baseline.is_hex(now):
             a, b = float.fromhex(was), float.fromhex(now)
-            flips = self.selection_flips if abs(b - a) >= HALF_CENT else self.requests_moved_by_less_than_half_a_cent
-            flips.append(f'{name} {place}: {a!r} -> {b!r} ({b - a:+.3g})')
+            self.selection_flips.append(f'{name} {place}: {a!r} -> {b!r} ({b - a:+.3g})')
+
+    def held(self, place: str, old: float, new: float, path: U3Path, position: int) -> None:
+        """Count one moved number of a path under U3: bounded before the path's first selection flip, compounded after."""
+        if position >= path.first_flip:
+            self.moves_after_a_selection_flip += 1
+            self.move(place, old, new, inf)
+            return
+        self.moves_held_to_u3 += 1
+        self.move(place, old, new, u3_bound(path.largest[min(position, len(path.largest) - 1)],
+                                            position - path.first_move))
+
+
+def u3_bound(largest: float, years_since_first_move: int) -> float:
+    """Return the U3 bound: ``U3_ULPS`` units in the last place of the largest amount to date, times the years plus one."""
+    return U3_ULPS * ulp(largest) * (years_since_first_move + 1)
+
+
+@dataclass(frozen=True)
+class U3Path:
+    """One path's frame for U3: its largest amount to date by year, its first moved year and its first selection flip."""
+
+    largest: Sequence[float]
+    first_move: int
+    first_flip: float
+
+
+def u3_path(largest: Sequence[float], moved: Sequence[tuple[int, bool]]) -> U3Path:
+    """Frame a path from its largest amounts to date and each moved place's year and whether it is a request."""
+    return U3Path(largest, min((position for position, _ in moved), default=0),
+                  min((position for position, selection in moved if selection), default=inf))
 
 
 @cache
@@ -493,14 +532,15 @@ def compare(name: str, old: Parts, new: Parts, counts: Counts, values: dict[str,
         ages = old['ledger']['first_failure_age'], new['ledger']['first_failure_age']
         if earlier(*ages):
             counts.earlier_shortfalls.append(f'{name} ledger.first_failure_age: {ages[0]!r} -> {ages[1]!r}')
+    path = u3_path(largest, [(_position(place, len(largest)), bool(BASE_SELECTION.match(place)))
+                             for place in before.keys() | after.keys() if before.get(place, ABSENT) != after.get(place, ABSENT)])
     for place in sorted(before.keys() | after.keys()):
         was, now = before.get(place, ABSENT), after.get(place, ABSENT)
         if baseline.is_hex(was):
             counts.amounts += 1
         if was == now:
             continue
-        year = YEAR.match(place)
-        position = int(year.group(1)) if year else len(largest) - 1
+        position = _position(place, len(largest))
         # A place the earlier stage did not hold is an added field, counted below, not a move.
         if isinstance(counts, RuleCounts) and was != ABSENT and (first is None or position < first):
             counts.moved_before_first_sale.append(f'{name} {place}: {was!r} -> {now!r}')
@@ -519,10 +559,19 @@ def compare(name: str, old: Parts, new: Parts, counts: Counts, values: dict[str,
             counts.other_values_moved.append(f'{name} {place}: {was!r} -> {now!r}')
             continue
         a, b = float.fromhex(was), float.fromhex(now)
-        counts.move(f'{name} {place}', a, b, inf if free else BOUND * (position + 1) * largest[position])
+        if isinstance(counts, StateCounts):
+            counts.held(f'{name} {place}', a, b, path, position)
+        else:
+            counts.move(f'{name} {place}', a, b, inf if free else BOUND * (position + 1) * largest[position])
         shifts[place] = ordinal(b) - ordinal(a)
     counts.plans_with_a_move += bool(shifts)
     return shifts
+
+
+def _position(place: str, years: int) -> int:
+    """Return the plan year a base plan's place belongs to; a place of no year counts as the last year."""
+    year = YEAR.match(place)
+    return int(year.group(1)) if year else years - 1
 
 
 def names(population: str) -> tuple[str, ...]:
@@ -791,7 +840,11 @@ def endings_counted(old: Sequence[Ending], new: Sequence[Ending], rule: bool = F
         if was.real_end.hex() != now.real_end.hex():
             if isinstance(counts, StateCounts):
                 counts.seen(baseline.EXAMPLE, f'{place}.end', was.real_end.hex(), now.real_end.hex(), False)
-            counts.move(place, was.real_end, now.real_end, inf if rule or state else BOUND * was.years * was.largest)
+            if isinstance(counts, StateCounts):
+                ending = U3Path((max(abs(was.real_end), abs(now.real_end)),), 0, inf)
+                counts.held(place, was.real_end, now.real_end, ending, 0)
+            else:
+                counts.move(place, was.real_end, now.real_end, inf if rule else BOUND * was.years * was.largest)
     counts.plans_with_a_move = int(counts.moved > 0)
     before, after = endings_digests(old), endings_digests(new)
     return {'machine': baseline.machine(), **counts.stored(), 'failing_trials_moved': failing,
@@ -945,6 +998,7 @@ def market_compare(name: str, old: Figures, new: Figures, bounds: Bounds, counts
     rule = isinstance(counts, RuleCounts)
     free = rule or isinstance(counts, StateCounts)
     firsts = path_first_sales(old) if rule else {}
+    frames = market_u3_paths(old, new) if isinstance(counts, StateCounts) else {}
     counts.plans += 1
     if isinstance(counts, RuleCounts):
         counts.plans_with_a_yielding_sale += sum(first is not None for first, _ in firsts.values())
@@ -975,10 +1029,54 @@ def market_compare(name: str, old: Figures, new: Figures, bounds: Bounds, counts
             counts.other_values_moved.append(f'{name} {place}: {was!r} -> {now!r}')
             continue
         a, b = float.fromhex(was), float.fromhex(now)
-        counts.move(f'{name} {place}', a, b, inf if free else bounds[place])
+        if isinstance(counts, StateCounts):
+            label = place.split('.')[0]
+            counts.held(f'{name} {place}', a, b, frames[label][0], frames[label][1](place))
+        else:
+            counts.move(f'{name} {place}', a, b, inf if free else bounds[place])
         shifts[place] = ordinal(b) - ordinal(a)
     counts.plans_with_a_move += bool(shifts)
     return shifts
+
+
+def market_u3_paths(old: Figures, new: Figures) -> dict[str, tuple[U3Path, Callable[[str], int]]]:
+    """Frame each path of a market plan for U3, with a reader of a place's year on that path.
+
+    A path is the label before the first dot. Its years are its audited calendar years in
+    order, and its largest amount to date is read from the earlier stage; a place of no year
+    (an ending, a first shortfall age) counts as the last year. A path with no audited year
+    (an ending of the 2,000, a stress code) has one year, its largest amount the larger end.
+    """
+    by_label: dict[str, dict[int, float]] = {}
+    for place, value in old.items():
+        found = MARKET_PLACE.match(place)
+        if found and baseline.is_hex(value):
+            years = by_label.setdefault(found.group(1), {})
+            year = int(found.group(2))
+            years[year] = max(years.get(year, 0.0), abs(float.fromhex(value)))
+    frames: dict[str, tuple[U3Path, Callable[[str], int]]] = {}
+    moved: dict[str, list[tuple[str, bool]]] = {}
+    for place in old.keys() | new.keys():
+        if old.get(place, ABSENT) != new.get(place, ABSENT) and not place.endswith('.path_sha256'):
+            moved.setdefault(place.split('.')[0], []).append((place, bool(PATH_SELECTION.search(place))))
+    for label, places in moved.items():
+        calendar = sorted(by_label.get(label, {}))
+        if calendar:
+            largest, running = [], 0.0
+            for year in calendar:
+                running = max(running, by_label[label][year])
+                largest.append(running)
+        else:
+            largest = [max((abs(float.fromhex(figures[place])) for figures in (old, new) for place, _ in places
+                            if baseline.is_hex(figures.get(place, ABSENT))), default=0.0)]
+        index = {year: position for position, year in enumerate(calendar)}
+
+        def position_of(place: str, index: dict[int, int] = index, last: int = len(largest) - 1) -> int:
+            """Return a place's year on its path; a place of no year counts as the last."""
+            found = MARKET_PLACE.match(place)
+            return index[int(found.group(2))] if found else last
+        frames[label] = (u3_path(largest, [(position_of(place), selection) for place, selection in places]), position_of)
+    return frames
 
 
 def moved_figures(figures: Figures, shifts: Shifts, values: Mapping[str, Any] | None = None) -> Figures:
@@ -1338,9 +1436,11 @@ def state_line(stage: str, population: str, counts: Mapping[str, Any]) -> str:
     """Write what a state stage moved in one population: each status, age, failing trial, selection flip and digest."""
     flips = counts['selection_flips']
     parts = [f'{stage} {population}: statuses moved {counts["statuses_moved"]}, first shortfall ages moved '
-             f'{counts["first_shortfall_ages_moved"]}, selection flips {flips["count"]}, funding requests moved by '
-             f'less than half a cent {counts["requests_moved_by_less_than_half_a_cent"]["count"]}, moves in a plan '
-             f'with no state income tax {counts["moved_without_state_tax"]["count"]}']
+             f'{counts["first_shortfall_ages_moved"]}, selection flips {flips["count"]}, moves held to U3 '
+             f'{counts["moves_held_to_u3"]} (worst share of the bound {counts["worst_share_of_the_bound"]} at '
+             f'{counts["worst_share_of_the_bound_at"] or "none"}, above it {counts["moves_outside_the_bound"]}), moves '
+             f'after a selection flip {counts["moves_after_a_selection_flip"]}, moves in a plan with no state income '
+             f'tax {counts["moved_without_state_tax"]["count"]}']
     parts += [f'moved: {item}' for item in counts['other_values_moved']]
     parts += [f'selection flip: {item}' for item in flips.get('each', [])]
     if 'failing_trials_changed' in counts:

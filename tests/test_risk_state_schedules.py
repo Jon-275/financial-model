@@ -20,6 +20,12 @@ Invariants:
   negative distributions, misplaced Kansas facts, years before a schedule starts), and the
   rules no recorded household reaches are priced against the state classes at constructed
   points. A Missouri owner share at an exact half-percent tie takes the higher percent.
+- S8. At one point the schedules are the return's own arithmetic, by hex: a chart band is read
+  from its floor (``base + rate * (amount - floor)``); Missouri reads its 2027 chart on taxable
+  income over the year's scale and splits a joint return as taxable x percent / 100, so the
+  points within a few units in the last place of every scaled floor price as the state class
+  does; a California formula credit is the return's formula, so a forecast table whose step
+  or threshold is off whole dollars, or whose reduction is negative, still prices.
 
 The tests in ``LocalValueTests`` need the schedule primitives, which unit P-3a builds on
 another branch. They are skipped, with that reason, until the primitives exist.
@@ -174,6 +180,8 @@ def california_variants() -> dict[str, tuple[YearTax, TaxInputs]]:
     """Return constructed California and Kansas quotes the record does not hold; all figures fictional."""
     _, tax, income, _ = first_year('ca-single')
     state = cast(CaliforniaQuote, tax.state)
+    _, joint_tax, joint_income, _ = first_year('ca-joint')
+    joint = replace(cast(CaliforniaQuote, joint_tax.state), policy=CALIFORNIA_POLICY_V1)
     dated = CaliforniaExemptionPolicy(2026, 'Single', 1, senior=1, dependents=2)
     kansas_income = KansasTaxInputs(
         ordinary_income=41_000.0, investment_interest=900.0, tax_exempt_interest=700.0,
@@ -185,6 +193,9 @@ def california_variants() -> dict[str, tuple[YearTax, TaxInputs]]:
         'California dated credit': (replace(tax, state=replace(state, exemption=dated), tax_year=2026,
                                             filing_status='Single'), income),
         'California continuous phase-out': (replace(tax, state=replace(state, policy=CALIFORNIA_POLICY_V1)), income),
+        'California continuous phase-out, joint': (replace(joint_tax, state=joint), joint_income),
+        'California continuous phase-out, joint with a senior': (
+            replace(joint_tax, state=replace(joint, credit_count=3)), joint_income),
         'Kansas candidate, joint, one aged 65': (replace(tax, state=KansasQuote(
             resolve_kansas_year(2026), 'MFJ', 66, 60)), kansas_income),
     }
@@ -223,7 +234,7 @@ class ScheduleValueTests(TestCase):
                     agi = 311.37 * step
                     measures = {**ZERO, 'federal_agi': agi, 'traditional_draw': 0.9 * agi,
                                 'realized_gain': 0.05 * agi - 4_000.0, 'taxable_ss': min(12_000.0, 0.02 * agi)}
-                    self.assertAlmostEqual(state_value(tax, income, measures), engine(tax, income, measures), delta=1e-9)
+                    self.assertEqual(state_value(tax, income, measures).hex(), engine(tax, income, measures).hex())
 
     def test_the_direct_state_quote_is_the_same_oracle_as_the_full_tax_quote(self) -> None:
         """The request the tests build by hand prices what the engine's own request prices."""
@@ -475,11 +486,12 @@ class RuleTableTests(TestCase):
         dated = year_schedules(quotes[-1][0])[1].pieces
         self.assertEqual({before[0] - after[0] for before, after in zip(dated, dated[1:])}, {24.0, 16.0, 12.0, 10.0})
 
-    def test_the_exception_register_names_six_cases(self) -> None:
-        """Three cases are not expressed and raise; three are expressed with a stated limit."""
-        self.assertEqual(len(EXCEPTIONS), 6)
-        self.assertEqual(sum(text.startswith('Not expressed.') for _, text in EXCEPTIONS), 3)
-        self.assertEqual(sum(text.startswith('Expressed.') for _, text in EXCEPTIONS), 3)
+    def test_the_exception_register_names_five_cases(self) -> None:
+        """Three cases are not expressed; two are expressed with a stated limit. Missouri's scaled floors are exact."""
+        self.assertEqual(len(EXCEPTIONS), 5)
+        self.assertEqual(sum(text.startswith('Not expressed') for _, text in EXCEPTIONS), 3)
+        self.assertEqual(sum(text.startswith('Expressed.') for _, text in EXCEPTIONS), 2)
+        self.assertNotIn('Missouri chart floors in scaled years', dict(EXCEPTIONS))
 
 
 class JumpSideTests(TestCase):
@@ -577,6 +589,135 @@ class StateLocalTests(TestCase):
                         replace(state, credit_reduction=-6.0)):
             with self.assertRaisesRegex(NeedsReview, 'CaliforniaExemptionSteps'):
                 year_schedules(replace(tax, state=changed))
+            with self.assertRaisesRegex(NeedsReview, 'CaliforniaExemptionSteps'):
+                state_local(Trace(), quote_facts(replace(tax, state=changed), income, first_year('ca-single')[3]),
+                            {**{name: (value, 0.0, 0.0) for name, value in ZERO.items()}})
+
+
+class ReturnArithmeticTests(TestCase):
+    """S8: at one point the schedules are the return's own arithmetic, by hex."""
+
+    def test_a_chart_band_is_read_from_its_floor(self) -> None:
+        """California's chart is the return's chart by hex; Oregon's 2027 joint tie stays the exact half cent.
+
+        Or-joint's 2027 return has 25,430 of taxable income: 437 + 931.50 + 212.625, so 1,581.125
+        before its 532 credit. An intercept-plus-slope reading gave 1,581.1249999999998, which
+        shows 1,049.12 after the credit where the return and the workbook show 1,049.13.
+        """
+        compared = 0
+        for name, tax, _, _ in years():
+            if isinstance(tax.state, CaliforniaQuote):
+                chart = year_schedules(tax)[0]
+                for step in range(200):
+                    amount = 4_321.37 * step + step / 7
+                    self.assertEqual(chart.value_at(amount).hex(), tax.state.brackets.tax(amount).hex(), (name, amount))
+                    compared += 1
+        self.assertGreater(compared, 30_000)
+        name, tax, _, _ = first_year('or-joint')
+        self.assertEqual((name, tax.tax_year), ('or-joint', 2027))
+        chart = year_schedules(tax)[1]
+        self.assertEqual(chart.value_at(25_430.0), 1_581.125)
+        self.assertEqual(chart.value_at(25_430.0) - 532, 1_049.125)
+
+    def test_a_forecast_table_off_whole_dollars_still_prices(self) -> None:
+        """A step of 2,500.50, a threshold of 267,297.40 and a reduction of -1: priced as the state class prices them.
+
+        The staircase cannot hold such a table, so the trace refuses it (``NeedsReview``), but
+        the point price is the return's formula. Each is priced through the engine's tax
+        quote, at AGIs around every step of the table.
+        """
+        _, tax, income, cash = first_year('ca-single')
+        state = cast(CaliforniaQuote, tax.state)
+        compared = 0
+        for changed in (replace(state, credit_step=2_500.5), replace(state, credit_threshold=267_297.4),
+                        replace(state, credit_reduction=-1.0)):
+            year = replace(tax, state=changed)
+            for step in range(40):
+                for offset in (-0.51, -0.5, -0.49, 0.0, 0.49, 0.5, 0.51):
+                    agi = changed.credit_threshold + step * changed.credit_step + offset
+                    point = {**ZERO, 'federal_agi': agi, 'traditional_draw': agi}
+                    with self.subTest(table=changed, agi=agi):
+                        self.assertEqual(state_value(year, income, point).hex(), engine(year, income, point).hex())
+                    compared += 1
+            measures, expected = at_draw(year, income, cash, allocation_facts(cash).capacity, False)
+            self.assertEqual(state_value(year, income, measures).hex(), expected.hex())
+            draw = allocation_facts(cash).capacity
+            taxable, traditional, _, conversion = plain_draws(allocation_facts(cash), draw, False)
+            priced = year.evaluate(income, traditional, conversion, taxable * (1.0 - cash.basis_ratio))
+            self.assertEqual(priced.state_income_tax.hex(), expected.hex())
+        self.assertEqual(compared, 3 * 40 * 7)
+
+    def test_missouri_prices_every_point_near_a_scaled_floor_as_the_return_does(self) -> None:
+        """Every recorded Missouri year, single and joint, every floor, six units in the last place either side.
+
+        Single: taxable income is AGI less the deduction, so each AGI lands near ``floor x
+        scale``. Joint, the draw-only primary owner: each point lands near the floor on the
+        primary's share at the year's percent, so the split and the band are both the return's.
+        """
+        from risk_engine.missouri_shared_quote import _BOUNDS
+        compared, kinds = 0, set()
+        seen: set[tuple[str, int]] = set()
+        for name, tax, income, _ in years():
+            state = tax.state
+            if not (isinstance(state, SharedStateQuote) and state.policy.version.startswith('mo-')):
+                continue
+            if (name, tax.tax_year) in seen:
+                continue
+            seen.add((name, tax.tax_year))
+            kinds.add(state.joint)
+            scale = state.tax_index / (1 + state.inflation)
+            if state.joint:
+                household = cast(SharedHousehold, income.household)
+                income = replace(income, investment_interest=0.0, qualified_dividends=0.0, household=replace(
+                    household, wages=0.0, primary_wages=0.0, deferral=0.0, hsa_contribution=0.0, other_income=0.0,
+                    account_owner=1))
+            for bound in _BOUNDS:
+                for share in ((0.37, 0.63) if state.joint else (1.0,)):
+                    target = bound * scale / share + tax.federal_deduction
+                    agi = target
+                    for _ in range(6):
+                        agi = math.nextafter(agi, -math.inf)
+                    for _ in range(13):
+                        point = {**ZERO, 'federal_agi': agi, 'traditional_draw': agi * share if state.joint else 0.0}
+                        with self.subTest(plan=name, year=tax.tax_year, bound=bound, agi=agi):
+                            self.assertEqual(state_value(tax, income, point).hex(), engine(tax, income, point).hex())
+                        compared += 1
+                        agi = math.nextafter(agi, math.inf)
+        self.assertEqual(kinds, {False, True})
+        print(f'Missouri floors: {compared} points within six units in the last place of a scaled floor, '
+              f'in {len(seen)} recorded years, equal to the state class by hex')
+        self.assertGreater(compared, 7_000)
+
+    def test_missouri_private_pension_phase_out_subtracts_taxable_social_security(self) -> None:
+        """Single and joint, aged 63, 20,000 of taxable Social Security and an 8,000 traditional draw.
+
+        The phase-out starts at the limit plus taxable Social Security: a cent below it the
+        whole 6,000 is subtracted, a cent above it a cent less, and 6,000 above it nothing. The
+        pension subtraction is read from the return's taxable income, by hand.
+        """
+        checked = 0
+        for household, limit in (('mo-single', 25_000.0), ('mo-joint', 32_000.0)):
+            _, tax, income, _ = first_year(household)
+            state = cast(SharedStateQuote, tax.state)
+            aged = replace(tax, state=replace(state, primary_age=63, spouse_age=63 if state.joint else state.spouse_age))
+            if state.joint:
+                household_amounts = cast(SharedHousehold, income.household)
+                income = replace(income, investment_interest=0.0, qualified_dividends=0.0, household=replace(
+                    household_amounts, wages=0.0, primary_wages=0.0, deferral=0.0, hsa_contribution=0.0,
+                    other_income=0.0, account_owner=1))
+            for past, pension in ((-0.01, 6_000.0), (0.0, 6_000.0), (0.01, 5_999.99), (6_000.0, 0.0), (5_000.0, 1_000.0)):
+                agi = limit + 20_000.0 + past
+                point = {**ZERO, 'federal_agi': agi, 'taxable_ss': 20_000.0, 'traditional_draw': 8_000.0}
+                notes: dict[str, float] = {}
+                found = state_schedules._state(state_schedules._Ops(None, notes), aged, income,
+                                               {name: (value, 0.0, 0.0) for name, value in point.items()})[0]
+                with self.subTest(household=household, past=past):
+                    self.assertEqual(found.hex(), engine(aged, income, point).hex())
+                    self.assertEqual(found.hex(), state_value(aged, income, point).hex())
+                    hand = max(0.0, notes['state_agi'] - 20_000.0 - pension - aged.federal_deduction)
+                    self.assertAlmostEqual(notes['taxable'], hand, delta=1e-6)
+                checked += 1
+        self.assertEqual(checked, 10)
 
 
 @skipUnless(PRIMITIVES, WAITS)

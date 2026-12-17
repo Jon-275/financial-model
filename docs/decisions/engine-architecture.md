@@ -929,32 +929,49 @@ States and invariants:
   2026-12-16) halved the worst gap.
 - The Missouri owner share reads the owners' amounts as the return does (shortest decimal
   text, half up), so a half-percent tie takes the higher percent in both forms.
+- At one point the schedules are the return's own arithmetic. A chart band is read from its
+  floor, `base + rate * (amount - floor)`, never as an intercept plus a slope. Missouri reads
+  its 2027 chart on taxable income divided by the year's scale, against the unscaled floors,
+  times the scale, splits a joint return as taxable x percent / 100, and subtracts in the
+  return's order. A California formula credit (the continuous phase-out and the forecast
+  steps) is priced by the return's formula, so a forecast table off whole dollars still prices;
+  only the staircase and the trace refuse it. California, Kansas and Missouri then equal the
+  plain arithmetic by hex at every recorded request; Oregon, whose return adds a step a band,
+  is the only state with a gap.
 - Owned brokerage with a state tax and the Missouri at-par quote stay outside the schedules,
   as before.
 
 Measured gap, printed by `python tests/state_gap.py`: before the change the worst share of
 the bound was 0.078 (2.33e-10 dollars at ca-joint 2065). After it, 342,076 priced requests
 on the households, older plans, price paths and stress codes hold U1 and U2, worst share
-0.0625, 0 over the bound. The 1,822,225 release-ending requests run in the all-stages
-recount (`RISK_ALL_STAGES=1`).
+0.0625, 0 over the bound; 116,874 of the 124,661 that charge state tax have no gap, and
+every one with a gap is an Oregon request (1,124 base-plan and 6,663 price-path). The
+1,822,225 release-ending requests run in the all-stages recount (`RISK_ALL_STAGES=1`).
 
 Movement against S2, printed by `python tests/precision_moves.py`:
 
 | Population | Amounts moved | Plans | Largest | Cent flips | Dollar flips |
 |---|---|---|---|---|---|
-| Base plans (52) | 1,186 of 300,219 | 19 | 2.3e-10 | 7 | 0 |
-| Older plans (3) | 206 of 3,571 | 3 | 9.3e-10 | 0 | 0 |
-| Price paths (312) | 4,943 of 1,261,296 | 21 | 2.3e-09 | 12 | 0 |
+| Base plans (52) | 132 of 300,219 | 6 | 2.9e-11 | 0 | 0 |
+| Older plans (3) | 0 of 3,571 | 0 | 0 | 0 | 0 |
+| Price paths (312) | 824 of 1,261,296 | 8 | 1.0e-09 | 0 | 0 |
 | Release endings (2,000) | 0 | 0 | 0 | 0 | 0 |
 | Stress codes (33) | 0 | 0 | 0 | 0 | 0 |
 
-Every cent flip is or-joint's 2027 state tax, 1,049.125 moving to 1,049.1249999999998. No
-status, first shortfall age, failing trial, outcome digest or selection flips. 20 base-plan
-and 149 price-path funding requests move by less than half a cent; each is named. No amount
-moves in the 31 plans with no state income tax (Texas, Florida).
+Every moved plan is an Oregon plan. No displayed cent or dollar, status, first shortfall age,
+failing trial or outcome digest moves; or-joint's 2027 tax stays at the exact half cent,
+1,049.125. A selection flip is a year whose funding request moved by any amount (design U3):
+none in the base plans, and 16 price-path withdrawals in three plans, the largest 1.05e-09
+dollars; each is named with its size. U3 holds every other move: before its path's first
+selection flip a move is at most 4 units in the last place of the path's largest audited
+amount to date times the years since its first moved year plus one (the largest amount to
+date carries the balances' growth). Worst share of that bound: 0.0625 in the base plans (132
+moves held) and 0.2 in the price paths (569 held); 255 price-path moves come in or after a
+selection flip and are counted as its compounded effect. A move above the bound refuses the
+stage. No amount moves in the 31 plans with no state income tax (Texas, Florida).
 
-Not proven: a bound on how a U2 gap propagates through later years (U3). U2 is measured on
-the request's operands, not on capacity, cash income or required spending.
+Not proven: U2 is measured on the request's operands, not on capacity, cash income or
+required spending.
 
 `tests/golden/python_s3/` records the engine after stage S3.
 

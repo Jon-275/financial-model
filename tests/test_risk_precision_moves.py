@@ -41,6 +41,7 @@ import ast
 import json
 import os
 from collections import Counter
+from math import floor, ulp
 from pathlib import Path
 from unittest import SkipTest, TestCase
 from unittest.mock import patch
@@ -53,7 +54,7 @@ from risk_engine import facts, market, native_annual
 from test_python_baseline import differences
 
 # Pinned so that any change to a counted move shows in review.
-SUMMARY_SHA256 = '5e5b557667ffabd0c05861004f1462863def690207ec60ff248609ea48dde3e7'
+SUMMARY_SHA256 = 'c4d44646dc11293de816eea55c2f5133bdc5e8e230a85ed0f9e3d26eb943a25d'
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 # The scans of tools/ below must read at least this many files: there are 44 risk engine modules alone.
 SCANNED_AT_LEAST = 44
@@ -230,39 +231,47 @@ class FileTests(TestCase):
             self.assertTrue(section[population]['outcome_digest_moved'], population)
 
     def test_the_state_stage_moves_no_untaxed_plan_and_names_every_flip(self) -> None:
-        """S3: nothing moves in Texas or Florida; each cent flip, zero crossing and moved request is named.
+        """S3: nothing moves in Texas or Florida; each flip and moved request is named; U3 holds.
 
-        No status, first shortfall age, failing trial, outcome digest or selection moves; the
-        funding requests that moved, moved by less than half a cent, and each is named.
+        No status, first shortfall age, failing trial, outcome digest, displayed cent or dollar
+        moves. Each funding request that moved, by any amount, is a selection flip named with its
+        size; every other move before its path's first selection flip is within the U3 bound.
         """
         section = moves.summary()['stages']['S3']
-        expected = {  # moved, plans with a move, cent flips, zero to nonzero, nonzero to zero, requests moved by dust
-            'households': (1186, 19, 7, 0, 0, 20), 'older_plans': (206, 3, 0, 0, 0, 0),
-            'price_paths': (4943, 21, 12, 22, 27, 149), 'stress_codes': (0, 0, 0, 0, 0, 0),
-            moves.ENDINGS: (0, 0, 0, 0, 0, 0)}
+        expected = {  # moved, plans with a move, selection flips, moves held to U3, moves after a selection flip
+            'households': (132, 6, 0, 132, 0), 'older_plans': (0, 0, 0, 0, 0),
+            'price_paths': (824, 8, 16, 569, 255), 'stress_codes': (0, 0, 0, 0, 0),
+            moves.ENDINGS: (0, 0, 0, 0, 0)}
+        worst = {'households': 0.0625, 'older_plans': 0.0, 'price_paths': 0.2, 'stress_codes': 0.0, moves.ENDINGS: 0.0}
         for population, counts in section.items():
             if not isinstance(counts, dict) or 'moved' not in counts:
                 continue
             with self.subTest(population=population):
                 self.assertEqual((counts['moved_without_state_tax']['count'], counts['statuses_moved'],
                                   counts['first_shortfall_ages_moved'], counts['other_values_moved'],
-                                  counts['selection_flips']['count'], counts['dollar_flips']['count'],
-                                  counts['sign_changes']['count'], counts['moves_of_half_a_cent_or_more']),
-                                 (0, 0, 0, [], 0, 0, 0, 0))
-                self.assertEqual((counts['moved'], counts['plans_with_a_move'], counts['cent_flips']['count'],
+                                  counts['cent_flips']['count'], counts['dollar_flips']['count'],
                                   counts['zero_to_nonzero']['count'], counts['nonzero_to_zero']['count'],
-                                  counts['requests_moved_by_less_than_half_a_cent']['count']), expected[population])
+                                  counts['sign_changes']['count'], counts['moves_of_half_a_cent_or_more'],
+                                  counts['moves_outside_the_bound']),
+                                 (0, 0, 0, [], 0, 0, 0, 0, 0, 0, 0))
+                self.assertEqual((counts['moved'], counts['plans_with_a_move'], counts['selection_flips']['count'],
+                                  counts['moves_held_to_u3'], counts['moves_after_a_selection_flip']),
+                                 expected[population])
+                self.assertEqual(counts['moves_held_to_u3'] + counts['moves_after_a_selection_flip'], counts['moved'])
+                self.assertLessEqual(float(counts['worst_share_of_the_bound']), worst[population],
+                                     f'{population}: the worst share of the U3 bound may only fall')
                 self.assertFalse(set(counts['moved_by_plan']) & set(moves.untaxed_plans()))
                 self.assertFalse(counts.get('outcome_digest_moved', False))
                 self.assertEqual(counts['values_by_plan'], {})
-        self.assertEqual(section['households']['cent_flips']['each'][0],
-                         'or-joint funding[0].state_income[1]: 1049.125 -> 1049.1249999999998')
+        # The or-joint 2027 half-cent tie (1,049.125) no longer moves: its chart reads each band from its floor.
+        self.assertNotIn('or-joint', section['households']['moved_by_plan'])
+        self.assertEqual(len(section['price_paths']['selection_flips']['each']), 16)
         self.assertEqual(section[moves.ENDINGS]['failing_trials_changed'], {'now_failing': [], 'no_longer_failing': []})
         self.assertEqual(section[moves.ENDINGS]['before']['outcomes_sha256'], section[moves.ENDINGS]['after']['outcomes_sha256'])
         self.assertEqual(len(moves.untaxed_plans()), 31)
 
-    def test_a_move_in_an_untaxed_plan_or_a_moved_request_is_named(self) -> None:
-        """A planted move in a Texas plan refuses S3; a request moved by a cent is a selection flip, by less is noise."""
+    def test_a_move_in_an_untaxed_plan_a_moved_request_or_a_move_above_u3_is_named(self) -> None:
+        """A planted move in a Texas plan refuses S3; any moved request is a selection flip; a move above U3 refuses S3."""
         name = moves.untaxed_plans()[0]
         old = moves.at_stage('households', name, 'S3')
         place = next(place for place, value in moves.flat(old) if baseline.is_hex(value) and float.fromhex(value) > 1)
@@ -272,11 +281,29 @@ class FileTests(TestCase):
         taxed = 'or-joint'
         old = moves.at_stage('households', taxed, 'S3')
         draw = float.fromhex(old['funding'][3]['requested_draw'])
-        for size, kind in ((0.01, 'selection_flips'), (1e-9, 'requests_moved_by_less_than_half_a_cent')):
+        for size in (0.01, 1e-9):
             new = moves.placed(old, {'funding[3].requested_draw': (draw + size).hex()})
             counts = moves.counts_for('S3')
             moves.compare(taxed, old, new, counts)
-            self.assertEqual((counts.defects(), len(getattr(counts, kind))), (0, 1), kind)
+            self.assertEqual((counts.defects(), len(counts.selection_flips), counts.moves_after_a_selection_flip),
+                             (0, 1, 1), size)
+        # U3: year 1's state tax, a year after a first move in year 0, may move 4 x ulp(G) x 2 and no more.
+        largest = moves.largest_to_date(old['ledger'])
+        tax = float.fromhex(old['funding'][1]['tax']['state_income_tax'])
+        first = moves.shifted(old, {'funding[0].tax.state_income_tax': 1})
+        for over, refused in ((0, 0), (1, 1)):
+            steps = floor(moves.u3_bound(largest[1], 1) / ulp(tax)) + over
+            planted = moves.shifted(first, {'funding[1].tax.state_income_tax': steps})
+            counts = moves.counts_for('S3')
+            moves.compare(taxed, old, planted, counts)
+            self.assertEqual((counts.defects(), counts.moves_outside_the_bound), (refused, refused), over)
+            self.assertEqual(counts.moves_held_to_u3, 2)
+        # After a selection flip in year 1, the same move is a compounded effect and is not bounded.
+        draw = float.fromhex(old['funding'][1]['requested_draw'])
+        flipped = moves.placed(planted, {'funding[1].requested_draw': (draw + 1).hex()})
+        counts = moves.counts_for('S3')
+        moves.compare(taxed, old, flipped, counts)
+        self.assertEqual((counts.defects(), counts.moves_after_a_selection_flip), (0, 2))
 
     def test_a_move_before_the_first_sale_or_an_earlier_shortfall_refuses_the_rule_stage(self) -> None:
         """A planted move in a year before the first sale with a yield, or an earlier first shortfall, is a defect of S2."""

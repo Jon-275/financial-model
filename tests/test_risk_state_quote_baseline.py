@@ -21,7 +21,8 @@ import state_quote_baseline as baseline
 DIGEST = '39a6777633920e503a2ad15953e502332cc5e16d856717101a00ec46bdf11d0c'
 
 
-ROWS, MOVED = 1096, 190
+# Since the schedules read each band from its floor and follow the return's steps, no recorded row moves.
+ROWS, MOVED = 1096, 0
 
 
 def numbers(value: Any) -> list[float]:

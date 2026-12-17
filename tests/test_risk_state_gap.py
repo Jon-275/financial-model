@@ -38,14 +38,16 @@ import saved_ledger
 import state_gap
 import state_plain
 from risk_engine import shared_state_quote, state_quote, state_schedules
-from risk_engine.state_quote import CaliforniaQuote
+from risk_engine.shared_state_quote import SharedStateQuote
 
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
-# Requests, those charging state tax, and those with no gap, per population; worst share of the bound.
+# Requests, those charging state tax, and those with no gap, per population; worst share of the bound. Every
+# request with a gap is an Oregon one: its chart is read from each band's floor, where the return adds a step
+# for each band (oregon_shared_quote.py:94); California, Kansas and Missouri equal the return by hex.
 PINNED = {
-    'households': (40333, 17077, 12906, 0.0625),
-    'older_plans': (52, 52, 36, 0.03125),
-    'price_paths': (269009, 107532, 77069, 0.0625),
+    'households': (40333, 17077, 15953, 0.03125),
+    'older_plans': (52, 52, 52, 0.0),
+    'price_paths': (269009, 107532, 100869, 0.0625),
     'stress_codes': (32682, 0, 0, 0.0),
     moves.ENDINGS: (1822225, 0, 0, 0.0),
 }
@@ -67,6 +69,7 @@ def held(case: TestCase, population: str, gaps: state_gap.Gaps) -> None:
     requests, charging, exact, worst = PINNED[population]
     case.assertEqual((gaps.u1_differs, gaps.over), (0, 0), population)
     case.assertEqual((gaps.requests, gaps.charging, gaps.exact), (requests, charging, exact), population)
+    case.assertLessEqual(set(gaps.gaps_by_policy), {'or-individual-v1'}, population)
     case.assertLessEqual(gaps.worst_ratio, worst, f'{population}: the worst share of the bound may only fall')
     case.assertLessEqual(gaps.worst_ratio, 1)
     SEEN.update(requests=gaps.requests, charging=gaps.charging, exact=gaps.exact)
@@ -109,19 +112,24 @@ class PlantedTests(TestCase):
         return observer.gaps['households']
 
     def test_a_state_routed_back_through_its_plain_class_breaks_u1(self) -> None:
-        """California priced by the plain class again: its requests no longer equal ``state_value`` by hex."""
+        """Oregon priced by the plain class again: some of its requests no longer equal ``state_value`` by hex.
+
+        Oregon is the one state whose plain arithmetic is not the schedules' by hex (it adds a
+        step a band where the schedule reads each band from its floor); California, Kansas and
+        Missouri routed back would give the same numbers, so only Oregon can show the plant.
+        """
         price = state_schedules.price_state
 
-        def plain_california(tax, income, request, share, *, detail):  # type: ignore[no-untyped-def]
-            """Price California with the plain class, every other state with the schedules."""
-            if isinstance(tax.state, CaliforniaQuote):
+        def plain_oregon(tax, income, request, share, *, detail):  # type: ignore[no-untyped-def]
+            """Price Oregon with the plain class, every other state with the schedules."""
+            if isinstance(tax.state, SharedStateQuote) and tax.state.policy.version == 'or-individual-v1':
                 return state_plain.price(tax.state, request, detail=detail)
             return price(tax, income, request, share, detail=detail)
 
-        with patch.object(state_schedules, 'price_state', plain_california):
-            found = self.one_household('ca-joint')
+        with patch.object(state_schedules, 'price_state', plain_oregon):
+            found = self.one_household('or-joint')
         self.assertGreater(found.u1_differs, 0)
-        self.assertEqual(self.one_household('ca-joint').u1_differs, 0)
+        self.assertEqual(self.one_household('or-joint').u1_differs, 0)
 
     def test_a_gap_above_the_bound_is_counted(self) -> None:
         """A plain tax five units in the last place of the largest operand away is over the bound."""

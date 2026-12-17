@@ -13,7 +13,8 @@ as the engine prices it, and again by the plain state classes (``state_plain``),
   request's largest operand (federal AGI, taxable Social Security, the traditional draw,
   the conversion, the realized gain, federal capital income and the eligible federal tax):
   ``exact`` requests with no gap, ``worst_gap`` and ``worst_ratio`` (gap over the bound) with
-  where each was met, and ``over``, the requests above the bound (must be 0).
+  where each was met, ``over``, the requests above the bound (must be 0), and ``gaps_by_policy``,
+  the requests with a gap counted by state policy.
 
 The lead's ruling of 2026-12-16 names federal AGI, capacity, cash income and required
 spending as the year's largest operand; capacity, cash income and required spending do not
@@ -30,7 +31,7 @@ from __future__ import annotations
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import ulp
 from typing import Any
 from unittest import mock
@@ -59,6 +60,7 @@ class Gaps:
     worst_ratio: float = 0.0
     worst_ratio_at: str = ''
     over: int = 0
+    gaps_by_policy: dict[str, int] = field(default_factory=dict)
 
     def stored(self) -> dict[str, Any]:
         """Return the gaps with each float by its decimal text."""
@@ -104,6 +106,9 @@ class Observer:
         plain = state_plain.price(tax.state, request, detail=False).income_tax
         gap = abs(found.income_tax - plain)
         gaps.exact += gap == 0
+        if gap:
+            policy = tax.state.policy.version
+            gaps.gaps_by_policy[policy] = gaps.gaps_by_policy.get(policy, 0) + 1
         limit = bound(measures)
         ratio = gap / limit if limit else (0.0 if gap == 0 else float('inf'))
         where = f'{self.plan} {tax.tax_year}'
