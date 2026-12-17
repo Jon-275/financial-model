@@ -336,9 +336,10 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   crossed inside a piece) and to the quote at adjacent cents both ways. No recorded year is on
   the dated California steps, so a widened California dated year (a $600,000 traditional
   account) crosses all 82 of its dated knots, and a widened Kansas year shows none. The 1,820
-  declared jumps with no step that `test_risk_schedule_probe` prints are the 1,812 that
+  declared jumps with no step that `test_risk_schedule_probe` prints are the 1,813 that
   `test_risk_h3_jump_inventory` pins by rule and household (and by a digest of the full list)
-  plus 8 owner-share ends where the return's AGI is within a dollar of zero, each named. The
+  plus 7 owner-share ends where the return's AGI is within a dollar of zero, each named (1,812
+  and 8 at stage S2: stage S3 moves three Missouri owner-share ends between the two lists). The
   council design's 1,771 is not reproduced: the probe prints 1,820 both at the stage S2 engine
   (commit 2d4086fc) and at the merged H2 engine (commit 44f5857d), so the printed figure replaces it.
   Each stepped end's oracle cutoff fences the cent where the quote jumps; dropping the state
