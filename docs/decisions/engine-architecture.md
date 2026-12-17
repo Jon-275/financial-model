@@ -929,7 +929,9 @@ States and invariants:
 - **U2.** At every priced request `|plain - schedule|` is at most 4 units in the last place of
   the year's largest request operand (federal AGI, taxable Social Security, the traditional
   draw, conversion, realized gain, federal capital income, and federal tax net of the premium
-  credit). A request above it stops the build (`tests/state_gap.py`).
+  credit). It is held on both sides of the switch: the requests the engine makes at S3, and
+  those it makes at S2 with the plain classes put back, which differ where a funding search
+  moved by float dust. A request above it stops the build (`tests/state_gap.py`).
 - The schedules compose in the plain classes' order. Retained interest and dividends are the
   share kept times the amount, not the amount less the part sold; that change (owner ruling of
   2026-12-16) halved the worst gap.
@@ -942,17 +944,33 @@ States and invariants:
   return's order. A California formula credit (the continuous phase-out and the forecast
   steps) is priced by the return's formula, so a forecast table off whole dollars still prices;
   only the staircase and the trace refuse it. California, Kansas and Missouri then equal the
-  plain arithmetic by hex at every recorded request; Oregon, whose return adds a step a band,
-  is the only state with a gap.
+  plain arithmetic by hex at every recorded request.
+- Oregon is not made exact. Its return, the workbook's formula (`tools/oregon_shared_quote.py`)
+  and the plain class (`oregon_shared_quote.py:94`) price the chart as the lower rate times
+  taxable income plus, for each higher band, the step times the amount above its edge. The
+  schedule reads the same chart in the one form every state uses, `base + rate * (amount -
+  floor)`, so Python Oregon now differs from the workbook's own formula by a few units in the
+  last place (or-single's 3,529.75 is 3,529.7500000000005), within U2, and no displayed cent
+  moves. The one form was kept because the VBA engine (K-4) ports a single chart form for
+  every state; writing Oregon in the step-sum form would add a second form to the schedule.
+  The lead accepts or reverses this choice before K-4 starts.
+- The schedules refuse every request the plain classes refused, and more: any non-finite
+  measure, and any negative draw, conversion or taxable Social Security, for every state that
+  charges income tax. The plain California, Kansas shared, Oregon and Missouri arithmetic
+  priced 22 of 42 constructed bad requests that the schedules refuse
+  (`test_risk_state_schedules.NEW_REFUSALS`); no request of any population, on either side of
+  the switch, is one.
 - Owned brokerage with a state tax and the Missouri at-par quote stay outside the schedules,
   as before.
 
-Measured gap, printed by `python tests/state_gap.py`: before the change the worst share of
-the bound was 0.078 (2.33e-10 dollars at ca-joint 2065). After it, 342,076 priced requests
-on the households, older plans, price paths and stress codes hold U1 and U2, worst share
-0.0625, 0 over the bound; 116,874 of the 124,661 that charge state tax have no gap, and
-every one with a gap is an Oregon request (1,124 base-plan and 6,663 price-path). The
-1,822,225 release-ending requests run in the all-stages recount (`RISK_ALL_STAGES=1`).
+Measured gap, printed by `python tests/state_gap.py` and held by `test_risk_state_gap` on
+every run: at S3, 2,164,301 priced requests on the households, older plans, price paths,
+stress codes and release endings hold U1 and U2, worst share of the bound 0.0625, 0 over it;
+116,874 of the 124,661 that charge state tax have no gap, and every one with a gap is an
+Oregon request (1,124 base-plan and 6,663 price-path). At S2 the same populations make
+2,164,301 requests, 124,661 charging state tax, 116,830 with no gap, worst share 0.0625, 0
+over. The stress codes and release endings are the Example's, a Texas plan: none of their
+requests charges state tax, so U2 holds there trivially.
 
 Movement against S2, printed by `python tests/precision_moves.py`:
 
@@ -966,15 +984,24 @@ Movement against S2, printed by `python tests/precision_moves.py`:
 
 Every moved plan is an Oregon plan. No displayed cent or dollar, status, first shortfall age,
 failing trial or outcome digest moves; or-joint's 2027 tax stays at the exact half cent,
-1,049.125. A selection flip is a year whose funding request moved by any amount (design U3):
-none in the base plans, and 16 price-path withdrawals in three plans, the largest 1.05e-09
-dollars; each is named with its size. U3 holds every other move: before its path's first
-selection flip a move is at most 4 units in the last place of the path's largest audited
-amount to date times the years since its first moved year plus one (the largest amount to
-date carries the balances' growth). Worst share of that bound: 0.0625 in the base plans (132
-moves held) and 0.2 in the price paths (569 held); 255 price-path moves come in or after a
-selection flip and are counted as its compounded effect. A move above the bound refuses the
-stage. No amount moves in the 31 plans with no state income tax (Texas, Florida).
+1,049.125. Each funding request that moved is named with its size: none in the base plans,
+and 16 price-path withdrawals in three plans, the largest 1.05e-09 dollars. A selection flip
+is a request that moved by half a cent or more; there are none, so U3 holds every move: a
+move is at most 4 units in the last place of the path's largest audited amount to date
+times the years since its first moved year plus one (the largest amount to date carries the
+balances' growth). Worst share of that bound: 0.0625 in the base plans (132 moves held) and
+0.2 in the price paths (824 held); no move is exempt as a selection flip's effect. A move
+above the bound refuses the stage. No amount moves in the 31 plans with no state income tax
+(Texas, Florida). This scaled U3 bound replaces the design's fixed 1.75e-10 x (1 + r)^n
+factor, following the lead's scaled U2 ruling; the lead rules on it with this stage.
+
+Reconcile: S3 moves the base plan of three audit cases (edge/oregon, other/oregon,
+control/smaller). `tests/test_risk_state_reconcile_calc.py` calculates each in Calc and
+compares every field of the `annual.reconcile` receipt at S2 and at S3. Two fields move, both
+`max_difference`, the largest difference from the workbook: edge/oregon from 4.5e-13 to
+7.3e-12 dollars and other/oregon from 5.0e-12 to 7.3e-12; every year still reconciles within
+the cent tolerance and no count moves. Every other plan with a workbook has the same base plan
+at S2 and S3 by hex. All 23 audit cases reproduce in Calc (`tests/audit_cases.py`).
 
 Not proven: U2 is measured on the request's operands, not on capacity, cash income or
 required spending.

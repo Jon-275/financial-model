@@ -16,10 +16,16 @@ Invariants:
 - S7. The schedules compute the brokerage income a sale leaves as the H2 rule writes it, the
   sale-zero amount times the share kept, in the state classes' order: California's taxable
   income and Kansas AGI reach the chart equal to the state classes' by hex, at every share.
-- S6. The schedules refuse every request the state classes refuse (non-finite measures,
-  negative distributions, misplaced Kansas facts, years before a schedule starts), and the
-  rules no recorded household reaches are priced against the state classes at constructed
-  points. A Missouri owner share at an exact half-percent tie takes the higher percent.
+- S6. The schedules refuse every request the state classes refuse, and more: every non-finite
+  measure and every negative distribution or taxable Social Security, for every state that
+  charges income tax, plus misplaced Kansas facts and years before a schedule starts. Of the
+  42 constructed bad requests, the plain classes priced 22 that the schedules refuse
+  (California 6, Kansas shared 5, Oregon 6, Missouri 5); each is named in
+  ``NEW_REFUSALS``, a counted refusal change of stage S3. No priced request of any population,
+  at either side of the switch, is one (``test_risk_state_gap`` prices them all). The rules no
+  recorded household reaches are priced against the state classes at constructed points: by
+  hex, but for Oregon, which is held to U2. A Missouri owner share at an exact half-percent
+  tie takes the higher percent.
 - S8. At one point the schedules are the return's own arithmetic, by hex: a chart band is read
   from its floor (``base + rate * (amount - floor)``); Missouri reads its 2027 chart on taxable
   income over the year's scale and splits a joint return as taxable x percent / 100, so the
@@ -45,6 +51,7 @@ from unittest.mock import patch
 
 import python_baseline
 import python_baseline_model
+import state_gap
 import state_plain
 from risk_engine import annual, quote_local, schedule
 from risk_engine.allocation import allocation_facts, plain_draws
@@ -287,24 +294,52 @@ def constructed_cases() -> dict[str, tuple[YearTax, TaxInputs, dict[str, float]]
     return cases
 
 
+# The constructed bad requests the plain state classes priced and the schedules refuse: stage S3's refusal change.
+NEW_REFUSALS = {
+    'ca-joint': {'infinite draw', 'negative draw', 'negative conversion', 'NaN gain', 'infinite retained share',
+                 'negative taxable Social Security'},
+    'ks-joint': {'infinite draw', 'negative draw', 'negative conversion', 'NaN gain', 'infinite retained share'},
+    'or-joint': {'infinite draw', 'negative draw', 'negative conversion', 'NaN gain', 'infinite retained share',
+                 'negative taxable Social Security'},
+    'mo-single': {'negative conversion', 'NaN gain', 'infinite retained share'},
+    'mo-joint': {'negative conversion', 'NaN gain'},
+    'Kansas candidate': set(),
+}
+
+
 class ConstructedOracleTests(TestCase):
     """S1 on the rules no recorded household exercises, and the refusals the state classes make."""
 
     def test_constructed_points_equal_the_state_class(self) -> None:
-        """California HSA, Missouri ages, wages, caps and owner AGI, Oregon's floor, and retained shares."""
-        cases = constructed_cases()
+        """California HSA, Missouri ages, wages, caps and owner AGI, Oregon's floor, and retained shares.
+
+        Each equals the state class by hex, the Kansas candidate's U.S.-obligation interest scaled
+        by the share kept included. Oregon's chart is read from each band's floor where its return
+        adds a step a band, so an Oregon point is held to U2 instead, and the one that differs is
+        named.
+        """
+        cases, gaps = constructed_cases(), []
         for label, (tax, income, measures) in cases.items():
             with self.subTest(case=label):
                 point = {**ZERO, **measures}
-                expected = engine(tax, income, point)
-                tol = max(1e-9, 8 * math.ulp(max(abs(value) for value in point.values())))
-                self.assertAlmostEqual(state_value(tax, income, point), expected, delta=tol)
+                expected, found = engine(tax, income, point), state_value(tax, income, point)
+                if isinstance(tax.state, SharedStateQuote) and tax.state.policy.version == 'or-individual-v1':
+                    bound = state_gap.GAP_ULPS * math.ulp(max(abs(value) for name, value in point.items()
+                                                                if name != 'retained_share'))
+                    self.assertLessEqual(abs(found - expected), bound)
+                    if found != expected:
+                        gaps.append(f'{label}: {found!r} against {expected!r}')
+                else:
+                    self.assertEqual(found.hex(), expected.hex())
         self.assertEqual(len(cases), 27)
+        self.assertEqual(gaps, ['or-single credit above federal tax: 3529.7500000000005 against 3529.75'])
 
     def test_the_schedules_refuse_what_the_state_classes_refuse(self) -> None:
         """Non-finite measures, negative distributions, misplaced Kansas facts and years before a schedule starts.
 
-        Kansas facts themselves are checked where ``KansasTaxInputs`` is built.
+        For each bad request the plain class's own answer is read too: where it priced the
+        request, the refusal is new at S3 and must be named in ``NEW_REFUSALS``. Kansas facts
+        themselves are checked where ``KansasTaxInputs`` is built.
         """
         kansas_tax, kansas_income = california_variants()['Kansas candidate, joint, one aged 65']
         quotes = [(name, *first_year(name)[1:3]) for name in ('ca-joint', 'ks-joint', 'or-joint', 'mo-single', 'mo-joint')]
@@ -313,13 +348,21 @@ class ConstructedOracleTests(TestCase):
                'negative draw': {'traditional_draw': -5_000.0}, 'negative conversion': {'conversion': -1.0},
                'NaN gain': {'realized_gain': math.nan}, 'infinite retained share': {'retained_share': math.inf},
                'negative taxable Social Security': {'taxable_ss': -1.0}}
-        refused = 0
+        refused, new = 0, {name: set() for name, _, _ in quotes}
         for name, tax, income in quotes:
             for label, change in bad.items():
+                point = {**ZERO, 'federal_agi': 100_000.0, **change}
                 with self.subTest(case=f'{name} {label}'), self.assertRaises(ValueError):
-                    state_value(tax, income, {**ZERO, 'federal_agi': 100_000.0, **change})
+                    state_value(tax, income, point)
                 refused += 1
+                try:
+                    engine(tax, income, point)
+                except ValueError:
+                    continue
+                new[name].add(label)
         self.assertEqual(refused, 42)
+        self.assertEqual(new, NEW_REFUSALS)
+        self.assertEqual(sum(len(labels) for labels in new.values()), 22)
         _, tax, income, cash = first_year('mo-joint')
         with self.assertRaisesRegex(ValueError, 'finite measures'):
             state_local(Trace(), quote_facts(tax, income, cash), {'federal_agi': (math.nan, 0.0, 0.0)})

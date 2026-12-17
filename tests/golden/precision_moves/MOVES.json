@@ -6755,6 +6755,10 @@
      "count": 0,
      "each": []
     },
+    "requests_moved": {
+     "count": 0,
+     "each": []
+    },
     "moved_without_state_tax": {
      "count": 0,
      "each": []
@@ -6813,6 +6817,10 @@
      "count": 0,
      "each": []
     },
+    "requests_moved": {
+     "count": 0,
+     "each": []
+    },
     "moved_without_state_tax": {
      "count": 0,
      "each": []
@@ -6862,6 +6870,10 @@
     "first_shortfall_ages_moved": 0,
     "other_values_moved": [],
     "selection_flips": {
+     "count": 0,
+     "each": []
+    },
+    "requests_moved": {
      "count": 0,
      "each": []
     },
@@ -6956,6 +6968,10 @@
     "first_shortfall_ages_moved": 0,
     "other_values_moved": [],
     "selection_flips": {
+     "count": 0,
+     "each": []
+    },
+    "requests_moved": {
      "count": 16,
      "each": [
       "x-or-joint-o2-conv reserve 25,000.2038:Projection:V: 6722.446584916906 -> 6722.446584916848 (-5.82e-11)",
@@ -6980,8 +6996,8 @@
      "count": 0,
      "each": []
     },
-    "moves_held_to_u3": 569,
-    "moves_after_a_selection_flip": 255,
+    "moves_held_to_u3": 824,
+    "moves_after_a_selection_flip": 0,
     "moved_by_plan": {
      "or-joint": 4,
      "audit-edge-oregon": 74,
@@ -7041,6 +7057,10 @@
     "first_shortfall_ages_moved": 0,
     "other_values_moved": [],
     "selection_flips": {
+     "count": 0,
+     "each": []
+    },
+    "requests_moved": {
      "count": 0,
      "each": []
     },

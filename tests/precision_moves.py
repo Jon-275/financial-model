@@ -87,15 +87,19 @@ of the request's largest operand (``state_gap``), but a half-cent tie, a funding
 lands one cent apart or a shortfall at the edge can still move. Its file sets each moved value
 that is not a number (``values``). Every move is counted and named: each displayed cent and
 dollar flip, zero crossing and sign change, each status and first shortfall age with both
-values, each failing trial that starts or stops failing, each outcome digest, and each
-selection flip with its size. A selection flip is a year whose funding request changed by any
-amount (design U3): a base plan's ``requested_draw``, a price path's taxable, traditional or
-Roth withdrawal. U3 bounds every other move (``StateCounts.held``): a move in a year before
-its path's first selection flip is at most ``U3_ULPS`` units in the last place of the path's
-largest audited amount to date, times the years since the path's first moved year plus one.
-The largest amount to date grows with the balances, so it carries the growth the design's
-``(1 + r) ** n`` names. A move in or after the year of a selection flip is a compounded effect
-of that flip: counted (``moves_after_a_selection_flip``), not bounded. A number of no year (an
+values, each failing trial that starts or stops failing, each outcome digest, each funding
+request that moved (a base plan's ``requested_draw``, a price path's taxable, traditional or
+Roth withdrawal) with its size, and each selection flip. A selection flip is a request that
+moved by half a cent or more (``SELECTION_FLIP``), enough to show in its displayed cents: a
+change of what the year chooses, not float dust. A request that moved by less is named in
+``requests_moved`` and held to U3 like any other move. U3 bounds every move (``StateCounts.held``) in a year before its path's first
+selection flip: at most ``U3_ULPS`` units in the last place of the path's largest audited
+amount to date, times the years since the path's first moved year plus one. The largest
+amount to date grows with the balances, so it carries the growth the design's
+``(1 + r) ** n`` names (a scaled bound in place of the design's fixed 1.75e-10 factor,
+following the lead's scaled U2 ruling of 2026-12-16; the lead rules on it with this stage's
+review). A move in or after the year of a selection flip is a compounded effect of that
+flip: counted (``moves_after_a_selection_flip``), not bounded. A number of no year (an
 ending, a plan's ledger totals) counts as the path's last year. What refuses the stage
 (``StateCounts.defects``): any move at all in a plan whose state has no income tax (Texas,
 Florida), whose state tax is zero at both stages, and any move above the U3 bound.
@@ -181,7 +185,9 @@ NAMED = ('cent_flips', 'dollar_flips', 'zero_to_nonzero', 'nonzero_to_zero', 'si
 # The defects of a rule stage, each stored with its count and every place named.
 RULE_NAMED = ('moved_before_first_sale', 'earlier_shortfalls')
 # What a state stage names beside the flips: each moved funding request, and each defect.
-STATE_NAMED = ('selection_flips', 'moved_without_state_tax')
+STATE_NAMED = ('selection_flips', 'requests_moved', 'moved_without_state_tax')
+# A funding request that moves by this much or more is a selection flip; a smaller move is float dust, held to U3.
+SELECTION_FLIP = 0.005
 # The U3 bound, in units in the last place of the largest amount to date, a year since the first move.
 U3_ULPS = 4
 YEAR = re.compile(r'^(?:ledger\.years|funding)\[(\d+)\]')
@@ -403,9 +409,10 @@ class RuleCounts(Counts):
 class StateCounts(Counts):
     """What one population moved in a state stage: the precision counts, each selection flip, and the defects.
 
-    ``selection_flips`` names each funding request that moved, by any amount, with its size
-    (design U3). Each other move is held to the U3 bound (``held``) up to its path's first
-    selection flip, and counted as a compounded effect from that year on.
+    ``selection_flips`` names each funding request that moved by half a cent or more, with its size
+    (design U3); ``requests_moved`` names each that moved by less. Every move is held to the U3
+    bound (``held``) up to its path's first selection flip, and counted as a compounded effect
+    from that year on.
     ``moved_without_state_tax`` names each move of a plan in ``untaxed`` (a state with no
     income tax). Both a move above the bound and a move in an untaxed plan refuse the stage.
     Statuses, first shortfall ages and other values are counted and named as ``Counts`` names
@@ -414,6 +421,7 @@ class StateCounts(Counts):
 
     untaxed: tuple[str, ...] = ()
     selection_flips: list[str] = field(default_factory=list)
+    requests_moved: list[str] = field(default_factory=list)
     moved_without_state_tax: list[str] = field(default_factory=list)
     moves_held_to_u3: int = 0
     moves_after_a_selection_flip: int = 0
@@ -429,12 +437,13 @@ class StateCounts(Counts):
         return len(self.moved_without_state_tax) + self.moves_outside_the_bound
 
     def seen(self, name: str, place: str, was: Any, now: Any, selection: bool) -> None:
-        """Name a moved place: a defect in an untaxed plan, and a selection flip with its size."""
+        """Name a moved place: a defect in an untaxed plan, and a moved request with its size, a flip if half a cent or more."""
         if name in self.untaxed:
             self.moved_without_state_tax.append(f'{name} {place}: {was!r} -> {now!r}')
         if selection and baseline.is_hex(was) and baseline.is_hex(now):
             a, b = float.fromhex(was), float.fromhex(now)
-            self.selection_flips.append(f'{name} {place}: {a!r} -> {b!r} ({b - a:+.3g})')
+            named = self.selection_flips if flipped(was, now) else self.requests_moved
+            named.append(f'{name} {place}: {a!r} -> {b!r} ({b - a:+.3g})')
 
     def held(self, place: str, old: float, new: float, path: U3Path, position: int) -> None:
         """Count one moved number of a path under U3: bounded before the path's first selection flip, compounded after."""
@@ -445,6 +454,13 @@ class StateCounts(Counts):
         self.moves_held_to_u3 += 1
         self.move(place, old, new, u3_bound(path.largest[min(position, len(path.largest) - 1)],
                                             position - path.first_move))
+
+
+def flipped(was: Any, now: Any) -> bool:
+    """Say whether a moved funding request is a selection flip: it moved by half a cent or more, or is not a number."""
+    if not (baseline.is_hex(was) and baseline.is_hex(now)):
+        return was != now
+    return abs(float.fromhex(now) - float.fromhex(was)) >= SELECTION_FLIP
 
 
 def u3_bound(largest: float, years_since_first_move: int) -> float:
@@ -462,7 +478,7 @@ class U3Path:
 
 
 def u3_path(largest: Sequence[float], moved: Sequence[tuple[int, bool]]) -> U3Path:
-    """Frame a path from its largest amounts to date and each moved place's year and whether it is a request."""
+    """Frame a path from its largest amounts to date and each moved place's year and whether it is a selection flip."""
     return U3Path(largest, min((position for position, _ in moved), default=0),
                   min((position for position, selection in moved if selection), default=inf))
 
@@ -532,7 +548,8 @@ def compare(name: str, old: Parts, new: Parts, counts: Counts, values: dict[str,
         ages = old['ledger']['first_failure_age'], new['ledger']['first_failure_age']
         if earlier(*ages):
             counts.earlier_shortfalls.append(f'{name} ledger.first_failure_age: {ages[0]!r} -> {ages[1]!r}')
-    path = u3_path(largest, [(_position(place, len(largest)), bool(BASE_SELECTION.match(place)))
+    path = u3_path(largest, [(_position(place, len(largest)),
+                              bool(BASE_SELECTION.match(place)) and flipped(before.get(place, ABSENT), after.get(place, ABSENT)))
                              for place in before.keys() | after.keys() if before.get(place, ABSENT) != after.get(place, ABSENT)])
     for place in sorted(before.keys() | after.keys()):
         was, now = before.get(place, ABSENT), after.get(place, ABSENT)
@@ -1058,7 +1075,8 @@ def market_u3_paths(old: Figures, new: Figures) -> dict[str, tuple[U3Path, Calla
     moved: dict[str, list[tuple[str, bool]]] = {}
     for place in old.keys() | new.keys():
         if old.get(place, ABSENT) != new.get(place, ABSENT) and not place.endswith('.path_sha256'):
-            moved.setdefault(place.split('.')[0], []).append((place, bool(PATH_SELECTION.search(place))))
+            moved.setdefault(place.split('.')[0], []).append(
+                (place, bool(PATH_SELECTION.search(place)) and flipped(old.get(place, ABSENT), new.get(place, ABSENT))))
     for label, places in moved.items():
         calendar = sorted(by_label.get(label, {}))
         if calendar:
@@ -1436,13 +1454,15 @@ def state_line(stage: str, population: str, counts: Mapping[str, Any]) -> str:
     """Write what a state stage moved in one population: each status, age, failing trial, selection flip and digest."""
     flips = counts['selection_flips']
     parts = [f'{stage} {population}: statuses moved {counts["statuses_moved"]}, first shortfall ages moved '
-             f'{counts["first_shortfall_ages_moved"]}, selection flips {flips["count"]}, moves held to U3 '
+             f'{counts["first_shortfall_ages_moved"]}, selection flips {flips["count"]}, requests moved by less than half a cent '
+             f'{counts["requests_moved"]["count"]}, moves held to U3 '
              f'{counts["moves_held_to_u3"]} (worst share of the bound {counts["worst_share_of_the_bound"]} at '
              f'{counts["worst_share_of_the_bound_at"] or "none"}, above it {counts["moves_outside_the_bound"]}), moves '
              f'after a selection flip {counts["moves_after_a_selection_flip"]}, moves in a plan with no state income '
              f'tax {counts["moved_without_state_tax"]["count"]}']
     parts += [f'moved: {item}' for item in counts['other_values_moved']]
     parts += [f'selection flip: {item}' for item in flips.get('each', [])]
+    parts += [f'request moved: {item}' for item in counts['requests_moved'].get('each', [])]
     if 'failing_trials_changed' in counts:
         changed = counts['failing_trials_changed']
         parts.append(f'failing trials now failing {changed["now_failing"]}, no longer failing {changed["no_longer_failing"]}')

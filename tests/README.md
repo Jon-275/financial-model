@@ -281,15 +281,18 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   `S3` is one state form: every state is priced through the state schedules, and the plain
   state arithmetic lives on only as the test-side oracle `tests/state_plain.py`
   (`state_plain.undone()` puts it back for the stages before). `tests/test_risk_state_gap.py`
-  holds every priced request to U1 (the schedule's tax equals `state_value` by hex) and U2
-  (`|plain - schedule|` at most 4 units in the last place of the year's largest request
-  operand), and proves nothing under `tools/` imports the oracle; `python tests/state_gap.py`
-  prints the measure. The `S3` section names every cent and dollar flip, status, first
-  shortfall age, failing trial, outcome digest and selection flip (a year whose funding
-  request moved by any amount, with its size), holds every other move before its path's first
-  selection flip to the U3 bound (4 units in the last place of the largest amount to date,
-  times the years since the first move plus one), and refuses a move above it or any move in
-  a plan with no state income tax.
+  holds every priced request of all five populations, at S3 and at S2 (the requests the
+  engine makes with the oracle put back), to U1 (the schedule's tax equals `state_value` by
+  hex) and U2 (`|plain - schedule|` at most 4 units in the last place of the year's largest
+  request operand), and proves nothing under `tools/` imports the oracle or a state law's own
+  pricing function by any name; `python tests/state_gap.py` prints the measure. The `S3`
+  section names every cent and dollar flip, status, first shortfall age, failing trial,
+  outcome digest, moved funding request (with its size) and selection flip (a request that
+  moved by half a cent or more), holds every move before its path's first selection flip to
+  the U3 bound (4 units in the last place of the largest amount to date, times the years since
+  the first move plus one), and refuses a move above it or any move in a plan with no state
+  income tax. `tests/test_risk_state_reconcile_calc.py` (Calc) compares the `annual.reconcile`
+  receipts at S2 and S3 of the audit cases S3 moves.
   `tests/golden/python_s3/` is the record of the engine after stage `S3`, written under the
   recorder rule (`tests/s3_record.py --write`); `tests/test_risk_s3_record.py` requires the
   `S2` record with the `S3` movement applied to equal it, and holds the engine to it.

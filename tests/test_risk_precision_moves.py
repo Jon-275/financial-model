@@ -41,7 +41,7 @@ import ast
 import json
 import os
 from collections import Counter
-from math import floor, ulp
+from math import floor, inf, nextafter, ulp
 from pathlib import Path
 from unittest import SkipTest, TestCase
 from unittest.mock import patch
@@ -54,7 +54,7 @@ from risk_engine import facts, market, native_annual
 from test_python_baseline import differences
 
 # Pinned so that any change to a counted move shows in review.
-SUMMARY_SHA256 = 'c4d44646dc11293de816eea55c2f5133bdc5e8e230a85ed0f9e3d26eb943a25d'
+SUMMARY_SHA256 = 'bd137f7ba8e4fffd742ead121c0021c6eed95e0636dfee9094f80bae46222a94'
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 # The scans of tools/ below must read at least this many files: there are 44 risk engine modules alone.
 SCANNED_AT_LEAST = 44
@@ -234,14 +234,14 @@ class FileTests(TestCase):
         """S3: nothing moves in Texas or Florida; each flip and moved request is named; U3 holds.
 
         No status, first shortfall age, failing trial, outcome digest, displayed cent or dollar
-        moves. Each funding request that moved, by any amount, is a selection flip named with its
-        size; every other move before its path's first selection flip is within the U3 bound.
+        moves. Each funding request that moved is named with its size; none moved by half a cent, so no
+        move is exempt from U3 as a selection flip's effect, and every move is within the U3 bound.
         """
         section = moves.summary()['stages']['S3']
-        expected = {  # moved, plans with a move, selection flips, moves held to U3, moves after a selection flip
-            'households': (132, 6, 0, 132, 0), 'older_plans': (0, 0, 0, 0, 0),
-            'price_paths': (824, 8, 16, 569, 255), 'stress_codes': (0, 0, 0, 0, 0),
-            moves.ENDINGS: (0, 0, 0, 0, 0)}
+        expected = {  # moved, plans with a move, selection flips, requests moved by less, held to U3, after a flip
+            'households': (132, 6, 0, 0, 132, 0), 'older_plans': (0, 0, 0, 0, 0, 0),
+            'price_paths': (824, 8, 0, 16, 824, 0), 'stress_codes': (0, 0, 0, 0, 0, 0),
+            moves.ENDINGS: (0, 0, 0, 0, 0, 0)}
         worst = {'households': 0.0625, 'older_plans': 0.0, 'price_paths': 0.2, 'stress_codes': 0.0, moves.ENDINGS: 0.0}
         for population, counts in section.items():
             if not isinstance(counts, dict) or 'moved' not in counts:
@@ -255,7 +255,8 @@ class FileTests(TestCase):
                                   counts['moves_outside_the_bound']),
                                  (0, 0, 0, [], 0, 0, 0, 0, 0, 0, 0))
                 self.assertEqual((counts['moved'], counts['plans_with_a_move'], counts['selection_flips']['count'],
-                                  counts['moves_held_to_u3'], counts['moves_after_a_selection_flip']),
+                                  counts['requests_moved']['count'], counts['moves_held_to_u3'],
+                                  counts['moves_after_a_selection_flip']),
                                  expected[population])
                 self.assertEqual(counts['moves_held_to_u3'] + counts['moves_after_a_selection_flip'], counts['moved'])
                 self.assertLessEqual(float(counts['worst_share_of_the_bound']), worst[population],
@@ -265,13 +266,15 @@ class FileTests(TestCase):
                 self.assertEqual(counts['values_by_plan'], {})
         # The or-joint 2027 half-cent tie (1,049.125) no longer moves: its chart reads each band from its floor.
         self.assertNotIn('or-joint', section['households']['moved_by_plan'])
-        self.assertEqual(len(section['price_paths']['selection_flips']['each']), 16)
+        self.assertEqual(len(section['price_paths']['requests_moved']['each']), 16)
+        self.assertLess(max(abs(float(item.rsplit('(', 1)[1].rstrip(')'))) for item in
+                            section['price_paths']['requests_moved']['each']), 1e-8)
         self.assertEqual(section[moves.ENDINGS]['failing_trials_changed'], {'now_failing': [], 'no_longer_failing': []})
         self.assertEqual(section[moves.ENDINGS]['before']['outcomes_sha256'], section[moves.ENDINGS]['after']['outcomes_sha256'])
         self.assertEqual(len(moves.untaxed_plans()), 31)
 
     def test_a_move_in_an_untaxed_plan_a_moved_request_or_a_move_above_u3_is_named(self) -> None:
-        """A planted move in a Texas plan refuses S3; any moved request is a selection flip; a move above U3 refuses S3."""
+        """A planted move in a Texas plan refuses S3; a request moved by half a cent is a selection flip, by less is held to U3."""
         name = moves.untaxed_plans()[0]
         old = moves.at_stage('households', name, 'S3')
         place = next(place for place, value in moves.flat(old) if baseline.is_hex(value) and float.fromhex(value) > 1)
@@ -281,12 +284,18 @@ class FileTests(TestCase):
         taxed = 'or-joint'
         old = moves.at_stage('households', taxed, 'S3')
         draw = float.fromhex(old['funding'][3]['requested_draw'])
-        for size in (0.01, 1e-9):
-            new = moves.placed(old, {'funding[3].requested_draw': (draw + size).hex()})
+        for moved, flips, dust in ((draw + 0.01, 1, 0), (nextafter(draw, inf), 0, 1)):
+            new = moves.placed(old, {'funding[3].requested_draw': moved.hex()})
             counts = moves.counts_for('S3')
             moves.compare(taxed, old, new, counts)
-            self.assertEqual((counts.defects(), len(counts.selection_flips), counts.moves_after_a_selection_flip),
-                             (0, 1, 1), size)
+            self.assertEqual((counts.defects(), len(counts.selection_flips), len(counts.requests_moved),
+                              counts.moves_after_a_selection_flip, counts.moves_held_to_u3),
+                             (0, flips, dust, flips, dust), moved)
+        # A request moved by less than half a cent is held to U3 like any other move: far enough, it refuses S3.
+        new = moves.placed(old, {'funding[3].requested_draw': (draw + 0.004).hex()})
+        counts = moves.counts_for('S3')
+        moves.compare(taxed, old, new, counts)
+        self.assertEqual((counts.defects(), len(counts.requests_moved), counts.moves_outside_the_bound), (1, 1, 1))
         # U3: year 1's state tax, a year after a first move in year 0, may move 4 x ulp(G) x 2 and no more.
         largest = moves.largest_to_date(old['ledger'])
         tax = float.fromhex(old['funding'][1]['tax']['state_income_tax'])

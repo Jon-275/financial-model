@@ -18,16 +18,27 @@ Invariants (design CP2 PR 3, U1 and U2, with the lead's ruling of 2026-12-16 on 
   (``missouri_editable_tax.MissouriAtParQuote``), reading only federal fields from the year's
   tax. No recorded plan reaches either.
 
-A pull request measures the base plans, the older plans, the 312 price paths and the 33
-stress codes. The 2,000 release endings are the Example's (Texas, no income tax): on a pull
-request their state is checked and their 1,822,225 requests are left to the all-stages run
-(``RISK_ALL_STAGES=1``), named in the closing line.
+U1 and U2 are held on both sides of the switch: at S3, the requests the engine with the
+schedules makes, and at S2, the requests the engine makes with the plain classes put back
+(``state_plain.undone``), each priced by the schedules as well. A funding search whose
+amounts moved by float dust asks for other amounts at S2, so the two sides' requests differ.
+Every population is measured on every run (about 50 s for both sides): the base plans, the
+older plans, the 312 price paths, the 33 stress codes and the 2,000 release endings. The
+stress codes and the release endings are the Example's, a Texas plan: their requests charge no
+state tax (pinned at 0), so U2 holds there trivially.
+
+The plain arithmetic is off the pricing path: no module under ``tools/`` imports the oracle,
+imports a state law's own pricing function (``price``, ``estimate_missouri_tax``,
+``chart_tax``, ``_price_kansas_year``, ``quote_kansas_resident``) from its law module by any
+name, reads one as an attribute, or names one to ``getattr``; only the law modules
+themselves do (``LAW_USES``). A planted aliased re-route is refused.
 """
 
 from __future__ import annotations
 
 import ast
 from collections import Counter
+from contextlib import nullcontext
 from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
@@ -39,34 +50,54 @@ import state_gap
 import state_plain
 from risk_engine import shared_state_quote, state_quote, state_schedules
 from risk_engine.shared_state_quote import SharedStateQuote
+from risk_engine.state_quote import StateQuoteRequest, StateQuoteResult
+from risk_engine.tax import TaxInputs, YearTax
 
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
-# Requests, those charging state tax, and those with no gap, per population; worst share of the bound. Every
-# request with a gap is an Oregon one: its chart is read from each band's floor, where the return adds a step
-# for each band (oregon_shared_quote.py:94); California, Kansas and Missouri equal the return by hex.
+# Requests, those charging state tax, and those with no gap, per side and population; worst share of the bound.
+# Every request with a gap is an Oregon one: its chart is read from each band's floor, where the return adds a
+# step for each band (oregon_shared_quote.py:94); California, Kansas and Missouri equal the return by hex. At S2
+# the price paths' funding searches ask for other amounts, so their counts differ from S3's. The stress codes and
+# the release endings are the Example's, a Texas plan: none of their requests charges state tax.
 PINNED = {
-    'households': (40333, 17077, 15953, 0.03125),
-    'older_plans': (52, 52, 52, 0.0),
-    'price_paths': (269009, 107532, 100869, 0.0625),
-    'stress_codes': (32682, 0, 0, 0.0),
-    moves.ENDINGS: (1822225, 0, 0, 0.0),
+    'S3': {
+        'households': (40333, 17077, 15953, 0.03125),
+        'older_plans': (52, 52, 52, 0.0),
+        'price_paths': (269009, 107532, 100869, 0.0625),
+        'stress_codes': (32682, 0, 0, 0.0),
+        moves.ENDINGS: (1822225, 0, 0, 0.0),
+    },
+    'S2': {
+        'households': (40333, 17077, 15953, 0.03125),
+        'older_plans': (52, 52, 52, 0.0),
+        'price_paths': (269009, 107532, 100825, 0.0625),
+        'stress_codes': (32682, 0, 0, 0.0),
+        moves.ENDINGS: (1822225, 0, 0, 0.0),
+    },
 }
-# The state-law twins the workbook generator writes: only their own law modules call them.
-LAW_CALLS = {'quote_kansas_resident': {'kansas_shared_quote.py', 'kansas_tax.py'},
-             '_price_kansas_year': {'kansas_tax.py'}}
+# A state law's own pricing functions: the plain twins of the schedules. Only the modules named (paths under
+# tools/) may use each; the generator's ``chart_tax`` writes the workbook's formula text, not a price.
+LAW_MODULES = ('kansas_shared_quote', 'oregon_shared_quote', 'missouri_shared_quote', 'missouri_tax', 'kansas_tax')
+LAW_USES = {'price': {'risk_engine/kansas_shared_quote.py', 'risk_engine/oregon_shared_quote.py',
+                      'risk_engine/missouri_shared_quote.py'},
+            'estimate_missouri_tax': {'risk_engine/missouri_tax.py'},
+            'chart_tax': {'risk_engine/missouri_shared_quote.py', 'missouri_state_quote.py'},
+            '_price_kansas_year': {'risk_engine/kansas_tax.py'},
+            'quote_kansas_resident': {'risk_engine/kansas_shared_quote.py', 'risk_engine/kansas_tax.py'}}
+ORACLE = ('state_plain', 'state_gap')
 SEEN: Counter[str] = Counter()
 
 
 def tearDownModule() -> None:
     """Say how many requests were held, so a figure in a description comes from a run."""
-    print(f'\nstate gap: {SEEN["requests"]} priced requests held to U1 and U2 ({SEEN["charging"]} charging state tax, '
-          f'{SEEN["exact"]} with no gap), worst share of the bound {SEEN.get("worst", 0)}; left to the all-stages run '
-          f'({moves.ALL_STAGES}=1): {SEEN["left"]} requests of the release endings')
+    print(f'\nstate gap: {SEEN["requests"]} priced requests held to U1 and U2 on both sides of the switch '
+          f'({SEEN["charging"]} charging state tax, {SEEN["exact"]} with no gap), worst share of the bound '
+          f'{SEEN.get("worst", 0)}')
 
 
-def held(case: TestCase, population: str, gaps: state_gap.Gaps) -> None:
-    """Hold one population to U1, U2 and its pinned counts."""
-    requests, charging, exact, worst = PINNED[population]
+def held(case: TestCase, side: str, population: str, gaps: state_gap.Gaps) -> None:
+    """Hold one population at one side to U1, U2 and its pinned counts."""
+    requests, charging, exact, worst = PINNED[side][population]
     case.assertEqual((gaps.u1_differs, gaps.over), (0, 0), population)
     case.assertEqual((gaps.requests, gaps.charging, gaps.exact), (requests, charging, exact), population)
     case.assertLessEqual(set(gaps.gaps_by_policy), {'or-individual-v1'}, population)
@@ -80,17 +111,32 @@ class GapTests(TestCase):
     """U1 and U2 at every priced request."""
 
     def test_every_request_is_one_form_within_the_bound(self) -> None:
-        """The base plans, the older plans, the 312 price paths and the 33 stress codes; the endings in the full run."""
-        populations = state_gap.POPULATIONS if moves.all_stages() else state_gap.POPULATIONS[:-1]
-        found = state_gap.measure(populations)
-        for population in populations:
-            with self.subTest(population=population):
-                held(self, population, found[population])
-                print(f'\nstate gap {population}: {found[population].stored()}')
-        if moves.ENDINGS not in populations:
-            inputs = saved_ledger.plan_inputs(baseline.read(baseline.EXAMPLE))
-            self.assertIn(inputs.state_policy.jurisdiction, moves.UNTAXED)
-            SEEN['left'] += PINNED[moves.ENDINGS][0]
+        """All five populations, at S3 and at S2: the requests of both engines hold U1 and U2."""
+        for side in state_gap.SIDES:
+            found = state_gap.measure(side=side)
+            self.assertEqual(tuple(found), state_gap.POPULATIONS)
+            for population in state_gap.POPULATIONS:
+                with self.subTest(side=side, population=population):
+                    held(self, side, population, found[population])
+                    print(f'\nstate gap {side} {population}: {found[population].stored()}')
+        inputs = saved_ledger.plan_inputs(baseline.read(baseline.EXAMPLE))
+        self.assertIn(inputs.state_policy.jurisdiction, moves.UNTAXED)
+
+    def test_the_s2_side_pays_the_plain_tax_and_the_s3_side_the_schedules(self) -> None:
+        """At S2 the observed engine is the engine with the oracle put back; at S3 it is the engine as it is."""
+        name = 'x-or-single-loss-late-open'
+        with state_plain.undone():
+            before = moves.computed('households', name)
+        after = moves.computed('households', name)
+        self.assertNotEqual(before, after)
+        for side, expected in (('S2', before), ('S3', after)):
+            observer = state_gap.Observer(side)
+            with state_plain.undone() if side == 'S2' else nullcontext(), state_gap.observed(observer):
+                observer.at('households', name)
+                self.assertEqual(moves.computed('households', name), expected, side)
+            self.assertGreater(observer.gaps['households'].charging, 0)
+        with self.assertRaises(ValueError):
+            state_gap.Observer('S1c')
 
     def test_the_bound_is_pinned_and_reads_the_largest_operand(self) -> None:
         """Four units in the last place of the largest amount among the measures; the share kept is not an amount."""
@@ -120,7 +166,8 @@ class PlantedTests(TestCase):
         """
         price = state_schedules.price_state
 
-        def plain_oregon(tax, income, request, share, *, detail):  # type: ignore[no-untyped-def]
+        def plain_oregon(tax: YearTax, income: TaxInputs, request: StateQuoteRequest, share: float, *,
+                         detail: bool) -> StateQuoteResult:
             """Price Oregon with the plain class, every other state with the schedules."""
             if isinstance(tax.state, SharedStateQuote) and tax.state.policy.version == 'or-individual-v1':
                 return state_plain.price(tax.state, request, detail=detail)
@@ -135,7 +182,7 @@ class PlantedTests(TestCase):
         """A plain tax five units in the last place of the largest operand away is over the bound."""
         plain = state_plain.price
 
-        def moved(state, request, *, detail):  # type: ignore[no-untyped-def]
+        def moved(state: state_quote.StateQuote, request: StateQuoteRequest, *, detail: bool) -> StateQuoteResult:
             """Move the plain tax by five units in the last place of the request's largest operand."""
             found = plain(state, request, detail=detail)
             limit = state_gap.bound(state_schedules.request_measures(request, 1.0))
@@ -153,25 +200,67 @@ class PlantedTests(TestCase):
             GapTests('test_the_bound_is_pinned_and_reads_the_largest_operand').test_the_bound_is_pinned_and_reads_the_largest_operand()
 
 
+def law_findings(name: str, source: str) -> list[str]:
+    """Name each place a module puts the plain arithmetic back on the pricing path.
+
+    That is: an import of the oracle (``state_plain``, ``state_gap``); an import of a state law's
+    own pricing function from its law module, under any name, into a module ``LAW_USES`` does
+    not name; an attribute read or call of one, or ``getattr`` naming one, outside those
+    modules; any call or attribute read of ``price`` outside the law modules.
+    """
+    found: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        modules = ([alias.name for alias in node.names] if isinstance(node, ast.Import)
+                   else [node.module or ''] if isinstance(node, ast.ImportFrom) else [])
+        if isinstance(node, ast.ImportFrom):
+            modules += [alias.name for alias in node.names]
+        if any(module.split('.')[-1] in ORACLE for module in modules):
+            found.append(f'{name}:{node.lineno} imports the oracle')
+        if isinstance(node, ast.ImportFrom) and (node.module or '').split('.')[-1] in LAW_MODULES:
+            found += [f'{name}:{node.lineno} imports {alias.name}' for alias in node.names
+                      if (alias.name in LAW_USES and name not in LAW_USES[alias.name]) or alias.name == '*']
+        used = (node.attr if isinstance(node, ast.Attribute)
+                else node.func.id if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) else '')
+        if used in LAW_USES and name not in LAW_USES[used]:
+            found.append(f'{name}:{node.lineno} uses {used}')
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'getattr'
+                and any(isinstance(arg, ast.Constant) and arg.value in LAW_USES for arg in node.args)):
+            found.append(f'{name}:{node.lineno} getattr of a law price')
+    return found
+
+
 class ImportTests(TestCase):
     """The plain arithmetic is test-side only."""
 
     def test_nothing_under_tools_imports_the_oracle_or_calls_a_state_class_price(self) -> None:
-        """No tool imports ``state_plain`` or ``state_gap``, calls ``.price(`` or a Kansas law price outside its law module."""
-        imports, calls, scanned = [], [], sorted(TOOLS.rglob('*.py'))
+        """No tool imports the oracle or puts a state law's own price on the pricing path, by any name."""
+        scanned = sorted(TOOLS.rglob('*.py'))
         self.assertGreaterEqual(len(scanned), 44)
-        for path in scanned:
-            tree = ast.parse(path.read_text())
-            for node in ast.walk(tree):
-                modules = ([alias.name for alias in node.names] if isinstance(node, ast.Import)
-                           else [node.module or ''] if isinstance(node, ast.ImportFrom) else [])
-                if any(module.split('.')[-1] in ('state_plain', 'state_gap') for module in modules):
-                    imports.append(str(path.relative_to(TOOLS)))
-                if isinstance(node, ast.Call):
-                    called = getattr(node.func, 'attr', getattr(node.func, 'id', ''))
-                    if called == 'price' or (called in LAW_CALLS and path.name not in LAW_CALLS[called]):
-                        calls.append(f'{path.relative_to(TOOLS)}:{node.lineno} {called}')
-        self.assertEqual((imports, calls), ([], []))
+        found = [finding for path in scanned for finding in law_findings(path.relative_to(TOOLS).as_posix(), path.read_text())]
+        self.assertEqual(found, [])
+
+    def test_a_planted_re_route_is_refused(self) -> None:
+        """Each way of putting the plain arithmetic back, aliased or not, is named."""
+        planted = {
+            'from .oregon_shared_quote import price as oregon_price\noregon_price(facts)\n': 'imports price',
+            'from .missouri_tax import estimate_missouri_tax as tax\ntax(amounts)\n': 'imports estimate_missouri_tax',
+            'from .missouri_shared_quote import chart_tax\n': 'imports chart_tax',
+            'from .kansas_tax import _price_kansas_year as year\n': 'imports _price_kansas_year',
+            'from .kansas_tax import *\n': 'imports *',
+            'from . import oregon_shared_quote as o\nplain = o.price\nplain(facts)\n': 'uses price',
+            'from . import missouri_tax\nmissouri_tax.estimate_missouri_tax(amounts)\n': 'uses estimate_missouri_tax',
+            'from . import oregon_shared_quote as o\ngetattr(o, "price")(facts)\n': 'getattr of a law price',
+            'state.price(request)\n': 'uses price',
+            'import state_plain\n': 'imports the oracle',
+            'from tests import state_gap\n': 'imports the oracle',
+        }
+        for source, named in planted.items():
+            with self.subTest(source=source):
+                found = law_findings('risk_engine/state_schedules.py', source)
+                self.assertTrue(any(named in finding for finding in found), found)
+        # The law modules themselves may use their own pricing functions.
+        self.assertEqual(law_findings('risk_engine/kansas_shared_quote.py', 'from .kansas_tax import quote_kansas_resident\n'), [])
+        self.assertEqual(law_findings('risk_engine/missouri_shared_quote.py', 'chart_tax(taxable, scale)\n'), [])
 
     def test_no_state_class_prices(self) -> None:
         """The four state classes hold facts and payroll; none has a ``price`` method."""

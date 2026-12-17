@@ -206,11 +206,15 @@ def owner_percent(owner: float, total: float) -> int:
 
 
 def refuse_request(tax: YearTax, income: TaxInputs, measures: Mapping[str, float]) -> None:
-    """Refuse a request the plain state classes refuse, before any schedule is read.
+    """Refuse a request that is not a legal state request, before any schedule is read.
 
     Every measure must be finite and the draw, conversion and taxable Social Security not
-    negative; Kansas facts go to the Kansas candidate and nowhere else (``KansasTaxInputs``
-    checks the facts themselves); a shared quote must be in or after its schedule's first year.
+    negative, for every state that charges income tax; Kansas facts go to the Kansas candidate
+    and nowhere else (``KansasTaxInputs`` checks the facts themselves); a shared quote must be
+    in or after its schedule's first year. This refuses all the plain state classes refused and
+    more: the plain California, Kansas shared, Oregon and Missouri arithmetic priced some
+    non-finite or negative measures (a counted refusal change of stage S3, named in
+    ``test_risk_state_schedules.NEW_REFUSALS``; no request of any population reaches one).
     """
     state = tax.state
     if isinstance(state, NoStateIncomeTax):
