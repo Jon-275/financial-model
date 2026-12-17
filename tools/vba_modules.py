@@ -15,7 +15,8 @@ class VbaModule:
     """One standard module: its project name, its source file and where it may run.
 
     A kernel module runs in Excel and in LibreOffice. An excel module touches sheets and
-    runs in Excel only. A harness module exists only in CI and is never packaged.
+    runs in Excel only. A harness module runs only in tests: in CI, and in the test workbook
+    of the Mac facts route (tests/engine_facts_mac.py). It is never packaged into the product.
 
     `pending` marks a module that is listed before its source is written. The lint names
     and counts a pending module that has no file. For any other module a missing file

@@ -1,6 +1,6 @@
 Option Explicit
 
-' The loader mode of the parity harness. Never packaged into a workbook. Needs ParityCodec
+' The loader mode of the parity harness. Never packaged into the product workbook. Needs ParityCodec
 ' and ParityHarness, and the engine's kernel modules EngineTypes and EngineInputs, so it
 ' is installed only where those are. It is a module of its own so that ParityHarness
 ' names nothing of the engine and still compiles without it.

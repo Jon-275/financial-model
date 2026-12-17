@@ -1,6 +1,6 @@
 Option Explicit
 
-' The facts mode of the parity harness. Never packaged into a workbook. Needs ParityCodec,
+' The facts mode of the parity harness. Never packaged into the product workbook. Needs ParityCodec,
 ' ParityHarness and ParityLoader, and the engine's kernel modules, so it is installed only
 ' where those are.
 '
@@ -19,12 +19,21 @@ Option Explicit
 '              transport. Year facts and policy values go under the calendar year; the
 '              opening facts, the assumptions and the computed law cells under year 0.
 '              The field is the group's FACTS_BASE constant plus the value's own.
+'
+' A household whose facts stop with a run-time error (an overflow in Excel, or a refusal)
+' does not stop the run: errors.txt gets one line naming the household, the path and the
+' error, its actual_facts.txt is deleted (so the comparison counts its values as missing),
+' and the next household runs. A path's facts are built for every year at once, so an
+' error names no year or field. When any household stopped, the run ends failed and
+' error.txt gives the count.
 
 Private Const PARITY_FACTS_REFUSED As Long = 20705
 Private Const ENTERED_PATH As Long = 0
 Private Const SAMPLES_PATH As Long = 1
 
 Private mHousehold As String
+Private mPath As Long
+Private mFile As Integer
 
 ' Write every value of one path of the plan now loaded to an open file.
 ' Python: engine_fixture.expected_facts, one path.
@@ -32,6 +41,7 @@ Private Sub WritePath(ByVal f As Integer, ByVal pathIndex As Long)
     Dim k As Long
     Dim place As Long
     Dim calendarYear As Long
+    mPath = pathIndex
     EngineFacts_Build (pathIndex = SAMPLES_PATH)
     EnginePolicy_Build
     For k = 1 To EngineFacts_YearTotal()
@@ -58,16 +68,42 @@ End Sub
 ' Compute and write the facts of one household folder.
 ' Python: engine_fixture.export_facts_household, which writes the expected file.
 Private Sub RunHousehold(ByVal folderName As String)
-    Dim f As Integer
     mHousehold = folderName
+    mPath = -1
     ParityLoader_ReadBlocks folderName & "/inputs.txt"
     EnginePlan_Load
-    f = FreeFile
-    Open folderName & "/actual_facts.txt" For Output As #f
-    WritePath f, ENTERED_PATH
-    WritePath f, SAMPLES_PATH
-    Close #f
+    mFile = FreeFile
+    Open folderName & "/actual_facts.txt" For Output As #mFile
+    WritePath mFile, ENTERED_PATH
+    WritePath mFile, SAMPLES_PATH
+    Close #mFile
+    mFile = 0
 End Sub
+
+' Run one household; on a run-time error name it in errors.txt, delete its actual file and
+' return False. Python: engine_facts_mac.read_errors reads errors.txt.
+Private Function TryHousehold(ByVal folderName As String, ByVal householdName As String) As Boolean
+    Dim message As String
+    Dim f As Integer
+    On Error GoTo Failed
+    mFile = 0
+    RunHousehold folderName & "/" & householdName
+    TryHousehold = True
+    Exit Function
+Failed:
+    message = householdName & " path " & CStr(mPath) & ": Error " & CStr(Err.Number) & ": " & Err.Description
+    Resume Cleanup
+Cleanup:
+    On Error Resume Next
+    If mFile <> 0 Then Close #mFile
+    mFile = 0
+    Kill folderName & "/" & householdName & "/actual_facts.txt"
+    f = FreeFile
+    Open folderName & "/errors.txt" For Append As #f
+    Print #f, message
+    Close #f
+    TryHousehold = False
+End Function
 
 ' Mode facts: every listed household, in list order.
 ' Python: engine_parity.compare_facts, which reads the same households.txt.
@@ -77,6 +113,7 @@ Private Sub RunFacts(ByVal folderName As String)
     Dim total As Long
     Dim k As Long
     Dim textLine As String
+    Dim stopped As Long
     total = 0
     ReDim listed(1 To 1)
     f = FreeFile
@@ -89,9 +126,17 @@ Private Sub RunFacts(ByVal folderName As String)
         listed(total) = textLine
     Loop
     Close #f
+    f = FreeFile
+    Open folderName & "/errors.txt" For Output As #f
+    Close #f
+    stopped = 0
     For k = 1 To total
-        RunHousehold folderName & "/" & listed(k)
+        If Not TryHousehold(folderName, listed(k)) Then stopped = stopped + 1
     Next k
+    mHousehold = ""
+    If stopped > 0 Then
+        Err.Raise PARITY_FACTS_REFUSED, "ParityFacts", CStr(stopped) & " households stopped with an error; errors.txt names each."
+    End If
 End Sub
 
 ' Run the facts mode in the given folder. Always leaves done.txt; error.txt names a failure.

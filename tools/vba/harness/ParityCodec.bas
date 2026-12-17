@@ -1,6 +1,6 @@
 Option Explicit
 
-' Exact number transport for the parity harness. Never packaged into a workbook.
+' Exact number transport for the parity harness. Never packaged into the product workbook.
 '
 ' A number travels as four integers: sign, high, low, exponent. The value is
 ' (-1)^sign * (high * 2^26 + low) * 2^exponent (parity rule 6). There is one text for

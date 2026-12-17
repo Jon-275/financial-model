@@ -1,6 +1,6 @@
 Option Explicit
 
-' Entry points of the parity harness. Never packaged into a workbook. Needs ParityCodec
+' Entry points of the parity harness. Never packaged into the product workbook. Needs ParityCodec
 ' and no engine module: every name used here is declared in these two harness modules,
 ' so the codec and transform modes run where the engine is not installed.
 '
