@@ -86,6 +86,7 @@ from hashlib import sha256
 from pathlib import Path
 from shutil import which
 from tempfile import TemporaryDirectory
+from threading import Lock
 from typing import Any
 
 import input_order
@@ -104,6 +105,9 @@ EXPECTED_MOVES = ROOT / 'tests' / 'golden' / 'expected_moves'
 SOFFICE = os.environ.get('SOFFICE_BIN') or which('soffice')
 REQUIRE_CALC = 'AUDIT_REQUIRE_CALC'
 WORKERS = 'AUDIT_CASE_WORKERS'
+# Cases run on threads; ``h2_undone.undone`` patches shared engine functions, so the engine leg
+# (both runs of a receipt) holds this lock. Calc recalculation stays parallel.
+ENGINE_LOCK = Lock()
 
 FINDINGS = ('C1', 'H1', 'H2', 'H3', 'H4', 'H5', 'H7', 'M1')
 LOG_COUNTS = {'age': 9, 'edge': 4, 'other': 3, 'claim': 2, 'cohort': 2, 'control': 3}
@@ -433,8 +437,15 @@ def engine_receipt(file: Path, cells: Iterable[str] = ()) -> dict[str, Any]:
     """Run the Python annual model on a calculated workbook, reconcile it with the sheets and read the named engine cells.
 
     Each named cell (``Sheet!ColumnRow``) is the engine's audited amount of the plan year saved
-    in that row.
+    in that row. Both runs hold ``ENGINE_LOCK``: the H2-undone run patches shared engine
+    functions, so no other case may run the engine while it does.
     """
+    with ENGINE_LOCK:
+        return _engine_receipt(file, cells)
+
+
+def _engine_receipt(file: Path, cells: Iterable[str]) -> dict[str, Any]:
+    """Compute ``engine_receipt``; the caller holds ``ENGINE_LOCK``."""
     model = NativeAnnualModel(load_state_runtime_scenario(file))
     plan = model.run(model.baseline_returns, audit=True)
     rows = {source.row: position for position, source in enumerate(model.scenario.years)}
