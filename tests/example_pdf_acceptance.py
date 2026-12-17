@@ -252,6 +252,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         plan = check_run_of_release(args.release, run)
         print(f'PASS the {label} matches the release on {plan} plan cells and uses its assumption record.')
     moved = h2_moved_figures(args.run, args.run_h2_undone)
+    if not moved:
+        raise AssertionError('The run with H2 and the run with H2 undone agree: no market figure differs, so --run '
+                             'is not the run with H2. Pass the run from tests/release_example_run.py without --h2-undone.')
     print(f'{len(moved)} market figure{" differs" if len(moved) == 1 else "s differ"} between the run with H2 and the '
           'workbook (the run with H2 undone); the PDF is held to the workbook until the VBA engine carries H2:')
     for name, cell, h2, kept in moved:

@@ -202,6 +202,18 @@ class ReleasePdfTieTests(unittest.TestCase):
         self.assertIn('1 market figure', report)
         self.assertIn('Summary!E72 $2,463,967 with H2, $2,463,935 in the workbook', report)
 
+    def test_identical_runs_are_refused(self) -> None:
+        """Passing the H2-undone run as both runs would hide every figure H2 moves, so it is refused."""
+        import example_pdf_acceptance
+
+        with patch.object(example_pdf_acceptance, 'check_run_of_release', return_value=5), \
+                patch.object(example_pdf_acceptance, 'h2_moved_figures', return_value=[]), \
+                patch.object(example_pdf_acceptance, 'check') as compare, patch('builtins.print'):
+            with self.assertRaisesRegex(AssertionError, 'no market figure differs'):
+                example_pdf_acceptance.main(['release.xlsm', 'example.pdf', '--run', 'undone.xlsx',
+                                             '--run-h2-undone', 'undone.xlsx'])
+        compare.assert_not_called()
+
     def test_release_run_can_undo_h2(self) -> None:
         """The independent run with H2 undone runs the whole bootstrap on the engine rule before H2."""
         import h2_undone
