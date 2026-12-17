@@ -1,0 +1,637 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "cp2-input-cap",
+      "title": "Both engines refuse any money input above $1e12 with one named status",
+      "tier": 1,
+      "files": [
+        "tools/risk_engine/**",
+        "tests/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_risk_input_cap",
+      "depends_on": [],
+      "timeout": 3600
+    },
+    {
+      "id": "cp2-h3-1",
+      "title": "H3-1: inventory every state knot and admit all six states to the cent oracle (stage S3a)",
+      "tier": 1,
+      "files": [
+        "tools/risk_engine/**",
+        "tests/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_risk_s3a_record",
+      "depends_on": [
+        "cp2-input-cap"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp2-s3",
+      "title": "S3: Python prices state tax from the schedules, one form",
+      "tier": 1,
+      "files": [
+        "tools/risk_engine/**",
+        "tests/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_risk_state_gap test_risk_s3_record test_risk_state_schedules",
+      "depends_on": [
+        "cp2-h3-1"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp3-k3",
+      "title": "K-3: inputs, facts and policy indexing in VBA, exact transport",
+      "tier": 1,
+      "files": [
+        "tools/vba/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_engine_fields test_engine_facts_parity",
+      "depends_on": [],
+      "timeout": 3600
+    },
+    {
+      "id": "cp2-p5",
+      "title": "P-5: interval walk, legal requests, whole dollars of the total draw (stage S4)",
+      "tier": 1,
+      "files": [
+        "tools/risk_engine/**",
+        "tests/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_risk_funding_direct test_risk_s4_record",
+      "depends_on": [
+        "cp2-s3"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp2-h3-2",
+      "title": "H3-2: Oregon, California, Missouri cases and 10,000 seeded cases against enumeration and the cent oracle",
+      "tier": 2,
+      "files": [
+        "tests/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_risk_seeded_cases",
+      "depends_on": [
+        "cp2-p5"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp2-p6",
+      "title": "P-6: conversion comparison in Python, custom request and grid of up to 51",
+      "tier": 1,
+      "files": [
+        "tools/risk_engine/**",
+        "tests/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_risk_conversion_grid",
+      "depends_on": [
+        "cp2-p5"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "ops-nightly-parity",
+      "title": "Nightly parity workflow (approved)",
+      "tier": 2,
+      "files": [
+        ".github/workflows/**",
+        "tests/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_nightly_parity_workflow",
+      "depends_on": [
+        "cp3-k3"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "fix-oregon-tax-tables",
+      "title": "Oregon Tax_Tables source fix (DoR 5,800/260)",
+      "tier": 2,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_state_tax_table",
+      "depends_on": [
+        "cp2-s3"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "measure-excel-17-digit",
+      "title": "Measure Excel's 17-digit round trip of engine numbers on Mac",
+      "tier": 2,
+      "files": [
+        "tests/**",
+        "docs/development/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_excel_digits_record",
+      "depends_on": [
+        "cp3-k3"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp3-k4",
+      "title": "K-4: quote in VBA (federal, payroll, premium credit, table-driven state)",
+      "tier": 1,
+      "files": [
+        "tools/vba/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_engine_quote_parity",
+      "depends_on": [
+        "cp3-k3",
+        "cp2-s3",
+        "cp2-input-cap"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp3-k5",
+      "title": "K-5: funding walk, settlement, identities and self-checks in VBA",
+      "tier": 1,
+      "files": [
+        "tools/vba/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_engine_funding_parity",
+      "depends_on": [
+        "cp3-k4",
+        "cp2-p5"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp3-k6",
+      "title": "K-6: base plan in VBA, ledgers, Year_Policy and Funding_Detail values, stale banner",
+      "tier": 1,
+      "files": [
+        "tools/vba/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_engine_base_plan_parity",
+      "depends_on": [
+        "cp3-k5"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp3-k7",
+      "title": "K-7: market run in VBA, paths, stresses, guardrail, ranked ledgers",
+      "tier": 1,
+      "files": [
+        "tools/vba/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_engine_market_parity",
+      "depends_on": [
+        "cp3-k6"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp3-k8",
+      "title": "K-8: conversion comparison in VBA",
+      "tier": 1,
+      "files": [
+        "tools/vba/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_engine_conversion_parity",
+      "depends_on": [
+        "cp3-k6",
+        "cp2-p6"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp3-k9",
+      "title": "K-9: cutover, remove formula model, split long formulas, retarget Calc CI, budgets",
+      "tier": 1,
+      "files": [
+        "tools/vba/**",
+        "tests/**",
+        "workbook/**",
+        "tools/**",
+        ".github/**",
+        "AGENTS.md"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_workbook_budget test_engine_cutover",
+      "depends_on": [
+        "cp3-k7",
+        "cp3-k8"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp4-l1",
+      "title": "L-1: new inputs, unwired, validation, input_order, fingerprint",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_ordered_inputs test_new_inputs_inactive",
+      "depends_on": [
+        "cp3-k9"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp4-l2",
+      "title": "L-2: new registered ledger fields and Tax_Tables source blocks",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**",
+        "contracts/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_new_fields_inactive",
+      "depends_on": [
+        "cp3-k9"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp5-h6-2",
+      "title": "H6-2: independent expectations for the fixes",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "depends_on": [
+        "cp4-l1",
+        "cp4-l2"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp5-h7-a",
+      "title": "H7-A: RMD start age by cohort",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "depends_on": [
+        "cp5-h6-2"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp5-h7-b",
+      "title": "H7-B: RMD forced cash exactly once",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "depends_on": [
+        "cp5-h7-a"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp5-c1",
+      "title": "C1: HSA pays qualified care in simple mode",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "depends_on": [
+        "cp5-h7-b"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp5-h5a",
+      "title": "H5a: Medicare surcharge, prior-year MAGI",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "depends_on": [
+        "cp5-c1"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp5-h5b",
+      "title": "H5b: Medicare surcharge history under variable prices",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "depends_on": [
+        "cp5-h5a"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp5-h4-1",
+      "title": "H4-1: contribution limits",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "depends_on": [
+        "cp5-h5b"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp5-h4-2",
+      "title": "H4-2: catch-up and ages 60-63",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "depends_on": [
+        "cp5-h4-1"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp5-h4-3",
+      "title": "H4-3: 415(c) and employer amounts",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "depends_on": [
+        "cp5-h4-2"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp5-h4-4",
+      "title": "H4-4: Roth catch-up wage threshold",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "depends_on": [
+        "cp5-h4-3"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp5-h4-5",
+      "title": "H4-5: HSA limits by coverage",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "depends_on": [
+        "cp5-h4-4"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp5-h1-1",
+      "title": "H1-1: benefit timing and claim age",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "depends_on": [
+        "cp5-h4-5"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp5-h1-2",
+      "title": "H1-2: earnings test",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "depends_on": [
+        "cp5-h1-1"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp5-h1-3",
+      "title": "H1-3: spouse benefit",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "depends_on": [
+        "cp5-h1-2"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp5-h1-4",
+      "title": "H1-4: taxable portion and withholding",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "depends_on": [
+        "cp5-h1-3"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp5-m1",
+      "title": "M1: enhanced senior deduction and combined household tests",
+      "tier": 1,
+      "files": [
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_audit_cases test_engine_parity_suite",
+      "depends_on": [
+        "cp5-h1-4"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp6-d1",
+      "title": "D-1: worked year and interval-walk method note",
+      "tier": 2,
+      "files": [
+        "docs/**",
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_docs_worked_year test_vba_declarations",
+      "depends_on": [
+        "cp4-l1",
+        "cp4-l2"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp6-d2",
+      "title": "D-2: VBA header comments and their check",
+      "tier": 2,
+      "files": [
+        "docs/**",
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_docs_worked_year test_vba_declarations",
+      "depends_on": [
+        "cp4-l1",
+        "cp4-l2"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp6-u1",
+      "title": "U-1: Plan Inputs groups, units, statuses",
+      "tier": 2,
+      "files": [
+        "docs/**",
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_docs_worked_year test_vba_declarations",
+      "depends_on": [
+        "cp4-l1",
+        "cp4-l2"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp6-u2",
+      "title": "U-2: Summary assumptions and result state",
+      "tier": 2,
+      "files": [
+        "docs/**",
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_docs_worked_year test_vba_declarations",
+      "depends_on": [
+        "cp4-l1",
+        "cp4-l2"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp6-u3",
+      "title": "U-3: sheet order, tab colours, model map",
+      "tier": 3,
+      "files": [
+        "docs/**",
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_docs_worked_year test_vba_declarations",
+      "depends_on": [
+        "cp4-l1",
+        "cp4-l2"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp6-u4",
+      "title": "U-4: guides for the new structure",
+      "tier": 3,
+      "files": [
+        "docs/**",
+        "tools/**",
+        "tests/**",
+        "workbook/**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_docs_worked_year test_vba_declarations",
+      "depends_on": [
+        "cp4-l1",
+        "cp4-l2"
+      ],
+      "timeout": 3600
+    },
+    {
+      "id": "cp7-r1",
+      "title": "R-1: release v1.8.0 candidate, notes, manifest (publication needs owner authorization)",
+      "tier": 1,
+      "files": [
+        "**"
+      ],
+      "acceptance": "PYTHONPATH=tools:tests /Users/jon/Documents/projects/financial-model/.venv/bin/python -m unittest test_site_release_manifest",
+      "depends_on": [
+        "cp5-m1",
+        "cp6-d1",
+        "cp6-d2",
+        "cp6-u1",
+        "cp6-u2",
+        "cp6-u3",
+        "cp6-u4",
+        "cp2-h3-2",
+        "ops-nightly-parity",
+        "fix-oregon-tax-tables",
+        "measure-excel-17-digit"
+      ],
+      "timeout": 3600
+    }
+  ]
+}
