@@ -316,14 +316,25 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   `tests/reference/legal_requests.py` builds the legal set of the round-3 rulings (the forced
   distribution at its exact amount, whole dollars of the total draw, both edge cents at each
   jump, every exhaustion point including each Roth access layer, capacity) from the account
-  facts with its own code, and `is_legal` judges a request from the quote alone.
+  facts with its own code, and `is_legal` judges a request from the quote alone. A jump is on a
+  cent only at the double `k / 100` itself, and its pair of edge cents takes the owner on the
+  draw's side (a rule's measure-side owner is turned round where the measure falls as the draw
+  rises).
   `tests/reference/cent_oracle.py` is the cent search restated for the tests, held equal to the
   engine's by `test_risk_h3_cent_oracle` with the engine's module out of reach; fed the
   inventory's jumps it searches whole cents plus the year's exhaustion points (each Roth access
-  layer included) and answers every recorded year without the released grid search.
-  `tests/golden/s3a_moves/MOVES.json` names each recorded year whose stage S2 request differs
-  from the oracle's, at the year's own question, under the recorder rule above
-  (`tests/s3a_record.py --write`; `test_risk_h3_s3a_moves` recomputes it and prints the counts).
+  layer included) and answers every recorded year without the released grid search. Like the
+  engine's search it pays at a margin of at least 0, while the legal set pays at least -1e-9;
+  the sweeps count and name every margin they price in [-1e-9, 0) (none on the recorded years).
+  With `RISK_ALL_STAGES=1` the test also sweeps every whole dollar and exhaustion point before each
+  answer, and over each pass searched and found unpaid, naming the years it skips as too large.
+  `tests/golden/s3a_moves/MOVES.json` names each recorded year whose request, status or Roth
+  conversion from the engine in this checkout (stage S2 today) differs from the oracle's, at the
+  year's own question, under the recorder rule above (`tests/s3a_record.py --write`;
+  `test_risk_h3_s3a_moves` recomputes it and prints the counts). The council design gave H3-1
+  no record; this one is the forerunner of movement S4a. PR C (stage S3) re-makes it against
+  the S3 engine under the recorder rule, and PR D replaces it with S4a, measured from that
+  re-make.
   Only the v1.7.0 engine may write the v1.7.0 record. The recorder refuses `--write` unless the
   `tools` folder of the checkout is the tree the manifest names, so record in a scratch
   checkout of the manifest's `engine_commit`: `git worktree add --detach <folder> <engine_commit>`,

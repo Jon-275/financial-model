@@ -8,10 +8,12 @@ Legal set ``L`` of a year with forced distribution ``M`` and capacity ``C``
     2. Whole dollars of the total draw ``n`` with ``M < n <= C``: ``float(n)``, never ``M`` plus
        a whole number of dollars.
     3. At every jump in the margin, both adjacent whole cents of the total draw, ``k / 100``
-       computed directly. A jump within ``ON_CENT`` of a whole cent is on that cent and the
-       side that owns the cent decides the pair: ``'left'`` gives that cent and the next,
-       ``'right'`` the cent below and that cent. An edge is kept when ``M < edge <= C``; one
-       outside is named in ``dropped``.
+       computed directly. A jump is on a cent only when it is the double ``k / 100`` itself
+       (no tolerance); then the side of the draw that owns the cent decides the pair:
+       ``'left'`` gives that cent and the next, ``'right'`` the cent below and that cent. A
+       rule's owner is on its measure's side; ``draw_owner`` turns it round when the measure
+       falls as the draw rises. An edge is kept when ``M < edge <= C``; one outside is named
+       in ``dropped``.
     4. Every exhaustion point at its exact amount: the brokerage account, the traditional
        account, each Roth access layer, the Roth account and capacity.
 
@@ -39,7 +41,6 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 ALLOWANCE = 1e-9
-ON_CENT = Fraction(1, 10**7)
 JUMP_THRESHOLD = 1e-6
 MAX_POINTS = 2_000_000
 Quote = Callable[[float], float]
@@ -54,7 +55,7 @@ class Point:
 
 @dataclass(frozen=True)
 class Edge:
-    """A jump in the margin at total draw ``at``; ``owner`` says which side owns it when it sits on a whole cent."""
+    """A jump in the margin at total draw ``at``; ``owner`` says which side of the draw owns it when it sits on a cent."""
     at: float
     owner: str = ''
     rule: str = ''
@@ -115,11 +116,21 @@ def exhaustion_points(*, taxable: float, traditional: float, roth: float, mandat
     return tuple(sorted(points, key=lambda point: point.draw))
 
 
+def draw_owner(owner: str, *, rising: bool) -> str:
+    """Return the side of the draw that owns a knot, from the side of its measure that owns it.
+
+    A measure that rises with the draw keeps its owner; one that falls turns it round.
+    """
+    if owner not in ('left', 'right'):
+        raise ValueError(f'owner {owner!r} is not left or right')
+    return owner if rising else {'left': 'right', 'right': 'left'}[owner]
+
+
 def edge_cents(edge: Edge) -> tuple[int, int]:
-    """Return the two whole cents either side of a jump; a jump on a cent needs its owner."""
+    """Return the two whole cents either side of a jump; a jump at the double ``k / 100`` needs its draw-side owner."""
     at = Fraction(edge.at)
     near = round(at * 100)
-    if abs(at - Fraction(near, 100)) > ON_CENT:
+    if near / 100 != edge.at:
         below = math.floor(at * 100)
         return below, below + 1
     if edge.owner == 'left':

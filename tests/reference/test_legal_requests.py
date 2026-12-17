@@ -4,8 +4,10 @@ Invariants checked here:
 
 L1. Whole dollars are dollars of the total draw: for M = 4,321.37 the set is 4,321.37, then
     4,322, 4,323 ... never 4,322.37.
-L2. Each jump gives both adjacent whole cents; a jump on a cent takes its pair from its owner;
-    an edge at or below M, or above C, is dropped and named.
+L2. Each jump gives both adjacent whole cents; a jump on a cent (the double ``k / 100`` itself,
+    no tolerance) takes its pair from its owner on the draw's side, which is the rule's
+    measure-side owner turned round when the measure falls as the draw rises; an edge at or
+    below M, or above C, is dropped and named.
 L3. Every exhaustion point is legal at its exact amount, each Roth access layer included,
     and the points come from the account facts as hand-priced below.
 L4. ``is_legal`` finds jumps from the quote at adjacent cents, not from a list.
@@ -22,8 +24,8 @@ import unittest
 from dataclasses import replace
 
 from legal_requests import (
-    Edge, LegalSet, Point, cent_jumps, cent_sweep, edge_cents, exhaustion_points, first_legal, first_paying, is_legal,
-    legal_set, pays,
+    Edge, LegalSet, Point, cent_jumps, cent_sweep, draw_owner, edge_cents, exhaustion_points, first_legal, first_paying,
+    is_legal, legal_set, pays,
 )
 
 
@@ -79,6 +81,37 @@ class LegalSetTests(unittest.TestCase):
             self.assertIn(edge, legal)
         planted = replace(legal, requests=tuple(request for request in legal.requests if request != 12.35))
         self.assertNotIn(12.35, planted)
+
+    def test_a_jump_just_off_a_cent_is_not_on_it(self) -> None:
+        """L2: a jump 5e-8 above the cent 12.34 lies between 12.34 and 12.35, whichever side owns it.
+
+        Only a jump at the double ``k / 100`` itself is on a cent; there is no tolerance.
+        """
+        at = 12.34 + 5e-8
+        quote = jumped(at)
+        seen = [pair[:2] for pair in cent_jumps(quote, 1230, 1240)]
+        self.assertEqual(seen, [(1234, 1235)])
+        for owner in ('left', 'right', ''):
+            with self.subTest(owner=owner):
+                self.assertEqual(edge_cents(Edge(at, owner)), (1234, 1235))
+
+    def test_a_falling_measure_turns_its_owner_round(self) -> None:
+        """L2: a rule owned on the measure's right, read on a measure that falls as the draw rises, owns the draw's left.
+
+        The measure is 100 minus the draw and the margin is higher while the measure is at
+        least 87.5 (the knot owned by the measure's right side). So the draw 12.5 is on the low
+        side of the jump in the draw, and the pair is (12.50, 12.51).
+        """
+        def quote(draw: float) -> float:
+            """Rise a dollar per dollar, five dollars higher while the measure 100 - draw is at least 87.5."""
+            return draw - 20.0 + (5.0 if 100.0 - draw >= 87.5 else 0.0)
+        seen = [pair[:2] for pair in cent_jumps(quote, 1245, 1255)]
+        self.assertEqual(seen, [(1250, 1251)])
+        self.assertEqual(edge_cents(Edge(12.5, draw_owner('right', rising=False))), tuple(seen[0]))
+        self.assertEqual(edge_cents(Edge(12.5, draw_owner('right', rising=True))), (1249, 1250))
+        self.assertEqual((draw_owner('left', rising=False), draw_owner('left', rising=True)), ('right', 'left'))
+        with self.assertRaises(ValueError):
+            draw_owner('', rising=True)
 
     def test_exhaustion_points_from_the_account_facts(self) -> None:
         """L3: hand-priced points for both withdrawal orders and a headroom slice that empties the account."""

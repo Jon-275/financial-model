@@ -7,12 +7,15 @@ J1. The inventory lists exactly the rules the schedule inventory calls jumps, ea
     citation, and its knots are the schedules' own knots, by hex, year by year.
 J2. Probe to inventory: every piece end at which the walk declares a jump lies on an
     inventory knot of that rule (its measure there is within 1e-5 of the knot).
-J3. Inventory to probe: no inventory knot is crossed inside a piece.
+J3. Inventory to probe: no inventory knot is crossed inside a piece. A piece end where a listed
+    rule is not read at both ends is not checked; each is counted and named in the report.
 J4. The declared jumps at which the margin does not step are pinned by rule and household, and
     the full list (household, year, pass, rule, piece end) by its digest.
 J5. Adjacent cents: at every piece end where the margin steps by more than 100 times the
     detection threshold, the quote at adjacent cents shows a jump between the two edge cents
-    the legal set lists for it; and every jump the adjacent cents show, around those ends and
+    the legal set lists for it (the rule's owner turned to the draw's side by the direction of
+    its measure over the piece, counted rising or falling; a level measure is counted and must
+    not occur); and every jump the adjacent cents show, around those ends and
     in two seeded 300-cent windows per pass, lies at a declared jump of the walk. Every piece
     end (other than capacity) where the probe sees the margin step declares a jump.
 J6. ``is_legal`` (from the quote) accepts both edge cents of each such jump.
@@ -40,7 +43,7 @@ from unittest import TestCase
 import jump_inventory as inventory
 import schedule_cases
 from reference import cent_oracle
-from reference.legal_requests import Edge, cent_jumps, edge_cents, exhaustion_points, is_legal, legal_set
+from reference.legal_requests import Edge, cent_jumps, draw_owner, edge_cents, exhaustion_points, is_legal, legal_set
 from risk_engine import allocation, schedule_rules
 from risk_engine.funding import solve_funding
 from risk_engine.quote import QuoteFacts, quote_cash
@@ -72,6 +75,7 @@ WIDE_TRADITIONAL = 600_000.0
 # Pinned: dated California step knots the widened year reaches, each declared, stepped and seen at adjacent cents.
 DATED_KNOTS = 82
 REPORT: list[str] = []
+LEVEL = 'stepped ends on a level measure (measure-side owner kept)'
 
 
 def tearDownModule() -> None:
@@ -118,6 +122,7 @@ class TwoWay:
     unseen: list[str] = field(default_factory=list)
     unexplained: list[str] = field(default_factory=list)
     undefined: list[str] = field(default_factory=list)
+    unread: list[str] = field(default_factory=list)
     flat: Counter[str] = field(default_factory=Counter)
     flat_at: list[tuple[str, str, str]] = field(default_factory=list)
     counted: Counter[str] = field(default_factory=Counter)
@@ -138,7 +143,7 @@ def check_pass(found: TwoWay, where: str, facts: QuoteFacts, convert: bool, piec
     for jump in jumps:
         knots[jump.rule].append(jump)
     declared_at: list[float] = []
-    for piece in pieces:
+    for index, piece in enumerate(pieces):
         for rule in piece.declared:
             values = (*piece.last.get(rule, ()),)
             match = next((jump for jump in knots.get(rule, ()) if any(_close(value, jump.knot) for value in values)), None)
@@ -153,7 +158,7 @@ def check_pass(found: TwoWay, where: str, facts: QuoteFacts, convert: bool, piec
             if piece.stepped:
                 found.counted['declared jumps with a step'] += 1
                 if cents:
-                    _edges(found, where, facts, convert, piece, match)
+                    _edges(found, where, facts, convert, pieces[index:index + 2], match)
             else:
                 found.flat[rule] += 1
                 found.flat_at.append((where, rule, piece.end.hex()))
@@ -166,6 +171,8 @@ def check_pass(found: TwoWay, where: str, facts: QuoteFacts, convert: bool, piec
             first, last = piece.first.get(rule), piece.last.get(rule)
             if first is None or last is None or len(first) != len(last):
                 found.counted['piece ends where a listed rule was not read'] += 1
+                found.unread.append(f'{where}: {rule} read {first} at the piece start {piece.start!r} and {last} '
+                                    f'at its end {piece.end!r}')
                 continue
             if any(abs(den) < 1.0 for den in (*piece.first.get(f'{rule} denominator', ()),
                                               *piece.last.get(f'{rule} denominator', ()))):
@@ -181,14 +188,37 @@ def check_pass(found: TwoWay, where: str, facts: QuoteFacts, convert: bool, piec
         _windows(found, where, facts, convert, declared_at, rng)
 
 
-def _edges(found: TwoWay, where: str, facts: QuoteFacts, convert: bool, piece: inventory.Piece,
+def rising(pieces: tuple[inventory.Piece, ...], jump: inventory.InventoryJump) -> bool | None:
+    """Say whether the jump's measure rises with the draw at the knot: over the piece ending there, else the next one.
+
+    ``pieces`` is the piece that ends at the knot and the piece after it, if any. ``None``
+    means the measure is level over both, so the draw cannot say which side owns the knot.
+    """
+    at = next(number for number, value in enumerate(pieces[0].last[jump.rule]) if _close(value, jump.knot))
+    for piece in pieces:
+        first, last = piece.first.get(jump.rule), piece.last.get(jump.rule)
+        if first is not None and last is not None and len(first) == len(last) > at and first[at] != last[at]:
+            return last[at] > first[at]
+    return None
+
+
+def _edges(found: TwoWay, where: str, facts: QuoteFacts, convert: bool, pieces: tuple[inventory.Piece, ...],
            jump: inventory.InventoryJump) -> None:
-    """J5 and J6 at one stepped end: the adjacent cents show the jump between the legal set's two edge cents."""
+    """J5 and J6 at one stepped end: the adjacent cents show the jump between the legal set's two edge cents.
+
+    The rule's owner is on its measure's side; it is turned round for a measure that falls as
+    the draw rises (``draw_owner``), so the pair is right whichever way the measure runs.
+    """
+    piece = pieces[0]
     limit = threshold(facts)
     if abs(piece.step) <= 100 * limit:
         found.counted['stepped ends too small to see at a cent'] += 1
         return
-    low, high = edge_cents(Edge(piece.end, jump.owner, jump.rule))
+    up = rising(pieces, jump)
+    found.counted[{True: 'stepped ends on a rising measure', False: 'stepped ends on a falling measure',
+                   None: LEVEL}[up]] += 1
+    owner = jump.owner if up is None else draw_owner(jump.owner, rising=up)
+    low, high = edge_cents(Edge(piece.end, owner, jump.rule))
     first, last = ceil(facts.allocation.mandatory * 100), floor(facts.allocation.capacity * 100)
     if low - 2 < first or high + 2 > last:
         found.counted['stepped ends within two cents of the range ends (not compared)'] += 1
@@ -414,6 +444,8 @@ class TwoWayTests(TestCase):
         self.assertEqual(dict(found.flat), NO_STEP)
         self.assertEqual(no_step_named(found), (NO_STEP_BY_HOUSEHOLD, NO_STEP_DIGEST))
         self.assertEqual(len(found.undefined), UNDEFINED, found.undefined)
+        self.assertEqual(len(found.unread), found.counted['piece ends where a listed rule was not read'])
+        self.assertEqual(found.counted[LEVEL], 0)
         self.assertGreater(found.counted['stepped ends seen at adjacent cents'], 5_000)
         fences: Counter[str] = Counter()
         self.assertEqual(fence_problems(found.fenced, checked=fences), [])
@@ -447,6 +479,8 @@ class TwoWayTests(TestCase):
             f'stepped ends a planted oracle cutoff defect fences wrongly or not at all: {planted}',
             f'{len(found.undefined)} owner-share jumps declared where the AGI is within a dollar of zero (not matched): '
             + '; '.join(found.undefined),
+            f'{len(found.unread)} piece ends where a listed rule was not read (no knot-crossing check): '
+            + '; '.join(found.unread),
         ])
 
     def test_planted_defects_are_caught(self) -> None:
@@ -498,6 +532,23 @@ class TwoWayTests(TestCase):
                    cents=False)
         self.assertEqual(found.unexplained, [f'planted: the margin steps by {stepped[0].step!r} at the piece end '
                                              f'{stepped[0].end!r}, where the walk declares no jump'])
+
+
+class MeasureDirectionTests(TestCase):
+    """J5's owner turn: the direction of a jump's measure at its knot, read from the walk's pieces."""
+
+    def test_the_direction_is_read_over_the_piece_then_the_next(self) -> None:
+        """A falling piece, a level piece before a rising one, and two level pieces (no direction)."""
+        jump = inventory.InventoryJump('Fictional', 'measure', 87.5, 'right', True, True, 'fictional law')
+
+        def piece(first: float, last: float) -> inventory.Piece:
+            """A piece whose measure runs from ``first`` to ``last``."""
+            return inventory.Piece(0.0, 1.0, {'Fictional': (first,)}, {'Fictional': (last,)}, ('Fictional',), True, 5.0)
+        self.assertIs(rising((piece(90.0, 87.5), piece(87.5, 85.0)), jump), False)
+        self.assertIs(rising((piece(80.0, 87.5),), jump), True)
+        self.assertIs(rising((piece(87.5, 87.5), piece(87.5, 90.0)), jump), True)
+        self.assertIsNone(rising((piece(87.5, 87.5), piece(87.5, 87.5)), jump))
+        self.assertEqual(draw_owner(jump.owner, rising=False), 'left')
 
 
 class _Fixed(random.Random):

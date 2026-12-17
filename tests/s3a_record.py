@@ -10,6 +10,20 @@ both requests as hex floats, the move, and whether the displayed cent or whole d
 request flips. Years are compared at their own opening state, so a move does not carry into
 later years here; the compounded effect belongs to the stage that switches the funding search.
 
+What it is, and what becomes of it. The council design (``design-cp2-pr-3.md`` sections 0
+and 8) gives H3-1 no stage and no record; its first cent-oracle movement is S4a (S3 against
+the cent oracle), written at the switch. This record departs from that, so the oracle's
+moves are named early (among them 2 status flips and 3 moves of a dollar or more): it is the
+forerunner of S4a, not a sub-stage of S3. Its ``s2_*`` fields are the live engine of this
+checkout (``schedule_cases`` runs ``solve_funding``), not the frozen S2 record, so:
+
+- PR C (the state arithmetic in one form, stage S3) moves state tax and so this record's
+  engine side; that PR re-makes the record against the S3 engine under the recorder rule
+  below, naming the S3 commit, and ``test_risk_h3_s3a_moves`` holds the re-made record to
+  this one plus S3's movement;
+- PR D (the direct funding search) retires it: S4a, S3 against the cent oracle, is measured
+  from the S3 re-make and replaces this file, and ``LegacyGrid`` goes with it.
+
 Who may write it (the recorder rule of ``s2_record``): ``--write`` refuses unless
 
 1. the ``tools`` folder of this checkout's ``HEAD`` is ``ENGINE_TREE``, and so is the ``tools``
@@ -28,6 +42,7 @@ import json
 from argparse import ArgumentParser
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from hashlib import sha256
 from pathlib import Path
@@ -74,6 +89,38 @@ def _shown(amount: float, places: str) -> Decimal:
     return Decimal(repr(amount)).quantize(Decimal(places), rounding=ROUND_HALF_UP)
 
 
+@dataclass(frozen=True)
+class Side:
+    """One answer to a year's funding question: the request, the status and the Roth conversion it carries."""
+    request: float
+    status: str
+    conversion: float
+
+
+def year_move(household: str, year: int, state_quote: str, s2: Side, oracle: Side) -> Record | None:
+    """Return the record of one year whose request, status or conversion moves, or ``None`` when none does.
+
+    A conversion that moves while the request and status stay is a move: the conversion is a
+    financial outcome of its own (rounding the request up cuts an order-2 conversion one for one).
+    """
+    if s2.request == oracle.request and s2.status == oracle.status and s2.conversion == oracle.conversion:
+        return None
+    move = oracle.request - s2.request
+    return {
+        'household': household, 'year': year, 'state_quote': state_quote,
+        's2_request': s2.request.hex(), 's2_status': s2.status, 's2_converted': s2.conversion > 0,
+        'oracle_request': oracle.request.hex(), 'oracle_status': oracle.status,
+        'oracle_converted': oracle.conversion > 0,
+        'move': move.hex(), 'move_dollars': f'{move:.6f}',
+        'cent_flip': _shown(s2.request, '0.01') != _shown(oracle.request, '0.01'),
+        'dollar_flip': _shown(s2.request, '1') != _shown(oracle.request, '1'),
+        'status_flip': oracle.status != s2.status,
+        'conversion_flip': (oracle.conversion > 0) != (s2.conversion > 0),
+        'conversion_moved': oracle.conversion != s2.conversion,
+        'conversion_move': (oracle.conversion - s2.conversion).hex(),
+    }
+
+
 def measured() -> Record:
     """Compare every recorded year's stage S2 answer with the cent oracle's and return the movement."""
     moves: list[Record] = []
@@ -87,29 +134,18 @@ def measured() -> Record:
         kind = inventory.state_quote(year.tax)
         before, after = float(result.requested_draw), float(answer.draw)
         status = 'Funded' if answer.funded else 'Unfunded'
-        converted = result.conversion > 0
         conversion = quote(year.facts, answer.draw, answer.convert).conversion
         everything.update(f'{year.household} {year.year} {before.hex()} {result.status} {after.hex()} {status} '
                           f'{float(result.conversion).hex()} {float(conversion).hex()}\n'.encode())
         counts['years compared'] += 1
         state = by_state.setdefault(kind, Counter())
         state['years'] += 1
-        if before == after and status == result.status and conversion == result.conversion:
+        entry = year_move(year.household, year.year, kind, Side(before, result.status, float(result.conversion)),
+                          Side(after, status, float(conversion)))
+        if entry is None:
             continue
-        move = after - before
-        entry = {
-            'household': year.household, 'year': year.year, 'state_quote': kind,
-            's2_request': before.hex(), 's2_status': result.status, 's2_converted': converted,
-            'oracle_request': after.hex(), 'oracle_status': status, 'oracle_converted': conversion > 0,
-            'move': move.hex(), 'move_dollars': f'{move:.6f}',
-            'cent_flip': _shown(before, '0.01') != _shown(after, '0.01'),
-            'dollar_flip': _shown(before, '1') != _shown(after, '1'),
-            'status_flip': status != result.status,
-            'conversion_flip': (conversion > 0) != converted,
-            'conversion_moved': conversion != result.conversion,
-            'conversion_move': (float(conversion) - float(result.conversion)).hex(),
-        }
         moves.append(entry)
+        move = after - before
         size = 'under a cent' if abs(move) < 0.01 else 'a cent to a dollar' if abs(move) < 1 else 'a dollar or more'
         for name in ('years moved', f'moves of {size}', *(name for name in ('cent_flip', 'dollar_flip', 'status_flip', 'conversion_flip', 'conversion_moved')
                                                          if entry[name])):

@@ -14,7 +14,7 @@ K1. The oracle's search (``reference/cent_oracle.first_paying_cent``) equals the
     quote it is handed is caught.
 K2. On the years the engine already searches by cents (all constructed: no recorded year is
     certified), the oracle fed the inventory's jumps gives the engine's answer: the same
-    request by hex and the same status for every funded year, and the same status for every unfunded one.
+    status and the same request by hex, the best failed draw for an unfunded year.
 K3. No path of the oracle reaches ``LegacyGrid``, the engine's grid search or its
     ``funding_requirements``: they are made to raise, and the oracle answers all 2,169
     recorded years and the state-quote variants. The count by state quote is printed.
@@ -26,10 +26,24 @@ K5. On every funded recorded year the oracle's request pays, and none of the 2,0
 K6. The oracle searches whole cents plus the year's exhaustion points (design I3), each Roth
     access layer included: on a constructed year whose margin first reaches zero at a
     fractional brokerage exhaustion point, the answer is that point, not the next cent.
+K7. (all-stages run, ``RISK_ALL_STAGES=1``) On every recorded year whose swept range (the
+    answer, or capacity when a pass is searched to it) is at most $400,000, no whole dollar of the total draw, forced distribution or exhaustion
+    point pays before a funded answer in its pass, nor anywhere in a pass the engine's pass
+    rule searched and found unpaid (the conversion pass of a year funded without it, every
+    pass of an unfunded year). Years whose swept range is above $400,000 are skipped and named. This guards the
+    pruning bound of the search (upper bound from the pre-tax margin, least tax, largest
+    credit) on large years that K4's full sweep does not reach.
+
+Pass rule. The oracle, like the engine's ``select_funding_cent``, pays at a margin of at least
+0; the legal set and the sweeps here (``legal_requests.pays``) pay at least -1e-9. The two
+differ only at a margin in [-1e-9, 0): K4, K5 and K7 count every such margin they price and
+name its year (expected none), so a later move can be put down to the pass rule and not to
+whole dollars.
 """
 
 from __future__ import annotations
 
+import math
 import sys
 import types
 from collections import Counter
@@ -42,10 +56,11 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import jump_inventory as inventory
+import precision_moves as moves
 import schedule_cases
 from reference import cent_oracle
 from reference.cent_oracle import Answer, first_paying_cent
-from reference.legal_requests import Point, first_paying
+from reference.legal_requests import ALLOWANCE, Point, first_paying, pays
 from risk_engine import funding, state_quote
 from risk_engine.funding import FundingInputs, _FundingSearch, solve_funding
 from risk_engine.funding_domain import select_funding_cent
@@ -57,6 +72,7 @@ from test_risk_quote_pure import certified_cases
 
 SMALL = 5000.0
 BEFORE = 2000
+LARGE = 400_000.0
 REPORT: list[str] = []
 
 
@@ -217,18 +233,21 @@ class OracleTests(TestCase):
                       f'cent search by hex; without the tax floor it differs in {differ} peaked years')
 
     def test_certified_years_do_not_move(self) -> None:
-        """K2: funded years equal by hex; an unfunded year's best failed draw depends on what each search priced."""
+        """K2: the same status and request by hex, funded or not; a planted best failed draw one cent later is caught."""
         counted: Counter[str] = Counter()
         for where, year_tax, income, cash in certified_years():
             result = solve_funding(year_tax, income, cash)
             answer = inventory.oracle_answer(year_tax, income, cash)
-            self.assertEqual(answer.funded, result.status == 'Funded', where)
+            self.assertIsNone(certified_problem(answer, result), where)
             if answer.funded:
-                self.assertEqual(float(answer.draw).hex(), float(result.requested_draw).hex(), where)
                 counted['funded certified years equal by hex'] += 1
             else:
-                counted['unfunded certified years with the same status'] += 1
-                counted['of them with the same best failed draw'] += answer.draw == result.requested_draw
+                counted['unfunded certified years with the same status and best failed draw by hex'] += 1
+                counted['planted best failed draws one cent later caught'] += certified_problem(
+                    replace(answer, draw=answer.draw + 0.01), result) is not None
+        self.assertEqual(counted['planted best failed draws one cent later caught'],
+                         counted['unfunded certified years with the same status and best failed draw by hex'])
+        self.assertGreater(counted['planted best failed draws one cent later caught'], 0)
         REPORT.append(', '.join(f'{count} {name}' for name, count in counted.items()))
 
     def test_no_year_reaches_the_released_grid_search(self) -> None:
@@ -255,6 +274,7 @@ class OracleTests(TestCase):
     def test_small_recorded_years_equal_a_sweep_of_every_cent(self) -> None:
         """K4, and a planted answer one cent later is caught."""
         compared: Counter[str] = Counter()
+        band = Band()
         caught = 0
         for year in schedule_cases.all_years():
             facts = year.facts
@@ -262,31 +282,60 @@ class OracleTests(TestCase):
                 continue
             answer = inventory.oracle_answer(year.tax, year.income, year.cash, exact=year.exact,
                                              access=inventory.year_access(year))
-            self.assertIsNone(sweep_problem(year, answer), (year.household, year.year))
+            self.assertIsNone(sweep_problem(year, answer, band), (year.household, year.year))
             compared[inventory.state_quote(year.tax)] += 1
             if answer.funded:
                 caught += sweep_problem(year, replace(answer, draw=answer.draw + 0.01)) is not None
         self.assertGreater(sum(compared.values()), 5)
         self.assertGreater(caught, 0)
+        self.assertEqual(band.years, {}, band.years)
         REPORT.append(f'recorded years of discretionary capacity at most ${SMALL:,.0f} equal to a sweep of every cent, '
-                      f'by state quote: {dict(compared)}; a planted answer one cent later caught in {caught}')
+                      f'by state quote: {dict(compared)}; a planted answer one cent later caught in {caught}; '
+                      f'{band.said()} in these sweeps')
 
     def test_no_cent_in_the_twenty_dollars_before_a_funded_answer_pays(self) -> None:
         """K5, and a planted answer one cent later is caught."""
         counted: Counter[str] = Counter()
+        band = Band()
         for year in schedule_cases.all_years():
             answer = inventory.oracle_answer(year.tax, year.income, year.cash, exact=year.exact,
                                              access=inventory.year_access(year))
             if not answer.funded:
-                counted['unfunded years (not compared)'] += 1
+                counted['unfunded years (not compared here; K7 sweeps their whole dollars)'] += 1
                 continue
-            self.assertIsNone(window_problem(year, answer), (year.household, year.year))
+            self.assertIsNone(window_problem(year, answer, band), (year.household, year.year))
             counted['funded years whose 2,000 cents before the answer fail'] += 1
             counted['planted answers one cent later caught'] += window_problem(
                 year, replace(answer, draw=answer.draw + 0.01)) is not None
         self.assertEqual(counted['planted answers one cent later caught'],
                          counted['funded years whose 2,000 cents before the answer fail'])
-        REPORT.append(', '.join(f'{count} {name}' for name, count in counted.items()))
+        self.assertEqual(band.years, {}, band.years)
+        REPORT.append(', '.join(f'{count} {name}' for name, count in counted.items())
+                      + f'; {band.said()} in these windows')
+
+    def test_no_whole_dollar_before_the_answer_pays(self) -> None:
+        """K7 (all-stages run): whole dollars, M and exhaustion points before each answer, or over an unpaid pass."""
+        moves.unless_all_stages(self, 'K7, the whole-dollar and exhaustion-point sweep of every recorded year '
+                                      f'whose swept range is at most ${LARGE:,.0f}')
+        counted: Counter[str] = Counter()
+        skipped: list[str] = []
+        band = Band()
+        for year in schedule_cases.all_years():
+            answer = inventory.oracle_answer(year.tax, year.income, year.cash, exact=year.exact,
+                                             access=inventory.year_access(year))
+            if swept_range(year, answer) > LARGE:
+                skipped.append(f'{year.household} {year.year} (swept range {swept_range(year, answer):,.2f})')
+                continue
+            self.assertIsNone(dollar_problem(year, answer, band, counted), (year.household, year.year))
+            counted['funded years' if answer.funded else 'unfunded years'] += 1
+            if answer.funded:
+                planted = replace(answer, draw=float(math.ceil(answer.draw)) + 1)
+                counted['planted answers a dollar past the first paying whole dollar caught'] += dollar_problem(
+                    year, planted, Band(), Counter()) is not None
+        self.assertGreater(counted['planted answers a dollar past the first paying whole dollar caught'], 0)
+        self.assertEqual(band.years, {}, band.years)
+        REPORT.append('K7 whole-dollar sweep: ' + ', '.join(f'{count} {name}' for name, count in sorted(counted.items()))
+                      + f'; {band.said()}; {len(skipped)} years whose swept range is above ${LARGE:,.0f} skipped: ' + '; '.join(skipped))
 
     def test_the_oracle_prices_the_exhaustion_points(self) -> None:
         """K6: the first paying point is a fractional exhaustion point; without the points the next cent is given."""
@@ -310,34 +359,109 @@ class OracleTests(TestCase):
                       '1,234.565 is answered there; without the points the oracle gives the cent 1,234.57')
 
 
+def certified_problem(answer: Answer, result: Any) -> str | None:
+    """Say how the oracle's answer differs from the engine's certified search: status, or request by hex."""
+    if answer.funded != (result.status == 'Funded'):
+        return f'the engine says {result.status}, the oracle funded={answer.funded}'
+    if float(answer.draw).hex() != float(result.requested_draw).hex():
+        return f'the engine requests {float(result.requested_draw).hex()}, the oracle {float(answer.draw).hex()}'
+    return None
+
+
 def exhaustion(year: schedule_cases.Year) -> tuple[Point, ...]:
     """Return the year's exhaustion points, each Roth access layer included, as the sweep prices them."""
     return tuple(Point(draw, 'exhaustion') for draw in inventory.endpoints(year.cash, inventory.year_access(year)))
 
 
-def sweep_problem(year: schedule_cases.Year, answer: Answer) -> str | None:
+class Band:
+    """The margins a sweep prices in [-1e-9, 0), where the legal set's pass rule pays and the oracle's does not."""
+
+    def __init__(self) -> None:
+        """Start with none."""
+        self.years: dict[str, int] = {}
+
+    def watched(self, facts: Any, convert: bool, where: str) -> Any:
+        """Return the plain margin of one pass, counting each margin in the band against ``where``."""
+        def margin(draw: float) -> float:
+            """Price one draw and count it if its margin is in [-1e-9, 0)."""
+            value = float(quote_cash(facts, draw, convert).margin)
+            if -ALLOWANCE <= value < 0:
+                self.years[where] = self.years.get(where, 0) + 1
+            return value
+        return margin
+
+    def said(self) -> str:
+        """Name the count and the years."""
+        return (f'{sum(self.years.values())} priced margins in [-1e-9, 0) (the oracle fails them, the legal set pays '
+                f'them), in {len(self.years)} year-passes: {dict(sorted(self.years.items()))}')
+
+
+def _where(year: schedule_cases.Year, convert: bool) -> str:
+    """Name one pass of one year."""
+    return f'{year.household} {year.year} convert={convert}'
+
+
+def sweep_problem(year: schedule_cases.Year, answer: Answer, band: Band | None = None) -> str | None:
     """Say how the oracle's answer differs from a sweep of every cent and exhaustion point, in the engine's pass order."""
     facts = year.facts
     points = exhaustion(year)
+    band = Band() if band is None else band
     passes = (True, False) if facts.conversion else (False,)
     for convert in passes:
-        draw, _, pays = first_paying(lambda amount: float(quote_cash(facts, amount, convert).margin),
+        draw, _, paid = first_paying(band.watched(facts, convert, _where(year, convert)),
                                      0.0, facts.allocation.capacity, points)
-        if pays or convert == passes[-1] or year.exact:
+        if paid or convert == passes[-1] or year.exact:
             break
-    if answer.funded != pays or pays and (answer.draw, answer.convert) != (draw, convert):
-        return f'the sweep gives {(draw, convert, pays)}, the oracle {(answer.draw, answer.convert, answer.funded)}'
+    if answer.funded != paid or paid and (answer.draw, answer.convert) != (draw, convert):
+        return f'the sweep gives {(draw, convert, paid)}, the oracle {(answer.draw, answer.convert, answer.funded)}'
     return None
 
 
-def window_problem(year: schedule_cases.Year, answer: Answer) -> str | None:
+def full_passes(year: schedule_cases.Year, answer: Answer) -> tuple[bool, ...]:
+    """Return the passes the engine's pass rule searched to capacity and found unpaid."""
+    passes = (True, False) if year.facts.conversion else (False,)
+    if year.exact:
+        passes = passes[:1]
+    return tuple(convert for convert in passes if not (answer.funded and convert == answer.convert))
+
+
+def swept_range(year: schedule_cases.Year, answer: Answer) -> float:
+    """Return the largest draw K7 prices for a year: capacity when a pass is searched to it, else the answer."""
+    return year.facts.allocation.capacity if full_passes(year, answer) else answer.draw
+
+
+def dollar_problem(year: schedule_cases.Year, answer: Answer, band: Band, counted: Counter[str]) -> str | None:
+    """Say which whole dollar, forced distribution or exhaustion point pays where the oracle's answer says none does.
+
+    In the answer's pass of a funded year the points before the answer are priced; in every
+    other pass the engine's pass rule searched (each pass of an unfunded year, the conversion
+    pass of a year funded without it) every point up to capacity is.
+    """
+    facts = year.facts
+    mandatory, capacity = facts.allocation.mandatory, facts.allocation.capacity
+    points = sorted({mandatory, capacity, *(float(n) for n in range(0, math.floor(capacity) + 1)),
+                     *(point.draw for point in exhaustion(year))})
+    passes = (True, False) if facts.conversion else (False,)
+    for convert in passes:
+        answered = answer.funded and convert == answer.convert
+        margin = band.watched(facts, convert, _where(year, convert))
+        for draw in points:
+            if answered and draw >= answer.draw:
+                break
+            counted['points priced'] += 1
+            if pays(margin(draw)):
+                return f'{draw!r} pays with convert={convert}, where the oracle answers {answer}'
+        counted['passes swept'] += 1
+        if answered or year.exact or not answer.funded and convert == passes[-1]:
+            break
+    return None
+
+
+def window_problem(year: schedule_cases.Year, answer: Answer, band: Band | None = None) -> str | None:
     """Say why a funded answer is not the first paying point of the 2,000 cents up to it, in its pass."""
     facts = year.facts
     points = exhaustion(year)
-
-    def margin(draw: float) -> float:
-        """The plain margin in the answer's pass."""
-        return float(quote_cash(facts, draw, answer.convert).margin)
+    margin = (Band() if band is None else band).watched(facts, answer.convert, _where(year, answer.convert))
     cent = round(answer.draw * 100)
     if cent / 100 != answer.draw and all(point.draw != answer.draw for point in points):
         return f'{answer.draw!r} is neither a whole cent nor an exhaustion point'

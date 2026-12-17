@@ -9,13 +9,23 @@ Invariants:
    by hex; a planted one-unit change in the last place of one request is caught.
 4. Re-made on the merged H2 engine, the record equals the first record in every moved year,
    count and digest; only the named commit and tree differ.
-5. Only years the engine prices with the released grid search (``LegacyGrid``) move; every
-   moved year is named in the record with both requests, the move and its flips.
+5. Every moved year is named once in the record with both requests, the move and its flips.
+   No recorded year is on the engine's certified cent search (the count, 0, is printed), so
+   a rule that only grid-search years move would hold vacuously here; that years already on
+   the certified search do not move is shown on the constructed certified years
+   (``test_risk_h3_cent_oracle``, K2).
+6. The per-year comparison records a conversion that moves while the request and status stay
+   (a planted conversion-only move is recorded and counted); dropping the conversion from the
+   comparison is caught.
+
+The record is the forerunner of movement S4a; its lifecycle (re-made in PR C against S3,
+replaced by S4a in PR D) is in ``s3a_record``.
 """
 
 from __future__ import annotations
 
 import copy
+from collections import Counter
 from collections.abc import Mapping
 from hashlib import sha256
 from subprocess import CalledProcessError
@@ -25,7 +35,6 @@ from unittest import TestCase
 import precision_record
 import s3a_record as record
 import schedule_cases
-from risk_engine.state_quote import LegacyGrid
 
 # The commit that wrote the first S3a record, its named engine and tree, and its pinned hash.
 FIRST_RECORD = '4be718b0'
@@ -39,7 +48,8 @@ SEEN: dict[str, Any] = {}
 def tearDownModule() -> None:
     """Print the movement's counts, so a figure in a description comes from a run."""
     if SEEN:
-        print(f'\n{record.STAGE} movement: {SEEN["counts"]}; by state quote: {SEEN["by_state_quote"]}')
+        print(f'\n{record.STAGE} movement: {SEEN.get("counts")}; by state quote: {SEEN.get("by_state_quote")}; '
+              f'{SEEN.get("searches")}')
 
 
 def differences(expected: Mapping[str, Any], found: Mapping[str, Any]) -> list[str]:
@@ -114,14 +124,42 @@ class MovementTests(TestCase):
                          [f"engine_commit: {FIRST_ENGINE_COMMIT!r} != {record.ENGINE_COMMIT!r}",
                           f"engine_tools_tree: {FIRST_ENGINE_TREE!r} != {record.ENGINE_TREE!r}"])
 
-    def test_only_former_grid_search_years_move(self) -> None:
-        """Every moved year took the released grid search at stage S2, and every moved year is named once."""
-        years = {(year.household, year.year): year for year in schedule_cases.all_years()}
+    def test_every_moved_year_is_named_once_and_no_recorded_year_is_certified(self) -> None:
+        """Every moved year is named once; the count of recorded years on the certified cent search is 0.
+
+        The engine's search is read by the class name of the year's funding requirements, so
+        this module does not import ``LegacyGrid`` (deleted at the switch).
+        """
         frozen = record.read()
         named = [(move['household'], move['year']) for move in frozen['moves']]
         self.assertEqual(len(named), len(set(named)))
         self.assertEqual(frozen['counts'].get('years moved', 0), len(named))
-        for key in named:
-            year = years[key]
-            self.assertIsInstance(year.tax.funding_requirements(year.income, marketplace=year.facts.marketplace),
-                                  LegacyGrid, key)
+        searches = Counter(type(year.tax.funding_requirements(year.income, marketplace=year.facts.marketplace)).__name__
+                           for year in schedule_cases.all_years())
+        certified = sum(count for name, count in searches.items() if name != 'LegacyGrid')
+        self.assertEqual((certified, sum(searches.values())), (0, 2169))
+        SEEN['searches'] = f'recorded years on the certified cent search: {certified} of {sum(searches.values())}'
+
+
+class YearMoveTests(TestCase):
+    """The per-year comparison: a request, a status or a conversion that moves is recorded."""
+
+    S2 = record.Side(1234.56, 'Funded', 500.0)
+
+    def test_a_conversion_only_move_is_recorded(self) -> None:
+        """Same request and status, a conversion one cent lower: recorded, with the conversion move and no other flip."""
+        self.assertIsNone(record.year_move('fictional', 2030, 'no tax', self.S2, self.S2))
+        moved = record.year_move('fictional', 2030, 'no tax', self.S2, record.Side(1234.56, 'Funded', 499.99))
+        self.assertIsNotNone(moved)
+        assert moved is not None
+        self.assertEqual({name: moved[name] for name in ('move', 'cent_flip', 'dollar_flip', 'status_flip',
+                                                         'conversion_flip', 'conversion_moved')},
+                         {'move': (0.0).hex(), 'cent_flip': False, 'dollar_flip': False, 'status_flip': False,
+                          'conversion_flip': False, 'conversion_moved': True})
+        self.assertEqual(float.fromhex(moved['conversion_move']), 499.99 - 500.0)
+
+    def test_a_request_or_status_move_is_recorded(self) -> None:
+        """A one-unit change in the last place of the request, and a status flip, are each recorded."""
+        later = record.Side(self.S2.request + self.S2.request * 2 ** -52, 'Funded', 500.0)
+        self.assertTrue(record.year_move('fictional', 2030, 'no tax', self.S2, later))
+        self.assertTrue(record.year_move('fictional', 2030, 'no tax', self.S2, record.Side(1234.56, 'Unfunded', 500.0)))
