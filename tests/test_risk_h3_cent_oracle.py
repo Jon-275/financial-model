@@ -5,9 +5,13 @@ Invariants checked here:
 K1. The oracle's search (``reference/cent_oracle.first_paying_cent``) equals the engine's
     ``funding_domain.select_funding_cent`` by hex, given the same quotes and cutoffs, on the
     certified constructed years of ``test_risk_quote_pure`` and ``test_risk_cent_selector_sweep``.
-    The oracle runs with the engine's search module replaced in the module cache by a stub that
-    refuses every read, and its globals hold nothing of the engine, so it cannot answer through
-    the engine (a planted oracle that does is caught).
+    The oracle runs with every ``risk_engine`` module replaced in the module cache by a stub that
+    refuses every read, and under a profile hook that records every function of the engine's
+    search module that runs (only ``CashQuote`` and ``FundingCutoff.is_higher``, which price and
+    classify a draw, may); its globals hold nothing of the engine. So it cannot answer through
+    the engine: a planted oracle that reaches ``select_funding_cent`` through the module cache
+    (by ``risk_engine.funding_domain`` or ``risk_engine.funding``) or through the globals of the
+    quote it is handed is caught.
 K2. On the years the engine already searches by cents (all constructed: no recorded year is
     certified), the oracle fed the inventory's jumps gives the engine's answer: the same
     request by hex and the same status for every funded year, and the same status for every unfunded one.
@@ -69,18 +73,36 @@ class _Refused(types.ModuleType):
         raise AssertionError(f'the cent oracle read {name} from the engine\'s module cache')
 
 
+SEARCH_FILE = select_funding_cent.__code__.co_filename
+# The search module's functions the oracle may run: they price a draw and classify it against a cutoff.
+MAY_RUN = ('CashQuote.', 'FundingCutoff.is_higher', '_after_tax')
+
+
 @contextmanager
 def engine_out_of_reach() -> Iterator[None]:
-    """Replace the engine's search module in the module cache by a stub that refuses every read."""
-    saved = sys.modules.get('risk_engine.funding_domain')
-    sys.modules['risk_engine.funding_domain'] = _Refused('risk_engine.funding_domain')
+    """Stub every engine module in the module cache, and refuse any search function that runs meanwhile.
+
+    The profile hook records each call into the engine's search module other than ``MAY_RUN``,
+    and the run fails afterwards, so an oracle that catches the error still fails.
+    """
+    saved = {name: module for name, module in sys.modules.items() if name.startswith('risk_engine')}
+    ran: list[str] = []
+
+    def watch(frame: types.FrameType, event: str, _: Any) -> None:
+        """Record a call into the engine's search module that is not one of the allowed functions."""
+        code = frame.f_code
+        if event == 'call' and code.co_filename == SEARCH_FILE and not code.co_qualname.startswith(MAY_RUN):
+            ran.append(code.co_qualname)
+    before = sys.getprofile()
+    sys.modules.update({name: _Refused(name) for name in saved})
+    sys.setprofile(watch)
     try:
         yield
     finally:
-        if saved is None:
-            del sys.modules['risk_engine.funding_domain']
-        else:
-            sys.modules['risk_engine.funding_domain'] = saved
+        sys.setprofile(before)
+        sys.modules.update(saved)
+    if ran:
+        raise AssertionError(f'the cent oracle ran the engine\'s search: {sorted(set(ran))}')
 
 
 def engine_names(module: types.ModuleType) -> list[str]:
@@ -126,14 +148,22 @@ def both_searches(year_tax: YearTax, income: TaxInputs, cash: FundingInputs,
     return found
 
 
-def planted_delegating_oracle() -> types.ModuleType:
-    """Return a copy of the oracle module that answers through the engine found in the module cache."""
+# Each plant finds the engine's search and answers with it, as the H3-1 reviews found possible.
+PLANTS = {
+    'the module cache, by the search module': "sys.modules.get('risk_engine.funding_domain')",
+    'the module cache read through vars, by the funding module': "vars(sys)['modules'].get('risk_' + 'engine.funding')",
+    'the globals of the quote it is handed': "types.SimpleNamespace(**quote_draw.__globals__)",
+}
+
+
+def planted_delegating_oracle(engine: str = PLANTS['the module cache, by the search module']) -> types.ModuleType:
+    """Return a copy of the oracle module that answers through the engine it finds by the given expression."""
     source = Path(cent_oracle.__file__).read_text(encoding='utf-8')
     guard = """        raise TypeError('Owned brokerage prices exact decimals and is outside the cent oracle.')
 """
     assert source.count(guard) == 1
-    source = source.replace(guard, guard + """    import sys
-    engine = sys.modules.get('risk_engine.funding_domain')
+    source = source.replace(guard, guard + f"""    import sys, types
+    engine = {engine}
     if engine is not None:
         return engine.select_funding_cent(quote_draw, capacity, structural, cutoffs,
                                           exhaustion_endpoints=exhaustion_endpoints, tax_floor=tax_floor)
@@ -171,8 +201,18 @@ class OracleTests(TestCase):
         vars(holder).update(planted=select_funding_cent, engine=funding)
         self.assertEqual(engine_names(holder), ['planted', 'engine'])
         where, year_tax, income, cash = certified_years()[0]
-        with self.assertRaisesRegex(AssertionError, 'module cache'):
-            both_searches(year_tax, income, cash, search_with=planted_delegating_oracle().first_paying_cent)
+        caught_by = {'the module cache, by the search module': 'from the engine\'s module cache',
+                     'the module cache read through vars, by the funding module': 'from the engine\'s module cache',
+                     'the globals of the quote it is handed': r"ran the engine's search: \[.*'select_funding_cent'"}
+        for route, engine in PLANTS.items():
+            with self.subTest(route=route), self.assertRaisesRegex(AssertionError, caught_by[route]):
+                both_searches(year_tax, income, cash, search_with=planted_delegating_oracle(engine).first_paying_cent)
+        with self.assertRaisesRegex(AssertionError, r"ran the engine's search: \[.*'select_funding_cent'"):
+            with engine_out_of_reach():
+                try:
+                    select_funding_cent(lambda draw: None, 0.0, (), ())
+                except Exception:  # noqa: BLE001 - a planted oracle that swallows the error is still caught
+                    pass
         REPORT.append(f'{compared} passes of the constructed certified years: the oracle search equals the engine '
                       f'cent search by hex; without the tax floor it differs in {differ} peaked years')
 

@@ -7,8 +7,18 @@ the system temporary folder.
 """
 from __future__ import annotations
 
+import __future__
 import ast
+import bisect
+import collections
+import collections.abc
+import dataclasses
+import decimal
+import fractions
+import functools
+import itertools
 import json
+import math
 import os
 import re
 import shutil
@@ -16,6 +26,8 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
+import types
+import typing
 import unittest
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -26,10 +38,21 @@ REPO = FOLDER.parents[1]
 CHILD_FLAG = 'REFERENCE_ISOLATION_CHILD'
 # Modules that import by name, reach loaded modules or the import machinery, or start a process.
 BANNED_MODULES = {'importlib', 'runpy', 'subprocess', 'site', 'ctypes', '_ctypes', 'multiprocessing', 'pkgutil',
-                  'zipimport', 'builtins', 'gc'}
-BANNED_NAMES = {'__import__', '__builtins__', 'exec', 'eval', 'compile'}
-# Attributes that reach the import function or the builtins under any base: builtins.__import__, x.__builtins__.
-BANNED_ATTRIBUTES = {'__import__', '__builtins__'}
+                  'zipimport', 'builtins', 'gc', 'operator'}
+# vars, globals and locals hand out a namespace by name: vars(sys)["modules"], globals()["__builtins__"].
+BANNED_NAMES = {'__import__', '__builtins__', 'exec', 'eval', 'compile', 'vars', 'globals', 'locals'}
+# Attributes that reach the import function, the builtins, a namespace or a caller's frame under any base:
+# builtins.__import__, x.__builtins__, sys.__dict__, f.__globals__, sys._getframe(1).f_globals.
+BANNED_ATTRIBUTES = {'__import__', '__builtins__', '__dict__', '__globals__', '__closure__', '_getframe', 'f_globals',
+                     'f_locals', 'f_back', 'f_builtins', 'tb_frame', 'gi_frame', 'cr_frame', 'ag_frame'}
+# The oracle and the legal set run inside the engine's test process, where the engine is loaded, so they get
+# an import allowlist instead of a blocklist: these standard modules and each other, nothing else (no sys,
+# inspect, operator or gc). A name taken from an allowed module must not be another module (dataclasses.sys),
+# no special attribute (__code__, __self__) may be read and no attribute may be read by name.
+ORACLE_MODULES = frozenset({'cent_oracle', 'legal_requests'})
+ORACLE_IMPORTS: dict[str, types.ModuleType] = {module.__name__: module for module in (
+    __future__, bisect, collections, collections.abc, dataclasses, decimal, fractions, functools, itertools, math, typing)}
+ORACLE_BUILTINS = {'getattr', 'setattr', 'delattr', 'hasattr', 'dir', 'open', 'breakpoint', 'help', 'input'}
 # os functions that start a process, replace this one or change the working folder, under any alias.
 PROCESS_CALLS = re.compile(r'system|popen|chdir|fchdir|fork|forkpty|posix_spawnp?|exec[lv]p?e?|spawn[lv]p?e?')
 ENVIRONMENT_NAMES = {'environ', 'environb', 'getenv', 'getenvb', 'putenv', 'unsetenv'}
@@ -124,8 +147,8 @@ def static_violations(folder: Path, forbidden_stems: frozenset[str]) -> list[str
                 elif node.attr in BANNED_ATTRIBUTES:
                     found.append(f'{where} uses {node.attr}')
             elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'getattr'
-                  and node.args and isinstance(node.args[0], ast.Name) and node.args[0].id in modules):
-                found.append(f'{where} calls getattr on the module {node.args[0].id}')
+                  and node.args and _root(node.args[0]) in modules):
+                found.append(f'{where} calls getattr on the module {ast.unparse(node.args[0])}')
             for name in used:
                 if PROCESS_CALLS.fullmatch(name):
                     found.append(f'{where} uses {name}, which starts a process or changes the working folder')
@@ -139,6 +162,56 @@ def static_violations(folder: Path, forbidden_stems: frozenset[str]) -> list[str
                     found.append(f'{where} imports test_isolation, which holds the child flag')
                 elif top not in sys.stdlib_module_names and top not in siblings:
                     found.append(f'{where} imports {name}, which is neither standard library nor a sibling module')
+        if path.stem in ORACLE_MODULES:
+            found += oracle_violations(path.name, tree)
+    return found
+
+
+def _root(node: ast.expr) -> str | None:
+    """Return the name at the base of an attribute chain (``os`` for ``os.sys``), or None."""
+    while isinstance(node, ast.Attribute):
+        node = node.value
+    return node.id if isinstance(node, ast.Name) else None
+
+
+def oracle_violations(name: str, tree: ast.Module) -> list[str]:
+    """List what the oracle and the legal set may not do beyond the folder's rules: their imports are allowlisted.
+
+    Each module name bound by an import is resolved against the allowlist; an attribute read on
+    it, or a name taken from it, must not be a module outside the allowlist.
+    """
+    found: list[str] = []
+    bound: dict[str, types.ModuleType] = {}
+    for node in ast.walk(tree):
+        where = f'{name}:{getattr(node, "lineno", 0)}'
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name in ORACLE_IMPORTS:
+                    key = alias.name if alias.asname else alias.name.split('.')[0]
+                    bound[alias.asname or key] = ORACLE_IMPORTS[key]
+                elif alias.name not in ORACLE_MODULES:
+                    found.append(f'{where} imports {alias.name}, which is not on the oracle allowlist')
+        elif isinstance(node, ast.ImportFrom):
+            source = node.module or '.'
+            if node.level or source not in ORACLE_IMPORTS and source not in ORACLE_MODULES:
+                found.append(f'{where} imports {source}, which is not on the oracle allowlist')
+                continue
+            for alias in node.names:
+                value = getattr(ORACLE_IMPORTS.get(source), alias.name, None)
+                if isinstance(value, types.ModuleType):
+                    if value.__name__ in ORACLE_IMPORTS:
+                        bound[alias.asname or alias.name] = value
+                    else:
+                        found.append(f'{where} reaches the module {value.__name__} through {source}.{alias.name}')
+        elif isinstance(node, ast.Attribute):
+            if node.attr.startswith('__') and node.attr.endswith('__'):
+                found.append(f'{where} uses the special attribute {node.attr}')
+            elif isinstance(node.value, ast.Name) and node.value.id in bound:
+                value = getattr(bound[node.value.id], node.attr, None)
+                if isinstance(value, types.ModuleType) and value.__name__ not in ORACLE_IMPORTS:
+                    found.append(f'{where} reaches the module {value.__name__} through {node.value.id}.{node.attr}')
+        elif isinstance(node, ast.Name) and node.id in ORACLE_BUILTINS:
+            found.append(f'{where} uses {node.id}, which reads by name or outside the oracle')
     return found
 
 
@@ -256,6 +329,20 @@ class StaticIsolationTest(unittest.TestCase):
             'import gc\nm = [o for o in gc.get_objects() if type(o).__name__ == "module"]\n': 'imports gc',
             'import math\nf = getattr(math, "floor")\n': 'calls getattr on the module math',
             'import os.path as p\nf = getattr(p, "join")\n': 'calls getattr on the module p',
+            # A namespace or a caller's frame read by name, which hands out the module cache (H3-1 re-verify).
+            'import sys\nm = vars(sys)["modules"]\n': 'uses vars',
+            'import sys\nm = sys.__dict__["modules"]\n': 'uses __dict__',
+            'import sys\nf = sys._getframe(1).f_globals["select_funding_cent"]\n': ('uses _getframe', 'uses f_globals'),
+            'import inspect\nf = inspect.stack()[1].frame.f_globals\n': 'uses f_globals',
+            'import inspect\nm = vars(inspect)["sys"].modules\n': 'uses vars',
+            'import operator\nimport sys\nm = operator.attrgetter("modules")(sys)\n': 'imports operator',
+            'import os\nm = getattr(os.sys, "modules")\n': 'calls getattr on the module os.sys',
+            'm = globals()["__built" + "ins__"]\n': 'uses globals',
+            'm = locals()\n': 'uses locals',
+            'def f(g: object) -> object:\n    return g.__globals__\n': 'uses __globals__',
+            'def f(g: object) -> object:\n    return g.__closure__\n': 'uses __closure__',
+            'import sys\nf = sys.exc_info()[2].tb_frame.f_back\n': ('uses tb_frame', 'uses f_back'),
+            'def g() -> object:\n    yield 1\nf = g().gi_frame.f_locals\n': ('uses gi_frame', 'uses f_locals'),
         }
         for body, expected in cases.items():
             messages = (expected,) if isinstance(expected, str) else expected
@@ -264,6 +351,41 @@ class StaticIsolationTest(unittest.TestCase):
                 self.assertTrue(found, body)
                 self.assertTrue(all(any(message in item for message in messages) for item in found), found)
                 self.assertTrue(all(any(message in item for item in found) for message in messages), found)
+
+    def test_each_construct_the_oracle_may_not_use_is_caught(self) -> None:
+        """The oracle and the legal set import from an allowlist and read no module or special attribute by name."""
+        cases = {
+            'import sys\n': 'imports sys, which is not on the oracle allowlist',
+            'import inspect\n': 'imports inspect, which is not on the oracle allowlist',
+            'import operator\n': ('imports operator, which is not on the oracle allowlist', 'imports operator, which is not allowed'),
+            'import gc\n': ('imports gc, which is not on the oracle allowlist', 'imports gc, which is not allowed'),
+            'from os import path\n': 'imports os, which is not on the oracle allowlist',
+            'from . import law\n': ('imports ., which is not on the oracle allowlist', 'imports .'),
+            'import law\n': 'imports law, which is not on the oracle allowlist',
+            'import dataclasses\nm = dataclasses.sys.modules\n': ('reaches the module sys through dataclasses.sys', 'uses sys.modules'),
+            'import typing as t\nm = t.sys\n': 'reaches the module sys through t.sys',
+            'from dataclasses import inspect\n': 'reaches the module inspect through dataclasses.inspect',
+            'def f(g: object) -> object:\n    return g.__code__\n': 'uses the special attribute __code__',
+            'm = len.__self__\n': 'uses the special attribute __self__',
+            'def f(g: object) -> object:\n    return getattr(g, "__glob" + "als__")\n': 'uses getattr',
+            'def f(g: object) -> object:\n    return dir(g)\n': 'uses dir',
+            'm = open("x")\n': 'uses open',
+            'def f(g: object) -> object:\n    return vars(g)\n': 'uses vars',
+        }
+        for oracle in sorted(ORACLE_MODULES):
+            for body, expected in cases.items():
+                messages = (expected,) if isinstance(expected, str) else expected
+                with self.subTest(oracle=oracle, body=body):
+                    found = self.planted(f'{oracle}.py', body)
+                    self.assertTrue(found, body)
+                    self.assertTrue(all(any(message in item for message in messages) for item in found), found)
+                    self.assertTrue(all(any(message in item for item in found) for message in messages), found)
+        allowed = ('from __future__ import annotations\nimport collections.abc\nimport math\nfrom collections import abc\n'
+                   'from fractions import Fraction\nfrom legal_requests import first_paying\n'
+                   'v = math.floor(collections.abc.Sized is abc.Sized) + Fraction(1, 2).numerator\n')
+        self.assertEqual(self.planted('cent_oracle.py', allowed), [])
+        self.assertEqual(self.planted('planted.py', 'import dataclasses\nm = dataclasses.sys\n'), [],
+                         'other modules keep the folder rules only')
 
     def test_getattr_on_a_value_that_is_not_a_module_is_allowed(self) -> None:
         """Reading a field of a record by name is not an import."""
