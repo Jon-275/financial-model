@@ -101,7 +101,21 @@ def _verify_cells(sheet: Sheet, expected: dict[str, float | str]) -> None:
 
 
 def verify_conversions(path: Path, policy: StatePolicy, *, scenario: Scenario | None = None) -> None:
-    """Independently price the two requested conversions for the first retirement year."""
+    """Independently price the two requested conversions for the first retirement year, by the rule before H2.
+
+    Both conversion cases sell from a yielding brokerage account in their one year, so under
+    H2 the whole year is a known H2 difference (ruling 2026-12-16). The workbook's targeting
+    formulas still tax the income of the whole opening value, so the check prices the year
+    with ``h2_undone`` and holds every cell to that rule, which is what the formulas implement.
+    """
+    import h2_undone  # here, not at the top: h2_undone imports python_baseline, which needs the tools path
+
+    with h2_undone.undone():
+        _verify_conversions(path, policy, scenario=scenario)
+
+
+def _verify_conversions(path: Path, policy: StatePolicy, *, scenario: Scenario | None = None) -> None:
+    """Price the two requested conversions with the running engine and hold the workbook's cells to them."""
     if scenario is None:
         scenario = load_scenario(path, allow_state_pilot=True)
     assert scenario.state_policy is policy

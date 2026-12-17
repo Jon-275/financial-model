@@ -56,8 +56,16 @@ The engine leg (owner ruling of 2026-12-16, reconcile to the first sale)
   value (engine-side status ``engine_fixed``).
 - ``H2_ENGINE_AGE`` holds an engine first shortfall age that H2 moved, as the stage S2 section
   of ``golden/precision_moves`` names it: other/large, 36 to 37.
-- What is lost: that the engine equals the workbook after a yielding sale. ``tests/reference``
-  and the VBA parity hold those years instead.
+- The engine runs again with the rule before H2 put back (``h2_undone``) and must reconcile
+  with the workbook in every year, 0 values beyond a cent: so the later years differ by H2
+  alone, which is what "known H2 differences" claims (``h2_undone`` in the receipt).
+- What is lost: that the engine with H2 equals the workbook after a yielding sale. What
+  holds those years: the H2-undone leg above; the hex chain of the recorded households
+  (the stage S1c record with the S2 movement is the S2 record, and the engine with H2 undone
+  is the S1c record; the 23 cases are among the 52 recorded households); and
+  ``tests/reference``, which reprices each recorded year from the engine's own inputs and
+  checks that each year's closing value and basis are the next year's opening. VBA parity
+  compares VBA with Python, so it does not judge Python's H2 years.
 
 Run ``PYTHONPATH=tools:tests python tests/audit_cases.py [--current workbook.xlsm] [case id ...]``.
 """
@@ -78,6 +86,7 @@ from hashlib import sha256
 from pathlib import Path
 from shutil import which
 from tempfile import TemporaryDirectory
+from threading import Lock
 from typing import Any
 
 import input_order
@@ -96,6 +105,9 @@ EXPECTED_MOVES = ROOT / 'tests' / 'golden' / 'expected_moves'
 SOFFICE = os.environ.get('SOFFICE_BIN') or which('soffice')
 REQUIRE_CALC = 'AUDIT_REQUIRE_CALC'
 WORKERS = 'AUDIT_CASE_WORKERS'
+# Cases run on threads; ``h2_undone.undone`` patches shared engine functions, so the engine leg
+# (both runs of a receipt) holds this lock. Calc recalculation stays parallel.
+ENGINE_LOCK = Lock()
 
 FINDINGS = ('C1', 'H1', 'H2', 'H3', 'H4', 'H5', 'H7', 'M1')
 LOG_COUNTS = {'age': 9, 'edge': 4, 'other': 3, 'claim': 2, 'cohort': 2, 'control': 3}
@@ -303,14 +315,26 @@ def engine_checks(case: Case) -> list[Check]:
             and 'H2' in str(check.get('source'))]
 
 
+def undone_years(engine: Mapping[str, Any]) -> str:
+    """Say what the engine with H2 undone showed against the workbook, when the receipt has it."""
+    undone = engine.get('h2_undone')
+    if undone is None:
+        return ''
+    return f'; with H2 undone {undone["values_differing"]} of {undone["values"]} values differ by more than {RECONCILED}'
+
+
 def compared_years(engine: Mapping[str, Any]) -> str:
     """Say which years the engine leg compared and which it counted as known H2 differences."""
     first = engine.get('first_yielding_sale_year')
     if first is None:
         return f'engine compared all {engine["years"]} years: no brokerage sale with a yield'
+    if engine['years_reconciled'] == 0:
+        return (f'engine compared no year: its first plan year, {first}, sells from the brokerage account with a yield; '
+                f'all {engine["known_h2_years"]} years ({engine["known_h2_values"]} values) are known H2 differences, '
+                f'not compared{undone_years(engine)}')
     return (f'engine compared {engine["years_reconciled"]} years before the first brokerage sale with a yield in {first}; '
             f'{engine["known_h2_years"]} years ({engine["known_h2_values"]} values) from it are known H2 differences, '
-            f'not compared')
+            f'not compared{undone_years(engine)}')
 
 
 def judge(case: Case, cells: Mapping[str, Value], engine: Mapping[str, Any], *, baseline: bool = False) -> Result:
@@ -355,6 +379,12 @@ def judge(case: Case, cells: Mapping[str, Value], engine: Mapping[str, Any], *, 
     if not engine['max_difference'] < RECONCILED:
         kinds.append('moved')
         messages.append(f'engine differs from the workbook by {engine["max_difference"]}')
+    undone = engine['h2_undone']
+    if undone['values'] != recorded['values_compared'] or undone['values_differing'] or not undone['max_difference'] < RECONCILED:
+        kinds.append('moved')
+        messages.append(f'with H2 undone the engine differs from the workbook in {undone["values_differing"]} of '
+                        f'{undone["values"]} values (recorded {recorded["values_compared"]}), the largest by '
+                        f'{undone["max_difference"]}: the later years do not differ by H2 alone')
     failed = any(kind not in ('reproduced', 'fixed') for kind in kinds)
     return Result(case['id'], 'failed' if failed else 'fixed' if 'fixed' in kinds else 'reproduced', tuple(messages),
                   compared_years(engine))
@@ -407,8 +437,15 @@ def engine_receipt(file: Path, cells: Iterable[str] = ()) -> dict[str, Any]:
     """Run the Python annual model on a calculated workbook, reconcile it with the sheets and read the named engine cells.
 
     Each named cell (``Sheet!ColumnRow``) is the engine's audited amount of the plan year saved
-    in that row.
+    in that row. Both runs hold ``ENGINE_LOCK``: the H2-undone run patches shared engine
+    functions, so no other case may run the engine while it does.
     """
+    with ENGINE_LOCK:
+        return _engine_receipt(file, cells)
+
+
+def _engine_receipt(file: Path, cells: Iterable[str]) -> dict[str, Any]:
+    """Compute ``engine_receipt``; the caller holds ``ENGINE_LOCK``."""
     model = NativeAnnualModel(load_state_runtime_scenario(file))
     plan = model.run(model.baseline_returns, audit=True)
     rows = {source.row: position for position, source in enumerate(model.scenario.years)}
@@ -419,7 +456,14 @@ def engine_receipt(file: Path, cells: Iterable[str] = ()) -> dict[str, Any]:
         if found is None:
             raise ValueError(f'{cell} is not a cell of a plan year.')
         shown[cell] = plan.years[rows[int(found.group(2))]].audit[sheet][found.group(1)]
-    return {'first_failure_age': plan.first_failure_age, **reconcile(model, plan), 'cells': shown}
+    import h2_undone  # here, not at the top: h2_undone imports python_baseline, which imports this module
+
+    with h2_undone.undone():
+        undone = reconcile(model, model.run(model.baseline_returns, audit=True))
+    return {'first_failure_age': plan.first_failure_age, **reconcile(model, plan), 'cells': shown,
+            'h2_undone': {'values': undone['values_compared'] + undone['known_h2_values'],
+                          'values_differing': undone['known_h2_values_differing'],
+                          'max_difference': max(undone['max_difference'], undone['known_h2_max_difference'])}}
 
 
 def run_case(case: Case, clean: Path, work: Path, workbook: Path = WORKBOOK, *, baseline: bool = False) -> Result:

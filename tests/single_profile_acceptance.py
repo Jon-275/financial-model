@@ -63,7 +63,8 @@ def verify_profile(path: Path, *, solo: bool) -> None:
     assert [p.filing_status for p in model.periods] == (['Single'] * 4 if solo else ['MFJ', 'Single', 'Single', 'Single'])
     period = model.periods[1]
     assert period.social_security == (40_000 if solo else 24_000)
-    assert period.core_spending == (42_000 if solo else 29_400)
+    # Computed at full precision since stage S1a: the survivor share of 42,000 is 29,400 in its last digits.
+    assert abs(period.core_spending - (42_000 if solo else 29_400)) < 1e-6, period.core_spending
     assert scenario.opening_roth['D'] == (8_000 if solo else 4_000)
     assert scenario.opening_roth['E'] == (0 if solo else 4_000)
     if solo:
@@ -72,7 +73,9 @@ def verify_profile(path: Path, *, solo: bool) -> None:
     rollforward = model.run(model.baseline_returns, audit=True)
     receipt = reconcile(model, rollforward)
     # The years from the first brokerage sale with a yield are known H2 differences, counted, not compared.
-    assert receipt['years'] == 4 and receipt['values_compared'] + receipt['known_h2_values'] >= 384
+    # Both profiles first sell with a yield in their second year: one year of 96 values is compared.
+    assert (receipt['years'], receipt['years_reconciled'], receipt['values_compared'], receipt['known_h2_values']) \
+        == (4, 1, 96, 288), receipt
     print(f'PASS {path.stem}: {receipt["values_compared"]} annual workbook values reconciled in '
           f'{receipt["years_reconciled"]} years; {receipt["known_h2_values"]} values in {receipt["known_h2_years"]} '
           f'years from the first brokerage sale with a yield are known H2 differences.', flush=True)

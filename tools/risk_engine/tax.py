@@ -209,9 +209,12 @@ class YearTax:
         )
 
     def evaluate(
-        self, inputs: TaxInputs, traditional_draw: float, conversion: float, realized_gain: float
+        self, inputs: TaxInputs, traditional_draw: float, conversion: float, realized_gain: float,
+        *, interest: float | None = None, dividends: float | None = None, share: float = 1.0,
     ) -> TaxResult:
-        return cast(TaxResult, self._candidate(inputs, traditional_draw, conversion, realized_gain, True))
+        """Price a year's taxes in full; the last three are the brokerage income a sale leaves (see ``_candidate``)."""
+        return cast(TaxResult, self._candidate(inputs, traditional_draw, conversion, realized_gain, True,
+                                               interest, dividends, share))
 
     def cash_tax(
         self, inputs: TaxInputs, traditional_draw: float, conversion: float, realized_gain: float
@@ -222,10 +225,12 @@ class YearTax:
 
     def cash_tax_and_income(
         self, inputs: TaxInputs, traditional_draw: float, conversion: float, realized_gain: float,
+        *, interest: float | None = None, dividends: float | None = None, share: float = 1.0,
     ) -> tuple[float, float, float]:
         """Return the candidate tax, Marketplace MAGI, and federal AGI without the final ledger."""
         return cast(
-            tuple[float, float, float], self._candidate(inputs, traditional_draw, conversion, realized_gain, False),
+            tuple[float, float, float],
+            self._candidate(inputs, traditional_draw, conversion, realized_gain, False, interest, dividends, share),
         )
 
     def marketplace_magi_at_agi(self, federal_agi: float, inputs: TaxInputs) -> float:
@@ -288,10 +293,20 @@ class YearTax:
                      for agi in boundaries.federal_agi)
 
     def _candidate(
-        self, inputs: TaxInputs, traditional_draw: float, conversion: float, realized_gain: float, detail: bool
+        self, inputs: TaxInputs, traditional_draw: float, conversion: float, realized_gain: float, detail: bool,
+        interest: float | None = None, dividends: float | None = None, share: float = 1.0,
     ) -> TaxResult | tuple[float, float, float]:
+        """Price one candidate year.
+
+        ``interest`` and ``dividends``, when given, are the brokerage income of what a sale
+        leaves invested, taxed in place of the inputs' own, and ``share`` is the share kept,
+        which scales the Kansas U.S. obligation interest. They are plain numbers, so a quote
+        never copies the year's inputs.
+        """
+        interest = inputs.investment_interest if interest is None else interest
+        dividends = inputs.qualified_dividends if dividends is None else dividends
         kansas = KansasFacts(
-            inputs.federal_taxable_kansas_exempt_retirement, inputs.federal_taxable_us_obligation_interest,
+            inputs.federal_taxable_kansas_exempt_retirement, inputs.federal_taxable_us_obligation_interest * share,
             inputs.federal_exempt_non_kansas_municipal_interest, inputs.federal_excluded_kpers_contributions,
         ) if isinstance(inputs, KansasTaxInputs) else None
         if kansas is None and isinstance(self.state, KansasQuote):
@@ -299,9 +314,7 @@ class YearTax:
         if kansas is not None and not isinstance(self.state, KansasQuote):
             raise ValueError('Kansas income facts require the Kansas policy.')
 
-        dividends = inputs.qualified_dividends
         social = inputs.social_security
-        interest = inputs.investment_interest
         exempt = inputs.tax_exempt_interest
         ordinary_before_ss = inputs.ordinary_income + traditional_draw + conversion + interest
         fed_cap = max(-self.loss_limit, realized_gain - inputs.opening_federal_loss)

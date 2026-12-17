@@ -29,6 +29,7 @@ import python_baseline as baseline
 import s2_record as record
 from test_python_baseline import differences
 
+CENT = 0.005
 MANIFEST_SHA256 = '5356a982e6dda6f5785d6b6ceeab38c57c48d997eeae71b8395c387518f11c06'
 SEEN: Counter[str] = Counter()
 
@@ -38,7 +39,8 @@ def tearDownModule() -> None:
     print(f'\n{record.GOLDEN.name}: the stage S1c record with the S2 movement equals the record in {SEEN["plans"]} '
           f'base plans ({SEEN["numbers"]} numbers), {SEEN["market_numbers"]} market numbers and {SEEN["paths"]} price '
           f'paths by hex; the engine equals it in {SEEN["engine_plans"]} base plans and the whole market part; '
-          f'{SEEN["not_compared"]} market entries not compared on this machine')
+          f'{SEEN["not_compared"]} market entries not compared on this machine; {SEEN["cent"]} endings compared to the '
+          f'cent on any machine')
 
 
 def s1c_plan(population: str, name: str) -> moves.Parts:
@@ -151,6 +153,7 @@ class MarketTests(TestCase):
 
     def test_the_s1c_price_paths_with_the_s2_movement_are_the_record(self) -> None:
         """Each of the 312 price paths: the S1c engine's amounts give the S1c entry, and moved by S2 the S2 entry."""
+        moves.unless_all_stages(self, 'the 312 S1c price paths moved by S2 are the S2 record')
         before, after = market_record.read()['price_paths'], record.read_market()['price_paths']
         for name in moves.market_names('price_paths'):
             with self.subTest(household=name):
@@ -171,3 +174,29 @@ class MarketTests(TestCase):
                     SEEN['engine_plans'] += 1
         self.assertEqual(market_record.measured(record.STAGE), record.read_market())
 
+
+
+class ElsewhereTests(TestCase):
+    """On any machine: the engine keeps every outcome of the stage S2 record, and each ending to the cent."""
+
+    def test_the_engine_keeps_every_outcome_and_each_ending_to_the_cent(self) -> None:
+        """The 2,000 endings and 33 stress codes, and the 312 price paths: ages and cut years exactly, endings within half a cent."""
+        contents = record.read_market()
+        found = {moves.ENDINGS: moves.ending_figures(moves.endings_at(record.STAGE))[0],
+                 'stress_codes': moves.market_at(record.STAGE, 'stress_codes', baseline.EXAMPLE)[0]}
+        for population, figures in found.items():
+            expected = contents[population]
+            self.assertEqual(figures.keys(), expected.keys())
+            for place, value in expected.items():
+                if baseline.is_hex(value):
+                    self.assertLessEqual(abs(float.fromhex(figures[place]) - float.fromhex(value)), CENT, place)
+                    SEEN['cent'] += 1
+                else:
+                    self.assertEqual(figures[place], value, place)
+        for name, paths in contents['price_paths'].items():
+            figures = moves.market_at(record.STAGE, 'price_paths', name)[0]
+            for label, entry in paths.items():
+                self.assertEqual(figures[f'{label}.first_shortfall_age'], entry['first_shortfall_age'], (name, label))
+                self.assertLessEqual(abs(float.fromhex(figures[f'{label}.end']) - float.fromhex(entry['end'])), CENT)
+                SEEN['cent'] += 1
+        self.assertEqual(SEEN['cent'], 2000 + 33 + 312)

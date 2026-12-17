@@ -6067,7 +6067,6 @@
       "audit-age-cpi",
       "audit-edge-pay",
       "audit-other-large",
-      "audit-claim-claim45",
       "audit-claim-employed62",
       "x-or-joint-o2-conv",
       "x-or-single-o2-conv",
@@ -6077,7 +6076,6 @@
       "x-tx-single-retry",
       "x-tx-single-late-open",
       "x-tx-single-zero-basis-exempt",
-      "x-or-single-loss-late-open",
       "x-ca-single-loss-carry",
       "x-ks-joint-save-cobra-sell",
       "x-mo-joint-survivor-sales",
@@ -6094,12 +6092,14 @@
       "audit-edge-liquidate",
       "audit-other-oregon",
       "audit-other-health",
+      "audit-claim-claim45",
       "audit-cohort-default75",
       "audit-cohort-cohort73",
       "audit-control-smaller",
       "audit-control-nonqualified",
       "audit-control-medicare",
-      "x-ks-joint-survivor-health"
+      "x-ks-joint-survivor-health",
+      "x-or-single-loss-late-open"
      ],
      "higher": [
       "audit-age-excess",
@@ -6107,16 +6107,34 @@
       "x-fl-joint-sepp-spouse-owner"
      ],
      "counts": {
-      "lower": 33,
-      "same": 16,
+      "lower": 31,
+      "same": 18,
       "higher": 3
      },
+     "same_by_less_than_half_a_cent": [
+      "audit-claim-claim45",
+      "x-or-single-loss-late-open"
+     ],
      "shortfall_age": {
       "later": 2,
       "none": 33,
       "same": 17
      },
-     "contrary_tax_years": 493,
+     "contrary_tax_years": 434,
+     "tax_rises_below_half_a_cent": {
+      "count": 59,
+      "by_plan": {
+       "audit-age-excess": 4,
+       "audit-age-cpi": 1,
+       "audit-edge-pay": 28,
+       "audit-claim-claim45": 2,
+       "x-or-single-o2-conv": 1,
+       "x-tx-single-aca": 9,
+       "x-fl-joint-sepp-spouse-owner": 8,
+       "x-ca-single-loss-carry": 2,
+       "x-ks-joint-save-cobra-sell": 4
+      }
+     },
      "higher_explained": {
       "audit-age-excess": {
        "tax_lower_in_years": "-37.14",
@@ -6129,9 +6147,31 @@
         2086,
         2086
        ],
+       "contrary_years": {
+        "2066": "+0.78",
+        "2067": "+0.84",
+        "2068": "+0.91",
+        "2069": "+0.98",
+        "2070": "+1.06",
+        "2071": "+1.24",
+        "2072": "+1.32",
+        "2073": "+1.42",
+        "2074": "+1.52",
+        "2075": "+1.63",
+        "2076": "+1.74",
+        "2077": "+1.85",
+        "2078": "+1.97",
+        "2079": "+2.09",
+        "2080": "+2.22",
+        "2081": "+2.35",
+        "2082": "+2.47",
+        "2083": "+2.61",
+        "2084": "+2.74",
+        "2085": "+2.86",
+        "2086": "+2.97"
+       },
        "contrary_years_by_cause": {
-        "larger traditional draw (another opening state)": 4,
-        "larger traditional draw and larger realized gain (another opening state)": 1,
+        "larger traditional draw (another opening state)": 1,
         "larger traditional draw and more brokerage interest and dividends (another opening state)": 20
        },
        "cause": "larger traditional draws, and more brokerage income from what stays invested, in the years whose tax rose; no premium credit is involved; both accounts last to 2086 at both stages: larger accounts, not longer ones"
@@ -6140,19 +6180,20 @@
        "tax_lower_in_years": "-291.19",
        "tax_higher_in_years": "648.94",
        "last_brokerage_year": [
-        2065,
-        2064
+        2030,
+        2030
        ],
        "last_traditional_year": [
         2053,
         2054
        ],
-       "contrary_years_by_cause": {
-        "larger traditional draw (another opening state)": 3,
-        "larger traditional draw and larger realized gain and more taxable Social Security (another opening state)": 3,
-        "larger traditional draw and more taxable Social Security (another opening state)": 4
+       "contrary_years": {
+        "2053": "+648.94"
        },
-       "cause": "the traditional account lasts a year longer (2053 to 2054) and the brokerage account ends a year earlier (2065 to 2064); the premium credit rose in early years, and the later years draw more from the traditional account and are taxed more"
+       "contrary_years_by_cause": {
+        "larger traditional draw and larger realized gain and more taxable Social Security (another opening state)": 1
+       },
+       "cause": "lower brokerage income in 2027 to 2030 raised the premium credit (by 300.06 to 317.05 a year) and cut the 2030 traditional draw by 1,633.71, so the traditional account opens 2031 1,729.64 larger; in 2053, the year it ran out, it is drawn 2,923.13 more and tax rises 648.94, the only year tax rises by half a cent or more; the account then lasts to 2054 (2053 to 2054); the brokerage account ends in 2030 at both stages"
       },
       "x-fl-joint-sepp-spouse-owner": {
        "tax_lower_in_years": "-935.23",
@@ -6165,11 +6206,40 @@
         2081,
         2081
        ],
+       "contrary_years": {
+        "2053": "+35.00",
+        "2054": "+37.53",
+        "2055": "+40.05",
+        "2056": "+42.91",
+        "2057": "+45.95",
+        "2058": "+65.46",
+        "2059": "+54.76",
+        "2060": "+58.95",
+        "2061": "+63.12",
+        "2062": "+67.86",
+        "2063": "+72.55",
+        "2064": "+77.50",
+        "2065": "+82.71",
+        "2066": "+87.72",
+        "2067": "+93.47",
+        "2068": "+224.22",
+        "2069": "+236.06",
+        "2070": "+248.23",
+        "2071": "+133.04",
+        "2072": "+140.16",
+        "2073": "+147.42",
+        "2074": "+294.43",
+        "2075": "+305.19",
+        "2076": "+313.27",
+        "2077": "+320.93",
+        "2078": "+142.87",
+        "2079": "+145.26",
+        "2080": "+147.52",
+        "2081": "+139.92"
+       },
        "contrary_years_by_cause": {
-        "larger traditional draw (another opening state)": 5,
-        "larger traditional draw and larger realized gain (another opening state)": 1,
-        "larger traditional draw and more brokerage interest and dividends (another opening state)": 28,
-        "larger traditional draw and more taxable Social Security (another opening state)": 3
+        "larger traditional draw (another opening state)": 1,
+        "larger traditional draw and more brokerage interest and dividends (another opening state)": 28
        },
        "cause": "larger traditional draws and more brokerage income in the years whose tax rose; both accounts end in 2081 at both stages: larger accounts, not longer ones"
       }
@@ -6249,10 +6319,15 @@
       "same": 3,
       "higher": 0
      },
+     "same_by_less_than_half_a_cent": [],
      "shortfall_age": {
       "none": 3
      },
      "contrary_tax_years": 0,
+     "tax_rises_below_half_a_cent": {
+      "count": 0,
+      "by_plan": {}
+     },
      "higher_explained": {}
     }
    },

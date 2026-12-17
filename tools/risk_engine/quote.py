@@ -12,8 +12,8 @@ The pooled brokerage account in one year (``pooled_sale``)
     from the account at the start of the year. The year's facts give the income of a year
     with no sale: interest I0 = V x interest yield and dividends D0 = V x dividend yield.
 
-        sale        B  = min(sale asked, V)        a sale above V by rounding is V; any other
-                                                   sale outside 0..V is refused
+        sale        B  = the sale asked, 0 <= B <= V   any other sale is refused: the draw split
+                                                   never asks for more than V (``plain_draws``)
         retained    R  = max(0, V - B)
         share       s  = R / V                     exactly 1 with no sale, exactly 0 when all is sold
         basis sold     = K when R = 0, else min(K, B x (K / V))
@@ -53,7 +53,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from decimal import Decimal
-from math import ulp
 from typing import TYPE_CHECKING
 
 from .allocation import AllocationFacts, allocation_facts, plain_draws
@@ -62,14 +61,10 @@ from .funding_domain import CashQuote, Money
 from .missouri_editable_tax import MissouriAtParFacts, MissouriAtParQuote
 from .owned_brokerage import BrokerageOwnership, BrokerageSale
 from .shared_state_quote import SharedStateQuote
-from .tax import KansasTaxInputs, TaxInputs, TaxResult, YearTax
+from .tax import TaxInputs, TaxResult, YearTax
 
 if TYPE_CHECKING:
     from .funding import FundingInputs, FundingResult
-
-# A sale this many units in the last place of the value above it is rounding, and is the full sale.
-SALE_ROUNDING_UNITS = 8
-
 
 @dataclass(frozen=True, slots=True)
 class QuoteFacts:
@@ -129,8 +124,10 @@ class PooledSale:
 class _Split:
     """A draw split across the accounts, with the brokerage transaction and the income it leaves.
 
-    ``income`` is the year's tax inputs with this draw's interest and dividends. ``basis_sold``
-    is ``None`` for owned accounts, whose sales carry their own basis.
+    ``interest`` and ``dividends`` are this draw's brokerage income, taxed in place of the
+    year's own, and ``share`` scales the Kansas U.S. obligation interest: plain numbers, so the
+    year's tax inputs are never copied. ``basis_sold`` is ``None`` for owned accounts, whose
+    sales carry their own basis.
     """
 
     taxable: float
@@ -139,7 +136,9 @@ class _Split:
     conversion: float
     realized: float
     sales: tuple[BrokerageSale, ...]
-    income: TaxInputs
+    interest: float
+    dividends: float
+    share: float
     basis_sold: float | None
 
 
@@ -151,13 +150,13 @@ def pooled_sale(value: float, basis: float, basis_ratio: float, sale: float,
     """Price one sale from the pooled account: the module text gives the equations and identities.
 
     ``basis_ratio`` is K / V as the year's facts hold it (zero for an empty account), and the
-    two income amounts are those of a year with no sale. A sale above the value by at most
-    ``SALE_ROUNDING_UNITS`` units in the last place of the value is the full sale; a larger
-    excess, a sale from an empty account and a negative sale are refused.
+    two income amounts are those of a year with no sale. A sale above the value, by any
+    amount, a sale from an empty account and a negative sale are refused. No tolerance is
+    needed: ``allocation.plain_draws`` returns the balance itself at and above the brokerage
+    takeover draw and at most the balance below it, so a draw never asks for more.
     """
-    if sale < 0 or (sale > 0 and value <= 0) or sale - value > SALE_ROUNDING_UNITS * ulp(value):
+    if sale < 0 or sale > value or (sale > 0 and value <= 0):
         raise ValueError('A brokerage sale must lie between zero and the account value.')
-    sale = min(sale, value)
     retained = max(0.0, value - sale)
     share = retained / value if value > 0 else 1.0
     basis_sold = min(basis, sale * basis_ratio) if retained else basis
@@ -178,19 +177,16 @@ def pooled_closing(retained: float, basis: float, basis_sold: float, deposit: fl
     return value, (max(0, basis - basis_sold) + added if value > 0 else 0), added
 
 
-def _sold_income(income: TaxInputs, sold: PooledSale) -> TaxInputs:
-    """Return the year's tax inputs with the income of what one sale leaves invested.
+def _kept_income(income: TaxInputs, sold: PooledSale) -> tuple[float, float, float]:
+    """Return the interest, dividends and share kept that one sale leaves to tax.
 
-    With no sale, or no yield, the inputs themselves are returned, so such a year is priced
-    from the same object as before. The Kansas U.S. obligation interest is part of the
-    interest and is scaled by the same share.
+    With no sale, or no yield, these are the year's own income and a share of one, so such a
+    year is priced from the same numbers as before. The Kansas U.S. obligation interest is
+    part of the interest and is scaled by the same share.
     """
     if sold.interest == income.investment_interest and sold.dividends == income.qualified_dividends:
-        return income
-    if isinstance(income, KansasTaxInputs):
-        return replace(income, investment_interest=sold.interest, qualified_dividends=sold.dividends,
-                       federal_taxable_us_obligation_interest=income.federal_taxable_us_obligation_interest * sold.share)
-    return replace(income, investment_interest=sold.interest, qualified_dividends=sold.dividends)
+        return income.investment_interest, income.qualified_dividends, 1.0
+    return sold.interest, sold.dividends, sold.share
 
 
 def _owned_scope(
@@ -269,7 +265,7 @@ def _split(facts: QuoteFacts, draw: Money, convert: bool) -> _Split:
         basis = cash.taxable_available * cash.basis_ratio if cash.opening_brokerage_basis is None else cash.opening_brokerage_basis
         sold = pooled_sale(cash.taxable_available, basis, cash.basis_ratio, taxable,
                            income.investment_interest, income.qualified_dividends)
-        return _Split(sold.sale, traditional, roth, conversion, sold.realized_gain, (), _sold_income(income, sold),
+        return _Split(sold.sale, traditional, roth, conversion, sold.realized_gain, (), *_kept_income(income, sold),
                       sold.basis_sold)
     if not isinstance(draw, Decimal):
         raise ValueError('An owned brokerage sale requires an exact decimal request.')
@@ -277,7 +273,7 @@ def _split(facts: QuoteFacts, draw: Money, convert: bool) -> _Split:
     if facts.missouri_quote is not None and any(sale.realized_gain for sale in sales):
         raise ValueError('An owned brokerage sale at cost cannot realize a gain or loss.')
     return _Split(taxable, traditional, roth, conversion, float(decimal_sum(*(sale.realized_gain for sale in sales))),
-                  sales, income, None)
+                  sales, income.investment_interest, income.qualified_dividends, 1.0, None)
 
 
 def _credit(facts: QuoteFacts, magi: float) -> float:
@@ -319,7 +315,8 @@ def quote(facts: QuoteFacts, draw: Money, convert: bool) -> Quote:
     exact_tax_due: Decimal | None = None
     total_tax: Money
     if facts.missouri_quote is None:
-        tax = facts.tax.evaluate(split.income, split.traditional, split.conversion, split.realized)
+        tax = facts.tax.evaluate(facts.income, split.traditional, split.conversion, split.realized,
+                                 interest=split.interest, dividends=split.dividends, share=split.share)
         credit = _credit(facts, tax.aca_magi)
         total_tax = tax.total_tax
         if isinstance(facts.tax.state, SharedStateQuote):
@@ -332,7 +329,7 @@ def quote(facts: QuoteFacts, draw: Money, convert: bool) -> Quote:
     cash = _cash(facts, split, total_tax, credit, tax.aca_magi, tax.agi)
     return Quote(draw, convert, split.taxable, split.traditional, split.roth, split.conversion, split.realized,
                  split.sales, tax, credit, cash, state_income, exact_tax_due,
-                 split.income.investment_interest, split.income.qualified_dividends, split.basis_sold)
+                 split.interest, split.dividends, split.basis_sold)
 
 
 def tax_floor(facts: QuoteFacts, low: Money, high: Money, convert: bool) -> float:
@@ -341,17 +338,26 @@ def tax_floor(facts: QuoteFacts, low: Money, high: Money, convert: bool) -> floa
     The tax is a function of four amounts: the share of the account kept (which scales the
     interest, the dividends and the Kansas subset), the realized gain, the traditional draw and
     the conversion. Between two structural draws (account takeovers, conversion caps, the
-    capital-loss line) each amount moves one way only, and with the certified charts (no
-    negative rate) the tax never falls when one amount rises and the others stay. So the tax
-    priced at the smaller end value of each amount is at most the tax of any draw between.
-    Since H2 the share falls while the gain rises, so the tax at either end is no such bound.
+    capital-loss line) each amount moves one way only. The floor prices the smaller end value
+    of each amount, so it is at most the tax of any draw between exactly when the total tax
+    never falls as one amount rises and the others stay (per-amount monotone total tax).
+    That is the condition, and the certified charts' "no negative rate" alone does not give
+    it: a state term that depends on the premium credit falls as income rises (Oregon
+    subtracts federal tax less the credit, up to a cap; Missouri deducts federal tax net of
+    the credit), because the credit falls. Total tax still rises in each amount while such a
+    term moves by less than one dollar per dollar of credit and the federal marginal rate plus
+    the credit's slope stays below one, the Social Security torpedo included. The floor's mixed ends can put its Marketplace income below
+    both ends', so its credit may exceed the larger end credit; under the same condition its
+    tax stays a lower bound. Since H2 the share falls while the gain rises, so the tax at
+    either end is no such bound.
     """
     if facts.ownership is not None:
         raise ValueError('An owned brokerage year has no yield to move, and no floor is needed.')
     ends = (_split(facts, low, convert), _split(facts, high, convert))
-    kept = min(ends, key=lambda end: (end.income.investment_interest, end.income.qualified_dividends)).income
-    return facts.tax.cash_tax_and_income(kept, min(end.traditional for end in ends), min(end.conversion for end in ends),
-                                         min(end.realized for end in ends))[0]
+    kept = min(ends, key=lambda end: (end.interest, end.dividends))
+    return facts.tax.cash_tax_and_income(facts.income, min(end.traditional for end in ends),
+                                         min(end.conversion for end in ends), min(end.realized for end in ends),
+                                         interest=kept.interest, dividends=kept.dividends, share=kept.share)[0]
 
 
 def quote_cash(facts: QuoteFacts, draw: Money, convert: bool) -> CashQuote:
@@ -361,7 +367,8 @@ def quote_cash(facts: QuoteFacts, draw: Money, convert: bool) -> CashQuote:
         candidate = facts.missouri_quote
         return _cash(facts, split, candidate.total_tax, 0., candidate.federal.aca_magi, candidate.federal.agi)
     tax, magi, federal_agi = facts.tax.cash_tax_and_income(
-        split.income, split.traditional, split.conversion, split.realized)
+        facts.income, split.traditional, split.conversion, split.realized,
+        interest=split.interest, dividends=split.dividends, share=split.share)
     return _cash(facts, split, tax, _credit(facts, magi), magi, federal_agi)
 
 

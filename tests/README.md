@@ -173,8 +173,12 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   leg reconciles each case only up to its first brokerage sale with a yield (see
   reconcile-to-first-sale below): `audit_cases.H2_PREFIX` pins each case's sale year and the
   years compared and not compared, and `test_audit_cases` derives the pins from the v1.7.0
-  records. 15 cases sell with a yield and compare 179 years, leaving 695 uncompared; 8 compare
-  all 101 of theirs (printed by `EngineLegTests`). The six H2 checks with a correct value stay
+  records. 15 cases sell with a yield: 10 compare 179 years before the sale and 5 (age/all, age/excess, edge/pay, edge/liquidate and other/large)
+  compare none, as they sell in their first plan year, leaving 695 years uncompared; 8 compare
+  all 101 of theirs (printed by `EngineLegTests`). Each case also runs with H2 undone
+  (`tests/h2_undone.py`) and must reconcile in every year with 0 values beyond a cent, so its
+  later years differ by H2 alone. VBA parity does not hold those years: it compares VBA with
+  Python. The six H2 checks with a correct value stay
   open in the workbook and must show that value in the engine. Each case's output names the
   years its engine leg compared.
   `PYTHONPATH=tools python tests/audit_cases.py [--current workbook.xlsm]` replays the cases in LibreOffice
@@ -280,10 +284,19 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   workbook's own sale column (`Projection!V` with `AC` or `AF`). It reports the later years as
   known H2 differences, with their years, values and how many differ by more than a cent, and
   it never refuses them or skips them silently. A plan with no yielding sale reconciles every year.
-  An engine whose first yielding sale falls in another year is refused. The run's progress line
+  The engine's first yielding sale is read from its own rows by the same test
+  (`first_yielding_sale`); when it falls in another year the years are compared up to the
+  earlier one and both are reported only when the two taxable withdrawals agree within a cent
+  there (`annual.compared_prefix`); any other disagreement is refused, naming both years. With H2 undone the shipped example
+  reconciles all 60 years, 0 of 5,760 values beyond a cent (printed by the same test), which
+  backs the label "known H2 differences". The run's progress line
   and the filing receipt carry the counts. On the shipped example, 24 of 60 years (2,304 values)
   reconcile and 36 years (3,456 values) from 2051 are reported, 551 of them beyond a cent
   (printed by `test_risk_reconcile_first_sale`).
+  18 of 52 recorded base plans and 5 of the 23 audit cases sell with a yield in their first
+  plan year, so they reconcile no year; their line says that no year was compared, not that the
+  reconciliation passed (printed by `test_risk_reconcile_first_sale`). The risk report states
+  the same line (`statement` in its reconciliation, printed by `tools/render_risk.mjs`).
   H3-1 (CP2 part 3, tests only; no engine output changes) prepares the direct funding search.
   `tests/jump_inventory.py` lists, for each of the six state quotes (no tax, California dated
   or forecast, Kansas, Kansas shared, Oregon, Missouri) and the Marketplace credit, every knot
@@ -791,12 +804,14 @@ PY
 
 Review the results, then record the release checksum and reviewed runner mode in `tools/release_workbook.py`. Stage the files and run `python3 -S -B tools/check_workbook_commit.py --tracked` to verify the staged workbook and template. [Workbook privacy check](../tools/check_workbook_commit.py) · [VBA verification](../tools/package_macro.py)
 
-Print the sample PDF from a run of the same workbook. The check compares the plan content with the release and the market content with the independent run of the release, which must use the release's assumption record, pair count and seed. Run times and the preparation date are not compared. Include the license with shared workbooks. [Apache License 2.0](../LICENSE)
+Print the sample PDF from a run of the same workbook. The check compares the plan content with the release and the market content with the independent run of the release with H2 undone (`--h2-undone`), which is what the workbook computes until its VBA engine carries H2 (owner ruling A). It names every market figure where the run with H2 differs. Both runs must use the release's assumption record, pair count and seed. Run times and the preparation date are not compared. Include the license with shared workbooks. [Apache License 2.0](../LICENSE)
 
 ```sh
 python3 -m pip install --require-hashes -r tools/requirements-test.txt
 python3 tests/release_example_run.py "$workbook" "$scratch/release-run.xlsx"
-python3 tests/example_pdf_acceptance.py "$workbook" docs/examples/retirement-plan-example.pdf --run "$scratch/release-run.xlsx"
+python3 tests/release_example_run.py "$workbook" "$scratch/release-run-h2-undone.xlsx" --h2-undone
+python3 tests/example_pdf_acceptance.py "$workbook" docs/examples/retirement-plan-example.pdf --run "$scratch/release-run.xlsx" \
+  --run-h2-undone "$scratch/release-run-h2-undone.xlsx"
 ```
 
 ### Prepare a tagged fictional example PDF

@@ -74,8 +74,10 @@ and refuses the stage (``RuleCounts.defects``):
 
 The 2,000 endings and the 33 stress codes hold outcomes only, so for them the rule is checked
 on the audited years of each path run at both stages (``sale_prefix``). Each base plan's
-total nominal tax is named lower, same or higher (``brokerage_movement``), and each household
-whose tax rose carries its explained cause in ``CAUSES``, held by a test.
+total nominal tax is named lower, same or higher, counting a move of half a cent or more
+(``brokerage_movement``); a plan whose total moved by less, and each year whose tax rose by
+less, is float dust, counted and named apart with no cause. Each household whose tax rose
+carries its explained cause in ``CAUSES``, held by a test.
 
 Write a stage once, from the engine in this checkout, with no LibreOffice:
 
@@ -89,6 +91,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import re
 import struct
 from argparse import ArgumentParser
@@ -98,10 +101,11 @@ from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from math import inf
-from functools import cache
+from functools import cache, lru_cache
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
+from unittest import TestCase
 
 import brokerage_movement
 import h2_undone
@@ -110,7 +114,7 @@ import python_baseline as baseline
 import python_baseline_model
 import saved_ledger
 import v170_precision
-from risk_engine.annual import PathResult
+from risk_engine.annual import PathResult, first_yielding_sale
 from risk_engine.facts import assumptions
 import price_routes
 from risk_engine.market import PathSpec, base_returns, path_model, path_specs, plan_ages, run_path
@@ -131,6 +135,14 @@ MARKET = (ENDINGS, 'price_paths', 'stress_codes')
 # The first stage whose file holds market moves: the one that changed how a market path is priced.
 FILED_FROM = 'S1c'
 BOUND = 5e-15
+# Set to 1 (release qualification, and the nightly run when it is built) to measure every stage
+# again on the engine. Without it a run measures the last stage only, against the stage before
+# it; the earlier stages stay held by the pinned hashes of their files and records, and each
+# check left to the full run is counted and named where it is skipped.
+ALL_STAGES = 'RISK_ALL_STAGES'
+# The market runs kept for reuse: two stages of the 52 households' price paths, so a stage's
+# runs serve the stage after it, and the Example's endings and stress codes.
+MARKET_KEPT = 2 * 52 + 8
 HALF_CENT = 0.005
 DOLLAR = 1.0
 # The moves a reviewer reads one by one: each is stored with its place and both values.
@@ -153,9 +165,11 @@ CAUSES = {
                          'larger accounts, not longer ones'),
     'x-fl-joint-sepp-spouse-owner': ('larger traditional draws and more brokerage income in the years whose tax rose; '
                                      'both accounts end in 2081 at both stages: larger accounts, not longer ones'),
-    'x-tx-single-aca': ('the traditional account lasts a year longer (2053 to 2054) and the brokerage account ends a '
-                        'year earlier (2065 to 2064); the premium credit rose in early years, and the later years draw '
-                        'more from the traditional account and are taxed more'),
+    'x-tx-single-aca': ('lower brokerage income in 2027 to 2030 raised the premium credit (by 300.06 to 317.05 a year) '
+                        'and cut the 2030 traditional draw by 1,633.71, so the traditional account opens 2031 1,729.64 '
+                        'larger; in 2053, the year it ran out, it is drawn 2,923.13 more and tax rises 648.94, the only '
+                        'year tax rises by half a cent or more; the account then lasts to 2054 (2053 to 2054); the '
+                        'brokerage account ends in 2030 at both stages'),
 }
 Parts = dict[str, Any]
 Shifts = dict[str, int]
@@ -348,18 +362,19 @@ class RuleCounts(Counts):
 def first_sale(years: Sequence[Mapping[str, Mapping[str, Any]]]) -> int | None:
     """Return the position of the first year with a brokerage sale and a nonzero yield, from each year's audit.
 
-    A year sells with a yield when its taxable withdrawal (``Projection!V``) is above zero and
-    its brokerage interest (``Projection!AC``) or qualified dividends (``Projection!AF``) are
-    not zero. ``None`` when no year does.
+    The one definition, ``annual.first_yielding_sale``, read with no tolerance: a year sells
+    with a yield when its taxable withdrawal (``Projection!V``) is above zero and its brokerage
+    interest (``AC``) or qualified dividends (``AF``) are not zero. The counter is exact, so any
+    sale moves the income H2 taxes: with the reconciliation's cent tolerance, two price paths of
+    audit-cohort-default75 (reserve 18,000 and reserve 25,000, which sell 4.4e-10 and 9.1e-10 in
+    2028) would have no first sale, and their 34 and 44 H2 moves would count as defects.
+    ``None`` when no year does.
     """
     def number(value: Any) -> float:
         """Read a stored amount, a hex float or a float."""
         return float.fromhex(value) if isinstance(value, str) else float(value)
-    for position, audit in enumerate(years):
-        projection = audit['Projection']
-        if number(projection['V']) > 0 and (number(projection['AC']) != 0 or number(projection['AF']) != 0):
-            return position
-    return None
+    return first_yielding_sale([{column: number(audit['Projection'][column]) for column in ('V', 'AC', 'AF')}
+                                for audit in years], 0.0)
 
 
 def earlier(old: int | None, new: int | None) -> bool:
@@ -528,6 +543,28 @@ def computed(population: str, name: str) -> Parts:
     return {'ledger': ledger, 'funding': funding}
 
 
+def all_stages() -> bool:
+    """Say whether this run measures every stage again on the engine (``RISK_ALL_STAGES=1``)."""
+    return os.environ.get(ALL_STAGES) == '1'
+
+
+def engine_stages() -> tuple[str, ...]:
+    """Return the stages whose market is measured again on the engine: all of them, or the last alone."""
+    return STAGES if all_stages() else STAGES[-1:]
+
+
+def unless_all_stages(case: TestCase, what: str) -> None:
+    """Skip a check of an earlier stage's runs unless every stage is measured, naming what is left."""
+    if not all_stages():
+        case.skipTest(f'left to the all-stages run ({ALL_STAGES}=1): {what}')
+
+
+def forget_runs() -> None:
+    """Forget every file read and engine run kept, after a file is written."""
+    for kept in (stage_file, stage_values, market_file, at_stage, endings_at, market_at):
+        kept.cache_clear()
+
+
 def previous(stage: str) -> str:
     """Name the stage a stage is measured against."""
     return ('S0', *STAGES)[STAGES.index(stage)]
@@ -551,9 +588,12 @@ def counted(stage: str, population: str) -> tuple[Counts, dict[str, Shifts]]:
 def plan_tax(stage: str, population: str) -> dict[str, Any]:
     """Name each plan's total nominal tax lower, the same or higher at a rule stage, and explain each that rose.
 
-    For each plan whose tax rose: the sum of its years' tax changes that fell and that rose, the
-    last year of its brokerage and traditional accounts at both stages (a larger account
-    against one kept longer), its contrary years by cause, and its explained cause.
+    A total or a year's tax counts as moved when it moved by half a cent or more
+    (``brokerage_movement.HALF_CENT``). Plans whose total moved by less are named as dust, and
+    years whose tax rose by less are counted by plan, with no cause. For each plan whose tax
+    rose: the sum of its years' tax changes that fell and that rose, the last year of its
+    brokerage and traditional accounts at both stages (a larger account against one kept
+    longer), its contrary years by year and by cause, and its explained cause.
     """
     report = brokerage_movement.compare(
         {name: at_stage(population, name, previous(stage)) for name in names(population)},
@@ -569,11 +609,18 @@ def plan_tax(stage: str, population: str) -> dict[str, Any]:
                 'tax_lower_in_years': f'{down:.2f}', 'tax_higher_in_years': f'{up:.2f}',
                 'last_brokerage_year': list(item.last_brokerage_year),
                 'last_traditional_year': list(item.last_traditional_year),
+                'contrary_years': {str(year.year): f'{year.after - year.before:+.2f}' for year in item.contrary
+                                   if year.kind == 'tax'},
                 'contrary_years_by_cause': dict(sorted(Counter(year.cause for year in item.contrary).items())),
                 'cause': CAUSES.get(item.household, 'not explained')}
     totals = report.totals()
     return {**found, 'counts': {direction: len(found[direction]) for direction in ('lower', 'same', 'higher')},
+            'same_by_less_than_half_a_cent': totals['tax_same_by_less_than_half_a_cent'],
             'shortfall_age': totals['shortfall_age'], 'contrary_tax_years': totals['contrary_tax_years'],
+            'tax_rises_below_half_a_cent': {
+                'count': totals['tax_rises_below_half_a_cent'],
+                'by_plan': {item.household: len(item.tax_rises_below_half_a_cent) for item in report.households
+                            if item.tax_rises_below_half_a_cent}},
             'higher_explained': higher}
 
 
@@ -601,8 +648,13 @@ def endings() -> Iterator[tuple[str, int, PathResult]]:
         yield 'flexible', trial, run_path(inputs, specs[inputs.risk.pairs + trial - 1], planned)
 
 
+@cache
 def endings_at(stage: str) -> tuple[Ending, ...]:
-    """Return the 2,000 endings at a stage: the engine with every later stage's change put back."""
+    """Return the 2,000 endings at a stage: the engine with every later stage's change put back.
+
+    Kept for the run: the engine does not change while the tests run, and a stage's endings
+    serve every test that reads them.
+    """
     with ENGINE[stage]():
         v170_precision.forget_priced_plans()
         found = tuple(Ending(policy, trial, path.first_failure_age, path.ending_balance_real, len(path.years),
@@ -756,8 +808,9 @@ def ending_figures(found: Sequence[Ending]) -> tuple[Figures, Bounds]:
     return figures, bounds
 
 
+@lru_cache(maxsize=MARKET_KEPT)
 def market_at(stage: str, population: str, name: str) -> tuple[Figures, Bounds]:
-    """Run one plan of a market population on the engine at a stage."""
+    """Run one plan of a market population on the engine at a stage, kept for reuse; callers never change it."""
     if population == ENDINGS:
         return ending_figures(endings_at(stage))
     with ENGINE[stage]():
@@ -938,11 +991,12 @@ def sale_prefix(stage: str, population: str) -> dict[str, Any]:
             'moved_before_first_sale': {'count': len(moved), 'each': moved}}
 
 
-def market_measured(stage: str, population: str) -> tuple[dict[str, Any], dict[str, Shifts]]:
+def market_measured(stage: str, population: str, prefix: bool = True) -> tuple[dict[str, Any], dict[str, Shifts]]:
     """Measure one market population at a stage against the stage before it, plan by plan, on this machine.
 
     Returns the population's section and each plan's moves. The earlier stage is run with the
     later changes put back, so this measures only on the machine the market was recorded on.
+    With ``prefix`` false the endings' ``sale_prefix`` (4,000 audited runs) is left out of the section.
     """
     rule = stage in RULE_STAGES
     if population == ENDINGS:
@@ -958,7 +1012,8 @@ def market_measured(stage: str, population: str) -> tuple[dict[str, Any], dict[s
             for name in ('plans_with_a_yielding_sale', 'years_before_the_first_sale'):
                 del found[name]
             found['failing_trials_changed'] = failing_changed(earlier_endings, later)
-            found['sale_prefix'] = sale_prefix(stage, population)
+            if prefix:
+                found['sale_prefix'] = sale_prefix(stage, population)
             found['values_by_plan'] = {baseline.EXAMPLE: len(values)} if values else {}
             moves = {**moves, 'values': {baseline.EXAMPLE: values} if values else {}}
         return found, moves
@@ -1081,10 +1136,7 @@ def write(stage: str) -> None:
     payload = json.dumps(moves, sort_keys=True, separators=(',', ':')).encode()
     with target.open('xb') as raw, gzip.GzipFile(fileobj=raw, mode='wb', mtime=0, compresslevel=9) as stream:
         stream.write(payload)
-    stage_file.cache_clear()
-    stage_values.cache_clear()
-    market_file.cache_clear()
-    at_stage.cache_clear()
+    forget_runs()
     found = section(stage)
     found.update(market or {ENDINGS: endings_counted(endings_at(previous(stage)), endings_at(stage))})
     if stage in RULE_STAGES:
@@ -1126,7 +1178,7 @@ def write_market(stage: str) -> None:
     payload = json.dumps(moves, sort_keys=True, separators=(',', ':')).encode()
     with target.open('xb') as raw, gzip.GzipFile(fileobj=raw, mode='wb', mtime=0, compresslevel=9) as stream:
         stream.write(payload)
-    market_file.cache_clear()
+    forget_runs()
     found = {name: value for name, value in stored['stages'][stage].items() if name not in MARKET}
     found.update({'market_file': target.name, 'market_file_sha256': file_digest(target)})
     found.update(sections)
@@ -1202,11 +1254,16 @@ def rule_line(stage: str, population: str, counts: Mapping[str, Any]) -> str:
         parts.append(f'outcome digest before {counts["outcomes_before_sha256"]}, after {counts["outcomes_after_sha256"]}')
     tax = counts.get('plan_tax')
     if tax:
-        parts.append(f'plan tax lower {tax["counts"]["lower"]}, same {tax["counts"]["same"]}, higher {tax["counts"]["higher"]}; '
-                     f'shortfall ages {tax["shortfall_age"]}')
+        dust = tax['tax_rises_below_half_a_cent']
+        parts.append(f'plan tax lower {tax["counts"]["lower"]}, same {tax["counts"]["same"]}, higher {tax["counts"]["higher"]}, '
+                     f'each moved by half a cent or more; same but moved by less than half a cent: '
+                     f'{", ".join(tax["same_by_less_than_half_a_cent"]) or "none"}; shortfall ages {tax["shortfall_age"]}')
+        parts.append(f'years whose tax rose by half a cent or more {tax["contrary_tax_years"]}; by less than half a cent '
+                     f'{dust["count"]}, by plan {dust["by_plan"]}, no cause given')
         parts += [f'tax higher in {name}: years lower {item["tax_lower_in_years"]}, higher {item["tax_higher_in_years"]}, '
                   f'last brokerage year {item["last_brokerage_year"]}, last traditional year '
-                  f'{item["last_traditional_year"]}: {item["cause"]}' for name, item in tax['higher_explained'].items()]
+                  f'{item["last_traditional_year"]}, tax rose in {item["contrary_years"]}: {item["cause"]}'
+                  for name, item in tax['higher_explained'].items()]
     return '\n  '.join(parts)
 
 

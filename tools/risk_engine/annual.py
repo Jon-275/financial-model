@@ -271,7 +271,7 @@ class AnnualModel:
         year_tax = self.tables.for_year(year.year, year.dating_rate, year.tax_index, year.filing_status,
                                         year.age, year.spouse_age)
         payroll, sdi = year_tax.payroll_taxes(year.primary_wages, year.spouse_wages)
-        # ``price_path`` reads these three amounts by their v1.7.0 cell; they are computed facts.
+        # The year's wages and long-term care, filed under their v1.7.0 cells; they are computed facts.
         empty: Mapping[str, Any] = MappingProxyType({})
         sheet = YearSnapshot(5 + year.step, year.year,
                              MappingProxyType({'BT': year.primary_wages, 'BU': year.spouse_wages}),
@@ -677,25 +677,51 @@ def _scenario_of(inputs: PlanInputs) -> Scenario:
         real_wage_growth=inputs.conventions.real_wage_growth, benefit_floor=inputs.conventions.benefit_floor)
 
 
-def first_yielding_sale(projection_rows: Sequence[Mapping[str, Any]], tolerance: float = SHORTFALL,
-                        yields: Callable[[int], bool] | None = None) -> int | None:
+def first_yielding_sale(projection_rows: Sequence[Mapping[str, Any]], tolerance: float = SHORTFALL) -> int | None:
     """Return the position of the first year that sells from the brokerage account while it pays a yield.
 
-    A year sells when its taxable withdrawal (``Projection!V``) is above ``tolerance``. It pays
-    a yield when its brokerage interest (``AC``) or qualified dividends (``AF``) are not zero,
-    or, when ``yields`` is given, when ``yields(position)`` says so. ``None`` when no year does.
+    The one definition, for the workbook's rows, the engine's audited rows and the movement
+    counter: a year sells when its taxable withdrawal (``Projection!V``) is above
+    ``tolerance``, and it pays a yield when its brokerage interest (``AC``) or qualified
+    dividends (``AF``) are not zero. ``None`` when no year does.
     """
     for position, row in enumerate(projection_rows):
-        paying = yields(position) if yields is not None else (row['AC'] != 0 or row['AF'] != 0)
-        if row['V'] > tolerance and paying:
+        if row['V'] > tolerance and (row['AC'] != 0 or row['AF'] != 0):
             return position
     return None
 
 
-def pays_yield(model: Any, position: int) -> bool:
-    """Say whether the brokerage account of one plan year pays interest or dividends, from the entered yields."""
-    offset = 0 if model.periods[position].working else 1
-    return bool(model.inputs[65 + offset] or model.inputs[63 + offset])
+def compared_prefix(workbook_rows: Sequence[Mapping[str, Any]], engine_rows: Sequence[Mapping[str, Any]],
+                    tolerance: float = SHORTFALL, years: Sequence[int] | None = None) -> tuple[int, int | None, int | None]:
+    """Return how many leading years are held to the workbook, and each side's first yielding sale.
+
+    Both sides are read by ``first_yielding_sale``. The years before the earlier of the two
+    are held to the workbook; with no yielding sale on either side, every year is. The two
+    sides may disagree only where H2 can explain it: H2 changes nothing in a year with no
+    sale and every earlier year agreed, so at the earlier year the two taxable withdrawals
+    (``projection.taxable_withdrawal``) must agree within ``tolerance`` (a draw straddling
+    the tolerance, or a sale of the whole account that leaves the engine no income). Any other disagreement,
+    such as an engine that sells years before the workbook, is refused, naming both years.
+    ``years`` names the positions' calendar years in the message.
+    """
+    workbook_first = first_yielding_sale(workbook_rows, tolerance)
+    engine_first = first_yielding_sale(engine_rows, tolerance)
+    found = [position for position in (workbook_first, engine_first) if position is not None]
+    if not found:
+        return len(engine_rows), None, None
+    first = min(found)
+    gap = abs(workbook_rows[first]['V'] - engine_rows[first]['V'])
+    if workbook_first != engine_first and not gap <= tolerance:
+        def named(position: int | None) -> str:
+            """Name a position by its calendar year when known."""
+            if position is None:
+                return 'no year'
+            return str(years[position]) if years is not None else f'plan year {position + 1}'
+        raise ValueError(
+            f'The workbook first sells from the brokerage account with a yield in {named(workbook_first)} and the engine '
+            f'in {named(engine_first)}, and their taxable withdrawals differ by {gap:,.3f} in {named(first)}: H2 '
+            'changes nothing before a sale, so the two sides part for another reason.')
+    return first, workbook_first, engine_first
 
 
 def reconcile(model: Any, base: PathResult, *, tolerance: float = SHORTFALL) -> dict[str, Any]:
@@ -707,26 +733,23 @@ def reconcile(model: Any, base: PathResult, *, tolerance: float = SHORTFALL) -> 
     The workbook's formulas tax brokerage interest and dividends on the whole opening value;
     the engine taxes them on what a sale leaves invested (H2). By the owner ruling of
     2026-12-16 (reconcile to the first sale), every value of every year before the first
-    brokerage sale with a nonzero yield, read from the workbook's own sale column
-    (``first_yielding_sale``), must agree within ``tolerance``, or the run is refused. The
-    years from that sale on are compared and reported as known H2 differences: their count,
-    their values and how many differ by more than ``tolerance``. The engine's own first
-    yielding sale must be the workbook's year, or the run is refused. A plan with no yielding
-    sale reconciles every year.
+    brokerage sale with a nonzero yield must agree within ``tolerance``, or the run is
+    refused. That year is read from the workbook's own sale column and from the engine's own
+    rows by one test (``compared_prefix``). When the two differ, the earlier year is used and
+    both are reported only if the two taxable withdrawals agree there within ``tolerance`` (a
+    draw straddling the tolerance, or a sale that empties the account and leaves the engine
+    no income that year); any other disagreement is refused, naming both years. The
+    years from it on are compared and reported as known H2 differences: their count, their
+    values and how many differ by more than ``tolerance``. A plan with no yielding sale
+    reconciles every year.
     """
     saved_years, result_years = tuple(model.scenario.years), tuple(base.years)
     if len(saved_years) != len(result_years):
         raise ValueError('The run and the workbook do not hold the same plan years.')
-    first = first_yielding_sale([source.projection for source in saved_years], tolerance)
-    engine_first = first_yielding_sale([result.audit['Projection'] for result in result_years], tolerance,
-                                       lambda position: pays_yield(model, position))
-    if engine_first != first:
-        def named(position: int | None) -> str:
-            """Name a position as its calendar year, or say there is none."""
-            return 'no year' if position is None else str(saved_years[position].year)
-        raise ValueError(f'The engine first sells from a yielding brokerage account in {named(engine_first)}, '
-                         f'the workbook in {named(first)}: the reconciled years cannot be chosen.')
-    prefix = len(saved_years) if first is None else first
+    prefix, workbook_first, engine_first = compared_prefix(
+        [source.projection for source in saved_years], [result.audit['Projection'] for result in result_years],
+        tolerance, [source.year for source in saved_years])
+    first = None if workbook_first is None and engine_first is None else prefix
     discrepancies: list[str] = []
     comparisons = later = later_differing = 0
     max_delta = later_delta = 0.0
@@ -750,20 +773,37 @@ def reconcile(model: Any, base: PathResult, *, tolerance: float = SHORTFALL) -> 
     if discrepancies:
         samples = '\n  '.join(discrepancies[:8])
         raise ValueError(f'No-shock reconciliation failed for {len(discrepancies)} values.\n  {samples}')
+
+    def year_of(position: int | None) -> int | None:
+        """Return a position's calendar year, or ``None``."""
+        return None if position is None else saved_years[position].year
+
     return {'years': len(base.years), 'values_compared': comparisons, 'max_difference': max_delta,
-            'tolerance_dollars': tolerance,
-            'first_yielding_sale_year': None if first is None else saved_years[first].year,
+            'tolerance_dollars': tolerance, 'first_yielding_sale_year': year_of(first),
+            'first_yielding_sale_years': {'workbook': year_of(workbook_first), 'engine': year_of(engine_first)},
             'years_reconciled': prefix, 'known_h2_years': len(saved_years) - prefix, 'known_h2_values': later,
             'known_h2_values_differing': later_differing, 'known_h2_max_difference': later_delta}
 
 
 def reconciled_line(receipt: Mapping[str, Any]) -> str:
-    """Write what ``reconcile`` proved and what it reported, for a run's output."""
-    line = (f'No-shock reconciliation passed for {receipt["years_reconciled"]} of {receipt["years"]} years '
-            f'and {receipt["values_compared"]:,} values')
+    """Write what ``reconcile`` proved and what it reported, for a run's output and the risk report.
+
+    A plan whose first plan year already sells with a yield compares no year with the workbook,
+    and the line says so rather than that the reconciliation passed.
+    """
+    if receipt['years_reconciled'] == 0:
+        line = ('No-shock reconciliation compared no year with the workbook: the first plan year sells from the '
+                'brokerage account with a yield')
+    else:
+        line = (f'No-shock reconciliation passed for {receipt["years_reconciled"]} of {receipt["years"]} years '
+                f'and {receipt["values_compared"]:,} values')
     if receipt['known_h2_years']:
         line += (f'; from the first brokerage sale with a yield in {receipt["first_yielding_sale_year"]}, '
                  f'{receipt["known_h2_years"]} years and {receipt["known_h2_values"]:,} values are reported as known '
                  f'H2 differences, not held to the workbook ({receipt["known_h2_values_differing"]:,} differ by more than '
                  f'{receipt["tolerance_dollars"]}, the largest by {receipt["known_h2_max_difference"]:.2f})')
+    sides = receipt['first_yielding_sale_years']
+    if sides['workbook'] != sides['engine']:
+        line += (f'; the workbook first sells with a yield in {sides["workbook"] or "no year"} and the engine in '
+                 f'{sides["engine"] or "no year"}, so the years are compared up to the earlier')
     return line + '.'

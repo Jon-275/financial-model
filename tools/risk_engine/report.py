@@ -208,7 +208,8 @@ def run_analysis(scenario, *, trials, seed, volatility, source_sha256, workbook_
         'controls': {'trigger': controls[6], 'cut': controls[7], 'flexible_share': controls[8],
                      'stress_years_requested': controls[5], 'stress_years_applied': applied_years},
         'baseline': _result(base, model.periods),
-        'reconciliation': parity,
+        # The report states the reconciliation as the run's output does, with any known H2 differences.
+        'reconciliation': {**parity, 'statement': reconciled_line(parity)},
         'fixed': _summarize(fixed),
         'flexible': _summarize(flexible),
         'spending_cuts': {'trials_with_cuts': len(paths_with_cuts),

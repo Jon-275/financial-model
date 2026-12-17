@@ -17,9 +17,11 @@ that income to the basis. ``undone()`` changes the running engine back, for the 
 
 Nothing else of H2 is put back: the quote carries the income it taxed and the cent search
 may ask for a tax floor. The floor only keeps intervals the search would otherwise discard,
-so it cannot change the cent chosen. ``test_risk_s2_moves`` requires the engine
+so it cannot change the cent chosen. ``test_risk_precision_moves`` requires the engine
 with this oracle to equal the stage S1c record by hex, less the three fields, which is what
-shows the counted stage S2 movement to be the H2 rule and nothing else.
+shows the counted stage S2 movement to be the H2 rule and nothing else; with it the shipped
+example and every audit case reconcile with the workbook in every year
+(``test_risk_reconcile_first_sale``, ``audit_cases``).
 """
 
 from __future__ import annotations

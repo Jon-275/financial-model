@@ -80,7 +80,7 @@ def engine(**changes: Any) -> dict[str, Any]:
     """Build an engine receipt that matches the synthetic case: edge/pay sells with a yield in its first year."""
     return {'first_failure_age': 41, 'years': 60, 'values_compared': 0, 'max_difference': 1e-8,
             'first_yielding_sale_year': 2027, 'years_reconciled': 0, 'known_h2_years': 60, 'known_h2_values': 5760,
-            **changes}
+            'h2_undone': {'values': 5760, 'values_differing': 0, 'max_difference': 1e-8}, **changes}
 
 
 def find(record: dict[str, Any], name: str, cell: str) -> dict[str, Any]:
@@ -479,7 +479,14 @@ class Outcome(TestCase):
                 ('failed', case(check()), 30750, engine(years_reconciled=1, known_h2_years=59)),
                 ('failed', case(check()), 30750, engine(first_yielding_sale_year=2028)),
                 ('failed', case(check()), 30750, engine(years=59)),
-                ('failed', case(check()), 30750, engine(max_difference=0.01))):
+                ('failed', case(check()), 30750, engine(max_difference=0.01)),
+                # With H2 undone, every value of every year must agree: one beyond a cent, or a short count, fails.
+                ('failed', case(check()), 30750, engine(h2_undone={'values': 5760, 'values_differing': 1,
+                                                                   'max_difference': 0.02})),
+                ('failed', case(check()), 30750, engine(h2_undone={'values': 5760, 'values_differing': 0,
+                                                                   'max_difference': 0.01})),
+                ('failed', case(check()), 30750, engine(h2_undone={'values': 5759, 'values_differing': 0,
+                                                                   'max_difference': 0.0}))):
             with self.subTest(expected=expected, value=value, receipt=receipt):
                 result = audit.judge(entry, {'Projection!J6': value, audit.SUMMARY: line}, receipt)
                 self.assertEqual(result.outcome, expected)
@@ -558,11 +565,76 @@ class EngineLegTests(TestCase):
         self.assertEqual(result.outcome, 'failed')
         self.assertIn('engine shows 19250.0 at Projection!AC6, not the correct value 0 (H2)', result.messages)
 
+    def test_a_case_whose_first_year_sells_with_a_yield_says_it_compared_no_year(self) -> None:
+        """Five cases compare no engine year with the workbook; their line says so, not that it compared some."""
+        self.assertEqual(audit.compared_years(engine()),
+                         'engine compared no year: its first plan year, 2027, sells from the brokerage account with a '
+                         'yield; all 60 years (5760 values) are known H2 differences, not compared; with H2 undone 0 of '
+                         '5760 values differ by more than 0.01')
+        self.assertEqual(audit.compared_years(engine(first_yielding_sale_year=None, years_reconciled=60, known_h2_years=0)),
+                         'engine compared all 60 years: no brokerage sale with a yield')
+        self.assertEqual(sorted(name for name, (_, compared, _) in audit.H2_PREFIX.items() if compared == 0),
+                         ['age/all', 'age/excess', 'edge/liquidate', 'edge/pay', 'other/large'])
+
     def test_the_engine_age_h2_moved_is_the_one_the_s2_section_names(self) -> None:
         """other/large: the engine's first shortfall comes at 37, not 36, as stage S2 names it."""
         named = precision_moves.summary()['stages']['S2']['households']['other_values_moved']
         self.assertIn('audit-other-large ledger.first_failure_age: 36 -> 37', named)
         self.assertEqual(audit.H2_ENGINE_AGE, {'other/large': 37})
+
+
+class EngineReceiptConcurrency(TestCase):
+    """Cases run on threads (``AUDIT_CASE_WORKERS``); ``h2_undone.undone`` patches shared engine functions."""
+
+    def test_two_receipts_on_threads_never_interleave(self) -> None:
+        """One case's plain run never overlaps another case's run with H2 undone, and the patches end with the call."""
+        from contextlib import contextmanager
+        from threading import Barrier, Thread
+        from time import sleep
+
+        import h2_undone
+
+        events: list[tuple[str, str]] = []
+        start = Barrier(2)
+
+        class Model:
+            """A stand-in model that records each run and yields the thread to the other case."""
+
+            def __init__(self, name: str) -> None:
+                self.name = name
+                self.baseline_returns = ()
+                self.scenario = type('Scenario', (), {'years': ()})()
+
+            def run(self, returns: object, audit: bool) -> object:
+                events.append((self.name, 'run'))
+                sleep(0.05)
+                return type('Plan', (), {'first_failure_age': None, 'years': ()})()
+
+        @contextmanager
+        def undone() -> Any:
+            events.append((events[-1][0], 'undone'))
+            sleep(0.05)
+            yield
+
+        def figures(model: Model, plan: object) -> dict[str, Any]:
+            return {'values_compared': 0, 'known_h2_values': 0, 'known_h2_values_differing': 0,
+                    'max_difference': 0.0, 'known_h2_max_difference': 0.0}
+
+        def receipt(name: str) -> None:
+            start.wait()
+            audit.engine_receipt(Path(name))
+
+        with patch.object(audit, 'load_state_runtime_scenario', lambda file: str(file)), \
+                patch.object(audit, 'NativeAnnualModel', Model), patch.object(audit, 'reconcile', figures), \
+                patch.object(h2_undone, 'undone', undone):
+            threads = [Thread(target=receipt, args=(name,)) for name in ('a', 'b')]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        names = [name for name, _ in events]
+        self.assertEqual(len(events), 6, events)
+        self.assertEqual(names, sorted(names, key=names.index), f'the two receipts interleaved: {events}')
 
 
 class BaseCase(TestCase):
@@ -574,7 +646,8 @@ class BaseCase(TestCase):
         self.assertEqual(results[0], audit.Result('age/base', 'reproduced'))
         self.assertEqual(results[0].engine_years,
                          'engine compared 24 years before the first brokerage sale with a yield in 2051; 36 years '
-                         '(3456 values) from it are known H2 differences, not compared')
+                         '(3456 values) from it are known H2 differences, not compared; with H2 undone 0 of 5760 '
+                         'values differ by more than 0.01')
         self.assertEqual({result.messages for result in results[1:]}, {('LibreOffice Calc is not installed',)})
         self.assertEqual(audit.summary(results), 'reproduced 1 / fixed 0 / failed 0 / skipped 22')
         for required, code in (('1', 1), ('', 0)):

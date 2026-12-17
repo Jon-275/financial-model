@@ -861,12 +861,31 @@ first brokerage sale with a nonzero yield. `annual.reconcile` proves the engine 
 saved rows in every year before that sale, read from the workbook's own sale column
 (`Projection!V` with `AC` or `AF`), and refuses any difference there. It reports the later
 years as known H2 differences, with their years, values and how many differ by more than a
-cent, and never refuses or skips them. A plan with no yielding sale reconciles in full. An
-engine whose own first yielding sale is another year is refused. On the shipped example,
+cent, and never refuses or skips them. A plan with no yielding sale reconciles in full. The
+engine's own first yielding sale is found by the same test on its own rows
+(`first_yielding_sale`, which the movement counter also uses, with no tolerance). H2 changes
+nothing in a year with no sale, so the two may disagree only where their taxable withdrawals
+(`Projection!V`) agree within a cent at the earlier year (a draw straddling the tolerance,
+or a sale of the whole account that leaves the engine no income); the years are then
+compared up to the earlier one and both years are reported. Any other disagreement, such as
+an engine that sells years before the workbook, is refused, naming both years
+(`annual.compared_prefix`, which the Calc acceptance checks also use). With the rule before
+H2 put back (`tests/h2_undone.py`) the shipped example reconciles in all 60 years with 0 of
+5,760 values beyond a cent, and the audit replay holds every case to the same: the 22 cases
+that change an input in Calc, and age/base, which reads the shipped workbook as saved and
+runs without Calc. That is what backs the label "known H2 differences". On the shipped example,
 24 of 60 years (2,304 values) reconcile and 36 years (3,456 values) from 2051 are reported,
-551 of them beyond a cent (printed by `test_risk_reconcile_first_sale`). The audit replay's
-engine leg follows the same rule: 15 of the 23 cases sell with a yield and compare 179 years,
-leaving 695 uncompared; 8 compare all 101 of theirs (printed by `test_audit_cases`).
+551 of them beyond a cent (printed by `test_risk_reconcile_first_sale`). 18 of 52 recorded
+base plans and 5 of the 23 audit cases sell with a yield in their first plan year and reconcile
+no year; their line says that no year was compared (printed by the same test). The risk report
+states the same line. The audit replay's engine leg follows the same rule: 15 of the 23 cases sell with a yield.
+10 of them compare 179 years before the sale and 5 (age/all, age/excess, edge/pay, edge/liquidate and other/large) compare none, as they sell in
+their first plan year; 695 years are left uncompared. 8 compare all 101 of theirs (printed by
+`test_audit_cases`). What holds the uncompared years is the H2-undone leg above, the hex chain
+of the recorded households (the S1c record with the S2 movement is the S2 record, and the
+engine with H2 undone is the S1c record) and `tests/reference`, which reprices each recorded
+year from the engine's own inputs and checks that each year opens at the last year's closing
+value, basis and carried loss. VBA parity compares VBA with Python and does not judge Python.
 
 Measured against stage S1c and printed by
 `PYTHONPATH=tools:tests python tests/precision_moves.py` from `tests/golden/precision_moves/MOVES.json`:
@@ -875,16 +894,20 @@ Measured against stage S1c and printed by
   cents and 32,165 displayed dollars flipping. 6,507 amounts are added (the three funding
   fields above). Two statuses and two first shortfall ages move, each later: audit-other-large
   (2027 becomes funded, first shortfall 36 to 37) and x-ca-single-high-conv (year 22 becomes
-  funded, 84 to 85). Plan tax falls in 33 households, stays the same in 16 and rises in 3:
-  audit-age-excess, x-tx-single-aca and x-fl-joint-sepp-spouse-owner. Each rise is named with
-  its cause in the S2 section. The three older-layout plans move no amount and sell with no yield.
+  funded, 84 to 85). Counting a move of half a cent or more, plan tax falls in 31 households,
+  stays the same in 18 and rises in 3: audit-age-excess, x-tx-single-aca and
+  x-fl-joint-sepp-spouse-owner. Each rise is named with its cause and each year it rose in the
+  S2 section. Two of the 18 move by less than half a cent (audit-claim-claim45 and
+  x-or-single-loss-late-open). Tax rises by half a cent or more in 434 years, each named with
+  its cause, and by less in 59: float dust, counted by plan with no cause. The three older-layout plans move no amount and sell with no yield.
 - The Example's 2,000 release endings: 1,836 move, the largest by 23,644.24 dollars (fixed:263).
   The failing trials do not change (fixed 154, 403, 734 and 849; flexible 403). The outcomes
   digest moves. The 33 stress codes: 19 endings move, the largest by 2,879.31 (2207), with no
   first shortfall age or cut year moving.
 - The 312 household price paths: 143,625 of 1,261,296 amounts move in 43 households, and six
   first shortfall ages move, each a year later.
-- Nothing moves in any year before a path's first sale with a yield (611 base-plan years,
+- Nothing moves in any year before a path's first sale with a yield (637 base-plan years: 611
+  of the 52 households and all 26 of the 3 older-layout plans, which sell with no yield;
   48,000 release-ending years, 774 stress years and 3,503 price-path years), and no shortfall
   comes earlier. The writer refuses either.
 
