@@ -26,11 +26,17 @@ Invariants:
 6. The Python run shows the status to the person who runs it: ``run_risk`` stops with
    "Risk analysis stopped. InputAboveCap: ...".
 7. At the cap, the Example's base plan runs, or stops with a named error. Each money row that
-   stops is named here; none ends in a silent infinity. Each stop has one cause, checked here:
+   stops is named here. A run that ends holds no NaN or infinity in any number, its audited
+   workings included. Each row that runs is compared with the Example's own run and counted as
+   moving the result, moving only the workings, or not used by the Example, so a row the Example
+   does not use is never counted as priced at the cap. Each stop has one cause, checked here:
    the released search brackets the draw between 0 and the year's full capacity and halves it
    at most 49 times, and the bracket ends wider than 0.005 dollars exactly when it starts wider
-   than 0.005 x 2**49 (about 2.81e12). A 1e12 input grows the year's capacity past that, so the
+   than 0.005 x 2**49 (2.815e12). A 1e12 input grows the year's capacity past that, so the
    search reports that it did not converge. The cap admits these plans; it is not their cause.
+
+8. The two workbook reader sites are counted on a population, the 23 audit cases, and refuse
+   none; the S2 record's populations load from recorded files and reach only the constructors.
 
 A workbook file cannot hold a NaN (openpyxl reads none), so the two readers that open a file
 are given one dollar above, minus one dollar beyond and the cap; NaN reaches the two readers
@@ -41,8 +47,11 @@ from __future__ import annotations
 
 import contextlib
 import io
+import importlib
 import math
-from dataclasses import replace
+from collections import Counter
+from collections.abc import Mapping
+from dataclasses import fields, is_dataclass, replace
 from decimal import Decimal
 from fractions import Fraction
 from hashlib import sha256
@@ -55,6 +64,7 @@ from unittest.mock import patch
 
 from openpyxl import Workbook, load_workbook
 
+import audit_cases as audit
 import input_order
 import python_baseline as baseline
 import run_risk
@@ -85,6 +95,13 @@ NOT_SHOWN_IN_DOLLARS = {**dict.fromkeys(range(106, 112), 'premium'), **dict.from
 # Measured on the Example: at the cap, these money rows stop the base plan in the funding search,
 # and row 30 is refused because the accessible Roth basis then exceeds the Roth balance.
 FUNDING_STOPS = (12, 25, 26, 27, 33, 46, 52)
+# Measured on the Example: of the rows that run at the cap, these move a balance, shortfall or cut;
+# row 49 moves only the audited workings (the income ceiling's headroom in Projection column U); the
+# rest leave the run unchanged, as the Example does not use them. Likely reasons, not each checked:
+# detailed healthcare and long-term care are off, the withdrawal order is 1, and the plan is not in California.
+MOVE_THE_RESULT = (31, 32, 34, 35, 36, 37, 38, 42, 43, 44, 47, 51, 127)
+MOVE_ONLY_THE_WORKINGS = (49,)
+NOT_USED_BY_THE_EXAMPLE = (59, 62, *range(106, 116), 118, 119, 120, 122, 123, 128)
 # The widest bracket the released search's 49 halvings close to its 0.005-dollar convergence test.
 BISECTION_REACH = 0.005 * 2 ** 49
 SEEN: dict[str, Any] = {}
@@ -96,10 +113,34 @@ def tearDownModule() -> None:
         print(f'\nmoney cap: {SEEN.get("fields", "?")}; {SEEN.get("sites", 0)} sites refuse and admit the cap; '
               f'at the cap the Example runs with {SEEN.get("ran", "?")} of {len(cap.MONEY_ROWS)} money rows, '
               f'stops in the funding search with rows {SEEN.get("stops", "?")} and refuses row 30 as an input error')
+        if 'moved' in SEEN:
+            print('money cap, of the rows that run at the cap: ' + SEEN['moved'] + f'; {SEEN["numbers"]} numbers in '
+                  f'those runs, {SEEN["non_finite"]} not finite')
+        if 'readers' in SEEN:
+            print('money cap, reader sites on the audit cases: ' + SEEN['readers'])
         if 'widths' in SEEN:
             print('money cap, cause of each funding stop: the search starts from a bracket of '
                   f'{SEEN["widths"][0]:.4g} to {SEEN["widths"][1]:.4g} dollars, wider than the '
                   f'{BISECTION_REACH:.4g} its 49 halvings close to 0.005 dollars')
+
+
+def numbers(value: object, where: str = 'result') -> list[tuple[str, float | Decimal]]:
+    """Return every float and Decimal inside a run's result, with where it sits, walking dataclasses, mappings and sequences."""
+    if isinstance(value, (float, Decimal)):
+        return [(where, value)]
+    if isinstance(value, Mapping):
+        return [found for key, item in value.items() for found in numbers(item, f'{where}[{key!r}]')]
+    if isinstance(value, (list, tuple)):
+        return [found for index, item in enumerate(value) for found in numbers(item, f'{where}[{index}]')]
+    if is_dataclass(value) and not isinstance(value, type):
+        return [found for field in fields(value) for found in numbers(getattr(value, field.name), f'{where}.{field.name}')]
+    return []
+
+
+def non_finite(value: object) -> list[str]:
+    """Name every number inside a run's result that is NaN or an infinity."""
+    return [where for where, number in numbers(value)
+            if not (number.is_finite() if isinstance(number, Decimal) else math.isfinite(number))]
 
 
 def example() -> PlanInputs:
@@ -349,6 +390,59 @@ class ReaderTests(TestCase):
             pass
 
 
+class ReaderPopulationTests(TestCase):
+    """The two workbook reader sites, counted on a population: the 23 audit cases written into the Example.
+
+    The S2 record's populations load from recorded files, so they reach only the two constructors.
+    Here each audit case's entries are written into a copy of the tracked Example and read by
+    ``load_plan_inputs`` (``read_plan_inputs``) and ``load_scenario`` (``scenario._read``). The copies
+    are not recalculated, so ``load_scenario`` may stop later on a saved value; the cap check runs first.
+    """
+
+    def test_the_audit_cases_pass_both_reader_sites(self) -> None:
+        """Each reader site checks every case's money entries and refuses none."""
+        cases = audit.load()['cases']
+        counts: dict[str, Counter[str]] = {}
+
+        def counting(site: str) -> Any:
+            """Wrap a site's own check so that only its checks and refusals are counted."""
+            module = importlib.import_module(f'risk_engine.{site}')
+            check = module.refuse_entries_above_cap
+            counts[site] = Counter()
+
+            def counted(inputs: Any) -> None:
+                """Count what the site's check checked and refused."""
+                before = cap.SEEN.copy()
+                try:
+                    check(inputs)
+                finally:
+                    counts[site].update({key: cap.SEEN[key] - before[key] for key in ('checked', 'refused')})
+                    counts[site]['calls'] += 1
+
+            return patch.object(module, 'refuse_entries_above_cap', side_effect=counted)
+
+        with TemporaryDirectory(prefix='money-cap-audit-') as directory, \
+                counting('plan_inputs'), counting('scenario'):
+            for case in cases:
+                with self.subTest(case=case['id']):
+                    copy = Path(directory) / f"{case['id'].replace('/', '-')}.xlsx"
+                    write_values(baseline.WORKBOOK, copy,
+                                 input_order.route_entries({'Inputs': dict(case['inputs'])}, ordered=True))
+                    load_plan_inputs(copy)
+                    try:
+                        load_scenario(copy)
+                    except ScenarioError:
+                        pass  # A saved value of the copy that was not recalculated; the cap was checked first.
+        self.assertEqual(len(cases), 23)
+        for site, counted in counts.items():
+            with self.subTest(site=site):
+                self.assertEqual(counted['calls'], len(cases))
+                self.assertEqual(counted['refused'], 0)
+                self.assertGreaterEqual(counted['checked'], len(cases) * len(cap.MONEY_ROWS))
+        SEEN['readers'] = '; '.join(f'{site} {counted["calls"]} cases ({counted["checked"]} money values checked, '
+                                    f'{counted["refused"]} refused)' for site, counted in counts.items())
+
+
 class SurfaceTests(TestCase):
     """Where a person sees the status."""
 
@@ -383,9 +477,35 @@ class AtTheCapTests(TestCase):
         self.widths.append(width)
         SEEN['widths'] = (min(self.widths), max(self.widths))
 
+    @staticmethod
+    def example_run() -> Any:
+        """Run the Example's base plan as it is, with its audited workings."""
+        inputs = load_plan_inputs(baseline.WORKBOOK)
+        model = NativeAnnualModel.from_facts(inputs, plan_facts(inputs))
+        return model.run(model.baseline_returns, audit=True)
+
+    def test_a_planted_infinity_or_nan_is_found(self) -> None:
+        """The finiteness walk names a planted infinity in a balance and a NaN in an audited working, and nothing else."""
+        base = self.example_run()
+        self.assertEqual(non_finite(base), [])
+        years = list(base.years)
+        years[3] = replace(years[3], nominal_balance=math.inf,
+                           audit={**years[3].audit, 'Projection': {**years[3].audit['Projection'], 'U': math.nan}})
+        self.assertEqual(non_finite(replace(base, years=tuple(years))),
+                         ['result.years[3].nominal_balance', "result.years[3].audit['Projection']['U']"])
+        years[3] = replace(years[3], nominal_balance=0.0, brokerage_cash_by_owner=(Decimal('Infinity'),))
+        self.assertEqual(len(non_finite(replace(base, years=tuple(years)))), 2)
+
     def test_each_money_row_at_the_cap(self) -> None:
-        """Every money row at 1e12 in turn: the base plan runs to its end, or stops in the funding search, by name."""
-        ran, stops = [], []
+        """Every money row at 1e12 in turn: the base plan runs to its end, or stops in the funding search, by name.
+
+        A run that ends holds no NaN or infinity anywhere, its audited workings included, and is
+        compared with the Example's own run: each row is counted as moving the result, moving only
+        the workings, or not used by the Example, so no row is claimed as priced at the cap unless it was.
+        """
+        base = self.example_run()
+        base_figures = replace(base, years=tuple(replace(year, audit=None) for year in base.years))
+        ran, stops, sorted_rows, checked = [], [], {'result': [], 'workings': [], 'unused': []}, 0
         for row in cap.MONEY_ROWS:
             sheet, place = entry(row)
             with self.subTest(row=row):
@@ -413,15 +533,27 @@ class AtTheCapTests(TestCase):
                 try:
                     with patch.object(_FundingSearch, '_grid', autospec=True, side_effect=kept_grid), \
                             patch.object(_FundingSearch, '_settle', autospec=True, side_effect=kept_settle):
-                        result = model.run(model.baseline_returns)
+                        result = model.run(model.baseline_returns, audit=True)
                 except ValueError as error:
                     self.assertRegex(str(error), r'^Funding search did not converge for \d{4}\.$')
                     self.halved_too_few_times(grids[-1], chosen[-1])
                     stops.append(row)
                     continue
                 self.assertEqual(len(result.years), len(model.baseline_returns))
+                self.assertEqual(non_finite(result), [])
+                checked += len(numbers(result))
+                figures = replace(result, years=tuple(replace(year, audit=None) for year in result.years))
+                sorted_rows['result' if figures != base_figures else 'workings' if result != base else 'unused'].append(row)
                 ran.append(row)
         self.assertEqual(tuple(stops), FUNDING_STOPS)
         self.assertGreater(min(self.widths), BISECTION_REACH)
         self.assertEqual(len(ran), len(cap.MONEY_ROWS) - len(FUNDING_STOPS) - 1)
+        self.assertEqual({sort: tuple(rows) for sort, rows in sorted_rows.items()},
+                         {'result': MOVE_THE_RESULT, 'workings': MOVE_ONLY_THE_WORKINGS,
+                          'unused': NOT_USED_BY_THE_EXAMPLE})
         SEEN['ran'], SEEN['stops'] = len(ran), ', '.join(map(str, stops))
+        SEEN['moved'] = (f'{len(MOVE_THE_RESULT)} move the result (rows {", ".join(map(str, MOVE_THE_RESULT))}), '
+                         f'{len(MOVE_ONLY_THE_WORKINGS)} moves only the audited workings (row 49), and '
+                         f'{len(NOT_USED_BY_THE_EXAMPLE)} leave the run unchanged, as the Example does not '
+                         f'use them (rows {", ".join(map(str, NOT_USED_BY_THE_EXAMPLE))})')
+        SEEN['numbers'], SEEN['non_finite'] = checked, 0
