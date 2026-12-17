@@ -7,7 +7,9 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import native_capture as trial
 from xlsx_read import Cell, Sheet, address_parts, col_letter
-from native_capture_acceptance import compare_rows, expected_cut, validate_cut_decisions, validate_uncut_pairs
+from native_capture_acceptance import (
+    EngineRows, compare_h2_rows, compare_rows, expected_cut, validate_cut_decisions, validate_uncut_pairs,
+)
 from native_excel_acceptance import check_reuse_note
 
 
@@ -143,6 +145,66 @@ class FlexibleDecisionTests(unittest.TestCase):
                 write(data,'I',flexible_row,1 - expected_count)
                 with self.assertRaisesRegex(AssertionError, 'disagrees'):
                     validate_cut_decisions(book,data,positions)
+
+
+class H2CaptureTests(unittest.TestCase):
+    """A captured row comes from the engine with H2; the worksheet trial formulas keep the rule before H2.
+
+    Owner ruling A (2026-12-16): the captured row must equal the engine's own run, the worksheet
+    must equal the engine run with H2 undone in every cell, and the cells H2 moves are reported
+    by name and count. A trial with no yielding sale still matches the worksheet directly.
+    """
+
+    def setUp(self) -> None:
+        """A five-cell stand-in trial whose third cell H2 moves."""
+        self.live, self.saved = Sheet('Risk_Trials'), Sheet('Risk_Trials')
+        self.h2 = (1, 10, 20.5, 30, None)
+        self.undone = (1, 10, 21.0, 30, None)
+        self.fill(self.saved, 8, self.h2)
+        self.fill(self.live, 7, self.undone)
+
+    @staticmethod
+    def fill(sheet: Sheet, row: int, values: tuple[object, ...]) -> None:
+        """Write one stand-in row from column A."""
+        sheet.rows[row] = {column: Cell(f'{col_letter(column)}{row}', value, 'n')
+                           for column, value in enumerate(values, 1) if value is not None}
+
+    def compare(self, yielding: bool = True) -> tuple[int, list[str]]:
+        """Compare the stand-in rows as the release check does."""
+        return compare_h2_rows(self.live, self.saved, 7, 8, 5, 1, EngineRows(self.h2, self.undone, yielding))
+
+    def test_old_direct_comparison_refuses_an_h2_trial(self) -> None:
+        """The CI failure: the direct comparison names the cell H2 moved."""
+        with self.assertRaisesRegex(AssertionError, 'Trial 1, Risk_Trials!C8 differs from its worksheet result'):
+            compare_rows(self.live, self.saved, 7, 8, 5, 1)
+
+    def test_h2_trial_is_backed_by_the_undone_run_and_names_the_moved_cells(self) -> None:
+        """Every cell is compared; the one H2 moves is named and counted."""
+        self.assertEqual(self.compare(), (5, ['C8']))
+
+    def test_captured_row_must_equal_the_engine_run(self) -> None:
+        """A captured cell that is not the engine's own result is refused."""
+        self.fill(self.saved, 8, (1, 10, 20.6, 30, None))
+        with self.assertRaisesRegex(AssertionError, r'Trial 1, Risk_Trials!C8 differs from the engine.s own run'):
+            self.compare()
+
+    def test_worksheet_must_equal_the_run_with_h2_undone(self) -> None:
+        """A worksheet cell that differs from the H2-undone run is refused, even one H2 does not move."""
+        for values, label in (((1, 10, 21.0, 31, None), 'D8'), ((1, 10, 22.0, 30, None), 'C8'),
+                              ((1, 10, 21.0, 30, 5), 'E8')):
+            with self.subTest(label=label):
+                self.fill(self.live, 7, values)
+                with self.assertRaisesRegex(AssertionError, f'Trial 1, Risk_Trials!{label} differs from the engine run '
+                                            'with H2 undone'):
+                    self.compare()
+
+    def test_trial_with_no_yielding_sale_matches_the_worksheet_directly(self) -> None:
+        """Without a yielding sale H2 may move nothing, and the captured row is the worksheet's."""
+        with self.assertRaisesRegex(AssertionError, 'Trial 1 has no brokerage sale with a yield, but H2 moves C8'):
+            self.compare(yielding=False)
+        self.h2 = self.undone
+        self.fill(self.saved, 8, self.h2)
+        self.assertEqual(self.compare(yielding=False), (5, []))
 
 
 if __name__ == '__main__':
