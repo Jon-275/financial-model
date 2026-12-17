@@ -1,0 +1,155 @@
+name: Nightly parity
+
+# VBA in headless LibreOffice against Python, on the newest integration branch.
+# GitHub starts a schedule or a dispatch only from the default branch's copy of this file,
+# so nothing here runs until the file is on main. The states and invariants are in
+# tests/nightly_parity.py; tests/test_nightly_parity_workflow.py checks this file.
+on:
+  schedule:
+    - cron: '41 9 * * *'
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to test in place of the newest integration branch
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-parity
+  cancel-in-progress: false
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONPATH: tools:tests
+  ENGINE_PARITY_REQUIRE_CALC: '1'
+  NIGHTLY_REQUIRE: '1'
+  NIGHTLY_SCHEMA: '1'
+
+jobs:
+  target:
+    name: Find the branch to test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      state: ${{ steps.runner.outputs.state || steps.resolve.outputs.state }}
+      reason: ${{ steps.runner.outputs.reason || steps.resolve.outputs.reason }}
+      branch: ${{ steps.resolve.outputs.branch }}
+      sha: ${{ steps.resolve.outputs.sha }}
+      tree: ${{ steps.runner.outputs.tree }}
+      matrix: ${{ steps.runner.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: workflow
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Choose the highest integration version
+        id: resolve
+        env:
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          git -C workflow ls-remote --heads origin > heads.txt
+          python workflow/tests/nightly_parity.py --resolve-target --branch "$BRANCH" < heads.txt | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.resolve.outputs.state == 'run'
+        with:
+          ref: ${{ steps.resolve.outputs.sha }}
+          path: target
+          persist-credentials: false
+      - name: Check that the target's runner writes this schema version
+        id: runner
+        if: steps.resolve.outputs.state == 'run'
+        run: |
+          python workflow/tests/nightly_parity.py --check-runner target --expect-schema "$NIGHTLY_SCHEMA" > runner.txt
+          tee -a "$GITHUB_OUTPUT" < runner.txt
+          if grep -qx 'state=run' runner.txt; then
+            printf 'tree=%s\nmatrix=%s\n' "$(git -C target rev-parse 'HEAD^{tree}')" \
+              "$(python target/tests/nightly_parity.py --list-shards)" | tee -a "$GITHUB_OUTPUT"
+          fi
+          apt-cache policy libreoffice-calc | sed -n '1,3p' >> "$GITHUB_STEP_SUMMARY"
+
+  shards:
+    name: ${{ matrix.name }}
+    needs: target
+    if: needs.target.outputs.state == 'run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix: ${{ fromJSON(needs.target.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.target.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Install Python dependencies
+        run: python -m pip install --require-hashes -r tools/requirements-test.txt
+      - name: Install LibreOffice Calc
+        if: matrix.needs_calc
+        run: bash .github/scripts/install-calc.sh
+      - name: Check the runner, with its planted change in LibreOffice
+        if: matrix.suite == 'codec'
+        run: python -m unittest discover -s tests -p 'test_nightly_parity_workflow.py'
+      - name: Run the shard
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: python tests/nightly_parity.py --shard "$SHARD" --out receipts
+      - name: Keep the receipt and the differences
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: receipt-${{ matrix.name }}
+          path: |
+            receipts/receipt-*.json
+            receipts/differences-*.txt
+          retention-days: 14
+          if-no-files-found: warn
+
+  verify:
+    name: Verify the receipts
+    needs: [target, shards]
+    if: always() && needs.target.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Report a run with nothing to test
+        if: needs.target.outputs.state != 'run'
+        env:
+          STATE: ${{ needs.target.outputs.state || 'incomplete' }}
+          REASON: ${{ needs.target.outputs.reason || 'the target job gave no state' }}
+        run: |
+          printf '# Nightly parity: %s\n\n%s\n' "$STATE" "$REASON" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$STATE" = no-target ]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.target.outputs.state == 'run'
+        with:
+          ref: ${{ needs.target.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        if: needs.target.outputs.state == 'run'
+        with:
+          python-version: '3.12'
+      - name: Fetch every receipt that arrived
+        if: needs.target.outputs.state == 'run'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: receipt-*
+          path: receipts
+      - name: Judge the run
+        if: needs.target.outputs.state == 'run'
+        env:
+          SHA: ${{ needs.target.outputs.sha }}
+          TREE: ${{ needs.target.outputs.tree }}
+        run: |
+          mkdir -p receipts
+          python tests/nightly_parity.py --verify receipts --expect-commit "$SHA" --expect-tree "$TREE" \
+            --expect-schema "$NIGHTLY_SCHEMA" --summary "$GITHUB_STEP_SUMMARY"
