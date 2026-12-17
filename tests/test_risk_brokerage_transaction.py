@@ -29,6 +29,8 @@ from contextlib import contextmanager
 from dataclasses import replace
 from decimal import Decimal
 from math import nextafter, ulp
+from types import SimpleNamespace
+from typing import Any, cast
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -36,10 +38,10 @@ import brokerage_reference_check as check
 import python_baseline
 from risk_engine import funding
 from risk_engine import ledger as fields
-from risk_engine.allocation import plain_draws
+from risk_engine.allocation import allocation_facts, plain_draws
 from risk_engine.funding import FundingInputs, solve_funding
 from risk_engine.funding_domain import CashQuote, Money
-from risk_engine.quote import (SALE_ROUNDING_UNITS, QuoteFacts, _split, pooled_closing, pooled_sale, post, quote, quote_cash,
+from risk_engine.quote import (QuoteFacts, _split, pooled_closing, pooled_sale, post, quote, quote_cash,
                                quote_facts)
 from risk_engine.tax import KansasTaxInputs, TaxInputs, TaxTables, YearTax
 from state_policy import KANSAS_CANDIDATE_POLICY
@@ -114,30 +116,43 @@ class PooledSaleTests(TestCase):
                              (0.0, 0.0, 0.0, 0.0, basis))
             COUNTED['grid full sales'] += 1
 
-    def test_a_sale_above_the_value_by_rounding_is_the_full_sale(self) -> None:
-        """A sale one or a few last places above the value is brought back to the value before anything is priced."""
-        for value, basis, _, interest, dividends in self.grid():
-            if value == 0:
-                continue
-            ratio = basis / value
-            full = pooled_sale(value, basis, ratio, value, interest, dividends)
-            for above in (nextafter(value, 2 * value), value + 4 * ulp(value), value + SALE_ROUNDING_UNITS * ulp(value)):
-                self.assertGreater(above, value)
-                self.assertEqual(pooled_sale(value, basis, ratio, above, interest, dividends), full)
-                COUNTED['sales above the value clamped'] += 1
+    def test_a_sale_above_the_value_by_one_double_is_refused(self) -> None:
+        """No sale above the value is priced, not even one double above: the draw split never asks for one.
 
-    def test_a_sale_outside_the_account_by_more_than_rounding_is_refused(self) -> None:
-        """Only a rounding excess is clamped: a larger excess, a sale from an empty account and a negative sale raise."""
+        The excess is stopped where a sale is made: ``plain_draws`` returns the balance itself
+        at and above the brokerage takeover draw and at most the balance below it. So the
+        transaction needs no tolerance in units in the last place, which VBA could not compute.
+        """
         refused = [(100.0, 50.0, 0.5, 250.0), (0.0, 0.0, 0.0, 5.0), (0.0, 0.0, 0.0, 5e-324), (100.0, 50.0, 0.5, -10.0),
-                   (100.0, 50.0, 0.5, -5e-324)]
+                   (100.0, 50.0, 0.5, -5e-324), (100.0, 50.0, 0.5, nextafter(100.0, 200.0))]
         for value, basis, _, interest, dividends in self.grid():
             if value:
-                refused += [(value, basis, basis / value, value + (SALE_ROUNDING_UNITS + 1) * ulp(value)),
+                refused += [(value, basis, basis / value, nextafter(value, 2 * value)),
+                            (value, basis, basis / value, value + 8 * ulp(value)),
                             (value, basis, basis / value, value * (1 + 1e-12))]
         for value, basis, ratio, sale in refused:
             with self.assertRaises(ValueError, msg=(value, sale)):
                 pooled_sale(value, basis, ratio, sale, value * 0.02, value * 0.01)
             COUNTED['sales outside the account refused'] += 1
+
+    def test_the_draw_split_never_sells_more_than_the_value(self) -> None:
+        """Every draw, at and one double either side of each takeover draw, sells between zero and the value."""
+        rng = random.Random(SEED)
+        for _ in range(2000):
+            taxable = rng.choice([0.01, 1000.0, rng.uniform(1, 5e6), round(rng.uniform(1, 5e6), 2), 0.1 + 0.2])
+            mandatory = rng.choice([0.0, rng.uniform(0, 4e4)])
+            traditional = mandatory + rng.choice([0.0, rng.uniform(0, 5e5), 0.3])
+            cash = SimpleNamespace(taxable_available=taxable, traditional_available=traditional,
+                                   roth_available=rng.uniform(0, 3e5), mandatory=mandatory,
+                                   headroom=rng.uniform(0, 1e5), opening_traditional=traditional,
+                                   requested_conversion=0.0, order=rng.choice([1, 2]))
+            facts = allocation_facts(cast(FundingInputs, cash))
+            for knot in (facts.broker_low, facts.broker_high, facts.traditional_high, facts.capacity):
+                for draw in (nextafter(knot, -1.0), knot, nextafter(knot, 2 * knot + 1), knot + rng.uniform(0, 10)):
+                    sale = plain_draws(facts, draw, False)[0]
+                    self.assertTrue(0.0 <= sale <= taxable, (taxable, draw, sale))
+                    pooled_sale(taxable, taxable, 1.0, sale, 0.0, 0.0)
+                    COUNTED['split draws inside the account'] += 1
 
     def test_the_amounts_stay_inside_their_ranges(self) -> None:
         """Basis sold within the basis, the gain between zero and the gain held, income never above the sale-zero income."""
@@ -285,7 +300,7 @@ class QuoteEqualsPostTests(TestCase):
         self.assertEqual(COUNTED['ledger years booked from the winning quote'], 2169)
 
     def test_a_draw_with_no_sale_or_no_yield_is_priced_from_the_years_own_inputs(self) -> None:
-        """Such a candidate's tax inputs are the very object the year supplied: there is nothing to differ."""
+        """Such a candidate is taxed on the year's own interest and dividends, the same doubles, with a share of one."""
         for household in python_baseline.households():
             for year in check.plan(household.name)[1]:
                 facts = quote_facts(year.tax, year.income, year.cash)
@@ -295,12 +310,35 @@ class QuoteEqualsPostTests(TestCase):
                     for convert in (False, True):
                         split = _split(facts, draw, convert)
                         if split.taxable == 0 or unyielding:
-                            self.assertIs(split.income, facts.income, (household.name, year.row.year, draw))
+                            self.assertEqual((split.interest.hex(), split.dividends.hex(), split.share),
+                                             (facts.income.investment_interest.hex(),
+                                              facts.income.qualified_dividends.hex(), 1.0),
+                                             (household.name, year.row.year, draw))
                             COUNTED['candidates priced from the year\'s own inputs'] += 1
                         else:
-                            self.assertLess(split.income.investment_interest + split.income.qualified_dividends,
+                            self.assertLess(split.interest + split.dividends,
                                             year.income.investment_interest + year.income.qualified_dividends)
                             COUNTED['candidates priced on a smaller income'] += 1
+
+    def test_a_candidate_never_copies_the_years_tax_inputs(self) -> None:
+        """The income kept is passed as three numbers: no candidate copies ``TaxInputs`` (VBA has no record copy).
+
+        Copying the inputs for each candidate cost the engine about two fifths of its time per path.
+        """
+        year = next(year for household in python_baseline.households() for year in check.plan(household.name)[1]
+                    if year.result.taxable_draw > 0 and year.income.investment_interest > 0
+                    and year.cash.brokerage_ownership is None)
+        copied: list[str] = []
+
+        def watched(record: Any, **changes: Any) -> Any:
+            """Note what is copied, then copy it."""
+            copied.append(type(record).__name__)
+            return replace(record, **changes)
+
+        with patch('risk_engine.quote.replace', watched):
+            solve_funding(year.tax, year.income, year.cash)
+        self.assertNotIn('TaxInputs', copied)
+        self.assertNotIn('KansasTaxInputs', copied)
 
     def test_a_planted_income_that_ignores_the_sale_is_caught(self) -> None:
         """With the sale's income put back to the sale-zero income, the quote no longer equals the expected tax."""
@@ -310,7 +348,8 @@ class QuoteEqualsPostTests(TestCase):
         facts = quote_facts(year.tax, year.income, year.cash)
         draw = year.result.requested_draw
         honest = quote(facts, draw, False)
-        with patch('risk_engine.quote._sold_income', lambda income, sold: income):
+        with patch('risk_engine.quote._kept_income',
+                   lambda income, sold: (income.investment_interest, income.qualified_dividends, 1.0)):
             stale = quote(facts, draw, False)
         self.assertGreater(stale.tax.total_tax, honest.tax.total_tax)
         self.assertEqual(stale.interest, year.income.investment_interest)
@@ -345,18 +384,19 @@ class KansasSubsetTests(TestCase):
         rng = random.Random(SEED + 3)
         for sale in (0.0, 0.01, 1.0, 66666.67, 199999.99, 200000.0, *(rng.uniform(0, 200000) for _ in range(2000))):
             split = _split(facts, sale, False)
-            taxed = split.income
-            assert isinstance(taxed, KansasTaxInputs)
             share = pooled_sale(200000.0, 200000.0, 1.0, sale, 0.0, 0.0).share
+            taxed = expected_income(facts, sale)
+            assert isinstance(taxed, KansasTaxInputs)
+            self.assertEqual((split.share, split.interest), (share, taxed.investment_interest))
             self.assertEqual(taxed.federal_taxable_us_obligation_interest, 3850.0 * share)
-            self.assertLessEqual(taxed.federal_taxable_us_obligation_interest, taxed.investment_interest)
+            self.assertLessEqual(taxed.federal_taxable_us_obligation_interest, split.interest)
             full = quote(facts, sale, False)
             self.assertEqual(full.cash, quote_cash(facts, sale, False))
             self.assertEqual(full.tax, year_tax.evaluate(expected_income(facts, sale), 0.0, 0.0, 0.0))
             COUNTED['Kansas sales priced'] += 1
-        sold_out = _split(facts, 200000.0, False).income
-        assert isinstance(sold_out, KansasTaxInputs)
-        self.assertEqual(sold_out.federal_taxable_us_obligation_interest, 0.0)
+        sold_out = quote(facts, 200000.0, False).tax.kansas
+        assert sold_out is not None
+        self.assertEqual((_split(facts, 200000.0, False).share, quote(facts, 200000.0, False).interest), (0.0, 0.0))
 
     def test_the_search_funds_a_kansas_year_whose_interest_is_all_exempt(self) -> None:
         """The search prices every candidate without a refused subset, and the state taxes none of the interest kept."""

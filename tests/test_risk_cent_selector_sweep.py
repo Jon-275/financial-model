@@ -253,7 +253,7 @@ class CentSelectorSweepTests(TestCase):
         for where, year_tax, income, cash in constructed():
             self.assertTrue(certified(year_tax, income), where)
             facts = quote_facts(year_tax, income, cash)
-            taxes = [facts.tax.cash_tax_and_income(*quote_inputs(facts, cent / 100))[0]
+            taxes = [draw_tax(facts, cent / 100)
                      for cent in range(0, int(cash.taxable_available * 100) + 1, 100)]
             if min(taxes) < min(taxes[0], taxes[-1]):
                 COUNTED['constructed years whose tax is lowest inside the range'] += 1
@@ -288,17 +288,18 @@ class CentSelectorSweepTests(TestCase):
                 solve_funding(year_tax, income, cash)
             self.assertTrue(given and all(given), where)
             facts = quote_facts(year_tax, income, cash)
-            taxes = [facts.tax.cash_tax_and_income(*quote_inputs(facts, cent / 100))[0]
+            taxes = [draw_tax(facts, cent / 100)
                      for cent in range(0, int(cash.taxable_available * 100) + 1, 100)]
             steps = [later - earlier for earlier, later in zip(taxes, taxes[1:])]
             self.assertTrue(all(step >= 0 for step in steps) or all(step <= 0 for step in steps), where)
             COUNTED['dividend-only years whose tax is monotone over the range'] += 1
 
 
-def quote_inputs(facts: QuoteFacts, draw: float) -> tuple[TaxInputs, float, float, float]:
-    """Return the tax inputs of one draw: the income of what is kept, the traditional draw, the conversion and the gain."""
+def draw_tax(facts: QuoteFacts, draw: float) -> float:
+    """Return the tax of one draw: of the income of what is kept, the traditional draw, the conversion and the gain."""
     split = _split(facts, draw, False)
-    return split.income, split.traditional, split.conversion, split.realized
+    return facts.tax.cash_tax_and_income(facts.income, split.traditional, split.conversion, split.realized,
+                                         interest=split.interest, dividends=split.dividends, share=split.share)[0]
 
 
 class TaxFloorTests(TestCase):
