@@ -21,6 +21,8 @@ concurrency:
 env:
   PYTHONDONTWRITEBYTECODE: '1'
   PYTHONPATH: tools
+  # Release qualification measures every precision stage again; a pull request the last stage alone.
+  RISK_ALL_STAGES: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
 
 jobs:
   scope:

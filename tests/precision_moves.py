@@ -91,6 +91,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import re
 import struct
 from argparse import ArgumentParser
@@ -100,10 +101,11 @@ from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from math import inf
-from functools import cache
+from functools import cache, lru_cache
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
+from unittest import TestCase
 
 import brokerage_movement
 import h2_undone
@@ -112,7 +114,7 @@ import python_baseline as baseline
 import python_baseline_model
 import saved_ledger
 import v170_precision
-from risk_engine.annual import PathResult
+from risk_engine.annual import PathResult, first_yielding_sale
 from risk_engine.facts import assumptions
 import price_routes
 from risk_engine.market import PathSpec, base_returns, path_model, path_specs, plan_ages, run_path
@@ -133,6 +135,14 @@ MARKET = (ENDINGS, 'price_paths', 'stress_codes')
 # The first stage whose file holds market moves: the one that changed how a market path is priced.
 FILED_FROM = 'S1c'
 BOUND = 5e-15
+# Set to 1 (release qualification, and the nightly run when it is built) to measure every stage
+# again on the engine. Without it a run measures the last stage only, against the stage before
+# it; the earlier stages stay held by the pinned hashes of their files and records, and each
+# check left to the full run is counted and named where it is skipped.
+ALL_STAGES = 'RISK_ALL_STAGES'
+# The market runs kept for reuse: two stages of the 52 households' price paths, so a stage's
+# runs serve the stage after it, and the Example's endings and stress codes.
+MARKET_KEPT = 2 * 52 + 8
 HALF_CENT = 0.005
 DOLLAR = 1.0
 # The moves a reviewer reads one by one: each is stored with its place and both values.
@@ -352,18 +362,19 @@ class RuleCounts(Counts):
 def first_sale(years: Sequence[Mapping[str, Mapping[str, Any]]]) -> int | None:
     """Return the position of the first year with a brokerage sale and a nonzero yield, from each year's audit.
 
-    A year sells with a yield when its taxable withdrawal (``Projection!V``) is above zero and
-    its brokerage interest (``Projection!AC``) or qualified dividends (``Projection!AF``) are
-    not zero. ``None`` when no year does.
+    The one definition, ``annual.first_yielding_sale``, read with no tolerance: a year sells
+    with a yield when its taxable withdrawal (``Projection!V``) is above zero and its brokerage
+    interest (``AC``) or qualified dividends (``AF``) are not zero. The counter is exact, so any
+    sale moves the income H2 taxes: with the reconciliation's cent tolerance, two price paths of
+    audit-cohort-default75 (reserve 18,000 and reserve 25,000, which sell 4.4e-10 and 9.1e-10 in
+    2028) would have no first sale, and their 34 and 44 H2 moves would count as defects.
+    ``None`` when no year does.
     """
     def number(value: Any) -> float:
         """Read a stored amount, a hex float or a float."""
         return float.fromhex(value) if isinstance(value, str) else float(value)
-    for position, audit in enumerate(years):
-        projection = audit['Projection']
-        if number(projection['V']) > 0 and (number(projection['AC']) != 0 or number(projection['AF']) != 0):
-            return position
-    return None
+    return first_yielding_sale([{column: number(audit['Projection'][column]) for column in ('V', 'AC', 'AF')}
+                                for audit in years], 0.0)
 
 
 def earlier(old: int | None, new: int | None) -> bool:
@@ -532,6 +543,28 @@ def computed(population: str, name: str) -> Parts:
     return {'ledger': ledger, 'funding': funding}
 
 
+def all_stages() -> bool:
+    """Say whether this run measures every stage again on the engine (``RISK_ALL_STAGES=1``)."""
+    return os.environ.get(ALL_STAGES) == '1'
+
+
+def engine_stages() -> tuple[str, ...]:
+    """Return the stages whose market is measured again on the engine: all of them, or the last alone."""
+    return STAGES if all_stages() else STAGES[-1:]
+
+
+def unless_all_stages(case: TestCase, what: str) -> None:
+    """Skip a check of an earlier stage's runs unless every stage is measured, naming what is left."""
+    if not all_stages():
+        case.skipTest(f'left to the all-stages run ({ALL_STAGES}=1): {what}')
+
+
+def forget_runs() -> None:
+    """Forget every file read and engine run kept, after a file is written."""
+    for kept in (stage_file, stage_values, market_file, at_stage, endings_at, market_at):
+        kept.cache_clear()
+
+
 def previous(stage: str) -> str:
     """Name the stage a stage is measured against."""
     return ('S0', *STAGES)[STAGES.index(stage)]
@@ -615,8 +648,13 @@ def endings() -> Iterator[tuple[str, int, PathResult]]:
         yield 'flexible', trial, run_path(inputs, specs[inputs.risk.pairs + trial - 1], planned)
 
 
+@cache
 def endings_at(stage: str) -> tuple[Ending, ...]:
-    """Return the 2,000 endings at a stage: the engine with every later stage's change put back."""
+    """Return the 2,000 endings at a stage: the engine with every later stage's change put back.
+
+    Kept for the run: the engine does not change while the tests run, and a stage's endings
+    serve every test that reads them.
+    """
     with ENGINE[stage]():
         v170_precision.forget_priced_plans()
         found = tuple(Ending(policy, trial, path.first_failure_age, path.ending_balance_real, len(path.years),
@@ -770,8 +808,9 @@ def ending_figures(found: Sequence[Ending]) -> tuple[Figures, Bounds]:
     return figures, bounds
 
 
+@lru_cache(maxsize=MARKET_KEPT)
 def market_at(stage: str, population: str, name: str) -> tuple[Figures, Bounds]:
-    """Run one plan of a market population on the engine at a stage."""
+    """Run one plan of a market population on the engine at a stage, kept for reuse; callers never change it."""
     if population == ENDINGS:
         return ending_figures(endings_at(stage))
     with ENGINE[stage]():
@@ -952,11 +991,12 @@ def sale_prefix(stage: str, population: str) -> dict[str, Any]:
             'moved_before_first_sale': {'count': len(moved), 'each': moved}}
 
 
-def market_measured(stage: str, population: str) -> tuple[dict[str, Any], dict[str, Shifts]]:
+def market_measured(stage: str, population: str, prefix: bool = True) -> tuple[dict[str, Any], dict[str, Shifts]]:
     """Measure one market population at a stage against the stage before it, plan by plan, on this machine.
 
     Returns the population's section and each plan's moves. The earlier stage is run with the
     later changes put back, so this measures only on the machine the market was recorded on.
+    With ``prefix`` false the endings' ``sale_prefix`` (4,000 audited runs) is left out of the section.
     """
     rule = stage in RULE_STAGES
     if population == ENDINGS:
@@ -972,7 +1012,8 @@ def market_measured(stage: str, population: str) -> tuple[dict[str, Any], dict[s
             for name in ('plans_with_a_yielding_sale', 'years_before_the_first_sale'):
                 del found[name]
             found['failing_trials_changed'] = failing_changed(earlier_endings, later)
-            found['sale_prefix'] = sale_prefix(stage, population)
+            if prefix:
+                found['sale_prefix'] = sale_prefix(stage, population)
             found['values_by_plan'] = {baseline.EXAMPLE: len(values)} if values else {}
             moves = {**moves, 'values': {baseline.EXAMPLE: values} if values else {}}
         return found, moves
@@ -1095,10 +1136,7 @@ def write(stage: str) -> None:
     payload = json.dumps(moves, sort_keys=True, separators=(',', ':')).encode()
     with target.open('xb') as raw, gzip.GzipFile(fileobj=raw, mode='wb', mtime=0, compresslevel=9) as stream:
         stream.write(payload)
-    stage_file.cache_clear()
-    stage_values.cache_clear()
-    market_file.cache_clear()
-    at_stage.cache_clear()
+    forget_runs()
     found = section(stage)
     found.update(market or {ENDINGS: endings_counted(endings_at(previous(stage)), endings_at(stage))})
     if stage in RULE_STAGES:
@@ -1140,7 +1178,7 @@ def write_market(stage: str) -> None:
     payload = json.dumps(moves, sort_keys=True, separators=(',', ':')).encode()
     with target.open('xb') as raw, gzip.GzipFile(fileobj=raw, mode='wb', mtime=0, compresslevel=9) as stream:
         stream.write(payload)
-    market_file.cache_clear()
+    forget_runs()
     found = {name: value for name, value in stored['stages'][stage].items() if name not in MARKET}
     found.update({'market_file': target.name, 'market_file_sha256': file_digest(target)})
     found.update(sections)

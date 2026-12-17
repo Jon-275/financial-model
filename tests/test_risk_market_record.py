@@ -134,6 +134,7 @@ class MovementTests(TestCase):
 
     def test_the_s1b_market_with_the_s1c_movement_is_the_record(self) -> None:
         """2,000 endings, 33 stress codes and the 312 household price paths, every number by hex."""
+        moves.unless_all_stages(self, 'the S1b market moved by S1c is the S1c record (2,033 outcomes, 312 price paths)')
         contents, shifts = record.read(), moves.stage_file(record.STAGE)
         for population in (moves.ENDINGS, 'stress_codes'):
             with self.subTest(population=population):
@@ -167,7 +168,8 @@ class MovementTests(TestCase):
         self.assertNotEqual(planted['entered']['amounts_sha256'], expected['entered']['amounts_sha256'])
 
     def test_the_engine_is_the_record(self) -> None:
-        """The engine as it is gives every recorded number by hex, and the tapes' fingerprints."""
+        """The engine at stage S1c gives every recorded number by hex, and the tapes' fingerprints."""
+        moves.unless_all_stages(self, 'the engine at S1c is the S1c market record (test_risk_s2_record holds S2)')
         self.assertEqual(record.measured(), record.read())
         contents = record.read()
         SEEN['engine_numbers'] += sum(baseline.is_hex(value) for population in (moves.ENDINGS, 'stress_codes')
@@ -195,6 +197,7 @@ class ElsewhereTests(TestCase):
 
     def test_the_engine_keeps_each_price_path_outcome_and_ending_to_the_cent(self) -> None:
         """Each of the 312 household price paths: its first shortfall age exactly, its ending within half a cent."""
+        moves.unless_all_stages(self, 'the 312 price paths at S1c to the cent (test_risk_s2_record holds S2)')
         contents = record.read()['price_paths']
         self.assertEqual(sum(len(paths) for paths in contents.values()), 312)
         for name, paths in contents.items():

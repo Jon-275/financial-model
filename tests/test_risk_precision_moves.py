@@ -27,15 +27,23 @@
 
 The market passes through the host's power function and exponential, so it is measured on
 the recording machine only; elsewhere those tests skip and say how much they did not compare.
+
+A pull request measures the engine at the last stage and the one before it only (invariants 4
+and 7 for stage S2); the earlier stages' files and records are held by their pinned hashes,
+and invariant 2's file recounts run for every stage. ``RISK_ALL_STAGES=1`` (release
+qualification) measures every stage again on the engine. Each check a run leaves to it is
+counted and named in the module's closing line.
 """
 
 from __future__ import annotations
 
 import ast
 import json
+import os
 from collections import Counter
 from pathlib import Path
-from unittest import TestCase
+from unittest import SkipTest, TestCase
+from unittest.mock import patch
 
 import precision_moves as moves
 import python_baseline as baseline
@@ -50,6 +58,14 @@ TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 # The scans of tools/ below must read at least this many files: there are 44 risk engine modules alone.
 SCANNED_AT_LEAST = 44
 SEEN: Counter[str] = Counter()
+# What this run left to the all-stages run, by name.
+LEFT: set[str] = set()
+
+
+def engine_stages_and_left(first: str) -> list[str]:
+    """Return the stages to run the engine at, from ``first``; on a pull request the last two alone."""
+    stages = [first, *moves.STAGES]
+    return stages if moves.all_stages() else stages[-2:]
 
 
 def tearDownModule() -> None:
@@ -59,7 +75,9 @@ def tearDownModule() -> None:
           f'{SEEN["endings"]} market endings measured ({SEEN["endings_skipped"]} not measured on this machine); '
           f'{SEEN["market_numbers"]} market numbers of {SEEN["market_sections"]} filed market sections moved by their '
           f'files to the engine\'s by hex ({SEEN["market_skipped"]} sections not measured on this machine); '
-          f'{SEEN["market_recounted"]} market sections recounted from their files')
+          f'{SEEN["market_recounted"]} market sections recounted from their files; left to the all-stages run '
+          f'({moves.ALL_STAGES}=1): {SEEN["stages_left"]} base-plan stages, {SEEN["endings_left"]} endings stages, '
+          f'{SEEN["sections_left"]} market sections ({", ".join(sorted(LEFT)) or "none"})')
 
 
 class FileTests(TestCase):
@@ -360,8 +378,14 @@ class EngineTests(TestCase):
     """The engine gives each stage's figures: the record with that stage's moves, and the record itself with the oracle."""
 
     def test_the_engine_at_each_stage_is_the_record_with_the_moves_so_far(self) -> None:
-        """Every ledger and funding number of every plan, at every stage, S0 included, by hex."""
-        for stage in ('S0', *moves.STAGES):
+        """Every ledger and funding number of every plan, at every stage, S0 included, by hex.
+
+        On a pull request: stages S1c and S2. ``test_python_baseline`` holds S0 and the last stage as well.
+        """
+        stages = engine_stages_and_left('S0')
+        SEEN['stages_left'] += 1 + len(moves.STAGES) - len(stages)
+        LEFT.update(f'base plans at {stage}' for stage in ('S0', *moves.STAGES) if stage not in stages)
+        for stage in stages:
             with moves.ENGINE[stage]():
                 for population in moves.RECORDED:
                     for name in moves.names(population):
@@ -380,12 +404,17 @@ class EngineTests(TestCase):
             self.skipTest(f'{recorded["endings"]} market endings at each of {1 + len(moves.STAGES)} stages not measured: '
                           f'they were recorded on {recorded["machine"]} and depend on the host power function and '
                           f'exponential. test_baseline_diff compares the endings to the cent.')
-        earlier = moves.endings_at('S0')
+        stages = engine_stages_and_left('S0')
+        SEEN['endings_left'] += 1 + len(moves.STAGES) - len(stages)
+        LEFT.update(f'endings at {stage}' for stage in ('S0', *moves.STAGES) if stage not in stages)
+        earlier = moves.endings_at(stages[0])
         SEEN['endings'] += len(earlier)
-        digests = moves.endings_digests(earlier)
-        self.assertEqual({name: digests[name] for name in ('endings_sha256', 'fixed_failed', 'flexible_failed')},
-                         {name: recorded[name] for name in ('endings_sha256', 'fixed_failed', 'flexible_failed')})
-        for stage, section in moves.summary()['stages'].items():
+        if stages[0] == 'S0':
+            digests = moves.endings_digests(earlier)
+            self.assertEqual({name: digests[name] for name in ('endings_sha256', 'fixed_failed', 'flexible_failed')},
+                             {name: recorded[name] for name in ('endings_sha256', 'fixed_failed', 'flexible_failed')})
+        for stage in stages[1:]:
+            section = moves.summary()['stages'][stage]
             with self.subTest(stage=stage):
                 later = moves.endings_at(stage)
                 SEEN['endings'] += len(later)
@@ -401,21 +430,33 @@ class EngineTests(TestCase):
 
     def test_each_filed_market_population_moves_as_its_file_says(self) -> None:
         """At every stage: each market population measured again gives its section, and its file moves the earlier figures to the stage's."""
-        filed = list(moves.STAGES)
+        filed = list(moves.engine_stages())
         recorded_on = baseline.read(baseline.EXAMPLE)['market']['machine']
         if baseline.machine() != recorded_on:
             SEEN['market_skipped'] += len(filed) * len(moves.MARKET)
             self.skipTest(f'{len(filed) * len(moves.MARKET)} market sections not measured: they were recorded on '
                           f'{recorded_on} and depend on the host power function and exponential.')
+        everything = moves.all_stages()
+        left = [f'{population} at {stage}' for stage in moves.STAGES if stage not in filed for population in moves.MARKET]
+        if not everything:
+            # Each needs the stage before's runs again: 312 audited price paths, or 4,000 audited endings.
+            left += [f'price_paths at {filed[-1]}', f'{moves.ENDINGS} sale_prefix at {filed[-1]}']
+        SEEN['sections_left'] += len(left)
+        LEFT.update(left)
         for stage in filed:
             section, file = moves.summary()['stages'][stage], moves.market_file(stage)
             for population in moves.MARKET:
+                if f'{population} at {stage}' in left:
+                    continue
                 with self.subTest(stage=stage, population=population):
-                    measured, shifts = moves.market_measured(stage, population)
+                    measured, shifts = moves.market_measured(stage, population, prefix=everything)
+                    expected = dict(section[population])
+                    if not everything and population == moves.ENDINGS and stage in moves.RULE_STAGES:
+                        del expected['sale_prefix']
                     if stage in moves.RULE_STAGES:
                         measured = moves.strip_named({population: measured})[population]
                         self.assertEqual(shifts.pop('values'), moves.stage_values(stage)[population])
-                    self.assertEqual(json.loads(json.dumps(measured)), section[population])
+                    self.assertEqual(json.loads(json.dumps(measured)), expected)
                     self.assertEqual(shifts, file[population])
                     SEEN['market_sections'] += 1
             # The file moves the earlier stage's figures to the engine's, number by number.
@@ -427,6 +468,45 @@ class EngineTests(TestCase):
                 values = moves.stage_values(stage).get(population, {}).get(baseline.EXAMPLE)
                 self.assertEqual(moves.moved_figures(old, file[population][baseline.EXAMPLE], values), new, population)
                 SEEN['market_numbers'] += sum(baseline.is_hex(value) for value in new.values())
+
+
+class RunTests(TestCase):
+    """A stage's engine runs once a test run, and a pull request measures the last stage alone."""
+
+    def test_a_pull_request_measures_the_last_stage_and_release_every_stage(self) -> None:
+        """Without ``RISK_ALL_STAGES=1`` only the last stage is measured again; with it, every stage."""
+        with patch.dict(os.environ, {moves.ALL_STAGES: ''}):
+            self.assertEqual((moves.all_stages(), moves.engine_stages()), (False, moves.STAGES[-1:]))
+            self.assertEqual(engine_stages_and_left('S0'), list(moves.STAGES[-2:]))
+            with self.assertRaises(SkipTest) as left:
+                moves.unless_all_stages(self, 'a named check')
+            self.assertIn(f'{moves.ALL_STAGES}=1): a named check', str(left.exception))
+        with patch.dict(os.environ, {moves.ALL_STAGES: '1'}):
+            self.assertEqual((moves.all_stages(), moves.engine_stages()), (True, moves.STAGES))
+            self.assertEqual(engine_stages_and_left('S0'), ['S0', *moves.STAGES])
+            moves.unless_all_stages(self, 'a named check')
+        workflow = (TOOLS.parent / '.github' / 'workflows' / 'workbook-checks.yml').read_text()
+        self.assertIn(f"{moves.ALL_STAGES}: ${{{{ github.event_name == 'workflow_dispatch' && '1' || '' }}}}", workflow)
+
+    def test_the_endings_and_market_runs_of_a_stage_are_kept(self) -> None:
+        """Asked twice, a stage's endings and a market plan's figures are the same objects: the engine ran once."""
+        ran: Counter[str] = Counter()
+        figures = moves.market_figures
+
+        def counted(population: str, name: str) -> tuple[moves.Figures, moves.Bounds]:
+            """Count a run, then run."""
+            ran[population] += 1
+            return figures(population, name)
+
+        moves.market_at.cache_clear()
+        with patch.object(moves, 'market_figures', counted):
+            first = moves.market_at('S2', 'stress_codes', baseline.EXAMPLE)
+            self.assertIs(moves.market_at('S2', 'stress_codes', baseline.EXAMPLE), first)
+        self.assertEqual(ran, Counter({'stress_codes': 1}))
+        self.assertGreaterEqual(moves.market_at.cache_info().maxsize, 2 * len(moves.market_names('price_paths')))
+        self.assertTrue(callable(getattr(moves.endings_at, 'cache_clear', None)))
+        moves.forget_runs()
+        self.assertEqual((moves.endings_at.cache_info().currsize, moves.market_at.cache_info().currsize), (0, 0))
 
 
 class OracleTests(TestCase):
