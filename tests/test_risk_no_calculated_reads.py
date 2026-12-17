@@ -91,6 +91,10 @@ DYNAMIC: dict[tuple[str, str], int] = {
     ('risk_engine/funding_domain', 'is_higher'): 1,
     ('risk_engine/missouri_editable_tax', 'quote'): 1,
     ('risk_engine/missouri_editable_tax', 'quote_missouri_plan_tax'): 1,
+    # The money cap reads only the fields ``money_cap.FIELDS`` names as money, and their records' fields;
+    # every calculated field is classified as not money (``test_risk_input_cap``).
+    ('risk_engine/money_cap', '_walk'): 1,
+    ('risk_engine/money_cap', 'check_fields'): 1,
     ('risk_engine/quote', 'quote_facts'): 1,
 }
 POISON = float('nan')

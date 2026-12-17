@@ -297,6 +297,18 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   plan year, so they reconcile no year; their line says that no year was compared, not that the
   reconciliation passed (printed by `test_risk_reconcile_first_sale`). The risk report states
   the same line (`statement` in its reconciliation, printed by `tools/render_risk.mjs`).
+  Money-input cap (owner ruling of 2026-12-16, round 3): the Python engine refuses any money
+  input above 1e12 dollars in size, or not a number, with the status `InputAboveCap`, which
+  names the cell or field, the value and the cap; exactly 1e12 is admitted
+  (`tools/risk_engine/money_cap.py`). Seven sites check it: `read_plan_inputs`, the four scenario
+  readers (before any other check) and the `PlanInputs` and `Scenario` constructors.
+  `tests/test_risk_input_cap.py` classifies every field of both shapes from their annotations
+  (6 money fields of 31, 40 money rows), tests each site, and shows that `run_risk` stops with
+  "Risk analysis stopped. InputAboveCap: ...". The cap adds no record: `test_risk_s2_record`
+  runs every population once, counts the refusals (0 in each of the 23 audit cases, the other
+  29 households, the 3 older plans, the 2,000 endings, the 33 stress codes and the 312 price
+  paths) and holds those runs to the stage `S2` record by hex. The workbook's macro shows the
+  status once K-4 ports the cap.
   Only the v1.7.0 engine may write the v1.7.0 record. The recorder refuses `--write` unless the
   `tools` folder of the checkout is the tree the manifest names, so record in a scratch
   checkout of the manifest's `engine_commit`: `git worktree add --detach <folder> <engine_commit>`,
