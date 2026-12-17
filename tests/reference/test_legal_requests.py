@@ -11,6 +11,8 @@ L3. Every exhaustion point is legal at its exact amount, each Roth access layer 
 L4. ``is_legal`` finds jumps from the quote at adjacent cents, not from a list.
 L5. A paying window that holds no legal request is not funded by the legal set, while the
     cent sweep sees it ("between two dollars").
+L6. A margin of -5e-10 pays and -2e-9 does not; of equal failing margins the earliest is the
+    best; the sweep prices fractional exhaustion points; a kink between cents is no jump.
 Each check is shown to fail on a planted defect.
 """
 from __future__ import annotations
@@ -21,7 +23,7 @@ from dataclasses import replace
 
 from legal_requests import (
     Edge, LegalSet, Point, cent_jumps, cent_sweep, edge_cents, exhaustion_points, first_legal, first_paying, is_legal,
-    legal_set,
+    legal_set, pays,
 )
 
 
@@ -149,6 +151,49 @@ class IsLegalTests(unittest.TestCase):
         with_edges = legal_set(mandatory=10.0, capacity=15.0, jumps=(Edge(12.205), Edge(12.795)))
         self.assertEqual(first_legal(quote, with_edges)[:3:2], (12.21, True))
         self.assertEqual(len(cent_sweep(quote, 1000, 1500)), 501)
+
+
+class PayingRuleTests(unittest.TestCase):
+    """The -1e-9 allowance, the earliest-best rule, exhaustion points in the sweep, and a kink between cents."""
+
+    def test_a_margin_inside_the_allowance_pays_and_one_outside_does_not(self) -> None:
+        """-5e-10 at a legal request pays; -2e-9 does not, in ``pays``, ``first_legal`` and ``first_paying``."""
+        self.assertEqual((pays(-5e-10), pays(-1e-9), pays(-2e-9)), (True, True, False))
+        legal = legal_set(mandatory=10.0, capacity=13.0)
+        for at_eleven, expected in ((-5e-10, (11.0, True)), (-2e-9, (13.0, True))):
+            def quote(draw: float, at_eleven: float = at_eleven) -> float:
+                """Fail by a dollar below 11, give the planted margin at 11 and below 13, pay from 13."""
+                return -1.0 if draw < 11.0 else at_eleven if draw < 13.0 else 0.0
+            with self.subTest(margin=at_eleven):
+                self.assertEqual(first_legal(quote, legal)[::2], expected)
+                self.assertEqual(first_paying(quote, 10.0, 13.0)[::2], expected)
+
+    def test_the_best_failed_member_is_the_earliest_of_equal_margins(self) -> None:
+        """Two members share the best failing margin: the earlier one is returned by both searches."""
+        def quote(draw: float) -> float:
+            """Fail everywhere; 11 and 12 (and every cent between) share the best margin."""
+            return -0.5 if 11.0 <= draw <= 12.0 else -3.0
+        legal = legal_set(mandatory=10.0, capacity=14.0)
+        self.assertEqual(first_legal(quote, legal), (11.0, -0.5, False))
+        self.assertEqual(first_paying(quote, 10.0, 14.0), (11.0, -0.5, False))
+
+    def test_a_paying_exhaustion_point_between_two_failing_cents_is_found(self) -> None:
+        """A fractional exhaustion point pays where the cents either side fail; without the points nothing pays."""
+        def quote(draw: float) -> float:
+            """Pay only at the brokerage exhaustion point 12.345."""
+            return 0.0 if draw == 12.345 else -1.0
+        points = (Point(12.345, 'brokerage'), Point(20.0, 'capacity'))
+        self.assertEqual(first_paying(quote, 10.0, 20.0, points), (12.345, 0.0, True))
+        self.assertEqual(first_paying(quote, 10.0, 20.0)[2], False)
+        self.assertEqual(first_paying(quote, 10.0, 12.34, points)[2], False, 'a point outside the range is not priced')
+
+    def test_a_kink_between_cents_is_not_a_jump(self) -> None:
+        """A kink at 10.005 moves the change once, in opposite directions on its two sides: no jump."""
+        def kinked(draw: float) -> float:
+            """Rise a cent per cent to 10.005, then fall two cents per cent."""
+            return min(draw - 10.005, -2 * (draw - 10.005))
+        self.assertEqual(cent_jumps(kinked, 990, 1010), [])
+        self.assertEqual([pair[:2] for pair in cent_jumps(jumped(10.005), 990, 1010)], [(1000, 1001)])
 
 
 if __name__ == '__main__':
