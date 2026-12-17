@@ -13,6 +13,9 @@ Invariants:
 - S4. California's steps are evenly spaced and carry ``period``.
 - S5. A state with no income tax is zero and adds nothing to a trace; what the schedules do
   not express raises ``NeedsReview``.
+- S7. The schedules compute the brokerage income a sale leaves as the H2 rule writes it, the
+  sale-zero amount times the share kept, in the state classes' order: California's taxable
+  income and Kansas AGI reach the chart equal to the state classes' by hex, at every share.
 - S6. The schedules refuse every request the state classes refuse (non-finite measures,
   negative distributions, misplaced Kansas facts, years before a schedule starts), and the
   rules no recorded household reaches are priced against the state classes at constructed
@@ -40,12 +43,15 @@ from risk_engine import annual, quote_local, schedule
 from risk_engine.allocation import allocation_facts, plain_draws
 from risk_engine.california_exemption import CaliforniaExemptionPolicy
 from risk_engine.funding import FundingInputs, FundingResult, solve_funding
-from risk_engine.kansas_tax import resolve_kansas_year
+from risk_engine import state_schedules
+from risk_engine.kansas_tax import KansasTaxQuote, resolve_kansas_year
 from risk_engine.missouri_editable_tax import MissouriAtParQuote
 from risk_engine.quote import QuoteFacts
 from risk_engine.schedule import JUMP, Local, NeedsReview, Schedule, Trace
 from risk_engine.shared_state_quote import SharedStateQuote
-from risk_engine.state_quote import CaliforniaQuote, KansasFacts, KansasQuote, SharedHousehold, StateQuoteRequest
+from risk_engine.state_quote import (
+    CaliforniaQuote, KansasFacts, KansasQuote, SharedHousehold, StateQuoteRequest, StateQuoteResult,
+)
 from risk_engine.state_schedules import (
     EXCEPTIONS, RULE_SOURCES, SHARE, STATE_RULES, owner_percent, state_local, state_value, year_schedules,
 )
@@ -107,6 +113,11 @@ def engine(tax: YearTax, income: TaxInputs, measures: Mapping[str, float]) -> fl
     A ``retained_share`` measure scales the brokerage income lines as the engine's request
     does (``quote.pooled_sale``); without one nothing is sold.
     """
+    return plain_result(tax, income, measures).income_tax
+
+
+def plain_result(tax: YearTax, income: TaxInputs, measures: Mapping[str, float]) -> StateQuoteResult:
+    """Return the state class's whole result for plain measures (see ``engine``)."""
     m = {**ZERO, **measures}
     share = m.get('retained_share', 1.0)
     interest, dividends = income.investment_interest * share, income.qualified_dividends * share
@@ -122,7 +133,7 @@ def engine(tax: YearTax, income: TaxInputs, measures: Mapping[str, float]) -> fl
         opening_state_loss=income.opening_ca_loss, traditional_draw=m['traditional_draw'], conversion=m['conversion'],
         kansas=kansas, interest=interest, federal_capital_income=m['federal_capital'],
         federal_tax_without_niit=max(0.0, m['eligible_federal_tax']), premium_credit=max(0.0, -m['eligible_federal_tax']),
-        household=income.household), detail=False).income_tax
+        household=income.household), detail=False)
 
 
 def at_draw(tax: YearTax, income: TaxInputs, cash: FundingInputs, draw: float, convert: bool) -> tuple[dict[str, float], float]:
@@ -302,6 +313,41 @@ class ConstructedOracleTests(TestCase):
                     engine(early, income, point)
                 with self.assertRaisesRegex(ValueError, f'starts in {first}'):
                     state_value(early, income, point)
+
+
+class RetainedIncomeTests(TestCase):
+    """S7: the line a state chart reads is the state class's own line, by hex, whatever share a sale keeps."""
+
+    def test_the_chart_reads_the_state_class_line_at_every_share(self) -> None:
+        """California taxable income and Kansas AGI, at 101 shares kept of fictional interest and dividends."""
+        read: dict[str, float] = {}
+        lookup = state_schedules._Ops.lookup
+
+        def spy(ops: state_schedules._Ops, sch: Schedule, x: Local) -> Local:
+            """Keep the amount each chart reads, then read it."""
+            read[sch.rule] = x[0]
+            return lookup(ops, sch, x)
+
+        kansas_tax, kansas_income = california_variants()['Kansas candidate, joint, one aged 65']
+        quotes = {'CaliforniaChart': first_year('ca-joint')[1:3], 'KansasChart': (kansas_tax, kansas_income)}
+        compared = 0
+        with patch.object(state_schedules._Ops, 'lookup', spy):
+            for chart, (tax, income) in quotes.items():
+                lines = (replace(income, investment_interest=123_456.78, qualified_dividends=98_765.43,
+                                 federal_taxable_us_obligation_interest=61_728.39)
+                         if isinstance(income, KansasTaxInputs) else
+                         with_income(income, interest=123_456.78, dividends=98_765.43))
+                for step in range(101):
+                    share = step / 100
+                    point = {**ZERO, 'federal_agi': 431_234.56, 'traditional_draw': 98_765.43, 'conversion': 12_345.67,
+                             'realized_gain': 54_321.09, 'federal_capital': 54_321.09, 'retained_share': share}
+                    state_value(tax, lines, point)
+                    plain = plain_result(tax, lines, point)
+                    expected = plain.taxable if chart == 'CaliforniaChart' else cast(KansasTaxQuote, plain.kansas).kansas_agi
+                    with self.subTest(chart=chart, share=share):
+                        self.assertEqual(read[chart].hex(), expected.hex())
+                    compared += 1
+        self.assertEqual(compared, 202)
 
 
 class MissouriShareTieTests(TestCase):
