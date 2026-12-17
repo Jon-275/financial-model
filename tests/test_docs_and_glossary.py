@@ -1,5 +1,6 @@
 """Automated checks for documentation links, glossary acronym coverage and prose hygiene."""
 
+import ast
 from pathlib import Path
 import re
 import unittest
@@ -176,6 +177,56 @@ class TestDocsAndGlossary(unittest.TestCase):
                 banned_tools.search(text),
                 f'{rel} contains coding-tool attribution',
             )
+
+
+NUMBER_WORDS = ('zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten')
+
+
+def _facts_test_counts(module: str) -> tuple[int, int]:
+    """Return a facts test module's counts of tests that need no Calc and tests in Calc.
+
+    The source is read, not imported, so the documentation job needs no installed packages.
+    """
+    tree = ast.parse((ROOT / 'tests' / f'{module}.py').read_text(encoding='utf-8'))
+    no_calc = in_calc = 0
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        if not any(isinstance(base, ast.Name) and base.id == 'TestCase' for base in node.bases):
+            continue
+        tests = sum(isinstance(item, ast.FunctionDef) and item.name.startswith('test')
+                    for item in node.body)
+        if node.name.endswith('InLibreOffice'):
+            in_calc += tests
+        else:
+            no_calc += tests
+    return no_calc, in_calc
+
+
+class TestFactsTestCounts(unittest.TestCase):
+    """The guide and the workflow note give the facts route test counts the modules hold."""
+
+    def test_guide_rows_give_the_facts_test_counts(self) -> None:
+        guide = (ROOT / 'tests/README.md').read_text(encoding='utf-8')
+        no_calc, in_calc = _facts_test_counts('test_engine_facts_export')
+        row = re.search(r'^\| `test_engine_facts_export` .*$', guide, re.M)
+        assert row is not None
+        self.assertIn(f'({in_calc} tests in Calc; {no_calc} tests that need no Calc)', row.group(0))
+        self.assertIn(f'Calc for {in_calc} |', row.group(0))
+        no_calc, in_calc = _facts_test_counts('test_engine_facts_mac')
+        row = re.search(r'^\| `test_engine_facts_mac` .*$', guide, re.M)
+        assert row is not None
+        self.assertIn(f'({no_calc} tests that need no Calc; {in_calc} in Calc)', row.group(0))
+        self.assertIn(f'Calc for {in_calc} |', row.group(0))
+
+    def test_workflow_note_gives_the_facts_skip_counts(self) -> None:
+        workflow = (ROOT / '.github/workflows/workbook-checks.yml').read_text(encoding='utf-8')
+        note = ' '.join(line.strip().lstrip('#').strip() for line in workflow.splitlines()
+                        if line.strip().startswith('#'))
+        _, export_calc = _facts_test_counts('test_engine_facts_export')
+        _, mac_calc = _facts_test_counts('test_engine_facts_mac')
+        self.assertIn(f'test_engine_facts_export its {NUMBER_WORDS[export_calc]} facts parity tests', note)
+        self.assertIn(f'test_engine_facts_mac skips its {NUMBER_WORDS[mac_calc]} Calc tests', note)
 
 
 if __name__ == '__main__':
