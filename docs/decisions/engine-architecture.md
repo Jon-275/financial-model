@@ -956,6 +956,8 @@ moves in the 31 plans with no state income tax (Texas, Florida).
 Not proven: a bound on how a U2 gap propagates through later years (U3). U2 is measured on
 the request's operands, not on capacity, cash income or required spending.
 
+`tests/golden/python_s3/` records the engine after stage S3.
+
 ## VBA port rules
 
 A reviewer can check engine code against this list. The rules keep the same source text exact in Excel VBA and runnable in LibreOffice Basic.

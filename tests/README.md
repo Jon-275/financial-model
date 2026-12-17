@@ -288,6 +288,9 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   status, first shortfall age, failing trial, outcome digest and selection flip (a funding
   request that moves by half a cent or more; smaller moves are named apart), and refuses any
   move in a plan with no state income tax.
+  `tests/golden/python_s3/` is the record of the engine after stage `S3`, written under the
+  recorder rule (`tests/s3_record.py --write`); `tests/test_risk_s3_record.py` requires the
+  `S2` record with the `S3` movement applied to equal it, and holds the engine to it.
   Reconcile-to-first-sale (owner ruling of 2026-12-16): the workbook's formulas still tax
   brokerage income on the whole opening value, so `annual.reconcile` proves the engine equals
   the saved rows in every year before the first brokerage sale with a yield, read from the
