@@ -26,7 +26,11 @@ Invariants:
 6. The Python run shows the status to the person who runs it: ``run_risk`` stops with
    "Risk analysis stopped. InputAboveCap: ...".
 7. At the cap, the Example's base plan runs, or stops with a named error. Each money row that
-   stops is named here; none ends in a silent infinity.
+   stops is named here; none ends in a silent infinity. Each stop has one cause, checked here:
+   the released search brackets the draw between 0 and the year's full capacity and halves it
+   at most 49 times, and the bracket ends wider than 0.005 dollars exactly when it starts wider
+   than 0.005 x 2**49 (about 2.81e12). A 1e12 input grows the year's capacity past that, so the
+   search reports that it did not converge. The cap admits these plans; it is not their cause.
 
 A workbook file cannot hold a NaN (openpyxl reads none), so the two readers that open a file
 are given one dollar above, minus one dollar beyond and the cap; NaN reaches the two readers
@@ -47,6 +51,7 @@ from tempfile import TemporaryDirectory
 from types import MappingProxyType
 from typing import Any, ClassVar
 from unittest import TestCase
+from unittest.mock import patch
 
 from openpyxl import Workbook, load_workbook
 
@@ -57,6 +62,7 @@ import saved_ledger
 from risk_engine import money_cap as cap
 from risk_engine.annual import _scenario_of
 from risk_engine.facts import plan_facts
+from risk_engine.funding import _FundingSearch
 from risk_engine.missouri_editable_tax import MissouriAtParFacts
 from risk_engine.missouri_owner_handoff import MissouriIncomeByOwner
 from risk_engine.native_annual import NativeAnnualModel
@@ -79,6 +85,8 @@ NOT_SHOWN_IN_DOLLARS = {**dict.fromkeys(range(106, 112), 'premium'), **dict.from
 # Measured on the Example: at the cap, these money rows stop the base plan in the funding search,
 # and row 30 is refused because the accessible Roth basis then exceeds the Roth balance.
 FUNDING_STOPS = (12, 25, 26, 27, 33, 46, 52)
+# The widest bracket the released search's 49 halvings close to its 0.005-dollar convergence test.
+BISECTION_REACH = 0.005 * 2 ** 49
 SEEN: dict[str, Any] = {}
 
 
@@ -88,6 +96,10 @@ def tearDownModule() -> None:
         print(f'\nmoney cap: {SEEN.get("fields", "?")}; {SEEN.get("sites", 0)} sites refuse and admit the cap; '
               f'at the cap the Example runs with {SEEN.get("ran", "?")} of {len(cap.MONEY_ROWS)} money rows, '
               f'stops in the funding search with rows {SEEN.get("stops", "?")} and refuses row 30 as an input error')
+        if 'widths' in SEEN:
+            print('money cap, cause of each funding stop: the search starts from a bracket of '
+                  f'{SEEN["widths"][0]:.4g} to {SEEN["widths"][1]:.4g} dollars, wider than the '
+                  f'{BISECTION_REACH:.4g} its 49 halvings close to 0.005 dollars')
 
 
 def example() -> PlanInputs:
@@ -354,7 +366,22 @@ class SurfaceTests(TestCase):
 
 
 class AtTheCapTests(TestCase):
-    """At the cap the Example runs, or stops with a named error; each stop is named."""
+    """At the cap the Example runs, or stops with a named error; each stop is named, with its cause."""
+
+    widths: ClassVar[list[float]] = []
+
+    def halved_too_few_times(self, grid: dict[float, float], selected: Any) -> None:
+        """Require a stop's bracket to start wider than 49 halvings can close, and to end exactly 49 halvings narrower."""
+        upper = min(draw for draw, margin in grid.items() if margin >= 0)
+        lower = max(draw for draw in grid if draw < upper)
+        width = upper - lower
+        self.assertTrue(selected.bisected)
+        self.assertGreater(width, BISECTION_REACH)
+        self.assertGreater(selected.draw - selected.lower, 0.005)
+        # Each midpoint is rounded to the draw's unit in the last place, so the ends may sit one off.
+        self.assertLessEqual(abs((selected.draw - selected.lower) - width / 2 ** 49), 2 * math.ulp(selected.draw))
+        self.widths.append(width)
+        SEEN['widths'] = (min(self.widths), max(self.widths))
 
     def test_each_money_row_at_the_cap(self) -> None:
         """Every money row at 1e12 in turn: the base plan runs to its end, or stops in the funding search, by name."""
@@ -369,14 +396,32 @@ class AtTheCapTests(TestCase):
                                      (30, 'Inputs!B27:B30: accessible Roth IRA basis exceeds its opening balance.'))
                     continue
                 model = NativeAnnualModel.from_facts(inputs, plan_facts(inputs))
+                grids: list[dict[float, float]] = []
+                chosen: list[Any] = []
+                grid, settle = _FundingSearch._grid, _FundingSearch._settle
+
+                def kept_grid(search: _FundingSearch, convert: bool) -> dict[float, float]:
+                    """Keep each grid the released search starts from."""
+                    grids.append(grid(search, convert))
+                    return grids[-1]
+
+                def kept_settle(search: _FundingSearch, selected: Any, convert: bool, *, certified: bool) -> Any:
+                    """Keep each selection the search settles."""
+                    chosen.append(selected)
+                    return settle(search, selected, convert, certified=certified)
+
                 try:
-                    result = model.run(model.baseline_returns)
+                    with patch.object(_FundingSearch, '_grid', autospec=True, side_effect=kept_grid), \
+                            patch.object(_FundingSearch, '_settle', autospec=True, side_effect=kept_settle):
+                        result = model.run(model.baseline_returns)
                 except ValueError as error:
                     self.assertRegex(str(error), r'^Funding search did not converge for \d{4}\.$')
+                    self.halved_too_few_times(grids[-1], chosen[-1])
                     stops.append(row)
                     continue
                 self.assertEqual(len(result.years), len(model.baseline_returns))
                 ran.append(row)
         self.assertEqual(tuple(stops), FUNDING_STOPS)
+        self.assertGreater(min(self.widths), BISECTION_REACH)
         self.assertEqual(len(ran), len(cap.MONEY_ROWS) - len(FUNDING_STOPS) - 1)
         SEEN['ran'], SEEN['stops'] = len(ran), ', '.join(map(str, stops))
