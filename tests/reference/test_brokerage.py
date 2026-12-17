@@ -223,7 +223,7 @@ class PlantedIdentityTest(unittest.TestCase):
                   'check_full_sale_no_income', 'check_empty_account', 'check_closing_value', 'check_basis_change',
                   'check_closing_basis', 'check_loss_carry'}
         self.assertEqual({checker.__name__ for checker in brokerage.IDENTITIES}, tested)
-        self.assertEqual({name for name in vars(brokerage) if name.startswith('check_')}, tested | {'check_all'})
+        self.assertEqual({name for name in dir(brokerage) if name.startswith('check_')}, tested | {'check_all'})
         for name in tested:
             self.assertTrue(hasattr(self, 'test_' + name.removeprefix('check_')), name)
 

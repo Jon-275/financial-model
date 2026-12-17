@@ -32,6 +32,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
 
+from .money_cap import InputAboveCap, check_fields, refuse_entries_above_cap
 from .shared_state_quote import SHARED_POLICIES
 from state_policy import (
     CALIFORNIA_POLICY, FLORIDA_POLICY, LEGACY_CA_POLICY_HEADERS,
@@ -143,6 +144,10 @@ class Scenario:
     one_offs: Mapping[int, float] = field(default_factory=dict)
     real_wage_growth: bool = False
     benefit_floor: bool = True
+
+    def __post_init__(self) -> None:
+        """Refuse a money input above the cap, or a NaN, for a caller that builds a scenario directly."""
+        check_fields(self)
 
     @property
     def tax_tables(self) -> Cells:
@@ -1260,7 +1265,7 @@ def _load_scenario(path: str | Path, *, allow_household_diagnostic: bool = False
                         cached.close()
             finally:
                 raw.close()
-    except ScenarioError:
+    except (ScenarioError, InputAboveCap):
         raise
     except (BadZipFile, InvalidFileException, OSError, KeyError, ParseError, ValueError, OverflowError):
         raise ScenarioError('Could not read the required Phase 2 workbook sheets.') from None
@@ -1280,8 +1285,12 @@ def read_state_runtime_scenario(raw: Workbook, cached: Workbook, workbook_sha256
 def _read(raw, cached, workbook_sha256: str, *, allow_household_diagnostic: bool = False,
           max_stress_age: int | None = None, allow_state_pilot: bool = False,
           native_state_runtime: bool = False, allow_state_filing_preview: bool = False) -> Scenario:
-    if input_order.SHEET in raw.sheetnames:
+    ordered = input_order.SHEET in raw.sheetnames
+    if ordered:
         raw = _ordered_workbook(raw)
+    # A money entry above the cap is refused before any route, layout or saved value is checked.
+    refuse_entries_above_cap(raw['Inputs'])
+    if ordered:
         if raw.version == input_order.NATIVE_VERSION and (allow_state_filing_preview or not _has_state_runtime_schema(raw)):
             _invalid(input_order.SHEET, 'use the native market route for this ordered workbook')
     # Stable model headers guard fixed-coordinate reads against moved or replaced sheets.
