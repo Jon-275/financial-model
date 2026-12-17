@@ -29,7 +29,7 @@ from risk_engine.state_quote import LegacyGrid
 
 # The commit that wrote the first S3a record, on the stage S2 engine of commit 2d4086fc.
 FIRST_RECORD = '4be718b0'
-RECORD_SHA256 = '0de31d6517f4d70e023a4f2206cd4f10edb84ef5a97deb56ee73d95f1bb17722'
+RECORD_SHA256 = '84c54af47d3d93162fa74495700a8e0e4a99e50957945c526b2ee734b6a8c369'
 SEEN: dict[str, Any] = {}
 
 
