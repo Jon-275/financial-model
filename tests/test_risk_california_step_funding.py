@@ -141,9 +141,10 @@ class CaliforniaStepFundingTests(unittest.TestCase):
 
         def altered_tax(
             year: YearTax, income: TaxInputs, traditional: float, conversion: float, realized: float,
+            **kept: float,
         ) -> TaxResult:
-            """Change only the detailed quote after the compact probes."""
-            return replace(evaluate(year, income, traditional, conversion, realized),
+            """Change only the detailed quote after the compact probes; ``kept`` is the brokerage income kept."""
+            return replace(evaluate(year, income, traditional, conversion, realized, **kept),
                            total_tax=1_000_000)
 
         with patch.object(type(self.year), 'evaluate', altered_tax):
