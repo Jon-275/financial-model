@@ -24,7 +24,7 @@ import s3a_record as record
 import schedule_cases
 from risk_engine.state_quote import LegacyGrid
 
-RECORD_SHA256 = 'pending'
+RECORD_SHA256 = '0de31d6517f4d70e023a4f2206cd4f10edb84ef5a97deb56ee73d95f1bb17722'
 SEEN: dict[str, Any] = {}
 
 
@@ -87,7 +87,6 @@ class MovementTests(TestCase):
         self.assertEqual(record.packed(found), record.RECORD.read_bytes())
         planted = copy.deepcopy(frozen)
         move = planted['moves'][0]
-        move['oracle_request'] = (float.fromhex(move['oracle_request']).__add__(0.0)).hex()
         value = float.fromhex(move['oracle_request'])
         move['oracle_request'] = (value + value * 2 ** -52 if value else 5e-324).hex()
         self.assertEqual(len(differences(frozen, planted)), 1)
