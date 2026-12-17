@@ -30,7 +30,7 @@ import s4_record as record
 from test_python_baseline import differences
 
 CENT = 0.005
-MANIFEST_SHA256 = 'PENDING'
+MANIFEST_SHA256 = 'd626527703b4db5a0504ff740041a289e24b2f487f07d7bdd9d074c08b0f8515'
 SEEN: Counter[str] = Counter()
 
 
