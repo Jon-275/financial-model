@@ -32,9 +32,13 @@ the SHA-256 of every module source, of the files that decide the route (this dri
 script, the fixture exporter, the comparison and the fixture builder), of the packaged
 workbook and of the fixture files; the households; the values expected, compared,
 differing, missing, extra and repeated; every difference and every household error by
-name; and the time the run took. ``--verify`` exits 0 only for a receipt from Excel for
-Mac of this commit and these files, with the run done, no household error, the pinned
-households and values compared and none differing, missing, extra or repeated.
+name; and the time the run took. ``--verify`` exits 0 only for a receipt that names Excel
+for Mac, this commit and these files, with the run done, no household error, the pinned
+households and values compared and none differing, missing, extra or repeated, and whose
+counts, differences, outcome, fixture digest, workbook digest and module text the files
+saved beside it give again (``check_evidence``). The host, its build and the time are the
+run's own statement: no saved file can show which host wrote the values, so an edited
+host name is not caught.
 """
 
 from __future__ import annotations
@@ -335,6 +339,46 @@ def verify(found: Mapping[str, Any], *, fixture: Callable[[], str] = current_fix
     return problems
 
 
+def check_evidence(out: Path, found: Mapping[str, Any]) -> list[str]:
+    """What the files a run left beside its receipt contradict in it; an empty list when nothing does.
+
+    The receipt's counts, differences, outcome and household errors are recomputed from the
+    saved fixture (each household's ``actual_facts.txt``, ``done.txt``, ``error.txt`` and
+    ``errors.txt``), the fixture digest from the saved files, and the workbook digest and
+    module text from the saved workbook. The host's name and build, macOS's build, the
+    architecture and the time are the run's own statement: no saved file holds them.
+    """
+    folder, workbook = out / FIXTURE, out / WORKBOOK
+    missing = [name for name, path in ((FIXTURE, folder / 'households.txt'), (WORKBOOK, workbook))
+               if not path.is_file()]
+    if missing:
+        return [f'The evidence folder holds no {" and no ".join(missing)} beside the receipt.']
+    problems: list[str] = []
+    if fixture_digest(folder) != found.get('fixture'):
+        problems.append('The saved fixture is not the one the receipt names.')
+    if digest(workbook) != found.get('workbook') or workbook.stat().st_size != found.get('workbook_bytes'):
+        problems.append('The saved workbook is not the one the receipt names.')
+    packaged = packaged_sources(workbook)
+    if {name: packaged.get(name) for name in expected_sources()} != expected_sources():
+        problems.append('The saved workbook does not hold every module as this commit writes it.')
+    report = parity.compare_facts(folder, total=VALUES)
+    recounted = {count: report.count(count) for count in ('compared', 'differing', 'missing', 'extra', 'repeated')}
+    stated = found.get('values') if isinstance(found.get('values'), dict) else {}
+    if {count: stated.get(count) for count in recounted} != recounted or found.get('households') != len(
+            report.households):
+        problems.append('The saved actual values give other counts than the receipt: '
+                        + ', '.join(f'{value} {count}' for count, value in recounted.items()) + '.')
+    if (found.get('households_without_values') != list(report.absent)
+            or found.get('folders_not_listed') != list(report.unlisted)
+            or found.get('differences') != [*report.differences(), *report.named][:SHOWN]):
+        problems.append('The saved actual values name other differences than the receipt.')
+    status, detail, errors = outcome_of(folder)
+    if (found.get('outcome'), found.get('detail'), found.get('household_errors')) != (status, detail, errors):
+        problems.append(f'The saved run files say {status} {detail}'.rstrip()
+                        + f' with {len(errors)} household errors, not what the receipt says.')
+    return problems
+
+
 def table(found: Mapping[str, Any]) -> str:
     """The receipt as the lines for the pull request."""
     values = found['values']
@@ -360,7 +404,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     options = parser.parse_args(argv)
     if options.verify is not None:
         found = json.loads(options.verify.read_text(encoding='utf-8'))
-        problems = verify(found)
+        problems = [*verify(found), *check_evidence(options.verify.parent, found)]
         print(table(found), end='')
         for problem in problems:
             print(problem)
@@ -376,7 +420,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.exit(1, f'{error}\n')
     (options.out / 'receipt.json').write_text(json.dumps(found, indent=2) + '\n', encoding='utf-8')
     print(table(found), end='')
-    problems = verify(found)
+    problems = [*verify(found), *check_evidence(options.out, found)]
     for problem in problems:
         print(problem)
     return 1 if problems else 0

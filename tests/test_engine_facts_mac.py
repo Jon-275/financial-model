@@ -12,7 +12,10 @@ Excel is not started here: the route runs there only when a person runs
    missing (``Synthetic``, on a stand-in host that writes the expected values).
 4. ``--verify`` refuses a receipt from another host, of another commit, with a value
    differing, a count short, a module changed since, or a household that stopped with an
-   error, and names each (``Synthetic``).
+   error, and names each (``Synthetic``). It also recomputes the receipt from the files
+   saved beside it, and refuses an edited saved value, edited counts or outcome, and a
+   saved workbook or fixture that is not the one named (``Evidence``). The host's name is
+   the run's own statement: no saved file shows it.
 5. The Excel host opens the exact file, runs the facts mode on the folder and always
    closes the workbook; a change of Excel process is refused (``ExcelSteps``).
 6. The whole route runs in headless LibreOffice from the packaged workbook's own module
@@ -203,12 +206,80 @@ class Synthetic(TestCase):
 
     def test_the_command_exits_by_the_receipt(self) -> None:
         with TemporaryDirectory() as scratch, patch.object(mac, 'current_fixture_digest', exported):
+            out = Path(scratch) / 'run'
+            copytree(Run.out, out)
             for label, change, code in (('exact', {}, 0), ('short', {'households': 61}, 1)):
-                path = Path(scratch) / f'{label}.json'
+                path = out / f'{label}.json'
                 path.write_text(json.dumps({**self.stand_in(), **change}), encoding='utf-8')
                 with redirect_stdout(StringIO()) as said:
                     self.assertEqual(mac.main(['--verify', str(path)]), code, label)
                 self.assertIn('62 households' if code == 0 else '61 households', said.getvalue())
+
+
+class Evidence(TestCase):
+    """``--verify`` recomputes the receipt from the files the run saved beside it."""
+
+    def verify_copy(self, change: Any = None, receipt: dict[str, Any] | None = None) -> tuple[int, str]:
+        """Copy the stand-in run, let ``change`` edit the copy, write the receipt into it and run ``--verify``."""
+        with TemporaryDirectory() as scratch, patch.object(mac, 'current_fixture_digest', exported):
+            out = Path(scratch) / 'run'
+            copytree(Run.out, out)
+            if change is not None:
+                change(out)
+            path = out / 'receipt.json'
+            path.write_text(json.dumps(Run.found if receipt is None else receipt), encoding='utf-8')
+            with redirect_stdout(StringIO()) as said:
+                code = mac.main(['--verify', str(path)])
+        return code, said.getvalue()
+
+    def test_the_saved_run_gives_its_receipt_again(self) -> None:
+        self.assertEqual(mac.check_evidence(Run.out, Run.found), [])
+        self.assertEqual(self.verify_copy()[0], 0)
+
+    def test_an_edited_saved_value_is_refused(self) -> None:
+        def flip(out: Path) -> None:
+            actual = out / mac.FIXTURE / 'texas-example' / 'actual_facts.txt'
+            lines = actual.read_text(encoding='ascii').splitlines()
+            place = next(k for k, line in enumerate(lines) if line.split()[4:5] == ['0'] and line.split()[5] != '0')
+            fields = lines[place].split()
+            lines[place] = ' '.join([*fields[:4], '1', *fields[5:]])
+            actual.write_text('\n'.join(lines) + '\n', encoding='ascii')
+
+        code, said = self.verify_copy(flip)
+        self.assertEqual(code, 1)
+        self.assertIn(f'The saved actual values give other counts than the receipt: {mac.VALUES} compared, '
+                      '1 differing, 0 missing, 0 extra, 0 repeated.', said)
+        self.assertIn('The saved actual values name other differences than the receipt.', said)
+
+    def test_edited_counts_or_outcome_in_the_receipt_are_refused(self) -> None:
+        def failed(out: Path) -> None:
+            (out / mac.FIXTURE / 'done.txt').write_text('failed\n', encoding='ascii')
+
+        code, said = self.verify_copy(failed)
+        self.assertEqual(code, 1)
+        self.assertIn('The saved run files say failed with 0 household errors, not what the receipt says.', said)
+        values = {**Run.found['values'], 'compared': mac.VALUES - 1, 'missing': 1}
+        code, said = self.verify_copy(receipt={**Run.found, 'values': values})
+        self.assertEqual(code, 1)
+        self.assertIn('The saved actual values give other counts than the receipt', said)
+
+    def test_a_missing_or_other_saved_workbook_or_fixture_is_refused(self) -> None:
+        def other_workbook(out: Path) -> None:
+            (out / mac.WORKBOOK).write_bytes((out / mac.WORKBOOK).read_bytes() + b'\0')
+
+        def edited_input(out: Path) -> None:
+            inputs = out / mac.FIXTURE / 'texas-example' / 'inputs.txt'
+            inputs.write_bytes(inputs.read_bytes() + b'\n')
+
+        code, said = self.verify_copy(other_workbook)
+        self.assertEqual(code, 1)
+        self.assertIn('The saved workbook is not the one the receipt names.', said)
+        code, said = self.verify_copy(edited_input)
+        self.assertEqual(code, 1)
+        self.assertIn('The saved fixture is not the one the receipt names.', said)
+        code, said = self.verify_copy(lambda out: (out / mac.WORKBOOK).unlink())
+        self.assertEqual(code, 1)
+        self.assertIn(f'The evidence folder holds no {mac.WORKBOOK} beside the receipt.', said)
 
 
 class FakeExcel:
