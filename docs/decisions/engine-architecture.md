@@ -875,9 +875,12 @@ Measured against stage S1c and printed by
   cents and 32,165 displayed dollars flipping. 6,507 amounts are added (the three funding
   fields above). Two statuses and two first shortfall ages move, each later: audit-other-large
   (2027 becomes funded, first shortfall 36 to 37) and x-ca-single-high-conv (year 22 becomes
-  funded, 84 to 85). Plan tax falls in 33 households, stays the same in 16 and rises in 3:
-  audit-age-excess, x-tx-single-aca and x-fl-joint-sepp-spouse-owner. Each rise is named with
-  its cause in the S2 section. The three older-layout plans move no amount and sell with no yield.
+  funded, 84 to 85). Counting a move of half a cent or more, plan tax falls in 31 households,
+  stays the same in 18 and rises in 3: audit-age-excess, x-tx-single-aca and
+  x-fl-joint-sepp-spouse-owner. Each rise is named with its cause and each year it rose in the
+  S2 section. Two of the 18 move by less than half a cent (audit-claim-claim45 and
+  x-or-single-loss-late-open). Tax rises by half a cent or more in 434 years, each named with
+  its cause, and by less in 59: float dust, counted by plan with no cause. The three older-layout plans move no amount and sell with no yield.
 - The Example's 2,000 release endings: 1,836 move, the largest by 23,644.24 dollars (fixed:263).
   The failing trials do not change (fixed 154, 403, 734 and 849; flexible 403). The outcomes
   digest moves. The 33 stress codes: 19 endings move, the largest by 2,879.31 (2207), with no

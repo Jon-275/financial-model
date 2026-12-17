@@ -16,16 +16,23 @@ Words used:
   above zero while the account pays interest or dividends (the ledger's taxable account
   interest or qualified dividends of the engine without the fix, which hold the income of a
   year with no sale). ``None`` when there is none.
-- contrary year: a year whose tax (the ledger's current-year tax) is higher with the fix, or
-  a first shortfall that comes at an earlier age. The fix lowers taxed income in the year of a sale,
-  so each contrary year is named with what can be said of its cause.
+- half a cent (``HALF_CENT``): the smallest change of a dollar amount that is counted as a
+  change. A smaller one is float dust: it cannot be told apart in a displayed cent, so it is
+  counted and named apart, and no cause is given for it.
+- contrary year: a year whose tax (the ledger's current-year tax) is higher with the fix by
+  half a cent or more, or a first shortfall that comes at an earlier age. The fix lowers taxed
+  income in the year of a sale, so each contrary year is named with what can be said of its
+  cause. A year whose tax rose by less than half a cent is named among the sub-cent rises.
+- plan tax direction: the plan's total nominal tax is lower or higher when it moved by half a
+  cent or more, and the same otherwise; a plan whose total moved by less is named as dust.
 - cause: the amounts of the year that rose with the fix and are taxed (traditional draw, Roth
   conversion, brokerage interest and dividends, realized gain, taxable Social Security) and a
   premium credit that fell, each named; and whether the year opens from the same state. A
   year where none of these moved that way is 'not identified', even when its opening state
   differs: a different opening state alone explains nothing.
-- last year of an account: the last year that opens with a balance in it, for the brokerage
-  and the traditional account; it tells a larger account from one kept longer.
+- last year of an account: the last year that opens with a balance of half a cent or more in
+  it, for the brokerage and the traditional account; it tells a larger account from one kept
+  longer. A smaller balance is float dust left by a sale that emptied the account.
 """
 
 from __future__ import annotations
@@ -39,6 +46,8 @@ from ledger_fields import Field
 from risk_engine import ledger as fields
 
 Entry = Mapping[str, Any]
+# The smallest change of a dollar amount, or balance, that counts: anything smaller is float dust.
+HALF_CENT = 0.005
 
 def audited(field: Field) -> str:
     """Return the name a ledger field has in ``year_fields``."""
@@ -94,11 +103,18 @@ class Movement:
     last_brokerage_year: tuple[int | None, int | None] = (None, None)
     last_traditional_year: tuple[int | None, int | None] = (None, None)
     tax_changes: tuple[float, ...] = ()
+    tax_rises_below_half_a_cent: tuple[int, ...] = ()
 
     @property
     def tax_direction(self) -> str:
-        """Say whether the plan's total nominal tax is lower, higher or the same with the fix."""
-        return _direction(self.tax_before, self.tax_after, ('lower', 'higher', 'same'))
+        """Say whether the plan's total nominal tax is lower, higher or the same with the fix, to half a cent."""
+        change = self.tax_after - self.tax_before
+        return 'lower' if change <= -HALF_CENT else 'higher' if change >= HALF_CENT else 'same'
+
+    @property
+    def tax_dust(self) -> bool:
+        """Say whether the plan's total nominal tax moved, but by less than half a cent."""
+        return self.tax_direction == 'same' and self.tax_after != self.tax_before
 
     @property
     def shortfall_direction(self) -> str:
@@ -130,7 +146,9 @@ class Report:
             'moved_before_first_sale': sum(len(item.moved_before_first_sale) for item in self.households),
             'tax': dict(sorted(Counter(item.tax_direction for item in self.households).items())),
             'shortfall_age': dict(sorted(Counter(item.shortfall_direction for item in self.households).items())),
+            'tax_same_by_less_than_half_a_cent': sorted(item.household for item in self.households if item.tax_dust),
             'contrary_tax_years': sum(1 for item in self.households for found in item.contrary if found.kind == 'tax'),
+            'tax_rises_below_half_a_cent': sum(len(item.tax_rises_below_half_a_cent) for item in self.households),
             'contrary_tax_years_by_cause': dict(sorted(Counter(
                 found.cause for item in self.households for found in item.contrary if found.kind == 'tax').items())),
             'households_with_a_contrary_year': sorted(item.household for item in self.households if item.contrary),
@@ -197,10 +215,10 @@ def _cause(before: Mapping[str, Any], after: Mapping[str, Any]) -> str:
 
 
 def last_year(entry: Entry, name: str) -> int | None:
-    """Return the last plan year that opens with a balance in the account ``name``, or ``None``."""
+    """Return the last plan year that opens with half a cent or more in the account ``name``, or ``None``."""
     found = None
     for position, row in enumerate(entry['ledger']['years']):
-        if amount(year_fields(entry, position).get(name)) > 0:
+        if amount(year_fields(entry, position).get(name)) >= HALF_CENT:
             found = row['year']
     return found
 
@@ -218,6 +236,7 @@ def movement(household: str, before: Entry, after: Entry) -> Movement:
     contrary: list[Contrary] = []
     unchanged, first_moved, tax_before, tax_after = 0, None, 0.0, 0.0
     changes: list[float] = []
+    dust: list[int] = []
     for position in range(count):
         old, new = year_fields(before, position), year_fields(after, position)
         year = before['ledger']['years'][position]['year']
@@ -235,8 +254,10 @@ def movement(household: str, before: Entry, after: Entry) -> Movement:
         tax_before += old_tax
         tax_after += new_tax
         changes.append(new_tax - old_tax)
-        if new_tax > old_tax:
+        if new_tax - old_tax >= HALF_CENT:
             contrary.append(Contrary(year, 'tax', old_tax, new_tax, _cause(old, new)))
+        elif new_tax > old_tax:
+            dust.append(year)
     ages = before['ledger']['first_failure_age'], after['ledger']['first_failure_age']
     if ages[1] is not None and (ages[0] is None or ages[1] < ages[0]):
         position = next(index for index, row in enumerate(after['ledger']['years']) if row['age'] == ages[1])
@@ -248,7 +269,7 @@ def movement(household: str, before: Entry, after: Entry) -> Movement:
         tuple(early), dict(sorted(moved.items())), tuple(sorted(added)), tuple(sorted(removed)),
         tax_before, tax_after, ages[0], ages[1], tuple(contrary),
         (last_year(before, OPENING[0]), last_year(after, OPENING[0])),
-        (last_year(before, OPENING[1]), last_year(after, OPENING[1])), tuple(changes))
+        (last_year(before, OPENING[1]), last_year(after, OPENING[1])), tuple(changes), tuple(dust))
 
 
 def compare(before: Mapping[str, Entry], after: Mapping[str, Entry], households: Sequence[str] | None = None) -> Report:

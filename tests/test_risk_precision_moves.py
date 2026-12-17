@@ -45,7 +45,7 @@ from risk_engine import facts, market, native_annual
 from test_python_baseline import differences
 
 # Pinned so that any change to a counted move shows in review.
-SUMMARY_SHA256 = 'fba7fa805d8a5645cd4d4961234fde55985ededc561ce6a736bdbb74c79aa684'
+SUMMARY_SHA256 = '892af612eb61e5d0fd8c8732bc032a8eaac79f86d0a7f257d95dcf0a984ec365'
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 # The scans of tools/ below must read at least this many files: there are 44 risk engine modules alone.
 SCANNED_AT_LEAST = 44
@@ -185,12 +185,16 @@ class FileTests(TestCase):
         older = section['older_plans']
         self.assertEqual((older['moved'], older['plans_with_a_yielding_sale'], older['places_added']), (0, 0, 78))
         tax = households['plan_tax']
-        self.assertEqual(tax['counts'], {'lower': 33, 'same': 16, 'higher': 3})
+        # Totals and years are counted as moved at half a cent or more; smaller moves are float dust, named apart.
+        self.assertEqual(tax['counts'], {'lower': 31, 'same': 18, 'higher': 3})
+        self.assertEqual(tax['same_by_less_than_half_a_cent'], ['audit-claim-claim45', 'x-or-single-loss-late-open'])
+        self.assertEqual((tax['contrary_tax_years'], tax['tax_rises_below_half_a_cent']['count']), (434, 59))
+        self.assertEqual(tax['higher_explained']['x-tx-single-aca']['contrary_years'], {'2053': '+648.94'})
         self.assertEqual(set(tax['higher']), set(moves.CAUSES))
         self.assertEqual({name: (item['tax_lower_in_years'], item['tax_higher_in_years'], item['last_brokerage_year'],
                                  item['last_traditional_year'], item['cause']) for name, item in tax['higher_explained'].items()},
                          {'audit-age-excess': ('-37.14', '37.58', [2086, 2086], [2086, 2086], moves.CAUSES['audit-age-excess']),
-                          'x-tx-single-aca': ('-291.19', '648.94', [2065, 2064], [2053, 2054], moves.CAUSES['x-tx-single-aca']),
+                          'x-tx-single-aca': ('-291.19', '648.94', [2030, 2030], [2053, 2054], moves.CAUSES['x-tx-single-aca']),
                           'x-fl-joint-sepp-spouse-owner': ('-935.23', '3864.08', [2081, 2081], [2081, 2081],
                                                            moves.CAUSES['x-fl-joint-sepp-spouse-owner'])})
         self.assertEqual(tax['shortfall_age'], {'later': 2, 'none': 33, 'same': 17})

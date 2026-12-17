@@ -74,8 +74,10 @@ and refuses the stage (``RuleCounts.defects``):
 
 The 2,000 endings and the 33 stress codes hold outcomes only, so for them the rule is checked
 on the audited years of each path run at both stages (``sale_prefix``). Each base plan's
-total nominal tax is named lower, same or higher (``brokerage_movement``), and each household
-whose tax rose carries its explained cause in ``CAUSES``, held by a test.
+total nominal tax is named lower, same or higher, counting a move of half a cent or more
+(``brokerage_movement``); a plan whose total moved by less, and each year whose tax rose by
+less, is float dust, counted and named apart with no cause. Each household whose tax rose
+carries its explained cause in ``CAUSES``, held by a test.
 
 Write a stage once, from the engine in this checkout, with no LibreOffice:
 
@@ -153,9 +155,11 @@ CAUSES = {
                          'larger accounts, not longer ones'),
     'x-fl-joint-sepp-spouse-owner': ('larger traditional draws and more brokerage income in the years whose tax rose; '
                                      'both accounts end in 2081 at both stages: larger accounts, not longer ones'),
-    'x-tx-single-aca': ('the traditional account lasts a year longer (2053 to 2054) and the brokerage account ends a '
-                        'year earlier (2065 to 2064); the premium credit rose in early years, and the later years draw '
-                        'more from the traditional account and are taxed more'),
+    'x-tx-single-aca': ('lower brokerage income in 2027 to 2030 raised the premium credit (by 300.06 to 317.05 a year) '
+                        'and cut the 2030 traditional draw by 1,633.71, so the traditional account opens 2031 1,729.64 '
+                        'larger; in 2053, the year it ran out, it is drawn 2,923.13 more and tax rises 648.94, the only '
+                        'year tax rises by half a cent or more; the account then lasts to 2054 (2053 to 2054); the '
+                        'brokerage account ends in 2030 at both stages'),
 }
 Parts = dict[str, Any]
 Shifts = dict[str, int]
@@ -551,9 +555,12 @@ def counted(stage: str, population: str) -> tuple[Counts, dict[str, Shifts]]:
 def plan_tax(stage: str, population: str) -> dict[str, Any]:
     """Name each plan's total nominal tax lower, the same or higher at a rule stage, and explain each that rose.
 
-    For each plan whose tax rose: the sum of its years' tax changes that fell and that rose, the
-    last year of its brokerage and traditional accounts at both stages (a larger account
-    against one kept longer), its contrary years by cause, and its explained cause.
+    A total or a year's tax counts as moved when it moved by half a cent or more
+    (``brokerage_movement.HALF_CENT``). Plans whose total moved by less are named as dust, and
+    years whose tax rose by less are counted by plan, with no cause. For each plan whose tax
+    rose: the sum of its years' tax changes that fell and that rose, the last year of its
+    brokerage and traditional accounts at both stages (a larger account against one kept
+    longer), its contrary years by year and by cause, and its explained cause.
     """
     report = brokerage_movement.compare(
         {name: at_stage(population, name, previous(stage)) for name in names(population)},
@@ -569,11 +576,18 @@ def plan_tax(stage: str, population: str) -> dict[str, Any]:
                 'tax_lower_in_years': f'{down:.2f}', 'tax_higher_in_years': f'{up:.2f}',
                 'last_brokerage_year': list(item.last_brokerage_year),
                 'last_traditional_year': list(item.last_traditional_year),
+                'contrary_years': {str(year.year): f'{year.after - year.before:+.2f}' for year in item.contrary
+                                   if year.kind == 'tax'},
                 'contrary_years_by_cause': dict(sorted(Counter(year.cause for year in item.contrary).items())),
                 'cause': CAUSES.get(item.household, 'not explained')}
     totals = report.totals()
     return {**found, 'counts': {direction: len(found[direction]) for direction in ('lower', 'same', 'higher')},
+            'same_by_less_than_half_a_cent': totals['tax_same_by_less_than_half_a_cent'],
             'shortfall_age': totals['shortfall_age'], 'contrary_tax_years': totals['contrary_tax_years'],
+            'tax_rises_below_half_a_cent': {
+                'count': totals['tax_rises_below_half_a_cent'],
+                'by_plan': {item.household: len(item.tax_rises_below_half_a_cent) for item in report.households
+                            if item.tax_rises_below_half_a_cent}},
             'higher_explained': higher}
 
 
@@ -1202,11 +1216,16 @@ def rule_line(stage: str, population: str, counts: Mapping[str, Any]) -> str:
         parts.append(f'outcome digest before {counts["outcomes_before_sha256"]}, after {counts["outcomes_after_sha256"]}')
     tax = counts.get('plan_tax')
     if tax:
-        parts.append(f'plan tax lower {tax["counts"]["lower"]}, same {tax["counts"]["same"]}, higher {tax["counts"]["higher"]}; '
-                     f'shortfall ages {tax["shortfall_age"]}')
+        dust = tax['tax_rises_below_half_a_cent']
+        parts.append(f'plan tax lower {tax["counts"]["lower"]}, same {tax["counts"]["same"]}, higher {tax["counts"]["higher"]}, '
+                     f'each moved by half a cent or more; same but moved by less than half a cent: '
+                     f'{", ".join(tax["same_by_less_than_half_a_cent"]) or "none"}; shortfall ages {tax["shortfall_age"]}')
+        parts.append(f'years whose tax rose by half a cent or more {tax["contrary_tax_years"]}; by less than half a cent '
+                     f'{dust["count"]}, by plan {dust["by_plan"]}, no cause given')
         parts += [f'tax higher in {name}: years lower {item["tax_lower_in_years"]}, higher {item["tax_higher_in_years"]}, '
                   f'last brokerage year {item["last_brokerage_year"]}, last traditional year '
-                  f'{item["last_traditional_year"]}: {item["cause"]}' for name, item in tax['higher_explained'].items()]
+                  f'{item["last_traditional_year"]}, tax rose in {item["contrary_years"]}: {item["cause"]}'
+                  for name, item in tax['higher_explained'].items()]
     return '\n  '.join(parts)
 
 
