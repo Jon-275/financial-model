@@ -16,13 +16,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from math import ceil, floor
+from decimal import ROUND_HALF_UP, Decimal
+from fractions import Fraction
+from math import ceil, floor, isfinite
 
 from state_policy import CALIFORNIA_POLICY_V1, KANSAS_SHARED_POLICY, MISSOURI_POLICY, OREGON_SHARED_POLICY
 
+from . import kansas_shared_quote, schedule
 from . import oregon_shared_quote as oregon
-from . import schedule
 from .kansas_tax import KANSAS_JOINT_AMOUNTS, KANSAS_LOWER_RATE, KANSAS_SINGLE_AMOUNTS, KANSAS_UPPER_RATE
+from .missouri_bracket_forecast import MISSOURI_PLAN_CHART
 from .missouri_shared_quote import _BASES, _BOUNDS, _RATES
 from .missouri_tax import (
     _FEDERAL_DEDUCTION_BOUNDS, _FEDERAL_DEDUCTION_RATES, _PRIVATE_PENSION_CAP, _PRIVATE_PENSION_COMBINED_LIMIT,
@@ -36,6 +39,10 @@ from .state_quote import CaliforniaQuote, KansasQuote, NoStateIncomeTax
 from .tax import KansasTaxInputs, TaxInputs, YearTax
 from .tax_charts import _Brackets
 
+# Each shared quote's area and its schedule's first year, as the plain quotes refuse earlier years.
+_FIRST_YEARS = {KANSAS_SHARED_POLICY: ('Kansas', kansas_shared_quote.FIRST_YEAR),
+                OREGON_SHARED_POLICY: ('Oregon', oregon.FIRST_YEAR),
+                MISSOURI_POLICY: ('Missouri', MISSOURI_PLAN_CHART.year)}
 SHARE = 'mo_owner_share'   # the primary owner's Missouri AGI over the household's; not a quote measure
 
 # name, area, measure, kind, owner of the knot value, lines of the existing engine
@@ -89,12 +96,15 @@ EXCEPTIONS: tuple[tuple[str, str], ...] = (
      'Expressed. The steps are evenly spaced, so period is set, but the step height changes where the '
      'adult credit is used up: it is not one arithmetic progression.'),
     ('Missouri owner share at an exact tie',
-     'Expressed. The engine rounds the share from the decimal text of the owner amounts; the schedule '
-     'compares the binary ratio with (2n + 1) / 200. The two can differ only within one unit in the last '
-     'place of a knot.'),
+     'Expressed. The plain class rounds the share from the decimal text of the owner amounts; the schedule '
+     'rounds 100 x owner / total on the cent amounts exactly, so a true half-percent tie takes the higher '
+     'percent (owner_percent). At a tie the two can choose percents one apart, which moves one whole '
+     'percent of taxable income between the owners\' charts: dollars, not one unit in the last place.'),
     ('Missouri chart floors in scaled years',
      'Expressed. The engine compares taxable income / scale with whole-dollar floors; the schedule compares '
-     'taxable income with floor x scale. The two can differ only within one unit in the last place of a knot.'),
+     'taxable income with floor x scale. Within one unit in the last place of a floor the two can choose '
+     'different bands, and the tax then differs by up to 0.73 x the year\'s scale, because the bases are '
+     'rounded dollars.'),
 )
 
 
@@ -142,11 +152,63 @@ class _Ops:
         """Return a schedule's value on a measure."""
         return schedule.lookup(self.tr, sch, x) if self.tr is not None else _const(sch.value_at(x[0]))
 
-    def ratio_lookup(self, sch: Schedule, num: Local, den: Local) -> Local:
-        """Return a schedule's value on ``num / den``; a zero denominator reads the schedule at zero."""
+    def share_lookup(self, sch: Schedule, num: Local, den: Local) -> Local:
+        """Return the owner share schedule on ``num / den``.
+
+        At one point the whole percent is ``owner_percent`` on the cent amounts, so a true
+        half-percent tie takes the higher percent. With a trace the piece is chosen just past
+        the position, where no tie remains; a zero denominator reads the schedule at zero.
+        """
         if self.tr is not None and den != (0.0, 0.0, 0.0):
             return schedule.ratio_lookup(self.tr, sch, num, den)
-        return _const(sch.value_at(num[0] / den[0] if den[0] else 0.0))
+        if self.tr is not None:
+            return _const(sch.value_at(0.0))
+        return _const(float(owner_percent(num[0], den[0])))
+
+
+def _cents(amount: float) -> int:
+    """Return an amount in whole cents, an exact half cent rounded up."""
+    return int(Decimal(amount).quantize(Decimal('0.01'), ROUND_HALF_UP).scaleb(2))
+
+
+def owner_percent(owner: float, total: float) -> int:
+    """Return the primary owner's whole percent of a joint Missouri return (missouri_tax.py:96-104).
+
+    The share is ``100 x owner / total`` on the cent amounts, rounded half up exactly, so a
+    true half-percent tie always takes the higher percent; it is held to 0 through 100, and
+    a total of zero cents gives 0.
+    """
+    total_cents = _cents(total)
+    if total_cents == 0:
+        return 0
+    percent = floor(Fraction(100 * _cents(owner), total_cents) + Fraction(1, 2))
+    return min(100, max(0, percent))
+
+
+def refuse_request(tax: YearTax, income: TaxInputs, measures: Mapping[str, float]) -> None:
+    """Refuse a request the plain state classes refuse, before any schedule is read.
+
+    Every measure must be finite and the draw, conversion and taxable Social Security not
+    negative; Kansas facts go to the Kansas candidate and nowhere else (``KansasTaxInputs``
+    checks the facts themselves); a shared quote must be in or after its schedule's first year.
+    """
+    state = tax.state
+    if isinstance(state, NoStateIncomeTax):
+        return
+    if not all(isfinite(value) for value in measures.values()):
+        raise ValueError('The state tax needs finite measures.')
+    if min(measures.get(name, 0.0) for name in ('traditional_draw', 'conversion', 'taxable_ss')) < 0:
+        raise ValueError('The state tax needs non-negative distributions and taxable Social Security.')
+    if isinstance(income, KansasTaxInputs) != isinstance(state, KansasQuote):
+        if isinstance(income, KansasTaxInputs):
+            raise ValueError('Kansas income facts require the Kansas candidate policy.')
+        raise ValueError('The Kansas policy requires explicit Kansas income facts.')
+    if isinstance(state, SharedStateQuote):
+        first = _FIRST_YEARS[state.policy]
+        if state.year < first[1]:
+            raise ValueError(f'The shared {first[0]} quote starts in {first[1]}.')
+        if not (isfinite(state.tax_index) and isfinite(state.inflation)):
+            raise ValueError(f'{first[0]} facts must be finite.')
 
 
 def _need(measures: Mapping[str, Local], name: str) -> Local:
@@ -367,7 +429,7 @@ def _missouri(ops: _Ops, state: SharedStateQuote, income: TaxInputs, measures: M
                        ops.sub(ops.sub(agi, subtractions), _const(state.federal_deduction)))
     if not state.joint:
         return ops.lookup(primary_chart, taxable)
-    percent = ops.ratio_lookup(share, owners[0], agi)
+    percent = ops.share_lookup(share, owners[0], agi)
     first_taxable = ops.scale(0.01, ops.mul(percent, taxable))
     return ops.add(ops.lookup(primary_chart, first_taxable),
                    ops.lookup(spouse_chart, ops.sub(taxable, first_taxable)))
@@ -391,8 +453,10 @@ def state_value(tax: YearTax, income: TaxInputs, measures: Mapping[str, float]) 
     """Return the state income tax at one point, read from the schedules alone.
 
     ``measures`` holds plain amounts under the names ``state_local`` reads. This is the value
-    the schedule data stands for; it uses no primitive and notes no rule change.
+    the schedule data stands for; it uses no primitive and notes no rule change. A request
+    the plain state classes refuse raises ``ValueError`` (``refuse_request``).
     """
+    refuse_request(tax, income, measures)
     return _state(_Ops(None), tax, income, {name: _const(value) for name, value in measures.items()})[0]
 
 
@@ -401,8 +465,12 @@ def state_local(tr: Trace, facts: QuoteFacts, measures: Mapping[str, Local]) -> 
 
     ``measures`` holds the local values named in ``quote_local.MEASURES`` that the federal
     steps have filled. A state with no income tax returns zero and adds nothing to the trace.
-    A measure the state needs and does not find raises ``NeedsReview``.
+    A measure the state needs and does not find raises ``NeedsReview``; a measure that is not
+    finite raises ``ValueError``. The sign checks of ``refuse_request`` are left to the point
+    price: a local measure can sit a rounding below zero where the plain one is floored.
     """
     if facts.missouri_quote is not None:
         raise NeedsReview('The Missouri at-par quote is priced outside the schedules.')
+    if not all(isfinite(part) for value in measures.values() for part in value):
+        raise ValueError('The state tax needs finite measures.')
     return _state(_Ops(tr), facts.tax, facts.income, measures)

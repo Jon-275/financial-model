@@ -13,6 +13,10 @@ Invariants:
 - S4. California's steps are evenly spaced and carry ``period``.
 - S5. A state with no income tax is zero and adds nothing to a trace; what the schedules do
   not express raises ``NeedsReview``.
+- S6. The schedules refuse every request the state classes refuse (non-finite measures,
+  negative distributions, misplaced Kansas facts, years before a schedule starts), and the
+  rules no recorded household reaches are priced against the state classes at constructed
+  points. A Missouri owner share at an exact half-percent tie takes the higher percent.
 
 The tests in ``LocalValueTests`` need the schedule primitives, which unit P-3a builds on
 another branch. They are skipped, with that reason, until the primitives exist.
@@ -40,9 +44,10 @@ from risk_engine.kansas_tax import resolve_kansas_year
 from risk_engine.missouri_editable_tax import MissouriAtParQuote
 from risk_engine.quote import QuoteFacts
 from risk_engine.schedule import JUMP, Local, NeedsReview, Schedule, Trace
-from risk_engine.state_quote import CaliforniaQuote, KansasFacts, KansasQuote, StateQuoteRequest
+from risk_engine.shared_state_quote import SharedStateQuote
+from risk_engine.state_quote import CaliforniaQuote, KansasFacts, KansasQuote, SharedHousehold, StateQuoteRequest
 from risk_engine.state_schedules import (
-    EXCEPTIONS, RULE_SOURCES, SHARE, STATE_RULES, state_local, state_value, year_schedules,
+    EXCEPTIONS, RULE_SOURCES, SHARE, STATE_RULES, owner_percent, state_local, state_value, year_schedules,
 )
 from risk_engine.tax import KansasTaxInputs, TaxInputs, YearTax
 from state_policy import CALIFORNIA_POLICY_V1
@@ -97,19 +102,25 @@ def first_year(household: str) -> Year:
 
 
 def engine(tax: YearTax, income: TaxInputs, measures: Mapping[str, float]) -> float:
-    """Return the existing state income tax for plain measures, through the state quote itself."""
+    """Return the existing state income tax for plain measures, through the state quote itself.
+
+    A ``retained_share`` measure scales the brokerage income lines as the engine's request
+    does (``quote.pooled_sale``); without one nothing is sold.
+    """
     m = {**ZERO, **measures}
+    share = m.get('retained_share', 1.0)
+    interest, dividends = income.investment_interest * share, income.qualified_dividends * share
     kansas = KansasFacts(
-        income.federal_taxable_kansas_exempt_retirement, income.federal_taxable_us_obligation_interest,
+        income.federal_taxable_kansas_exempt_retirement, income.federal_taxable_us_obligation_interest * share,
         income.federal_exempt_non_kansas_municipal_interest, income.federal_excluded_kpers_contributions,
     ) if isinstance(income, KansasTaxInputs) else None
     return tax.state.price(StateQuoteRequest(
-        ordinary_before_ss=income.ordinary_income + m['traditional_draw'] + m['conversion'] + income.investment_interest,
-        hsa_contribution=income.hsa_contribution, qualified_dividends=income.qualified_dividends,
+        ordinary_before_ss=income.ordinary_income + m['traditional_draw'] + m['conversion'] + interest,
+        hsa_contribution=income.hsa_contribution, qualified_dividends=dividends,
         realized_gain=m['realized_gain'], loss_limit=tax.loss_limit, federal_agi=m['federal_agi'],
         federal_taxable_social_security=m['taxable_ss'], federal_income_tax=0.0, sdi=income.sdi,
         opening_state_loss=income.opening_ca_loss, traditional_draw=m['traditional_draw'], conversion=m['conversion'],
-        kansas=kansas, interest=income.investment_interest, federal_capital_income=m['federal_capital'],
+        kansas=kansas, interest=interest, federal_capital_income=m['federal_capital'],
         federal_tax_without_niit=max(0.0, m['eligible_federal_tax']), premium_credit=max(0.0, -m['eligible_federal_tax']),
         household=income.household), detail=False).income_tax
 
@@ -198,6 +209,126 @@ class ScheduleValueTests(TestCase):
             _, tax, income, cash = first_year(household)
             measures, expected = at_draw(tax, income, cash, allocation_facts(cash).capacity, False)
             self.assertEqual(engine(tax, income, measures), expected)
+
+
+def with_income(income: TaxInputs, interest: float = 2_500.0, dividends: float = 1_800.0) -> TaxInputs:
+    """Return the income with fictional brokerage interest and dividends, so a retained share has lines to scale."""
+    return replace(income, investment_interest=interest, qualified_dividends=dividends)
+
+
+def constructed_cases() -> dict[str, tuple[YearTax, TaxInputs, dict[str, float]]]:
+    """Return points no recorded household reaches, each named by the rule it exercises; figures fictional."""
+    cases: dict[str, tuple[YearTax, TaxInputs, dict[str, float]]] = {}
+    _, tax, income, _ = first_year('ca-single')
+    cases['California HSA add-back'] = (tax, replace(income, hsa_contribution=4_150.0),
+                                        {'federal_agi': 90_000.0, 'traditional_draw': 60_000.0})
+    for household in ('mo-single', 'mo-joint'):
+        _, tax, income, _ = first_year(household)
+        state = cast(SharedStateQuote, tax.state)
+        aged = replace(tax, state=replace(state, primary_age=63, spouse_age=60 if state.joint else state.spouse_age))
+        cases[f'{household} primary aged 63 with taxable Social Security'] = (
+            aged, income, {'federal_agi': 60_000.0, 'taxable_ss': 15_000.0, 'traditional_draw': 20_000.0})
+        cases[f'{household} federal deduction cap'] = (
+            tax, income, {'federal_agi': 40_000.0, 'traditional_draw': 30_000.0, 'eligible_federal_tax': 80_000.0})
+    _, tax, income, _ = first_year('mo-joint')
+    household = cast(SharedHousehold, income.household)
+    unequal = replace(household, wages=60_000.0, primary_wages=54_000.0, deferral=6_000.0, hsa_contribution=2_000.0)
+    cases['mo-joint unequal wages, low-bracket owner'] = (
+        tax, replace(income, household=unequal), {'federal_agi': 52_000.0})
+    cases['mo-joint owner AGI above the return'] = (
+        tax, income, {'federal_agi': 50_000.0, 'traditional_draw': 80_000.0})
+    for household in ('or-single', 'or-joint'):
+        _, tax, income, _ = first_year(household)
+        cases[f'{household} credit above federal tax'] = (
+            tax, income, {'federal_agi': 50_000.0, 'traditional_draw': 30_000.0, 'eligible_federal_tax': -3_000.0})
+    shared = [(name, *first_year(name)[1:3]) for name in ('ca-joint', 'ks-single', 'or-joint', 'mo-single', 'mo-joint')]
+    kansas_tax, kansas_income = california_variants()['Kansas candidate, joint, one aged 65']
+    for name, tax, income in [*shared, ('Kansas candidate with U.S. obligation interest', kansas_tax, kansas_income)]:
+        lines = income if isinstance(income, KansasTaxInputs) else with_income(income)
+        # Missouri joint: the spouse stays in the low bands, so moving the owner split moves the tax.
+        agi, draw = (53_100.0, 0.0) if name == 'mo-joint' else (70_000.0, 40_000.0)
+        for share in (0.0, 0.37, 1.0):
+            cases[f'{name} at retained share {share}'] = (tax, lines, {
+                'federal_agi': agi, 'traditional_draw': draw, 'realized_gain': 3_000.0,
+                'federal_capital': 3_000.0, 'eligible_federal_tax': 6_000.0, 'retained_share': share})
+    return cases
+
+
+class ConstructedOracleTests(TestCase):
+    """S1 on the rules no recorded household exercises, and the refusals the state classes make."""
+
+    def test_constructed_points_equal_the_state_class(self) -> None:
+        """California HSA, Missouri ages, wages, caps and owner AGI, Oregon's floor, and retained shares."""
+        cases = constructed_cases()
+        for label, (tax, income, measures) in cases.items():
+            with self.subTest(case=label):
+                point = {**ZERO, **measures}
+                expected = engine(tax, income, point)
+                tol = max(1e-9, 8 * math.ulp(max(abs(value) for value in point.values())))
+                self.assertAlmostEqual(state_value(tax, income, point), expected, delta=tol)
+        self.assertEqual(len(cases), 27)
+
+    def test_the_schedules_refuse_what_the_state_classes_refuse(self) -> None:
+        """Non-finite measures, negative distributions, misplaced Kansas facts and years before a schedule starts.
+
+        Kansas facts themselves are checked where ``KansasTaxInputs`` is built.
+        """
+        kansas_tax, kansas_income = california_variants()['Kansas candidate, joint, one aged 65']
+        quotes = [(name, *first_year(name)[1:3]) for name in ('ca-joint', 'ks-joint', 'or-joint', 'mo-single', 'mo-joint')]
+        quotes.append(('Kansas candidate', kansas_tax, kansas_income))
+        bad = {'NaN federal AGI': {'federal_agi': math.nan}, 'infinite draw': {'traditional_draw': math.inf},
+               'negative draw': {'traditional_draw': -5_000.0}, 'negative conversion': {'conversion': -1.0},
+               'NaN gain': {'realized_gain': math.nan}, 'infinite retained share': {'retained_share': math.inf},
+               'negative taxable Social Security': {'taxable_ss': -1.0}}
+        refused = 0
+        for name, tax, income in quotes:
+            for label, change in bad.items():
+                with self.subTest(case=f'{name} {label}'), self.assertRaises(ValueError):
+                    state_value(tax, income, {**ZERO, 'federal_agi': 100_000.0, **change})
+                refused += 1
+        self.assertEqual(refused, 42)
+        _, tax, income, cash = first_year('mo-joint')
+        with self.assertRaisesRegex(ValueError, 'finite measures'):
+            state_local(Trace(), quote_facts(tax, income, cash), {'federal_agi': (math.nan, 0.0, 0.0)})
+        ca_tax = quotes[0][1]
+        with self.assertRaisesRegex(ValueError, 'Kansas income facts'):
+            state_value(ca_tax, kansas_income, {**ZERO, 'federal_agi': 100_000.0})
+        for name, year, first in (('or-joint', 2025, 2026), ('ks-joint', 2025, 2026), ('mo-joint', 2026, 2027)):
+            _, tax, income, _ = first_year(name)
+            early = replace(tax, state=replace(cast(SharedStateQuote, tax.state), year=year))
+            point = {**ZERO, 'federal_agi': 90_000.0}
+            with self.subTest(case=f'{name} {year}'):
+                with self.assertRaisesRegex(ValueError, f'starts in {first}'):
+                    engine(early, income, point)
+                with self.assertRaisesRegex(ValueError, f'starts in {first}'):
+                    state_value(early, income, point)
+
+
+class MissouriShareTieTests(TestCase):
+    """The primary owner's whole percent rounds a true half-percent tie up, on cent amounts."""
+
+    def test_owner_percent_rounds_exact_ties_up(self) -> None:
+        """Both pinned ties, a tie at every half percent, and the ends."""
+        self.assertEqual(owner_percent(7_109.19, 43_086.0), 17)     # exactly 16.5 percent
+        self.assertEqual(owner_percent(79_237.34, 80_444.0), 99)    # exactly 98.5 percent
+        self.assertEqual(owner_percent(7_109.18, 43_086.0), 16)
+        for n in range(100):
+            self.assertEqual(owner_percent((2 * n + 1) * 2.0, 400.0), n + 1)
+        self.assertEqual((owner_percent(0.0, 0.0), owner_percent(-5.0, 100.0), owner_percent(150.0, 100.0)), (0, 0, 100))
+
+    def test_the_tax_at_a_tie_is_the_tax_one_cent_above_it(self) -> None:
+        """Missouri joint, draw-only owner: at an exact tie the primary owner takes the higher percent."""
+        _, tax, income, _ = first_year('mo-joint')
+        household = cast(SharedHousehold, income.household)
+        draw_only = replace(income, investment_interest=0.0, qualified_dividends=0.0, household=replace(
+            household, wages=0.0, primary_wages=0.0, deferral=0.0, hsa_contribution=0.0, other_income=0.0,
+            account_owner=1))
+        for primary, agi in ((7_109.19, 43_086.0), (79_237.34, 80_444.0)):
+            with self.subTest(primary=primary):
+                at, above, below = (state_value(tax, draw_only, {**ZERO, 'federal_agi': agi, 'traditional_draw': primary + step})
+                                    for step in (0.0, 0.01, -0.01))
+                self.assertEqual(at, above)
+                self.assertNotEqual(at, below)
 
 
 class RuleTableTests(TestCase):
