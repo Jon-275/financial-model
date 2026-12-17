@@ -22,11 +22,10 @@ Option Explicit
 '
 ' What is not ported: saved_rows (no fact), the portfolio returns of input_rows (rows 23
 ' and 24, which no fact reads), the end_age argument of plan_facts (the longevity stresses,
-' K-4) and scenario_inputs (the older-layout reader, which runs in Python). Python's
-' COVERAGE[...] also takes an index from -5 to -1; here an entered coverage outside 0 to 4
-' is refused, as the design rules. A plan whose selected life-expectancy divisor is blank is
-' refused, as in Python; an unselected divisor cell that is blank is not, where Python's
-' table lookup would refuse it.
+' K-4) and scenario_inputs (the older-layout reader, which runs in Python). An entered
+' coverage choice that is not a whole number from 0 to 4 is refused here and in Python. A
+' plan whose selected life-expectancy divisor is blank is refused, as in Python; an
+' unselected divisor cell that is blank is not, where Python's table lookup would refuse it.
 
 Private Const BASE_YEAR As Long = 2026
 Private Const FIRST_PUBLISHED_YEAR As Long = 2027
@@ -136,6 +135,25 @@ Private Function OneIf(ByVal truth As Boolean) As Double
     If truth Then OneIf = 1
 End Function
 
+' True for a finite number: not infinity and not NaN. Python: math.isfinite in facts._calendar.
+' The test is two comparisons with the largest finite double, which is built here from exact
+' steps; it makes no infinity, so Excel raises no overflow for it. A NaN fails both comparisons.
+Private Function IsFiniteNumber(ByVal x As Double) As Boolean
+    Dim k As Long
+    Dim largest As Double
+    Dim unit As Double
+    largest = 1
+    For k = 1 To 1023
+        largest = largest * 2
+    Next k
+    unit = 1
+    For k = 1 To 52
+        unit = unit / 2
+    Next k
+    largest = largest * (2 - unit)
+    IsFiniteNumber = (x >= -largest And x <= largest)
+End Function
+
 ' Port of facts.compound: start at 1 and multiply by the factor n times, left to right; n < 0 is refused.
 Public Function EngineFacts_Compound(ByVal factor As Double, ByVal n As Double) As Double
     Dim k As Long
@@ -217,6 +235,7 @@ Private Sub Calendar(ByVal onSamples As Boolean)
         Else
             rates(k) = baseRate
         End If
+        If Not IsFiniteNumber(rates(k)) Then Refuse "Each inflation rate must be finite and greater than -100%."
         If rates(k) <= -1 Then Refuse "Each inflation rate must be finite and greater than -100%."
         If rates(k) <> rates(1) Then constant = False
     Next k
@@ -452,7 +471,8 @@ Private Function Coverage(ByVal k As Long, ByVal detailed As Boolean, ByVal medi
     ElseIf medicare <> 0 Then
         Coverage = CODE_COVERAGE_MEDICARE
     Else
-        choice = EnginePlan_Whole(Entered(choiceRow))
+        choice = Entered(choiceRow)
+        If choice <> EnginePlan_Whole(choice) Then Refuse "An entered coverage choice must be a whole number from 0 to 4."
         If choice = 0 Then
             Coverage = CODE_COVERAGE_NONE
         ElseIf choice = 1 Then
@@ -464,7 +484,7 @@ Private Function Coverage(ByVal k As Long, ByVal detailed As Boolean, ByVal medi
         ElseIf choice = 4 Then
             Coverage = CODE_COVERAGE_MARKETPLACE
         Else
-            Refuse "An entered coverage choice must be 0 to 4."
+            Refuse "An entered coverage choice must be a whole number from 0 to 4."
         End If
     End If
 End Function

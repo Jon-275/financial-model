@@ -424,10 +424,15 @@ def _health(inputs: PlanInputs, row: _Row, care: float) -> Cells:
     spouse = int(joint and priced and entered(105) < 126 and row.spouse_age >= entered(105))
 
     def coverage(medicare: int, choice: int) -> str:
-        """Name a person's coverage for the year."""
+        """Name a person's coverage for the year; an entered choice that is not 0, 1, 2, 3 or 4 is refused."""
         if not detailed:
             return 'Legacy budget'
-        return 'Working budget' if row.working else 'Medicare' if medicare else COVERAGE[int(entered(choice))]
+        if row.working or medicare:
+            return 'Working budget' if row.working else 'Medicare'
+        entered_choice = entered(choice)
+        if entered_choice not in range(len(COVERAGE)):
+            raise ValueError('An entered coverage choice must be a whole number from 0 to 4.')
+        return COVERAGE[int(entered_choice)]
 
     def premium(medicare: int, parts: tuple[int, int], choice: int, quote: int) -> float:
         """Price one person's premium: the Medicare parts, or the entered quote unless uncovered."""

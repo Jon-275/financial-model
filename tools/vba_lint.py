@@ -43,7 +43,7 @@ ASSIGNING_WORDS = frozenset({'let', 'set', 'for'})
 # The words a harness module may use without declaring them. `undeclared_names` refuses every
 # other name that no module of the installed set declares.
 VBA_WORDS = frozenset({
-    'and', 'as', 'binary', 'boolean', 'byref', 'byval', 'call', 'case', 'close', 'const', 'dim', 'do', 'double',
+    'and', 'append', 'as', 'binary', 'boolean', 'byref', 'byval', 'call', 'case', 'close', 'const', 'dim', 'do', 'double',
     'each', 'else', 'elseif', 'end', 'enum', 'error', 'exit', 'explicit', 'false', 'for', 'function', 'get', 'gosub',
     'goto', 'if', 'in', 'input', 'integer', 'is', 'let', 'line', 'long', 'loop', 'mod', 'next', 'not', 'on', 'open',
     'option', 'optional', 'or', 'output', 'preserve', 'print', 'private', 'public', 'put', 'redim', 'reset', 'resume',
@@ -118,7 +118,8 @@ REVIEW_RULES = {
     '10': 'No constant expression that LibreOffice would fold, such as a constant divided by a literal. '
           'Listed: each / with a literal on one side.',
     '12': 'Never produce infinity: no division by a value that can be zero.',
-    '13': 'Sums are compensated as in Python; max and min return the first argument on a tie.',
+    '13': 'Sums are plain left-to-right adds from zero, as facts._total does in Python; max and min return the first '
+          'argument on a tie.',
     '14': 'A 32-bit word is a whole Double; Xor only on 16-bit halves; no intermediate reaches 2^53.',
     '16': 'In the kernel no number becomes text and no text becomes a number: CDbl takes a number, & joins texts '
           'only, and no text takes part in arithmetic. Listed: each CDbl and each & in the kernel.',

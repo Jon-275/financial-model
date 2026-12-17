@@ -25,8 +25,8 @@ What must hold, and the test that shows it:
    (``test_only_the_history_rule_tells_an_absent_row_from_a_blank_one``).
 8. Each federal policy value is read from ``TaxTables.for_year`` and none depends on the
    state policy (``test_each_policy_value_is_read_from_the_year_quote``).
-9. The lines of ``facts.py`` and ``plan_inputs.py`` the fixture does not run are named by
-   rule (``test_the_lines_the_fixture_does_not_run_are_named``).
+9. The lines and branches of ``facts.py`` and ``plan_inputs.py`` the fixture does not run
+   are named by rule (``test_the_lines_and_branches_the_fixture_does_not_run_are_named``).
 10. The constructed households change only what they name, and between them the fixture
     holds negative zero, subnormal and extreme values, and every value of the text code
     tables and coverage choices (``test_the_constructed_households_change_only_what_they_name``,
@@ -42,6 +42,7 @@ from __future__ import annotations
 import dis
 import math
 import os
+import re
 import sys
 import warnings
 from collections import Counter
@@ -374,6 +375,21 @@ class Registry(TestCase):
                          (11, 9, 1, 44, 54, 4))
         self.assertEqual(parity_fields.FACT_FIELDS, engine_fields.load().field_list())
 
+    def test_the_plan_loader_takes_the_blocks_in_the_generated_order(self) -> None:
+        source = (ROOT / 'tools' / 'vba' / 'engine' / 'EnginePlan.bas').read_text(encoding='ascii')
+        places = {name: int(place) for name, place in re.findall(r'Private Const BLOCK_(\w+) As Long = (\d+)', source)}
+        named = dict(re.findall(r'BlockAt\(BLOCK_(\w+), "(\w+)"\)', source))
+        self.assertEqual(places.pop('TOTAL'), len(fact_fields.BLOCKS))
+        self.assertEqual(sorted(named), sorted(places))
+        self.assertEqual([named[constant] for constant in sorted(places, key=places.__getitem__)],
+                         list(fact_fields.BLOCKS))
+
+    def test_every_test_this_module_names_exists(self) -> None:
+        cited = set(re.findall(r'``(test_\w+)``', __doc__ or ''))
+        held = {name for value in globals().values() if isinstance(value, type) for name in vars(value)}
+        self.assertEqual(len(cited), 10)
+        self.assertEqual(sorted(cited - held), [])
+
 
 class Export(TestCase):
     """The fixture set: what it holds, that it is sufficient, and that nothing in it is hidden."""
@@ -692,20 +708,61 @@ class Export(TestCase):
         choices = {row: {inputs.values.get(row) for inputs in Fixture.households.values()} for row in (102, 103)}
         self.assertEqual(choices, {102: {0, 1, 2, 3, 4}, 103: {0, 1, 2, 3, 4}})
 
+    def test_no_fact_of_the_extreme_household_can_overflow(self) -> None:
+        """Excel's VBA stops with error 6 where a Double overflows; Python and LibreOffice give infinity.
+
+        So no computation the fixture's extreme values reach may overflow. They reach these, and
+        each is bounded here from the facts themselves:
+
+        - the largest double (Inputs row 127) and its negative (row 122) are copied into the
+          opening facts with no arithmetic: the values hold their bits;
+        - 10^300 (working spending, row 36; the benefit, row 44; the one-time expense of 2031) is
+          multiplied by one index, a share of at least one half divides nothing, and at most one
+          amount of that size enters a sum: core spending, flexible spending, Social Security,
+          cash income and the one-time expense. The largest index is below 2, so each stays
+          below 10^301, far from 1.8 x 10^308;
+        - the smallest double (rows 46, 51, 112; the one-time expense of 2032) and negative zero
+          only become smaller: an underflow is not an error in VBA.
+        """
+        rows = Fixture.rows[fixture.SIGNED_ZERO]
+        entered = Fixture.households[fixture.SIGNED_ZERO].values
+        self.assertTrue(all(math.isfinite(value) for name in Fixture.rows for value in Fixture.rows[name].values()))
+        large: dict[str, float] = {}
+        for key, value in rows.items():
+            if abs(value) >= 1e299:
+                field = parity_fields.FACT_FIELDS[key[3] - 1]
+                large[field] = max(large.get(field, 0.0), abs(value))
+        copied = {'Opening!federal_loss': 127, 'Opening!irmaa_lookback_prior_year': 122}
+        self.assertEqual(sorted(large), sorted({*copied, 'Year!core_spending', 'Year!flexible_base',
+                                                'Year!social_security', 'Year!cash_income', 'Year!one_off'}))
+        for field, row in copied.items():
+            place = parity_fields.FACT_FIELDS.index(field) + 1
+            self.assertEqual({fixture.bits(value) for key, value in rows.items() if key[3] == place},
+                             {fixture.bits(float(entered[row]))})
+        self.assertEqual(sorted(abs(entered[row]) for row in (122, 127)), [fixture.LARGEST] * 2)
+        self.assertLess(max(value for field, value in large.items() if field not in copied), 1e301)
+        cpi = parity_fields.FACT_FIELDS.index('Year!cpi') + 1
+        self.assertLess(max(value for key, value in rows.items() if key[3] == cpi), 2)
+        self.assertGreaterEqual(entered[56], 0.5)
+        self.assertEqual({row: entered[row] for row in (36, 44)}, {36: 1e300, 44: 1e300})
+        others = [abs(value) for name, held in Fixture.rows.items() if name != fixture.SIGNED_ZERO
+                  for value in held.values()]
+        self.assertLess(max(others), 1e15)
+
     def test_the_lines_and_branches_the_fixture_does_not_run_are_named(self) -> None:
         tracer = Fixture.tracer
         total = Counter(file for file, _ in tracer.lines())
         missed = tracer.missed()
         self.assertEqual(missed, sorted((file, line) for lines in NOT_RUN.values() for file, line in lines))
         ran = {file: total[file] - sum(1 for one, _ in missed if one == file) for file in total}
-        self.assertEqual((dict(total), ran), ({'facts.py': 292, 'plan_inputs.py': 137}, {'facts.py': 284, 'plan_inputs.py': 119}))
+        self.assertEqual((dict(total), ran), ({'facts.py': 297, 'plan_inputs.py': 137}, {'facts.py': 288, 'plan_inputs.py': 119}))
         arms = tracer.arms()
         not_taken = tracer.missed_arms()
         self.assertEqual(not_taken, sorted(arm for arms_of in NOT_TAKEN.values() for arm in arms_of))
         by_file = {file: (sum(1 for key in arms if key[0] == file), sum(1 for key, ran in arms.items()
                                                                        if key[0] == file and not ran))
                    for file in ('facts.py', 'plan_inputs.py')}
-        self.assertEqual(by_file, {'facts.py': (336, 17), 'plan_inputs.py': (136, 45)})
+        self.assertEqual(by_file, {'facts.py': (340, 18), 'plan_inputs.py': (136, 45)})
         print(f'\ncoverage over the fixture set (sys.monitoring; coverage.py is not installed): lines facts.py '
               f'{ran["facts.py"]} of {total["facts.py"]}, plan_inputs.py {ran["plan_inputs.py"]} of '
               f'{total["plan_inputs.py"]}; branch arms facts.py {by_file["facts.py"][0] - by_file["facts.py"][1]} of '
@@ -721,8 +778,9 @@ NOT_RUN: dict[str, tuple[tuple[str, int], ...]] = {
     'compound refuses a negative count; no plan year comes before 2026': (('facts.py', 219),),
     'plan_facts refuses a price path of the wrong length or a rate at or below -100%': (
         ('facts.py', 345), ('facts.py', 347)),
+    'the coverage reader refuses a choice that is not 0 to 4: every entered choice is one': (('facts.py', 434),),
     'saved_rows, the v1.7.0 saved-cell view, is no fact and the fixture never calls it': (
-        ('facts.py', 509), ('facts.py', 510)),
+        ('facts.py', 514), ('facts.py', 515)),
     'the reader refuses an override on a sheet the workbook does not have': (('plan_inputs.py', 120),),
     'the reader refuses a dated Medicare return that is not valid': (('plan_inputs.py', 142), ('plan_inputs.py', 143)),
     'the reader refuses a workbook without the opening year and the dated returns': (('plan_inputs.py', 160),),
@@ -743,10 +801,11 @@ NOT_TAKEN: dict[str, tuple[tuple[str, int, int], ...]] = {
     'facts: a refusal (older layout, non-number, negative count, wrong path)': (
         ('facts.py', 176, 3), ('facts.py', 179, 3), ('facts.py', 195, 2), ('facts.py', 218, 1), ('facts.py', 344, 1),
         ('facts.py', 346, 2)),
-    'facts: saved_rows is never called': (('facts.py', 510, 2),),
+    'facts: every entered coverage choice is a whole number from 0 to 4': (('facts.py', 433, 1),),
+    'facts: saved_rows is never called': (('facts.py', 515, 2),),
     'facts: no end_age override; no empty price path, which only a plan with no years would have (the reader '
     'refuses one); every plan year has a step of 1 or more, so step > 0 never fails': (
-        ('facts.py', 338, 1), ('facts.py', 353, 1), ('facts.py', 555, 1)),
+        ('facts.py', 338, 1), ('facts.py', 353, 1), ('facts.py', 560, 1)),
     'plan_inputs: an override read through the cell lookup': (('plan_inputs.py', 102, 1),),
     'plan_inputs: a refusal of a sheet, a dated return, a workbook layout, a share or a rate, or a failed read': (
         ('plan_inputs.py', 119, 1), ('plan_inputs.py', 141, 1), ('plan_inputs.py', 142, 2), ('plan_inputs.py', 159, 3),
@@ -973,6 +1032,125 @@ class FactsInLibreOffice(TestCase):
         self.assertTrue(all('Year!cpi' in fields for fields in short.values()))
         print(f'\nfacts parity in LibreOffice: {len(MUTANTS) + 1} seeded VBA mutants each fail by field on '
               f'{len(MUTANT_HOUSEHOLDS)} households')
+
+
+    def test_vba_refuses_what_python_refuses_with_the_same_reason(self) -> None:
+        """A rate that is infinity, NaN or -100%, and a coverage choice that is not 0 to 4, are refused alike."""
+        scratch = TemporaryDirectory(prefix='engine-facts-refusals-')
+        self.addCleanup(scratch.cleanup)
+        folder = Path(scratch.name).resolve()
+        name = REFUSAL_HOUSEHOLD
+        copyfile(Fixture.folder / name / 'inputs.txt', folder / 'inputs.txt')
+        self.addCleanup(parity.install_profile, self.profile, parity.loader_sources())
+        parity.install_profile(self.profile, {**parity.loader_sources(), 'FactsRefusals': REFUSAL_MODULE})
+        outcome = parity.run_macro(self.profile, 'Standard.FactsRefusals.Refusals_Run',
+                                   {parity.FOLDER_VARIABLE: str(folder)}, done=folder / 'done.txt', limit=120.0,
+                                   started=folder / 'started.txt')
+        if outcome.status in ('timeout', 'missing'):
+            self.settled(outcome)
+        self.assertEqual((outcome.status, outcome.detail), ('done', ''))
+        found = (folder / 'results.txt').read_text(encoding='ascii').splitlines()
+        inputs = Fixture.households[name]
+        years = len(fixture.price_path(name, inputs))
+        python: list[str] = []
+        for label, rate in REFUSAL_RATES:
+            path = (*fixture.price_path(name, inputs)[:-1], rate)
+            python.append(f'{label}: {refusal(lambda: facts.plan_facts(inputs, path))}')
+        for label, choice in REFUSAL_CHOICES:
+            changed = fixture.changed_plan(inputs, name, {102: choice})
+            python.append(f'{label}: {refusal(lambda: facts.plan_facts(changed))}')
+        self.assertEqual(found, python)
+        self.assertEqual(sum(line.endswith(': none') for line in found), 2)
+        self.assertGreater(years, 1)
+
+
+# The household the refusals change: a couple on the detailed budget with Marketplace years before Medicare.
+REFUSAL_HOUSEHOLD = 'x-mo-joint-o2-conv-aca'
+# The last rate of the Samples path, by label: the top 32 bits of a double (low half zero), or a whole rate.
+REFUSAL_RATES: tuple[tuple[str, float], ...] = (
+    ('rate +inf', math.inf), ('rate -inf', -math.inf), ('rate nan', math.nan), ('rate -1', -1.0), ('rate 0', 0.0))
+REFUSAL_CHOICES: tuple[tuple[str, float], ...] = (
+    ('choice -1', -1.0), ('choice 2.5', 2.5), ('choice 5', 5.0), ('choice 2', 2.0))
+REFUSAL_MODULE = '''Option Explicit
+
+' A test module: it changes one input of a loaded household and records whether the facts refuse it.
+
+' The double with these top 32 bits and a zero low half, through a scratch file (no arithmetic).
+Private Function FromBits(ByVal folderName As String, ByVal topBits As Long) As Double
+    Dim f As Integer
+    Dim lowBits As Long
+    Dim x As Double
+    f = FreeFile
+    Open folderName & "/bits.bin" For Binary As #f
+    Put #f, 1, lowBits
+    Put #f, 5, topBits
+    Get #f, 1, x
+    Close #f
+    FromBits = x
+End Function
+
+' Load the household, put x in one cell, build the facts; the error, or "none".
+Private Function Tried(ByVal folderName As String, ByVal blockIndex As Long, ByVal r As Long, ByVal x As Double, _
+                       ByVal onSamples As Boolean) As String
+    On Error GoTo Refused
+    ParityLoader_ReadBlocks folderName & "/inputs.txt"
+    If r = 0 Then r = EngineInputs_RowTotal(blockIndex)
+    EngineInputs_PutNumber blockIndex, r, 1, x
+    EnginePlan_Load
+    EngineFacts_Build onSamples
+    Tried = "none"
+    Exit Function
+Refused:
+    Tried = "Error " & CStr(Err.Number) & ": " & Err.Description
+    Resume Finished
+Finished:
+End Function
+
+' Entry point: always leaves done.txt; error.txt names a failure.
+Public Sub Refusals_Run()
+    Dim folderName As String
+    Dim found As String
+    Dim one As String
+    On Error GoTo Failed
+    folderName = Environ("ENGINE_PARITY_DIR")
+    Parity_WriteText folderName & "/started.txt", "started"
+    ParityCodec_Begin folderName
+    one = Tried(folderName, 8, 0, FromBits(folderName, 2146435072), True)
+    found = "rate +inf: " & one
+    one = Tried(folderName, 8, 0, FromBits(folderName, -1048576), True)
+    found = found & Chr(10) & "rate -inf: " & one
+    one = Tried(folderName, 8, 0, FromBits(folderName, 2146959360), True)
+    found = found & Chr(10) & "rate nan: " & one
+    one = Tried(folderName, 8, 0, -1, True)
+    found = found & Chr(10) & "rate -1: " & one
+    one = Tried(folderName, 8, 0, 0, True)
+    found = found & Chr(10) & "rate 0: " & one
+    one = Tried(folderName, 1, 102, -1, False)
+    found = found & Chr(10) & "choice -1: " & one
+    one = Tried(folderName, 1, 102, 2.5, False)
+    found = found & Chr(10) & "choice 2.5: " & one
+    one = Tried(folderName, 1, 102, 5, False)
+    found = found & Chr(10) & "choice 5: " & one
+    one = Tried(folderName, 1, 102, 2, False)
+    found = found & Chr(10) & "choice 2: " & one
+    ParityCodec_End
+    Parity_WriteText folderName & "/results.txt", found
+    Parity_WriteText folderName & "/done.txt", "done"
+    Exit Sub
+Failed:
+    Parity_WriteText folderName & "/error.txt", "Error " & CStr(Err.Number) & ": " & Err.Description
+    Parity_WriteText folderName & "/done.txt", "failed"
+End Sub
+'''
+
+
+def refusal(build: Callable[[], object]) -> str:
+    """What the VBA test module writes for one Python computation: the engine's error and reason, or none."""
+    try:
+        build()
+    except ValueError as error:
+        return f'Error 20810: {error}'
+    return 'none'
 
 
 class FactsVerdict(TestCase):

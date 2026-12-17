@@ -231,6 +231,31 @@ class FactTests(TestCase):
         with self.assertRaises(ValueError):
             facts.plan_facts(self.inputs, (-1.0,) * len(self.plan.years))
 
+    def test_an_inflation_rate_that_is_not_finite_is_refused(self) -> None:
+        """Infinity and NaN are refused with the message the VBA engine gives for them."""
+        for rate in (float('inf'), float('-inf'), float('nan')):
+            with self.subTest(rate=rate), self.assertRaisesRegex(
+                    ValueError, r'^Each inflation rate must be finite and greater than -100%\.$'):
+                facts.plan_facts(self.inputs, (0.02,) * (len(self.plan.years) - 1) + (rate,))
+
+    def test_an_entered_coverage_choice_must_be_a_whole_number_from_0_to_4(self) -> None:
+        """A negative or fractional choice is refused, as the VBA engine refuses it; a whole one in a float is read.
+
+        Before the refusal -1 read as Marketplace (``COVERAGE[-1]``) and 2.5 as Other (``int``).
+        """
+        inputs = inputs_of('x-mo-joint-o2-conv-aca')
+
+        def with_choice(choice: float) -> PlanInputs:
+            """The household with the primary's entered coverage choice replaced."""
+            return replace(inputs, values={**inputs.values, 102: choice})
+
+        for choice in (-1, -5, 2.5, 0.5, 5, float('nan')):
+            with self.subTest(choice=choice), self.assertRaisesRegex(
+                    ValueError, r'^An entered coverage choice must be a whole number from 0 to 4\.$'):
+                facts.plan_facts(with_choice(choice))
+        self.assertEqual(facts.plan_facts(with_choice(2.0)), facts.plan_facts(with_choice(2)))
+        self.assertEqual(facts.plan_facts(with_choice(-0.0)), facts.plan_facts(with_choice(0)))
+
     def test_higher_inflation_raises_prices_and_not_ages(self) -> None:
         """A varying path moves the price index and the amounts priced with it; the calendar stays."""
         count = len(self.plan.years)
