@@ -54,20 +54,23 @@ from test_risk_state_schedules import california_variants
 SEED = 20261216
 WINDOWS, WIDTH = 2, 300
 # Pinned: declared jumps with no step in the margin, by rule (J4).
-# The probe counts 1,820: these 1,812 and the 8 owner-share ends of UNDEFINED, which it counts as share jumps with no step.
-NO_STEP = {'MissouriFederalDeductionTier': 191, 'MissouriOwnerShare': 1593, 'OregonCapTier': 14, 'MarketplaceBands': 14}
-# Pinned: the same 1,812 named by rule and household; NO_STEP_DIGEST is the SHA-256 of their sorted list, one line
+# The probe counts 1,820: these 1,813 and the 7 owner-share ends of UNDEFINED, which it counts as share jumps with no step.
+# At stage S2 the split was 1,812 and 8. Stage S3 (one state form) moves Missouri's owner-share piece ends by a few
+# units in the last place: mo-joint 2054 and 2055 leave UNDEFINED (no step, AGI no longer within a dollar of zero at
+# the end) and mo-joint 2056 joins it; the 1,820 the probe prints does not change.
+NO_STEP = {'MissouriFederalDeductionTier': 191, 'MissouriOwnerShare': 1594, 'OregonCapTier': 14, 'MarketplaceBands': 14}
+# Pinned: the same 1,813 named by rule and household; NO_STEP_DIGEST is the SHA-256 of their sorted list, one line
 # (household, year, pass, rule, piece end) each, as ``no_step_named`` builds it.
 NO_STEP_BY_HOUSEHOLD = {
     'MarketplaceBands': {'c-small-premium': 2, 'x-mo-joint-o2-conv-aca': 12},
     'MissouriFederalDeductionTier': {'mo-joint': 58, 'mo-single': 35, 'x-mo-joint-o2-conv-aca': 64,
                                      'x-mo-joint-survivor-sales': 34},
-    'MissouriOwnerShare': {'mo-joint': 560, 'x-mo-joint-o2-conv-aca': 725, 'x-mo-joint-survivor-sales': 308},
+    'MissouriOwnerShare': {'mo-joint': 561, 'x-mo-joint-o2-conv-aca': 725, 'x-mo-joint-survivor-sales': 308},
     'OregonCapTier': {'x-or-joint-o2-conv': 3, 'x-or-single-loss-late-open': 11},
 }
-NO_STEP_DIGEST = '1aebcc4e0a350c7709d9840eb3284d3cf8ab9985542455400f6117148787790b'
+NO_STEP_DIGEST = '6f39610647c540be56154bd8318f122ef6b0e36fad6a8af60d094c3c327cb1af'
 # Pinned: owner-share jumps declared where the return's AGI is within a dollar of zero, so the share is undefined.
-UNDEFINED = 8
+UNDEFINED = 7
 # The variants whose draw range is widened by a $600,000 traditional account (no brokerage, no Roth), so that
 # their federal AGI runs about $600,000 and the walk crosses the dated California steps (Kansas has none).
 WIDENED = ('California dated credit', 'Kansas candidate, joint, one aged 65')

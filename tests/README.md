@@ -278,6 +278,24 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   the market, as hex, under the recorder rule above (`tests/s2_record.py --write`).
   `tests/test_risk_s2_record.py` requires the `S1c` record with the `S2` movement applied to
   equal it, and holds the engine to it.
+  `S3` is one state form: every state is priced through the state schedules, and the plain
+  state arithmetic lives on only as the test-side oracle `tests/state_plain.py`
+  (`state_plain.undone()` puts it back for the stages before). `tests/test_risk_state_gap.py`
+  holds every priced request of all five populations, at S3 and at S2 (the requests the
+  engine makes with the oracle put back), to U1 (the schedule's tax equals `state_value` by
+  hex) and U2 (`|plain - schedule|` at most 4 units in the last place of the year's largest
+  request operand), and proves nothing under `tools/` imports the oracle or a state law's own
+  pricing function by any name; `python tests/state_gap.py` prints the measure. The `S3`
+  section names every cent and dollar flip, status, first shortfall age, failing trial,
+  outcome digest, moved funding request (with its size) and selection flip (a request that
+  moved by half a cent or more), holds every move before its path's first selection flip to
+  the U3 bound (4 units in the last place of the largest amount to date, times the years since
+  the first move plus one), and refuses a move above it or any move in a plan with no state
+  income tax. `tests/test_risk_state_reconcile_calc.py` (Calc) compares the `annual.reconcile`
+  receipts at S2 and S3 of the audit cases S3 moves.
+  `tests/golden/python_s3/` is the record of the engine after stage `S3`, written under the
+  recorder rule (`tests/s3_record.py --write`); `tests/test_risk_s3_record.py` requires the
+  `S2` record with the `S3` movement applied to equal it, and holds the engine to it.
   Reconcile-to-first-sale (owner ruling of 2026-12-16): the workbook's formulas still tax
   brokerage income on the whole opening value, so `annual.reconcile` proves the engine equals
   the saved rows in every year before the first brokerage sale with a yield, read from the
@@ -318,9 +336,10 @@ Seven records freeze what v1.7.0 does, so a later change can show exactly what i
   crossed inside a piece) and to the quote at adjacent cents both ways. No recorded year is on
   the dated California steps, so a widened California dated year (a $600,000 traditional
   account) crosses all 82 of its dated knots, and a widened Kansas year shows none. The 1,820
-  declared jumps with no step that `test_risk_schedule_probe` prints are the 1,812 that
+  declared jumps with no step that `test_risk_schedule_probe` prints are the 1,813 that
   `test_risk_h3_jump_inventory` pins by rule and household (and by a digest of the full list)
-  plus 8 owner-share ends where the return's AGI is within a dollar of zero, each named. The
+  plus 7 owner-share ends where the return's AGI is within a dollar of zero, each named (1,812
+  and 8 at stage S2: stage S3 moves three Missouri owner-share ends between the two lists). The
   council design's 1,771 is not reproduced: the probe prints 1,820 both at the stage S2 engine
   (commit 2d4086fc) and at the merged H2 engine (commit 44f5857d), so the printed figure replaces it.
   Each stepped end's oracle cutoff fences the cent where the quote jumps; dropping the state

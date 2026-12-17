@@ -13,11 +13,12 @@ Invariants:
    33 stress codes number for number; each price path's entry from the S1c engine's audited
    amounts, which the S1c record holds by digest, with the S2 moves applied). The release
    tapes do not move.
-4. The engine in this checkout gives the record, by hex.
+4. The engine in this checkout at stage S2, with the plain state classes put back
+   (``precision_moves.ENGINE``), gives the record, by hex.
 5. The cap on money inputs (owner ruling of 2026-12-16, round 3) refuses nothing in any
    population: the base plans (the audit cases among them), the 2,000 release endings, the 33
    stress codes and the 312 price paths each run once, the refusals are counted per
-   population and must be 0, and those runs are the ones held to the record by hex.
+   population and must be 0, and those runs (at stage S2) are the ones held to the record by hex.
 """
 
 from __future__ import annotations
@@ -68,7 +69,7 @@ def with_s2(population: str, name: str, figures: moves.Parts) -> moves.Parts:
 
 @cache
 def engine_runs() -> dict[str, Any]:
-    """Run every population once on the engine as it is, counting per population what the money cap checked and refused.
+    """Run every population once on the engine at stage S2 (plain state classes put back), counting per population what the money cap checked and refused.
 
     The market runs are kept by ``precision_moves``, so the tests below compare these same runs
     with the record. A refusal is counted and the run left out, never raised past the count.
@@ -91,8 +92,12 @@ def engine_runs() -> dict[str, Any]:
         counts[population] = (outputs or len(runs), cap.SEEN['checked'] - before['checked'], refused)
 
     def plan(population: str, name: str) -> Callable[[], moves.Parts]:
-        """Return the run of one base plan."""
-        return lambda: moves.computed(population, name)
+        """Return the run of one base plan at stage S2."""
+        def run() -> moves.Parts:
+            """Price the plan with the plain state classes put back."""
+            with moves.ENGINE[record.STAGE]():
+                return moves.computed(population, name)
+        return run
 
     households = moves.names(moves.RECORDED[0])
     for population, audit in (('audit_cases', True), ('other_households', False)):
@@ -170,7 +175,7 @@ class RecordTests(TestCase):
             self.assertEqual(precision_record.digest(record.GOLDEN / name), digest, name)
         self.assertEqual(found['counts']['market'], market_record.counts(record.read_market()))
         self.assertEqual(found['counts']['households']['plans'] + found['counts']['older_plans']['plans'], 55)
-        self.assertEqual(record.STAGE, moves.STAGES[-1])
+        self.assertEqual(moves.previous('S3'), record.STAGE)
 
     def test_the_s1c_base_plans_with_the_s2_movement_are_the_record(self) -> None:
         """All 55 base plans, every number and every value, by hex; stage S1c moves none of them."""
@@ -236,7 +241,7 @@ class MarketTests(TestCase):
         self.assertEqual(SEEN['paths'], 312)
 
     def test_the_engine_is_the_record(self) -> None:
-        """The engine as it is gives every base plan and the whole market part by hex."""
+        """The engine at stage S2 (the plain state classes put back) gives every base plan and the whole market part by hex."""
         for population in moves.RECORDED:
             for name in moves.names(population):
                 with self.subTest(population=population, plan=name):

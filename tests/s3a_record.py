@@ -18,9 +18,9 @@ forerunner of S4a, not a sub-stage of S3. Its ``s2_*`` fields are the live engin
 checkout (``schedule_cases`` runs ``solve_funding``), not the frozen S2 record, so:
 
 - PR C (the state arithmetic in one form, stage S3) moves state tax and so this record's
-  engine side; that PR re-makes the record against the S3 engine under the recorder rule
-  below, naming the S3 commit, and ``test_risk_h3_s3a_moves`` holds the re-made record to
-  this one plus S3's movement;
+  engine side; that PR re-made the record against the S3 engine under the recorder rule
+  below, naming the S3 commit (0440851d), and ``test_risk_h3_s3a_moves`` holds the re-made
+  record to the first one plus S3's movement, which is empty on every recorded year;
 - PR D (the direct funding search) retires it: S4a, S3 against the cent oracle, is measured
   from the S3 re-make and replaces this file, and ``LegacyGrid`` goes with it.
 
@@ -57,10 +57,11 @@ GOLDEN = Path(__file__).resolve().parent / 'golden' / 's3a_moves'
 RECORD = GOLDEN / 'MOVES.json'
 SCHEMA = 1
 STAGE = 'S3a'
-# Stage S2 with the H2 brokerage rule as merged into integration/1.8.0 (pull request #475).
-# The first record was of commit 2d4086fc; the merge moved no recorded year (``test_risk_h3_s3a_moves``).
-ENGINE_COMMIT = '44f5857d'
-ENGINE_TREE = '9339982d9b862ca1635cf727607a630d1a371c2b'
+# Stage S3 (one state form, PR C) merged with integration/1.8.0 (the money-input cap and H3-1).
+# The first record was of commit 2d4086fc, re-made at 44f5857d (H2 merged) and here at S3; neither moved a
+# recorded year (``test_risk_h3_s3a_moves``).
+ENGINE_COMMIT = '0440851d'
+ENGINE_TREE = '09434e0c317517779f3645363fd3600e402e0f9a'
 Record = dict[str, Any]
 
 

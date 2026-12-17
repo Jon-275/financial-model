@@ -7,8 +7,9 @@ Invariants:
 2. The record is pinned here by hash.
 3. Recomputed on the engine in this checkout, the movement equals the record, every request
    by hex; a planted one-unit change in the last place of one request is caught.
-4. Re-made on the merged H2 engine, the record equals the first record in every moved year,
-   count and digest; only the named commit and tree differ.
+4. Re-made on the merged H2 engine and again on the stage S3 engine (one state form, merged
+   with integration/1.8.0), the record equals the first record in every moved year, count and
+   digest; only the named commit and tree differ.
 5. Every moved year is named once in the record with both requests, the move and its flips.
    No recorded year is on the engine's certified cent search (the count, 0, is printed), so
    a rule that only grid-search years move would hold vacuously here; that years already on
@@ -41,7 +42,8 @@ FIRST_RECORD = '4be718b0'
 FIRST_ENGINE_COMMIT = '2d4086fc'
 FIRST_ENGINE_TREE = 'f520ee6f09a46ad170511ba5768bdcd53a377111'
 FIRST_RECORD_SHA256 = '0de31d6517f4d70e023a4f2206cd4f10edb84ef5a97deb56ee73d95f1bb17722'
-RECORD_SHA256 = '84c54af47d3d93162fa74495700a8e0e4a99e50957945c526b2ee734b6a8c369'
+# Pinned at 84c54af4... when re-made on the merged H2 engine (44f5857d); re-made on S3 (0440851d), the header alone moved.
+RECORD_SHA256 = 'd8e6abb63ff38bb4f0b16541e947dfe7b455ed2bb6dd6bee78eac18e13ce8a69'
 SEEN: dict[str, Any] = {}
 
 
@@ -113,8 +115,9 @@ class MovementTests(TestCase):
     def test_the_remade_record_is_the_first_one_on_the_merged_engine(self) -> None:
         """The first record (written at ``FIRST_RECORD`` on engine 2d4086fc) plus the engine's movement since equals this one.
 
-        The stage S2 engine moved no recorded year between the two named commits (the final H2
-        changes rename and refuse, they do not reprice a base plan), so the movement is empty:
+        Neither the final H2 changes (they rename and refuse, they do not reprice a base plan) nor
+        stage S3 (its moves are a few units in the last place in Oregon plans, none in a recorded
+        year's request, status or conversion) moved a recorded year, so the movement is empty:
         put the first record's named commit and tree back, and the bytes hash to the first
         record's pin. The check reads no git history, so it runs in a shallow clone too.
         """
